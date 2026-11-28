@@ -10,6 +10,8 @@ timetable. This module maps each course to one of three tiers:
 - ``T2`` — shared foundations (MATH/STAT by prefix, plus any course required
   by more than two programme plans, e.g. CS111/CS112 intro programming).
   A small unresolved count per course is tolerated before it turns near-hard.
+  Under ``TIMETABLE_ENGLISH_ACCESS_RULE`` the intensive English courses are
+  pinned here too, with a tolerance of 0 (``timetable_student_assignment``).
 - ``T3`` — general-education & free electives (ENGL/GS/GSE/FE). Soft: resolved
   only when it costs no schedule quality.
 
@@ -26,6 +28,8 @@ from collections import defaultdict
 
 from core.models import ProgrammeRequirement
 from core.services.student_helpers import normalize_code
+from core.services.timetable_english_access import is_english_course
+from core.services.timetable_flags import is_english_access_rule_enabled
 
 # ``str.startswith`` accepts a tuple. GS/GSE/FE/ENGL are all T3, so their
 # overlap (GSE starts with GS) is harmless. No T1/T2-by-count prefix collides
@@ -48,8 +52,15 @@ def classify_course_tier(
     plans (count alone => T1) but its MATH prefix pins it to T2. ``default``
     (T1) applies to codes absent from ``ProgrammeRequirement`` (count <= 0) —
     the least-shared courses, which the low tier matches.
+
+    Under ``TIMETABLE_ENGLISH_ACCESS_RULE`` an intensive English course (its
+    meeting policy is the English one, ``timetable_english_access``) is ``T2``
+    before every other rule, whatever its plan count; only the exact policy
+    codes are pinned, so ENGL103, ENG103, ENG1010 and ENG102A keep their tiers.
     """
     code = normalize_code(bare_code)
+    if is_english_access_rule_enabled() and is_english_course(code):
+        return "T2"
     if code.startswith(T3_PREFIXES):
         return "T3"
     if code.startswith(T2_PREFIXES):

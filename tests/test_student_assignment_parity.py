@@ -38,7 +38,7 @@ from tests import _reference_student_assignment as ref
 
 FIXTURE = Path(__file__).parent / "fixtures" / "student_assignment_parity.json"
 
-FLAG_COMBOS = [
+_BASE_COMBOS = [
     {"TIMETABLE_TIERED_OBJECTIVE_ENABLED": True, "TIMETABLE_INSTRUCTOR_GAP_PENALTY_ENABLED": False},
     {
         "TIMETABLE_TIERED_OBJECTIVE_ENABLED": False,
@@ -47,6 +47,10 @@ FLAG_COMBOS = [
     {"TIMETABLE_TIERED_OBJECTIVE_ENABLED": True, "TIMETABLE_INSTRUCTOR_GAP_PENALTY_ENABLED": True},
     {"TIMETABLE_TIERED_OBJECTIVE_ENABLED": False, "TIMETABLE_INSTRUCTOR_GAP_PENALTY_ENABLED": True},
 ]
+# The frozen reference predates the English access rule, whose English tolerance
+# of 0 changes score position 3 by design (tests/test_timetable_english_access_rule.py
+# pins it). The seating never reads that flag, so parity is judged with it off.
+FLAG_COMBOS = [{**combo, "TIMETABLE_ENGLISH_ACCESS_RULE": False} for combo in _BASE_COMBOS]
 
 
 # ── case construction ────────────────────────────────────────────────────

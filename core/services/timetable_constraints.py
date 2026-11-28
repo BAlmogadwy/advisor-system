@@ -29,6 +29,10 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from core.services.timetable_course_policy import get_course_meeting_policy
+from core.services.timetable_english_access import (
+    english_access_delta,
+    english_access_violations,
+)
 from core.services.timetable_same_course import (
     has_same_course_overlap as _windows_have_overlap,
 )
@@ -560,8 +564,44 @@ def move_adds_availability_violation(
     return False
 
 
+# ── English access (TIMETABLE_ENGLISH_ACCESS_RULE) ────────────────────────
+# Rule H-EA (docs/ENGLISH-ACCESS-DOR.md): V counts the students who need an
+# intensive English course and lose it, or lose a co-course, to the board's hours
+# beyond pure capacity; the rule is V = 0. The measure lives in
+# ``core.services.timetable_english_access``; these are its SectionState forms.
+# ``demand`` is an ``EnglishDemand``, the evaluator's profile map or a plain
+# ``{student: course keys}`` mapping, keyed exactly as the seating matches
+# ``SectionState.course_code``. The callers read the flag; nothing here does.
+
+
+def count_english_access_violations(sections_by_id: Mapping[str, Any], demand: Any) -> int:
+    """Whole board: the English access measure ``V`` (0 with no demand)."""
+    if not demand:
+        return 0
+    return english_access_violations(sections_by_id, demand)
+
+
+def move_worsens_english_access(
+    sections_by_id: Mapping[str, Any],
+    demand: Any,
+    before_meetings_by_id: Mapping[str, Iterable[Any]],
+) -> bool:
+    """Delta form: True iff the move raises ``V``.
+
+    ``before_meetings_by_id`` maps each moved section id to its meetings BEFORE the
+    move (:func:`before_meetings_of`); ``sections_by_id`` holds the moved board.
+    Only the English courses the moved sections can reach are re-measured, and a
+    move that keeps every moved section's bundle class is free, so a violation
+    elsewhere never blocks an unrelated move.
+    """
+    if not demand or not before_meetings_by_id:
+        return False
+    return english_access_delta(sections_by_id, demand, before_meetings_by_id) > 0
+
+
 __all__ = [
     "before_meetings_of",
+    "count_english_access_violations",
     "count_instructor_availability_violations",
     "count_instructor_clashes",
     "count_instructor_daily_overloads",
@@ -576,5 +616,6 @@ __all__ = [
     "move_introduces_day_run",
     "move_introduces_instructor_clash",
     "move_introduces_same_course_overlap",
+    "move_worsens_english_access",
     "section_availability_violations",
 ]

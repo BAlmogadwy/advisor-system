@@ -1150,6 +1150,40 @@ TIMETABLE_INSTRUCTOR_AVAILABILITY = os.getenv(
     "TIMETABLE_INSTRUCTOR_AVAILABILITY", "false"
 ).lower() in ("1", "true", "yes", "on")
 
+# TIMETABLE_ENGLISH_ACCESS_RULE: the intensive English courses (every course whose
+# meeting policy is ENG_INTENSIVE_V1) are never blocked by a co-course's hours (owner
+# order 2026-11-29; design docs/ENGLISH-ACCESS-DOR.md, "H-EA v2"). The measure V is
+# ``core.services.timetable_english_access``; the rule is V = 0, below every hard rule
+# and above every student-score position. With it on, an English course is tier T2
+# whatever its plan count and its per-course Tier-2 tolerance is 0, so every English
+# student left unseated counts in score position 3. Later phases add the evaluator's
+# side band, the relations, the repairs, the greedy guard and the closing pass.
+# Off = byte-identical to before (no pin, tolerance 3, no band). Default ON in code.
+TIMETABLE_ENGLISH_ACCESS_RULE = os.getenv("TIMETABLE_ENGLISH_ACCESS_RULE", "true").lower() in (
+    "1",
+    "true",
+    "yes",
+    "on",
+)
+# Sub-flag of the rule (design D19): the greedy balances English sections across the
+# AM and PM bundles; off, English-first places every section in the morning. Decided
+# by the bench arm, not assumed. Default ON; read only with the rule on.
+TIMETABLE_ENGLISH_BUNDLE_BALANCE = os.getenv(
+    "TIMETABLE_ENGLISH_BUNDLE_BALANCE", "true"
+).lower() in (
+    "1",
+    "true",
+    "yes",
+    "on",
+)
+# Budget of the closing English-access repair pass: full evaluations and seconds.
+TIMETABLE_ENGLISH_ACCESS_REPAIR_MAX_EVALUATIONS = int(
+    os.getenv("TIMETABLE_ENGLISH_ACCESS_REPAIR_MAX_EVALUATIONS", "60")
+)
+TIMETABLE_ENGLISH_ACCESS_REPAIR_SECONDS = float(
+    os.getenv("TIMETABLE_ENGLISH_ACCESS_REPAIR_SECONDS", "30")
+)
+
 # TIMETABLE_TIERED_OBJECTIVE_ENABLED: gates the course-tier-aware lexicographic
 # objective in the candidate evaluator. When True the evaluator returns a
 # 9-element tuple that ranks resolution by course tier — Tier-1 (specialised
