@@ -212,8 +212,9 @@ class PlannerBoardZonesTests(PlannerBoardCase):
         expect(page.locator("#plbStudent .plb-sf:nth-child(2) .plb-big")).to_contain_text("6 / 30")
         page.click("#plbBuild")
         expect(page.locator("#plbBuild")).to_have_text("أعد بناء الخيارات")
-        done = self._text(page, "#plbStudent .plb-sf:nth-child(4) .plb-big")
-        self.assertIn("1450", done)
+        # The completion term comes from the forecast, a request of its own after the build reply:
+        # wait for it, as the English test does (a single read raced it on a slower CI runner).
+        expect(page.locator("#plbStudent .plb-sf:nth-child(4) .plb-big")).to_contain_text("1450")
         self.assertNotIn("بعد أول بناء", self._text(page, "#plbStudent"))
 
     # ── fit ─────────────────────────────────────────────────────────────────
