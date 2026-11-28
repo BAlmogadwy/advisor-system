@@ -112,12 +112,24 @@ def _student_rows(cases: list[AdvisorEscalation]) -> dict[int, dict[str, Any]]:
 @require_GET
 def inbox_view(request: HttpRequest) -> HttpResponse:
     """The queue, already narrowed to what this adviser may see."""
-    cases = visible_cases(request.user).select_related("source_message")
+    visible = visible_cases(request.user)
+    cases = visible.select_related("source_message")
 
     status = str(request.GET.get("status") or "").strip().upper()
     reason = str(request.GET.get("reason") or "").strip().upper()
     mine = request.GET.get("mine") == "1"
     program = str(request.GET.get("program") or "").strip().upper()
+    # The programme filter's choices: the programmes of the students whose cases
+    # this adviser can see, so none outside their scope is named, plus the one
+    # chosen, so a filter from the address still shows as chosen.
+    programmes = sorted(
+        set(
+            Student.objects.filter(student_id__in=visible.values("student_id"))
+            .exclude(program="")
+            .values_list("program", flat=True)
+        )
+        | ({program} if program else set())
+    )
 
     if status:
         cases = cases.filter(status=status)
@@ -158,6 +170,7 @@ def inbox_view(request: HttpRequest) -> HttpResponse:
             for value, _label in AdvisorEscalation.Reason.choices
         ],
         "filters": {"status": status, "reason": reason, "mine": mine, "program": program},
+        "programmes": programmes,
         # An empty list says why: nothing yet, or the filters (which can be cleared).
         "filtered": bool(status or reason or mine or program),
     }

@@ -30,7 +30,12 @@
   </div>
   <div class="ai-filter">
     <label for="f-program">{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Programme{% endif %}</label>
-    <input id="f-program" name="program" value="{{ filters.program }}" maxlength="16" placeholder="CS">
+    <select id="f-program" name="program">
+      <option value="">{% if LANGUAGE_CODE == 'ar' %}الكل{% else %}Any{% endif %}</option>
+      {% for code in programmes %}
+        <option value="{{ code }}" {% if filters.program == code %}selected{% endif %}>{{ code }}</option>
+      {% endfor %}
+    </select>
   </div>
   <div class="ai-filter ai-filter-check">
     <label for="f-mine">

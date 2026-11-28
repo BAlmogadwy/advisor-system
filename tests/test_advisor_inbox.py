@@ -9,6 +9,7 @@ query rather than after it.
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 from django.contrib.auth.models import Group, User
@@ -436,3 +437,22 @@ def test_a_filter_cannot_reach_outside_the_permitted_scope(client):
     client.force_login(_staff("adv-12", ROLE_ADVISOR, advisor_id="A1"))
     page = client.get(reverse("advisor_inbox"), {"program": "IS"}).content.decode()
     assert outside.reference not in page
+
+
+def _programme_options(page: str) -> dict[str, bool]:
+    """The programme filter's options: each code, and whether it is chosen."""
+    select = page.split('id="f-program"', 1)[1].split("</select>", 1)[0]
+    found = re.findall(r'<option value="([^"]*)"([^>]*)>', select)
+    return {code: "selected" in rest for code, rest in found if code}
+
+
+def test_the_programme_filter_offers_only_the_programmes_of_cases_one_can_see(client):
+    _case(MINE, program="CS", advisor_id="A1")
+    _case(THEIRS, program="IS", advisor_id="A2")  # another adviser's student
+    client.force_login(_staff("adv-13", ROLE_ADVISOR, advisor_id="A1"))
+    page = client.get(reverse("advisor_inbox")).content.decode()
+    # A choice, not a box to type a code into; nothing outside the scope is named.
+    assert _programme_options(page) == {"CS": False}
+    # A programme from the address stays chosen, even with no case of its own.
+    page = client.get(reverse("advisor_inbox"), {"program": "ai"}).content.decode()
+    assert _programme_options(page) == {"AI": True, "CS": False}
