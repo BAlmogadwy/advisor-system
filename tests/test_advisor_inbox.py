@@ -449,8 +449,12 @@ def _programme_options(page: str) -> dict[str, bool]:
 def test_the_programme_filter_offers_only_the_programmes_of_cases_one_can_see(client):
     _case(MINE, program="CS", advisor_id="A1")
     _case(THEIRS, program="IS", advisor_id="A2")  # another adviser's student
+    # One of their students has no programme at all: no choice, and no error.
+    _case(9501003, program=None, advisor_id="A1")
     client.force_login(_staff("adv-13", ROLE_ADVISOR, advisor_id="A1"))
-    page = client.get(reverse("advisor_inbox")).content.decode()
+    response = client.get(reverse("advisor_inbox"))
+    assert response.status_code == 200
+    page = response.content.decode()
     # A choice, not a box to type a code into; nothing outside the scope is named.
     assert _programme_options(page) == {"CS": False}
     # A programme from the address stays chosen, even with no case of its own.

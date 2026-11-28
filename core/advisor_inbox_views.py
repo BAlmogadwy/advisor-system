@@ -122,12 +122,15 @@ def inbox_view(request: HttpRequest) -> HttpResponse:
     # The programme filter's choices: the programmes of the students whose cases
     # this adviser can see, so none outside their scope is named, plus the one
     # chosen, so a filter from the address still shows as chosen.
+    # A student may have no programme at all (NULL, or blank): not a choice.
     programmes = sorted(
-        set(
-            Student.objects.filter(student_id__in=visible.values("student_id"))
-            .exclude(program="")
+        {
+            code
+            for code in Student.objects.filter(student_id__in=visible.values("student_id"))
             .values_list("program", flat=True)
-        )
+            .distinct()
+            if code
+        }
         | ({program} if program else set())
     )
 
