@@ -210,7 +210,7 @@ def _as(user):
 
 
 def _row(html, reference):
-    for row in re.findall(r"<tr>(.*?)</tr>", html, flags=re.S):
+    for row in re.findall(r"<tr[^>]*>(.*?)</tr>", html, flags=re.S):
         if f"/ops/timetable-feedback/{reference}/" in row:
             return row
     raise AssertionError(f"{reference} is not in the queue")
@@ -246,6 +246,73 @@ def test_the_queue_scrolls_with_the_page_and_offers_the_bulk_count(world, adviso
     html = _html(_as(advisor).get(QUEUE, {"tab": "all"}))
     assert 'class="table-wrap ttfs-queue-wrap"' in html
     assert 'id="ttfsBulkCount" hidden' in html
+
+
+def test_a_cards_values_are_named_and_the_table_keeps_its_roles(world, advisor):
+    _student, case = _sent(world)
+    html = _html(_as(advisor).get(QUEUE, {"tab": "all"}))
+    row = _row(html, case.reference)
+    words = scopy.strings("en")
+    # A card names a value under it; the student and the status say what they are.
+    for key in ("col_days", "col_points", "col_handler", "col_activity"):
+        assert f'data-label="{escape(words[key])}"' in row, key
+    assert row.count("data-label=") == 4
+    # Still a table to a screen reader once the cells are laid out as a card.
+    assert 'id="ttfsQueue" role="table"' in html
+    assert row.count('role="cell"') == 7 and 'role="rowheader"' in row
+
+
+def test_select_all_sits_above_the_list_and_waits_for_the_page_script(world, advisor):
+    _sent(world)
+    html = _html(_as(advisor).get(QUEUE, {"tab": "all"}))
+    tools = html.split('id="ttfsQueueTools"')[1].split("</div>")[0]
+    assert tools.startswith(" hidden>")
+    assert '<input type="checkbox" id="ttfsSelectAll">' in tools
+    assert escape(scopy.strings("en")["select_all"]) in tools
+    # Nothing to reach inside the heading row, which a card layout hides.
+    assert "<input" not in html.split('<thead role="rowgroup">')[1].split("</thead>")[0]
+
+
+def _empty_row(html):
+    return html.split('id="ttfsEmpty">')[1].split("</td>")[0]
+
+
+@pytest.mark.parametrize("tab", ["action", "open", "student", "department", "closed", "all"])
+def test_an_empty_tab_says_what_is_empty(world, advisor, tab):
+    empty = _empty_row(_html(_as(advisor).get(QUEUE, {"tab": tab})))
+    assert escape(scopy.strings("en")[f"empty_tab_{tab}"]) in empty
+    assert "<a " not in empty  # nothing to clear
+
+
+@pytest.mark.parametrize(
+    "narrowing",
+    [{"reason": "TIME_UNSUITABLE"}, {"from": "report", "term": "1447/2"}],
+    ids=["the form's filters", "the report's"],
+)
+def test_filters_that_leave_nothing_say_so_and_offer_to_clear_them(world, advisor, narrowing):
+    _sent(world)  # a time clash, this term
+    words = scopy.strings("en")
+    empty = _empty_row(_html(_as(advisor).get(QUEUE, {"tab": "all", **narrowing})))
+    assert escape(words["empty_filtered"]) in empty
+    assert f'<a href="?tab=all">{escape(words["filter_clear"])}</a>' in empty
+
+
+def _filters_box(html):
+    return html.split('id="ttfsFiltersBox"')[1].split(">")[0]
+
+
+def test_the_filters_are_drawn_open_and_say_how_many_are_on(world, advisor):
+    _sent(world)
+    client = _as(advisor)
+    plain = _html(client.get(QUEUE))
+    assert " open" in _filters_box(plain) and "data-active" not in _filters_box(plain)
+    narrowed = _html(client.get(QUEUE, {"reason": "TIME_CLASH", "new": "1"}))
+    assert 'data-active="2"' in _filters_box(narrowed)
+    summary = narrowed.split('class="ttfs-filters-summary"')[1].split("</summary>")[0]
+    assert '(<bdi dir="ltr">2</bdi>)' in summary
+    # The heading stays a heading: outside the summary, before the disclosure.
+    heading = f'<h2 class="visually-hidden" id="ttfsFiltersTitle">{scopy.strings("en")["filters_title"]}</h2>'
+    assert narrowed.index(heading) < narrowed.index('id="ttfsFiltersBox"')
 
 
 def _case_page(client, case, **data):
@@ -358,3 +425,17 @@ def test_the_case_page_lays_the_side_out_before_the_work(world, advisor):
     assert html.index('class="ttfs-case-side"') < html.index('class="ttfs-case-main"')
     assert html.index('id="ttfsFactsTitle"') < html.index('id="ttfsPointsTitle"')
     assert html.index('id="ttfsThreadTitle"') < html.index('id="ttfsActionsTitle"')
+
+
+def test_on_the_case_page_a_meeting_keeps_its_day_and_its_times_together(world, advisor):
+    _student, case = _sent(world)
+    html = _case_page(_as(advisor), case)
+    times = re.findall("[0-9]{2}:[0-9]{2}" + chr(0x2013) + "[0-9]{2}:[0-9]{2}", html)
+    kept = re.findall(
+        '<span class="ttf-when">[^<]+ <bdi dir="ltr">[0-9:]{5}'
+        + chr(0x2013)
+        + "[0-9:]{5}</bdi></span>",
+        html,
+    )
+    # Both places: the student's sections now and what the point was about.
+    assert len(times) >= 2 and len(kept) == len(times)

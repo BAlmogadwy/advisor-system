@@ -229,7 +229,7 @@ def _last_change(case: TimetableFeedback, language: str) -> object:
         "changed_by",
         language,
         name=_actor(event, language),
-        time=copy.bdi(_moment(event.created_at)),
+        time=copy.date_html(_moment(event.created_at)),
     )
 
 
@@ -547,6 +547,32 @@ def queue_view(request: HttpRequest) -> HttpResponse:
         for tab in service.TABS
     ]
     empty = service.why_nothing_is_visible(staff)
+    # How many of the form's own filters are on: the form stays open while any
+    # is, even where it would otherwise fold away (a phone).
+    filters_active = sum(
+        1
+        for on in (
+            filters.search,
+            filters.reason,
+            filters.programme,
+            filters.registered,
+            filters.new,
+            filters.graduating,
+            filters.unrouted,
+        )
+        if on
+    )
+    report_filter = _report_filter_line(filters, language)
+    # An empty list says what is empty: the tab, or the filters, which can be
+    # cleared from there. Where no case can reach this person at all, the notice
+    # above says why, and the row says no more than it ("nothing is waiting on
+    # you" would be untrue).
+    unreachable = empty in ("NO_ADVISOR_ID", "NO_DEPARTMENTS")
+    narrowed = bool(filters_active or report_filter) and not unreachable
+    if unreachable:
+        empty_list = t["empty_tab_unreachable"]
+    else:
+        empty_list = t["empty_filtered"] if narrowed else t[f"empty_tab_{filters.tab}"]
     return render(
         request,
         "core/staff_timetable_feedback_queue.html",
@@ -568,8 +594,11 @@ def queue_view(request: HttpRequest) -> HttpResponse:
                 filters.query_for(page=page.previous_page_number()) if page.has_previous() else ""
             ),
             next_query=(filters.query_for(page=page.next_page_number()) if page.has_next() else ""),
-            empty=t[f"empty_{empty}"] if empty in ("NO_ADVISOR_ID", "NO_DEPARTMENTS") else "",
-            report_filter=_report_filter_line(filters, language),
+            empty=t[f"empty_{empty}"] if unreachable else "",
+            empty_list=empty_list,
+            empty_narrowed=narrowed,
+            filters_active=filters_active,
+            report_filter=report_filter,
             report_clear_query=filters.query_for(
                 course="", section="", term="", window="", sent_programme="", **{"from": ""}
             ),
@@ -1559,7 +1588,7 @@ def report_view(request: HttpRequest) -> HttpResponse:
                     language,
                     period=period,
                     total=copy.bdi(sent),
-                    day=copy.bdi(busiest[0].isoformat()),
+                    day=copy.date_html(busiest[0].isoformat()),
                     count=copy.bdi(busiest[1]),
                 )
                 if busiest and busiest[1]
