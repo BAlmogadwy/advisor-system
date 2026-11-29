@@ -1,4 +1,4 @@
-"""Write a restricted export file and its SHA-256 sidecar, both or neither.
+"""Write a restricted export file and its SHA-256 sidecar, sidecar first.
 
 The student-delta commands write files that carry student identifiers. Each file
 is written to a temporary name, flushed to disk, and moved into place; the
@@ -110,7 +110,10 @@ def write_file_with_sidecar(
     try:
         lock_fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     except FileExistsError as exc:
-        raise DeltaFileError(f"Another {label} export is writing to this destination.") from exc
+        raise DeltaFileError(
+            f"Another {label} export is writing to this destination. If none is running, "
+            f"an interrupted export left {lock.name} behind: delete it and retry."
+        ) from exc
 
     temporary: list[Path] = []
     try:

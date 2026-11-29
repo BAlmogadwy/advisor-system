@@ -179,13 +179,26 @@ def test_end_to_end_publishes_changes_and_leaves_everything_else(tmp_path):
 
 
 def test_sqlite_and_orm_readers_agree(tmp_path):
-    _advisor("5", "Dr X")
-    _student(A, advisor_id="5", gpa=None, total_earned_credits=None)
+    _advisor("5", "  Dr X  ")
+    _student(A, advisor_id=" 5 ", gpa=None, total_earned_credits=None)
     _row(A, "AI101", mark=None, programme_term=None)
-    _student(B, advisor_id="Dr Y", name="طالب")
-    _student(C, advisor_id="")
+    _row(A, "AI102", mark=95, status="failed", grade="F")
+    _student(B, advisor_id="Dr  Y", name="طالب", gpa=4)
+    _student(C, advisor_id="", program=" ai ", section="f")
     snapshot = capture_sqlite_target(_snapshot(tmp_path / "copy.sqlite3"))
     assert snapshot.records == dict(iter_database_records())
+    assert snapshot.records[A]["student"]["advisor"] == "Dr X"
+    assert snapshot.records[B]["student"]["advisor"] == "Dr  Y"
+    assert snapshot.records[A]["courses"][1]["mark"] == 95.0
+
+
+def test_a_mixed_production_state_is_refused_not_taken_as_applied(tmp_path):
+    target = _local_ahead_of_production(tmp_path)
+    artifact, _document = _export(tmp_path, target)
+    Student.objects.filter(pk=C).update(advisor_id="9")  # C alone now matches the target
+    with pytest.raises(StudentDeltaError, match="Production changed since the baseline"):
+        importer.import_student_delta_artifact(artifact)
+    assert not Student.objects.filter(pk=B).exists()
 
 
 def test_dry_run_and_apply_refuse_when_production_moved(tmp_path):

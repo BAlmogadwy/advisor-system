@@ -254,7 +254,10 @@ existing course and advisor rows are never changed. See ADR-008.
 Advisors are matched by full name, because each database numbers its own. A name
 production does not know gets a new id above every numeric id stored in advisor
 rows, students or user scopes, and no account. A stored advisor id changes only
-when that student's advisor changes. If any touched student changed in production
+when that student's advisor changes. The local copy is authoritative: a touched
+student's advisor becomes the local one even when the student was touched for an
+unrelated reason (a new GPA, say), so an advisor reassigned online and not locally
+is reverted. Review `students_advisor_changed` before applying. If any touched student changed in production
 after the baseline, the import refuses and writes nothing: export a new baseline
 and delta. A retry after a lost response returns `mode=already_applied` with zero
 writes. Afterwards delete the staged artifact and baseline, confirm `/health/`, and

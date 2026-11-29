@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from django.contrib.auth import get_user_model
 from django.db import DatabaseError, connection, transaction
 
 from core.models import AcademicAdvisor, Course, Student, StudentCourse, UserScope
@@ -134,8 +135,10 @@ def _validate_record(record: object, student_id: int) -> dict[str, Any]:
     for row in courses:
         row = exact_keys(row, COURSE_ROW_FIELDS, "A transcript row")
         code = row["course_code"]
-        if not isinstance(code, str) or not code.strip() or code <= previous:
-            raise StudentDeltaError("Transcript course codes must be non-blank, unique, sorted.")
+        if not isinstance(code, str) or not code or code != code.strip() or code <= previous:
+            raise StudentDeltaError(
+                "Transcript course codes must be non-blank, unpadded, unique, sorted."
+            )
         previous = code
         _nullable(row["programme_term"], int, "programme_term")
         _nullable(row["mark"], float, "mark")
@@ -255,8 +258,10 @@ def _validate_catalogue(courses: object, referenced: set[str]) -> None:
     for row in courses:
         row = exact_keys(row, COURSE_CATALOGUE_FIELDS, "A delta course")
         code = row["course_code"]
-        if not isinstance(code, str) or not code.strip() or code <= previous:
-            raise StudentDeltaError("Delta course codes must be non-blank, unique, sorted.")
+        if not isinstance(code, str) or not code or code != code.strip() or code <= previous:
+            raise StudentDeltaError(
+                "Delta course codes must be non-blank, unpadded, unique, sorted."
+            )
         previous = code
         if not isinstance(row["department"], str) or not isinstance(row["description"], str):
             raise StudentDeltaError("A delta course's department and description must be text.")
@@ -350,7 +355,13 @@ def _max_numeric_advisor_id() -> int:
     values.update(AcademicAdvisor.objects.values_list("advisor_id", flat=True))
     values.update(Student.objects.values_list("advisor_id", flat=True).distinct())
     values.update(UserScope.objects.values_list("advisor_id", flat=True).distinct())
-    numbers = [int(v.strip()) for v in values if v and is_numeric_advisor_id(v.strip())]
+    # An id longer than 18 digits is no counter seed_advisors wrote: skip it rather
+    # than let int() fail on an absurd value.
+    numbers = [
+        int(v.strip())
+        for v in values
+        if v and len(v.strip()) <= 18 and is_numeric_advisor_id(v.strip())
+    ]
     return max(numbers, default=0)
 
 
@@ -587,6 +598,12 @@ def _assert_postconditions(
         counts["students"] != before["students"] + plan.operations["students_created"]
         or counts["courses"] != before["courses"] + plan.operations["courses_created"]
         or counts["advisors"] != before["advisors"] + plan.operations["advisors_created"]
+        or counts["user_scopes"] != before["user_scopes"]
+        or counts["users"] != before["users"]
+        or counts["student_courses"]
+        != before["student_courses"]
+        + plan.operations["student_courses_created"]
+        - plan.operations["student_courses_deleted"]
     ):
         raise StudentDeltaError("A row-count postcondition failed; all changes were rolled back.")
 
@@ -596,6 +613,9 @@ def _row_counts() -> dict[str, int]:
         "students": Student.objects.count(),
         "courses": Course.objects.count(),
         "advisors": AcademicAdvisor.objects.count(),
+        "student_courses": StudentCourse.objects.count(),
+        "user_scopes": UserScope.objects.count(),
+        "users": get_user_model().objects.count(),
     }
 
 

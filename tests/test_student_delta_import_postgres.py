@@ -63,6 +63,17 @@ def test_the_import_lock_blocks_a_concurrent_student_write():
     assert not Student.objects.filter(pk=1234567).exists()
 
 
+def test_the_baseline_command_runs_in_a_read_only_repeatable_read_snapshot(tmp_path):
+    from io import StringIO
+
+    from django.core.management import call_command
+
+    Student.objects.create(student_id=1234567, program="AI", section="M")
+    output = tmp_path / "baseline.json"
+    call_command("export_student_baseline", str(output), stdout=StringIO())
+    assert '"student_count":1' in output.read_text(encoding="utf-8")
+
+
 def test_a_second_importer_is_refused_while_the_first_holds_the_lock():
     with transaction.atomic():
         importer._take_database_import_lock()
