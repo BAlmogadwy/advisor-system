@@ -882,6 +882,38 @@ def repair_english_access(
     teachers: dict | None = None,
     tiers: dict | None = None,
 ) -> dict[str, Any]:
+    """The closing pass, fail-safe: it is optional polish, so it can never fail the run that
+    calls it (a scheduler or full-rebuild build that already persisted its board, Generate,
+    Optimise Current). The whole pass runs inside one savepoint; any exception rolls back
+    whatever it wrote, is logged, and is reported as ``stop_reason = "error"`` with ``error``.
+    An unknown ``mode`` is a programming error and still raises.
+    """
+    if mode not in MODES:
+        raise ValueError(f"mode must be one of {MODES}")
+    try:
+        with transaction.atomic():
+            return _repair_english_access(
+                scenario_id,
+                mode=mode,
+                profiles=profiles,
+                rigidity=rigidity,
+                teachers=teachers,
+                tiers=tiers,
+            )
+    except Exception as exc:  # optional polish: never fail the caller
+        logger.exception("English access repair failed for scenario %s", scenario_id)
+        return _no_run(mode, "error", error=f"{type(exc).__name__}: {exc}")
+
+
+def _repair_english_access(
+    scenario_id: int,
+    *,
+    mode: str,
+    profiles: dict | None = None,
+    rigidity: dict | None = None,
+    teachers: dict | None = None,
+    tiers: dict | None = None,
+) -> dict[str, Any]:
     """The closing pass on the board stored for ``scenario_id`` (see the module docstring).
 
     ``mode`` is ``"full"`` (after Generate or Optimise) or ``"current"`` (Optimise Current,

@@ -362,6 +362,38 @@ def test_a_failed_persisted_check_rolls_the_write_back(code, spy):
 
 
 @english
+def test_a_crash_inside_the_pass_rolls_back_and_never_fails_the_caller(code, spy, monkeypatch):
+    """The pass is optional polish (review P1): a crash after it wrote rolls the write back
+    and comes back as stop_reason 'error'; the planner hook attaches that report and does not
+    raise, so a build that already persisted its board is never failed by the pass.
+
+    Mutations: drop the try/except; drop the outer savepoint (the write survives)."""
+    scenario = _incident(code)
+    digest = _digest(scenario)
+    real = v2.persist_section_states_to_scenario
+
+    def write_then_crash(*args, **kwargs):
+        real(*args, **kwargs)
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(v2, "persist_section_states_to_scenario", write_then_crash)
+    report = _run(scenario, code)
+    assert report["stop_reason"] == "error" and report["error"] == "RuntimeError: boom"
+    assert not report["applied"] and not report["ran"]
+    assert _digest(scenario) == digest
+
+    def crash_early(*_args, **_kwargs):
+        raise RuntimeError("early")
+
+    monkeypatch.setattr(v2, "build_section_states_for_scenario", crash_early)
+    result: dict = {}
+    report = ear.enforce_english_access_after_build(scenario.id, result)
+    assert result["english_access_repair"] is report
+    assert report["stop_reason"] == "error" and report["error"] == "RuntimeError: early"
+    assert _digest(scenario) == digest
+
+
+@english
 def test_a_v_lowering_move_that_raises_the_score_is_refused_d2(code, spy):
     """Any move off the start board raises the first hard position: D2 refuses every
     V-lowering candidate and the board is unchanged.

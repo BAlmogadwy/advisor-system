@@ -4878,6 +4878,10 @@ def _preview_bulk_safe_time_moves(
             selected = None
             priced = None
             passed_over = None  # the first clean candidate held for English access
+            # A hard-rule move is never refused for V (D3), but among its clean
+            # slots a V-neutral one is still preferred: the first V-raising one is
+            # kept only when no V-neutral slot exists.
+            hard_fallback = None
             for candidate in preview.get("candidates") or []:
                 if not _is_bulk_safe_time_candidate(candidate):
                     continue
@@ -4917,9 +4921,16 @@ def _preview_bulk_safe_time_moves(
                         if passed_over is None:
                             passed_over = (candidate, priced[0])
                         continue
+                    if priced[0] > 0:
+                        if hard_fallback is None:
+                            hard_fallback = (candidate, priced, target_key)
+                        continue
                 selected = candidate
                 reserved_targets.add(target_key)
                 break
+            if not selected and hard_fallback is not None:
+                selected, priced, target_key = hard_fallback
+                reserved_targets.add(target_key)
             if not selected:
                 if passed_over is not None:
                     candidate, delta = passed_over

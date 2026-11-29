@@ -1539,8 +1539,17 @@ def _auto_place_board_english(
             _restore_run_state(scenario_id, released)
         return run, result, outcome, kept
 
+    # Kept at once when nothing English is in play, nothing is left unplaced, or
+    # every missing section had no meeting option at all (never tried, so no
+    # steering could have placed it): the fallback only re-places a board where
+    # a section was tried and left unplaced (``left_unplaced`` beyond ``untried``).
     run, result, outcome, kept = attempt(
-        _ENGLISH_FULL, lambda run, outcome: run.ledger is None or outcome[0] == 0
+        _ENGLISH_FULL,
+        lambda run, outcome: (
+            run.ledger is None
+            or outcome[0] == 0
+            or sum(run.ledger.left_unplaced.values()) <= sum(run.ledger.untried.values())
+        ),
     )
     if kept:
         if run.ledger is not None:
@@ -2398,6 +2407,7 @@ def _auto_place_board(
     )
     if english_access is not None:
         english_access.left_unplaced.update(unplaceable)
+        english_access.untried.update(unplaceable)
     if english is not None:
         english.ledger = english_access
         english.english_to_place = any(cd["meeting_policy"] is not None for cd in course_data)
@@ -3271,6 +3281,7 @@ def _auto_place_board(
                 if reseeded is not None:
                     reseeded.violations_at_start = english_access.violations_at_start
                     reseeded.left_unplaced = english_access.left_unplaced
+                    reseeded.untried = english_access.untried
                     english_access = reseeded
                     if english is not None:
                         english.ledger = reseeded

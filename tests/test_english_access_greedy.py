@@ -1164,6 +1164,37 @@ def _placed_sections(sc) -> set[tuple[str, str]]:
 
 
 @pytest.mark.parametrize("code", ENGLISH_CODES)
+def test_no_fallback_when_the_missing_sections_had_no_option(av_on, monkeypatch, code) -> None:
+    """Review P1: a section with no meeting option at all stays unplaced in every
+    attempt, so the fallback does not place the board again for it: one placement
+    of the board, not four. Mutation: drop the ``left_unplaced`` condition."""
+    from core.services import timetable_autoplace as autoplace
+
+    sc, _board, _english, _stat, _english_board = _incident(code)
+    original = autoplace.generate_course_meeting_options
+    monkeypatch.setattr(
+        autoplace,
+        "generate_course_meeting_options",
+        lambda display_code, *a, **k: (
+            [] if display_code == "STAT103" else original(display_code, *a, **k)
+        ),
+    )
+    calls: list[int] = []
+    real = autoplace._auto_place_board
+
+    def counted(*args, **kwargs):
+        calls.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(autoplace, "_auto_place_board", counted)
+
+    result = _place(sc)
+
+    assert _board_result(result)["unplaced_count"] == 2  # both STAT103 sections
+    assert len(calls) == len(result["boards"])  # one placement per board
+
+
+@pytest.mark.parametrize("code", ENGLISH_CODES)
 @pytest.mark.parametrize("seed", [3, 5])
 @pytest.mark.parametrize("shared", [60, 105])
 def test_the_balance_never_costs_a_section_the_rule_off_greedy_places(

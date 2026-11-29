@@ -863,6 +863,33 @@ def test_the_preview_offers_an_instructor_clash_move_and_the_apply_makes_it(
 
 @pytest.mark.django_db
 @english
+def test_a_hard_rule_move_prefers_a_v_neutral_clean_slot(code: str, monkeypatch) -> None:
+    """D3 never ignores V among the legal slots (review P2): STAT103 S2 MON,
+    proposed for an instructor clash, has two clean slots, 14:45 (+27) first and
+    10:30 (free) second. The preview offers 10:30 with no rise; with only the
+    14:45 slot it offers that one with its rise, as before.
+
+    Pins: the V-neutral preference (take the first clean slot: 14:45, +27).
+    """
+    b = _board(code)
+    mon = b.stat["S2"]["MON"]
+    _actions(monkeypatch, b.board, [("instructor_clash", [mon])])
+    _candidates(
+        monkeypatch,
+        {mon.id: [_clean("MON", "14:45", "16:00"), _clean("MON", "10:30", "11:45")]},
+    )
+    preview = tws.preview_bulk_safe_time_moves(b.scenario.id)
+    assert _targets(preview["moves"]) == [(mon.id, "MON", "10:30")]
+    assert "english_access_delta" not in preview["moves"][0]
+
+    _candidates(monkeypatch, {mon.id: [_clean("MON", "14:45", "16:00")]})
+    preview = tws.preview_bulk_safe_time_moves(b.scenario.id)
+    assert _targets(preview["moves"]) == [(mon.id, "MON", "14:45")]
+    assert preview["moves"][0]["english_access_delta"] == 27
+
+
+@pytest.mark.django_db
+@english
 def test_the_preview_prices_each_move_after_the_ones_it_offers(code: str, monkeypatch) -> None:
     """50 students (as the apply's own sequence test): STAT103 S1 into 14:45 is
     free and offered; S2 into 13:00 would be free on the saved board, but after

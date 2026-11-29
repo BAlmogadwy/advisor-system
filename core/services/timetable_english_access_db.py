@@ -136,6 +136,8 @@ class GreedyEnglishAccess:
         self.failed: Counter[str] = Counter({c: n for c, n in (failed or {}).items() if n > 0})
         #: The sections this call left unplaced (:meth:`fail`), per course.
         self.left_unplaced: Counter[str] = Counter()
+        #: Of those, the sections this call could not even try (no meeting option).
+        self.untried: Counter[str] = Counter()
         self.ledger = self._new_ledger()
         self.violations_at_start = self.ledger.violations
         self._classes: dict[int, tuple[Any, int]] = {}
