@@ -1068,7 +1068,11 @@ def _render_plan_term_sheet(
     from openpyxl.cell.text import InlineFont
     from openpyxl.styles import Alignment, Font
 
-    from core.services.timetable_export import TEACHER_TBD
+    from core.services.timetable_export import (
+        TEACHER_TBD,
+        _english_lecture,
+        _merge_english_spans,
+    )
 
     hdr_fill = styles["hdr_fill"]
     hdr_font = styles["hdr_font"]
@@ -1145,8 +1149,24 @@ def _render_plan_term_sheet(
     def _tm(t: str) -> int:
         return int(t.split(":")[0]) * 60 + int(t.split(":")[1])
 
+    def _english_span(pp) -> bool:
+        """A continuous three-hour English lecture: drawn across every column
+        it covers (_merge_english_spans, which spans 180 minutes only), as the
+        board export draws it. Any other length keeps the lab-style cell."""
+        return _english_lecture(pp) and _tm(pp.end_time) - _tm(pp.start_time) == 180
+
     def _is_lab_p(pp) -> bool:
+        if _english_span(pp):
+            return False
         return (_tm(pp.end_time) - _tm(pp.start_time)) > 80
+
+    def _first_covered_slot(pp) -> int | None:
+        """The first column an English lecture covers: where its span starts."""
+        start, end = _tm(pp.start_time), _tm(pp.end_time)
+        for i, slot in enumerate(slot_config):  # noqa: B023
+            if _tm(slot["start"]) < end and start < _tm(slot["end"]):
+                return i
+        return None
 
     def _best_lecture_slot(pp) -> int:
         lab_s, lab_e = _tm(pp.start_time), _tm(pp.end_time)
@@ -1223,9 +1243,13 @@ def _render_plan_term_sheet(
                     continue
 
                 is_lab = _is_lab_p(pp)
+                english_idx = _first_covered_slot(pp) if _english_span(pp) else None
                 if is_lab:
                     idx = _best_lecture_slot(pp)
                     slot_key = f"{slot_config[idx]['start']}-{slot_config[idx]['end']}"
+                elif english_idx is not None:
+                    slot = slot_config[english_idx]
+                    slot_key = f"{slot['start']}-{slot['end']}"
                 else:
                     slot_key = f"{pp.start_time}-{pp.end_time}"
                     if slot_key not in grid.get(day, {}):
@@ -1325,6 +1349,19 @@ def _render_plan_term_sheet(
             )
             if has_lab_in_row:
                 ws.row_dimensions[row].height = 42
+            # A three-hour English lecture spans every column it covers, and
+            # whatever else meets inside it turns the span into a clash.
+            _merge_english_spans(
+                ws,
+                row,
+                slot_config,
+                [
+                    pp
+                    for p in group_placements
+                    for pp in section_all_placements.get(p.term_section_id, [])
+                    if pp.day.upper()[:3] == day_code
+                ],
+            )
             row += 1
 
         apply_outer_border(ws, grid_start_row, 1, row - 1, 1 + num_slots)
