@@ -48,6 +48,7 @@ assignment are frozen upstream. See `docs/` cohort briefing for input shape.
 |---|---|---|---|
 | H15 | **Critical student overlap** | Two sections at the same time are **critical** if they are same-course, *or* if the overlap **blocks students**: **≥ 20 students** (`HARD_OVERLAP_THRESHOLD`) need both courses **and** no placed section of one course fits round a placed section of the other (`blocked_students > 0`). A cross-course overlap every student can route round through sibling sections is a **warning**. Critical conflicts block publish | `detect_board_conflicts` (decides severity once; `compute_affected_students` reports the same blocked count), `timetable_overlap.py` |
 | H16 | **Section capacity** | A section never exceeds `max_capacity`; `reserve_capacity` is held back so `regular_limit = max_capacity − reserve_capacity` | `SectionState` in `timetable_assignment_models.py` |
+| H-EA | **English access** (`TIMETABLE_ENGLISH_ACCESS_RULE`, default on) | ENG101 and ENG102 (every course whose meeting policy is the intensive English one; no code is named) are never blocked by a co-course's hours. The measure V (pair shortfalls of English and each co-course, plus English students with no free bundle) must be 0. It ranks below every hard rule and above the student score, but V is never bought with a hard student position ([:4] elementwise no worse), never rewards a board that places fewer sections, and never refuses a hard-rule repair (its rise is recorded). The English tolerance in position 3 is 0. Generate places English first, splits AM/PM, and ranks co-course options by V (a rank, never a filter); every search and repair is V-gated; a closing pass moves English bundles or binding co-course sections, week-neutral. A manual move is never refused; the board shows the Issues row and the publish warning | `timetable_english_access.py` (measure), `timetable_optimisation_policy.english_access_verdict`, `timetable_autoplace.py`, `timetable_english_access_repair.py`; docs/ENGLISH-ACCESS-DOR.md |
 
 > **Publish gate:** `critical = critical overlaps + len(instructor_clashes)`;
 > `warning = warning overlaps + len(room_clashes)`. Critical blocks publication.
@@ -134,6 +135,7 @@ strict quality-first.
 
 1. Hard feasibility (§1) — never traded.
 2. **Instructor daily cap wins against students** — a section may go unplaced rather than create a 4th same-day session.
+2a. **English access (H-EA)** — V = 0 before the student score, but only among boards that place no fewer sections and keep every hard student position no worse; a hard rule (instructor clash, cap, teaching time, day off) always wins.
 3. High-risk unresolved → student clashes → Tier-1 → Tier-2-over-tolerance.
 4. Student cost (gap ⟷ soft enrolment, bounded trade).
 5. Soft count → reserve → same-course spread → instructor idle.
@@ -213,6 +215,10 @@ Boards without teachers and runs with the policy off are unchanged. The constant
 | `TIMETABLE_ONE_TEACHER_TIME_LIMIT_SECONDS` | **10** | wall budget of one whole assignment solve |
 | `TIMETABLE_ONE_TEACHER_STAGE_DETERMINISTIC_TIME` | **1.0** | deterministic time of each of the assignment's lexicographic stages |
 | `TIMETABLE_INSTRUCTOR_DAY_OFF_POLICY` | **false** | the owner's day-off rulings R1–R5 (§3.1) instead of the strict per-instructor day/idle veto; needs `TIMETABLE_INSTRUCTOR_PRIORITY_ENABLED` |
+| `TIMETABLE_ENGLISH_ACCESS_RULE` | **true** | H-EA English access (off = byte-identical to before) |
+| `TIMETABLE_ENGLISH_BUNDLE_BALANCE` | **true** | Generate splits English sections across AM and PM (only with the rule on; D19, decided by the bench) |
+| `TIMETABLE_ENGLISH_ACCESS_REPAIR_MAX_EVALUATIONS` | **60** | closing English pass: full evaluations |
+| `TIMETABLE_ENGLISH_ACCESS_REPAIR_SECONDS` | **30** | closing English pass: wall budget |
 
 ---
 

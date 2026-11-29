@@ -17,6 +17,12 @@ actions, including when optional room text exists on a meeting. Their teaching
 times still participate in instructor clashes, working days, gaps, daily caps
 and student feasibility. This room exemption does not mark them as online.
 
+Under `TIMETABLE_ENGLISH_ACCESS_RULE` (default on) no co-course may hold the hours
+an English student needs: the measure V of docs/ENGLISH-ACCESS-DOR.md must be 0,
+identically for ENG101 and ENG102. A section off these two patterns makes its
+course *unmeasured* (the rule makes no claim about it). The English tolerance
+of the tiered objective is 0, so every unseated English student counts.
+
 ## Implementation
 
 - `timetable_course_policy.py` owns the immutable patterns. Both scheduling

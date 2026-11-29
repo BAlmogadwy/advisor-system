@@ -1195,6 +1195,8 @@ every ordinary rule.
 
 ---
 
+> **English access (2026-11-29):** each section is AM or PM per the policy; with `TIMETABLE_ENGLISH_BUNDLE_BALANCE` (default true) Generate splits a course's sections across AM and PM, otherwise it keeps them in one bundle. The bench's BALANCE arm is the evidence; the owner decides. See docs/ENGLISH-ACCESS-DOR.md.
+
 ### D20 — One half-day per curriculum term: the owner's method, and why it backfires
 
 > *"If term 9 is placed in the morning I will try my best to make term 5

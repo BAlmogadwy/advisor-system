@@ -480,3 +480,21 @@ An independent adversarial check of phase 1 (an oracle written from this text, r
 7. The evaluator's side band (C.12), E_time and the accessors, pulled forward so phase 2 can build on them; no relation reads them yet. Cost on fixture 666: 0.28 ms per evaluation.
 8. Parity: rule-on combos compare the seating, the states and the section end-states with the frozen reference.
 9. A second independent check of phase 1b confirmed 1-8 (its oracle: 0 mismatches on 8,000 boards; 0 negative ledger deltas in 28,155 placements; 0 label-swap changes on 12,000 boards) and found: off-pattern English sections read false positives (now `unmeasured`, A.7); the 'beyond pure capacity' wording was false (reworded, A.7); the English pair's tie-break was unpinned (tested); a pair row did not say whose sections it lists (`co_course`, A.5). Each fix has a test that a mutant turns red (11 of 11 killed).
+
+## Built: phases 2-3, and the lead decisions that override the text above
+
+Independent attacks of phase 2 found that V-first could reward dropping a blocking section (V sees placed sections only) and could buy English with T1 students when the instructor priority is off. The lead decisions below bind every writer; where the text above disagrees, they win.
+
+- D1 Placement completeness ranks above V: a board that places fewer sections never wins on V, and placing a missing section is never refused for V. The band carries placed_sections.
+- D2 V is never bought with a hard student position: a V gain counts only when lexicographic_score[:4] is elementwise no worse than the board in hand's, in both priority modes. G.30's "[:4] may rise" is withdrawn. Trading students for English is the owner's exchange-rate decision (P8).
+- D3 Hard rules beat V (A.8): an instructor-clash, overload or teaching-time fix is never refused for V; its rise is recorded (english_access_raised, raised_by_mandatory_repairs). The bulk safe-move fixer never skips an instructor_clash move for V; it holds V-raising student-clash moves in its preview ('held', reason english_access) and the split page says so in English and Arabic.
+- D4 Rule off is byte-identical (golden tests per stream).
+
+As built:
+- One verdict helper, timetable_optimisation_policy.english_access_verdict, at every relation (evaluation_is_better, stage_is_better, DayOffPolicy.core/step, secondary safety and persisted check, persist guards). rank_timetable_candidates ranks by V only among candidates that place no fewer sections and keep [:4] no worse than the original winner.
+- Clash _safe_choices takes the least V rise only when no V-neutral safe choice exists.
+- Greedy: English first, AM/PM balance, the guard rank; a bounded fallback re-places a board without the balance, then without English steering, when sections are left unplaced, and keeps the fewest unplaced, then the lowest V. A failed section leaves the projection; result['english_access'] carries placed-only V and B.
+- Closing pass (timetable_english_access_repair.py): Phase A tries single and paired AM/PM switches of English sections; Phase B moves binding co-course sections (pair co_course), with joint same-teacher or partner moves when the single move fails only on an instructor clash. Every kept move is week-neutral (no teacher day or idle regression, no 5th day, day-off breaches kept) and passes D1/D2; persisted re-check with rollback. It runs in Generate (after the teaching-time repair, again after reinstatement) and Optimise Current (under the week closure), and after the scheduler, full_rebuild and compact planner builds (enforce_english_access_after_build).
+- Runner backstop optimiser_english_access_regression: in current mode, a final V above the baseline at equal placed sections blocks the save, allowing what the mandatory repairs raised.
+- Deferred: the LS v2 / chain / CP-SAT steering of F.25-26 (the V gates and the closing pass cover acceptance); E_time as a veto everywhere; the capacity-aware H15; making the publish warning a blocker.
+- Report shape: pairs carry co_course; report['unmeasured'] lists off-pattern English; the band adds placed_sections; E_time (b) counts mixed_blockers.
