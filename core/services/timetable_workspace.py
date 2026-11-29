@@ -50,7 +50,7 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from django.db import transaction
@@ -87,7 +87,7 @@ from core.services.timetable_demand import (
     compute_course_students_index,
     load_scenario_course_demands,
 )
-from core.services.timetable_flags import is_one_teacher_active
+from core.services.timetable_flags import is_english_access_rule_enabled, is_one_teacher_active
 from core.services.timetable_meeting_shape import (
     STANDARD,
     MeetingShape,
@@ -4916,6 +4916,12 @@ def apply_bulk_safe_time_moves(
 
     With teaching-time rules the apply re-checks each move like the preview: a
     move its section's teacher may not teach is skipped ("instructor_unavailable").
+
+    With the English access rule (TIMETABLE_ENGLISH_ACCESS_RULE) the saved
+    board's English access measure V is read once, and a move that would raise
+    it, an English bundle switch included, is skipped ("english_access", with
+    its ``english_access_delta``); every other move is applied as before, and
+    each applied move is counted before the next one is priced.
     """
     from core.services.timetable_instructor_availability import (
         availability_scope,
@@ -4964,6 +4970,13 @@ def _apply_bulk_safe_time_moves(
             .select_related("board", "term_section")
         }
         external_ids = external_shared_section_ids(scenario.id)
+        # English access (H.37): V of the saved board, measured once; a move that
+        # raises it is skipped ("english_access"), an English switch included.
+        english = (
+            _BulkEnglishAccess.build(scenario.id)
+            if requested and is_english_access_rule_enabled()
+            else None
+        )
         applied: list[dict] = []
         skipped: list[dict] = list(preview.get("skipped") or [])
         for item in requested:
@@ -5021,6 +5034,16 @@ def _apply_bulk_safe_time_moves(
             if validation.get("critical_count", 0) or validation.get("warning_count", 0):
                 skipped.append({**item, "reason": "validation_no_longer_clean"})
                 continue
+            priced = None
+            if english is not None:
+                priced = english.price(
+                    placement, str(item["new_day"]), str(item["new_start"]), str(item["new_end"])
+                )
+                if priced[0] > 0:
+                    skipped.append(
+                        {**item, "reason": "english_access", "english_access_delta": priced[0]}
+                    )
+                    continue
 
             old_day, old_start, old_end = placement.day, placement.start_time, placement.end_time
             old_room = placement.room or ""
@@ -5035,6 +5058,8 @@ def _apply_bulk_safe_time_moves(
                 except SectionPolicyError as exc:
                     skipped.append({**item, "reason": str(exc)})
                     continue
+                if english is not None:
+                    english.commit(priced)
                 applied.append(
                     {
                         **item,
@@ -5051,6 +5076,8 @@ def _apply_bulk_safe_time_moves(
             placement.start_time = str(item["new_start"])
             placement.end_time = str(item["new_end"])
             placement.save(update_fields=["day", "start_time", "end_time", "updated_at"])
+            if english is not None:
+                english.commit(priced)
             applied.append(
                 {
                     **item,
@@ -5065,7 +5092,7 @@ def _apply_bulk_safe_time_moves(
                 }
             )
 
-    return {
+    answer = {
         "scenario_id": scenario.id,
         "board_id": board_id,
         "requested_count": len(requested),
@@ -5074,6 +5101,9 @@ def _apply_bulk_safe_time_moves(
         "applied": applied,
         "skipped": skipped[:80],
     }
+    if english is not None:
+        answer["english_access"] = english.report()
+    return answer
 
 
 def compute_affected_students(board_id: int, *, conflicts: dict | None = None) -> dict:
@@ -6065,6 +6095,203 @@ def detect_cross_board_conflicts(scenario_id: int) -> list[dict]:
     return conflicts
 
 
+# ── English access (docs/ENGLISH-ACCESS-DOR.md H.37) ─────────────
+#
+# The workspace never refuses an edit for English access and always shows it:
+# the publish check warns per pair of an English course and a co-course whose
+# shared students cannot all take both (never a blocker), and the bulk
+# safe-move fixer, the one workspace writer that picks moves on its own, skips
+# a move that raises the measure V. The manual move, switch and create views,
+# validate_placement and H15 are unchanged: a manual move into the English
+# hours is saved and shown. With TIMETABLE_ENGLISH_ACCESS_RULE off none of
+# this runs and no query is made.
+
+
+def _english_access_board(scenario_id: int):
+    """The scenario's saved sections and course demand, for the English access measure.
+
+    ``(sections, demand)``: one ``SectionState`` per placed section, built as
+    every engine builds it, except that an English section whose copies break
+    its weekly pattern is left out (``incomplete="collect"``; the publish
+    check blocks it already as ``invalid_section_pattern``); the demand is the
+    scenario's course requests, the rows the evaluator's student profiles are
+    built from, so V here is the quality check's V. ``None`` when no English
+    section is placed or nobody needs a course: V is 0 there.
+    """
+    from core.services.timetable_english_access import EnglishDemand, is_english_course
+    from core.services.timetable_optimizer_v2 import (
+        INCOMPLETE_COLLECT,
+        build_section_states_for_scenario,
+    )
+
+    sections = build_section_states_for_scenario(
+        scenario_id, incomplete=INCOMPLETE_COLLECT, collected=[]
+    )
+    if not any(is_english_course(section.course_code) for section in sections):
+        return None
+    demand = EnglishDemand.from_demand_rows(load_scenario_course_demands(scenario_id))
+    if not demand:
+        return None
+    return sections, demand
+
+
+def _english_access_code(course_key: str) -> str:
+    """The code a course is shown by: its key up to ``::``."""
+    return str(course_key or "").split("::", 1)[0].strip()
+
+
+def _english_access_section_label(section_id: str, course_keys: Iterable[str]) -> str:
+    """``"STAT103 S2"`` for the section id ``"STAT103::STATISTICS_S2"``."""
+    for key in course_keys:
+        prefix = f"{key}_"
+        if section_id.startswith(prefix):
+            return f"{_english_access_code(key)} {section_id[len(prefix) :]}"
+    return section_id
+
+
+def _english_access_readiness_items(scenario_id: int) -> list[tuple[str, dict]]:
+    """The publish check's ``english_access_blocked`` warnings: one per residual pair.
+
+    ``(English text, item)`` pairs, the largest shortfall first (the measure's
+    own order). A failure is logged and warns nothing: a warning must never be
+    what stops a scenario being checked or published.
+    """
+    from core.services.timetable_english_access import english_access_report
+
+    try:
+        board = _english_access_board(scenario_id)
+        pairs = english_access_report(*board)["pairs"] if board is not None else []
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception(
+            "Could not measure English access for scenario %s", scenario_id
+        )
+        return []
+    out = []
+    for pair in pairs:
+        english, course = pair["english"], pair["course"]
+        english_code, course_code = _english_access_code(english), _english_access_code(course)
+        shortfall = int(pair["shortfall"])
+        out.append(
+            (
+                f"English access: {english_code} × {course_code}: {shortfall} "
+                f"student{'' if shortfall == 1 else 's'} who need both cannot take both",
+                _readiness_item(
+                    "english_access_blocked",
+                    count=shortfall,
+                    english_code=english_code,
+                    english_key=english,
+                    course_code=course_code,
+                    course_key=course,
+                    shared=int(pair["shared"]),
+                    blocking_sections=[
+                        _english_access_section_label(sid, (course, english))
+                        for sid in pair.get("binding_sections") or []
+                    ],
+                ),
+            )
+        )
+    return out
+
+
+class _BulkEnglishAccess:
+    """V of the saved board, held through one bulk safe-move run.
+
+    Built once from the scenario's sections and demand (V measured once,
+    ``violations_before``); each candidate move is priced by
+    ``english_access_delta`` on that board with the moved section's meetings
+    replaced (a whole English bundle for an English switch), and an applied
+    move is committed so the next candidate is priced on the board as it now
+    stands (``violations``). A section the board does not hold (an English
+    section that breaks its pattern) is not priced: its delta is 0.
+    """
+
+    def __init__(self, sections: Iterable, demand) -> None:
+        from core.services.timetable_english_access import english_access_violations
+
+        self.sections = {section.section_id: section for section in sections}
+        self.demand = demand
+        self.violations_before = self.violations = english_access_violations(self.sections, demand)
+
+    @classmethod
+    def build(cls, scenario_id: int) -> _BulkEnglishAccess | None:
+        board = _english_access_board(scenario_id)
+        return cls(*board) if board is not None else None
+
+    def _moved(self, placement: SectionPlacement, day: str, start: str, end: str):
+        """The moved section's state after the move, or ``None`` when it is not priced."""
+        from core.services.timetable_assignment_models import SectionMeeting
+        from core.services.timetable_course_policy import meeting_signature
+
+        ts = placement.term_section
+        state = self.sections.get(f"{ts.course_key or ts.course_code}_{ts.section}")
+        if state is None:
+            return None
+        policy = section_policy(ts)
+        if policy:
+            # An English switch moves the whole bundle to the pattern that has
+            # this meeting, on every board (switch_policy_section_bundle).
+            target = meeting_signature({"day": day, "start_time": start, "end_time": end})
+            pattern = next(
+                (
+                    p
+                    for p in policy.patterns
+                    if any(meeting_signature(m) == target for m in p.meetings)
+                ),
+                None,
+            )
+            if pattern is None:
+                return None
+            meetings = [
+                SectionMeeting(day=_DAY_INDEX[m.day], start_min=m.start_min, end_min=m.end_min)
+                for m in pattern.meetings
+            ]
+        else:
+            day_index = _DAY_INDEX.get(str(placement.day or "").upper())
+            new_index = _DAY_INDEX.get(str(day or "").upper())
+            if day_index is None or new_index is None:
+                return None
+            old = SectionMeeting(
+                day=day_index,
+                start_min=_to_minutes(placement.start_time),
+                end_min=_to_minutes(placement.end_time),
+            )
+            meetings = list(state.meetings)
+            if old not in meetings:
+                return None
+            # Only this placement moves: the section's copies on other boards
+            # keep their meeting.
+            meetings.remove(old)
+            meetings.append(
+                SectionMeeting(
+                    day=new_index, start_min=_to_minutes(start), end_min=_to_minutes(end)
+                )
+            )
+        return replace(state, meetings=meetings)
+
+    def price(self, placement: SectionPlacement, day: str, start: str, end: str):
+        """``(delta, moved state)``: the change in V if the move is applied."""
+        from core.services.timetable_english_access import english_access_delta
+
+        moved = self._moved(placement, day, start, end)
+        if moved is None:
+            return 0, None
+        board = {**self.sections, moved.section_id: moved}
+        before = {moved.section_id: self.sections[moved.section_id].meetings}
+        return english_access_delta(board, self.demand, before), moved
+
+    def commit(self, priced) -> None:
+        """Count an applied move (``price``'s answer) on the held board."""
+        delta, moved = priced
+        if moved is not None:
+            self.sections[moved.section_id] = moved
+            self.violations += delta
+
+    def report(self) -> dict:
+        return {"violations_before": self.violations_before, "violations_after": self.violations}
+
+
 # ── Publish Readiness ───────────────────────────────────────────
 
 
@@ -6113,6 +6340,11 @@ def check_publish_readiness(
           affected student can route round through sibling sections.
         - Cross-board overlaps that share at least ``HARD_OVERLAP_THRESHOLD``
           students.
+        - An English course and a co-course whose shared students cannot all
+          take both (the English access rule, docs/ENGLISH-ACCESS-DOR.md;
+          only with TIMETABLE_ENGLISH_ACCESS_RULE). Never a blocker, and no
+          write is refused for it: a manual move into the English hours is
+          saved, and said here.
         - A meeting of a course that is not online for its board sits in an
           online-only window (the owner's rule: only online courses meet
           there; nothing in the estate is open in the evening). Never a
@@ -6183,6 +6415,17 @@ def check_publish_readiness(
         ``cross_board_conflicts``
             no board / cross-board pairs at or over the threshold /
             ``threshold``: ``HARD_OVERLAP_THRESHOLD`` (shared students).
+        ``english_access_blocked``
+            no board / the pair's shortfall (students who need both and cannot
+            take both) / ``english_code``, ``english_key``, ``course_code``,
+            ``course_key``, ``shared`` (every student who needs both) and
+            ``blocking_sections`` (``"STAT103 S2"`` labels of the sections that
+            hold the English hours, ``binding_sections`` of the measure). One
+            item per pair of ``timetable_english_access.english_access_report``
+            with a shortfall, largest first, read off the saved board (an
+            English section that breaks its pattern is left out: it blocks as
+            ``invalid_section_pattern``). Right after ``cross_board_conflicts``.
+            Only with TIMETABLE_ENGLISH_ACCESS_RULE on.
         ``meeting_pattern_no_window``
             no board / none / ``course_code``, ``course_key``,
             ``meeting_pattern`` (the shape, e.g. ``"2x100"``),
@@ -6372,6 +6615,12 @@ def check_publish_readiness(
                 threshold=HARD_OVERLAP_THRESHOLD,
             ),
         )
+
+    # English access (docs/ENGLISH-ACCESS-DOR.md H.37): a warning per pair whose
+    # shared students cannot all take both, never a blocker; no write refuses it.
+    if is_english_access_rule_enabled():
+        for text, item in _english_access_readiness_items(scenario_id):
+            warn(text, item)
 
     if budget_rows is None:
         budget_rows = compute_scenario_budget(scenario_id)

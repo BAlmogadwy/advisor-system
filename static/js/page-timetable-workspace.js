@@ -2124,6 +2124,18 @@ const READINESS_ITEM_TEXT = {
   cross_board_conflicts: p => IS_AR
     ? `${p.count} تداخلات بين اللوحات يشترك فيها ${p.threshold} طالباً أو أكثر.`
     : `${plural(p.count, 'cross-board overlap', 'cross-board overlaps')} shared by ${p.threshold} or more students.`,
+  // An English course and a co-course whose shared students cannot all take
+  // both (the English access rule, docs/ENGLISH-ACCESS-DOR.md): a warning,
+  // never a blocker. A manual move into the English hours is saved, and said
+  // here. Each code is isolated, so Arabic never reverses the pair.
+  english_access_blocked: p => {
+    const pair = `${isolatedText(p.english_code || '')} × ${isolatedText(p.course_code || '')}`;
+    const n = Number(p.count) || 0;
+    const held = (p.blocking_sections || []).map(isolatedText).join(IS_AR ? '، ' : ', ');
+    return IS_AR
+      ? `إتاحة الإنجليزية: ${pair}: ${pluralAr(n, { one: 'طالب واحد يحتاج المقررين ولا يستطيع أخذهما معاً', two: 'طالبان يحتاجان المقررين ولا يستطيعان أخذهما معاً', few: '{n} طلاب يحتاجون المقررين ولا يستطيعون أخذهما معاً', many: '{n} طالباً يحتاجون المقررين ولا يستطيعون أخذهما معاً', other: '{n} طالب يحتاجون المقررين ولا يستطيعون أخذهما معاً' })}${held ? ` (في ساعات الإنجليزية: ${held})` : ''}.`
+      : `English access: ${pair}: ${n} ${n === 1 ? 'student who needs both cannot' : 'students who need both cannot'} take both${held ? ` (in the English hours: ${held})` : ''}.`;
+  },
   // A class that needs a room, in a window kept for online courses (stage 3,
   // B4): a warning, never a blocker. The pair, the window and the times are
   // each isolated, so Arabic never reverses them.
@@ -6787,6 +6799,9 @@ const ISSUE_KINDS = {
   // A course some students cannot register for (the quality check's seating);
   // each row says why in its own words (`label`).
   registration:    { tone: 'registration', en: 'Can’t register',             ar: 'لا يستطيعون التسجيل' },
+  // An English course and a co-course whose shared students cannot all take
+  // both (the quality check's English access rule), listed with them.
+  englishAccess:   { tone: 'registration', en: 'English access',             ar: 'إتاحة الإنجليزية' },
   time:            { tone: 'critical', en: 'Time clash',                         ar: 'تعارض زمني' },
   instructor:      { tone: 'critical', en: 'Instructor clash',                   ar: 'تعارض مدرّس' },
   room:            { tone: 'critical', en: 'Room double-booked',                 ar: 'القاعة محجوزة مرتين' },
@@ -6878,6 +6893,37 @@ function registrationRows(fresh) {
     }];
   });
 }
+/* English access (docs/ENGLISH-ACCESS-DOR.md H.37): one row per pair of an
+   English course and a co-course whose shared students cannot all take both,
+   from the quality check (`english_access.pairs`), on a board that draws
+   either course. Subject: the pair and how many cannot take both. Detail: the
+   sections that hold the English hours (`binding_sections`). The ids are the
+   English course's meetings and those sections' on this board, so a click
+   shows both. Read once this board's placements are loaded. */
+function englishAccessRows(fresh) {
+  const pairs = TW.quality?.english_access?.pairs;
+  if (!Array.isArray(pairs) || !TW.boardId || TW.loadedBoardId !== TW.boardId) return [];
+  const keyOf = p => p.course_key || p.course_code;
+  const codeOf = key => String(key || '').split('::')[0].trim();
+  return pairs.filter(pair => Number(pair.shortfall) > 0).flatMap(pair => {
+    const courses = [pair.english, pair.course];
+    const binding = new Set(pair.binding_sections || []);
+    const drawn = (TW.placements || []).filter(p => courses.includes(keyOf(p)));
+    if (!drawn.length) return [];
+    const ids = drawn.filter(p => keyOf(p) === pair.english || binding.has(`${keyOf(p)}_${p.section}`)).map(p => String(p.id));
+    const label = sid => {
+      const key = courses.find(k => sid.startsWith(`${k}_`));
+      return key ? `${codeOf(key)} ${sid.slice(key.length + 1)}` : sid;
+    };
+    const held = [...binding].map(label).join(IS_AR ? '، ' : ', ');
+    return [{
+      ids: [...new Set(ids)],
+      subject: `${codeOf(pair.english)} × ${codeOf(pair.course)} · ${studentsCount(Number(pair.shortfall))}`,
+      detail: held ? (IS_AR ? `في ساعات الإنجليزية: ${held}` : `In the English hours: ${held}`) : '',
+      extra: { pending: !fresh },
+    }];
+  });
+}
 const seatsNeeded = n => (IS_AR
   ? pluralAr(n, { one: 'يحتاج مقعداً واحداً', two: 'يحتاج مقعدين', few: 'يحتاج {n} مقاعد', many: 'يحتاج {n} مقعداً', other: 'يحتاج {n} مقعد' })
   : `needs ${n} ${n === 1 ? 'seat' : 'seats'}`);
@@ -6961,6 +7007,8 @@ function computeBoardIssues() {
   // Who cannot register, from the quality check's seating: one row per course
   // drawn on this board, or blocked by a section drawn on it.
   registrationRows(qualityFresh).forEach(row => add('registration', row.ids, row.subject, row.detail, row.extra));
+  // English access, from the same check: one row per pair a course drawn here is in.
+  englishAccessRows(qualityFresh).forEach(row => add('englishAccess', row.ids, row.subject, row.detail, row.extra));
 
   // The board itself: rooms, blocked times, the grid's columns.
   const blocked = new Set((TW.scenario?.blocked_slots || []).map(b => `${b.day}|${b.start}`));
