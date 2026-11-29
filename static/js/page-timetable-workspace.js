@@ -6897,24 +6897,29 @@ function registrationRows(fresh) {
    English course and a co-course whose shared students cannot all take both,
    from the quality check (`english_access.pairs`), on a board that draws
    either course. Subject: the pair and how many cannot take both. Detail: the
-   sections that hold the English hours (`binding_sections`). The ids are the
-   English course's meetings and those sections' on this board, so a click
-   shows both. Read once this board's placements are loaded. */
+   sections that hold the English hours (`binding_sections`), named by the
+   course they belong to (`co_course`, which for the English pair can be the
+   row's `english`); with none, no detail. The ids are the English course's
+   meetings and those sections' on this board, so a click shows both. A pair
+   that names an unmeasured English course (`unmeasured`: a section off its
+   patterns, about which the measure makes no claim) is not listed. Read once
+   this board's placements are loaded. */
 function englishAccessRows(fresh) {
-  const pairs = TW.quality?.english_access?.pairs;
+  const band = TW.quality?.english_access;
+  const pairs = band?.pairs;
   if (!Array.isArray(pairs) || !TW.boardId || TW.loadedBoardId !== TW.boardId) return [];
+  const unmeasured = new Set(Object.keys(band.unmeasured || {}));
   const keyOf = p => p.course_key || p.course_code;
   const codeOf = key => String(key || '').split('::')[0].trim();
-  return pairs.filter(pair => Number(pair.shortfall) > 0).flatMap(pair => {
+  const measured = pair => !unmeasured.has(pair.english) && !unmeasured.has(pair.course);
+  return pairs.filter(pair => Number(pair.shortfall) > 0 && measured(pair)).flatMap(pair => {
     const courses = [pair.english, pair.course];
+    const coCourse = pair.co_course || pair.course;
     const binding = new Set(pair.binding_sections || []);
     const drawn = (TW.placements || []).filter(p => courses.includes(keyOf(p)));
     if (!drawn.length) return [];
     const ids = drawn.filter(p => keyOf(p) === pair.english || binding.has(`${keyOf(p)}_${p.section}`)).map(p => String(p.id));
-    const label = sid => {
-      const key = courses.find(k => sid.startsWith(`${k}_`));
-      return key ? `${codeOf(key)} ${sid.slice(key.length + 1)}` : sid;
-    };
+    const label = sid => (sid.startsWith(`${coCourse}_`) ? `${codeOf(coCourse)} ${sid.slice(coCourse.length + 1)}` : sid);
     const held = [...binding].map(label).join(IS_AR ? '، ' : ', ');
     return [{
       ids: [...new Set(ids)],

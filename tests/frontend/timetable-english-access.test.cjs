@@ -25,7 +25,7 @@ const eng = code => `${code}::ENGLISH_LANGUAGE_SKILLS`;
 
 // The page as timetable-workspace.test.cjs loads it: the template without its
 // scripts, the shared modules, then the page's own script.
-async function harness(t, { placements, q = quality, readiness = null, arabic = false, dialogs = [] }) {
+async function harness(t, { placements, q = quality, readiness = null, arabic = false, dialogs = [], hang = () => false }) {
   const html = template.replace(/<script[\s\S]*?<\/script>/g, '').replace(/{%[\s\S]*?%}/g, '').replace(/{{[\s\S]*?}}/g, '');
   const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/timetable-workspace/' });
   t.after(() => dom.window.close());
@@ -40,6 +40,7 @@ async function harness(t, { placements, q = quality, readiness = null, arabic = 
   w.notify = Object.fromEntries(['error', 'warning', 'success'].map(type => [type, () => {}]));
   w.dlg = { confirm: async options => { dialogs.push(options); return false; } };
   w.fetch = async url => {
+    if (hang(url)) await new Promise(() => {});  // a request still in flight
     let answer;
     if (url.startsWith('/ops/tw/scenarios/?')) answer = { scenarios: [scenario] };
     else if (url === '/ops/tw/scenarios/1/') answer = { scenario, active_job: null };
@@ -72,7 +73,7 @@ const stat = (id, section, start, end) => placed(id, { course_code: 'STAT103', c
 const english = (id, code) => placed(id, { course_code: code, course_key: eng(code), day: 'SUN', start_time: '13:00', end_time: '16:00', room: '', needs_room: false });
 const other = id => placed(id, { course_code: 'AI10', course_key: 'AI10::NETS', day: 'TUE', start_time: '09:00', end_time: '10:15' });
 // The incident's band: both English sections PM, STAT103 S2 in the English hours.
-const pairOf = code => ({ english: eng(code), course: STAT, shared: 77, need: 77, flow: 50, shortfall: 27,
+const pairOf = code => ({ english: eng(code), course: STAT, co_course: STAT, shared: 77, need: 77, flow: 50, shortfall: 27,
   classes: { N: 50, A: 50, P: 0, X: 0 }, students: { AM: 0, PM: 77, both: 0, blocked: 0 }, binding_sections: [`${STAT}_S2`] });
 const bandOf = (pairs, code = 'ENG102') => ({ violations: pairs.reduce((n, p) => n + p.shortfall, 0), blocked_students: 0, time_unseated: 0,
   by_course: { [eng(code)]: { demand: 77 } }, pairs, capacity_short: { [eng(code)]: 0 } });
@@ -166,7 +167,9 @@ test('Arabic: the row is worded, counted by the plural; a check older than the d
 
 test('the English pair is listed once, and a board drawing neither course or a band with no pair lists none', async t => {
   // The two English courses: one pair, under the smaller key, its binding sections named by their own course.
-  const both = { english: eng('ENG101'), course: eng('ENG102'), shared: 10, need: 10, flow: 0, shortfall: 10, orientation: eng('ENG102'),
+  // Its numbers here are the reverse orientation's (ENG102's bundles), so
+  // co_course, whose sections binding_sections lists, is the row's english.
+  const both = { english: eng('ENG101'), course: eng('ENG102'), co_course: eng('ENG101'), shared: 10, need: 10, flow: 0, shortfall: 10, orientation: eng('ENG102'),
     classes: { N: 0, A: 0, P: 0, X: 0 }, students: { AM: 0, PM: 0, both: 0, blocked: 10 }, binding_sections: [`${eng('ENG101')}_S1`] };
   const h = await harness(t, { placements: [english(30, 'ENG101'), english(31, 'ENG102')], q: { ...quality, english_access: bandOf([both]) } });
   assert.deepEqual(englishRows(h).map(rowText), [['English access', 'ENG101 × ENG102 · 10 students', 'In the English hours: ENG101 S1']]);
@@ -181,4 +184,46 @@ test('the English pair is listed once, and a board drawing neither course or a b
     assert.equal(await model({ ...quality, english_access: bandOf([], code) }), without, 'no pair: nothing');
     assert.equal(await model({ ...quality, english_access: null }), without);
   }
+});
+
+test('a pair with no binding section has no detail; an Arabic row names two sections with the Arabic comma', async t => {
+  for (const code of CODES) {
+    const bare = { ...pairOf(code), binding_sections: [] };
+    const en = await harness(t, { placements: board2(code), q: { ...quality, english_access: bandOf([bare], code) } });
+    assert.deepEqual(englishRows(en).map(rowText), [['English access', `${code} × STAT103 · 27 students`]]);
+    const ar = await harness(t, { placements: board2(code), q: { ...quality, english_access: bandOf([bare], code) }, arabic: true });
+    assert.deepEqual(englishRows(ar).map(rowText), [['إتاحة الإنجليزية', `${code} × STAT103 · 27 طالباً`]]);
+    const two = { ...pairOf(code), binding_sections: [`${STAT}_S2`, `${STAT}_S3`] };
+    const pair = await harness(t, { placements: board2(code), q: { ...quality, english_access: bandOf([two], code) }, arabic: true });
+    assert.deepEqual(englishRows(pair).map(rowText), [['إتاحة الإنجليزية', `${code} × STAT103 · 27 طالباً`, 'في ساعات الإنجليزية: STAT103 S2، STAT103 S3']]);
+    const enTwo = await harness(t, { placements: board2(code), q: { ...quality, english_access: bandOf([two], code) } });
+    assert.deepEqual(englishRows(enTwo).map(rowText)[0][2], 'In the English hours: STAT103 S2, STAT103 S3');
+  }
+});
+
+test('a board switch before its placements load lists no row from the board left behind', async t => {
+  for (const code of CODES) {
+    const h = await harness(t, { placements: board2(code), q: { ...quality, english_access: bandOf([pairOf(code)], code) }, hang: url => url === '/ops/tw/boards/3/' });
+    assert.equal(englishRows(h).length, 1);
+    h.w.selectBoard(3);  // its placements never arrive
+    await settle();
+    assert.deepEqual([h.w.TW.boardId, h.w.TW.loadedBoardId], [3, 2]);
+    assert.equal(h.w.englishAccessRows(true).length, 0);
+    assert.deepEqual(englishRows(h), []);
+    assert.deepEqual(h.errors, []);
+  }
+});
+
+test('a pair that names an unmeasured English course is not listed; the measured pair beside it is', async t => {
+  const e1 = eng('ENG101'), e2 = eng('ENG102');
+  // ENG102 has a seated section off its patterns: the measure makes no claim
+  // about it, so ENG101 × ENG102 (ENG102 counted forward only) shows nothing.
+  const forward = { english: e1, course: e2, co_course: e2, shared: 30, need: 30, flow: 0, shortfall: 30,
+    classes: { N: 0, A: 50, P: 0, X: 0 }, students: { AM: 0, PM: 0, both: 0, blocked: 30 }, binding_sections: [`${e2}_S1`] };
+  const band = { ...bandOf([forward, pairOf('ENG101')], 'ENG101'), unmeasured: { [e2]: { reason: 'off_pattern', sections: [`${e2}_S1`], seats: 50 } } };
+  const placements = [...board2('ENG101'), english(31, 'ENG102')];
+  const h = await harness(t, { placements, q: { ...quality, english_access: band } });
+  assert.deepEqual(englishRows(h).map(rowText), [['English access', 'ENG101 × STAT103 · 27 students', 'In the English hours: STAT103 S2']]);
+  const measured = await harness(t, { placements, q: { ...quality, english_access: { ...band, unmeasured: {} } } });
+  assert.equal(englishRows(measured).length, 2);
 });
