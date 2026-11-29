@@ -97,9 +97,11 @@ def test_band_is_present_only_with_the_rule_and_an_english_section(code: str) ->
         "by_course",
         "pairs",
         "capacity_short",
+        "unmeasured",
+        "placed_sections",
     }
     report = ea.english_access_report(sections, profiles)
-    assert band == {**report, "time_unseated": band["time_unseated"]}
+    assert band == {**report, "time_unseated": band["time_unseated"], "placed_sections": 4}
     assert (band["violations"], band["blocked_students"]) == (27, 0)
     assert band["time_unseated"] == ea.english_time_unseated(
         on.assignment_states, {s.section_id: s for s in sections}
@@ -131,14 +133,15 @@ def test_time_unseated_counts_english_time_losses(code: str) -> None:
     """Pins E_time (design A.6) on hand-built seatings.
 
     Counted: an English request unresolved all_clash or mixed_blockers; a
-    co-course unresolved all_clash for a student seated in English when a section
-    of it overlaps that English section on the 5-minute grid. Not counted:
-    capacity reasons, a co-course clear of the student's English section (on the
-    grid: 08:00-09:02 is clear of AM), a co-course lost with no English seat, and
-    a co-course lost to mixed blockers.
+    co-course unresolved all_clash or mixed_blockers for a student seated in
+    English when a section of it overlaps that English section on the 5-minute
+    grid. Not counted: capacity reasons, a co-course clear of the student's
+    English section (on the grid: 08:00-09:02 is clear of AM), and a co-course
+    lost with no English seat.
 
-    Mutations: drop mixed_blockers; count capacity reasons; drop the overlap test;
-    compare exact minutes; drop the seated-in-English condition.
+    Mutations: drop mixed_blockers (English or co-course); count capacity
+    reasons; drop the overlap test; compare exact minutes; drop the
+    seated-in-English condition.
     """
     eng = _key(code)
     sections = {
@@ -187,11 +190,12 @@ def test_time_unseated_counts_english_time_losses(code: str) -> None:
         "s5": state("s5", "E_AM", H_EDGE="all_clash"),  # 08:00-09:02 clear of AM on the grid
         "s6": state("s6", "E_AM", J_EDGE="all_clash"),  # 08:00-09:05 is not: counted
         "s7": state("s7", None, C_OVER="all_clash"),  # no English seat
-        "s8": state("s8", "E_PM", C_OVER="mixed_blockers"),  # co-courses: all_clash only
+        "s8": state("s8", "E_PM", C_OVER="mixed_blockers"),  # counted: S1 full, S2 in English
+        "s9": state("s9", "E_PM", D_CLEAR="mixed_blockers"),  # D never meets PM English
     }
     assert ea.english_time_unseated(english_lost, sections) == 2
-    assert ea.english_time_unseated(co_lost, sections) == 2
-    assert ea.english_time_unseated({**english_lost, **co_lost}, list(sections.values())) == 4
+    assert ea.english_time_unseated(co_lost, sections) == 3
+    assert ea.english_time_unseated({**english_lost, **co_lost}, list(sections.values())) == 5
     assert ea.english_time_unseated({}, sections) == 0
 
 
