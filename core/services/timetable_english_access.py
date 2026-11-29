@@ -885,8 +885,9 @@ def english_time_unseated(
     Counts (a) every (student, English course) pair left unresolved with reason
     ``all_clash`` or ``mixed_blockers``, and (b) every (student, C) pair where the
     student sits in an English section ``e``, C is unresolved with reason
-    ``all_clash`` and some section of C overlaps ``e`` on the seating's 5-minute
-    grid. Capacity losses (``full``, ``reserve_only``, ``no_sections``) never
+    ``all_clash`` or ``mixed_blockers`` (some sections clash, the others are full:
+    the incident's STAT103, S1 full and S2 in the English hours) and some section
+    of C overlaps ``e`` on the seating's 5-minute grid. Capacity losses (``full``, ``reserve_only``, ``no_sections``) never
     count. ``states`` are ``StudentAssignmentState``-like (``assigned_sections``
     course -> section id, ``unresolved_courses`` course -> ``UnresolvedReason``).
     """
@@ -908,7 +909,7 @@ def english_time_unseated(
                 if reason in _TIME_REASONS:
                     total += 1
                 continue
-            if reason != "all_clash":
+            if reason not in _TIME_REASONS:
                 continue
             if seated is None:
                 seated = [
@@ -1011,6 +1012,44 @@ def english_access_delta(
 # ── The greedy's incremental ledger ──────────────────────────────────────
 
 
+def _projected_facts(
+    placed: Iterable[tuple[str, int, int]], unplaced: Mapping[str, Iterable[int]]
+) -> dict[str, _Facts]:
+    seats: dict[str, list[int]] = {}
+    for course, cls, n in placed:
+        seats.setdefault(course, [0, 0, 0, 0])[cls] += n
+    projected = {course: sum(blocks) for course, blocks in unplaced.items()}
+    facts: dict[str, _Facts] = {}
+    for course in set(seats) | set(projected):
+        course_facts = _facts(seats.get(course, [0, 0, 0, 0]), projected.get(course, 0))
+        if course_facts is not None:
+            facts[course] = course_facts
+    return facts
+
+
+def projected_english_access_counts(
+    placed: Iterable[tuple[str, int, int]],
+    unplaced: Mapping[str, Iterable[int]],
+    demand: Any,
+    unmeasured: Iterable[str] = (),
+) -> tuple[int, int]:
+    """``(V, B)`` of a part-built board under the ledger's projection, from scratch.
+
+    The same projection as :func:`projected_english_access_violations`; ``B`` counts
+    the (student, English course) pairs with no free bundle. With ``unplaced``
+    empty it is the measure of the placed sections alone.
+    """
+    demand = as_english_demand(demand)
+    unmeasured = frozenset(unmeasured)
+    facts = _projected_facts(placed, unplaced)
+    lookup = facts.get
+    violations = blocked = 0
+    for english in _english_courses(facts, unmeasured):
+        violations += _english_term(english, lookup, demand, unmeasured)
+        blocked += _count(english, facts[english], lookup, demand).free_students[0]
+    return violations, blocked
+
+
 def projected_english_access_violations(
     placed: Iterable[tuple[str, int, int]],
     unplaced: Mapping[str, Iterable[int]],
@@ -1028,15 +1067,7 @@ def projected_english_access_violations(
     """
     unmeasured = frozenset(unmeasured)
     demand = as_english_demand(demand)
-    seats: dict[str, list[int]] = {}
-    for course, cls, n in placed:
-        seats.setdefault(course, [0, 0, 0, 0])[cls] += n
-    projected = {course: sum(blocks) for course, blocks in unplaced.items()}
-    facts: dict[str, _Facts] = {}
-    for course in set(seats) | set(projected):
-        course_facts = _facts(seats.get(course, [0, 0, 0, 0]), projected.get(course, 0))
-        if course_facts is not None:
-            facts[course] = course_facts
+    facts = _projected_facts(placed, unplaced)
     lookup = facts.get
     return sum(
         _english_term(e, lookup, demand, unmeasured) for e in _english_courses(facts, unmeasured)
@@ -1261,6 +1292,7 @@ __all__ = [
     "pair_need",
     "pair_shortfall",
     "placed_section_count",
+    "projected_english_access_counts",
     "projected_english_access_violations",
     "t_term",
 ]

@@ -942,7 +942,13 @@ def test_ledger_projection_matches_a_materialised_board(code: str) -> None:
             placed[sec.section_id] = sec
             rest[sec.course_code].remove(sec.max_capacity)
             projected = {c: b for c, b in rest.items() if b}
-            assert ledger.violations == _student_level_v(placed, demand, projected)[0]
+            want = _student_level_v(placed, demand, projected)
+            assert ledger.violations == want[0]
+            rows = [
+                (s.course_code, ea.occ_class(s.meetings), s.max_capacity) for s in placed.values()
+            ]
+            # The public (V, B) under the same projection (the greedy's report).
+            assert ea.projected_english_access_counts(rows, projected, demand) == want
             checks += 1
     assert checks > 60
 
@@ -1229,6 +1235,8 @@ def test_off_pattern_partner_counts_forward_only(code: str) -> None:
     (pair,) = report["pairs"]
     assert (pair["english"], pair["course"], pair["co_course"]) == (x, y, y)
     assert pair["shortfall"] == 10 and "orientations" not in pair
+    rows = [(s.course_code, ea.occ_class(s.meetings), s.max_capacity) for s in board.values()]
+    assert ea.projected_english_access_counts(rows, {}, demand, unmeasured={y}) == (20, 10)
 
 
 @english
