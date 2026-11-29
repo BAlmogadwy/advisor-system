@@ -42,6 +42,8 @@ from core.models import (
     ScenarioStudentCourseRequest,
     SectionInstructor,
     SectionPlacement,
+    TermSection,
+    TermSectionMeeting,
 )
 from core.services.course_identity import planner_course_key
 from core.services.instructor_availability import KIND_AVAILABLE_ONLY
@@ -387,6 +389,27 @@ def test_without_the_balance_both_sections_share_the_morning_bundle(av_on, code,
     assert [_bundle(_meetings(sc, key, label)) for label in ("S1", "S2")] == ["AM", "AM"]
 
 
+@pytest.mark.parametrize("code", ENGLISH_CODES)
+@pytest.mark.parametrize("locked", [False, True], ids=["pre-placed", "locked"])
+@pytest.mark.parametrize("strategy", ["compact", "morning"])
+def test_an_english_section_already_in_am_sends_the_next_one_to_pm(
+    av_on, code, locked, strategy
+) -> None:
+    """English S1 is already on the board in AM (pre-placed, or locked with the
+    locks enforced): the balance counts its seats, so S2 takes PM. Mutation: seed
+    the balance without the English seats already on the boards and S2 joins S1
+    in AM (the AM/PM tie goes to the morning)."""
+    av_on.TIMETABLE_ENFORCE_LOCKS = locked
+    sc, board, key = _english_only(code)
+    ots.place(board, ots.section(sc, key, "S1"), AM, room="", locked=locked)
+
+    result = _place(sc, strategy)
+
+    assert _bundle(_meetings(sc, key, "S1")) == "AM"
+    assert _bundle(_meetings(sc, key, "S2")) == "PM"
+    assert [p["section"] for p in _board_result(result)["placements"]] == ["S2"]
+
+
 # ── E.24: the guard, on the incident ─────────────────────────────────────
 
 
@@ -418,6 +441,9 @@ def test_the_incident_keeps_stat103_out_of_the_english_window(av_on, code, strat
         "blocked_students": 0,
         "violations_at_start": 0,
         "projected_sections": 0,
+        "placed_violations": 0,
+        "placed_blocked_students": 0,
+        "unplaced_sections": 0,
     }
     clashes = scenario_instructor_clash_report(sc.id)
     assert clashes["checked"] is True
@@ -438,6 +464,51 @@ def test_without_the_rule_the_incident_comes_back(av_on, code, strategy) -> None
     assert {start for _d, start, _e in _meetings(sc, stat, "S1")} == {"16:00"}
     assert _measured(sc)["violations"] == 27
     assert "english_access" not in _board_result(result)
+
+
+def _english_after_a_pm_co_course(code: str):
+    """STAT103 2 x 50 seats on Term 1 (placed first), its one teacher may teach
+    only 13:00-16:00, so both its sections sit in PM; ``code`` 2 x 50 seats on
+    Term 2 (no teacher rule) for 100 students, 77 of whom need STAT103."""
+    sc, board = ots.scenario(f"english after {code}")
+    DeliveryBoard.objects.filter(pk=board.pk).update(display_order=2)
+    DeliveryBoard.objects.create(
+        scenario=sc, label="Term 1", nominal_term=1, program="AI", display_order=1
+    )
+    english = _course(sc, code, "ENGLISH", planned=2, seats=50, demand=100, credit=4, term=2)
+    stat = _course(sc, "STAT103", "STATISTICS", planned=2, seats=50, demand=100, credit=3, term=1)
+    teacher = ots.instructor("Dr Stat")
+    ots.link("AI", "STAT103", teacher)
+    rule(teacher, KIND_AVAILABLE_ONLY, start="13:00", end="16:00")
+    rows, sid = [], 7_100_000
+    for index in range(100):
+        sid += 1
+        rows.append(_request(sc, sid, english))
+        if index < 77:
+            rows.append(_request(sc, sid, stat))
+    for _ in range(23):
+        sid += 1
+        rows.append(_request(sc, sid, stat))
+    ScenarioStudentCourseRequest.objects.bulk_create(rows)
+    return sc, english, stat
+
+
+@pytest.mark.parametrize("code", ENGLISH_CODES)
+@pytest.mark.parametrize("strategy", ["compact", "morning", "balanced"])
+def test_english_placed_after_a_pm_co_course_takes_the_morning(av_on, code, strategy) -> None:
+    """The guard prices an English section's own options against the co-courses
+    already placed: with STAT103 in PM on an earlier board, both English sections
+    take AM (V = 0), the balance notwithstanding. Mutation: no English rank for a
+    meeting-policy course, and the balance sends S2 to PM (V > 0)."""
+    sc, english, stat = _english_after_a_pm_co_course(code)
+
+    result = _place(sc, strategy)
+
+    for label in ("S1", "S2"):
+        assert _inside_english_pm(_meetings(sc, stat, label)), _meetings(sc, stat, label)
+    assert [_bundle(_meetings(sc, english, label)) for label in ("S1", "S2")] == ["AM", "AM"]
+    assert _measured(sc)["violations"] == 0
+    assert _board_result(result)["english_access"]["violations"] == 0
 
 
 def _block_the_mornings(sc) -> None:
@@ -473,6 +544,9 @@ def test_an_earlier_board_s_english_is_seen_by_the_next_board(av_on, code) -> No
         "blocked_students": 0,
         "violations_at_start": 0,
         "projected_sections": 2,
+        "placed_violations": 0,
+        "placed_blocked_students": 0,
+        "unplaced_sections": 0,
     }
     assert _board_result(result, "Term 2")["english_access"]["violations"] == 0
 
@@ -526,6 +600,9 @@ def test_the_guard_never_leaves_a_section_unplaced(av_on, code) -> None:
         "blocked_students": 0,
         "violations_at_start": 0,
         "projected_sections": 0,
+        "placed_violations": 27,
+        "placed_blocked_students": 0,
+        "unplaced_sections": 0,
     }
 
 
@@ -634,6 +711,33 @@ def test_a_day_run_option_never_beats_an_english_costly_one(av_on, monkeypatch, 
 
 
 @pytest.mark.parametrize("code", ENGLISH_CODES)
+def test_a_v_costly_option_never_wins_on_the_same_day_preference(av_on, monkeypatch, code) -> None:
+    """STAT103 S1 sits at MON/WED 16:00 (clear of English PM); 51 shared students,
+    so S2 inside the window costs V = 1 (one shared student finds no seat). S2 may
+    sit at MON/WED 13:00 (S1's days, V + 1) or at TUE/THU 09:00 (other days: the
+    different-day term adds 1000 a day of S1, V + 0). The rank sits in score[0], so
+    the V-free option wins (design E.24: the guard outranks the different-day
+    1000 and adjacency 5000 terms). Mutation: the rank in score[1], beside the
+    different-day term, and MON/WED 13:00 wins (2000 > 1000)."""
+    sc, board, _english, stat, _eb = _incident(code, shared=51)
+    ots.place(
+        board, ots.section(sc, stat, "S1"), [("MON", "16:00", "17:15"), ("WED", "16:00", "17:15")]
+    )
+    _keep_only(
+        monkeypatch,
+        "STAT103",
+        lambda o: _cells(o) == [("MON", "13:00", "14:15"), ("WED", "13:00", "14:15")],
+        lambda o: _cells(o) == [("TUE", "09:00", "10:15"), ("THU", "09:00", "10:15")],
+    )
+
+    result = _place(sc)
+
+    assert _meetings(sc, stat, "S2") == [("THU", "09:00", "10:15"), ("TUE", "09:00", "10:15")]
+    assert _measured(sc)["violations"] == 0
+    assert _board_result(result)["english_access"]["violations"] == 0
+
+
+@pytest.mark.parametrize("code", ENGLISH_CODES)
 def test_a_fixed_teacher_s_forbidden_option_never_beats_an_english_costly_one(av_on, code) -> None:
     """STAT103 S1's pinned teacher may teach only 13:00-16:00: every legal option
     is English-costly, every option clear of English is forbidden (10**12 a
@@ -701,6 +805,43 @@ def test_a_baseline_at_no_higher_english_cost_is_still_retained(av_on, code) -> 
     assert _meetings(sc, stat, "S2") == [("SUN", "09:00", "10:15"), ("TUE", "09:00", "10:15")]
 
 
+#: Lecture cells inside the English PM window, as a baseline's first meeting.
+_WINDOW_FIRST_CELLS = [
+    (day, start, end)
+    for day in ("SUN", "MON", "WED")
+    for start, end in (("13:00", "14:15"), ("14:30", "15:45"), ("14:45", "16:00"))
+]
+
+
+@pytest.mark.parametrize("code", ENGLISH_CODES)
+def test_a_baseline_tied_with_an_english_costly_best_is_still_retained(av_on, code) -> None:
+    """Every option STAT103 S2 has is in the English window (the rank-not-filter
+    geometry), so the best one costs English access too. A baseline at another
+    window cell costs exactly as much (rank <= the best's) and is kept. Mutation:
+    refuse a baseline at any positive English rank (not only above the best's) and
+    S2 goes back to the greedy's own pick."""
+    av_on.TIMETABLE_PR3_WARM_START_ENABLED = True
+    av_on.TIMETABLE_PR3_DECISION_TRACE_ENABLED = True
+    sc, board, _english, stat, _eb = _incident(code)
+    ots.place(
+        board, ots.section(sc, stat, "S1"), [("MON", "16:00", "17:15"), ("WED", "16:00", "17:15")]
+    )
+    _block_every_non_pm_lecture_cell(sc)
+    _place(sc)
+    own_pick = _meetings(sc, stat, "S2")
+    v_own = _measured(sc)["violations"]
+    assert own_pick and _inside_english_pm(own_pick) and v_own > 0
+    ots.unplace(TermSection.objects.get(scenario=sc, course_key=stat, section="S2"))
+    day, start, end = next(cell for cell in _WINDOW_FIRST_CELLS if cell not in own_pick)
+    baseline = {f"{stat}|S2": {"day": day, "start_time": start, "end_time": end}}
+
+    _place(sc, baseline_placements=baseline)
+
+    kept = _meetings(sc, stat, "S2")
+    assert (day, start, end) in kept and kept != own_pick
+    assert _measured(sc)["violations"] == v_own
+
+
 # ── the DB seed ──────────────────────────────────────────────────────────
 
 
@@ -722,11 +863,15 @@ def test_the_seed_reads_every_board_and_projects_the_unplaced_sections(av_on, co
     seeded = seed_greedy_english_access(sc.id, course_keys=[stat])
 
     assert seeded is not None
+    # Placed alone, STAT103 is its PM S1: V = T + S = 77 + 50, B = 77.
     assert seeded.report() == {
         "violations": 27,
         "blocked_students": 0,
         "violations_at_start": 27,
         "projected_sections": 1,
+        "placed_violations": 127,
+        "placed_blocked_students": 77,
+        "unplaced_sections": 0,
     }
     ots.place(
         board, ots.section(sc, stat, "S2"), [("SUN", "13:00", "14:15"), ("TUE", "13:00", "14:15")]
@@ -756,6 +901,166 @@ def test_a_label_another_board_holds_is_read_again(av_on, code) -> None:
     report = _board_result(result)["english_access"]
     assert report["projected_sections"] == 0
     assert report["violations"] == _measured(sc)["violations"] == 27
+
+
+@pytest.mark.parametrize("code", ENGLISH_CODES)
+def test_a_re_seed_keeps_the_v_the_call_started_from(av_on, monkeypatch, code) -> None:
+    """STAT103 S2 already sits on Term 1 at SUN/TUE 16:00 (clear of English PM);
+    on Term 2 S1 takes TUE/THU 09:00 (free) and S2, the same section widened,
+    takes MON/WED 13:00 (its only option left), inside the window: the ledger is
+    seeded again after it. Term 2 began at V = 0 and ends at the measure, 27.
+    Mutation: the re-seed keeps its own V (27) as ``violations_at_start``."""
+    sc, _board, english, stat, english_board = _incident(code, english_term=1)
+    ots.place(
+        english_board,
+        ots.section(sc, stat, "S2"),
+        [("SUN", "16:00", "17:15"), ("TUE", "16:00", "17:15")],
+    )
+    _keep_only(
+        monkeypatch,
+        "STAT103",
+        lambda o: _cells(o) == [("MON", "13:00", "14:15"), ("WED", "13:00", "14:15")],
+        lambda o: _cells(o) == [("TUE", "09:00", "10:15"), ("THU", "09:00", "10:15")],
+    )
+
+    result = _place(sc)
+
+    assert _meetings(sc, stat, "S1") == [("THU", "09:00", "10:15"), ("TUE", "09:00", "10:15")]
+    assert len(_meetings(sc, stat, "S2")) == 4  # two copies of one section
+    report = _board_result(result)["english_access"]
+    assert report["violations_at_start"] == 0
+    assert report["violations"] == report["placed_violations"] == _measured(sc)["violations"] == 27
+
+
+@pytest.mark.parametrize("code", ENGLISH_CODES)
+def test_the_seed_reads_every_meeting_of_every_board_copy(av_on, code) -> None:
+    """STAT103 S1 has a copy on each board: MON/SUN 16:00 (clear of English PM) on
+    Term 1, TUE/WED 13:00 on Term 2. Only its third and fourth meetings (in the
+    seed's day order) touch the PM window, and the section is the union of its
+    copies, as in the measure: it holds PM, so with S2 projected V = 27 (B = 0)
+    and on the placed section alone V = 127, B = 77, the measure. Mutation: keep
+    only a section's first two meetings and S1 reads as clear (V = 0)."""
+    from core.services.timetable_english_access_db import seed_greedy_english_access
+
+    sc, board, english, stat, english_board = _incident(code, english_term=1)
+    _place_english_pm(sc, english_board, english)
+    s1 = ots.section(sc, stat, "S1")
+    ots.place(english_board, s1, [("MON", "16:00", "17:15"), ("SUN", "16:00", "17:15")])
+    ots.place(board, s1, [("TUE", "13:00", "14:15"), ("WED", "13:00", "14:15")])
+
+    report = seed_greedy_english_access(sc.id, course_keys=[stat]).report()
+
+    measured = _measured(sc)
+    assert (report["violations"], report["blocked_students"]) == (27, 0)
+    assert (report["placed_violations"], report["placed_blocked_students"]) == (127, 77)
+    assert (measured["violations"], measured["blocked_students"]) == (127, 77)
+
+
+def _ledger_state(ledger) -> tuple:
+    return (
+        ledger.violations,
+        ledger.counts(),
+        ledger.placed_counts(),
+        ledger.projected_sections,
+        ledger.bundle_seats(),
+    )
+
+
+@pytest.mark.parametrize(
+    ("kind", "seed", "strategy", "code"),
+    [
+        ("corpus", 5, "compact", "ENG102"),
+        ("corpus", 8, "morning", "ENG101"),
+        ("corpus", 21, "balanced", "ENG102"),
+        ("incident", None, "compact", "ENG101"),
+        ("after", None, "balanced", "ENG102"),
+        ("preplaced", None, "morning", "ENG101"),
+    ],
+)
+def test_the_ledger_equals_a_fresh_seed_after_every_commit(
+    av_on, monkeypatch, kind, seed, strategy, code
+) -> None:
+    """After every section the greedy commits, the incremental ledger equals a
+    ledger seeded afresh from the database (V, V and B from scratch, the placed
+    sections' V and B, the projected sections and every English course's AM/PM
+    seats), and its V is its own from-scratch V. Mutation: seed the balance
+    without the English seats already on the boards (an English section placed
+    on an earlier board, or pre-placed)."""
+    from core.services import timetable_english_access_db as dbm
+
+    if kind == "corpus":
+        sc = _english_corpus(seed, code=code)
+    elif kind == "incident":
+        sc = _incident(code)[0]
+    elif kind == "after":
+        sc = _english_after_a_pm_co_course(code)[0]
+    else:
+        sc, board, key = _english_only(code)
+        ots.place(board, ots.section(sc, key, "S1"), AM, room="")
+    checked: list[str] = []
+    differences: list[tuple] = []
+    original = dbm.GreedyEnglishAccess.commit
+
+    def commit(self, course, label, option, seats):
+        widened = self.widens_a_placed_section(course, label)
+        delta = original(self, course, label, option, seats)
+        if not widened:
+            fresh = dbm.seed_greedy_english_access(sc.id, failed=self.failed)
+            checked.append(f"{course}|{label}")
+            got, want = _ledger_state(self), _ledger_state(fresh)
+            if got != want or got[0] != got[1][0] or fresh.ledger.from_scratch() != want[0]:
+                differences.append((course, label, got, want))
+        return delta
+
+    monkeypatch.setattr(dbm.GreedyEnglishAccess, "commit", commit)
+
+    _place(sc, strategy, seed)
+
+    assert checked
+    assert differences == []
+
+
+@pytest.mark.parametrize("code", ENGLISH_CODES)
+def test_a_section_left_unplaced_is_no_longer_projected(av_on, monkeypatch, code) -> None:
+    """STAT103 (Term 1, placed first) plans three sections but has two options,
+    both in the English PM window: S3 is tried and left unplaced (same-course
+    clash). It is not projected on its own board, nor on Term 2, where English is
+    placed after it: the last board's report is the measure of the persisted
+    boards (V = T + S = 77 + 77, B = 77, nothing projected, one section left
+    unplaced). Mutations: keep a failed section projected (V 27 on Term 2), or
+    let a later board's seed ignore the sections the pass left unplaced."""
+    sc, _board, english, stat, english_board = _incident(code, stat_planned=3)
+    DeliveryBoard.objects.filter(pk=english_board.pk).update(display_order=2)
+    term1 = DeliveryBoard.objects.create(
+        scenario=sc, label="Term 1", nominal_term=1, program="AI", display_order=1
+    )
+    ScenarioSectionBudget.objects.filter(scenario=sc, course_key=stat).update(programme_term=1)
+    _keep_only(
+        monkeypatch,
+        "STAT103",
+        lambda o: _cells(o) == [("SUN", "13:00", "14:15"), ("WED", "13:00", "14:15")],
+        lambda o: _cells(o) == [("MON", "14:30", "15:45"), ("THU", "14:30", "15:45")],
+    )
+
+    result = _place(sc)
+
+    assert term1.label in result["boards"]
+    first = _board_result(result, "Term 1")
+    assert first["unplaced_count"] == 1
+    assert first["english_access"]["projected_sections"] == 2  # English, on Term 2
+    assert first["english_access"]["unplaced_sections"] == 1
+    last = _board_result(result, "Term 2")["english_access"]
+    measured = _measured(sc)
+    assert (measured["violations"], measured["blocked_students"]) == (154, 77)
+    assert last == {
+        "violations": 154,
+        "blocked_students": 77,
+        "violations_at_start": last["violations_at_start"],
+        "projected_sections": 0,
+        "placed_violations": 154,
+        "placed_blocked_students": 77,
+        "unplaced_sections": 1,
+    }
 
 
 def test_the_seed_is_none_without_anything_english(av_on) -> None:
@@ -790,6 +1095,271 @@ def test_the_ledger_ends_on_the_measure_of_the_persisted_board(av_on, seed, code
     for board in result["boards"].values():
         report = board["english_access"]
         assert report["violations"] >= report["violations_at_start"]
+
+
+# ── never at a placed section's cost: the fallback (lead decision D1) ────
+
+#: Scenario 669's lecture and lab grids (Term 2 there lost CS112 S6 to the balance).
+_GRID_669 = [
+    ("08:30", "09:45"),
+    ("09:55", "11:10"),
+    ("10:15", "11:30"),
+    ("11:20", "12:35"),
+    ("13:00", "14:15"),
+    ("14:25", "15:40"),
+    ("14:45", "16:00"),
+    ("15:50", "17:05"),
+]
+_LABS_669 = [
+    ("08:30", "10:10"),
+    ("09:55", "11:35"),
+    ("10:15", "11:55"),
+    ("10:25", "12:05"),
+    ("13:00", "14:40"),
+    ("14:50", "16:30"),
+]
+
+
+def _crowded_programming(code: str, *, shared: int = 60):
+    """Scenario 669's Term 2 in small: ``code`` 3 x 25 seats for 110 students;
+    CS112 PROGRAMMING I, 4 credits, 6 x 20 seats for 105 students with one
+    teacher, so its six sections may not overlap and fill the week's grid;
+    ``shared`` students need both; 669's slot grids."""
+    sc, board = ots.scenario(f"crowded programming {code}")
+    sc.slot_config = [{"label": f"{s}-{e}", "start": s, "end": e} for s, e in _GRID_669]
+    sc.lab_slot_config = [{"label": f"Lab {s}", "start": s, "end": e} for s, e in _LABS_669]
+    sc.save(update_fields=["slot_config", "lab_slot_config"])
+    english = _course(sc, code, "ENGLISH", planned=3, seats=25, demand=110, credit=4)
+    programming = _course(sc, "CS112", "PROGRAMMING I", planned=6, seats=20, demand=105, credit=4)
+    ots.link("AI", "CS112", ots.instructor("Dr Programming"))
+    for n in range(3):
+        ots.link("AI", code, ots.instructor(f"Dr English {n}"), role="co" if n else "primary")
+    rows, sid = [], 9_100_000
+    for index in range(110):
+        sid += 1
+        rows.append(_request(sc, sid, english))
+        if index < shared:
+            rows.append(_request(sc, sid, programming))
+    for _ in range(105 - shared):
+        sid += 1
+        rows.append(_request(sc, sid, programming))
+    ScenarioStudentCourseRequest.objects.bulk_create(rows)
+    return sc, board, english, programming
+
+
+def _meeting_rows(sc) -> list[tuple]:
+    return sorted(
+        TermSectionMeeting.objects.filter(term_section__scenario=sc).values_list(
+            "term_section__course_key", "term_section__section", "day", "start_time", "end_time"
+        )
+    )
+
+
+def _placed_sections(sc) -> set[tuple[str, str]]:
+    return set(
+        SectionPlacement.objects.filter(board__scenario=sc).values_list(
+            "term_section__course_key", "term_section__section"
+        )
+    )
+
+
+@pytest.mark.parametrize("code", ENGLISH_CODES)
+@pytest.mark.parametrize("seed", [3, 5])
+@pytest.mark.parametrize("shared", [60, 105])
+def test_the_balance_never_costs_a_section_the_rule_off_greedy_places(
+    av_on, code, seed, shared
+) -> None:
+    """669's incident in small: with English first and its three sections split
+    AM/PM, CS112's six non-overlapping sections no longer fit (S6 is left out by
+    the same-course clash), where the rule-off greedy places all six. The board is
+    placed again without the balance and that attempt is kept: every section the
+    rule-off greedy places is placed. Mutation: keep the first attempt whatever it
+    left unplaced (no fallback) and CS112 S6 is missing."""
+    from core.services.timetable_board_persistence import reset_scenario
+
+    sc, _board, english, programming = _crowded_programming(code, shared=shared)
+    av_on.TIMETABLE_ENGLISH_ACCESS_RULE = False
+    off = _place(sc, "morning", seed)
+    placed_off = _placed_sections(sc)
+    assert _board_result(off)["unplaced_count"] == 0
+    reset_scenario(sc.id, keep_locked=True)
+    av_on.TIMETABLE_ENGLISH_ACCESS_RULE = True
+
+    result = _place(sc, "morning", seed)
+
+    board = _board_result(result)
+    assert board["unplaced_count"] == 0
+    assert placed_off <= _placed_sections(sc)
+    assert {label for key, label in _placed_sections(sc) if key == programming} == {
+        f"S{n}" for n in range(1, 7)
+    }
+    report = board["english_access"]
+    attempts = report["fallback"]["attempts"]
+    assert attempts[0]["mode"] == "full" and attempts[0]["unplaced"] == 1
+    kept = next(a for a in attempts if a["mode"] == report["fallback"]["kept"])
+    assert kept["unplaced"] == 0 and kept["violations"] == report["violations"]
+    measured = _measured(sc)
+    assert (report["placed_violations"], report["placed_blocked_students"]) == (
+        measured["violations"],
+        measured["blocked_students"],
+    )
+    assert report["projected_sections"] == 0 and report["unplaced_sections"] == 0
+
+
+@pytest.mark.parametrize("code", ENGLISH_CODES)
+def test_the_kept_attempt_is_that_attempt_s_own_board(av_on, code) -> None:
+    """The undone attempts leave nothing behind: the kept board is exactly the
+    board its attempt places from the call's starting state (placements, rooms,
+    meetings; no stray section), and a pre-placed section and another board's
+    section are untouched (same rows). Mutation: undo an attempt by deleting only
+    its placements (its meetings and sections stay)."""
+    from core.services import timetable_autoplace as autoplace
+    from core.services.timetable_board_persistence import reset_scenario
+    from core.services.timetable_run_seed import seed_for, seeded_timetable_run
+
+    sc, board, _english, programming = _crowded_programming(code, shared=60)
+    other = DeliveryBoard.objects.create(
+        scenario=sc, label="Term 4", nominal_term=4, program="AI", display_order=2
+    )
+    DeliveryBoard.objects.filter(pk=board.pk).update(display_order=1)
+    stat = _course(sc, "STAT103", "STATISTICS", planned=1, seats=40, demand=10, credit=3)
+    ots.place(board, ots.section(sc, stat, "S1"), [("THU", "15:50", "17:05")], locked=True, room="")
+    ots.place(other, ots.section(sc, stat, "S9"), [("TUE", "13:00", "14:15")], room="")
+
+    def rows(model, **scope):
+        return sorted(model.objects.filter(**scope).values_list("id", "day", "start_time"))
+
+    kept_rows = (
+        rows(SectionPlacement, term_section__course_key=stat),
+        rows(TermSectionMeeting, term_section__course_key=stat),
+    )
+
+    result = _place(sc, "morning", 3)
+
+    kept = result["boards"]["Term 2"]["english_access"]["fallback"]["kept"]
+    assert kept != "full"
+    assert (
+        rows(SectionPlacement, term_section__course_key=stat),
+        rows(TermSectionMeeting, term_section__course_key=stat),
+    ) == kept_rows
+    board_after = _placement_rows(sc)
+    meetings_after = _meeting_rows(sc)
+    sections_after = sorted(
+        TermSection.objects.filter(scenario=sc).values_list("course_key", "section")
+    )
+    assert (programming, "S6") in sections_after
+    reset_scenario(sc.id, keep_locked=True)
+    ots.place(
+        other,
+        TermSection.objects.get(scenario=sc, course_key=stat, section="S9"),
+        [("TUE", "13:00", "14:15")],
+        room="",
+    )
+    mode = {"no_balance": autoplace._ENGLISH_NO_BALANCE, "off": autoplace._ENGLISH_OFF}[kept]
+    # The streams ``auto_place_scenario`` enters under run seed 3.
+    with seeded_timetable_run(3), seeded_timetable_run(seed_for("classic:strategy:morning")):
+        autoplace._auto_place_board(board.id, "morning", english=autoplace._EnglishRun(mode))
+
+    assert _placement_rows(sc) == board_after
+    assert _meeting_rows(sc) == meetings_after
+    assert (
+        sorted(TermSection.objects.filter(scenario=sc).values_list("course_key", "section"))
+        == sections_after
+    )
+
+
+def test_an_undone_attempt_s_releases_are_undone_too(av_on) -> None:
+    """The run's in-memory releases (a section freed from its engine teacher) are
+    what the call found once an attempt is undone. Mutation: skip the restore."""
+    from core.services.timetable_autoplace import _restore_run_state
+    from core.services.timetable_instructor_availability import (
+        availability_scope,
+        record_release,
+        released_sections,
+    )
+
+    sc, _board = ots.scenario("releases")
+    with availability_scope(sc.id):
+        record_release(sc.id, "CS112_S1", (5,), None)
+        before = released_sections(sc.id)
+        record_release(sc.id, "CS112_S2", (6,), None)
+        record_release(sc.id, "CS112_S1", (7,), None)
+
+        _restore_run_state(sc.id, before)
+
+        assert released_sections(sc.id) == before == {"CS112_S1": ((5,), None)}
+
+
+# ── the seed's reads ─────────────────────────────────────────────────────
+
+
+def _count_demand_reads(monkeypatch) -> list[int]:
+    """Counts the seed's demand reads: ``EnglishDemand.from_demand_rows``, which
+    only the seed calls while the greedy runs (one entry per read)."""
+    from core.services.timetable_english_access import EnglishDemand
+
+    reads: list[int] = []
+    original = EnglishDemand.from_demand_rows
+
+    def counted(cls, rows):
+        reads.append(1)
+        return original(rows)
+
+    monkeypatch.setattr(EnglishDemand, "from_demand_rows", classmethod(counted))
+    return reads
+
+
+def test_the_seed_reads_no_demand_without_anything_english(av_on, monkeypatch) -> None:
+    """No budget, no placed section and no board course is English: the seed
+    answers None before it reads a demand row. Mutation: read the demand first."""
+    from core.services.timetable_english_access_db import seed_greedy_english_access
+    from tests.test_one_teacher_flag_parity import build_corpus
+
+    sc = build_corpus(11)
+    reads = _count_demand_reads(monkeypatch)
+
+    assert seed_greedy_english_access(sc.id, course_keys=["CS112::PROGRAMMING I"]) is None
+    assert reads == []
+
+
+@pytest.mark.parametrize("code", ENGLISH_CODES)
+def test_one_pass_reads_the_demand_once(av_on, monkeypatch, code) -> None:
+    """The two boards of one ``auto_place_scenario`` pass share one demand read; a
+    new pass reads again, and so does a board after a demand row was written.
+    Mutations: no pass cache (a read per board), or a cache blind to a write."""
+    from core.services import timetable_autoplace as autoplace
+    from core.services.timetable_board_persistence import reset_scenario
+
+    sc = _english_corpus(5, code=code)
+    reads = _count_demand_reads(monkeypatch)
+
+    _place(sc, "compact", 5)
+
+    assert len(reads) == 1
+    reset_scenario(sc.id, keep_locked=True)
+    _place(sc, "compact", 5)
+    assert len(reads) == 2
+
+    board_call = autoplace.auto_place_board
+    calls: list[int] = []
+
+    def write_after_the_first_board(board_id, *args, **kwargs):
+        out = board_call(board_id, *args, **kwargs)
+        if not calls:
+            key = ScenarioSectionBudget.objects.filter(scenario=sc).first().course_key
+            ScenarioStudentCourseRequest.objects.create(
+                scenario=sc, student_id=8_999_999, course_key=key, course_code=key.split("::")[0]
+            )
+        calls.append(board_id)
+        return out
+
+    monkeypatch.setattr(autoplace, "auto_place_board", write_after_the_first_board)
+    reset_scenario(sc.id, keep_locked=True)
+
+    _place(sc, "compact", 5)
+
+    assert len(calls) == 2
+    assert len(reads) == 4
 
 
 # ── flag off = 5a642c6 ───────────────────────────────────────────────────
