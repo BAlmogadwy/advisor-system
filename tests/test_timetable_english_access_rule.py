@@ -149,6 +149,7 @@ def test_incident_pair_shortfall_27(code: str) -> None:
         {
             "english": eng,
             "course": STAT,
+            "co_course": STAT,
             "shared": 77,
             "need": 77,
             "flow": 50,
@@ -443,6 +444,19 @@ def _student_level_v(board, demand, unplaced=None):
         for k, seats in enumerate(blocks):
             co.setdefault(course, []).append(_sec(f"plan:{course}:{k}", course, [], cap=seats))
     co = {c: secs for c, secs in co.items() if any(s.max_capacity > 0 for s in secs)}
+    patterns = (set(AM), set(PM))
+    # Unmeasured: an English course with a seated section off both patterns.
+    off = {
+        c
+        for c, secs in co.items()
+        if ea.is_english_course(c)
+        and any(
+            s.max_capacity > 0
+            and not s.section_id.startswith("plan:")  # projected seats are flex, not sections
+            and {(m.day, m.start_min, m.end_min) for m in s.meetings} not in patterns
+            for s in secs
+        )
+    }
     free = {}
     for c, secs in co.items():
         free[c] = 0
@@ -493,7 +507,7 @@ def _student_level_v(board, demand, unplaced=None):
         return need - best
 
     total = blocked = 0
-    for eng in sorted(c for c in co if ea.is_english_course(c)):
+    for eng in sorted(c for c in co if ea.is_english_course(c) and c not in off):
         students = sorted(sid for sid, cs in demand.items() if eng in cs)
         splits, cap_e, opened = english_side(eng)
         blocked += sum(1 for sid in students if not opened & g_of(sid, eng))
@@ -512,11 +526,11 @@ def _student_level_v(board, demand, unplaced=None):
             pair = [sid for sid in students if c in demand[sid]]
             if not pair:
                 continue
-            if ea.is_english_course(c):
+            if ea.is_english_course(c) and c not in off:
                 if c < eng:
                     continue  # the English pair once, under the smaller key
                 total += max(shortfall(eng, c, pair), shortfall(c, eng, pair))
-            else:
+            else:  # a co-course, or an unmeasured English course: forward only
                 total += shortfall(eng, c, pair)
     return total, blocked
 
@@ -800,6 +814,8 @@ def test_english_pair_counts_its_larger_orientation(code: str) -> None:
     assert (pair["english"], pair["course"]) == (_key("ENG101"), _key("ENG102"))
     assert pair["shortfall"] == 10
     assert pair["orientation"] == y
+    # The numbers are Y's orientation, so the sections described are X's.
+    assert pair["co_course"] == x
     assert {o["english"]: o["shortfall"] for o in pair["orientations"]} == {x: 0, y: 10}
     assert (pair["need"], pair["flow"], pair["students"]["blocked"]) == (10, 0, 10)
     swapped, demand2, rename = _swap(board, demand, x, y)
@@ -1008,7 +1024,7 @@ def test_delta_form_matches_two_reports(code: str) -> None:
 def test_report_contract(code: str) -> None:
     """Pins the report's fields on one board with several pairs.
 
-    E: AM 25, PM 15 and a TUE (off-pattern) section of 7. Students: 12 E+C1,
+    E: AM 25, PM 15. Students: 12 E+C1,
     14 E+C2, 3 E+C1+D, 4 E only, 2 E+K (PM only), 5 E+L (AM only), 4 E+D,
     2 E+C2+D; D holds both bundles, so 9 are blocked. d = 46, cap = 40,
     seat = 37: T = 3, capacity_short = 6 (d - seat would be 9).
@@ -1017,7 +1033,7 @@ def test_report_contract(code: str) -> None:
     binds P; pi = min(15, 14, 14) = 14 with N+P = 14 EQUAL to the bound, so the
     A section is not binding; flow 14, need 16: S = 2. D (X 15): S = 9 - 0.
     Mutations: binding without X sections or with <=; shared without the blocked;
-    unbundled_seats 0; pairs ascending; free_students AM/PM swapped;
+    co_course dropped; pairs ascending; free_students AM/PM swapped;
     capacity_short from seat_bound.
     """
     eng = _key(code)
@@ -1025,7 +1041,6 @@ def test_report_contract(code: str) -> None:
     board = _board(
         _sec("E_AM", eng, AM, cap=25),
         _sec("E_PM", eng, PM, cap=15),
-        _sec("E_OFF", eng, [(TUE, 540, 720)], cap=7),
         _sec("C1_N", c1, [(TUE, 780, 855)], cap=5),
         _sec("C1_A", c1, [(MON, 780, 855)], cap=30),
         _sec("C1_X", c1, [(SUN, 600, 675), (SUN, 840, 915)], cap=10),
@@ -1059,7 +1074,6 @@ def test_report_contract(code: str) -> None:
     assert report["by_course"][eng] == {
         "demand": 46,
         "seats": {"AM": 25, "PM": 15},
-        "unbundled_seats": 7,
         "free_students": {"AM": 5, "PM": 2, "both": 30},
         "blocked": 9,
         "seat_bound": 37,
@@ -1073,6 +1087,7 @@ def test_report_contract(code: str) -> None:
     assert by[d] == {
         "english": eng,
         "course": d,
+        "co_course": d,
         "shared": 9,
         "need": 9,
         "flow": 0,
@@ -1088,6 +1103,173 @@ def test_report_contract(code: str) -> None:
     assert (by[c2]["shared"], by[c2]["need"], by[c2]["flow"]) == (16, 16, 14)
     assert by[c2]["binding_sections"] == ["C2_P", "C2_X"]
     assert by[c2]["classes"] == {"N": 0, "A": 3, "P": 14, "X": 5}
+
+
+@english
+def test_english_pair_tie_takes_the_smaller_keys_orientation(code: str) -> None:
+    """Pins the tie-break (``>=``): on equal orientations the row is the smaller key's.
+
+    X (the course under test) has one AM section of 20; Y has P 10 and A 10; 20
+    students take both. Through X's bundles only Y's A section fits beside X's
+    AM: S = 20 - 10, binding Y's P section. Through Y's bundles X holds AM, so
+    only Y's PM seats route: S = 20 - 10, nothing binding. T(X) = 0 and T(Y) = 10,
+    so V = 20 for either code. Mutation: ``>`` in the tie-break takes ENG102's
+    orientation, its binding sections and ``co_course``.
+    """
+    x, y = _key(code), _key(_other(code))
+    small, large = sorted((x, y))
+    board = _board(
+        _sec("X_AM", x, AM, cap=20),
+        _sec("Y_AM", y, AM, cap=10),
+        _sec("Y_PM", y, PM, cap=10),
+    )
+    demand = {f"s{i:02d}": [x, y] for i in range(20)}
+    report = ea.english_access_report(board, demand)
+    assert (report["violations"], report["blocked_students"]) == (20, 0)
+    assert _student_level_v(board, demand) == (20, 0)
+    (pair,) = report["pairs"]
+    first, second = pair["orientations"]
+    assert (first["english"], second["english"]) == (small, large)
+    assert first["shortfall"] == second["shortfall"] == 10
+    assert first["binding_sections"] != second["binding_sections"]
+    assert pair["orientation"] == small
+    assert pair["co_course"] == large
+    for field in ("shared", "need", "flow", "classes", "students", "binding_sections"):
+        assert pair[field] == first[field], field
+
+
+@english
+def test_english_pattern_bundle_reads_the_policy_patterns(code: str) -> None:
+    """Pins the pattern check: exact policy patterns only, duplicates counted once."""
+    shifted = [(d, 538, 718) for d in ENGLISH_DAYS]  # 08:58-11:58: occupies AM
+    assert ea.english_pattern_bundle(_meetings(AM)) == ea.AM_BIT
+    assert ea.english_pattern_bundle(_meetings(PM)) == ea.PM_BIT
+    assert ea.english_pattern_bundle(_meetings(AM + AM)) == ea.AM_BIT  # two board copies
+    assert ea.english_pattern_bundle(_meetings(AM + PM)) is None
+    assert ea.english_pattern_bundle(_meetings(AM[:1])) is None
+    assert ea.english_pattern_bundle(_meetings(AM + [(TUE, 540, 615)])) is None
+    assert ea.english_pattern_bundle(_meetings(shifted)) is None
+    assert ea.occ_class(_meetings(shifted)) == ea.CLASS_P
+    assert ea.english_pattern_bundle([]) is None
+    rows = [{"day": "SUN", "start": "13:00", "end": "16:00"}] + [
+        {"day": day, "start": "13:00", "end": "16:00"} for day in ("MON", "WED", "THU")
+    ]
+    assert ea.english_pattern_bundle(rows) == ea.PM_BIT
+
+
+@english
+def test_off_pattern_english_is_unmeasured(code: str) -> None:
+    """Pins soundness on off-pattern English: such a course is never measured.
+
+    E has one 10-seat section on SUN 09:00-12:00 only (it occupies AM but is no
+    policy pattern); C is MON 10:00-11:15; five students take both. Every student
+    can sit in both, yet the old rule counted the section as a full AM bundle and
+    read V = 10, B = 5. Now E is ``unmeasured`` with V = 0. A 0-seat off-pattern
+    section seats nobody, so it leaves its course measured. Mutation: classify
+    English by occupancy alone, and V = 10 again.
+    """
+    eng, c = _key(code), "C::ONE"
+    board = _board(
+        _sec("E_SUN", eng, [(SUN, 540, 720)], cap=10),
+        _sec("C_1", c, [(MON, 600, 675)], cap=10),
+    )
+    demand = {f"s{i}": [eng, c] for i in range(5)}
+    assert _seating(board, demand) == 0
+    report = ea.english_access_report(board, demand)
+    assert (report["violations"], report["blocked_students"]) == (0, 0)
+    assert ea.english_access_violations(board, demand) == 0
+    assert _student_level_v(board, demand) == (0, 0)
+    assert report["by_course"] == {} and report["pairs"] == [] and report["capacity_short"] == {}
+    assert report["unmeasured"] == {
+        eng: {"reason": "off_pattern", "sections": ["E_SUN"], "seats": 10}
+    }
+
+    shifted = _board(
+        _sec("E_SHIFT", eng, [(d, 538, 718) for d in ENGLISH_DAYS], cap=10),
+        _sec("C_1", c, [(MON, 600, 675)], cap=10),
+    )
+    assert ea.english_access_report(shifted, demand)["unmeasured"][eng]["sections"] == ["E_SHIFT"]
+    assert ea.english_access_violations(shifted, demand) == 0
+
+    # A 0-seat off-pattern section seats nobody: E stays measured (V = 10, B = 5).
+    measured = _board(
+        _sec("E_AM", eng, AM, cap=10),
+        _sec("E_OFF", eng, [(TUE, 540, 720)], cap=0),
+        _sec("C_1", c, [(MON, 600, 675)], cap=10),
+    )
+    report = ea.english_access_report(measured, demand)
+    assert report["unmeasured"] == {}
+    assert (report["violations"], report["blocked_students"]) == (10, 5)
+    assert _student_level_v(measured, demand) == (10, 5)
+
+
+@english
+def test_off_pattern_partner_counts_forward_only(code: str) -> None:
+    """Pins the English pair beside an unmeasured English course.
+
+    X (the course under test) is PM 30; Y's only section is SUN 13:00-16:00 (off
+    pattern, class A) of 40; ten students take both, so all are blocked and lose
+    one of the two. Y has no term of its own; X counts T = 10 and the forward
+    pair S(X, Y) = 10 whichever key is smaller: V = 20, B = 10. Mutation: skip the
+    pair when Y < X (the smaller-key rule), and V = 10 for ENG102.
+    """
+    x, y = _key(code), _key(_other(code))
+    board = _board(
+        _sec("X_PM", x, PM, cap=30),
+        _sec("Y_SUN", y, [(SUN, 780, 960)], cap=40),
+    )
+    demand = {f"s{i}": [x, y] for i in range(10)}
+    assert _seating(board, demand) == 10
+    report = ea.english_access_report(board, demand)
+    assert (report["violations"], report["blocked_students"]) == (20, 10)
+    assert ea.english_access_violations(board, demand) == 20
+    assert _student_level_v(board, demand) == (20, 10)
+    assert set(report["by_course"]) == {x}
+    assert set(report["unmeasured"]) == {y}
+    (pair,) = report["pairs"]
+    assert (pair["english"], pair["course"], pair["co_course"]) == (x, y, y)
+    assert pair["shortfall"] == 10 and "orientations" not in pair
+
+
+@english
+def test_off_pattern_moves_in_the_delta_form_and_the_ledger(code: str) -> None:
+    """Pins the delta form and the ledger when an English section goes off pattern.
+
+    The incident (V = 27); ENG_2 moved to SUN 13:00-16:00 only makes the course
+    unmeasured, so V = 0 and the delta is -27 (and +27 back). The ledger, fed the
+    same placements one by one, quotes and applies the same deltas and agrees
+    with its from-scratch oracle. Mutations: the early return on an unchanged
+    class (both meetings are class A); the ledger ignoring the pattern.
+    """
+    eng = _key(code)
+    off = [(SUN, 780, 960)]
+    demand = _shared(eng)
+    board = _incident(eng)
+    v_before = ea.english_access_report(board, demand)["violations"]
+    assert v_before == 27
+    moved = dict(board)
+    moved["ENG_2"] = _sec("ENG_2", eng, off)
+    v_after = ea.english_access_report(moved, demand)["violations"]
+    assert v_after == 0
+    assert ea.english_access_delta(moved, demand, {"ENG_2": board["ENG_2"].meetings}) == -27
+    assert ea.english_access_delta(board, demand, {"ENG_2": moved["ENG_2"].meetings}) == 27
+    assert not move_worsens_english_access(moved, demand, {"ENG_2": board["ENG_2"].meetings})
+
+    ledger = ea.EnglishAccessLedger(demand, unplaced={eng: [50, 50], STAT: [50, 50]})
+    assert ledger.violations == 0
+    for sec in (board["STAT103_S1"], board["STAT103_S2"], board["ENG_1"]):
+        ledger.apply(sec)
+    quote = ledger.delta(eng, moved["ENG_2"].meetings)
+    assert quote == 0 - ledger.violations  # the course becomes unmeasured
+    assert ledger.delta(eng, ea.CLASS_A) == 27 - ledger.violations  # on pattern: the incident
+    assert ledger.delta(eng, board["ENG_2"].meetings) == 27 - ledger.violations
+    assert ledger.apply(moved["ENG_2"]) == quote
+    assert ledger.violations == ledger.from_scratch() == v_after == 0
+
+    seeded = ea.EnglishAccessLedger(demand, placed=list(moved.values()))
+    assert seeded.violations == seeded.from_scratch() == 0
+    seeded_on = ea.EnglishAccessLedger(demand, placed=list(board.values()))
+    assert seeded_on.violations == seeded_on.from_scratch() == 27
 
 
 def test_guard_rank_floors_and_caps() -> None:

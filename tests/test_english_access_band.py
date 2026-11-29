@@ -97,6 +97,7 @@ def test_band_is_present_only_with_the_rule_and_an_english_section(code: str) ->
         "by_course",
         "pairs",
         "capacity_short",
+        "unmeasured",
     }
     report = ea.english_access_report(sections, profiles)
     assert band == {**report, "time_unseated": band["time_unseated"]}
