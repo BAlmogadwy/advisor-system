@@ -589,14 +589,15 @@ def _capture_persist_guard(board):
         if availability
         else {}
     )
-    # The English access measure V of the scenario-wide board (only with its rule
-    # on, so the guard is exactly as before with it off). Read from the guard's
-    # own evaluation; no profiles means no demand, so V is 0.
+    # The English access facts of the scenario-wide board, [V, placed sections]
+    # (``english_access_facts``), or None with no band (no profiles, or no English
+    # section). Only with its rule on, so the guard is exactly as before with it off.
     from core.services.timetable_flags import is_english_access_rule_enabled
-    from core.services.timetable_optimisation_policy import english_access_rule_count
+    from core.services.timetable_optimisation_policy import english_access_facts
 
     if is_english_access_rule_enabled():
-        rules["english_access"] = english_access_rule_count(evaluation) if evaluation else 0
+        facts = english_access_facts(evaluation) if evaluation else None
+        rules["english_access"] = list(facts) if facts is not None else None
     return {
         **rules,
         "external_shared": external_shared_snapshot(scenario_id),
@@ -626,13 +627,23 @@ def _capture_persist_guard(board):
     }
 
 
+def _guard_facts(value) -> tuple[int, int] | None:
+    """A guard's stored ``english_access`` ([V, placed sections] or None) as
+    ``english_access_facts`` returns it."""
+    if not isinstance(value, list | tuple) or len(value) != 2:
+        return None
+    return int(value[0]), int(value[1])
+
+
 def _persist_guard_rejections(
     board, before, *, preserve_teacher_quality=True, check_english_access=False
 ):
     """Why a writer's persisted pass must be rolled back (empty: keep it).
 
     ``check_english_access`` (docs/ENGLISH-ACCESS-DOR.md C.15) refuses a rise in
-    the English access measure V against ``before``. Only the writers whose
+    the English access measure V against ``before`` when the board places no
+    more sections than before (``english_access_refuses``; either side without a
+    band refuses nothing). Only the writers whose
     ``before`` is the full board they polish pass it: V1 SA
     (``optimize_and_persist_board``) and the load balancer
     (``rebalance_and_persist_board``). Never ``persist_solver_result``: its
@@ -640,6 +651,7 @@ def _persist_guard_rejections(
     board reads as a rise there.
     """
     from core.services.timetable_optimisation_policy import (
+        english_access_refuses,
         instructor_schedule_regressions,
         is_instructor_priority_enabled,
     )
@@ -660,10 +672,8 @@ def _persist_guard_rejections(
         reasons.append("instructor daily overloads increased")
     if "availability" in before and after.get("availability", 0) > before["availability"]:
         reasons.append("instructor availability violations increased")
-    if (
-        check_english_access
-        and "english_access" in before
-        and after.get("english_access", 0) > before["english_access"]
+    if check_english_access and english_access_refuses(
+        _guard_facts(after.get("english_access")), _guard_facts(before.get("english_access"))
     ):
         reasons.append("English access shortfall increased")
     if (

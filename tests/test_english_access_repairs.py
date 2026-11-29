@@ -75,10 +75,21 @@ def _slots(*cells: tuple[str, str]) -> list[dict]:
     return [{"start": start, "end": end} for start, end in cells]
 
 
-def _board(name: str, plan, *, slots: list[dict], seats: dict[str, int]):
+#: A plain 75-minute grid for the cases that only need some legal cells.
+REPAIR_SLOTS = _slots(
+    ("09:00", "10:15"),
+    ("10:30", "11:45"),
+    ("13:00", "14:15"),
+    ("14:30", "15:45"),
+    ("16:00", "17:15"),
+)
+
+
+def _board(name: str, plan, *, slots: list[dict], seats: dict[str, int], blocked=()):
     """One scenario and board. ``plan``: ``(course, label, meetings, teacher,
     locked)`` rows; a course with a teacher gets a primary CourseInstructor row
-    and the name fanned onto its meetings. ``seats``: max_per_section by course."""
+    and the name fanned onto its meetings. ``seats``: max_per_section by course.
+    ``blocked``: (day, start) cells of the scenario's blocked slots."""
     scenario = TimetableScenario.objects.create(
         academic_year="1448",
         term="1",
@@ -87,6 +98,7 @@ def _board(name: str, plan, *, slots: list[dict], seats: dict[str, int]):
         programs=["AI"],
         slot_config=slots,
         lab_slot_config=[],
+        blocked_slots=[{"day": day, "start": start} for day, start in blocked],
     )
     board = DeliveryBoard.objects.create(
         scenario=scenario, label="T1", nominal_term=1, program="AI"
@@ -147,10 +159,11 @@ def _board(name: str, plan, *, slots: list[dict], seats: dict[str, int]):
     return scenario, teachers
 
 
-def _english_rows(code: str) -> list[tuple]:
-    """One AM and three PM sections of 10 seats (cap_AM 10, cap_PM 30)."""
-    return [(code, "S1", AM_BUNDLE, None, False)] + [
-        (code, label, PM_BUNDLE, None, False) for label in ("S2", "S3", "S4")
+def _english_rows(code: str, *, locked: bool = False) -> list[tuple]:
+    """One AM and three PM sections of 10 seats (cap_AM 10, cap_PM 30);
+    ``locked`` keeps the optional bundle search from moving them."""
+    return [(code, "S1", AM_BUNDLE, None, locked)] + [
+        (code, label, PM_BUNDLE, None, locked) for label in ("S2", "S3", "S4")
     ]
 
 
@@ -191,6 +204,7 @@ def repair_scope(settings, monkeypatch):
         v2, "build_student_profiles_for_scenario", lambda _sid, **_kw: state["profiles"]
     )
     monkeypatch.setattr(v2, "build_course_rigidity_for_scenario", lambda _sid: {})
+    stand_in.__wrapped_real__ = real  # type: ignore[attr-defined]
     monkeypatch.setattr(candidate_eval, "evaluate_generated_timetable_candidate", stand_in)
 
     def use(code: str, score_of=None, *, priority: bool = False, co: str = "C1") -> None:
@@ -280,6 +294,61 @@ def test_cap_repair_takes_the_smallest_v_rise_when_every_relocation_raises_v(
         assert report["english_access_delta"] == 20
     else:
         assert _c1_cells(scenario) == [("SUN", "13:00", "14:15")]
+        assert "english_access_delta" not in report
+
+
+def _persisted_v(scenario, code: str) -> int:
+    """V of the persisted board, measured afresh with the real evaluator (call it
+    with the rule on: the band exists only then)."""
+    from core.services.timetable_optimisation_policy import english_access_violation_count
+
+    states = v2.build_section_states_for_scenario(scenario.id)
+    real = candidate_eval.evaluate_generated_timetable_candidate.__wrapped_real__
+    return english_access_violation_count(real("persisted", states, _profiles(code), {}))
+
+
+@english
+@rule
+def test_cap_repair_reports_the_persisted_v_change_when_it_unplaces_a_whole_section(
+    code: str, rule_on: bool, repair_scope
+) -> None:
+    """The attack's 665 case in miniature: Dr Cap teaches F1-F3 and C1 S2 on TUE
+    (4 > the cap of 3), every other day is blocked, so C1 S2 (C1's only N
+    section, TUE 16:00) has nowhere to go and is unplaced, the documented last
+    resort. C1 S1 sits in the PM window, so V goes 0 -> 60. The repair's
+    english_access_delta is measured on its in-memory board, where the unplaced
+    section is a state with no meeting: it must read as no section at all, so
+    the reported delta (60) equals the change of the persisted board's V. Rule
+    off: the same unplacement, no delta reported. The real evaluator throughout.
+
+    Mutation: count a section state with no meeting as a placed (free) section
+    in the English access measure (the reported delta is then 0)."""
+    starts = [slot["start"] for slot in REPAIR_SLOTS]
+    blocked = [(day, start) for day in ("SUN", "MON", "WED", "THU") for start in starts]
+    plan = _english_rows(code) + [
+        ("F1", "S1", [("TUE", "09:00", "10:15")], "Dr Cap", False),
+        ("F2", "S1", [("TUE", "10:30", "11:45")], "Dr Cap", False),
+        ("F3", "S1", [("TUE", "13:00", "14:15")], "Dr Cap", False),
+        ("C1", "S1", [("MON", "14:30", "15:45")], None, False),
+        ("C1", "S2", [("TUE", "16:00", "17:15")], "Dr Cap", False),
+    ]
+    scenario, _teachers = _board(
+        f"unplace {code}", plan, slots=REPAIR_SLOTS, seats={code: 10, "C1": 40}, blocked=blocked
+    )
+    repair_scope(code)
+    with override_settings(TIMETABLE_ENGLISH_ACCESS_RULE=True):
+        before = _persisted_v(scenario, code)
+    with override_settings(TIMETABLE_ENGLISH_ACCESS_RULE=rule_on):
+        report = repair.repair_instructor_daily_overloads(scenario.id)
+    assert [row["section"] for row in report["unplaced"]] == ["C1 S2"]
+    assert report["repaired"] == [] and report["remaining_violations"] == 0
+    assert _c1_cells(scenario) == [("MON", "14:30", "15:45")]
+    with override_settings(TIMETABLE_ENGLISH_ACCESS_RULE=True):
+        after = _persisted_v(scenario, code)
+    assert (before, after) == (0, 60)
+    if rule_on:
+        assert report["english_access_delta"] == after - before
+    else:
         assert "english_access_delta" not in report
 
 
@@ -374,6 +443,85 @@ def test_safe_clash_choice_refuses_a_v_rise(code: str, rule_on: bool, repair_sco
     else:
         assert _c1_cells(scenario) == [("SUN", "14:45", "16:00")]
         assert "english_access_delta" not in report
+
+
+@english
+@rule
+def test_safe_clash_choice_takes_the_least_v_rise_when_every_safe_choice_raises_v(
+    code: str, rule_on: bool, repair_scope
+) -> None:
+    """Priority on. Dr Clash teaches G (locked, SUN 09:00) and F (locked, SUN
+    16:00), and C1 at SUN 16:00 clashes with F. The teacher-safe choices are SUN
+    14:45 (PM window, V 0 -> 60, tried first) and SUN 10:15 (AM window, V 0 ->
+    20); every other day costs the teacher a working day or breaks the cap.
+    Every safe choice raises V, and a clash fix is never refused for V (the hard
+    rule wins): the least rise, SUN 10:15, is taken, still instructor-safe, and
+    recorded (english_access_raised and english_access_delta 20). A second clash
+    on MON (C2, which no student takes, against F2) is then fixed at MON 14:45
+    with V level at 20: no further rise is recorded. Rule off: SUN 14:45, the
+    first safe choice, as at 5a642c6.
+
+    Mutations: refuse every V-raising safe choice (the old D.18: the hard
+    fallback then moves C1 to another day); take the first V-raising choice
+    instead of the least; drop the record; measure the second fix's rise from
+    the pass start instead of the board in hand."""
+    slots = _slots(("16:00", "17:15"), ("14:45", "16:00"), ("10:15", "11:30"))
+    plan = _english_rows(code) + [
+        ("G", "S1", [("SUN", "09:00", "10:15")], "Dr Clash", True),
+        ("F", "S1", [("SUN", "16:00", "17:15")], "Dr Clash", True),
+        ("C1", "S1", [("SUN", "16:00", "17:15")], "Dr Clash", False),
+        ("G2", "S1", [("MON", "09:00", "10:15")], "Dr Clash", True),
+        ("F2", "S1", [("MON", "16:00", "17:15")], "Dr Clash", True),
+        ("C2", "S1", [("MON", "16:00", "17:15")], "Dr Clash", False),
+    ]
+    scenario = _board(f"safe rise {code}", plan, slots=slots, seats={code: 10, "C1": 40})[0]
+    repair_scope(code, _flat, priority=True)
+    with override_settings(TIMETABLE_ENGLISH_ACCESS_RULE=rule_on):
+        report = repair.repair_instructor_clashes(scenario.id)
+    assert report["remaining_clashes"] == 0
+    assert [(row["section"], row["to"], row["instructor_safe"]) for row in report["repaired"]] == [
+        ("C1 S1", "SUN 10:15" if rule_on else "SUN 14:45", True),
+        ("C2 S1", "MON 14:45", True),
+    ]
+    if rule_on:
+        assert _c1_cells(scenario) == [("SUN", "10:15", "11:30")]
+        assert (report["english_access_raised"], report["english_access_delta"]) == (20, 20)
+    else:
+        assert _c1_cells(scenario) == [("SUN", "14:45", "16:00")]
+        assert "english_access_raised" not in report and "english_access_delta" not in report
+
+
+@english
+@rule
+def test_safe_clash_choice_takes_a_v_neutral_choice_on_a_board_that_already_has_v(
+    code: str, rule_on: bool, repair_scope
+) -> None:
+    """Priority on, the board starts at V = 60: C1 clashes with F (locked) at SUN
+    14:45, in the PM window (English is locked, so the optional bundle search
+    cannot lower V first). The first teacher-safe choice, SUN 13:30, keeps C1 in
+    the window (V stays 60: no rise against the board in hand), so it is taken
+    at once, as with the rule off; SUN 16:00 (V 0) is never needed. Nothing is
+    recorded as raised.
+
+    Mutation: compare a safe choice's V with 0 instead of the board in hand's
+    (13:30 then reads as a rise and 16:00 is taken)."""
+    slots = _slots(("14:45", "16:00"), ("13:30", "14:45"), ("16:00", "17:15"))
+    plan = _english_rows(code, locked=True) + [
+        ("F", "S1", [("SUN", "14:45", "16:00")], "Dr Clash", True),
+        ("C1", "S1", [("SUN", "14:45", "16:00")], "Dr Clash", False),
+    ]
+    scenario = _board(f"safe level {code}", plan, slots=slots, seats={code: 10, "C1": 40})[0]
+    repair_scope(code, _flat, priority=True)
+    with override_settings(TIMETABLE_ENGLISH_ACCESS_RULE=rule_on):
+        report = repair.repair_instructor_clashes(scenario.id)
+    assert report["remaining_clashes"] == 0
+    assert report["weekly_pattern_search"]["accepted"] == 0
+    assert [row["instructor_safe"] for row in report["repaired"]] == [True]
+    assert _c1_cells(scenario) == [("SUN", "13:30", "14:45")]
+    if rule_on:
+        assert (report["english_access_raised"], report["english_access_delta"]) == (0, 0)
+        with override_settings(TIMETABLE_ENGLISH_ACCESS_RULE=True):
+            assert _persisted_v(scenario, code) == 60
 
 
 # ── D.15/D.20: the fixed-pattern keep path keeps an instructor fix, reports V ──
@@ -524,3 +672,142 @@ def test_the_bundle_mode_breaks_equal_broken_meeting_counts_by_v(
     else:
         assert starts == {780}
         assert "english_access_delta" not in report
+
+
+@english
+@rule
+def test_the_availability_bundle_switch_reports_its_v_rise(
+    code: str, rule_on: bool, repair_scope, monkeypatch
+) -> None:
+    """Dr Eng may not teach 09:00-10:00 on the English days, so the availability
+    repair's bundle pass moves the English section from AM to PM (the real
+    two-pattern policy; the teaching-time rule wins), though C1 sits in the PM
+    window: V 0 -> 80. The bundle pass reports english_access_delta 80, and the
+    availability repair's own english_access_delta (its moves plus the nested
+    pass) is 80. Rule off: the same switch, no delta.
+
+    Mutation: report the bundle pass's delta as 0."""
+    from core.services.instructor_availability import KIND_UNAVAILABLE
+    from tests.test_instructor_availability_engine import _av, _inject
+
+    plan = [
+        (code, "S1", AM_BUNDLE, "Dr Eng", False),
+        ("C1", "S1", [("MON", "14:30", "15:45")], None, False),
+    ]
+    slots = _slots(("09:00", "10:15"), ("14:30", "15:45"))
+    scenario, teachers = _board(f"switch {code}", plan, slots=slots, seats={code: 40, "C1": 40})
+    _inject(monkeypatch, _av((teachers["Dr Eng"].pk, KIND_UNAVAILABLE, ENG_DAYS, 9 * 60, 10 * 60)))
+    repair_scope(code)
+    with override_settings(TIMETABLE_ENGLISH_ACCESS_RULE=rule_on):
+        report = repair.repair_instructor_availability(scenario.id)
+    assert _english_cells(scenario, code) == {"13:00"}
+    weekly = report["weekly_pattern_search"]
+    assert weekly["accepted"] == 1
+    if rule_on:
+        assert weekly["english_access_delta"] == 80
+        assert report["english_access_delta"] == 80
+        with override_settings(TIMETABLE_ENGLISH_ACCESS_RULE=True):
+            assert _persisted_v(scenario, code) == 80
+    else:
+        assert "english_access_delta" not in weekly and "english_access_delta" not in report
+
+
+@english
+@rule
+def test_the_bundle_mode_breaks_a_paid_tie_by_v(
+    code: str, rule_on: bool, repair_scope, monkeypatch
+) -> None:
+    """The paid tier of the availability bundle mode: the instructor-week gate is
+    made to refuse every bundle (a stand-in for the saved week), so the legal
+    bundles PM and MID (both break no meeting and cost the same: nothing) are
+    paid candidates with equal (cost, broken meetings). C1 sits in the PM
+    window: PM reads V = 80, MID 0 (an off-pattern English section is not
+    measured). Rule on: MID, the lower V. Rule off: PM, the first among equals,
+    as at 5a642c6.
+
+    Mutation: drop V from the paid tier's rank."""
+    from core.services import timetable_optimisation_policy as policy_module
+    from core.services.instructor_availability import KIND_UNAVAILABLE
+    from tests.test_instructor_availability_engine import _av, _inject
+
+    plan = [
+        (code, "S1", AM_BUNDLE, "Dr Eng", False),
+        ("C1", "S1", [("MON", "14:30", "15:45")], None, False),
+    ]
+    slots = _slots(("09:00", "10:15"), ("14:30", "15:45"))
+    scenario, teachers = _board(f"paid {code}", plan, slots=slots, seats={code: 40, "C1": 40})
+    _inject(monkeypatch, _av((teachers["Dr Eng"].pk, KIND_UNAVAILABLE, ENG_DAYS, 9 * 60, 10 * 60)))
+    monkeypatch.setattr(
+        fixed_pattern,
+        "get_course_meeting_policy",
+        lambda *keys: THREE_BUNDLES if course_policy.get_course_meeting_policy(*keys) else None,
+    )
+    refused: list[int] = []
+    monkeypatch.setattr(
+        policy_module, "week_move_breaks_gate", lambda *_args: refused.append(1) or True
+    )
+    persisted: list = []
+    monkeypatch.setattr(
+        v2,
+        "persist_section_states_to_scenario",
+        lambda _sid, sections: persisted.append(
+            {
+                s.section_id: sorted((m.day, m.start_min) for m in s.meetings)
+                for s in sections.values()
+            }
+        ),
+    )
+    repair_scope(code)
+    with override_settings(TIMETABLE_ENGLISH_ACCESS_RULE=rule_on):
+        report = fixed_pattern.improve_fixed_course_patterns(scenario.id, repair_availability=True)
+    assert report["accepted"] == 1 and len(persisted) == 1
+    assert len(refused) == 2  # PM and MID: both refused, so the switch is paid
+    starts = {start for _day, start in persisted[0][f"{code}_S1"]}
+    assert starts == ({600} if rule_on else {780})
+
+
+@english
+@rule
+def test_availability_paid_cells_are_ranked_by_v_first(
+    code: str, rule_on: bool, repair_scope, monkeypatch
+) -> None:
+    """The paid tier of the single-session choice (inside the saved week, which
+    refuses every rise in a teacher's idle): Dr Time may teach only on SUN and
+    MON, where G and H (locked) meet 11:45-13:00. C1 (TUE 16:00, forbidden) can
+    go to 09:00 (AM window, V +20) or 14:30 (PM window, V +60) on either day,
+    each 90 idle minutes, the cheapest cost; the stand-in score prefers 14:30.
+    Rule on: the paid cells are ranked by (V,) + score, so SUN 09:00. Rule off:
+    SUN 14:30, as at 5a642c6.
+
+    Mutation: rank the paid cells by the score alone."""
+    from core.services.instructor_availability import KIND_UNAVAILABLE
+    from core.services.timetable_optimisation_policy import saved_week_scope
+    from tests.test_instructor_availability_engine import _av, _inject
+
+    slots = _slots(("09:00", "10:15"), ("14:30", "15:45"), ("16:00", "17:15"), ("11:45", "13:00"))
+    plan = _english_rows(code) + [
+        ("G", "S1", [("SUN", "11:45", "13:00")], "Dr Time", True),
+        ("H", "S1", [("MON", "11:45", "13:00")], "Dr Time", True),
+        ("C1", "S1", [("TUE", "16:00", "17:15")], "Dr Time", False),
+    ]
+    scenario, teachers = _board(f"paid cell {code}", plan, slots=slots, seats={code: 10, "C1": 40})
+    _inject(
+        monkeypatch,
+        _av((teachers["Dr Time"].pk, KIND_UNAVAILABLE, ("TUE", "WED", "THU"), 0, 24 * 60)),
+    )
+
+    def score_of(states):
+        meeting = next(s for s in states if s.course_code == "C1").meetings[0]
+        gap = 0 if meeting.day == TUE else {870: 1, 540: 2}.get(meeting.start_min, 5)
+        return (0, 0, 0, 0, gap, 0)
+
+    repair_scope(code, score_of)
+    with override_settings(TIMETABLE_ENGLISH_ACCESS_RULE=rule_on), saved_week_scope():
+        report = repair.repair_instructor_availability(scenario.id)
+    assert report["remaining_violations"] == 0 and len(report["repaired"]) == 1
+    assert report["repaired"][0]["cost"]["idle_minutes"] == {str(teachers["Dr Time"].pk): 90}
+    if rule_on:
+        assert _c1_cells(scenario) == [("SUN", "09:00", "10:15")]
+        assert report["english_access_delta"] == 20
+    else:
+        assert _c1_cells(scenario) == [("SUN", "14:30", "15:45")]

@@ -935,13 +935,20 @@ def repair_instructor_clashes(scenario_id: int) -> dict:
 
     def _safe_choices(
         mover: SectionPlacement,
-    ) -> tuple[tuple[int, ...], list[tuple[SectionPlacement, str, str, str]]] | None:
+    ) -> tuple[tuple[int, ...], list[tuple[SectionPlacement, str, str, str]], int] | None:
         """Try direct, paired, and one student-blocker move before hard fallback.
 
         The temporary placements and SectionStates are restored in finally;
         neither trial writes to the database. Comparing the union-based teacher
         metrics only after both changes avoids rejecting the necessary first
         step of a compact, clash-free pair.
+
+        Returns ``(score, changes, V after)``. English access (rule on,
+        docs/ENGLISH-ACCESS-DOR.md D.18): a teacher-safe choice that raises V
+        above the board in hand's is set aside while the search goes on; it is
+        refused only when a V-neutral safe choice exists for this mover. When
+        every safe choice found raises V, the one with the least V is taken (the
+        hard rule wins over V; the caller records the rise).
         """
         if not is_instructor_priority_enabled():
             return None
@@ -963,9 +970,22 @@ def repair_instructor_clashes(scenario_id: int) -> dict:
             tuple[tuple[int, ...], list[tuple[SectionPlacement, str, str, str]], set[str]]
         ] = []
         incumbent_unresolved = {}
-        # The English access measure of the board in hand: a coordinated
-        # (optional) choice may not raise it (D.18; 0 with the rule off).
+        # The English access measure of the board in hand: a coordinated choice
+        # that raises it is taken only when no V-neutral one exists (D.18; V is
+        # 0 with the rule off, so nothing is ever set aside then).
         incumbent_english = 0
+        found_english = [0]  # V of the last choice ``check`` accepted
+        # (V, order found, score, changes) of every teacher-safe choice that rose.
+        raised: list[
+            tuple[int, int, tuple[int, ...], list[tuple[SectionPlacement, str, str, str]]]
+        ] = []
+
+        def least_raised():
+            if not raised:
+                return None
+            english, _order, score, changes = min(raised, key=lambda row: row[:2])
+            return score, changes, english
+
         if profiles:
             incumbent_eval = evaluate_generated_timetable_candidate(
                 "clash_repair_incumbent",
@@ -1101,10 +1121,12 @@ def repair_instructor_clashes(scenario_id: int) -> dict:
                         }
                         near_safe.append((score, list(changes), newly_unresolved))
                     return None
-                if evaluated is not None and (
-                    english_access_rule_count(evaluated) > incumbent_english
-                ):
-                    return None  # V no worse than the board in hand (D.18)
+                english = english_access_rule_count(evaluated) if evaluated is not None else 0
+                if english > incumbent_english:
+                    # Kept aside: taken only if no V-neutral safe choice exists.
+                    raised.append((english, len(raised), tuple(score), list(changes)))
+                    return None
+                found_english[0] = english
                 return tuple(score)
             finally:
                 for placement, day, start, end, section, index, meeting in reversed(saved):
@@ -1123,11 +1145,11 @@ def repair_instructor_clashes(scenario_id: int) -> dict:
                     seconds=5.0,
                     ceiling_seconds=5.0,
                 )
-                return None
+                return least_raised()
             changes = [(mover, *slot)]
             score = check(changes)
             if score is not None:
-                return score, changes
+                return score, changes, found_english[0]
         partners = [
             q
             for q in placements
@@ -1161,11 +1183,11 @@ def repair_instructor_clashes(scenario_id: int) -> dict:
                             seconds=5.0,
                             ceiling_seconds=5.0,
                         )
-                        return None
+                        return least_raised()
                     changes = [(mover, *first), (partner, *second)]
                     score = check(changes)
                     if score is not None:
-                        return score, changes
+                        return score, changes, found_english[0]
         # A teacher-safe pair can conflict with a student's formerly seated
         # course. Try relocating one meeting of that newly blocked course too;
         # every final three-meeting candidate still passes all original gates.
@@ -1193,12 +1215,12 @@ def repair_instructor_clashes(scenario_id: int) -> dict:
                             seconds=5.0,
                             ceiling_seconds=5.0,
                         )
-                        return None
+                        return least_raised()
                     changes = [*first_changes, (blocker, *slot)]
                     score = check(changes)
                     if score is not None:
-                        return score, changes
-        return None
+                        return score, changes, found_english[0]
+        return least_raised()
 
     def _candidates(p, iid_set):
         slots = _repair_slot_domain(scenario, p, online_lookup)
@@ -1226,6 +1248,10 @@ def repair_instructor_clashes(scenario_id: int) -> dict:
                 yield day2, s2, e2
 
     placements_by_id = {p.id: p for p in placements}
+    # The English access measure of the board in hand as the movers are applied
+    # (0 throughout with the rule off), and the sum of the rises the fixes kept.
+    english_now = english_access_rule_count(base_evaluation)
+    english_raised = 0
     with transaction.atomic():
         for pid in mover_pids:
             p = placements_by_id[pid]
@@ -1258,9 +1284,10 @@ def repair_instructor_clashes(scenario_id: int) -> dict:
             s, midx = _meeting_idx(p)
             orig = s.meetings[midx] if (s is not None and midx is not None) else None
             best = None
+            best_english = english_now  # V of the board once ``best`` is applied
             safe = _safe_choices(p)
             if safe is not None:
-                score, choices = safe
+                score, choices, best_english = safe
                 best = (score, *choices[0][1:])
             for day2, s2, e2 in (
                 ()
@@ -1274,12 +1301,14 @@ def repair_instructor_clashes(scenario_id: int) -> dict:
                 # Least harm, (V,) + score with the English access rule on (D.17).
                 if orig is not None:
                     s.meetings[midx] = SectionMeeting(_day_idx(day2), _to_min(s2), _to_min(e2))
-                    sc = _harm_key(_evaluate())
+                    trial = _evaluate()
                     s.meetings[midx] = orig
                 else:
-                    sc = _harm_key(_evaluate())
+                    trial = _evaluate()
+                sc = _harm_key(trial)
                 if best is None or sc < best[0]:
                     best = (sc, day2, s2, e2)
+                    best_english = english_access_rule_count(trial)
                 if baseline and sc <= baseline_key:
                     break
             if best is None:
@@ -1302,6 +1331,11 @@ def repair_instructor_clashes(scenario_id: int) -> dict:
                 continue
             choices = safe[1] if safe is not None else [(p, *best[1:])]
             report["coordinated_repairs"] += int(len(choices) > 1)
+            # The clash fix is never refused for V (the hard rule wins,
+            # docs/ENGLISH-ACCESS-DOR.md A.8): its V rise is recorded, never
+            # rolled back.
+            english_raised += max(0, best_english - english_now)
+            english_now = best_english
             for moved, day2, s2, e2 in choices:
                 old_day, old_start = moved.day.upper(), moved.start_time
                 moved_ids = _instr_ids(moved)
@@ -1350,6 +1384,8 @@ def repair_instructor_clashes(scenario_id: int) -> dict:
         list(final_evaluation.lexicographic_score) if final_evaluation is not None else None
     )
     _record_english_access(report, base_evaluation, final_evaluation, nested=nested_english)
+    if is_english_access_rule_enabled():
+        report["english_access_raised"] = english_raised
     report["instructor_after"] = instructor_schedule_metrics(states, cap_map)
     report["remaining_clashes"] = sum(e["excess"] for e in report["locked_blocked"])
     logger.info(

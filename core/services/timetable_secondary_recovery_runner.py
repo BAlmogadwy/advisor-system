@@ -15,6 +15,7 @@ from core.services.timetable_board_persistence import external_shared_section_id
 from core.services.timetable_optimisation_policy import (
     current_day_off_policy,
     english_access_rule_count,
+    english_access_verdict,
     instructor_schedule_regressions,
     is_instructor_priority_enabled,
     schedule_metrics_of,
@@ -419,11 +420,12 @@ def _run_secondary_recovery_for_scenario(
                     "label": "Persisted recovery added an instructor time-rule violation",
                 }
             )
-        english_before = english_access_rule_count(baseline)
-        english_after = english_access_rule_count(persisted)
-        if english_after > english_before:
+        if english_access_verdict(persisted, baseline) == "refuse":
             # The English access measure V (docs/ENGLISH-ACCESS-DOR.md C.15) may
-            # not rise on the persisted board (0 with the rule off: no row).
+            # not rise on the persisted board unless it places more sections
+            # (no row with the rule off or without a band).
+            english_before = english_access_rule_count(baseline)
+            english_after = english_access_rule_count(persisted)
             failures.append(
                 {
                     "metric": "english_access_violations",
