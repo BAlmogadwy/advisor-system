@@ -618,3 +618,411 @@ def test_f_the_command_runs_the_repeats_and_writes_json(flags, monkeypatch, tmp_
         )
     with pytest.raises(CommandError, match="--scenarios"):
         call_command("bench_timetable", database=str(tmp_path / "c.sqlite3"))
+
+
+# ── English access and the rule fields (docs/ENGLISH-ACCESS-DOR.md, bench item 9) ──
+
+#: What measure_board returned at 5a642c6 (the commit before these fields), recorded from that
+#: commit's module on the incident board below under the ``flags`` fixture, with the rule off
+#: and on alike. The board measure must still return exactly this, in this key order, with the
+#: new fields only appended.
+MEASURE_AT_5A642C6 = {
+    "measurable": True,
+    "errors": [],
+    "placed_meetings": 15,
+    "sections": 6,
+    "students": 89,
+    "score": [0, 0, 0, 28, 2385, 3, 5, 0, 0],
+    "unresolved_students": 31,
+    "student_gap_minutes": 2025,
+    "student_assigned_clashes": 0,
+    "cross_board_conflicts": 0,
+    "hard_clashes": 0,
+    "hard_clash_parts": {
+        "same_course_overlaps": 0,
+        "instructor_clashes": 0,
+        "room_clashes": 0,
+        "instructor_clashes_scenario": 0,
+    },
+    "required_sections_missing": 0,
+    "teachers": 1,
+    "teacher_working_days": 2,
+    "teacher_idle_minutes": 0,
+    "teachers_on_five_days": 0,
+}
+NEW_FIELDS = (
+    "english_access_violations",
+    "english_blocked_students",
+    "english_time_unseated",
+    "english_unresolved_by_course",
+    "english_capacity_short",
+    "instructor_overloads",
+    "availability_violations",
+)
+RESULT_FIELDS_AT_5A642C6 = {
+    "outcome",
+    "error",
+    "blocking_reasons",
+    "stages_dropped",
+    "repeatable",
+    "search_stops",
+    "second_try",
+    "persist_action",
+    "engine_seconds",
+    "reported_baseline_score",
+    "reported_final_score",
+    "candidate_final_score",
+    "stage_applied",
+}
+
+
+def _incident_board(rename: str | None = None) -> int:
+    """The English access incident (ENG 2 x 50 both PM; STAT103 one teacher, S2 inside the
+    English window; 77 shared students), built by ``bench_english_fixture`` on the test DB."""
+    import io
+
+    from core.management.commands import bench_timetable as command
+    from tests.test_bench_english_fixture import source_scenario
+
+    real = command.point_default_database_at
+    command.point_default_database_at = lambda path: Path(path)
+    try:
+        out = io.StringIO()
+        call_command(
+            "bench_english_fixture",
+            database="copy.sqlite3",
+            from_scenario=source_scenario().pk,
+            shape="incident",
+            rename=rename,
+            stdout=out,
+            stderr=io.StringIO(),
+        )
+    finally:
+        command.point_default_database_at = real
+    return int(out.getvalue().strip())
+
+
+def _seating(scenario_id: int):
+    """The evaluator's own seating of the stored board, judged independently of the bench."""
+    from core.services.timetable_candidate_eval import evaluate_generated_timetable_candidate
+    from core.services.timetable_flags import is_tiered_objective_enabled
+    from core.services.timetable_optimizer_v2 import (
+        build_course_rigidity_for_scenario,
+        build_course_tier_map_for_scenario,
+        build_section_states_for_scenario,
+        build_student_profiles_for_scenario,
+    )
+
+    sections = build_section_states_for_scenario(scenario_id)
+    evaluation = evaluate_generated_timetable_candidate(
+        candidate_id="independent",
+        generated_sections=sections,
+        student_profiles=build_student_profiles_for_scenario(scenario_id),
+        course_rigidity=build_course_rigidity_for_scenario(scenario_id),
+        # the tiers order the seating, as measure_board passes them
+        course_tiers=build_course_tier_map_for_scenario(scenario_id)
+        if is_tiered_objective_enabled()
+        else None,
+    )
+    return sections, evaluation
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("rename", [None, "ENG101"])
+def test_g_the_board_measure_reports_english_access_overloads_and_availability(flags, rename):
+    """Pins each new field to its source: V and B from the evaluator's band (rule on),
+    E_time from the band, unresolved English students from the evaluator's own seating,
+    capacity short, the evaluator's overload count. Identical for ENG101 and ENG102.
+    Mutations: read V from another key; count every unresolved course; drop the overloads."""
+    from core.services import timetable_english_access as ea
+
+    sc = _incident_board(rename)
+    english = (
+        "ENG102::ENGLISH_LANGUAGE_SKILLS_II"
+        if rename is None
+        else "ENG101::ENGLISH_LANGUAGE_SKILLS_I"
+    )
+    measured = bench.measure_board(sc)
+    assert measured["measurable"] is True and measured["errors"] == []
+    sections, evaluation = _seating(sc)
+    band = evaluation.quality_score["english_access"]
+    assert measured["english_access_violations"] == band["violations"] == 27
+    assert measured["english_blocked_students"] == band["blocked_students"] == 0
+    assert measured["english_time_unseated"] == band["time_unseated"]
+    assert measured["english_time_unseated"] == ea.english_time_unseated(
+        evaluation.assignment_states, sections
+    )
+    unseated = sum(
+        1 for s in evaluation.assignment_states.values() if english in s.unresolved_courses
+    )
+    assert measured["english_unresolved_by_course"] == {english: unseated}
+    assert measured["english_capacity_short"] == {english: 0}
+    assert measured["instructor_overloads"] == 0 and measured["availability_violations"] == 0
+    # the STAT103 teacher has two sessions on MON and on WED: a cap of 1 is broken twice
+    flags.TIMETABLE_INSTRUCTOR_DAILY_CAP = 1
+    assert bench.measure_board(sc)["instructor_overloads"] == 2
+    # 81 English students on 2 x 50 seats are no capacity loss; on 2 x 30 they are 21 short
+    from core.models import ScenarioSectionBudget
+
+    ScenarioSectionBudget.objects.filter(scenario_id=sc, course_key=english).update(
+        max_per_section=30
+    )
+    assert bench.measure_board(sc)["english_capacity_short"] == {english: 21}
+
+
+@pytest.mark.django_db
+def test_g2_with_the_rule_off_the_board_is_measured_alike_and_the_old_keys_are_unchanged(
+    flags,
+):
+    """FLAG-OFF IDENTITY. With TIMETABLE_ENGLISH_ACCESS_RULE off the evaluator carries no
+    band; the bench measures the same V, B, E_time from the stored board and the demand rows
+    (the control arm of a comparison is measured), and every key measure_board returned at
+    5a642c6 is returned exactly as then, in the same order, the new fields appended after.
+    Mutations: skip the board path when the band is absent (V None); measure with the
+    profiles' demand under the rule's flag; reorder or rewrite an old key."""
+    sc = _incident_board()
+    on = bench.measure_board(sc)
+    flags.TIMETABLE_ENGLISH_ACCESS_RULE = False
+    _sections, evaluation = _seating(sc)
+    assert "english_access" not in evaluation.quality_score  # the board path is the one read
+    off = bench.measure_board(sc)
+    assert list(off) == [*MEASURE_AT_5A642C6, *NEW_FIELDS]
+    assert {key: off[key] for key in MEASURE_AT_5A642C6} == MEASURE_AT_5A642C6
+    assert repr({key: off[key] for key in MEASURE_AT_5A642C6}) == repr(MEASURE_AT_5A642C6)
+    assert {key: off[key] for key in NEW_FIELDS} == {key: on[key] for key in NEW_FIELDS}
+    assert off["english_access_violations"] == 27
+    assert {key: on[key] for key in MEASURE_AT_5A642C6} == MEASURE_AT_5A642C6
+
+
+@pytest.mark.django_db
+def test_g3_a_field_that_cannot_be_read_is_none_with_its_reason_never_a_lost_board(
+    flags, monkeypatch
+):
+    """Pins the isolation of the new fields: an English measure or an availability read that
+    raises leaves every other key measured. Mutation: let the error escape measure_board."""
+    sc = _incident_board()
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("unreadable")
+
+    monkeypatch.setattr(bench, "english_access_fields", boom)
+    monkeypatch.setattr(bench, "availability_violations", boom)
+    measured = bench.measure_board(sc)
+    assert measured["measurable"] is True
+    assert {key: measured[key] for key in MEASURE_AT_5A642C6 if key != "errors"} == {
+        key: value for key, value in MEASURE_AT_5A642C6.items() if key != "errors"
+    }
+    assert all(measured[key] is None for key in NEW_FIELDS if key != "instructor_overloads")
+    assert measured["errors"] == [
+        "english access: RuntimeError: unreadable",
+        "availability: RuntimeError: unreadable",
+    ]
+
+
+def test_g4_availability_is_the_persisted_board_report_and_no_rule_is_zero(monkeypatch):
+    """Pins the reading of ``scenario_instructor_availability_report``: its count when it
+    checked, 0 when no rule binds a teacher, None when the read failed (never a clean board).
+    Mutations: 0 for a failed read; ignore ``checked``."""
+    from core.services import timetable_instructor_availability_report as report_module
+
+    answers = iter(
+        [
+            {"checked": True, "count": 3, "rows": []},
+            {"checked": False, "count": 0, "reason": "no_rules"},
+            {"checked": False, "count": 0, "reason": "report_error"},
+        ]
+    )
+    monkeypatch.setattr(
+        report_module, "scenario_instructor_availability_report", lambda sid: next(answers)
+    )
+    assert [bench.availability_violations(1) for _ in range(3)] == [3, 0, None]
+
+
+def test_h_delta_and_spread_keys_carry_the_new_fields_per_course_for_mappings():
+    """Pins DELTA_KEYS/_SPREAD_KEYS and the per-course arithmetic of the mapping fields.
+    Mutations: drop a field from either tuple; subtract mappings key-blind."""
+    for key in NEW_FIELDS:
+        assert key in bench.DELTA_KEYS and key in bench._SPREAD_KEYS
+    assert bench.DELTA_KEYS[:8] == (
+        "unresolved_students",
+        "student_gap_minutes",
+        "cross_board_conflicts",
+        "hard_clashes",
+        "required_sections_missing",
+        "teacher_working_days",
+        "teacher_idle_minutes",
+        "teachers_on_five_days",
+    )
+    before = {
+        "english_access_violations": 27,
+        "english_unresolved_by_course": {"ENG102::X": 5, "ENG101::Y": 1},
+        "english_capacity_short": {"ENG102::X": 0},
+    }
+    after = {
+        "english_access_violations": 0,
+        "english_unresolved_by_course": {"ENG102::X": 2, "ENG101::Y": 1},
+        "english_capacity_short": {"ENG101::Y": 4},
+    }
+    assert bench._delta(before, after, "english_access_violations") == -27
+    assert bench._delta(before, after, "english_unresolved_by_course") == {
+        "ENG101::Y": 0,
+        "ENG102::X": -3,
+    }
+    assert bench._delta(before, after, "english_capacity_short") == {
+        "ENG101::Y": None,
+        "ENG102::X": None,
+    }
+    assert bench._delta(before, {}, "english_access_violations") is None
+    rows = [
+        {
+            **_row(1, "kept", 2, 10.0, [1], True),
+            "after": {"english_access_violations": 0, "english_unresolved_by_course": {"E": 1}},
+        },
+        {
+            **_row(2, "kept", 2, 12.0, [1], True),
+            "after": {"english_access_violations": 3, "english_unresolved_by_course": {"E": 5}},
+        },
+    ]
+    (entry,) = bench.summarise(rows)
+    assert entry["spread"]["english_access_violations"] == {
+        "min": 0,
+        "median": 1.5,
+        "max": 3,
+        "n": 2,
+    }
+    assert entry["spread"]["english_unresolved_by_course"] == {
+        "E": {"min": 1, "median": 3.0, "max": 5, "n": 2}
+    }
+    assert entry["spread"]["unresolved_students"] is None  # the old keys: as before
+
+
+def test_h2_the_table_shows_the_new_columns_before_and_after():
+    """Pins the table columns. Mutation: drop a column or show a mapping unsummed."""
+    base = _row(1, "kept", 2, 10.0, [1], True)
+    row = {
+        **base,
+        "before": {
+            **base["before"],
+            "english_access_violations": 27,
+            "english_blocked_students": 0,
+            "english_time_unseated": 4,
+            "english_unresolved_by_course": {"A": 3, "B": 1},
+            "english_capacity_short": {"A": 0},
+            "instructor_overloads": 2,
+            "availability_violations": 1,
+        },
+        "after": {
+            **base["after"],
+            "english_access_violations": 0,
+            "english_blocked_students": 0,
+            "english_time_unseated": 0,
+            "english_unresolved_by_course": {"A": 0, "B": 1},
+            "english_capacity_short": {"A": 6},
+            "instructor_overloads": 0,
+            "availability_violations": None,
+        },
+    }
+    header, line = bench.render_table([row]).splitlines()
+    cells = dict(zip(header.split(), line.split(), strict=False))
+    assert cells["V"] == "27>0" and cells["B"] == "0>0" and cells["E_time"] == "4>0"
+    assert cells["eng_unres"] == "4>1" and cells["eng_short"] == "0>6"
+    assert cells["overload"] == "2>0" and cells["avail"] == "1>-"
+    assert cells["unres"] == "10>2"  # an old column, as before
+
+
+def test_i_result_fields_copy_the_engines_english_reports_only_when_present():
+    """Pins the copy of result['english_access'] / ['english_access_repair'] and that a result
+    without them gives exactly the 5a642c6 fields. Mutation: always add the keys (None)."""
+    assert set(bench._result_fields({})) == RESULT_FIELDS_AT_5A642C6
+    report = {"violations": 0, "blocked_students": 0}
+    repair = {"moves": 2, "evaluations": 5, "seconds": 0.4, "stop_reason": "v_zero"}
+    fields = bench._result_fields({"english_access": report, "english_access_repair": repair})
+    assert set(fields) == RESULT_FIELDS_AT_5A642C6 | {"english_access", "english_access_repair"}
+    assert fields["english_access"] == report and fields["english_access_repair"] == repair
+
+
+# ── the phase-3 hooks ──────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def repair_module(monkeypatch):
+    """A stand-in for the phase-3 module, in place of the one that does not exist yet."""
+    module = types.ModuleType(bench.ENGLISH_ACCESS_REPAIR_MODULE)
+    calls: list[tuple] = []
+
+    def repair_english_access(*args, **kwargs):
+        calls.append(("repair", args))
+        return {"moves": 1}
+
+    def enforce_english_access_after_build(scenario_id, result):
+        calls.append(("enforce", scenario_id))
+        return {**result, "english_access_repair": {"moves": 1}}
+
+    module.repair_english_access = repair_english_access
+    module.enforce_english_access_after_build = enforce_english_access_after_build
+    module.calls = calls
+    monkeypatch.setitem(sys.modules, bench.ENGLISH_ACCESS_REPAIR_MODULE, module)
+    return module
+
+
+@pytest.mark.django_db
+def test_j_the_pending_repair_stage_is_timed_once_it_exists_and_skipped_until_then(
+    repair_module, monkeypatch
+):
+    """Pins the STAGE hook: a pending stage whose module exists is recorded under its name
+    and restored; one whose module does not exist is skipped without importing it.
+    Mutations: import pending modules unconditionally; never patch them."""
+    original = repair_module.repair_english_access
+    with bench.StageRecorder(1) as recorder:
+        assert repair_module.repair_english_access is not original
+        assert repair_module.repair_english_access(1) == {"moves": 1}
+    assert repair_module.repair_english_access is original
+    assert recorder.totals()["english_access_repair"]["calls"] == 1
+    missing = "core.services.no_such_module_for_the_bench_test"
+    monkeypatch.setattr(bench, "PENDING_STAGE_FUNCTIONS", ((missing, "repair", "never", "board"),))
+    with bench.StageRecorder(1) as recorder:
+        pass
+    assert missing not in sys.modules and "never" not in recorder.totals()
+
+
+def test_j2_a_pending_stage_that_exists_has_its_function():
+    """Once phase 3 adds the module, a renamed stage function must fail here (as test_c5
+    does for STAGE_FUNCTIONS), not silently drop out of the timings."""
+    for module_name, attribute, stage, _probe in bench.PENDING_STAGE_FUNCTIONS:
+        module = bench.existing_module(module_name)
+        if module is not None:
+            assert hasattr(module, attribute), (stage, attribute)
+
+
+@pytest.mark.django_db
+def test_j3_the_scheduler_path_runs_the_post_build_pass_only_with_the_rule_on(
+    flags, monkeypatch, repair_module
+):
+    """Pins the scheduler hook (design H.36): after ``build_into_scenario`` the post-build
+    pass runs with the rule on and its report reaches the row; with the rule OFF it is
+    never looked up (the rule-off path is the one before); with no phase-3 module the
+    result is the bridge's own. Mutations: drop the flag check; drop the call."""
+    import scheduler.bridge as bridge
+
+    sc, _x = _fixture_board()
+    monkeypatch.setattr(bridge, "build_into_scenario", lambda scenario_id, **kw: {"built": True})
+    options = {**bench.SCHEDULER_TUNING, "meeting_patterns": {}}
+
+    assert bench._run_engine(sc.id, "scheduler_generate", 1, options) == {
+        "built": True,
+        "english_access_repair": {"moves": 1},
+    }
+    assert repair_module.calls == [("enforce", sc.id)]
+    row = bench.run_once(sc.id, "scheduler_generate", seed=1, tuning=TUNING)
+    assert row["english_access_repair"] == {"moves": 1}
+
+    flags.TIMETABLE_ENGLISH_ACCESS_RULE = False
+    repair_module.calls.clear()
+    assert bench._run_engine(sc.id, "scheduler_generate", 1, options) == {"built": True}
+    row = bench.run_once(sc.id, "scheduler_generate", seed=1, tuning=TUNING)
+    assert repair_module.calls == [] and "english_access_repair" not in row
+
+    flags.TIMETABLE_ENGLISH_ACCESS_RULE = True
+    monkeypatch.delitem(sys.modules, bench.ENGLISH_ACCESS_REPAIR_MODULE)
+    monkeypatch.setattr(bench, "ENGLISH_ACCESS_REPAIR_MODULE", "core.services.no_such_ear")
+    assert bench._run_engine(sc.id, "scheduler_generate", 1, options) == {"built": True}

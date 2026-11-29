@@ -14,6 +14,12 @@ The numbers come from the project's own evaluators, not a score of this module's
 * teachers: its ``instructor_schedule`` side band, i.e. ``instructor_schedule_metrics``;
 * hard clashes and cross-board conflicts: ``compute_scenario_safety_summary``;
 * required sections missing: ``find_missing_required_sections``;
+* English access (``docs/ENGLISH-ACCESS-DOR.md``): V, B, E_time, capacity short from the
+  evaluator's ``english_access`` side band, or, when it carries none (rule off, no English
+  section placed), the same measure over the stored board and the scenario's demand rows, so
+  both arms of a rule-on/rule-off comparison are measured alike;
+* teacher overloads: the evaluator's ``instructor_overload_count``; teaching-time rule
+  violations: ``scenario_instructor_availability_report`` (the persisted-board count);
 * outcome, rollback reasons, dropped stages, second try: the keys of the run result dict.
 
 Per-stage wall time and "did this stage change the board" come from :class:`StageRecorder`,
@@ -28,8 +34,11 @@ import contextlib
 import functools
 import hashlib
 import importlib
+import importlib.util
 import statistics
+import sys
 import time
+import types
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -247,7 +256,109 @@ def measure_board(scenario_id: int) -> dict[str, Any]:
         teacher_idle_minutes=schedule.get("idle_minutes"),
         teachers_on_five_days=sum(1 for days in by_days.values() if days >= 5),
     )
+    # Added after every key above, which none of this reads or rewrites: a field that
+    # cannot be read is None with its reason in ``errors``, never a lost board.
+    measured.update(_rule_fields(scenario_id, sections, profiles, evaluation, teachers, measured))
     return measured
+
+
+#: The fields :func:`_rule_fields` adds to a measured board.
+ENGLISH_ACCESS_FIELDS = (
+    "english_access_violations",
+    "english_blocked_students",
+    "english_time_unseated",
+    "english_unresolved_by_course",
+    "english_capacity_short",
+)
+RULE_FIELDS = (*ENGLISH_ACCESS_FIELDS, "instructor_overloads", "availability_violations")
+
+
+def _rule_fields(
+    scenario_id: int,
+    sections: list,
+    profiles: dict,
+    evaluation: Any,
+    teachers: dict | None,
+    measured: dict[str, Any],
+) -> dict[str, Any]:
+    out: dict[str, Any] = dict.fromkeys(RULE_FIELDS)
+    try:
+        out.update(english_access_fields(scenario_id, sections, profiles, evaluation))
+    except Exception as exc:
+        measured["errors"].append(f"english access: {type(exc).__name__}: {exc}")
+    # The evaluator counts overloads over every section of the board; with no teacher map
+    # (unreadable) it counts none, which is not a clean board.
+    if teachers is not None:
+        out["instructor_overloads"] = int(evaluation.instructor_overload_count)
+    try:
+        out["availability_violations"] = availability_violations(scenario_id)
+    except Exception as exc:
+        measured["errors"].append(f"availability: {type(exc).__name__}: {exc}")
+    return out
+
+
+def english_access_fields(
+    scenario_id: int, sections: list, profiles: dict, evaluation: Any
+) -> dict[str, Any]:
+    """V, B, E_time, capacity short and the English students the seating left without a seat.
+
+    The evaluator's side band when the evaluation carries one (``TIMETABLE_ENGLISH_ACCESS_RULE``
+    on and an English section placed). Otherwise the same measure is taken here, read only:
+    ``english_access_report`` over the stored board's section states and the scenario's demand
+    rows (``load_scenario_course_demands``, the rows the profiles are built from), and
+    ``english_time_unseated`` over the evaluation's own seating. So a rule-off run is measured
+    exactly like a rule-on one, and nothing the engine reads is changed.
+
+    ``english_unresolved_by_course``: every English course some student needs, with how many of
+    its students the seating left unresolved (for any reason).
+    """
+    from core.services.timetable_demand import load_scenario_course_demands
+    from core.services.timetable_english_access import (
+        EnglishDemand,
+        english_access_report,
+        english_time_unseated,
+        is_english_course,
+    )
+
+    band = (evaluation.quality_score or {}).get("english_access")
+    if band is None:
+        demand = EnglishDemand.from_demand_rows(load_scenario_course_demands(scenario_id))
+        band = english_access_report(sections, demand)
+        time_unseated = english_time_unseated(evaluation.assignment_states, sections)
+    else:
+        time_unseated = band.get("time_unseated")
+    english = sorted(
+        {c for p in profiles.values() for c in p.recommended_courses if is_english_course(c)}
+    )
+    unresolved = dict.fromkeys(english, 0)
+    for state in evaluation.assignment_states.values():
+        for course in state.unresolved_courses:
+            if course in unresolved:
+                unresolved[course] += 1
+    return {
+        "english_access_violations": band.get("violations"),
+        "english_blocked_students": band.get("blocked_students"),
+        "english_time_unseated": time_unseated,
+        "english_unresolved_by_course": unresolved,
+        "english_capacity_short": dict(sorted((band.get("capacity_short") or {}).items())),
+    }
+
+
+def availability_violations(scenario_id: int) -> int | None:
+    """Meetings of the stored board that break a teaching-time rule of their teacher.
+
+    The persisted-board report the runner gates on. No rule binding any teacher of the
+    scenario (or the rules switched off) is 0: nothing can break a rule not in force. A read
+    that failed is None, never 0.
+    """
+    from core.services.timetable_instructor_availability_report import (
+        scenario_instructor_availability_report,
+    )
+
+    report = scenario_instructor_availability_report(scenario_id)
+    if report.get("checked"):
+        return int(report.get("count") or 0)
+    return 0 if report.get("reason") == "no_rules" else None
 
 
 def safe_measure(scenario_id: int) -> dict[str, Any]:
@@ -334,6 +445,32 @@ TEACHER_STAGES: tuple[tuple[str, str, str], ...] = (
     ("finish", "teacher_final", "truthy"),
 )
 
+# ── PHASE-3 HOOKS (docs/ENGLISH-ACCESS-DOR.md G and H.36) ──────────────────
+# The English access repair pass, ``repair_english_access``, and the post-build pass for the
+# writers outside the V2 optimiser, ``enforce_english_access_after_build``, are built in phase 3
+# in the module named below, which does not exist yet. Until it does, neither hook imports
+# anything: the module is looked up (:func:`existing_module`) and a missing one is skipped.
+# Once phase 3 lands, the stage entry moves into STAGE_FUNCTIONS above (test_c5 then pins
+# it) and PENDING_STAGE_FUNCTIONS goes; the scheduler path's call stays in :func:`_run_engine`.
+ENGLISH_ACCESS_REPAIR_MODULE = "core.services.timetable_english_access_repair"
+PENDING_STAGE_FUNCTIONS: tuple[tuple[str, str, str, str], ...] = (
+    (ENGLISH_ACCESS_REPAIR_MODULE, "repair_english_access", "english_access_repair", "board"),
+)
+
+
+def existing_module(name: str) -> types.ModuleType | None:
+    """The module ``name`` when it exists (imported on demand), else None. Never raises for a
+    module that is not there, and never imports one that is not."""
+    module = sys.modules.get(name)
+    if module is not None:
+        return module
+    try:
+        if importlib.util.find_spec(name) is None:
+            return None
+    except (ImportError, ValueError):
+        return None
+    return importlib.import_module(name)
+
 
 _UNJUDGED = object()
 
@@ -352,6 +489,10 @@ class StageRecorder:
             for module_name, attribute, stage, probe in STAGE_FUNCTIONS:
                 module = importlib.import_module(module_name)
                 self._patch(module, attribute, stage, probe)
+            for module_name, attribute, stage, probe in PENDING_STAGE_FUNCTIONS:
+                pending = existing_module(module_name)  # a phase-3 stage, once it exists
+                if pending is not None:
+                    self._patch(pending, attribute, stage, probe)
             from core.services import timetable_v2_runner
 
             for method, stage, mode in TEACHER_STAGES:
@@ -488,7 +629,7 @@ def _result_fields(result: dict) -> dict[str, Any]:
     second = result.get("second_try")
     recovery = result.get("secondary_recovery") or {}
     compaction = result.get("instructor_compaction") or {}
-    return {
+    fields = {
         "outcome": _outcome(result),
         "error": str(result["error"])[:300] if "error" in result else None,
         "blocking_reasons": [r.get("metric") for r in regressions],
@@ -518,11 +659,43 @@ def _result_fields(result: dict) -> dict[str, Any]:
             "search_undone_by_week_closure": "search_reverted_by_week_closure" in result,
         },
     }
+    # The engine's own English access report and its repair pass's (phase 3), copied as they
+    # are, only when the run reports them: a run that does not adds no key.
+    for key in RESULT_ENGLISH_KEYS:
+        if key in result:
+            fields[key] = result[key]
+    return fields
 
 
-def _delta(before: dict, after: dict, key: str) -> int | None:
+RESULT_ENGLISH_KEYS = ("english_access", "english_access_repair")
+
+#: The numbers a row reports as after - before. A mapping (per English course) is a mapping
+#: of differences; a course missing on one side has no difference (None).
+DELTA_KEYS = (
+    "unresolved_students",
+    "student_gap_minutes",
+    "cross_board_conflicts",
+    "hard_clashes",
+    "required_sections_missing",
+    "teacher_working_days",
+    "teacher_idle_minutes",
+    "teachers_on_five_days",
+    *RULE_FIELDS,
+)
+
+
+def _delta(before: dict, after: dict, key: str) -> int | dict[str, int | None] | None:
     if before.get(key) is None or after.get(key) is None:
         return None
+    if isinstance(after[key], dict) and isinstance(before[key], dict):
+        return {
+            name: (
+                after[key][name] - before[key][name]
+                if name in after[key] and name in before[key]
+                else None
+            )
+            for name in sorted(set(before[key]) | set(after[key]))
+        }
     return after[key] - before[key]
 
 
@@ -549,13 +722,33 @@ def _start_from_a_new_scaffold(scenario_id: int, action: str, options: dict[str,
         TermSection.objects.filter(scenario_id=scenario_id).delete()
 
 
+def enforce_english_access_after_build(scenario_id: int, result: dict) -> dict:
+    """PHASE-3 HOOK (docs/ENGLISH-ACCESS-DOR.md H.36): after the newer engine's build, the
+    post-build English access pass, as ``planner_job_runner._execute_engine`` will run it.
+
+    Until phase 3 adds ``enforce_english_access_after_build`` to
+    :data:`ENGLISH_ACCESS_REPAIR_MODULE` this returns ``result`` untouched. With
+    ``TIMETABLE_ENGLISH_ACCESS_RULE`` off it never looks: the rule-off path is the one before.
+    """
+    from core.services.timetable_flags import is_english_access_rule_enabled
+
+    if not is_english_access_rule_enabled():
+        return result
+    module = existing_module(ENGLISH_ACCESS_REPAIR_MODULE)
+    enforce = getattr(module, "enforce_english_access_after_build", None)
+    if enforce is None:
+        return result
+    out = enforce(scenario_id, result)
+    return out if isinstance(out, dict) else result  # it may attach its report in place
+
+
 def _run_engine(scenario_id: int, action: str, seed: int, options: dict[str, Any]) -> dict:
     if action in COMPARISON_ACTIONS:
         from core.models import TimetableScenario
         from scheduler.bridge import build_into_scenario
 
         scenario = TimetableScenario.objects.get(pk=scenario_id)
-        return build_into_scenario(
+        result = build_into_scenario(
             scenario_id,
             academic_year=str(scenario.academic_year),
             term=int(scenario.term),
@@ -567,6 +760,7 @@ def _run_engine(scenario_id: int, action: str, seed: int, options: dict[str, Any
             seed=seed,
             meeting_patterns=options.get("meeting_patterns"),
         )
+        return enforce_english_access_after_build(scenario_id, result)
     from core.services.timetable_v2_runner import run_v2_optimisation_guarded
 
     engine_options = {k: v for k, v in options.items() if k in DEFAULT_TUNING}
@@ -640,19 +834,7 @@ def run_once(
         other_seconds=round(max(0.0, wall - staged), 3),
         before=before,
         after=after,
-        delta={
-            key: _delta(before, after, key)
-            for key in (
-                "unresolved_students",
-                "student_gap_minutes",
-                "cross_board_conflicts",
-                "hard_clashes",
-                "required_sections_missing",
-                "teacher_working_days",
-                "teacher_idle_minutes",
-                "teachers_on_five_days",
-            )
-        },
+        delta={key: _delta(before, after, key) for key in DELTA_KEYS},
         # Meetings that stand at a time they did not stand at before the run.
         meetings_moved=len(after_moves),
         board_changed=_times(slots_after) != _times(slots_before),
@@ -676,6 +858,7 @@ _SPREAD_KEYS = (
     "teacher_idle_minutes",
     "teachers_on_five_days",
     "meetings_moved",
+    *RULE_FIELDS,
 )
 
 
@@ -698,6 +881,15 @@ def _spread(values: list[float | int | None]) -> dict[str, Any] | None:
         "max": max(numbers),
         "n": len(numbers),
     }
+
+
+def _spread_of(values: list[Any]) -> dict[str, Any] | None:
+    """:func:`_spread` of numbers; of mappings (per English course), one spread per course."""
+    present = [v for v in values if v is not None]
+    if present and all(isinstance(v, dict) for v in present):
+        names = sorted({name for v in present for name in v})
+        return {name: _spread([v.get(name) for v in present]) for name in names}
+    return _spread(values)
 
 
 def summarise(rows: list[dict]) -> list[dict[str, Any]]:
@@ -742,7 +934,7 @@ def summarise(rows: list[dict]) -> list[dict[str, Any]]:
                     {reason for r in group for reason in r.get("blocking_reasons") or [] if reason}
                 ),
                 "spread": {
-                    key: _spread([_flat(r).get(key) for r in _ok(group)]) for key in _SPREAD_KEYS
+                    key: _spread_of([_flat(r).get(key) for r in _ok(group)]) for key in _SPREAD_KEYS
                 },
                 "before": group[0].get("before"),
                 "distinct_final_scores": len(
@@ -765,14 +957,25 @@ def _cell(value: object) -> str:
     return "-" if value is None else str(value)
 
 
+def _total(value: object) -> object:
+    """A per-course mapping as its total; anything else as it is."""
+    return sum(v or 0 for v in value.values()) if isinstance(value, dict) else value
+
+
 def _arrow(row: dict, key: str) -> str:
-    before = (row.get("before") or {}).get(key)
-    after = (row.get("after") or {}).get(key)
+    before = _total((row.get("before") or {}).get(key))
+    after = _total((row.get("after") or {}).get(key))
     return f"{_cell(before)}>{_cell(after)}"
 
 
 def render_table(rows: list[dict]) -> str:
-    """One line per run; ``a>b`` is the stored board before the run > after it."""
+    """One line per run; ``a>b`` is the stored board before the run > after it.
+
+    ``V``/``B``/``E_time``: English access violations, blocked students and seating losses;
+    ``eng_unres``/``eng_short``: English students unseated and English capacity short, summed
+    over the English courses (per course in the JSON); ``overload``/``avail``: teacher daily
+    overloads and teaching-time rule violations.
+    """
     header = (
         "scn",
         "action",
@@ -783,6 +986,13 @@ def render_table(rows: list[dict]) -> str:
         "xboard",
         "clash",
         "missing",
+        "overload",
+        "avail",
+        "V",
+        "B",
+        "E_time",
+        "eng_unres",
+        "eng_short",
         "t_days",
         "t_idle",
         "t_5day",
@@ -808,6 +1018,13 @@ def render_table(rows: list[dict]) -> str:
                 _arrow(row, "cross_board_conflicts"),
                 _arrow(row, "hard_clashes"),
                 _arrow(row, "required_sections_missing"),
+                _arrow(row, "instructor_overloads"),
+                _arrow(row, "availability_violations"),
+                _arrow(row, "english_access_violations"),
+                _arrow(row, "english_blocked_students"),
+                _arrow(row, "english_time_unseated"),
+                _arrow(row, "english_unresolved_by_course"),
+                _arrow(row, "english_capacity_short"),
                 _arrow(row, "teacher_working_days"),
                 _arrow(row, "teacher_idle_minutes"),
                 _arrow(row, "teachers_on_five_days"),
