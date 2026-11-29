@@ -62,6 +62,7 @@ from core.services.timetable_course_tier import (
 )
 from core.services.timetable_demand import StudentCourseDemand, load_scenario_course_demands
 from core.services.timetable_flags import (
+    is_english_access_rule_enabled,
     is_gap_regular_students_only_enabled,
     is_online_gap_exclusion_enabled,
     is_section_programme_preference_enabled,
@@ -574,6 +575,15 @@ def build_course_tier_map_for_scenario(scenario_id: int) -> dict[str, str]:
     return out
 
 
+def _merge_english_access_band(result: dict, quality_score) -> None:
+    """``result['english_access']`` takes the evaluation's English access band MERGED over
+    what the key already holds (``raised_by_mandatory_repairs``), never replacing it.
+    Nothing is written without a band (the rule off, or no English section)."""
+    band = (quality_score or {}).get("english_access")
+    if isinstance(band, dict):
+        result["english_access"] = {**(result.get("english_access") or {}), **band}
+
+
 def refresh_final_score_after_instructor_passes(
     result: dict,
     scenario_id: int,
@@ -607,6 +617,7 @@ def refresh_final_score_after_instructor_passes(
         ("instructor_clash_repair", ("repaired", "unplaced")),
         ("instructor_availability_repair", ("repaired",)),
         ("instructor_compaction", ("relocations",)),
+        ("english_access_repair", ("moves",)),
     )
     changed = False
     for key, change_fields in _changed_keys:
@@ -638,6 +649,13 @@ def refresh_final_score_after_instructor_passes(
     result["instructor_schedule_before_passes"] = (
         result.get("quality_score", {}).get("instructor_schedule") or {}
     )
+    before_english = (result.get("quality_score") or {}).get("english_access")
+    if isinstance(before_english, dict):
+        # The optimiser's own V, before the mandatory repairs and the closing pass touched it.
+        result["english_access_before_instructor_passes"] = {
+            "violations": int(before_english.get("violations", 0)),
+            "placed_sections": int(before_english.get("placed_sections", 0)),
+        }
     logger.info("instructor passes changed the board: final_score %s -> %s", before, after)
     result["final_score"] = after
     # Update every board-derived field in lockstep, as all the other final_score
@@ -645,6 +663,7 @@ def refresh_final_score_after_instructor_passes(
     # hotspots/quality and misattributes them.
     result["unresolved_students"] = len(post.unresolved_student_ids)
     result["quality_score"] = post.quality_score
+    _merge_english_access_band(result, post.quality_score)
     result.update(hotspot_result_fields(post))
     result["capacity_pressure_courses"] = post.capacity_pressure_courses[:10]
     result["reserve_heavy_sections"] = [
@@ -691,6 +710,7 @@ def refresh_final_score_after_required_section_repair(
     result["final_score"] = after
     result["unresolved_students"] = len(post.unresolved_student_ids)
     result["quality_score"] = post.quality_score
+    _merge_english_access_band(result, post.quality_score)
     result.update(hotspot_result_fields(post))
     result["capacity_pressure_courses"] = post.capacity_pressure_courses[:10]
     result["reserve_heavy_sections"] = [
@@ -703,6 +723,93 @@ def _gap_pos6(score) -> int:
     penalty was off. Layout-aware: index 8 for the tiered 9-tuple, trailing
     index 6 for a legacy 7-tuple, 0 for the canonical 6-tuple."""
     return instructor_idle_of(score)
+
+
+def _baseline_english_access(baseline) -> dict:
+    """``{"baseline_english_access": {violations, placed_sections}}`` for the runner's
+    backstop; empty with the rule off or no English section on the board."""
+    if not is_english_access_rule_enabled():
+        return {}
+    band = (baseline.quality_score or {}).get("english_access")
+    if not isinstance(band, dict):
+        return {}
+    return {
+        "baseline_english_access": {
+            "violations": int(band.get("violations", 0)),
+            "placed_sections": int(band.get("placed_sections", 0)),
+        }
+    }
+
+
+def _run_english_access_repair(
+    scenario_id, mode, student_profiles, course_rigidity, section_instructor_ids, course_tiers
+) -> dict:
+    from core.services.timetable_english_access_repair import repair_english_access
+
+    return repair_english_access(
+        scenario_id,
+        mode=mode,
+        profiles=student_profiles,
+        rigidity=course_rigidity,
+        teachers=section_instructor_ids,
+        tiers=course_tiers,
+    )
+
+
+def _record_and_close_english_access(
+    result,
+    scenario_id,
+    mode,
+    student_profiles,
+    course_rigidity,
+    section_instructor_ids,
+    course_tiers,
+) -> None:
+    """After the three mandatory repairs: record what they raised V by, then run the closing
+    pass (docs/ENGLISH-ACCESS-DOR.md G, H). Optimise Current runs it under the week closure
+    like compaction. Nothing runs or is written with the rule off."""
+    if not is_english_access_rule_enabled():
+        return
+    from core.services.timetable_instructor_cap_repair import (
+        record_mandatory_repair_english_access,
+    )
+
+    record_mandatory_repair_english_access(result)
+
+    def run() -> dict:
+        return _run_english_access_repair(
+            scenario_id,
+            mode,
+            student_profiles,
+            course_rigidity,
+            section_instructor_ids,
+            course_tiers,
+        )
+
+    if mode != "current":
+        result["english_access_repair"] = run()
+        return
+    from core.services.section_teacher_assignment import (
+        record_dropped_stage,
+        run_stage_under_week_closure,
+    )
+
+    report, breach = run_stage_under_week_closure(
+        scenario_id, run, score=tuple(result.get("final_score") or ())
+    )
+    if breach is not None:
+        # Undone in its own savepoint; the report keeps what it would have done.
+        report = {
+            "ran": True,
+            "mode": "current",
+            "applied": False,
+            "rolled_back": "week_closure",
+            "week_closure": breach,
+            "moves": [],
+            "candidate_report": report,
+        }
+        record_dropped_stage(result, "english_access", breach)
+    result["english_access_repair"] = report
 
 
 def capture_instructor_schedule_after_hard_repairs(result, scenario_id, instructor_map):
@@ -1274,6 +1381,7 @@ def refresh_final_score_after_teacher_recompute(
     result["final_score"] = list(post.lexicographic_score)
     result["unresolved_students"] = len(post.unresolved_student_ids)
     result["quality_score"] = post.quality_score
+    _merge_english_access_band(result, post.quality_score)
     result.update(hotspot_result_fields(post))
     result["capacity_pressure_courses"] = post.capacity_pressure_courses[:10]
     result["reserve_heavy_sections"] = [
@@ -2268,6 +2376,16 @@ def _optimise_scenario_timetable_v2(
 
         result["instructor_availability_repair"] = repair_instructor_availability(scenario_id)
 
+    _record_and_close_english_access(
+        result,
+        scenario_id,
+        "full",
+        student_profiles,
+        course_rigidity,
+        section_instructor_ids,
+        course_tiers,
+    )
+
     # Instructor-day compaction — runs AFTER the cap + clash repairs (which it
     # treats as hard gates) to shrink each instructor's within-day idle gaps.
     capture_instructor_schedule_after_hard_repairs(result, scenario_id, section_instructor_ids)
@@ -2314,6 +2432,17 @@ def _optimise_scenario_timetable_v2(
         reinstatement = maybe_reinstate_missing_required_sections(scenario_id)
     if reinstatement is not None:
         result["required_section_reinstatement"] = reinstatement
+        if reinstatement.get("newly_placed") and is_english_access_rule_enabled():
+            # A reinstated section is a placed section: V counts it now. Close again on the
+            # board that holds it (a no-op while V is 0).
+            result["english_access_repair_after_reinstatement"] = _run_english_access_repair(
+                scenario_id,
+                "full",
+                student_profiles,
+                course_rigidity,
+                section_instructor_ids,
+                course_tiers,
+            )
         refresh_final_score_after_required_section_repair(
             result,
             scenario_id,
@@ -2552,6 +2681,7 @@ def _optimise_current_timetable(
         "candidates_evaluated": 1,
         "best_candidate_id": "current",
         "baseline_score": list(baseline.lexicographic_score),
+        **_baseline_english_access(baseline),
         "baseline_room_shortages": _baseline_room_shortages(scenario_id),
         "optimisation_policy": "instructor_first" if is_instructor_priority_enabled() else "legacy",
         "baseline_instructor_schedule": schedule_metrics_of(baseline),
@@ -2924,6 +3054,16 @@ def _optimise_current_timetable(
         from core.services.timetable_instructor_cap_repair import repair_instructor_availability
 
         result["instructor_availability_repair"] = repair_instructor_availability(scenario_id)
+
+    _record_and_close_english_access(
+        result,
+        scenario_id,
+        "current",
+        student_profiles,
+        course_rigidity,
+        section_instructor_ids,
+        course_tiers,
+    )
 
     capture_instructor_schedule_after_hard_repairs(result, scenario_id, section_instructor_ids)
     if checkpoint:

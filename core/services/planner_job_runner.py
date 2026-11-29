@@ -436,10 +436,11 @@ def _report_stage(job_id, stage: str, separate_connection: bool) -> None:
 def _execute_engine(job, progress=None):
     from core.services.timetable_autoplace import auto_place_scenario
 
-    if job.mode in (
+    v2_job = job.mode in (
         PlannerJob.MODE_OPTIMISE_V2_FULL,
         PlannerJob.MODE_OPTIMISE_V2_CURRENT,
-    ):
+    )
+    if v2_job:
         # WS-E — run the V2 optimiser off the request thread, behind the
         # shared snapshot → regression → rollback safety gate. This is the
         # path that fixes the audit's P1 (a sync V2 run exceeding gunicorn's
@@ -510,6 +511,13 @@ def _execute_engine(job, progress=None):
         )
     else:
         result = auto_place_scenario(job.scenario_id)
+    if not v2_job and isinstance(result, dict) and not result.get("error"):
+        # The builds (scheduler, full rebuild, compact) close with the English access pass
+        # (week-neutral); a no-op, and ``result`` untouched, with the rule off. The V2 modes
+        # run it inside the optimiser.
+        from core.services.timetable_english_access_repair import enforce_english_access_after_build
+
+        enforce_english_access_after_build(job.scenario_id, result)
     return result
 
 
