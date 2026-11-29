@@ -599,6 +599,50 @@ def move_worsens_english_access(
     return english_access_delta(sections_by_id, demand, before_meetings_by_id) > 0
 
 
+def move_breaks_structural_rule(
+    snapshots: Iterable[Any],
+    moved_ids: Iterable[str],
+    sections_by_id: Mapping[str, Any],
+    section_instructor_ids: Mapping[str, Iterable[int]] | None,
+    availability: Any,
+    *,
+    check_instructor_clash: bool = True,
+) -> bool:
+    """The structural gates every optional move passes (the chain search's own):
+    a same-course overlap, a day-run, a teaching-time violation, an instructor over
+    the daily cap, and an instructor clash. ``snapshots`` (the move's
+    ``SectionGridSnapshot`` list) give the pre-move meetings. Pure; the flags are
+    read at call time. ``check_instructor_clash=False`` leaves the clash out, so a
+    caller can tell a move that fails ONLY on the clash (a joint move may cure it).
+    """
+    from core.services.timetable_flags import is_section_day_spread_enabled
+    from core.services.timetable_pr4_instructor import (
+        get_instructor_daily_cap,
+        is_instructor_clash_enabled,
+        is_instructor_daily_cap_enabled,
+    )
+
+    moved = set(moved_ids)
+    if move_introduces_same_course_overlap(sections_by_id, moved):
+        return True
+    before = before_meetings_of([s for snap in snapshots for s in snap.snapshots])
+    if is_section_day_spread_enabled() and move_introduces_day_run(sections_by_id, before):
+        return True
+    if availability and move_adds_availability_violation(
+        sections_by_id, section_instructor_ids or {}, availability, before
+    ):
+        return True
+    if is_instructor_daily_cap_enabled() and move_exceeds_instructor_daily_cap(
+        sections_by_id, section_instructor_ids, get_instructor_daily_cap(), moved
+    ):
+        return True
+    return bool(
+        check_instructor_clash
+        and is_instructor_clash_enabled()
+        and move_introduces_instructor_clash(sections_by_id, section_instructor_ids, moved)
+    )
+
+
 __all__ = [
     "before_meetings_of",
     "count_english_access_violations",
@@ -612,6 +656,7 @@ __all__ = [
     "list_instructor_availability_violations",
     "list_instructor_clashes",
     "move_adds_availability_violation",
+    "move_breaks_structural_rule",
     "move_exceeds_instructor_daily_cap",
     "move_introduces_day_run",
     "move_introduces_instructor_clash",
