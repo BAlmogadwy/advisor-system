@@ -498,12 +498,29 @@ def _facts_of(rows: Iterable[tuple[str, int, int]]) -> dict[str, _Facts]:
     return out
 
 
-def _section_rows(sections: Iterable[Any], meetings_by_id: Mapping[str, Any] | None = None):
+def _placed_meetings(sections: Iterable[Any], meetings_by_id: Mapping[str, Any] | None = None):
+    """``(section, meetings)`` of every PLACED section, ``meetings_by_id`` overriding.
+
+    A section with no meeting is not on the board (a repair that unplaced every
+    meeting of it leaves such a state behind), so it is no section at all here:
+    it neither seats nor frees nor blocks anyone.
+    """
     for sec in sections:
         meetings = sec.meetings
         if meetings_by_id is not None and sec.section_id in meetings_by_id:
             meetings = meetings_by_id[sec.section_id]
+        if meetings:
+            yield sec, meetings
+
+
+def _section_rows(sections: Iterable[Any], meetings_by_id: Mapping[str, Any] | None = None):
+    for sec, meetings in _placed_meetings(sections, meetings_by_id):
         yield sec.course_code, occ_class(meetings), sec.max_capacity
+
+
+def placed_section_count(sections_by_id: Mapping[str, Any] | Iterable[Any]) -> int:
+    """The number of placed sections (with at least one meeting) on a board."""
+    return sum(1 for _placed in _placed_meetings(_iter_sections(sections_by_id)))
 
 
 def _is_off_pattern(course: str, meetings: Iterable[Any], seats: int) -> bool:
@@ -516,10 +533,7 @@ def _off_pattern(
 ) -> dict[str, list[str]]:
     """``{English course: sorted ids of its seated off-pattern sections}``."""
     out: dict[str, list[str]] = {}
-    for sec in sections:
-        meetings = sec.meetings
-        if meetings_by_id is not None and sec.section_id in meetings_by_id:
-            meetings = meetings_by_id[sec.section_id]
+    for sec, meetings in _placed_meetings(sections, meetings_by_id):
         if _is_off_pattern(sec.course_code, meetings, sec.max_capacity):
             out.setdefault(sec.course_code, []).append(sec.section_id)
     return {course: sorted(ids) for course, ids in out.items()}
@@ -765,11 +779,12 @@ def english_access_report(
     """
     demand = as_english_demand(demand)
     sections = list(_iter_sections(sections_by_id))
-    rows = list(_section_rows(sections))
+    placed = [sec for sec, _meetings in _placed_meetings(sections)]
+    rows = list(_section_rows(placed))
     facts = _facts_of(rows)
     ids: dict[str, dict[int, list[str]]] = {}
     seats_by_id: dict[str, int] = {}
-    for sec, (course, cls, seats) in zip(sections, rows, strict=True):
+    for sec, (course, cls, seats) in zip(placed, rows, strict=True):
         seats_by_id[sec.section_id] = seats
         if seats > 0:
             ids.setdefault(course, {}).setdefault(cls, []).append(sec.section_id)
@@ -924,11 +939,15 @@ def english_access_band(
     """The evaluator's side band (design C.12), JSON-ready.
 
     ``{violations: V, blocked_students: B, time_unseated: E_time, by_course,
-    pairs, capacity_short}``: the board's :func:`english_access_report` with
-    ``E_time`` (:func:`english_time_unseated`) filled in. Never part of a score.
+    pairs, capacity_short, unmeasured, placed_sections}``: the board's
+    :func:`english_access_report` with ``E_time`` (:func:`english_time_unseated`)
+    and the number of placed sections filled in. Never part of a score. The
+    relations read ``placed_sections`` so that V never rewards a board that
+    places fewer sections (a dropped blocking section lowers V).
     """
     report = english_access_report(sections_by_id, demand)
     report[TIME_UNSEATED_KEY] = english_time_unseated(states, sections_by_id)
+    report["placed_sections"] = placed_section_count(sections_by_id)
     return report
 
 
@@ -963,7 +982,8 @@ def english_access_delta(
     sections = list(_iter_sections(sections_by_id))
     moved = [sec for sec in sections if sec.section_id in before_meetings_by_id]
     if all(
-        occ_class(sec.meetings) == occ_class(before_meetings_by_id[sec.section_id])
+        bool(sec.meetings) == bool(before_meetings_by_id[sec.section_id])  # placed or not
+        and occ_class(sec.meetings) == occ_class(before_meetings_by_id[sec.section_id])
         and _is_off_pattern(sec.course_code, sec.meetings, sec.max_capacity)
         == _is_off_pattern(sec.course_code, before_meetings_by_id[sec.section_id], sec.max_capacity)
         for sec in moved
@@ -1053,6 +1073,8 @@ class EnglishAccessLedger:
         self._projected: dict[str, list[int]] = {}
         self._unmeasured: set[str] = set()
         for item in placed:
+            if not isinstance(item, tuple) and not item.meetings:
+                continue  # an unplaced state is not on the board
             course, cls, seats = _row_of(item)
             self._add_row(course, cls, seats)
             if not isinstance(item, tuple) and _is_off_pattern(course, item.meetings, seats):
@@ -1238,6 +1260,7 @@ __all__ = [
     "pair_flow",
     "pair_need",
     "pair_shortfall",
+    "placed_section_count",
     "projected_english_access_violations",
     "t_term",
 ]

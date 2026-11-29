@@ -98,9 +98,10 @@ def test_band_is_present_only_with_the_rule_and_an_english_section(code: str) ->
         "pairs",
         "capacity_short",
         "unmeasured",
+        "placed_sections",
     }
     report = ea.english_access_report(sections, profiles)
-    assert band == {**report, "time_unseated": band["time_unseated"]}
+    assert band == {**report, "time_unseated": band["time_unseated"], "placed_sections": 4}
     assert (band["violations"], band["blocked_students"]) == (27, 0)
     assert band["time_unseated"] == ea.english_time_unseated(
         on.assignment_states, {s.section_id: s for s in sections}

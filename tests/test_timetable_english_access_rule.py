@@ -1272,6 +1272,45 @@ def test_off_pattern_moves_in_the_delta_form_and_the_ledger(code: str) -> None:
     assert seeded_on.violations == seeded_on.from_scratch() == 27
 
 
+@english
+def test_an_unplaced_state_is_not_a_section(code: str) -> None:
+    """Pins: a section state with no meeting is not on the board.
+
+    A repair that unplaces every meeting of a section leaves a zero-meeting state;
+    counted as an N section it freed both bundles and hid the V rise of the board
+    actually persisted (phase-2 attack, local 665: reported 0, persisted 0 -> 30).
+    STAT103 S1 at 14:45 (A) and S2 unplaced: every English student is blocked,
+    V = T 77 + S 50 = 127, exactly as with S2 absent. Placing S2 at 16:00 (class N,
+    the same class as no meeting) gives V = 27, delta -100. Mutations: count the
+    ghost as an N section; the delta form's early return on equal classes.
+    """
+    eng = _key(code)
+    demand = _shared(eng)
+    ghost = _incident(eng, s2=[])
+    ghost["STAT103_S1"] = _sec("STAT103_S1", STAT, S2_TIMES)
+    absent = {sid: sec for sid, sec in ghost.items() if sid != "STAT103_S2"}
+    want = (127, 77)
+    for board in (ghost, absent):
+        report = ea.english_access_report(board, demand)
+        assert (report["violations"], report["blocked_students"]) == want
+        assert ea.english_access_violations(board, demand) == 127
+    assert _student_level_v(absent, demand) == want
+    assert ea.placed_section_count(ghost) == ea.placed_section_count(absent) == 3
+    assert ea.english_access_band(ghost, demand, {})["placed_sections"] == 3
+
+    placed = dict(ghost)
+    placed["STAT103_S2"] = _sec("STAT103_S2", STAT, S1_TIMES)  # 16:00-17:15, class N
+    assert ea.english_access_report(placed, demand)["violations"] == 27
+    assert ea.english_access_delta(placed, demand, {"STAT103_S2": []}) == -100
+    assert (
+        ea.english_access_delta(ghost, demand, {"STAT103_S2": placed["STAT103_S2"].meetings}) == 100
+    )
+    assert ea.placed_section_count(placed) == 4
+
+    seeded = ea.EnglishAccessLedger(demand, placed=list(ghost.values()))
+    assert seeded.violations == seeded.from_scratch() == 127
+
+
 def test_guard_rank_floors_and_caps() -> None:
     """Pins english_access_guard_rank = 1000 * min(max(delta, 0), 999) (design E.24):
     never negative (a rank must not reward an option) and always < 10**6."""
