@@ -12,12 +12,19 @@ from core.services.timetable_assignment_models import (
     TimetableEvaluationResult,
 )
 from core.services.timetable_constraints import count_instructor_availability_violations
+from core.services.timetable_english_access import (
+    EnglishDemand,
+    english_access_band,
+    is_english_course,
+)
 from core.services.timetable_flags import (
+    is_english_access_rule_enabled,
     is_gap_regular_students_only_enabled,
     is_tiered_objective_enabled,
 )
 from core.services.timetable_instructor_availability import bound_availability
 from core.services.timetable_optimisation_policy import (
+    english_access_facts,
     evaluation_order_key,
     instructor_schedule_metrics,
 )
@@ -126,6 +133,18 @@ def evaluate_generated_timetable_candidate(
                 ],
             )
         }
+    # Side-band only (``TIMETABLE_ENGLISH_ACCESS_RULE``, docs/ENGLISH-ACCESS-DOR.md
+    # C.12): the English access measure V, the blocked students B, the seating's
+    # English time losses E_time, and their explanation, JSON-ready. Present only
+    # with the rule on and an English section on the board; never part of
+    # ``score``, so every other key is exactly as with the rule off. The demand is
+    # indexed once per profiles object (``EnglishDemand.from_profiles``).
+    if is_english_access_rule_enabled() and any(
+        is_english_course(section.course_code) for section in working_sections
+    ):
+        quality_score["english_access"] = english_access_band(
+            sections_by_id, EnglishDemand.from_profiles(student_profiles), states
+        )
     return TimetableEvaluationResult(
         candidate_id=candidate_id,
         lexicographic_score=score,
@@ -223,11 +242,54 @@ def rank_timetable_candidates(
                 course_tiers=course_tiers,
             )
         )
-    results.sort(
-        key=lambda r: (
-            evaluation_order_key(r),
-            int((r.quality_score or {}).get("penalty") or 0),
-            r.candidate_id,
-        )
+    results.sort(key=_original_rank_key)
+    return _english_access_rank(results)
+
+
+def _original_rank_key(r: TimetableEvaluationResult) -> tuple:
+    """The rank without the English access rule: the policy key, penalty, id."""
+    return (
+        evaluation_order_key(r),
+        int((r.quality_score or {}).get("penalty") or 0),
+        r.candidate_id,
     )
-    return results
+
+
+def _english_access_rank(
+    ranked: list[TimetableEvaluationResult],
+) -> list[TimetableEvaluationResult]:
+    """The English access rule in the candidate rank (docs/ENGLISH-ACCESS-DOR.md
+    C.16), on a list already in the original order.
+
+    ``best`` is the original first. The eligible candidates place at least as
+    many sections as ``best`` and have each of the four hard student positions
+    no worse than its own: they come first, by (V, original order); the rest
+    follow in the original order. So V never rewards a board that places fewer
+    sections (a dropped or unplaced blocking section lowers V) and is never
+    bought with a hard student position. With the rule off, or no English access
+    band on ``best``, the original order is returned unchanged.
+    """
+    if not ranked:
+        return ranked
+    best = ranked[0]
+    facts = english_access_facts(best)
+    if facts is None:
+        return ranked
+    hard = tuple(best.lexicographic_score)[:4]
+    length = len(best.lexicographic_score)
+    eligible: list[tuple[int, int, TimetableEvaluationResult]] = []
+    rest: list[TimetableEvaluationResult] = []
+    for position, result in enumerate(ranked):
+        mine = english_access_facts(result)
+        score = tuple(result.lexicographic_score)
+        if (
+            mine is not None
+            and mine[1] >= facts[1]
+            and len(score) == length
+            and all(new <= old for new, old in zip(score[:4], hard, strict=True))
+        ):
+            eligible.append((mine[0], position, result))
+        else:
+            rest.append(result)
+    eligible.sort(key=lambda row: (row[0], row[1]))
+    return [result for _v, _position, result in eligible] + rest

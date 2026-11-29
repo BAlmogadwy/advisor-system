@@ -28,6 +28,10 @@ SECTION_DAY_SPREAD_SETTING = "TIMETABLE_SECTION_DAY_SPREAD"
 SECTION_DAY_SPREAD_WEIGHT_SETTING = "TIMETABLE_SECTION_DAY_SPREAD_WEIGHT"
 ONLINE_EVENING_WINDOWS_SETTING = "TIMETABLE_ONLINE_EVENING_WINDOWS"
 INSTRUCTOR_AVAILABILITY_SETTING = "TIMETABLE_INSTRUCTOR_AVAILABILITY"
+ENGLISH_ACCESS_RULE_SETTING = "TIMETABLE_ENGLISH_ACCESS_RULE"
+ENGLISH_BUNDLE_BALANCE_SETTING = "TIMETABLE_ENGLISH_BUNDLE_BALANCE"
+ENGLISH_ACCESS_REPAIR_MAX_EVALUATIONS_SETTING = "TIMETABLE_ENGLISH_ACCESS_REPAIR_MAX_EVALUATIONS"
+ENGLISH_ACCESS_REPAIR_SECONDS_SETTING = "TIMETABLE_ENGLISH_ACCESS_REPAIR_SECONDS"
 
 
 def is_stage_telemetry_enabled() -> bool:
@@ -179,6 +183,40 @@ def is_instructor_availability_enabled() -> bool:
     return bool(getattr(settings, INSTRUCTOR_AVAILABILITY_SETTING, False))
 
 
+def is_english_access_rule_enabled() -> bool:
+    """The English access rule (``docs/ENGLISH-ACCESS-DOR.md``) — default ON.
+
+    Read at call time, never cached, so ``override_settings`` and the bench's
+    ``--set`` take effect at once. With it on, an English-policy course's Tier-2
+    tolerance is 0 in the tiered score (``timetable_student_assignment``; its tier
+    is the plan-count one, never pinned) and the evaluator adds the
+    ``english_access`` side band (``timetable_candidate_eval``). The measure itself
+    (``timetable_english_access``) reads no flag: its callers do. Off, every number
+    is byte-identical to before.
+    """
+    return bool(getattr(settings, ENGLISH_ACCESS_RULE_SETTING, True))
+
+
+def is_english_bundle_balance_enabled() -> bool:
+    """Balance English sections across the AM and PM bundles — default ON.
+
+    A sub-flag: True only while the rule itself is on.
+    """
+    return is_english_access_rule_enabled() and bool(
+        getattr(settings, ENGLISH_BUNDLE_BALANCE_SETTING, True)
+    )
+
+
+def get_english_access_repair_max_evaluations() -> int:
+    """Full evaluations the closing English-access pass may spend (default 60, floored at 0)."""
+    return max(0, int(getattr(settings, ENGLISH_ACCESS_REPAIR_MAX_EVALUATIONS_SETTING, 60)))
+
+
+def get_english_access_repair_seconds() -> float:
+    """Wall seconds the closing English-access pass may spend (default 30, floored at 0)."""
+    return max(0.0, float(getattr(settings, ENGLISH_ACCESS_REPAIR_SECONDS_SETTING, 30)))
+
+
 def is_async_planner_enabled() -> bool:
     return bool(getattr(settings, ASYNC_PLANNER_SETTING, False))
 
@@ -199,6 +237,10 @@ def is_async_job_ui_effective() -> bool:
 __all__ = [
     "ASYNC_JOB_UI_SETTING",
     "ASYNC_PLANNER_SETTING",
+    "ENGLISH_ACCESS_REPAIR_MAX_EVALUATIONS_SETTING",
+    "ENGLISH_ACCESS_REPAIR_SECONDS_SETTING",
+    "ENGLISH_ACCESS_RULE_SETTING",
+    "ENGLISH_BUNDLE_BALANCE_SETTING",
     "GAP_REGULAR_STUDENTS_ONLY_SETTING",
     "INSTRUCTOR_AVAILABILITY_SETTING",
     "ONE_TEACHER_PER_SECTION_SETTING",
@@ -210,12 +252,16 @@ __all__ = [
     "TIERED_OBJECTIVE_SETTING",
     "TIERED_SOFT_GAP_BUDGET_SETTING",
     "TIERED_T2_TOLERANCE_SETTING",
+    "get_english_access_repair_max_evaluations",
+    "get_english_access_repair_seconds",
     "get_section_day_spread_weight",
     "get_tiered_soft_gap_budget",
     "get_tiered_t2_tolerance",
     "is_async_job_ui_effective",
     "is_async_job_ui_enabled",
     "is_async_planner_enabled",
+    "is_english_access_rule_enabled",
+    "is_english_bundle_balance_enabled",
     "is_gap_regular_students_only_enabled",
     "is_instructor_availability_enabled",
     "is_one_teacher_active",

@@ -42,16 +42,31 @@ def _repository_databases() -> list[Path]:
     return found
 
 
+#: SQLite's side files of a database ``X``: ``X-wal``, ``X-shm`` (WAL mode), ``X-journal``.
+SIDE_FILE_SUFFIXES = ("-wal", "-shm", "-journal")
+
+
+def _with_side_files(database: Path) -> list[Path]:
+    return [database, *(database.with_name(database.name + s) for s in SIDE_FILE_SUFFIXES)]
+
+
 def point_default_database_at(raw_path: str) -> Path:
-    """Aim the default connection at an existing SQLite COPY; refuse the repository's own file."""
+    """Aim the default connection at an existing SQLite COPY; refuse the repository's own file
+    and its side files (``-wal``, ``-shm``, ``-journal``: part of the live database)."""
     path = Path(raw_path).expanduser()
     if not path.is_file():
         raise CommandError(f"--database {raw_path!r} is not an existing file")
     resolved = path.resolve()
     for protected in _repository_databases():
-        if protected.exists() and os.path.samefile(resolved, protected):
-            raise CommandError("refusing to run on the repository's db.sqlite3: run it on a copy")
-    if resolved.name == "db.sqlite3" and (resolved.parent / "manage.py").exists():
+        for live in _with_side_files(protected):
+            if live.exists() and os.path.samefile(resolved, live):
+                raise CommandError(
+                    "refusing to run on the repository's db.sqlite3: run it on a copy"
+                )
+    if (resolved.parent / "manage.py").exists() and any(
+        resolved.name.casefold() == live.name.casefold()
+        for live in _with_side_files(Path("db.sqlite3"))
+    ):
         raise CommandError("refusing a db.sqlite3 that sits next to a manage.py: run it on a copy")
     if connection.vendor != "sqlite":
         raise CommandError("only a SQLite copy can be benchmarked (the default database is not)")

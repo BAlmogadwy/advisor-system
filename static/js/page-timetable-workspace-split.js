@@ -5270,6 +5270,62 @@ async function bulkAssignCleanRooms() {
   }
 }
 
+/* English access on Auto-fix (docs/ENGLISH-ACCESS-DOR.md H.37, R4: never
+   refuse, always show). The server's preview holds back a move proposed for a
+   student clash that would block English access (`held`, reason
+   english_access), so the confirm dialog never lists it; the apply skips one
+   the board makes costly after all (`skipped`, the same reason); and a move
+   made to clear an instructor clash is made anyway (a hard rule beats it) and
+   says what it costs (`english_access_delta` on its applied row). After the
+   apply, or when nothing is ready, each is listed here in words, as text only:
+   the codes, the times and the cost are isolated, so Arabic never reverses
+   them. `result` null: no apply ran (the preview's rows only). */
+function englishAccessAutoFixRows(preview, result) {
+  const held = Array.isArray(result?.held) ? result.held : (preview?.held || []);
+  const notMoved = [...held, ...(result?.skipped || [])].filter(row => row && row.reason === 'english_access');
+  const moved = (result?.applied || []).filter(row => Number(row?.english_access_delta) > 0);
+  return [...notMoved.map(row => ({ row, moved: false })), ...moved.map(row => ({ row, moved: true }))];
+}
+
+function englishAccessAutoFixText({ row, moved }) {
+  const label = ltrIsolate(row.label || [row.course_code, row.section].filter(Boolean).join('-'));
+  const slot = ltrIsolate(`${row.new_day || ''} ${row.new_start || ''}-${row.new_end || ''}`);
+  const cost = ltrIsolate(`+${Number(row.english_access_delta) || 0}`);
+  if (moved) {
+    return IS_AR
+      ? `${label} إلى ${slot}: نُقلت لحل تعارض مدرّس، وهي تحجب إتاحة الإنجليزية (${cost}).`
+      : `${label} to ${slot}: moved to clear an instructor clash; it blocks English access (${cost}).`;
+  }
+  return IS_AR
+    ? `${label} إلى ${slot}: لم تُنقل، لأنها تحجب إتاحة الإنجليزية (${cost}).`
+    : `${label} to ${slot}: not moved, because it would block English access (${cost}).`;
+}
+
+function showEnglishAccessAutoFix(rows, boardLabel) {
+  if (!rows.length) return false;
+  const box = document.createElement('div');
+  box.className = 'tws-auto-confirm tws-english-access';
+  const note = document.createElement('p');
+  note.className = 'note';
+  note.textContent = IS_AR
+    ? 'لا يُجري الإصلاح التلقائي نقلة تحجب إتاحة الإنجليزية، إلا لحل تعارض مدرّس. النقل اليدوي يُحفظ دائماً، ويُنبّه إليه فحص النشر.'
+    : 'Auto-fix does not make a move that would block English access, except to clear an instructor clash. A move made by hand is always saved, and the publish check warns about it.';
+  box.appendChild(note);
+  rows.forEach(item => {
+    const line = document.createElement('p');
+    line.dataset.englishAccess = item.moved ? 'moved' : 'not_moved';
+    line.textContent = englishAccessAutoFixText(item);
+    box.appendChild(line);
+  });
+  openModal({
+    title: IS_AR ? 'إتاحة الإنجليزية' : 'English access',
+    sub: boardLabel,
+    body: box,
+    buttons: [{ label: IS_AR ? 'حسناً' : 'OK', variant: 'primary' }],
+  });
+  return true;
+}
+
 async function autoFixOneBoard() {
   if (!S.scenarioId) return;
   const selectedBoardId = Number.isFinite(S.selectedPaneIdx)
@@ -5307,6 +5363,7 @@ async function autoFixOneBoard() {
   }));
   if (!moves.length) {
     notify.warning(IS_AR ? 'No clean safe moves are ready for this board.' : 'No clean safe moves are ready for this board.');
+    showEnglishAccessAutoFix(englishAccessAutoFixRows(preview, null), boardLabel);
     return;
   }
   const bundleCount = moves.filter(item => canBundleCandidate(item.candidate)).length;
@@ -5358,6 +5415,7 @@ async function autoFixOneBoard() {
   }
   await refreshBoardsSummary();
   if (RP.open && RP.tab === 'issues') renderRpanel();
+  showEnglishAccessAutoFix(englishAccessAutoFixRows(preview, result), boardLabel);
 }
 
 async function autoFixOneBoardClientFallback() {

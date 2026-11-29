@@ -1816,7 +1816,7 @@ def test_the_placer_guard_and_the_greedy_ask_for_the_same_legal_options(av_on, m
     monkeypatch.setattr(autoplace, "availability_section_options", spy)
     _greedy(sc)
 
-    ((args, kwargs, greedy),) = seen["auto_place_board"]
+    ((args, kwargs, greedy),) = seen["_auto_place_board"]
     static = sta._load_static(sc.id)
     guard = static.teacher_options(key, static.budgets[key], a.pk, helper.availability_for(sc.id))
     complete = sta._option_cells(autoplace.availability_complete_options(*args, **kwargs))
@@ -2126,7 +2126,7 @@ def test_with_the_clash_flag_off_the_greedy_reads_the_map_only_when_a_rule_exist
 
     def spy(*args, **kwargs):
         caller = sys._getframe(1).f_code.co_name
-        if kwargs.get("incomplete", "raise") == "raise" and caller == "auto_place_board":
+        if kwargs.get("incomplete", "raise") == "raise" and caller == "_auto_place_board":
             engine_reads.append(kwargs)
         return real(*args, **kwargs)
 
@@ -4399,6 +4399,7 @@ def test_only_the_automatic_stages_and_the_semi_automatic_writers_ask_for_the_ru
         "core/services/section_teacher_assignment.py",
         "core/services/timetable_workspace.py",
         "core/services/timetable_repair.py",
+        "core/services/timetable_english_access_repair.py",
     }
 
 
@@ -4411,7 +4412,7 @@ def test_only_the_in_memory_searches_use_the_move_delta() -> None:
         "core/services/timetable_local_search_chains.py",
         "core/services/timetable_secondary_recovery.py",
         "core/services/timetable_fixed_pattern_search.py",
-        "core/services/timetable_five_day_repair.py",
+        "core/services/timetable_english_access_repair.py",
     }
 
 
@@ -4432,6 +4433,7 @@ TIME_CHOOSERS = {
     "core/services/timetable_instructor_compaction.py",
     "core/services/section_teacher_assignment.py",
     "core/services/timetable_fixed_pattern_search.py",
+    "core/services/timetable_english_access_repair.py",
 }
 
 
@@ -4527,7 +4529,7 @@ DOOR_CALLERS = {
     "rules_enabled": {
         "core/instructor_views.py::_time_rules_enforced",
         "core/services/section_teacher_assignment.py::_collect",
-        "core/services/timetable_autoplace.py::auto_place_board",
+        "core/services/timetable_autoplace.py::_auto_place_board",
         "core/services/timetable_repair.py::_move_set_rule_checker",
     },
     "bound_availability": {

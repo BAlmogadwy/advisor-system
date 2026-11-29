@@ -642,13 +642,18 @@ def test_a_run_whose_repair_spent_nothing_reports_no_credit(gate) -> None:
 
 
 @pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("english_rule", [False, True], ids=["english-rule-off", "english-rule-on"])
 @pytest.mark.parametrize("paid", [False, True], ids=["free-switch", "paid-switch"])
 def test_the_bundle_report_gains_only_the_spent_switches_key(
-    repair_flags, monkeypatch, paid
+    repair_flags, monkeypatch, paid, english_rule
 ) -> None:
     """A switch that costs nothing leaves ``weekly_pattern_search`` exactly as it was
     before the change (``evaluated`` and ``accepted``); a paid one adds only
-    ``spent_switches``. The measurements the repair needs are not left in the report."""
+    ``spent_switches``. The measurements the repair needs are not left in the report.
+    With the English access rule on (its default) the report also carries
+    ``english_access_delta`` (docs/ENGLISH-ACCESS-DOR.md D.20); with it off the keys
+    are exactly as before."""
+    repair_flags.TIMETABLE_ENGLISH_ACCESS_RULE = english_rule
     if paid:
         scenario = _english_board("sp keys paid")
     else:
@@ -668,7 +673,8 @@ def test_the_bundle_report_gains_only_the_spent_switches_key(
     )
 
     keys = set(report["weekly_pattern_search"])
-    assert keys == {"evaluated", "accepted"} | ({"spent_switches"} if paid else set())
+    english = {"english_access_delta"} if english_rule else set()
+    assert keys == {"evaluated", "accepted"} | ({"spent_switches"} if paid else set()) | english
     assert report["weekly_pattern_search"]["accepted"] == 1
     assert ("spent" in report) is paid
 

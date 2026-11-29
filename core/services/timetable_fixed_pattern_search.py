@@ -25,7 +25,13 @@ def improve_fixed_course_patterns(
     A bundle the instructor-week gate allows is always preferred. Only when no
     legal bundle passes the gate may the repair take one that costs a teacher
     an extra working day or idle time (owner, 2026-11-22): the cheapest first,
-    and the cost is reported."""
+    and the cost is reported.
+
+    English access (docs/ENGLISH-ACCESS-DOR.md, rule on only): the optional
+    search keeps a bundle through ``evaluation_is_better``, which never raises
+    V; the ``repair_clashes`` keep path stays as it is (the instructor rule
+    wins) and what it raised V by is reported as ``english_access_raised``; the
+    report's ``english_access_delta`` is V after the pass minus V before it."""
     from core.models import SectionPlacement, TimetableScenario
     from core.services.timetable_candidate_eval import evaluate_generated_timetable_candidate
     from core.services.timetable_constraints import (
@@ -33,8 +39,10 @@ def improve_fixed_course_patterns(
         count_instructor_daily_overloads,
         move_adds_availability_violation,
     )
+    from core.services.timetable_flags import is_english_access_rule_enabled
     from core.services.timetable_instructor_availability import availability_for
     from core.services.timetable_optimisation_policy import (
+        english_access_rule_count,
         evaluation_is_better,
         instructor_schedule_regressions,
         schedule_metrics_of,
@@ -97,6 +105,8 @@ def improve_fixed_course_patterns(
             incumbent,
         )
     ceilings = schedule_metrics_of(incumbent)
+    start = incumbent
+    english_raised = 0
     trials = accepted = 0
     for _round in range(2):
         changed = False
@@ -160,6 +170,13 @@ def improve_fixed_course_patterns(
                         evaluated, incumbent
                     )
                     if keep:
+                        # Only the clash-repair keep path can raise V (the other
+                        # never does): kept, never rolled back, and reported.
+                        english_raised += max(
+                            0,
+                            english_access_rule_count(evaluated)
+                            - english_access_rule_count(incumbent),
+                        )
                         incumbent = evaluated
                         permitted = policy.pattern_for(candidate)
                         assert permitted is not None
@@ -174,7 +191,13 @@ def improve_fixed_course_patterns(
             break
     if accepted:
         persist_section_states_to_scenario(scenario_id, sections)
-    return {"evaluated": trials, "accepted": accepted}
+    report: dict = {"evaluated": trials, "accepted": accepted}
+    if is_english_access_rule_enabled():
+        report["english_access_delta"] = english_access_rule_count(
+            incumbent
+        ) - english_access_rule_count(start)
+        report["english_access_raised"] = english_raised
+    return report
 
 
 def _switch_bundles_into_availability(
@@ -196,7 +219,9 @@ def _switch_bundles_into_availability(
         count_instructor_daily_overloads,
         section_availability_violations,
     )
+    from core.services.timetable_flags import is_english_access_rule_enabled
     from core.services.timetable_optimisation_policy import (
+        english_access_rule_count,
         instructor_schedule_metrics,
         instructor_spend,
         schedule_metrics_of,
@@ -209,6 +234,10 @@ def _switch_bundles_into_availability(
     from core.services.timetable_pr4_instructor import get_instructor_daily_cap
 
     states, sections, teachers, locked = board
+    # English access (docs/ENGLISH-ACCESS-DOR.md D.19): equal broken-meeting
+    # counts are broken by V (lower first) instead of by enumeration order.
+    english_on = is_english_access_rule_enabled()
+    english_start = incumbent
     trials = accepted = 0
     week_start = instructor_schedule_metrics(states, teachers)
     paid_switches: list[dict] = []
@@ -225,7 +254,7 @@ def _switch_bundles_into_availability(
         old_overloads = count_instructor_daily_overloads(sections, teachers, cap)
         week_now = instructor_schedule_metrics(states, teachers)
         old = section.meetings
-        best = None  # tier 0: the cheapest legal bundle the week gate allows
+        best = None  # tier 0: (broken meetings, bundle, V) the week gate allows
         paid = None  # tier 1: a refused bundle that costs no last day off
         for option in meeting_options_for_policy(
             policy,
@@ -251,9 +280,12 @@ def _switch_bundles_into_availability(
                 ):
                     continue
                 after = section_availability_violations(section, ids, availability)
-                if after >= before or (best is not None and after >= best[0]):
+                if after >= before or (
+                    best is not None and (after > best[0] if english_on else after >= best[0])
+                ):
                     continue
                 evaluated = evaluate()
+                english = english_access_rule_count(evaluated)
                 if week_move_breaks_gate(
                     schedule_metrics_of(incumbent),
                     incumbent.lexicographic_score,
@@ -265,15 +297,19 @@ def _switch_bundles_into_availability(
                         if not takes_last_day_off(week_now, week_trial):
                             cost = instructor_spend(week_now, week_trial)
                             rank = (*spend_order_key(cost), after)
+                            if english_on:
+                                rank = (*rank, english)
                             if paid is None or rank < paid[0]:
-                                paid = (rank, candidate, cost)
+                                paid = (rank, candidate, cost, english)
                     continue
-                best = (after, candidate)
+                if best is not None and after == best[0] and english >= best[2]:
+                    continue  # an equal count: the lower V wins, the first on a tie
+                best = (after, candidate, english)
             finally:
                 section.meetings = old
         cost = None
         if best is None and paid is not None:
-            best, cost = (paid[0][2], paid[1]), paid[2]
+            best, cost = (paid[0][2], paid[1], paid[3]), paid[2]
         if best is not None:
             section.meetings = best[1]
             permitted = policy.pattern_for(best[1])
@@ -290,4 +326,9 @@ def _switch_bundles_into_availability(
         report["instructor_after"] = instructor_schedule_metrics(states, teachers)
         if paid_switches:
             report["spent_switches"] = paid_switches
+    if english_on:
+        # A mandatory repair: a V rise is kept (never rolled back) and reported.
+        report["english_access_delta"] = english_access_rule_count(
+            incumbent
+        ) - english_access_rule_count(english_start)
     return report

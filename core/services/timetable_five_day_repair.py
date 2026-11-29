@@ -47,12 +47,7 @@ from core.services.timetable_assignment_models import (
 )
 from core.services.timetable_candidate_eval import evaluate_generated_timetable_candidate
 from core.services.timetable_constraints import (
-    before_meetings_of,
-    move_adds_availability_violation,
-    move_exceeds_instructor_daily_cap,
-    move_introduces_day_run,
-    move_introduces_instructor_clash,
-    move_introduces_same_course_overlap,
+    move_breaks_structural_rule,
 )
 from core.services.timetable_flags import is_section_day_spread_enabled
 from core.services.timetable_optimisation_policy import (
@@ -60,11 +55,6 @@ from core.services.timetable_optimisation_policy import (
     evaluation_is_better,
     instructor_schedule_metrics,
     schedule_metrics_of,
-)
-from core.services.timetable_pr4_instructor import (
-    get_instructor_daily_cap,
-    is_instructor_clash_enabled,
-    is_instructor_daily_cap_enabled,
 )
 from core.services.timetable_room_repair import PatternNotInCatalog, apply_move_to_grid
 from core.services.timetable_work_budget import (
@@ -287,22 +277,13 @@ def _breaks_a_hard_rule(
     availability: InstructorAvailability,
 ) -> bool:
     """The structural gates every optional move passes (the chain search's own)."""
-    if move_introduces_same_course_overlap(sections_by_id, moved_ids):
-        return True
-    before = before_meetings_of([s for snap in snapshots for s in snap.snapshots])
-    if is_section_day_spread_enabled() and move_introduces_day_run(sections_by_id, before):
-        return True
-    if availability and move_adds_availability_violation(
-        sections_by_id, section_instructor_ids, availability, before
-    ):
-        return True
-    if is_instructor_daily_cap_enabled() and move_exceeds_instructor_daily_cap(
-        sections_by_id, section_instructor_ids, get_instructor_daily_cap(), moved_ids
-    ):
-        return True
-    return bool(
-        is_instructor_clash_enabled()
-        and move_introduces_instructor_clash(sections_by_id, section_instructor_ids, moved_ids)
+    return move_breaks_structural_rule(
+        snapshots,
+        moved_ids,
+        sections_by_id,
+        section_instructor_ids,
+        availability,
+        day_spread=is_section_day_spread_enabled(),
     )
 
 

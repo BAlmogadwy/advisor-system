@@ -333,6 +333,84 @@ def optimiser_student_outcome_regression(result: dict[str, object]) -> dict[str,
     return {"blocked": bool(regressions), "regressions": regressions}
 
 
+def optimiser_english_access_regression(result: dict[str, object]) -> dict[str, object]:
+    """Backstop for Optimise Current (docs/ENGLISH-ACCESS-DOR.md H): the final board's English
+    access measure V is above the saved board's while it places no fewer sections (V counts
+    only placed sections, so a board that places more is never judged on V). What the
+    mandatory repairs raised V by (``raised_by_mandatory_repairs``) is a hard rule winning,
+    never a regression of the optimiser's own (D.20), so it is allowed for. Nothing is
+    blocked without both bands (the rule off, or no English section)."""
+    base = result.get("baseline_english_access")
+    final = (result.get("quality_score") or {}).get("english_access")
+    if not isinstance(base, dict) or not isinstance(final, dict):
+        return {"blocked": False, "regressions": []}
+    if int(final.get("placed_sections", 0)) != int(base.get("placed_sections", 0)):
+        return {"blocked": False, "regressions": []}
+    raised = (result.get("english_access") or {}).get("raised_by_mandatory_repairs") or {}
+    allowed = sum(int(value) for value in raised.values())
+    before_value = int(base.get("violations", 0))
+    after_value = int(final.get("violations", 0))
+    if after_value - allowed <= before_value:
+        return {"blocked": False, "regressions": []}
+    return {
+        "blocked": True,
+        "regressions": [
+            {
+                "metric": "english_access_violations",
+                "label": "English access violations",
+                "before": before_value,
+                "after": after_value,
+                "delta": after_value - before_value,
+            }
+        ],
+    }
+
+
+def _measure_english_access(result: dict, scenario_id: int) -> None:
+    """``result['english_access']`` from the PERSISTED board's evaluation band, merged over
+    what the key holds. Run once the final board is known, so a restore (the rollback gate's
+    or a second try's) is measured, not the candidate. Nothing with the rule off. A report
+    only: a failure to measure is logged and never fails the run."""
+    from core.services.timetable_flags import is_english_access_rule_enabled
+
+    if not is_english_access_rule_enabled():
+        return
+    try:
+        _measure_english_access_band(result, scenario_id)
+    except Exception:  # a report: never fail the run
+        logger.exception("English access measure failed for scenario %s", scenario_id)
+
+
+def _measure_english_access_band(result: dict, scenario_id: int) -> None:
+    from core.services.timetable_candidate_eval import evaluate_generated_timetable_candidate
+    from core.services.timetable_flags import is_tiered_objective_enabled
+    from core.services.timetable_optimizer_v2 import (
+        build_course_rigidity_for_scenario,
+        build_course_tier_map_for_scenario,
+        build_section_instructor_map_for_scenario,
+        build_section_states_for_scenario,
+        build_student_profiles_for_scenario,
+    )
+
+    profiles = build_student_profiles_for_scenario(scenario_id)
+    sections = build_section_states_for_scenario(scenario_id)
+    if not profiles or not sections:
+        return
+    final = evaluate_generated_timetable_candidate(
+        candidate_id="english_access_final",
+        generated_sections=sections,
+        student_profiles=profiles,
+        course_rigidity=build_course_rigidity_for_scenario(scenario_id),
+        section_instructor_ids=build_section_instructor_map_for_scenario(scenario_id),
+        course_tiers=build_course_tier_map_for_scenario(scenario_id)
+        if is_tiered_objective_enabled()
+        else None,
+    )
+    band = (final.quality_score or {}).get("english_access")
+    if isinstance(band, dict):
+        result["english_access"] = {**(result.get("english_access") or {}), **band}
+
+
 def optimiser_safety_regression(
     before: dict[str, object],
     after: dict[str, object],
@@ -766,6 +844,9 @@ def run_v2_optimisation_guarded(
         result = _run_v2_optimisation_guarded(scenario_id, **options, _capture=capture)
         if mode == "current" and _search_dropped_after_run_start(result, capture):
             result = _second_try(scenario_id, result, capture, options)
+        if isinstance(result, dict) and "error" not in result:
+            # After any restore (the rollback gate's, a second try's): the board that stays.
+            _measure_english_access(result, scenario_id)
     # How every search of the run ended: ``repeatable`` is False when a wall-clock ceiling (a
     # machine too slow for the work budget) ended one, so a run that another run would not
     # reproduce is visible on its result.
@@ -1302,6 +1383,8 @@ def _run_v2_optimisation_guarded(
         + list(safety_regression["regressions"])
         + list(instructor_regression["regressions"])
     )
+    if mode == "current":
+        blocking_regressions.extend(optimiser_english_access_regression(result)["regressions"])
     if teachers is not None:
         # Days and idle count only the sections that have a teacher, so the
         # sections left without one sit next to them — and in Optimise Current a

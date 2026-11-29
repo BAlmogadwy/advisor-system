@@ -576,7 +576,8 @@ def rebalance_and_persist_board(
 
     assign_rooms_to_board(board_id, respect_locked=locks_on)
 
-    rejections = _persist_guard_rejections(board, guard_before)
+    # guard_before is the full board the rebalance started from: V may not rise.
+    rejections = _persist_guard_rejections(board, guard_before, check_english_access=True)
     if rejections:
         transaction.set_rollback(True)
         result["attempted_schedule"] = result["schedule"]

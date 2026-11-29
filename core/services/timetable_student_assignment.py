@@ -28,7 +28,8 @@ foundation / T3 gen-ed, see ``timetable_course_tier``)::
     0 high-risk unresolved (RiskTier.A student with an unresolved T1|T2 course)
     1 student clashes
     2 Tier-1 unresolved (student, course) pairs        -> hard, drive to 0
-    3 Tier-2 unresolved beyond the per-course tolerance
+    3 Tier-2 unresolved beyond the per-course tolerance (0 for an intensive
+      English course under TIMETABLE_ENGLISH_ACCESS_RULE)
     4 student cost = real_gap_minutes + budget * soft_unresolved
     5 soft count (Tier-3 + Tier-2 within tolerance)
     6 reserve used
@@ -88,9 +89,11 @@ from core.services.timetable_assignment_models import (
     StudentProfile,
     UnresolvedReason,
 )
+from core.services.timetable_english_access import is_english_course
 from core.services.timetable_flags import (
     get_tiered_soft_gap_budget,
     get_tiered_t2_tolerance,
+    is_english_access_rule_enabled,
     is_gap_regular_students_only_enabled,
     is_tiered_objective_enabled,
 )
@@ -1741,10 +1744,15 @@ def evaluate_assignability_lexicographic(
     if tiered:
         t2_over = 0
         t2_within = 0
-        for unresolved in t2_unresolved_by_course.values():
-            over = max(0, unresolved - tolerance)
+        # English access rule: an intensive English course tolerates no unseated
+        # student, so every English failure is near-hard (position 3). Off, every
+        # course keeps the global tolerance (byte-identical).
+        english_rule = is_english_access_rule_enabled()
+        for course, unresolved in t2_unresolved_by_course.items():
+            course_tolerance = 0 if english_rule and is_english_course(course) else tolerance
+            over = max(0, unresolved - course_tolerance)
             t2_over += over
-            t2_within += unresolved - over  # == min(unresolved, tolerance)
+            t2_within += unresolved - over  # == min(unresolved, course_tolerance)
         soft_unresolved = t3_unresolved + t2_within
         # Bounded trade: gaps and soft-tier enrolment compete on one axis. Each
         # unresolved soft seat is worth `soft_gap_budget` gap-minutes, so the

@@ -50,7 +50,8 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from functools import partial
 from typing import TYPE_CHECKING
 
 from django.db import transaction
@@ -87,7 +88,7 @@ from core.services.timetable_demand import (
     compute_course_students_index,
     load_scenario_course_demands,
 )
-from core.services.timetable_flags import is_one_teacher_active
+from core.services.timetable_flags import is_english_access_rule_enabled, is_one_teacher_active
 from core.services.timetable_meeting_shape import (
     STANDARD,
     MeetingShape,
@@ -4768,22 +4769,53 @@ def preview_bulk_safe_time_moves(
     *,
     board_id: int | None = None,
     limit: int = 3,
+    english_measure: _BulkEnglishMeasure | None = None,
 ) -> dict:
     """Return clean time moves that can be applied as a small server-side batch.
 
     With teaching-time rules (``TIMETABLE_INSTRUCTOR_AVAILABILITY``) a candidate
     its section's teacher may not teach is passed over (an English section: any
     meeting of the bundle it would switch to); validation itself is unchanged.
+
+    With the English access rule (``TIMETABLE_ENGLISH_ACCESS_RULE``) each clean
+    candidate is priced on the saved board's English access measure V, as the
+    earlier moves of this batch leave it. A placement proposed only for a
+    student time clash passes over a candidate that raises V and takes its next
+    clean one; when every clean candidate raises V it is not offered but
+    listed under ``held`` (reason ``english_access``, the first such
+    candidate's ``english_access_delta``). A placement proposed for an
+    instructor clash is never held: a hard rule beats V (design A.8), and its
+    move carries ``english_access_delta`` when it raises V. Each move then says
+    which builder actions proposed it (``proposed_for``). When the measure
+    fails, the preview is the rule-off one plus ``english_access: {"error"}``.
+    ``english_measure``: the apply's measure, so one build serves both.
     """
     from core.services.timetable_instructor_availability import (
         availability_scope,
         section_rule_checker,
     )
 
+    if english_measure is None and is_english_access_rule_enabled():
+        english_measure = _BulkEnglishMeasure(scenario_id)
     with availability_scope(scenario_id):
         return _preview_bulk_safe_time_moves(
-            scenario_id, board_id=board_id, limit=limit, checker=section_rule_checker(scenario_id)
+            scenario_id,
+            board_id=board_id,
+            limit=limit,
+            checker=section_rule_checker(scenario_id),
+            english_measure=english_measure,
         )
+
+
+#: The builder action kinds whose placements the bulk fixer moves. A move
+#: proposed for an instructor clash clears a hard rule, which ranks above
+#: English access (design A.8): it is never held or skipped for V.
+_BULK_MOVE_ACTION_KINDS = ("student_time_clash", "instructor_clash")
+_BULK_HARD_RULE_KINDS = frozenset({"instructor_clash"})
+
+
+def _bulk_move_is_for_a_hard_rule(proposed_for: Iterable[str] | None) -> bool:
+    return not _BULK_HARD_RULE_KINDS.isdisjoint(proposed_for or ())
 
 
 def _preview_bulk_safe_time_moves(
@@ -4792,23 +4824,25 @@ def _preview_bulk_safe_time_moves(
     board_id: int | None,
     limit: int,
     checker,
+    english_measure: _BulkEnglishMeasure | None = None,
 ) -> dict:
     scenario = TimetableScenario.objects.get(id=scenario_id)
     max_items = max(1, min(12, int(limit or 3)))
     actions = build_scenario_builder_actions(scenario_id, limit=120).get("actions") or []
     candidate_placement_ids: list[int] = []
-    seen: set[int] = set()
+    proposed_for: dict[int, set[str]] = {}
     for action in actions:
-        if action.get("kind") not in {"student_time_clash", "instructor_clash"}:
+        kind = action.get("kind")
+        if kind not in _BULK_MOVE_ACTION_KINDS:
             continue
         if board_id is not None and int(action.get("board_id") or 0) != int(board_id):
             continue
         for raw_id in action.get("placement_ids") or []:
             placement_id = int(raw_id)
-            if placement_id in seen:
-                continue
-            seen.add(placement_id)
-            candidate_placement_ids.append(placement_id)
+            if placement_id not in proposed_for:
+                proposed_for[placement_id] = set()
+                candidate_placement_ids.append(placement_id)
+            proposed_for[placement_id].add(str(kind))
 
     placements = {
         placement.id: placement
@@ -4817,85 +4851,124 @@ def _preview_bulk_safe_time_moves(
             board__scenario=scenario,
         ).select_related("board", "term_section")
     }
-    reserved_targets: set[str] = set()
-    moves: list[dict] = []
-    skipped: list[dict] = []
     external_ids = external_shared_section_ids(scenario.id)
-    for placement_id in candidate_placement_ids:
-        if len(moves) >= max_items:
-            break
-        placement = placements.get(placement_id)
-        if not placement:
-            continue
-        label = f"{placement.term_section.course_code}-{placement.term_section.section}"
-        if placement.is_locked:
-            skipped.append({"placement_id": placement_id, "label": label, "reason": "locked"})
-            continue
-        if placement.term_section_id in external_ids:
-            skipped.append(
-                {"placement_id": placement_id, "label": label, "reason": "externally_owned"}
-            )
-            continue
-        preview = preview_placement_slot_candidates(placement.id)
-        selected = None
-        for candidate in preview.get("candidates") or []:
-            if not _is_bulk_safe_time_candidate(candidate):
-                continue
-            target_key = _bulk_time_move_target_key(
-                placement.board_id,
-                str(candidate.get("day") or ""),
-                str(candidate.get("start") or ""),
-            )
-            if target_key in reserved_targets:
-                continue
-            if checker and checker.blocked(
-                placement,
-                str(candidate.get("day") or ""),
-                str(candidate.get("start") or ""),
-                str(candidate.get("end") or ""),
-            ):
-                continue
-            occupied = (
-                SectionPlacement.objects.filter(
-                    board=placement.board,
-                    day=str(candidate.get("day") or ""),
-                    start_time=str(candidate.get("start") or ""),
-                )
-                .exclude(id=placement.id)
-                .exists()
-            )
-            if occupied:
-                continue
-            selected = candidate
-            reserved_targets.add(target_key)
-            break
-        if not selected:
-            skipped.append(
-                {"placement_id": placement_id, "label": label, "reason": "no_clean_improving_slot"}
-            )
-            continue
-        moves.append(
-            {
-                "placement_id": placement.id,
-                "board_id": placement.board_id,
-                "board_label": placement.board.label,
-                "label": label,
-                "course_code": placement.term_section.course_code,
-                "section": placement.term_section.section,
-                "old_day": placement.day,
-                "old_start": placement.start_time,
-                "old_end": placement.end_time,
-                "old_room": placement.room or "",
-                "new_day": str(selected.get("day") or ""),
-                "new_start": str(selected.get("start") or ""),
-                "new_end": str(selected.get("end") or ""),
-                "new_room": placement.room or "",
-                "candidate": selected,
-                "primary_reason": selected.get("primary_reason") or "",
-            }
-        )
 
-    return {
+    def select(english: _BulkEnglishAccess | None) -> tuple[list[dict], list[dict], list[dict]]:
+        reserved_targets: set[str] = set()
+        moves: list[dict] = []
+        skipped: list[dict] = []
+        held: list[dict] = []
+        for placement_id in candidate_placement_ids:
+            if len(moves) >= max_items:
+                break
+            placement = placements.get(placement_id)
+            if not placement:
+                continue
+            label = f"{placement.term_section.course_code}-{placement.term_section.section}"
+            if placement.is_locked:
+                skipped.append({"placement_id": placement_id, "label": label, "reason": "locked"})
+                continue
+            if placement.term_section_id in external_ids:
+                skipped.append(
+                    {"placement_id": placement_id, "label": label, "reason": "externally_owned"}
+                )
+                continue
+            hard_rule = _bulk_move_is_for_a_hard_rule(proposed_for.get(placement_id))
+            preview = preview_placement_slot_candidates(placement.id)
+            selected = None
+            priced = None
+            passed_over = None  # the first clean candidate held for English access
+            # A hard-rule move is never refused for V (D3), but among its clean
+            # slots a V-neutral one is still preferred: the first V-raising one is
+            # kept only when no V-neutral slot exists.
+            hard_fallback = None
+            for candidate in preview.get("candidates") or []:
+                if not _is_bulk_safe_time_candidate(candidate):
+                    continue
+                target_key = _bulk_time_move_target_key(
+                    placement.board_id,
+                    str(candidate.get("day") or ""),
+                    str(candidate.get("start") or ""),
+                )
+                if target_key in reserved_targets:
+                    continue
+                if checker and checker.blocked(
+                    placement,
+                    str(candidate.get("day") or ""),
+                    str(candidate.get("start") or ""),
+                    str(candidate.get("end") or ""),
+                ):
+                    continue
+                occupied = (
+                    SectionPlacement.objects.filter(
+                        board=placement.board,
+                        day=str(candidate.get("day") or ""),
+                        start_time=str(candidate.get("start") or ""),
+                    )
+                    .exclude(id=placement.id)
+                    .exists()
+                )
+                if occupied:
+                    continue
+                if english is not None:
+                    priced = english.price(
+                        placement,
+                        str(candidate.get("day") or ""),
+                        str(candidate.get("start") or ""),
+                        str(candidate.get("end") or ""),
+                    )
+                    if priced[0] > 0 and not hard_rule:
+                        if passed_over is None:
+                            passed_over = (candidate, priced[0])
+                        continue
+                    if priced[0] > 0:
+                        if hard_fallback is None:
+                            hard_fallback = (candidate, priced, target_key)
+                        continue
+                selected = candidate
+                reserved_targets.add(target_key)
+                break
+            if not selected and hard_fallback is not None:
+                selected, priced, target_key = hard_fallback
+                reserved_targets.add(target_key)
+            if not selected:
+                if passed_over is not None:
+                    candidate, delta = passed_over
+                    held.append(
+                        {
+                            **_bulk_move_row(placement, label, candidate),
+                            "reason": "english_access",
+                            "english_access_delta": delta,
+                        }
+                    )
+                    continue
+                skipped.append(
+                    {
+                        "placement_id": placement_id,
+                        "label": label,
+                        "reason": "no_clean_improving_slot",
+                    }
+                )
+                continue
+            move = _bulk_move_row(placement, label, selected)
+            if english is not None:
+                english.commit(priced)
+                move["proposed_for"] = sorted(proposed_for.get(placement_id) or ())
+                if priced[0] > 0:
+                    move["english_access_delta"] = priced[0]
+            moves.append(move)
+        return moves, skipped, held
+
+    english = english_measure.board() if english_measure is not None and placements else None
+    try:
+        moves, skipped, held = select(english)
+    except _EnglishMeasureFailed:
+        # The English measure failed while pricing: this preview is the rule-off one.
+        english_measure.fail()
+        english = None
+        moves, skipped, held = select(None)
+
+    answer = {
         "scenario_id": scenario.id,
         "board_id": board_id,
         "limit": max_items,
@@ -4903,6 +4976,33 @@ def _preview_bulk_safe_time_moves(
         "skipped_count": len(skipped),
         "moves": moves,
         "skipped": skipped[:60],
+    }
+    if english is not None:
+        answer["held"] = held[:60]
+    if english_measure is not None and english_measure.error:
+        answer["english_access"] = {"error": english_measure.error}
+    return answer
+
+
+def _bulk_move_row(placement: SectionPlacement, label: str, candidate: dict) -> dict:
+    """A bulk preview row: the placement and the clean candidate it would move to."""
+    return {
+        "placement_id": placement.id,
+        "board_id": placement.board_id,
+        "board_label": placement.board.label,
+        "label": label,
+        "course_code": placement.term_section.course_code,
+        "section": placement.term_section.section,
+        "old_day": placement.day,
+        "old_start": placement.start_time,
+        "old_end": placement.end_time,
+        "old_room": placement.room or "",
+        "new_day": str(candidate.get("day") or ""),
+        "new_start": str(candidate.get("start") or ""),
+        "new_end": str(candidate.get("end") or ""),
+        "new_room": placement.room or "",
+        "candidate": candidate,
+        "primary_reason": candidate.get("primary_reason") or "",
     }
 
 
@@ -4916,6 +5016,22 @@ def apply_bulk_safe_time_moves(
 
     With teaching-time rules the apply re-checks each move like the preview: a
     move its section's teacher may not teach is skipped ("instructor_unavailable").
+
+    With the English access rule (TIMETABLE_ENGLISH_ACCESS_RULE) the saved
+    board's English access measure V is read once, inside a savepoint, and
+    serves the preview and the apply. A move proposed only for a student time
+    clash that would raise V, an English bundle switch included, is skipped
+    ("english_access", with its ``english_access_delta``; the preview holds such
+    moves back already, and this re-check covers a board that changed). A move
+    proposed for an instructor clash is applied whatever it does to V (a hard
+    rule beats V, design A.8), and its row records ``english_access_delta`` when
+    V rises. Every other move is applied as before, and each applied move is
+    counted before the next one is priced. The result reports
+    ``english_access: {violations_before, violations_after}`` and the preview's
+    ``held`` rows. If the measure fails, the failure is logged, the call is the
+    rule-off one (no move is held or skipped for V; a run already under way is
+    rolled back to its savepoint and redone from a rule-off preview) and the
+    result says ``english_access: {"error": "measure_failed"}``.
     """
     from core.services.timetable_instructor_availability import (
         availability_scope,
@@ -4954,118 +5070,40 @@ def _apply_bulk_safe_time_moves(
         raise ValueError("Cannot modify published scenario")
 
     with transaction.atomic():
-        preview = preview_bulk_safe_time_moves(scenario_id, board_id=board_id, limit=limit)
+        # English access (H.37): V of the saved board, measured once for the
+        # preview and the apply; see apply_bulk_safe_time_moves.
+        measure = _BulkEnglishMeasure(scenario.id) if is_english_access_rule_enabled() else None
+
+        def preview_moves() -> dict:
+            if measure is None:
+                return preview_bulk_safe_time_moves(scenario_id, board_id=board_id, limit=limit)
+            # After a failure the measure is spent: the preview is the rule-off one.
+            return preview_bulk_safe_time_moves(
+                scenario_id, board_id=board_id, limit=limit, english_measure=measure
+            )
+
+        preview = preview_moves()
         requested = list(preview.get("moves") or [])
-        placement_ids = [int(item["placement_id"]) for item in requested]
-        locked = {
-            placement.id: placement
-            for placement in SectionPlacement.objects.select_for_update()
-            .filter(id__in=placement_ids, board__scenario=scenario)
-            .select_related("board", "term_section")
-        }
         external_ids = external_shared_section_ids(scenario.id)
-        applied: list[dict] = []
-        skipped: list[dict] = list(preview.get("skipped") or [])
-        for item in requested:
-            placement = locked.get(int(item["placement_id"]))
-            if not placement:
-                skipped.append({**item, "reason": "missing_after_preview"})
-                continue
-            if placement.is_locked:
-                skipped.append({**item, "reason": "locked_after_preview"})
-                continue
-            if placement.term_section_id in external_ids:
-                skipped.append({**item, "reason": "externally_owned_after_preview"})
-                continue
-            if checker and checker.blocked(
-                placement, str(item["new_day"]), str(item["new_start"]), str(item["new_end"])
-            ):
-                skipped.append({**item, "reason": "instructor_unavailable"})
-                continue
+        run = partial(_apply_bulk_requested, scenario, external_ids=external_ids, checker=checker)
+        english = measure.board() if requested and measure is not None else None
+        done = None
+        if english is not None:
+            try:
+                with transaction.atomic():
+                    done = run(requested, list(preview.get("skipped") or []), english=english)
+            except _EnglishMeasureFailed:
+                # Rolled back to the savepoint: the whole call is redone as the
+                # rule off, its preview included, so nothing is held back for V.
+                measure.fail()
+                english = None
+                preview = preview_moves()
+                requested = list(preview.get("moves") or [])
+        if done is None:
+            done = run(requested, list(preview.get("skipped") or []), english=None)
+        applied, skipped = done
 
-            fresh_preview = preview_placement_slot_candidates(placement.id)
-            fresh = next(
-                (
-                    row
-                    for row in fresh_preview.get("candidates") or []
-                    if str(row.get("day")) == str(item["new_day"])
-                    and str(row.get("start")) == str(item["new_start"])
-                    and str(row.get("end")) == str(item["new_end"])
-                ),
-                None,
-            )
-            if not fresh or not _is_bulk_safe_time_candidate(fresh):
-                skipped.append({**item, "reason": "candidate_no_longer_clean"})
-                continue
-            occupied = (
-                SectionPlacement.objects.filter(
-                    board=placement.board,
-                    day=str(item["new_day"]),
-                    start_time=str(item["new_start"]),
-                )
-                .exclude(id=placement.id)
-                .exists()
-            )
-            if occupied:
-                skipped.append({**item, "reason": "target_no_longer_empty"})
-                continue
-            validation = validate_placement(
-                board_id=placement.board_id,
-                day=str(item["new_day"]),
-                start_time=str(item["new_start"]),
-                end_time=str(item["new_end"]),
-                room=placement.room or "",
-                term_section_id=placement.term_section_id,
-                exclude_placement_id=placement.id,
-            )
-            if validation.get("critical_count", 0) or validation.get("warning_count", 0):
-                skipped.append({**item, "reason": "validation_no_longer_clean"})
-                continue
-
-            old_day, old_start, old_end = placement.day, placement.start_time, placement.end_time
-            old_room = placement.room or ""
-            if section_policy(placement.term_section):
-                try:
-                    result = switch_policy_section_bundle(
-                        placement,
-                        day=item["new_day"],
-                        start_time=item["new_start"],
-                        end_time=item["new_end"],
-                    )
-                except SectionPolicyError as exc:
-                    skipped.append({**item, "reason": str(exc)})
-                    continue
-                applied.append(
-                    {
-                        **item,
-                        "old_day": old_day,
-                        "old_start": old_start,
-                        "old_end": old_end,
-                        "old_room": old_room,
-                        "before_placements": result["before_placements"],
-                        "placement_ids": [row.id for row in result["placements"]],
-                    }
-                )
-                continue
-            placement.day = str(item["new_day"])
-            placement.start_time = str(item["new_start"])
-            placement.end_time = str(item["new_end"])
-            placement.save(update_fields=["day", "start_time", "end_time", "updated_at"])
-            applied.append(
-                {
-                    **item,
-                    "old_day": old_day,
-                    "old_start": old_start,
-                    "old_end": old_end,
-                    "old_room": old_room,
-                    "new_day": placement.day,
-                    "new_start": placement.start_time,
-                    "new_end": placement.end_time,
-                    "new_room": placement.room or "",
-                }
-            )
-
-    return {
+    answer = {
         "scenario_id": scenario.id,
         "board_id": board_id,
         "requested_count": len(requested),
@@ -5074,6 +5112,160 @@ def _apply_bulk_safe_time_moves(
         "applied": applied,
         "skipped": skipped[:80],
     }
+    if measure is not None and measure.error:
+        answer["english_access"] = {"error": measure.error}
+    elif english is not None:
+        answer["english_access"] = english.report()
+    if "held" in preview:
+        answer["held"] = preview["held"]
+    return answer
+
+
+def _apply_bulk_requested(
+    scenario: TimetableScenario,
+    requested: list[dict],
+    skipped: list[dict],
+    *,
+    external_ids,
+    checker,
+    english: _BulkEnglishAccess | None,
+) -> tuple[list[dict], list[dict]]:
+    """Re-validate and apply the preview's moves; ``(applied, skipped)``.
+
+    ``english``: the held English access board (``None``: the rule off, no
+    English section, or a failed measure). A price that fails raises
+    :class:`_EnglishMeasureFailed` before that move is written.
+    """
+    placement_ids = [int(item["placement_id"]) for item in requested]
+    locked = {
+        placement.id: placement
+        for placement in SectionPlacement.objects.select_for_update()
+        .filter(id__in=placement_ids, board__scenario=scenario)
+        .select_related("board", "term_section")
+    }
+    applied: list[dict] = []
+    skipped = list(skipped)
+    for item in requested:
+        if "english_access_delta" in item:  # the preview's price: this run prices again
+            item = {key: value for key, value in item.items() if key != "english_access_delta"}
+        placement = locked.get(int(item["placement_id"]))
+        if not placement:
+            skipped.append({**item, "reason": "missing_after_preview"})
+            continue
+        if placement.is_locked:
+            skipped.append({**item, "reason": "locked_after_preview"})
+            continue
+        if placement.term_section_id in external_ids:
+            skipped.append({**item, "reason": "externally_owned_after_preview"})
+            continue
+        if checker and checker.blocked(
+            placement, str(item["new_day"]), str(item["new_start"]), str(item["new_end"])
+        ):
+            skipped.append({**item, "reason": "instructor_unavailable"})
+            continue
+
+        fresh_preview = preview_placement_slot_candidates(placement.id)
+        fresh = next(
+            (
+                row
+                for row in fresh_preview.get("candidates") or []
+                if str(row.get("day")) == str(item["new_day"])
+                and str(row.get("start")) == str(item["new_start"])
+                and str(row.get("end")) == str(item["new_end"])
+            ),
+            None,
+        )
+        if not fresh or not _is_bulk_safe_time_candidate(fresh):
+            skipped.append({**item, "reason": "candidate_no_longer_clean"})
+            continue
+        occupied = (
+            SectionPlacement.objects.filter(
+                board=placement.board,
+                day=str(item["new_day"]),
+                start_time=str(item["new_start"]),
+            )
+            .exclude(id=placement.id)
+            .exists()
+        )
+        if occupied:
+            skipped.append({**item, "reason": "target_no_longer_empty"})
+            continue
+        validation = validate_placement(
+            board_id=placement.board_id,
+            day=str(item["new_day"]),
+            start_time=str(item["new_start"]),
+            end_time=str(item["new_end"]),
+            room=placement.room or "",
+            term_section_id=placement.term_section_id,
+            exclude_placement_id=placement.id,
+        )
+        if validation.get("critical_count", 0) or validation.get("warning_count", 0):
+            skipped.append({**item, "reason": "validation_no_longer_clean"})
+            continue
+        priced = None
+        rise: dict = {}
+        if english is not None:
+            priced = english.price(
+                placement, str(item["new_day"]), str(item["new_start"]), str(item["new_end"])
+            )
+            if priced[0] > 0:
+                if not _bulk_move_is_for_a_hard_rule(item.get("proposed_for")):
+                    skipped.append(
+                        {**item, "reason": "english_access", "english_access_delta": priced[0]}
+                    )
+                    continue
+                # A hard rule beats V (design A.8): applied, and its rise recorded.
+                rise = {"english_access_delta": priced[0]}
+
+        old_day, old_start, old_end = placement.day, placement.start_time, placement.end_time
+        old_room = placement.room or ""
+        if section_policy(placement.term_section):
+            try:
+                result = switch_policy_section_bundle(
+                    placement,
+                    day=item["new_day"],
+                    start_time=item["new_start"],
+                    end_time=item["new_end"],
+                )
+            except SectionPolicyError as exc:
+                skipped.append({**item, "reason": str(exc)})
+                continue
+            if english is not None:
+                english.commit(priced)
+            applied.append(
+                {
+                    **item,
+                    **rise,
+                    "old_day": old_day,
+                    "old_start": old_start,
+                    "old_end": old_end,
+                    "old_room": old_room,
+                    "before_placements": result["before_placements"],
+                    "placement_ids": [row.id for row in result["placements"]],
+                }
+            )
+            continue
+        placement.day = str(item["new_day"])
+        placement.start_time = str(item["new_start"])
+        placement.end_time = str(item["new_end"])
+        placement.save(update_fields=["day", "start_time", "end_time", "updated_at"])
+        if english is not None:
+            english.commit(priced)
+        applied.append(
+            {
+                **item,
+                **rise,
+                "old_day": old_day,
+                "old_start": old_start,
+                "old_end": old_end,
+                "old_room": old_room,
+                "new_day": placement.day,
+                "new_start": placement.start_time,
+                "new_end": placement.end_time,
+                "new_room": placement.room or "",
+            }
+        )
+    return applied, skipped
 
 
 def compute_affected_students(board_id: int, *, conflicts: dict | None = None) -> dict:
@@ -6065,6 +6257,283 @@ def detect_cross_board_conflicts(scenario_id: int) -> list[dict]:
     return conflicts
 
 
+# ── English access (docs/ENGLISH-ACCESS-DOR.md H.37) ─────────────
+#
+# The workspace never refuses an edit for English access and always shows it:
+# the publish check warns per pair of an English course and a co-course whose
+# shared students cannot all take both (never a blocker), and the bulk
+# safe-move fixer, the one workspace writer that picks moves on its own, holds
+# back (preview) or skips (apply) a student-clash move that raises the measure
+# V; a move for an instructor clash is made whatever it does to V (a hard rule
+# beats V, design A.8) and its rise is recorded. The manual move, switch and
+# create views, validate_placement and H15 are unchanged: a manual move into
+# the English hours is saved and shown. With TIMETABLE_ENGLISH_ACCESS_RULE off
+# none of this runs and no query is made.
+
+
+def _english_access_board(scenario_id: int):
+    """The scenario's saved sections and course demand, for the English access measure.
+
+    ``(sections, demand)``: one ``SectionState`` per placed section, built as
+    every engine builds it, except that an English section whose copies break
+    its weekly pattern is left out (``incomplete="collect"``; the publish
+    check blocks it already as ``invalid_section_pattern``); the demand is the
+    scenario's course requests, the rows the evaluator's student profiles are
+    built from, so V here is the quality check's V. ``None`` when no English
+    section is placed or nobody needs a course: V is 0 there. One cheap query
+    answers that for a scenario with no English section on a board, before any
+    section state is built.
+    """
+    from core.services.timetable_english_access import EnglishDemand, is_english_course
+    from core.services.timetable_optimizer_v2 import (
+        INCOMPLETE_COLLECT,
+        build_section_states_for_scenario,
+    )
+
+    # The states' own identity (course_key or course_code), from placed sections only.
+    placed_courses = (
+        SectionPlacement.objects.filter(board__scenario_id=scenario_id)
+        .order_by()
+        .values_list("term_section__course_key", "term_section__course_code")
+        .distinct()
+    )
+    if not any(is_english_course(key or code or "") for key, code in placed_courses):
+        return None
+    sections = build_section_states_for_scenario(
+        scenario_id, incomplete=INCOMPLETE_COLLECT, collected=[]
+    )
+    if not any(is_english_course(section.course_code) for section in sections):
+        return None
+    demand = EnglishDemand.from_demand_rows(load_scenario_course_demands(scenario_id))
+    if not demand:
+        return None
+    return sections, demand
+
+
+def _english_access_code(course_key: str) -> str:
+    """The code a course is shown by: its key up to ``::``."""
+    return str(course_key or "").split("::", 1)[0].strip()
+
+
+def _english_access_section_label(section_id: str, course_keys: Iterable[str]) -> str:
+    """``"STAT103 S2"`` for the section id ``"STAT103::STATISTICS_S2"``."""
+    for key in course_keys:
+        prefix = f"{key}_"
+        if section_id.startswith(prefix):
+            return f"{_english_access_code(key)} {section_id[len(prefix) :]}"
+    return section_id
+
+
+def _english_access_readiness_items(scenario_id: int) -> list[tuple[str, dict]]:
+    """The publish check's ``english_access_blocked`` warnings: one per residual pair.
+
+    ``(English text, item)`` pairs, the largest shortfall first (the measure's
+    own order). A pair that names an unmeasured English course (one with a
+    seated section off its policy patterns, ``report["unmeasured"]``) warns
+    nothing: V makes no claim about that course, and its section blocks the
+    publish on its own. The binding sections are labelled by the pair's
+    ``co_course``, the course they belong to. The measure runs in a savepoint,
+    so a database error inside it cannot leave the caller's transaction
+    aborted (PostgreSQL); a failure is logged and warns nothing: a warning
+    must never be what stops a scenario being checked or published.
+    """
+    from core.services.timetable_english_access import english_access_report
+
+    try:
+        with transaction.atomic():
+            board = _english_access_board(scenario_id)
+            report = english_access_report(*board) if board is not None else {}
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception(
+            "Could not measure English access for scenario %s", scenario_id
+        )
+        return []
+    unmeasured = set(report.get("unmeasured") or ())
+    out = []
+    for pair in report.get("pairs") or []:
+        english, course = pair["english"], pair["course"]
+        if english in unmeasured or course in unmeasured:
+            continue
+        english_code, course_code = _english_access_code(english), _english_access_code(course)
+        shortfall = int(pair["shortfall"])
+        co_course = pair.get("co_course") or course
+        out.append(
+            (
+                f"English access: {english_code} × {course_code}: {shortfall} "
+                f"{'student who needs' if shortfall == 1 else 'students who need'} both "
+                "cannot take both",
+                _readiness_item(
+                    "english_access_blocked",
+                    count=shortfall,
+                    english_code=english_code,
+                    english_key=english,
+                    course_code=course_code,
+                    course_key=course,
+                    shared=int(pair["shared"]),
+                    blocking_sections=[
+                        _english_access_section_label(sid, (co_course,))
+                        for sid in pair.get("binding_sections") or []
+                    ],
+                ),
+            )
+        )
+    return out
+
+
+class _EnglishMeasureFailed(Exception):
+    """The English access measure failed while a bulk run priced a move."""
+
+
+class _BulkEnglishMeasure:
+    """The saved board's English access measure for one bulk preview and apply.
+
+    Built at most once, on first need, inside a savepoint (a database error in
+    it cannot abort the caller's transaction on PostgreSQL); ``board()`` hands
+    each caller a copy of its own to price and commit moves on. A failure, in
+    the build or in a price, is logged by ``fail()`` and leaves ``error`` set;
+    from then on ``board()`` is ``None``, so the rest of the call runs as the
+    rule off.
+    """
+
+    def __init__(self, scenario_id: int) -> None:
+        self.scenario_id = scenario_id
+        self.error: str | None = None
+        self._built = False
+        self._base: _BulkEnglishAccess | None = None
+
+    def board(self) -> _BulkEnglishAccess | None:
+        if not self._built:
+            self._built = True
+            try:
+                with transaction.atomic():
+                    self._base = _BulkEnglishAccess.build(self.scenario_id)
+            except Exception:
+                self.fail()
+        return self._base.fork() if self._base is not None else None
+
+    def fail(self) -> None:
+        """Log the failure being handled and drop the measure for this call."""
+        import logging
+
+        logging.getLogger(__name__).exception(
+            "Could not measure English access for bulk moves in scenario %s", self.scenario_id
+        )
+        self.error = "measure_failed"
+        self._base = None
+
+
+class _BulkEnglishAccess:
+    """V of the saved board, held through one bulk safe-move run.
+
+    Built once from the scenario's sections and demand (V measured once,
+    ``violations_before``); each candidate move is priced by
+    ``english_access_delta`` on that board with the moved section's meetings
+    replaced (a whole English bundle for an English switch), and an applied
+    move is committed so the next candidate is priced on the board as it now
+    stands (``violations``). A section the board does not hold (an English
+    section that breaks its pattern) is not priced: its delta is 0.
+    """
+
+    def __init__(self, sections: Iterable, demand, violations: int | None = None) -> None:
+        from core.services.timetable_english_access import english_access_violations
+
+        self.sections = {section.section_id: section for section in sections}
+        self.demand = demand
+        if violations is None:
+            violations = english_access_violations(self.sections, demand)
+        self.violations_before = self.violations = violations
+
+    @classmethod
+    def build(cls, scenario_id: int) -> _BulkEnglishAccess | None:
+        board = _english_access_board(scenario_id)
+        return cls(*board) if board is not None else None
+
+    def fork(self) -> _BulkEnglishAccess:
+        """A copy to price and commit on; this board is left as it is."""
+        return _BulkEnglishAccess(self.sections.values(), self.demand, self.violations)
+
+    def _moved(self, placement: SectionPlacement, day: str, start: str, end: str):
+        """The moved section's state after the move, or ``None`` when it is not priced."""
+        from core.services.timetable_assignment_models import SectionMeeting
+        from core.services.timetable_course_policy import meeting_signature
+
+        ts = placement.term_section
+        state = self.sections.get(f"{ts.course_key or ts.course_code}_{ts.section}")
+        if state is None:
+            return None
+        policy = section_policy(ts)
+        if policy:
+            # An English switch moves the whole bundle to the pattern that has
+            # this meeting, on every board (switch_policy_section_bundle).
+            target = meeting_signature({"day": day, "start_time": start, "end_time": end})
+            pattern = next(
+                (
+                    p
+                    for p in policy.patterns
+                    if any(meeting_signature(m) == target for m in p.meetings)
+                ),
+                None,
+            )
+            if pattern is None:
+                return None
+            meetings = [
+                SectionMeeting(day=_DAY_INDEX[m.day], start_min=m.start_min, end_min=m.end_min)
+                for m in pattern.meetings
+            ]
+        else:
+            day_index = _DAY_INDEX.get(str(placement.day or "").upper())
+            new_index = _DAY_INDEX.get(str(day or "").upper())
+            if day_index is None or new_index is None:
+                return None
+            old = SectionMeeting(
+                day=day_index,
+                start_min=_to_minutes(placement.start_time),
+                end_min=_to_minutes(placement.end_time),
+            )
+            meetings = list(state.meetings)
+            if old not in meetings:
+                return None
+            # Only this placement moves: the section's copies on other boards
+            # keep their meeting.
+            meetings.remove(old)
+            meetings.append(
+                SectionMeeting(
+                    day=new_index, start_min=_to_minutes(start), end_min=_to_minutes(end)
+                )
+            )
+        return replace(state, meetings=meetings)
+
+    def price(self, placement: SectionPlacement, day: str, start: str, end: str):
+        """``(delta, moved state)``: the change in V if the move is applied.
+
+        Any failure is raised as :class:`_EnglishMeasureFailed`, so a bulk run
+        can tell it from its own errors and redo itself as the rule off.
+        """
+        from core.services.timetable_english_access import english_access_delta
+
+        try:
+            moved = self._moved(placement, day, start, end)
+            if moved is None:
+                return 0, None
+            board = {**self.sections, moved.section_id: moved}
+            before = {moved.section_id: self.sections[moved.section_id].meetings}
+            return english_access_delta(board, self.demand, before), moved
+        except Exception as exc:
+            raise _EnglishMeasureFailed(str(exc)) from exc
+
+    def commit(self, priced) -> None:
+        """Count an applied move (``price``'s answer) on the held board."""
+        delta, moved = priced
+        if moved is not None:
+            self.sections[moved.section_id] = moved
+            self.violations += delta
+
+    def report(self) -> dict:
+        return {"violations_before": self.violations_before, "violations_after": self.violations}
+
+
 # ── Publish Readiness ───────────────────────────────────────────
 
 
@@ -6113,6 +6582,11 @@ def check_publish_readiness(
           affected student can route round through sibling sections.
         - Cross-board overlaps that share at least ``HARD_OVERLAP_THRESHOLD``
           students.
+        - An English course and a co-course whose shared students cannot all
+          take both (the English access rule, docs/ENGLISH-ACCESS-DOR.md;
+          only with TIMETABLE_ENGLISH_ACCESS_RULE). Never a blocker, and no
+          write is refused for it: a manual move into the English hours is
+          saved, and said here.
         - A meeting of a course that is not online for its board sits in an
           online-only window (the owner's rule: only online courses meet
           there; nothing in the estate is open in the evening). Never a
@@ -6183,6 +6657,17 @@ def check_publish_readiness(
         ``cross_board_conflicts``
             no board / cross-board pairs at or over the threshold /
             ``threshold``: ``HARD_OVERLAP_THRESHOLD`` (shared students).
+        ``english_access_blocked``
+            no board / the pair's shortfall (students who need both and cannot
+            take both) / ``english_code``, ``english_key``, ``course_code``,
+            ``course_key``, ``shared`` (every student who needs both) and
+            ``blocking_sections`` (``"STAT103 S2"`` labels of the sections that
+            hold the English hours, ``binding_sections`` of the measure). One
+            item per pair of ``timetable_english_access.english_access_report``
+            with a shortfall, largest first, read off the saved board (an
+            English section that breaks its pattern is left out: it blocks as
+            ``invalid_section_pattern``). Right after ``cross_board_conflicts``.
+            Only with TIMETABLE_ENGLISH_ACCESS_RULE on.
         ``meeting_pattern_no_window``
             no board / none / ``course_code``, ``course_key``,
             ``meeting_pattern`` (the shape, e.g. ``"2x100"``),
@@ -6372,6 +6857,12 @@ def check_publish_readiness(
                 threshold=HARD_OVERLAP_THRESHOLD,
             ),
         )
+
+    # English access (docs/ENGLISH-ACCESS-DOR.md H.37): a warning per pair whose
+    # shared students cannot all take both, never a blocker; no write refuses it.
+    if is_english_access_rule_enabled():
+        for text, item in _english_access_readiness_items(scenario_id):
+            warn(text, item)
 
     if budget_rows is None:
         budget_rows = compute_scenario_budget(scenario_id)

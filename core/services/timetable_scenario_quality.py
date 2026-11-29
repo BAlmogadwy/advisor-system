@@ -244,6 +244,12 @@ def _build_scenario_quality(
     ``keep_demands``: hold the demand rows for a lens; without one they are
     let go before the seating, as they always were. ``with_blockers``: add
     ``registration_blockers`` (see ``build_scenario_quality``).
+
+    ``english_access`` (after the seating keys) is the evaluator's English
+    access side band as it is (``violations`` V, ``blocked_students``,
+    ``time_unseated``, ``by_course``, ``pairs``, ``capacity_short``), present
+    only when the evaluation carries it: the rule on and an English section
+    placed.
     """
     result: dict[str, Any] = {
         "scenario_id": scenario_id,
@@ -369,6 +375,14 @@ def _build_scenario_quality(
             students=clash_students,
             assessed=True,
         )
+        # The English access rule's measure (docs/ENGLISH-ACCESS-DOR.md H.37),
+        # copied from the evaluator's side band: no second evaluation. Present
+        # only when the evaluator set it (TIMETABLE_ENGLISH_ACCESS_RULE on and an
+        # English section on the board), so with the rule off the payload is
+        # exactly what it always was.
+        english_access = evaluation.quality_score.get("english_access")
+        if english_access is not None:
+            result["english_access"] = english_access
     except Exception:
         logger.exception("Could not assess saved student seating for scenario %s", scenario_id)
         result["soft_seats"]["reason"] = "assessment_failed"

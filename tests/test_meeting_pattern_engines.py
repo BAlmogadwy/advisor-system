@@ -295,7 +295,7 @@ def test_the_one_teacher_guard_offers_x_exactly_the_greedy_options(flags, monkey
 
     def spy(*args, **kwargs):
         options = real(*args, **kwargs)
-        if sys._getframe(1).f_code.co_name == "auto_place_board":
+        if sys._getframe(1).f_code.co_name == "_auto_place_board":
             greedy[kwargs["course_key"]] = options
         return options
 
