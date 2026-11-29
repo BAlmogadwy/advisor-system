@@ -58,6 +58,13 @@ Placement order
 Sections are placed in *round-robin by section index*: all S1 sections first,
 then all S2 sections, etc.  Within a round, courses are processed in
 descending demand order (highest ``total_demand`` first).
+
+English access (``TIMETABLE_ENGLISH_ACCESS_RULE``, ``docs/ENGLISH-ACCESS-DOR.md``
+E.21-E.24): every section of every English-policy course is placed before the
+round robin, an English course's sections are balanced across its AM and PM
+bundles, and an option that would block English students (the ledger of
+``timetable_english_access_db``) ranks after every option that does not, below
+the day-run guard. Off, nothing of this runs.
 """
 
 from __future__ import annotations
@@ -104,8 +111,11 @@ from core.services.timetable_demand import (
     compute_course_students_index,
     load_scenario_course_demands,
 )
+from core.services.timetable_english_access_db import seed_greedy_english_access
 from core.services.timetable_flags import (
     get_section_day_spread_weight,
+    is_english_access_rule_enabled,
+    is_english_bundle_balance_enabled,
     is_one_teacher_active,
     is_section_day_spread_enabled,
 )
@@ -2172,12 +2182,68 @@ def auto_place_board(
             av_placed_online = av_exemption.placed_by_section()
         return av_exemption.exempt(code, (True, *av_placed_online.get((code, sec_label), ())))
 
+    # ── 4b. English access (TIMETABLE_ENGLISH_ACCESS_RULE, design E.21-E.24) ──
+    # The ledger is seeded from the database at the start of every call: every
+    # placement of the scenario (earlier boards' too, written as they were
+    # placed), each planned section not placed yet as N seats, the demand rows.
+    # None with the rule off, with nothing to place, or with nothing English in
+    # play: every path below then places exactly as without the rule.
+    english_rule_on = is_english_access_rule_enabled()
+    english_access = (
+        seed_greedy_english_access(
+            scenario.id, course_keys=[entry["code"] for entry in course_data]
+        )
+        if english_rule_on and course_data
+        else None
+    )
+    english_balance = english_access if is_english_bundle_balance_enabled() else None
+
     # ── 5. Round-robin placement: all S1s, then all S2s, ... ──────────
     # By placing all sections of the same group index together, we ensure
     # that S1 of different courses (which serve the *same* primary student
     # cohort) never overlap.  S2 sections get their own independent
     # conflict space, and so on.
     max_sections_needed = max((cd["to_place"] for cd in course_data), default=0)
+    # Gap weighting: the primary group (S1) receives a 10x multiplier
+    # on gap penalty, making the algorithm work hard to give them a
+    # compact, zero-gap schedule.  Overflow groups (S2, S3, ...) get
+    # progressively lower weights since their students are less likely
+    # to take a full course load. The strategy does not depend on the round.
+    strat = STRATEGIES.get(strategy, STRATEGIES[DEFAULT_STRATEGY])
+    gap_base = strat["gap_multiplier"]
+    slot_pref = strat["slot_preference"]
+    # gap_weight now set per-course based on real overlap load (not sec_round)
+
+    # Sort courses by credit hours descending -- place 4-credit courses
+    # (3 meetings/week) first so they claim the best adjacent slot
+    # patterns, then 3-credit, then 2-credit.  Ties broken by student
+    # count descending (higher demand = higher priority). Nothing the loop
+    # does changes a key, so one sort serves every round.
+    course_data_sorted = sorted(
+        course_data,
+        key=lambda cd: (-cd["credit_hours"], -len(cd["students"])),
+    )
+    round_robin = [
+        (cd, sec_round)
+        for sec_round in range(1, max_sections_needed + 1)
+        for cd in course_data_sorted
+        if sec_round <= cd["to_place"]
+    ]
+    # English first (rule on): every section of every English-policy course
+    # (most students first, then by section index), then the unchanged round
+    # robin of the other courses, so the English bundles are chosen before any
+    # co-course can close one.
+    placement_phases = (
+        (
+            sorted(
+                (entry for entry in round_robin if entry[0]["meeting_policy"] is not None),
+                key=lambda entry: (-len(entry[0]["students"]), entry[1]),
+            ),
+            [entry for entry in round_robin if entry[0]["meeting_policy"] is None],
+        )
+        if english_rule_on
+        else (round_robin,)
+    )
 
     # PR6 commit 3 — greedy stage instrumentation.
     # Per DoR §3 + ChatGPT commit-3 ruling:
@@ -2195,34 +2261,12 @@ def auto_place_board(
     # fixtures where a 1-section placement finishes well under one tick.
     _greedy_t0 = time.perf_counter() if _telemetry_on else 0.0
 
-    for sec_round in range(1, max_sections_needed + 1):
-        # Gap weighting: the primary group (S1) receives a 10x multiplier
-        # on gap penalty, making the algorithm work hard to give them a
-        # compact, zero-gap schedule.  Overflow groups (S2, S3, ...) get
-        # progressively lower weights since their students are less likely
-        # to take a full course load.
-        strat = STRATEGIES.get(strategy, STRATEGIES[DEFAULT_STRATEGY])
-        gap_base = strat["gap_multiplier"]
-        slot_pref = strat["slot_preference"]
-        # gap_weight now set per-course based on real overlap load (not sec_round)
-
-        # Sort courses by credit hours descending -- place 4-credit courses
-        # (3 meetings/week) first so they claim the best adjacent slot
-        # patterns, then 3-credit, then 2-credit.  Ties broken by student
-        # count descending (higher demand = higher priority).
-        course_data_sorted = sorted(
-            course_data,
-            key=lambda cd: (-cd["credit_hours"], -len(cd["students"])),
-        )
-
-        for cd in course_data_sorted:
-            if sec_round > cd["to_place"]:
-                continue
-
+    for placement_phase in placement_phases:
+        for cd, sec_round in placement_phase:
             # PR6 commit 3 — count one placement decision attempted.
-            # Incremented past the to_place guard so rounds with nothing
-            # to do don't inflate the counter. Failed/unassigned attempts
-            # still count (ChatGPT ruling a).
+            # The sequence holds only (course, round) pairs with a section
+            # to place, so rounds with nothing to do don't inflate the
+            # counter. Failed/unassigned attempts still count (ChatGPT ruling a).
             _greedy_attempts += 1
 
             code = cd["code"]
@@ -2230,6 +2274,9 @@ def auto_place_board(
             sec_label = cd["new_labels"][sec_round - 1]
             my_students = cd["students"]
             all_options = cd["all_options"]
+            # English access: the seats this section will hold in every
+            # evaluation (``build_section_states_for_scenario``'s max_capacity).
+            english_seats = cd["budget"].max_per_section
 
             # Teaching-time rules: the section's ruled charged teachers (none for
             # a section online on every board it is placed on) and the options
@@ -2489,7 +2536,16 @@ def auto_place_board(
                     late_nudge=not cd.get("online_windows", False),
                 )
                 if meeting_policy:
-                    raw_score = (raw_score[0], 0, *raw_score[2:])
+                    # An English course's bundle balance (rule and
+                    # TIMETABLE_ENGLISH_BUNDLE_BALANCE on): |AM - PM| seats of
+                    # the course after the option. 0 otherwise, as before.
+                    raw_score = (
+                        raw_score[0],
+                        english_balance.imbalance(code, option, english_seats)
+                        if english_balance is not None
+                        else 0,
+                        *raw_score[2:],
+                    )
                 # Apply the group-dependent gap weight (element [2] is
                 # student_gap).  This makes S1 gap-averse and S2+ tolerant.
                 # Apply strategy weights:
@@ -2578,8 +2634,18 @@ def auto_place_board(
                     if fifth_day_teachers
                     else 0
                 )
+                # English access (design E.24): 1000 per unit of V the option
+                # adds, capped below DAY_RUN_GUARD_RANK (and so below the
+                # teacher guard and the availability rank) and above every
+                # later score element (the different-day 1000 and adjacency
+                # 5000 terms sit in elements 1 and 2). A rank, never a filter.
+                english_rank = (
+                    english_access.rank(code, option, english_seats)
+                    if english_access is not None
+                    else 0
+                )
                 score = (
-                    raw_score[0] + guard_rank + av_rank,
+                    raw_score[0] + guard_rank + av_rank + english_rank,
                     raw_score[1],
                     raw_score[5] + same_course_adjacency_penalty,
                     raw_score[2] * gap_weight
@@ -2625,9 +2691,19 @@ def auto_place_board(
                     # Was it feasibility-clean (i.e. it was scored)?
                     feasible = any(opt is baseline_option_matched for _s, opt in pr3_scored_options)
                     # Never retained at a time its fixed teacher may not teach (an
-                    # engine teacher's such options are filtered before scoring).
-                    if feasible and not (
-                        av_ids and option_blocked(availability, av_ids, baseline_option_matched)
+                    # engine teacher's such options are filtered before scoring),
+                    # nor at one that costs more English access than the best.
+                    if (
+                        feasible
+                        and not (
+                            av_ids and option_blocked(availability, av_ids, baseline_option_matched)
+                        )
+                        and not (
+                            english_access is not None
+                            and best_option is not None
+                            and english_access.rank(code, baseline_option_matched, english_seats)
+                            > english_access.rank(code, best_option, english_seats)
+                        )
                     ):
                         best_option = baseline_option_matched
                         warm_start_retained = True
@@ -2964,6 +3040,25 @@ def auto_place_board(
                 meeting_results.append(_meeting_entry)
                 meeting_result_refs[(ts.id, m["day"], m["start"])] = _meeting_entry
 
+            # English access: commit the section to the ledger. A label another
+            # board already holds is that same TermSection (get_or_create above),
+            # now wider than the section the ledger knew: read it again.
+            if english_access is not None:
+                widened = english_access.widens_a_placed_section(code, sec_label)
+                english_access.commit(code, sec_label, best_option, english_seats)
+                reseeded = (
+                    seed_greedy_english_access(
+                        scenario.id, course_keys=[entry["code"] for entry in course_data]
+                    )
+                    if widened
+                    else None
+                )
+                if reseeded is not None:
+                    reseeded.violations_at_start = english_access.violations_at_start
+                    english_access = reseeded
+                    if english_balance is not None:
+                        english_balance = reseeded
+
             # Course-level instructor → legacy free-text clash key. Resolve the
             # primary CourseInstructor for this scenario's gender + program and
             # fan its name into the section's meeting rows, so the default
@@ -3174,6 +3269,10 @@ def auto_place_board(
             if availability
             else {}
         ),
+        # English access only (rule on and something English in play): V and B
+        # of the scenario's boards after this call, planned sections not placed
+        # yet projected as N seats (``timetable_english_access_db``).
+        **({"english_access": english_access.report()} if english_access is not None else {}),
     }
 
 
