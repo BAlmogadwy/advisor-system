@@ -22,9 +22,9 @@ A. THE RULE
 - Demand: student → set of course keys. The evaluator takes it from StudentProfile.recommended_courses; every other caller takes it from load_scenario_course_demands, the same rows.
 
 3. Section classes
-- occ(σ) ⊆ {AM, PM}: b is in occ(σ) when some meeting of σ on a day of b intersects b's window, half-open. 16:00-17:15 touches nothing.
-- For each placed course C: N_C, A_C (occ = {PM}), P_C (occ = {AM}) and X_C (both) are the seats per class. Free(C) = the bundles at least one section of C leaves free.
-- A course with no placed section imposes nothing.
+- occ(σ) ⊆ {AM, PM}: b is in occ(σ) when some meeting of σ on a day of b intersects b's window, half-open, on the seating's own 5-minute grid: the floored slot ranges [start // 5, end // 5) overlap, exactly as two `SectionMeeting.mask` values would share a bit (the seating's clash test). 16:00-17:15 touches nothing; 08:00-09:02 does not touch AM (its last slot starts at 09:00); 15:55-17:10 touches PM; 11:59-13:00 touches AM.
+- For each placed course C: N_C, A_C (occ = {PM}), P_C (occ = {AM}) and X_C (both) are the seats per class. Free(C) = the bundles at least one section of C *with seats > 0* leaves free: a 0-seat section seats nobody, so it frees nothing (and is never named a binding section).
+- A course with no placed section imposes nothing. Neither does a course none of whose sections has a seat: it is treated as unplaced in every role (no Free, no T, no pair, not reported); its loss is the seating's `full`, pure capacity.
 
 4. Per English course E with placed sections
 - cap_E(b) is E's seats in bundle b; O_E = {b : cap_E(b) > 0}; d_E is E's demand.
@@ -33,13 +33,13 @@ A. THE RULE
 - T(E) = min(d_E, cap_AM+cap_PM) − seat_E. This term replaces A's H and B. It counts students with F_i = ∅ once, and it never counts pure capacity: 50 PM seats for 80 free students gives T = 0, where A's H gave 30.
 
 5. Per pair (E, C), C ≠ E
-- s' = the students who need both and have F_i ≠ ∅, split into s_A, s_P and s_B.
+- s' = EVERY student who needs both E and C. The routable ones (F_i ≠ ∅) split into s_A, s_P and s_B; a blocked student (F_i = ∅, s_0) has no flow class: they cannot be routed, so they stay in need and add to S. (Corrected after the phase-1 attack: removing blocked students from s' made V fall when a placement blocked a student of two or more short pairs.)
 - alpha = min(cap_AM, N+A, s_A+s_B)
 - pi = min(cap_PM, N+P, s_P+s_B)
-- flow = min(alpha+pi, N+A+P, s')
-- need = min(s', cap_AM+cap_PM, N+A+P+X)
+- flow = min(alpha+pi, N+A+P, s_A+s_P+s_B, cap_AM+cap_PM): the routable students only.
+- need = min(s', cap_AM+cap_PM, N+A+P+X), blocked students included.
 - S(E,C) = need − flow, which is always ≥ 0. The closed form is exact; I checked it on 20,000 cases.
-- When C is also English, the unordered pair is counted once.
+- When C is also English, the unordered pair is counted once, as max(S(E1,E2), S(E2,E1)): S(E1,E2) routes through E1's bundles (F_i filtered by E1's bundles and Free(E2)), S(E2,E1) through E2's, and they differ (1916 of 10485 realistic boards). Counting one fixed orientation made V depend on which course is called ENG101 (625 of 10485 boards changed V or B under a label swap; 0 after the fix). The pair is reported once under the smaller key, with the numbers of the orientation that attains the max (named `orientation`) and both orientations under `orientations`.
 
 6. The measure and the rule
 - V = Σ_E T(E) + Σ_pairs S. RULE: V = 0.
@@ -50,7 +50,8 @@ A. THE RULE
 
 7. Properties
 - Sound: every positive term proves that at least one student who needs English loses English or a co-course on this board, beyond pure capacity.
-- Capacity-excluding and monotone (placing sections or narrowing F never lowers V).
+- Monotone under narrowing, TRUE and tested: placing a projected section, adding occupancy to a section, or placing English flex seats in a bundle only removes edges or capacity from the flow networks, while every need and every min(d_E, cap_E) stays fixed, so V never falls. The ledger test asserts every delta ≥ 0 on the incident sequence and on 48 random placement orders per English code from an empty projected board; offline, 0 negative deltas in 20,277 placements on 4,000 random boards (`ledger_probe2.py`, which also matched the ledger's projected V against an independent materialised board at 2,066 steps). The one placement outside this is an English section placed off its policy patterns (the English pattern rule forbids it): it removes bundle capacity and can lower V (90 of 10,323 such placements did).
+- Capacity-excluding on the English side only (T never counts pure English capacity), NOT on the co-course side: a blocking co-course with too few seats still counts its blocked students (need = min(s', cap_E, seats of C)). V is therefore a severity score: V > 0 proves at least one unresolved request, and V may exceed the number of students lost, because a blocked student counts in T and in each of their pairs (one student blocked by C1 and C2 reads V = 3).
 - Necessary, not sufficient: seat competition across 3 or more courses and the greedy seat order are left to the evaluator. That is why E_time exists.
 
 8. Priority
@@ -65,10 +66,12 @@ A. THE RULE
 
 B. SCORE (flag on; tuple length stays 9)
 
-10. Tier pin
-- classify_course_tier returns 'T2' for policy courses, before the prefix rules.
-- ENGL103 stays T3.
-- The scheduler intake uses the same function.
+10. No tier pin (withdrawn after the phase-1 attack)
+- classify_course_tier is master's: English keeps the plan-count tier like any course (T1 at 0-2 plans, T2 above), identical for ENG101 and ENG102 at the same count, with the rule on and off.
+- Evidence: the local DB has ENG101 and ENG102 (and ENGL103) in all 12 plans (`programme_requirements`, read with `immutable=1`), so both are T2 by the count rule already and the pin was a no-op on real data.
+- Reason: on any data where an English course is T1 (count ≤ 2), the pin DEMOTED it. T1 failures are score position 2 (hard), and the scheduler weighs T2 clashes 0.5.
+- With tiers on, an unseated English student costs a hard position in either tier: position 2 as T1, position 3 as T2 (tolerance 0, B.11).
+- English never matches a T3 prefix: ENGL103 is T3, and ENG101 does not start with ENGL.
 
 11. English tolerance 0
 - In the tiered assembly (student_assignment.py:1742-1748), the per-course tolerance is 0 when the course is English and the global value otherwise.
@@ -77,8 +80,10 @@ B. SCORE (flag on; tuple length stays 9)
 
 C. EVALUATOR AND RELATIONS
 
-12. Side band
-- evaluate_generated_timetable_candidate (candidate_eval.py, after the availability block at ~117) sets quality_score['english_access'] = {violations: V, blocked_students: B, time_unseated: E_time, by_course, pairs}.
+12. Side band (implemented in phase 1b, ahead of the relations)
+- evaluate_generated_timetable_candidate (candidate_eval.py, after the availability block at ~117) sets quality_score['english_access'] = english_access_band(...) = {violations: V, blocked_students: B, time_unseated: E_time, by_course, pairs, capacity_short}, JSON-ready. english_time_unseated(states, sections_by_id) computes E_time (A.6), with the co-course overlap read on the same 5-minute grid.
+- Measured on fixture 666 (82 sections, 405 profiles): 0.28 ms per evaluation with the demand cached (0.68 ms on the first call, which indexes the demand), against an evaluation of about 11.9 ms.
+- Accessors in timetable_optimisation_policy: english_access_band_of(evaluation) (None when absent) and english_access_violation_count(evaluation) (0 when absent). No relation reads them yet (phase 2).
 - It is set only when the flag is on and an English section exists.
 - Demand is indexed from the profiles object with a one-entry identity cache that checks `is`.
 - It is the only TimetableEvaluationResult constructor (verified), so all evaluations are consistent.
@@ -133,7 +138,7 @@ Covers compact, morning and balanced; the greedy phase of hybrid, adaptive and l
 - It sits behind the sub-flag TIMETABLE_ENGLISH_BUNDLE_BALANCE, default true. Without it, English-first puts every section in AM.
 
 24. Guard
-- ENGLISH_ACCESS_GUARD_RANK = 1000 × min(delta, 999) is added to score[0] next to guard_rank (:2566-2582).
+- ENGLISH_ACCESS_GUARD_RANK = english_access_guard_rank(delta) = 1000 × min(max(delta, 0), 999) (pure module; the floor at 0 is defensive, since ledger deltas are ≥ 0 under narrowing) is added to score[0] next to guard_rank (:2566-2582).
 - It is always below DAY_RUN_GUARD_RANK (10**6), the teacher guard (10**9) and availability (10**12).
 - Because it is in score[0], it still outranks the different-day (1000) and adjacency (5000) terms that pulled STAT103 S2 to 14:45.
 - It is a rank, never a filter, so no section is ever unplaced for it.
@@ -228,7 +233,7 @@ H. WIRING
 I. FLAGS AND SAFETY
 
 38. Flags
-- TIMETABLE_ENGLISH_ACCESS_RULE: default true in code. Off = byte-identical: no band, no ordering change, tolerance 3, no pin, no pass.
+- TIMETABLE_ENGLISH_ACCESS_RULE: default true in code. Off = byte-identical: no band, no ordering change, tolerance 3, no pass. (There is no tier pin in either state, B.10.)
 - TIMETABLE_ENGLISH_BUNDLE_BALANCE: default true.
 - The two budgets.
 - All are read from settings at call time, as in timetable_flags, so bench --set works.
@@ -240,8 +245,8 @@ I. FLAGS AND SAFETY
 
 ORDER OF WORK
 - 1: pure module plus rule tests.
-- 2: flags, tier pin and tolerance.
-- 3: side band, relations, bypass paths and ranking. Then a bench A/B.
+- 2: flags and tolerance (the tier pin was withdrawn, B.10).
+- 3: side band (done in phase 1b), relations, bypass paths and ranking. Then a bench A/B.
 - 4: mandatory repairs.
 - 5: greedy.
 - 6: EAR plus wiring and runner.
@@ -256,12 +261,13 @@ ORDER OF WORK
 - `core/services/timetable_english_access.py (NEW, pure, no DB at import)`: Contents:
 - ENGLISH_BUNDLES from ENGLISH_INTENSIVE_POLICY.patterns.
 - is_english_course(key) (lru_cache).
-- occ_class(meetings): half-open, 2 bits, online meetings included.
-- pair_flow / pair_shortfall: the closed form.
+- occ_class(meetings): half-open on the seating's 5-minute grid, 2 bits, online meetings included.
+- pair_flow / pair_shortfall: the closed form (pair_shortfall takes the blocked shared students as `blocked`).
 - english_seat_bound and t_term: the corrected T, which replaces A's H and B.
 - EnglishDemand.from_profiles (one-entry identity cache) and from_demand_rows.
 - english_access_report(sections, demand): V, B, by_course with capacity_short, pairs with N/A/P/X and the binding sections.
-- english_time_unseated(states, sections_by_id).
+- english_time_unseated(states, sections_by_id) and english_access_band(sections, demand, states) (the evaluator's side band).
+- english_access_guard_rank(delta) = 1000 × min(max(delta, 0), 999), always < 10**6 (for the phase-2 greedy).
 - EnglishAccessLedger: from_db(scenario_id), project_unplaced, delta(course, class) cached per class, apply.
 The from-scratch report is the oracle for the ledger.
 - `config/settings.py + core/services/timetable_flags.py`: Add:
@@ -270,7 +276,7 @@ The from-scratch report is the oracle for the ledger.
 - TIMETABLE_ENGLISH_ACCESS_REPAIR_MAX_EVALUATIONS (60)
 - TIMETABLE_ENGLISH_ACCESS_REPAIR_SECONDS (30)
 Follow the TIMETABLE_SECTION_DAY_SPREAD pattern (settings.py:1102).
-- `core/services/timetable_course_tier.py`: classify_course_tier (:42-59): when the flag is on and the code resolves to ENGLISH_INTENSIVE_POLICY, return 'T2' before the prefix rules. ENGL103, ENG103, ENG1010 and ENG102A are unaffected.
+- `core/services/timetable_course_tier.py`: unchanged from master (the tier pin was withdrawn, B.10). English keeps its plan-count tier.
 - `core/services/timetable_student_assignment.py`: Tiered assembly (:1742-1748): iterate t2_unresolved_by_course.items() with a per-course tolerance (0 for English when the flag is on, else the global value). The seating block (:152-662) is untouched, so the parity test stays green.
 - `core/services/timetable_candidate_eval.py`: - After the availability block (~:117), add quality_score['english_access'] (only with the flag on and an English section present).
 - rank_timetable_candidates (:226-232) sorts by (V, evaluation_order_key, penalty, id).
@@ -338,7 +344,7 @@ Both modes:
 - New copy-only fixture command, using the same refusal as bench_timetable.py:45-67. It mutates a copy of 666 in place into INC (ENG102 2×50 both PM; STAT103 2×50 with one teacher at MON/WED 16:00-17:15 and 14:45-16:00). With --rename ENG101 it makes INC101 on a second copy.
 - `docs/TIMETABLE-CONSTRAINTS.md + docs/TIMETABLE-ENGLISH-PATTERNS-VALIDATION.md + docs/SCHEDULER-BLUEPRINT.md`: - New H-EA row: definition, priority (:133-139) and enforcement table (:325-336).
 - English contract text (:14).
-- English tolerance 0 and tier pin noted at :96.
+- English tolerance 0 noted at :96 (no tier pin).
 - D19 note: today's policy is AM or PM per section; the bundle balance is default and is decided by the bench arm.
 
 ## Tests
@@ -347,16 +353,26 @@ Both modes:
 - Rule test test_incident_pair_shortfall_27 (tests/test_timetable_english_access_rule.py): ENG 2×50 both PM; STAT103 S1 MON/WED 16:00-17:15 (50) and S2 MON/WED 14:45-16:00 (50); 77 shared. Expect S = 27, T = 0, B = 0, V = 27. Mutation: drop the N+P cap in pi, and the test goes red.
 - Rule tests test_flip_one_english_section_clears and test_move_stat103_s2_to_1030_clears: V = 0 in both.
 - Rule test test_half_open_boundary: 16:00-17:15 has class ∅ and 15:55-17:10 has class {PM}. Mutation: a closed interval.
+- Rule test test_occupancy_is_read_on_the_seating_grid: 08:00-09:02 is N, 15:55-17:10 PM, 16:00-17:15 N, 11:59-13:00 AM, each agreeing with the `SectionMeeting.mask` clash test; beside AM English the seating seats all 50 students of a 08:00-09:02 co-course and V = 0, while 08:00-09:05 loses 50 and V = 100. Mutation: exact minutes.
+- Rule test test_zero_seat_sections_free_nothing: a 0-seat N section next to a 50-seat AM section frees nothing (V = 100, B = 50; the seating loses 50); a course whose every section has 0 seats reads exactly like an unplaced course; an English course with no seat is not measured. Mutations: Free from a 0-seat section; drop the all-zero rule; name a 0-seat section binding.
 - Rule test test_single_bundle_capacity_not_counted, the regression for design A's H flaw: 1×50 PM, 80 students, co-courses free. Expect V = 0 and capacity_short = 30. Mutation: A's H term gives 30.
-- Rule test test_combination_block: C1 has a single AM-window section, C2 a single PM-window section, English is in both bundles, and one student takes all three. Expect F = ∅, B = 1, T = 1, V ≥ 1. H15 says clash-free. Mutation: drop the G_i intersection.
+- Rule test test_combination_block: C1 has a single AM-window section, C2 a single PM-window section, English is in both bundles, and one student takes all three. Expect F = ∅, B = 1, T = 1, V = 3 (the blocked student also stays in each pair's need). H15 says clash-free. Mutation: drop the G_i intersection.
 - Rule test test_closed_forms_match_oracle: seeded random instances, with the pair flow and seat_E compared against timetable_pair_feasibility._bfs_augment. Mutation: remove the N+A+P cap.
 - Rule test test_identity_and_scope: ENG101×ENG102 counted once; a cross-board co-course and a visitor are counted; an online meeting occupies; a course with no placed section is ignored; ENGL103, ENG103, ENG1010 and ENG102A have no rule.
-- Rule test test_ledger_delta_equals_recompute: telescoping from an empty board with projection, every delta is ≥ 0 and the deltas sum to the final V.
+- Rule test test_ledger_delta_equals_recompute: telescoping from an empty board with projection, EVERY delta is ≥ 0 (every class quoted for a co-course, both bundles for an English section, and every applied delta, on the incident sequence and on 48 random placement orders per code) and the deltas sum to the final V. Mutation: drop the blocked students from the need, and a delta goes negative.
+- Rule test test_a_blocking_placement_never_lowers_v (the attack's hand case): E 1×10 PM; C and K each a 5-seat N and a 20-seat A section; 20 students take E+C+K; D placed as X for 15 of them: V 10 → 25 and B 0 → 15 (the old s' read V 10 → 5). The ledger quotes +15.
+- Rule tests test_english_pair_counts_its_larger_orientation (X PM 30, Y AM 40, C AM 40, ten students take all three: S(X,Y) = 0, S(Y,X) = 10, V = 30 for either labelling) and test_english_pair_is_symmetric_under_a_label_swap (40 random boards per code with both courses: V, B, every T and every S equal after swapping the labels). Mutation: one fixed orientation (V and report sites, separately).
+- Rule test test_ledger_projection_matches_a_materialised_board: at every step of random placement orders, the ledger's V equals an independent student-level max flow over the placed sections plus each planned co-course section as an N section at its planned seats, with the English planned seats tried at every AM/PM split. Mutation: projected co-course seats that are no N seats (M11).
+- Rule test test_ledger_removes_the_placed_section_from_the_projection: planned C sections of 10 and 40 seats; placing the 40-seat one in PM gives +30 (removing the first planned block instead gives 0). Mutation: M12.
+- Rule test test_report_contract: several pairs, blocked shared students, X co-course sections, an off-pattern English section (unbundled_seats 7) and capacity_short 6 where d − seat_bound is 9: binding_sections (X included, strict <, an equal bound not binding), shared with the blocked, pairs by shortfall descending, free_students AM/PM. Mutations: M1-M4, M14-M16.
+- Rule test test_guard_rank_floors_and_caps: english_access_guard_rank floors at 0, caps at 999 units, stays < 10**6.
+- Band tests (tests/test_english_access_band.py): the band is present only with the flag on and an English section, and quality_score minus the band is byte-identical to the flag-off one; E_time counts an English request unresolved all_clash or mixed_blockers and a co-course unresolved all_clash that overlaps the student's English section on the grid, and nothing else; through the evaluator E_time = 1 whichever course is seated first; the accessors read 0 / None without a band.
+- Parity (tests/test_student_assignment_parity.py): the rule-off combos as before, plus rule-on combos that compare the seating, the states and the section end-states with the frozen reference (never the score, which the English tolerance changes by design). Mutation: let the seating read the rule.
 - Relation test (tests/test_english_access_relations.py): the band is present only with the flag on and an English section. With the flag off, tuples and rank order match master on pinned evaluations.
 - Relation test: evaluation_is_better refuses a candidate with lower lex and higher V with priority on, with priority off, and inside day_off_scope (policy.step). stage_is_better refuses it under policy.core and plain. Mutation: delete the top-of-function veto.
 - Relation test: V-first accepts lower V with equal [:4] and a worse order key. rank_timetable_candidates puts V = 0 first. _student_safety_ok refuses a V rise.
 - Relation test: the persist guard gives 'English access shortfall increased' on the SA and load_balanced paths. solve_board from a reset board whose result raises V against that reset board is kept. Mutation: enable the check for the solver.
-- Score test: one unresolved ENG102 student adds 1 to pos3 while a non-English T2 course still tolerates 3. Both English codes are pinned T2 with plan counts 1 and 12. ENGL103 is T3. test_student_assignment_parity stays green.
+- Score test: two unresolved English students add 2 to pos3 while a non-English T2 course and the look-alikes ENG103, ENGL103, ENG1010 and ENG102A keep the GLOBAL tolerance, at global tolerances 1, 3 and 5 (mutations: tolerance 0 by an ENG1 prefix; English tolerance = global − 3). English keeps its plan-count tier (T1 at 0-2 plans, T2 above, never T3, equal for both codes, rule on and off; mutation: the pin). With tiers on one unseated English student costs position 2 as T1 and position 3 as T2. ENGL103 is T3. test_student_assignment_parity stays green.
 - Repair test (tests/test_english_access_repairs.py): cap repair picks the V-neutral relocation over a lower-lex one that raises V. When every relocation raises V, it picks the smallest rise and reports it.
 - Repair test: clash _safe_choices refuses a V rise. The fixed-pattern repair_clashes keep path keeps an instructor-clash fix that raises V and records it in raised_by_mandatory_repairs, because the instructor rule wins. The availability bundle mode breaks ties by V.
 - Greedy test (tests/test_english_access_greedy.py, DB): English sections are placed before every other section, read from the placement_results order.
@@ -437,7 +453,7 @@ Everything runs on local SQLite copies only. bench_timetable refuses the repo DB
 - Prod scenario 63: the ENG102×STAT103 shared count (s'=77 is borrowed from local 665), the 2×50 seats, the single STAT103 teacher and the slot config. S = 27 is a hypothesis.
 - Whether the final STAT103, CS112 and CS163 times in scenario 63 came from the greedy or from later stages or Optimise Current.
 - Prod TIMETABLE_* values in the VPS private/advisor-runtime.env (day-spread, day-off policy, tiered tolerance, instructor priority), and whether render.yaml still matches them.
-- ENG101's plan count and tier in production. The tier pin removes the dependence but changes ENG101's tier if it was T1.
+- ENG101's plan count and tier in production (locally both English courses are in all 12 plans, T2 by count; with no pin, a T1 English course in production stays T1, where a failure is the harder position 2).
 - Cost: V from scratch is estimated at about 1-2 ms per evaluation and the ledger delta at about 0.1 ms per decision; the full evaluation cost and the EAR wall time were not measured.
 - That the seating counts online meetings as occupying (the map cites student_assignment.py:199-201). The rule mirrors this.
 - That the demand course_key and SectionState.course_code (ts.course_key or ts.course_code) match everywhere. This is the same assumption the seating makes.
@@ -449,3 +465,16 @@ Everything runs on local SQLite copies only. bench_timetable refuses the repo DB
 - That cap repair's _score() return value has no consumer other than the least-harm comparisons, which matters for prefixing V.
 - That Phase B's neighbourhood (single, swap, and joint teacher-partner moves) fixes the case where English is locked in the incident geometry.
 - That the workspace quality read and the Issues list refresh after every manual move, and that computing V in check_publish_readiness is fast enough for every readiness refresh.
+
+## Changes after the phase-1 attack
+
+An independent adversarial check of phase 1 (an oracle written from this text, random boards, mutants) confirmed these findings. Each is fixed and tested, and each test turns red under a mutation of the fix.
+
+1. Monotone V (A.5, A.7). s' and need now count every student who needs both courses; a blocked student cannot be routed, so they stay in need and add to S. Before, a placement that blocked a student of two or more short pairs made V fall while B rose (hand case: V 10 → 5; now 10 → 25). V is now monotone under narrowing: 0 negative ledger deltas in 20,277 placements on 4,000 random boards. english_access_guard_rank(delta) floors any delta at 0 defensively.
+2. Symmetric English pair (A.5). The ENG101 × ENG102 pair is max(S(E1,E2), S(E2,E1)), reported under the smaller key with both orientations. Before, V depended on which course was called ENG101 (625 of 10,485 boards changed V or B under a label swap; now 0).
+3. No tier pin (B.10). The pin was a no-op on real data (both English courses are in all 12 plans) and demoted a T1 English course elsewhere; timetable_course_tier.py is master's again. The English tolerance 0 stays, and its test now runs at tolerances 1, 3 and 5, with the look-alike codes keeping the global tolerance.
+4. 5-minute grid (A.3). Occupancy is read on the seating's floored 5-minute slots: a MON 08:00-09:02 meeting is clear of AM for the seating, and now for the rule too (it read V = 50 while the seating seated everyone).
+5. Zero-seat sections (A.3). Free(C) comes only from sections with seats; a course with no seat at all imposes nothing.
+6. Projection and report-contract tests for the attack's surviving mutants (M1-M4, M11, M12, M14-M16), with an independent materialised-board oracle for the ledger's projection.
+7. The evaluator's side band (C.12), E_time and the accessors, pulled forward so phase 2 can build on them; no relation reads them yet. Cost on fixture 666: 0.28 ms per evaluation.
+8. Parity: rule-on combos compare the seating, the states and the section end-states with the frozen reference.

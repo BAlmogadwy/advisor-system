@@ -1,6 +1,7 @@
 """English access: an intensive English course is never blocked by a co-course's hours.
 
-The rule of ``docs/ENGLISH-ACCESS-DOR.md`` (design H-EA v2, sections A.1-A.7).
+The rule of ``docs/ENGLISH-ACCESS-DOR.md`` (design H-EA v2, sections A.1-A.7, as
+corrected after the phase-1 attack).
 
 Identity
     The English set is every course key whose ``get_course_meeting_policy`` is
@@ -9,11 +10,14 @@ Identity
     *bundles* (AM and PM) are the policy's own weekly patterns.
 
 Classes
-    ``occ(σ)`` is the set of bundles a section's meetings touch: a meeting on a
-    bundle day whose half-open interval meets the bundle window (16:00-17:15
-    touches nothing). Every meeting counts, labs and online meetings included,
-    because the seating counts them too. Per course the seats fall into four
-    classes, named for the English bundle they fit beside:
+    ``occ(σ)`` is the set of bundles a section's meetings touch, on the seating's
+    own 5-minute grid: a meeting on a bundle day touches a bundle window when
+    their floored slot ranges overlap, half-open, exactly as two
+    ``SectionMeeting.mask`` values would (16:00-17:15 touches nothing, and
+    08:00-09:02 does not touch AM because its last slot starts at 09:00). Every
+    meeting counts, labs and online meetings included, because the seating counts
+    them too. Per course the seats fall into four classes, named for the English
+    bundle they fit beside:
 
     ====  ===========  ===========================================
     N     occ = {}     fits beside either English bundle
@@ -22,28 +26,33 @@ Classes
     X     occ = both   fits beside no English section
     ====  ===========  ===========================================
 
-    ``Free(C)`` is the set of bundles at least one section of C leaves free. A
-    course with no placed section imposes nothing.
+    ``Free(C)`` is the set of bundles at least one section of C *with a seat*
+    leaves free: a section of 0 seats seats nobody, so it frees nothing. A course
+    with no placed section imposes nothing, and neither does a course none of
+    whose sections has a seat (it is treated as unplaced in every role).
 
 The measure ``V = Σ_E T(E) + Σ_pairs S(E, C)`` (closed forms in
 :func:`t_term`, :func:`english_seat_bound`, :func:`pair_flow` and
 :func:`pair_need`; both are exact max flows, see the rule tests). The rule is
-``V = 0``. ``B`` (blocked students) and ``capacity_short`` are reported, never
-part of ``V``. A pair of two English courses is counted once, under the smaller
-key.
+``V = 0``. A pair's ``need`` counts EVERY student who needs both courses: a
+student blocked by a third course (``F_i = ∅``) cannot be routed, so they stay
+in ``need`` and add to ``S``. A pair of the two English courses is counted once,
+as the larger of its two orientations (``S(E1, E2)`` routes through E1's
+bundles, ``S(E2, E1)`` through E2's), reported under the smaller key. ``B``
+(blocked students) and ``capacity_short`` are reported, never part of ``V``.
 
-``V`` is NOT monotone in general (design A.7 says it is): ``S(E, C)`` counts
-only shared students with a free bundle, so a placement that empties ``F_i``
-for a student of several short pairs moves that student into ``T`` once and
-out of every pair, and ``V`` can fall while ``B`` rises (pinned by
-``test_a_blocking_placement_can_lower_v``). A caller that ranks options by a
-ledger delta must floor it at 0 and should watch ``B``.
+Monotone: placing a projected section, adding occupancy to a section or placing
+English flex seats in a bundle only narrows the flow networks while every
+``need`` and ``min(d, cap)`` stays fixed, so ``V`` never falls under narrowing
+(pinned by the ledger test: every delta >= 0). An English section placed OFF
+its policy patterns removes bundle capacity instead (the English pattern rule
+forbids it) and is the one placement that can lower ``V``. ``V`` is a severity
+score: ``V > 0`` proves an unresolved request; a blocked student is counted in
+``T`` and in each of their pairs, so ``V`` may exceed the number of students lost.
 
 Pure: no Django, no model, no database and no flag is read at import time or at
 call time. The callers read ``TIMETABLE_ENGLISH_ACCESS_RULE``
-(``timetable_flags.is_english_access_rule_enabled``). Phase 1 of the design
-ships the measure, the report, the delta form and the greedy's ledger; the
-evaluator's side band, ``E_time`` and the ledger's DB loader come later.
+(``timetable_flags.is_english_access_rule_enabled``).
 """
 
 from __future__ import annotations
@@ -96,16 +105,36 @@ CLASS_A = PM_BIT  # touches PM: fits beside AM English
 CLASS_X = BOTH
 CLASS_LABELS: dict[int, str] = {CLASS_N: "N", CLASS_A: "A", CLASS_P: "P", CLASS_X: "X"}
 
-# day code -> ((start, end, bit), ...): every bundle window on that day.
+# The seating's grid: ``SectionMeeting`` builds its mask from 5-minute slots with
+# floored indexes (``start // 5`` up to ``end // 5``), and two meetings clash iff
+# their masks share a slot. Occupancy is read on that grid, never in raw minutes.
+SLOT_MINUTES = 5
+
+
+def _slots(start: int, end: int) -> tuple[int, int]:
+    """The half-open slot range ``[start // 5, end // 5)`` a meeting occupies."""
+    return start // SLOT_MINUTES, end // SLOT_MINUTES
+
+
+# day code -> ((first slot, end slot, bit), ...): every bundle window on that day.
 _WINDOWS_BY_DAY: dict[str, tuple[tuple[int, int, int], ...]] = {}
 for _bundle in ENGLISH_BUNDLES:
     for _day, _start, _end in _bundle.windows:
-        _WINDOWS_BY_DAY[_day] = (*_WINDOWS_BY_DAY.get(_day, ()), (_start, _end, _bundle.bit))
+        _WINDOWS_BY_DAY[_day] = (
+            *_WINDOWS_BY_DAY.get(_day, ()),
+            (*_slots(_start, _end), _bundle.bit),
+        )
 del _bundle, _day, _start, _end
 
 # Slot reserved for the evaluator's seating effect (design A.6, ``E_time``):
-# :func:`english_access_report` leaves it ``None``; the evaluator fills it.
+# :func:`english_access_report` leaves it ``None``; :func:`english_access_band`
+# fills it.
 TIME_UNSEATED_KEY = "time_unseated"
+
+# Greedy rank term (design E.24): 1000 per unit of V, capped at 999 units, so it
+# always stays below DAY_RUN_GUARD_RANK (10**6) and every rank above it.
+ENGLISH_ACCESS_GUARD_STEP = 1000
+ENGLISH_ACCESS_GUARD_MAX_UNITS = 999
 
 
 # ── Identity and occupancy ───────────────────────────────────────────────
@@ -131,15 +160,21 @@ def _cell(meeting: Any) -> tuple[str, int, int]:
 def occ_class(meetings: Iterable[Any]) -> int:
     """The bundles ``meetings`` touch, as a 2-bit mask (:data:`CLASS_LABELS`).
 
-    Half-open: a meeting ``[start, end)`` touches a window ``[ws, we)`` on the same
-    day iff ``start < we and ws < end``. Accepts ``SectionMeeting`` objects (day
-    index, SUN = 0) and the workspace's ``{"day", "start", "end"}`` rows.
+    On the seating's 5-minute grid, half-open: a meeting touches a window on the
+    same day iff their slot ranges ``[start // 5, end // 5)`` overlap, which is
+    exactly when the two ``SectionMeeting.mask`` values would share a bit.
+    Accepts ``SectionMeeting`` objects (day index, SUN = 0) and the workspace's
+    ``{"day", "start", "end"}`` rows.
     """
     mask = 0
     for meeting in meetings:
         day, start, end = _cell(meeting)
-        for w_start, w_end, bit in _WINDOWS_BY_DAY.get(day, ()):
-            if start < w_end and w_start < end:
+        windows = _WINDOWS_BY_DAY.get(day)
+        if not windows:
+            continue
+        first, stop = _slots(start, end)
+        for w_first, w_stop, bit in windows:
+            if max(first, w_first) < min(stop, w_stop):
                 mask |= bit
     return mask
 
@@ -147,6 +182,21 @@ def occ_class(meetings: Iterable[Any]) -> int:
 def free_bundles(cls: int) -> int:
     """The bundles a section of class ``cls`` leaves free."""
     return BOTH & ~cls
+
+
+def _meetings_overlap(a: Iterable[Any], b: Iterable[Any]) -> bool:
+    """True iff two meeting lists share a slot of the 5-minute grid on some day."""
+    cells_b = []
+    for meeting in b:
+        day, start, end = _cell(meeting)
+        cells_b.append((day, *_slots(start, end)))
+    for meeting in a:
+        day, start, end = _cell(meeting)
+        first, stop = _slots(start, end)
+        for b_day, b_first, b_stop in cells_b:
+            if b_day == day and max(first, b_first) < min(stop, b_stop):
+                return True
+    return False
 
 
 # ── Closed forms (design A.4-A.5) ────────────────────────────────────────
@@ -193,8 +243,9 @@ def pair_flow(
 ) -> int:
     """The most shared students seated in E and in C at once (exact max flow).
 
-    ``alpha`` is the flow through AM English (beside N or A seats of C), ``pi``
-    through PM English (beside N or P); N seats are shared by both.
+    Only students with a free English bundle can be routed (a blocked student has
+    no flow class). ``alpha`` is the flow through AM English (beside N or A seats
+    of C), ``pi`` through PM English (beside N or P); N seats are shared by both.
     """
     alpha = min(cap_am + flex, n + a, s_am + s_both)
     pi = min(cap_pm + flex, n + p, s_pm + s_both)
@@ -204,7 +255,10 @@ def pair_flow(
 def pair_need(
     shared: int, cap_am: int, cap_pm: int, n: int, a: int, p: int, x: int, flex: int = 0
 ) -> int:
-    """What the pair could seat with no time conflict: capacity only."""
+    """What the pair could seat with no time conflict: capacity only.
+
+    ``shared`` is every student who needs both courses, blocked ones included.
+    """
     return min(shared, cap_am + cap_pm + flex, n + a + p + x)
 
 
@@ -219,12 +273,29 @@ def pair_shortfall(
     p: int,
     x: int,
     flex: int = 0,
+    blocked: int = 0,
 ) -> int:
-    """``S(E, C) = need - flow``, always >= 0."""
-    shared = s_am + s_pm + s_both
+    """``S(E, C) = need - flow``, always >= 0.
+
+    ``blocked`` counts the shared students with ``F_i = ∅``: they are in
+    ``need`` (they need both courses) but cannot be routed, so they add to ``S``.
+    """
+    shared = s_am + s_pm + s_both + blocked
     return pair_need(shared, cap_am, cap_pm, n, a, p, x, flex) - pair_flow(
         s_am, s_pm, s_both, cap_am, cap_pm, n, a, p, flex
     )
+
+
+def english_access_guard_rank(delta: int) -> int:
+    """The greedy's rank term for an option's ledger delta (design E.24).
+
+    ``1000 * min(max(delta, 0), 999)``: a delta is floored at 0 defensively (the
+    ledger's deltas are >= 0 under narrowing, but a rank must never reward an
+    option), and capped so the term stays below ``DAY_RUN_GUARD_RANK`` (10**6),
+    the teacher guard (10**9) and availability (10**12).
+    """
+    units = min(max(int(delta), 0), ENGLISH_ACCESS_GUARD_MAX_UNITS)
+    return ENGLISH_ACCESS_GUARD_STEP * units
 
 
 # ── Demand ───────────────────────────────────────────────────────────────
@@ -363,10 +434,18 @@ class _Facts(NamedTuple):
         return self.placed[CLASS_P], self.placed[CLASS_A], self.projected
 
 
-def _facts(seats: list[int], counts: list[int], projected_seats: int, projected: int) -> _Facts:
-    free = BOTH if projected else 0
+def _facts(seats: list[int], projected_seats: int) -> _Facts | None:
+    """A course's facts; ``None`` when no section of it (placed or planned) has a seat.
+
+    ``Free`` comes only from seats: a 0-seat section frees no bundle, and a course
+    with no seat at all imposes nothing, exactly like a course with no section.
+    A projected (planned, unplaced) seat counts as an N seat, which frees both.
+    """
+    if projected_seats <= 0 and not any(seats):
+        return None
+    free = BOTH if projected_seats > 0 else 0
     for cls in range(4):
-        if counts[cls]:
+        if seats[cls] > 0:
             free |= BOTH & ~cls
     return _Facts(free, (seats[0], seats[1], seats[2], seats[3]), projected_seats)
 
@@ -378,14 +457,16 @@ def _iter_sections(sections_by_id: Mapping[str, Any] | Iterable[Any]) -> Iterabl
 def _facts_of(rows: Iterable[tuple[str, int, int]]) -> dict[str, _Facts]:
     """``{course: facts}`` from ``(course, class, seats)`` rows of placed sections."""
     seats: dict[str, list[int]] = {}
-    counts: dict[str, list[int]] = {}
     for course, cls, n in rows:
         if course not in seats:
             seats[course] = [0, 0, 0, 0]
-            counts[course] = [0, 0, 0, 0]
         seats[course][cls] += n
-        counts[course][cls] += 1
-    return {course: _facts(seats[course], counts[course], 0, 0) for course in seats}
+    out = {}
+    for course, by_class in seats.items():
+        facts = _facts(by_class, 0)
+        if facts is not None:
+            out[course] = facts
+    return out
 
 
 def _section_rows(sections: Iterable[Any], meetings_by_id: Mapping[str, Any] | None = None):
@@ -399,7 +480,7 @@ def _section_rows(sections: Iterable[Any], meetings_by_id: Mapping[str, Any] | N
 _Lookup = Callable[[str], "_Facts | None"]
 
 
-def _overlay(facts: Mapping[str, _Facts], override: Mapping[str, _Facts] | None) -> _Lookup:
+def _overlay(facts: Mapping[str, _Facts], override: Mapping[str, _Facts | None] | None) -> _Lookup:
     if not override:
         return facts.get
     return lambda course: override[course] if course in override else facts.get(course)
@@ -416,27 +497,43 @@ class _Counts(NamedTuple):
     pairs: dict[str, list[int]]  # co-course -> shared students by F_i mask
 
 
-def _count(english: str, facts_e: _Facts, lookup: _Lookup, demand: EnglishDemand) -> _Counts:
+def _open_bundles(facts_e: _Facts) -> int:
+    """``O_E``: the bundles with an English seat (a projected seat may sit in either)."""
     cap_am, cap_pm, flex = facts_e.english_caps()
-    open_e = (AM_BIT if cap_am + flex > 0 else 0) | (PM_BIT if cap_pm + flex > 0 else 0)
+    return (AM_BIT if cap_am + flex > 0 else 0) | (PM_BIT if cap_pm + flex > 0 else 0)
+
+
+def _free_mask(
+    english: str, open_e: int, sid: str, lookup: _Lookup, demand: EnglishDemand
+) -> tuple[int, list[str]]:
+    """``F_i = O_E ∩ G_i`` of one student, and the student's placed other courses."""
+    g = BOTH
+    others = []
+    for course in demand.courses_of(sid):
+        if course == english:
+            continue
+        facts_c = lookup(course)
+        if facts_c is None:  # no section with a seat: imposes nothing
+            continue
+        g &= facts_c.free
+        others.append(course)
+    return open_e & g, others
+
+
+def _count(english: str, facts_e: _Facts, lookup: _Lookup, demand: EnglishDemand) -> _Counts:
+    """E's students by ``F_i``, and per placed co-course the shared students by ``F_i``.
+
+    Every co-course is listed, English ones included; which orientation of the
+    English pair is counted where is decided by the callers.
+    """
+    cap_am, cap_pm, flex = facts_e.english_caps()
+    open_e = _open_bundles(facts_e)
     n = [0, 0, 0, 0]
     pairs: dict[str, list[int]] = {}
     for sid in demand.students_of(english):
-        g = BOTH
-        others = []
-        for course in demand.courses_of(sid):
-            if course == english:
-                continue
-            facts_c = lookup(course)
-            if facts_c is None:  # no placed section: imposes nothing
-                continue
-            g &= facts_c.free
-            others.append(course)
-        f = open_e & g
+        f, others = _free_mask(english, open_e, sid, lookup, demand)
         n[f] += 1
         for course in others:
-            if course < english and is_english_course(course):
-                continue  # an English pair is counted once, under the smaller key
             shared = pairs.get(course)
             if shared is None:
                 shared = pairs[course] = [0, 0, 0, 0]
@@ -444,24 +541,71 @@ def _count(english: str, facts_e: _Facts, lookup: _Lookup, demand: EnglishDemand
     return _Counts(cap_am, cap_pm, flex, n, pairs)
 
 
+def _shared_counts(
+    english: str, facts_e: _Facts, course: str, lookup: _Lookup, demand: EnglishDemand
+) -> list[int]:
+    """The students of ``english`` who also need ``course``, by ``F_i`` in E's role."""
+    open_e = _open_bundles(facts_e)
+    s = [0, 0, 0, 0]
+    for sid in demand.students_of(english):
+        if course in demand.courses_of(sid):
+            f, _others = _free_mask(english, open_e, sid, lookup, demand)
+            s[f] += 1
+    return s
+
+
+def _shortfall(s: list[int], caps: tuple[int, int, int], classes: tuple[int, int, int, int]) -> int:
+    cap_am, cap_pm, flex = caps
+    c_n, c_a, c_p, c_x = classes
+    return pair_shortfall(
+        s[AM_BIT], s[PM_BIT], s[BOTH], cap_am, cap_pm, c_n, c_a, c_p, c_x, flex, blocked=s[0]
+    )
+
+
+def _reverse_shortfall(english: str, partner: str, lookup: _Lookup, demand: EnglishDemand) -> int:
+    """``S(partner, english)``: the English pair routed through the partner's bundles."""
+    facts_p = lookup(partner)
+    facts_e = lookup(english)
+    if facts_p is None or facts_e is None:
+        return 0
+    s = _shared_counts(partner, facts_p, english, lookup, demand)
+    return _shortfall(s, facts_p.english_caps(), facts_e.classes())
+
+
 def _english_term(english: str, lookup: _Lookup, demand: EnglishDemand) -> int:
-    """``T(E) + Σ S(E, C)`` over the pairs counted under E."""
+    """``T(E) + Σ S(E, C)`` over the pairs counted under E.
+
+    The English pair is counted under the smaller key as
+    ``max(S(E1, E2), S(E2, E1))``, so ``V`` never depends on which intensive
+    course is called which.
+    """
     facts_e = lookup(english)
     if facts_e is None:
         return 0
     counts = _count(english, facts_e, lookup, demand)
     cap_am, cap_pm, flex, n, pairs = counts
+    caps = (cap_am, cap_pm, flex)
     total = t_term(demand.demand_of(english), n[AM_BIT], n[PM_BIT], n[BOTH], cap_am, cap_pm, flex)
     for course, s in pairs.items():
-        c_n, c_a, c_p, c_x = lookup(course).classes()  # type: ignore[union-attr]
-        total += pair_shortfall(
-            s[AM_BIT], s[PM_BIT], s[BOTH], cap_am, cap_pm, c_n, c_a, c_p, c_x, flex
-        )
+        facts_c = lookup(course)
+        if facts_c is None:  # _count lists placed co-courses only
+            continue
+        if is_english_course(course):
+            if course < english:
+                continue  # counted under the smaller key
+            total += max(
+                _shortfall(s, caps, facts_c.classes()),
+                _reverse_shortfall(english, course, lookup, demand),
+            )
+        else:
+            total += _shortfall(s, caps, facts_c.classes())
     return total
 
 
-def _english_courses(facts: Mapping[str, _Facts]) -> list[str]:
-    return sorted(course for course in facts if is_english_course(course))
+def _english_courses(facts: Mapping[str, _Facts | None]) -> list[str]:
+    return sorted(
+        course for course, f in facts.items() if f is not None and is_english_course(course)
+    )
 
 
 # ── Whole board ──────────────────────────────────────────────────────────
@@ -489,7 +633,7 @@ def _binding_sections(
 
     ``alpha`` capped by ``N+A`` (strictly below the English and student bounds)
     names the P sections (they hold AM); ``pi`` capped by ``N+P`` names the A
-    sections (they hold PM).
+    sections (they hold PM). Only sections with a seat are named.
     """
     cap_am, cap_pm, flex = caps
     c_n, c_a, c_p, _c_x = classes
@@ -502,6 +646,33 @@ def _binding_sections(
     return sorted(binding)
 
 
+def _pair_row(
+    english: str,
+    course: str,
+    s: list[int],
+    caps: tuple[int, int, int],
+    classes: tuple[int, int, int, int],
+    ids_by_class: Mapping[int, list[str]],
+) -> dict[str, Any]:
+    """One orientation of a pair: E's bundles, C's classes."""
+    cap_am, cap_pm, flex = caps
+    c_n, c_a, c_p, c_x = classes
+    shared = s[0] + s[AM_BIT] + s[PM_BIT] + s[BOTH]
+    need = pair_need(shared, cap_am, cap_pm, c_n, c_a, c_p, c_x, flex)
+    flow = pair_flow(s[AM_BIT], s[PM_BIT], s[BOTH], cap_am, cap_pm, c_n, c_a, c_p, flex)
+    return {
+        "english": english,
+        "course": course,
+        "shared": shared,
+        "need": need,
+        "flow": flow,
+        "shortfall": need - flow,
+        "classes": {"N": c_n, "A": c_a, "P": c_p, "X": c_x},
+        "students": {"AM": s[AM_BIT], "PM": s[PM_BIT], "both": s[BOTH], "blocked": s[0]},
+        "binding_sections": _binding_sections(ids_by_class, s, caps, classes),
+    }
+
+
 def english_access_report(
     sections_by_id: Mapping[str, Any] | Iterable[Any], demand: Any
 ) -> dict[str, Any]:
@@ -510,18 +681,26 @@ def english_access_report(
     ``{"violations": V, "blocked_students": B, "time_unseated": None,
     "by_course": {E: {...}}, "pairs": [...], "capacity_short": {E: n}}``.
     ``pairs`` lists only the pairs with a shortfall, largest first; each has
-    ``english``, ``course``, ``shared`` (all students needing both), ``need``,
-    ``flow``, ``shortfall``, ``classes`` (N/A/P/X seats), ``students`` (the
-    shared students by free bundles) and ``binding_sections``.
-    ``time_unseated`` is the slot the evaluator fills with ``E_time``.
+    ``english``, ``course``, ``shared`` (every student needing both, blocked ones
+    included), ``need``, ``flow``, ``shortfall``, ``classes`` (the co-course's
+    N/A/P/X seats), ``students`` (the shared students by free bundles, with
+    ``blocked``) and ``binding_sections``.
+
+    The English pair is one entry under the smaller key (``english`` < ``course``)
+    with ``shortfall = max`` of its two orientations. Its numbers are those of the
+    orientation that attains the max (the smaller key's on a tie), named by
+    ``orientation`` (the English course whose bundles carry them); both
+    orientations are under ``orientations``.
+    ``time_unseated`` is the slot :func:`english_access_band` fills with ``E_time``.
     """
     demand = as_english_demand(demand)
     sections = list(_iter_sections(sections_by_id))
     rows = list(_section_rows(sections))
     facts = _facts_of(rows)
     ids: dict[str, dict[int, list[str]]] = {}
-    for sec, (course, cls, _seats) in zip(sections, rows, strict=True):
-        ids.setdefault(course, {}).setdefault(cls, []).append(sec.section_id)
+    for sec, (course, cls, seats) in zip(sections, rows, strict=True):
+        if seats > 0:
+            ids.setdefault(course, {}).setdefault(cls, []).append(sec.section_id)
     lookup = facts.get
 
     violations = 0
@@ -533,40 +712,40 @@ def english_access_report(
         facts_e = facts[english]
         counts = _count(english, facts_e, lookup, demand)
         cap_am, cap_pm, flex, n, pairs = counts
+        caps = (cap_am, cap_pm, flex)
         d = demand.demand_of(english)
         seat = english_seat_bound(n[AM_BIT], n[PM_BIT], n[BOTH], cap_am, cap_pm, flex)
         t = t_term(d, n[AM_BIT], n[PM_BIT], n[BOTH], cap_am, cap_pm, flex)
         pair_total = 0
         for course in sorted(pairs):
-            s = pairs[course]
-            classes = facts[course].classes()
-            c_n, c_a, c_p, c_x = classes
-            shared = s[AM_BIT] + s[PM_BIT] + s[BOTH]
-            need = pair_need(shared, cap_am, cap_pm, c_n, c_a, c_p, c_x, flex)
-            flow = pair_flow(s[AM_BIT], s[PM_BIT], s[BOTH], cap_am, cap_pm, c_n, c_a, c_p, flex)
-            if need - flow <= 0:
-                continue
-            pair_total += need - flow
-            pairs_out.append(
-                {
+            if course < english and is_english_course(course):
+                continue  # the English pair is counted under the smaller key
+            facts_c = facts[course]
+            row = _pair_row(
+                english, course, pairs[course], caps, facts_c.classes(), ids.get(course, {})
+            )
+            if is_english_course(course):
+                s_rev = _shared_counts(course, facts_c, english, lookup, demand)
+                reverse = _pair_row(
+                    course,
+                    english,
+                    s_rev,
+                    facts_c.english_caps(),
+                    facts_e.classes(),
+                    ids.get(english, {}),
+                )
+                chosen = row if row["shortfall"] >= reverse["shortfall"] else reverse
+                row = {
+                    **chosen,
                     "english": english,
                     "course": course,
-                    "shared": shared + s[0],
-                    "need": need,
-                    "flow": flow,
-                    "shortfall": need - flow,
-                    "classes": {"N": c_n, "A": c_a, "P": c_p, "X": c_x},
-                    "students": {
-                        "AM": s[AM_BIT],
-                        "PM": s[PM_BIT],
-                        "both": s[BOTH],
-                        "blocked": s[0],
-                    },
-                    "binding_sections": _binding_sections(
-                        ids.get(course, {}), s, (cap_am, cap_pm, flex), classes
-                    ),
+                    "orientation": chosen["english"],
+                    "orientations": [row, reverse],
                 }
-            )
+            if row["shortfall"] <= 0:
+                continue
+            pair_total += row["shortfall"]
+            pairs_out.append(row)
         short = max(0, d - (cap_am + cap_pm + flex))
         violations += t + pair_total
         blocked += n[0]
@@ -594,6 +773,83 @@ def english_access_report(
     }
 
 
+# ── The seating effect (design A.6) ──────────────────────────────────────
+
+#: The seating's reasons that mean "a time clash is in the way" (``_diagnose``):
+#: every section clashes, or the ones that do not clash are full or in reserve.
+_TIME_REASONS = frozenset({"all_clash", "mixed_blockers"})
+
+
+def english_time_unseated(
+    states: Mapping[str, Any], sections_by_id: Mapping[str, Any] | Iterable[Any]
+) -> int:
+    """``E_time``: (student, course) requests the seating lost to English hours.
+
+    Counts (a) every (student, English course) pair left unresolved with reason
+    ``all_clash`` or ``mixed_blockers``, and (b) every (student, C) pair where the
+    student sits in an English section ``e``, C is unresolved with reason
+    ``all_clash`` and some section of C overlaps ``e`` on the seating's 5-minute
+    grid. Capacity losses (``full``, ``reserve_only``, ``no_sections``) never
+    count. ``states`` are ``StudentAssignmentState``-like (``assigned_sections``
+    course -> section id, ``unresolved_courses`` course -> ``UnresolvedReason``).
+    """
+    sections = (
+        sections_by_id
+        if isinstance(sections_by_id, Mapping)
+        else {sec.section_id: sec for sec in sections_by_id}
+    )
+    by_course: dict[str, list[Any]] | None = None
+    total = 0
+    for state in states.values():
+        unresolved = state.unresolved_courses
+        if not unresolved:
+            continue
+        seated: list[Any] | None = None
+        for course, why in unresolved.items():
+            reason = getattr(why, "reason", why)
+            if is_english_course(course):
+                if reason in _TIME_REASONS:
+                    total += 1
+                continue
+            if reason != "all_clash":
+                continue
+            if seated is None:
+                seated = [
+                    sections[sid]
+                    for seated_course, sid in state.assigned_sections.items()
+                    if is_english_course(seated_course) and sid in sections
+                ]
+            if not seated:
+                continue
+            if by_course is None:
+                by_course = {}
+                for sec in sections.values():
+                    by_course.setdefault(sec.course_code, []).append(sec)
+            if any(
+                _meetings_overlap(sec.meetings, e.meetings)
+                for sec in by_course.get(course, ())
+                for e in seated
+            ):
+                total += 1
+    return total
+
+
+def english_access_band(
+    sections_by_id: Mapping[str, Any] | Iterable[Any],
+    demand: Any,
+    states: Mapping[str, Any],
+) -> dict[str, Any]:
+    """The evaluator's side band (design C.12), JSON-ready.
+
+    ``{violations: V, blocked_students: B, time_unseated: E_time, by_course,
+    pairs, capacity_short}``: the board's :func:`english_access_report` with
+    ``E_time`` (:func:`english_time_unseated`) filled in. Never part of a score.
+    """
+    report = english_access_report(sections_by_id, demand)
+    report[TIME_UNSEATED_KEY] = english_time_unseated(states, sections_by_id)
+    return report
+
+
 # ── Delta form ───────────────────────────────────────────────────────────
 
 
@@ -614,8 +870,10 @@ def english_access_delta(
 
     ``sections_by_id`` is the moved board; ``before_meetings_by_id`` maps each
     moved section id to its meetings before the move. Only the English courses
-    that are moved or share a student with a moved course are re-evaluated, and a
-    move that keeps every moved section's class costs nothing.
+    that are moved or share a student with a moved course are re-evaluated (the
+    English pair's reverse orientation involves only students of both courses,
+    so it is reached the same way), and a move that keeps every moved section's
+    class costs nothing.
     """
     demand = as_english_demand(demand)
     if not demand or not before_meetings_by_id:
@@ -659,24 +917,14 @@ def projected_english_access_violations(
     """
     demand = as_english_demand(demand)
     seats: dict[str, list[int]] = {}
-    counts: dict[str, list[int]] = {}
-    projected: dict[str, list[int]] = {}
     for course, cls, n in placed:
         seats.setdefault(course, [0, 0, 0, 0])[cls] += n
-        counts.setdefault(course, [0, 0, 0, 0])[cls] += 1
-    for course, blocks in unplaced.items():
-        blocks = list(blocks)
-        if blocks:
-            projected[course] = blocks
-    facts = {
-        course: _facts(
-            seats.get(course, [0, 0, 0, 0]),
-            counts.get(course, [0, 0, 0, 0]),
-            sum(projected.get(course, ())),
-            len(projected.get(course, ())),
-        )
-        for course in set(seats) | set(projected)
-    }
+    projected = {course: sum(blocks) for course, blocks in unplaced.items()}
+    facts: dict[str, _Facts] = {}
+    for course in set(seats) | set(projected):
+        course_facts = _facts(seats.get(course, [0, 0, 0, 0]), projected.get(course, 0))
+        if course_facts is not None:
+            facts[course] = course_facts
     lookup = facts.get
     return sum(_english_term(e, lookup, demand) for e in _english_courses(facts))
 
@@ -690,8 +938,10 @@ class EnglishAccessLedger:
     placement by its class only, cached per ``(course, class, seats)`` until the
     next :meth:`apply`; :meth:`apply` commits a placement and returns its delta.
     :meth:`from_scratch` recomputes ``V`` with no incremental state (the oracle).
-    The deltas telescope exactly to the final ``V``; a delta can be negative
-    (see the module docstring), so a rank built on it must floor it at 0.
+    The deltas telescope exactly to the final ``V``. Placing a planned section
+    only narrows the projection, so every delta is >= 0, except an English
+    section placed off its policy patterns (see the module docstring); a rank
+    built on a delta goes through :func:`english_access_guard_rank`.
     """
 
     def __init__(
@@ -704,7 +954,6 @@ class EnglishAccessLedger:
         self.demand = as_english_demand(demand)
         self._rows: list[tuple[str, int, int]] = []
         self._seats: dict[str, list[int]] = {}
-        self._counts: dict[str, list[int]] = {}
         self._projected: dict[str, list[int]] = {}
         for item in placed:
             self._add_row(*_row_of(item))
@@ -712,10 +961,14 @@ class EnglishAccessLedger:
             blocks = [int(b) for b in blocks]
             if blocks:
                 self._projected[course] = blocks
-        self._facts: dict[str, _Facts] = {
-            course: self._course_facts(course) for course in set(self._seats) | set(self._projected)
-        }
-        # English courses whose term a course's facts can change.
+        self._facts: dict[str, _Facts] = {}
+        for course in set(self._seats) | set(self._projected):
+            course_facts = self._course_facts(course)
+            if course_facts is not None:
+                self._facts[course] = course_facts
+        # English courses whose term a course's facts can change: the English
+        # course itself and every course one of its students needs (the reverse
+        # orientation of the English pair involves only students of both).
         affects: dict[str, set[str]] = {}
         english_set = {c for c in set(self._facts) | self.demand.courses if is_english_course(c)}
         for english in english_set:
@@ -727,22 +980,15 @@ class EnglishAccessLedger:
         lookup = self._facts.get
         self._terms = {e: _english_term(e, lookup, self.demand) for e in sorted(english_set)}
         self.violations = sum(self._terms.values())
-        self._cache: dict[tuple[str, int, int], tuple[int, dict[str, int], _Facts]] = {}
+        self._cache: dict[tuple[str, int, int], tuple[int, dict[str, int], _Facts | None]] = {}
 
     # state helpers
     def _add_row(self, course: str, cls: int, seats: int) -> None:
         self._rows.append((course, cls, seats))
         self._seats.setdefault(course, [0, 0, 0, 0])[cls] += seats
-        self._counts.setdefault(course, [0, 0, 0, 0])[cls] += 1
 
-    def _course_facts(self, course: str) -> _Facts:
-        blocks = self._projected.get(course, ())
-        return _facts(
-            self._seats.get(course, [0, 0, 0, 0]),
-            self._counts.get(course, [0, 0, 0, 0]),
-            sum(blocks),
-            len(blocks),
-        )
+    def _course_facts(self, course: str) -> _Facts | None:
+        return _facts(self._seats.get(course, [0, 0, 0, 0]), sum(self._projected.get(course, ())))
 
     def _seats_for(self, course: str, seats: int | None) -> int:
         if seats is not None:
@@ -752,15 +998,13 @@ class EnglishAccessLedger:
             raise ValueError(f"No planned section of {course!r} is left to place; pass seats.")
         return blocks[0]
 
-    def _placed_facts(self, course: str, cls: int, seats: int) -> _Facts:
+    def _placed_facts(self, course: str, cls: int, seats: int) -> _Facts | None:
         blocks = list(self._projected.get(course, ()))
         if blocks:
             blocks.remove(seats if seats in blocks else blocks[0])
         placed = list(self._seats.get(course, [0, 0, 0, 0]))
-        counts = list(self._counts.get(course, [0, 0, 0, 0]))
         placed[cls] += seats
-        counts[cls] += 1
-        return _facts(placed, counts, sum(blocks), len(blocks))
+        return _facts(placed, sum(blocks))
 
     # public API
     @staticmethod
@@ -812,7 +1056,10 @@ class EnglishAccessLedger:
             if not blocks:
                 del self._projected[course]
         self._add_row(course, cls, seats)
-        self._facts[course] = new_facts
+        if new_facts is None:
+            self._facts.pop(course, None)
+        else:
+            self._facts[course] = new_facts
         self._terms.update(after)
         self.violations += delta
         self._cache.clear()
@@ -841,18 +1088,24 @@ __all__ = [
     "CLASS_P",
     "CLASS_X",
     "EMPTY_DEMAND",
+    "ENGLISH_ACCESS_GUARD_MAX_UNITS",
+    "ENGLISH_ACCESS_GUARD_STEP",
     "ENGLISH_BUNDLES",
     "EnglishAccessLedger",
     "EnglishBundle",
     "EnglishDemand",
     "PM_BIT",
+    "SLOT_MINUTES",
     "TIME_UNSEATED_KEY",
     "as_english_demand",
     "demand_course_key",
+    "english_access_band",
     "english_access_delta",
+    "english_access_guard_rank",
     "english_access_report",
     "english_access_violations",
     "english_seat_bound",
+    "english_time_unseated",
     "free_bundles",
     "is_english_course",
     "occ_class",

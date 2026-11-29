@@ -12,7 +12,13 @@ from core.services.timetable_assignment_models import (
     TimetableEvaluationResult,
 )
 from core.services.timetable_constraints import count_instructor_availability_violations
+from core.services.timetable_english_access import (
+    EnglishDemand,
+    english_access_band,
+    is_english_course,
+)
 from core.services.timetable_flags import (
+    is_english_access_rule_enabled,
     is_gap_regular_students_only_enabled,
     is_tiered_objective_enabled,
 )
@@ -126,6 +132,18 @@ def evaluate_generated_timetable_candidate(
                 ],
             )
         }
+    # Side-band only (``TIMETABLE_ENGLISH_ACCESS_RULE``, docs/ENGLISH-ACCESS-DOR.md
+    # C.12): the English access measure V, the blocked students B, the seating's
+    # English time losses E_time, and their explanation, JSON-ready. Present only
+    # with the rule on and an English section on the board; never part of
+    # ``score``, so every other key is exactly as with the rule off. The demand is
+    # indexed once per profiles object (``EnglishDemand.from_profiles``).
+    if is_english_access_rule_enabled() and any(
+        is_english_course(section.course_code) for section in working_sections
+    ):
+        quality_score["english_access"] = english_access_band(
+            sections_by_id, EnglishDemand.from_profiles(student_profiles), states
+        )
     return TimetableEvaluationResult(
         candidate_id=candidate_id,
         lexicographic_score=score,

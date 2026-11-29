@@ -1154,11 +1154,13 @@ TIMETABLE_INSTRUCTOR_AVAILABILITY = os.getenv(
 # meeting policy is ENG_INTENSIVE_V1) are never blocked by a co-course's hours (owner
 # order 2026-11-29; design docs/ENGLISH-ACCESS-DOR.md, "H-EA v2"). The measure V is
 # ``core.services.timetable_english_access``; the rule is V = 0, below every hard rule
-# and above every student-score position. With it on, an English course is tier T2
-# whatever its plan count and its per-course Tier-2 tolerance is 0, so every English
-# student left unseated counts in score position 3. Later phases add the evaluator's
-# side band, the relations, the repairs, the greedy guard and the closing pass.
-# Off = byte-identical to before (no pin, tolerance 3, no band). Default ON in code.
+# and above every student-score position. With it on, an English course keeps its
+# plan-count tier (T1 at <= 2 plans, T2 above; no pin) and, as T2, its per-course
+# Tier-2 tolerance is 0, so every English student left unseated costs a hard score
+# position (2 as T1, 3 as T2); the evaluator adds the side band
+# quality_score['english_access'] (V, B, E_time). Later phases add the relations,
+# the repairs, the greedy guard and the closing pass.
+# Off = byte-identical to before (tolerance 3, no band). Default ON in code.
 TIMETABLE_ENGLISH_ACCESS_RULE = os.getenv("TIMETABLE_ENGLISH_ACCESS_RULE", "true").lower() in (
     "1",
     "true",

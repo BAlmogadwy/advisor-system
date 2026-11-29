@@ -51,6 +51,11 @@ _BASE_COMBOS = [
 # of 0 changes score position 3 by design (tests/test_timetable_english_access_rule.py
 # pins it). The seating never reads that flag, so parity is judged with it off.
 FLAG_COMBOS = [{**combo, "TIMETABLE_ENGLISH_ACCESS_RULE": False} for combo in _BASE_COMBOS]
+# With the rule ON the seating is still the frozen reference's: the rule changes
+# only score position 3 (English tolerance 0) and adds the evaluator's
+# ``english_access`` side band, both by design. So the rule-on combos compare the
+# seating, the per-student states and the section end-states, never the score.
+RULE_ON_COMBOS = [{**combo, "TIMETABLE_ENGLISH_ACCESS_RULE": True} for combo in _BASE_COMBOS]
 
 
 # ── case construction ────────────────────────────────────────────────────
@@ -286,6 +291,49 @@ def _assert_case_identical(case: Case, flags: dict, use_tiers: bool) -> None:
         assert _result_sig(got) == _result_sig(want)
 
 
+def _assert_seating_identical(case: Case, flags: dict, use_tiers: bool) -> None:
+    """The seating, states and section end-states only (the rule-on combos)."""
+    tiers = case.tiers if use_tiers else None
+    with override_settings(**flags):
+        secs_r = deepcopy(case.sections)
+        secs_p = deepcopy(case.sections)
+        by_id_r = ref.build_sections_by_id(secs_r)
+        by_id_p = prod.build_sections_by_id(secs_p)
+        states_r, unres_r = ref.assign_students_to_sections(
+            case.profiles,
+            by_id_r,
+            ref.build_sections_by_course(by_id_r),
+            case.rigidity,
+            course_tiers=tiers,
+        )
+        states_p, unres_p = prod.assign_students_to_sections(
+            case.profiles,
+            by_id_p,
+            prod.build_sections_by_course(by_id_p),
+            case.rigidity,
+            course_tiers=tiers,
+        )
+        assert unres_p == unres_r
+        assert _states_sig(states_p) == _states_sig(states_r)
+        assert _sections_sig(secs_p) == _sections_sig(secs_r)
+
+        before = _input_sig(case.sections)
+        kwargs = dict(
+            candidate_id="c",
+            generated_sections=case.sections,
+            student_profiles=case.profiles,
+            course_rigidity=case.rigidity,
+            section_instructor_ids=case.instructors,
+            course_tiers=tiers,
+        )
+        got = evaluate_generated_timetable_candidate(**kwargs)
+        assert _input_sig(case.sections) == before
+        want = ref.reference_evaluate_candidate(**kwargs)
+        assert _input_sig(case.sections) == before
+        assert _states_sig(got.assignment_states) == _states_sig(want.assignment_states)
+        assert got.unresolved_student_ids == want.unresolved_student_ids
+
+
 # ── tests ────────────────────────────────────────────────────────────────
 
 
@@ -327,6 +375,50 @@ def test_unperturbed_real_boards_match_frozen_reference(key: str) -> None:
     )
     for flags in FLAG_COMBOS:
         _assert_case_identical(case, flags, use_tiers=True)
+
+
+@pytest.mark.parametrize("seed", range(0, 300, 3))
+def test_synthetic_boards_seat_like_the_frozen_reference_with_the_rule_on(seed: int) -> None:
+    case = _synthetic_case(seed)
+    flags = RULE_ON_COMBOS[seed % len(RULE_ON_COMBOS)]
+    _assert_seating_identical(case, flags, use_tiers=bool(seed % 5))
+
+
+@pytest.mark.parametrize("key", ["663", "666"])
+@pytest.mark.parametrize("seed", range(40))
+def test_perturbed_real_boards_seat_like_the_frozen_reference_with_the_rule_on(
+    key: str, seed: int
+) -> None:
+    case = _perturbed_real_case(key, seed)
+    flags = RULE_ON_COMBOS[seed % len(RULE_ON_COMBOS)]
+    _assert_seating_identical(case, flags, use_tiers=bool(seed % 6))
+
+
+@pytest.mark.parametrize("key", ["663", "666"])
+def test_unperturbed_real_boards_seat_like_the_frozen_reference_with_the_rule_on(
+    key: str,
+) -> None:
+    fx = _fixture(key)
+    case = Case(
+        [
+            _section(
+                r["id"],
+                r["course"],
+                r["meetings"],
+                r["max"],
+                r["reserve"],
+                r["enrolled"],
+                r["online"],
+            )
+            for r in fx["sections"]
+        ],
+        {r["id"]: _profile(r["id"], r["courses"], r["tier"], r["score"]) for r in fx["profiles"]},
+        dict(fx["rigidity"]),
+        dict(fx["tiers"]),
+        {k: frozenset(v) for k, v in fx["instructors"].items()} or None,
+    )
+    for flags in RULE_ON_COMBOS:
+        _assert_seating_identical(case, flags, use_tiers=True)
 
 
 # ── public helpers on hand-built mid-flight states ───────────────────────

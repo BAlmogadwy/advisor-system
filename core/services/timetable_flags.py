@@ -187,9 +187,10 @@ def is_english_access_rule_enabled() -> bool:
     """The English access rule (``docs/ENGLISH-ACCESS-DOR.md``) — default ON.
 
     Read at call time, never cached, so ``override_settings`` and the bench's
-    ``--set`` take effect at once. With it on, an English-policy course is tier T2
-    (``timetable_course_tier``) and its Tier-2 tolerance is 0 in the tiered score
-    (``timetable_student_assignment``). The measure itself
+    ``--set`` take effect at once. With it on, an English-policy course's Tier-2
+    tolerance is 0 in the tiered score (``timetable_student_assignment``; its tier
+    is the plan-count one, never pinned) and the evaluator adds the
+    ``english_access`` side band (``timetable_candidate_eval``). The measure itself
     (``timetable_english_access``) reads no flag: its callers do. Off, every number
     is byte-identical to before.
     """

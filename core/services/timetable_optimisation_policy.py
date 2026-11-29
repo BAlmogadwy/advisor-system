@@ -261,6 +261,20 @@ def availability_violation_count(evaluation: TimetableEvaluationResult) -> int:
     return int(side_band.get("violations", 0))
 
 
+def english_access_band_of(evaluation: TimetableEvaluationResult) -> dict | None:
+    """The evaluator's English access side-band (``quality_score['english_access']``),
+    or ``None`` when absent (rule off, or no English section on the board)."""
+    band = (evaluation.quality_score or {}).get("english_access")
+    return band if isinstance(band, dict) else None
+
+
+def english_access_violation_count(evaluation: TimetableEvaluationResult) -> int:
+    """The English access measure V of an evaluation (docs/ENGLISH-ACCESS-DOR.md),
+    0 when the side-band is absent. Not yet read by any relation (phase 2)."""
+    band = english_access_band_of(evaluation)
+    return int(band.get("violations", 0)) if band else 0
+
+
 def evaluation_is_better(
     candidate: TimetableEvaluationResult,
     incumbent: TimetableEvaluationResult,
