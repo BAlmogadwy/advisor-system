@@ -122,3 +122,24 @@
   another exam action. With jobs on, a planner run therefore also holds up the
   exam Check and Save for its whole length: the memory trade this decision
   exists for.
+
+## ADR-008: Publish scraped student records with a guarded student delta
+- **Decision:** Publish locally scraped student records (the `students` row and
+  the complete transcript) through `academic_student_delta.v1`: a production
+  fingerprint baseline, a delta exported from a frozen local copy, and a
+  dry-run-first import pinned to the artifact SHA, the base-state digest and every
+  count. Advisors are matched by full name.
+- **Status:** Accepted
+- **Date:** 2026-11-29
+- **Rationale:** Scrapes are local (the portal sign-in needs a person, and the
+  portal refuses connections from the production server), while production now
+  holds online-only work (exam timetables, scenarios, feedback) that
+  `import_release_seed` would erase. ADR-005 left roster records and roster-field
+  changes to a separate reviewed workflow; this is that workflow. Advisor ids are
+  per-database counters (`seed_advisors`), so an id is no cross-database identity;
+  the full name is.
+- **Consequences:** Production-only students, accounts, user scopes, timetables
+  and existing course or advisor rows are never changed, and no student is
+  deleted. One touched student changed in production after the baseline blocks
+  the whole import. A new advisor gets no account; the dry-run counts the students
+  whose advisor no active account holds.
