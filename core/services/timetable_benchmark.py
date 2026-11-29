@@ -291,9 +291,12 @@ def _rule_fields(
     if teachers is not None:
         out["instructor_overloads"] = int(evaluation.instructor_overload_count)
     try:
-        out["availability_violations"] = availability_violations(scenario_id)
+        out["availability_violations"], unread = availability_reading(scenario_id)
     except Exception as exc:
         measured["errors"].append(f"availability: {type(exc).__name__}: {exc}")
+    else:
+        if unread is not None:
+            measured["errors"].append(f"availability: {unread}")
     return out
 
 
@@ -344,12 +347,14 @@ def english_access_fields(
     }
 
 
-def availability_violations(scenario_id: int) -> int | None:
-    """Meetings of the stored board that break a teaching-time rule of their teacher.
+def availability_reading(scenario_id: int) -> tuple[int | None, str | None]:
+    """``(count, None)``: meetings of the stored board that break a teaching-time rule of
+    their teacher, or ``(None, reason)`` when the board could not be checked.
 
     The persisted-board report the runner gates on. No rule binding any teacher of the
-    scenario (or the rules switched off) is 0: nothing can break a rule not in force. A read
-    that failed is None, never 0.
+    scenario (or the rules switched off) is ``(0, None)``: nothing can break a rule not in
+    force. Any other unchecked report (the report never raises: a failed read is its
+    ``report_error``) is None with the report's reason, never 0.
     """
     from core.services.timetable_instructor_availability_report import (
         scenario_instructor_availability_report,
@@ -357,8 +362,14 @@ def availability_violations(scenario_id: int) -> int | None:
 
     report = scenario_instructor_availability_report(scenario_id)
     if report.get("checked"):
-        return int(report.get("count") or 0)
-    return 0 if report.get("reason") == "no_rules" else None
+        return int(report.get("count") or 0), None
+    reason = str(report.get("reason") or "unchecked")
+    return (0, None) if reason == "no_rules" else (None, reason)
+
+
+def availability_violations(scenario_id: int) -> int | None:
+    """The count of :func:`availability_reading` (None when the board was not checked)."""
+    return availability_reading(scenario_id)[0]
 
 
 def safe_measure(scenario_id: int) -> dict[str, Any]:
@@ -971,36 +982,14 @@ def _arrow(row: dict, key: str) -> str:
 def render_table(rows: list[dict]) -> str:
     """One line per run; ``a>b`` is the stored board before the run > after it.
 
+    The columns up to ``wall_s`` are the ones the table always had, in the same places; the
+    rule columns come after them (a reader of the old columns reads the same positions):
+    ``overload``/``avail``: teacher daily overloads and teaching-time rule violations;
     ``V``/``B``/``E_time``: English access violations, blocked students and seating losses;
     ``eng_unres``/``eng_short``: English students unseated and English capacity short, summed
-    over the English courses (per course in the JSON); ``overload``/``avail``: teacher daily
-    overloads and teaching-time rule violations.
+    over the English courses (per course in the JSON).
     """
-    header = (
-        "scn",
-        "action",
-        "rep",
-        "outcome",
-        "unres",
-        "gap_min",
-        "xboard",
-        "clash",
-        "missing",
-        "overload",
-        "avail",
-        "V",
-        "B",
-        "E_time",
-        "eng_unres",
-        "eng_short",
-        "t_days",
-        "t_idle",
-        "t_5day",
-        "moved",
-        "dropped",
-        "2nd",
-        "wall_s",
-    )
+    header = (*TABLE_COLUMNS, *TABLE_RULE_COLUMNS)
     lines = [header]
     for row in rows:
         second = row.get("second_try")
@@ -1018,13 +1007,6 @@ def render_table(rows: list[dict]) -> str:
                 _arrow(row, "cross_board_conflicts"),
                 _arrow(row, "hard_clashes"),
                 _arrow(row, "required_sections_missing"),
-                _arrow(row, "instructor_overloads"),
-                _arrow(row, "availability_violations"),
-                _arrow(row, "english_access_violations"),
-                _arrow(row, "english_blocked_students"),
-                _arrow(row, "english_time_unseated"),
-                _arrow(row, "english_unresolved_by_course"),
-                _arrow(row, "english_capacity_short"),
                 _arrow(row, "teacher_working_days"),
                 _arrow(row, "teacher_idle_minutes"),
                 _arrow(row, "teachers_on_five_days"),
@@ -1032,9 +1014,42 @@ def render_table(rows: list[dict]) -> str:
                 ",".join(row.get("stages_dropped") or []) or "-",
                 (second["kept"] + "/" + str(second["second_outcome"])) if second else "-",
                 _cell(row.get("wall_seconds")),
+                *(_arrow(row, key) for key in RULE_FIELD_COLUMNS),
             )
         )
     return _columns(lines)
+
+
+#: The table's columns as they always were (``wall_s`` last); the rule columns follow them.
+TABLE_COLUMNS = (
+    "scn",
+    "action",
+    "rep",
+    "outcome",
+    "unres",
+    "gap_min",
+    "xboard",
+    "clash",
+    "missing",
+    "t_days",
+    "t_idle",
+    "t_5day",
+    "moved",
+    "dropped",
+    "2nd",
+    "wall_s",
+)
+#: The rule fields' columns, each ``before>after`` of the measured field it names.
+RULE_FIELD_COLUMNS = {
+    "instructor_overloads": "overload",
+    "availability_violations": "avail",
+    "english_access_violations": "V",
+    "english_blocked_students": "B",
+    "english_time_unseated": "E_time",
+    "english_unresolved_by_course": "eng_unres",
+    "english_capacity_short": "eng_short",
+}
+TABLE_RULE_COLUMNS = tuple(RULE_FIELD_COLUMNS.values())
 
 
 def render_stage_table(summary: list[dict]) -> str:

@@ -13,15 +13,20 @@ incident (``docs/ENGLISH-ACCESS-DOR.md`` A.9); the ``--from`` scenario is never 
   (SUN/MON/WED/THU 13:00-16:00); every other ENG102 section is removed;
 * STAT103: two sections of 50 seats (budget 2 x 50) with ONE teacher (a department pin on S1
   and S2), S1 on MON/WED 16:00-17:15 and S2 on MON/WED 14:45-16:00, inside the English window;
-  every other STAT103 section is removed. A section keeps its room where the room is free at
-  the new time in the scenario, else it is left unroomed.
+  every other STAT103 section is removed, and so is every teacher row of STAT103 and of the
+  removed sections. Each new meeting keeps its section's room where the room is free at that
+  day and time in the scenario, else that meeting is left unroomed.
 
 ``--rename ENG101`` then renames every ENG102 value of the copy's rows to ENG101 (code, planner
 key and course name): sections, budget, teacher rows and the demand
 (``ScenarioStudentCourseRequest``, the rows ``load_scenario_course_demands`` reads, and the
 ``ScenarioStudentMap`` lists), so the same incident can be measured under the other English
-code. The copy is checked afterwards: no row of it may still name ENG102. The scenario row
-itself (its name and notes) is a label, not course data, and is left as it is.
+code. A value is renamed when it IS one of those three, in any case (JSON keys and values
+included); a value that only mentions ENG102 (free text) is not. The copy is checked
+afterwards and the command refuses, writing nothing, if any value still names ENG102 (any
+case), any course key still decodes to it, or a section's code columns still spell it split
+in two (``ENG`` / ``102``). The scenario row itself (its name and notes) is a label, not
+course data, and is left as it is.
 
 It prints the new scenario's id (``bench_timetable --scenarios`` takes integers) and, on
 stderr, the incident board's English access measure (V, B). It refuses a target name that
@@ -109,14 +114,42 @@ def rows_naming(scenario_id: int, code: str) -> list[str]:
 
 
 def _renamed(value: Any, mapping: dict[str, str]) -> Any:
-    """``value`` with every string equal to a key of ``mapping`` replaced, inside JSON too."""
+    """``value`` with every string that equals a key of ``mapping`` whatever its case
+    replaced, inside JSON too (dict keys included). ``mapping``'s keys are casefolded. The
+    replacement keeps an all-upper or all-lower value's case (``eng102`` -> ``eng101``);
+    a mixed-case value takes the replacement as given. A string that only CONTAINS a key is
+    left alone (the self-check after the rename refuses it)."""
     if isinstance(value, str):
-        return mapping.get(value, value)
+        new = mapping.get(value.casefold())
+        if new is None:
+            return value
+        if value.isupper():
+            return new.upper()
+        if value.islower():
+            return new.lower()
+        return new
     if isinstance(value, list):
         return [_renamed(item, mapping) for item in value]
     if isinstance(value, dict):
         return {_renamed(k, mapping): _renamed(v, mapping) for k, v in value.items()}
     return value
+
+
+def split_code_rows(scenario_id: int, code: str) -> list[str]:
+    """``TermSection#pk`` of every section of the scenario whose code COLUMNS, read without
+    its planner key, spell ``code``, also when they split it in two (``course_code`` ENG,
+    ``course_number`` 102: no single value names the code, so :func:`rows_naming` cannot see
+    it, and a renamed key would leave the row half renamed)."""
+    from core.models import TermSection
+    from core.services.course_identity import course_display_code
+
+    return [
+        f"TermSection#{pk}"
+        for pk, raw, number in TermSection.objects.filter(scenario_id=scenario_id)
+        .order_by("pk")
+        .values_list("pk", "course_code", "course_number")
+        if course_display_code("", raw, number) == code
+    ]
 
 
 def course_key_with_code(scenario_id: int, code: str) -> str:
@@ -416,10 +449,9 @@ class Command(BaseCommand):
             new_key = planner_course_key(new_code, catalogue)
         else:
             new_key = f"{new_code}::{old_key.split('::', 1)[1]}"
-        mapping = {old_key: new_key, old_code: new_code}
+        mapping = {old_key.casefold(): new_key, old_code.casefold(): new_code}
         if old_name:
-            mapping[old_name] = new_name
-        mapping.update({old.upper(): new.upper() for old, new in list(mapping.items())})
+            mapping[old_name.casefold()] = new_name
         for model, path in scenario_tables():
             fields = _value_fields(model)
             for row in model.objects.filter(**{path: scenario_id}).order_by("pk"):
@@ -432,8 +464,9 @@ class Command(BaseCommand):
                 if changes:
                     model.objects.filter(pk=row.pk).update(**changes)
         left = rows_naming(scenario_id, old_code)
-        still = course_keys_with_code(scenario_id, old_code)  # a code split over two columns
-        if left or still:
+        still = sorted(course_keys_with_code(scenario_id, old_code))
+        split = split_code_rows(scenario_id, old_code)  # a code split over two columns
+        if left or still or split:
             raise CommandError(
-                f"the copy still names {old_code} after the rename: {left[:5]} {sorted(still)}"
+                f"the copy still names {old_code} after the rename: {left[:5]} {still} {split[:5]}"
             )

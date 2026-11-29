@@ -475,3 +475,177 @@ def test_f_a_refusal_half_way_writes_nothing():
             build(source.pk, rename=code)
     with pytest.raises(CommandError, match="no such scenario"):
         build(source.pk + 999)
+
+
+# ── what a production copy can carry and the plain source does not ─────────
+
+PHYS = "PHYS101::GENERAL_PHYSICS_I"
+REGISTRAR_TEACHER = "BENCH TEST REGISTRAR TEACHER"
+
+
+def _registrar_pin(sc, key: str, label: str) -> None:
+    from core.models import Instructor
+    from core.services.timetable_pr4_instructor import normalise_instructor
+
+    teacher, _ = Instructor.objects.get_or_create(
+        normalised_name=normalise_instructor(REGISTRAR_TEACHER),
+        defaults={"full_name": REGISTRAR_TEACHER, "department": "X"},
+    )
+    SectionInstructor.objects.create(
+        scenario=sc, course_key=key, section=label, instructor=teacher, source="registrar"
+    )
+
+
+def robust_source() -> TimetableScenario:
+    """The source plus registrar teacher pins on STAT103 S1 and on ENG102 S3 (a section the
+    shape removes), and another course, PHYS101, in STAT103's room 172FAA001 on MON
+    14:45-16:00: the time the shape gives STAT103 S2."""
+    sc = source_scenario()
+    _registrar_pin(sc, STAT, "S1")
+    _registrar_pin(sc, ENG, "S3")
+    board = DeliveryBoard.objects.get(scenario=sc)
+    _section(
+        sc,
+        board,
+        PHYS,
+        "S1",
+        [("MON", "14:45", "16:00")],
+        name="GENERAL PHYSICS I",
+        room="172FAA001",
+    )
+    return sc
+
+
+def _teacher_rows(scenario_id: int) -> list[tuple]:
+    return list(
+        SectionInstructor.objects.filter(scenario_id=scenario_id)
+        .order_by("course_key", "section")
+        .values_list("course_key", "section", "instructor__full_name", "role", "source")
+    )
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("on_the_test_database")
+def test_b2_teacher_pins_and_a_busy_room_of_the_source_never_leak_into_the_incident():
+    """Pins the clean-up on a source with teacher pins and a busy room: STAT103 has ONE
+    teacher (the source's registrar pin on S1 is replaced, never kept beside it), the teacher
+    row of the removed ENG102 S3 goes with the section, and the S2 meeting whose new time
+    finds 172FAA001 taken (PHYS101, MON 14:45-16:00) is unroomed while its free WED meeting
+    keeps the room. The source keeps its own pins and its PHYS101.
+    Mutations: Y03 (STAT103 rows kept); Y04 (rows of removed sections kept); Y05 (the room
+    kept although busy)."""
+    source = robust_source()
+    source_rows = _teacher_rows(source.pk)
+    phys_before = _times(source.pk, PHYS)
+    new_id = build(source.pk)
+
+    assert _teacher_rows(new_id) == [
+        (STAT, "S1", fixture.TEACHER_NAME, "primary", "department"),
+        (STAT, "S2", fixture.TEACHER_NAME, "primary", "department"),
+    ]
+    room = "172FAA001"
+    assert _times(new_id, STAT) == {
+        "S1": [("MON", "16:00", "17:15", room), ("WED", "16:00", "17:15", room)],
+        "S2": [("MON", "14:45", "16:00", ""), ("WED", "14:45", "16:00", room)],
+    }
+    assert sorted(
+        TermSectionMeeting.objects.filter(
+            term_section__scenario_id=new_id, term_section__course_key=STAT
+        ).values_list("term_section__section", "day", "room")
+    ) == [("S1", "MON", room), ("S1", "WED", room), ("S2", "MON", ""), ("S2", "WED", room)]
+    assert _times(new_id, PHYS) == phys_before == {"S1": [("MON", "14:45", "16:00", room)]}
+    # the source as it was
+    assert (
+        _teacher_rows(source.pk)
+        == source_rows
+        == [
+            (ENG, "S3", REGISTRAR_TEACHER, "primary", "registrar"),
+            (STAT, "S1", REGISTRAR_TEACHER, "primary", "registrar"),
+        ]
+    )
+
+
+def _payloads(scenario_id: int) -> dict[int, dict]:
+    return {
+        sid: payload
+        for sid, payload in ScenarioStudentCourseRequest.objects.filter(
+            scenario_id=scenario_id, student_id__in=[FIRST_STUDENT, FIRST_STUDENT + 1]
+        )
+        .exclude(course_key__in=[STAT, MATH])
+        .values_list("student_id", "source_payload")
+    }
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("on_the_test_database")
+def test_d2_the_rename_takes_every_spelling_of_a_whole_value_json_keys_included():
+    """Pins the rename of values that ARE ENG102 in another spelling: a lower-case code
+    (renamed lower-case), a JSON key naming the course, and a mixed-case course name (on
+    the section the old name is NOT read from, and the upper-case one elsewhere): every one
+    is renamed, and the copy's own check finds no ENG102 left.
+    Mutations: Y02 (JSON keys kept: the check then refuses); an exact-case lookup (the
+    lower-case code is then left and refused, the mixed-case name kept); case not kept."""
+    source = source_scenario()
+    ScenarioStudentCourseRequest.objects.filter(
+        scenario=source, student_id=FIRST_STUDENT, course_key=ENG
+    ).update(source_payload={"recommended_course_display": "eng102", "seen": {ENG: 3}})
+    ScenarioStudentCourseRequest.objects.filter(
+        scenario=source, student_id=FIRST_STUDENT + 1, course_key=ENG
+    ).update(source_payload={"ENG102": {"display": "ENG102"}})
+    TermSection.objects.filter(scenario=source, course_key=ENG, section="S2").update(
+        course_name="English Language Skills II"
+    )
+    inc101 = build(source.pk, rename="ENG101")
+
+    assert fixture.rows_naming(inc101, "ENG102") == []
+    assert _payloads(inc101) == {
+        FIRST_STUDENT: {"recommended_course_display": "eng101", "seen": {ENG101: 3}},
+        FIRST_STUDENT + 1: {"ENG101": {"display": "ENG101"}},
+    }
+    assert dict(
+        TermSection.objects.filter(scenario_id=inc101, course_key=ENG101).values_list(
+            "section", "course_name"
+        )
+    ) == {"S1": "ENGLISH LANGUAGE SKILLS I", "S2": "ENGLISH LANGUAGE SKILLS I"}
+    assert ScenarioSectionBudget.objects.get(scenario_id=inc101, course_key=ENG101).course_name == (
+        "ENGLISH LANGUAGE SKILLS I"
+    )
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("on_the_test_database")
+def test_f2_each_copy_the_rename_cannot_make_clean_is_refused_and_leaves_nothing():
+    """Pins each refusal of ``--rename`` and that every one rolls the whole copy back:
+
+    * the copy already names ENG101 (renaming would merge two courses);
+    * a section's code columns spell ENG102 split in two (``ENG`` / ``102``), which no single
+      value names and the renamed key would leave half renamed;
+    * a value that only mentions ENG102, in lower case (free text is never rewritten).
+
+    The same sources build without ``--rename``. Mutations: Y06 (no ENG101 check); Y08 (no
+    split-code check); Y01 (a case-sensitive check)."""
+
+    def refused(source, match: str) -> None:
+        count = TimetableScenario.objects.count()
+        with pytest.raises(CommandError, match=match):
+            build(source.pk, rename="ENG101")
+        assert TimetableScenario.objects.count() == count
+        build(source.pk)  # the incident itself is fine
+
+    names_101 = source_scenario("names ENG101")
+    ScenarioStudentCourseRequest.objects.create(
+        scenario=names_101, student_id=FIRST_STUDENT, course_key=ENG101, course_code="ENG101"
+    )
+    refused(names_101, "the copy already names ENG101")
+
+    split = source_scenario("split code")
+    TermSection.objects.filter(scenario=split, course_key=ENG, section="S1").update(
+        course_code="ENG", course_number="102"
+    )
+    refused(split, r"still names ENG102 after the rename: \[\] \[\] \['TermSection#")
+
+    mention = source_scenario("free text")
+    ScenarioStudentCourseRequest.objects.filter(
+        scenario=mention, student_id=FIRST_STUDENT, course_key=ENG
+    ).update(source_payload={"note": "moved from eng102 s4 by hand"})
+    refused(mention, r"still names ENG102 after the rename: \['ScenarioStudentCourseRequest#")
