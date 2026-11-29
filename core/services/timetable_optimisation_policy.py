@@ -22,6 +22,7 @@ from typing import Any, ClassVar
 from django.conf import settings
 
 from core.services.timetable_assignment_models import SectionState, TimetableEvaluationResult
+from core.services.timetable_flags import is_english_access_rule_enabled
 
 
 def is_instructor_priority_enabled() -> bool:
@@ -270,9 +271,104 @@ def english_access_band_of(evaluation: TimetableEvaluationResult) -> dict | None
 
 def english_access_violation_count(evaluation: TimetableEvaluationResult) -> int:
     """The English access measure V of an evaluation (docs/ENGLISH-ACCESS-DOR.md),
-    0 when the side-band is absent. Not yet read by any relation (phase 2)."""
+    0 when the side-band is absent, whatever the rule's flag. The relations read
+    V through ``english_access_verdict``, the repairs through
+    ``english_access_rule_count``."""
     band = english_access_band_of(evaluation)
     return int(band.get("violations", 0)) if band else 0
+
+
+def english_access_rule_count(evaluation: object) -> int:
+    """V as the mandatory repairs' least-harm keys and reports read it
+    (docs/ENGLISH-ACCESS-DOR.md D.17-D.20): the evaluation's
+    ``english_access_violation_count`` while ``TIMETABLE_ENGLISH_ACCESS_RULE`` is
+    on, and 0 with it off (even on an evaluation that carries a band), so the
+    rule off leaves every key exactly as before. An object with no
+    ``quality_score`` reads 0. The acceptance relations and the candidate rank
+    do not read it alone: they read ``english_access_verdict``, which also
+    weighs the placed sections and the hard student positions."""
+    if not is_english_access_rule_enabled():
+        return 0
+    if not isinstance(getattr(evaluation, "quality_score", None), Mapping):
+        return 0
+    return english_access_violation_count(evaluation)  # type: ignore[arg-type]
+
+
+def english_access_facts(evaluation: object) -> tuple[int, int] | None:
+    """``(V, placed sections)`` of an evaluation as the relations read them, or
+    ``None`` when the rule is off or the evaluation has no English access band
+    (no English section on its board): then no relation compares V, exactly as
+    with the rule off. ``placed sections`` is the band's ``placed_sections`` (the
+    sections with at least one meeting, docs/ENGLISH-ACCESS-DOR.md A.3)."""
+    if not is_english_access_rule_enabled():
+        return None
+    quality = getattr(evaluation, "quality_score", None)
+    if not isinstance(quality, Mapping):
+        return None
+    band = quality.get("english_access")
+    if not isinstance(band, Mapping):
+        return None
+    return int(band.get("violations", 0)), int(band.get("placed_sections", 0))
+
+
+def english_access_refuses(candidate: tuple[int, int] | None, base: tuple[int, int] | None) -> bool:
+    """The V veto on ``english_access_facts``: the candidate's V exceeds the
+    board in hand's while it places no more sections. V counts only placed
+    sections, so a board that places MORE sections is never refused for V
+    (placing a missing section ranks above V); either side without a band
+    vetoes nothing."""
+    return (
+        candidate is not None
+        and base is not None
+        and candidate[1] <= base[1]
+        and candidate[0] > base[0]
+    )
+
+
+def english_access_verdict(
+    candidate: TimetableEvaluationResult,
+    incumbent: TimetableEvaluationResult,
+    base: TimetableEvaluationResult | None = None,
+) -> str | None:
+    """The English access rule's say in one comparison, the one rule every
+    acceptance relation reads (docs/ENGLISH-ACCESS-DOR.md C.13-C.15).
+
+    ``base`` is the board in hand (default: the incumbent, which is then also the
+    ranking reference). Returns:
+
+    - ``'refuse'``: V(candidate) > V(base) while the candidate places no more
+      sections than the base (``english_access_refuses``). A candidate placing
+      more sections is never refused for V, and a dropped or unplaced blocking
+      section can only lower V, so V never rewards a board that places fewer.
+    - ``'worse'``: the candidate places as many sections as the incumbent and has
+      a higher V: it never beats the incumbent.
+    - ``'better'``: the candidate places as many sections as the incumbent, no
+      fewer than the base, its four hard student positions are each no worse than
+      the base's, and its V is lower: V ranks above every student-score position.
+      A V gain never buys a hard student position, in every mode.
+    - ``None``: V does not decide (equal V, unequal placement, a hard position
+      worse than the base's, a missing band, or the rule off); the relation's
+      original comparison decides, exactly as with the rule off.
+    """
+    if base is None:
+        base = incumbent
+    mine = english_access_facts(candidate)
+    if mine is None:
+        return None
+    here = english_access_facts(base)
+    if english_access_refuses(mine, here):
+        return "refuse"
+    theirs = english_access_facts(incumbent)
+    if theirs is None or mine[1] != theirs[1] or mine[0] == theirs[0]:
+        return None
+    if mine[0] > theirs[0]:
+        return "worse"
+    if here is None or mine[1] < here[1]:
+        return None
+    new, old = tuple(candidate.lexicographic_score), tuple(base.lexicographic_score)
+    if len(new) != len(old) or any(n > o for n, o in zip(new[:_HARD], old[:_HARD], strict=True)):
+        return None
+    return "better"
 
 
 def evaluation_is_better(
@@ -295,14 +391,29 @@ def evaluation_is_better(
     Inside a run's ``day_off_scope`` the day-off policy's per-move relation
     decides instead, with ``feasibility_ceilings`` (else the incumbent) as the
     board in hand; the ``day_ceilings``/``idle_ceilings`` vetoes do not apply.
+
+    The English access rule (``english_access_verdict``; no say with the rule
+    off) comes first: a candidate whose V exceeds the board in hand's is refused
+    whatever its score, unless it places more sections. Like every hard ceiling
+    here the veto is read on ``feasibility_ceilings`` (else the incumbent), never
+    on a tentative winner, so the gate never depends on enumeration order. Then,
+    at equal placement, V ranks first against the incumbent, ahead of every
+    student-score position, in both priority modes, but a lower V counts only
+    when the four hard student positions are each no worse than the board in
+    hand's (with priority off too, where they are otherwise not gated).
     """
+    base = feasibility_ceilings if feasibility_ceilings is not None else incumbent
+    english = english_access_verdict(candidate, incumbent, base)
+    if english == "refuse":
+        return False
     policy = current_day_off_policy()
     if policy is not None:
-        base = feasibility_ceilings if feasibility_ceilings is not None else incumbent
         return policy.step(candidate, incumbent, base=base)
     if not is_instructor_priority_enabled():
+        if english is not None:  # 'better' or 'worse': (V,) + the score
+            return english == "better"
         return bool(candidate.lexicographic_score < incumbent.lexicographic_score)
-    feasibility = feasibility_ceilings if feasibility_ceilings is not None else incumbent
+    feasibility = base
     old_score, new_score = feasibility.lexicographic_score, candidate.lexicographic_score
     if len(old_score) != len(new_score) or len(incumbent.lexicographic_score) != len(new_score):
         return False
@@ -343,6 +454,8 @@ def evaluation_is_better(
         return False
     if instructor_idle_regressions(idle_metrics, candidate_metrics):
         return False
+    if english is not None:  # 'better' or 'worse': (V,) + evaluation_order_key
+        return english == "better"
     return evaluation_order_key(candidate) < evaluation_order_key(incumbent)
 
 
@@ -628,7 +741,11 @@ class DayOffPolicy:
     inside a scan: ``core`` against the board in hand, plus R2 per move (a day
     given up must buy a strictly better score) and no second or third day off
     paid in its teacher's idle unless the total falls. ``swap_ok`` judges a change of
-    who teaches what on one layout, where the student score is fixed.
+    who teaches what on one layout, where the student score is fixed. ``core``
+    and ``step`` read ``english_access_verdict``: the English access measure V
+    (docs/ENGLISH-ACCESS-DOR.md, not the breach vector) is gated on the board in
+    hand unless more sections are placed, and at equal placement ranks above the
+    whole key when the hard positions are no worse; no say with its rule off.
     """
 
     VERSION: ClassVar[int] = 1
@@ -705,6 +822,11 @@ class DayOffPolicy:
             return False
         if not _no_new_breach(after, before) or _adds_fifth_day(after, before):
             return False
+        # (V,) + _key at equal placement: the English access measure ranks above
+        # the whole key; a stage that places more sections is judged on the key.
+        english = english_access_verdict(out, inp)
+        if english is not None:
+            return english == "better"
         return self._key(new, after) < self._key(old, before)
 
     def step(
@@ -725,6 +847,9 @@ class DayOffPolicy:
             return False
         if availability_violation_count(candidate) > availability_violation_count(base):
             return False
+        english = english_access_verdict(candidate, incumbent, base)
+        if english == "refuse":
+            return False  # the English access measure, gated on the board in hand
         after = self.measure(schedule_metrics_of(candidate), new)
         before = self.measure(schedule_metrics_of(base), here)
         if after is None or before is None:
@@ -735,6 +860,9 @@ class DayOffPolicy:
             return False  # R2 per move: a day given up buys a strictly better score
         if _spare_day_paid_in_idle(after, before):
             return False
+        # (V,) + _key against the incumbent, as the key itself is ranked.
+        if english is not None:
+            return english == "better"
         return self._key(new, after) < self.key(incumbent)
 
     def keeps_breaches(
@@ -1081,7 +1209,11 @@ def takes_last_day_off(before_metrics: Mapping, after_metrics: Mapping) -> bool:
 def stage_is_better(out: TimetableEvaluationResult, inp: TimetableEvaluationResult) -> bool:
     """A stage boundary: ``core`` inside a day-off scope, else the unchanged
     ``evaluation_is_better``. A step relation does not compose across a stage,
-    so boundaries never use it."""
+    so boundaries never use it. First, as in ``evaluation_is_better``, a stage
+    whose output raises the English access measure V without placing more
+    sections is refused (``english_access_verdict``; no say with the rule off)."""
+    if english_access_verdict(out, inp) == "refuse":
+        return False
     policy = current_day_off_policy()
     if policy is not None:
         return policy.core(out, inp)
