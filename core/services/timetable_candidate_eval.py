@@ -24,6 +24,7 @@ from core.services.timetable_flags import (
 )
 from core.services.timetable_instructor_availability import bound_availability
 from core.services.timetable_optimisation_policy import (
+    english_access_rule_count,
     evaluation_order_key,
     instructor_schedule_metrics,
 )
@@ -241,8 +242,11 @@ def rank_timetable_candidates(
                 course_tiers=course_tiers,
             )
         )
+    # V first (docs/ENGLISH-ACCESS-DOR.md C.16; 0 with the rule off, so the
+    # order is then exactly as before), then the policy key, penalty and id.
     results.sort(
         key=lambda r: (
+            english_access_rule_count(r),
             evaluation_order_key(r),
             int((r.quality_score or {}).get("penalty") or 0),
             r.candidate_id,

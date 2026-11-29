@@ -45,6 +45,7 @@ from core.services.timetable_local_search_v2 import (
 )
 from core.services.timetable_optimisation_policy import (
     availability_violation_count,
+    english_access_rule_count,
     instructor_schedule_metrics,
     instructor_schedule_regressions,
     schedule_metrics_of,
@@ -69,12 +70,16 @@ def soft_unresolved_count(evaluation: TimetableEvaluationResult) -> int:
 def _student_safety_ok(
     candidate: TimetableEvaluationResult, incumbent: TimetableEvaluationResult
 ) -> bool:
+    """Hard student positions, overloads, teaching-time violations and the English
+    access measure V (docs/ENGLISH-ACCESS-DOR.md C.15; 0 with its rule off) may
+    not rise."""
     old, new = incumbent.lexicographic_score, candidate.lexicographic_score
     return (
         len(old) == len(new)
         and all(a <= b for a, b in zip(new[:4], old[:4], strict=True))
         and candidate.instructor_overload_count <= incumbent.instructor_overload_count
         and availability_violation_count(candidate) <= availability_violation_count(incumbent)
+        and english_access_rule_count(candidate) <= english_access_rule_count(incumbent)
     )
 
 

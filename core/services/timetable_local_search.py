@@ -589,6 +589,14 @@ def _capture_persist_guard(board):
         if availability
         else {}
     )
+    # The English access measure V of the scenario-wide board (only with its rule
+    # on, so the guard is exactly as before with it off). Read from the guard's
+    # own evaluation; no profiles means no demand, so V is 0.
+    from core.services.timetable_flags import is_english_access_rule_enabled
+    from core.services.timetable_optimisation_policy import english_access_rule_count
+
+    if is_english_access_rule_enabled():
+        rules["english_access"] = english_access_rule_count(evaluation) if evaluation else 0
     return {
         **rules,
         "external_shared": external_shared_snapshot(scenario_id),
@@ -618,7 +626,19 @@ def _capture_persist_guard(board):
     }
 
 
-def _persist_guard_rejections(board, before, *, preserve_teacher_quality=True):
+def _persist_guard_rejections(
+    board, before, *, preserve_teacher_quality=True, check_english_access=False
+):
+    """Why a writer's persisted pass must be rolled back (empty: keep it).
+
+    ``check_english_access`` (docs/ENGLISH-ACCESS-DOR.md C.15) refuses a rise in
+    the English access measure V against ``before``. Only the writers whose
+    ``before`` is the full board they polish pass it: V1 SA
+    (``optimize_and_persist_board``) and the load balancer
+    (``rebalance_and_persist_board``). Never ``persist_solver_result``: its
+    ``before`` is read after the board was reset for the solve, so any built
+    board reads as a rise there.
+    """
     from core.services.timetable_optimisation_policy import (
         instructor_schedule_regressions,
         is_instructor_priority_enabled,
@@ -640,6 +660,12 @@ def _persist_guard_rejections(board, before, *, preserve_teacher_quality=True):
         reasons.append("instructor daily overloads increased")
     if "availability" in before and after.get("availability", 0) > before["availability"]:
         reasons.append("instructor availability violations increased")
+    if (
+        check_english_access
+        and "english_access" in before
+        and after.get("english_access", 0) > before["english_access"]
+    ):
+        reasons.append("English access shortfall increased")
     if (
         preserve_teacher_quality
         and is_instructor_priority_enabled()
@@ -1325,7 +1351,8 @@ def optimize_and_persist_board(
         else:
             result["sa_evaluator_rolled_back"] = False
 
-    rejections = _persist_guard_rejections(board, guard_before)
+    # guard_before is the full board SA polished, so V may not rise against it.
+    rejections = _persist_guard_rejections(board, guard_before, check_english_access=True)
     if rejections:
         transaction.set_rollback(True)
         result["attempted_schedule"] = result["schedule"]

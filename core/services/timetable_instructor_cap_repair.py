@@ -55,7 +55,10 @@ from core.services.timetable_board_persistence import (
 )
 from core.services.timetable_constraints import days_form_day_run
 from core.services.timetable_course_policy import get_course_meeting_policy
-from core.services.timetable_flags import is_section_day_spread_enabled
+from core.services.timetable_flags import (
+    is_english_access_rule_enabled,
+    is_section_day_spread_enabled,
+)
 from core.services.timetable_instructor_availability import (
     availability_for,
     meetings_blocked,
@@ -65,6 +68,7 @@ from core.services.timetable_instructor_availability import (
 )
 from core.services.timetable_online import OnlineCourseLookup
 from core.services.timetable_online_windows import active_online_windows
+from core.services.timetable_optimisation_policy import english_access_rule_count
 from core.services.timetable_pr4_instructor import (
     get_instructor_daily_cap,
     is_instructor_clash_enabled,
@@ -280,6 +284,70 @@ def _assign_repaired_rooms(scenario_id, touched_boards, copies_by_id):
     _sync_recovered_meetings(rows, meetings, room_result, scenario_id=scenario_id)
 
 
+#: The mandatory repairs whose reports carry ``english_access_delta``, keyed as
+#: the optimiser stores them in its result.
+MANDATORY_REPAIR_STAGES = (
+    "instructor_cap_repair",
+    "instructor_clash_repair",
+    "instructor_availability_repair",
+)
+
+
+def _harm_key(evaluation) -> tuple:
+    """A mandatory repair's least-harm key (docs/ENGLISH-ACCESS-DOR.md D.17):
+    ``(V,) + lexicographic score`` while the English access rule is on, the score
+    alone with it off (exactly the key before the rule), ``()`` with no
+    evaluation (no student profiles). V is read from the evaluation's own band
+    (``english_access_rule_count``): the hard rule being repaired still wins,
+    since only its legal choices are ranked."""
+    if evaluation is None:
+        return ()
+    score = tuple(evaluation.lexicographic_score)
+    if not is_english_access_rule_enabled():
+        return score
+    return (english_access_rule_count(evaluation), *score)
+
+
+def _record_english_access(report: dict, before, after, *, nested: int = 0) -> None:
+    """``report['english_access_delta']``: V after the repair minus V before it,
+    plus ``nested`` (the delta of the bundle pass the repair ran first). Only
+    with the rule on, so the report is exactly as before with it off. A rise is
+    never rolled back: the hard rule wins (D.20)."""
+    if not is_english_access_rule_enabled():
+        return
+    report["english_access_delta"] = (
+        english_access_rule_count(after) - english_access_rule_count(before) + int(nested)
+    )
+
+
+def _nested_english_access_delta(report: dict) -> int:
+    return int((report.get("weekly_pattern_search") or {}).get("english_access_delta") or 0)
+
+
+def mandatory_repair_english_access_rises(result: dict) -> dict[str, int]:
+    """Per mandatory repair stage in an optimiser ``result``, the English access
+    measure V it raised (``english_access_delta`` > 0 only; D.20)."""
+    rises = {}
+    for stage in MANDATORY_REPAIR_STAGES:
+        delta = int((result.get(stage) or {}).get("english_access_delta") or 0)
+        if delta > 0:
+            rises[stage] = delta
+    return rises
+
+
+def record_mandatory_repair_english_access(result: dict) -> dict[str, int]:
+    """Write ``result['english_access']['raised_by_mandatory_repairs']`` (D.20):
+    what each mandatory repair raised V by, kept, never rolled back. A no-op with
+    the rule off. Returns the per-stage rises."""
+    rises = mandatory_repair_english_access_rises(result)
+    if is_english_access_rule_enabled():
+        band = result.get("english_access")
+        if not isinstance(band, dict):
+            band = result["english_access"] = {}
+        band["raised_by_mandatory_repairs"] = rises
+    return rises
+
+
 def _creates_board_interval_overlap(p, day2, s2_min, e2_min, iid_set, placements, instr_ids_fn):
     """True if relocating ``p`` to ``[s2_min, e2_min)`` on ``day2`` would create a
     same-course-same-board OR same-instructor INTERVAL overlap.
@@ -397,6 +465,7 @@ def repair_instructor_daily_overloads(scenario_id: int) -> dict:
     ]
     report["detected"] = detected
     if not detected:
+        _record_english_access(report, None, None)
         return report
 
     # In-memory section states for student-impact scoring of candidate moves.
@@ -405,17 +474,15 @@ def repair_instructor_daily_overloads(scenario_id: int) -> dict:
     profiles = build_student_profiles_for_scenario(scenario_id)
     rigidity = build_course_rigidity_for_scenario(scenario_id) if profiles else {}
 
-    def _score():
+    def _evaluate():
         if not profiles:
-            return ()
-        return tuple(
-            evaluate_generated_timetable_candidate(
-                candidate_id="cap_repair",
-                generated_sections=states,
-                student_profiles=profiles,
-                course_rigidity=rigidity,
-                course_tiers=course_tiers,
-            ).lexicographic_score
+            return None
+        return evaluate_generated_timetable_candidate(
+            candidate_id="cap_repair",
+            generated_sections=states,
+            student_profiles=profiles,
+            course_rigidity=rigidity,
+            course_tiers=course_tiers,
         )
 
     def _meeting_idx(p):
@@ -428,8 +495,13 @@ def repair_instructor_daily_overloads(scenario_id: int) -> dict:
                 return s, i
         return s, None
 
-    baseline = _score()
-    report["student_score_before"] = list(baseline) if baseline else None
+    base_evaluation = _evaluate()
+    # The least-harm key: (V,) + score with the English access rule on (D.17).
+    baseline = _harm_key(base_evaluation)
+    baseline_score = (
+        tuple(base_evaluation.lexicographic_score) if base_evaluation is not None else ()
+    )
+    report["student_score_before"] = list(baseline_score) if baseline_score else None
     touched: dict[int, object] = {}
     touched_boards: set[int] = set()
 
@@ -503,8 +575,10 @@ def repair_instructor_daily_overloads(scenario_id: int) -> dict:
                 # exist. That is the exact failure the registrar flagged — Nawaf's
                 # 4th Thursday session dropped rather than moved to an empty Sun/
                 # Mon/Wed. Among relocations we still choose the least-student-harm
-                # slot (and short-circuit on the first zero-harm one).
-                best = None  # (score, kind, day2, s2, e2)
+                # slot (and short-circuit on the first zero-harm one). With the
+                # English access rule on, harm is (V,) + score: the least English
+                # access rise first, then the student score (D.17).
+                best = None  # (harm key, kind, day2, s2, e2)
                 for day2, s2, e2 in _prefer_no_day_run(
                     _candidate_slots(p, iid_set),
                     lambda c, p=p: _move_makes_day_run(p, c[0], section_days),
@@ -512,13 +586,13 @@ def repair_instructor_daily_overloads(scenario_id: int) -> dict:
                 ):
                     if orig_meeting is not None:
                         s.meetings[midx] = SectionMeeting(_day_idx(day2), _to_min(s2), _to_min(e2))
-                        sc = _score()
+                        sc = _harm_key(_evaluate())
                         s.meetings[midx] = orig_meeting
                     else:
-                        sc = _score()
+                        sc = _harm_key(_evaluate())
                     if best is None or sc < best[0]:
                         best = (sc, "relocate", day2, s2, e2)
-                    if baseline and sc <= baseline:  # no student harm — take it
+                    if baseline and sc <= baseline:  # no harm — take it
                         break
 
                 if best is None:
@@ -632,7 +706,11 @@ def repair_instructor_daily_overloads(scenario_id: int) -> dict:
                 _apply_course_instructor(ts, scenario, board, _display_code(ts))
         _assign_repaired_rooms(scenario_id, touched_boards, copies_by_id)
 
-    report["student_score_after"] = list(_score()) if profiles else None
+    final_evaluation = _evaluate()
+    report["student_score_after"] = (
+        list(final_evaluation.lexicographic_score) if final_evaluation is not None else None
+    )
+    _record_english_access(report, base_evaluation, final_evaluation)
     report["remaining_violations"] = sum(e["excess"] for e in report["locked_blocked"])
     logger.info(
         "Instructor cap repair (scenario %d): %d relocated, %d unplaced, %d locked-blocked; "
@@ -788,11 +866,14 @@ def repair_instructor_clashes(scenario_id: int) -> dict:
             else:
                 kept.append((s, e))
     report["detected"] = detected
+    nested_english = _nested_english_access_delta(report)
     if not detected:
+        _record_english_access(report, None, None, nested=nested_english)
         return report
     if not mover_pids:
         # Every overlap is between locked sessions — nothing to relocate.
         report["remaining_clashes"] = sum(e["excess"] for e in report["locked_blocked"])
+        _record_english_access(report, None, None, nested=nested_english)
         return report
 
     states = _physical_states(build_section_states_for_scenario(scenario_id))
@@ -803,19 +884,21 @@ def repair_instructor_clashes(scenario_id: int) -> dict:
         build_course_tier_map_for_scenario(scenario_id) if is_tiered_objective_enabled() else None
     )
 
-    def _score():
+    def _evaluate():
         if not profiles:
-            return ()
-        return tuple(
-            evaluate_generated_timetable_candidate(
-                "clash_repair",
-                states,
-                profiles,
-                rigidity,
-                section_instructor_ids=cap_map,
-                course_tiers=course_tiers,
-            ).lexicographic_score
+            return None
+        return evaluate_generated_timetable_candidate(
+            "clash_repair",
+            states,
+            profiles,
+            rigidity,
+            section_instructor_ids=cap_map,
+            course_tiers=course_tiers,
         )
+
+    def _score():
+        evaluation = _evaluate()
+        return tuple(evaluation.lexicographic_score) if evaluation is not None else ()
 
     def _meeting_idx(p):
         s = sections_by_id.get(_sid(p))
@@ -827,7 +910,10 @@ def repair_instructor_clashes(scenario_id: int) -> dict:
                 return s, i
         return s, None
 
-    baseline = _score()
+    base_evaluation = _evaluate()
+    baseline = tuple(base_evaluation.lexicographic_score) if base_evaluation is not None else ()
+    # The fallback's least-harm key: (V,) + score with the English access rule on.
+    baseline_key = _harm_key(base_evaluation)
     report["student_score_before"] = list(baseline) if baseline else None
     touched: dict[int, object] = {}
     touched_boards: set[int] = set()
@@ -877,6 +963,9 @@ def repair_instructor_clashes(scenario_id: int) -> dict:
             tuple[tuple[int, ...], list[tuple[SectionPlacement, str, str, str]], set[str]]
         ] = []
         incumbent_unresolved = {}
+        # The English access measure of the board in hand: a coordinated
+        # (optional) choice may not raise it (D.18; 0 with the rule off).
+        incumbent_english = 0
         if profiles:
             incumbent_eval = evaluate_generated_timetable_candidate(
                 "clash_repair_incumbent",
@@ -890,6 +979,7 @@ def repair_instructor_clashes(scenario_id: int) -> dict:
                 sid: set(student.unresolved_courses)
                 for sid, student in incumbent_eval.assignment_states.items()
             }
+            incumbent_english = english_access_rule_count(incumbent_eval)
 
         def domains(placement: SectionPlacement) -> list[tuple[str, str, str]]:
             days = sorted(
@@ -1011,6 +1101,10 @@ def repair_instructor_clashes(scenario_id: int) -> dict:
                         }
                         near_safe.append((score, list(changes), newly_unresolved))
                     return None
+                if evaluated is not None and (
+                    english_access_rule_count(evaluated) > incumbent_english
+                ):
+                    return None  # V no worse than the board in hand (D.18)
                 return tuple(score)
             finally:
                 for placement, day, start, end, section, index, meeting in reversed(saved):
@@ -1177,15 +1271,16 @@ def repair_instructor_clashes(scenario_id: int) -> dict:
                     day_spread_on,
                 )
             ):
+                # Least harm, (V,) + score with the English access rule on (D.17).
                 if orig is not None:
                     s.meetings[midx] = SectionMeeting(_day_idx(day2), _to_min(s2), _to_min(e2))
-                    sc = _score()
+                    sc = _harm_key(_evaluate())
                     s.meetings[midx] = orig
                 else:
-                    sc = _score()
+                    sc = _harm_key(_evaluate())
                 if best is None or sc < best[0]:
                     best = (sc, day2, s2, e2)
-                if baseline and sc <= baseline:
+                if baseline and sc <= baseline_key:
                     break
             if best is None:
                 # No clash-free slot — leave it; counted as a remaining clash.
@@ -1250,7 +1345,11 @@ def repair_instructor_clashes(scenario_id: int) -> dict:
                 _apply_course_instructor(ts, scenario, board, _display_code(ts))
         _assign_repaired_rooms(scenario_id, touched_boards, copies_by_id)
 
-    report["student_score_after"] = list(_score()) if profiles else None
+    final_evaluation = _evaluate()
+    report["student_score_after"] = (
+        list(final_evaluation.lexicographic_score) if final_evaluation is not None else None
+    )
+    _record_english_access(report, base_evaluation, final_evaluation, nested=nested_english)
     report["instructor_after"] = instructor_schedule_metrics(states, cap_map)
     report["remaining_clashes"] = sum(e["excess"] for e in report["locked_blocked"])
     logger.info(
@@ -1425,11 +1524,13 @@ def repair_instructor_availability(scenario_id: int) -> dict:
         key=lambda p: (_sid(p), _day_idx(p.day), _to_min(p.start_time)),
     )
     report["detected"] = [_row(p) for p in violating]
+    nested_english = _nested_english_access_delta(report)
     if not violating:
         if pass_start is not None:
             spent = instructor_spend(pass_start, pass_end)
             if not spend_is_empty(spent):
                 report["spent"] = spent
+        _record_english_access(report, None, None, nested=nested_english)
         return report
 
     static = _static(scenario_id)
@@ -1456,19 +1557,21 @@ def repair_instructor_availability(scenario_id: int) -> dict:
         build_course_tier_map_for_scenario(scenario_id) if is_tiered_objective_enabled() else None
     )
 
-    def _score():
+    def _evaluate():
         if not profiles:
-            return ()
-        return tuple(
-            evaluate_generated_timetable_candidate(
-                "availability_repair",
-                states,
-                profiles,
-                rigidity,
-                section_instructor_ids=cap_map,
-                course_tiers=course_tiers,
-            ).lexicographic_score
+            return None
+        return evaluate_generated_timetable_candidate(
+            "availability_repair",
+            states,
+            profiles,
+            rigidity,
+            section_instructor_ids=cap_map,
+            course_tiers=course_tiers,
         )
+
+    def _score():
+        evaluation = _evaluate()
+        return tuple(evaluation.lexicographic_score) if evaluation is not None else ()
 
     def _meeting_idx(p):
         s = sections_by_id.get(_sid(p))
@@ -1480,7 +1583,10 @@ def repair_instructor_availability(scenario_id: int) -> dict:
                 return s, i
         return s, None
 
-    baseline = _score()
+    base_evaluation = _evaluate()
+    baseline = tuple(base_evaluation.lexicographic_score) if base_evaluation is not None else ()
+    # The single-session choice's least-harm key: (V,) + score, rule on (D.17).
+    baseline_key = _harm_key(base_evaluation)
     report["student_score_before"] = list(baseline) if baseline else None
     teacher_before = instructor_schedule_metrics(states, cap_map)
     report["instructor_before"] = teacher_before
@@ -1515,14 +1621,17 @@ def repair_instructor_availability(scenario_id: int) -> dict:
                 yield day2, s2, e2
 
     def _trial_score_and_metrics(p, day2, s2, e2):
-        """Score and teacher metrics with ``p`` moved to the cell (in memory)."""
+        """Score, teacher metrics and least-harm key (``_harm_key``) with ``p``
+        moved to the cell (in memory), from one evaluation."""
         state, index = _meeting_idx(p)
         if state is None or index is None:
             return None
         orig = state.meetings[index]
         state.meetings[index] = SectionMeeting(_day_idx(day2), _to_min(s2), _to_min(e2))
         try:
-            return _score(), instructor_schedule_metrics(states, cap_map)
+            evaluation = _evaluate()
+            score = tuple(evaluation.lexicographic_score) if evaluation is not None else ()
+            return score, instructor_schedule_metrics(states, cap_map), _harm_key(evaluation)
         finally:
             state.meetings[index] = orig
 
@@ -1581,14 +1690,14 @@ def repair_instructor_availability(scenario_id: int) -> dict:
                 trial = _trial_score_and_metrics(p, day2, s2, e2)
                 if trial is None:
                     continue
-                score, metrics = trial
+                score, metrics, harm = trial
                 if week_move_breaks_gate(teacher_now, score_now, metrics, score):
                     refused += 1
                     if not takes_last_day_off(teacher_now, metrics):
                         cost = instructor_spend(teacher_now, metrics)
-                        paid.append((spend_order_key(cost), cost, (day2, s2, e2, score)))
+                        paid.append((spend_order_key(cost), cost, (day2, s2, e2, harm)))
                     continue
-                allowed.append((day2, s2, e2, score))
+                allowed.append((day2, s2, e2, harm))
             if not hard:
                 report["locked_blocked"].append(_row(p, "no_legal_slot_preserving_duration"))
                 continue
@@ -1604,6 +1713,8 @@ def repair_instructor_availability(scenario_id: int) -> dict:
                 continue
             allowed.sort(key=lambda c: (not works[c[0]], WEEKDAYS.index(c[0]), c[1]))
             best = None
+            # ``sc`` is the least-harm key: (V,) + score with the English access
+            # rule on, the score alone with it off (D.17).
             for day2, s2, e2, sc in _prefer_no_day_run(
                 allowed,
                 lambda c, p=p: _move_makes_day_run(p, c[0], section_days),
@@ -1611,7 +1722,7 @@ def repair_instructor_availability(scenario_id: int) -> dict:
             ):
                 if best is None or sc < best[0]:
                     best = (sc, day2, s2, e2)
-                if baseline and sc <= baseline:
+                if baseline and sc <= baseline_key:
                     break
             assert best is not None
             _sc, day2, s2, e2 = best
@@ -1657,7 +1768,11 @@ def repair_instructor_availability(scenario_id: int) -> dict:
             _assign_repaired_rooms(scenario_id, touched_boards, copies_by_id)
 
     report["moved_instructors"] = sorted(i for i in moved_ids if isinstance(i, int))
-    report["student_score_after"] = list(_score()) if profiles else None
+    final_evaluation = _evaluate()
+    report["student_score_after"] = (
+        list(final_evaluation.lexicographic_score) if final_evaluation is not None else None
+    )
+    _record_english_access(report, base_evaluation, final_evaluation, nested=nested_english)
     report["instructor_after"] = instructor_schedule_metrics(states, cap_map)
     spent = instructor_spend(pass_start or teacher_before, report["instructor_after"])
     if not spend_is_empty(spent):
