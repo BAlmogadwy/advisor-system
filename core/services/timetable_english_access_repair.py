@@ -64,6 +64,7 @@ from core.services.timetable_flags import (
     get_english_access_repair_max_evaluations,
     get_english_access_repair_seconds,
     is_english_access_rule_enabled,
+    is_section_day_spread_enabled,
     is_tiered_objective_enabled,
 )
 from core.services.timetable_local_search_chains import _find_instructor_partners
@@ -528,7 +529,13 @@ class _Run:
 
     def structural(self, snapshots: list, moves: Moves, **kw: Any) -> bool:
         return move_breaks_structural_rule(
-            snapshots, _moved_ids(moves), self.sections, self.teachers, self.availability, **kw
+            snapshots,
+            _moved_ids(moves),
+            self.sections,
+            self.teachers,
+            self.availability,
+            day_spread=is_section_day_spread_enabled(),
+            **kw,
         )
 
     def try_candidates(
@@ -622,6 +629,7 @@ class _Run:
                                     self.sections,
                                     self.teachers,
                                     self.availability,
+                                    day_spread=is_section_day_spread_enabled(),
                                 ):
                                     continue
                                 kept += 1
@@ -1034,7 +1042,10 @@ def enforce_english_access_after_build(scenario_id: int, result: dict) -> dict[s
     if not is_english_access_rule_enabled():
         return None
     report = repair_english_access(scenario_id, mode="current")
-    result["english_access_repair"] = report
+    if report.get("ran") or report.get("stop_reason") == "error":
+        # Attached only when the pass did something (or failed), so a build with
+        # nothing English to repair keeps its result exactly as before.
+        result["english_access_repair"] = report
     return report
 
 

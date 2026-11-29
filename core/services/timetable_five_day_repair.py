@@ -49,6 +49,7 @@ from core.services.timetable_candidate_eval import evaluate_generated_timetable_
 from core.services.timetable_constraints import (
     move_breaks_structural_rule,
 )
+from core.services.timetable_flags import is_section_day_spread_enabled
 from core.services.timetable_optimisation_policy import (
     MAX_WORKING_DAYS,
     evaluation_is_better,
@@ -277,7 +278,12 @@ def _breaks_a_hard_rule(
 ) -> bool:
     """The structural gates every optional move passes (the chain search's own)."""
     return move_breaks_structural_rule(
-        snapshots, moved_ids, sections_by_id, section_instructor_ids, availability
+        snapshots,
+        moved_ids,
+        sections_by_id,
+        section_instructor_ids,
+        availability,
+        day_spread=is_section_day_spread_enabled(),
     )
 
 

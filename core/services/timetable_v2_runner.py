@@ -369,11 +369,19 @@ def optimiser_english_access_regression(result: dict[str, object]) -> dict[str, 
 def _measure_english_access(result: dict, scenario_id: int) -> None:
     """``result['english_access']`` from the PERSISTED board's evaluation band, merged over
     what the key holds. Run once the final board is known, so a restore (the rollback gate's
-    or a second try's) is measured, not the candidate. Nothing with the rule off."""
+    or a second try's) is measured, not the candidate. Nothing with the rule off. A report
+    only: a failure to measure is logged and never fails the run."""
     from core.services.timetable_flags import is_english_access_rule_enabled
 
     if not is_english_access_rule_enabled():
         return
+    try:
+        _measure_english_access_band(result, scenario_id)
+    except Exception:  # a report: never fail the run
+        logger.exception("English access measure failed for scenario %s", scenario_id)
+
+
+def _measure_english_access_band(result: dict, scenario_id: int) -> None:
     from core.services.timetable_candidate_eval import evaluate_generated_timetable_candidate
     from core.services.timetable_flags import is_tiered_objective_enabled
     from core.services.timetable_optimizer_v2 import (

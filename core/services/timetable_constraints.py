@@ -606,16 +606,17 @@ def move_breaks_structural_rule(
     section_instructor_ids: Mapping[str, Iterable[int]] | None,
     availability: Any,
     *,
+    day_spread: bool,
     check_instructor_clash: bool = True,
 ) -> bool:
     """The structural gates every optional move passes (the chain search's own):
     a same-course overlap, a day-run, a teaching-time violation, an instructor over
     the daily cap, and an instructor clash. ``snapshots`` (the move's
-    ``SectionGridSnapshot`` list) give the pre-move meetings. Pure; the flags are
-    read at call time. ``check_instructor_clash=False`` leaves the clash out, so a
+    ``SectionGridSnapshot`` list) give the pre-move meetings. ``day_spread`` is the
+    caller's reading of the day-spread rule (this module reads no flag of it); the
+    instructor flags are read at call time. ``check_instructor_clash=False`` leaves the clash out, so a
     caller can tell a move that fails ONLY on the clash (a joint move may cure it).
     """
-    from core.services.timetable_flags import is_section_day_spread_enabled
     from core.services.timetable_pr4_instructor import (
         get_instructor_daily_cap,
         is_instructor_clash_enabled,
@@ -626,7 +627,7 @@ def move_breaks_structural_rule(
     if move_introduces_same_course_overlap(sections_by_id, moved):
         return True
     before = before_meetings_of([s for snap in snapshots for s in snap.snapshots])
-    if is_section_day_spread_enabled() and move_introduces_day_run(sections_by_id, before):
+    if day_spread and move_introduces_day_run(sections_by_id, before):
         return True
     if availability and move_adds_availability_violation(
         sections_by_id, section_instructor_ids or {}, availability, before

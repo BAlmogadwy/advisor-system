@@ -4399,6 +4399,7 @@ def test_only_the_automatic_stages_and_the_semi_automatic_writers_ask_for_the_ru
         "core/services/section_teacher_assignment.py",
         "core/services/timetable_workspace.py",
         "core/services/timetable_repair.py",
+        "core/services/timetable_english_access_repair.py",
     }
 
 
@@ -4411,7 +4412,7 @@ def test_only_the_in_memory_searches_use_the_move_delta() -> None:
         "core/services/timetable_local_search_chains.py",
         "core/services/timetable_secondary_recovery.py",
         "core/services/timetable_fixed_pattern_search.py",
-        "core/services/timetable_five_day_repair.py",
+        "core/services/timetable_english_access_repair.py",
     }
 
 
@@ -4432,6 +4433,7 @@ TIME_CHOOSERS = {
     "core/services/timetable_instructor_compaction.py",
     "core/services/section_teacher_assignment.py",
     "core/services/timetable_fixed_pattern_search.py",
+    "core/services/timetable_english_access_repair.py",
 }
 
 
