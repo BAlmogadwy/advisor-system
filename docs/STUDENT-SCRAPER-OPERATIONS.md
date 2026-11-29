@@ -60,7 +60,14 @@ Sign in again and re-run the scrape.
 ### Scrapes are local now
 
 `portal_login` needs a screen, so it cannot run on Render or from the web
-dashboard. Roster scrapes therefore run on a machine where you can sign in.
+dashboard. Roster scrapes therefore run on a machine where you can sign in. The
+portal also refuses connections from the production server (checked
+2026-11-29), so a server-side scrape is not possible even with a session.
+
+To publish a local scrape to production without replacing its database, use the
+student delta (`export_student_baseline`, `export_student_delta`,
+`import_student_delta`): see "Production-safe student delta sync" in
+`RELEASE_RUNBOOK.md`.
 
 ### The unattended path is still there, switched off
 

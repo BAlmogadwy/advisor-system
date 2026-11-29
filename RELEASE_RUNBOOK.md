@@ -198,3 +198,64 @@ to make a retry pass.
 After a successful apply, delete the staged restricted artifact, confirm `/health`
 on both production origins, inspect worker/cron health, and record counts only.
 Never put student IDs or artifact contents in tickets, logs, commits, or chat.
+
+## Production-safe student delta sync
+
+Publishes the students a local scrape changed (each one's `students` row and its
+complete transcript) and nothing else. Accounts, user scopes, timetables, runtime
+data and production-only students are never touched, no student is deleted, and
+existing course and advisor rows are never changed. See ADR-008.
+
+1. In production (read-only), write the baseline and copy it to the scraping
+   machine. It holds student ids and SHA-256 fingerprints only:
+
+   ```text
+   python manage.py export_student_baseline <baseline.json>
+   ```
+
+2. Locally, run `seed_advisors` if the scrape left advisor names, freeze a copy
+   of the local database (never the live file; no data-bearing WAL or journal),
+   and export:
+
+   ```powershell
+   python manage.py export_student_delta <baseline.json> <frozen.sqlite3> <delta.json>
+   ```
+
+   It refuses when the core migrations differ, when an in-scope student names an
+   advisor id that no advisor row carries, or when nothing changed.
+3. Review the printed counts and the SHA-256 sidecar. The artifact holds student
+   records: keep it out of Git, obtain operator approval before sending it to
+   production, and take a fresh production backup before applying.
+4. Dry-run in production and review every count:
+
+   ```text
+   python manage.py import_student_delta <delta.json>
+   ```
+
+   `students_advisor_without_account` counts touched students whose advisor no
+   active account holds: their timetable feedback reaches super admins only.
+5. Apply by repeating every printed value:
+
+   ```text
+   python manage.py import_student_delta <delta.json> --apply \
+     --expect-sha256 <artifact-sha256> \
+     --expect-base-state-sha256 <base-state-sha256> \
+     --expect-count students_created=<n> \
+     --expect-count students_updated=<n> \
+     --expect-count student_courses_created=<n> \
+     --expect-count student_courses_updated=<n> \
+     --expect-count student_courses_deleted=<n> \
+     --expect-count courses_created=<n> \
+     --expect-count advisors_created=<n> \
+     --expect-count students_advisor_changed=<n> \
+     --expect-count students_advisor_without_account=<n>
+   ```
+
+Advisors are matched by full name, because each database numbers its own. A name
+production does not know gets a new id above every numeric id stored in advisor
+rows, students or user scopes, and no account. A stored advisor id changes only
+when that student's advisor changes. If any touched student changed in production
+after the baseline, the import refuses and writes nothing: export a new baseline
+and delta. A retry after a lost response returns `mode=already_applied` with zero
+writes. Afterwards delete the staged artifact and baseline, confirm `/health/`, and
+record counts only.
