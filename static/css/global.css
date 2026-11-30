@@ -1628,10 +1628,18 @@ main.flex-grow-1 {
    anywhere on the page changes (a flex column stops margins collapsing and moved
    content on 46 screens). Viewport-filling tool pages lay themselves out (above);
    the MRI page is left alone. */
-main:not([data-fill="viewport"]) > .content-wrap:where(:not(:has(#twmPage))) { min-height: 100%; }
+/* flow-root: a full-width page's header bleeds into <main>'s padding with a
+   negative top margin; collapsing through the column, it started the column 24px
+   high and the footer stopped 24px short. Its own formatting context keeps the
+   margin inside, where the header still bleeds exactly as before. */
+main:not([data-fill="viewport"]) > .content-wrap:where(:not(:has(#twmPage))) { min-height: 100%; display: flow-root; }
 main:not([data-fill="viewport"]) > .content-wrap:where(:not(:has(#twmPage))) > .system-footer {
   position: sticky;
   top: 100%;
+}
+@media print {
+  main:not([data-fill="viewport"]) > .content-wrap:where(:not(:has(#twmPage))) { min-height: 0; display: block; }
+  main:not([data-fill="viewport"]) > .content-wrap:where(:not(:has(#twmPage))) > .system-footer { position: static; }
 }
 
 .system-footer strong {
@@ -6824,8 +6832,15 @@ html body .btn-export:hover {
    moves. What the transform also did is kept on purpose: `position: relative`
    keeps the column the anchor of absolutely positioned children, `isolation`
    keeps its stacking context (nothing inside paints over the sidebar). Only
-   `fixed` changes: it now means the window. The MRI page keeps its own. */
-.content-wrap:where(:not(:has(#twmPage))) { animation-fill-mode: backwards; position: relative; isolation: isolate; }
+   `fixed` changes: it now means the window. Scoped to exactly the columns that
+   held the transform: a full-width tool page, the bulk-bar page and a
+   reduced-motion reader never animate, so they keep their column unpositioned.
+   The MRI page keeps its own. */
+@media (prefers-reduced-motion: no-preference) {
+  main:not([data-width="full"]) > .content-wrap:where(:not(:has(#twmPage, #bulkBar))) {
+    animation-fill-mode: backwards; position: relative; isolation: isolate;
+  }
+}
 @keyframes contentFadeIn {
   from { opacity: 0; transform: translateY(8px); }
   to   { opacity: 1; transform: translateY(0); }

@@ -739,8 +739,10 @@ class PageColumnBrowserTests(StaticLiveServerTestCase):
         cls._pw.stop()
         super().tearDownClass()
 
-    def _read(self, *, rows: int, mri: bool = False) -> dict:
-        page = self.browser.new_page(viewport={"width": 1440, "height": 900})
+    def _read(
+        self, *, rows: int, mri: bool = False, width: str = "default", motion: str = "no-preference"
+    ) -> dict:
+        page = self.browser.new_page(viewport={"width": 1440, "height": 900}, reduced_motion=motion)
         self.addCleanup(page.close)
         page.goto(f"{self.live_server_url}/static/css/global.css")
         cards = "".join(
@@ -750,7 +752,7 @@ class PageColumnBrowserTests(StaticLiveServerTestCase):
             f"""<!doctype html><html dir="ltr" lang="en"><head>
             <link rel="stylesheet" href="{self.live_server_url}/static/css/global.css"></head><body>
             <div class="d-flex shell"><aside class="sidebar" style="width:250px"></aside>
-            <main id="main-content" class="flex-grow-1 p-4" data-width="default"><div class="content-wrap">
+            <main id="main-content" class="flex-grow-1 p-4" data-width="{width}"><div class="content-wrap">
               <header class="page-header"><div class="page-header-left"><h1>Title</h1></div></header>
               <div class="page-intro"><p class="panel-sub">Intro</p></div>
               {'<div id="twmPage"></div>' if mri else ""}{cards}
@@ -775,6 +777,7 @@ class PageColumnBrowserTests(StaticLiveServerTestCase):
                 overlay: [o.left, o.top, o.width, o.height].map(Math.round),
                 wrapDisplay: getComputedStyle(wrap).display,
                 wrapPosition: getComputedStyle(wrap).position,
+                isolation: getComputedStyle(wrap).isolation,
                 fill: getComputedStyle(wrap).animationFillMode,
                 footerPosition: getComputedStyle(wrap.querySelector('.system-footer')).position,
               };
@@ -785,8 +788,9 @@ class PageColumnBrowserTests(StaticLiveServerTestCase):
         short = self._read(rows=1)
         self.assertEqual(short["footerBottom"], short["mainContentBottom"])
         self.assertGreater(short["footerTop"] - short["lastBottom"], 300)
-        # The column stays in block flow, so no margin on the page changes.
-        self.assertEqual(short["wrapDisplay"], "block")
+        # The column stays in block flow (not flex/grid), so no margin between
+        # its children changes.
+        self.assertEqual(short["wrapDisplay"], "flow-root")
 
     def test_a_long_page_keeps_its_footer_under_the_content(self) -> None:
         long = self._read(rows=12)
@@ -805,3 +809,12 @@ class PageColumnBrowserTests(StaticLiveServerTestCase):
         self.assertEqual(mri["fill"], "both")
         self.assertEqual(mri["footerPosition"], "static")
         self.assertNotEqual(mri["overlay"], [0, 0, 1440, 900])
+
+    def test_a_column_that_never_animates_stays_unpositioned(self) -> None:
+        # Only the animated column held a transform; a full-width tool page and a
+        # reduced-motion reader never did, so their absolutely positioned
+        # children keep <main> as their anchor, and the footer still sits low.
+        for column in (self._read(rows=1, width="full"), self._read(rows=1, motion="reduce")):
+            self.assertEqual([column["wrapPosition"], column["isolation"]], ["static", "auto"])
+            self.assertEqual(column["overlay"], [0, 0, 1440, 900])
+            self.assertEqual(column["footerBottom"], column["mainContentBottom"])
