@@ -278,6 +278,31 @@ class AdvisorPortfolioGraduationBrowserTests(StaticLiveServerTestCase):
         assert action.get_attribute("rel") == "noopener"
         assert page.locator("#apGraduationPanel").count() == 0
 
+    def test_student_drawer_fills_the_window_on_a_short_roster(self):
+        # One advisee: the roster ends far above the window's foot. The page
+        # column's entry animation held a transform, which made the column the
+        # containing block of `position: fixed`, so the drawer and its backdrop
+        # stopped where the roster stopped.
+        page = self._page(viewport={"width": 1440, "height": 1000})
+        page.goto(self._portfolio_url())
+        page.wait_for_selector(f'#apTable tbody tr[data-sid="{STUDENT_ID}"]', timeout=15_000)
+        page.click(f'#apTable tbody tr[data-sid="{STUDENT_ID}"]')
+        page.wait_for_selector(".ap-drawer")
+        page.wait_for_function(
+            "document.querySelector('.ap-drawer').getAnimations().every(a => a.playState === 'finished')"
+        )
+        box = page.evaluate(
+            """() => {
+              const r = sel => { const b = document.querySelector(sel).getBoundingClientRect();
+                return [b.left, b.top, b.width, b.height].map(Math.round); };
+              return { vw: innerWidth, vh: innerHeight, drawer: r('.ap-drawer'),
+                       backdrop: r('.ap-drawer-backdrop') };
+            }"""
+        )
+        assert box["drawer"][1] == 0 and box["drawer"][3] == box["vh"]
+        assert box["drawer"][0] + box["drawer"][2] == box["vw"]
+        assert box["backdrop"] == [0, 0, box["vw"], box["vh"]]
+
     def test_registered_default_renders_full_table_wait_and_prerequisite_graph(self):
         page = self._page()
         requested_modes: list[str] = []

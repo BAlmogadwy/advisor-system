@@ -718,3 +718,90 @@ class RightToLeftResidueBrowserTests(StaticLiveServerTestCase):
         self.assertEqual(rtl["field"], ["0px", "14px", "none", "solid"])
         self.assertEqual(ltr["generate"], ["0px", "14px", "none", "solid"])
         self.assertEqual(rtl["generate"], ["14px", "0px", "solid", "none"])
+
+
+class PageColumnBrowserTests(StaticLiveServerTestCase):
+    """The page column (base.html's main > .content-wrap) in a page that loads
+    only global.css: the footer at the window's foot on a short page, and a
+    `position: fixed` element inside the column anchored to the window."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        from playwright.sync_api import sync_playwright
+
+        cls._pw = sync_playwright().start()
+        cls.browser = cls._pw.chromium.launch()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.browser.close()
+        cls._pw.stop()
+        super().tearDownClass()
+
+    def _read(self, *, rows: int, mri: bool = False) -> dict:
+        page = self.browser.new_page(viewport={"width": 1440, "height": 900})
+        self.addCleanup(page.close)
+        page.goto(f"{self.live_server_url}/static/css/global.css")
+        cards = "".join(
+            '<section style="height:120px; margin-bottom:16px">row</section>' for _ in range(rows)
+        )
+        page.set_content(
+            f"""<!doctype html><html dir="ltr" lang="en"><head>
+            <link rel="stylesheet" href="{self.live_server_url}/static/css/global.css"></head><body>
+            <div class="d-flex shell"><aside class="sidebar" style="width:250px"></aside>
+            <main id="main-content" class="flex-grow-1 p-4" data-width="default"><div class="content-wrap">
+              <header class="page-header"><div class="page-header-left"><h1>Title</h1></div></header>
+              <div class="page-intro"><p class="panel-sub">Intro</p></div>
+              {'<div id="twmPage"></div>' if mri else ""}{cards}
+              <div id="overlay" style="position:fixed; inset:0"></div>
+              <footer class="system-footer"><span>Footer</span></footer>
+            </div></main></div></body></html>"""
+        )
+        page.wait_for_function(
+            "getComputedStyle(document.querySelector('.shell')).display === 'flex'"
+            " && document.querySelector('.content-wrap').getAnimations().every(a => a.playState === 'finished')"
+        )
+        return page.evaluate(
+            """() => {
+              const main = document.querySelector('main'), wrap = main.firstElementChild;
+              const m = main.getBoundingClientRect(), pad = parseFloat(getComputedStyle(main).paddingBottom);
+              const f = wrap.querySelector('.system-footer').getBoundingClientRect();
+              const last = [...wrap.querySelectorAll('.page-intro, section')].pop().getBoundingClientRect();
+              const o = document.getElementById('overlay').getBoundingClientRect();
+              return {
+                footerBottom: Math.round(f.bottom), mainContentBottom: Math.round(m.bottom - pad),
+                footerTop: Math.round(f.top), lastBottom: Math.round(last.bottom),
+                overlay: [o.left, o.top, o.width, o.height].map(Math.round),
+                wrapDisplay: getComputedStyle(wrap).display,
+                wrapPosition: getComputedStyle(wrap).position,
+                fill: getComputedStyle(wrap).animationFillMode,
+                footerPosition: getComputedStyle(wrap.querySelector('.system-footer')).position,
+              };
+            }"""
+        )
+
+    def test_a_short_page_keeps_its_footer_at_the_foot_of_the_window(self) -> None:
+        short = self._read(rows=1)
+        self.assertEqual(short["footerBottom"], short["mainContentBottom"])
+        self.assertGreater(short["footerTop"] - short["lastBottom"], 300)
+        # The column stays in block flow, so no margin on the page changes.
+        self.assertEqual(short["wrapDisplay"], "block")
+
+    def test_a_long_page_keeps_its_footer_under_the_content(self) -> None:
+        long = self._read(rows=12)
+        # 2rem top margin and nothing more: the footer is not pulled anywhere.
+        self.assertEqual(long["footerTop"] - long["lastBottom"], 32)
+        self.assertGreater(long["footerBottom"], long["mainContentBottom"])
+
+    def test_a_fixed_element_inside_the_column_covers_the_window(self) -> None:
+        box = self._read(rows=1)
+        self.assertEqual(box["overlay"], [0, 0, 1440, 900])
+        # Absolutely positioned children keep the column as their anchor.
+        self.assertEqual(box["wrapPosition"], "relative")
+
+    def test_the_mri_page_column_is_left_as_it_was(self) -> None:
+        mri = self._read(rows=1, mri=True)
+        self.assertEqual(mri["fill"], "both")
+        self.assertEqual(mri["footerPosition"], "static")
+        self.assertNotEqual(mri["overlay"], [0, 0, 1440, 900])

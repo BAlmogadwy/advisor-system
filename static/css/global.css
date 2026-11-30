@@ -1620,6 +1620,19 @@ main.flex-grow-1 {
   text-align: center;
   border-top: 1px solid rgba(148,163,184,0.16);
 }
+/* A short page keeps its footer at the foot of the window, not under the last
+   card. The page column is at least as tall as <main>; the footer is sticky with
+   `top: 100%`, so it is pushed toward the window's bottom edge and stopped by the
+   column's own bottom: exactly the foot of the window on a short page, and its
+   ordinary place on a long one. The column stays in block flow, so no margin
+   anywhere on the page changes (a flex column stops margins collapsing and moved
+   content on 46 screens). Viewport-filling tool pages lay themselves out (above);
+   the MRI page is left alone. */
+main:not([data-fill="viewport"]) > .content-wrap:where(:not(:has(#twmPage))) { min-height: 100%; }
+main:not([data-fill="viewport"]) > .content-wrap:where(:not(:has(#twmPage))) > .system-footer {
+  position: sticky;
+  top: 100%;
+}
 
 .system-footer strong {
   color: var(--t2);
@@ -6802,6 +6815,17 @@ html body .btn-export:hover {
    SMOOTH CONTENT TRANSITIONS
    ============================================================ */
 .content-wrap { animation: contentFadeIn 0.35s var(--ease) both; }
+/* The fade-in must not HOLD its end state: a held `transform: translateY(0)` made
+   .content-wrap the containing block of every `position: fixed` element inside
+   it, so a drawer, a modal, a popover or a full-screen panel opened in the page
+   stopped where the page's content stopped (the portfolio drawer, the dashboard's
+   dialogs and Ctrl+K palette, the instructor picker, the expanded graduation map,
+   the exam matrix's full screen). The end state equals the default, so nothing
+   moves. What the transform also did is kept on purpose: `position: relative`
+   keeps the column the anchor of absolutely positioned children, `isolation`
+   keeps its stacking context (nothing inside paints over the sidebar). Only
+   `fixed` changes: it now means the window. The MRI page keeps its own. */
+.content-wrap:where(:not(:has(#twmPage))) { animation-fill-mode: backwards; position: relative; isolation: isolate; }
 @keyframes contentFadeIn {
   from { opacity: 0; transform: translateY(8px); }
   to   { opacity: 1; transform: translateY(0); }
