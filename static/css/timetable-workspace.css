@@ -680,3 +680,107 @@ html[dir="rtl"] .tw-sel-title { direction: ltr; unicode-bidi: isolate; text-alig
   .tw-card, .tw-cell { transition: none; }
   .tw-card:hover { transform: none; }
 }
+
+/* ── Programme lanes (owner 2026-12-01; display only) ─────────────────
+   The board grouped by programme: a bar above the board's scroller (Group
+   by, a lane shown alone, how fresh the sort is), a heading per lane, and a
+   line under a card's room naming who sits there. A programme keeps one
+   colour on every board of a scenario (page-timetable-workspace.js
+   laneTone); text in that colour clears 4.5:1 on the board in both themes,
+   and inside a card only the dot carries it (the card's own ink reads). */
+.tw-workspace {
+  --tw-lane-1: #2f45c4; --tw-lane-2: #7b3fb8; --tw-lane-3: #0a6f67; --tw-lane-4: #a2366c;
+  --tw-lane-5: #7a5c00; --tw-lane-6: #2c6e2c; --tw-lane-7: #8b4513; --tw-lane-8: #4f5490;
+}
+html[data-theme="dark"] .tw-workspace {
+  --tw-lane-1: #8ea0ff; --tw-lane-2: #c4a0f5; --tw-lane-3: #4fd1c5; --tw-lane-4: #f08cbf;
+  --tw-lane-5: #e3c15a; --tw-lane-6: #8fd48f; --tw-lane-7: #f0a77a; --tw-lane-8: #aab0e6;
+}
+[data-lane-tone="1"] { --tw-lane: var(--tw-lane-1); }
+[data-lane-tone="2"] { --tw-lane: var(--tw-lane-2); }
+[data-lane-tone="3"] { --tw-lane: var(--tw-lane-3); }
+[data-lane-tone="4"] { --tw-lane: var(--tw-lane-4); }
+[data-lane-tone="5"] { --tw-lane: var(--tw-lane-5); }
+[data-lane-tone="6"] { --tw-lane: var(--tw-lane-6); }
+[data-lane-tone="7"] { --tw-lane: var(--tw-lane-7); }
+[data-lane-tone="8"] { --tw-lane: var(--tw-lane-8); }
+[data-lane-tone="shared"],
+[data-lane-tone="unsorted"],
+[data-lane-tone="other"] { --tw-lane: var(--t3); }
+
+.tw-centre > .tw-lane-bar {
+  flex: none;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px;
+  padding: 7px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.tw-lane-bar-label { color: var(--t3); font-size: var(--text-xs); font-weight: 600; }
+.tw-group-by { flex: none; }
+/* The lanes toolbar: the chips, what the bar has to say, and Re-sort (one
+   Tab stop: the page's syncLaneTools); it takes the rest of the row. */
+.tw-lane-tools { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.tw-lane-chips { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.tw-lane-pick {
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 28px; padding: 2px 8px;
+  border: 0; border-radius: var(--radius-pill);
+  background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--t2); font: inherit; font-size: var(--text-xs); font-weight: 600;
+  white-space: nowrap; cursor: pointer;
+}
+.tw-lane-pick:hover { background: color-mix(in srgb, var(--teal) 8%, transparent); }
+.tw-lane-pick[aria-pressed="true"] { background: var(--card); color: var(--t0); box-shadow: inset 0 0 0 1.5px var(--text-brand); }
+.tw-lane-pick:focus-visible { outline: 2px solid var(--teal); outline-offset: 1px; }
+.tw-lane-pick-n { color: var(--t3); font-weight: 500; font-variant-numeric: tabular-nums; }
+.tw-lane-status { margin-inline-start: auto; color: var(--t3); font-size: var(--text-xs); }
+/* Nothing to say: no slot (Re-sort then sits at the end of the row). */
+.tw-lane-status:empty { display: none; }
+.tw-lane-status:empty + #twLaneResort { margin-inline-start: auto; }
+.tw-lane-bar[data-stale="true"] .tw-lane-status { color: var(--sev-info); font-weight: 600; }
+/* Re-sort while a sort runs: shown as the design system's disabled button,
+   still the toolbar's (aria-disabled, so the keyboard keeps its place). */
+#twLaneResort[aria-disabled="true"] { opacity: 0.62; cursor: not-allowed; }
+
+.tw-lane-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  color: var(--tw-lane, var(--t2));
+  font-family: var(--font-mono); font-size: var(--text-xs); font-weight: 700;
+  white-space: nowrap;
+}
+.tw-lane-dot,
+.tw-mix-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--tw-lane, var(--t3)); }
+[data-lane-tone="shared"] > .tw-lane-dot {
+  background: conic-gradient(var(--tw-lane-2) 0 25%, var(--tw-lane-4) 0 50%, var(--tw-lane-3) 0 75%, var(--tw-lane-1) 0);
+}
+[data-lane-tone="unsorted"] > .tw-lane-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--t3); }
+
+/* A lane's heading: a rule above it, its programme, its sections, then its
+   students or why it is Shared, and its blocking and warning cards. */
+.tw-lane-head { align-items: center; padding-top: 10px; border-top: 1px solid var(--line); }
+.tw-lane-head:first-child { padding-top: 0; border-top: 0; }
+.tw-lane-head .tw-lane-chip { font-size: var(--text-sm); }
+.tw-lane-note { color: var(--t3); font-size: var(--text-xs); font-weight: 500; }
+.tw-lane-tones { display: inline-flex; gap: 10px; margin-inline-start: auto; }
+.tw-lane-tone { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-xs); font-weight: 700; font-variant-numeric: tabular-nums; }
+.tw-lane-tone[data-tone="critical"] { color: var(--sev-critical); }
+.tw-lane-tone[data-tone="warning"] { color: var(--tw-warning-ink); }
+.tw-lane-tone .ux-tone-icon { width: 12px; height: 12px; }
+
+/* Under a card's room: who sits there, by programme (a dot in the
+   programme's colour, then the card's own ink). */
+.tw-card-mix {
+  display: flex; flex-wrap: wrap; gap: 0 6px; margin-top: 1px;
+  color: #111827; font-size: var(--text-2xs); line-height: 1.3; font-variant-numeric: tabular-nums;
+}
+html[data-theme="dark"] .tw-card-mix { color: var(--t1); }
+.tw-mix { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.tw-mix .tw-mix-dot { width: 7px; height: 7px; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.6); }
+.tw-sel-lane .tw-lane-chip { margin-inline-end: 6px; }
+/* Narrower screens: the bar keeps one row; "Group by" stays the radio
+   group's name for assistive technology, out of sight. */
+@media (max-width: 1499.98px) {
+  .tw-lane-bar-label {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+    overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
+  }
+}

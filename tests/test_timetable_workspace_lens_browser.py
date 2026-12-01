@@ -153,7 +153,7 @@ class LensTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
                         url for url in self.requested if "/quality/" in url or "/plan-lens/" in url
                     ]
                     lens_reads = [
-                        url for url in reads if url.endswith("/quality/?blockers=1&lens=1")
+                        url for url in reads if url.endswith("/quality/?blockers=1&lanes=1&lens=1")
                     ]
                     if len(lens_reads) != 1 or any("/plan-lens/" in url for url in reads):
                         found.append(f"reads: {reads}")

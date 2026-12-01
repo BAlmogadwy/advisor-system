@@ -1321,6 +1321,10 @@ def tw_scenario_plan_lens_view(request: HttpRequest, scenario_id: int) -> JsonRe
     ``{"assessed": false, "students": 0, "reason": "assessment_failed"}``,
     never "nobody sits here". ``quality/?lens=1`` answers the same lens from
     the quality read's own seating.
+
+    ``?lanes=1`` (exactly ``"1"``) adds ``board_lanes`` after the lens: each
+    board's programme lanes from the same one seating (display only; ``null``
+    when they cannot be built). Without it the answer is exactly what it was.
     """
     deny = _require_general_advisor(request)
     if deny:
@@ -1330,7 +1334,19 @@ def tw_scenario_plan_lens_view(request: HttpRequest, scenario_id: int) -> JsonRe
     except TimetableScenario.DoesNotExist:
         return _err("Scenario not found", code="NOT_FOUND", status=404)
 
-    return _ok({"plan_lens": build_scenario_plan_lens(scenario_id)})
+    if request.GET.get("lanes") != "1":
+        return _ok({"plan_lens": build_scenario_plan_lens(scenario_id)})
+    from core.services.timetable_plan_lens import section_assignment_evidence
+    from core.services.timetable_scenario_quality import board_lanes_or_none
+
+    seating = section_assignment_evidence(scenario_id)
+    lens = build_scenario_plan_lens(scenario_id, seating=seating)
+    return _ok(
+        {
+            "plan_lens": lens,
+            "board_lanes": board_lanes_or_none(scenario_id, seating=seating, lens=lens),
+        }
+    )
 
 
 # ── Scenario Endpoints ───────────────────────────────────────────
@@ -1500,6 +1516,10 @@ def tw_scenario_quality_view(request: HttpRequest, scenario_id: int) -> JsonResp
     quality keys: every course some student cannot register for, why, and the
     sections that take its times, read off the same seating. Without either
     parameter the answer is exactly what it always was.
+
+    ``?lanes=1`` (exactly ``"1"``, only with ``?lens=1``) adds ``board_lanes``
+    after the lens: each board's programme lanes from the same seating
+    (display only; ``null`` when they cannot be built).
     """
     deny = _require_general_advisor(request)
     if deny:
@@ -1510,8 +1530,11 @@ def tw_scenario_quality_view(request: HttpRequest, scenario_id: int) -> JsonResp
 
     with_lens = request.GET.get("lens") == "1"
     with_blockers = request.GET.get("blockers") == "1"
+    with_lanes = request.GET.get("lanes") == "1"
     return _ok(
-        build_scenario_quality(scenario_id, with_lens=with_lens, with_blockers=with_blockers)
+        build_scenario_quality(
+            scenario_id, with_lens=with_lens, with_blockers=with_blockers, with_lanes=with_lanes
+        )
     )
 
 

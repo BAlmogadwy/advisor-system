@@ -7,7 +7,7 @@
 {% block main_padding %}p-0{% endblock %}
 
 {% block extra_css %}
-<link href="{% static 'css/timetable-workspace-split.css' %}?v=9" rel="stylesheet">
+<link href="{% static 'css/timetable-workspace-split.css' %}?v=10" rel="stylesheet">
 <link href="{% static 'css/timetable-meeting-policy.css' %}?v=4" rel="stylesheet">
 {% endblock %}
 
@@ -79,6 +79,14 @@
                 <span class="menu-label">{% if LANGUAGE_CODE == 'ar' %}العدسة{% else %}Lens{% endif %}</span>
                 <div class="tws-plan-lens" id="twsPlanLens" aria-label="Plan lens">
                   <button type="button" class="tws-plan-chip on" data-plan="ALL">All</button>
+                </div>
+              </div>
+              <div class="menu-row">
+                <span class="menu-label" id="twsGroupByLabel">{% if LANGUAGE_CODE == 'ar' %}التجميع{% else %}Group by{% endif %}</span>
+                {# Programme lanes (owner 2026-12-01; display only): one choice with the main workspace, kept in this browser. #}
+                <div class="tws-sync-toggle" id="twsGroupByToggle" role="group" aria-labelledby="twsGroupByLabel">
+                  <button type="button" class="tg on" data-group-by="programme" aria-pressed="true">{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Programme{% endif %}</button>
+                  <button type="button" class="tg" data-group-by="section" aria-pressed="false">{% if LANGUAGE_CODE == 'ar' %}رقم الشعبة{% else %}Section number{% endif %}</button>
                 </div>
               </div>
               <div class="menu-row">
@@ -396,5 +404,5 @@
 <script src="{% static 'js/timetable-programme-mark.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-hotspots.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-course-editor.js' %}?v=3"></script>
-<script src="{% static 'js/page-timetable-workspace-split.js' %}?v=147"></script>
+<script src="{% static 'js/page-timetable-workspace-split.js' %}?v=148"></script>
 {% endblock %}

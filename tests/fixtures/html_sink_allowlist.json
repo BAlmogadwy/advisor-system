@@ -678,7 +678,6 @@
       "options": 1,
       "opts": 1,
       "p.available_capacity || '—'": 2,
-      "p.group + 1": 1,
       "p.id": 1,
       "p.is_locked ? (IS_AR ? 'فتح الشعبة' : 'Unlock section') : (IS_AR ? 'قفل الشعبة' : 'Lock section')": 1,
       "p.is_locked ? (IS_AR ? 'نعم' : 'Yes') : (IS_AR ? 'لا' : 'No')": 1,

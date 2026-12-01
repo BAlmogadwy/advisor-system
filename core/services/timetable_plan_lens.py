@@ -80,7 +80,10 @@ class SeatingEvidence:
     programme" grouping did (empty when nothing is marked). ``assessed`` false
     means the seating could not be evaluated (``reason`` says why): its empty
     counts are unknown, never "nobody sits here". ``students`` counts the
-    distinct students seated in at least one section.
+    distinct students seated in at least one section. ``section_students``
+    holds, per the same key, who those students are (roster ids, sorted): the
+    board lanes count a board's own students with it. It stays on the server;
+    no payload carries it.
     """
 
     assessed: bool
@@ -88,6 +91,7 @@ class SeatingEvidence:
     counts: dict[tuple[str, str], Counter[str]] = field(default_factory=dict)
     grouping: dict = field(default_factory=dict)
     reason: str | None = None
+    section_students: dict[tuple[str, str], tuple[int, ...]] = field(default_factory=dict)
 
     def payload(self) -> dict[str, Any]:
         """The lens's ``seating``: ``{assessed, students[, reason]}``."""
@@ -116,13 +120,19 @@ def seating_evidence(
     seated = {student_id: sections for student_id, sections in seated.items() if sections}
     programs = _student_program_map(sorted(seated))
     counts: dict[tuple[str, str], Counter[str]] = {}
+    students: dict[tuple[str, str], list[int]] = {}
     for student_id, section_ids in seated.items():
         programme = programs.get(student_id, "UNKNOWN")
         for section_id in section_ids:
             course_key, section_label = section_id.rsplit("_", 1)
             counts.setdefault((course_key, section_label), Counter())[programme] += 1
+            students.setdefault((course_key, section_label), []).append(student_id)
     return SeatingEvidence(
-        assessed=True, students=len(seated), counts=counts, grouping=dict(grouping)
+        assessed=True,
+        students=len(seated),
+        counts=counts,
+        grouping=dict(grouping),
+        section_students={key: tuple(sorted(ids)) for key, ids in students.items()},
     )
 
 
@@ -169,6 +179,13 @@ def _section_assignment_evidence(scenario_id: int) -> SeatingEvidence:
             "Could not seat the students of scenario %s for the plan lens", scenario_id
         )
         return SeatingEvidence(assessed=False, students=0, reason=SEATING_FAILED)
+
+
+def section_assignment_evidence(scenario_id: int) -> SeatingEvidence:
+    """The lens's own seating (``_section_assignment_evidence``), for a caller
+    that reads the lens and something else from one seating (the board lanes of
+    ``/plan-lens/?lanes=1``). Read-only; it seats exactly once."""
+    return _section_assignment_evidence(scenario_id)
 
 
 def _allocation_targets(

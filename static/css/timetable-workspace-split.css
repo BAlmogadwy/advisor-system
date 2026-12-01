@@ -2143,3 +2143,37 @@ html[dir="rtl"] .tws-drawer .field .value.mono { direction: ltr; unicode-bidi: i
    the raw values are 3.6:1 and 4.1:1 on the light card. */
 .tws-modal td[style*="color:#F06060"] { color: var(--tws-bad) !important; }
 .tws-modal td[style*="color:var(--teal)"] { color: var(--text-brand) !important; }
+
+/* ── Programme lanes (owner 2026-12-01; display only) ─────────────────
+   A pane's tabs name the board's lanes: a programme keeps one colour on
+   every board (page-timetable-workspace-split.js splitLaneTone), the same
+   colours as the main workspace. */
+.tws-pane {
+  --tw-lane-1: #2f45c4; --tw-lane-2: #7b3fb8; --tw-lane-3: #0a6f67; --tw-lane-4: #a2366c;
+  --tw-lane-5: #7a5c00; --tw-lane-6: #2c6e2c; --tw-lane-7: #8b4513; --tw-lane-8: #4f5490;
+}
+html[data-theme="dark"] .tws-pane {
+  --tw-lane-1: #8ea0ff; --tw-lane-2: #c4a0f5; --tw-lane-3: #4fd1c5; --tw-lane-4: #f08cbf;
+  --tw-lane-5: #e3c15a; --tw-lane-6: #8fd48f; --tw-lane-7: #f0a77a; --tw-lane-8: #aab0e6;
+}
+.tws-lane-chip[data-lane-tone="1"] { --tw-lane: var(--tw-lane-1); }
+.tws-lane-chip[data-lane-tone="2"] { --tw-lane: var(--tw-lane-2); }
+.tws-lane-chip[data-lane-tone="3"] { --tw-lane: var(--tw-lane-3); }
+.tws-lane-chip[data-lane-tone="4"] { --tw-lane: var(--tw-lane-4); }
+.tws-lane-chip[data-lane-tone="5"] { --tw-lane: var(--tw-lane-5); }
+.tws-lane-chip[data-lane-tone="6"] { --tw-lane: var(--tw-lane-6); }
+.tws-lane-chip[data-lane-tone="7"] { --tw-lane: var(--tw-lane-7); }
+.tws-lane-chip[data-lane-tone="8"] { --tw-lane: var(--tw-lane-8); }
+.tws-lane-chip[data-lane-tone="shared"],
+.tws-lane-chip[data-lane-tone="unsorted"],
+.tws-lane-chip[data-lane-tone="other"] { --tw-lane: var(--t3); }
+.tws-lane-chip { display: inline-flex; align-items: center; gap: 4px; color: var(--tw-lane, var(--t2)); }
+.tws-lane-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--tw-lane, var(--t3)); }
+.tws-lane-chip[data-lane-tone="shared"] > .tws-lane-dot {
+  background: conic-gradient(var(--tw-lane-2) 0 25%, var(--tw-lane-4) 0 50%, var(--tw-lane-3) 0 75%, var(--tw-lane-1) 0);
+}
+.tws-lane-chip[data-lane-tone="unsorted"] > .tws-lane-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--t3); }
+/* The open tab is filled: its name takes the tab's ink, its dot a ring. */
+.tws-pane .pane-hd .gtab.on .tws-lane-chip { color: inherit; }
+.tws-pane .pane-hd .gtab.on .tws-lane-dot { box-shadow: 0 0 0 1.5px var(--btn-primary-ink); }
+.tws-sync-toggle button.tg { border: 0; background: transparent; }

@@ -42,7 +42,7 @@ async function harness(t, split, intercept = () => undefined, arabic = false) {
       else if (/\/boards\/(10|20)\/$/.test(url)) body = { placements: [{ id: url.includes('/10/') ? 100 : 200, term_section_id: 300, course_code: 'CS101', section: 'S1', day: 'SUN', start_time: '09:00', end_time: '10:15', room: 'R1', is_locked: true }], slot_config: source.slot_config };
       // The classic page asks for the lens with the quality (6d); split view reads /plan-lens/.
       else if (url.includes('/quality/')) body = {};
-      else if (url.endsWith('/plan-lens/')) body = { plans: [], courses: {}, sections: {} };
+      else if (url.includes('/plan-lens/')) body = { plans: [], courses: {}, sections: {} };
       else if ((options.method || 'GET') !== 'GET') assert.fail(`Unexpected mutation ${url}`);
       else body = { ok: true, courses: [], totals: {}, candidates: [], instructors: [], summary: {}, budget: [], unplaced: [] };
     }

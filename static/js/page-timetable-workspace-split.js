@@ -129,7 +129,7 @@ const S = {
   // Up to 16 pane slots (a 4×4 matrix is the max the picker exposes).
   // The current layout (cols × rows) decides how many are visible; the
   // rest carry `hidden` on their DOM node and no boardId.
-  panes: Array.from({ length: 16 }, () => ({ boardId: null, group: 0, boardData: null, loadRevision: 0 })),
+  panes: Array.from({ length: 16 }, () => ({ boardId: null, group: 0, groupKey: null, boardData: null, loadRevision: 0 })),
   // Global undo/redo stacks shared across panes, matching the main page's
   // single-stack model. Each action has enough state to fully revert.
   undoStack: [],
@@ -177,7 +177,16 @@ const S = {
     active: 'ALL',
     loaded: false,
   },
+  // Programme lanes (owner 2026-12-01; display only): the panes group their
+  // sections by programme or by section number (one choice with the main
+  // workspace, kept in this browser), and by the lanes of a snapshot that
+  // never moves while the user edits (takeSplitLanes).
+  groupBy: splitGroupBy(),
+  lanes: null,
 };
+function splitGroupBy() {
+  try { return localStorage.getItem('tw.groupBy') === 'section' ? 'section' : 'programme'; } catch (_) { return 'programme'; }
+}
 
 // 16 pane labels (A..P) so every visible pane has a stable, readable name
 // in the board-bar and status ribbon.
@@ -780,10 +789,12 @@ const PLAN_LENS_LOAD = { token: 0 };
 function resetPlanLens() {
   PLAN_LENS_LOAD.token++;
   S.planLens = { plans: [], courses: {}, sections: {}, active: 'ALL', loaded: false, loading: false };
+  // The lanes describe the same data: the next lens read sorts them anew.
+  S.lanes = null;
   renderPlanLensControls();
 }
 
-async function loadPlanLens({ rerender = false } = {}) {
+async function loadPlanLens({ rerender = false, resort = false } = {}) {
   if (!S.scenarioId) {
     resetPlanLens();
     return;
@@ -792,7 +803,9 @@ async function loadPlanLens({ rerender = false } = {}) {
   const token = ++PLAN_LENS_LOAD.token;
   S.planLens.loading = true;
   planLensChanged();
-  const data = await api(`/ops/tw/scenarios/${scenarioId}/plan-lens/`, { _preview: 'plan-lens' });
+  // Grouped by programme, the lens brings the boards' lanes from its seating.
+  const lanes = S.groupBy === 'programme';
+  const data = await api(`/ops/tw/scenarios/${scenarioId}/plan-lens/${lanes ? '?lanes=1' : ''}`, { _preview: 'plan-lens' });
   if (token !== PLAN_LENS_LOAD.token || S.scenarioId !== scenarioId) return;
   S.planLens.loading = false;
   if (!data || !data.plan_lens) {
@@ -805,12 +818,103 @@ async function loadPlanLens({ rerender = false } = {}) {
   if (S.planLens.active !== 'ALL' && !S.planLens.plans.includes(S.planLens.active) && S.planLens.active !== 'SHARED') {
     S.planLens.active = 'ALL';
   }
+  const lanesMoved = lanes ? takeSplitLanes(data.board_lanes, resort) : false;
   renderPlanLensControls();
-  if (rerender) {
+  if (rerender || lanesMoved) {
     for (let i = 0; i < paneCount(); i++) renderPane(i);
     if (SB.open) renderSidebar();
   }
   planLensChanged();
+}
+
+/* ── Programme lanes (owner 2026-12-01; display only) ──
+   As on the main workspace (page-timetable-workspace.js takeLanes): the
+   server decides each section's lane (timetable_board_lanes.py) and the
+   panes are sorted by a snapshot of its answer, taken when a scenario opens
+   or on Re-sort; a later answer (the lens is read again after every write)
+   only adds a board or a section the snapshot lacks, moves a section whose
+   mark changed, and refreshes who sits where. Nothing here writes. */
+const SPLIT_SHARED = 'SHARED';
+const SPLIT_UNSORTED = 'UNSORTED';
+const LANE_WORDS = IS_AR
+  ? { shared: 'مشتركة', unsorted: 'لم تُفرز بعد', moreLanes: 'مسارات أخرى' }
+  : { shared: 'Shared', unsorted: 'Not sorted yet', moreLanes: 'more lanes' };
+function splitProgrammeKey(code) {
+  const match = /^([A-Z]+?)(\d*)$/.exec(String(code));
+  return match ? [match[1], Number(match[2] || 1), code] : [String(code), 0, String(code)];
+}
+function splitCompareProgrammes(a, b) {
+  const [x, y] = [splitProgrammeKey(a), splitProgrammeKey(b)];
+  return x[0].localeCompare(y[0]) || x[1] - y[1] || x[2].localeCompare(y[2]);
+}
+/* The answer's lanes; whether the panes must be drawn again. */
+function takeSplitLanes(answer, resort = false) {
+  if (!answer || typeof answer !== 'object') return false;
+  if (!S.lanes || resort) {
+    S.lanes = { boards: JSON.parse(JSON.stringify(answer)), latest: answer };
+    return true;
+  }
+  let changed = false;
+  S.lanes.latest = answer;
+  Object.entries(answer).forEach(([boardId, board]) => {
+    const held = S.lanes.boards[boardId];
+    if (!held) { S.lanes.boards[boardId] = JSON.parse(JSON.stringify(board)); changed = true; return; }
+    (board.programmes || []).forEach(code => {
+      if (!held.programmes.includes(code)) { held.programmes.push(code); changed = true; }
+    });
+    held.programmes.sort(splitCompareProgrammes);
+    Object.entries(board.sections || {}).forEach(([tsId, row]) => {
+      const old = held.sections[tsId];
+      if (!old || (old.mark || '') !== (row.mark || '')) {
+        held.sections[tsId] = { ...row };
+        changed = true;
+      } else if (JSON.stringify(old.mix) !== JSON.stringify(row.mix)) {
+        old.mix = { ...row.mix };
+        old.total = row.total;
+      }
+    });
+  });
+  return changed;
+}
+function splitLaneProgrammes() {
+  const codes = new Set();
+  Object.values(S.lanes?.boards || {}).forEach(board => (board.programmes || []).forEach(code => codes.add(code)));
+  return [...codes].sort(splitCompareProgrammes);
+}
+function splitLaneTone(lane) {
+  if (lane === SPLIT_SHARED) return 'shared';
+  if (lane === SPLIT_UNSORTED) return 'unsorted';
+  const index = splitLaneProgrammes().indexOf(lane);
+  return index < 0 ? 'other' : String((index % 8) + 1);
+}
+function splitLaneName(lane) {
+  if (lane === SPLIT_SHARED) return LANE_WORDS.shared;
+  if (lane === SPLIT_UNSORTED) return LANE_WORDS.unsorted;
+  return lane;
+}
+/* A board's lanes, when the panes group by programme and they are sorted. */
+function splitBoardLanes(boardId) {
+  if (S.groupBy !== 'programme' || !S.lanes || boardId == null) return null;
+  return S.lanes.boards[String(boardId)] || null;
+}
+/* A pane opening a board (a scenario loaded or cleared, another board, a
+   preset) starts on its first group: the lane or section number it showed
+   on the board before is not carried over. */
+function resetPaneGroup(pane) {
+  pane.group = 0;
+  pane.groupKey = null;
+}
+/* Programme mode or section mode, kept with the main workspace's choice. */
+function setSplitGroupBy(value) {
+  S.groupBy = value === 'section' ? 'section' : 'programme';
+  try { localStorage.setItem('tw.groupBy', S.groupBy); } catch (_) { /* this browser keeps nothing */ }
+  document.querySelectorAll('#twsGroupByToggle [data-group-by]').forEach(button => {
+    const on = button.dataset.groupBy === S.groupBy;
+    button.classList.toggle('on', on);
+    button.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+  if (S.groupBy === 'programme' && !S.lanes && S.scenarioId) loadPlanLens({ rerender: true });
+  for (let i = 0; i < paneCount(); i++) renderPane(i);
 }
 
 // 20 distinct mid-dark course colours — tuned for a dark workspace so
@@ -2642,14 +2746,33 @@ function applySlotDragHint(cell) {
   else cell.classList.add('drop-valid');
 }
 
-function groupPlacements(placements) {
+/* A pane's groups: the board's programme lanes (the board's programmes in
+   order, then Shared, then sections no sort has seen), or one group per
+   section label. Each group knows its term sections. */
+function groupPlacements(placements, boardId = null) {
+  const lanes = splitBoardLanes(boardId);
+  if (lanes) {
+    const latest = S.lanes?.latest?.[String(boardId)]?.sections || {};
+    const by = new Map();
+    placements.forEach(p => {
+      const id = String(p.term_section_id);
+      const lane = lanes.sections?.[id]?.lane || latest[id]?.lane || SPLIT_UNSORTED;
+      if (!by.has(lane)) by.set(lane, []);
+      by.get(lane).push(p);
+    });
+    const known = [...(lanes.programmes || []), SPLIT_SHARED, SPLIT_UNSORTED];
+    const extra = [...by.keys()].filter(lane => !known.includes(lane)).sort(splitCompareProgrammes);
+    return [...(lanes.programmes || []), ...extra, SPLIT_SHARED, SPLIT_UNSORTED]
+      .filter(lane => by.has(lane))
+      .map(lane => ({ id: lane, lane: true, placements: by.get(lane), ids: new Set(by.get(lane).map(p => p.term_section_id)) }));
+  }
   const bySec = {};
   placements.forEach(p => {
     const sec = p.section || 'S1';
     if (!bySec[sec]) bySec[sec] = [];
     bySec[sec].push(p);
   });
-  return Object.keys(bySec).sort().map(sec => ({ id: sec, placements: bySec[sec] }));
+  return Object.keys(bySec).sort().map(sec => ({ id: sec, lane: false, placements: bySec[sec], ids: new Set(bySec[sec].map(p => p.term_section_id)) }));
 }
 
 /* ── Scenario loading ── */
@@ -2803,7 +2926,7 @@ async function loadSplitScenario() {
 
   for (let i = 0; i < S.panes.length; i++) {
     S.panes[i].boardId = i < paneCount() && S.boards[i] ? S.boards[i].id : null;
-    S.panes[i].group = 0;
+    resetPaneGroup(S.panes[i]);
     S.panes[i].boardData = null;
     if (i < paneCount()) renderPaneEmpty(i);
   }
@@ -2854,7 +2977,7 @@ function clearLoadedSplitScenario() {
   S.selectedPaneIdx = null;
   S.selectedPlacementId = null;
   RP.capacity = {};
-  S.panes.forEach(pane => { pane.boardId = null; pane.boardData = null; pane.group = 0; });
+  S.panes.forEach(pane => { pane.boardId = null; pane.boardData = null; resetPaneGroup(pane); });
   resetProtections();
   closeDrawer();
   persistWorkspaceScenario(null);
@@ -2941,7 +3064,7 @@ async function setPaneBoard(idx, boardId) {
     clearPlacementSelection();
   }
   S.panes[idx].boardId = nextId;
-  S.panes[idx].group = 0;
+  resetPaneGroup(S.panes[idx]);
   S.panes[idx].boardData = null;
   renderSlotBar();
   await loadAndRenderPane(idx);
@@ -3040,12 +3163,19 @@ function renderPane(idx) {
   // Split into lecture vs lab by duration
   const lectP = placements.filter(pl => !isLabPlacement(pl));
   const labP = placements.filter(pl => isLabPlacement(pl));
-  const groups = groupPlacements(placements);
-  if (p.group >= groups.length) p.group = 0;
+  const groups = groupPlacements(placements, p.boardId);
+  // The group the pane shows: the one chosen by name (a lane keeps its pane
+  // through a redraw or a re-sort), else by place, else the first.
+  const named = p.groupKey == null ? -1 : groups.findIndex(g => g.id === p.groupKey);
+  if (named >= 0) p.group = named;
+  else if (p.group >= groups.length) p.group = 0;
   const activeGroup = groups[p.group];
+  p.groupKey = activeGroup ? activeGroup.id : null;
+  const laneMode = Boolean(activeGroup?.lane);
+  const groupWord = activeGroup?.lane ? splitLaneName(activeGroup.id) : `G${p.group + 1}`;
 
-  const groupLect = activeGroup ? lectP.filter(pl => (pl.section || 'S1') === activeGroup.id) : [];
-  const groupLab = activeGroup ? labP.filter(pl => (pl.section || 'S1') === activeGroup.id) : [];
+  const groupLect = activeGroup ? lectP.filter(pl => activeGroup.ids.has(pl.term_section_id)) : [];
+  const groupLab = activeGroup ? labP.filter(pl => activeGroup.ids.has(pl.term_section_id)) : [];
 
   const issueMap = placementIssueMap(data.conflicts || {}, p.boardId);
 
@@ -3060,6 +3190,10 @@ function renderPane(idx) {
   // course in their group, the group's size equals the biggest single
   // placement, not the total seats.
   const gtabsHtml = groups.map((g, gi) => {
+    if (g.lane) {
+      // A lane's tab: its programme (its colour on every board) and its sections.
+      return safeHtml`<span class="gtab gtab-lane${gi === p.group ? ' on' : ''}" data-group="${gi}"><span class="tws-lane-chip" data-lane-tone="${splitLaneTone(g.id)}"><span class="tws-lane-dot" aria-hidden="true"></span>${splitLaneName(g.id)}</span> <span class="cx">${g.ids.size}</span>${groupHasClash[gi] ? safeHtml`<span class="clash-dot"></span>` : ''}</span>`;
+    }
     const courses = new Set(g.placements.map(pl => pl.course_code)).size;
     const stu = g.placements.reduce(
       (m, pl) => Math.max(m, pl.registered_count || pl.available_capacity || 0),
@@ -3112,13 +3246,13 @@ function renderPane(idx) {
     </div>
     <div class="pane-status">
       <span class="dot${hasGroupClash ? ' warn' : ''}"></span>
-      <span>${esc(board.label)} · G${p.group + 1}</span>
+      <span>${esc(board.label)} · ${esc(groupWord)}</span>
       <span>${(board.primary_count || 0)}${(board.visitor_count || 0) ? '+' + board.visitor_count : ''} st</span>
       ${lensHidden ? `<span>${lensHidden} hidden by lens</span>` : ''}
       ${searchHidden ? `<span>${searchHidden} hidden by search</span>` : ''}
       <span class="sp"></span>
       ${groups.length > 1
-        ? `<span>${groups.length - 1} ${IS_AR ? 'مجموعات أخرى' : 'more groups'} ↓</span>`
+        ? `<span>${groups.length - 1} ${laneMode ? LANE_WORDS.moreLanes : IS_AR ? 'مجموعات أخرى' : 'more groups'} ↓</span>`
         : `<span>${(board.placement_count || placements.length)} ${T.placed.toLowerCase()}</span>`
       }
     </div>
@@ -3202,6 +3336,7 @@ function bindPaneControls(idx) {
       const gi = parseInt(tab.dataset.group);
       if (!Number.isFinite(gi)) return;
       S.panes[idx].group = gi;
+      S.panes[idx].groupKey = null;
       renderPane(idx);
     });
   });
@@ -4199,7 +4334,7 @@ function applyPreset(name) {
     const sorted = [...S.boards].sort((a, b) => (b.critical || 0) - (a.critical || 0));
     for (let i = 0; i < paneCount(); i++) S.panes[i].boardId = sorted[i] ? sorted[i].id : null;
   }
-  for (const p of S.panes) { p.group = 0; p.boardData = null; }
+  for (const p of S.panes) { resetPaneGroup(p); p.boardData = null; }
   renderSlotBar();
   for (let i = 0; i < paneCount(); i++) loadAndRenderPane(i);
 }
@@ -9875,6 +10010,13 @@ function initDismissibleDetailsMenus() {
   // for sync-scroll / sync-slot is a follow-up. Click just flips .on.
   document.querySelectorAll('#twsSyncToggle .tg').forEach(tg => {
     tg.addEventListener('click', () => tg.classList.toggle('on'));
+  });
+  // Group by programme lanes or section number (display only).
+  document.querySelectorAll('#twsGroupByToggle [data-group-by]').forEach(button => {
+    const on = button.dataset.groupBy === S.groupBy;
+    button.classList.toggle('on', on);
+    button.setAttribute('aria-pressed', on ? 'true' : 'false');
+    button.addEventListener('click', () => setSplitGroupBy(button.dataset.groupBy));
   });
   // Show labs / Lecture-only — hides lab-block in each pane when
   // "Lecture only" is selected.

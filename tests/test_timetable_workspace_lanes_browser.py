@@ -1,0 +1,198 @@
+"""Programme lanes in a real browser (owner 2026-12-01; display only).
+
+A draft scenario with four programmes on one board, real students, demand
+and seating: the board opens in its lanes (each programme's own course in its
+lane, the course all four take in Shared), the lane bar is one row at 1440px
+and 1366px, nothing scrolls the page, no text is under 11px, and the lane
+words read at 4.5:1 in English and Arabic, light and dark. The lane bar is two Tab stops
+(Group by, then the lanes toolbar, whose arrows are mirrored in Arabic) and
+keeps the keyboard through a redraw and a Re-sort. Group by Section number
+brings the section groups back and is kept by the browser; Programme brings
+the lanes back. Nothing is sent but reads.
+"""
+
+from __future__ import annotations
+
+import os
+
+os.environ.setdefault("DJANGO_ALLOW_ASYNC_UNSAFE", "1")
+
+import pytest
+from django.contrib.staticfiles.testing import StaticLiveServerTestCase
+
+from core.models import BoardStudentLink, ScenarioStudentCourseRequest, ScenarioStudentMap, Student
+from tests import one_teacher_support as fx
+from tests.test_timetable_workspace_frame_browser import CONTRAST, FRAME
+from tests.timetable_workspace_browser_support import WorkspaceBrowserMixin
+
+pytest.importorskip("playwright.sync_api")
+
+#: Four programmes on one board, four students each: each takes its own
+#: course, and all of them take ENGL214 (a Shared section).
+STUDENTS = {
+    "AI": tuple(range(990001, 990005)),
+    "AI2": tuple(range(990101, 990105)),
+    "DS": tuple(range(990201, 990205)),
+    "DS2": tuple(range(990301, 990305)),
+}
+COURSES = (
+    ("AI", "CS289", "Software engineering", (("SUN", "09:00", "10:15"), ("TUE", "09:00", "10:15"))),
+    ("AI2", "COE226", "Architecture", (("MON", "09:00", "10:15"), ("WED", "09:00", "10:15"))),
+    ("DS", "DS331", "Data mining", (("SUN", "10:30", "11:45"), ("TUE", "10:30", "11:45"))),
+    ("DS2", "CYB215", "Operating systems", (("MON", "10:30", "11:45"), ("WED", "10:30", "11:45"))),
+    (None, "ENGL214", "Technical writing", (("SUN", "13:00", "14:15"), ("TUE", "13:00", "14:15"))),
+)
+LANE_TEXT = [".tw-lane-head .tw-lane-chip", ".tw-lane-note", ".tw-lane-pick", ".tw-group-meta"]
+
+LANES = r"""() => ({
+  heads: [...document.querySelectorAll('#twGrid .tw-lane-head')].map(h => h.dataset.lane),
+  laneOf: Object.fromEntries([...document.querySelectorAll('#twGrid .tw-card')].map(card =>
+    [card.querySelector('.tw-card-code').textContent + ' ' + (card.querySelector('.tw-card-section')?.textContent || ''),
+     card.closest('[role="grid"]').dataset.group])),
+  barHeight: Math.round(document.getElementById('twLaneBar').getBoundingClientRect().height),
+  chips: document.querySelectorAll('#twLaneChips .tw-lane-pick').length,
+  sectionHeads: [...document.querySelectorAll('#twGrid .tw-group-name')].map(n => n.textContent.replace(/\s+/g, ' ').trim()),
+})"""
+#: Where the keyboard is: the board, a Group by choice, a lane chip, Re-sort.
+STOP = r"""() => {
+  const a = document.activeElement;
+  if (document.getElementById('twGrid').contains(a)) return 'grid';
+  if (a.name === 'twGroupBy') return `radio:${a.value}`;
+  if (a.matches('.tw-lane-pick')) return `lane:${a.dataset.laneFocus}`;
+  if (a.id === 'twLaneResort') return 'resort';
+  return `${a.tagName}#${a.id}`;
+}"""
+
+
+class WorkspaceLanesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
+    maxDiff = None
+
+    def setUp(self) -> None:
+        super().setUp()
+        sc, board = fx.scenario("Lanes", programs=tuple(STUDENTS))
+        keys = {}
+        for programme, code, name, meetings in COURSES:
+            keys[code] = fx.requirement(programme or "AI", code, name)
+            # CYB215 wants a second section still to place: a publish blocker,
+            # as the shared fixture has (the loader waits for its count).
+            fx.budget(sc, keys[code], 2 if code == "CYB215" else 1)
+            fx.place(board, fx.section(sc, keys[code], "S1"), meetings, room="R101")
+        own = {programme: code for programme, code, _name, _meetings in COURSES if programme}
+        for programme, ids in STUDENTS.items():
+            for sid in ids:
+                Student.objects.create(
+                    student_id=sid,
+                    registration_no=str(sid),
+                    name=f"Student {sid}",
+                    program=programme,
+                    section="M",
+                    status="active",
+                )
+                wants = [own[programme], "ENGL214"]
+                ScenarioStudentMap.objects.create(
+                    scenario=sc, student_id=sid, primary_term=2, recommended_courses=wants
+                )
+                for code in wants:
+                    ScenarioStudentCourseRequest.objects.create(
+                        scenario=sc,
+                        student_id=sid,
+                        course_key=keys[code],
+                        course_code=code,
+                        primary_term=2,
+                        status=ScenarioStudentCourseRequest.STATUS_REQUESTED,
+                        priority=ScenarioStudentCourseRequest.PRIORITY_NORMAL,
+                        source="test",
+                    )
+                BoardStudentLink.objects.create(board=board, student_id=sid, link_type="primary")
+        self.path = f"/timetable-workspace/?scenario={sc.id}"
+
+    def _lanes_drawn(self, page) -> None:
+        page.wait_for_function("document.querySelectorAll('#twGrid .tw-lane-head').length > 0")
+
+    def test_the_board_opens_in_its_programme_lanes_and_reads(self) -> None:
+        problems: dict[str, list] = {}
+        expected = {
+            "CS289 S1": "lane:AI",
+            "COE226 S1": "lane:AI2",
+            "DS331 S1": "lane:DS",
+            "CYB215 S1": "lane:DS2",
+            "ENGL214 S1": "lane:SHARED",
+        }
+        for language in ("en", "ar"):
+            for theme in ("light", "dark"):
+                for width, height in ((1440, 790), (1366, 650)):
+                    page, sent, errors = self._load(language, theme, width, height, cards=10)
+                    self._lanes_drawn(page)
+                    state = page.evaluate(LANES)
+                    found = []
+                    if state["heads"] != ["AI", "AI2", "DS", "DS2", "SHARED"]:
+                        found.append(f"heads {state['heads']}")
+                    if state["laneOf"] != expected:
+                        found.append(f"cards {state['laneOf']}")
+                    if state["barHeight"] > 60:
+                        found.append(f"lane bar {state['barHeight']}px: more than one row")
+                    if state["chips"] != 6:
+                        found.append(f"{state['chips']} chips")
+                    found += page.evaluate(FRAME, 1440) + page.evaluate(CONTRAST, LANE_TEXT)
+                    if sent or errors:
+                        found += [*sent, *errors]
+                    if found:
+                        problems[f"{language} {theme} {width}x{height}"] = found
+                    page.context.close()
+        self.assertEqual(problems, {})
+
+    def test_the_lane_bar_is_two_tab_stops_and_arrows_walk_the_lanes_mirrored_in_arabic(
+        self,
+    ) -> None:
+        for language in ("en", "ar"):
+            page, sent, errors = self._load(language, "light", 1440, 790, cards=10)
+            self._lanes_drawn(page)
+            # From the list's rail: Group by, the lanes toolbar, the board.
+            page.focus("#twLeft .tw-rail")
+            path = []
+            for _ in range(3):
+                page.keyboard.press("Tab")
+                path.append(page.evaluate(STOP))
+            self.assertEqual(path, ["radio:programme", "lane:", "grid"], language)
+            page.keyboard.press("Shift+Tab")
+            self.assertEqual(page.evaluate(STOP), "lane:", language)
+            forward = "ArrowLeft" if language == "ar" else "ArrowRight"
+            page.keyboard.press(forward)
+            self.assertEqual(page.evaluate(STOP), "lane:AI", f"{language}: the next lane")
+            page.keyboard.press("Enter")
+            page.wait_for_function(
+                "[...document.querySelectorAll('#twGrid .tw-lane-head')].map(h => h.dataset.lane).join() === 'AI'"
+            )
+            self.assertEqual(page.evaluate(STOP), "lane:AI", f"{language}: kept on its chip")
+            page.keyboard.press("End")
+            self.assertEqual(page.evaluate(STOP), "resort", language)
+            reads = len([url for url in self.requested if "lanes=1" in url])
+            page.keyboard.press("Enter")
+            page.wait_for_function(
+                "!document.getElementById('twLaneResort').hasAttribute('aria-disabled')"
+                f" && performance.getEntriesByType('resource').filter(e => e.name.includes('lanes=1')).length > {reads}"
+            )
+            self.assertEqual(page.evaluate(STOP), "resort", f"{language}: kept while it sorts")
+            page.keyboard.press("Home")
+            self.assertEqual(page.evaluate(STOP), "lane:", language)
+            page.keyboard.press("Enter")
+            self._lanes_drawn(page)
+            self.assertEqual(page.evaluate(LANES)["heads"], ["AI", "AI2", "DS", "DS2", "SHARED"])
+            self.assertEqual([*sent, *errors], [], language)
+            page.context.close()
+
+    def test_group_by_section_number_is_kept_and_programme_brings_the_lanes_back(self) -> None:
+        page, sent, errors = self._load("en", "light", 1440, 790, cards=10)
+        self._lanes_drawn(page)
+        page.locator("#twLaneBar label.ux-seg-item", has_text="Section number").click()
+        page.wait_for_function("document.querySelectorAll('#twGrid .tw-lane-head').length === 0")
+        self.assertEqual(page.evaluate("localStorage.getItem('tw.groupBy')"), "section")
+        page.reload()
+        page.wait_for_function("document.querySelectorAll('#twGrid .tw-card').length === 10")
+        self.assertEqual(page.evaluate(LANES)["heads"], [], "kept by the browser")
+        self.assertTrue(page.get_by_label("Section number").is_checked())
+        page.locator("#twLaneBar label.ux-seg-item", has_text="Programme").click()
+        self._lanes_drawn(page)
+        self.assertEqual(page.evaluate(LANES)["heads"], ["AI", "AI2", "DS", "DS2", "SHARED"])
+        self.assertEqual(sent, [])
+        self.assertEqual(errors, [])
