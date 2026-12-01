@@ -12,7 +12,7 @@
 {% block extra_css %}
   {# Timetable MRI is loaded as a versioned additive extension stylesheet. #}
   <link href="{% static 'css/timetable-mri.css' %}?v=1" rel="stylesheet">
-  <link href="{% static 'css/timetable-workspace.css' %}?v=27" rel="stylesheet">
+  <link href="{% static 'css/timetable-workspace.css' %}?v=28" rel="stylesheet">
   <link href="{% static 'css/timetable-meeting-policy.css' %}?v=4" rel="stylesheet">
 {% endblock %}
 
@@ -268,7 +268,7 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
       </div>
       <div class="tw-grid d-none" id="twGrid" tabindex="-1"></div>
     </div>
-    <p id="twGridKeys" class="ux-keys" hidden>{% if LANGUAGE_CODE == 'ar' %}الأسهم: الأوقات والأيام والشعب في الوقت نفسه · Page Up/Down: الجدول التالي · Enter: التحديد · Esc: إلغاء التحديد · M: النقل · R: تغيير القاعة · L: المسار{% else %}Arrows: times, days and the sections at one time · Page Up/Down: next table · Enter: select · Esc: clear the selection · M: move · R: change the room · L: lane{% endif %}</p>
+    <p id="twGridKeys" class="ux-keys" hidden>{% if LANGUAGE_CODE == 'ar' %}الأسهم: الأوقات والأيام والشعب في الوقت نفسه · Page Up/Down: الجدول التالي · Enter: التحديد · Esc: إلغاء التحديد · M: النقل · R: تغيير القاعة · L: المسار · G: المجموعة{% else %}Arrows: times, days and the sections at one time · Page Up/Down: next table · Enter: select · Esc: clear the selection · M: move · R: change the room · L: lane · G: group{% endif %}</p>
     <p id="twBoardStatus" class="visually-hidden" role="status" aria-live="polite"></p>
     {# Why a card is dimmed, named by its aria-describedby; outside #twGrid, so writing them never touches the board. #}
     <span id="twDimNoteFilter" class="visually-hidden"></span>
@@ -460,6 +460,27 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
   </form>
 </dialog>
 
+{# ── Group: pin a section to a group of its programme lane by hand (programme lanes, PR 3; display only). The page draws its title and its choices. ── #}
+<dialog id="twGroupDialog" class="ux-dialog" aria-labelledby="twGroupTitle" aria-describedby="twGroupSub">
+  <form method="dialog" id="twGroupForm" novalidate>
+    <div class="ux-dialog-head">
+      <div>
+        <h2 class="ux-dialog-title" id="twGroupTitle"></h2>
+        <p class="ux-dialog-sub" id="twGroupSub">{% if LANGUAGE_CODE == 'ar' %}للعرض فقط: المجموعة أسبوع دفعة واحدة، ولا يتغير الجدول ولا توزيع الطلاب.{% else %}Display only: a group is one cohort's week; the timetable and the seating stay as they are.{% endif %}</p>
+      </div>
+      <button type="button" class="btn btn-sm btn-neutral btn-icon" data-dialog-close aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="ux-dialog-body" id="twGroupBody" tabindex="-1"></div>
+    <p class="tw-dialog-alert" id="twGroupAlert" role="alert" hidden></p>
+    <div class="ux-dialog-foot">
+      <button type="button" class="btn btn-sm btn-neutral" data-dialog-close>{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button>
+      <button type="submit" class="btn btn-sm btn-primary" id="twGroupCommit" data-tw-mutation data-tw-hold disabled>{% if LANGUAGE_CODE == 'ar' %}نقل إلى هذه المجموعة{% else %}Move to this group{% endif %}</button>
+    </div>
+  </form>
+</dialog>
+
 {# ── Place: a planned section with its whole weekly pattern, the patterns in the order of the server's verdict (§7.3, 5f); the page draws its title, sub-line and body ── #}
 <dialog id="twPlaceDialog" class="ux-dialog ux-dialog-scroll" aria-labelledby="twPlaceTitle" aria-describedby="twPlaceSub">
   <form method="dialog" id="twPlaceForm" novalidate>
@@ -553,6 +574,7 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
 <script src="{% static 'js/timetable-room-choice.js' %}?v=2"></script>
 <script src="{% static 'js/timetable-hotspots.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-course-editor.js' %}?v=3"></script>
-<script src="{% static 'js/page-timetable-workspace.js' %}?v=76"></script>
+<script src="{% static 'js/timetable-lane-groups.js' %}?v=1"></script>
+<script src="{% static 'js/page-timetable-workspace.js' %}?v=77"></script>
 <script src="{% static 'js/timetable-workspace-panes.js' %}?v=2"></script>
 {% endblock %}

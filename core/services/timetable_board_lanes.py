@@ -121,8 +121,10 @@ def build_board_lanes(
     ``sections``, keyed by term section id: ``lane``, ``reason``, ``mark``
     (the honoured mark, "" for none), ``placed`` (the lane put by hand, ""
     for none), ``mix`` (its seated students on this board by programme, most
-    first) and ``total``; a section placed by hand also has ``auto``, the
-    ``lane`` and ``reason`` the rule would give it without the hand.
+    first), ``total`` and ``group`` (the group inside its lane put by hand,
+    1 = G1, None for the lane's own packing); a section placed by hand also
+    has ``auto``, the ``lane`` and ``reason`` the rule would give it without
+    the hand.
 
     ``lens`` is the plan lens of the same seating (``build_scenario_plan_lens``):
     its sections give the marks, its courses the demand by programme.
@@ -158,11 +160,17 @@ def build_board_lanes(
         "term_section__section",
     ):
         placed[board_id][ts_id] = (str(course_key or course_code or ""), str(label or ""))
-    by_hand: dict[int, dict[tuple[str, str], str]] = defaultdict(dict)
-    for board_id, course_key, section_label, lane in BoardSectionArrangement.objects.filter(
-        board__scenario_id=scenario_id
-    ).values_list("board_id", "course_key", "section_label", "lane"):
-        by_hand[board_id][(course_key, section_label)] = lane
+    by_hand: dict[int, dict[tuple[str, str], tuple[str, int | None]]] = defaultdict(dict)
+    for (
+        board_id,
+        course_key,
+        section_label,
+        lane,
+        group_no,
+    ) in BoardSectionArrangement.objects.filter(board__scenario_id=scenario_id).values_list(
+        "board_id", "course_key", "section_label", "lane", "group_no"
+    ):
+        by_hand[board_id][(course_key, section_label)] = (lane or "", group_no)
     linked: dict[int, set[int]] = defaultdict(set)
     for board_id, student_id in BoardStudentLink.objects.filter(
         board__scenario_id=scenario_id
@@ -202,7 +210,7 @@ def build_board_lanes(
             mix = Counter(programs.get(s, UNKNOWN) for s in ids)
             demand = (lens_courses.get(course_key) or {}).get("plans") or {}
             auto = lane_for(mark=mark, mix=mix, programmes=own, demand=demand)
-            hand_lane = hand.get((course_key, section_label), "")
+            hand_lane, hand_group = hand.get((course_key, section_label), ("", None))
             lane, reason = (hand_lane, "placed") if hand_lane else auto
             if mark:
                 marked.add(mark)
@@ -213,6 +221,7 @@ def build_board_lanes(
                 "reason": reason,
                 "mark": mark,
                 "placed": hand_lane,
+                "group": hand_group,
                 "mix": _ordered_mix(mix),
                 "total": sum(mix.values()),
             }

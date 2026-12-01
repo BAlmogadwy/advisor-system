@@ -42,12 +42,12 @@ const LANES = (sections = SECTIONS(), programmes = ['AI', 'AI2']) => ({
 const quality = { ok: true, scenario_id: 1, instructor: { assessed: true }, soft_seats: { assessed: true, unresolved: 0 }, rooms: { assessed: true, shortages: 0, details: [] }, assigned_student_clashes: { assessed: true, count: 0 } };
 
 /* The main workspace. `lanes(url)` answers the lanes of a lens read that asks. */
-async function classic(t, { lanes = () => LANES(), arabic = false, groupBy = null } = {}) {
+async function classic(t, { lanes = () => LANES(), arabic = false, groupBy = null, placements = PLACEMENTS } = {}) {
   const template = read('core/templates/core/timetable_workspace.html');
   const html = template.replace(/<script[\s\S]*?<\/script>/g, '').replace(/{%[\s\S]*?%}/g, '').replace(/{{[\s\S]*?}}/g, '');
   const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/timetable-workspace/' });
   t.after(() => dom.window.close());
-  const w = dom.window, d = w.document, requests = [], errors = [], posts = [], notes = [], hand = {};
+  const w = dom.window, d = w.document, requests = [], errors = [], posts = [], notes = [], hand = {}, pins = {};
   w.addEventListener('error', e => errors.push(e.error));
   if (groupBy) w.localStorage.setItem('tw.groupBy', groupBy);
   w.eval(read('static/js/shared-utils.js'));
@@ -65,8 +65,17 @@ async function classic(t, { lanes = () => LANES(), arabic = false, groupBy = nul
     if (url === '/ops/tw/section-lane/') {
       const body = JSON.parse(options.body);
       const before = hand[body.term_section_id] || '';
+      const groupBefore = pins[body.term_section_id] ?? null;
       hand[body.term_section_id] = body.lane;
-      answer = { ok: true, board_id: body.board_id, term_section_id: body.term_section_id, lane: body.lane, before, changed: before !== body.lane };
+      if (before !== body.lane) pins[body.term_section_id] = null;
+      answer = { ok: true, board_id: body.board_id, term_section_id: body.term_section_id, lane: body.lane, before, changed: before !== body.lane, group_before: groupBefore };
+    } else if (url === '/ops/tw/section-group/') {
+      const body = JSON.parse(options.body);
+      answer = { ok: true, board_id: body.board_id, changes: body.assignments.map(({ term_section_id: id, group }) => {
+        const before = pins[id] ?? null;
+        pins[id] = group;
+        return { term_section_id: id, before, after: group, changed: before !== group };
+      }) };
     } else if (url.startsWith('/ops/tw/scenarios/?')) answer = { scenarios: [scenario] };
     else if (url === '/ops/tw/scenarios/1/') answer = { scenario, active_job: null };
     else if (url.includes('/quality/')) {
@@ -74,7 +83,7 @@ async function classic(t, { lanes = () => LANES(), arabic = false, groupBy = nul
       if (url.endsWith('lens=1')) answer.plan_lens = { plans: ['AI', 'AI2', 'DS', 'DS2'], courses: {}, sections: {} };
       if (url.includes('lanes=1')) answer.board_lanes = lanes(url);
     } else if (url.startsWith('/ops/tw/boards/?')) answer = { boards: [board] };
-    else if (/\/boards\/\d+\/$/.test(url)) answer = { placements: PLACEMENTS.map(p => ({ ...p })), slot_config: scenario.slot_config };
+    else if (/\/boards\/\d+\/$/.test(url)) answer = { placements: placements.map(p => ({ ...p })), slot_config: scenario.slot_config };
     else if (url.includes('/conflicts/')) answer = { summary: { critical: 0 }, overlaps: [] };
     else if (url.includes('/capacity/')) answer = { courses: [], totals: {} };
     else if (url.includes('/budget/')) answer = { budget: [] };
@@ -84,7 +93,7 @@ async function classic(t, { lanes = () => LANES(), arabic = false, groupBy = nul
     return { ok: true, status: 200, json: async () => answer };
   };
   d.getElementById('twYear').value = '1448'; d.getElementById('twTerm').value = '1';
-  for (const file of ['timetable-meeting-policy.js', 'timetable-slot-config.js', 'timetable-section-teacher.js', 'timetable-programme-mark.js', 'timetable-room-choice.js', 'timetable-hotspots.js', 'ux-controls.js', 'page-timetable-workspace.js']) {
+  for (const file of ['timetable-meeting-policy.js', 'timetable-slot-config.js', 'timetable-section-teacher.js', 'timetable-programme-mark.js', 'timetable-room-choice.js', 'timetable-hotspots.js', 'ux-controls.js', 'timetable-lane-groups.js', 'page-timetable-workspace.js']) {
     w.eval(read(`static/js/${file}`));
   }
   await wait(() => d.getElementById('twScenario').options.length === 2);
@@ -444,6 +453,184 @@ test('a later answer moves a section whose hand lane changed elsewhere, as a cha
   await h.w.refreshWorkspaceQuality(true, { lens: true });
   await settle();
   assert.equal(laneOfCard(h, 12), 'lane:SHARED');
+});
+
+
+/* ── Groups inside lanes (PR 3; display only) ── */
+const LaneGroups = require(path.join(root, 'static/js/timetable-lane-groups.js'));
+const GROUPED = [
+  at(10, 'CS289', 'S1', 'SUN', '09:00'),
+  at(20, 'AI236', 'S1', 'MON', '09:00'),
+  at(21, 'AI236', 'S2', 'WED', '10:30'),
+  at(22, 'COE226', 'S1', 'MON', '09:00'),
+  at(23, 'COE226', 'S2', 'TUE', '09:00'),
+];
+const GROUPED_LANES = () => ({ 2: { programmes: ['AI', 'AI2'], students: { AI: 10, AI2: 40 }, board_scoped: true, sections: {
+  110: row('AI', 'share', { AI: 15 }),
+  120: row('AI2', 'share', { AI2: 20 }), 121: row('AI2', 'share', { AI2: 20 }),
+  122: row('AI2', 'share', { AI2: 20 }), 123: row('AI2', 'share', { AI2: 20 }),
+} } });
+const grouped = t => classic(t, { placements: GROUPED, lanes: () => GROUPED_LANES() });
+const tagOf = (h, id) => card(h, id)?.querySelector('.tw-card-groups')?.textContent || '';
+const groupPicks = h => [...h.d.querySelectorAll('#twLaneChips .tw-group-pick')].map(pick => pick.textContent.trim());
+const groupPosts = h => h.posts.filter(post => post.url === '/ops/tw/section-group/').map(post => post.body);
+const shownCards = h => [...h.d.querySelectorAll('#twGrid .tw-card')].map(c => Number(c.dataset.placementId)).sort((a, b) => a - b);
+async function chooseGroup(h, value) {
+  const input = h.d.querySelector(`#twGroupBody input[name="twGroupChoice"][value="${value}"]`);
+  input.checked = true;
+  input.dispatchEvent(new h.w.Event('change', { bubbles: true }));
+  assert.equal(h.d.getElementById('twGroupCommit').disabled, false);
+  h.d.getElementById('twGroupForm').dispatchEvent(new h.w.Event('submit', { bubbles: true, cancelable: true }));
+  await settle();
+}
+
+test('groups: a pin is honoured in its group only; a pin past the last group adds groups', () => {
+  const course = (name, ids, pins = {}) => ({ course: name, sections: ids.map(id => ({ id, meetings: [{ day: 'SUN', start: '09:00', end: '10:15' }], pin: pins[id] })) });
+  assert.deepEqual(LaneGroups.pack([course('A', [1, 2], { 1: 2 }), course('B', [3])]), [[2, 3], [1, 3]]);
+  assert.deepEqual(LaneGroups.pack([course('A', [1, 2], { 2: 3 })]), [[1], [1], [2]], 'G3 made; G2 repeats the course\u2019s loose section');
+  assert.deepEqual(LaneGroups.clashes([course('A', [1]), course('B', [2])], [[1, 2]]), [[{ a: 1, b: 2, day: 'SUN', start: '09:00' }]]);
+  assert.deepEqual(LaneGroups.pack([course('A', [1], { 1: 2 }), course('B', [2, 3])]), [[2, 1], [3, 1]], 'a course with no other section repeats its pinned one: every group a whole week');
+  assert.deepEqual(LaneGroups.pack([course('A', [1, 2], { 1: 7 })]), [[1], [2]], 'a pin left from another lane, past what pins can reach, is no pin');
+});
+
+test('a lane shown alone offers its groups; one group shows its own sections; each card names its groups', async t => {
+  const h = await grouped(t);
+  assert.deepEqual(groupPicks(h), [], 'all lanes shown: no groups on the bar');
+  assert.deepEqual([20, 21, 22, 23].map(id => tagOf(h, id)), ['G1', 'G2', 'G2', 'G1'], 'the Excel\u2019s packing: least overlap');
+  assert.equal(tagOf(h, 10), '', 'a lane of one group names none');
+  h.d.querySelector('#twLaneChips [data-lane-focus="AI2"]').click();
+  await settle();
+  assert.deepEqual(groupPicks(h), ['All groups', 'G1', 'G2']);
+  h.d.querySelector('#twLaneChips [data-group-pick="1"]').click();
+  await settle();
+  assert.deepEqual(shownCards(h), [20, 23]);
+  assert.equal(h.d.querySelector('#twLaneChips [data-group-pick="1"]').getAttribute('aria-pressed'), 'true');
+  h.d.querySelector('#twLaneChips [data-group-pick="0"]').click();
+  await settle();
+  assert.deepEqual(shownCards(h), [20, 21, 22, 23]);
+  h.d.querySelector('#twLaneChips [data-lane-focus=""]').click();
+  await settle();
+  assert.deepEqual(groupPicks(h), []);
+});
+
+test('G on a card pins its section to a group, the clash it makes is marked, nothing is read again; Undo and Redo know it', async t => {
+  const h = await grouped(t);
+  h.d.querySelector('#twLaneChips [data-lane-focus="AI2"]').click();
+  await settle();
+  const reads = qualityReads(h).length;
+  const version = h.w.TW.dataVersion;
+  card(h, 22).focus();
+  card(h, 22).dispatchEvent(new h.w.KeyboardEvent('keydown', { key: 'g', code: 'KeyG', bubbles: true, cancelable: true }));
+  assert.ok(h.d.getElementById('twGroupDialog').hasAttribute('open'));
+  assert.deepEqual([...h.d.querySelectorAll('#twGroupBody input')].map(i => [i.value, i.checked]), [['1', false], ['2', false], ['3', false], ['', true]]);
+  assert.match(h.d.querySelector('#twGroupBody input[value=""]').closest('label').textContent, /The packing decides: G2/);
+  assert.match(h.d.querySelector('#twGroupBody input[value="3"]').closest('label').textContent, /New group \(G3\)/);
+  await chooseGroup(h, '1');
+  assert.deepEqual(groupPosts(h), [{ board_id: 2, assignments: [{ term_section_id: 122, group: 1 }] }]);
+  assert.equal(tagOf(h, 22), 'G1');
+  assert.equal(card(h, 22).querySelector('.tw-card-groups').dataset.pinned, 'true');
+  const g1 = h.d.querySelector('#twLaneChips [data-group-pick="1"]');
+  assert.equal(g1.getAttribute('aria-label'), 'G1 · 1 clash', 'AI236 S1 and COE226 S1 meet on Monday at 09:00');
+  assert.ok(g1.querySelector('.tw-group-clash'));
+  assert.ok(h.d.querySelector('#twLaneChips .tw-group-reset'), 'a pin: Reset is offered');
+  assert.equal(qualityReads(h).length, reads);
+  assert.equal(h.w.TW.dataVersion, version);
+  h.d.getElementById('twUndo').click();
+  await settle();
+  assert.deepEqual(groupPosts(h).at(-1), { board_id: 2, assignments: [{ term_section_id: 122, group: null }] });
+  assert.equal(tagOf(h, 22), 'G2');
+  assert.equal(h.d.querySelector('#twLaneChips [data-group-pick="1"]').getAttribute('aria-label'), 'G1');
+  h.d.getElementById('twRedo').click();
+  await settle();
+  assert.equal(tagOf(h, 22), 'G1');
+});
+
+test('Selection names a section\u2019s groups and opens the same dialog; a drop on a group chip pins; Reset gives the lane its packing back', async t => {
+  const h = await grouped(t);
+  h.d.querySelector('#twLaneChips [data-lane-focus="AI2"]').click();
+  await settle();
+  card(h, 21).click();
+  await settle();
+  assert.equal(h.d.querySelector('#twRightBody .tw-sel-groups').textContent, 'G2');
+  h.d.querySelector('#twRightBody [data-tw-action="group"]').click();
+  assert.match(h.d.getElementById('twGroupTitle').textContent, /AI236 S2/);
+  await chooseGroup(h, '1');
+  const drag = (type, target) => {
+    const event = new h.w.Event(type, { bubbles: true, cancelable: true });
+    event.dataTransfer = { setData() {}, dropEffect: '', effectAllowed: '' };
+    target.dispatchEvent(event);
+    return event;
+  };
+  drag('dragstart', card(h, 23));
+  const g2 = h.d.querySelector('#twLaneChips [data-group-pick="2"]');
+  assert.equal(drag('dragover', g2).defaultPrevented, true);
+  drag('drop', g2);
+  await settle();
+  assert.deepEqual(groupPosts(h).at(-1), { board_id: 2, assignments: [{ term_section_id: 123, group: 2 }] });
+  h.d.querySelector('#twLaneChips .tw-group-reset').click();
+  await settle();
+  assert.deepEqual(groupPosts(h).at(-1), { board_id: 2, assignments: [{ term_section_id: 121, group: null }, { term_section_id: 123, group: null }] });
+  assert.equal(h.d.querySelector('#twLaneChips .tw-group-reset'), null);
+  assert.deepEqual([20, 21, 22, 23].map(id => tagOf(h, id)), ['G1', 'G2', 'G2', 'G1']);
+  assert.ok(h.notes.some(([, text]) => text === 'AI2: groups back to the packing'));
+  // Undo of the Reset: one call gives each section its own group back.
+  h.d.getElementById('twUndo').click();
+  await settle();
+  assert.deepEqual(groupPosts(h).at(-1), { board_id: 2, assignments: [{ term_section_id: 121, group: 1 }, { term_section_id: 123, group: 2 }] });
+  assert.deepEqual([21, 23].map(id => tagOf(h, id)), ['G1', 'G2']);
+});
+
+
+test('a lane put by hand clears the section\u2019s group pin; Undo gives back both', async t => {
+  const h = await grouped(t);
+  h.d.querySelector('#twLaneChips [data-lane-focus="AI2"]').click();
+  await settle();
+  card(h, 22).focus();
+  card(h, 22).dispatchEvent(new h.w.KeyboardEvent('keydown', { key: 'g', code: 'KeyG', bubbles: true, cancelable: true }));
+  await chooseGroup(h, '1');
+  assert.equal(tagOf(h, 22), 'G1');
+  h.d.querySelector('#twLaneChips [data-lane-focus=""]').click();
+  await settle();
+  card(h, 22).focus();
+  pressL(h, 22);
+  await choose(h, 'SHARED');
+  assert.equal(laneOfCard(h, 22), 'lane:SHARED');
+  assert.equal(h.w.TW.lanes.boards[2].sections[122].group, null, 'group numbers belong to one lane');
+  h.d.getElementById('twUndo').click();
+  await settle();
+  assert.deepEqual(lanePosts(h).at(-1), { board_id: 2, term_section_id: 122, lane: '' });
+  assert.deepEqual(groupPosts(h).at(-1), { board_id: 2, assignments: [{ term_section_id: 122, group: 1 }] });
+  assert.equal(laneOfCard(h, 22), 'lane:AI2');
+  assert.equal(tagOf(h, 22), 'G1');
+});
+
+test('another board opens with every group of its lanes shown', async t => {
+  // Board 3 has the same AI2 lane, with groups: only the switch itself shows them all.
+  const h = await classic(t, { placements: GROUPED, lanes: () => ({ ...GROUPED_LANES(), 3: GROUPED_LANES()[2] }) });
+  h.d.querySelector('#twLaneChips [data-lane-focus="AI2"]').click();
+  await settle();
+  h.d.querySelector('#twLaneChips [data-group-pick="1"]').click();
+  await settle();
+  assert.equal(h.w.TW.laneGroup, 1);
+  await h.w.selectBoard(3);
+  await settle();
+  assert.equal(h.w.TW.loadedBoardId, 3);
+  assert.deepEqual(groupPicks(h), ['All groups', 'G1', 'G2'], 'the same lane, shown alone, with its groups');
+  assert.equal(h.w.TW.laneGroup, null);
+  assert.equal(h.d.querySelector('#twLaneChips [data-group-pick="0"]').getAttribute('aria-pressed'), 'true');
+});
+
+test('a later answer takes a group pin made elsewhere at once', async t => {
+  let answer = GROUPED_LANES();
+  const h = await classic(t, { placements: GROUPED, lanes: () => answer });
+  assert.equal(tagOf(h, 21), 'G2');
+  answer = GROUPED_LANES();
+  answer[2].sections[121] = { ...answer[2].sections[121], group: 1 };
+  h.w.TW.dataVersion++;
+  await h.w.refreshWorkspaceQuality(true, { lens: true });
+  await settle();
+  assert.equal(tagOf(h, 21), 'G1');
+  assert.equal(card(h, 21).querySelector('.tw-card-groups').dataset.pinned, 'true');
 });
 
 /* The split page: its panes' tabs. */

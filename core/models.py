@@ -1245,8 +1245,12 @@ class BoardSectionArrangement(models.Model):
     course_key = models.TextField()
     #: The section's number (``TermSection.section``), as placed.
     section_label = models.TextField()
-    #: A programme code, or ``SHARED``.
-    lane = models.TextField()
+    #: A programme code, ``SHARED``, or "" (the rule decides the lane; the row
+    #: then only pins the group).
+    lane = models.TextField(blank=True, default="")
+    #: The group inside its lane (G1 = 1) the user put it in; null: the
+    #: lane's own packing decides (PR 3).
+    group_no = models.IntegerField(null=True, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:

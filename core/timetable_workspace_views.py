@@ -4020,6 +4020,7 @@ def tw_section_lane_view(request: HttpRequest) -> JsonResponse:
                 "section": label,
                 "from": change.before,
                 "to": change.after,
+                "group_before": change.group_before,
             },
         )
     return _ok(
@@ -4031,8 +4032,91 @@ def tw_section_lane_view(request: HttpRequest) -> JsonResponse:
             "lane": change.after,
             "before": change.before,
             "changed": change.changed,
+            "group_before": change.group_before,
         }
     )
+
+
+@login_required(login_url="login")
+@require_POST
+@guard_manual_scenario_write
+def tw_section_group_view(request: HttpRequest) -> JsonResponse:
+    """Pin sections to groups inside their programme lane on one board, or
+    give them back to the lane's own packing, in one write.
+
+    POST body ``{"board_id": 5, "assignments": [{"term_section_id": 12,
+    "group": 2 | null}, ...]}`` (1 = G1; up to 200 sections, each once). Display
+    only (programme lanes, PR 3): nothing else changes and nothing needs
+    reading again. All the assignments are saved or none; a group a section
+    already has is a no-op for it; one audit row per call that changed
+    anything. Returns ``{board_id, changes: [{term_section_id, before, after,
+    changed}]}``.
+    """
+    from core.services.timetable_board_arrangement import set_section_groups
+
+    deny = _require_general_advisor(request)
+    if deny:
+        return deny
+    payload, err = _safe_json(request)
+    if err:
+        return err
+    board_id = _id_field(payload, "board_id")
+    raw = payload.get("assignments")
+    pairs = (
+        [
+            (_id_field(item, "term_section_id"), item.get("group"))
+            if isinstance(item, dict)
+            else (None, None)
+            for item in raw
+        ]
+        if isinstance(raw, list) and 0 < len(raw) <= 200
+        else []
+    )
+    ids = [section_id for section_id, _group in pairs]
+    if board_id is None or not pairs or None in ids or len(set(ids)) != len(ids):
+        return _err(
+            "board_id and one to 200 assignments, each a distinct term_section_id, are required.",
+            code="INVALID_INPUT",
+            status=400,
+        )
+    board = DeliveryBoard.objects.select_related("scenario").filter(pk=board_id).first()
+    if board is None:
+        return _err("Board not found", code="NOT_FOUND", status=404)
+    if board.scenario.status == "published":
+        return _err("Cannot modify published scenario", code="SCENARIO_PUBLISHED", status=400)
+    sections = {
+        placement.term_section_id: placement.term_section
+        for placement in SectionPlacement.objects.select_related("term_section").filter(
+            board=board, term_section_id__in=ids
+        )
+    }
+    if len(sections) != len(ids):
+        return _err("A section is not on this board.", code="SECTION_NOT_ON_BOARD", status=404)
+    try:
+        changes = set_section_groups(board, [(sections[i], group) for i, group in pairs])
+    except ValueError:
+        return _err(
+            "Choose a group from 1 to 30, or the lane's own packing.",
+            code="INVALID_GROUP",
+            status=400,
+        )
+    rows = [
+        {
+            "term_section_id": c.term_section_id,
+            "before": c.before,
+            "after": c.after,
+            "changed": c.changed,
+        }
+        for c in changes
+    ]
+    if any(c.changed for c in changes):
+        log_audit_event(
+            request,
+            action="tw.board.section_group",
+            status="success",
+            details={"scenario_id": board.scenario_id, "board_id": board.id, "changes": rows},
+        )
+    return _ok({"board_id": board.id, "changes": rows})
 
 
 @login_required(login_url="login")

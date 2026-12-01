@@ -220,6 +220,7 @@ def test_a_seating_that_was_not_assessed_reads_as_nobody_seated(boards):
         "reason": "unseated",
         "mark": "",
         "placed": "",
+        "group": None,
         "mix": {},
         "total": 0,
     }

@@ -251,6 +251,37 @@ class WorkspaceLanesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase
             self.assertEqual(errors, [], language)
             page.context.close()
 
+    def test_g_puts_a_section_in_a_new_group_and_its_lane_offers_its_groups(self) -> None:
+        for language in ("en", "ar"):
+            with live_server_paused(self.server_thread):
+                BoardSectionArrangement.objects.all().delete()
+            page, sent, errors = self._load(language, "light", 1440, 790, cards=10)
+            self._lanes_drawn(page)
+            page.locator("#twGrid .tw-card", has_text="CS289").first.focus()
+            page.keyboard.press("g")
+            page.wait_for_selector("#twGroupDialog[open]")
+            page.locator("#twGroupBody label", has=page.locator('input[value="2"]')).click()
+            page.click("#twGroupCommit")
+            page.wait_for_function("!document.getElementById('twGroupDialog').open")
+            page.locator('#twLaneChips [data-lane-focus="AI"]').click()
+            page.wait_for_selector('#twLaneChips [data-group-pick="2"]')
+            self.assertEqual(page.locator("#twLaneChips .tw-group-pick").count(), 3, language)
+            page.locator('#twLaneChips [data-group-pick="2"]').click()
+            page.wait_for_function(
+                "document.querySelector('#twLaneChips [data-group-pick=\"2\"]').getAttribute('aria-pressed') === 'true'"
+            )
+            codes = page.evaluate(
+                "[...new Set([...document.querySelectorAll('#twGrid .tw-card .tw-card-code')].map(c => c.textContent))]"
+            )
+            self.assertEqual(codes, ["CS289"], language)
+            self.assertEqual(
+                [line.split(" ", 1)[0] + " " + line.rsplit("/ops/", 1)[-1] for line in sent],
+                ["POST tw/section-group/"],
+                language,
+            )
+            self.assertEqual(errors, [], language)
+            page.context.close()
+
     def test_group_by_section_number_is_kept_and_programme_brings_the_lanes_back(self) -> None:
         page, sent, errors = self._load("en", "light", 1440, 790, cards=10)
         self._lanes_drawn(page)
