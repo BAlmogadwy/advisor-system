@@ -20,8 +20,15 @@ os.environ.setdefault("DJANGO_ALLOW_ASYNC_UNSAFE", "1")
 import pytest
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 
-from core.models import BoardStudentLink, ScenarioStudentCourseRequest, ScenarioStudentMap, Student
+from core.models import (
+    BoardSectionArrangement,
+    BoardStudentLink,
+    ScenarioStudentCourseRequest,
+    ScenarioStudentMap,
+    Student,
+)
 from tests import one_teacher_support as fx
+from tests.live_server_idle import live_server_paused
 from tests.test_timetable_workspace_frame_browser import CONTRAST, FRAME
 from tests.timetable_workspace_browser_support import WorkspaceBrowserMixin
 
@@ -61,6 +68,23 @@ STOP = r"""() => {
   if (a.matches('.tw-lane-pick')) return `lane:${a.dataset.laneFocus}`;
   if (a.id === 'twLaneResort') return 'resort';
   return `${a.tagName}#${a.id}`;
+}"""
+
+
+#: Drag a course's first card onto a lane heading with the browser's own drag
+#: events; returns what the heading said while the card was over it.
+DROP = r"""([code, lane]) => {
+  const card = [...document.querySelectorAll('#twGrid .tw-card')].find(c => c.querySelector('.tw-card-code').textContent === code);
+  const head = document.querySelector(`#twGrid .tw-lane-head[data-lane="${lane}"]`);
+  const data = new DataTransfer();
+  const fire = (type, target) => target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }));
+  fire('dragstart', card);
+  fire('dragenter', head);
+  fire('dragover', head);
+  const hint = head.dataset.dropHint;
+  fire('drop', head);
+  fire('dragend', card);
+  return hint;
 }"""
 
 
@@ -179,6 +203,52 @@ class WorkspaceLanesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase
             self._lanes_drawn(page)
             self.assertEqual(page.evaluate(LANES)["heads"], ["AI", "AI2", "DS", "DS2", "SHARED"])
             self.assertEqual([*sent, *errors], [], language)
+            page.context.close()
+
+    def test_a_section_goes_into_a_lane_by_hand_by_l_and_by_a_drop_and_nothing_is_read_again(
+        self,
+    ) -> None:
+        for language in ("en", "ar"):
+            # Each language starts from the rule's lanes.
+            with live_server_paused(self.server_thread):
+                BoardSectionArrangement.objects.all().delete()
+            page, sent, errors = self._load(language, "light", 1440, 790, cards=10)
+            self._lanes_drawn(page)
+            reads = len([url for url in self.requested if "/quality/" in url])
+            # The keyboard: ENGL214 S1 (Shared) into DS2.
+            page.locator("#twGrid .tw-card", has_text="ENGL214").first.focus()
+            page.keyboard.press("l")
+            page.wait_for_selector("#twLaneDialog[open]")
+            page.locator("#twLaneBody label", has=page.locator('input[value="DS2"]')).click()
+            page.click("#twLaneCommit")
+            page.wait_for_function("!document.getElementById('twLaneDialog').open")
+            self.assertEqual(page.evaluate(LANES)["laneOf"]["ENGL214 S1"], "lane:DS2", language)
+            self.assertEqual(
+                page.evaluate(
+                    "document.activeElement.closest('.tw-card')?.textContent.includes('ENGL214')"
+                ),
+                True,
+                f"{language}: the keyboard is back on the card",
+            )
+            # A drop: CS289 S1's card onto the AI2 heading.
+            # A drop: CS289 S1's card onto the AI2 heading (Chromium's own
+            # DragEvent and DataTransfer; the heading names where it goes).
+            hint = page.evaluate(DROP, ["CS289", "AI2"])
+            self.assertEqual(hint, "Move to AI2" if language == "en" else "انقل إلى AI2", language)
+            page.wait_for_function(
+                "[...document.querySelectorAll('#twGrid .tw-card')]"
+                ".some(c => c.closest('[role=grid]').dataset.group === 'lane:AI2' && c.textContent.includes('CS289') && c.querySelector('.tw-card-hand'))"
+            )
+            self.assertEqual(page.evaluate(LANES)["laneOf"]["CS289 S1"], "lane:AI2", language)
+            self.assertEqual(
+                len([u for u in self.requested if "/quality/" in u]), reads, "display only"
+            )
+            self.assertEqual(
+                [line.split(" ", 1)[0] + " " + line.rsplit("/ops/", 1)[-1] for line in sent],
+                ["POST tw/section-lane/", "POST tw/section-lane/"],
+                language,
+            )
+            self.assertEqual(errors, [], language)
             page.context.close()
 
     def test_group_by_section_number_is_kept_and_programme_brings_the_lanes_back(self) -> None:

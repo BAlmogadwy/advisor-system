@@ -219,6 +219,7 @@ def test_a_seating_that_was_not_assessed_reads_as_nobody_seated(boards):
         "lane": SHARED,
         "reason": "unseated",
         "mark": "",
+        "placed": "",
         "mix": {},
         "total": 0,
     }
@@ -329,12 +330,14 @@ def test_lanes_that_cannot_be_built_never_cost_the_lens(settings, http, caplog):
 
 def test_nothing_but_the_lens_reads_imports_the_lanes():
     """Owner 2026-12-01: "never change the optimiser or the planner, it's only
-    display". Only the module itself and the quality module that serves both
-    lens reads may name it; the optimiser, seating, scheduler, planner and
+    display". Only the module itself, the quality module that serves both
+    lens reads, and the lanes-by-hand writer (PR 2, imported only by its
+    endpoint) may name it; the optimiser, seating, scheduler, planner and
     exports never do."""
     allowed = {
         "core/services/timetable_board_lanes.py",
         "core/services/timetable_scenario_quality.py",
+        "core/services/timetable_board_arrangement.py",
     }
     found = set()
     for folder in ("core", "scheduler"):

@@ -776,6 +776,20 @@ html[data-theme="dark"] .tw-card-mix { color: var(--t1); }
 .tw-mix { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
 .tw-mix .tw-mix-dot { width: 7px; height: 7px; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.6); }
 .tw-sel-lane .tw-lane-chip { margin-inline-end: 6px; }
+.tw-sel-lane-act { display: block; margin-top: 6px; }
+/* A section put in its lane by hand (PR 2): a pin among the card's marks. */
+.ux-icon[data-icon="placed"] {
+  --ux-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 17v5'/%3E%3Cpath d='M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z'/%3E%3C/svg%3E");
+}
+/* A lane heading under a dragged card: where the card goes, said on it. */
+.tw-lane-head.is-lane-drop {
+  outline: 2px dashed var(--teal); outline-offset: 2px; border-radius: var(--radius-sm, 6px);
+  background: color-mix(in srgb, var(--teal) 8%, transparent);
+}
+.tw-lane-head.is-lane-drop::after {
+  content: attr(data-drop-hint); margin-inline-start: 8px;
+  color: var(--text-brand); font-size: var(--text-xs); font-weight: 700;
+}
 /* Narrower screens: the bar keeps one row; "Group by" stays the radio
    group's name for assistive technology, out of sight. */
 @media (max-width: 1499.98px) {

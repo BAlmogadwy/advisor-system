@@ -9,6 +9,9 @@ or exports imports it (``tests/test_timetable_board_lanes.py`` pins that).
 
 The rule, first that applies, for one section on one board:
 
+0. ``placed``: the user put it in a lane by hand (``BoardSectionArrangement``,
+   PR 2; display only) → that lane. Its row also says where the rule below
+   would put it (``auto``), so going back to automatic needs no new read.
 1. ``mark``: its "Mainly for programme" mark → that programme's lane. A mark
    counts only while marks are honoured, which is exactly when the plan lens
    carries them (``TIMETABLE_SECTION_PROGRAMME_PREFERENCE``).
@@ -38,7 +41,13 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from core.models import BoardStudentLink, DeliveryBoard, SectionPlacement, TimetableScenario
+from core.models import (
+    BoardSectionArrangement,
+    BoardStudentLink,
+    DeliveryBoard,
+    SectionPlacement,
+    TimetableScenario,
+)
 from core.services.section_programme_preference import normalise_programme
 from core.services.timetable_plan_lens import SeatingEvidence, _student_program_map
 from core.services.timetable_programme_view import MAIN_SECTION_SHARE
@@ -46,7 +55,7 @@ from core.services.timetable_programme_view import MAIN_SECTION_SHARE
 #: The lane of the sections no single programme holds.
 SHARED = "SHARED"
 #: Why a section sits in its lane (see the module docstring).
-REASONS = ("mark", "share", "outside", "mixed", "demand", "unseated")
+REASONS = ("placed", "mark", "share", "outside", "mixed", "demand", "unseated")
 #: A student with no student row (``_student_program_map``); never a lane.
 UNKNOWN = "UNKNOWN"
 
@@ -64,6 +73,7 @@ def programme_order_key(code: str) -> tuple[str, int, str]:
 
 def lane_for(
     *,
+    placed: str = "",
     mark: str,
     mix: Mapping[str, int],
     programmes: Iterable[str],
@@ -71,11 +81,14 @@ def lane_for(
 ) -> tuple[str, str]:
     """``(lane, reason)`` of one section on one board.
 
+    ``placed``: the lane the user put it in by hand ("" for none);
     ``mark``: its honoured mark ("" for none); ``mix``: its seated students on
     this board by programme; ``programmes``: the board's programmes;
     ``demand``: students asking for the course, by programme (scenario-wide).
     """
     board_programmes = set(programmes)
+    if placed:
+        return placed, "placed"
     if mark:
         return mark, "mark"
     total = sum(mix.values())
@@ -106,8 +119,10 @@ def build_board_lanes(
     last), ``students`` (its linked students by programme, for its lanes),
     ``board_scoped`` (whether mixes count only its linked students) and
     ``sections``, keyed by term section id: ``lane``, ``reason``, ``mark``
-    (the honoured mark, "" for none), ``mix`` (its seated students on this
-    board by programme, most first) and ``total``.
+    (the honoured mark, "" for none), ``placed`` (the lane put by hand, ""
+    for none), ``mix`` (its seated students on this board by programme, most
+    first) and ``total``; a section placed by hand also has ``auto``, the
+    ``lane`` and ``reason`` the rule would give it without the hand.
 
     ``lens`` is the plan lens of the same seating (``build_scenario_plan_lens``):
     its sections give the marks, its courses the demand by programme.
@@ -143,6 +158,11 @@ def build_board_lanes(
         "term_section__section",
     ):
         placed[board_id][ts_id] = (str(course_key or course_code or ""), str(label or ""))
+    by_hand: dict[int, dict[tuple[str, str], str]] = defaultdict(dict)
+    for board_id, course_key, section_label, lane in BoardSectionArrangement.objects.filter(
+        board__scenario_id=scenario_id
+    ).values_list("board_id", "course_key", "section_label", "lane"):
+        by_hand[board_id][(course_key, section_label)] = lane
     linked: dict[int, set[int]] = defaultdict(set)
     for board_id, student_id in BoardStudentLink.objects.filter(
         board__scenario_id=scenario_id
@@ -172,6 +192,7 @@ def build_board_lanes(
             )
         sections: dict[str, Any] = {}
         marked: set[str] = set()
+        hand = by_hand.get(board_id, {})
         for ts_id, (course_key, section_label) in sorted(placed.get(board_id, {}).items()):
             row = lens_sections.get(str(ts_id)) or {}
             mark = normalise_programme(row.get("preferred_programme", ""))
@@ -180,16 +201,23 @@ def build_board_lanes(
                 ids = [s for s in ids if s in board_links]
             mix = Counter(programs.get(s, UNKNOWN) for s in ids)
             demand = (lens_courses.get(course_key) or {}).get("plans") or {}
-            lane, reason = lane_for(mark=mark, mix=mix, programmes=own, demand=demand)
+            auto = lane_for(mark=mark, mix=mix, programmes=own, demand=demand)
+            hand_lane = hand.get((course_key, section_label), "")
+            lane, reason = (hand_lane, "placed") if hand_lane else auto
             if mark:
                 marked.add(mark)
+            if hand_lane and hand_lane != SHARED:
+                marked.add(hand_lane)
             sections[str(ts_id)] = {
                 "lane": lane,
                 "reason": reason,
                 "mark": mark,
+                "placed": hand_lane,
                 "mix": _ordered_mix(mix),
                 "total": sum(mix.values()),
             }
+            if hand_lane:
+                sections[str(ts_id)]["auto"] = {"lane": auto[0], "reason": auto[1]}
         programmes = sorted(set(own) | marked, key=programme_order_key)
         counts = Counter(programs.get(s, UNKNOWN) for s in board_links)
         out[str(board_id)] = {

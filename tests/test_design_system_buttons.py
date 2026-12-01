@@ -122,6 +122,8 @@ NEUTRAL_TEMPLATE_SITES = {
     ("static/js/page-timetable-workspace.js", "tw-readiness-go"),
     # Selection's Refresh of the programme mix.
     ("static/js/page-timetable-workspace.js", "lens-refresh"),
+    # Selection's "Move to lane…" (programme lanes by hand, PR 2).
+    ("static/js/page-timetable-workspace.js", "sel-lane"),
     # Change room: Selection's Change…/Choose…, and the dialog's Check again and
     # Try again (its × and Cancel are the template's data-dialog-close).
     ("static/js/page-timetable-workspace.js", "room"),

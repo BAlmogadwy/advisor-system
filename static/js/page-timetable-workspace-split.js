@@ -865,7 +865,7 @@ function takeSplitLanes(answer, resort = false) {
     held.programmes.sort(splitCompareProgrammes);
     Object.entries(board.sections || {}).forEach(([tsId, row]) => {
       const old = held.sections[tsId];
-      if (!old || (old.mark || '') !== (row.mark || '')) {
+      if (!old || (old.mark || '') !== (row.mark || '') || (old.placed || '') !== (row.placed || '')) {
         held.sections[tsId] = { ...row };
         changed = true;
       } else if (JSON.stringify(old.mix) !== JSON.stringify(row.mix)) {
