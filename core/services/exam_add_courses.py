@@ -33,6 +33,7 @@ from typing import Any
 
 from core.services.course_identity import planner_course_key
 from core.services.exam_min_change import _bucket_mates, _day_of
+from core.services.exam_plan_buckets import mates_of
 from core.services.exam_timetable import (
     _source_code_for_display,
     build_enrolled_sets_with_meta,
@@ -652,8 +653,8 @@ def explain_unplaced(
         and open_days
         <= {
             _day_of(board[mate], periods_per_day)
-            for mate in members
-            if mate != unit and mate in board
+            for mate in mates_of(members, unit)
+            if mate in board
         }
     }
     if open_free:
@@ -677,15 +678,15 @@ def explain_unplaced(
             "programme_term": term,
             "courses": sorted(
                 code
-                for mate in members
-                if mate != unit and mate in board
+                for mate in mates_of(members, unit)
+                if mate in board
                 for code in members_of(mate)
             )[:_NAMED],
         }
         for (program, term), members in sorted(
             (plan_term_buckets or {}).items(), key=lambda item: (item[0] not in full_terms, item[0])
         )
-        if unit in members and any(mate != unit and mate in board for mate in members)
+        if unit in members and any(mate in board for mate in mates_of(members, unit))
     ][:_NAMED]
     return {
         "reason": reason,

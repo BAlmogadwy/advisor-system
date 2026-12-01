@@ -56,6 +56,12 @@ from core.services.exam_locks import (
     resolve_exam_locks,
 )
 from core.services.exam_operations_snapshot import build_exam_operations_snapshot
+from core.services.exam_plan_buckets import (
+    PlanTermBucket,
+    mates_of,
+    part_of,
+    summary_row,
+)
 from core.services.exam_progress import Counter
 from core.services.exam_progress import current as current_progress
 from core.services.exam_review import build_exam_review
@@ -566,8 +572,14 @@ def build_plan_term_buckets(
     :func:`plan_elective_slots` exactly as the per-plan export reads them. An
     elective with no mapping for that term has no term, and is in no bucket.
 
+    Two or more courses filling the same ONE slot of a bucket are alternatives
+    there - a student takes one of them - and may share a day with each other
+    (``exam_plan_buckets``). A course filling two slots of one term, or one
+    the plan lists as its own row, is never an alternative in that bucket.
+
     Returns:
-        buckets       – {(program, programme_term): {course_codes}}
+        buckets       – {(program, programme_term): {course_codes}}, each a
+                        ``PlanTermBucket`` that knows its alternatives
         course_buckets – {course_code: [(program, term), …]} reverse index
     """
     meta = course_meta or {}
@@ -613,6 +625,11 @@ def build_plan_term_buckets(
             buckets[key].add(display)
             course_buckets[display].append(key)
 
+    # Each bucket's own rows: never an alternative, whatever slot also names them.
+    own_rows = {key: set(members) for key, members in buckets.items()}
+    # bucket -> course -> the slots of that bucket it fills.
+    slots_filled: dict[tuple[str, int], dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
+
     academic_term = _enrolment_academic_term(meta, running_courses)
     if academic_term is not None:
         plans = (
@@ -648,8 +665,23 @@ def build_plan_term_buckets(
                     if key not in course_buckets[display]:
                         buckets[key].add(display)
                         course_buckets[display].append(key)
+                    if display not in own_rows.get(key, ()):
+                        slots_filled[key][display].add(slot.code)
 
-    return dict(buckets), dict(course_buckets)
+    return (
+        {
+            key: PlanTermBucket(
+                members,
+                {
+                    display: ("slot", *filled)
+                    for display, filled in slots_filled.get(key, {}).items()
+                    if len(filled) == 1
+                },
+            )
+            for key, members in buckets.items()
+        },
+        dict(course_buckets),
+    )
 
 
 def _enrolment_academic_term(
@@ -690,16 +722,26 @@ def check_bucket_feasibility(
     locked (every period closed); ``pinned`` then holds the locked exams too.
     Each exam that is not fixed needs a day of its own that is open and holds
     no fixed bucket-mate. Without it every day is open: master's count.
+
+    Alternatives for one elective slot are one part of the bucket and may
+    share a day (``exam_plan_buckets``), so a part needs one day, not one per
+    exam - and none when one of its exams is fixed on a day still open to it.
     """
     violations: list[dict] = []
     pinned_days = {pin["course_code"]: pin["day"] for pin in pinned or []}
     for (program, term), courses in sorted(buckets.items()):
         fixed_courses = courses & pinned_days.keys()
         fixed_days = {pinned_days[course] for course in fixed_courses}
+        free_parts = {part_of(courses, course) for course in courses - fixed_courses}
+        free_parts -= {
+            part_of(courses, course)
+            for course in fixed_courses
+            if open_days is None or pinned_days[course] in open_days
+        }
         if open_days is None:
-            infeasible = len(courses - fixed_courses) + len(fixed_days) > num_days
+            infeasible = len(free_parts) + len(fixed_days) > num_days
         else:
-            infeasible = len(courses - fixed_courses) > len(open_days - fixed_days)
+            infeasible = len(free_parts) > len(open_days - fixed_days)
         if infeasible:
             violations.append(
                 {
@@ -1022,14 +1064,24 @@ def schedule(
 
         # Hard constraint B: no two courses from the same (program, term)
         # bucket on the same day.  Remove candidates whose day already
-        # has a bucket-mate from ANY of this course's buckets.
+        # has a bucket-mate from ANY of this course's buckets. Alternatives
+        # for one elective slot are not mates: a student sits one of them.
         my_buckets = _cb.get(course, [])
+        # The days an alternative's own part already holds. Joining one spends
+        # no day of its plan term; opening another takes that day from every
+        # exam it may not share a day with, so a later one may find none left.
+        part_days: set[str] = set()
         if my_buckets and candidates:
             blocked_days: set[str] = set()
             for bk in my_buckets:
+                members = _ptb.get(bk, set())
+                own = part_of(members, course)
                 for day, assigned in bucket_day_courses[bk].items():
-                    if assigned:  # day already has a course from this bucket
+                    # The day already has a course of this bucket's other parts.
+                    if any(part_of(members, other) != own for other in assigned):
                         blocked_days.add(day)
+                    elif own != course and day != "OVERFLOW" and assigned:
+                        part_days.add(day)
             if blocked_days:
                 candidates = [
                     si for si in candidates if slot_by_index[si]["day"] not in blocked_days
@@ -1065,14 +1117,16 @@ def schedule(
         if enrolled_sets and course in enrolled_sets:
             # ── Soft-constraint scoring ──
             # Evaluate ALL conflict-free candidates and pick the best by a
-            # five-level priority tuple (lower is better):
-            #   (overload, credit_pair, spacing, day_load, slot_load)
+            # priority tuple (lower is better):
+            #   (overload, credit_pair, spacing, own_part_day, preferred_slot,
+            #    day_load, slot_load)
             # Python tuple comparison ensures level 1 always trumps level 2, etc.
             # day_load comes before slot_load so courses with no other
             # constraints spread across days first, then balance within day.
             course_students = enrolled_sets[course]
             best_slot = candidates[0]
             best_score = (
+                float("inf"),
                 float("inf"),
                 float("inf"),
                 float("inf"),
@@ -1114,7 +1168,7 @@ def schedule(
                 if my_buckets and day in day_to_idx:
                     cand_di = day_to_idx[day]
                     for bk in my_buckets:
-                        for mate in _ptb.get(bk, set()) - {course}:
+                        for mate in mates_of(_ptb.get(bk, set()), course):
                             if mate in course_assigned_day:
                                 mate_day = course_assigned_day[mate]
                                 if mate_day in day_to_idx:
@@ -1126,12 +1180,15 @@ def schedule(
                                     elif gap <= 3:
                                         spacing_penalty += 10
 
+                # An alternative joins a day its own part holds before it opens
+                # one: always 0 for any other course, so it decides nothing there.
                 # Level 3 — Day load: spread across days first
                 # Level 4 — Slot load: balance within day
                 score = (
                     penalty,
                     credit_penalty,
                     spacing_penalty,
+                    0 if not part_days or day in part_days else 1,
                     0 if _pref.get(course) == si else 1,
                     day_load[day],
                     slot_load[si],
@@ -1155,7 +1212,11 @@ def schedule(
             chosen = min(
                 candidates,
                 key=lambda si: ((seats.cost(course, si),) if seats is not None else ())
-                + (0 if _pref.get(course) == si else 1, slot_load[si]),
+                + (
+                    0 if not part_days or slot_by_index[si]["day"] in part_days else 1,
+                    0 if _pref.get(course) == si else 1,
+                    slot_load[si],
+                ),
             )
 
         assignment[course] = chosen
@@ -1634,16 +1695,30 @@ def _build_qa(
             # Group this bucket's exams by their assigned day: one per identity,
             # and one per link, whose members all sit at once.
             day_groups_b: dict[str, dict[object, list[str]]] = defaultdict(dict)
+            # The bucket parts each group's exams belong to: alternatives for
+            # one elective slot are one part (``exam_plan_buckets``).
+            group_parts: dict[tuple[str, object], set[object]] = defaultdict(set)
             for cc in sorted(bucket_courses):
                 day = course_day.get(cc)
                 if day is not None and day != "OVERFLOW":
+                    group: object
                     if cc in links.unit_of:
-                        day_groups_b[day].setdefault(("link", links.unit_of[cc]), []).append(cc)
+                        group = ("link", links.unit_of[cc])
+                        day_groups_b[day].setdefault(group, []).append(cc)
                     else:
-                        day_groups_b[day].setdefault(course_identity.get(cc, cc), [cc])
-            # Any day with ≥2 bucket-mates is a violation
+                        group = course_identity.get(cc, cc)
+                        day_groups_b[day].setdefault(group, [cc])
+                    group_parts[day, group].add(part_of(bucket_courses, cc))
+            # Any day with ≥2 bucket-mates is a violation: groups of two parts
+            # or more. A group whose exams are all of one part stands for that
+            # part; any other group is a part of its own.
             for day, ccs in sorted(day_groups_b.items(), key=lambda item: day_order[item[0]]):
-                if len(ccs) >= 2:
+                sides = {
+                    next(iter(found)) if len(found) == 1 else ("group", group)
+                    for group in ccs
+                    for found in (group_parts[day, group],)
+                }
+                if len(sides) >= 2:
                     bucket_day_violations.append(
                         {
                             "program": program,
@@ -2339,8 +2414,8 @@ def _rebalance_invigilators_pass(
         course: str, target_day: str, current_day_of: dict[str, str]
     ) -> bool:
         for bk in unit_course_buckets.get(course, []):
-            for mate in unit_plan_term_buckets.get(bk, set()):
-                if mate != course and current_day_of.get(mate) == target_day:
+            for mate in mates_of(unit_plan_term_buckets.get(bk, set()), course):
+                if current_day_of.get(mate) == target_day:
                     return True
         return False
 
@@ -3018,14 +3093,7 @@ def build_exam_timetable(
     # Bucket summary for the result (frontend renders bucket info cards)
     buckets_summary: list[dict] = []
     for (program, term), bucket_courses in sorted(ptb.items()):
-        buckets_summary.append(
-            {
-                "program": program,
-                "programme_term": term,
-                "course_count": len(bucket_courses),
-                "courses": sorted(bucket_courses),
-            }
-        )
+        buckets_summary.append(summary_row(program, term, bucket_courses))
 
     # ── v2 + v3 telemetry authoring ──
     # Step 4 enriches each schedule entry's ``rooms`` sub-list with the

@@ -30,6 +30,14 @@ from dataclasses import dataclass, field
 
 from ortools.sat.python import cp_model
 
+from core.services.exam_plan_buckets import (
+    bucket_mates,
+    crowded_days,
+    has_alternatives,
+    mates_of,
+    parts,
+)
+
 logger = logging.getLogger(__name__)
 
 #: Machine-independent work limit per solve, so the same board comes back on a
@@ -87,7 +95,8 @@ def find_violations(
     """Courses breaking a hard rule, and how many distinct breaches there are.
 
     Rule A: two courses that share a student may not share a slot.
-    Rule B: two courses from one (programme, term) bucket may not share a day.
+    Rule B: two courses from one (programme, term) bucket may not share a day,
+    unless both are alternatives for one elective slot (``exam_plan_buckets``).
     """
     damaged: set[str] = set()
     breaches = 0
@@ -100,14 +109,14 @@ def find_violations(
                 breaches += 1
 
     for members in (plan_term_buckets or {}).values():
-        by_day: dict[int, list[str]] = {}
-        for course in sorted(members):
-            if course in placements:
-                by_day.setdefault(_day_of(placements[course], periods_per_day), []).append(course)
-        for same_day in by_day.values():
-            if len(same_day) >= 2:
-                damaged.update(same_day)
-                breaches += 1
+        for same_day in crowded_days(
+            members,
+            lambda course: (
+                _day_of(placements[course], periods_per_day) if course in placements else None
+            ),
+        ).values():
+            damaged.update(same_day)
+            breaches += 1
     return damaged, breaches
 
 
@@ -182,7 +191,7 @@ def _build_model(
             _day_of(placements[mate], periods_per_day)
             for members in buckets
             if course in members
-            for mate in members
+            for mate in mates_of(members, course)
             if mate not in movable_set and mate in placements
         }
         choices = []
@@ -219,12 +228,32 @@ def _build_model(
             continue
         for day in range(days):
             first = day * periods_per_day
-            on_day = [
-                y[course, slot]
-                for course in moving
-                for slot in range(first, min(slot_count, first + periods_per_day))
-                if (course, slot) in y
-            ]
+            day_slots = range(first, min(slot_count, first + periods_per_day))
+            if not has_alternatives(members):
+                on_day = [
+                    y[course, slot]
+                    for course in moving
+                    for slot in day_slots
+                    if (course, slot) in y
+                ]
+            else:
+                # At most one PART on any day: alternatives for one slot may
+                # all sit that day, so each such part stands as one literal.
+                on_day = []
+                for part in parts(members, moving):
+                    literals = [
+                        y[course, slot]
+                        for course in part
+                        for slot in day_slots
+                        if (course, slot) in y
+                    ]
+                    if len(part) == 1 or len(literals) <= 1:
+                        on_day.extend(literals)
+                        continue
+                    sits = model.new_bool_var(f"part_{part[0]}_{day}")
+                    for literal in literals:
+                        model.add_implication(literal, sits)
+                    on_day.append(sits)
             if len(on_day) > 1:
                 model.add_at_most_one(on_day)
     return _Model(model, y, unseated, slot_count)
@@ -421,7 +450,7 @@ def _hint_escape(
     mates: dict[str, set[str]] = {course: set() for course in scope}
     for members in (plan_term_buckets or {}).values():
         for course in members & mates.keys():
-            mates[course] |= members - {course}
+            mates[course] |= mates_of(members, course)
     board = {
         course: placements[course]
         for course in scope
@@ -466,8 +495,8 @@ def _neighbourhood(
     for course in courses:
         ring.update(mate for mate in adj.get(course, {}) if mate in placements)
     for members in (plan_term_buckets or {}).values():
-        if members & courses:
-            ring.update(mate for mate in members if mate in placements)
+        for course in members & courses:
+            ring.update(mate for mate in mates_of(members, course) if mate in placements)
     return ring - courses - protected
 
 
@@ -483,9 +512,11 @@ def _move_lower_bound(
 
     Each breach demands moves from its unprotected members - one for a clashing
     pair; for a bucket crowded onto one day, every free member if a frozen one
-    holds the day, otherwise all but one. Breaches whose free members do not
-    overlap cannot share those moves, so their demands add up. A repair that
-    reaches this floor is globally minimal, whatever scope found it.
+    holds the day, otherwise all but one - all but one PART, when alternatives
+    for an elective slot share the day (``exam_plan_buckets``). Breaches whose
+    free members do not overlap cannot share those moves, so their demands add
+    up. A repair that reaches this floor is globally minimal, whatever scope
+    found it.
 
     One drag onto a frozen exam gives breaches with disjoint free members, so
     the floor is exact. Breaches crowded around one free exam share it, the
@@ -493,7 +524,8 @@ def _move_lower_bound(
 
     With ``weights`` a move costs the exam's weight: a clashing pair needs its
     lighter free member moved, a crowded day all its free weight but the
-    heaviest member's (or all of it, when a frozen exam holds the day).
+    heaviest part's (or all but the free weight of the part a frozen exam
+    holds the day for).
     """
     weight = (weights or {}).get
     demands: list[tuple[frozenset[str], int]] = []
@@ -506,21 +538,27 @@ def _move_lower_bound(
                 if free:
                     demands.append((free, min(weight(c, 1) for c in free)))
     for members in (plan_term_buckets or {}).values():
-        by_day: dict[int, list[str]] = {}
-        for course in sorted(members):
-            if course in placements:
-                by_day.setdefault(_day_of(placements[course], periods_per_day), []).append(course)
-        for same_day in by_day.values():
-            if len(same_day) < 2:
-                continue
+        for same_day in crowded_days(
+            members,
+            lambda course: (
+                _day_of(placements[course], periods_per_day) if course in placements else None
+            ),
+        ).values():
             free = frozenset(c for c in same_day if c not in protected)
             if not free:
                 continue
-            held = len(free) < len(same_day)
-            free_weight = sum(weight(c, 1) for c in free)
-            demands.append(
-                (free, free_weight if held else free_weight - max(weight(c, 1) for c in free))
-            )
+            # Every part but one must leave the day. A part holding a frozen
+            # exam is the one that stays, if only one does; with frozen exams
+            # in two parts no part can stay. Otherwise the heaviest stays.
+            day_parts = parts(members, same_day)
+            held = [part for part in day_parts if any(c in protected for c in part)]
+            if len(held) == 1:
+                stays = sum(weight(c, 1) for c in held[0] if c in free)
+            elif held:
+                stays = 0
+            else:
+                stays = max(sum(weight(c, 1) for c in part) for part in day_parts)
+            demands.append((free, sum(weight(c, 1) for c in free) - stays))
     used: set[str] = set()
     floor = 0
     for free, need in sorted(demands, key=lambda item: (len(item[0]), sorted(item[0]))):
@@ -755,11 +793,7 @@ class AddedExamsResult:
 
 
 def _bucket_mates(plan_term_buckets: Buckets | None) -> dict[str, set[str]]:
-    mates: dict[str, set[str]] = {}
-    for members in (plan_term_buckets or {}).values():
-        for course in members:
-            mates.setdefault(course, set()).update(members - {course})
-    return mates
+    return bucket_mates(plan_term_buckets)
 
 
 def _legal_at(

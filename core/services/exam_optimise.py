@@ -61,6 +61,14 @@ from dataclasses import dataclass, field, replace
 
 from ortools.sat.python import cp_model
 
+from core.services.exam_plan_buckets import (
+    crowded_days,
+    has_alternatives,
+    mates_of,
+    part_of,
+    parts,
+)
+
 logger = logging.getLogger(__name__)
 
 ConflictGraph = Mapping[str, Mapping[str, int]]
@@ -180,12 +188,16 @@ def _profiles(board: Board) -> list[Profile]:
 
 
 def _bucket_pairs(board: Board) -> list[tuple[str, str, int]]:
-    """Every two exams sharing a (programme, term), and how many they share."""
+    """Every two exams sharing a (programme, term), and how many they share.
+
+    Alternatives for one elective slot are no pair: no student sits both.
+    """
     shared: dict[tuple[str, str], int] = defaultdict(int)
     known = set(board.exams)
     for _key, members in sorted(board.buckets.items()):
         for first, second in itertools.combinations(sorted(members & known), 2):
-            shared[first, second] += 1
+            if part_of(members, first) != part_of(members, second):
+                shared[first, second] += 1
     return [(first, second, count) for (first, second), count in sorted(shared.items())]
 
 
@@ -263,12 +275,12 @@ def _rule_breaks(board: Board, placements: Mapping[str, int]) -> list[tuple[str,
             if placements.get(mate) == placements[exam] and (mate in board.fixed or mate > exam):
                 breaks.append((exam, mate))
     for _key, members in sorted(board.buckets.items()):
-        on_day: dict[int, list[str]] = defaultdict(list)
-        for exam in sorted(members):
-            if exam in placements:
-                on_day[board.day_of(placements[exam])].append(exam)
-        for _day, sat in sorted(on_day.items()):
-            if len(sat) > 1 and any(exam not in board.fixed for exam in sat):
+        crowded = crowded_days(
+            members,
+            lambda exam: board.day_of(placements[exam]) if exam in placements else None,
+        )
+        for _day, sat in sorted(crowded.items()):
+            if any(exam not in board.fixed for exam in sat):
                 breaks.append(tuple(sat))
     return breaks
 
@@ -328,7 +340,7 @@ class _Model:
                 board.day_of(board.current[mate])
                 for members in buckets
                 if exam in members
-                for mate in members
+                for mate in mates_of(members, exam)
                 if mate not in self._moving and mate in board.current
             }
             choices = []
@@ -367,13 +379,26 @@ class _Model:
                     for slot in range(board.slot_count):
                         if (exam, slot) in self.y and (mate, slot) in self.y:
                             self.model.add_at_most_one([self.y[exam, slot], self.y[mate, slot]])
-        # Two free exams of one (programme, term): never the same day.
+        # Two free exams of one (programme, term): never the same day, unless
+        # both are alternatives for one elective slot - one PART per day.
         for _key, members in sorted(board.buckets.items()):
             moving = sorted(exam for exam in members if exam in self._moving)
             if len(moving) < 2:
                 continue
             for day in range(board.day_count):
-                on_day = [self._on[exam, day] for exam in moving if (exam, day) in self._on]
+                if not has_alternatives(members):
+                    on_day = [self._on[exam, day] for exam in moving if (exam, day) in self._on]
+                else:
+                    on_day = []
+                    for part in parts(members, moving):
+                        literals = [self._on[exam, day] for exam in part if (exam, day) in self._on]
+                        if len(literals) <= 1:
+                            on_day.extend(literals)
+                            continue
+                        sits = self.model.new_bool_var(f"part_{part[0]}_{day}")
+                        for literal in literals:
+                            self.model.add_implication(literal, sits)
+                        on_day.append(sits)
                 if len(on_day) > 1:
                     self.model.add_at_most_one(on_day)
 
