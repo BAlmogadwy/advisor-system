@@ -71,6 +71,7 @@ from core.services.exam_multistart import (
 )
 from core.services.exam_optimise import DEFAULT_ROUNDS, Board, optimise_board
 from core.services.exam_optimise import score as optimise_score
+from core.services.exam_plan_buckets import mates_of, restrict
 from core.services.exam_progress import JobCancelled
 from core.services.exam_progress import current as current_progress
 from core.services.exam_room_allocation import normalized_rooms
@@ -1756,7 +1757,7 @@ def _minimum_change_schedule(
         report["locked_violations"] = find_violations(
             {unit: slot for unit, slot in unit_placements.items() if unit in locked_units},
             links.adjacency(inputs.adj),
-            {key: members & locked_units for key, members in unit_buckets.items()},
+            {key: restrict(members, locked_units) for key, members in unit_buckets.items()},
             len(periods),
         )[1]
     if not repair.moved and not unseated:
@@ -2040,8 +2041,12 @@ def _add_courses_schedule(
         return {"day": slot["day"], "period": slot["period"]}
 
     mates = {
-        code: {mate for members in unit_buckets.values() if code in members for mate in members}
-        - {code}
+        code: {
+            mate
+            for members in unit_buckets.values()
+            if code in members
+            for mate in mates_of(members, code)
+        }
         for code in {links.unit(code) for code in moved}
     }
 

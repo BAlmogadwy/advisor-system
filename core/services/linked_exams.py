@@ -27,6 +27,8 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from core.services.exam_plan_buckets import over_units
+
 #: The error codes a caller can act on; each ``LinkedExamsError`` carries one.
 INVALID = "linked_exams_invalid"
 TOO_FEW_MEMBERS = "linked_exams_too_few_members"
@@ -155,9 +157,9 @@ class LinkedExams:
         """
         if not self:
             return plan_term_buckets, course_buckets
+        # A link of alternatives for one elective slot stays an alternative.
         unit_buckets = {
-            key: {self.unit(code) for code in codes}
-            for key, codes in (plan_term_buckets or {}).items()
+            key: over_units(codes, self.unit) for key, codes in (plan_term_buckets or {}).items()
         }
         unit_course_buckets: dict[str, list[tuple[str, int]]] = {}
         for code, keys in (course_buckets or {}).items():

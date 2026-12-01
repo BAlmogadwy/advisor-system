@@ -45,6 +45,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 
 from core.services.exam_optimise import Board, Score, _bucket_pairs, _profiles, score
+from core.services.exam_plan_buckets import mates_of
 
 #: The levels a place is judged by, most important first. The invigilator
 #: level Optimize carries (``staff_excess``) is not one of them: see above.
@@ -181,7 +182,12 @@ def rank_move_options(
 
     mates = board.adj.get(exam, {})
     bucket_mates = sorted(
-        {mate for members in board.buckets.values() if exam in members for mate in members} - {exam}
+        {
+            mate
+            for members in board.buckets.values()
+            if exam in members
+            for mate in mates_of(members, exam)
+        }
     )
     options: list[MoveOption] = []
     for slot in range(board.slot_count):
