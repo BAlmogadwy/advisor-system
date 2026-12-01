@@ -257,6 +257,23 @@ test('the lanes and Re-sort are one Tab stop: arrows walk them, Home and End go 
   assert.deepEqual(zero(), ['resort']);
 });
 
+test('the keyboard stays in the toolbar when a redraw takes away the lane its chip showed', async t => {
+  let answer = LANES();
+  const h = await classic(t, { lanes: () => answer });
+  h.d.querySelector('#twLaneChips [data-lane-focus="AI"]').focus();
+  // CS289 S1, the AI lane's only section, is marked for AI2: it moves at once and the AI lane is gone.
+  const later = SECTIONS();
+  later[110] = row('AI2', 'mark', { AI: 15 }, 'AI2');
+  answer = LANES(later);
+  h.w.TW.dataVersion++;
+  await h.w.refreshWorkspaceQuality(true, { lens: true });
+  await settle();
+  assert.deepEqual(heads(h), ['AI2', 'SHARED']);
+  assert.equal(h.d.querySelector('#twLaneChips [data-lane-focus="AI"]'), null);
+  assert.equal(h.d.activeElement.dataset?.laneFocus, '', 'on the toolbar\u2019s stop (All lanes), not the page');
+  assert.equal(h.d.activeElement.tabIndex, 0);
+});
+
 test('Re-sort keeps the keyboard while the lanes sort: shown as disabled, never a disabled button', async t => {
   const h = await classic(t);
   const resort = h.d.getElementById('twLaneResort');

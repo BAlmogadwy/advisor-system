@@ -2963,6 +2963,9 @@ function renderLaneBar() {
   const shown = TW.loadedBoardId != null && !$('twGrid').classList.contains('d-none');
   bar.hidden = !shown;
   if (!shown) return;
+  // Whether the keyboard is in the lanes toolbar now: the redraw below may
+  // take away the chip it is on (syncLaneTools).
+  const toolsHeldKeyboard = Boolean($('twLaneTools')?.contains(document.activeElement));
   bar.querySelectorAll('input[name="twGroupBy"]').forEach(input => { input.checked = input.value === TW.groupBy; });
   const lanes = boardLanes();
   const chips = $('twLaneChips');
@@ -3006,26 +3009,29 @@ function renderLaneBar() {
     : LANE_WORDS.resort;
   setAttr(resort, 'title', label);
   setAttr(resort, 'aria-label', label);
-  syncLaneTools();
+  syncLaneTools(toolsHeldKeyboard);
 }
 /* The lanes toolbar (#twLaneTools): its lane chips and Re-sort are one Tab
    stop; ← → move between them (mirrored in Arabic) and Home and End go to
    the ends, as a toolbar's keys do. The stop is the control the keyboard
    is on, else the one it was on last (kept through a redraw by its key),
-   else the lane shown. */
+   else the lane shown. `keep`: the keyboard was in the toolbar before a
+   redraw; if the redraw took its chip away (that lane is gone), it goes to
+   the stop, never to the page. */
 const LANE_TOOL = '.tw-lane-pick, #twLaneResort';
 const laneToolKey = control => (control.id === 'twLaneResort' ? 'resort' : control.dataset.focusKey || '');
 function laneToolStops() {
   const tools = $('twLaneTools');
   return tools ? [...tools.querySelectorAll(LANE_TOOL)].filter(control => !control.closest('[hidden]')) : [];
 }
-function syncLaneTools() {
+function syncLaneTools(keep = false) {
   const stops = laneToolStops();
   const stop = stops.find(control => control === document.activeElement)
     || stops.find(control => laneToolKey(control) === TW.laneToolKey)
     || stops.find(control => control.getAttribute('aria-pressed') === 'true')
     || stops[0];
   stops.forEach(control => { control.tabIndex = control === stop ? 0 : -1; });
+  if (keep && stop && !$('twLaneTools').contains(document.activeElement)) stop.focus({ preventScroll: true });
 }
 /* Who sits in a section, by programme: a line under the card's room, drawn
    with the DOM (a programme code is data). */
