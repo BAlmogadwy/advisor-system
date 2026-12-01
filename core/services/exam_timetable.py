@@ -60,6 +60,7 @@ from core.services.exam_plan_buckets import (
     PlanTermBucket,
     mates_of,
     part_of,
+    summary_row,
 )
 from core.services.exam_progress import Counter
 from core.services.exam_progress import current as current_progress
@@ -3092,14 +3093,7 @@ def build_exam_timetable(
     # Bucket summary for the result (frontend renders bucket info cards)
     buckets_summary: list[dict] = []
     for (program, term), bucket_courses in sorted(ptb.items()):
-        buckets_summary.append(
-            {
-                "program": program,
-                "programme_term": term,
-                "course_count": len(bucket_courses),
-                "courses": sorted(bucket_courses),
-            }
-        )
+        buckets_summary.append(summary_row(program, term, bucket_courses))
 
     # ── v2 + v3 telemetry authoring ──
     # Step 4 enriches each schedule entry's ``rooms`` sub-list with the

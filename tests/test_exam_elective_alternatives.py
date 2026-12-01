@@ -39,6 +39,7 @@ from core.services.exam_plan_buckets import (
     mates_of,
     over_units,
     restrict,
+    summary_row,
 )
 from core.services.exam_timetable import (
     build_enrolled_sets_with_meta,
@@ -211,6 +212,24 @@ def test_build_seats_a_term_whose_two_days_fit_only_with_the_alternatives_togeth
     days = {entry["course_code"]: entry["day"] for entry in result["schedule"]}
     assert days["AI463"] == days["AI481"] != days["AI433"]
     assert result["qa"]["bucket_day_violations"] == []
+    # The summary - hashed into the run's input fingerprint - names them.
+    assert {
+        "program": "AI",
+        "programme_term": 9,
+        "course_count": 3,
+        "courses": ["AI433", "AI463", "AI481"],
+        "alternatives": [["AI463", "AI481"]],
+    } in result["buckets_summary"]
+
+
+def test_a_bucket_without_alternatives_keeps_the_summary_and_so_the_fingerprint_it_had():
+    assert summary_row("AI", 9, {"C", "A"}) == {
+        "program": "AI",
+        "programme_term": 9,
+        "course_count": 2,
+        "courses": ["A", "C"],
+    }
+    assert summary_row("AI", 9, _bucket("C"))["alternatives"] == [["A", "B"]]
 
 
 def _check(meta: dict, placed: dict[str, tuple[str, str]]) -> dict:

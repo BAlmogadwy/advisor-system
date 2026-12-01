@@ -15,6 +15,7 @@ from django.db import transaction
 from core.models import ExamTimetableRun
 from core.services.course_identity import planner_course_key
 from core.services.exam_operations_snapshot import build_exam_operations_snapshot
+from core.services.exam_plan_buckets import summary_row
 from core.services.exam_review import build_exam_review
 from core.services.exam_room_inventory import exam_room_inventory
 from core.services.exam_run_schema import (
@@ -289,13 +290,7 @@ def _import_payload(
         all_students.update(student_ids)
 
     buckets_summary = [
-        {
-            "program": program,
-            "programme_term": term,
-            "course_count": len(courses),
-            "courses": sorted(courses),
-        }
-        for (program, term), courses in sorted(ptb.items())
+        summary_row(program, term, courses) for (program, term), courses in sorted(ptb.items())
     ]
     draft: dict[str, Any] = {
         "status": "ok",

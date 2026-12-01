@@ -118,6 +118,28 @@ def crowded_days(
     }
 
 
+def summary_row(program: str, term: int, members: Iterable[str]) -> dict:
+    """One ``buckets_summary`` entry: the bucket's exams, and its alternatives.
+
+    ``alternatives`` - each part of two or more exams, in code order - is
+    there only when the bucket has some. The summary is hashed into a run's
+    input fingerprint, so a board without alternatives keeps the fingerprint
+    it always had, and a Save is never accepted against a Check that read the
+    plan's alternatives differently.
+    """
+    row: dict = {
+        "program": program,
+        "programme_term": term,
+        "course_count": len(set(members)),
+        "courses": sorted(members),
+    }
+    if has_alternatives(members):
+        row["alternatives"] = sorted(
+            sorted(part) for part in parts(members, sorted(members)) if len(part) >= 2
+        )
+    return row
+
+
 def restrict(members: Iterable[str], keep: Iterable[str]) -> set[str]:
     """This bucket's exams in ``keep``, still knowing their alternatives."""
     kept = set(members) & set(keep)

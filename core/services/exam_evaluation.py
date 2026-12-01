@@ -26,6 +26,7 @@ from core.services.exam_locks import (
     resolve_exam_locks,
 )
 from core.services.exam_operations_snapshot import build_exam_operations_snapshot
+from core.services.exam_plan_buckets import summary_row
 from core.services.exam_progress import current as current_progress
 from core.services.exam_review import build_exam_review
 from core.services.exam_room_allocation import RoomAllocationContext
@@ -383,12 +384,7 @@ def evaluate_exam_schedule(
     qa["rebalance_moves"] = rebalance_moves
 
     buckets_summary = [
-        {
-            "program": program,
-            "programme_term": term,
-            "course_count": len(courses),
-            "courses": sorted(courses),
-        }
+        summary_row(program, term, courses)
         for (program, term), courses in sorted(plan_term_buckets.items())
     ]
 
