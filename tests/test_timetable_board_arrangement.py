@@ -159,7 +159,7 @@ def test_refusals_write_nothing(http, board) -> None:
     )
     # Ids int() refuses although str.isdigit() passes them ("²", past Python's
     # digit limit), and an infinite JSON number: a 400 each, never a 500.
-    for bad_id in ("²", "1" * 4301, float("inf")):
+    for bad_id in ("²", "1" * 4301, float("inf"), 2**63):
         for body in (
             {"board_id": bad_id, "term_section_id": section.id, "lane": "AI"},
             {"board_id": board.id, "term_section_id": bad_id, "lane": "AI"},
@@ -264,3 +264,16 @@ def test_nothing_in_the_engine_names_the_lanes_by_hand() -> None:
     # (no import outside a function, anywhere in the file).
     views = (ROOT / "core/timetable_workspace_views.py").read_text(encoding="utf-8")
     assert not [name for name in load_time_imports(views) if "timetable_board_arrangement" in name]
+
+
+def test_the_write_guard_leaves_an_out_of_range_id_to_the_endpoint(http, board) -> None:
+    """No row has an id past a 64-bit column, and an ``__in`` lookup on one
+    raises: the guard locks nothing for it and the endpoint answers, never a
+    500 (a scenario id on board create, a section id on a lane move)."""
+    _sc, board, _section = board
+    for url, body in (
+        ("/ops/tw/boards/create/", {"scenario_id": 2**63, "label": "x"}),
+        ("/ops/tw/section-lane/", {"board_id": board.id, "term_section_id": 2**63, "lane": "AI"}),
+    ):
+        response = http.post(url, json.dumps(body), content_type="application/json")
+        assert 400 <= response.status_code < 500, (url, response.status_code, response.content)
