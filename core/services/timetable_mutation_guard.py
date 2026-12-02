@@ -167,6 +167,11 @@ def reject_active_planner_job(scenario_id: int) -> JsonResponse | None:
     return scenario_busy_response(job) if job else None
 
 
+# No row has an id past a signed 64-bit column, and an ``__in`` lookup on one
+# raises (Django bounds only exact/gt/gte/lt/lte): such an id locks nothing.
+_MAX_DB_ID = 2**63 - 1
+
+
 def _scenario_id(
     request: HttpRequest, arguments: dict[str, Any], *, payload_scope: str
 ) -> int | None:
@@ -226,8 +231,9 @@ def _scenario_id(
                 .first()
             )
             return int(value) if value is not None else None
-    except (ValueError, TypeError, UnicodeDecodeError, json.JSONDecodeError):
-        # Invalid input retains the endpoint's existing validation response.
+    except (ValueError, TypeError, OverflowError, UnicodeDecodeError, json.JSONDecodeError):
+        # Invalid input retains the endpoint's existing validation response
+        # (OverflowError: an infinite JSON number such as 1e999 as an id).
         return None
     return None
 
@@ -252,15 +258,17 @@ def guard_manual_scenario_write(view: Callable[..., HttpResponse]) -> Callable[.
             return view(request, *args, **kwargs)
         arguments = dict(signature.bind_partial(request, *args, **kwargs).arguments)
         scenario_id = _scenario_id(request, arguments, payload_scope=payload_scope)
-        if scenario_id is None:
+        if scenario_id is None or not 0 < scenario_id <= _MAX_DB_ID:
             return view(request, *args, **kwargs)
         section_ids: tuple[int, ...] = ()
         try:
             payload = json.loads(request.body or b"{}")
             if isinstance(payload, dict) and payload.get("term_section_id") is not None:
-                section_ids = (int(payload["term_section_id"]),)
-        except (ValueError, TypeError, UnicodeDecodeError, json.JSONDecodeError):
-            pass
+                section_id = int(payload["term_section_id"])
+                if 0 < section_id <= _MAX_DB_ID:
+                    section_ids = (section_id,)
+        except (ValueError, TypeError, OverflowError, UnicodeDecodeError, json.JSONDecodeError):
+            pass  # the endpoint answers bad input itself (1e999 is an OverflowError)
         with scenario_write_scope(scenario_id, section_ids=section_ids) as (scenarios, related):
             scenario = next((row for row in scenarios if row.pk == scenario_id), None)
             # Preserve the endpoint's existing missing/published response.

@@ -3180,15 +3180,18 @@ const GROUP_MOVE = { placementId: null, current: '' };
 const MAX_GROUP = 30;
 /* A lane's groups: its sections' groups (1 = G1), each group's clashes,
    which groups a section is in, and the sections pinned by hand. `unpin`
-   packs it as if that section had no pin (where Automatic would put it). */
-function packLane(placements, { unpin = null } = {}) {
+   packs it as if that section had no pin (where Automatic would put it);
+   `pinAs` ([id, group]) as if that section were pinned to that group. */
+function packLane(placements, { unpin = null, pinAs = null } = {}) {
   const courses = new Map();
   placements.forEach(p => {
     const key = p.course_key || p.course_code;
     if (!courses.has(key)) courses.set(key, { course: key, code: String(p.course_code || ''), sections: new Map() });
     const sections = courses.get(key).sections;
     if (!sections.has(p.term_section_id)) {
-      const pin = p.term_section_id === unpin ? null : laneRowOf(p)?.group || null;
+      const pin = p.term_section_id === unpin ? null
+        : pinAs && p.term_section_id === pinAs[0] ? pinAs[1]
+        : laneRowOf(p)?.group || null;
       sections.set(p.term_section_id, { id: p.term_section_id, label: String(p.section || ''), meetings: [], pin });
     }
     sections.get(p.term_section_id).meetings.push({ day: p.day, start: p.start_time, end: p.end_time });
@@ -3235,7 +3238,12 @@ function openGroupDialog(p, { origin = '' } = {}) {
     const clash = cohorts.clashes[index].length;
     return option(String(number), LANE_WORDS.group(number), number === pin ? LANE_WORDS.now : clash ? LANE_WORDS.clashes(clash) : '');
   });
-  if (count < MAX_GROUP) rows.push(option(String(count + 1), LANE_WORDS.newGroup(count + 1), ''));
+  // "New group" only where the packing keeps it: a pin reaches one group past
+  // the others, so a section whose own pin made the last group would be packed
+  // back into the groups (saved as G4, shown in G1).
+  const fresh = count + 1;
+  const kept = (packLane(lane.placements, { pinAs: [p.term_section_id, fresh] }).of.get(p.term_section_id) || []).includes(fresh);
+  if (fresh <= MAX_GROUP && kept) rows.push(option(String(fresh), LANE_WORDS.newGroup(fresh), ''));
   rows.push(option('', LANE_WORDS.automatic, LANE_WORDS.groupAuto(auto.map(LANE_WORDS.group).join(' · '))));
   $('twGroupBody').innerHTML = String(safeHtml`<fieldset class="ux-choice-list" data-ux-submit><legend class="ux-field-label">${LANE_WORDS.groupsOf(laneName(lane.lane))}</legend>${rows}</fieldset>`);
   const alert = $('twGroupAlert');
@@ -5210,6 +5218,7 @@ const CAP_WORDS = IS_AR ? {
   change: 'تغيير…',
   registrarCapacity: 'سعة التسجيل',
   notOwned: 'شعبة من جدول المسجّل: لا يُضبط حدها هنا',
+  shared: 'شعبة يستخدمها جدول آخر أيضاً: لا يُضبط حدها',
   title: what => `الحد الأقصى للطلاب · ${what}`,
   useDefault: number => `استخدم افتراضي المقرر (${number})`,
   invalid: 'أدخل عدداً صحيحاً من 1 إلى 500.',
@@ -5223,6 +5232,7 @@ const CAP_WORDS = IS_AR ? {
   change: 'Change…',
   registrarCapacity: 'Registrar capacity',
   notOwned: "Registrar's section: its limit is not set here",
+  shared: "Another timetable also uses this section: its limit can't be set",
   title: what => `Max students · ${what}`,
   useDefault: number => `Use the course default (${number})`,
   invalid: 'Enter a whole number from 1 to 500.',
@@ -5249,7 +5259,7 @@ function capacityFieldHtml(p) {
   if (!hasCapacity(p)) return '';
   const source = p.max_students_source === 'section' ? CAP_WORDS.section : CAP_WORDS.course;
   if (!capacityEditable(p)) {
-    return safeHtml`<dl class="tw-sel-fields tw-sel-cap"><div class="tw-sel-field tw-sel-field-stack" data-tw-capacity><dt>${CAP_WORDS.label}</dt><dd><span class="tw-sel-cap-n tnum">${p.max_students}</span> <span class="tw-sel-hint">${source}</span><span class="tw-sel-hint tw-sel-cap-note" data-tw-capacity-note>${CAP_WORDS.notOwned}</span></dd></div></dl>`;
+    return safeHtml`<dl class="tw-sel-fields tw-sel-cap"><div class="tw-sel-field tw-sel-field-stack" data-tw-capacity><dt>${CAP_WORDS.label}</dt><dd><span class="tw-sel-cap-n tnum">${p.max_students}</span> <span class="tw-sel-hint">${source}</span><span class="tw-sel-hint tw-sel-cap-note" data-tw-capacity-note>${p.max_students_lock === 'shared' ? CAP_WORDS.shared : CAP_WORDS.notOwned}</span></dd></div></dl>`;
   }
   return safeHtml`<dl class="tw-sel-fields tw-sel-cap"><div class="tw-sel-field tw-sel-field-stack" data-tw-capacity><dt>${CAP_WORDS.label}</dt><dd><span class="tw-sel-cap-n tnum">${p.max_students}</span> <span class="tw-sel-hint">${source}</span><span class="tw-sel-lane-act"><button type="button" class="btn btn-sm btn-neutral" data-tw-action="capacity" data-tw-mutation data-placement-id="${p.id}" data-focus-key="capacity">${CAP_WORDS.change}</button></span></dd></div></dl>`;
 }
@@ -7527,7 +7537,7 @@ function renderRightPanel(tab) {
         ${field(IS_AR ? 'الوقت' : 'Time', `<bdi>${esc(p.start_time)}–${esc(p.end_time)}</bdi>`)}
         ${field(IS_AR ? 'القاعة' : 'Room', `<bdi>${esc(placementRoomText(p) || (IS_AR ? 'لم تُحدَّد' : 'Not set'))}</bdi>${roomAction}`)}
         ${field(IS_AR ? 'المدرس' : 'Teacher', teacherHtml)}
-        ${capacityEditable(p) ? '' : `<div class="tw-sel-field"><dt>${esc(registrarLabel)}</dt><dd>${esc(registrarValue)}</dd></div>`}
+        ${capacityEditable(p) || p.max_students_lock === 'shared' ? '' : `<div class="tw-sel-field"><dt>${esc(registrarLabel)}</dt><dd>${esc(registrarValue)}</dd></div>`}
         ${field(IS_AR ? 'المسجلون' : 'Registered', count(p.registered_count))}
       </dl>
       ${roomAction || moveAction || isOverlayPlacement(p) ? '<p class="tw-sel-help" id="twSelActionNote" hidden></p>' : ''}

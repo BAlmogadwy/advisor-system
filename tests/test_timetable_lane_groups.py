@@ -165,6 +165,11 @@ def test_group_refusals_write_nothing(http, board) -> None:
     refused(_group(http, board, [], 1), 400, "INVALID_INPUT")
     refused(_group(http, board, [s1.id, s1.id], 1), 400, "INVALID_INPUT")
     refused(_group(http, board, [s1.id, "x"], 1), 400, "INVALID_INPUT")
+    # Ids int() refuses although str.isdigit() passes them, and an infinite
+    # JSON number, as the board or a section: a 400 each, never a 500.
+    for bad_id in ("²", "1" * 4301, float("inf"), 2**63):
+        refused(_group(http, board, [s1.id, bad_id], 1), 400, "INVALID_INPUT")
+        refused(_group(http, type("Bad", (), {"id": bad_id})(), [s1.id], 1), 400, "INVALID_INPUT")
     refused(_group(http, board, [s1.id, other.id], 1), 404, "SECTION_NOT_ON_BOARD")
     TimetableScenario.objects.filter(pk=sc.pk).update(status="published")
     refused(_group(http, board, [s2.id], 1), 400, "SCENARIO_PUBLISHED")

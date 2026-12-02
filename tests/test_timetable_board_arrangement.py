@@ -21,6 +21,7 @@ from django.test import Client
 from core.models import (
     AuditLog,
     BoardSectionArrangement,
+    DeliveryBoard,
     PlannerJob,
     SectionPlacement,
     TermSection,
@@ -31,6 +32,7 @@ from core.services.timetable_board_arrangement import section_key
 from core.services.timetable_board_lanes import SHARED, build_board_lanes
 from core.services.timetable_scenario_copy import copy_timetable_scenario
 from tests import one_teacher_support as fx
+from tests._import_guard import load_time_imports
 
 pytestmark = pytest.mark.django_db
 ROOT = Path(__file__).resolve().parents[1]
@@ -156,6 +158,20 @@ def test_refusals_write_nothing(http, board) -> None:
         400,
         "INVALID_INPUT",
     )
+    # Ids int() refuses although str.isdigit() passes them ("²", past Python's
+    # digit limit), and an infinite JSON number: a 400 each, never a 500.
+    for bad_id in ("²", "1" * 4301, float("inf"), 2**63):
+        for body in (
+            {"board_id": bad_id, "term_section_id": section.id, "lane": "AI"},
+            {"board_id": board.id, "term_section_id": bad_id, "lane": "AI"},
+        ):
+            refused(
+                http.post(
+                    "/ops/tw/section-lane/", json.dumps(body), content_type="application/json"
+                ),
+                400,
+                "INVALID_INPUT",
+            )
     missing = type("Missing", (), {"id": board.id + 999})()
     refused(_lane(http, missing, section, "AI"), 404, "NOT_FOUND")
     refused(_lane(http, board, other, "AI"), 404, "SECTION_NOT_ON_BOARD")
@@ -245,6 +261,42 @@ def test_nothing_in_the_engine_names_the_lanes_by_hand() -> None:
         if any(name in text for name in names):
             found.add(relative.as_posix())
     assert found == allowed
-    # The endpoint imports its writer lazily: loading the views never loads it.
+    # The endpoint imports its writer lazily: loading the views never loads it
+    # (no import outside a function, anywhere in the file).
     views = (ROOT / "core/timetable_workspace_views.py").read_text(encoding="utf-8")
-    assert "timetable_board_arrangement" not in views.split("\ndef ", 1)[0]
+    assert not [name for name in load_time_imports(views) if "timetable_board_arrangement" in name]
+
+
+def test_the_write_guard_leaves_an_out_of_range_id_to_the_endpoint(http, board) -> None:
+    """No row has an id past a 64-bit column, and an ``__in`` lookup on one
+    raises: the guard locks nothing for it and the endpoint answers, never a
+    500 (a scenario id on board create, a section id on a lane move)."""
+    _sc, board, _section = board
+    for url, body in (
+        ("/ops/tw/boards/create/", {"scenario_id": 2**63, "label": "x"}),
+        ("/ops/tw/section-lane/", {"board_id": board.id, "term_section_id": 2**63, "lane": "AI"}),
+    ):
+        response = http.post(url, json.dumps(body), content_type="application/json")
+        assert 400 <= response.status_code < 500, (url, response.status_code, response.content)
+
+
+def test_board_create_answers_a_malformed_scenario_id_with_a_400(http, board) -> None:
+    """Board create reads its scenario id as the section endpoints read theirs:
+    "²", "x", 1e999 and 2**63 were a 500; true and 2.5 named scenario 1 and 2."""
+    sc, _board, _section = board
+    before = DeliveryBoard.objects.count()
+    for bad in ("²", "x", float("inf"), 2**63, True, 2.5, 0, -1):
+        response = http.post(
+            "/ops/tw/boards/create/",
+            json.dumps({"scenario_id": bad, "label": "x"}),
+            content_type="application/json",
+        )
+        assert response.status_code == 400, (bad, response.status_code, response.content)
+        assert response.json()["error"]["code"] == "VALIDATION_BOARD"
+    assert DeliveryBoard.objects.count() == before
+    made = http.post(
+        "/ops/tw/boards/create/",
+        json.dumps({"scenario_id": str(sc.pk), "label": "x"}),
+        content_type="application/json",
+    )
+    assert made.status_code in (200, 201), made.content

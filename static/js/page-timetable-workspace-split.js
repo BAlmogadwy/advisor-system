@@ -918,11 +918,13 @@ function splitLaneHealth(boardId, lane) {
   return Number(health?.[lane]?.students) || 0;
 }
 /* A section's seat limit as the split page shows it: the effective max
-   students of a section this scenario owns (its own cap, else the course's);
-   a registrar's section keeps the registrar's capacity, as Selection does. */
+   students seating applies (its own cap, else the course's), also for a
+   section another scenario shares; a registrar's section keeps the
+   registrar's capacity, as Selection does. */
 function splitSeatLimit(pl) {
   if (!pl) return null;
-  return pl.max_students_editable === false ? pl.available_capacity : (pl.max_students ?? pl.available_capacity);
+  const registrar = pl.max_students_lock === undefined ? pl.max_students_editable === false : pl.max_students_lock === 'registrar';
+  return registrar ? pl.available_capacity : (pl.max_students ?? pl.available_capacity);
 }
 /* A board's lanes, when the panes group by programme and they are sorted. */
 function splitBoardLanes(boardId) {

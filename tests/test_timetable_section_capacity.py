@@ -249,11 +249,16 @@ def test_the_payload_says_whether_the_section_can_be_capped_here(world) -> None:
     from core.models import TermSection
 
     _sc, board, key, s1, s2 = world
-    assert _payload(s1)["max_students_editable"] is True
+
+    def lock(section) -> tuple:
+        row = _payload(section)
+        return row["max_students_editable"], row["max_students_lock"]
+
+    assert lock(s1) == (True, None)
     other, other_board = fx.scenario("Other", programs=("AI",))
     fx.place(other_board, s1, S1)  # another scenario also places it
-    assert _payload(s1)["max_students_editable"] is False
-    assert _payload(s2)["max_students_editable"] is True
+    assert lock(s1) == (False, "shared")
+    assert lock(s2) == (True, None)
     registrar = TermSection.objects.create(
         scenario=None,
         course_key=key,
@@ -263,10 +268,10 @@ def test_the_payload_says_whether_the_section_can_be_capped_here(world) -> None:
         section="S9",
     )
     fx.place(board, registrar, S1)
-    assert _payload(registrar)["max_students_editable"] is False
+    assert lock(registrar) == (False, "registrar")
     foreign = fx.section(other, key, "S7")  # owned by another scenario
     fx.place(board, foreign, S2)
-    assert _payload(foreign)["max_students_editable"] is False
+    assert lock(foreign) == (False, "shared")
 
 
 # -- endpoint ----------------------------------------------------------------
@@ -316,6 +321,10 @@ def test_the_endpoint_refuses_and_writes_nothing(http, world) -> None:
     refused(_post(http, {"term_section_id": s1.id}), 400, "INVALID_INPUT")
     refused(_post(http, {"max_students": 3}), 400, "INVALID_INPUT")
     refused(_post(http, {"term_section_id": True, "max_students": 3}), 400, "INVALID_INPUT")
+    # Ids int() refuses although str.isdigit() passes them ("²", past Python's
+    # digit limit), an infinite JSON number, and ids no table can hold.
+    for bad_id in ("²", "1" * 4301, float("inf"), "0", -1, 2**63):
+        refused(_post(http, {"term_section_id": bad_id, "max_students": 3}), 400, "INVALID_INPUT")
     ghost = type("Ghost", (), {"id": s1.id + 999})()
     refused(_cap(http, ghost, 3), 404, "NOT_FOUND")
     refused(_cap(_client(ROLE_STUDENT, "cap-student"), s1, 3), 403, "ROLE_REQUIRED")

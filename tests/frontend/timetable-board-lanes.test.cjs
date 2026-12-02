@@ -546,6 +546,38 @@ test('G on a card pins its section to a group, the clash it makes is marked, not
   assert.equal(tagOf(h, 22), 'G1');
 });
 
+const openGroupsOf = (h, id) => {
+  card(h, id).focus();
+  card(h, id).dispatchEvent(new h.w.KeyboardEvent('keydown', { key: 'g', code: 'KeyG', bubbles: true, cancelable: true }));
+  assert.ok(h.d.getElementById('twGroupDialog').hasAttribute('open'));
+  return [...h.d.querySelectorAll('#twGroupBody input')].map(i => [i.value, i.checked]);
+};
+
+test('"New group" is never offered where the packing would drop it: the section whose own pin made the last group', async t => {
+  const lanes = GROUPED_LANES();
+  lanes[2].sections[122].group = 3; // COE226 S1's own pin makes G3
+  const h = await classic(t, { placements: GROUPED, lanes: () => lanes });
+  h.d.querySelector('#twLaneChips [data-lane-focus="AI2"]').click();
+  await settle();
+  assert.equal(tagOf(h, 22), 'G3');
+  assert.deepEqual(openGroupsOf(h, 22), [['1', false], ['2', false], ['3', true], ['', false]],
+    'no "New group (G4)": a pin reaches one group past the rest, so G4 would be saved and the card packed into G1');
+});
+
+test('"New group" past the pins is offered where the packing keeps it, and the card lands there', async t => {
+  const lanes = GROUPED_LANES();
+  lanes[2].sections[120].group = 3; // two pins in G3: one may go a group further
+  lanes[2].sections[122].group = 3;
+  const h = await classic(t, { placements: GROUPED, lanes: () => lanes });
+  h.d.querySelector('#twLaneChips [data-lane-focus="AI2"]').click();
+  await settle();
+  assert.deepEqual(openGroupsOf(h, 22).map(([value]) => value), ['1', '2', '3', '4', '']);
+  assert.match(h.d.querySelector('#twGroupBody input[value="4"]').closest('label').textContent, /New group \(G4\)/);
+  await chooseGroup(h, '4');
+  assert.deepEqual(groupPosts(h), [{ board_id: 2, assignments: [{ term_section_id: 122, group: 4 }] }]);
+  assert.equal(tagOf(h, 22), 'G4');
+});
+
 test('Selection names a section\u2019s groups and opens the same dialog; a drop on a group chip pins; Reset gives the lane its packing back', async t => {
   const h = await grouped(t);
   h.d.querySelector('#twLaneChips [data-lane-focus="AI2"]').click();
