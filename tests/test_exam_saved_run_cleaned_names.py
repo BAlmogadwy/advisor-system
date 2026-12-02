@@ -205,6 +205,42 @@ def test_a_name_without_an_identity_and_a_numbered_display_code_are_read_clean()
     assert read["schedule"][0]["course_identity"] == ""
     assert read["schedule"][-1]["course_name"] == CLEAN["MATH203"]
     assert read["schedule"][-1]["course_identity"] == "MATH203::CALCULUS_I"
+    # The label is made from the registrar code, never the numbered display code.
+    assert read["schedule"][-1]["course_label"] == "MATH203 - CALCULUS I"
+
+
+def test_two_courses_with_the_same_damaged_name_and_number_are_both_read_clean():
+    raw = _saved_before_0085()
+    raw["schedule"].append(_scheduled("CS224", COE_NAME))
+
+    read = normalise_exam_run_payload(raw)
+
+    scheduled = {entry["course_code"]: entry for entry in read["schedule"]}
+    for code in ("COE224", "CS224"):
+        assert scheduled[code]["course_name"] == CLEAN["COE224"]
+        assert scheduled[code]["course_identity"] == planner_course_key(code, CLEAN["COE224"])
+
+
+@pytest.mark.parametrize(
+    "schedule",
+    [
+        None,
+        "IS345",
+        {"IS345": IS_NAME},
+        [None, 7, "IS345", [IS_NAME]],
+        [{"course_code": None, "course_name": IS_NAME}],
+        [{"course_code": "IS345", "course_name": 345}],
+        [{"course_name": IS_NAME, "course_identity": None}],
+    ],
+)
+def test_an_odd_schedule_never_raises_and_is_read_as_it_is(schedule):
+    raw = _saved_before_0085()
+    raw["schedule"] = schedule
+
+    read = normalise_exam_run_payload(raw)
+
+    assert read["schedule"] == schedule
+    assert read["linked_exams"] == raw["linked_exams"]
 
 
 def test_a_run_without_damaged_names_reads_as_before():

@@ -35,7 +35,7 @@ Design contract
    saved (migration 0085's number debris, ``"345\\t WEB APPLICATION
    DEVELOPMENT II"``) is read clean on every read, with the identity and
    label made from it, so a saved run keeps matching the live lists. Not a
-   schema version, and the stored row is never rewritten.
+   schema version; reading never rewrites the stored row (a Save does).
 
 Read-side rule
 --------------
@@ -1310,7 +1310,9 @@ def _course_name_debris_replacements(payload: dict[str, Any]) -> dict[str, str]:
 
     The schedule decides: every exam is in it with its name. Each damaged name gives
     three pairs - the name, the identity made from it, the label made from it - all
-    computed exactly as the run computed them, so they match what it stored.
+    computed exactly as the run computed them, so they match what it stored. The bare
+    name pair applies across the run: a damaged name carries its own course's number,
+    so two courses holding the same damaged name share that number and clean alike.
     """
     schedule = payload.get("schedule")
     if not isinstance(schedule, list):
@@ -1387,7 +1389,8 @@ def _read_course_names_clean(payload: dict[str, Any]) -> dict[str, Any]:
     Each damaged name is read clean by the same rule, with its identity and label,
     wherever the run holds them: the schedule, the operations snapshot, the linked
     exams' members, the lock report. A run whose schedule has no such name is returned
-    as it is, unwalked. Nothing is written back: the next Save stores the clean names.
+    as it is, unwalked. Reading writes nothing back: the next Save stores the clean
+    names (as would an operator's ``normalise_exam_runs --force``).
     """
     replacements = _course_name_debris_replacements(payload)
     if not replacements:
