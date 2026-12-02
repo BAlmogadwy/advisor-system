@@ -21,6 +21,7 @@ from django.test import Client
 from core.models import (
     AuditLog,
     BoardSectionArrangement,
+    DeliveryBoard,
     PlannerJob,
     SectionPlacement,
     TermSection,
@@ -277,3 +278,25 @@ def test_the_write_guard_leaves_an_out_of_range_id_to_the_endpoint(http, board) 
     ):
         response = http.post(url, json.dumps(body), content_type="application/json")
         assert 400 <= response.status_code < 500, (url, response.status_code, response.content)
+
+
+def test_board_create_answers_a_malformed_scenario_id_with_a_400(http, board) -> None:
+    """Board create reads its scenario id as the section endpoints read theirs:
+    "²", "x", 1e999 and 2**63 were a 500; true and 2.5 named scenario 1 and 2."""
+    sc, _board, _section = board
+    before = DeliveryBoard.objects.count()
+    for bad in ("²", "x", float("inf"), 2**63, True, 2.5, 0, -1):
+        response = http.post(
+            "/ops/tw/boards/create/",
+            json.dumps({"scenario_id": bad, "label": "x"}),
+            content_type="application/json",
+        )
+        assert response.status_code == 400, (bad, response.status_code, response.content)
+        assert response.json()["error"]["code"] == "VALIDATION_BOARD"
+    assert DeliveryBoard.objects.count() == before
+    made = http.post(
+        "/ops/tw/boards/create/",
+        json.dumps({"scenario_id": str(sc.pk), "label": "x"}),
+        content_type="application/json",
+    )
+    assert made.status_code in (200, 201), made.content

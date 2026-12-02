@@ -2219,13 +2219,15 @@ def tw_board_create_view(request: HttpRequest) -> JsonResponse:
     if err:
         return err
 
-    scenario_id = payload.get("scenario_id")
+    # A positive whole id, as the section endpoints read theirs: "²", "x",
+    # 1e999, true or 2.5 is a 400, never a 500 or another scenario.
+    scenario_id = _id_field(payload, "scenario_id")
     label = str(payload.get("label", "")).strip()
     if not scenario_id or not label:
         return _err("scenario_id and label are required", code="VALIDATION_BOARD", status=400)
 
     try:
-        scenario = TimetableScenario.objects.get(id=int(scenario_id))  # type: ignore[arg-type]
+        scenario = TimetableScenario.objects.get(id=scenario_id)
     except TimetableScenario.DoesNotExist:
         return _err("Scenario not found", code="NOT_FOUND", status=404)
 
