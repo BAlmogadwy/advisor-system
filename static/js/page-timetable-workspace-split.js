@@ -837,8 +837,8 @@ async function loadPlanLens({ rerender = false, resort = false } = {}) {
 const SPLIT_SHARED = 'SHARED';
 const SPLIT_UNSORTED = 'UNSORTED';
 const LANE_WORDS = IS_AR
-  ? { shared: 'مشتركة', unsorted: 'لم تُفرز بعد', moreLanes: 'مسارات أخرى' }
-  : { shared: 'Shared', unsorted: 'Not sorted yet', moreLanes: 'more lanes' };
+  ? { shared: 'مشتركة', unsorted: 'لم تُفرز بعد', moreLanes: 'مسارات أخرى', cantRegister: n => `تعذّر التسجيل: ${n}` }
+  : { shared: 'Shared', unsorted: 'Not sorted yet', moreLanes: 'more lanes', cantRegister: n => `Can't register: ${n}` };
 function splitProgrammeKey(code) {
   const match = /^([A-Z]+?)(\d*)$/.exec(String(code));
   return match ? [match[1], Number(match[2] || 1), code] : [String(code), 0, String(code)];
@@ -891,6 +891,15 @@ function splitLaneName(lane) {
   if (lane === SPLIT_SHARED) return LANE_WORDS.shared;
   if (lane === SPLIT_UNSORTED) return LANE_WORDS.unsorted;
   return lane;
+}
+/* Lane health: how many of a programme lane's students could not be
+   registered in a course of the board (counts only; the latest answer first,
+   a warning follows the newest read). 0 for none. */
+function splitLaneHealth(boardId, lane) {
+  if (S.groupBy !== 'programme' || boardId == null || lane === SPLIT_SHARED || lane === SPLIT_UNSORTED) return 0;
+  const id = String(boardId);
+  const health = S.lanes?.latest?.[id]?.health || S.lanes?.boards?.[id]?.health;
+  return Number(health?.[lane]?.students) || 0;
 }
 /* A board's lanes, when the panes group by programme and they are sorted. */
 function splitBoardLanes(boardId) {
@@ -3192,7 +3201,7 @@ function renderPane(idx) {
   const gtabsHtml = groups.map((g, gi) => {
     if (g.lane) {
       // A lane's tab: its programme (its colour on every board) and its sections.
-      return safeHtml`<span class="gtab gtab-lane${gi === p.group ? ' on' : ''}" data-group="${gi}"><span class="tws-lane-chip" data-lane-tone="${splitLaneTone(g.id)}"><span class="tws-lane-dot" aria-hidden="true"></span>${splitLaneName(g.id)}</span> <span class="cx">${g.ids.size}</span>${groupHasClash[gi] ? safeHtml`<span class="clash-dot"></span>` : ''}</span>`;
+      return safeHtml`<span class="gtab gtab-lane${gi === p.group ? ' on' : ''}" data-group="${gi}"><span class="tws-lane-chip" data-lane-tone="${splitLaneTone(g.id)}"><span class="tws-lane-dot" aria-hidden="true"></span>${splitLaneName(g.id)}</span> <span class="cx">${g.ids.size}</span>${groupHasClash[gi] ? safeHtml`<span class="clash-dot"></span>` : ''}${splitLaneHealth(p.boardId, g.id) ? safeHtml`<span class="tws-lane-health" aria-hidden="true"></span><span class="visually-hidden">${LANE_WORDS.cantRegister(splitLaneHealth(p.boardId, g.id))}</span>` : ''}</span>`;
     }
     const courses = new Set(g.placements.map(pl => pl.course_code)).size;
     const stu = g.placements.reduce(
@@ -3247,6 +3256,7 @@ function renderPane(idx) {
     <div class="pane-status">
       <span class="dot${hasGroupClash ? ' warn' : ''}"></span>
       <span>${esc(board.label)} · ${esc(groupWord)}</span>
+      ${laneMode && splitLaneHealth(p.boardId, activeGroup.id) ? `<span class="pane-health">${esc(LANE_WORDS.cantRegister(splitLaneHealth(p.boardId, activeGroup.id)))}</span>` : ''}
       <span>${(board.primary_count || 0)}${(board.visitor_count || 0) ? '+' + board.visitor_count : ''} st</span>
       ${lensHidden ? `<span>${lensHidden} hidden by lens</span>` : ''}
       ${searchHidden ? `<span>${searchHidden} hidden by search</span>` : ''}

@@ -634,7 +634,7 @@ test('a later answer takes a group pin made elsewhere at once', async t => {
 });
 
 /* The split page: its panes' tabs. */
-async function split(t, { lanes = () => LANES(), groupBy = null } = {}) {
+async function split(t, { lanes = () => LANES(), groupBy = null, arabic = false } = {}) {
   const html = read('core/templates/core/timetable_workspace_split.html')
     .replace(/<script[\s\S]*?<\/script>/g, '').replace(/{%[\s\S]*?%}/g, '').replace(/{{[\s\S]*?}}/g, '');
   const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://split.test/', pretendToBeVisual: true });
@@ -642,7 +642,7 @@ async function split(t, { lanes = () => LANES(), groupBy = null } = {}) {
   w.addEventListener('error', event => errors.push(event.error));
   t.after(() => { w.close(); assert.deepEqual(errors, []); });
   if (groupBy) w.localStorage.setItem('tw.groupBy', groupBy);
-  Object.assign(w, { LANGUAGE_CODE: 'en', djCsrfToken: 'audit', INITIAL_SCENARIO: '', INITIAL_BOARD: '', DEFAULT_YEAR: '1448', DEFAULT_TERM: '2' });
+  Object.assign(w, { LANGUAGE_CODE: arabic ? 'ar' : 'en', djCsrfToken: 'audit', INITIAL_SCENARIO: '', INITIAL_BOARD: '', DEFAULT_YEAR: '1448', DEFAULT_TERM: '2' });
   w.esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   w.notify = Object.fromEntries(['success', 'warning', 'error', 'info'].map(kind => [kind, () => {}]));
   w.console.error = () => {};
@@ -733,4 +733,101 @@ test('split: a later lens read moves a section whose hand lane changed, as a cha
   answer = LANES(later);
   await h.w.loadPlanLens({ rerender: true });
   assert.deepEqual(tabs(h), ['AI2 2', 'Shared 3'], 'CS289 S1, put in Shared by hand, moves; the AI lane is empty now');
+});
+
+/* Lane health: "Can't register" per programme lane (counts only). */
+const course = (code, students, reasons) => ({ key: code, code, students, reasons });
+const HEALTH = () => ({ AI: { students: 4, courses: [course('CS289', 3, { full: 2, clash: 1 }), course('COE226', 1, { both: 1 })] } });
+const withHealth = (health, lanes = LANES()) => ({ 2: { ...lanes[2], health } });
+const healthOf = (h, lane) => h.d.querySelector(`#twGrid .tw-lane-head[data-lane="${lane}"] .tw-lane-health`);
+const flat = node => node.textContent.replace(/\s+/g, ' ').trim();
+
+test('health: a lane heading says how many cannot register and in which courses; a lane with none and Shared say nothing', async t => {
+  const h = await classic(t, { lanes: () => withHealth(HEALTH()) });
+  const node = healthOf(h, 'AI');
+  assert.equal(node.dataset.tone, 'warning');
+  assert.equal(node.querySelector('.ux-tone-icon').getAttribute('aria-hidden'), 'true');
+  assert.equal(node.querySelector('.tw-lane-health-say').textContent, "Can't register: 4");
+  assert.equal(flat(node.querySelector('.tw-lane-health-list')), 'CS289: full, clash (3) · COE226: full or clash (1)');
+  assert.equal(node.querySelector('.tw-lane-health-list bdi').textContent, 'CS289');
+  assert.match(node.title, /^AI students who can't register on this board: 4\./);
+  assert.ok(h.d.querySelector('#twGrid .tw-lane-head[data-lane="AI"]').children.length, 'the heading holds it before the tone counts');
+  assert.equal(node.nextElementSibling.className, 'tw-lane-tones');
+  assert.equal(healthOf(h, 'AI2'), null);
+  assert.equal(healthOf(h, 'SHARED'), null);
+  const shared = withHealth({ SHARED: HEALTH().AI });
+  const again = await classic(t, { lanes: () => shared });
+  assert.equal(healthOf(again, 'SHARED'), null, 'Shared never shows health');
+});
+
+test('health: three courses are listed; the rest are "+N more" to the eye and named in hidden text', async t => {
+  const many = { AI: { students: 9, courses: [course('A1', 5, { full: 5 }), course('B2', 4, { clash: 4 }), course('C3', 3, { other: 3 }), course('D4', 2, { full: 1, clash: 1 }), course('E5', 1, { both: 1 })] } };
+  const h = await classic(t, { lanes: () => withHealth(many) });
+  const list = healthOf(h, 'AI').querySelector('.tw-lane-health-list');
+  const more = list.querySelector('.tw-lane-health-more');
+  assert.equal(more.getAttribute('aria-hidden'), 'true');
+  assert.match(more.textContent, /\+2 more/);
+  const hidden = list.querySelector('.visually-hidden');
+  assert.equal(flat(hidden).replace(/[⁦⁩]/g, ''), '· D4: full, clash (2) · E5: full or clash (1)');
+  assert.equal(list.querySelectorAll('bdi').length, 3, 'only three codes are drawn');
+  assert.match(healthOf(h, 'AI').title.replace(/[⁦⁩]/g, ''), /D4: full, clash \(2\) · E5: full or clash \(1\)/);
+});
+
+test('health: a later lanes answer updates the heading in place, the board is not drawn again', async t => {
+  let answer = withHealth({});
+  const h = await classic(t, { lanes: () => answer });
+  assert.equal(healthOf(h, 'AI'), null);
+  const cardNode = card(h, 10), headNode = h.d.querySelector('#twGrid .tw-lane-head[data-lane="AI"]');
+  answer = withHealth(HEALTH());
+  h.w.TW.dataVersion++;
+  await h.w.refreshWorkspaceQuality(true, { lens: true });
+  await settle();
+  assert.equal(flat(healthOf(h, 'AI').querySelector('.tw-lane-health-say')), "Can't register: 4");
+  assert.equal(card(h, 10), cardNode, 'same card node');
+  assert.equal(h.d.querySelector('#twGrid .tw-lane-head[data-lane="AI"]'), headNode, 'same heading node');
+  answer = withHealth({ AI: { students: 1, courses: [course('CS289', 1, { full: 1 })] } });
+  h.w.TW.dataVersion++;
+  await h.w.refreshWorkspaceQuality(true, { lens: true });
+  await settle();
+  assert.equal(healthOf(h, 'AI').querySelector('.tw-lane-health-say').textContent, "Can't register: 1");
+  assert.equal(h.d.querySelectorAll('#twGrid .tw-lane-health').length, 1);
+  answer = withHealth({});
+  h.w.TW.dataVersion++;
+  await h.w.refreshWorkspaceQuality(true, { lens: true });
+  await settle();
+  assert.equal(healthOf(h, 'AI'), null, 'a lane that recovered loses its badge');
+  assert.equal(card(h, 10), cardNode);
+});
+
+test('health: in Arabic the words are Arabic and the course codes stay isolated', async t => {
+  const h = await classic(t, { arabic: true, lanes: () => withHealth(HEALTH()) });
+  const node = healthOf(h, 'AI');
+  assert.equal(node.querySelector('.tw-lane-health-say').textContent, 'تعذّر التسجيل: 4');
+  assert.equal(flat(node.querySelector('.tw-lane-health-list')), 'CS289: ممتلئة، تعارض (3) · COE226: ممتلئة أو تعارض (1)');
+  assert.match(node.title, /^طلاب AI الذين تعذّر تسجيلهم في هذه اللوحة: 4\./);
+  assert.match(node.title, /\u2066CS289\u2069/);
+});
+
+test('health, split: a lane tab shows a warning dot with hidden words, and the status names the active lane', async t => {
+  const h = await split(t, { lanes: () => withHealth(HEALTH()) });
+  await h.w.loadPlanLens({ rerender: true });
+  const [ai, ai2] = h.d.querySelectorAll('.tws-pane .gtab');
+  assert.equal(ai.querySelector('.tws-lane-health').getAttribute('aria-hidden'), 'true');
+  assert.equal(ai.querySelector('.visually-hidden').textContent, "Can't register: 4");
+  assert.equal(ai2.querySelector('.tws-lane-health'), null);
+  assert.match(status(h), /Can't register: 4/);
+  ai2.click();
+  assert.doesNotMatch(status(h), /Can't register/);
+  assert.equal(h.d.querySelectorAll('.tws-pane .gtab')[2].querySelector('.tws-lane-health'), null, 'Shared has none');
+});
+
+test('health, split: a later read brings it; Arabic words', async t => {
+  let answer = withHealth({});
+  const h = await split(t, { lanes: () => answer, arabic: true });
+  await h.w.loadPlanLens({ rerender: true });
+  assert.equal(h.d.querySelector('.tws-pane .tws-lane-health'), null);
+  answer = withHealth(HEALTH());
+  await h.w.loadPlanLens({ rerender: true });
+  assert.equal(h.d.querySelector('.tws-pane .gtab .visually-hidden').textContent, 'تعذّر التسجيل: 4');
+  assert.match(status(h), /تعذّر التسجيل: 4/);
 });

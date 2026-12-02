@@ -25,6 +25,7 @@ from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 from core.models import (
     BoardSectionArrangement,
     BoardStudentLink,
+    ScenarioSectionBudget,
     ScenarioStudentCourseRequest,
     ScenarioStudentMap,
     Student,
@@ -52,6 +53,7 @@ COURSES = (
     (None, "ENGL214", "Technical writing", (("SUN", "13:00", "14:15"), ("TUE", "13:00", "14:15"))),
 )
 LANE_TEXT = [".tw-lane-head .tw-lane-chip", ".tw-lane-note", ".tw-lane-pick", ".tw-group-meta"]
+HEALTH_TEXT = [*LANE_TEXT, ".tw-lane-health", ".tw-lane-health-list"]
 
 LANES = r"""() => ({
   heads: [...document.querySelectorAll('#twGrid .tw-lane-head')].map(h => h.dataset.lane),
@@ -361,3 +363,43 @@ class WorkspaceLanesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase
         self.assertEqual(page.evaluate(LANES)["heads"], ["AI", "AI2", "DS", "DS2", "SHARED"])
         self.assertEqual(sent, [])
         self.assertEqual(errors, [])
+
+    def test_a_lane_whose_students_cannot_register_says_so_in_its_heading(self) -> None:
+        """A real seating: CS289 (AI) has too few seats for its four AI students,
+        so the AI heading reads "Can't register: N"; the other lanes say nothing."""
+        with live_server_paused(self.server_thread):
+            ScenarioSectionBudget.objects.filter(course_key=self.keys["CS289"]).update(
+                max_per_section=2
+            )
+        words = {"en": "Can't register: ", "ar": "تعذّر التسجيل: "}
+        problems: dict[str, list] = {}
+        for language in ("en", "ar"):
+            for theme in ("light", "dark"):
+                for width, height in ((1440, 790), (1366, 650)):
+                    page, sent, errors = self._load(language, theme, width, height, cards=10)
+                    self._lanes_drawn(page)
+                    page.wait_for_selector("#twGrid .tw-lane-health")
+                    shown = page.evaluate(
+                        "() => [...document.querySelectorAll('#twGrid .tw-lane-head')]"
+                        ".map(h => [h.dataset.lane, h.querySelector('.tw-lane-health-say')?.textContent || ''])"
+                    )
+                    found = []
+                    ai = dict(shown)["AI"]
+                    # Four AI students, two seats: two cannot register.
+                    if ai != f"{words[language]}2":
+                        found.append(f"AI heading {ai!r}")
+                    others = [lane for lane, text in shown if lane != "AI" and text]
+                    if others:
+                        found.append(f"health on {others}")
+                    if not page.evaluate(
+                        "document.querySelector('.tw-lane-health-list bdi').textContent === 'CS289'"
+                    ):
+                        found.append("the course is not named")
+                    found += page.evaluate(FRAME, 1440)
+                    found += page.evaluate(CONTRAST, HEALTH_TEXT)
+                    if sent or errors:
+                        found += [*sent, *errors]
+                    if found:
+                        problems[f"{language} {theme} {width}x{height}"] = found
+                    page.context.close()
+        self.assertEqual(problems, {})

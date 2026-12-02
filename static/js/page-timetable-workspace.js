@@ -2896,6 +2896,10 @@ const LANE_WORDS = IS_AR ? {
   groupBack: what => `عادت ${what} إلى توزيع مسارها`,
   groupsReset: what => `${what}: عادت المجموعات إلى التوزيع`,
   resetGroups: 'إعادة ضبط المجموعات',
+  cantRegister: n => `تعذّر التسجيل: ${n}`,
+  healthTitle: (lane, n, list) => `طلاب ${lane} الذين تعذّر تسجيلهم في هذه اللوحة: ${n}. ${list}`,
+  healthReasons: { full: 'ممتلئة', clash: 'تعارض', both: 'ممتلئة أو تعارض', other: 'بلا مقعد' },
+  moreCourses: n => `+${n} أخرى`,
   groupSaveFailed: 'تعذّر حفظ المجموعة؛ بقيت الشعبة في مجموعتها.',
   reasons: {
     placed: () => 'وُضعت في هذا المسار يدوياً',
@@ -2951,6 +2955,10 @@ const LANE_WORDS = IS_AR ? {
   groupBack: what => `${what} is back in its lane's packing`,
   groupsReset: what => `${what}: groups back to the packing`,
   resetGroups: 'Reset groups',
+  cantRegister: n => `Can't register: ${n}`,
+  healthTitle: (lane, n, list) => `${lane} students who can't register on this board: ${n}. ${list}`,
+  healthReasons: { full: 'full', clash: 'clash', both: 'full or clash', other: 'no seat' },
+  moreCourses: n => `+${n} more`,
   groupSaveFailed: 'The group could not be saved; the section stays where it was.',
   reasons: {
     placed: () => 'Put in this lane by hand',
@@ -3408,7 +3416,76 @@ function laneHeadNode(group, index, lanes) {
     : group.lane === UNSORTED_LANE ? LANE_WORDS.unsortedNote
       : students ? LANE_WORDS.students(students, group.lane) : '';
   head.innerHTML = safeHtml`<span class="tw-lane-chip" data-lane-tone="${laneTone(group.lane)}"><span class="tw-lane-dot" aria-hidden="true"></span><bdi>${laneName(group.lane)}</bdi></span><span class="tw-group-meta">${what}</span>${note ? safeHtml`<span class="tw-lane-note">${note}</span>` : ''}<span class="tw-lane-tones">${['critical', 'warning'].map(tone => safeHtml`<span class="tw-lane-tone" data-tone="${tone}" hidden><span class="ux-tone-icon" data-tone="${tone}" aria-hidden="true"></span><span class="tw-lane-n">0</span><span class="visually-hidden"> ${TONE_LEAD[tone]}</span></span>`)}</span>`;
+  const health = laneHealthNode(group.lane);
+  if (health) head.insertBefore(health, head.querySelector('.tw-lane-tones'));
   return head;
+}
+/* Lane health: the students of a programme lane the seating could not
+   register in a course of this board, and in which courses (display only).
+   A warning, so it follows the LATEST answer while the cards keep the calm
+   sort. */
+function laneHealth(lane) {
+  if (lane === SHARED_LANE || lane === UNSORTED_LANE || TW.loadedBoardId == null) return null;
+  const board = String(TW.loadedBoardId);
+  const health = TW.lanes?.latest?.[board]?.health || TW.lanes?.boards?.[board]?.health;
+  const entry = health?.[lane];
+  return entry && Number(entry.students) > 0 && (entry.courses || []).length ? entry : null;
+}
+function laneHealthReasons(course) {
+  return Object.keys(course.reasons || {}).map(bucket => LANE_WORDS.healthReasons[bucket] || LANE_WORDS.healthReasons.other).join(IS_AR ? '، ' : ', ');
+}
+/* One course as plain text: CODE: reasons (students). */
+function laneHealthCourseText(course) {
+  return `⁦${course.code}⁩: ${laneHealthReasons(course)} (${course.students})`;
+}
+function laneHealthNode(lane) {
+  const entry = laneHealth(lane);
+  if (!entry) return null;
+  const courses = entry.courses;
+  const shown = courses.slice(0, 3);
+  const rest = courses.slice(3);
+  const node = document.createElement('span');
+  node.className = 'tw-lane-health';
+  node.dataset.tone = 'warning';
+  node.title = LANE_WORDS.healthTitle(laneName(lane), entry.students, courses.map(laneHealthCourseText).join(' · '));
+  const icon = document.createElement('span');
+  icon.className = 'ux-tone-icon';
+  icon.dataset.tone = 'warning';
+  icon.setAttribute('aria-hidden', 'true');
+  const say = document.createElement('span');
+  say.className = 'tw-lane-health-say';
+  say.textContent = LANE_WORDS.cantRegister(entry.students);
+  const list = document.createElement('span');
+  list.className = 'tw-lane-health-list';
+  shown.forEach((course, i) => {
+    if (i) list.append(' · ');
+    const code = document.createElement('bdi');
+    code.textContent = course.code;
+    list.append(code, `: ${laneHealthReasons(course)} (${course.students})`);
+  });
+  if (rest.length) {
+    const more = document.createElement('span');
+    more.className = 'tw-lane-health-more';
+    more.setAttribute('aria-hidden', 'true');
+    more.textContent = ` · ${LANE_WORDS.moreCourses(rest.length)}`;
+    const hidden = document.createElement('span');
+    hidden.className = 'visually-hidden';
+    hidden.textContent = ` · ${rest.map(laneHealthCourseText).join(' · ')}`;
+    list.append(more, hidden);
+  }
+  node.append(icon, say, list);
+  return node;
+}
+/* After a lanes answer: each lane heading shows the latest health, in place
+   (the board is not drawn again). */
+function syncLaneHealth() {
+  document.querySelectorAll('#twGrid .tw-lane-head[data-lane]').forEach(head => {
+    const next = laneHealthNode(head.dataset.lane);
+    const old = head.querySelector('.tw-lane-health');
+    if (old && next) old.replaceWith(next);
+    else if (old) old.remove();
+    else if (next) head.insertBefore(next, head.querySelector('.tw-lane-tones'));
+  });
 }
 /* Selection's line about the lane (programme mode, a sorted board). */
 /* Selection's group line: the groups the section is in, why, and Move to group…. */
@@ -7581,6 +7658,7 @@ async function refreshWorkspaceQuality(force = false, { lens = lensWanted() } = 
     // The tones, and with them the filter's view (applyGridView), the new lens.
     renderWorkspaceQuality();
     if (lens) afterLensAnswer(lanesMoved);
+    if (lanes) syncLaneHealth();
     const active = document.querySelector('.tw-right .tw-panel-tab.active');
     if (active) renderRightPanel(active.dataset.tab);
   })();

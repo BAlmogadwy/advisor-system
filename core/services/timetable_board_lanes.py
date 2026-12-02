@@ -32,6 +32,11 @@ links (one made by hand) counts every seated student. The board's programmes
 are its ``program`` label, else the scenario's programmes, else those of its
 linked students, plus any programme a section on it is marked for; they are
 ordered by family, then generation (AI, AI2, DS, DS2).
+
+Lane health (``health``): per programme lane, how many of the board's students
+the seating could not register in a course placed on this board, and in which
+courses and why (counts only, never a student id). Courses are matched by
+course KEY, never by bare code.
 """
 
 from __future__ import annotations
@@ -58,6 +63,15 @@ SHARED = "SHARED"
 REASONS = ("placed", "mark", "share", "outside", "mixed", "demand", "unseated")
 #: A student with no student row (``_student_program_map``); never a lane.
 UNKNOWN = "UNKNOWN"
+#: The seating's raw "why not seated" reasons, folded into the buckets a
+#: lane's health shows, in the order it lists them.
+HEALTH_BUCKETS = ("full", "clash", "both", "other")
+_HEALTH_BUCKET = {
+    "full": "full",
+    "reserve_only": "full",
+    "all_clash": "clash",
+    "mixed_blockers": "both",
+}
 
 _FAMILY = re.compile(r"^([A-Z]+?)(\d*)$")
 
@@ -124,7 +138,12 @@ def build_board_lanes(
     first), ``total`` and ``group`` (the group inside its lane put by hand,
     1 = G1, None for the lane's own packing); a section placed by hand also
     has ``auto``, the ``lane`` and ``reason`` the rule would give it without
-    the hand.
+    the hand. ``health`` maps each programme lane that has problems to
+    ``{"students": n, "courses": [{"key", "code", "students", "reasons"}]}``:
+    the board's students of that programme left unseated in a course placed on
+    this board, by course (most students first) and by reason bucket (``full``,
+    ``clash``, ``both``, ``other``). It is ``{}`` when there is nothing to
+    report or the seating was not assessed.
 
     ``lens`` is the plan lens of the same seating (``build_scenario_plan_lens``):
     its sections give the marks, its courses the demand by programme.
@@ -150,6 +169,7 @@ def build_board_lanes(
         .values_list("id", "program")
     )
     placed: dict[int, dict[int, tuple[str, str]]] = defaultdict(dict)
+    codes: dict[str, str] = {}
     for board_id, ts_id, course_key, course_code, label in SectionPlacement.objects.filter(
         board__scenario_id=scenario_id
     ).values_list(
@@ -159,7 +179,9 @@ def build_board_lanes(
         "term_section__course_code",
         "term_section__section",
     ):
-        placed[board_id][ts_id] = (str(course_key or course_code or ""), str(label or ""))
+        key = str(course_key or course_code or "")
+        placed[board_id][ts_id] = (key, str(label or ""))
+        codes.setdefault(key, str(course_code or key))
     by_hand: dict[int, dict[tuple[str, str], tuple[str, int | None]]] = defaultdict(dict)
     for (
         board_id,
@@ -183,7 +205,8 @@ def build_board_lanes(
     if evidence is not None:
         for key in keys:
             seated.update(evidence.section_students.get(key, ()))
-    everyone = set().union(seated, *linked.values())
+    unresolved = evidence.unresolved if evidence is not None else {}
+    everyone = set().union(seated, set(unresolved), *linked.values())
     programs = _student_program_map(sorted(everyone)) if everyone else {}
 
     lens_sections: Mapping[str, Any] = lens.get("sections") or {}
@@ -228,11 +251,67 @@ def build_board_lanes(
             if hand_lane:
                 sections[str(ts_id)]["auto"] = {"lane": auto[0], "reason": auto[1]}
         programmes = sorted(set(own) | marked, key=programme_order_key)
+        health = _board_health(
+            programmes,
+            board_keys={key for key, _label in placed.get(board_id, {}).values()},
+            students=board_links or None,
+            unresolved=unresolved,
+            programs=programs,
+            codes=codes,
+        )
         counts = Counter(programs.get(s, UNKNOWN) for s in board_links)
         out[str(board_id)] = {
             "programmes": programmes,
             "students": {p: counts[p] for p in programmes if counts[p]},
             "board_scoped": bool(board_links),
             "sections": sections,
+            "health": health,
         }
     return out
+
+
+def _board_health(
+    programmes: Iterable[str],
+    *,
+    board_keys: set[str],
+    students: set[int] | None,
+    unresolved: Mapping[int, Mapping[str, str]],
+    programs: Mapping[int, str],
+    codes: Mapping[str, str],
+) -> dict[str, Any]:
+    """The lane health of one board (see ``build_board_lanes``).
+
+    ``students``: the board's linked students, or ``None`` for a board without
+    links (every unresolved student counts)."""
+    lanes = set(programmes) - {SHARED, UNKNOWN}
+    seen: dict[str, set[int]] = defaultdict(set)
+    per_course: dict[str, dict[str, Counter[str]]] = defaultdict(lambda: defaultdict(Counter))
+    per_course_n: dict[str, Counter[str]] = defaultdict(Counter)
+    for student_id, courses in unresolved.items():
+        programme = programs.get(student_id, UNKNOWN)
+        if programme not in lanes or (students is not None and student_id not in students):
+            continue
+        for key, reason in courses.items():
+            if key not in board_keys:
+                continue
+            seen[programme].add(student_id)
+            per_course_n[programme][key] += 1
+            per_course[programme][key][_HEALTH_BUCKET.get(reason, "other")] += 1
+    health: dict[str, Any] = {}
+    for programme in sorted(seen, key=programme_order_key):
+        rows = [
+            {
+                "key": key,
+                "code": codes.get(key, key),
+                "students": count,
+                "reasons": {
+                    bucket: per_course[programme][key][bucket]
+                    for bucket in HEALTH_BUCKETS
+                    if per_course[programme][key][bucket]
+                },
+            }
+            for key, count in per_course_n[programme].items()
+        ]
+        rows.sort(key=lambda row: (-row["students"], row["code"], row["key"]))
+        health[programme] = {"students": len(seen[programme]), "courses": rows}
+    return health

@@ -2173,6 +2173,11 @@ html[data-theme="dark"] .tws-pane {
   background: conic-gradient(var(--tw-lane-2) 0 25%, var(--tw-lane-4) 0 50%, var(--tw-lane-3) 0 75%, var(--tw-lane-1) 0);
 }
 .tws-lane-chip[data-lane-tone="unsorted"] > .tws-lane-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--t3); }
+/* Lane health: a warning dot on a lane's tab (its words are hidden text),
+   and the same words in the pane's status line. */
+.tws-lane-health { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--tws-warn-ink); }
+.tws-pane .pane-status .pane-health { color: var(--tws-warn-ink); font-weight: 700; text-transform: none; }
+.tws-pane .pane-hd .gtab.on .tws-lane-health { background: var(--btn-primary-ink); }
 /* The open tab is filled: its name takes the tab's ink, its dot a ring. */
 .tws-pane .pane-hd .gtab.on .tws-lane-chip { color: inherit; }
 .tws-pane .pane-hd .gtab.on .tws-lane-dot { box-shadow: 0 0 0 1.5px var(--btn-primary-ink); }
