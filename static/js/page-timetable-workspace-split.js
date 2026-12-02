@@ -837,8 +837,20 @@ async function loadPlanLens({ rerender = false, resort = false } = {}) {
 const SPLIT_SHARED = 'SHARED';
 const SPLIT_UNSORTED = 'UNSORTED';
 const LANE_WORDS = IS_AR
-  ? { shared: 'مشتركة', unsorted: 'لم تُفرز بعد', moreLanes: 'مسارات أخرى' }
-  : { shared: 'Shared', unsorted: 'Not sorted yet', moreLanes: 'more lanes' };
+  ? {
+    shared: 'مشتركة', unsorted: 'لم تُفرز بعد', moreLanes: 'مسارات أخرى', cantRegister: n => `تعذّر التسجيل: ${n}`,
+    group: n => `G${n}`,
+    allGroups: 'كل المجموعات',
+    groupLabel: (n, clashes) => (clashes ? `G${n} · ${pluralAr(clashes, { one: 'تعارض واحد', two: 'تعارضان', few: '{n} تعارضات', many: '{n} تعارضاً', other: '{n} تعارض' })}` : `G${n}`),
+    groupsOf: lane => `مجموعات ${lane}`,
+  }
+  : {
+    shared: 'Shared', unsorted: 'Not sorted yet', moreLanes: 'more lanes', cantRegister: n => `Can't register: ${n}`,
+    group: n => `G${n}`,
+    allGroups: 'All groups',
+    groupLabel: (n, clashes) => (clashes ? `G${n} · ${clashes} ${clashes === 1 ? 'clash' : 'clashes'}` : `G${n}`),
+    groupsOf: lane => `${lane} groups`,
+  };
 function splitProgrammeKey(code) {
   const match = /^([A-Z]+?)(\d*)$/.exec(String(code));
   return match ? [match[1], Number(match[2] || 1), code] : [String(code), 0, String(code)];
@@ -868,9 +880,13 @@ function takeSplitLanes(answer, resort = false) {
       if (!old || (old.mark || '') !== (row.mark || '') || (old.placed || '') !== (row.placed || '')) {
         held.sections[tsId] = { ...row };
         changed = true;
-      } else if (JSON.stringify(old.mix) !== JSON.stringify(row.mix)) {
-        old.mix = { ...row.mix };
-        old.total = row.total;
+      } else {
+        if (JSON.stringify(old.mix) !== JSON.stringify(row.mix)) {
+          old.mix = { ...row.mix };
+          old.total = row.total;
+        }
+        // A group number put elsewhere: the sub-tabs follow it (no card changes lane).
+        if ((old.group || null) !== (row.group || null)) { old.group = row.group || null; changed = true; }
       }
     });
   });
@@ -892,6 +908,15 @@ function splitLaneName(lane) {
   if (lane === SPLIT_UNSORTED) return LANE_WORDS.unsorted;
   return lane;
 }
+/* Lane health: how many of a programme lane's students could not be
+   registered in a course of the board (counts only; the latest answer first,
+   a warning follows the newest read). 0 for none. */
+function splitLaneHealth(boardId, lane) {
+  if (S.groupBy !== 'programme' || boardId == null || lane === SPLIT_SHARED || lane === SPLIT_UNSORTED) return 0;
+  const id = String(boardId);
+  const health = S.lanes?.latest?.[id]?.health || S.lanes?.boards?.[id]?.health;
+  return Number(health?.[lane]?.students) || 0;
+}
 /* A board's lanes, when the panes group by programme and they are sorted. */
 function splitBoardLanes(boardId) {
   if (S.groupBy !== 'programme' || !S.lanes || boardId == null) return null;
@@ -903,6 +928,42 @@ function splitBoardLanes(boardId) {
 function resetPaneGroup(pane) {
   pane.group = 0;
   pane.groupKey = null;
+  pane.laneGroup = null;
+  pane.laneGroupOf = null;
+}
+/* The packing of one lane's sections into groups (the main workspace's
+   packLane, with this page's lane rows): a section's pin is its row's group.
+   `placements` are the lane's placements on the board. */
+function splitPackLane(placements, boardId) {
+  const key = String(boardId);
+  const rowOf = p => {
+    const id = String(p.term_section_id);
+    return S.lanes?.boards?.[key]?.sections?.[id] || S.lanes?.latest?.[key]?.sections?.[id] || null;
+  };
+  const courses = new Map();
+  placements.forEach(p => {
+    const courseKey = p.course_key || p.course_code;
+    if (!courses.has(courseKey)) courses.set(courseKey, { course: courseKey, code: String(p.course_code || ''), sections: new Map() });
+    const sections = courses.get(courseKey).sections;
+    if (!sections.has(p.term_section_id)) {
+      sections.set(p.term_section_id, { id: p.term_section_id, label: String(p.section || ''), meetings: [], pin: rowOf(p)?.group || null });
+    }
+    sections.get(p.term_section_id).meetings.push({ day: p.day, start: p.start_time, end: p.end_time });
+  });
+  const order = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  const list = [...courses.values()]
+    .sort((a, b) => order(a.code, b.code) || order(a.course, b.course))
+    .map(course => ({ course: course.course, sections: [...course.sections.values()].sort((a, b) => order(a.label, b.label) || a.id - b.id) }));
+  const api = window.TimetableLaneGroups;
+  const groups = api ? api.pack(list) : [];
+  const clashes = api ? api.clashes(list, groups) : [];
+  const of = new Map();
+  groups.forEach((ids, index) => ids.forEach(id => {
+    if (!of.has(id)) of.set(id, []);
+    of.get(id).push(index + 1);
+  }));
+  const pinned = list.flatMap(course => course.sections.filter(section => section.pin).map(section => section.id));
+  return { groups, clashes, of, pinned };
 }
 /* Programme mode or section mode, kept with the main workspace's choice. */
 function setSplitGroupBy(value) {
@@ -3174,8 +3235,21 @@ function renderPane(idx) {
   const laneMode = Boolean(activeGroup?.lane);
   const groupWord = activeGroup?.lane ? splitLaneName(activeGroup.id) : `G${p.group + 1}`;
 
-  const groupLect = activeGroup ? lectP.filter(pl => activeGroup.ids.has(pl.term_section_id)) : [];
-  const groupLab = activeGroup ? labP.filter(pl => activeGroup.ids.has(pl.term_section_id)) : [];
+  // Groups inside a lane (display only): the lane's packing, over every section
+  // of the lane on the board (a search or lens does not change the groups).
+  const groupOwner = `${p.boardId}|${p.groupKey}`;
+  if (p.laneGroupOf !== groupOwner) { p.laneGroup = null; p.laneGroupOf = groupOwner; }
+  let lanePack = null;
+  if (laneMode) {
+    const whole = groupPlacements(allPlacements, p.boardId).find(g => g.id === activeGroup.id);
+    const pack = splitPackLane(whole ? whole.placements : [], p.boardId);
+    if (pack.groups.length > 1 || pack.pinned.length) lanePack = pack;
+  }
+  if (!lanePack || p.laneGroup > lanePack.groups.length) p.laneGroup = null;
+  const shownIds = lanePack && p.laneGroup ? new Set(lanePack.groups[p.laneGroup - 1]) : null;
+  const inShown = pl => !shownIds || shownIds.has(pl.term_section_id);
+  const groupLect = activeGroup ? lectP.filter(pl => activeGroup.ids.has(pl.term_section_id) && inShown(pl)) : [];
+  const groupLab = activeGroup ? labP.filter(pl => activeGroup.ids.has(pl.term_section_id) && inShown(pl)) : [];
 
   const issueMap = placementIssueMap(data.conflicts || {}, p.boardId);
 
@@ -3192,7 +3266,7 @@ function renderPane(idx) {
   const gtabsHtml = groups.map((g, gi) => {
     if (g.lane) {
       // A lane's tab: its programme (its colour on every board) and its sections.
-      return safeHtml`<span class="gtab gtab-lane${gi === p.group ? ' on' : ''}" data-group="${gi}"><span class="tws-lane-chip" data-lane-tone="${splitLaneTone(g.id)}"><span class="tws-lane-dot" aria-hidden="true"></span>${splitLaneName(g.id)}</span> <span class="cx">${g.ids.size}</span>${groupHasClash[gi] ? safeHtml`<span class="clash-dot"></span>` : ''}</span>`;
+      return safeHtml`<span class="gtab gtab-lane${gi === p.group ? ' on' : ''}" data-group="${gi}"><span class="tws-lane-chip" data-lane-tone="${splitLaneTone(g.id)}"><span class="tws-lane-dot" aria-hidden="true"></span>${splitLaneName(g.id)}</span> <span class="cx">${g.ids.size}</span>${groupHasClash[gi] ? safeHtml`<span class="clash-dot"></span>` : ''}${splitLaneHealth(p.boardId, g.id) ? safeHtml`<span class="tws-lane-health" aria-hidden="true"></span><span class="visually-hidden">${LANE_WORDS.cantRegister(splitLaneHealth(p.boardId, g.id))}</span>` : ''}</span>`;
     }
     const courses = new Set(g.placements.map(pl => pl.course_code)).size;
     const stu = g.placements.reduce(
@@ -3206,7 +3280,7 @@ function renderPane(idx) {
     `;
   }).join('');
 
-  const placedCount = activeGroup ? activeGroup.placements.length : 0;
+  const placedCount = activeGroup ? activeGroup.placements.filter(inShown).length : 0;
   const hasGroupClash = groupHasClash[p.group];
 
   el.innerHTML = `
@@ -3246,7 +3320,8 @@ function renderPane(idx) {
     </div>
     <div class="pane-status">
       <span class="dot${hasGroupClash ? ' warn' : ''}"></span>
-      <span>${esc(board.label)} · ${esc(groupWord)}</span>
+      <span>${esc(board.label)} · ${esc(groupWord)}${p.laneGroup ? ` · ${esc(LANE_WORDS.group(p.laneGroup))}` : ''}</span>
+      ${laneMode && splitLaneHealth(p.boardId, activeGroup.id) ? `<span class="pane-health">${esc(LANE_WORDS.cantRegister(splitLaneHealth(p.boardId, activeGroup.id)))}</span>` : ''}
       <span>${(board.primary_count || 0)}${(board.visitor_count || 0) ? '+' + board.visitor_count : ''} st</span>
       ${lensHidden ? `<span>${lensHidden} hidden by lens</span>` : ''}
       ${searchHidden ? `<span>${searchHidden} hidden by search</span>` : ''}
@@ -3257,8 +3332,39 @@ function renderPane(idx) {
       }
     </div>
   `;
+  if (lanePack) el.querySelector('.pane-hd')?.after(splitGroupSubtabs(activeGroup.id, lanePack, p.laneGroup));
   bindPaneControls(idx);
   updateMaximiseButtons();
+}
+
+/* The row of group buttons under a lane's pane header (DOM calls only). */
+function splitGroupSubtabs(lane, pack, chosen) {
+  const row = document.createElement('div');
+  row.className = 'gsubtabs';
+  row.setAttribute('role', 'group');
+  row.setAttribute('aria-label', LANE_WORDS.groupsOf(splitLaneName(lane)));
+  const add = (number, text, label, clash) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'gsubtab';
+    button.dataset.laneGroup = String(number);
+    button.setAttribute('aria-pressed', (chosen || 0) === number ? 'true' : 'false');
+    if (label) button.setAttribute('aria-label', label);
+    button.append(text);
+    if (clash) {
+      const dot = document.createElement('span');
+      dot.className = 'clash-dot';
+      dot.setAttribute('aria-hidden', 'true');
+      button.append(dot);
+    }
+    row.append(button);
+  };
+  add(0, LANE_WORDS.allGroups, '', false);
+  pack.groups.forEach((_ids, index) => {
+    const clash = pack.clashes[index].length;
+    add(index + 1, LANE_WORDS.group(index + 1), LANE_WORDS.groupLabel(index + 1, clash), clash > 0);
+  });
+  return row;
 }
 
 function renderGridHTML(slots, placements, issueMap, kind) {
@@ -3337,7 +3443,18 @@ function bindPaneControls(idx) {
       if (!Number.isFinite(gi)) return;
       S.panes[idx].group = gi;
       S.panes[idx].groupKey = null;
+      S.panes[idx].laneGroup = null;
       renderPane(idx);
+    });
+  });
+  // Groups inside a lane
+  el.querySelectorAll('.gsubtab').forEach(button => {
+    button.addEventListener('click', () => {
+      const number = parseInt(button.dataset.laneGroup, 10);
+      if (!Number.isFinite(number)) return;
+      S.panes[idx].laneGroup = number || null;
+      renderPane(idx);
+      el.querySelector(`.gsubtab[data-lane-group="${number}"]`)?.focus();
     });
   });
   // Header actions

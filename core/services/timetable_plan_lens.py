@@ -82,8 +82,11 @@ class SeatingEvidence:
     counts are unknown, never "nobody sits here". ``students`` counts the
     distinct students seated in at least one section. ``section_students``
     holds, per the same key, who those students are (roster ids, sorted): the
-    board lanes count a board's own students with it. It stays on the server;
-    no payload carries it.
+    board lanes count a board's own students with it. ``unresolved`` holds,
+    per roster student id, the courses (course key -> the seating's raw
+    reason) the student asked for and was not seated in, seated or not: the
+    board lanes' health reads it. Like ``section_students`` it stays on the
+    server; ``payload()`` never carries it.
     """
 
     assessed: bool
@@ -92,6 +95,7 @@ class SeatingEvidence:
     grouping: dict = field(default_factory=dict)
     reason: str | None = None
     section_students: dict[tuple[str, str], tuple[int, ...]] = field(default_factory=dict)
+    unresolved: dict[int, dict[str, str]] = field(default_factory=dict)
 
     def payload(self) -> dict[str, Any]:
         """The lens's ``seating``: ``{assessed, students[, reason]}``."""
@@ -127,12 +131,18 @@ def seating_evidence(
             course_key, section_label = section_id.rsplit("_", 1)
             counts.setdefault((course_key, section_label), Counter())[programme] += 1
             students.setdefault((course_key, section_label), []).append(student_id)
+    unresolved = {
+        int(student_id): {key: str(why.reason) for key, why in state.unresolved_courses.items()}
+        for student_id, state in states.items()
+        if str(student_id).isdigit() and state.unresolved_courses
+    }
     return SeatingEvidence(
         assessed=True,
         students=len(seated),
         counts=counts,
         grouping=dict(grouping),
         section_students={key: tuple(sorted(ids)) for key, ids in students.items()},
+        unresolved=unresolved,
     )
 
 
