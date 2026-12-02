@@ -1266,6 +1266,45 @@ class BoardSectionArrangement(models.Model):
         return f"BSA({self.board_id}/{self.course_key} {self.section_label}->{self.lane})"
 
 
+class ScenarioSectionCapacity(models.Model):
+    """The most students seating puts in ONE section of a scenario.
+
+    Overrides the course's ``ScenarioSectionBudget.max_per_section`` for that
+    section only (CS289 S1 = 30 while S2 keeps the course's 45). A real engine
+    input: seating reads it (``build_section_states_for_scenario``), so the
+    quality read, Issues and soft seats follow. The one writer is
+    ``core.services.timetable_section_capacity``.
+
+    Keyed by the section's course and number, never by its row: the
+    scheduler's write-back deletes and recreates a scenario's sections, so a
+    TermSection FK would be lost. A row whose section does not exist is inert.
+    """
+
+    scenario = models.ForeignKey(
+        TimetableScenario,
+        on_delete=models.CASCADE,
+        related_name="section_capacities",
+    )
+    #: The section's ``course_key`` (its code when it has none), as placed.
+    course_key = models.TextField()
+    #: The section's number (``TermSection.section``), as placed.
+    section_label = models.TextField()
+    max_students = models.PositiveIntegerField()
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "scenario_section_capacities"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["scenario", "course_key", "section_label"],
+                name="ux_ssc_scenario_course_section",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"SSC({self.scenario_id}/{self.course_key} {self.section_label}={self.max_students})"
+
+
 class TimeSlotTemplate(models.Model):
     name = models.TextField()
     slots = models.JSONField(default=list)

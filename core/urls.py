@@ -285,6 +285,7 @@ from .timetable_workspace_views import (
     tw_scenario_slots_update_view,
     tw_scenario_student_blockers_view,
     tw_scenarios_list_view,
+    tw_section_capacity_view,
     tw_section_group_view,
     tw_section_lane_view,
     tw_slot_template_create_view,
@@ -1284,6 +1285,12 @@ urlpatterns = [
         "ops/tw/section-lane/",
         tw_section_lane_view,
         name="tw_section_lane",
+    ),
+    # A real engine input: the most students seating puts in one section.
+    path(
+        "ops/tw/section-capacity/",
+        tw_section_capacity_view,
+        name="tw_section_capacity",
     ),
     path(
         "ops/tw/section-group/",

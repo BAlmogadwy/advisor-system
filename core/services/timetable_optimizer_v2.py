@@ -94,6 +94,10 @@ from core.services.timetable_pr4_instructor import (
     is_instructor_gap_penalty_enabled,
     section_instructor_resolver,
 )
+from core.services.timetable_section_capacity import (
+    capacity_overrides as read_capacity_overrides,
+)
+from core.services.timetable_section_capacity import reserve_for
 from core.services.timetable_stage_telemetry import STAGE_KEYS, empty_stage_telemetry
 from core.services.timetable_student_assignment import instructor_idle_of
 from core.services.timetable_workspace import _to_minutes
@@ -336,6 +340,8 @@ def build_section_states_for_scenario(
         for b in ScenarioSectionBudget.objects.filter(scenario_id=scenario_id)
     }
 
+    capacity_overrides = read_capacity_overrides(scenario_id)
+
     # Group placements by term_section
     grouped: dict[int, list] = defaultdict(list)
     ts_lookup: dict[int, TermSection] = {}
@@ -395,7 +401,11 @@ def build_section_states_for_scenario(
         if not meetings:
             continue
 
-        max_cap = budget.max_per_section if budget else 40
+        course_max = budget.max_per_section if budget else 40
+        # One section's own cap (the workspace's "Max students"): seating seats
+        # at most this many in it. A section without one is exactly as before.
+        override = capacity_overrides.get((course_code, str(ts.section or "")))
+        max_cap = course_max if override is None else override
 
         # Per-section demand: actual students / planned sections × TIMETABLE_CAPACITY_BUFFER.
         # This drives room sizing — use real demand, not max_per_section,
@@ -410,10 +420,10 @@ def build_section_states_for_scenario(
             per_section_demand = -(-budget.total_demand // budget.planned_sections)  # ceil
             per_section_demand = int(per_section_demand * get_capacity_buffer())
         else:
-            per_section_demand = max_cap
+            per_section_demand = course_max  # room sizing: the course's, not the cap
 
         # Reserve 10% for high-priority students (min 2, max 8)
-        reserve = max(2, min(8, int(max_cap * 0.10)))
+        reserve = max(2, min(8, int(max_cap * 0.10))) if override is None else reserve_for(max_cap)
 
         # Determine room type from majority of meeting durations.
         # 4-credit courses have mixed meetings (2×75min + 1×100min) —
