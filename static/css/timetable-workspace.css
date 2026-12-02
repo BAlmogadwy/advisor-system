@@ -792,6 +792,24 @@ html[data-theme="dark"] .tw-card-mix { color: var(--t1); }
 .tw-card-groups { margin-inline-start: 6px; font-size: var(--text-2xs); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tw-card-groups[data-pinned="true"] { text-decoration: underline; text-underline-offset: 2px; }
 .tw-sel-groups { font-weight: 700; }
+/* With Shared (PR 4): a Shared section drawn in a programme lane for
+   reference. A dashed border in the Shared tone and a calmer fill, and a tag
+   in words: never the border alone. */
+.tw-with-shared { white-space: nowrap; }
+.tw-card.is-overlay {
+  --tw-card-hue: #d4e6f1;
+  border: 1px dashed var(--t3);
+  border-inline-start: 3px dashed var(--t3);
+  background: color-mix(in srgb, var(--tw-card-hue) 55%, var(--surface));
+  cursor: default;
+}
+html[data-theme="dark"] .tw-card.is-overlay {
+  border-color: var(--t3);
+  background: color-mix(in srgb, var(--tw-card-hue) 9%, var(--surface));
+}
+.tw-card-overlay { display: block; color: #111827; font-size: var(--text-2xs); font-weight: 700; line-height: 1.3; }
+html[data-theme="dark"] .tw-card-overlay { color: var(--t1); }
+.tw-overlay-swatch { border: 1px dashed var(--t3); background: transparent; }
 .tw-lane-head.is-lane-drop {
   outline: 2px dashed var(--teal); outline-offset: 2px; border-radius: var(--radius-sm, 6px);
   background: color-mix(in srgb, var(--teal) 8%, transparent);

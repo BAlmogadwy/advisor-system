@@ -69,6 +69,11 @@ const TW = {
   // sort stays); the lane shown alone (null: all); and which control of
   // the lanes toolbar is its Tab stop (syncLaneTools).
   groupBy: readGroupBy(),
+  // "With Shared" (PR 4): the Shared sections this lane's students also take,
+  // drawn for reference in a programme lane shown alone; and the term sections
+  // drawn that way in the board's last draw (never movable).
+  withShared: readWithShared(),
+  overlayIds: new Set(),
   lanes: null,
   lanesResort: false,
   lanesFailed: false,
@@ -195,6 +200,7 @@ const REFUSAL = {
   locked: IS_AR ? 'وقت هذه الشعبة مقفل. افتح قفل الوقت لنقلها؛ ويمكن تغيير قاعتها.' : "This section's time is locked. Unlock its time to move it; its room can still change.",
   online: IS_AR ? 'هذه الشعبة عن بُعد؛ لا تحتاج إلى قاعة.' : 'This section is online; it needs no room.',
   noRoom: IS_AR ? 'هذه الشعبة لا تحتاج إلى قاعة.' : 'This section needs no room.',
+  overlay: IS_AR ? 'هذه الشعبة المشتركة معروضة للاطلاع. اعرض مسار المشتركة لتعديلها.' : 'This Shared section is shown for reference. Show the Shared lane to change it.',
   noLanes: IS_AR ? 'جمّع اللوحة حسب البرنامج لوضع الشعب في المسارات.' : 'Group the board by programme to put sections in lanes.',
 };
 // Not this section's action at all: Selection draws no button for it.
@@ -236,6 +242,9 @@ function cardActionRefusal(kind, p) {
   if (TW.scenario?.status === 'published') code = 'published';
   else if (!TW.boardId || TW.loadedBoardId !== TW.boardId) code = 'loading';
   else if (ACTIVE_PLANNER_STATUSES.has(TW.plannerJob?.status)) code = 'job';
+  // A Shared section drawn in a programme lane for reference (With Shared):
+  // only its lane can change here.
+  else if (kind !== 'lane' && kind !== 'place' && p && TW.overlayIds?.has(p.term_section_id)) code = 'overlay';
   // A lane is display only: it changes nothing another scenario owns.
   else if ((kind === 'lane' || kind === 'group') && !boardLanes()) code = 'noLanes';
   else if (kind !== 'lane' && kind !== 'group' && p?.shared_with_other_scenario) code = 'external';
@@ -2761,6 +2770,9 @@ function afterLensAnswer(lanesMoved = false) {
    read lanes. */
 const SHARED_LANE = 'SHARED';
 const UNSORTED_LANE = 'UNSORTED';
+function readWithShared() {
+  try { return localStorage.getItem('tw.withShared') === '1'; } catch (_) { return false; }
+}
 function readGroupBy() {
   try { return localStorage.getItem('tw.groupBy') === 'section' ? 'section' : 'programme'; } catch (_) { return 'programme'; }
 }
@@ -2900,6 +2912,10 @@ const LANE_WORDS = IS_AR ? {
   healthTitle: (lane, n, list) => `طلاب ${lane} الذين تعذّر تسجيلهم في هذه اللوحة: ${n}. ${list}`,
   healthReasons: { full: 'ممتلئة', clash: 'تعارض', both: 'ممتلئة أو تعارض', other: 'بلا مقعد' },
   moreCourses: n => `+${n} أخرى`,
+  withShared: 'مع المشتركة',
+  withSharedTitle: lane => `اعرض أيضاً الشعب المشتركة التي يأخذها طلاب ${lane}`,
+  sharedShown: n => `المشتركة المعروضة: ${n}`,
+  overlayLegend: 'مُتقطّعة: شعبة مشتركة يأخذها طلاب هذا المسار أيضاً',
   groupSaveFailed: 'تعذّر حفظ المجموعة؛ بقيت الشعبة في مجموعتها.',
   reasons: {
     placed: () => 'وُضعت في هذا المسار يدوياً',
@@ -2959,6 +2975,10 @@ const LANE_WORDS = IS_AR ? {
   healthTitle: (lane, n, list) => `${lane} students who can't register on this board: ${n}. ${list}`,
   healthReasons: { full: 'full', clash: 'clash', both: 'full or clash', other: 'no seat' },
   moreCourses: n => `+${n} more`,
+  withShared: 'With Shared',
+  withSharedTitle: lane => `Also show the Shared sections ${lane} students take`,
+  sharedShown: n => `Shared shown: ${n}`,
+  overlayLegend: "Dashed: a Shared section this lane's students also take",
   groupSaveFailed: 'The group could not be saved; the section stays where it was.',
   reasons: {
     placed: () => 'Put in this lane by hand',
@@ -3006,6 +3026,22 @@ function laneGroups(placements, lanes) {
   return [...(lanes.programmes || []), ...extra, SHARED_LANE, UNSORTED_LANE]
     .filter(lane => by.has(lane))
     .map(lane => ({ key: `lane:${lane}`, lane, placements: by.get(lane) }));
+}
+/* A programme lane (not Shared, not the not-yet-sorted one). */
+const isProgrammeLane = lane => Boolean(lane) && lane !== SHARED_LANE && lane !== UNSORTED_LANE;
+/* With Shared: the open board's placements of the Shared sections that have
+   this lane's students sitting in them (every meeting of each). */
+function sharedOverlay(lane, lanes = boardLanes()) {
+  if (!lanes || !isProgrammeLane(lane)) return [];
+  return TW.placements.filter(p => {
+    const row = laneRowOf(p, lanes);
+    return row && row.lane === SHARED_LANE && Number(row.mix?.[lane] || 0) > 0;
+  });
+}
+function setWithShared(on) {
+  TW.withShared = Boolean(on);
+  try { localStorage.setItem('tw.withShared', TW.withShared ? '1' : '0'); } catch (_) { /* this browser keeps nothing */ }
+  renderGrid();
 }
 /* Programme mode or section mode; the board drawn again. */
 function setGroupBy(value) {
@@ -3059,6 +3095,9 @@ function renderLaneBar() {
     });
     chipsHtml = safeHtml`${chipsHtml}<span class="tw-group-sep" aria-hidden="true"></span><button type="button" class="tw-lane-pick tw-group-pick" data-group-pick="0" data-focus-key="group-pick:0" aria-pressed="${TW.laneGroup ? 'false' : 'true'}">${LANE_WORDS.allGroups}</button>${picks}${focus.pinned.length ? safeHtml`<button type="button" class="btn btn-sm btn-neutral tw-group-reset" data-focus-key="group-reset">${LANE_WORDS.resetGroups}</button>` : ''}`;
   } else TW.laneGroup = null;
+  if (lanes && isProgrammeLane(TW.laneFocus) && sharedOverlay(TW.laneFocus, lanes).length) {
+    chipsHtml = safeHtml`${chipsHtml}<span class="tw-group-sep" aria-hidden="true"></span><button type="button" class="tw-lane-pick tw-with-shared" data-with-shared data-focus-key="with-shared" aria-pressed="${TW.withShared ? 'true' : 'false'}" title="${LANE_WORDS.withSharedTitle(TW.laneFocus)}">${LANE_WORDS.withShared}</button>`;
+  }
   if (window.UXControls?.redraw) window.UXControls.redraw(chips, String(chipsHtml));
   else chips.innerHTML = chipsHtml;
   chips.hidden = !lanes;
@@ -3402,14 +3441,16 @@ function laneMixNode(row) {
 /* A lane's heading: its programme, its sections (the filter adds its
    matches in place, as for a section group), its students on this board or
    why it is Shared, and its tone counts (written by applyGridView). */
-function laneHeadNode(group, index, lanes) {
+function laneHeadNode(group, index, lanes, overlaySections = 0) {
   const head = document.createElement('h3');
   head.className = 'tw-group-head tw-lane-head';
   head.id = `twGroup-${index}`;
   head.dataset.group = group.key;
   head.dataset.lane = group.lane;
   if (group.lane !== UNSORTED_LANE) head.dataset.laneDrop = group.lane;
-  const what = LANE_WORDS.sections(new Set(group.placements.map(p => p.term_section_id)).size);
+  const own = LANE_WORDS.sections(new Set(group.placements.map(p => p.term_section_id)).size);
+  // The Shared sections drawn here for reference are said apart from the lane's own.
+  const what = overlaySections ? `${own} · ${LANE_WORDS.sharedShown(overlaySections)}` : own;
   head.dataset.what = what;
   const students = Number(lanes.students?.[group.lane] || 0);
   const note = group.lane === SHARED_LANE ? LANE_WORDS.sharedNote
@@ -3894,7 +3935,10 @@ function applyGridView(byPlacement = buildBoardIssues().byPlacement) {
       const roles = p && lensOn ? lensRoles(p, query, lens.view) : null;
       const dims = p && active ? [...(textMatch(p, query) ? [] : ['filter']), ...(roles && !roles.length ? ['lens'] : [])] : [];
       if (!dims.includes('filter')) matched++;
-      if (!dims.length) shownInGroup.set(group, (shownInGroup.get(group) || 0) + 1);
+      // A Shared section drawn for reference is not the lane's own: it dims and
+      // folds like any card but is never counted in the lane's heading.
+      const own = card.dataset.overlay !== 'shared';
+      if (own && !dims.length) shownInGroup.set(group, (shownInGroup.get(group) || 0) + 1);
       dims.forEach(dim => { dimmed[dim] = true; });
       setAttr(card, 'data-dim', dims.join(' '));
       setAttr(card, 'aria-describedby', dims.map(dim => DIM_NOTE_IDS[dim]).join(' '));
@@ -3904,7 +3948,7 @@ function applyGridView(byPlacement = buildBoardIssues().byPlacement) {
       const title = [card._twToneReason || '', card.dataset.identity || '', ...dims.map(dim => notes[dim]), ...lensWords].filter(Boolean).join(' | ');
       if (card.title !== title) card.title = title;
       const tone = byPlacement.get(id)?.tone;
-      if (tone in tones) tones[tone]++;
+      if (own && tone in tones) tones[tone]++;
     });
     const sum = tonesInGroup.get(group) || { critical: 0, warning: 0 };
     sum.critical += tones.critical;
@@ -3971,6 +4015,8 @@ function renderGridWithSlots(slots, labSlots) {
   gridEl.classList.remove('d-none');
   gridEl.style.display = '';
   gridEl.innerHTML = '';
+  // The Shared sections drawn for reference in this draw (With Shared).
+  TW.overlayIds = new Set();
 
   labSlots = labSlots || [];
   // Every meeting is drawn: the filter folds and dims in place
@@ -4034,7 +4080,11 @@ function renderGridWithSlots(slots, labSlots) {
     const cohort = lanes && TW.laneGroup && group.lane === TW.laneFocus ? TW.cohorts.get(group.lane)?.groups[TW.laneGroup - 1] : null;
     const groupPlacements = cohort ? group.placements.filter(p => cohort.includes(p.term_section_id)) : group.placements;
     const tsIds = new Set(groupPlacements.map(p => p.term_section_id));
-    const allForGroup = placements.filter(p => tsIds.has(p.term_section_id));
+    // With Shared: the Shared sections this lane's students also take, drawn
+    // after the lane's own (never filtered by group).
+    const overlay = lanes && TW.withShared && group.lane === TW.laneFocus ? sharedOverlay(group.lane, lanes) : [];
+    overlay.forEach(p => TW.overlayIds.add(p.term_section_id));
+    const allForGroup = [...placements.filter(p => tsIds.has(p.term_section_id)), ...overlay];
 
     // Separate lecture and lab placements (the grid's lab rule; an English
     // bundle is a lecture here, and goes to its own table below).
@@ -4044,7 +4094,7 @@ function renderGridWithSlots(slots, labSlots) {
     // Group header: the lane, or the section label it really is, and what it
     // holds (the filter's matches are added in place, by applyGridView).
     if (lanes) {
-      gridEl.appendChild(laneHeadNode(group, gi, lanes));
+      gridEl.appendChild(laneHeadNode(group, gi, lanes, new Set(overlay.map(p => p.term_section_id)).size));
     } else if (numGroups > 1) {
       const courses = new Set(groupPlacements.map(p => p.course_code));
       const hdr = document.createElement('h3');
@@ -4394,7 +4444,9 @@ function createPlacementCard(p, { parked = false } = {}) {
   card.dataset.focusKey = `placement:${p.id}`;
   // Another scenario owns a shared section's time and room: the server refuses
   // its move, so it does not drag (Remove still works).
-  const movable = !p.is_locked && !p.shared_with_other_scenario;
+  // A Shared section drawn in a programme lane (With Shared) is for reference.
+  const overlay = Boolean(TW.overlayIds?.has(p.term_section_id));
+  const movable = !overlay && !p.is_locked && !p.shared_with_other_scenario;
   card.draggable = workspaceCanEdit() && movable;
   card.dataset.twDraggable = 'true';
   card.dataset.twMovable = String(movable);
@@ -4404,6 +4456,10 @@ function createPlacementCard(p, { parked = false } = {}) {
   card.style.setProperty('--tw-card-hue', courseColor(p.course_key || p.course_code));
   card.dataset.courseKey = courseColorKey(p.course_key || p.course_code);
   if (p.is_locked) card.classList.add('locked');
+  if (overlay) {
+    card.classList.add('is-overlay');
+    card.dataset.overlay = 'shared';
+  }
 
   // One teacher per section, by the shared rule (a section still to be
   // decided shows none: its meeting row may carry a stale name).
@@ -4454,7 +4510,14 @@ function createPlacementCard(p, { parked = false } = {}) {
     hand.title = LANE_WORDS.reasons.placed();
     card.querySelector('.tw-card-marks')?.append(hand);
   }
-  const cohorts = laneRow ? TW.cohorts.get(laneRow.lane) : null;
+  if (overlay) {
+    // Said in words, never by the dashed border alone.
+    const tag = document.createElement('span');
+    tag.className = 'tw-card-overlay';
+    tag.textContent = LANE_WORDS.shared;
+    card.querySelector('.cc')?.after(tag);
+  }
+  const cohorts = laneRow && !overlay ? TW.cohorts.get(laneRow.lane) : null;
   const inGroups = cohorts?.of.get(p.term_section_id) || [];
   if (cohorts && cohorts.groups.length > 1 && inGroups.length) {
     const tag = document.createElement('span');
@@ -4523,6 +4586,7 @@ function boardLegendHtml({ parked = false } = {}) {
     + `<span class="ux-legend-item" id="twLegendDimLens" hidden>${swatch('dim')}<span class="tw-legend-words">${esc(lensLegendWords(lensNote(filterQuery())))}</span></span>`
     + `<span class="ux-legend-item">${IS_AR ? 'اللون يساعد على إيجاد المقرر' : 'Colour helps find a course'}</span>`
     // Programme lanes: what the line under a card's room says.
+    + (TW.overlayIds?.size ? String(safeHtml`<span class="ux-legend-item" id="twLegendOverlay"><span class="ux-legend-swatch tw-overlay-swatch" aria-hidden="true"></span><span>${LANE_WORDS.overlayLegend}</span></span>`) : '')
     + (TW.gridLanes ? String(safeHtml`<span class="ux-legend-item" id="twLegendMix"><span class="tw-mix-dot" data-lane-tone="1" aria-hidden="true"></span><span>${LANE_WORDS.mixLegend}</span></span>`) : '')
     + `</div>`;
 }
@@ -5138,6 +5202,10 @@ $('twLaneBar')?.addEventListener('change', event => {
   if (event.target?.name === 'twGroupBy') setGroupBy(event.target.value);
 });
 $('twLaneBar')?.addEventListener('click', event => {
+  if (event.target.closest?.('[data-with-shared]')) {
+    setWithShared(!TW.withShared);
+    return;
+  }
   const groupPick = event.target.closest?.('[data-group-pick]');
   if (groupPick) {
     TW.laneGroup = Number(groupPick.dataset.groupPick) || null;

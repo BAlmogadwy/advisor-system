@@ -54,6 +54,7 @@ COURSES = (
 )
 LANE_TEXT = [".tw-lane-head .tw-lane-chip", ".tw-lane-note", ".tw-lane-pick", ".tw-group-meta"]
 HEALTH_TEXT = [*LANE_TEXT, ".tw-lane-health", ".tw-lane-health-list"]
+OVERLAY_TEXT = [*LANE_TEXT, ".tw-card-overlay"]
 
 LANES = r"""() => ({
   heads: [...document.querySelectorAll('#twGrid .tw-lane-head')].map(h => h.dataset.lane),
@@ -402,4 +403,57 @@ class WorkspaceLanesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase
                     if found:
                         problems[f"{language} {theme} {width}x{height}"] = found
                     page.context.close()
+        self.assertEqual(problems, {})
+
+    def test_with_shared_draws_the_shared_section_in_the_lane_for_reference(self) -> None:
+        """Focus AI, With Shared on: ENGL214 (Shared; all four programmes take it)
+        is drawn in the AI lane, dashed and tagged "Shared", and the toggle writes
+        nothing. Readable and inside the frame in every language and theme."""
+        words = {"en": "Shared", "ar": "مشتركة"}
+        problems: dict[str, list] = {}
+        for language in ("en", "ar"):
+            for theme in ("light", "dark"):
+                page, sent, errors = self._load(language, theme, 1440, 790, cards=10)
+                self._lanes_drawn(page)
+                found = []
+                page.click('#twLaneChips [data-lane-focus="AI"]')
+                page.wait_for_selector("#twLaneChips [data-with-shared]")
+                if page.query_selector("#twGrid .tw-card[data-overlay]"):
+                    found.append("drawn before the toggle")
+                page.click("#twLaneChips [data-with-shared]")
+                page.wait_for_selector("#twGrid .tw-card[data-overlay='shared']")
+                state = page.evaluate(
+                    """() => {
+                      const cards = [...document.querySelectorAll('#twGrid .tw-card[data-overlay="shared"]')];
+                      return {
+                        codes: cards.map(c => c.querySelector('.tw-card-code').textContent),
+                        lanes: cards.map(c => c.closest('[role="grid"]').dataset.group),
+                        border: cards.map(c => getComputedStyle(c).borderTopStyle),
+                        tag: cards.map(c => c.querySelector('.tw-card-overlay')?.textContent),
+                        draggable: cards.map(c => c.draggable),
+                        pressed: document.querySelector('[data-with-shared]').getAttribute('aria-pressed'),
+                        heads: [...document.querySelectorAll('#twGrid .tw-lane-head')].map(h => h.dataset.lane),
+                      };
+                    }"""
+                )
+                if state["codes"] != ["ENGL214", "ENGL214"]:
+                    found.append(f"overlay cards {state['codes']}")
+                if set(state["lanes"]) != {"lane:AI"}:
+                    found.append(f"drawn in {state['lanes']}")
+                if set(state["border"]) != {"dashed"}:
+                    found.append(f"border {state['border']}")
+                if set(state["tag"]) != {words[language]}:
+                    found.append(f"tag {state['tag']}")
+                if any(state["draggable"]):
+                    found.append("an overlay card can be dragged")
+                if state["pressed"] != "true" or state["heads"] != ["AI"]:
+                    found.append(f"toggle {state['pressed']}, heads {state['heads']}")
+                found += page.evaluate(FRAME, 1440) + page.evaluate(CONTRAST, OVERLAY_TEXT)
+                page.click("#twLaneChips [data-with-shared]")
+                page.wait_for_function("!document.querySelector('#twGrid .tw-card[data-overlay]')")
+                if sent or errors:
+                    found += [*sent, *errors]
+                if found:
+                    problems[f"{language} {theme}"] = found
+                page.context.close()
         self.assertEqual(problems, {})
