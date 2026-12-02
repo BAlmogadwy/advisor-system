@@ -917,6 +917,13 @@ function splitLaneHealth(boardId, lane) {
   const health = S.lanes?.latest?.[id]?.health || S.lanes?.boards?.[id]?.health;
   return Number(health?.[lane]?.students) || 0;
 }
+/* A section's seat limit as the split page shows it: the effective max
+   students of a section this scenario owns (its own cap, else the course's);
+   a registrar's section keeps the registrar's capacity, as Selection does. */
+function splitSeatLimit(pl) {
+  if (!pl) return null;
+  return pl.max_students_editable === false ? pl.available_capacity : (pl.max_students ?? pl.available_capacity);
+}
 /* A board's lanes, when the panes group by programme and they are sorted. */
 function splitBoardLanes(boardId) {
   if (S.groupBy !== 'programme' || !S.lanes || boardId == null) return null;
@@ -3270,7 +3277,7 @@ function renderPane(idx) {
     }
     const courses = new Set(g.placements.map(pl => pl.course_code)).size;
     const stu = g.placements.reduce(
-      (m, pl) => Math.max(m, pl.registered_count || (pl.max_students ?? pl.available_capacity) || 0),
+      (m, pl) => Math.max(m, pl.registered_count || splitSeatLimit(pl) || 0),
       0,
     );
     return `
@@ -3403,7 +3410,7 @@ function renderGridHTML(slots, placements, issueMap, kind) {
       if (placement) {
         const room = globalThis.TimetableMeetingPolicy?.isEnglish(placement)
           ? esc(TimetableMeetingPolicy.roomLabel(placement, IS_AR)) : placement.room ? esc(placement.room) : '';
-        const stu = (placement.max_students ?? placement.available_capacity) || '';
+        const stu = splitSeatLimit(placement) || '';
         const placementTitle = [
           `${placement.course_code || ''} ${placement.section || ''}`.trim(),
           room ? `${IS_AR ? 'قاعة' : 'Room'} ${room}` : '',
@@ -7810,7 +7817,7 @@ function renderRpanelSelection(body) {
     <div class="tws-sel-field"><span class="label">${IS_AR ? 'الوقت' : 'Time'}</span><span class="value">${esc(p.start_time)} – ${esc(p.end_time)}</span></div>
     <div class="tws-sel-field"><span class="label">${IS_AR ? 'القاعة' : 'Room'}</span><span class="value">${esc(globalThis.TimetableMeetingPolicy?.roomLabel(p, IS_AR) || p.room || '—')}</span></div>
     <div class="tws-sel-field"><span class="label">${IS_AR ? 'المدرس' : 'Instructor'}</span><span class="value" id="twsSelInstructor">${safeHtml`${instructorHtml}`}</span></div>
-    <div class="tws-sel-field"><span class="label">${IS_AR ? 'السعة' : 'Capacity'}</span><span class="value">${esc(String((p.max_students ?? p.available_capacity) || '—'))}</span></div>
+    <div class="tws-sel-field"><span class="label">${IS_AR ? 'السعة' : 'Capacity'}</span><span class="value">${esc(String(splitSeatLimit(p) || '—'))}</span></div>
     <div class="tws-sel-field"><span class="label">${IS_AR ? 'مقفل' : 'Locked'}</span><span class="value">${p.is_locked ? (IS_AR ? 'نعم' : 'Yes') : (IS_AR ? 'لا' : 'No')}</span></div>
     ${selectionConflictEvidenceHtml(selectedIssues)}
     <div class="tws-protect-panel">
@@ -8893,7 +8900,7 @@ function openDrawer(paneIdx, placementId) {
       <datalist id="twsDrawerInstrList"></datalist>
       <button class="tws-btn" id="twsDrawerInstrAdd" type="button">${IS_AR ? 'إضافة' : 'Add'}</button>
     </div>`}
-    <div class="field"><span class="label">${IS_AR ? 'السعة' : 'Capacity'}</span><span class="value mono">${esc(String((p.max_students ?? p.available_capacity) || '—'))}</span></div>
+    <div class="field"><span class="label">${IS_AR ? 'السعة' : 'Capacity'}</span><span class="value mono">${esc(String(splitSeatLimit(p) || '—'))}</span></div>
     <div class="field"><span class="label">${IS_AR ? 'المسجلون' : 'Registered'}</span><span class="value mono">${p.registered_count || '—'}</span></div>
     <div class="field"><span class="label">${IS_AR ? 'الحالة' : 'Status'}</span><span class="value">${statusPill}</span></div>
     <div class="section-title">${IS_AR ? 'جميع اللقاءات' : 'All meetings'}</div>
