@@ -8,7 +8,9 @@ words read at 4.5:1 in English and Arabic, light and dark. The lane bar is two T
 (Group by, then the lanes toolbar, whose arrows are mirrored in Arabic) and
 keeps the keyboard through a redraw and a Re-sort. Group by Section number
 brings the section groups back and is kept by the browser; Programme brings
-the lanes back. Nothing is sent but reads.
+the lanes back. Nothing is sent but reads. A card is moved with Chromium's
+own drag (a drop lands only where dragover accepts it, which synthetic
+DragEvents never check): onto a lane heading and onto a group chip.
 """
 
 from __future__ import annotations
@@ -71,21 +73,31 @@ STOP = r"""() => {
 }"""
 
 
-#: Drag a course's first card onto a lane heading with the browser's own drag
-#: events; returns what the heading said while the card was over it.
-DROP = r"""([code, lane]) => {
-  const card = [...document.querySelectorAll('#twGrid .tw-card')].find(c => c.querySelector('.tw-card-code').textContent === code);
-  const head = document.querySelector(`#twGrid .tw-lane-head[data-lane="${lane}"]`);
-  const data = new DataTransfer();
-  const fire = (type, target) => target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }));
-  fire('dragstart', card);
-  fire('dragenter', head);
-  fire('dragover', head);
-  const hint = head.dataset.dropHint;
-  fire('drop', head);
-  fire('dragend', card);
-  return hint;
-}"""
+#: The distinct course codes on the board's cards, sorted, joined.
+CODES = (
+    "[...new Set([...document.querySelectorAll('#twGrid .tw-card .tw-card-code')]"
+    ".map(c => c.textContent))].sort().join()"
+)
+
+
+def drag(page, source, target) -> dict:
+    """Drag ``source`` onto ``target`` with Chromium's own drag, in steps: it
+    drops only where dragover accepts the card. Returns what the target showed
+    while the card was over it. Both must be in view: a drag never scrolls (a
+    target below the fold never sees the drag start)."""
+    source.hover()
+    page.mouse.down()
+    box = target.bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    page.mouse.move(x, y, steps=8)
+    # The first move starts the drag; Chromium sends dragover on the next one.
+    page.mouse.move(x, y)
+    shown = target.evaluate(
+        "t => ({ hint: t.dataset.dropHint || '',"
+        " marked: t.classList.contains('is-lane-drop') || t.classList.contains('is-group-drop') })"
+    )
+    page.mouse.up()
+    return shown
 
 
 class WorkspaceLanesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
@@ -94,7 +106,8 @@ class WorkspaceLanesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase
     def setUp(self) -> None:
         super().setUp()
         sc, board = fx.scenario("Lanes", programs=tuple(STUDENTS))
-        keys = {}
+        self.board = board
+        keys = self.keys = {}
         for programme, code, name, meetings in COURSES:
             keys[code] = fx.requirement(programme or "AI", code, name)
             # CYB215 wants a second section still to place: a publish blocker,
@@ -212,7 +225,9 @@ class WorkspaceLanesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase
             # Each language starts from the rule's lanes.
             with live_server_paused(self.server_thread):
                 BoardSectionArrangement.objects.all().delete()
-            page, sent, errors = self._load(language, "light", 1440, 790, cards=10)
+            # Tall enough for the CS289 card and the AI2 heading to be in
+            # view together, as they are for a person dragging.
+            page, sent, errors = self._load(language, "light", 1440, 1400, cards=10)
             self._lanes_drawn(page)
             reads = len([url for url in self.requested if "/quality/" in url])
             # The keyboard: ENGL214 S1 (Shared) into DS2.
@@ -230,11 +245,18 @@ class WorkspaceLanesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase
                 True,
                 f"{language}: the keyboard is back on the card",
             )
-            # A drop: CS289 S1's card onto the AI2 heading.
-            # A drop: CS289 S1's card onto the AI2 heading (Chromium's own
-            # DragEvent and DataTransfer; the heading names where it goes).
-            hint = page.evaluate(DROP, ["CS289", "AI2"])
-            self.assertEqual(hint, "Move to AI2" if language == "en" else "انقل إلى AI2", language)
+            # A real drag: CS289 S1's card onto the AI2 heading, which names
+            # where the card goes while it is over it.
+            shown = drag(
+                page,
+                page.locator("#twGrid .tw-card", has_text="CS289").first,
+                page.locator('#twGrid .tw-lane-head[data-lane="AI2"]'),
+            )
+            self.assertEqual(
+                shown,
+                {"hint": "Move to AI2" if language == "en" else "انقل إلى AI2", "marked": True},
+                language,
+            )
             page.wait_for_function(
                 "[...document.querySelectorAll('#twGrid .tw-card')]"
                 ".some(c => c.closest('[role=grid]').dataset.group === 'lane:AI2' && c.textContent.includes('CS289') && c.querySelector('.tw-card-hand'))"
@@ -277,6 +299,48 @@ class WorkspaceLanesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase
             self.assertEqual(
                 [line.split(" ", 1)[0] + " " + line.rsplit("/ops/", 1)[-1] for line in sent],
                 ["POST tw/section-group/"],
+                language,
+            )
+            self.assertEqual(errors, [], language)
+            page.context.close()
+
+    def test_a_real_drag_onto_a_group_chip_puts_the_card_in_that_group(self) -> None:
+        for language in ("en", "ar"):
+            with live_server_paused(self.server_thread):
+                BoardSectionArrangement.objects.all().delete()
+                # CS289 S1 sits in AI2 by hand, beside COE226 S1.
+                BoardSectionArrangement.objects.create(
+                    board=self.board, course_key=self.keys["CS289"], section_label="S1", lane="AI2"
+                )
+            page, sent, errors = self._load(language, "light", 1440, 790, cards=10)
+            self._lanes_drawn(page)
+            page.locator('#twLaneChips [data-lane-focus="AI2"]').click()
+            page.wait_for_function(
+                "[...document.querySelectorAll('#twGrid .tw-lane-head')].map(h => h.dataset.lane).join() === 'AI2'"
+            )
+            # COE226 S1 into a new group 2 by G; then CS289 S1 dragged onto G2.
+            page.locator("#twGrid .tw-card", has_text="COE226").first.focus()
+            page.keyboard.press("g")
+            page.wait_for_selector("#twGroupDialog[open]")
+            page.locator("#twGroupBody label", has=page.locator('input[value="2"]')).click()
+            page.click("#twGroupCommit")
+            page.wait_for_function("!document.getElementById('twGroupDialog').open")
+            chip = page.locator('#twLaneChips [data-group-pick="2"]')
+            chip.wait_for()
+            shown = drag(page, page.locator("#twGrid .tw-card", has_text="CS289").first, chip)
+            self.assertEqual(shown, {"hint": "", "marked": True}, language)
+            page.wait_for_function(
+                "[...document.querySelectorAll('#twGrid .tw-card')].filter(c => c.textContent.includes('CS289'))"
+                ".every(c => c.querySelector('[data-pinned=\"true\"]'))"
+            )
+            chip.click()
+            page.wait_for_function(
+                "document.querySelector('#twLaneChips [data-group-pick=\"2\"]').getAttribute('aria-pressed') === 'true'"
+            )
+            self.assertEqual(page.evaluate(CODES), "COE226,CS289", language)
+            self.assertEqual(
+                [line.split(" ", 1)[0] + " " + line.rsplit("/ops/", 1)[-1] for line in sent],
+                ["POST tw/section-group/", "POST tw/section-group/"],
                 language,
             )
             self.assertEqual(errors, [], language)
