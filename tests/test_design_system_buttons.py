@@ -124,6 +124,9 @@ NEUTRAL_TEMPLATE_SITES = {
     ("static/js/page-timetable-workspace.js", "lens-refresh"),
     # Selection's "Move to lane…" (programme lanes by hand, PR 2).
     ("static/js/page-timetable-workspace.js", "sel-lane"),
+    # Groups inside lanes (PR 3): Selection's "Move to group…" and the lane bar's Reset groups.
+    ("static/js/page-timetable-workspace.js", "sel-group"),
+    ("static/js/page-timetable-workspace.js", "group-reset"),
     # Change room: Selection's Change…/Choose…, and the dialog's Check again and
     # Try again (its × and Cancel are the template's data-dialog-close).
     ("static/js/page-timetable-workspace.js", "room"),

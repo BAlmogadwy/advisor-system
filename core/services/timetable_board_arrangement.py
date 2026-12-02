@@ -33,6 +33,10 @@ def allowed_lanes(scenario: TimetableScenario) -> list[str]:
     return [*allowed_programmes(scenario), SHARED]
 
 
+#: The most groups a lane may be split into by hand (a bound, not a goal).
+MAX_GROUP = 30
+
+
 @dataclass(frozen=True)
 class LaneChange:
     """What a hand placement did: the lane before and after ("" =
@@ -41,6 +45,8 @@ class LaneChange:
     before: str
     after: str
     changed: bool
+    #: The group it was pinned to before (a lane put by hand clears it).
+    group_before: int | None = None
 
 
 def set_section_lane(board: DeliveryBoard, section: TermSection, lane: object) -> LaneChange:
@@ -64,8 +70,11 @@ def set_section_lane(board: DeliveryBoard, section: TermSection, lane: object) -
             .first()
         )
         before = row.lane if row is not None else ""
+        group_before = row.group_no if row is not None else None
         if before == wanted:
-            return LaneChange(before, wanted, False)
+            return LaneChange(before, wanted, False, group_before)
+        # Group numbers belong to one lane: a lane put by hand (or given back
+        # to the rule) clears the section's group pin.
         if not wanted:
             BoardSectionArrangement.objects.filter(pk=row.pk).delete()
         else:
@@ -76,6 +85,58 @@ def set_section_lane(board: DeliveryBoard, section: TermSection, lane: object) -
                 board=board,
                 course_key=course_key,
                 section_label=label,
-                defaults={"lane": wanted},
+                defaults={"lane": wanted, "group_no": None},
             )
-    return LaneChange(before, wanted, True)
+    return LaneChange(before, wanted, True, group_before)
+
+
+@dataclass(frozen=True)
+class GroupChange:
+    """What pinning one section's group did: the group before and after
+    (None = the lane's packing decides), and whether anything was written."""
+
+    term_section_id: int
+    before: int | None
+    after: int | None
+    changed: bool
+
+
+def set_section_groups(
+    board: DeliveryBoard, assignments: list[tuple[TermSection, object]]
+) -> list[GroupChange]:
+    """Pin each section to its group of its lane on ``board`` (1 = G1), or
+    back to the lane's own packing (None): all of them, or none.
+
+    Raises ``ValueError`` for a group that is not None or a whole number from
+    1 to ``MAX_GROUP``. The caller checks that every section is on the board.
+    A row that would say nothing (automatic lane, automatic group) goes.
+    """
+    for _section, group in assignments:
+        if group is not None and (
+            isinstance(group, bool) or not isinstance(group, int) or not 1 <= group <= MAX_GROUP
+        ):
+            raise ValueError(f"group must be None or 1..{MAX_GROUP}")
+    changes: list[GroupChange] = []
+    with transaction.atomic():
+        for section, group in assignments:
+            course_key, label = section_key(section)
+            row = (
+                BoardSectionArrangement.objects.select_for_update()
+                .filter(board=board, course_key=course_key, section_label=label)
+                .first()
+            )
+            before = row.group_no if row is not None else None
+            if before == group:
+                changes.append(GroupChange(section.id, before, group, False))
+                continue
+            if group is None and not row.lane:
+                BoardSectionArrangement.objects.filter(pk=row.pk).delete()
+            else:
+                BoardSectionArrangement.objects.update_or_create(
+                    board=board,
+                    course_key=course_key,
+                    section_label=label,
+                    defaults={"group_no": group},
+                )
+            changes.append(GroupChange(section.id, before, group, True))
+    return changes

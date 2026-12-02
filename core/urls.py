@@ -285,6 +285,7 @@ from .timetable_workspace_views import (
     tw_scenario_slots_update_view,
     tw_scenario_student_blockers_view,
     tw_scenarios_list_view,
+    tw_section_group_view,
     tw_section_lane_view,
     tw_slot_template_create_view,
     tw_slot_templates_list_view,
@@ -1283,6 +1284,11 @@ urlpatterns = [
         "ops/tw/section-lane/",
         tw_section_lane_view,
         name="tw_section_lane",
+    ),
+    path(
+        "ops/tw/section-group/",
+        tw_section_group_view,
+        name="tw_section_group",
     ),
     path(
         "ops/tw/scenarios/<int:scenario_id>/blocked-slots/",

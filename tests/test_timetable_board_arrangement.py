@@ -86,6 +86,7 @@ def test_a_section_goes_into_a_lane_by_hand_and_back_to_automatic(http, board) -
         "lane": "AI2",
         "before": "",
         "changed": True,
+        "group_before": None,
     }
     assert list(
         BoardSectionArrangement.objects.values_list("course_key", "section_label", "lane")

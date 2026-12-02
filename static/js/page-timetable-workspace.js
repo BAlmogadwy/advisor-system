@@ -75,6 +75,10 @@ const TW = {
   lanesResortFailed: false,
   laneFocus: null,
   laneToolKey: '',
+  // The group of the lane shown alone that is shown alone (1 = G1; null: all).
+  laneGroup: null,
+  // Each lane's groups, packed as the board is drawn (packLane).
+  cohorts: new Map(),
   // The programmes (and SHARED) the board's cards were last dimmed by from
   // roles that described the data (lensView's 'updating').
   lensKeyShown: '',
@@ -108,7 +112,7 @@ const boardNav = window.UXControls?.roving?.($('twGrid'), {
   hint: $('twGridKeys'),
   initial: () => (TW.selectedPlacementId ? `placement:${TW.selectedPlacementId}` : ''),
   activate: stop => { if (stop.matches('.tw-card')) selectCardFromKeyboard(stop); },
-  keys: { Escape: () => clearSelectionFromKeyboard(), M: card => runCardKey('move', card), R: card => runCardKey('room', card), L: card => runCardKey('lane', card) },
+  keys: { Escape: () => clearSelectionFromKeyboard(), M: card => runCardKey('move', card), R: card => runCardKey('room', card), L: card => runCardKey('lane', card), G: card => runCardKey('group', card) },
 });
 const listNav = window.UXControls?.roving?.($('twSectionList'), {
   hint: $('twListKeys'),
@@ -233,8 +237,8 @@ function cardActionRefusal(kind, p) {
   else if (!TW.boardId || TW.loadedBoardId !== TW.boardId) code = 'loading';
   else if (ACTIVE_PLANNER_STATUSES.has(TW.plannerJob?.status)) code = 'job';
   // A lane is display only: it changes nothing another scenario owns.
-  else if (kind === 'lane' && !boardLanes()) code = 'noLanes';
-  else if (kind !== 'lane' && p?.shared_with_other_scenario) code = 'external';
+  else if ((kind === 'lane' || kind === 'group') && !boardLanes()) code = 'noLanes';
+  else if (kind !== 'lane' && kind !== 'group' && p?.shared_with_other_scenario) code = 'external';
   else if (kind === 'move' && p?.is_locked) code = 'locked';
   else if (kind === 'room' && p?.is_online) code = 'online';
   else if (kind === 'room' && p?.needs_room === false) code = 'noRoom';
@@ -267,6 +271,7 @@ TW.keyActions = {
   move: (p, options) => openMoveDialog(p, options),
   room: (p, options) => openRoomDialog(p, options),
   lane: (p, options) => openLaneDialog(p, options),
+  group: (p, options) => openGroupDialog(p, options),
   place: (request, options) => openPlaceDialog(request, options),
 };
 
@@ -1715,6 +1720,7 @@ async function selectBoard(boardId) {
       return;
     }
     if (TW.loadedBoardId !== boardId) {
+      TW.laneGroup = null;
       TW.selectedPlacementId = null;
       // Another board: the keyboard starts at its first stop.
       boardNav?.reset();
@@ -2612,6 +2618,7 @@ function resetPlanLens() {
   // A new sort shows every lane (another scenario's AI2 is not the lane
   // the user chose).
   TW.laneFocus = null;
+  TW.laneGroup = null;
 }
 
 /* The lens answers for the data now, or could not, and is not asked again
@@ -2804,7 +2811,7 @@ function takeLanes(answer, version) {
     held.programmes.sort(compareProgrammes);
     Object.entries(board.sections || {}).forEach(([tsId, row]) => {
       const old = held.sections[tsId];
-      if (!old || (old.mark || '') !== (row.mark || '') || (old.placed || '') !== (row.placed || '')) {
+      if (!old || (old.mark || '') !== (row.mark || '') || (old.placed || '') !== (row.placed || '') || (old.group ?? null) !== (row.group ?? null)) {
         held.sections[tsId] = { ...row };
         changed = true;
       } else if (JSON.stringify(old.mix) !== JSON.stringify(row.mix)) {
@@ -2873,6 +2880,23 @@ const LANE_WORDS = IS_AR ? {
   moved: (what, lane) => `نُقلت ${what} إلى ${lane} · للعرض فقط`,
   backToAuto: (what, lane) => `عادت ${what} إلى مسارها التلقائي: ${lane}`,
   dropHint: lane => `انقل إلى ${lane}`,
+  group: n => `G${n}`,
+  groupOf: 'المجموعة',
+  allGroups: 'كل المجموعات',
+  groupLabel: (n, clashes) => (clashes ? `G${n} · ${pluralAr(clashes, { one: 'تعارض واحد', two: 'تعارضان', few: '{n} تعارضات', many: '{n} تعارضاً', other: '{n} تعارض' })}` : `G${n}`),
+  clashes: n => pluralAr(n, { one: 'تعارض واحد في الوقت', two: 'تعارضان في الوقت', few: '{n} تعارضات في الوقت', many: '{n} تعارضاً في الوقت', other: '{n} تعارض في الوقت' }),
+  moveToGroup: 'نقل إلى مجموعة…',
+  groupTitle: what => `ضع ${what} في مجموعة`,
+  groupsOf: lane => `مجموعات ${lane}`,
+  newGroup: n => `مجموعة جديدة (G${n})`,
+  groupAuto: list => (list ? `يقرّرها التوزيع: ${list}` : 'يقرّرها التوزيع'),
+  packed: 'يقرّرها التوزيع',
+  pinnedGroup: n => `وُضعت في G${n} يدوياً`,
+  groupMoved: (what, n) => `وُضعت ${what} في G${n} · للعرض فقط`,
+  groupBack: what => `عادت ${what} إلى توزيع مسارها`,
+  groupsReset: what => `${what}: عادت المجموعات إلى التوزيع`,
+  resetGroups: 'إعادة ضبط المجموعات',
+  groupSaveFailed: 'تعذّر حفظ المجموعة؛ بقيت الشعبة في مجموعتها.',
   reasons: {
     placed: () => 'وُضعت في هذا المسار يدوياً',
     mark: code => `مخصّصة أساساً لبرنامج ${code}`,
@@ -2911,6 +2935,23 @@ const LANE_WORDS = IS_AR ? {
   moved: (what, lane) => `${what} moved to ${lane} · display only`,
   backToAuto: (what, lane) => `${what} is back in its automatic lane: ${lane}`,
   dropHint: lane => `Move to ${lane}`,
+  group: n => `G${n}`,
+  groupOf: 'Group',
+  allGroups: 'All groups',
+  groupLabel: (n, clashes) => (clashes ? `G${n} · ${clashes} ${clashes === 1 ? 'clash' : 'clashes'}` : `G${n}`),
+  clashes: n => `${n} ${n === 1 ? 'time clash' : 'time clashes'}`,
+  moveToGroup: 'Move to group…',
+  groupTitle: what => `Put ${what} in a group`,
+  groupsOf: lane => `${lane} groups`,
+  newGroup: n => `New group (G${n})`,
+  groupAuto: list => (list ? `The packing decides: ${list}` : 'The packing decides'),
+  packed: 'The packing decides',
+  pinnedGroup: n => `Put in G${n} by hand`,
+  groupMoved: (what, n) => `${what} put in G${n} · display only`,
+  groupBack: what => `${what} is back in its lane's packing`,
+  groupsReset: what => `${what}: groups back to the packing`,
+  resetGroups: 'Reset groups',
+  groupSaveFailed: 'The group could not be saved; the section stays where it was.',
   reasons: {
     placed: () => 'Put in this lane by hand',
     mark: code => `Marked mainly for ${code}`,
@@ -3000,6 +3041,16 @@ function renderLaneBar() {
     const sections = group => new Set(group.placements.map(p => p.term_section_id)).size;
     chipsHtml = safeHtml`<button type="button" class="tw-lane-pick" data-lane-focus="" data-focus-key="lane-focus:" aria-pressed="${TW.laneFocus ? 'false' : 'true'}">${LANE_WORDS.all}</button>${groups.map(group => safeHtml`<button type="button" class="tw-lane-pick" data-lane-focus="${group.lane}" data-focus-key="lane-focus:${group.lane}" aria-pressed="${TW.laneFocus === group.lane ? 'true' : 'false'}" aria-label="${laneName(group.lane)} · ${LANE_WORDS.sections(sections(group))}"><span class="tw-lane-chip" data-lane-tone="${laneTone(group.lane)}"><span class="tw-lane-dot" aria-hidden="true"></span><bdi>${laneName(group.lane)}</bdi></span> <span class="tw-lane-pick-n">${sections(group)}</span></button>`)}`;
   }
+  const focus = lanes && TW.laneFocus ? TW.cohorts.get(TW.laneFocus) : null;
+  if (focus && (focus.groups.length > 1 || focus.pinned.length)) {
+    if (TW.laneGroup > focus.groups.length) TW.laneGroup = null;
+    const picks = focus.groups.map((_ids, index) => {
+      const number = index + 1;
+      const clash = focus.clashes[index].length;
+      return safeHtml`<button type="button" class="tw-lane-pick tw-group-pick" data-group-pick="${number}" data-focus-key="group-pick:${number}" aria-pressed="${TW.laneGroup === number ? 'true' : 'false'}" aria-label="${LANE_WORDS.groupLabel(number, clash)}">${LANE_WORDS.group(number)}${clash ? safeHtml` <span class="ux-tone-icon tw-group-clash" data-tone="warning" aria-hidden="true"></span>` : ''}</button>`;
+    });
+    chipsHtml = safeHtml`${chipsHtml}<span class="tw-group-sep" aria-hidden="true"></span><button type="button" class="tw-lane-pick tw-group-pick" data-group-pick="0" data-focus-key="group-pick:0" aria-pressed="${TW.laneGroup ? 'false' : 'true'}">${LANE_WORDS.allGroups}</button>${picks}${focus.pinned.length ? safeHtml`<button type="button" class="btn btn-sm btn-neutral tw-group-reset" data-focus-key="group-reset">${LANE_WORDS.resetGroups}</button>` : ''}`;
+  } else TW.laneGroup = null;
   if (window.UXControls?.redraw) window.UXControls.redraw(chips, String(chipsHtml));
   else chips.innerHTML = chipsHtml;
   chips.hidden = !lanes;
@@ -3043,7 +3094,7 @@ function renderLaneBar() {
    else the lane shown. `keep`: the keyboard was in the toolbar before a
    redraw; if the redraw took its chip away (that lane is gone), it goes to
    the stop, never to the page. */
-const LANE_TOOL = '.tw-lane-pick, #twLaneResort';
+const LANE_TOOL = '.tw-lane-pick, .tw-group-reset, #twLaneResort';
 const laneToolKey = control => (control.id === 'twLaneResort' ? 'resort' : control.dataset.focusKey || '');
 function laneToolStops() {
   const tools = $('twLaneTools');
@@ -3064,6 +3115,151 @@ function syncLaneTools(keep = false) {
    The server keeps it (BoardSectionArrangement) and nothing else changes:
    the data version stays, so no quality or lens read follows; the held
    lanes take the move at once, and Undo and Redo know it. */
+/* ── Groups inside lanes (PR 3; display only) ──
+   A lane's sections fall into groups, each one cohort's week: the programme
+   Excel's own packing (TimetableLaneGroups, timetable-lane-groups.js), drawn
+   in the page so a move by hand regroups at once. A lane shown alone offers
+   its groups on the lane bar (one shown alone, its clashes marked, Reset);
+   G on a card or Selection's "Move to group…" pins a section to a group, as
+   does a drop on a group's chip. The server keeps the pins
+   (BoardSectionArrangement.group_no) and nothing else changes. */
+const GROUP_MOVE = { placementId: null, current: '' };
+/* The most groups a lane may be split into by hand (the server's MAX_GROUP). */
+const MAX_GROUP = 30;
+/* A lane's groups: its sections' groups (1 = G1), each group's clashes,
+   which groups a section is in, and the sections pinned by hand. `unpin`
+   packs it as if that section had no pin (where Automatic would put it). */
+function packLane(placements, { unpin = null } = {}) {
+  const courses = new Map();
+  placements.forEach(p => {
+    const key = p.course_key || p.course_code;
+    if (!courses.has(key)) courses.set(key, { course: key, code: String(p.course_code || ''), sections: new Map() });
+    const sections = courses.get(key).sections;
+    if (!sections.has(p.term_section_id)) {
+      const pin = p.term_section_id === unpin ? null : laneRowOf(p)?.group || null;
+      sections.set(p.term_section_id, { id: p.term_section_id, label: String(p.section || ''), meetings: [], pin });
+    }
+    sections.get(p.term_section_id).meetings.push({ day: p.day, start: p.start_time, end: p.end_time });
+  });
+  const order = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  const list = [...courses.values()]
+    .sort((a, b) => order(a.code, b.code) || order(a.course, b.course))
+    .map(course => ({ course: course.course, sections: [...course.sections.values()].sort((a, b) => order(a.label, b.label) || a.id - b.id) }));
+  const api = window.TimetableLaneGroups;
+  const groups = api ? api.pack(list) : [];
+  const clashes = api ? api.clashes(list, groups) : [];
+  const of = new Map();
+  groups.forEach((ids, index) => ids.forEach(id => {
+    if (!of.has(id)) of.set(id, []);
+    of.get(id).push(index + 1);
+  }));
+  const pinned = list.flatMap(course => course.sections.filter(section => section.pin).map(section => section.id));
+  return { groups, clashes, of, pinned };
+}
+/* The open board's lane of a placement, with its placements (or null). */
+function laneOfPlacement(p) {
+  const lanes = boardLanes();
+  const lane = lanes ? laneRowOf(p, lanes)?.lane : null;
+  return lane ? laneGroups(TW.placements, lanes).find(group => group.lane === lane) || null : null;
+}
+function openGroupDialog(p, { origin = '' } = {}) {
+  const refusal = cardActionRefusal('group', p);
+  if (refusal) {
+    notify.warning(refusal.text);
+    return false;
+  }
+  const dialog = $('twGroupDialog');
+  const lane = laneOfPlacement(p);
+  if (!dialog || !lane || !window.UXControls?.dialog || anyDialogOpen()) return false;
+  const cohorts = packLane(lane.placements);
+  const pin = laneRowOf(p)?.group || null;
+  const auto = packLane(lane.placements, { unpin: p.term_section_id }).of.get(p.term_section_id) || [];
+  Object.assign(GROUP_MOVE, { placementId: p.id, current: pin ? String(pin) : '' });
+  setText($('twGroupTitle'), LANE_WORDS.groupTitle(`\u2066${p.course_code} ${p.section}\u2069`));
+  const option = (value, name, hint) => safeHtml`<label class="ux-choice"><input type="radio" name="twGroupChoice" value="${value}" data-focus-key="group-choice:${value}"${value === GROUP_MOVE.current ? ' checked' : ''}><span class="ux-choice-title">${name}</span>${hint ? safeHtml`<span class="ux-choice-desc">${hint}</span>` : ''}</label>`;
+  const count = cohorts.groups.length;
+  const rows = cohorts.groups.map((_ids, index) => {
+    const number = index + 1;
+    const clash = cohorts.clashes[index].length;
+    return option(String(number), LANE_WORDS.group(number), number === pin ? LANE_WORDS.now : clash ? LANE_WORDS.clashes(clash) : '');
+  });
+  if (count < MAX_GROUP) rows.push(option(String(count + 1), LANE_WORDS.newGroup(count + 1), ''));
+  rows.push(option('', LANE_WORDS.automatic, LANE_WORDS.groupAuto(auto.map(LANE_WORDS.group).join(' · '))));
+  $('twGroupBody').innerHTML = String(safeHtml`<fieldset class="ux-choice-list" data-ux-submit><legend class="ux-field-label">${LANE_WORDS.groupsOf(laneName(lane.lane))}</legend>${rows}</fieldset>`);
+  const alert = $('twGroupAlert');
+  alert.textContent = '';
+  alert.hidden = true;
+  syncGroupCommit();
+  return window.UXControls.dialog.open(dialog, {
+    initialFocus: () => dialog.querySelector('input[name="twGroupChoice"]:checked') || $('twGroupBody'),
+    returnFocus: () => resolveOrigin(origin),
+  });
+}
+function syncGroupCommit() {
+  const commit = $('twGroupCommit');
+  if (!commit) return;
+  const choice = document.querySelector('#twGroupBody input[name="twGroupChoice"]:checked');
+  const hold = !choice || choice.value === GROUP_MOVE.current;
+  commit.toggleAttribute('data-tw-hold', hold);
+  commit.disabled = hold || !workspaceCanEdit();
+}
+/* The held lanes take saved groups: [[term section id, group or null]]. */
+function applyGroupLocally(boardId, pairs) {
+  [TW.lanes?.boards?.[String(boardId)], TW.lanes?.latest?.[String(boardId)]].forEach(board => {
+    if (!board) return;
+    pairs.forEach(([tsId, group]) => {
+      const id = String(tsId);
+      const row = board.sections[id] || { lane: UNSORTED_LANE, reason: 'unseated', mark: '', placed: '', mix: {}, total: 0 };
+      board.sections[id] = { ...row, group: group || null };
+    });
+  });
+}
+/* Saved groups, shown and said (a save of its own, Reset, Undo or Redo). */
+function afterGroupSaved(boardId, pairs, what, { reset = false } = {}) {
+  applyGroupLocally(boardId, pairs);
+  renderGrid();
+  redrawSelection();
+  const one = pairs.length === 1 ? pairs[0][1] : undefined;
+  const text = reset || pairs.length > 1 ? LANE_WORDS.groupsReset(what) : one ? LANE_WORDS.groupMoved(what, one) : LANE_WORDS.groupBack(what);
+  announceBoard(text);
+  notify.success(text);
+}
+/* Pin sections of the open board to groups: [[term section id, group or
+   null (the lane's packing)]], in one write. */
+async function setSectionGroups(assignments, what, { reset = false } = {}) {
+  const boardId = TW.loadedBoardId;
+  const token = beginWorkspaceOperation('group');
+  if (!token) return false;
+  try {
+    const data = await twFetch('/ops/tw/section-group/', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ board_id: boardId, assignments: assignments.map(([term_section_id, group]) => ({ term_section_id, group })) }),
+      _workspaceToken: token, _changed: () => false,
+    });
+    if (!data || data.ok === false || TW.scenarioId !== token.scenarioId) return false;
+    const changes = (data.changes || []).filter(change => change.changed);
+    if (changes.length) {
+      TW.undoStack.push({ type: 'group', board_id: boardId, what, reset, changes: changes.map(({ term_section_id, before, after }) => ({ term_section_id, before, after })) });
+      TW.redoStack = [];
+    }
+    afterGroupSaved(boardId, (data.changes || []).map(change => [change.term_section_id, change.after]), what, { reset });
+    return true;
+  } finally {
+    finishWorkspaceOperation(token);
+  }
+}
+/* Reset: the shown lane's pinned sections back to its packing. */
+function resetLaneGroups() {
+  const lane = boardLanes() && TW.laneFocus ? laneGroups(TW.placements, boardLanes()).find(group => group.lane === TW.laneFocus) : null;
+  const pinned = lane ? packLane(lane.placements).pinned : [];
+  if (pinned.length) setSectionGroups(pinned.map(id => [id, null]), laneName(lane.lane), { reset: true });
+}
+/* The group chip a dragged card is over: marked, and named for where it goes. */
+function markGroupDrop(chip) {
+  document.querySelectorAll('#twLaneBar .is-group-drop').forEach(other => { if (other !== chip) other.classList.remove('is-group-drop'); });
+  if (chip) chip.classList.add('is-group-drop');
+}
+
 const LANE_MOVE = { placementId: null, current: '' };
 /* A section's lanes now: the held sort's row, its hand lane ('' when the
    rule decides) and where the rule puts it. */
@@ -3119,20 +3315,21 @@ function applyLaneLocally(boardId, tsId, lane) {
     const row = board.sections[id] || { lane: UNSORTED_LANE, reason: 'unseated', mark: '', placed: '', mix: {}, total: 0 };
     const auto = row.auto || (row.placed ? null : { lane: row.lane, reason: row.reason });
     if (lane) {
-      board.sections[id] = { ...row, lane, reason: 'placed', placed: lane, auto };
+      board.sections[id] = { ...row, lane, reason: 'placed', placed: lane, auto, group: null };
       if (lane !== SHARED_LANE && !board.programmes.includes(lane)) {
         board.programmes.push(lane);
         board.programmes.sort(compareProgrammes);
       }
     } else if (auto) {
       const { auto: _rule, ...rest } = row;
-      board.sections[id] = { ...rest, lane: auto.lane, reason: auto.reason, placed: '' };
+      board.sections[id] = { ...rest, lane: auto.lane, reason: auto.reason, placed: '', group: null };
     }
   });
 }
 /* A saved lane, shown and said (a save of its own, Undo or Redo). */
-function afterLaneSaved(boardId, tsId, lane, what) {
+function afterLaneSaved(boardId, tsId, lane, what, { group = null } = {}) {
   applyLaneLocally(boardId, tsId, lane);
+  if (group) applyGroupLocally(boardId, [[tsId, group]]);
   renderGrid();
   redrawSelection();
   const row = TW.lanes?.boards?.[String(boardId)]?.sections?.[String(tsId)];
@@ -3154,7 +3351,7 @@ async function setSectionLane(p, lane) {
     if (!data || data.ok === false || TW.scenarioId !== token.scenarioId) return false;
     const what = `\u2066${p.course_code} ${p.section}\u2069`;
     if (data.changed) {
-      TW.undoStack.push({ type: 'lane', board_id: boardId, term_section_id: p.term_section_id, what, old_lane: data.before, new_lane: data.lane });
+      TW.undoStack.push({ type: 'lane', board_id: boardId, term_section_id: p.term_section_id, what, old_lane: data.before, new_lane: data.lane, old_group: data.group_before ?? null });
       TW.redoStack = [];
     }
     afterLaneSaved(boardId, p.term_section_id, data.lane, what);
@@ -3214,10 +3411,17 @@ function laneHeadNode(group, index, lanes) {
   return head;
 }
 /* Selection's line about the lane (programme mode, a sorted board). */
+/* Selection's group line: the groups the section is in, why, and Move to group…. */
+function groupFieldHtml(p, row) {
+  const cohorts = TW.cohorts.get(row.lane);
+  if (!cohorts) return '';
+  const numbers = (cohorts.of.get(p.term_section_id) || []).map(LANE_WORDS.group).join(' · ');
+  return safeHtml`<div class="tw-sel-field tw-sel-field-stack"><dt>${LANE_WORDS.groupOf}</dt><dd><span class="tw-sel-groups">${numbers}</span> <span class="tw-sel-hint">${row.group ? LANE_WORDS.pinnedGroup(row.group) : LANE_WORDS.packed}</span><span class="tw-sel-lane-act"><button type="button" class="btn btn-sm btn-neutral" data-tw-action="group" data-placement-id="${p.id}" data-focus-key="sel-group">${LANE_WORDS.moveToGroup}</button></span></dd></div>`;
+}
 function laneFieldHtml(p) {
   const row = laneRowOf(p);
   if (!row) return '';
-  return safeHtml`<dl class="tw-sel-fields tw-sel-lane"><div class="tw-sel-field tw-sel-field-stack"><dt>${LANE_WORDS.lane}</dt><dd><span class="tw-lane-chip" data-lane-tone="${laneTone(row.lane)}"><span class="tw-lane-dot" aria-hidden="true"></span><bdi>${laneName(row.lane)}</bdi></span> <span class="tw-sel-hint">${laneReasonWords(row)}</span><span class="tw-sel-lane-act"><button type="button" class="btn btn-sm btn-neutral" data-tw-action="lane" data-placement-id="${p.id}" data-focus-key="sel-lane">${LANE_WORDS.moveTo}</button></span></dd></div></dl>`;
+  return safeHtml`<dl class="tw-sel-fields tw-sel-lane"><div class="tw-sel-field tw-sel-field-stack"><dt>${LANE_WORDS.lane}</dt><dd><span class="tw-lane-chip" data-lane-tone="${laneTone(row.lane)}"><span class="tw-lane-dot" aria-hidden="true"></span><bdi>${laneName(row.lane)}</bdi></span> <span class="tw-sel-hint">${laneReasonWords(row)}</span><span class="tw-sel-lane-act"><button type="button" class="btn btn-sm btn-neutral" data-tw-action="lane" data-placement-id="${p.id}" data-focus-key="sel-lane">${LANE_WORDS.moveTo}</button></span></dd></div>${groupFieldHtml(p, row)}</dl>`;
 }
 
 /* A programme or SHARED typed while the lens is from before the last change
@@ -3705,6 +3909,7 @@ function renderGridWithSlots(slots, labSlots) {
   let groups;
   if (lanes) {
     groups = laneGroups(placements, lanes);
+    TW.cohorts = new Map(groups.map(group => [group.lane, packLane(group.placements)]));
     // A lane shown alone that this board does not have: every lane.
     if (TW.laneFocus && !groups.some(group => group.lane === TW.laneFocus)) TW.laneFocus = null;
   } else {
@@ -3722,6 +3927,7 @@ function renderGridWithSlots(slots, labSlots) {
   // Under a "Section S2" heading every card is S2: the card names its course
   // only. A board with a single group has no heading, so its cards keep it.
   // A lane holds several section numbers, so its cards keep theirs.
+  if (!lanes) TW.cohorts = new Map();
   TW.cardsShowSection = Boolean(lanes) || numGroups <= 1;
   TW.gridLanes = Boolean(lanes);
 
@@ -3747,7 +3953,9 @@ function renderGridWithSlots(slots, labSlots) {
     // One lane shown alone (the lane bar): the others are not drawn.
     if (lanes && TW.laneFocus && group.lane !== TW.laneFocus) return;
     const secKey = group.key;
-    const groupPlacements = group.placements;
+    // One group of the lane shown alone (the lane bar): its sections only.
+    const cohort = lanes && TW.laneGroup && group.lane === TW.laneFocus ? TW.cohorts.get(group.lane)?.groups[TW.laneGroup - 1] : null;
+    const groupPlacements = cohort ? group.placements.filter(p => cohort.includes(p.term_section_id)) : group.placements;
     const tsIds = new Set(groupPlacements.map(p => p.term_section_id));
     const allForGroup = placements.filter(p => tsIds.has(p.term_section_id));
 
@@ -4168,6 +4376,18 @@ function createPlacementCard(p, { parked = false } = {}) {
     hand.setAttribute('aria-label', LANE_WORDS.reasons.placed());
     hand.title = LANE_WORDS.reasons.placed();
     card.querySelector('.tw-card-marks')?.append(hand);
+  }
+  const cohorts = laneRow ? TW.cohorts.get(laneRow.lane) : null;
+  const inGroups = cohorts?.of.get(p.term_section_id) || [];
+  if (cohorts && cohorts.groups.length > 1 && inGroups.length) {
+    const tag = document.createElement('span');
+    tag.className = 'tw-card-groups';
+    tag.textContent = inGroups.map(LANE_WORDS.group).join(' · ');
+    if (laneRow.group) {
+      tag.dataset.pinned = 'true';
+      tag.title = LANE_WORDS.pinnedGroup(laneRow.group);
+    }
+    card.querySelector('.cc')?.append(tag);
   }
 
   card.addEventListener('dragstart', (e) => {
@@ -4664,9 +4884,22 @@ async function applyHistoryAction(action, undo, token, refused = () => {}) {
   }
   // A lane put by hand (display only): back and forth by its lane alone;
   // the data version stays, so nothing is read again.
+  // Groups by hand: back to each section's group before (a Reset had
+  // several), or again to the one group; one call, all or none.
+  if (action.type === 'group') {
+    const targets = action.changes.map(change => [change.term_section_id, undo ? change.before : change.after]);
+    const answer = await twFetch('/ops/tw/section-group/', { ...post({ board_id: action.board_id,
+      assignments: targets.map(([term_section_id, group]) => ({ term_section_id, group })) }), _changed: () => false });
+    return answer && answer.ok !== false ? { ...answer, targets } : answer;
+  }
   if (action.type === 'lane') {
-    return twFetch('/ops/tw/section-lane/', { ...post({ board_id: action.board_id,
+    const answer = await twFetch('/ops/tw/section-lane/', { ...post({ board_id: action.board_id,
       term_section_id: action.term_section_id, lane: undo ? action.old_lane : action.new_lane }), _changed: () => false });
+    // Undo also gives back the group pin the move cleared.
+    if (!answer || answer.ok === false || !undo || !action.old_group) return answer;
+    const pinned = await twFetch('/ops/tw/section-group/', { ...post({ board_id: action.board_id,
+      assignments: [{ term_section_id: action.term_section_id, group: action.old_group }] }), _changed: () => false });
+    return pinned && pinned.ok !== false ? { ...answer, group: action.old_group } : pinned;
   }
   if (!['create', 'remove'].includes(action.type)) return null;
   const recreate = (action.type === 'create') !== undo;
@@ -4720,7 +4953,8 @@ async function runHistoryAction(undo) {
     from.pop();
     if (action.meetings && data.placements) globalThis.TimetableMeetingPolicy?.remapHistory([action, ...TW.undoStack, ...TW.redoStack], action.meetings, data.placements);
     to.push(action.type === 'section_create' ? action : { ...action, placement_id: data.placement?.id || action.placement_id });
-    if (action.type === 'lane') afterLaneSaved(action.board_id, action.term_section_id, data.lane, action.what);
+    if (action.type === 'lane') afterLaneSaved(action.board_id, action.term_section_id, data.lane, action.what, { group: data.group || null });
+    else if (action.type === 'group') afterGroupSaved(action.board_id, data.targets, action.what, { reset: action.reset });
     else await selectBoard(TW.boardId);
   } finally {
     finishWorkspaceOperation(token);
@@ -4763,6 +4997,51 @@ document.addEventListener('dragstart', event => {
   markLaneDrop(null);
 }, true);
 $('twLaneBody')?.addEventListener('change', syncLaneCommit);
+$('twGroupBody')?.addEventListener('change', syncGroupCommit);
+$('twGroupForm')?.addEventListener('submit', async event => {
+  event.preventDefault();
+  const choice = document.querySelector('#twGroupBody input[name="twGroupChoice"]:checked');
+  const p = TW.placements.find(row => row.id === GROUP_MOVE.placementId);
+  if (!choice || !p || $('twGroupCommit').disabled) return;
+  if (await setSectionGroups([[p.term_section_id, choice.value ? Number(choice.value) : null]], `\u2066${p.course_code} ${p.section}\u2069`)) {
+    window.UXControls.dialog.close($('twGroupDialog'), 'done');
+  } else {
+    const alert = $('twGroupAlert');
+    alert.textContent = LANE_WORDS.groupSaveFailed;
+    alert.hidden = false;
+  }
+});
+// A card dragged onto a group's chip goes into that group (display only).
+const groupDropChip = event => {
+  if (TW.dragPlacementId == null) return null;
+  const chip = event.target.closest?.('#twLaneBar [data-group-pick]');
+  const p = TW.placements.find(row => row.id === TW.dragPlacementId);
+  return chip && Number(chip.dataset.groupPick) > 0 && p && laneRowOf(p)?.lane === TW.laneFocus ? chip : null;
+};
+$('twLaneBar')?.addEventListener('dragover', event => {
+  const chip = groupDropChip(event);
+  if (!chip) return;
+  event.preventDefault();
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+  markGroupDrop(chip);
+});
+$('twLaneBar')?.addEventListener('dragleave', event => {
+  const chip = groupDropChip(event);
+  if (chip && !chip.contains(event.relatedTarget)) markGroupDrop(null);
+});
+$('twLaneBar')?.addEventListener('drop', event => {
+  const chip = groupDropChip(event);
+  if (!chip) return;
+  event.preventDefault();
+  const p = TW.placements.find(row => row.id === TW.dragPlacementId);
+  TW.dragPlacementId = null;
+  markGroupDrop(null);
+  const number = Number(chip.dataset.groupPick);
+  if ((laneRowOf(p)?.group || null) === number) return;
+  const refusal = cardActionRefusal('group', p);
+  if (refusal) notify.warning(refusal.text);
+  else setSectionGroups([[p.term_section_id, number]], `\u2066${p.course_code} ${p.section}\u2069`);
+});
 $('twLaneForm')?.addEventListener('submit', async event => {
   event.preventDefault();
   const choice = document.querySelector('#twLaneBody input[name="twLaneChoice"]:checked');
@@ -4782,9 +5061,20 @@ $('twLaneBar')?.addEventListener('change', event => {
   if (event.target?.name === 'twGroupBy') setGroupBy(event.target.value);
 });
 $('twLaneBar')?.addEventListener('click', event => {
+  const groupPick = event.target.closest?.('[data-group-pick]');
+  if (groupPick) {
+    TW.laneGroup = Number(groupPick.dataset.groupPick) || null;
+    renderGrid();
+    return;
+  }
+  if (event.target.closest?.('.tw-group-reset')) {
+    resetLaneGroups();
+    return;
+  }
   const pick = event.target.closest?.('[data-lane-focus]');
   if (pick) {
     TW.laneFocus = pick.dataset.laneFocus || null;
+    TW.laneGroup = null;
     renderGrid();
     return;
   }
