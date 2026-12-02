@@ -449,6 +449,19 @@ class WorkspaceLanesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase
                 if state["pressed"] != "true" or state["heads"] != ["AI"]:
                     found.append(f"toggle {state['pressed']}, heads {state['heads']}")
                 found += page.evaluate(FRAME, 1440) + page.evaluate(CONTRAST, OVERLAY_TEXT)
+                bar = page.evaluate(
+                    """() => {
+                      const box = el => el.getBoundingClientRect();
+                      const chip = box(document.querySelector('#twLaneChips .tw-lane-pick'));
+                      const seg = box(document.querySelector('#twLaneBar .tw-group-by'));
+                      return { chipTop: chip.top, chipMid: chip.top + chip.height / 2,
+                               segMid: seg.top + seg.height / 2, resortTop: box(document.getElementById('twLaneResort')).top };
+                    }"""
+                )
+                if abs(bar["resortTop"] - bar["chipTop"]) > 20:
+                    found.append(f"Re-sort is not in the first row: {bar}")
+                if abs(bar["segMid"] - bar["chipMid"]) > 6:
+                    found.append(f"Group by is not on the first row: {bar}")
                 page.click("#twLaneChips [data-with-shared]")
                 page.wait_for_function("!document.querySelector('#twGrid .tw-card[data-overlay]')")
                 if sent or errors:

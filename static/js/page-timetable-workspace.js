@@ -2914,7 +2914,7 @@ const LANE_WORDS = IS_AR ? {
   moreCourses: n => `+${n} أخرى`,
   withShared: 'مع المشتركة',
   withSharedTitle: lane => `اعرض أيضاً الشعب المشتركة التي يأخذها طلاب ${lane}`,
-  sharedShown: n => `المشتركة المعروضة: ${n}`,
+  sharedShown: n => pluralAr(n, { one: 'مع شعبة مشتركة واحدة', two: 'مع شعبتين مشتركتين', few: 'مع {n} شعب مشتركة', many: 'مع {n} شعبة مشتركة', other: 'مع {n} شعبة مشتركة' }),
   overlayLegend: 'مُتقطّعة: شعبة مشتركة يأخذها طلاب هذا المسار أيضاً',
   groupSaveFailed: 'تعذّر حفظ المجموعة؛ بقيت الشعبة في مجموعتها.',
   reasons: {
@@ -2977,7 +2977,7 @@ const LANE_WORDS = IS_AR ? {
   moreCourses: n => `+${n} more`,
   withShared: 'With Shared',
   withSharedTitle: lane => `Also show the Shared sections ${lane} students take`,
-  sharedShown: n => `Shared shown: ${n}`,
+  sharedShown: n => `with ${n} Shared ${n === 1 ? 'section' : 'sections'}`,
   overlayLegend: "Dashed: a Shared section this lane's students also take",
   groupSaveFailed: 'The group could not be saved; the section stays where it was.',
   reasons: {
