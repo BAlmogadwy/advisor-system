@@ -635,7 +635,7 @@ test('a later answer takes a group pin made elsewhere at once', async t => {
 });
 
 /* The split page: its panes' tabs. */
-async function split(t, { lanes = () => LANES(), groupBy = null, arabic = false } = {}) {
+async function split(t, { lanes = () => LANES(), groupBy = null, arabic = false, placements = PLACEMENTS } = {}) {
   const html = read('core/templates/core/timetable_workspace_split.html')
     .replace(/<script[\s\S]*?<\/script>/g, '').replace(/{%[\s\S]*?%}/g, '').replace(/{{[\s\S]*?}}/g, '');
   const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://split.test/', pretendToBeVisual: true });
@@ -651,7 +651,7 @@ async function split(t, { lanes = () => LANES(), groupBy = null, arabic = false 
   w.HTMLElement.prototype.scrollIntoView = () => {};
   const realSetTimeout = w.setTimeout.bind(w);
   w.setTimeout = (fn, ms = 0, ...args) => realSetTimeout(fn, 0, ...args);
-  const boardData = (b = board) => ({ board: { ...b }, placements: PLACEMENTS.map(p => ({ ...p, board_id: b.id, course_name: p.course_code, is_locked: false, teacher: null })), slot_config: scenario.slot_config });
+  const boardData = (b = board) => ({ board: { ...b }, placements: placements.map(p => ({ ...p, board_id: b.id, course_name: p.course_code, is_locked: false, teacher: null })), slot_config: scenario.slot_config });
   w.fetch = async url => {
     requests.push(url);
     let body;
@@ -667,7 +667,7 @@ async function split(t, { lanes = () => LANES(), groupBy = null, arabic = false 
     } else body = { ok: true, candidates: [], instructors: [], summary: {} };
     return { ok: true, status: 200, headers: { get: () => null }, json: async () => body };
   };
-  for (const file of ['shared-utils.js', 'timetable-meeting-policy.js', 'timetable-slot-config.js', 'timetable-section-teacher.js', 'timetable-programme-mark.js']) w.eval(read(`static/js/${file}`));
+  for (const file of ['shared-utils.js', 'timetable-meeting-policy.js', 'timetable-slot-config.js', 'timetable-section-teacher.js', 'timetable-programme-mark.js', 'timetable-lane-groups.js']) w.eval(read(`static/js/${file}`));
   w.eval(read('static/js/page-timetable-workspace-split.js') + '\n;globalThis.__splitAudit = { S };');
   await settle();
   const { S } = w.__splitAudit;
@@ -991,4 +991,122 @@ test('With Shared: in Arabic the words are Arabic', async t => {
   card(h, 13).focus();
   key(h, 13, 'g', 'KeyG');
   assert.deepEqual(h.notes.slice(notes), [['warning', 'هذه الشعبة المشتركة معروضة للاطلاع. اعرض مسار المشتركة لتعديلها.']]);
+});
+
+/* ── Groups on the split page (PR 4; display only) ── */
+const subtabs = h => [...h.d.querySelectorAll('.tws-pane .gsubtab')].map(b => b.textContent.replace(/\s+/g, ' ').trim());
+const subtab = (h, n) => h.d.querySelector(`.tws-pane .gsubtab[data-lane-group="${n}"]`);
+const splitGrouped = (t, opts = {}) => split(t, { placements: GROUPED, lanes: () => GROUPED_LANES(), ...opts });
+const openAi2 = async h => { await h.w.loadPlanLens({ rerender: true }); [...h.d.querySelectorAll('.tws-pane .gtab')].find(tab => /AI2/.test(tab.textContent)).click(); };
+const packOf = h => h.w.splitPackLane(GROUPED.filter(p => [20, 21, 22, 23].includes(p.id)), 2);
+
+test('split groups: a lane with two groups shows All groups, G1 and G2; a choice shows only its sections and the status names it', async t => {
+  const h = await splitGrouped(t);
+  await openAi2(h);
+  assert.deepEqual(subtabs(h), ['All groups', 'G1', 'G2']);
+  assert.equal(h.d.querySelector('.tws-pane .gsubtabs').getAttribute('aria-label'), 'AI2 groups');
+  assert.equal(subtab(h, 0).getAttribute('aria-pressed'), 'true');
+  // Sections 20 and 22 both sit on Monday 09:00: one cell shows the first of them.
+  assert.deepEqual(cellsShown(h), [20, 21, 23]);
+  assert.equal(JSON.stringify(packOf(h).groups), '[[120,123],[121,122]]');
+  subtab(h, 2).click();
+  assert.deepEqual(cellsShown(h), [21, 22]);
+  assert.match(status(h), /Term 6 · AI2 · G2/);
+  assert.equal(subtab(h, 2).getAttribute('aria-pressed'), 'true');
+  assert.equal(h.d.activeElement, subtab(h, 2), 'the keyboard stays on the sub-tab after the redraw');
+  assert.equal(h.d.querySelector('.tws-pane .kpi:not(.clean):not(.lens) b').textContent, '2');
+});
+
+test('split groups: a lane tab click goes back to all groups; a lane with one group and no pin shows no sub-tabs', async t => {
+  const h = await splitGrouped(t);
+  await openAi2(h);
+  subtab(h, 1).click();
+  assert.deepEqual(cellsShown(h), [20, 23]);
+  const tabsNow = [...h.d.querySelectorAll('.tws-pane .gtab')];
+  tabsNow.find(tab => /AI2/.test(tab.textContent)).click();
+  assert.equal(h.S.panes[0].laneGroup, null);
+  assert.deepEqual(cellsShown(h), [20, 21, 23]);
+  tabsNow.find(tab => /^AI /.test(tab.textContent.trim())).click();
+  assert.equal(h.d.querySelector('.tws-pane .gsubtabs'), null, 'one section: no sub-tabs');
+  assert.doesNotMatch(status(h), /G1/);
+});
+
+test('split groups: a pin in the lanes rows is honoured, and one made later takes effect', async t => {
+  let answer = GROUPED_LANES();
+  answer[2].sections[120] = { ...answer[2].sections[120], group: 2 };
+  const h = await splitGrouped(t, { lanes: () => answer });
+  await openAi2(h);
+  subtab(h, 2).click();
+  assert.deepEqual(cellsShown(h), [20, 23], 'AI236 S1 is pinned to G2: G2 is no longer 21 + 22');
+  answer = GROUPED_LANES();
+  answer[2].sections[120] = { ...answer[2].sections[120], group: 1 };
+  await h.w.loadPlanLens({ rerender: true });
+  assert.deepEqual(cellsShown(h), [21, 22], 'the later pin moved AI236 S1 to G1');
+  assert.equal(h.S.panes[0].laneGroup, 2, 'the group stays while it exists');
+});
+
+test('split groups: a later read keeps the chosen group while it exists and drops it when it does not', async t => {
+  let answer = GROUPED_LANES();
+  const h = await splitGrouped(t, { lanes: () => answer });
+  await openAi2(h);
+  subtab(h, 2).click();
+  await h.w.loadPlanLens({ rerender: true });
+  assert.equal(h.S.panes[0].laneGroup, 2);
+  assert.equal(subtab(h, 2).getAttribute('aria-pressed'), 'true');
+  // Three sections of the lane leave: one group is left, no sub-tabs, all shown.
+  answer = GROUPED_LANES();
+  h.S.panes[0].boardData.placements = h.S.panes[0].boardData.placements.filter(p => ![21, 22, 23].includes(p.id));
+  await h.w.loadPlanLens({ rerender: true });
+  h.w.renderPane(0);
+  assert.equal(h.S.panes[0].laneGroup, null);
+  assert.equal(h.d.querySelector('.tws-pane .gsubtabs'), null);
+  assert.deepEqual(cellsShown(h), [20]);
+});
+
+test('split groups: Arabic words, and another board starts on all groups', async t => {
+  const h = await splitGrouped(t, { arabic: true, lanes: () => ({ ...GROUPED_LANES(), 3: GROUPED_LANES()[2] }) });
+  h.S.boards.push(board3);
+  await h.w.loadPlanLens({ rerender: true });
+  [...h.d.querySelectorAll('.tws-pane .gtab')].find(tab => /AI2/.test(tab.textContent)).click();
+  assert.deepEqual(subtabs(h), ['كل المجموعات', 'G1', 'G2']);
+  assert.equal(h.d.querySelector('.tws-pane .gsubtabs').getAttribute('aria-label'), 'مجموعات AI2');
+  subtab(h, 1).click();
+  assert.match(status(h), /AI2 · G1/);
+  await h.w.setPaneBoard(0, 3);
+  await settle();
+  assert.equal(h.S.panes[0].laneGroup, null);
+});
+
+test('split groups: a chosen group past the lane\u2019s group count, or kept across a change of lane, is dropped', async t => {
+  const h = await splitGrouped(t);
+  await openAi2(h);
+  h.S.panes[0].laneGroup = 3;
+  h.w.renderPane(0);
+  assert.equal(h.S.panes[0].laneGroup, null, 'only two groups exist');
+  subtab(h, 2).click();
+  assert.equal(h.S.panes[0].laneGroup, 2);
+  h.S.panes[0].groupKey = 'AI';
+  h.w.renderPane(0);
+  assert.match(status(h), /AI /, 'the pane moved to the AI lane without a tab click');
+  h.S.panes[0].groupKey = 'AI2';
+  h.w.renderPane(0);
+  assert.equal(h.S.panes[0].laneGroup, null, 'back on AI2 it starts on all groups');
+  assert.deepEqual(cellsShown(h), [20, 21, 23]);
+});
+
+test('split groups: a group chosen in one lane is not carried to another lane that also has groups', async t => {
+  const answer = GROUPED_LANES();
+  answer[2].sections[120] = row('AI', 'share', { AI: 20 });
+  answer[2].sections[121] = row('AI', 'share', { AI: 20 });
+  const h = await splitGrouped(t, { lanes: () => answer });
+  await h.w.loadPlanLens({ rerender: true });
+  h.d.querySelectorAll('.tws-pane .gtab')[0].click();
+  assert.deepEqual(subtabs(h), ['All groups', 'G1', 'G2']);
+  subtab(h, 2).click();
+  assert.equal(h.S.panes[0].laneGroup, 2);
+  h.S.panes[0].groupKey = 'AI2';
+  h.w.renderPane(0);
+  assert.deepEqual(subtabs(h), ['All groups', 'G1', 'G2'], 'AI2 has groups too');
+  assert.equal(h.S.panes[0].laneGroup, null);
+  assert.equal(subtab(h, 0).getAttribute('aria-pressed'), 'true');
 });
