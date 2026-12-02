@@ -36,6 +36,31 @@ def display_course_label(course_code: object | None, course_name: object | None 
     return f"{code} - {name}"
 
 
+#: The Oracle plan import's debris in front of an English course name: an optional ")",
+#: spaces or tabs, three digits, a tab (")\t243\t LINEAR ALGEBRA I" for MATH243).
+_NUMBER_DEBRIS = re.compile(r"^\)?[ \t]*(\d{3})\t[ \t]*(?=\S)")
+_OWN_NUMBER = re.compile(r"(\d{3})$")
+
+
+def strip_course_number_debris(name: object, course_code: object) -> str | None:
+    """``name`` without the plan import's number debris, or None when it carries none.
+
+    Only the course's OWN number counts, so ``course_code`` is the registrar code
+    ("IS345"), never a display code such as "MATH203 (1)". Migration 0085 cleaned the
+    stored catalogue and plan names with this same rule on 2026-11-28 and keeps its
+    own copy, because a migration must go on doing what it did the day it was written.
+    A name that is nothing but debris gives None: there is no name to clean it to.
+    """
+    text = str(name or "")
+    code = str(course_code or "").replace(" ", "").upper()
+    own = _OWN_NUMBER.search(code)
+    found = _NUMBER_DEBRIS.match(text)
+    if not own or not found or found.group(1) != own.group(1):
+        return None
+    cleaned = text[found.end() :].strip()
+    return cleaned or None
+
+
 def course_display_code(
     course_key: object | None, course_code: object | None, course_number: object | None = None
 ) -> str:

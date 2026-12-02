@@ -31,6 +31,11 @@ Design contract
    already has the current ``schema_version``), and the default-filler
    uses ``setdefault``. An outdated derived status is refreshed once from
    recorded QA, independently of schema migration or schedule changes.
+7. **Cleaned names:** a course name the catalogue cleaned after the run was
+   saved (migration 0085's number debris, ``"345\\t WEB APPLICATION
+   DEVELOPMENT II"``) is read clean on every read, with the identity and
+   label made from it, so a saved run keeps matching the live lists. Not a
+   schema version, and the stored row is never rewritten.
 
 Read-side rule
 --------------
@@ -1296,6 +1301,101 @@ def _future_version_unrenderable(
 
 
 # ---------------------------------------------------------------------------
+# Course names the catalogue cleaned after a run was saved
+# ---------------------------------------------------------------------------
+
+
+def _course_name_debris_replacements(payload: dict[str, Any]) -> dict[str, str]:
+    """Old string -> clean string for every scheduled name that carries the debris.
+
+    The schedule decides: every exam is in it with its name. Each damaged name gives
+    three pairs - the name, the identity made from it, the label made from it - all
+    computed exactly as the run computed them, so they match what it stored.
+    """
+    schedule = payload.get("schedule")
+    if not isinstance(schedule, list):
+        return {}
+    damaged = [
+        entry
+        for entry in schedule
+        if isinstance(entry, dict)
+        and isinstance(entry.get("course_name"), str)
+        and "\t" in entry["course_name"]
+    ]
+    if not damaged:
+        return {}
+
+    from core.services.course_identity import (
+        display_course_label,
+        planner_course_key,
+        strip_course_number_debris,
+    )
+    from core.services.exam_timetable import _source_code_for_display
+
+    replacements: dict[str, str] = {}
+    for entry in damaged:
+        name = entry["course_name"]
+        code = _source_code_for_display(
+            str(entry.get("course_code") or "").strip(), entry.get("source_course_code")
+        )
+        cleaned = strip_course_number_debris(name, code)
+        if cleaned is None:
+            continue
+        identity = planner_course_key(code, name)
+        if entry.get("course_identity") not in (None, "", identity):
+            # Not an identity this name made: whatever it is, it is not ours to rename.
+            continue
+        replacements[name] = cleaned
+        replacements[identity] = planner_course_key(code, cleaned)
+        replacements[display_course_label(code, name)] = display_course_label(code, cleaned)
+    return replacements
+
+
+def _replace_exact_strings(value: Any, replacements: dict[str, str]) -> Any:
+    """``value`` with every string that IS a key of ``replacements`` replaced, dict keys too.
+
+    Only whole strings: a sentence that mentions a damaged name is left as it is.
+    Containers are rebuilt, never changed in place, so the payload that was read stays
+    as it was. A dict holding both an old key and its clean key keeps the clean one.
+    """
+    if isinstance(value, str):
+        return replacements.get(value, value)
+    if isinstance(value, list):
+        return [_replace_exact_strings(item, replacements) for item in value]
+    if isinstance(value, dict):
+        rebuilt: dict[Any, Any] = {}
+        for key, item in value.items():
+            new_key = replacements.get(key, key) if isinstance(key, str) else key
+            if new_key != key and new_key in value:
+                continue
+            rebuilt[new_key] = _replace_exact_strings(item, replacements)
+        return rebuilt
+    return value
+
+
+def _read_course_names_clean(payload: dict[str, Any]) -> dict[str, Any]:
+    """Read a saved run with the course names migration 0085 cleaned, and their identities.
+
+    The Oracle plan import stored six English names with the course's number in front
+    (``")\\t243\\t LINEAR ALGEBRA I"`` for MATH243). Migration 0085 cleaned the catalogue
+    and the plans on 2026-11-28, and an identity is made from the name, so
+    ``MATH243::243_LINEAR_ALGEBRA_I`` became ``MATH243::LINEAR_ALGEBRA_I`` in the live
+    lists. A run saved before then still held the old identity, so every Check, Save
+    and move of it was refused ("courses without actual enrollments") and its student
+    lists left the course out, although the same students sit it.
+
+    Each damaged name is read clean by the same rule, with its identity and label,
+    wherever the run holds them: the schedule, the operations snapshot, the linked
+    exams' members, the lock report. A run whose schedule has no such name is returned
+    as it is, unwalked. Nothing is written back: the next Save stores the clean names.
+    """
+    replacements = _course_name_debris_replacements(payload)
+    if not replacements:
+        return payload
+    return cast(dict[str, Any], _replace_exact_strings(payload, replacements))
+
+
+# ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
 
@@ -1344,6 +1444,12 @@ def normalise_exam_run_payload(raw: Any) -> ExamRunDisplayPayload:
 
     for migrator in _MIGRATORS[version:]:
         payload = migrator(payload)
+
+    # Course names change in the catalogue independently of the stored schedule.
+    # A name cleaned since the run was saved is read clean, with its identity, so the
+    # run matches the live lists again. Not a schema version: no shape changed, and a
+    # run saved clean must stay readable by a build without this step.
+    payload = _read_course_names_clean(payload)
 
     # Stamp current version and ensure status is set even if migrators
     # somehow skipped it (defensive — should be impossible with the
