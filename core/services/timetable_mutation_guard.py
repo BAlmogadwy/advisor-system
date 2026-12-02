@@ -226,8 +226,9 @@ def _scenario_id(
                 .first()
             )
             return int(value) if value is not None else None
-    except (ValueError, TypeError, UnicodeDecodeError, json.JSONDecodeError):
-        # Invalid input retains the endpoint's existing validation response.
+    except (ValueError, TypeError, OverflowError, UnicodeDecodeError, json.JSONDecodeError):
+        # Invalid input retains the endpoint's existing validation response
+        # (OverflowError: an infinite JSON number such as 1e999 as an id).
         return None
     return None
 
@@ -259,8 +260,8 @@ def guard_manual_scenario_write(view: Callable[..., HttpResponse]) -> Callable[.
             payload = json.loads(request.body or b"{}")
             if isinstance(payload, dict) and payload.get("term_section_id") is not None:
                 section_ids = (int(payload["term_section_id"]),)
-        except (ValueError, TypeError, UnicodeDecodeError, json.JSONDecodeError):
-            pass
+        except (ValueError, TypeError, OverflowError, UnicodeDecodeError, json.JSONDecodeError):
+            pass  # the endpoint answers bad input itself (1e999 is an OverflowError)
         with scenario_write_scope(scenario_id, section_ids=section_ids) as (scenarios, related):
             scenario = next((row for row in scenarios if row.pk == scenario_id), None)
             # Preserve the endpoint's existing missing/published response.

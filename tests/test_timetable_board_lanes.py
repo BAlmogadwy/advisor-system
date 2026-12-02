@@ -37,6 +37,7 @@ from core.services.timetable_board_lanes import (
     programme_order_key,
 )
 from core.services.timetable_plan_lens import SeatingEvidence, seating_evidence
+from tests._import_guard import load_time_imports
 from tests._section_programme_fixture import AI2_IDS, DS_IDS
 from tests.tw_scenario_seating_support import (
     apply_flags,
@@ -508,5 +509,4 @@ def test_nothing_but_the_lens_reads_imports_the_lanes():
     # The quality module imports it lazily, so loading the optimiser's modules
     # never loads the lanes.
     source = (ROOT / "core/services/timetable_scenario_quality.py").read_text(encoding="utf-8")
-    top = source.split("\ndef ", 1)[0]
-    assert "timetable_board_lanes" not in top
+    assert not [name for name in load_time_imports(source) if "timetable_board_lanes" in name]

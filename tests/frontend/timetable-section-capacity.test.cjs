@@ -289,8 +289,8 @@ test('one seat limit: an editable section draws "Max students" and never the bud
   assert.ok(button(h));
 });
 
-test('a registrar-owned or shared section keeps "Registrar capacity", and Max students has no Change… but a muted note', async t => {
-  const h = await classic(t, { extra: { max_students_editable: false } });
+test('a registrar-owned section keeps "Registrar capacity", and Max students has no Change… but a muted note', async t => {
+  const h = await classic(t, { extra: { max_students_editable: false, max_students_lock: 'registrar' } });
   await pick(h, 10);
   assert.ok(labels(h).includes('Registrar capacity'));
   const field = [...h.d.querySelectorAll('#twRightBody .tw-sel-field')].find(el => el.querySelector('dt').textContent === 'Registrar capacity');
@@ -307,6 +307,20 @@ test('Arabic: the non-editable section says so in Arabic', async t => {
   assert.ok(labels(h).includes('سعة التسجيل'));
   assert.equal(button(h), null);
   assert.equal(row(h).querySelector('[data-tw-capacity-note]').textContent, 'شعبة من جدول المسجّل: لا يُضبط حدها هنا');
+});
+
+test('a section another timetable also uses says so, not "Registrar’s section", and draws no "Registrar capacity" row', async t => {
+  for (const [arabic, note, registrar] of [
+    [false, "Another timetable also uses this section: its limit can't be set", 'Registrar capacity'],
+    [true, 'شعبة يستخدمها جدول آخر أيضاً: لا يُضبط حدها', 'سعة التسجيل'],
+  ]) {
+    const h = await classic(t, { arabic, extra: { max_students_editable: false, max_students_lock: 'shared' } });
+    await pick(h, 10);
+    assert.ok(!labels(h).includes(registrar), labels(h).join('|'));
+    assert.equal(button(h), null);
+    assert.equal(row(h).querySelector('.tw-sel-cap-n').textContent, '40', 'the number seating applies');
+    assert.equal(row(h).querySelector('[data-tw-capacity-note]').textContent, note);
+  }
 });
 
 test('a 409 SECTION_NOT_SCENARIO_OWNED shows the same note in the dialog, not the generic error', async t => {
@@ -340,4 +354,17 @@ test('ticking "Use the course default" keeps the typed number, and unticking bri
   assert.equal(tick.checked, false);
   assert.equal(input(h).value, '25', 'the typed number is back');
   assert.equal(input(h).disabled, false);
+});
+
+test('the split page shows the seat limit seating applies; only a registrar section keeps the registrar capacity', () => {
+  const split = read('static/js/page-timetable-workspace-split.js');
+  const start = split.indexOf('function splitSeatLimit(');
+  const context = require('node:vm').createContext({});
+  require('node:vm').runInContext(split.slice(start, split.indexOf('\nfunction ', start + 1)), context);
+  const limit = pl => context.splitSeatLimit(pl);
+  assert.equal(limit({ available_capacity: 25, max_students: 40, max_students_editable: true, max_students_lock: null }), 40);
+  assert.equal(limit({ available_capacity: 25, max_students: 30, max_students_editable: false, max_students_lock: 'shared' }), 30, 'shared: the cap seating applies');
+  assert.equal(limit({ available_capacity: 25, max_students: 40, max_students_editable: false, max_students_lock: 'registrar' }), 25);
+  assert.equal(limit({ available_capacity: 25, max_students: 40, max_students_editable: false }), 25, 'a payload without the reason reads as before');
+  assert.equal(limit({ available_capacity: 25 }), 25, 'no capacity fields: the registrar number');
 });

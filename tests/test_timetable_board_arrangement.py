@@ -31,6 +31,7 @@ from core.services.timetable_board_arrangement import section_key
 from core.services.timetable_board_lanes import SHARED, build_board_lanes
 from core.services.timetable_scenario_copy import copy_timetable_scenario
 from tests import one_teacher_support as fx
+from tests._import_guard import load_time_imports
 
 pytestmark = pytest.mark.django_db
 ROOT = Path(__file__).resolve().parents[1]
@@ -156,6 +157,20 @@ def test_refusals_write_nothing(http, board) -> None:
         400,
         "INVALID_INPUT",
     )
+    # Ids int() refuses although str.isdigit() passes them ("²", past Python's
+    # digit limit), and an infinite JSON number: a 400 each, never a 500.
+    for bad_id in ("²", "1" * 4301, float("inf")):
+        for body in (
+            {"board_id": bad_id, "term_section_id": section.id, "lane": "AI"},
+            {"board_id": board.id, "term_section_id": bad_id, "lane": "AI"},
+        ):
+            refused(
+                http.post(
+                    "/ops/tw/section-lane/", json.dumps(body), content_type="application/json"
+                ),
+                400,
+                "INVALID_INPUT",
+            )
     missing = type("Missing", (), {"id": board.id + 999})()
     refused(_lane(http, missing, section, "AI"), 404, "NOT_FOUND")
     refused(_lane(http, board, other, "AI"), 404, "SECTION_NOT_ON_BOARD")
@@ -245,6 +260,7 @@ def test_nothing_in_the_engine_names_the_lanes_by_hand() -> None:
         if any(name in text for name in names):
             found.add(relative.as_posix())
     assert found == allowed
-    # The endpoint imports its writer lazily: loading the views never loads it.
+    # The endpoint imports its writer lazily: loading the views never loads it
+    # (no import outside a function, anywhere in the file).
     views = (ROOT / "core/timetable_workspace_views.py").read_text(encoding="utf-8")
-    assert "timetable_board_arrangement" not in views.split("\ndef ", 1)[0]
+    assert not [name for name in load_time_imports(views) if "timetable_board_arrangement" in name]

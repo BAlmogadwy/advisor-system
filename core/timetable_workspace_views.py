@@ -460,19 +460,26 @@ class PlacementPayloadContext:
 def _capacity_fields(ts: TermSection, ctx: PlacementPayloadContext) -> dict[str, object]:
     """The section's seat cap as seating reads it: ``max_students`` (effective),
     ``max_students_source`` (``section`` or ``course``) and the course's own
-    ``course_max_students``, and ``max_students_editable``: the capacity
+    ``course_max_students``; ``max_students_editable``: the capacity
     endpoint's own acceptance rule (the board's scenario owns the section and
-    no other scenario also places it)."""
+    no other scenario also places it); and ``max_students_lock``, why it is
+    not: ``registrar`` (no scenario owns the section) or ``shared`` (another
+    scenario places it too, whichever of the two owns it), else None."""
     course_key, label = section_capacity_key(ts)
     course = ctx.course_max.get(course_key, DEFAULT_COURSE_MAX)
     own = ctx.capacities.get((course_key, label))
+    editable = (
+        ts.scenario_id is not None and ts.scenario_id == ctx.scenario_id and ts.id not in ctx.shared
+    )
+    lock = None
+    if not editable:
+        lock = "registrar" if ts.scenario_id is None else "shared"
     return {
         "max_students": course if own is None else own,
         "max_students_source": "course" if own is None else "section",
         "course_max_students": course,
-        "max_students_editable": ts.scenario_id is not None
-        and ts.scenario_id == ctx.scenario_id
-        and ts.id not in ctx.shared,
+        "max_students_editable": editable,
+        "max_students_lock": lock,
     }
 
 
@@ -3979,15 +3986,23 @@ def tw_placement_programme_preference_view(request: HttpRequest, placement_id: i
     return _ok({"term_section_id": row.id, "preferred_programme": programme, "changed": True})
 
 
+_MAX_ID = 2**63 - 1  # a database id fits a signed 64-bit column
+
+
 def _id_field(payload: dict[str, object], name: str) -> int | None:
-    """A positive whole id from a JSON body (a number or digits), else None."""
+    """A positive whole id from a JSON body (a number or ASCII digits), else
+    None. ``str.isdigit`` alone also passes characters ``int`` refuses (``²``)
+    and lengths past Python's int-parsing limit: a 500 instead of a 400."""
     value = payload.get(name)
     if isinstance(value, bool):
         return None
-    if isinstance(value, int):
-        return value if value > 0 else None
-    if isinstance(value, str) and value.strip().isdigit():
-        return int(value.strip()) or None
+    if isinstance(value, str):
+        text = value.strip()
+        if not (text.isascii() and text.isdigit()) or len(text) > 19:
+            return None
+        value = int(text)
+    if isinstance(value, int) and 0 < value <= _MAX_ID:
+        return value
     return None
 
 
