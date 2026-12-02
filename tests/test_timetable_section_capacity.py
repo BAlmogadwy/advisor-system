@@ -12,8 +12,9 @@ from uuid import uuid4
 
 import pytest
 from django.contrib.auth.models import Group, User
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 from django.test import Client
+from django.test.utils import CaptureQueriesContext
 
 from core.models import (
     AuditLog,
@@ -24,6 +25,7 @@ from core.models import (
 )
 from core.services import timetable_student_assignment as ssa
 from core.services.rbac import ROLE_GENERAL_ADVISOR, ROLE_STUDENT
+from core.services.section_teacher_assignment import load_assignment
 from core.services.timetable_assignment_models import RiskTier, StudentProfile
 from core.services.timetable_optimizer_v2 import build_section_states_for_scenario
 from core.services.timetable_scenario_copy import copy_timetable_scenario
@@ -145,6 +147,30 @@ def test_a_capped_section_gets_its_cap_and_the_others_stay_byte_identical(world)
     assert _states(sc)[f"{key}_S1"][2] == before[f"{key}_S1"][2]
     set_section_capacity(sc, key, "S1", None)
     assert _states(sc) == before
+
+
+def _cap_reads(ctx: CaptureQueriesContext) -> list[str]:
+    return [q["sql"] for q in ctx.captured_queries if "scenario_section_capacities" in q["sql"]]
+
+
+def test_a_reader_that_seats_nobody_skips_the_cap_and_its_query(world) -> None:
+    """The one-teacher map seats nobody: it builds its states with
+    ``seat_caps=False``, which gives every section its course's numbers and
+    reads nothing from the caps' table."""
+    sc, _board, key, _s1, _s2 = world
+    uncapped = _states(sc)
+    set_section_capacity(sc, key, "S1", 2)
+    with CaptureQueriesContext(connection) as built:
+        states = build_section_states_for_scenario(sc.pk, seat_caps=False)
+    with CaptureQueriesContext(connection) as mapped:
+        load_assignment(sc.pk)
+    assert not _cap_reads(built), "build_section_states_for_scenario(seat_caps=False)"
+    assert not _cap_reads(mapped), "the one-teacher map"
+    assert {
+        s.section_id: (s.max_capacity, s.reserve_capacity, s.demand_capacity) for s in states
+    } == uncapped
+    # The default (seating, every engine) still reads it.
+    assert _states(sc)[f"{key}_S1"][:2] == (2, 1)
 
 
 def test_room_sizing_demand_stays_the_courses_when_no_demand_is_known(world) -> None:

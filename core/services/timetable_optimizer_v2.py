@@ -308,6 +308,7 @@ def build_section_states_for_scenario(
     *,
     incomplete: str = INCOMPLETE_RAISE,
     collected: list[IncompletePolicyPattern] | None = None,
+    seat_caps: bool = True,
 ) -> list[SectionState]:
     """Convert current SectionPlacement rows → list[SectionState].
 
@@ -321,6 +322,12 @@ def build_section_states_for_scenario(
     map a page or an export reads) leaves that section out and appends its
     error to ``collected`` instead; every other section is built as usual and
     any other error still raises.
+
+    ``seat_caps=False`` skips reading the sections' own seat caps (the
+    workspace's "Max students"), so every section's ``max_capacity`` and
+    ``reserve_capacity`` are its course's. Only for a reader that seats nobody
+    and never reads either field (the one-teacher map's slots): it saves that
+    reader one query. Seating and every engine keep the default.
     """
     if incomplete not in INCOMPLETE_MODES:
         raise ValueError(f"incomplete must be one of {INCOMPLETE_MODES}, not {incomplete!r}")
@@ -340,7 +347,7 @@ def build_section_states_for_scenario(
         for b in ScenarioSectionBudget.objects.filter(scenario_id=scenario_id)
     }
 
-    capacity_overrides = read_capacity_overrides(scenario_id)
+    capacity_overrides = read_capacity_overrides(scenario_id) if seat_caps else {}
 
     # Group placements by term_section
     grouped: dict[int, list] = defaultdict(list)
