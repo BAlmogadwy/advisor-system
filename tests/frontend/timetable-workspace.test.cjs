@@ -4371,8 +4371,8 @@ test('RC14 the gate’s first condition wins, the seam itself waits for an open 
   // The keys line says what R does, in both languages.
   const keys = /<p id="twGridKeys"[^>]*>{% if LANGUAGE_CODE == 'ar' %}([^{]*){% else %}([^{]*){% endif %}<\/p>/.exec(template);
   assert.ok(keys, 'the keys line, with its two languages');
-  assert.match(keys[1], / · R: تغيير القاعة$/);
-  assert.match(keys[2], / · R: change the room$/);
+  assert.match(keys[1], / · R: تغيير القاعة · L: المسار$/);
+  assert.match(keys[2], / · R: change the room · L: lane$/);
 });
 
 test('RC15 the filter finds a wing too, hides a group it empties, and leaves Escape to the dialog when it is empty', async t => {
@@ -6040,8 +6040,8 @@ test('M15 the gate’s first condition wins for Move; the note gives the first h
   // The keys line says what M does, in both languages, before R.
   const keys = /<p id="twGridKeys"[^>]*>{% if LANGUAGE_CODE == 'ar' %}([^{]*){% else %}([^{]*){% endif %}<\/p>/.exec(template);
   assert.ok(keys, 'the keys line, with its two languages');
-  assert.match(keys[1], / · Esc: إلغاء التحديد · M: النقل · R: تغيير القاعة$/);
-  assert.match(keys[2], / · Esc: clear the selection · M: move · R: change the room$/);
+  assert.match(keys[1], / · Esc: إلغاء التحديد · M: النقل · R: تغيير القاعة · L: المسار$/);
+  assert.match(keys[2], / · Esc: clear the selection · M: move · R: change the room · L: lane$/);
 });
 
 test('M16 the pattern chooser gives the keyboard back where it was opened: a list row drawn again meanwhile is the list’s, never the board’s', async t => {

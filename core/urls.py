@@ -285,6 +285,7 @@ from .timetable_workspace_views import (
     tw_scenario_slots_update_view,
     tw_scenario_student_blockers_view,
     tw_scenarios_list_view,
+    tw_section_lane_view,
     tw_slot_template_create_view,
     tw_slot_templates_list_view,
 )
@@ -1276,6 +1277,12 @@ urlpatterns = [
         "ops/tw/placements/<int:placement_id>/programme-preference/",
         tw_placement_programme_preference_view,
         name="tw_placement_programme_preference",
+    ),
+    # Programme lanes by hand: display only (owner 2026-12-01).
+    path(
+        "ops/tw/section-lane/",
+        tw_section_lane_view,
+        name="tw_section_lane",
     ),
     path(
         "ops/tw/scenarios/<int:scenario_id>/blocked-slots/",

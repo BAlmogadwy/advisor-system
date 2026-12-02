@@ -1221,6 +1221,47 @@ class BoardSectionVisibility(models.Model):
         return f"BSV({self.board_id}->{self.term_section_id})"
 
 
+class BoardSectionArrangement(models.Model):
+    """Where the user put a section on one board: its programme lane, by hand.
+
+    Display only (programme lanes, owner 2026-12-01: "never change the
+    optimiser or the planner, it's only display"). Nothing in Generate,
+    Optimise, seating, the scheduler, the planner or the exports reads it;
+    ``tests/test_timetable_board_arrangement.py`` pins that. The board's
+    programme lanes put the section in ``lane`` before any other rule.
+
+    Keyed by the section's course and number, never by its row: the
+    scheduler's write-back deletes and recreates a scenario's sections and
+    carries them by ``(course_key, label)``, so an arrangement outlives it. A
+    row whose section is no longer on the board is never shown.
+    """
+
+    board = models.ForeignKey(
+        DeliveryBoard,
+        on_delete=models.CASCADE,
+        related_name="section_arrangements",
+    )
+    #: The section's ``course_key`` (its code when it has none), as placed.
+    course_key = models.TextField()
+    #: The section's number (``TermSection.section``), as placed.
+    section_label = models.TextField()
+    #: A programme code, or ``SHARED``.
+    lane = models.TextField()
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "board_section_arrangements"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["board", "course_key", "section_label"],
+                name="ux_bsa_board_course_section",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"BSA({self.board_id}/{self.course_key} {self.section_label}->{self.lane})"
+
+
 class TimeSlotTemplate(models.Model):
     name = models.TextField()
     slots = models.JSONField(default=list)

@@ -95,8 +95,9 @@ const TW = {
    The board and the required-sections list are each ONE tab stop
    (UXControls.roving): arrows move over the cards (and the empty cells), ↑/↓
    walk the sections stacked at one time, Enter selects (Selection shows it),
-   Escape clears the selection, M moves the card's meeting (5e) and R changes
-   its room (5c; this map is the only listener that reads M or R). The keys
+   Escape clears the selection, M moves the card's meeting (5e), R changes
+   its room (5c) and L puts its section in a programme lane (display only;
+   this map is the only listener that reads M, R or L). The keys
    line under each shows while
    the keyboard is there; what a key did is said in #twBoardStatus, outside
    both panes (a collapsed inspector would silence its own status line).
@@ -107,7 +108,7 @@ const boardNav = window.UXControls?.roving?.($('twGrid'), {
   hint: $('twGridKeys'),
   initial: () => (TW.selectedPlacementId ? `placement:${TW.selectedPlacementId}` : ''),
   activate: stop => { if (stop.matches('.tw-card')) selectCardFromKeyboard(stop); },
-  keys: { Escape: () => clearSelectionFromKeyboard(), M: card => runCardKey('move', card), R: card => runCardKey('room', card) },
+  keys: { Escape: () => clearSelectionFromKeyboard(), M: card => runCardKey('move', card), R: card => runCardKey('room', card), L: card => runCardKey('lane', card) },
 });
 const listNav = window.UXControls?.roving?.($('twSectionList'), {
   hint: $('twListKeys'),
@@ -190,6 +191,7 @@ const REFUSAL = {
   locked: IS_AR ? 'وقت هذه الشعبة مقفل. افتح قفل الوقت لنقلها؛ ويمكن تغيير قاعتها.' : "This section's time is locked. Unlock its time to move it; its room can still change.",
   online: IS_AR ? 'هذه الشعبة عن بُعد؛ لا تحتاج إلى قاعة.' : 'This section is online; it needs no room.',
   noRoom: IS_AR ? 'هذه الشعبة لا تحتاج إلى قاعة.' : 'This section needs no room.',
+  noLanes: IS_AR ? 'جمّع اللوحة حسب البرنامج لوضع الشعب في المسارات.' : 'Group the board by programme to put sections in lanes.',
 };
 // Not this section's action at all: Selection draws no button for it.
 const NOT_APPLICABLE = new Set(['online', 'noRoom']);
@@ -230,7 +232,9 @@ function cardActionRefusal(kind, p) {
   if (TW.scenario?.status === 'published') code = 'published';
   else if (!TW.boardId || TW.loadedBoardId !== TW.boardId) code = 'loading';
   else if (ACTIVE_PLANNER_STATUSES.has(TW.plannerJob?.status)) code = 'job';
-  else if (p?.shared_with_other_scenario) code = 'external';
+  // A lane is display only: it changes nothing another scenario owns.
+  else if (kind === 'lane' && !boardLanes()) code = 'noLanes';
+  else if (kind !== 'lane' && p?.shared_with_other_scenario) code = 'external';
   else if (kind === 'move' && p?.is_locked) code = 'locked';
   else if (kind === 'room' && p?.is_online) code = 'online';
   else if (kind === 'room' && p?.needs_room === false) code = 'noRoom';
@@ -262,6 +266,7 @@ function runCardKey(kind, card) {
 TW.keyActions = {
   move: (p, options) => openMoveDialog(p, options),
   room: (p, options) => openRoomDialog(p, options),
+  lane: (p, options) => openLaneDialog(p, options),
   place: (request, options) => openPlaceDialog(request, options),
 };
 
@@ -2799,7 +2804,7 @@ function takeLanes(answer, version) {
     held.programmes.sort(compareProgrammes);
     Object.entries(board.sections || {}).forEach(([tsId, row]) => {
       const old = held.sections[tsId];
-      if (!old || (old.mark || '') !== (row.mark || '')) {
+      if (!old || (old.mark || '') !== (row.mark || '') || (old.placed || '') !== (row.placed || '')) {
         held.sections[tsId] = { ...row };
         changed = true;
       } else if (JSON.stringify(old.mix) !== JSON.stringify(row.mix)) {
@@ -2853,13 +2858,23 @@ const LANE_WORDS = IS_AR ? {
   mixLegend: 'طلاب الشعبة حسب البرنامج',
   sorting: 'جارٍ الفرز في مسارات البرامج…',
   failed: 'تعذّر فرز المسارات؛ تُعرض حسب رقم الشعبة.',
+  saveFailed: 'تعذّر حفظ المسار؛ بقيت الشعبة في مكانها.',
   resortFailed: 'تعذّرت إعادة فرز المسارات؛ يبقى الفرز السابق.',
   sortedAt: time => `فُرزت ${time}`,
   wouldMove: n => pluralAr(n, { one: 'شعبة واحدة ستغيّر مسارها', two: 'شعبتان ستغيّران مسارهما', few: '{n} شعب ستغيّر مساراتها', many: '{n} شعبة ستغيّر مساراتها', other: '{n} شعبة ستغيّر مساراتها' }),
   students: (n, code) => `${pluralAr(n, { one: 'طالب واحد', two: 'طالبان', few: '{n} طلاب', many: '{n} طالباً', other: '{n} طالب' })} من ${code} في هذه اللوحة`,
   sections: n => pluralAr(n, { one: 'شعبة واحدة', two: 'شعبتان', few: '{n} شعب', many: '{n} شعبة', other: '{n} شعبة' }),
   lane: 'المسار',
+  moveTo: 'نقل إلى مسار…',
+  dialogTitle: what => `ضع ${what} في مسار`,
+  automatic: 'تلقائي',
+  automaticHint: (lane, why) => `تقرّره القاعدة: ${lane}${why ? ` (${why})` : ''}`,
+  now: 'المسار الحالي',
+  moved: (what, lane) => `نُقلت ${what} إلى ${lane} · للعرض فقط`,
+  backToAuto: (what, lane) => `عادت ${what} إلى مسارها التلقائي: ${lane}`,
+  dropHint: lane => `انقل إلى ${lane}`,
   reasons: {
+    placed: () => 'وُضعت في هذا المسار يدوياً',
     mark: code => `مخصّصة أساساً لبرنامج ${code}`,
     share: (code, pct) => `${pct}% من طلابها في هذه اللوحة من ${code}`,
     outside: code => `معظم طلابها من ${code}، وليس من برامج هذه اللوحة`,
@@ -2881,13 +2896,23 @@ const LANE_WORDS = IS_AR ? {
   mixLegend: 'Students seated in a section, by programme',
   sorting: 'Sorting into programme lanes…',
   failed: 'Lanes could not be sorted; showing section numbers.',
+  saveFailed: 'The lane could not be saved; the section stays where it was.',
   resortFailed: 'The lanes could not be sorted again; the last sort stays.',
   sortedAt: time => `Sorted ${time}`,
   wouldMove: n => `${n} ${n === 1 ? 'section would change lane' : 'sections would change lane'}`,
   students: (n, code) => `${n} ${code} ${n === 1 ? 'student' : 'students'} on this board`,
   sections: n => `${n} ${n === 1 ? 'section' : 'sections'}`,
   lane: 'Lane',
+  moveTo: 'Move to lane…',
+  dialogTitle: what => `Put ${what} in a lane`,
+  automatic: 'Automatic',
+  automaticHint: (lane, why) => `The rule decides: ${lane}${why ? ` (${why})` : ''}`,
+  now: 'Its lane now',
+  moved: (what, lane) => `${what} moved to ${lane} · display only`,
+  backToAuto: (what, lane) => `${what} is back in its automatic lane: ${lane}`,
+  dropHint: lane => `Move to ${lane}`,
   reasons: {
+    placed: () => 'Put in this lane by hand',
     mark: code => `Marked mainly for ${code}`,
     share: (code, pct) => `${pct}% of its students on this board are ${code}`,
     outside: code => `Mostly ${code} students, a programme not on this board`,
@@ -3033,6 +3058,123 @@ function syncLaneTools(keep = false) {
   stops.forEach(control => { control.tabIndex = control === stop ? 0 : -1; });
   if (keep && stop && !$('twLaneTools').contains(document.activeElement)) stop.focus({ preventScroll: true });
 }
+/* ── Lanes by hand (PR 2; display only) ──
+   A section goes in a lane of this board by L on its card, Selection's
+   "Move to lane…" (both open #twLaneDialog) or a drop on a lane heading.
+   The server keeps it (BoardSectionArrangement) and nothing else changes:
+   the data version stays, so no quality or lens read follows; the held
+   lanes take the move at once, and Undo and Redo know it. */
+const LANE_MOVE = { placementId: null, current: '' };
+/* A section's lanes now: the held sort's row, its hand lane ('' when the
+   rule decides) and where the rule puts it. */
+function laneState(p) {
+  const row = laneRowOf(p);
+  const placed = row?.placed || '';
+  const auto = row?.auto || (row && !placed ? { lane: row.lane, reason: row.reason } : null);
+  return { row, placed, auto };
+}
+function openLaneDialog(p, { origin = '' } = {}) {
+  const refusal = cardActionRefusal('lane', p);
+  if (refusal) {
+    notify.warning(refusal.text);
+    return false;
+  }
+  const dialog = $('twLaneDialog');
+  if (!dialog || !window.UXControls?.dialog || anyDialogOpen()) return false;
+  const lanes = boardLanes();
+  const { row, placed, auto } = laneState(p);
+  Object.assign(LANE_MOVE, { placementId: p.id, current: placed });
+  setText($('twLaneTitle'), LANE_WORDS.dialogTitle(`\u2066${p.course_code} ${p.section}\u2069`));
+  const why = auto ? laneReasonWords({ ...row, lane: auto.lane, reason: auto.reason }) : '';
+  const option = (value, name, tone, hint) => safeHtml`<label class="ux-choice"><input type="radio" name="twLaneChoice" value="${value}" data-focus-key="lane-choice:${value}"${value === placed ? ' checked' : ''}><span class="ux-choice-title">${tone ? safeHtml`<span class="tw-lane-chip" data-lane-tone="${tone}"><span class="tw-lane-dot" aria-hidden="true"></span><bdi>${name}</bdi></span>` : name}</span>${hint ? safeHtml`<span class="ux-choice-desc">${hint}</span>` : ''}</label>`;
+  const codes = [...(lanes?.programmes || []), SHARED_LANE];
+  if (placed && !codes.includes(placed)) codes.splice(codes.length - 1, 0, placed);
+  const rows = codes.map(code => option(code, laneName(code), laneTone(code), code === placed ? LANE_WORDS.now : ''));
+  rows.push(option('', LANE_WORDS.automatic, '', auto ? LANE_WORDS.automaticHint(laneName(auto.lane), why) : ''));
+  $('twLaneBody').innerHTML = String(safeHtml`<fieldset class="ux-choice-list" data-ux-submit><legend class="ux-field-label">${LANE_WORDS.lanes}</legend>${rows}</fieldset>`);
+  const alert = $('twLaneAlert');
+  alert.textContent = '';
+  alert.hidden = true;
+  syncLaneCommit();
+  return window.UXControls.dialog.open(dialog, {
+    initialFocus: () => dialog.querySelector('input[name="twLaneChoice"]:checked') || $('twLaneBody'),
+    returnFocus: () => resolveOrigin(origin),
+  });
+}
+/* Move is on once another lane is chosen (data-tw-hold keeps it off till then). */
+function syncLaneCommit() {
+  const commit = $('twLaneCommit');
+  if (!commit) return;
+  const choice = document.querySelector('#twLaneBody input[name="twLaneChoice"]:checked');
+  const hold = !choice || choice.value === LANE_MOVE.current;
+  commit.toggleAttribute('data-tw-hold', hold);
+  commit.disabled = hold || !workspaceCanEdit();
+}
+/* The held lanes take a saved lane (and the latest answer, so "would
+   change lane" stays true to it): a hand lane, or '' for the rule's. */
+function applyLaneLocally(boardId, tsId, lane) {
+  const id = String(tsId);
+  [TW.lanes?.boards?.[String(boardId)], TW.lanes?.latest?.[String(boardId)]].forEach(board => {
+    if (!board) return;
+    const row = board.sections[id] || { lane: UNSORTED_LANE, reason: 'unseated', mark: '', placed: '', mix: {}, total: 0 };
+    const auto = row.auto || (row.placed ? null : { lane: row.lane, reason: row.reason });
+    if (lane) {
+      board.sections[id] = { ...row, lane, reason: 'placed', placed: lane, auto };
+      if (lane !== SHARED_LANE && !board.programmes.includes(lane)) {
+        board.programmes.push(lane);
+        board.programmes.sort(compareProgrammes);
+      }
+    } else if (auto) {
+      const { auto: _rule, ...rest } = row;
+      board.sections[id] = { ...rest, lane: auto.lane, reason: auto.reason, placed: '' };
+    }
+  });
+}
+/* A saved lane, shown and said (a save of its own, Undo or Redo). */
+function afterLaneSaved(boardId, tsId, lane, what) {
+  applyLaneLocally(boardId, tsId, lane);
+  renderGrid();
+  redrawSelection();
+  const row = TW.lanes?.boards?.[String(boardId)]?.sections?.[String(tsId)];
+  const text = lane ? LANE_WORDS.moved(what, laneName(lane)) : LANE_WORDS.backToAuto(what, laneName(row?.lane || UNSORTED_LANE));
+  announceBoard(text);
+  notify.success(text);
+}
+/* Save a section's lane on the open board ('' = the rule's). True when saved. */
+async function setSectionLane(p, lane) {
+  const boardId = TW.loadedBoardId;
+  const token = beginWorkspaceOperation('lane');
+  if (!token) return false;
+  try {
+    const data = await twFetch('/ops/tw/section-lane/', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ board_id: boardId, term_section_id: p.term_section_id, lane }),
+      _workspaceToken: token, _changed: () => false,
+    });
+    if (!data || data.ok === false || TW.scenarioId !== token.scenarioId) return false;
+    const what = `\u2066${p.course_code} ${p.section}\u2069`;
+    if (data.changed) {
+      TW.undoStack.push({ type: 'lane', board_id: boardId, term_section_id: p.term_section_id, what, old_lane: data.before, new_lane: data.lane });
+      TW.redoStack = [];
+    }
+    afterLaneSaved(boardId, p.term_section_id, data.lane, what);
+    return true;
+  } finally {
+    finishWorkspaceOperation(token);
+  }
+}
+/* The lane heading a dragged card is over: marked, and named for where it goes. */
+function markLaneDrop(head) {
+  document.querySelectorAll('#twGrid .tw-lane-head.is-lane-drop').forEach(other => {
+    if (other === head) return;
+    other.classList.remove('is-lane-drop');
+    delete other.dataset.dropHint;
+  });
+  if (!head) return;
+  head.classList.add('is-lane-drop');
+  head.dataset.dropHint = LANE_WORDS.dropHint(laneName(head.dataset.laneDrop));
+}
+
 /* Who sits in a section, by programme: a line under the card's room, drawn
    with the DOM (a programme code is data). */
 function laneMixNode(row) {
@@ -3061,6 +3203,7 @@ function laneHeadNode(group, index, lanes) {
   head.id = `twGroup-${index}`;
   head.dataset.group = group.key;
   head.dataset.lane = group.lane;
+  if (group.lane !== UNSORTED_LANE) head.dataset.laneDrop = group.lane;
   const what = LANE_WORDS.sections(new Set(group.placements.map(p => p.term_section_id)).size);
   head.dataset.what = what;
   const students = Number(lanes.students?.[group.lane] || 0);
@@ -3074,7 +3217,7 @@ function laneHeadNode(group, index, lanes) {
 function laneFieldHtml(p) {
   const row = laneRowOf(p);
   if (!row) return '';
-  return safeHtml`<dl class="tw-sel-fields tw-sel-lane"><div class="tw-sel-field tw-sel-field-stack"><dt>${LANE_WORDS.lane}</dt><dd><span class="tw-lane-chip" data-lane-tone="${laneTone(row.lane)}"><span class="tw-lane-dot" aria-hidden="true"></span><bdi>${laneName(row.lane)}</bdi></span> <span class="tw-sel-hint">${laneReasonWords(row)}</span></dd></div></dl>`;
+  return safeHtml`<dl class="tw-sel-fields tw-sel-lane"><div class="tw-sel-field tw-sel-field-stack"><dt>${LANE_WORDS.lane}</dt><dd><span class="tw-lane-chip" data-lane-tone="${laneTone(row.lane)}"><span class="tw-lane-dot" aria-hidden="true"></span><bdi>${laneName(row.lane)}</bdi></span> <span class="tw-sel-hint">${laneReasonWords(row)}</span><span class="tw-sel-lane-act"><button type="button" class="btn btn-sm btn-neutral" data-tw-action="lane" data-placement-id="${p.id}" data-focus-key="sel-lane">${LANE_WORDS.moveTo}</button></span></dd></div></dl>`;
 }
 
 /* A programme or SHARED typed while the lens is from before the last change
@@ -4017,12 +4160,23 @@ function createPlacementCard(p, { parked = false } = {}) {
   if (laneRow && laneRow.total > 0 && (laneRow.lane === SHARED_LANE || Object.keys(laneRow.mix || {}).length > 1)) {
     card.querySelector('.ci')?.after(laneMixNode(laneRow));
   }
+  if (laneRow?.placed) {
+    const hand = document.createElement('span');
+    hand.className = 'ux-icon tw-card-hand';
+    hand.dataset.icon = 'placed';
+    hand.setAttribute('role', 'img');
+    hand.setAttribute('aria-label', LANE_WORDS.reasons.placed());
+    hand.title = LANE_WORDS.reasons.placed();
+    card.querySelector('.tw-card-marks')?.append(hand);
+  }
 
   card.addEventListener('dragstart', (e) => {
     if (!workspaceCanEdit() || !movable) { e.preventDefault(); return; }
     e.dataTransfer.setData('text/plain', JSON.stringify({type:'move', placement_id: p.id}));
     e.dataTransfer.effectAllowed = 'move';
+    TW.dragPlacementId = p.id;
   });
+  card.addEventListener('dragend', () => { TW.dragPlacementId = null; markLaneDrop(null); });
 
   // A click selects the section and shows everything about it in the
   // inspector (which also opens if it was collapsed).
@@ -4508,6 +4662,12 @@ async function applyHistoryAction(action, undo, token, refused = () => {}) {
   if (action.type === 'room') {
     return twFetch(`/ops/tw/placements/${action.placement_id}/move/`, post({ room: undo ? action.old_room : action.new_room }));
   }
+  // A lane put by hand (display only): back and forth by its lane alone;
+  // the data version stays, so nothing is read again.
+  if (action.type === 'lane') {
+    return twFetch('/ops/tw/section-lane/', { ...post({ board_id: action.board_id,
+      term_section_id: action.term_section_id, lane: undo ? action.old_lane : action.new_lane }), _changed: () => false });
+  }
   if (!['create', 'remove'].includes(action.type)) return null;
   const recreate = (action.type === 'create') !== undo;
   return recreate
@@ -4560,13 +4720,61 @@ async function runHistoryAction(undo) {
     from.pop();
     if (action.meetings && data.placements) globalThis.TimetableMeetingPolicy?.remapHistory([action, ...TW.undoStack, ...TW.redoStack], action.meetings, data.placements);
     to.push(action.type === 'section_create' ? action : { ...action, placement_id: data.placement?.id || action.placement_id });
-    await selectBoard(TW.boardId);
+    if (action.type === 'lane') afterLaneSaved(action.board_id, action.term_section_id, data.lane, action.what);
+    else await selectBoard(TW.boardId);
   } finally {
     finishWorkspaceOperation(token);
   }
 }
 $('twUndo').addEventListener('click', () => runHistoryAction(true));
 $('twRedo').addEventListener('click', () => runHistoryAction(false));
+
+// A card dragged onto a lane heading goes into that lane (display only).
+const laneDropHead = event => (TW.dragPlacementId == null ? null : event.target.closest?.('#twGrid [data-lane-drop]'));
+$('twGrid').addEventListener('dragover', event => {
+  const head = laneDropHead(event);
+  if (!head) return;
+  event.preventDefault();
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+  markLaneDrop(head);
+});
+$('twGrid').addEventListener('dragleave', event => {
+  const head = laneDropHead(event);
+  if (head && !head.contains(event.relatedTarget)) markLaneDrop(null);
+});
+$('twGrid').addEventListener('drop', event => {
+  const head = laneDropHead(event);
+  if (!head) return;
+  event.preventDefault();
+  const p = TW.placements.find(row => row.id === TW.dragPlacementId);
+  TW.dragPlacementId = null;
+  markLaneDrop(null);
+  if (!p || laneRowOf(p)?.lane === head.dataset.laneDrop) return;
+  const refusal = cardActionRefusal('lane', p);
+  if (refusal) notify.warning(refusal.text);
+  else setSectionLane(p, head.dataset.laneDrop);
+});
+// A drag that does not start from a board card (a planned section from the
+// list) never carries a card left by a drag whose end was not seen (its
+// card drawn again mid-drag).
+document.addEventListener('dragstart', event => {
+  if (event.target.closest?.('#twGrid .tw-card')) return;
+  TW.dragPlacementId = null;
+  markLaneDrop(null);
+}, true);
+$('twLaneBody')?.addEventListener('change', syncLaneCommit);
+$('twLaneForm')?.addEventListener('submit', async event => {
+  event.preventDefault();
+  const choice = document.querySelector('#twLaneBody input[name="twLaneChoice"]:checked');
+  const p = TW.placements.find(row => row.id === LANE_MOVE.placementId);
+  if (!choice || !p || $('twLaneCommit').disabled) return;
+  if (await setSectionLane(p, choice.value)) window.UXControls.dialog.close($('twLaneDialog'), 'done');
+  else {
+    const alert = $('twLaneAlert');
+    alert.textContent = LANE_WORDS.saveFailed;
+    alert.hidden = false;
+  }
+});
 
 // The lane bar (programme lanes; display only): Group by, a lane shown
 // alone, Re-sort. One listener each, delegated, however often it is drawn.

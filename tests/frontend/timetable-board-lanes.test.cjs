@@ -47,7 +47,7 @@ async function classic(t, { lanes = () => LANES(), arabic = false, groupBy = nul
   const html = template.replace(/<script[\s\S]*?<\/script>/g, '').replace(/{%[\s\S]*?%}/g, '').replace(/{{[\s\S]*?}}/g, '');
   const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/timetable-workspace/' });
   t.after(() => dom.window.close());
-  const w = dom.window, d = w.document, requests = [], errors = [];
+  const w = dom.window, d = w.document, requests = [], errors = [], posts = [], notes = [], hand = {};
   w.addEventListener('error', e => errors.push(e.error));
   if (groupBy) w.localStorage.setItem('tw.groupBy', groupBy);
   w.eval(read('static/js/shared-utils.js'));
@@ -56,12 +56,18 @@ async function classic(t, { lanes = () => LANES(), arabic = false, groupBy = nul
   w._injectCsrf = x => x;
   w.esc = x => String(x ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   w.debounce = fn => fn;
-  w.notify = Object.fromEntries(['error', 'warning', 'success'].map(type => [type, () => {}]));
+  w.notify = Object.fromEntries(['error', 'warning', 'success'].map(type => [type, text => notes.push([type, text])]));
   w.dlg = { confirm: async () => false };
-  w.fetch = async url => {
+  w.fetch = async (url, options = {}) => {
     requests.push(url);
+    if (options.method === 'POST') posts.push({ url, body: JSON.parse(options.body || '{}') });
     let answer;
-    if (url.startsWith('/ops/tw/scenarios/?')) answer = { scenarios: [scenario] };
+    if (url === '/ops/tw/section-lane/') {
+      const body = JSON.parse(options.body);
+      const before = hand[body.term_section_id] || '';
+      hand[body.term_section_id] = body.lane;
+      answer = { ok: true, board_id: body.board_id, term_section_id: body.term_section_id, lane: body.lane, before, changed: before !== body.lane };
+    } else if (url.startsWith('/ops/tw/scenarios/?')) answer = { scenarios: [scenario] };
     else if (url === '/ops/tw/scenarios/1/') answer = { scenario, active_job: null };
     else if (url.includes('/quality/')) {
       answer = { ...quality };
@@ -87,7 +93,7 @@ async function classic(t, { lanes = () => LANES(), arabic = false, groupBy = nul
   await wait(() => !w.TW.qualityLoading && w.TW.loadedBoardId === 2);
   await settle();
   t.after(() => assert.deepEqual(errors, []));
-  return { w, d, requests };
+  return { w, d, requests, posts, notes };
 }
 
 const heads = h => [...h.d.querySelectorAll('#twGrid .tw-group-head')].map(head => head.dataset.lane || head.querySelector('.tw-group-name')?.textContent.replace(/\s+/g, ' ').trim());
@@ -317,6 +323,129 @@ test('a lane shown alone is not carried into a new sort (the scenario opened aga
   assert.equal(h.d.querySelector('#twLaneChips [data-lane-focus=""]').getAttribute('aria-pressed'), 'true');
 });
 
+
+/* ── Lanes by hand (PR 2; display only) ── */
+const card = (h, id) => h.d.querySelector(`#twGrid .tw-card[data-placement-id="${id}"]`);
+const pressL = (h, id) => card(h, id).dispatchEvent(new h.w.KeyboardEvent('keydown', { key: 'l', code: 'KeyL', bubbles: true, cancelable: true }));
+const choices = h => [...h.d.querySelectorAll('#twLaneBody input[name="twLaneChoice"]')].map(input => [input.value, input.checked]);
+async function choose(h, value) {
+  const input = h.d.querySelector(`#twLaneBody input[name="twLaneChoice"][value="${value}"]`);
+  input.checked = true;
+  input.dispatchEvent(new h.w.Event('change', { bubbles: true }));
+  assert.equal(h.d.getElementById('twLaneCommit').disabled, false, 'another lane chosen: Move is on');
+  h.d.getElementById('twLaneForm').dispatchEvent(new h.w.Event('submit', { bubbles: true, cancelable: true }));
+  await settle();
+}
+const lanePosts = h => h.posts.filter(post => post.url === '/ops/tw/section-lane/').map(post => post.body);
+
+test('L on a card opens the lane dialog; a lane chosen is saved and the card moves at once, with nothing read again; Undo and Redo know it', async t => {
+  const h = await classic(t);
+  const reads = qualityReads(h).length;
+  const version = h.w.TW.dataVersion;
+  card(h, 13).focus();
+  pressL(h, 13);
+  const dialog = h.d.getElementById('twLaneDialog');
+  assert.ok(dialog.open || dialog.hasAttribute('open'), 'the dialog is open');
+  assert.match(h.d.getElementById('twLaneTitle').textContent, /ENGL214 S1/);
+  assert.deepEqual(choices(h), [['AI', false], ['AI2', false], ['SHARED', false], ['', true]], 'the board\u2019s lanes, Shared, and Automatic (the rule decides now)');
+  assert.match(h.d.querySelector('#twLaneBody input[value=""]').closest('label').textContent, /The rule decides: Shared \(No programme holds 70% of its students on this board\)/);
+  assert.equal(h.d.getElementById('twLaneCommit').disabled, true, 'nothing chosen yet');
+  await choose(h, 'AI2');
+  assert.deepEqual(lanePosts(h), [{ board_id: 2, term_section_id: 113, lane: 'AI2' }]);
+  assert.equal(laneOfCard(h, 13), 'lane:AI2');
+  assert.ok(card(h, 13).querySelector('.tw-card-hand[data-icon="placed"]'), 'a card put by hand says so');
+  assert.equal(h.d.getElementById('twLaneDialog').open || h.d.getElementById('twLaneDialog').hasAttribute('open'), false);
+  assert.equal(qualityReads(h).length, reads, 'display only: no quality or lens read');
+  assert.equal(h.w.TW.dataVersion, version);
+  assert.ok(h.notes.some(([type, text]) => type === 'success' && /ENGL214 S1\u2069? moved to AI2 · display only/.test(text)));
+  h.d.getElementById('twUndo').click();
+  await settle();
+  assert.deepEqual(lanePosts(h).at(-1), { board_id: 2, term_section_id: 113, lane: '' }, 'Undo: back to the rule');
+  assert.equal(laneOfCard(h, 13), 'lane:SHARED');
+  assert.equal(card(h, 13).querySelector('.tw-card-hand'), null);
+  h.d.getElementById('twRedo').click();
+  await settle();
+  assert.equal(laneOfCard(h, 13), 'lane:AI2', 'Redo');
+  assert.equal(qualityReads(h).length, reads);
+});
+
+test('Selection names a hand lane and opens the same dialog; Automatic gives the section back to the rule', async t => {
+  const h = await classic(t);
+  card(h, 12).click();
+  await settle();
+  h.d.querySelector('#twRightBody [data-tw-action="lane"]').click();
+  await choose(h, 'SHARED');
+  assert.equal(laneOfCard(h, 12), 'lane:SHARED');
+  card(h, 12).click();
+  await settle();
+  assert.equal(h.d.querySelector('#twRightBody .tw-sel-lane .tw-sel-hint').textContent, 'Put in this lane by hand');
+  h.d.querySelector('#twRightBody [data-tw-action="lane"]').click();
+  assert.deepEqual(choices(h).filter(([, checked]) => checked), [['SHARED', true]]);
+  assert.match(h.d.querySelector('#twLaneBody input[value=""]').closest('label').textContent, /The rule decides: AI2 \(86% of its students on this board are AI2\)/, 'where the rule puts it, kept from the sort');
+  await choose(h, '');
+  assert.equal(laneOfCard(h, 12), 'lane:AI2');
+  assert.ok(h.notes.some(([, text]) => /back in its automatic lane: AI2/.test(text)));
+});
+
+test('a card dropped on a lane heading goes into that lane, the heading naming it while the card is over it', async t => {
+  const h = await classic(t);
+  const drag = (type, target) => {
+    const event = new h.w.Event(type, { bubbles: true, cancelable: true });
+    event.dataTransfer = { setData() {}, dropEffect: '', effectAllowed: '' };
+    target.dispatchEvent(event);
+    return event;
+  };
+  drag('dragstart', card(h, 14));
+  const head = h.d.querySelector('#twGrid .tw-lane-head[data-lane="AI"]');
+  assert.equal(drag('dragover', head).defaultPrevented, true, 'the heading takes the card');
+  assert.equal(head.dataset.dropHint, 'Move to AI');
+  assert.ok(head.classList.contains('is-lane-drop'));
+  drag('drop', head);
+  await settle();
+  assert.deepEqual(lanePosts(h), [{ board_id: 2, term_section_id: 114, lane: 'AI' }]);
+  assert.equal(laneOfCard(h, 14), 'lane:AI');
+  assert.equal(h.d.querySelector('#twGrid .is-lane-drop'), null);
+});
+
+test('a drag that starts anywhere but a board card never moves a card left over from an unseen drag', async t => {
+  const h = await classic(t);
+  const drag = (type, target) => {
+    const event = new h.w.Event(type, { bubbles: true, cancelable: true });
+    event.dataTransfer = { setData() {}, dropEffect: '', effectAllowed: '' };
+    target.dispatchEvent(event);
+    return event;
+  };
+  h.w.TW.dragPlacementId = 14; // its card was drawn again mid-drag: no dragend
+  drag('dragstart', h.d.getElementById('twSectionList'));
+  const head = h.d.querySelector('#twGrid .tw-lane-head[data-lane="AI"]');
+  assert.equal(drag('dragover', head).defaultPrevented, false);
+  drag('drop', head);
+  await settle();
+  assert.deepEqual(lanePosts(h), []);
+  assert.equal(laneOfCard(h, 14), 'lane:SHARED');
+});
+
+test('grouped by section number, L says how to put sections in lanes and opens nothing', async t => {
+  const h = await classic(t, { groupBy: 'section' });
+  card(h, 13).focus();
+  pressL(h, 13);
+  assert.equal(h.d.getElementById('twLaneDialog').hasAttribute('open'), false);
+  assert.ok(h.notes.some(([type, text]) => type === 'warning' && text === 'Group the board by programme to put sections in lanes.'));
+  assert.deepEqual(lanePosts(h), []);
+});
+
+test('a later answer moves a section whose hand lane changed elsewhere, as a changed mark does', async t => {
+  let answer = LANES();
+  const h = await classic(t, { lanes: () => answer });
+  const later = SECTIONS();
+  later[112] = { ...row('SHARED', 'placed', { AI2: 12, DS2: 2 }), placed: 'SHARED', auto: { lane: 'AI2', reason: 'share' } };
+  answer = LANES(later);
+  h.w.TW.dataVersion++;
+  await h.w.refreshWorkspaceQuality(true, { lens: true });
+  await settle();
+  assert.equal(laneOfCard(h, 12), 'lane:SHARED');
+});
+
 /* The split page: its panes' tabs. */
 async function split(t, { lanes = () => LANES(), groupBy = null } = {}) {
   const html = read('core/templates/core/timetable_workspace_split.html')
@@ -406,4 +535,15 @@ test('split: a pane given another board opens on its first lane, not on the lane
   await settle();
   assert.match(status(h), /Term 8 · AI /, 'its first lane');
   assert.deepEqual(cellsShown(h), [10]);
+});
+
+test('split: a later lens read moves a section whose hand lane changed, as a changed mark does', async t => {
+  let answer = LANES();
+  const h = await split(t, { lanes: () => answer });
+  await h.w.loadPlanLens({ rerender: true });
+  const later = SECTIONS();
+  later[110] = { ...row('SHARED', 'placed', { AI: 15 }), placed: 'SHARED', auto: { lane: 'AI', reason: 'share' } };
+  answer = LANES(later);
+  await h.w.loadPlanLens({ rerender: true });
+  assert.deepEqual(tabs(h), ['AI2 2', 'Shared 3'], 'CS289 S1, put in Shared by hand, moves; the AI lane is empty now');
 });

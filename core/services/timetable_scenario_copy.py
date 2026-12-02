@@ -15,6 +15,7 @@ from django.db import IntegrityError, models, transaction
 from django.db.models import Q
 
 from core.models import (
+    BoardSectionArrangement,
     BoardSectionVisibility,
     BoardStudentLink,
     DeliveryBoard,
@@ -224,6 +225,13 @@ def _copy_locked(
         .filter(board_id__in=board_ids)
         .order_by("pk")
     )
+    # Programme lanes put by hand (display only): keyed by course and
+    # section number, so they need only the board map.
+    arrangements = list(
+        BoardSectionArrangement.objects.select_for_update()
+        .filter(board_id__in=board_ids)
+        .order_by("pk")
+    )
     section_ids = [section.pk for section in sections]
     meetings = list(
         TermSectionMeeting.objects.select_for_update()
@@ -354,6 +362,13 @@ def _copy_locked(
         [
             BoardStudentLink(**_values(row, board_id=board_map[row.board_id]))
             for row in student_links
+        ],
+        batch_size=500,
+    )
+    BoardSectionArrangement.objects.bulk_create(
+        [
+            BoardSectionArrangement(**_values(row, board_id=board_map[row.board_id]))
+            for row in arrangements
         ],
         batch_size=500,
     )

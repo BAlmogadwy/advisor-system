@@ -3941,6 +3941,100 @@ def tw_placement_programme_preference_view(request: HttpRequest, placement_id: i
     return _ok({"term_section_id": row.id, "preferred_programme": programme, "changed": True})
 
 
+def _id_field(payload: dict[str, object], name: str) -> int | None:
+    """A positive whole id from a JSON body (a number or digits), else None."""
+    value = payload.get(name)
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value > 0 else None
+    if isinstance(value, str) and value.strip().isdigit():
+        return int(value.strip()) or None
+    return None
+
+
+@login_required(login_url="login")
+@require_POST
+@guard_manual_scenario_write
+def tw_section_lane_view(request: HttpRequest) -> JsonResponse:
+    """Put a section in a programme lane of one board by hand, or back to
+    automatic.
+
+    POST body ``{"board_id": 5, "term_section_id": 12, "lane": "AI2" | "SHARED" | ""}``.
+    Display only (programme lanes, owner 2026-12-01): the timetable, the
+    seating and every score stay as they are, so nothing needs reading again.
+    Any section the board shows may be put in a lane, a time-locked one or one
+    another scenario also places included: a lane changes nothing about it.
+    Saving the lane it already has is a no-op with no audit row. Returns
+    ``{board_id, term_section_id, course_key, section, lane, before, changed}``.
+    """
+    from core.services.timetable_board_arrangement import (
+        allowed_lanes,
+        section_key,
+        set_section_lane,
+    )
+
+    deny = _require_general_advisor(request)
+    if deny:
+        return deny
+    payload, err = _safe_json(request)
+    if err:
+        return err
+    board_id = _id_field(payload, "board_id")
+    section_id = _id_field(payload, "term_section_id")
+    if board_id is None or section_id is None:
+        return _err("board_id and term_section_id are required.", code="INVALID_INPUT", status=400)
+    board = DeliveryBoard.objects.select_related("scenario").filter(pk=board_id).first()
+    if board is None:
+        return _err("Board not found", code="NOT_FOUND", status=404)
+    if board.scenario.status == "published":
+        return _err("Cannot modify published scenario", code="SCENARIO_PUBLISHED", status=400)
+    placement = (
+        SectionPlacement.objects.select_related("term_section")
+        .filter(board=board, term_section_id=section_id)
+        .first()
+    )
+    if placement is None:
+        return _err("This section is not on this board.", code="SECTION_NOT_ON_BOARD", status=404)
+    section = placement.term_section
+    try:
+        change = set_section_lane(board, section, payload.get("lane", ""))
+    except ValueError:
+        return _err(
+            "Choose one of this scenario's programmes, Shared, or automatic.",
+            code="INVALID_LANE",
+            status=400,
+            details={"allowed": allowed_lanes(board.scenario)},
+        )
+    course_key, label = section_key(section)
+    if change.changed:
+        log_audit_event(
+            request,
+            action="tw.board.section_lane",
+            status="success",
+            details={
+                "scenario_id": board.scenario_id,
+                "board_id": board.id,
+                "term_section_id": section.id,
+                "course_key": course_key,
+                "section": label,
+                "from": change.before,
+                "to": change.after,
+            },
+        )
+    return _ok(
+        {
+            "board_id": board.id,
+            "term_section_id": section.id,
+            "course_key": course_key,
+            "section": label,
+            "lane": change.after,
+            "before": change.before,
+            "changed": change.changed,
+        }
+    )
+
+
 @login_required(login_url="login")
 @require_POST
 @guard_manual_scenario_write
