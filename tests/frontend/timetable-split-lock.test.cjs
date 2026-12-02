@@ -44,7 +44,7 @@ async function harness(t, intercept = () => undefined, { arabic = false } = {}) 
       else if (url === '/ops/tw/boards/2/') body = boardData();
       else if (url.startsWith('/ops/tw/boards/?')) body = { boards: [board] };
       else if (url.endsWith('/conflicts/')) body = { overlaps: [], instructor_clashes: [], room_clashes: [] };
-      else if (url.endsWith('/plan-lens/')) body = { plan_lens: { plans: [], courses: {}, sections: {} } };
+      else if (url.includes('/plan-lens/')) body = { plan_lens: { plans: [], courses: {}, sections: {} } };
       else body = { ok: true, candidates: [], instructors: [], summary: {} };
     }
     // A real Response (a file, or a body that is not JSON) goes through as it is.

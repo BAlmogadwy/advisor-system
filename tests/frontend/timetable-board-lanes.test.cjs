@@ -1,0 +1,409 @@
+/* Programme lanes on the timetable boards (owner 2026-12-01; display only).
+ * The board groups its sections by programme (the server's `board_lanes`,
+ * brought by a lens read that asks with `lanes=1`), sorted once and never
+ * reshuffled while the user edits; Group by Section number brings the old
+ * groups back. The main workspace and the split page, each with its full
+ * script and template; controlled HTTP; no server. */
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { test } = require('node:test');
+const { JSDOM } = require('jsdom');
+const root = path.join(__dirname, '../..');
+const read = file => fs.readFileSync(path.join(root, file), 'utf8');
+const settle = async () => { for (let i = 0; i < 6; i++) await new Promise(resolve => setImmediate(resolve)); };
+const wait = async condition => { for (let i = 0; i < 200; i++) { if (condition()) return; await settle(); } assert.fail('UI did not settle'); };
+
+const scenario = { id: 1, name: 'Lanes', status: 'draft', slot_config: [{ label: '09:00', start: '09:00', end: '10:15' }, { label: '10:30', start: '10:30', end: '11:45' }] };
+const board = { id: 2, label: 'Term 6', nominal_term: 6, primary_count: 40 };
+const board3 = { id: 3, label: 'Term 8', nominal_term: 8, primary_count: 30 };
+const at = (id, code, section, day, start, extra = {}) => ({
+  id, course_code: code, course_key: code, section, term_section_id: id + 100, day, start_time: start,
+  end_time: start === '09:00' ? '10:15' : '11:45', room: 'R1', meetings: [], available_capacity: 30, ...extra,
+});
+const PLACEMENTS = [
+  at(10, 'CS289', 'S1', 'SUN', '09:00'),
+  at(11, 'COE226', 'S1', 'MON', '09:00'),
+  at(12, 'AI236', 'S2', 'TUE', '09:00'),
+  at(13, 'ENGL214', 'S1', 'SUN', '10:30'),
+  at(14, 'IS124', 'S1', 'MON', '10:30'),
+];
+const row = (lane, reason, mix, mark = '') => ({ lane, reason, mark, mix, total: Object.values(mix).reduce((a, b) => a + b, 0) });
+const SECTIONS = () => ({
+  110: row('AI', 'share', { AI: 15 }),
+  111: row('AI2', 'share', { AI2: 27 }),
+  112: row('AI2', 'share', { AI2: 12, DS2: 2 }),
+  113: row('SHARED', 'mixed', { DS: 20, AI2: 14, AI: 7, DS2: 2 }),
+  114: row('SHARED', 'mixed', { AI2: 12, DS2: 9 }),
+});
+const LANES = (sections = SECTIONS(), programmes = ['AI', 'AI2']) => ({
+  2: { programmes, students: { AI: 43, AI2: 28, DS2: 15 }, board_scoped: true, sections },
+});
+const quality = { ok: true, scenario_id: 1, instructor: { assessed: true }, soft_seats: { assessed: true, unresolved: 0 }, rooms: { assessed: true, shortages: 0, details: [] }, assigned_student_clashes: { assessed: true, count: 0 } };
+
+/* The main workspace. `lanes(url)` answers the lanes of a lens read that asks. */
+async function classic(t, { lanes = () => LANES(), arabic = false, groupBy = null } = {}) {
+  const template = read('core/templates/core/timetable_workspace.html');
+  const html = template.replace(/<script[\s\S]*?<\/script>/g, '').replace(/{%[\s\S]*?%}/g, '').replace(/{{[\s\S]*?}}/g, '');
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/timetable-workspace/' });
+  t.after(() => dom.window.close());
+  const w = dom.window, d = w.document, requests = [], errors = [];
+  w.addEventListener('error', e => errors.push(e.error));
+  if (groupBy) w.localStorage.setItem('tw.groupBy', groupBy);
+  w.eval(read('static/js/shared-utils.js'));
+  w.LANGUAGE_CODE = arabic ? 'ar' : 'en';
+  d.documentElement.lang = arabic ? 'ar' : 'en';
+  w._injectCsrf = x => x;
+  w.esc = x => String(x ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  w.debounce = fn => fn;
+  w.notify = Object.fromEntries(['error', 'warning', 'success'].map(type => [type, () => {}]));
+  w.dlg = { confirm: async () => false };
+  w.fetch = async url => {
+    requests.push(url);
+    let answer;
+    if (url.startsWith('/ops/tw/scenarios/?')) answer = { scenarios: [scenario] };
+    else if (url === '/ops/tw/scenarios/1/') answer = { scenario, active_job: null };
+    else if (url.includes('/quality/')) {
+      answer = { ...quality };
+      if (url.endsWith('lens=1')) answer.plan_lens = { plans: ['AI', 'AI2', 'DS', 'DS2'], courses: {}, sections: {} };
+      if (url.includes('lanes=1')) answer.board_lanes = lanes(url);
+    } else if (url.startsWith('/ops/tw/boards/?')) answer = { boards: [board] };
+    else if (/\/boards\/\d+\/$/.test(url)) answer = { placements: PLACEMENTS.map(p => ({ ...p })), slot_config: scenario.slot_config };
+    else if (url.includes('/conflicts/')) answer = { summary: { critical: 0 }, overlaps: [] };
+    else if (url.includes('/capacity/')) answer = { courses: [], totals: {} };
+    else if (url.includes('/budget/')) answer = { budget: [] };
+    else if (url.includes('/unplaced/')) answer = { unplaced: [] };
+    else if (url.includes('/readiness/')) answer = { ok: true, ready: true, blockers: [], warnings: [], blocker_items: [], warning_items: [] };
+    else answer = { ok: true };
+    return { ok: true, status: 200, json: async () => answer };
+  };
+  d.getElementById('twYear').value = '1448'; d.getElementById('twTerm').value = '1';
+  for (const file of ['timetable-meeting-policy.js', 'timetable-slot-config.js', 'timetable-section-teacher.js', 'timetable-programme-mark.js', 'timetable-room-choice.js', 'timetable-hotspots.js', 'ux-controls.js', 'page-timetable-workspace.js']) {
+    w.eval(read(`static/js/${file}`));
+  }
+  await wait(() => d.getElementById('twScenario').options.length === 2);
+  d.getElementById('twScenario').value = '1';
+  await w.onScenarioChange();
+  await wait(() => !w.TW.qualityLoading && w.TW.loadedBoardId === 2);
+  await settle();
+  t.after(() => assert.deepEqual(errors, []));
+  return { w, d, requests };
+}
+
+const heads = h => [...h.d.querySelectorAll('#twGrid .tw-group-head')].map(head => head.dataset.lane || head.querySelector('.tw-group-name')?.textContent.replace(/\s+/g, ' ').trim());
+const laneOfCard = (h, id) => h.d.querySelector(`#twGrid .tw-card[data-placement-id="${id}"]`)?.closest('[role="grid"]')?.dataset.group;
+const mixOf = (h, id) => [...(h.d.querySelector(`#twGrid .tw-card[data-placement-id="${id}"] .tw-card-mix`)?.querySelectorAll('.tw-mix') || [])].map(item => item.textContent.trim());
+const chips = h => [...h.d.querySelectorAll('#twLaneChips .tw-lane-pick')].map(pick => pick.textContent.replace(/\s+/g, ' ').trim());
+const qualityReads = h => h.requests.filter(url => url.includes('/quality/'));
+
+test('grouped by programme, the board opens in its lanes: programmes in order, then Shared, each card with its section and who sits there', async t => {
+  const h = await classic(t);
+  assert.deepEqual(qualityReads(h), ['/ops/tw/scenarios/1/quality/?blockers=1&lanes=1&lens=1'], 'one read on open, the lens and the lanes together');
+  assert.deepEqual(heads(h), ['AI', 'AI2', 'SHARED']);
+  const ai2 = h.d.querySelector('#twGrid .tw-lane-head[data-lane="AI2"]');
+  assert.equal(ai2.querySelector('.tw-group-meta').textContent, '2 sections');
+  assert.equal(ai2.querySelector('.tw-lane-note').textContent, '28 AI2 students on this board');
+  assert.equal(h.d.querySelector('#twGrid .tw-lane-head[data-lane="SHARED"] .tw-lane-chip').textContent.trim(), 'Shared');
+  assert.equal(h.d.querySelector('#twGrid .tw-lane-head[data-lane="SHARED"] .tw-lane-note').textContent, 'No programme holds 70% of its students');
+  assert.deepEqual([10, 11, 12, 13, 14].map(id => laneOfCard(h, id)), ['lane:AI', 'lane:AI2', 'lane:AI2', 'lane:SHARED', 'lane:SHARED']);
+  assert.equal(h.d.querySelector('#twGrid [role="grid"][data-group="lane:AI2"]').getAttribute('aria-label'), 'AI2 · Lectures');
+  // A lane holds several section numbers: every card names its own.
+  assert.equal(h.d.querySelector('#twGrid .tw-card[data-placement-id="12"] .tw-card-section').textContent, 'S2');
+  // Who sits there: on Shared cards and on a programme's card that seats others, never on a pure one.
+  assert.deepEqual(mixOf(h, 12), ['AI2 12', 'DS2 2']);
+  assert.deepEqual(mixOf(h, 13), ['DS 20', 'AI2 14', 'AI 7', 'DS2 2']);
+  assert.deepEqual(mixOf(h, 11), []);
+  assert.ok(h.d.getElementById('twLegendMix'), 'the legend says what the line means');
+  // The bar: Group by, the lanes with their sections, how fresh the sort is.
+  assert.equal(h.d.getElementById('twLaneBar').hidden, false);
+  assert.equal(h.d.querySelector('input[name="twGroupBy"][value="programme"]').checked, true);
+  assert.deepEqual(chips(h), ['All lanes', 'AI 1', 'AI2 2', 'Shared 2']);
+  assert.equal(h.d.querySelector('#twLaneChips [data-lane-focus="AI2"]').getAttribute('aria-label'), 'AI2 · 2 sections');
+  assert.equal(h.d.getElementById('twLaneStatus').textContent, '', 'a fresh sort says nothing');
+  assert.equal(h.d.getElementById('twLaneResort').hidden, false);
+  assert.match(h.d.getElementById('twLaneResort').getAttribute('aria-label'), /^Re-sort lanes · Sorted \d\d:\d\d$/);
+});
+
+test('lanes never reshuffle while the user edits; a changed mark moves its section at once; Re-sort applies the rest', async t => {
+  let answer = LANES();
+  const h = await classic(t, { lanes: () => answer });
+  // The seating moved on: AI236 S2 is now mixed, and COE226 was marked for DS2.
+  const later = SECTIONS();
+  later[112] = row('SHARED', 'mixed', { AI2: 7, DS2: 6 });
+  later[111] = row('DS2', 'mark', { AI2: 27 }, 'DS2');
+  answer = LANES(later, ['AI', 'AI2', 'DS2']);
+  h.w.TW.dataVersion++;
+  await h.w.refreshWorkspaceQuality(true, { lens: true });
+  await settle();
+  assert.equal(laneOfCard(h, 12), 'lane:AI2', 'no reshuffle while editing');
+  assert.deepEqual(mixOf(h, 12), ['AI2 7', 'DS2 6'], 'who sits there is current');
+  assert.equal(laneOfCard(h, 11), 'lane:DS2', 'a changed mark is the user’s choice: it moves now');
+  assert.deepEqual(heads(h), ['AI', 'AI2', 'DS2', 'SHARED']);
+  assert.match(h.d.getElementById('twLaneStatus').textContent, /1 section would change lane/);
+  assert.equal(h.d.getElementById('twLaneBar').dataset.stale, 'true');
+  const before = qualityReads(h).length;
+  h.d.getElementById('twLaneResort').click();
+  await wait(() => !h.w.TW.qualityLoading && !h.w.TW.lanesResort);
+  await settle();
+  assert.ok(qualityReads(h).slice(before).every(url => url.includes('lanes=1')), 'Re-sort reads the lanes');
+  assert.equal(laneOfCard(h, 12), 'lane:SHARED', 'Re-sort applies the lanes');
+  assert.doesNotMatch(h.d.getElementById('twLaneStatus').textContent, /would change/);
+});
+
+test('Group by Section number brings the section groups back and is kept; Programme again reads the lanes once', async t => {
+  const h = await classic(t, { groupBy: 'section' });
+  assert.deepEqual(qualityReads(h), ['/ops/tw/scenarios/1/quality/?blockers=1&lens=1'], 'by section: no lanes asked');
+  assert.deepEqual(heads(h), ['Section S1', 'Section S2']);
+  assert.equal(h.d.querySelector('input[name="twGroupBy"][value="section"]').checked, true);
+  assert.equal(h.d.getElementById('twLaneChips').hidden, true);
+  const programme = h.d.querySelector('input[name="twGroupBy"][value="programme"]');
+  programme.checked = true;
+  programme.dispatchEvent(new h.w.Event('change', { bubbles: true }));
+  await wait(() => !h.w.TW.qualityLoading && h.w.TW.lanes);
+  await settle();
+  assert.equal(h.w.localStorage.getItem('tw.groupBy'), 'programme');
+  assert.deepEqual(heads(h), ['AI', 'AI2', 'SHARED']);
+  assert.equal(qualityReads(h).filter(url => url.includes('lanes=1')).length, 1);
+  const section = h.d.querySelector('input[name="twGroupBy"][value="section"]');
+  section.checked = true;
+  section.dispatchEvent(new h.w.Event('change', { bubbles: true }));
+  await settle();
+  assert.equal(h.w.localStorage.getItem('tw.groupBy'), 'section');
+  assert.deepEqual(heads(h), ['Section S1', 'Section S2']);
+  assert.equal(h.d.querySelector('#twGrid .tw-card[data-placement-id="12"] .tw-card-section'), null, 'under a section heading a card names its course only, as before');
+});
+
+test('a read that brings no lanes leaves the board by section, says so, and asks no more until the user does', async t => {
+  const h = await classic(t, { lanes: () => null });
+  assert.deepEqual(heads(h), ['Section S1', 'Section S2']);
+  assert.equal(h.d.getElementById('twLaneStatus').textContent, 'Lanes could not be sorted; showing section numbers.');
+  h.w.TW.dataVersion++;
+  await h.w.refreshWorkspaceQuality(true);
+  assert.equal(qualityReads(h).filter(url => url.includes('lanes=1')).length, 1, 'no automatic retry');
+  assert.equal(h.d.getElementById('twLaneResort').hidden, false, 'the user can ask again');
+});
+
+test('one lane shown alone from the bar; All lanes brings every lane back', async t => {
+  const h = await classic(t);
+  h.d.querySelector('#twLaneChips [data-lane-focus="AI2"]').click();
+  await settle();
+  assert.deepEqual(heads(h), ['AI2']);
+  assert.deepEqual([...h.d.querySelectorAll('#twGrid [role="grid"]')].map(table => table.dataset.group).filter((v, i, a) => a.indexOf(v) === i), ['lane:AI2']);
+  assert.equal(h.d.querySelector('#twLaneChips [data-lane-focus="AI2"]').getAttribute('aria-pressed'), 'true');
+  h.d.querySelector('#twLaneChips [data-lane-focus=""]').click();
+  await settle();
+  assert.deepEqual(heads(h), ['AI', 'AI2', 'SHARED']);
+});
+
+test('Selection names the lane and why; a lane heading counts its blocking and warning cards', async t => {
+  const h = await classic(t);
+  h.d.querySelector('#twGrid .tw-card[data-placement-id="12"]').click();
+  await settle();
+  const lane = h.d.querySelector('#twRightBody .tw-sel-lane');
+  assert.ok(lane, 'Selection shows the lane');
+  assert.equal(lane.querySelector('.tw-lane-chip').textContent.trim(), 'AI2');
+  assert.equal(lane.querySelector('.tw-sel-hint').textContent, '86% of its students on this board are AI2');
+  h.w.applyGridView(new Map([['13', { tone: 'critical' }], ['14', { tone: 'warning' }], ['10', { tone: 'warning' }]]));
+  const tones = laneKey => [...h.d.querySelectorAll(`#twGrid .tw-lane-head[data-lane="${laneKey}"] .tw-lane-tone`)].map(mark => [mark.dataset.tone, mark.hidden, mark.querySelector('.tw-lane-n').textContent]);
+  assert.deepEqual(tones('SHARED'), [['critical', false, '1'], ['warning', false, '1']]);
+  assert.deepEqual(tones('AI'), [['critical', true, '0'], ['warning', false, '1']]);
+  assert.deepEqual(tones('AI2'), [['critical', true, '0'], ['warning', true, '0']]);
+});
+
+test('in Arabic the lanes speak Arabic', async t => {
+  const h = await classic(t, { arabic: true });
+  assert.equal(h.d.querySelector('#twGrid .tw-lane-head[data-lane="SHARED"] .tw-lane-chip').textContent.trim(), 'مشتركة');
+  assert.equal(h.d.querySelector('#twGrid .tw-lane-head[data-lane="AI2"] .tw-group-meta').textContent, 'شعبتان');
+  assert.equal(h.d.querySelector('#twGrid .tw-lane-head[data-lane="AI2"] .tw-lane-note').textContent, '28 طالباً من AI2 في هذه اللوحة');
+  assert.equal(chips(h)[0], 'كل المسارات');
+  assert.equal(h.d.querySelector('#twGrid [role="grid"][data-group="lane:SHARED"]').getAttribute('aria-label'), 'مشتركة · المحاضرات');
+});
+
+test('the lanes and Re-sort are one Tab stop: arrows walk them, Home and End go to the ends, and the stop is kept through a redraw', async t => {
+  const h = await classic(t);
+  const stops = () => [...h.d.querySelectorAll('#twLaneTools .tw-lane-pick, #twLaneTools #twLaneResort')];
+  const name = control => (control.id === 'twLaneResort' ? 'resort' : control.dataset.laneFocus);
+  const zero = () => stops().filter(control => control.tabIndex === 0).map(name);
+  const key = k => h.d.activeElement.dispatchEvent(new h.w.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+  assert.equal(h.d.getElementById('twLaneTools').getAttribute('role'), 'toolbar');
+  // (This harness drops the template's tags, so both languages' words are there.)
+  assert.match(h.d.getElementById('twLaneTools').getAttribute('aria-label'), /Lanes/);
+  assert.deepEqual(stops().map(name), ['', 'AI', 'AI2', 'SHARED', 'resort']);
+  assert.deepEqual(zero(), [''], 'one stop: the lane shown (all of them)');
+  assert.ok(stops().every(control => control.tabIndex === 0 || control.tabIndex === -1));
+  stops()[0].focus();
+  key('ArrowRight');
+  assert.equal(name(h.d.activeElement), 'AI');
+  assert.deepEqual(zero(), ['AI'], 'the stop follows the keyboard');
+  key('End');
+  assert.equal(name(h.d.activeElement), 'resort');
+  key('ArrowRight');
+  assert.equal(name(h.d.activeElement), '', 'past the end: the start');
+  key('ArrowLeft');
+  assert.equal(name(h.d.activeElement), 'resort', 'before the start: the end');
+  key('Home');
+  assert.equal(name(h.d.activeElement), '');
+  // Enter on a chip (its click): the board is drawn again, the keyboard stays on that chip.
+  key('ArrowRight'); key('ArrowRight');
+  h.d.activeElement.click();
+  await settle();
+  assert.deepEqual(heads(h), ['AI2']);
+  assert.equal(name(h.d.activeElement), 'AI2', 'the keyboard is kept through the redraw');
+  assert.deepEqual(zero(), ['AI2']);
+  // The keyboard left from Re-sort: Re-sort is still the stop after the bar is drawn again.
+  key('End');
+  h.d.activeElement.blur();
+  h.w.renderGrid();
+  assert.deepEqual(zero(), ['resort']);
+});
+
+test('the keyboard stays in the toolbar when a redraw takes away the lane its chip showed', async t => {
+  let answer = LANES();
+  const h = await classic(t, { lanes: () => answer });
+  h.d.querySelector('#twLaneChips [data-lane-focus="AI"]').focus();
+  // CS289 S1, the AI lane's only section, is marked for AI2: it moves at once and the AI lane is gone.
+  const later = SECTIONS();
+  later[110] = row('AI2', 'mark', { AI: 15 }, 'AI2');
+  answer = LANES(later);
+  h.w.TW.dataVersion++;
+  await h.w.refreshWorkspaceQuality(true, { lens: true });
+  await settle();
+  assert.deepEqual(heads(h), ['AI2', 'SHARED']);
+  assert.equal(h.d.querySelector('#twLaneChips [data-lane-focus="AI"]'), null);
+  assert.equal(h.d.activeElement.dataset?.laneFocus, '', 'on the toolbar\u2019s stop (All lanes), not the page');
+  assert.equal(h.d.activeElement.tabIndex, 0);
+});
+
+test('Re-sort keeps the keyboard while the lanes sort: shown as disabled, never a disabled button', async t => {
+  const h = await classic(t);
+  const resort = h.d.getElementById('twLaneResort');
+  resort.focus();
+  resort.click();
+  assert.equal(resort.getAttribute('aria-disabled'), 'true');
+  assert.equal(resort.disabled, false);
+  assert.equal(h.d.activeElement, resort);
+  assert.equal(h.d.getElementById('twLaneStatus').textContent, 'Sorting into programme lanes…');
+  await wait(() => !h.w.TW.qualityLoading && !h.w.TW.lanesResort);
+  await settle();
+  assert.equal(resort.hasAttribute('aria-disabled'), false);
+  assert.equal(h.d.activeElement, resort, 'still there when the sort lands');
+});
+
+test('a Re-sort that cannot bring lanes keeps the last sort and says so; the next lanes answer clears it', async t => {
+  let answer = LANES();
+  const h = await classic(t, { lanes: () => answer });
+  answer = null;
+  h.d.getElementById('twLaneResort').click();
+  await wait(() => !h.w.TW.qualityLoading && !h.w.TW.lanesResort);
+  await settle();
+  assert.deepEqual(heads(h), ['AI', 'AI2', 'SHARED'], 'the last sort stays');
+  assert.equal(h.d.getElementById('twLaneStatus').textContent, 'The lanes could not be sorted again; the last sort stays.');
+  answer = LANES();
+  h.w.TW.dataVersion++;
+  await h.w.refreshWorkspaceQuality(true, { lens: true });
+  await settle();
+  assert.equal(h.d.getElementById('twLaneStatus').textContent, '');
+});
+
+test('a lane shown alone is not carried into a new sort (the scenario opened again)', async t => {
+  const h = await classic(t);
+  h.d.querySelector('#twLaneChips [data-lane-focus="AI2"]').click();
+  await settle();
+  assert.deepEqual(heads(h), ['AI2']);
+  await h.w.onScenarioChange();
+  await wait(() => !h.w.TW.qualityLoading && h.w.TW.lanes && h.w.TW.loadedBoardId === 2);
+  await settle();
+  assert.deepEqual(heads(h), ['AI', 'AI2', 'SHARED']);
+  assert.equal(h.d.querySelector('#twLaneChips [data-lane-focus=""]').getAttribute('aria-pressed'), 'true');
+});
+
+/* The split page: its panes' tabs. */
+async function split(t, { lanes = () => LANES(), groupBy = null } = {}) {
+  const html = read('core/templates/core/timetable_workspace_split.html')
+    .replace(/<script[\s\S]*?<\/script>/g, '').replace(/{%[\s\S]*?%}/g, '').replace(/{{[\s\S]*?}}/g, '');
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://split.test/', pretendToBeVisual: true });
+  const w = dom.window, d = w.document, requests = [], errors = [];
+  w.addEventListener('error', event => errors.push(event.error));
+  t.after(() => { w.close(); assert.deepEqual(errors, []); });
+  if (groupBy) w.localStorage.setItem('tw.groupBy', groupBy);
+  Object.assign(w, { LANGUAGE_CODE: 'en', djCsrfToken: 'audit', INITIAL_SCENARIO: '', INITIAL_BOARD: '', DEFAULT_YEAR: '1448', DEFAULT_TERM: '2' });
+  w.esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  w.notify = Object.fromEntries(['success', 'warning', 'error', 'info'].map(kind => [kind, () => {}]));
+  w.console.error = () => {};
+  w.matchMedia = () => ({ matches: false });
+  w.HTMLElement.prototype.scrollIntoView = () => {};
+  const realSetTimeout = w.setTimeout.bind(w);
+  w.setTimeout = (fn, ms = 0, ...args) => realSetTimeout(fn, 0, ...args);
+  const boardData = (b = board) => ({ board: { ...b }, placements: PLACEMENTS.map(p => ({ ...p, board_id: b.id, course_name: p.course_code, is_locked: false, teacher: null })), slot_config: scenario.slot_config });
+  w.fetch = async url => {
+    requests.push(url);
+    let body;
+    if (url.startsWith('/ops/tw/scenarios/?')) body = { scenarios: [] };
+    else if (url === '/ops/tw/scenarios/1/') body = { ok: true, scenario: { id: 1, name: 'Scn', status: 'draft' } };
+    else if (url === '/ops/tw/boards/2/') body = boardData();
+    else if (url === '/ops/tw/boards/3/') body = boardData(board3);
+    else if (url.startsWith('/ops/tw/boards/?')) body = { boards: [board] };
+    else if (url.endsWith('/conflicts/')) body = { overlaps: [], instructor_clashes: [], room_clashes: [] };
+    else if (url.includes('/plan-lens/')) {
+      body = { plan_lens: { plans: ['AI', 'AI2'], courses: {}, sections: {} } };
+      if (url.includes('lanes=1')) body.board_lanes = lanes(url);
+    } else body = { ok: true, candidates: [], instructors: [], summary: {} };
+    return { ok: true, status: 200, headers: { get: () => null }, json: async () => body };
+  };
+  for (const file of ['shared-utils.js', 'timetable-meeting-policy.js', 'timetable-slot-config.js', 'timetable-section-teacher.js', 'timetable-programme-mark.js']) w.eval(read(`static/js/${file}`));
+  w.eval(read('static/js/page-timetable-workspace-split.js') + '\n;globalThis.__splitAudit = { S };');
+  await settle();
+  const { S } = w.__splitAudit;
+  S.scenarioId = 1; S.scenarioMeta = { id: 1, status: 'draft' }; S.boards = [board];
+  S.cols = 1; S.rows = 1;
+  S.panes[0].boardId = 2; S.panes[0].boardData = boardData();
+  w.renderPane(0);
+  return { w, d, S, requests };
+}
+
+const tabs = h => [...h.d.querySelectorAll('.tws-pane .gtab')].map(tab => tab.textContent.replace(/\s+/g, ' ').trim());
+const cellsShown = h => [...h.d.querySelectorAll('.tws-pane .cell.filled')].map(cell => Number(cell.dataset.placementId)).sort((a, b) => a - b);
+const status = h => h.d.querySelector('.tws-pane .pane-status').textContent.replace(/\s+/g, ' ');
+
+test('split: a pane’s tabs are the board’s lanes, each showing its own sections; the status names the lane', async t => {
+  const h = await split(t);
+  assert.deepEqual(tabs(h), ['G1 4c · 30 st', 'G2 1c · 30 st'], 'before the lanes, the section groups');
+  await h.w.loadPlanLens({ rerender: true });
+  assert.ok(h.requests.includes('/ops/tw/scenarios/1/plan-lens/?lanes=1'));
+  assert.deepEqual(tabs(h), ['AI 1', 'AI2 2', 'Shared 2']);
+  assert.deepEqual(cellsShown(h), [10]);
+  assert.match(status(h), /Term 6 · AI /);
+  h.d.querySelectorAll('.tws-pane .gtab')[2].click();
+  assert.deepEqual(cellsShown(h), [13, 14]);
+  assert.match(status(h), /Term 6 · Shared /);
+  assert.match(status(h), /2 more lanes/);
+});
+
+test('split: a later lens read keeps the tabs; a changed mark moves its section; Section number brings G1 and G2 back', async t => {
+  let answer = LANES();
+  const h = await split(t, { lanes: () => answer });
+  await h.w.loadPlanLens({ rerender: true });
+  const later = SECTIONS();
+  later[112] = row('SHARED', 'mixed', { AI2: 7, DS2: 6 });
+  later[110] = row('AI2', 'mark', { AI: 15 }, 'AI2');
+  answer = LANES(later);
+  await h.w.loadPlanLens({ rerender: true });
+  assert.deepEqual(tabs(h), ['AI2 3', 'Shared 2'], 'CS289 S1 marked for AI2 moves; AI236 S2 stays until a re-sort');
+  const section = h.d.querySelector('#twsGroupByToggle [data-group-by="section"]');
+  section.click();
+  assert.equal(h.w.localStorage.getItem('tw.groupBy'), 'section');
+  assert.equal(section.getAttribute('aria-pressed'), 'true');
+  assert.deepEqual(tabs(h), ['G1 4c · 30 st', 'G2 1c · 30 st']);
+});
+
+test('split: a pane given another board opens on its first lane, not on the lane it showed before', async t => {
+  const h = await split(t, { lanes: () => ({ ...LANES(), 3: LANES()[2] }) });
+  h.S.boards.push(board3);
+  await h.w.loadPlanLens({ rerender: true });
+  h.d.querySelectorAll('.tws-pane .gtab')[2].click();
+  assert.match(status(h), /Term 6 · Shared /);
+  await h.w.setPaneBoard(0, 3);
+  await settle();
+  assert.match(status(h), /Term 8 · AI /, 'its first lane');
+  assert.deepEqual(cellsShown(h), [10]);
+});

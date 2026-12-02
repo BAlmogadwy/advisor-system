@@ -12,7 +12,7 @@
 {% block extra_css %}
   {# Timetable MRI is loaded as a versioned additive extension stylesheet. #}
   <link href="{% static 'css/timetable-mri.css' %}?v=1" rel="stylesheet">
-  <link href="{% static 'css/timetable-workspace.css' %}?v=25" rel="stylesheet">
+  <link href="{% static 'css/timetable-workspace.css' %}?v=26" rel="stylesheet">
   <link href="{% static 'css/timetable-meeting-policy.css' %}?v=4" rel="stylesheet">
 {% endblock %}
 
@@ -241,6 +241,22 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
   </aside>
 
   <div class="tw-centre" id="twCentre">
+    {# Programme lanes (owner 2026-12-01; display only): how the board groups its sections, a lane shown alone, and how fresh the sort is. Drawn by the page once a board is open; outside the board's scroller, so it never scrolls away. #}
+    <div class="tw-lane-bar" id="twLaneBar" hidden>
+      <span class="tw-lane-bar-label" id="twGroupByLabel">{% if LANGUAGE_CODE == 'ar' %}التجميع حسب{% else %}Group by{% endif %}</span>
+      <div class="ux-seg tw-group-by" role="radiogroup" aria-labelledby="twGroupByLabel">
+        <label class="ux-seg-item"><input type="radio" name="twGroupBy" value="programme" checked>{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Programme{% endif %}</label>
+        <label class="ux-seg-item"><input type="radio" name="twGroupBy" value="section">{% if LANGUAGE_CODE == 'ar' %}رقم الشعبة{% else %}Section number{% endif %}</label>
+      </div>
+      {# The lanes and Re-sort: one Tab stop, arrows between them (a toolbar). #}
+      <div class="tw-lane-tools" id="twLaneTools" role="toolbar" aria-label="{% if LANGUAGE_CODE == 'ar' %}المسارات{% else %}Lanes{% endif %}">
+        <div class="tw-lane-chips" id="twLaneChips" hidden></div>
+        <span class="tw-lane-status" id="twLaneStatus" role="status" aria-live="polite"></span>
+        <button type="button" class="btn btn-sm btn-neutral btn-icon" id="twLaneResort" hidden aria-label="{% if LANGUAGE_CODE == 'ar' %}إعادة فرز المسارات{% else %}Re-sort lanes{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إعادة فرز المسارات{% else %}Re-sort lanes{% endif %}">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+        </button>
+      </div>
+    </div>
     <div id="twGridWrap">
       <div class="tw-empty" id="twEmptyState">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
@@ -516,6 +532,6 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
 <script src="{% static 'js/timetable-room-choice.js' %}?v=2"></script>
 <script src="{% static 'js/timetable-hotspots.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-course-editor.js' %}?v=3"></script>
-<script src="{% static 'js/page-timetable-workspace.js' %}?v=74"></script>
+<script src="{% static 'js/page-timetable-workspace.js' %}?v=75"></script>
 <script src="{% static 'js/timetable-workspace-panes.js' %}?v=2"></script>
 {% endblock %}

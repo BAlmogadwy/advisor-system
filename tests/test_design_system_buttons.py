@@ -114,6 +114,8 @@ NEUTRAL_TEMPLATE_SITES = {
     ("core/templates/core/timetable_workspace.html", "left"),
     ("core/templates/core/timetable_workspace.html", "right"),
     ("core/templates/core/timetable_workspace.html", "data-dialog-close"),
+    # The lane bar's Re-sort (programme lanes, 2026-12-01).
+    ("core/templates/core/timetable_workspace.html", "twLaneResort"),
     # Built by the workspace script: the inspector's Lock, and "Open board" in
     # the publish-readiness list.
     ("static/js/page-timetable-workspace.js", "toggleLock"),

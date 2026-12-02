@@ -2738,8 +2738,8 @@ const planLensReads = h => h.requests.filter(r => r.url.includes('/plan-lens/'))
 
 test('LN1 the lens comes with the quality read: on open, while the filter names a programme, never on a read of its own', async t => {
   const h = await lensHarness(t);
-  assert.deepEqual(h.requests.filter(r => r.url.includes('/quality/')).map(r => r.url), ['/ops/tw/scenarios/1/quality/?blockers=1&lens=1'],
-    'open: the first quality read brings the lens');
+  assert.deepEqual(h.requests.filter(r => r.url.includes('/quality/')).map(r => r.url), ['/ops/tw/scenarios/1/quality/?blockers=1&lanes=1&lens=1'],
+    'open: the first quality read brings the lens (and, grouped by programme, the lanes)');
   await edit(h);
   assert.deepEqual(h.reads, ['lens', 'plain'], 'an edit with no programme in the filter: a plain read');
   await findText(h, 'cs1');
@@ -2793,7 +2793,7 @@ test('LN1b a scenario generated in place never shows the one before it: its boar
   h.w.renderGridWithSlots = (...args) => { draw(...args); names.push(card(h, 10)?.querySelector('.tw-card-name')?.textContent || ''); };
   await h.w.runGenerate('classic', GENERATE);
   assert.deepEqual(names, [''], 'the new board is drawn without the old scenario’s lens');
-  assert.ok(reads.includes('/ops/tw/scenarios/7/quality/?blockers=1&lens=1'), JSON.stringify(reads));
+  assert.ok(reads.includes('/ops/tw/scenarios/7/quality/?blockers=1&lanes=1&lens=1'), JSON.stringify(reads));
   assert.deepEqual([h.w.TW.planLens.loaded, Object.keys(h.w.TW.planLens.courses)], [true, []], 'its own lens');
 });
 

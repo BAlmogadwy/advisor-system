@@ -139,8 +139,14 @@ class WorkspaceGridViewBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestC
         for language in ("en", "ar"):
             page, sent, errors = self._load(language, "light", 1440, 790)
             self._filter(page, "AI111")
+            # From the rail: the lane bar's two stops, then the board's one.
             page.focus("#twLeft .tw-rail")
-            page.keyboard.press("Tab")
+            for _ in range(3):
+                page.keyboard.press("Tab")
+                if page.evaluate(
+                    "document.getElementById('twGrid').contains(document.activeElement)"
+                ):
+                    break
             self.assertTrue(
                 page.evaluate("document.getElementById('twGrid').contains(document.activeElement)"),
                 language,
@@ -208,7 +214,9 @@ class WorkspaceGridViewBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestC
                 " visible: document.activeElement.matches(':focus-visible') })"
             )
             self.assertEqual(inside["kind"], "lab", f"{language}: {inside}")
-            self.assertTrue(inside["key"].startswith("cell:S1:lab|SUN|"), f"{language}: {inside}")
+            # A cell's key names its group: the board's lane (by default) or,
+            # grouped by section number, the section.
+            self.assertRegex(inside["key"], r"^cell:(lane:SHARED|S1):lab\|SUN\|", language)
             self.assertTrue(inside["visible"], language)
             # One tab stop still: Tab leaves the board.
             page.keyboard.press("Tab")

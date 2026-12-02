@@ -31,6 +31,7 @@ from core.services.timetable_plan_lens import (
     SeatingEvidence,
     build_scenario_plan_lens,
     seating_evidence,
+    section_assignment_evidence,
 )
 from core.services.timetable_recovery_rooming import build_recovery_room_evaluator
 from core.services.timetable_room_audit import QUALITY_REASON
@@ -161,7 +162,11 @@ class _Seated(NamedTuple):
 
 
 def build_scenario_quality(
-    scenario_id: int, *, with_lens: bool = False, with_blockers: bool = False
+    scenario_id: int,
+    *,
+    with_lens: bool = False,
+    with_blockers: bool = False,
+    with_lanes: bool = False,
 ) -> dict[str, Any]:
     """The scenario's quality; ``with_lens`` adds ``plan_lens`` as its last key.
 
@@ -173,19 +178,29 @@ def build_scenario_quality(
     (before any lens): who cannot register for which course and what blocks
     them, read off the same seating (``timetable_registration_blockers``) for
     one more read, the placements. Without it nothing changes.
+
+    ``with_lanes`` (only with the lens) adds ``board_lanes`` after it: each
+    board's programme lanes (``timetable_board_lanes``) from that same seating,
+    or ``null`` when they cannot be built. Display only; without it nothing
+    changes.
     """
     from core.services.timetable_flags import is_one_teacher_active
 
+    lanes = with_lens and with_lanes
     if is_one_teacher_active():
         from core.services.section_teacher_assignment import assignment_scope
 
         with assignment_scope(scenario_id):  # one teacher map for the whole panel
-            return _quality_and_lens(scenario_id, with_lens=with_lens, with_blockers=with_blockers)
-    return _quality_and_lens(scenario_id, with_lens=with_lens, with_blockers=with_blockers)
+            return _quality_and_lens(
+                scenario_id, with_lens=with_lens, with_blockers=with_blockers, with_lanes=lanes
+            )
+    return _quality_and_lens(
+        scenario_id, with_lens=with_lens, with_blockers=with_blockers, with_lanes=lanes
+    )
 
 
 def _quality_and_lens(
-    scenario_id: int, *, with_lens: bool, with_blockers: bool = False
+    scenario_id: int, *, with_lens: bool, with_blockers: bool = False, with_lanes: bool = False
 ) -> dict[str, Any]:
     """Quality, then (``with_lens``) the plan lens from the same seating.
 
@@ -206,12 +221,17 @@ def _quality_and_lens(
     if not with_lens:
         return result
     lens: dict[str, Any] | None
+    seating: SeatingEvidence | None = None
     try:
         seating, demands = _lens_seating(seated), seated.demands
         # Drop the evaluation (every student's state) before the lens reads its
         # own inputs, so the two never sit in memory together: that keeps this
         # read's peak near quality's own on the 512 MB host.
         del seated
+        if with_lanes and seating is None:
+            # The lanes need the seating itself. With none from quality the
+            # lens would seat on its own anyway: seat once here, for both.
+            seating = section_assignment_evidence(scenario_id)
         lens = build_scenario_plan_lens(
             scenario_id, seating=seating, demands=demands, programme_view=True
         )
@@ -221,7 +241,26 @@ def _quality_and_lens(
         )
         lens = None
     result["plan_lens"] = lens
+    if with_lanes:
+        result["board_lanes"] = board_lanes_or_none(scenario_id, seating=seating, lens=lens)
     return result
+
+
+def board_lanes_or_none(
+    scenario_id: int, *, seating: SeatingEvidence | None, lens: dict[str, Any] | None
+) -> dict[str, Any] | None:
+    """The board lanes from one seating and its lens; ``None`` without a lens
+    or when they cannot be built (logged once). Display only: imported here
+    lazily, so no module the optimiser loads imports the lanes."""
+    if lens is None:
+        return None
+    try:
+        from core.services.timetable_board_lanes import build_board_lanes
+
+        return build_board_lanes(scenario_id, seating=seating, lens=lens)
+    except Exception:
+        logger.exception("Could not build the board lanes of scenario %s", scenario_id)
+        return None
 
 
 def _lens_seating(seated: _Seated) -> SeatingEvidence | None:

@@ -61,6 +61,20 @@ const TW = {
     sections: {},
     loaded: false,
   },
+  // Programme lanes (owner 2026-12-01; display only): how the board groups
+  // its sections, 'programme' or 'section' (the user's choice, kept in this
+  // browser); the lanes it is sorted by (a snapshot that never moves while
+  // the user edits: see takeLanes); whether the next answer re-sorts; whether
+  // the last read could not bring lanes, or a Re-sort could not (the last
+  // sort stays); the lane shown alone (null: all); and which control of
+  // the lanes toolbar is its Tab stop (syncLaneTools).
+  groupBy: readGroupBy(),
+  lanes: null,
+  lanesResort: false,
+  lanesFailed: false,
+  lanesResortFailed: false,
+  laneFocus: null,
+  laneToolKey: '',
   // The programmes (and SHARED) the board's cards were last dimmed by from
   // roles that described the data (lensView's 'updating').
   lensKeyShown: '',
@@ -2584,6 +2598,15 @@ function resetPlanLens() {
   TW.planLens = { plans: [], courses: {}, sections: {}, loaded: false };
   setQualityRead(null);
   TW.lensKeyShown = '';
+  // The lanes describe the same data: the next lens read sorts them anew
+  // (a scenario opened, reset, generated, or reloaded after a planner job).
+  TW.lanes = null;
+  TW.lanesResort = false;
+  TW.lanesFailed = false;
+  TW.lanesResortFailed = false;
+  // A new sort shows every lane (another scenario's AI2 is not the lane
+  // the user chose).
+  TW.laneFocus = null;
 }
 
 /* The lens answers for the data now, or could not, and is not asked again
@@ -2601,7 +2624,7 @@ const hasLensTokens = query => Boolean(query.programmes.length || query.shared);
 function lensWanted() {
   if (!TW.scenarioId) return false;
   if (!TW.planLens.loaded && !TW.planLens.failed) return true;
-  return hasLensTokens(filterQuery());
+  return lanesWanted() || hasLensTokens(filterQuery());
 }
 
 /* A quality read's lens: its answer, or a failure (null), which keeps what
@@ -2699,10 +2722,359 @@ async function refreshPlanLens() {
 /* After a quality read that asked for the lens: the left list filters anew
    when a programme is in its search, and the board is drawn again only when
    the codes two courses share changed (a card names its course then, E19). */
-function afterLensAnswer() {
-  if (TW.loadedBoardId != null && duplicatedCodesKey() !== TW.drawnDupKey) renderGrid();
+function afterLensAnswer(lanesMoved = false) {
+  if (TW.loadedBoardId != null && (lanesMoved || duplicatedCodesKey() !== TW.drawnDupKey)) renderGrid();
+  else renderLaneBar();
   const tokens = [...workspaceSearchTokens(), ...sectionBudgetSearch().split(/\s+/)];
   if (tokens.some(token => planTokenFromSearch(token))) renderBudgetSidebar();
+}
+
+/* ── Programme lanes (owner 2026-12-01; display only) ──
+   The board groups its sections by programme: one lane per programme of the
+   board, then Shared, instead of by section number. The server decides each
+   section's lane (core/services/timetable_board_lanes.py: its "Mainly for"
+   mark, else a programme holding 70% of its students on this board, else
+   Shared) and sends `board_lanes` with a lens read that asks (`lanes=1`).
+   The board is sorted by a snapshot of that answer, taken when a scenario
+   opens or is reset (Generate, Optimise, a planner job's reload) and when the
+   user presses Re-sort; it never reshuffles while the user edits. This page
+   does not read the lens after each edit (a seating per edit is costly):
+   only while the search names a programme, when Selection's programme mix
+   is refreshed, or on Re-sort. Such a later answer only adds what the
+   snapshot lacks (a board or a section), moves a section whose mark changed
+   (the user's own choice), and refreshes who sits where; until one comes, a
+   section made since the sort is "Not sorted yet" and the mix lines are
+   the last read's. (The split page reads the lens after every write.)
+   Nothing here writes: Generate, Optimise, seating and the planner never
+   read lanes. */
+const SHARED_LANE = 'SHARED';
+const UNSORTED_LANE = 'UNSORTED';
+function readGroupBy() {
+  try { return localStorage.getItem('tw.groupBy') === 'section' ? 'section' : 'programme'; } catch (_) { return 'programme'; }
+}
+/* A lens read should bring lanes: grouping by programme with none held, or a
+   Re-sort asked for. One the server could not build is not asked again until
+   the user does (Re-sort, or choosing Programme again). */
+function lanesWanted() {
+  return TW.groupBy === 'programme' && (TW.lanesResort || (!TW.lanes && !TW.lanesFailed));
+}
+/* Family, then generation (AI, AI2, CS, DS, DS2): the server's own order. */
+function programmeOrderKey(code) {
+  const match = /^([A-Z]+?)(\d*)$/.exec(String(code));
+  return match ? [match[1], Number(match[2] || 1), code] : [String(code), 0, String(code)];
+}
+function compareProgrammes(a, b) {
+  const [x, y] = [programmeOrderKey(a), programmeOrderKey(b)];
+  return x[0].localeCompare(y[0]) || x[1] - y[1] || x[2].localeCompare(y[2]);
+}
+const cloneLanes = value => JSON.parse(JSON.stringify(value));
+/* A lens read's lanes (`null`: it could not bring them). Returns whether the
+   board must be drawn again. */
+function takeLanes(answer, version) {
+  if (!answer || typeof answer !== 'object') {
+    // The board stays as it is drawn (its lanes, or by section): only the
+    // lane bar says so (afterLensAnswer draws it), whether no sort is held
+    // or a Re-sort could not replace the one that is.
+    if (!TW.lanes) TW.lanesFailed = true;
+    else if (TW.lanesResort) TW.lanesResortFailed = true;
+    TW.lanesResort = false;
+    return false;
+  }
+  TW.lanesFailed = false;
+  TW.lanesResortFailed = false;
+  if (!TW.lanes || TW.lanesResort) {
+    TW.lanes = { boards: cloneLanes(answer), version, at: new Date(), latest: answer };
+    TW.lanesResort = false;
+    return true;
+  }
+  let changed = false;
+  TW.lanes.latest = answer;
+  Object.entries(answer).forEach(([boardId, board]) => {
+    const held = TW.lanes.boards[boardId];
+    if (!held) { TW.lanes.boards[boardId] = cloneLanes(board); changed = true; return; }
+    held.students = { ...(board.students || {}) };
+    (board.programmes || []).forEach(code => {
+      if (!held.programmes.includes(code)) { held.programmes.push(code); changed = true; }
+    });
+    held.programmes.sort(compareProgrammes);
+    Object.entries(board.sections || {}).forEach(([tsId, row]) => {
+      const old = held.sections[tsId];
+      if (!old || (old.mark || '') !== (row.mark || '')) {
+        held.sections[tsId] = { ...row };
+        changed = true;
+      } else if (JSON.stringify(old.mix) !== JSON.stringify(row.mix)) {
+        // Who sits there is always current; the lane stays until Re-sort.
+        old.mix = { ...row.mix };
+        old.total = row.total;
+        changed = true;
+      }
+    });
+  });
+  return changed;
+}
+/* The lanes the open board is drawn by, or null (grouped by section). */
+function boardLanes() {
+  if (TW.groupBy !== 'programme' || !TW.lanes || TW.loadedBoardId == null) return null;
+  return TW.lanes.boards[String(TW.loadedBoardId)] || null;
+}
+/* A placement's lane row on the open board: the sort's, else the latest
+   answer's (a section made since), else none. */
+function laneRowOf(p, lanes = boardLanes()) {
+  if (!lanes) return null;
+  const id = String(p.term_section_id);
+  return lanes.sections?.[id] || TW.lanes?.latest?.[String(TW.loadedBoardId)]?.sections?.[id] || null;
+}
+/* Every programme of the scenario's lanes, in order: a programme has one
+   colour on every board. */
+function laneProgrammes() {
+  const codes = new Set();
+  Object.values(TW.lanes?.boards || {}).forEach(board => (board.programmes || []).forEach(code => codes.add(code)));
+  return [...codes].sort(compareProgrammes);
+}
+/* A programme's colour (1–8, in the scenario's order), or the Shared and
+   not-yet-sorted lanes' own; any other programme (a visitor) is plain. */
+function laneTone(lane) {
+  if (lane === SHARED_LANE) return 'shared';
+  if (lane === UNSORTED_LANE) return 'unsorted';
+  const index = laneProgrammes().indexOf(lane);
+  return index < 0 ? 'other' : String((index % 8) + 1);
+}
+const LANE_WORDS = IS_AR ? {
+  shared: 'مشتركة',
+  unsorted: 'لم تُفرز بعد',
+  groupBy: 'التجميع حسب',
+  programme: 'البرنامج',
+  section: 'رقم الشعبة',
+  all: 'كل المسارات',
+  lanes: 'المسارات',
+  resort: 'إعادة فرز المسارات',
+  sharedNote: 'لا يملك أي برنامج 70% من طلابها',
+  unsortedNote: 'أُضيفت بعد آخر فرز',
+  mixLegend: 'طلاب الشعبة حسب البرنامج',
+  sorting: 'جارٍ الفرز في مسارات البرامج…',
+  failed: 'تعذّر فرز المسارات؛ تُعرض حسب رقم الشعبة.',
+  resortFailed: 'تعذّرت إعادة فرز المسارات؛ يبقى الفرز السابق.',
+  sortedAt: time => `فُرزت ${time}`,
+  wouldMove: n => pluralAr(n, { one: 'شعبة واحدة ستغيّر مسارها', two: 'شعبتان ستغيّران مسارهما', few: '{n} شعب ستغيّر مساراتها', many: '{n} شعبة ستغيّر مساراتها', other: '{n} شعبة ستغيّر مساراتها' }),
+  students: (n, code) => `${pluralAr(n, { one: 'طالب واحد', two: 'طالبان', few: '{n} طلاب', many: '{n} طالباً', other: '{n} طالب' })} من ${code} في هذه اللوحة`,
+  sections: n => pluralAr(n, { one: 'شعبة واحدة', two: 'شعبتان', few: '{n} شعب', many: '{n} شعبة', other: '{n} شعبة' }),
+  lane: 'المسار',
+  reasons: {
+    mark: code => `مخصّصة أساساً لبرنامج ${code}`,
+    share: (code, pct) => `${pct}% من طلابها في هذه اللوحة من ${code}`,
+    outside: code => `معظم طلابها من ${code}، وليس من برامج هذه اللوحة`,
+    mixed: () => 'لا يملك أي برنامج 70% من طلابها في هذه اللوحة',
+    demand: code => `لم يُقعد فيها أحد بعد؛ ${code} وحده يطلب المقرر`,
+    unseated: () => 'لم يُقعد فيها أحد بعد',
+  },
+} : {
+  shared: 'Shared',
+  unsorted: 'Not sorted yet',
+  groupBy: 'Group by',
+  programme: 'Programme',
+  section: 'Section number',
+  all: 'All lanes',
+  lanes: 'Lanes',
+  resort: 'Re-sort lanes',
+  sharedNote: 'No programme holds 70% of its students',
+  unsortedNote: 'Added since the last sort',
+  mixLegend: 'Students seated in a section, by programme',
+  sorting: 'Sorting into programme lanes…',
+  failed: 'Lanes could not be sorted; showing section numbers.',
+  resortFailed: 'The lanes could not be sorted again; the last sort stays.',
+  sortedAt: time => `Sorted ${time}`,
+  wouldMove: n => `${n} ${n === 1 ? 'section would change lane' : 'sections would change lane'}`,
+  students: (n, code) => `${n} ${code} ${n === 1 ? 'student' : 'students'} on this board`,
+  sections: n => `${n} ${n === 1 ? 'section' : 'sections'}`,
+  lane: 'Lane',
+  reasons: {
+    mark: code => `Marked mainly for ${code}`,
+    share: (code, pct) => `${pct}% of its students on this board are ${code}`,
+    outside: code => `Mostly ${code} students, a programme not on this board`,
+    mixed: () => 'No programme holds 70% of its students on this board',
+    demand: code => `Nobody seated yet; only ${code} asks for the course`,
+    unseated: () => 'Nobody seated yet',
+  },
+};
+function laneName(lane) {
+  if (lane === SHARED_LANE) return LANE_WORDS.shared;
+  if (lane === UNSORTED_LANE) return LANE_WORDS.unsorted;
+  return lane;
+}
+/* Why a section sits where it does, in words (Selection). */
+function laneReasonWords(row) {
+  if (!row) return '';
+  const top = Object.entries(row.mix || {})[0];
+  const pct = top && row.total ? Math.round((100 * top[1]) / row.total) : 0;
+  const say = LANE_WORDS.reasons[row.reason];
+  if (!say) return '';
+  if (row.reason === 'mark') return say(row.mark);
+  if (row.reason === 'share') return say(row.lane, pct);
+  if (row.reason === 'outside') return say(top ? top[0] : '');
+  if (row.reason === 'demand') return say(row.lane);
+  return say();
+}
+/* The open board's sections whose lane the latest answer would change. */
+function lanesWouldMove(lanes = boardLanes()) {
+  const latest = TW.lanes?.latest?.[String(TW.loadedBoardId)]?.sections || {};
+  return Object.entries(lanes?.sections || {}).filter(([id, row]) => latest[id] && latest[id].lane !== row.lane).length;
+}
+/* The board's placements by lane: the board's programmes in order, then
+   Shared, then sections no sort has seen; empty lanes are left out. */
+function laneGroups(placements, lanes) {
+  const by = new Map();
+  placements.forEach(p => {
+    const lane = laneRowOf(p, lanes)?.lane || UNSORTED_LANE;
+    if (!by.has(lane)) by.set(lane, []);
+    by.get(lane).push(p);
+  });
+  const extra = [...by.keys()].filter(lane => ![...(lanes.programmes || []), SHARED_LANE, UNSORTED_LANE].includes(lane)).sort(compareProgrammes);
+  return [...(lanes.programmes || []), ...extra, SHARED_LANE, UNSORTED_LANE]
+    .filter(lane => by.has(lane))
+    .map(lane => ({ key: `lane:${lane}`, lane, placements: by.get(lane) }));
+}
+/* Programme mode or section mode; the board drawn again. */
+function setGroupBy(value) {
+  TW.groupBy = value === 'section' ? 'section' : 'programme';
+  try { localStorage.setItem('tw.groupBy', TW.groupBy); } catch (_) { /* this browser keeps nothing */ }
+  if (TW.groupBy === 'programme' && !TW.lanes && TW.scenarioId) {
+    TW.lanesFailed = false;
+    refreshWorkspaceQuality(true, { lens: true });
+  }
+  TW.laneFocus = null;
+  if (TW.loadedBoardId != null) renderGrid();
+  else renderLaneBar();
+}
+/* Re-sort: the next lens read becomes the board's lanes. */
+function resortLanes() {
+  if (!TW.scenarioId) return undefined;
+  TW.lanesResort = true;
+  TW.lanesFailed = false;
+  const read = refreshWorkspaceQuality(true, { lens: true });
+  renderLaneBar();
+  return read;
+}
+/* The bar above the board: Group by, the lanes (each one shown alone, or
+   all), and how fresh the sort is. Written in place (UXControls.redraw keeps
+   the keyboard on a chip through a redraw). */
+function renderLaneBar() {
+  const bar = $('twLaneBar');
+  if (!bar) return;
+  const shown = TW.loadedBoardId != null && !$('twGrid').classList.contains('d-none');
+  bar.hidden = !shown;
+  if (!shown) return;
+  // Whether the keyboard is in the lanes toolbar now: the redraw below may
+  // take away the chip it is on (syncLaneTools).
+  const toolsHeldKeyboard = Boolean($('twLaneTools')?.contains(document.activeElement));
+  bar.querySelectorAll('input[name="twGroupBy"]').forEach(input => { input.checked = input.value === TW.groupBy; });
+  const lanes = boardLanes();
+  const chips = $('twLaneChips');
+  let chipsHtml = '';
+  if (lanes) {
+    const groups = laneGroups(TW.placements, lanes);
+    const sections = group => new Set(group.placements.map(p => p.term_section_id)).size;
+    chipsHtml = safeHtml`<button type="button" class="tw-lane-pick" data-lane-focus="" data-focus-key="lane-focus:" aria-pressed="${TW.laneFocus ? 'false' : 'true'}">${LANE_WORDS.all}</button>${groups.map(group => safeHtml`<button type="button" class="tw-lane-pick" data-lane-focus="${group.lane}" data-focus-key="lane-focus:${group.lane}" aria-pressed="${TW.laneFocus === group.lane ? 'true' : 'false'}" aria-label="${laneName(group.lane)} · ${LANE_WORDS.sections(sections(group))}"><span class="tw-lane-chip" data-lane-tone="${laneTone(group.lane)}"><span class="tw-lane-dot" aria-hidden="true"></span><bdi>${laneName(group.lane)}</bdi></span> <span class="tw-lane-pick-n">${sections(group)}</span></button>`)}`;
+  }
+  if (window.UXControls?.redraw) window.UXControls.redraw(chips, String(chipsHtml));
+  else chips.innerHTML = chipsHtml;
+  chips.hidden = !lanes;
+  const sorting = TW.groupBy === 'programme' && Boolean(qualityRead?.lanes);
+  // Said only when there is something to say: sorting, could not sort (or
+  // sort again), or sections the last lens read would put in another lane
+  // (that read is not one per edit: see the lanes block). When the lanes
+  // were sorted is on Re-sort itself.
+  let status = '';
+  let moved = 0;
+  if (TW.groupBy === 'programme') {
+    if (sorting && (!TW.lanes || TW.lanesResort)) status = LANE_WORDS.sorting;
+    else if (!lanes && TW.lanesFailed) status = LANE_WORDS.failed;
+    else if (!lanes) status = LANE_WORDS.sorting;
+    else if (TW.lanesResortFailed) status = LANE_WORDS.resortFailed;
+    else {
+      moved = lanesWouldMove(lanes);
+      status = moved ? LANE_WORDS.wouldMove(moved) : '';
+    }
+  }
+  bar.dataset.stale = moved ? 'true' : 'false';
+  setText($('twLaneStatus'), status);
+  const resort = $('twLaneResort');
+  resort.hidden = TW.groupBy !== 'programme' || !TW.scenarioId || (!lanes && !TW.lanesFailed);
+  // Not `disabled`: a toolbar's control keeps its place while it cannot
+  // act (a disabled button would drop the keyboard to the page).
+  if (sorting) resort.setAttribute('aria-disabled', 'true');
+  else resort.removeAttribute('aria-disabled');
+  const at = TW.lanes?.at;
+  const label = at
+    ? `${LANE_WORDS.resort} · ${LANE_WORDS.sortedAt(`${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`)}`
+    : LANE_WORDS.resort;
+  setAttr(resort, 'title', label);
+  setAttr(resort, 'aria-label', label);
+  syncLaneTools(toolsHeldKeyboard);
+}
+/* The lanes toolbar (#twLaneTools): its lane chips and Re-sort are one Tab
+   stop; ← → move between them (mirrored in Arabic) and Home and End go to
+   the ends, as a toolbar's keys do. The stop is the control the keyboard
+   is on, else the one it was on last (kept through a redraw by its key),
+   else the lane shown. `keep`: the keyboard was in the toolbar before a
+   redraw; if the redraw took its chip away (that lane is gone), it goes to
+   the stop, never to the page. */
+const LANE_TOOL = '.tw-lane-pick, #twLaneResort';
+const laneToolKey = control => (control.id === 'twLaneResort' ? 'resort' : control.dataset.focusKey || '');
+function laneToolStops() {
+  const tools = $('twLaneTools');
+  return tools ? [...tools.querySelectorAll(LANE_TOOL)].filter(control => !control.closest('[hidden]')) : [];
+}
+function syncLaneTools(keep = false) {
+  const stops = laneToolStops();
+  const stop = stops.find(control => control === document.activeElement)
+    || stops.find(control => laneToolKey(control) === TW.laneToolKey)
+    || stops.find(control => control.getAttribute('aria-pressed') === 'true')
+    || stops[0];
+  stops.forEach(control => { control.tabIndex = control === stop ? 0 : -1; });
+  if (keep && stop && !$('twLaneTools').contains(document.activeElement)) stop.focus({ preventScroll: true });
+}
+/* Who sits in a section, by programme: a line under the card's room, drawn
+   with the DOM (a programme code is data). */
+function laneMixNode(row) {
+  const line = document.createElement('div');
+  line.className = 'tw-card-mix';
+  Object.entries(row.mix || {}).forEach(([code, n]) => {
+    const item = document.createElement('span');
+    item.className = 'tw-mix';
+    item.dataset.laneTone = laneTone(code);
+    const dot = document.createElement('span');
+    dot.className = 'tw-mix-dot';
+    dot.setAttribute('aria-hidden', 'true');
+    const name = document.createElement('bdi');
+    name.textContent = code;
+    item.append(dot, name, ` ${n}`);
+    line.append(item);
+  });
+  return line;
+}
+/* A lane's heading: its programme, its sections (the filter adds its
+   matches in place, as for a section group), its students on this board or
+   why it is Shared, and its tone counts (written by applyGridView). */
+function laneHeadNode(group, index, lanes) {
+  const head = document.createElement('h3');
+  head.className = 'tw-group-head tw-lane-head';
+  head.id = `twGroup-${index}`;
+  head.dataset.group = group.key;
+  head.dataset.lane = group.lane;
+  const what = LANE_WORDS.sections(new Set(group.placements.map(p => p.term_section_id)).size);
+  head.dataset.what = what;
+  const students = Number(lanes.students?.[group.lane] || 0);
+  const note = group.lane === SHARED_LANE ? LANE_WORDS.sharedNote
+    : group.lane === UNSORTED_LANE ? LANE_WORDS.unsortedNote
+      : students ? LANE_WORDS.students(students, group.lane) : '';
+  head.innerHTML = safeHtml`<span class="tw-lane-chip" data-lane-tone="${laneTone(group.lane)}"><span class="tw-lane-dot" aria-hidden="true"></span><bdi>${laneName(group.lane)}</bdi></span><span class="tw-group-meta">${what}</span>${note ? safeHtml`<span class="tw-lane-note">${note}</span>` : ''}<span class="tw-lane-tones">${['critical', 'warning'].map(tone => safeHtml`<span class="tw-lane-tone" data-tone="${tone}" hidden><span class="ux-tone-icon" data-tone="${tone}" aria-hidden="true"></span><span class="tw-lane-n">0</span><span class="visually-hidden"> ${TONE_LEAD[tone]}</span></span>`)}</span>`;
+  return head;
+}
+/* Selection's line about the lane (programme mode, a sorted board). */
+function laneFieldHtml(p) {
+  const row = laneRowOf(p);
+  if (!row) return '';
+  return safeHtml`<dl class="tw-sel-fields tw-sel-lane"><div class="tw-sel-field tw-sel-field-stack"><dt>${LANE_WORDS.lane}</dt><dd><span class="tw-lane-chip" data-lane-tone="${laneTone(row.lane)}"><span class="tw-lane-dot" aria-hidden="true"></span><bdi>${laneName(row.lane)}</bdi></span> <span class="tw-sel-hint">${laneReasonWords(row)}</span></dd></div></dl>`;
 }
 
 /* A programme or SHARED typed while the lens is from before the last change
@@ -3084,6 +3456,8 @@ function applyGridView(byPlacement = buildBoardIssues().byPlacement) {
   setText($('twDimNoteFilter'), notes.filter);
   setText($('twDimNoteLens'), notes.lens);
   const shownInGroup = new Map();
+  // Each group's tone counts, for a lane's heading.
+  const tonesInGroup = new Map();
   let moved = false;
   const dimmed = { filter: false, lens: false };
   grid.querySelectorAll('[role="grid"]').forEach(table => {
@@ -3108,6 +3482,10 @@ function applyGridView(byPlacement = buildBoardIssues().byPlacement) {
       const tone = byPlacement.get(id)?.tone;
       if (tone in tones) tones[tone]++;
     });
+    const sum = tonesInGroup.get(group) || { critical: 0, warning: 0 };
+    sum.critical += tones.critical;
+    sum.warning += tones.warning;
+    tonesInGroup.set(group, sum);
     const fold = [...table.children].find(element => element.classList.contains('tw-fold-row'));
     const body = [...table.children].find(element => element.classList.contains('tw-fold-body'));
     const toggle = fold?.querySelector('.tw-fold-toggle');
@@ -3128,6 +3506,14 @@ function applyGridView(byPlacement = buildBoardIssues().byPlacement) {
     const meta = head.querySelector('.tw-group-meta')?.firstChild;
     const text = `${head.dataset.what || ''}${active ? ` · ${matchesCount(shownInGroup.get(head.dataset.group) || 0)}` : ''}`;
     if (meta && meta.nodeValue !== text) meta.nodeValue = text;
+    // A lane's heading counts its cards that block publishing or warn.
+    const sum = tonesInGroup.get(head.dataset.group) || { critical: 0, warning: 0 };
+    head.querySelectorAll('.tw-lane-tone').forEach(mark => {
+      const n = sum[mark.dataset.tone] || 0;
+      if (mark.hidden !== !n) mark.hidden = !n;
+      const count = mark.querySelector('.tw-lane-n')?.firstChild;
+      if (count && count.nodeValue !== String(n)) count.nodeValue = String(n);
+    });
   });
   // The legend says what each kind of dim means, while a card has it.
   const legend = $('twLegendDim');
@@ -3170,19 +3556,31 @@ function renderGridWithSlots(slots, labSlots) {
   // that changes them draws the board again, afterLensAnswer).
   TW.drawnDupKey = duplicatedCodesKey();
 
-  // ── Split placements into student groups by section label ──
-  const bySec = {};
-  placements.forEach(p => {
-    const sec = p.section || 'S1';
-    if (!bySec[sec]) bySec[sec] = [];
-    bySec[sec].push(p);
-  });
-  // Natural order (S2 before S10), and the group is named by its real label.
-  const groupKeys = Object.keys(bySec).sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
-  const numGroups = groupKeys.length;
+  // ── The board's groups: its programme lanes (grouped by programme, once
+  //    the lanes are sorted), else one group per section label ──
+  const lanes = boardLanes();
+  let groups;
+  if (lanes) {
+    groups = laneGroups(placements, lanes);
+    // A lane shown alone that this board does not have: every lane.
+    if (TW.laneFocus && !groups.some(group => group.lane === TW.laneFocus)) TW.laneFocus = null;
+  } else {
+    const bySec = {};
+    placements.forEach(p => {
+      const sec = p.section || 'S1';
+      if (!bySec[sec]) bySec[sec] = [];
+      bySec[sec].push(p);
+    });
+    // Natural order (S2 before S10), and the group is named by its real label.
+    groups = Object.keys(bySec).sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }))
+      .map(secKey => ({ key: secKey, lane: null, placements: bySec[secKey] }));
+  }
+  const numGroups = groups.length;
   // Under a "Section S2" heading every card is S2: the card names its course
   // only. A board with a single group has no heading, so its cards keep it.
-  TW.cardsShowSection = numGroups <= 1;
+  // A lane holds several section numbers, so its cards keep theirs.
+  TW.cardsShowSection = Boolean(lanes) || numGroups <= 1;
+  TW.gridLanes = Boolean(lanes);
 
   // Only the board's first table points at the keys line.
   TW.gridKeysDescribed = false;
@@ -3198,11 +3596,15 @@ function renderGridWithSlots(slots, labSlots) {
     }
     applyCardTones();
     boardNav?.refresh();
+    renderLaneBar();
     return;
   }
 
-  groupKeys.forEach((secKey, gi) => {
-    const groupPlacements = bySec[secKey];
+  groups.forEach((group, gi) => {
+    // One lane shown alone (the lane bar): the others are not drawn.
+    if (lanes && TW.laneFocus && group.lane !== TW.laneFocus) return;
+    const secKey = group.key;
+    const groupPlacements = group.placements;
     const tsIds = new Set(groupPlacements.map(p => p.term_section_id));
     const allForGroup = placements.filter(p => tsIds.has(p.term_section_id));
 
@@ -3211,9 +3613,11 @@ function renderGridWithSlots(slots, labSlots) {
     const lecturePlacements = allForGroup.filter(p => !isLabMeeting(p));
     const labPlacements = allForGroup.filter(p => isLabMeeting(p));
 
-    // Group header: the section label it really is, and what it holds (the
-    // filter's matches are added in place, by applyGridView).
-    if (numGroups > 1) {
+    // Group header: the lane, or the section label it really is, and what it
+    // holds (the filter's matches are added in place, by applyGridView).
+    if (lanes) {
+      gridEl.appendChild(laneHeadNode(group, gi, lanes));
+    } else if (numGroups > 1) {
       const courses = new Set(groupPlacements.map(p => p.course_code));
       const hdr = document.createElement('h3');
       hdr.className = 'tw-group-head';
@@ -3258,12 +3662,14 @@ function renderGridWithSlots(slots, labSlots) {
   markSelection();
   applyCardTones();
   boardNav?.refresh();
+  renderLaneBar();
 }
 
-/* A table's name for assistive technology: what it holds, and its section
-   group when the board has several. */
+/* A table's name for assistive technology: what it holds, and its lane, or
+   its section group when the board has several. */
 function gridLabel(secKey, kind) {
   const what = TABLE_WORDS[kind] || '';
+  if (String(secKey || '').startsWith('lane:')) return `${laneName(String(secKey).slice(5))} · ${what}`;
   return secKey && TW.cardsShowSection === false ? `${IS_AR ? 'الشعبة' : 'Section'} ${secKey} · ${what}` : what;
 }
 const DAY_NAMES_EN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
@@ -3605,6 +4011,12 @@ function createPlacementCard(p, { parked = false } = {}) {
     <div class="ci">${room ? `<bdi class="tw-card-room"${roomState ? ` data-room-state="${roomState}"` : ''}>${esc(room)}</bdi>` : ''}${teacher ? `<bdi class="tw-card-teacher">${esc(teacher)}</bdi>` : ''}<span class="tw-card-marks">${marks}</span></div>
     ${parked ? '' : `<span class="visually-hidden">${esc(when)}</span>`}
   `;
+  // Programme lanes: who sits there, under the room, when the lane holds a
+  // mix (every Shared section, and a programme's section seating others).
+  const laneRow = TW.gridLanes ? laneRowOf(p) : null;
+  if (laneRow && laneRow.total > 0 && (laneRow.lane === SHARED_LANE || Object.keys(laneRow.mix || {}).length > 1)) {
+    card.querySelector('.ci')?.after(laneMixNode(laneRow));
+  }
 
   card.addEventListener('dragstart', (e) => {
     if (!workspaceCanEdit() || !movable) { e.preventDefault(); return; }
@@ -3659,6 +4071,8 @@ function boardLegendHtml({ parked = false } = {}) {
     + `<span class="ux-legend-item" id="twLegendDim" hidden>${swatch('dim')}<span>${IS_AR ? 'باهتة: خارج التصفية' : 'Dimmed: outside the filter'}</span></span>`
     + `<span class="ux-legend-item" id="twLegendDimLens" hidden>${swatch('dim')}<span class="tw-legend-words">${esc(lensLegendWords(lensNote(filterQuery())))}</span></span>`
     + `<span class="ux-legend-item">${IS_AR ? 'اللون يساعد على إيجاد المقرر' : 'Colour helps find a course'}</span>`
+    // Programme lanes: what the line under a card's room says.
+    + (TW.gridLanes ? String(safeHtml`<span class="ux-legend-item" id="twLegendMix"><span class="tw-mix-dot" data-lane-tone="1" aria-hidden="true"></span><span>${LANE_WORDS.mixLegend}</span></span>`) : '')
     + `</div>`;
 }
 
@@ -4153,6 +4567,38 @@ async function runHistoryAction(undo) {
 }
 $('twUndo').addEventListener('click', () => runHistoryAction(true));
 $('twRedo').addEventListener('click', () => runHistoryAction(false));
+
+// The lane bar (programme lanes; display only): Group by, a lane shown
+// alone, Re-sort. One listener each, delegated, however often it is drawn.
+$('twLaneBar')?.addEventListener('change', event => {
+  if (event.target?.name === 'twGroupBy') setGroupBy(event.target.value);
+});
+$('twLaneBar')?.addEventListener('click', event => {
+  const pick = event.target.closest?.('[data-lane-focus]');
+  if (pick) {
+    TW.laneFocus = pick.dataset.laneFocus || null;
+    renderGrid();
+    return;
+  }
+  const resort = event.target.closest?.('#twLaneResort');
+  if (resort && resort.getAttribute('aria-disabled') !== 'true') resortLanes();
+});
+$('twLaneTools')?.addEventListener('keydown', event => {
+  if (event.altKey || event.ctrlKey || event.metaKey || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+  const stops = laneToolStops();
+  const at = stops.indexOf(event.target.closest?.(LANE_TOOL));
+  if (at < 0) return;
+  event.preventDefault();
+  const step = (event.key === 'ArrowRight' ? 1 : -1) * (getComputedStyle($('twLaneTools')).direction === 'rtl' ? -1 : 1);
+  const next = event.key === 'Home' ? 0 : event.key === 'End' ? stops.length - 1 : (at + step + stops.length) % stops.length;
+  stops[next].focus();
+});
+$('twLaneTools')?.addEventListener('focusin', event => {
+  const control = event.target.closest?.(LANE_TOOL);
+  if (!control) return;
+  TW.laneToolKey = laneToolKey(control);
+  syncLaneTools();
+});
 
 /* ── Change room (design record §7.3, 5c) ──
    One meeting's room, chosen in #twRoomDialog from the rooms the server
@@ -5988,8 +6434,10 @@ async function placeRefused(result, { dialog, here, session, about, request, lab
 // Section → the mark being saved (the select shows it while it saves).
 const PROGRAMME_MARK_PENDING = new Map();
 function programmeMarkHtml(p) {
+  // The section's lane leads the programme block (programme mode, sorted).
+  const lane = TW.groupBy === 'programme' ? String(laneFieldHtml(p)) : '';
   const PM = window.TimetableProgrammeMark;
-  if (!PM || !PM.hasMark(p)) return '';
+  if (!PM || !PM.hasMark(p)) return lane;
   // `loading`: a quality read with the lens is out.
   const lens = TW.planLens;
   const key = String(p.term_section_id);
@@ -6016,7 +6464,7 @@ function programmeMarkHtml(p) {
         : fresh ? '' : stale;
   const refresh = fresh ? ''
     : `<button type="button" class="btn btn-sm btn-neutral" data-tw-lens-refresh data-focus-key="lens-refresh"${lens.loading ? ' disabled aria-busy="true"' : ''}>${IS_AR ? 'تحديث' : 'Refresh'}</button>`;
-  return `<h3 class="tw-sel-subhead">${IS_AR ? 'البرنامج' : 'Programme'}</h3>
+  return lane + `<h3 class="tw-sel-subhead">${IS_AR ? 'البرنامج' : 'Programme'}</h3>
     <dl class="tw-sel-fields">
       <div class="tw-sel-field tw-sel-field-stack"><dt><label for="twSelProgramme">${esc(PM.words.label)}</label></dt>
         <dd><select id="twSelProgramme" class="form-select form-select-sm tw-programme-select" data-placement-id="${p.id}" data-tw-mutation${hold ? ' data-tw-hold' : ''}${disabled ? ' disabled' : ''}${pending ? ' aria-busy="true"' : ''}${nobody ? ' aria-describedby="twSelProgrammeNote"' : ''}>${PM.optionsHtml(shown, lens.plans)}</select>
@@ -6594,23 +7042,27 @@ async function refreshWorkspaceQuality(force = false, { lens = lensWanted() } = 
   const scenarioId = TW.scenarioId;
   if (!scenarioId) { TW.quality = null; renderWorkspaceQuality(); return; }
   const version = TW.dataVersion;
-  if (!force && TW.quality && TW.qualityVersion === version && (!lens || lensCurrent())) {
+  // A lens read also brings the board's programme lanes while the board is
+  // grouped by programme (the same one seating on the server).
+  const lanes = Boolean(lens) && TW.groupBy === 'programme';
+  if (!force && TW.quality && TW.qualityVersion === version && (!lens || lensCurrent()) && !lanesWanted()) {
     renderWorkspaceQuality();
     if (!TW.readiness || TW.readinessVersion !== TW.dataVersion) scheduleReadinessRefresh();
     return;
   }
-  if (qualityRead && qualityRead.scenarioId === scenarioId && qualityRead.version === version && (qualityRead.lens || !lens)) {
+  if (qualityRead && qualityRead.scenarioId === scenarioId && qualityRead.version === version
+      && (qualityRead.lens || !lens) && (qualityRead.lanes || !lanes)) {
     return qualityRead.promise;
   }
   const revision = ++qualityLoadRevision;
   if ($('twQualityStatus')) $('twQualityStatus').textContent = IS_AR ? 'جاري تقييم جودة السيناريو…' : 'Evaluating scenario quality…';
-  const read = { scenarioId, version, lens, promise: null };
+  const read = { scenarioId, version, lens, lanes, promise: null };
   read.promise = (async () => {
     let data;
     try {
       // `blockers=1`: who cannot register and what blocks them, off the same
-      // seating (the Issues tab's first group).
-      data = await twFetch(`/ops/tw/scenarios/${scenarioId}/quality/?blockers=1${lens ? '&lens=1' : ''}`);
+      // seating (the Issues tab's first group). `lens=1` stays last.
+      data = await twFetch(`/ops/tw/scenarios/${scenarioId}/quality/?blockers=1${lanes ? '&lanes=1' : ''}${lens ? '&lens=1' : ''}`);
     } finally {
       if (revision === qualityLoadRevision) setQualityRead(null);
     }
@@ -6618,17 +7070,19 @@ async function refreshWorkspaceQuality(force = false, { lens = lensWanted() } = 
       renderWorkspaceQuality();
       return qualityRead?.scenarioId === scenarioId ? qualityRead.promise : undefined;
     }
-    // The lens is its own part of the answer, never part of the quality.
-    const { plan_lens: planLens, ...quality } = data || {};
+    // The lens and the lanes are their own parts of the answer, never part of
+    // the quality.
+    const { plan_lens: planLens, board_lanes: boardLanesAnswer, ...quality } = data || {};
     TW.quality = data?.ok ? quality : null;
     TW.qualityVersion = version;
     if (lens) takeLens(data?.ok && planLens ? planLens : null, version);
+    const lanesMoved = lanes ? takeLanes(data?.ok ? boardLanesAnswer : null, version) : false;
     // Schedule the publish check first: the panel then says "checking", not
     // "not checked again", for the debounce before it runs.
     scheduleReadinessRefresh();
     // The tones, and with them the filter's view (applyGridView), the new lens.
     renderWorkspaceQuality();
-    if (lens) afterLensAnswer();
+    if (lens) afterLensAnswer(lanesMoved);
     const active = document.querySelector('.tw-right .tw-panel-tab.active');
     if (active) renderRightPanel(active.dataset.tab);
   })();
@@ -6636,6 +7090,8 @@ async function refreshWorkspaceQuality(force = false, { lens = lensWanted() } = 
   // The count's words say the programmes are being checked (no longer that
   // they could not be read).
   if (lens && hasLensTokens(filterQuery())) applyGridView();
+  // The lane bar says the lanes are being sorted.
+  if (lanes) renderLaneBar();
   return read.promise;
 }
 /* The stat strip. Two scopes (whole scenario / instructors), each number with

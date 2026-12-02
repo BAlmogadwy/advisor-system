@@ -59,7 +59,7 @@ async function harness(t, intercept = () => undefined, { arabic = false, placeme
       else if (url === '/ops/tw/boards/2/') body = boardData();
       else if (url.startsWith('/ops/tw/boards/?')) body = { boards: [board] };
       else if (url.endsWith('/conflicts/')) body = { overlaps: [], instructor_clashes: [], room_clashes: [] };
-      else if (url.endsWith('/plan-lens/')) body = LENS();
+      else if (url.includes('/plan-lens/')) body = LENS();
       else body = { ok: true, candidates: [], instructors: [], summary: {} };
     }
     const headers = { get: name => (name.toLowerCase() === 'retry-after' ? body.retryAfter || null : null) };
@@ -80,13 +80,13 @@ async function harness(t, intercept = () => undefined, { arabic = false, placeme
   state.panes[0].boardId = 2; state.panes[0].boardData = boardData();
   w.renderPane(0);
   requests.length = 0;
-  const lensRequests = () => requests.filter(row => row.url.endsWith('/plan-lens/'));
+  const lensRequests = () => requests.filter(row => row.url.includes('/plan-lens/'));
   return { w, d, state, requests, notices, delays, lensRequests };
 }
 
 test('the plan lens rides the preview lane: a busy answer is retried after Retry-After', async t => {
   let calls = 0;
-  const h = await harness(t, url => (url.endsWith('/plan-lens/') && calls++ === 0 ? BUSY : undefined));
+  const h = await harness(t, url => (url.includes('/plan-lens/') && calls++ === 0 ? BUSY : undefined));
   await h.w.loadPlanLens();
   assert.equal(h.lensRequests().length, 2);
   assert.ok(h.delays.includes(3000), `Retry-After 3 s should be honoured: ${h.delays}`);
@@ -99,7 +99,7 @@ test('a failed or superseded lens answer never clears a lens that is already loa
   let fail = false;
   const late = deferred();
   const h = await harness(t, url => {
-    if (!url.endsWith('/plan-lens/')) return undefined;
+    if (!url.includes('/plan-lens/')) return undefined;
     if (fail === 'late') return late.promise;
     return fail ? { httpError: 500, error: { message: 'boom' } } : undefined;
   });
@@ -121,7 +121,7 @@ test('a failed or superseded lens answer never clears a lens that is already loa
 
 test('a lens for a scenario the user has left is dropped', async t => {
   const late = deferred();
-  const h = await harness(t, url => (url.endsWith('/plan-lens/') ? late.promise : undefined));
+  const h = await harness(t, url => (url.includes('/plan-lens/') ? late.promise : undefined));
   const pending = h.w.loadPlanLens();
   await settle();
   h.w.resetPlanLens();
@@ -134,7 +134,7 @@ test('a lens for a scenario the user has left is dropped', async t => {
 
 test('a scenario load never waits for the lens; the panes repaint when it arrives', async t => {
   const lens = deferred();
-  const h = await harness(t, url => (url.endsWith('/plan-lens/') ? lens.promise : undefined));
+  const h = await harness(t, url => (url.includes('/plan-lens/') ? lens.promise : undefined));
   const select = h.d.getElementById('twsScenario');
   const option = h.d.createElement('option');
   option.value = '1'; option.textContent = 'Scn';
@@ -186,7 +186,7 @@ test('changing the mark posts once, then reloads the lens once, and shows the ne
   let lensCalls = 0;
   const h = await drawer(t, {}, (url, options) => {
     if (url.endsWith('/programme-preference/')) return { ok: true, term_section_id: 111, preferred_programme: 'DS', changed: true };
-    if (url.endsWith('/plan-lens/') && ++lensCalls > 1) {
+    if (url.includes('/plan-lens/') && ++lensCalls > 1) {
       const lens = LENS();
       lens.plan_lens.sections['111'].actual_plans = { AI2: 1, DS: 5 };
       return lens;
@@ -195,7 +195,7 @@ test('changing the mark posts once, then reloads the lens once, and shows the ne
   });
   h.select().value = 'DS';
   h.select().dispatchEvent(new h.w.Event('change', { bubbles: true }));
-  await wait(() => h.requests.some(row => row.url.endsWith('/plan-lens/')));
+  await wait(() => h.requests.some(row => row.url.includes('/plan-lens/')));
   await wait(() => /DS 5/.test(h.d.getElementById('twsDrawerProgrammeMix')?.textContent || ''));
   const posts = h.requests.filter(row => row.url.endsWith('/programme-preference/'));
   assert.equal(posts.length, 1);
@@ -203,7 +203,7 @@ test('changing the mark posts once, then reloads the lens once, and shows the ne
   assert.equal(posts[0].options.method, 'POST');
   assert.deepEqual(JSON.parse(posts[0].options.body), { preferred_programme: 'DS' });
   for (let i = 0; i < 10; i++) await settle();
-  assert.equal(h.requests.filter(row => row.url.endsWith('/plan-lens/')).length, 1);
+  assert.equal(h.requests.filter(row => row.url.includes('/plan-lens/')).length, 1);
   assert.equal(h.select().value, 'DS');
   assert.equal(h.state.panes[0].boardData.placements[1].preferred_programme, 'DS');
   assert.ok(h.notices.some(row => row.kind === 'success'));
@@ -219,7 +219,7 @@ test('an unchanged or refused save sends no lens reload and keeps the stored mar
     h.select().dispatchEvent(new h.w.Event('change', { bubbles: true }));
     await wait(() => h.requests.some(row => row.url.endsWith('/programme-preference/')) && !h.select().disabled);
     for (let i = 0; i < 6; i++) await settle();
-    assert.equal(h.requests.filter(row => row.url.endsWith('/plan-lens/')).length, 0);
+    assert.equal(h.requests.filter(row => row.url.includes('/plan-lens/')).length, 0);
     assert.equal(h.select().value, 'AI2');
   }
 });
@@ -236,7 +236,7 @@ test('while the lens loads the mix says so; a programme nobody in the course has
   const pending = deferred();
   const gate = { reloading: false };
   const h = await drawer(t, { placementExtra: { preferred_programme: 'CYS', preferred_programme_editable: true } }, url => (
-    url.endsWith('/plan-lens/') && gate.reloading ? pending.promise : undefined));
+    url.includes('/plan-lens/') && gate.reloading ? pending.promise : undefined));
   // The current mark is offered even when the lens does not list it.
   assert.deepEqual([...h.select().options].map(option => option.value), ['', 'AI2', 'DS', 'CYS']);
   assert.match(h.block().textContent, /No CYS student needs this course/);
@@ -251,7 +251,7 @@ test('while the lens loads the mix says so; a programme nobody in the course has
 });
 
 test('in Arabic the drawer and the selection panel speak Arabic', async t => {
-  const h = await drawer(t, { arabic: true }, url => (url.endsWith('/plan-lens/')
+  const h = await drawer(t, { arabic: true }, url => (url.includes('/plan-lens/')
     ? LENS({ programme_grouping: { students_regrouped: 3, student_gap_minutes_change: -20 } }) : undefined));
   assert.match(h.block().textContent, /مخصّصة أساساً لبرنامج/);
   assert.match(h.block().textContent, /المقاعد/);
@@ -341,7 +341,7 @@ test('a change in the Selection tab posts once; the tab and an open drawer both 
   let lensCalls = 0;
   const h = await selection(t, {}, url => {
     if (url.endsWith('/programme-preference/')) return answer.promise;
-    if (url.endsWith('/plan-lens/') && ++lensCalls > 1) {
+    if (url.includes('/plan-lens/') && ++lensCalls > 1) {
       const lens = LENS();
       lens.plan_lens.sections['111'].actual_plans = { AI2: 1, DS: 5 };
       return lens;
@@ -401,7 +401,7 @@ test('a change in the drawer shows in the Selection tab before the lens is back'
   const h = await selection(t, {}, url => {
     if (url.endsWith('/programme-preference/')) return { ok: true, term_section_id: 111, preferred_programme: '', changed: true };
     // The reloaded lens is a heavy preview: it is still out when the save is done.
-    if (url.endsWith('/plan-lens/') && ++lensCalls > 1) return new Promise(() => {});
+    if (url.includes('/plan-lens/') && ++lensCalls > 1) return new Promise(() => {});
     return undefined;
   });
   h.w.openDrawer(0, 11);

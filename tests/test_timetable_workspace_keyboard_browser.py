@@ -60,10 +60,15 @@ class WorkspaceKeyboardBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestC
     maxDiff = None
 
     def _into_board(self, page) -> dict:
-        # Below 1600px the list starts collapsed to its rail; Tab from the rail
-        # is the board's one stop.
+        # Below 1600px the list starts collapsed to its rail. From the rail,
+        # Tab passes the lane bar's two stops (Group by, then the lanes
+        # toolbar; test_timetable_workspace_lanes_browser.py pins them) and
+        # reaches the board's one stop.
         page.focus("#twLeft .tw-rail")
-        page.keyboard.press("Tab")
+        for _ in range(3):
+            page.keyboard.press("Tab")
+            if page.evaluate("document.getElementById('twGrid').contains(document.activeElement)"):
+                break
         return page.evaluate(ACTIVE)
 
     def test_tab_reaches_the_board_once_and_arrows_move_by_time_in_both_directions(self) -> None:
@@ -98,7 +103,9 @@ class WorkspaceKeyboardBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestC
         role = lambda node: node.get("role", {}).get("value", "")  # noqa: E731
         name = lambda node: str(node.get("name", {}).get("value", ""))  # noqa: E731
         grids = [name(node) for node in nodes if role(node) == "grid"]
-        self.assertIn("Lectures", grids)
+        # A board table is named by its group (a programme lane by default:
+        # "Shared · Lectures"), or by its kind alone when there is one group.
+        self.assertTrue(any(g == "Lectures" or g.endswith(" · Lectures") for g in grids), grids)
         # The list's grids are named by their term heading (shown upper-case).
         self.assertTrue(any(g.lower().startswith("term") for g in grids), grids)
         self.assertGreaterEqual(sum(1 for node in nodes if role(node) == "row"), 6)
