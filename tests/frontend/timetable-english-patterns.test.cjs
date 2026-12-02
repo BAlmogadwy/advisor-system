@@ -73,6 +73,7 @@ test('split renders all English meetings in continuous three-hour lecture cells'
     DAYS: ['SUN', 'MON', 'TUE', 'WED', 'THU'], DAY_LABELS: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu'], esc,
     placementIssuesFromMap: () => [], courseColor: () => '#eee', courseColorBorder: () => '#bbb', planLensBadgesHtml: () => '',
   });
+  vm.runInContext(slice(split, 'function splitSeatLimit(', 'function splitBoardLanes('), context);
   vm.runInContext(slice(split, 'function renderGridHTML(', 'function bindPaneControls('), context);
   const placements = h.policy.patterns[0].meetings.map((row, index) => ({ ...row, id: index + 1, course_code: 'ENG101', section: 'S1' }));
   const html = context.renderGridHTML([{ start: '09:00', end: '10:15' }], placements, new Map(), 'lect');
