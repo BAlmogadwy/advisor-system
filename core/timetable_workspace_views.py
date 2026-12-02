@@ -427,6 +427,8 @@ class PlacementPayloadContext:
     #: ``timetable_section_capacity``), read once for the scenario.
     capacities: dict[tuple[str, str], int] = field(default_factory=dict)
     course_max: dict[str, int] = field(default_factory=dict)
+    #: The board's scenario: a section is capped here only if it owns it.
+    scenario_id: int | None = None
 
     @classmethod
     def build(
@@ -451,13 +453,16 @@ class PlacementPayloadContext:
             boards=boards,
             capacities=capacity_overrides(scenario_id),
             course_max=course_max_students(scenario_id),
+            scenario_id=scenario_id,
         )
 
 
 def _capacity_fields(ts: TermSection, ctx: PlacementPayloadContext) -> dict[str, object]:
     """The section's seat cap as seating reads it: ``max_students`` (effective),
     ``max_students_source`` (``section`` or ``course``) and the course's own
-    ``course_max_students``."""
+    ``course_max_students``, and ``max_students_editable``: the capacity
+    endpoint's own acceptance rule (the board's scenario owns the section and
+    no other scenario also places it)."""
     course_key, label = section_capacity_key(ts)
     course = ctx.course_max.get(course_key, DEFAULT_COURSE_MAX)
     own = ctx.capacities.get((course_key, label))
@@ -465,6 +470,9 @@ def _capacity_fields(ts: TermSection, ctx: PlacementPayloadContext) -> dict[str,
         "max_students": course if own is None else own,
         "max_students_source": "course" if own is None else "section",
         "course_max_students": course,
+        "max_students_editable": ts.scenario_id is not None
+        and ts.scenario_id == ctx.scenario_id
+        and ts.id not in ctx.shared,
     }
 
 

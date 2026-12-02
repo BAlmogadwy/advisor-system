@@ -5,6 +5,12 @@
 Course planning (how many sections) stays course-level. Rows are keyed by the
 section's course and number so they outlive the scheduler's write-back, which
 deletes and recreates a scenario's sections.
+
+A cap belongs to the course's section number in the scenario, not to one
+``TermSection`` row: it survives Generate's delete-and-recreate and a snapshot
+restore. No workspace action deletes a single section ("Remove from timetable"
+deletes placements only; the section stays). A cap whose section is gone does
+nothing, and applies again if that section number comes back.
 """
 
 from __future__ import annotations

@@ -5208,6 +5208,8 @@ const CAP_WORDS = IS_AR ? {
   course: 'افتراضي المقرر',
   section: 'محدد لهذه الشعبة',
   change: 'تغيير…',
+  registrarCapacity: 'سعة التسجيل',
+  notOwned: 'شعبة من جدول المسجّل: لا يُضبط حدها هنا',
   title: what => `الحد الأقصى للطلاب · ${what}`,
   useDefault: number => `استخدم افتراضي المقرر (${number})`,
   invalid: 'أدخل عدداً صحيحاً من 1 إلى 500.',
@@ -5219,6 +5221,8 @@ const CAP_WORDS = IS_AR ? {
   course: 'course default',
   section: 'set for this section',
   change: 'Change…',
+  registrarCapacity: 'Registrar capacity',
+  notOwned: "Registrar's section: its limit is not set here",
   title: what => `Max students · ${what}`,
   useDefault: number => `Use the course default (${number})`,
   invalid: 'Enter a whole number from 1 to 500.',
@@ -5229,6 +5233,7 @@ const CAP_WORDS = IS_AR ? {
 // The server's refusals, said inside the dialog (a toast sits behind a modal).
 const CAP_REFUSALS = {
   INVALID_MAX_STUDENTS: CAP_WORDS.invalid,
+  SECTION_NOT_SCENARIO_OWNED: CAP_WORDS.notOwned,
   SCENARIO_PUBLISHED: REFUSAL.published,
   PLACEMENT_EXTERNALLY_OWNED: REFUSAL.external,
   SCENARIO_BUSY: REFUSAL.busy,
@@ -5236,10 +5241,17 @@ const CAP_REFUSALS = {
 const CAP = { placementId: null };
 const hasCapacity = p => Number.isInteger(p?.max_students) && Number.isInteger(p?.course_max_students);
 /* Selection's row: the number seating uses, where it comes from, Change…. */
+// One seat limit: where the board's scenario owns the section it is "Max
+// students" (and the old budget "Capacity" row is not drawn); a registrar-owned
+// or shared section keeps the old row, relabelled, and cannot be changed here.
+const capacityEditable = p => hasCapacity(p) && p.max_students_editable !== false;
 function capacityFieldHtml(p) {
   if (!hasCapacity(p)) return '';
   const source = p.max_students_source === 'section' ? CAP_WORDS.section : CAP_WORDS.course;
-  return safeHtml`<dl class="tw-sel-fields tw-sel-cap"><div class="tw-sel-field tw-sel-field-stack" data-tw-capacity><dt>${CAP_WORDS.label}</dt><dd><span class="tw-sel-cap-n tnum">${p.max_students}</span> <span class="tw-sel-hint">${source}</span><span class="tw-sel-lane-act"><button type="button" class="btn btn-sm btn-neutral" data-tw-action="capacity" data-placement-id="${p.id}" data-focus-key="capacity">${CAP_WORDS.change}</button></span></dd></div></dl>`;
+  if (!capacityEditable(p)) {
+    return safeHtml`<dl class="tw-sel-fields tw-sel-cap"><div class="tw-sel-field tw-sel-field-stack" data-tw-capacity><dt>${CAP_WORDS.label}</dt><dd><span class="tw-sel-cap-n tnum">${p.max_students}</span> <span class="tw-sel-hint">${source}</span><span class="tw-sel-hint tw-sel-cap-note" data-tw-capacity-note>${CAP_WORDS.notOwned}</span></dd></div></dl>`;
+  }
+  return safeHtml`<dl class="tw-sel-fields tw-sel-cap"><div class="tw-sel-field tw-sel-field-stack" data-tw-capacity><dt>${CAP_WORDS.label}</dt><dd><span class="tw-sel-cap-n tnum">${p.max_students}</span> <span class="tw-sel-hint">${source}</span><span class="tw-sel-lane-act"><button type="button" class="btn btn-sm btn-neutral" data-tw-action="capacity" data-tw-mutation data-placement-id="${p.id}" data-focus-key="capacity">${CAP_WORDS.change}</button></span></dd></div></dl>`;
 }
 // Arabic-Indic digits are digits too; anything but 1..500 is not a number here.
 function parseCapacity(text) {
@@ -5253,9 +5265,16 @@ function syncCapacityDialog() {
   const input = $('twCapacityInput');
   const useCourse = $('twCapacityDefault').checked;
   input.disabled = useCourse;
+  // The typed number is kept while the course default shows, and comes back.
   if (useCourse) {
     const p = TW.placements.find(row => row.id === CAP.placementId);
-    if (p) input.value = String(p.course_max_students);
+    if (p) {
+      if (CAP.typed == null) CAP.typed = input.value;
+      input.value = String(p.course_max_students);
+    }
+  } else if (CAP.typed != null) {
+    input.value = CAP.typed;
+    CAP.typed = null;
   }
 }
 function capacitySay(text) {
@@ -5275,6 +5294,7 @@ function openCapacityDialog(p, { origin = '' } = {}) {
   CAP.placementId = p.id;
   setText($('twCapacityTitle'), CAP_WORDS.title(`\u2066${p.course_code} ${p.section}\u2069`));
   setText($('twCapacityDefaultText'), CAP_WORDS.useDefault(p.course_max_students));
+  CAP.typed = null;
   $('twCapacityInput').value = String(p.max_students);
   $('twCapacityDefault').checked = p.max_students_source !== 'section';
   syncCapacityDialog();
@@ -7492,6 +7512,8 @@ function renderRightPanel(tab) {
     // #twSelActionNote by syncSelectionActions, right after this draw.
     const roomAction = roomActionHtml(p);
     const moveAction = moveActionHtml(p);
+    const registrarLabel = hasCapacity(p) ? CAP_WORDS.registrarCapacity : (IS_AR ? 'السعة' : 'Capacity');
+    const registrarValue = Number.isFinite(Number(p.available_capacity)) && p.available_capacity !== null && p.available_capacity !== '' ? Number(p.available_capacity).toLocaleString() : '—';
     draw(`
       <div class="tw-sel-head">
         <div class="tw-sel-title"><bdi>${esc(p.course_code)}</bdi> <bdi>${esc(p.section)}</bdi></div>
@@ -7505,7 +7527,7 @@ function renderRightPanel(tab) {
         ${field(IS_AR ? 'الوقت' : 'Time', `<bdi>${esc(p.start_time)}–${esc(p.end_time)}</bdi>`)}
         ${field(IS_AR ? 'القاعة' : 'Room', `<bdi>${esc(placementRoomText(p) || (IS_AR ? 'لم تُحدَّد' : 'Not set'))}</bdi>${roomAction}`)}
         ${field(IS_AR ? 'المدرس' : 'Teacher', teacherHtml)}
-        ${field(IS_AR ? 'السعة' : 'Capacity', count(p.available_capacity))}
+        ${capacityEditable(p) ? '' : `<div class="tw-sel-field"><dt>${esc(registrarLabel)}</dt><dd>${esc(registrarValue)}</dd></div>`}
         ${field(IS_AR ? 'المسجلون' : 'Registered', count(p.registered_count))}
       </dl>
       ${roomAction || moveAction || isOverlayPlacement(p) ? '<p class="tw-sel-help" id="twSelActionNote" hidden></p>' : ''}

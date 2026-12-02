@@ -275,3 +275,69 @@ test('Arabic: the row, its source, the dialog and the saved words, with the code
   assert.ok(h.notes.some(([, text]) => /^\u2066CS289 S1\u2069: الحد الأقصى 30 طالباً$/.test(text)), JSON.stringify(h.notes));
   assert.equal(row(h).querySelector('.tw-sel-hint').textContent, 'محدد لهذه الشعبة');
 });
+
+const labels = h => [...h.d.querySelectorAll('#twRightBody dt')].map(el => el.textContent);
+
+test('one seat limit: an editable section draws "Max students" and never the budget "Capacity" row', async t => {
+  const h = await classic(t, { extra: { max_students_editable: true } });
+  h.caps[110] = 30;
+  await h.w.selectBoard(2);
+  await pick(h, 10);
+  assert.ok(labels(h).includes('Max students'));
+  assert.ok(!labels(h).some(text => /capacity/i.test(text)), labels(h).join('|'));
+  assert.equal(row(h).querySelector('.tw-sel-cap-n').textContent, '30');
+  assert.ok(button(h));
+});
+
+test('a registrar-owned or shared section keeps "Registrar capacity", and Max students has no Change… but a muted note', async t => {
+  const h = await classic(t, { extra: { max_students_editable: false } });
+  await pick(h, 10);
+  assert.ok(labels(h).includes('Registrar capacity'));
+  const field = [...h.d.querySelectorAll('#twRightBody .tw-sel-field')].find(el => el.querySelector('dt').textContent === 'Registrar capacity');
+  assert.equal(field.querySelector('dd').textContent.trim(), '30');
+  assert.equal(button(h), null);
+  assert.equal(row(h).querySelector('dt').textContent, 'Max students');
+  assert.equal(row(h).querySelector('[data-tw-capacity-note]').textContent, "Registrar's section: its limit is not set here");
+  assert.match(row(h).querySelector('[data-tw-capacity-note]').className, /tw-sel-hint/);
+});
+
+test('Arabic: the non-editable section says so in Arabic', async t => {
+  const h = await classic(t, { arabic: true, extra: { max_students_editable: false } });
+  await pick(h, 10);
+  assert.ok(labels(h).includes('سعة التسجيل'));
+  assert.equal(button(h), null);
+  assert.equal(row(h).querySelector('[data-tw-capacity-note]').textContent, 'شعبة من جدول المسجّل: لا يُضبط حدها هنا');
+});
+
+test('a 409 SECTION_NOT_SCENARIO_OWNED shows the same note in the dialog, not the generic error', async t => {
+  const h = await classic(t, { refuse: 'SECTION_NOT_SCENARIO_OWNED' });
+  await pick(h, 10);
+  button(h).click();
+  h.d.getElementById('twCapacityDefault').click();
+  input(h).value = '30';
+  await submit(h);
+  assert.equal(h.d.getElementById('twCapacityAlert').textContent, "Registrar's section: its limit is not set here");
+});
+
+test('Change… waits with the other writes (data-tw-mutation)', async t => {
+  const h = await classic(t);
+  await pick(h, 10);
+  assert.ok(button(h).hasAttribute('data-tw-mutation'));
+});
+
+test('ticking "Use the course default" keeps the typed number, and unticking brings it back', async t => {
+  const h = await classic(t);
+  await pick(h, 10);
+  button(h).click();
+  const tick = h.d.getElementById('twCapacityDefault');
+  tick.click();
+  input(h).value = '25';
+  assert.equal(input(h).value, '25');
+  tick.click();
+  assert.equal(tick.checked, true);
+  assert.equal(input(h).value, '40', 'the default shows while ticked');
+  tick.click();
+  assert.equal(tick.checked, false);
+  assert.equal(input(h).value, '25', 'the typed number is back');
+  assert.equal(input(h).disabled, false);
+});

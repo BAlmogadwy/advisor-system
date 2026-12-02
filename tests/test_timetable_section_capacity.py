@@ -219,6 +219,30 @@ def test_the_placement_payload_says_which_number_it_shows(world) -> None:
     assert _payload(s2)["max_students_source"] == "course"
 
 
+def test_the_payload_says_whether_the_section_can_be_capped_here(world) -> None:
+    from core.models import TermSection
+
+    _sc, board, key, s1, s2 = world
+    assert _payload(s1)["max_students_editable"] is True
+    other, other_board = fx.scenario("Other", programs=("AI",))
+    fx.place(other_board, s1, S1)  # another scenario also places it
+    assert _payload(s1)["max_students_editable"] is False
+    assert _payload(s2)["max_students_editable"] is True
+    registrar = TermSection.objects.create(
+        scenario=None,
+        course_key=key,
+        course_code=key.split("::", 1)[0],
+        course_number="CS289",
+        course_name=key,
+        section="S9",
+    )
+    fx.place(board, registrar, S1)
+    assert _payload(registrar)["max_students_editable"] is False
+    foreign = fx.section(other, key, "S7")  # owned by another scenario
+    fx.place(board, foreign, S2)
+    assert _payload(foreign)["max_students_editable"] is False
+
+
 # -- endpoint ----------------------------------------------------------------
 
 
