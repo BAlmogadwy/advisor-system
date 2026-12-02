@@ -3237,7 +3237,8 @@ function renderPane(idx) {
 
   // Groups inside a lane (display only): the lane's packing, over every section
   // of the lane on the board (a search or lens does not change the groups).
-  if (p.laneGroupOf !== p.groupKey) { p.laneGroup = null; p.laneGroupOf = p.groupKey; }
+  const groupOwner = `${p.boardId}|${p.groupKey}`;
+  if (p.laneGroupOf !== groupOwner) { p.laneGroup = null; p.laneGroupOf = groupOwner; }
   let lanePack = null;
   if (laneMode) {
     const whole = groupPlacements(allPlacements, p.boardId).find(g => g.id === activeGroup.id);

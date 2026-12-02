@@ -940,7 +940,7 @@ test('With Shared: an overlay card refuses G, a time move and a room change in w
   assert.deepEqual(overlayCards(h), [], 'no longer an overlay');
 });
 
-test('With Shared: overlay cards are not counted in the lane heading’s tones or the filter’s matches, but dim like any card', async t => {
+test('With Shared: overlay cards are not counted in the lane heading’s tones (but are in its matches), and dim like any card', async t => {
   const h = await classic(t, { withShared: '1' });
   await focusLane(h, 'AI');
   h.w.applyGridView(new Map([['13', { tone: 'critical' }], ['10', { tone: 'warning' }]]));
@@ -952,12 +952,50 @@ test('With Shared: overlay cards are not counted in the lane heading’s tones o
   await settle();
   assert.equal(card(h, 13).hasAttribute('data-dim') && card(h, 13).dataset.dim !== '', false, 'the match is not dimmed');
   assert.notEqual(card(h, 10).dataset.dim, '', 'the lane’s own card dims');
-  assert.match(h.d.querySelector('#twGrid .tw-lane-head[data-lane="AI"] .tw-group-meta').textContent, /^1 section · with 1 Shared section · 0 /, 'the match is an overlay card: the lane has none of its own');
+  assert.match(h.d.querySelector('#twGrid .tw-lane-head[data-lane="AI"] .tw-group-meta').textContent, /^1 section · with 1 Shared section · 1 /, 'the match is an overlay card: a visible match, counted');
   search.value = 'CS289';
   search.dispatchEvent(new h.w.Event('input', { bubbles: true }));
   await settle();
   assert.equal(card(h, 13).dataset.dim, 'filter', 'an overlay card dims like any card');
   assert.match(h.d.querySelector('#twGrid .tw-lane-head[data-lane="AI"] .tw-group-meta').textContent, /^1 section · with 1 Shared section · 1 /);
+});
+
+test('With Shared: Selection holds Lock, Remove and the pattern button for an overlay card; a normal card is unchanged; direct calls refuse', async t => {
+  const h = await classic(t, { withShared: '1' });
+  await focusLane(h, 'AI');
+  const held = () => ['lock', 'remove'].map(k => h.d.querySelector(`#twRightBody [data-focus-key="${k}"]`));
+  card(h, 10).click();
+  await settle();
+  held().forEach(b => { assert.equal(b.disabled, false); assert.equal(b.hasAttribute('data-tw-hold'), false); });
+  card(h, 13).click();
+  await settle();
+  held().forEach(b => { assert.equal(b.disabled, true); assert.equal(b.hasAttribute('data-tw-hold'), true); });
+  assert.match(h.d.getElementById('twSelActionNote').textContent, /shown for reference/);
+  const before = h.notes.length, requests = h.requests.length;
+  await h.w.toggleLock(13);
+  await h.w.removePlacement(13);
+  await h.w.chooseEnglishWorkspacePattern({ type: 'move', placement_id: 13 });
+  assert.equal(h.requests.length, requests, 'no request');
+  assert.deepEqual(h.notes.slice(before).map(n => n[1]), [OVERLAY_TEXT, OVERLAY_TEXT, OVERLAY_TEXT]);
+  // A normal card still locks.
+  await h.w.toggleLock(10);
+  assert.ok(h.requests.slice(requests).some(url => url.includes('/placements/10/lock/')));
+});
+
+test('With Shared off: the section’s Selection buttons are live again and the note is gone', async t => {
+  const h = await classic(t, { withShared: '1' });
+  await focusLane(h, 'AI');
+  card(h, 13).click();
+  await settle();
+  const buttons = () => [...h.d.querySelectorAll('#twRightBody [data-tw-action], #twRightBody [data-focus-key="lock"], #twRightBody [data-focus-key="remove"]')];
+  assert.ok(buttons().some(b => b.disabled));
+  toggle(h).click();
+  await settle();
+  assert.equal(overlayCards(h).length, 0);
+  assert.ok(h.d.getElementById('twRightBody').querySelector('[data-tw-action]'), 'Selection still shows the section');
+  buttons().forEach(b => assert.equal(b.disabled, false, b.dataset.focusKey || b.dataset.twAction));
+  const note = h.d.getElementById('twSelActionNote');
+  assert.ok(!note || note.hidden || note.textContent === '', 'the note is gone');
 });
 
 test('With Shared: the toggle is a stop of the lanes toolbar; the keyboard stays on it after a click', async t => {

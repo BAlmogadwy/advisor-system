@@ -237,6 +237,10 @@ function serverRefusalWords(error) {
    a board refresh never refuses: opening a dialog only reads, and its commit
    waits for them on its own (busy, through data-tw-mutation). A time lock
    holds Move only: a lock freezes days and times, never the room. */
+/* A Shared section drawn in a programme lane for reference (With Shared). */
+function isOverlayPlacement(p) {
+  return Boolean(p && TW.overlayIds?.has(p.term_section_id));
+}
 function cardActionRefusal(kind, p) {
   let code = '';
   if (TW.scenario?.status === 'published') code = 'published';
@@ -3938,7 +3942,9 @@ function applyGridView(byPlacement = buildBoardIssues().byPlacement) {
       // A Shared section drawn for reference is not the lane's own: it dims and
       // folds like any card but is never counted in the lane's heading.
       const own = card.dataset.overlay !== 'shared';
-      if (own && !dims.length) shownInGroup.set(group, (shownInGroup.get(group) || 0) + 1);
+      // A matching overlay card is a visible match: it counts here (the heading
+      // and the fold agree), never in the tone counts.
+      if (!dims.length) shownInGroup.set(group, (shownInGroup.get(group) || 0) + 1);
       dims.forEach(dim => { dimmed[dim] = true; });
       setAttr(card, 'data-dim', dims.join(' '));
       setAttr(card, 'aria-describedby', dims.map(dim => DIM_NOTE_IDS[dim]).join(' '));
@@ -4141,6 +4147,9 @@ function renderGridWithSlots(slots, labSlots) {
   applyCardTones();
   boardNav?.refresh();
   renderLaneBar();
+  // The Shared sections drawn for reference may have changed: Selection's
+  // buttons follow them.
+  syncSelectionActions();
 }
 
 /* A table's name for assistive technology: what it holds, and its lane, or
@@ -4684,6 +4693,7 @@ async function chooseEnglishWorkspacePattern(payload) {
   const policy = globalThis.TimetableMeetingPolicy;
   const placement = payload.type === 'move' ? TW.placements.find(row => row.id === payload.placement_id) : null;
   const source = placement || payload;
+  if (isOverlayPlacement(placement)) { notify.warning(REFUSAL.overlay); return null; }
   if (!policy?.isEnglish(source)) return null;
   const scenarioId = TW.scenarioId, boardId = TW.boardId;
   // M on a card (5e): the keyboard comes back to the board after the chooser.
@@ -5390,6 +5400,19 @@ function syncSelectionActions() {
   const body = $('twRightBody');
   if (!body) return;
   const reasons = [];
+  // Lock, Remove and the English pattern have no gate of their own: an overlay
+  // card (only) holds them, in the overlay's words.
+  body.querySelectorAll('[data-focus-key="lock"], [data-focus-key="remove"], [data-focus-key="pattern"]').forEach(button => {
+    const id = /(\d+)\D*$/.exec(button.getAttribute('onclick') || '');
+    const p = id ? TW.placements.find(row => String(row.id) === id[1]) : null;
+    const held = isOverlayPlacement(p);
+    button.toggleAttribute('data-tw-hold', held);
+    button.disabled = held || !workspaceCanEdit();
+    if (held) {
+      button.setAttribute('aria-describedby', 'twSelActionNote');
+      if (!reasons.includes(REFUSAL.overlay)) reasons.push(REFUSAL.overlay);
+    } else if (button.getAttribute('aria-describedby') === 'twSelActionNote') button.removeAttribute('aria-describedby');
+  });
   body.querySelectorAll('[data-tw-action]').forEach(button => {
     const p = TW.placements.find(row => String(row.id) === button.dataset.placementId);
     const refusal = p ? cardActionRefusal(button.dataset.twAction, p) : { code: 'loading', text: REFUSAL.loading };
@@ -7322,7 +7345,7 @@ function renderRightPanel(tab) {
         ${field(IS_AR ? 'السعة' : 'Capacity', count(p.available_capacity))}
         ${field(IS_AR ? 'المسجلون' : 'Registered', count(p.registered_count))}
       </dl>
-      ${roomAction || moveAction ? '<p class="tw-sel-help" id="twSelActionNote" hidden></p>' : ''}
+      ${roomAction || moveAction || isOverlayPlacement(p) ? '<p class="tw-sel-help" id="twSelActionNote" hidden></p>' : ''}
       ${programmeMarkHtml(p)}
       ${meetings ? `<h3 class="tw-sel-subhead">${IS_AR ? 'جميع لقاءات الشعبة' : 'All meetings of this section'}</h3><ul class="tw-sel-meetings">${meetings}</ul>` : ''}
       <div class="tw-sel-actions">
@@ -7625,6 +7648,7 @@ function wireMriInteractions(body) {
 
 async function toggleLock(pid) {
   if (!workspaceCanEdit()) return;
+  if (isOverlayPlacement(TW.placements.find(x => x.id === pid))) { notify.warning(REFUSAL.overlay); return; }
   await twFetch(`/ops/tw/placements/${pid}/lock/`, {
     method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}',
   });
@@ -7633,6 +7657,7 @@ async function toggleLock(pid) {
 
 async function removePlacement(pid) {
   if (!workspaceCanEdit()) return;
+  if (isOverlayPlacement(TW.placements.find(x => x.id === pid))) { notify.warning(REFUSAL.overlay); return; }
   const scenarioAtStart = TW.scenarioId;
   const boardAtStart = TW.boardId;
   const ok = await dlg.confirm({ title: IS_AR ? 'إزالة الشعبة؟' : 'Remove placement?', kind: 'danger' });

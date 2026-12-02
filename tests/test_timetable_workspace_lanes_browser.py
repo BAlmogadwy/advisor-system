@@ -333,8 +333,8 @@ class WorkspaceLanesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase
             shown = drag(page, page.locator("#twGrid .tw-card", has_text="CS289").first, chip)
             self.assertEqual(shown, {"hint": "", "marked": True}, language)
             page.wait_for_function(
-                "[...document.querySelectorAll('#twGrid .tw-card')].filter(c => c.textContent.includes('CS289'))"
-                ".every(c => c.querySelector('[data-pinned=\"true\"]'))"
+                "(() => { const cs = [...document.querySelectorAll('#twGrid .tw-card')].filter(c => c.textContent.includes('CS289'));"
+                " return cs.length > 0 && cs.every(c => c.querySelector('[data-pinned=\"true\"]')); })()"
             )
             chip.click()
             page.wait_for_function(
