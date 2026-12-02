@@ -3,7 +3,8 @@
 ``GET …/quality/?lens=1`` answers quality plus the plan lens built from the
 quality read's own seating. Without ``lens`` both reads are exactly what they
 were before (an oracle recorded at the base commit, key order and query count
-included), except that the lens payload ends with ``seating``. The lens reads
+included, plus the seat caps' one read: ``SECTION_CAPS_READ``), except that the
+lens payload ends with ``seating``. The lens reads
 its evidence from a seating's states through one derivation
 (``seating_evidence``) and says whether the seating was assessed: a failure is
 logged and never reads as "nobody sits here". A lens that cannot be built never
@@ -51,6 +52,10 @@ ORACLE = Path(__file__).resolve().parent / "fixtures" / "tw_quality_legacy.json"
 SEATED = {"assessed": True, "students": STUDENTS}
 NOBODY = {"assessed": True, "students": 0}
 FAILED = {"assessed": False, "students": 0, "reason": "assessment_failed"}
+#: The sections' own seat caps (``timetable_section_capacity``, the workspace's
+#: "Max students"): building the sections reads them in one query, so each read
+#: runs exactly one query more than the oracle recorded at the base commit.
+SECTION_CAPS_READ = 1
 LENS_LOGGER = "core.services.timetable_plan_lens"
 QUALITY_LOGGER = "core.services.timetable_scenario_quality"
 
@@ -93,6 +98,21 @@ def _text(value) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
+def _oracle_queries(expected: dict) -> dict[str, int]:
+    """The oracle's query count of each read, plus the seat caps' one read."""
+    return {name: count + SECTION_CAPS_READ for name, count in expected["queries"].items()}
+
+
+def _caps_reads(http, fx) -> dict[str, int]:
+    """How many queries each read runs on the seat caps' table: the
+    ``SECTION_CAPS_READ`` an oracle count allows is that read, no other."""
+    out = {}
+    for name, url in (("quality", quality_url(fx)), ("plan_lens", lens_url(fx))):
+        _, queries = read(http, url)
+        out[name] = sum('"scenario_section_capacities"' in q["sql"] for q in queries)
+    return out
+
+
 def _reads(queries) -> list[str]:
     """Each query's SQL up to its first table (``… FROM "table"``), so the same
     read compares equal whatever its parameters (ids, the session's clock)."""
@@ -128,7 +148,8 @@ def _lens_and_view(lens: dict) -> tuple[dict, dict]:
 def test_sq1_without_lens_both_reads_equal_the_oracle_in_every_flag_mode(settings, http):
     """The JSON of ``/quality/`` and ``/plan-lens/`` equals the oracle recorded
     at the base commit, key order included, and each request runs as many
-    queries; the lens only gains ``seating``, as its last key."""
+    queries plus the seat caps' one read; the lens only gains ``seating``, as
+    its last key."""
     oracle = json.loads(ORACLE.read_text(encoding="utf-8"))
     fx = build_seating_fixture()
     for mode in FLAG_MODES:
@@ -141,7 +162,11 @@ def test_sq1_without_lens_both_reads_equal_the_oracle_in_every_flag_mode(setting
         assert list(lens)[-1] == "seating", mode
         assert lens.pop("seating") == SEATED, mode
         assert _text(now["plan_lens"]) == _text(expected["plan_lens"]), mode
-        assert now["queries"] == expected["queries"], mode
+        assert now["queries"] == _oracle_queries(expected), mode
+        assert _caps_reads(http, fx) == {
+            "quality": SECTION_CAPS_READ,
+            "plan_lens": SECTION_CAPS_READ,
+        }, mode
 
 
 # ── SQ2: one seating, the same lens ──────────────────────────────────────────
@@ -307,8 +332,9 @@ def test_sq5_no_demand_is_assessed_with_nobody_seated(settings, http):
 
 def test_sq5b_without_lens_a_read_with_no_demand_equals_the_oracle(settings, http):
     """Nobody to seat, no ``lens``: both reads equal the base commit's, query
-    counts included. Quality reads the (empty) demand once and hands it to the
-    profile builder, which never reads it again."""
+    counts included (plus the seat caps' one read). Quality reads the (empty)
+    demand once and hands it to the profile builder, which never reads it
+    again."""
     expected = json.loads(ORACLE.read_text(encoding="utf-8"))[NO_DEMAND]
     apply_flags(settings, "production")
     fx = build_seating_fixture()
@@ -319,7 +345,8 @@ def test_sq5b_without_lens_a_read_with_no_demand_equals_the_oracle(settings, htt
     assert list(lens)[-1] == "seating"
     assert lens.pop("seating") == NOBODY
     assert _text(now["plan_lens"]) == _text(expected["plan_lens"])
-    assert now["queries"] == expected["queries"]
+    assert now["queries"] == _oracle_queries(expected)
+    assert _caps_reads(http, fx) == {"quality": SECTION_CAPS_READ, "plan_lens": SECTION_CAPS_READ}
 
 
 # ── SQ6: the parameter counts only when it is exactly "1" ────────────────────

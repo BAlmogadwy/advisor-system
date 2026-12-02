@@ -12,7 +12,7 @@
 {% block extra_css %}
   {# Timetable MRI is loaded as a versioned additive extension stylesheet. #}
   <link href="{% static 'css/timetable-mri.css' %}?v=1" rel="stylesheet">
-  <link href="{% static 'css/timetable-workspace.css' %}?v=30" rel="stylesheet">
+  <link href="{% static 'css/timetable-workspace.css' %}?v=31" rel="stylesheet">
   <link href="{% static 'css/timetable-meeting-policy.css' %}?v=4" rel="stylesheet">
 {% endblock %}
 
@@ -460,6 +460,33 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
   </form>
 </dialog>
 
+{# ── Max students: the most students seating puts in ONE section (a real engine input). The page draws its title and its numbers. ── #}
+<dialog id="twCapacityDialog" class="ux-dialog" aria-labelledby="twCapacityTitle" aria-describedby="twCapacitySub">
+  <form method="dialog" id="twCapacityForm" novalidate>
+    <div class="ux-dialog-head">
+      <div>
+        <h2 class="ux-dialog-title" id="twCapacityTitle"></h2>
+        <p class="ux-dialog-sub" id="twCapacitySub">{% if LANGUAGE_CODE == 'ar' %}يضع التوزيع في هذه الشعبة هذا العدد من الطلاب كحد أقصى؛ ولا يتغير عدد الشعب.{% else %}Seating puts at most this many students in this one section; how many sections the course has does not change.{% endif %}</p>
+      </div>
+      <button type="button" class="btn btn-sm btn-neutral btn-icon" data-dialog-close aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="ux-dialog-body" id="twCapacityBody">
+      <div class="ux-field">
+        <label class="ux-field-label" for="twCapacityInput">{% if LANGUAGE_CODE == 'ar' %}الحد الأقصى للطلاب (1 إلى 500){% else %}Max students (1 to 500){% endif %}</label>
+        <input id="twCapacityInput" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" class="tw-cap-input" aria-describedby="twCapacityAlert">
+      </div>
+      <label class="ux-choice tw-cap-default"><input type="checkbox" id="twCapacityDefault"><span class="ux-choice-title" id="twCapacityDefaultText"></span></label>
+    </div>
+    <p class="tw-dialog-alert" id="twCapacityAlert" role="alert" hidden></p>
+    <div class="ux-dialog-foot">
+      <button type="button" class="btn btn-sm btn-neutral" data-dialog-close>{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button>
+      <button type="submit" class="btn btn-sm btn-primary" id="twCapacityCommit" data-tw-mutation>{% if LANGUAGE_CODE == 'ar' %}حفظ{% else %}Save{% endif %}</button>
+    </div>
+  </form>
+</dialog>
+
 {# ── Group: pin a section to a group of its programme lane by hand (programme lanes, PR 3; display only). The page draws its title and its choices. ── #}
 <dialog id="twGroupDialog" class="ux-dialog" aria-labelledby="twGroupTitle" aria-describedby="twGroupSub">
   <form method="dialog" id="twGroupForm" novalidate>
@@ -575,6 +602,6 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
 <script src="{% static 'js/timetable-hotspots.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-course-editor.js' %}?v=3"></script>
 <script src="{% static 'js/timetable-lane-groups.js' %}?v=1"></script>
-<script src="{% static 'js/page-timetable-workspace.js' %}?v=79"></script>
+<script src="{% static 'js/page-timetable-workspace.js' %}?v=80"></script>
 <script src="{% static 'js/timetable-workspace-panes.js' %}?v=2"></script>
 {% endblock %}

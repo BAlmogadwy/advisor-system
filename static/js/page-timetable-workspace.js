@@ -285,6 +285,7 @@ TW.keyActions = {
   room: (p, options) => openRoomDialog(p, options),
   lane: (p, options) => openLaneDialog(p, options),
   group: (p, options) => openGroupDialog(p, options),
+  capacity: (p, options) => openCapacityDialog(p, options),
   place: (request, options) => openPlaceDialog(request, options),
 };
 
@@ -5043,6 +5044,12 @@ async function applyHistoryAction(action, undo, token, refused = () => {}) {
       assignments: targets.map(([term_section_id, group]) => ({ term_section_id, group })) }), _changed: () => false });
     return answer && answer.ok !== false ? { ...answer, targets } : answer;
   }
+  // Max students for one section: back and forth by its number alone (null =
+  // the course's own); a real edit, so the board and its quality are read again.
+  if (action.type === 'capacity') {
+    return twFetch('/ops/tw/section-capacity/', post({ term_section_id: action.term_section_id,
+      max_students: undo ? action.old_value : action.new_value }));
+  }
   if (action.type === 'lane') {
     const answer = await twFetch('/ops/tw/section-lane/', { ...post({ board_id: action.board_id,
       term_section_id: action.term_section_id, lane: undo ? action.old_lane : action.new_lane }), _changed: () => false });
@@ -5106,6 +5113,7 @@ async function runHistoryAction(undo) {
     to.push(action.type === 'section_create' ? action : { ...action, placement_id: data.placement?.id || action.placement_id });
     if (action.type === 'lane') afterLaneSaved(action.board_id, action.term_section_id, data.lane, action.what, { group: data.group || null });
     else if (action.type === 'group') afterGroupSaved(action.board_id, data.targets, action.what, { reset: action.reset });
+    else if (action.type === 'capacity') await readBoardAfterCapacity();
     else await selectBoard(TW.boardId);
   } finally {
     finishWorkspaceOperation(token);
@@ -5192,6 +5200,180 @@ $('twLaneBar')?.addEventListener('drop', event => {
   const refusal = cardActionRefusal('group', p);
   if (refusal) notify.warning(refusal.text);
   else setSectionGroups([[p.term_section_id, number]], `\u2066${p.course_code} ${p.section}\u2069`);
+});
+/* ── Max students for ONE section (a real engine input: seating puts at most
+   this many students in it). Selection's row and #twCapacityDialog. ── */
+const CAP_WORDS = IS_AR ? {
+  label: 'الحد الأقصى للطلاب',
+  course: 'افتراضي المقرر',
+  section: 'محدد لهذه الشعبة',
+  change: 'تغيير…',
+  registrarCapacity: 'سعة التسجيل',
+  notOwned: 'شعبة من جدول المسجّل: لا يُضبط حدها هنا',
+  title: what => `الحد الأقصى للطلاب · ${what}`,
+  useDefault: number => `استخدم افتراضي المقرر (${number})`,
+  invalid: 'أدخل عدداً صحيحاً من 1 إلى 500.',
+  saveFailed: 'تعذّر حفظ العدد؛ بقي كما كان.',
+  saved: (what, number) => `${what}: الحد الأقصى ${number} طالباً`,
+  backToCourse: (what, number) => `${what}: عاد إلى افتراضي المقرر (${number})`,
+} : {
+  label: 'Max students',
+  course: 'course default',
+  section: 'set for this section',
+  change: 'Change…',
+  registrarCapacity: 'Registrar capacity',
+  notOwned: "Registrar's section: its limit is not set here",
+  title: what => `Max students · ${what}`,
+  useDefault: number => `Use the course default (${number})`,
+  invalid: 'Enter a whole number from 1 to 500.',
+  saveFailed: 'The number could not be saved; it stays as it was.',
+  saved: (what, number) => `${what}: max ${number} students`,
+  backToCourse: (what, number) => `${what}: back to the course default (${number})`,
+};
+// The server's refusals, said inside the dialog (a toast sits behind a modal).
+const CAP_REFUSALS = {
+  INVALID_MAX_STUDENTS: CAP_WORDS.invalid,
+  SECTION_NOT_SCENARIO_OWNED: CAP_WORDS.notOwned,
+  SCENARIO_PUBLISHED: REFUSAL.published,
+  PLACEMENT_EXTERNALLY_OWNED: REFUSAL.external,
+  SCENARIO_BUSY: REFUSAL.busy,
+};
+const CAP = { placementId: null };
+const hasCapacity = p => Number.isInteger(p?.max_students) && Number.isInteger(p?.course_max_students);
+/* Selection's row: the number seating uses, where it comes from, Change…. */
+// One seat limit: where the board's scenario owns the section it is "Max
+// students" (and the old budget "Capacity" row is not drawn); a registrar-owned
+// or shared section keeps the old row, relabelled, and cannot be changed here.
+const capacityEditable = p => hasCapacity(p) && p.max_students_editable !== false;
+function capacityFieldHtml(p) {
+  if (!hasCapacity(p)) return '';
+  const source = p.max_students_source === 'section' ? CAP_WORDS.section : CAP_WORDS.course;
+  if (!capacityEditable(p)) {
+    return safeHtml`<dl class="tw-sel-fields tw-sel-cap"><div class="tw-sel-field tw-sel-field-stack" data-tw-capacity><dt>${CAP_WORDS.label}</dt><dd><span class="tw-sel-cap-n tnum">${p.max_students}</span> <span class="tw-sel-hint">${source}</span><span class="tw-sel-hint tw-sel-cap-note" data-tw-capacity-note>${CAP_WORDS.notOwned}</span></dd></div></dl>`;
+  }
+  return safeHtml`<dl class="tw-sel-fields tw-sel-cap"><div class="tw-sel-field tw-sel-field-stack" data-tw-capacity><dt>${CAP_WORDS.label}</dt><dd><span class="tw-sel-cap-n tnum">${p.max_students}</span> <span class="tw-sel-hint">${source}</span><span class="tw-sel-lane-act"><button type="button" class="btn btn-sm btn-neutral" data-tw-action="capacity" data-tw-mutation data-placement-id="${p.id}" data-focus-key="capacity">${CAP_WORDS.change}</button></span></dd></div></dl>`;
+}
+// Arabic-Indic digits are digits too; anything but 1..500 is not a number here.
+function parseCapacity(text) {
+  const plain = String(text || '').trim().replace(/[\u0660-\u0669]/g, ch => String(ch.charCodeAt(0) - 0x660));
+  if (!/^\d{1,3}$/.test(plain)) return null;
+  const number = Number(plain);
+  return number >= 1 && number <= 500 ? number : null;
+}
+const capacityOwn = p => (p.max_students_source === 'section' ? p.max_students : null);
+function syncCapacityDialog() {
+  const input = $('twCapacityInput');
+  const useCourse = $('twCapacityDefault').checked;
+  input.disabled = useCourse;
+  // The typed number is kept while the course default shows, and comes back.
+  if (useCourse) {
+    const p = TW.placements.find(row => row.id === CAP.placementId);
+    if (p) {
+      if (CAP.typed == null) CAP.typed = input.value;
+      input.value = String(p.course_max_students);
+    }
+  } else if (CAP.typed != null) {
+    input.value = CAP.typed;
+    CAP.typed = null;
+  }
+}
+function capacitySay(text) {
+  const alert = $('twCapacityAlert');
+  alert.textContent = text;
+  alert.hidden = !text;
+  if (text) $('twCapacityInput').setAttribute('aria-invalid', 'true'); else $('twCapacityInput').removeAttribute('aria-invalid');
+}
+function openCapacityDialog(p, { origin = '' } = {}) {
+  const refusal = cardActionRefusal('capacity', p);
+  if (refusal) {
+    notify.warning(refusal.text);
+    return false;
+  }
+  const dialog = $('twCapacityDialog');
+  if (!dialog || !window.UXControls?.dialog || anyDialogOpen() || !hasCapacity(p)) return false;
+  CAP.placementId = p.id;
+  setText($('twCapacityTitle'), CAP_WORDS.title(`\u2066${p.course_code} ${p.section}\u2069`));
+  setText($('twCapacityDefaultText'), CAP_WORDS.useDefault(p.course_max_students));
+  CAP.typed = null;
+  $('twCapacityInput').value = String(p.max_students);
+  $('twCapacityDefault').checked = p.max_students_source !== 'section';
+  syncCapacityDialog();
+  capacitySay('');
+  return window.UXControls.dialog.open(dialog, {
+    initialFocus: () => ($('twCapacityDefault').checked ? $('twCapacityDefault') : $('twCapacityInput')),
+    returnFocus: () => resolveOrigin(origin),
+  });
+}
+/* Save a section's number (null = the course's own). {} when saved, else
+   {code}: the server's refusal, or 'failed'. The board and its quality are
+   read again after a change, like any real edit. */
+async function setSectionCapacity(p, value) {
+  const token = beginWorkspaceOperation('capacity');
+  if (!token) return { code: 'busy' };
+  let failure = '';
+  let data = null;
+  try {
+    data = await twFetch('/ops/tw/section-capacity/', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ term_section_id: p.term_section_id, max_students: value }),
+      _workspaceToken: token, _changed: body => Boolean(body?.changed),
+      _onError: body => { failure = body?.error?.code || 'failed'; return true; },
+    });
+    if (!data || data.ok === false) return { code: failure || 'failed' };
+    if (TW.scenarioId !== token.scenarioId) return {};
+    if (data.changed) {
+      TW.undoStack.push({ type: 'capacity', term_section_id: p.term_section_id, old_value: capacityOwn(p), new_value: data.max_students_source === 'section' ? data.max_students : null });
+      TW.redoStack = [];
+    }
+  } finally {
+    finishWorkspaceOperation(token);
+  }
+  const what = `\u2066${p.course_code} ${p.section}\u2069`;
+  if (data.changed) {
+    TW.placements.forEach(row => {
+      if (row.term_section_id === p.term_section_id) Object.assign(row, { max_students: data.max_students, max_students_source: data.max_students_source, course_max_students: data.course_max_students });
+    });
+    const text = data.max_students_source === 'section' ? CAP_WORDS.saved(what, data.max_students) : CAP_WORDS.backToCourse(what, data.course_max_students);
+    notify.success(text);
+    announceBoard(text);
+    await readBoardAfterCapacity();
+  }
+  return {};
+}
+/* The seating changed: the board, the quality and the programme mix (with the
+   lanes' health) are read again, the quality read first so the board's own
+   read joins it instead of asking twice. */
+async function readBoardAfterCapacity() {
+  const seating = refreshPlanLens();
+  await selectBoard(TW.boardId);
+  await seating;
+  updateUndoRedoButtons();
+}
+$('twCapacityDefault')?.addEventListener('change', () => {
+  syncCapacityDialog();
+  if (!$('twCapacityDefault').checked) $('twCapacityInput').focus();
+  capacitySay('');
+});
+$('twCapacityInput')?.addEventListener('input', () => capacitySay(''));
+$('twCapacityForm')?.addEventListener('submit', async event => {
+  event.preventDefault();
+  const p = TW.placements.find(row => row.id === CAP.placementId);
+  if (!p || $('twCapacityCommit').disabled) return;
+  const useCourse = $('twCapacityDefault').checked;
+  const value = useCourse ? null : parseCapacity($('twCapacityInput').value);
+  if (!useCourse && value === null) {
+    capacitySay(CAP_WORDS.invalid);
+    $('twCapacityInput').focus();
+    return;
+  }
+  // The number it already has: nothing to write.
+  if (value === capacityOwn(p)) {
+    window.UXControls.dialog.close($('twCapacityDialog'), 'done');
+    return;
+  }
+  const result = await setSectionCapacity(p, value);
+  if (!result.code) window.UXControls.dialog.close($('twCapacityDialog'), 'done');
+  else capacitySay(CAP_REFUSALS[result.code] || CAP_WORDS.saveFailed);
 });
 $('twLaneForm')?.addEventListener('submit', async event => {
   event.preventDefault();
@@ -7100,8 +7282,9 @@ async function placeRefused(result, { dialog, here, session, about, request, lab
 // Section → the mark being saved (the select shows it while it saves).
 const PROGRAMME_MARK_PENDING = new Map();
 function programmeMarkHtml(p) {
-  // The section's lane leads the programme block (programme mode, sorted).
-  const lane = TW.groupBy === 'programme' ? String(laneFieldHtml(p)) : '';
+  // Max students, then the section's lane, lead the programme block (the lane
+  // in programme mode, sorted).
+  const lane = String(capacityFieldHtml(p)) + (TW.groupBy === 'programme' ? String(laneFieldHtml(p)) : '');
   const PM = window.TimetableProgrammeMark;
   if (!PM || !PM.hasMark(p)) return lane;
   // `loading`: a quality read with the lens is out.
@@ -7329,6 +7512,8 @@ function renderRightPanel(tab) {
     // #twSelActionNote by syncSelectionActions, right after this draw.
     const roomAction = roomActionHtml(p);
     const moveAction = moveActionHtml(p);
+    const registrarLabel = hasCapacity(p) ? CAP_WORDS.registrarCapacity : (IS_AR ? 'السعة' : 'Capacity');
+    const registrarValue = Number.isFinite(Number(p.available_capacity)) && p.available_capacity !== null && p.available_capacity !== '' ? Number(p.available_capacity).toLocaleString() : '—';
     draw(`
       <div class="tw-sel-head">
         <div class="tw-sel-title"><bdi>${esc(p.course_code)}</bdi> <bdi>${esc(p.section)}</bdi></div>
@@ -7342,7 +7527,7 @@ function renderRightPanel(tab) {
         ${field(IS_AR ? 'الوقت' : 'Time', `<bdi>${esc(p.start_time)}–${esc(p.end_time)}</bdi>`)}
         ${field(IS_AR ? 'القاعة' : 'Room', `<bdi>${esc(placementRoomText(p) || (IS_AR ? 'لم تُحدَّد' : 'Not set'))}</bdi>${roomAction}`)}
         ${field(IS_AR ? 'المدرس' : 'Teacher', teacherHtml)}
-        ${field(IS_AR ? 'السعة' : 'Capacity', count(p.available_capacity))}
+        ${capacityEditable(p) ? '' : `<div class="tw-sel-field"><dt>${esc(registrarLabel)}</dt><dd>${esc(registrarValue)}</dd></div>`}
         ${field(IS_AR ? 'المسجلون' : 'Registered', count(p.registered_count))}
       </dl>
       ${roomAction || moveAction || isOverlayPlacement(p) ? '<p class="tw-sel-help" id="twSelActionNote" hidden></p>' : ''}

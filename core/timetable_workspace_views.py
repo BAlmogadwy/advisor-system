@@ -61,7 +61,7 @@ import json
 import logging
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from django.contrib.auth.decorators import login_required
 from django.db import IntegrityError, transaction
@@ -153,6 +153,15 @@ from core.services.timetable_repair_jobs import (
 )
 from core.services.timetable_run_seed import parse_run_seed, resolve_run_seed
 from core.services.timetable_scenario_copy import ScenarioCopyError, copy_timetable_scenario
+from core.services.timetable_section_capacity import (
+    DEFAULT_COURSE_MAX,
+    MAX_STUDENTS,
+    MIN_STUDENTS,
+    capacity_overrides,
+    course_max_students,
+    section_capacity_key,
+    set_section_capacity,
+)
 from core.services.timetable_section_policy import (
     SectionPolicyError,
     create_policy_section_bundle,
@@ -414,6 +423,12 @@ class PlacementPayloadContext:
     shared: set[int]
     online: OnlineCourseLookup
     boards: dict[int, DeliveryBoard]
+    #: Per-section seat caps and the courses' own numbers (see
+    #: ``timetable_section_capacity``), read once for the scenario.
+    capacities: dict[tuple[str, str], int] = field(default_factory=dict)
+    course_max: dict[str, int] = field(default_factory=dict)
+    #: The board's scenario: a section is capped here only if it owns it.
+    scenario_id: int | None = None
 
     @classmethod
     def build(
@@ -436,7 +451,29 @@ class PlacementPayloadContext:
             shared=shared if shared is not None else external_shared_section_ids(scenario_id),
             online=OnlineCourseLookup(),
             boards=boards,
+            capacities=capacity_overrides(scenario_id),
+            course_max=course_max_students(scenario_id),
+            scenario_id=scenario_id,
         )
+
+
+def _capacity_fields(ts: TermSection, ctx: PlacementPayloadContext) -> dict[str, object]:
+    """The section's seat cap as seating reads it: ``max_students`` (effective),
+    ``max_students_source`` (``section`` or ``course``) and the course's own
+    ``course_max_students``, and ``max_students_editable``: the capacity
+    endpoint's own acceptance rule (the board's scenario owns the section and
+    no other scenario also places it)."""
+    course_key, label = section_capacity_key(ts)
+    course = ctx.course_max.get(course_key, DEFAULT_COURSE_MAX)
+    own = ctx.capacities.get((course_key, label))
+    return {
+        "max_students": course if own is None else own,
+        "max_students_source": "course" if own is None else "section",
+        "course_max_students": course,
+        "max_students_editable": ts.scenario_id is not None
+        and ts.scenario_id == ctx.scenario_id
+        and ts.id not in ctx.shared,
+    }
 
 
 def _room_state(room: str | None) -> str:
@@ -521,6 +558,7 @@ def _placement_to_dict(
         "needs_room": not is_online and (policy is None or bool(policy.uses_shared_room)),
         "room_state": _room_state(p.room),
         "shared_with_other_scenario": ts.id in ctx.shared,
+        **_capacity_fields(ts, ctx),
     }
     if teachers is not None:
         out["teacher"] = teachers.get(ts.id)
@@ -3951,6 +3989,86 @@ def _id_field(payload: dict[str, object], name: str) -> int | None:
     if isinstance(value, str) and value.strip().isdigit():
         return int(value.strip()) or None
     return None
+
+
+@login_required(login_url="login")
+@require_POST
+@guard_manual_scenario_write
+def tw_section_capacity_view(request: HttpRequest) -> JsonResponse:
+    """Set the most students seating puts in ONE section, or back to the
+    course's own number.
+
+    POST body ``{"term_section_id": 12, "max_students": 30 | null}`` (1 to
+    500; null = the course default). A real edit: seating reads it, so the
+    page reads its quality again. A published scenario, a section another
+    scenario also places and one this scenario does not own are refused.
+    Saving the number it already has is a no-op with no audit row. Returns
+    ``{term_section_id, max_students, max_students_source, course_max_students,
+    changed}``.
+    """
+    deny = _require_general_advisor(request)
+    if deny:
+        return deny
+    payload, err = _safe_json(request)
+    if err:
+        return err
+    section_id = _id_field(payload, "term_section_id")
+    if section_id is None or "max_students" not in payload:
+        return _err(
+            "term_section_id and max_students are required.", code="INVALID_INPUT", status=400
+        )
+    section = TermSection.objects.select_related("scenario").filter(pk=section_id).first()
+    if section is None:
+        return _err("Section not found", code="NOT_FOUND", status=404)
+    scenario = section.scenario
+    if scenario is None:
+        return _err(
+            "This section belongs to the registrar; cap it in a scenario that owns it.",
+            code="SECTION_NOT_SCENARIO_OWNED",
+            status=409,
+        )
+    if scenario.status == "published":
+        return _err("Cannot modify published scenario", code="SCENARIO_PUBLISHED", status=400)
+    if section.id in external_shared_section_ids(scenario.id):
+        return _err(
+            "This section is also placed by another scenario.",
+            code="PLACEMENT_EXTERNALLY_OWNED",
+            status=409,
+        )
+    course_key, label = section_capacity_key(section)
+    try:
+        before, after = set_section_capacity(scenario, course_key, label, payload["max_students"])
+    except ValueError:
+        return _err(
+            "Max students must be a whole number from 1 to 500, or empty for the course default.",
+            code="INVALID_MAX_STUDENTS",
+            status=400,
+            details={"min": MIN_STUDENTS, "max": MAX_STUDENTS},
+        )
+    if before != after:
+        log_audit_event(
+            request,
+            action="tw.section.capacity",
+            status="success",
+            details={
+                "scenario_id": scenario.id,
+                "term_section_id": section.id,
+                "course_key": course_key,
+                "section": label,
+                "from": before,
+                "to": after,
+            },
+        )
+    course = course_max_students(scenario.id).get(course_key, DEFAULT_COURSE_MAX)
+    return _ok(
+        {
+            "term_section_id": section.id,
+            "max_students": course if after is None else after,
+            "max_students_source": "course" if after is None else "section",
+            "course_max_students": course,
+            "changed": before != after,
+        }
+    )
 
 
 @login_required(login_url="login")

@@ -920,8 +920,9 @@ def _collect(
     if sections is None:
         from core.services.timetable_optimizer_v2 import build_section_states_for_scenario
 
+        # Slots read identity, meetings and delivery only, never a seat cap.
         sections = build_section_states_for_scenario(
-            scenario_id, incomplete=incomplete, collected=info["incomplete"]
+            scenario_id, incomplete=incomplete, collected=info["incomplete"], seat_caps=False
         )
     unknown_ids = {exc.term_section_id for exc in info["incomplete"]}
 
