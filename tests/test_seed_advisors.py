@@ -6,6 +6,9 @@
   their first two names no longer collide.
 - The portal's placeholder ``null`` is not an advisor.
 - New accounts share one first password and must set their own at first sign-in.
+- Advisors that students already reach by id get the same one sign-in: that is
+  production after a student-delta publish, which creates advisor rows but
+  never accounts. ``--ask-password`` takes the first password at a hidden prompt.
 """
 
 from __future__ import annotations
@@ -15,7 +18,9 @@ from io import StringIO
 import pytest
 from django.contrib.auth.models import Group, User
 from django.core.management import call_command
+from django.core.management.base import CommandError
 
+from core.management.commands import seed_advisors as seed_command
 from core.models import AcademicAdvisor, Student, UserScope
 from core.services.rbac import ROLE_ADVISOR, ensure_role_groups, set_user_scope
 
@@ -145,3 +150,188 @@ def test_dry_run_writes_nothing_and_prints_no_password() -> None:
     assert not User.objects.exists()
     assert not AcademicAdvisor.objects.exists()
     assert Student.objects.get(student_id=4100001).advisor_id == HARBI
+
+
+# --- advisors that students already reach by id (production after a delta publish)
+
+
+def _advisor_row(advisor_id: str, full_name: str, department: str = "AI") -> AcademicAdvisor:
+    return AcademicAdvisor.objects.create(
+        advisor_id=advisor_id,
+        full_name=full_name,
+        email=f"advisor{advisor_id}@placeholder.local",
+        department=department,
+    )
+
+
+def _advisor_scopes() -> dict[str, UserScope]:
+    return {
+        scope.user.username: scope
+        for scope in UserScope.objects.select_related("user").filter(
+            user__groups__name=ROLE_ADVISOR
+        )
+    }
+
+
+def test_published_advisors_get_one_flagged_sign_in_each() -> None:
+    _advisor_row("1", HARBI)
+    _advisor_row("2", SAADI, department="DS")
+    _advisor_row("5", "عبدالله محمد الزهراني")  # no student: no sign-in
+    _student(4100001, "1")
+    _student(4100002, "1", program="DS")
+    _student(4100003, "2", program="DS")
+
+    output = _seed(password=FIRST_PASSWORD)
+
+    scopes = _advisor_scopes()
+    assert set(scopes) == {"mhmd_abdallh_alhrby", "mhmd_abdallh_alsaady"}
+    harbi, saadi = scopes["mhmd_abdallh_alhrby"], scopes["mhmd_abdallh_alsaady"]
+    assert (harbi.advisor_id, harbi.departments) == ("1", "AI;DS")
+    assert (saadi.advisor_id, saadi.departments) == ("2", "DS")
+    for scope in scopes.values():
+        assert scope.password_change_required is True
+        assert scope.user.check_password(FIRST_PASSWORD)
+    # The rows and the students stay as the publish wrote them.
+    assert list(
+        AcademicAdvisor.objects.order_by("advisor_id").values_list(
+            "advisor_id", "email", "department"
+        )
+    ) == [
+        ("1", "advisor1@placeholder.local", "AI"),
+        ("2", "advisor2@placeholder.local", "DS"),
+        ("5", "advisor5@placeholder.local", "AI"),
+    ]
+    assert sorted(Student.objects.values_list("advisor_id", flat=True)) == ["1", "1", "2"]
+    assert "Done: 2 advisor account(s) created" in output
+
+    assert "Nothing to do." in _seed(password=FIRST_PASSWORD)
+    assert len(_advisor_scopes()) == 2
+
+
+def test_a_numbered_advisor_with_a_sign_in_keeps_it_even_when_inactive() -> None:
+    _advisor_row("1", HARBI)
+    _student(4100001, "1")
+    ensure_role_groups()
+    account = User.objects.create_user(
+        username="harbi_old", password=FIRST_PASSWORD, is_active=False
+    )
+    account.groups.add(Group.objects.get(name=ROLE_ADVISOR))
+    set_user_scope(account.id, advisor_id="1")
+
+    output = _seed(password=FIRST_PASSWORD)
+
+    assert "Nothing to do." in output
+    assert list(User.objects.filter(groups__name=ROLE_ADVISOR)) == [account]
+
+
+def test_an_advisor_id_without_a_usable_row_is_reported_not_signed_in() -> None:
+    _student(4100001, "7")  # no advisor row carries 7
+    _advisor_row("8", "null")
+    _student(4100002, "8")
+    _advisor_row("9", HARBI)
+    _advisor_row("10", HARBI)
+    _student(4100003, "9")
+    _advisor_row("11", SAADI)
+    _student(4100004, "11")
+
+    output = _seed(password=FIRST_PASSWORD)
+
+    assert "Skipped advisor id 7 on 1 student(s): no advisor row carries it." in output
+    assert "Skipped advisor id 8 on 1 student(s): its advisor row has no usable name." in output
+    assert (
+        "Skipped advisor id 9 on 1 student(s): advisor rows ['10', '9'] share its name; "
+        "merge them first." in output
+    )
+    assert set(_advisor_scopes()) == {"mhmd_abdallh_alsaady"}
+
+
+def test_one_run_never_gives_an_advisor_two_sign_ins() -> None:
+    _advisor_row("3", HARBI)
+    _student(4100001, "3")
+    _student(4100002, HARBI, program="DS")  # a new intake, stored by name
+
+    output = _seed(password=FIRST_PASSWORD)
+
+    scopes = _advisor_scopes()
+    assert set(scopes) == {"mhmd_abdallh_alhrby"}
+    assert (
+        scopes["mhmd_abdallh_alhrby"].advisor_id,
+        scopes["mhmd_abdallh_alhrby"].departments,
+    ) == (
+        "3",
+        "AI;DS",
+    )
+    assert sorted(Student.objects.values_list("advisor_id", flat=True)) == ["3", "3"]
+    assert "Done: 1 advisor account(s) created" in output
+
+
+def test_dry_run_previews_published_advisors_without_writing() -> None:
+    _advisor_row("1", HARBI)
+    _student(4100001, "1")
+    Group.objects.all().delete()
+
+    output = _seed(dry_run=True)
+
+    assert "Advisor ids on students with no sign-in yet (1):" in output
+    assert "mhmd_abdallh_alhrby" in output
+    assert "Dry run -- no changes made." in output
+    assert "password" not in output.lower()
+    assert not Group.objects.exists()
+    assert not User.objects.exists()
+
+
+def _typed(monkeypatch: pytest.MonkeyPatch, *answers: str, terminal: bool = True) -> list[str]:
+    """Answer the hidden prompt with *answers*, one per call; returns the prompts shown."""
+    prompts: list[str] = []
+    replies = iter(answers)
+
+    def fake_getpass(prompt: str = "") -> str:
+        prompts.append(prompt)
+        return next(replies)
+
+    monkeypatch.setattr(seed_command.getpass, "getpass", fake_getpass)
+    monkeypatch.setattr(seed_command, "_stdin_is_terminal", lambda: terminal)
+    return prompts
+
+
+def test_ask_password_takes_the_password_typed_twice(monkeypatch: pytest.MonkeyPatch) -> None:
+    _advisor_row("1", HARBI)
+    _student(4100001, "1")
+    prompts = _typed(monkeypatch, FIRST_PASSWORD, FIRST_PASSWORD)
+
+    output = _seed(ask_password=True)
+
+    assert len(prompts) == 2
+    assert User.objects.get(username="mhmd_abdallh_alhrby").check_password(FIRST_PASSWORD)
+    assert FIRST_PASSWORD not in output
+
+
+@pytest.mark.parametrize(
+    ("options", "answers", "terminal", "message"),
+    [
+        ({"ask_password": True}, (FIRST_PASSWORD, "Different!48213"), True, "two passwords differ"),
+        ({"ask_password": True}, ("",), True, "No password was typed"),
+        ({"ask_password": True}, (), False, "needs an interactive terminal"),
+        ({"ask_password": True}, ("12345678", "12345678"), True, "breaks the password rules"),
+        ({"password": "12345678"}, (), True, "breaks the password rules"),
+        ({"ask_password": True, "password": FIRST_PASSWORD}, (), True, "not both"),
+    ],
+)
+def test_a_refused_first_password_changes_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+    options: dict[str, object],
+    answers: tuple[str, ...],
+    terminal: bool,
+    message: str,
+) -> None:
+    _advisor_row("1", HARBI)
+    _student(4100001, "1")
+    _student(4100002, SAADI)
+    _typed(monkeypatch, *answers, terminal=terminal)
+
+    with pytest.raises(CommandError, match=message):
+        _seed(**options)
+
+    assert not User.objects.exists()
+    assert not AcademicAdvisor.objects.filter(full_name=SAADI).exists()
+    assert Student.objects.get(student_id=4100002).advisor_id == SAADI

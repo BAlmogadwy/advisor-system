@@ -142,7 +142,8 @@
   and existing course or advisor rows are never changed, and no student is
   deleted. One touched student changed in production after the baseline blocks
   the whole import. A new advisor gets no account; the dry-run counts the students
-  whose advisor no active account holds.
+  whose advisor no active account holds, and `seed_advisors`, run in production
+  after the import, gives each of those advisors one sign-in (ADR-009).
 
 ## ADR-009: Every scrape takes the portal's advisor; seeded advisor accounts set their own password
 - **Decision:** `scrape_students` stores the advisor the portal shows on every run.
@@ -172,3 +173,12 @@
   study plan that belongs to another programme is refused without retries, and
   `data/failed_scrapes.csv` uses the `--csv` input format so one command retries
   every unscraped student.
+- **Addendum (2026-12-03, production sign-ins):** a student-delta publish creates
+  advisor rows but no accounts, and `seed_advisors` had nothing to do once every
+  student held an id. It now also gives one sign-in to every advisor id that
+  students hold, that a named advisor row carries and that no ADVISOR account
+  holds (an inactive one counts). An id no row carries, a row without a usable name
+  and a name two rows share are reported and skipped. `--ask-password` takes the
+  shared first password at a prompt that does not echo it, so it lands in no shell
+  history on the server, and a given or typed password must pass the site's
+  password rules (the ones the profile page applies).
