@@ -3,6 +3,7 @@ import re
 
 from bs4 import BeautifulSoup
 
+from core.services.advisor_names import clean_advisor_name
 from core.services.student_helpers import normalize_code
 
 logger = logging.getLogger(__name__)
@@ -257,9 +258,11 @@ def parse_timetable_info(html_content):
         if "المرشد الاكاديمي" in th_text:
             td = th.find_next_sibling("td")
             if td:
-                name = td.get_text(" ", strip=True)
-                if name:
-                    result["advisor_name"] = name
+                # The row is the portal's answer, so it is always reported: a
+                # blank or a placeholder ("null") means the student has NO
+                # advisor, and the scraper clears the stored one. A page
+                # without the row says nothing and leaves the stored one alone.
+                result["advisor_name"] = clean_advisor_name(td.get_text(" ", strip=True))
 
     return result
 

@@ -20,7 +20,7 @@ import re
 import threading
 from argparse import ArgumentParser
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any, NotRequired, TypedDict
 
 from asgiref.sync import sync_to_async
 from django.conf import settings
@@ -49,6 +49,8 @@ except ImportError:
 logger = logging.getLogger(__name__)
 BASE_DIR = Path(settings.BASE_DIR)
 MIN_PROGRAMME_PLAN_OVERLAP = 0.80
+# The end summary names at most this many unscraped students; the rest are in --debug-dir.
+UNSUCCESSFUL_REPORT_LIMIT = 50
 
 
 class StudentScrapeOutcome(TypedDict):
@@ -59,10 +61,21 @@ class StudentScrapeOutcome(TypedDict):
     academic_year: str
     term: str
     error: str
+    refused: NotRequired[bool]
+    advisor_changed: NotRequired[bool]
+    advisor_unseeded: NotRequired[bool]
 
 
 class PortalSessionRecoveryError(RuntimeError):
     """A shared portal session could not be restored for the batch."""
+
+
+class StudentRefusedError(ValueError):
+    """The portal answered, but its answer must not be stored for this request.
+
+    It is deterministic (a study plan that belongs to another programme), so it
+    is never retried; the end summary prints the reason.
+    """
 
 
 # ------------------------------------------------------------------
@@ -218,7 +231,7 @@ def _validate_study_plan_for_program(study_data: list[dict], program: str) -> No
     matching = parsed_codes & expected_codes
     overlap = len(matching) / len(expected_codes)
     if overlap < MIN_PROGRAMME_PLAN_OVERLAP:
-        raise ValueError(
+        raise StudentRefusedError(
             f"Study plan does not match CSV programme {normalized_program}: "
             f"only {len(matching)}/{len(expected_codes)} configured requirements matched"
         )
@@ -307,6 +320,7 @@ def _process_student(
     from django.db import transaction
 
     from core.models import Course, Student, StudentCourse
+    from core.services.advisors import stored_advisor_for_portal_name
     from core.services.course_classifier import parse_course_result
     from core.services.student_helpers import normalize_code
     from core.services.student_sections import clear_student_section_snapshot
@@ -351,13 +365,24 @@ def _process_student(
             "section": section,
         }
 
-        # Only set advisor_id if the student is new or has no advisor yet.
-        # This preserves integer IDs assigned by seed_advisors on re-scrape.
-        existing = (
+        # Always the portal's current advisor (owner 2026-12-03), so a
+        # reassignment at the university arrives without wiping advisors. A
+        # known name is stored as its advisor's id (seed_advisors numbers them);
+        # a page without the advisor row leaves the stored value alone.
+        previous_advisor = (
             Student.objects.filter(student_id=sid).values_list("advisor_id", flat=True).first()
+            or ""
         )
-        if not existing:
-            defaults["advisor_id"] = tt_info.get("advisor_name", "")
+        if "advisor_name" in tt_info:
+            defaults["advisor_id"] = stored_advisor_for_portal_name(
+                tt_info["advisor_name"],
+                previous_advisor,
+            )
+        stored_advisor = str(defaults.get("advisor_id", previous_advisor))
+        advisor_changed = stored_advisor != previous_advisor
+        advisor_unseeded = bool(stored_advisor) and not (
+            stored_advisor.isascii() and stored_advisor.isdigit()
+        )
 
         Student.objects.update_or_create(
             student_id=sid,
@@ -483,7 +508,11 @@ def _process_student(
             stale.status = stale_outcome or "not_taken"
             stale.save(update_fields=["status"])
 
-    return bridge_res
+    return {
+        **bridge_res,
+        "advisor_changed": advisor_changed,
+        "advisor_unseeded": advisor_unseeded,
+    }
 
 
 # ------------------------------------------------------------------
@@ -697,18 +726,18 @@ class Command(BaseCommand):
                 break
 
         # This file represents the latest run, not cumulative history. Always
-        # rewrite it so a successful retry cannot leave stale failure IDs.
+        # rewrite it so a successful retry cannot leave stale failure IDs. It is
+        # in the --csv input format, so one command retries every student in it.
         fail_path = BASE_DIR / "data" / "failed_scrapes.csv"
         fail_path.parent.mkdir(exist_ok=True)
+        rows_by_id = {_sid_to_str(row["student_id"]): row for row in students}
         with fail_path.open("w", encoding="utf-8", newline="") as f:
             w = csv.writer(f)
-            w.writerow(["failed_student_id"])
+            w.writerow(["student_id", "program", "section"])
             for sid in failed_ids:
-                w.writerow([sid])
-        if failed_ids:
-            self.stdout.write(
-                self.style.WARNING(f"{len(failed_ids)} failures saved to {fail_path}")
-            )
+                row = rows_by_id.get(sid) or {}
+                w.writerow([sid, row.get("program", ""), row.get("section", "")])
+        unsuccessful = [outcome for outcome in outcomes if not outcome["ok"]]
 
         await close_browser(playwright_obj, browser)
 
@@ -716,6 +745,7 @@ class Command(BaseCommand):
         # student completed. Never run post-processing against possibly stale
         # rows or report a false success count in that state.
         if infrastructure_errors:
+            self._report_unsuccessful(unsuccessful, fail_path, debug_dir)
             raise CommandError(
                 "Student scrape infrastructure failed; elective resolution was skipped. "
                 f"First error: {infrastructure_errors[0]}"
@@ -768,14 +798,60 @@ class Command(BaseCommand):
 
         self.stdout.write(
             self.style.SUCCESS(
-                f"Done. {len(successful_outcomes)} succeeded, {len(failed_ids)} failed."
+                f"Done. {len(successful_outcomes)} succeeded, {len(failed_ids)} not scraped."
             )
         )
-        if failed_ids:
-            raise CommandError(
-                f"Student scrape completed with {len(failed_ids)} failed student(s); "
-                f"see {fail_path}."
+        advisor_changed = sum(
+            1 for outcome in successful_outcomes if outcome.get("advisor_changed")
+        )
+        advisor_unseeded = sum(
+            1 for outcome in successful_outcomes if outcome.get("advisor_unseeded")
+        )
+        self.stdout.write(
+            f"Advisors: {advisor_changed} student(s) got a new or changed advisor from the portal."
+        )
+        if advisor_unseeded:
+            self.stdout.write(
+                self.style.WARNING(
+                    f"{advisor_unseeded} student(s) name an advisor this database has no "
+                    "record of yet: review `python manage.py seed_advisors --dry-run`, "
+                    "then run seed_advisors."
+                )
             )
+        self._report_unsuccessful(unsuccessful, fail_path, debug_dir)
+        if failed_ids:
+            refused = sum(1 for outcome in unsuccessful if outcome.get("refused"))
+            raise CommandError(
+                f"Student scrape left {len(failed_ids)} student(s) unscraped "
+                f"({refused} refused, {len(failed_ids) - refused} failed); see {fail_path}."
+            )
+
+    def _report_unsuccessful(
+        self,
+        unsuccessful: list[StudentScrapeOutcome],
+        fail_path: Path,
+        debug_dir: str,
+    ) -> None:
+        """End summary: every student this run did not store, with its reason."""
+        if not unsuccessful:
+            return
+        refused = sum(1 for outcome in unsuccessful if outcome.get("refused"))
+        self.stdout.write(
+            self.style.WARNING(
+                f"Not scraped: {len(unsuccessful)} student(s), {refused} refused and "
+                f"{len(unsuccessful) - refused} failed. Retry them with "
+                f"`python manage.py scrape_students --csv {fail_path}` "
+                "(correct a refused student's programme first)."
+            )
+        )
+        ordered = sorted(unsuccessful, key=lambda outcome: outcome["student_id"])
+        for outcome in ordered[:UNSUCCESSFUL_REPORT_LIMIT]:
+            kind = "refused" if outcome.get("refused") else "failed"
+            reason = " ".join(str(outcome.get("error") or "no reason recorded").split())
+            self.stdout.write(f"  {outcome['student_id']} {kind}: {reason[:300]}")
+        hidden = len(ordered) - UNSUCCESSFUL_REPORT_LIMIT
+        if hidden > 0:
+            self.stdout.write(f"  ... and {hidden} more; every reason is in {debug_dir}")
 
     # ──────────────────────────────────────────────────────────
     # Per-student async worker
@@ -856,6 +932,9 @@ class Command(BaseCommand):
                             "academic_year": str(bridge_res.get("academic_year") or ""),
                             "term": str(bridge_res.get("term") or ""),
                             "error": "",
+                            "refused": False,
+                            "advisor_changed": bool(bridge_res.get("advisor_changed")),
+                            "advisor_unseeded": bool(bridge_res.get("advisor_unseeded")),
                         }
 
                     except RuntimeError as exc:
@@ -886,6 +965,10 @@ class Command(BaseCommand):
                                 referer_url=self._worker_referer_url(),
                             )
                             continue
+                        raise
+
+                    except StudentRefusedError:
+                        # Asking the portal again returns the same plan.
                         raise
 
                     except (PlaywrightTimeoutError, ValueError):
@@ -929,6 +1012,7 @@ class Command(BaseCommand):
                     "academic_year": "",
                     "term": "",
                     "error": str(exc),
+                    "refused": isinstance(exc, StudentRefusedError),
                 }
 
             finally:

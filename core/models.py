@@ -867,6 +867,10 @@ class UserScope(models.Model):
     departments = models.TextField(blank=True, default="")
     student_id = models.IntegerField(null=True, blank=True, db_index=True)
     updated_at = models.TextField(blank=True, default="")
+    # seed_advisors sets it on the accounts it creates, which share one first
+    # password; PasswordChangeRequiredMiddleware holds such an account on its
+    # profile page until it sets its own (owner 2026-12-03).
+    password_change_required = models.BooleanField(default=False)
 
     class Meta:
         db_table = "core_user_scope"

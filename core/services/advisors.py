@@ -1,5 +1,6 @@
 import csv
 import io
+import logging
 import re
 import time
 import unicodedata
@@ -10,8 +11,11 @@ from django.db.models.functions import Coalesce
 
 from core.models import AcademicAdvisor, Student
 from core.services.academic_settings import load_defaults
+from core.services.advisor_names import advisor_display_name, clean_advisor_name
 from core.services.high_priority_missing import run_missing_high_priority_report
 from core.services.rbac import ROLE_GENERAL_ADVISOR, ROLE_SUPER_ADMIN, get_user_scope
+
+logger = logging.getLogger(__name__)
 
 
 def normalize_arabic(text: str) -> str:
@@ -248,16 +252,41 @@ def upsert_academic_advisor(advisor_id: str, full_name: str, email: str, departm
 # chip, its CSV focus and the summary count all read this one number.
 HIGH_RISK_SCORE = 8.0
 
-# Spreadsheet imports have stored a missing name as the literal text "null"
-# (advisor 40 in the 2026-11 data), which the picker then printed. These are
-# placeholders, never a name.
-_PLACEHOLDER_NAMES = frozenset({"", "null", "none", "nan", "n/a"})
 
+def stored_advisor_for_portal_name(portal_name: object, current: object = "") -> str:
+    """What ``Student.advisor_id`` should hold for the advisor the portal shows.
 
-def advisor_display_name(raw: object) -> str:
-    """The advisor's name, or "" when the stored value is a placeholder."""
-    text = str(raw if raw is not None else "").strip()
-    return "" if text.lower() in _PLACEHOLDER_NAMES else text
+    The scraper always takes the portal's current advisor (owner 2026-12-03), so
+    a reassignment at the university reaches this database without a wipe:
+
+    - a name exactly one advisor row carries -> that row's id, so the advisor
+      keeps (or starts) seeing the student;
+    - an unknown name -> the name, until ``seed_advisors`` creates its advisor;
+    - a blank or a placeholder such as ``null`` -> ``""`` (no advisor);
+    - a name two or more advisor rows share -> never a guess between them: the
+      stored value stays.
+    """
+    name = clean_advisor_name(portal_name)
+    if not name:
+        return ""
+    current_value = str(current if current is not None else "").strip()
+    ids = sorted(
+        {
+            str(advisor_id).strip()
+            for advisor_id, full_name in AcademicAdvisor.objects.values_list(
+                "advisor_id", "full_name"
+            )
+            if clean_advisor_name(full_name) == name
+        }
+    )
+    if not ids:
+        return name
+    if len(ids) == 1:
+        return ids[0]
+    logger.warning(
+        "%d advisor rows share one full name; the student's stored advisor is kept", len(ids)
+    )
+    return current_value
 
 
 def list_academic_advisors() -> dict:

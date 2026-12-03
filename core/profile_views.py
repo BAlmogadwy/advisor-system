@@ -17,6 +17,8 @@ from django.views.decorators.http import require_GET, require_POST
 
 from core.models import Student
 from core.services.audit import log_audit_event
+from core.services.password_change import SESSION_KEY as PASSWORD_CHANGE_SESSION_KEY
+from core.services.password_change import clear_password_change_required
 from core.services.rbac import ROLE_STUDENT, get_user_role, get_user_scope
 from core.sidebar_context import get_sidebar_context
 
@@ -25,7 +27,9 @@ from core.sidebar_context import get_sidebar_context
 @require_GET
 def profile_page(request: HttpRequest) -> HttpResponse:
     """Render the self-service profile settings page."""
-    return render(request, "core/profile.html", get_sidebar_context(request))
+    context = get_sidebar_context(request)
+    context["password_change_required"] = bool(request.session.get(PASSWORD_CHANGE_SESSION_KEY))
+    return render(request, "core/profile.html", context)
 
 
 @login_required(login_url="login")
@@ -112,6 +116,11 @@ def profile_change_password_view(request: HttpRequest) -> JsonResponse:
     assert isinstance(user, User)
     if not user.check_password(current_password):
         return JsonResponse({"error": "Current password is incorrect"}, status=400)
+    if new_password == current_password:
+        # A shared first password "changed" to itself is still shared.
+        return JsonResponse(
+            {"error": "The new password must differ from the current one"}, status=400
+        )
 
     try:
         validate_password(new_password, user)
@@ -123,6 +132,7 @@ def profile_change_password_view(request: HttpRequest) -> JsonResponse:
 
     # Keep the session alive after password change
     update_session_auth_hash(request, user)
+    clear_password_change_required(request, user)
 
     log_audit_event(
         request,

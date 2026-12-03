@@ -143,7 +143,12 @@ private runtime state; status and history responses redact it.
   termination and escalates from graceful termination when required; it never
   records `stopped` merely because a signal was sent.
 - A non-zero command exit, including any per-student failures, is recorded as a
-  failed run. The failed student IDs remain in `data/failed_scrapes.csv`.
+  failed run. Unscraped students remain in `data/failed_scrapes.csv`, written in
+  the `--csv` input format (`student_id,program,section`), so
+  `scrape_students --csv data/failed_scrapes.csv` retries them. The command's
+  output ends with each one as *refused* (a deterministic answer, such as a study
+  plan that belongs to another programme: correct the programme first; it is
+  never retried) or *failed*, with its reason.
 - Launch, rejection, stop, and service failures are centrally audited. Audit
   details never include roster fingerprints, approval tokens, or student
   identifiers, and successful start events omit the CSV path.

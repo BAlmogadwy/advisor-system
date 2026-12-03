@@ -143,3 +143,32 @@
   deleted. One touched student changed in production after the baseline blocks
   the whole import. A new advisor gets no account; the dry-run counts the students
   whose advisor no active account holds.
+
+## ADR-009: Every scrape takes the portal's advisor; seeded advisor accounts set their own password
+- **Decision:** `scrape_students` stores the advisor the portal shows on every run.
+  A name exactly one advisor row carries is stored as that row's id. An unknown
+  name is stored as the name until `seed_advisors` creates its advisor. A blank or
+  a placeholder (`null`) means no advisor, and a page without the advisor row
+  leaves the stored value alone. `seed_advisors` gives each advisor one account
+  (an advisor that already has one keeps it), named after the first, second and
+  last transliterated name parts. Every new account must replace the shared first
+  password at first sign-in (`UserScope.password_change_required`).
+- **Status:** Accepted
+- **Date:** 2026-12-03
+- **Rationale:** The scraper wrote the advisor only into a blank field, so a
+  reassignment at the university never arrived and refreshing advisors took a
+  wipe (2026-12-03). The portal prints `null` for a student without an advisor,
+  which became an advisor called "null". Re-seeding after a new intake added a
+  second account for an advisor who already had one: production reached 590
+  advisor accounts for 170 advisors. First-and-second-name usernames collided for
+  4 of the 129 advisors in the 2026-12-03 scrape; first, second and last name
+  parts give none. The owner chose one shared first password with a forced change
+  over per-advisor passwords.
+- **Consequences:** Until an account sets a different password, its page requests
+  are held on the profile page and every other request answers 403
+  `password_change_required`; the flag travels in the session, set at sign-in. A
+  name two advisor rows share is never guessed: the scraper keeps the stored
+  advisor and `seed_advisors` skips the name until the rows are merged. A
+  study plan that belongs to another programme is refused without retries, and
+  `data/failed_scrapes.csv` uses the `--csv` input format so one command retries
+  every unscraped student.

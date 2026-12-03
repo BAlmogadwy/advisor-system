@@ -38,6 +38,7 @@ from django.db import connection
 from django.db.migrations.recorder import MigrationRecorder
 
 from core.models import AcademicAdvisor, Student, StudentCourse
+from core.services.advisor_names import advisor_display_name
 from core.services.scrape_student_source import PORTAL_PROGRAMS, PORTAL_STUDENT_ID_PATTERN
 from core.services.timetable_delta import (
     CANONICALIZATION_VERSION,
@@ -189,7 +190,10 @@ def advisor_identity(raw_advisor_id: object, names_by_id: Mapping[str, str]) -> 
         return ""
     if is_numeric_advisor_id(raw):
         return names_by_id.get(raw) or f"{UNRESOLVED_ADVISOR_PREFIX}{raw}"
-    return raw
+    # A placeholder such as the portal's "null" is no advisor, never a name to
+    # create in the other database. Real names stay byte for byte: production
+    # matches advisors by exact name.
+    return advisor_display_name(raw)
 
 
 def _course_row(row: Mapping[str, Any]) -> dict[str, Any]:
