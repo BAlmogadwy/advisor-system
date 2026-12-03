@@ -13,6 +13,8 @@
 
 from __future__ import annotations
 
+import getpass
+import warnings
 from io import StringIO
 
 import pytest
@@ -327,11 +329,33 @@ def test_a_refused_first_password_changes_nothing(
     _advisor_row("1", HARBI)
     _student(4100001, "1")
     _student(4100002, SAADI)
+    Group.objects.all().delete()  # the refusal must come before the first write
     _typed(monkeypatch, *answers, terminal=terminal)
 
     with pytest.raises(CommandError, match=message):
         _seed(**options)
 
+    assert not Group.objects.exists()
     assert not User.objects.exists()
     assert not AcademicAdvisor.objects.filter(full_name=SAADI).exists()
     assert Student.objects.get(student_id=4100002).advisor_id == SAADI
+
+
+def test_ask_password_refuses_a_terminal_that_would_echo_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _advisor_row("1", HARBI)
+    _student(4100001, "1")
+
+    def echoing_getpass(prompt: str = "") -> str:
+        # What getpass does when it cannot control the terminal: warn, then echo.
+        warnings.warn("Can not control echo on the terminal.", getpass.GetPassWarning, stacklevel=2)
+        return FIRST_PASSWORD
+
+    monkeypatch.setattr(seed_command.getpass, "getpass", echoing_getpass)
+    monkeypatch.setattr(seed_command, "_stdin_is_terminal", lambda: True)
+
+    with pytest.raises(CommandError, match="cannot hide the password"):
+        _seed(ask_password=True)
+
+    assert not User.objects.exists()

@@ -40,6 +40,7 @@ import io
 import os
 import secrets
 import sys
+import warnings
 from collections import defaultdict
 from dataclasses import dataclass
 from typing import Any
@@ -126,11 +127,20 @@ def _ask_password() -> str:
         raise CommandError(
             "--ask-password needs an interactive terminal (over ssh: ssh -t). Nothing was changed."
         )
-    first = getpass.getpass("Shared first password for the new advisor accounts: ")
-    if not first:
-        raise CommandError("No password was typed. Nothing was changed.")
-    if getpass.getpass("Type it again: ") != first:
-        raise CommandError("The two passwords differ. Nothing was changed.")
+    with warnings.catch_warnings():
+        # When getpass cannot control the terminal it warns (GetPassWarning) and
+        # falls back to a prompt that ECHOES what is typed: refuse instead.
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        try:
+            first = getpass.getpass("Shared first password for the new advisor accounts: ")
+            if not first:
+                raise CommandError("No password was typed. Nothing was changed.")
+            if getpass.getpass("Type it again: ") != first:
+                raise CommandError("The two passwords differ. Nothing was changed.")
+        except getpass.GetPassWarning as exc:
+            raise CommandError(
+                "This terminal cannot hide the password, so none was read. Nothing was changed."
+            ) from exc
     return first
 
 
