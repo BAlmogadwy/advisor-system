@@ -109,6 +109,11 @@
       <span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
       {% if LANGUAGE_CODE == 'ar' %}تغيير كلمة المرور{% else %}Change Password{% endif %}
     </div>
+    {% if password_change_required %}
+    <div class="alert alert-warning" id="pfPasswordRequired" role="alert">
+      {% if LANGUAGE_CODE == 'ar' %}حسابك يستخدم كلمة مرور أولية مشتركة. عيّن كلمة مرور خاصة بك لتتمكن من استخدام بقية الموقع.{% else %}Your account still uses a shared first password. Set your own password to use the rest of the site.{% endif %}
+    </div>
+    {% endif %}
     <div class="pf-field">
       <label class="pf-label" for="pfCurrentPwd">
         {% if LANGUAGE_CODE == 'ar' %}كلمة المرور الحالية{% else %}Current Password{% endif %}
@@ -289,6 +294,8 @@
       pwBar.setAttribute('data-level', '0');
       pwLabel.textContent = '';
       flashSaved(card2);
+      const passwordRequired = document.getElementById('pfPasswordRequired');
+      if (passwordRequired) passwordRequired.remove();
       notify.success('{% if LANGUAGE_CODE == "ar" %}تم تحديث كلمة المرور.{% else %}Password updated.{% endif %}');
       const origTxt2 = btnPassword.querySelector('.pf-btn-text').textContent;
       btnPassword.querySelector('.pf-btn-text').textContent = '{% if LANGUAGE_CODE == "ar" %}تم الحفظ!{% else %}Saved!{% endif %}';

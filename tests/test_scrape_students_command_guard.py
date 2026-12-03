@@ -13,6 +13,7 @@ from pytest import MonkeyPatch
 
 from core.management.commands import scrape_students
 from core.management.commands.scrape_students import (
+    StudentRefusedError,
     StudentScrapeOutcome,
     _elective_scope_for_program,
 )
@@ -204,6 +205,7 @@ def test_missing_playwright_fails_before_acquiring_snapshot_guard(
 def test_partial_student_failures_make_the_batch_process_fail(
     monkeypatch: MonkeyPatch,
     tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     class Page:
         context = object()
@@ -218,23 +220,35 @@ def test_partial_student_failures_make_the_batch_process_fail(
     monkeypatch.setattr(
         command,
         "_read_csv",
-        lambda path: [{"student_id": "4000001", "program": "DS", "section": "M"}],
+        lambda path: [
+            {"student_id": "4000001", "program": "DS", "section": "M"},
+            {"student_id": "4000002", "program": "CS2", "section": "F"},
+        ],
     )
-    monkeypatch.setattr(
-        command,
-        "_scrape_one",
-        AsyncMock(
-            return_value={
-                "student_id": "4000001",
-                "program": "DS",
-                "ok": False,
-                "verified_study_plan": False,
-                "verified_timetable": False,
-            }
-        ),
-    )
+    outcomes = {
+        "4000001": {
+            "student_id": "4000001",
+            "program": "DS",
+            "ok": False,
+            "error": "Timetable course list parsed empty",
+            "refused": False,
+        },
+        "4000002": {
+            "student_id": "4000002",
+            "program": "CS2",
+            "ok": False,
+            "error": "Study plan does not match CSV programme CS2: only 8/47 configured "
+            "requirements matched",
+            "refused": True,
+        },
+    }
 
-    with pytest.raises(CommandError, match="1 failed student"):
+    async def scrape_one(student: dict[str, str], *args: object, **kwargs: object) -> object:
+        return outcomes[student["student_id"]]
+
+    monkeypatch.setattr(command, "_scrape_one", scrape_one)
+
+    with pytest.raises(CommandError, match=r"2 student\(s\) unscraped \(1 refused, 1 failed\)"):
         asyncio.run(
             command._run(
                 {
@@ -250,9 +264,128 @@ def test_partial_student_failures_make_the_batch_process_fail(
             )
         )
 
-    assert (tmp_path / "data" / "failed_scrapes.csv").read_text(encoding="utf-8") == (
-        "failed_student_id\n4000001\n"
+    failed_csv = tmp_path / "data" / "failed_scrapes.csv"
+    # The --csv input format, so one command retries every unscraped student.
+    lines = failed_csv.read_text(encoding="utf-8").splitlines()
+    assert lines[0] == "student_id,program,section"
+    assert sorted(lines[1:]) == ["4000001,DS,M", "4000002,CS2,F"]
+    assert sorted(
+        scrape_students.Command()._read_csv(str(failed_csv)), key=lambda row: row["student_id"]
+    ) == [
+        {"student_id": "4000001", "program": "DS", "section": "M"},
+        {"student_id": "4000002", "program": "CS2", "section": "F"},
+    ]
+    printed = capsys.readouterr().out
+    assert "4000001 failed: Timetable course list parsed empty" in printed
+    assert (
+        "4000002 refused: Study plan does not match CSV programme CS2: only 8/47 configured "
+        "requirements matched" in printed
     )
+
+
+def test_refused_student_is_not_retried(monkeypatch: MonkeyPatch, tmp_path: Path) -> None:
+    study_plan = AsyncMock(return_value="<study plan>")
+    monkeypatch.setattr(
+        scrape_students, "create_fresh_page_from_context", AsyncMock(return_value=AsyncMock())
+    )
+    monkeypatch.setattr(scrape_students, "navigate_to_student_study_plan", study_plan)
+    monkeypatch.setattr(
+        scrape_students, "navigate_to_student_timetable", AsyncMock(return_value="<timetable>")
+    )
+
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise StudentRefusedError("Study plan does not match CSV programme CS2")
+
+    monkeypatch.setattr(scrape_students, "_process_student", refuse)
+    command = scrape_students.Command()
+    command._shared = {"context": object(), "page": None}
+    monkeypatch.setattr(command, "_save_debug", AsyncMock())
+
+    outcome = asyncio.run(
+        command._scrape_one(
+            {"student_id": "4000002", "program": "CS2", "section": "F"},
+            asyncio.Semaphore(1),
+            asyncio.Semaphore(1),
+            asyncio.Lock(),
+            max_retries=3,
+            save_html=False,
+            debug_dir=str(tmp_path),
+        )
+    )
+
+    assert outcome["ok"] is False
+    assert outcome["refused"] is True
+    assert outcome["error"] == "Study plan does not match CSV programme CS2"
+    assert study_plan.await_count == 1
+
+
+def test_a_stopped_batch_puts_every_unscraped_student_in_the_retry_file(
+    monkeypatch: MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    class Page:
+        context = object()
+
+    async def login() -> tuple[object, object, Page]:
+        return object(), object(), Page()
+
+    command = scrape_students.Command()
+    monkeypatch.setattr(scrape_students, "BASE_DIR", tmp_path)
+    monkeypatch.setattr(scrape_students, "login_to_portal", login)
+    monkeypatch.setattr(scrape_students, "close_browser", AsyncMock())
+    monkeypatch.setattr(
+        command,
+        "_read_csv",
+        lambda path: [
+            {"student_id": "4000001", "program": "DS", "section": "M"},
+            {"student_id": "4000002", "program": "AI", "section": "F"},
+            {"student_id": "4000003", "program": "CS", "section": "M"},
+        ],
+    )
+
+    async def scrape_one(student: dict[str, str], *args: object, **kwargs: object) -> object:
+        student_id = student["student_id"]
+        if student_id == "4000001":
+            return {
+                "student_id": student_id,
+                "program": "DS",
+                "ok": True,
+                "schedule_state": "",
+                "academic_year": "",
+                "term": "",
+                "error": "",
+            }
+        if student_id == "4000002":
+            await asyncio.sleep(0.05)
+            raise RuntimeError("shared browser crashed")
+        await asyncio.sleep(3600)  # cancelled when the batch stops
+        raise AssertionError("unreachable")
+
+    monkeypatch.setattr(command, "_scrape_one", scrape_one)
+
+    with pytest.raises(CommandError, match="infrastructure failed"):
+        asyncio.run(
+            command._run(
+                {
+                    "database_students": False,
+                    "csv": "students.csv",
+                    "concurrency": 1,
+                    "max_retries": 0,
+                    "save_html": False,
+                    "debug_dir": str(tmp_path / "debug"),
+                    "empty_snapshot_year": "",
+                    "empty_snapshot_term": "",
+                }
+            )
+        )
+
+    assert (tmp_path / "data" / "failed_scrapes.csv").read_text(encoding="utf-8").splitlines() == [
+        "student_id,program,section",
+        "4000002,AI,F",
+        "4000003,CS,M",
+    ]
+    assert "2 not attempted (the batch stopped)" in capsys.readouterr().out
 
 
 def test_worker_attributes_failure_when_its_page_cannot_be_created(
@@ -297,6 +430,7 @@ def test_worker_attributes_failure_when_its_page_cannot_be_created(
         "academic_year": "",
         "term": "",
         "error": "browser context unavailable",
+        "refused": False,
     }
     save_debug.assert_awaited_once()
 

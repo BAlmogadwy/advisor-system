@@ -19,6 +19,12 @@ class CoreConfig(AppConfig):
 
         connection_created.connect(_enable_wal)
 
+        from django.contrib.auth.signals import user_logged_in
+
+        from core.services.password_change import mark_session_on_login
+
+        user_logged_in.connect(mark_session_on_login, dispatch_uid="core.password_change_required")
+
         # NOTE: there is deliberately no ProgrammeRequirement cache-invalidation
         # signal here. ``timetable_course_tier.program_count_by_code`` used to be
         # ``lru_cache``d with these signals clearing it, but a process-local cache

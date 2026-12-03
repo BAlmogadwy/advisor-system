@@ -8,6 +8,7 @@ from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import redirect
 from django.utils import translation
 
+from core.services.password_change import SESSION_KEY as PASSWORD_CHANGE_SESSION_KEY
 from core.services.rbac import ROLE_EXAM_COMMITTEE, get_user_role
 
 
@@ -77,6 +78,54 @@ class ExamCommitteeAccessMiddleware:
             return None
         return JsonResponse(
             {"error": "Exam Committee access is limited to exam timetables and your account."},
+            status=403,
+        )
+
+
+class PasswordChangeRequiredMiddleware:
+    """Hold an account on its profile page until it replaces a shared first password.
+
+    See ``core.services.password_change``. A page request is redirected to the
+    profile page; any other request gets a 403 JSON answer. As in
+    ExamCommitteeAccessMiddleware, views are matched by resolved name.
+    """
+
+    allowed_views = frozenset(
+        {
+            "login",
+            "logout",
+            "set_language",
+            "profile_page",
+            "profile_me",
+            "profile_change_password",
+        }
+    )
+
+    def __init__(self, get_response: Callable[[HttpRequest], HttpResponse]) -> None:
+        self.get_response = get_response
+
+    def __call__(self, request: HttpRequest) -> HttpResponse:
+        return self.get_response(request)
+
+    def process_view(
+        self,
+        request: HttpRequest,
+        view_func: Callable[..., Any],
+        view_args: tuple[Any, ...],
+        view_kwargs: dict[str, Any],
+    ) -> HttpResponse | None:
+        if not request.session.get(PASSWORD_CHANGE_SESSION_KEY):
+            return None
+        view_name = request.resolver_match.view_name if request.resolver_match else None
+        if view_name in self.allowed_views or not request.user.is_authenticated:
+            return None
+        if request.method in {"GET", "HEAD"} and "text/html" in request.headers.get("Accept", ""):
+            return redirect("profile_page")
+        return JsonResponse(
+            {
+                "error": "Set your own password on your profile page first.",
+                "code": "password_change_required",
+            },
             status=403,
         )
 
