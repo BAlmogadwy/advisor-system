@@ -192,6 +192,19 @@ def test_sqlite_and_orm_readers_agree(tmp_path):
     assert snapshot.records[A]["courses"][1]["mark"] == 95.0
 
 
+def test_a_placeholder_named_advisor_is_never_published(tmp_path):
+    # A row named "null" names nobody, exactly like a blank-named row: the
+    # exporter refuses the unresolved id instead of publishing "null".
+    _advisor("40", "null")
+    _student(A, advisor_id="40")
+    _student(B, advisor_id="null")
+    records = dict(iter_database_records())
+    assert records[A]["student"]["advisor"] == "id:40"
+    assert records[B]["student"]["advisor"] == ""
+    with pytest.raises(StudentDeltaError, match="no advisor row carries"):
+        capture_sqlite_target(_snapshot(tmp_path / "copy.sqlite3"))
+
+
 def test_a_mixed_production_state_is_refused_not_taken_as_applied(tmp_path):
     target = _local_ahead_of_production(tmp_path)
     artifact, _document = _export(tmp_path, target)

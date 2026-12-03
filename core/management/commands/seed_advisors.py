@@ -38,7 +38,7 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 
 from core.models import AcademicAdvisor, Student, UserScope
-from core.services.advisor_names import clean_advisor_name
+from core.services.advisor_names import clean_advisor_name, is_numeric_advisor_id
 from core.services.advisors import transliterate_arabic, upsert_academic_advisor
 from core.services.rbac import (
     ROLE_ADVISOR,
@@ -48,12 +48,8 @@ from core.services.rbac import (
 
 
 def _is_integer_id(value: object) -> bool:
-    """Return True if *value* looks like an already-assigned integer ID."""
-    try:
-        int(str(value))
-        return True
-    except (ValueError, TypeError):
-        return False
+    """Return True if *value* is an already-assigned integer ID (plain ASCII digits)."""
+    return is_numeric_advisor_id(str(value if value is not None else "").strip())
 
 
 def _username_candidate(full_name: str) -> str:

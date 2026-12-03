@@ -27,6 +27,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from tqdm import tqdm  # type: ignore[import-untyped]
 
+from core.services.advisor_names import is_numeric_advisor_id
 from core.services.scrape_student_source import ScrapeStudentRow, load_database_students
 from core.services.section_snapshot_guard import section_snapshot_operation_guard
 
@@ -380,9 +381,7 @@ def _process_student(
             )
         stored_advisor = str(defaults.get("advisor_id", previous_advisor))
         advisor_changed = stored_advisor != previous_advisor
-        advisor_unseeded = bool(stored_advisor) and not (
-            stored_advisor.isascii() and stored_advisor.isdigit()
-        )
+        advisor_unseeded = bool(stored_advisor) and not is_numeric_advisor_id(stored_advisor)
 
         Student.objects.update_or_create(
             student_id=sid,
@@ -731,13 +730,20 @@ class Command(BaseCommand):
         fail_path = BASE_DIR / "data" / "failed_scrapes.csv"
         fail_path.parent.mkdir(exist_ok=True)
         rows_by_id = {_sid_to_str(row["student_id"]): row for row in students}
+        scraped_ids = {outcome["student_id"] for outcome in outcomes if outcome["ok"]}
+        # Every student without a successful outcome, including those a stopped
+        # batch never finished, so the retry file is complete.
+        unscraped_ids = [sid for sid in rows_by_id if sid not in scraped_ids]
         with fail_path.open("w", encoding="utf-8", newline="") as f:
             w = csv.writer(f)
             w.writerow(["student_id", "program", "section"])
-            for sid in failed_ids:
-                row = rows_by_id.get(sid) or {}
+            for sid in unscraped_ids:
+                row = rows_by_id[sid]
                 w.writerow([sid, row.get("program", ""), row.get("section", "")])
         unsuccessful = [outcome for outcome in outcomes if not outcome["ok"]]
+        not_attempted = len(unscraped_ids) - len(
+            {outcome["student_id"] for outcome in unsuccessful}
+        )
 
         await close_browser(playwright_obj, browser)
 
@@ -745,7 +751,7 @@ class Command(BaseCommand):
         # student completed. Never run post-processing against possibly stale
         # rows or report a false success count in that state.
         if infrastructure_errors:
-            self._report_unsuccessful(unsuccessful, fail_path, debug_dir)
+            self._report_unsuccessful(unsuccessful, fail_path, debug_dir, not_attempted)
             raise CommandError(
                 "Student scrape infrastructure failed; elective resolution was skipped. "
                 f"First error: {infrastructure_errors[0]}"
@@ -818,12 +824,12 @@ class Command(BaseCommand):
                     "then run seed_advisors."
                 )
             )
-        self._report_unsuccessful(unsuccessful, fail_path, debug_dir)
-        if failed_ids:
+        self._report_unsuccessful(unsuccessful, fail_path, debug_dir, not_attempted)
+        if unscraped_ids:
             refused = sum(1 for outcome in unsuccessful if outcome.get("refused"))
             raise CommandError(
-                f"Student scrape left {len(failed_ids)} student(s) unscraped "
-                f"({refused} refused, {len(failed_ids) - refused} failed); see {fail_path}."
+                f"Student scrape left {len(unscraped_ids)} student(s) unscraped "
+                f"({refused} refused, {len(unscraped_ids) - refused} failed); see {fail_path}."
             )
 
     def _report_unsuccessful(
@@ -831,15 +837,17 @@ class Command(BaseCommand):
         unsuccessful: list[StudentScrapeOutcome],
         fail_path: Path,
         debug_dir: str,
+        not_attempted: int = 0,
     ) -> None:
         """End summary: every student this run did not store, with its reason."""
-        if not unsuccessful:
+        if not unsuccessful and not not_attempted:
             return
         refused = sum(1 for outcome in unsuccessful if outcome.get("refused"))
+        stopped = f", {not_attempted} not attempted (the batch stopped)" if not_attempted else ""
         self.stdout.write(
             self.style.WARNING(
-                f"Not scraped: {len(unsuccessful)} student(s), {refused} refused and "
-                f"{len(unsuccessful) - refused} failed. Retry them with "
+                f"Not scraped: {len(unsuccessful) + not_attempted} student(s): {refused} refused, "
+                f"{len(unsuccessful) - refused} failed{stopped}. Retry them with "
                 f"`python manage.py scrape_students --csv {fail_path}` "
                 "(correct a refused student's programme first)."
             )

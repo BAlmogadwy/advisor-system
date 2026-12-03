@@ -70,6 +70,13 @@ def test_portal_name_resolves_to_the_advisor_id_the_name_or_no_advisor() -> None
     assert stored_advisor_for_portal_name("محمد عبدالله الحربي", current="8") == "8"
     assert stored_advisor_for_portal_name("محمد عبدالله الحربي", current="3") == "3"
 
+    # Only numbered advisors count: seed_advisors and the delta read any other
+    # Student.advisor_id value as a name.
+    AcademicAdvisor.objects.create(
+        advisor_id="A9", full_name="سارة علي", email="a9@example.test", department="AI"
+    )
+    assert stored_advisor_for_portal_name("سارة علي", current="") == "سارة علي"
+
 
 @pytest.mark.django_db
 def test_rescrape_moves_a_student_to_the_portals_advisor() -> None:

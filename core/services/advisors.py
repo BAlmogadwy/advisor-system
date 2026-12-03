@@ -11,7 +11,11 @@ from django.db.models.functions import Coalesce
 
 from core.models import AcademicAdvisor, Student
 from core.services.academic_settings import load_defaults
-from core.services.advisor_names import advisor_display_name, clean_advisor_name
+from core.services.advisor_names import (
+    advisor_display_name,
+    clean_advisor_name,
+    is_numeric_advisor_id,
+)
 from core.services.high_priority_missing import run_missing_high_priority_report
 from core.services.rbac import ROLE_GENERAL_ADVISOR, ROLE_SUPER_ADMIN, get_user_scope
 
@@ -259,8 +263,9 @@ def stored_advisor_for_portal_name(portal_name: object, current: object = "") ->
     The scraper always takes the portal's current advisor (owner 2026-12-03), so
     a reassignment at the university reaches this database without a wipe:
 
-    - a name exactly one advisor row carries -> that row's id, so the advisor
-      keeps (or starts) seeing the student;
+    - a name exactly one numbered advisor row carries -> that row's id, so the
+      advisor keeps (or starts) seeing the student. Only numbered rows count:
+      seed_advisors and the student delta read any other value as a name;
     - an unknown name -> the name, until ``seed_advisors`` creates its advisor;
     - a blank or a placeholder such as ``null`` -> ``""`` (no advisor);
     - a name two or more advisor rows share -> never a guess between them: the
@@ -276,7 +281,8 @@ def stored_advisor_for_portal_name(portal_name: object, current: object = "") ->
             for advisor_id, full_name in AcademicAdvisor.objects.values_list(
                 "advisor_id", "full_name"
             )
-            if clean_advisor_name(full_name) == name
+            if is_numeric_advisor_id(str(advisor_id).strip())
+            and clean_advisor_name(full_name) == name
         }
     )
     if not ids:

@@ -38,7 +38,7 @@ from django.db import connection
 from django.db.migrations.recorder import MigrationRecorder
 
 from core.models import AcademicAdvisor, Student, StudentCourse
-from core.services.advisor_names import advisor_display_name
+from core.services.advisor_names import advisor_display_name, is_numeric_advisor_id
 from core.services.scrape_student_source import PORTAL_PROGRAMS, PORTAL_STUDENT_ID_PATTERN
 from core.services.timetable_delta import (
     CANONICALIZATION_VERSION,
@@ -92,7 +92,6 @@ EXCLUDED_PAYLOADS = (
     "existing_course_and_advisor_rows",
 )
 
-_ASCII_DIGITS = re.compile(r"[0-9]+")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _QUERY_CHUNK = 500
 
@@ -114,10 +113,6 @@ def sha256_hex(value: Any) -> str:
 
 def is_sha256(value: object) -> bool:
     return isinstance(value, str) and _SHA256.fullmatch(value) is not None
-
-
-def is_numeric_advisor_id(value: str) -> bool:
-    return _ASCII_DIGITS.fullmatch(value) is not None
 
 
 def _normalised_label(value: object) -> str:
@@ -266,11 +261,15 @@ def database_migration_metadata(*, lock: bool = False) -> dict[str, Any]:
 
 
 def database_advisor_names() -> dict[str, str]:
-    """Numeric-or-not advisor key -> stripped full name (blank names left out)."""
+    """Numeric-or-not advisor key -> stripped full name.
+
+    Blank and placeholder names ("null") are left out: such a row names nobody,
+    so a student pointing at it is unresolved and never published as "null".
+    """
 
     names: dict[str, str] = {}
     for advisor_id, full_name in AcademicAdvisor.objects.values_list("advisor_id", "full_name"):
-        name = str(full_name or "").strip()
+        name = advisor_display_name(full_name)
         if name:
             names[str(advisor_id).strip()] = name
     return names
@@ -513,9 +512,9 @@ def _capture_snapshot(connection_: sqlite3.Connection) -> dict[str, Any]:
         for row in _read(connection_, "SELECT name FROM django_migrations WHERE app = 'core'")
     )
     names_by_id = {
-        str(row["advisor_id"]).strip(): str(row["full_name"] or "").strip()
+        str(row["advisor_id"]).strip(): advisor_display_name(row["full_name"])
         for row in _read(connection_, "SELECT advisor_id, full_name FROM academic_advisors")
-        if str(row["full_name"] or "").strip()
+        if advisor_display_name(row["full_name"])
     }
     courses = {
         str(row["course_code"]): {

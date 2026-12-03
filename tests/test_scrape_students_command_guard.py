@@ -319,6 +319,75 @@ def test_refused_student_is_not_retried(monkeypatch: MonkeyPatch, tmp_path: Path
     assert study_plan.await_count == 1
 
 
+def test_a_stopped_batch_puts_every_unscraped_student_in_the_retry_file(
+    monkeypatch: MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    class Page:
+        context = object()
+
+    async def login() -> tuple[object, object, Page]:
+        return object(), object(), Page()
+
+    command = scrape_students.Command()
+    monkeypatch.setattr(scrape_students, "BASE_DIR", tmp_path)
+    monkeypatch.setattr(scrape_students, "login_to_portal", login)
+    monkeypatch.setattr(scrape_students, "close_browser", AsyncMock())
+    monkeypatch.setattr(
+        command,
+        "_read_csv",
+        lambda path: [
+            {"student_id": "4000001", "program": "DS", "section": "M"},
+            {"student_id": "4000002", "program": "AI", "section": "F"},
+            {"student_id": "4000003", "program": "CS", "section": "M"},
+        ],
+    )
+
+    async def scrape_one(student: dict[str, str], *args: object, **kwargs: object) -> object:
+        student_id = student["student_id"]
+        if student_id == "4000001":
+            return {
+                "student_id": student_id,
+                "program": "DS",
+                "ok": True,
+                "schedule_state": "",
+                "academic_year": "",
+                "term": "",
+                "error": "",
+            }
+        if student_id == "4000002":
+            await asyncio.sleep(0.05)
+            raise RuntimeError("shared browser crashed")
+        await asyncio.sleep(3600)  # cancelled when the batch stops
+        raise AssertionError("unreachable")
+
+    monkeypatch.setattr(command, "_scrape_one", scrape_one)
+
+    with pytest.raises(CommandError, match="infrastructure failed"):
+        asyncio.run(
+            command._run(
+                {
+                    "database_students": False,
+                    "csv": "students.csv",
+                    "concurrency": 1,
+                    "max_retries": 0,
+                    "save_html": False,
+                    "debug_dir": str(tmp_path / "debug"),
+                    "empty_snapshot_year": "",
+                    "empty_snapshot_term": "",
+                }
+            )
+        )
+
+    assert (tmp_path / "data" / "failed_scrapes.csv").read_text(encoding="utf-8").splitlines() == [
+        "student_id,program,section",
+        "4000002,AI,F",
+        "4000003,CS,M",
+    ]
+    assert "2 not attempted (the batch stopped)" in capsys.readouterr().out
+
+
 def test_worker_attributes_failure_when_its_page_cannot_be_created(
     monkeypatch: MonkeyPatch,
     tmp_path: Path,
