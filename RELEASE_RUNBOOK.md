@@ -251,6 +251,22 @@ existing course and advisor rows are never changed. See ADR-008.
      --expect-count students_advisor_without_account=<n>
    ```
 
+6. Give the new advisors their sign-ins (the import creates none). Preview first;
+   then the operator types the shared first password at a prompt that does not
+   echo it (over ssh, use `ssh -t` so the prompt has a terminal):
+
+   ```text
+   python manage.py seed_advisors --dry-run
+   python manage.py seed_advisors --ask-password
+   ```
+
+   Each advisor id that students hold and no ADVISOR account holds (an inactive
+   one counts) gets one account, named from the first, second and last name parts
+   and held on the profile page until it sets its own password. An id no advisor
+   row carries, a row without a usable name and a name two rows share are listed
+   with the reason and skipped. Without a terminal `--ask-password` refuses and
+   changes nothing.
+
 Advisors are matched by full name, because each database numbers its own. A name
 production does not know gets a new id above every numeric id stored in advisor
 rows, students or user scopes, and no account. A stored advisor id changes only

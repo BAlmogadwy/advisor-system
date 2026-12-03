@@ -1,4 +1,4 @@
-"""Auto-register advisors from scraped student data.
+"""Auto-register advisors from scraped student data, and give every advisor ONE sign-in.
 
 ``Student.advisor_id`` holds either an advisor id this database already knows
 (a number) or the advisor's full name, which the scraper stores while no
@@ -16,25 +16,39 @@ advisor row carries that name. For every such name this command:
   transliterated name parts (owner 2026-12-03), with a numeric suffix only if
   two people still match.
 
+Students that already hold an advisor id get the same guarantee: an id that
+students reach, that a named advisor row carries and that no ADVISOR account
+holds gets one account. This is how production's advisors get their sign-ins
+after a student-delta publish, which creates advisor rows but never accounts
+(ADR-008). An id no advisor row carries, a row without a usable name and a name
+two advisor rows share are reported and skipped.
+
 Placeholder values such as ``null`` are not names: they are reported and left
 alone (the next scrape clears them). A name two advisor rows share is skipped
 until those rows are merged.
 
 New accounts share one first password and must set their own at first sign-in
-(``UserScope.password_change_required``; owner 2026-12-03). Password resolution
-order: --password, SEED_ADVISOR_PASSWORD, else a random token printed once. A
-dry run writes nothing and neither generates nor prints a password.
+(``UserScope.password_change_required``; owner 2026-12-03). The password comes
+from --ask-password (typed twice at a prompt that does not echo it), else
+--password, else SEED_ADVISOR_PASSWORD, and must pass the site's password rules;
+with none of them a random token is generated and printed once. A dry run writes
+nothing and neither asks for, generates nor prints a password.
 """
 
+import getpass
 import io
 import os
 import secrets
 import sys
+import warnings
 from collections import defaultdict
+from dataclasses import dataclass
 from typing import Any
 
 from django.contrib.auth.models import Group, User
-from django.core.management.base import BaseCommand
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
+from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from core.models import AcademicAdvisor, Student, UserScope
@@ -60,20 +74,26 @@ def _username_candidate(full_name: str) -> str:
     return "_".join(parts) or "advisor"
 
 
-def _build_username_map(advisor_names: list[str]) -> dict[str, str]:
+def _taken_usernames() -> set[str]:
+    return {username.lower() for username in User.objects.values_list("username", flat=True)}
+
+
+def _free_username(full_name: str, taken: set[str]) -> str:
+    """The name's username, suffixed ``_2``, ``_3``... while an account holds it."""
+    base = _username_candidate(full_name)
+    candidate = base
+    suffix = 2
+    while candidate.lower() in taken:
+        candidate = f"{base}_{suffix}"
+        suffix += 1
+    taken.add(candidate.lower())
+    return candidate
+
+
+def _build_username_map(advisor_names: list[str], taken: set[str] | None = None) -> dict[str, str]:
     """Map each full name that needs an account to a username no account holds yet."""
-    taken = {username.lower() for username in User.objects.values_list("username", flat=True)}
-    username_map: dict[str, str] = {}
-    for full_name in advisor_names:
-        base = _username_candidate(full_name)
-        candidate = base
-        suffix = 2
-        while candidate.lower() in taken:
-            candidate = f"{base}_{suffix}"
-            suffix += 1
-        taken.add(candidate.lower())
-        username_map[full_name] = candidate
-    return username_map
+    taken = _taken_usernames() if taken is None else taken
+    return {full_name: _free_username(full_name, taken) for full_name in advisor_names}
 
 
 def _advisor_accounts(advisor_id: str) -> list[tuple[int, str]]:
@@ -86,8 +106,56 @@ def _advisor_accounts(advisor_id: str) -> list[tuple[int, str]]:
     )
 
 
+def _programmes(advisor_values: list[str]) -> str:
+    """Every programme studied by the students holding one of *advisor_values*."""
+    programs = (
+        Student.objects.filter(advisor_id__in=advisor_values)
+        .exclude(program="")
+        .values_list("program", flat=True)
+        .distinct()
+    )
+    return ";".join(sorted(p for p in programs if p is not None))
+
+
+def _stdin_is_terminal() -> bool:
+    return sys.stdin is not None and sys.stdin.isatty()
+
+
+def _ask_password() -> str:
+    """The shared first password, typed twice at a prompt that does not echo it."""
+    if not _stdin_is_terminal():
+        raise CommandError(
+            "--ask-password needs an interactive terminal (over ssh: ssh -t). Nothing was changed."
+        )
+    with warnings.catch_warnings():
+        # When getpass cannot control the terminal it warns (GetPassWarning) and
+        # falls back to a prompt that ECHOES what is typed: refuse instead.
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        try:
+            first = getpass.getpass("Shared first password for the new advisor accounts: ")
+            if not first:
+                raise CommandError("No password was typed. Nothing was changed.")
+            if getpass.getpass("Type it again: ") != first:
+                raise CommandError("The two passwords differ. Nothing was changed.")
+        except getpass.GetPassWarning as exc:
+            raise CommandError(
+                "This terminal cannot hide the password, so none was read. Nothing was changed."
+            ) from exc
+    return first
+
+
+@dataclass(frozen=True)
+class _MissingSignIn:
+    """An advisor id students hold, with a named advisor row and no ADVISOR account."""
+
+    advisor_id: str
+    full_name: str
+    departments: str
+    students: int
+
+
 class Command(BaseCommand):
-    help = "Auto-register advisors from scraped student data"
+    help = "Auto-register advisors from scraped student data and give each advisor one sign-in"
 
     def add_arguments(self, parser: Any) -> None:
         parser.add_argument(
@@ -104,6 +172,14 @@ class Command(BaseCommand):
                 "first sign-in (overrides SEED_ADVISOR_PASSWORD env var)"
             ),
         )
+        parser.add_argument(
+            "--ask-password",
+            action="store_true",
+            help=(
+                "Type the first password at a prompt that does not echo it (twice), so it "
+                "lands in no shell history; needs a terminal (over ssh: ssh -t)"
+            ),
+        )
 
     def handle(self, *args: Any, **opts: Any) -> None:
         # Force UTF-8 stdout on Windows to handle Arabic names
@@ -118,6 +194,8 @@ class Command(BaseCommand):
                 )
 
         dry_run = opts["dry_run"]
+        if opts.get("ask_password") and opts.get("password"):
+            raise CommandError("Pass either --ask-password or --password, not both.")
 
         # 1. Every distinct advisor value on a student
         all_advisor_values = list(
@@ -133,20 +211,20 @@ class Command(BaseCommand):
 
         # 2. Ids already assigned, placeholders, and names (one per cleaned spelling)
         existing_int_ids: list[int] = []
+        values_by_id: dict[str, list[str]] = defaultdict(list)
         placeholders: list[str] = []
         raw_by_name: dict[str, list[str]] = defaultdict(list)
         for val in all_advisor_values:
             if _is_integer_id(val):
                 existing_int_ids.append(int(val))
+                values_by_id[str(val).strip()].append(val)
             elif clean_advisor_name(val):
                 raw_by_name[clean_advisor_name(val)].append(val)
             else:
                 placeholders.append(val)
 
-        if existing_int_ids:
-            self.stdout.write(
-                f"Found {len(existing_int_ids)} advisors already using integer IDs (skipped)."
-            )
+        if values_by_id:
+            self.stdout.write(f"Found {len(values_by_id)} advisor id(s) already on students.")
         if placeholders:
             on_students = Student.objects.filter(advisor_id__in=placeholders).count()
             self.stdout.write(
@@ -157,11 +235,15 @@ class Command(BaseCommand):
                 )
             )
 
-        # 3. Reuse the id of the one advisor row that already carries a name
+        # 3. The numbered advisor rows: the name each carries, and the ids per name
         ids_by_name: dict[str, set[str]] = defaultdict(set)
+        name_by_row_id: dict[str, str] = {}
         for adv_id, full_name in AcademicAdvisor.objects.values_list("advisor_id", "full_name"):
+            if not _is_integer_id(adv_id):
+                continue
             name = clean_advisor_name(full_name)
-            if name and _is_integer_id(adv_id):
+            name_by_row_id[str(adv_id).strip()] = name
+            if name:
                 ids_by_name[name].add(str(adv_id))
         ambiguous = sorted(name for name in raw_by_name if len(ids_by_name.get(name, ())) > 1)
         for name in ambiguous:
@@ -172,14 +254,8 @@ class Command(BaseCommand):
                 )
             )
         arabic_names = sorted(name for name in raw_by_name if name not in ambiguous)
-
-        if not arabic_names:
-            self.stdout.write(
-                self.style.SUCCESS("All advisors already have integer IDs. Nothing to do.")
-            )
-            return
-
-        self.stdout.write(f"Found {len(arabic_names)} advisor names to process.\n")
+        if arabic_names:
+            self.stdout.write(f"Found {len(arabic_names)} advisor names to process.\n")
 
         # 4. The next free id sits above every id a student, an advisor row or a
         #    user scope holds, so a new advisor never inherits a stale account.
@@ -211,68 +287,90 @@ class Command(BaseCommand):
         # 5. One sign-in per advisor: an id that already has an account keeps it
         accounts = {name: _advisor_accounts(id_map[name]) for name in arabic_names}
         needs_account = [name for name in arabic_names if not accounts[name]]
-        username_map = _build_username_map(needs_account)
 
-        # 6. Departments (every programme the advisor's students study) and counts
-        dept_map: dict[str, str] = {}
-        student_counts: dict[str, int] = {}
-        for name in arabic_names:
-            programs = (
-                Student.objects.filter(advisor_id__in=[*raw_by_name[name], id_map[name]])
-                .exclude(program="")
-                .values_list("program", flat=True)
-                .distinct()
-            )
-            dept_map[name] = ";".join(sorted(p for p in programs if p is not None))
-            student_counts[name] = Student.objects.filter(advisor_id__in=raw_by_name[name]).count()
-
-        # 7. Preview table
-        self.stdout.write(
-            f"\n{'#':>3}  {'ID':<6} {'Status':<8} {'Username':<30} {'Dept':<15} "
-            f"{'Students':>8}  {'Full Name'}"
+        # 6. Advisor ids that students already hold and no ADVISOR account holds:
+        #    production after a student-delta publish, which creates advisor rows
+        #    but never accounts (ADR-008). An id a name above settles is left to it.
+        missing = self._missing_sign_ins(
+            values_by_id,
+            name_by_row_id,
+            ids_by_name,
+            settled={str(adv_id).strip() for adv_id in id_map.values()},
         )
-        self.stdout.write("-" * 115)
 
-        for idx, name in enumerate(arabic_names, 1):
-            status = "reuse" if name in reused else "NEW"
-            account = username_map.get(name) or "keeps " + ", ".join(
-                username for _user_id, username in accounts[name]
-            )
+        taken = _taken_usernames()
+        username_map = _build_username_map(needs_account, taken)
+        missing_usernames = {
+            item.advisor_id: _free_username(item.full_name, taken) for item in missing
+        }
+
+        if not arabic_names and not missing:
             self.stdout.write(
-                f"{idx:>3}  {id_map[name]:<6} {status:<8} {account:<30} "
-                f"{dept_map[name]:<15} {student_counts[name]:>8}  {name}"
+                self.style.SUCCESS(
+                    "Every advisor on a student already has an integer ID and a sign-in. "
+                    "Nothing to do."
+                )
             )
+            return
 
-        total_students = sum(student_counts.values())
+        # 7. Departments (every programme the advisor's students study) and counts
+        dept_map = {name: _programmes([*raw_by_name[name], id_map[name]]) for name in arabic_names}
+        student_counts = {
+            name: Student.objects.filter(advisor_id__in=raw_by_name[name]).count()
+            for name in arabic_names
+        }
+
+        # 8. Preview tables
+        if arabic_names:
+            self.stdout.write(
+                f"\n{'#':>3}  {'ID':<6} {'Status':<8} {'Username':<30} {'Dept':<15} "
+                f"{'Students':>8}  {'Full Name'}"
+            )
+            self.stdout.write("-" * 115)
+            for idx, name in enumerate(arabic_names, 1):
+                status = "reuse" if name in reused else "NEW"
+                account = username_map.get(name) or "keeps " + ", ".join(
+                    username for _user_id, username in accounts[name]
+                )
+                self.stdout.write(
+                    f"{idx:>3}  {id_map[name]:<6} {status:<8} {account:<30} "
+                    f"{dept_map[name]:<15} {student_counts[name]:>8}  {name}"
+                )
+        if missing:
+            self.stdout.write(f"\nAdvisor ids on students with no sign-in yet ({len(missing)}):")
+            self.stdout.write(
+                f"{'#':>3}  {'ID':<6} {'Username':<30} {'Dept':<15} {'Students':>8}  {'Full Name'}"
+            )
+            self.stdout.write("-" * 106)
+            for idx, item in enumerate(missing, 1):
+                self.stdout.write(
+                    f"{idx:>3}  {item.advisor_id:<6} {missing_usernames[item.advisor_id]:<30} "
+                    f"{item.departments:<15} {item.students:>8}  {item.full_name}"
+                )
+
+        new_accounts = len(needs_account) + len(missing)
         self.stdout.write(
-            f"\nTotal: {len(arabic_names)} advisors to process "
-            f"({len(needs_account)} new account(s)), {total_students} students\n"
+            f"\nTotal: {len(arabic_names)} advisor name(s) to process "
+            f"({sum(student_counts.values())} student(s) to renumber), "
+            f"{len(missing)} advisor id(s) without a sign-in, {new_accounts} new account(s)\n"
         )
 
         if dry_run:
             self.stdout.write(self.style.WARNING("Dry run -- no changes made."))
             return
 
-        # 8. Resolve the shared first password: CLI flag > env var > random
-        password = opts.get("password") or os.getenv("SEED_ADVISOR_PASSWORD") or None
-        if needs_account and not password:
-            password = secrets.token_urlsafe(9)  # 12-char URL-safe random string
-            self.stdout.write(
-                self.style.WARNING(f"No password provided. Generated random password: {password}")
-            )
-            self.stdout.write(
-                self.style.WARNING("Save this password now -- it will not be shown again.")
-            )
+        # 9. The shared first password, only when an account is created
+        password = self._first_password(opts) if new_accounts else ""
 
-        # 9. Execute everything in a single transaction
+        # 10. Execute everything in a single transaction
         ensure_role_groups()
         advisor_group = Group.objects.get(name=ROLE_ADVISOR)
         created = 0
         kept = 0
 
         with transaction.atomic():
-            # 9a. Delete old AcademicAdvisor records whose PK is a name
-            #     (they are recreated with integer IDs below).
+            # 10a. Delete old AcademicAdvisor records whose PK is a name
+            #      (they are recreated with integer IDs below).
             name_keys = {raw for name in arabic_names for raw in (name, *raw_by_name[name])}
             legacy = AcademicAdvisor.objects.filter(advisor_id__in=name_keys)
             if legacy.exists():
@@ -284,8 +382,8 @@ class Command(BaseCommand):
                 adv_id = id_map[name]
                 dept = dept_map[name]
 
-                # 9b. Create/update AcademicAdvisor with integer ID as primary key;
-                #     an existing row keeps the e-mail an administrator gave it.
+                # 10b. Create/update AcademicAdvisor with integer ID as primary key;
+                #      an existing row keeps the e-mail an administrator gave it.
                 email = (
                     AcademicAdvisor.objects.filter(advisor_id=adv_id)
                     .values_list("email", flat=True)
@@ -298,33 +396,113 @@ class Command(BaseCommand):
                     department=dept,
                 )
 
-                # 9c. Replace the name with the integer ID on every student
+                # 10c. Replace the name with the integer ID on every student
                 replaced = Student.objects.filter(advisor_id__in=raw_by_name[name]).update(
                     advisor_id=adv_id
                 )
                 if replaced:
                     self.stdout.write(f"  {name[:40]:<40} -> ID {adv_id} ({replaced} students)")
 
-                # 9d. An advisor that already has an account keeps it
+                # 10d. An advisor that already has an account keeps it
                 if accounts[name]:
                     for user_id, _username in accounts[name]:
                         set_user_scope(user_id, advisor_id=adv_id, departments=dept)
                     kept += 1
                     continue
 
-                user = User.objects.create_user(
-                    username=username_map[name],
-                    password=password,
-                )
-                user.groups.add(advisor_group)
-                set_user_scope(user.id, advisor_id=adv_id, departments=dept)
-                UserScope.objects.filter(user_id=user.id).update(password_change_required=True)
+                self._create_account(username_map[name], password, adv_id, dept, advisor_group)
                 created += 1
 
+            # 10e. A numbered advisor without a sign-in gets one; its row is left as is
+            for item in missing:
+                self._create_account(
+                    missing_usernames[item.advisor_id],
+                    password,
+                    item.advisor_id,
+                    item.departments,
+                    advisor_group,
+                )
+                created += 1
+
+        renamed = (
+            " All advisor names on students replaced with integer IDs." if arabic_names else ""
+        )
         self.stdout.write(
             self.style.SUCCESS(
                 f"\nDone: {created} advisor account(s) created (each must set its own "
-                f"password at first sign-in), {kept} advisor(s) kept their existing account. "
-                "All advisor names on students replaced with integer IDs."
+                f"password at first sign-in), {kept} advisor(s) kept their existing account."
+                f"{renamed}"
             )
         )
+
+    def _missing_sign_ins(
+        self,
+        values_by_id: dict[str, list[str]],
+        name_by_row_id: dict[str, str],
+        ids_by_name: dict[str, set[str]],
+        settled: set[str],
+    ) -> list[_MissingSignIn]:
+        """Numbered advisors that students hold and no ADVISOR account holds.
+
+        An id no advisor row carries, a row without a usable name (blank or a
+        placeholder) and a name two advisor rows share are reported, never guessed.
+        """
+        missing: list[_MissingSignIn] = []
+        for advisor_id in sorted(values_by_id, key=lambda value: (len(value), value)):
+            if advisor_id in settled or _advisor_accounts(advisor_id):
+                continue
+            values = values_by_id[advisor_id]
+            students = Student.objects.filter(advisor_id__in=values).count()
+            name = name_by_row_id.get(advisor_id)
+            if name is None:
+                reason = "no advisor row carries it"
+            elif not name:
+                reason = "its advisor row has no usable name"
+            elif len(ids_by_name.get(name, ())) > 1:
+                reason = (
+                    f"advisor rows {sorted(ids_by_name[name])} share its name; merge them first"
+                )
+            else:
+                missing.append(_MissingSignIn(advisor_id, name, _programmes(values), students))
+                continue
+            self.stdout.write(
+                self.style.WARNING(
+                    f"Skipped advisor id {advisor_id} on {students} student(s): {reason}."
+                )
+            )
+        return missing
+
+    def _first_password(self, opts: dict[str, Any]) -> str:
+        """The shared first password; a typed or given one must pass the password rules."""
+        if opts.get("ask_password"):
+            password = _ask_password()
+        else:
+            password = opts.get("password") or os.getenv("SEED_ADVISOR_PASSWORD") or ""
+        if not password:
+            password = secrets.token_urlsafe(9)  # 12-char URL-safe random string
+            self.stdout.write(
+                self.style.WARNING(f"No password provided. Generated random password: {password}")
+            )
+            self.stdout.write(
+                self.style.WARNING("Save this password now -- it will not be shown again.")
+            )
+            return password
+        try:
+            validate_password(password)
+        except ValidationError as exc:
+            raise CommandError(
+                "The shared first password breaks the password rules: "
+                + " ".join(exc.messages)
+                + " Nothing was changed."
+            ) from exc
+        return password
+
+    @staticmethod
+    def _create_account(
+        username: str, password: str, advisor_id: str, departments: str, group: Group
+    ) -> None:
+        """One ADVISOR sign-in that must replace the shared first password."""
+        user = User.objects.create_user(username=username, password=password)
+        user.groups.add(group)
+        set_user_scope(user.id, advisor_id=advisor_id, departments=departments)
+        UserScope.objects.filter(user_id=user.id).update(password_change_required=True)
