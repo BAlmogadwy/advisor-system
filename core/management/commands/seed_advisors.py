@@ -33,15 +33,24 @@ from --ask-password (typed twice at a prompt that does not echo it), else
 --password, else SEED_ADVISOR_PASSWORD, and must pass the site's password rules;
 with none of them a random token is generated and printed once. A dry run writes
 nothing and neither asks for, generates nor prints a password.
+
+The dashboard's Seed Advisors button shows the dry run first. Its confirm passes
+``expect_preview``, a stealth option that never appears on the command line: the
+fingerprint (``preview_fingerprint``, a SHA-256 of the preview's text) of the
+preview the page showed. That run refuses, writing nothing, unless its own preview
+has the same fingerprint, and it takes the first password only from ``password``
+(typed twice on the page), never from a prompt, the environment or a generated one.
 """
 
 import getpass
+import hashlib
 import io
 import os
 import secrets
 import sys
 import warnings
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -154,8 +163,21 @@ class _MissingSignIn:
     students: int
 
 
+class StalePreviewError(CommandError):
+    """A confirmed seed whose preview is no longer the one the super admin saw."""
+
+
 class Command(BaseCommand):
     help = "Auto-register advisors from scraped student data and give each advisor one sign-in"
+
+    # The Seed Advisors button's confirm only (call_command, never the command
+    # line): the fingerprint of the preview the page showed.
+    stealth_options = ("expect_preview",)
+
+    #: SHA-256 of the preview this run printed; None when there is nothing to do.
+    preview_fingerprint: str | None = None
+    #: Advisor sign-ins this run creates (a dry run: would create).
+    new_accounts: int = 0
 
     def add_arguments(self, parser: Any) -> None:
         parser.add_argument(
@@ -196,6 +218,9 @@ class Command(BaseCommand):
         dry_run = opts["dry_run"]
         if opts.get("ask_password") and opts.get("password"):
             raise CommandError("Pass either --ask-password or --password, not both.")
+        self._preview = hashlib.sha256()
+        self.preview_fingerprint = None
+        self.new_accounts = 0
 
         # 1. Every distinct advisor value on a student
         all_advisor_values = list(
@@ -207,6 +232,7 @@ class Command(BaseCommand):
 
         if not all_advisor_values:
             self.stdout.write(self.style.WARNING("No advisors found in student data."))
+            self._check_preview(opts)
             return
 
         # 2. Ids already assigned, placeholders, and names (one per cleaned spelling)
@@ -224,15 +250,14 @@ class Command(BaseCommand):
                 placeholders.append(val)
 
         if values_by_id:
-            self.stdout.write(f"Found {len(values_by_id)} advisor id(s) already on students.")
+            self._show(f"Found {len(values_by_id)} advisor id(s) already on students.")
         if placeholders:
             on_students = Student.objects.filter(advisor_id__in=placeholders).count()
-            self.stdout.write(
-                self.style.WARNING(
-                    f"Skipped placeholder value(s) {sorted(placeholders)!r} on {on_students} "
-                    "student(s): not a name, so no advisor or account is made "
-                    "(the next scrape clears them)."
-                )
+            self._show(
+                f"Skipped placeholder value(s) {sorted(placeholders)!r} on {on_students} "
+                "student(s): not a name, so no advisor or account is made "
+                "(the next scrape clears them).",
+                self.style.WARNING,
             )
 
         # 3. The numbered advisor rows: the name each carries, and the ids per name
@@ -247,15 +272,14 @@ class Command(BaseCommand):
                 ids_by_name[name].add(str(adv_id))
         ambiguous = sorted(name for name in raw_by_name if len(ids_by_name.get(name, ())) > 1)
         for name in ambiguous:
-            self.stdout.write(
-                self.style.WARNING(
-                    f"Skipped {name}: advisor rows {sorted(ids_by_name[name])} share this name; "
-                    "merge them first."
-                )
+            self._show(
+                f"Skipped {name}: advisor rows {sorted(ids_by_name[name])} share this name; "
+                "merge them first.",
+                self.style.WARNING,
             )
         arabic_names = sorted(name for name in raw_by_name if name not in ambiguous)
         if arabic_names:
-            self.stdout.write(f"Found {len(arabic_names)} advisor names to process.\n")
+            self._show(f"Found {len(arabic_names)} advisor names to process.\n")
 
         # 4. The next free id sits above every id a student, an advisor row or a
         #    user scope holds, so a new advisor never inherits a stale account.
@@ -279,7 +303,7 @@ class Command(BaseCommand):
                 next_id += 1
 
         if reused:
-            self.stdout.write(
+            self._show(
                 f"  Reusing {len(reused)} existing advisor IDs, "
                 f"assigning {len(arabic_names) - len(reused)} new IDs."
             )
@@ -311,6 +335,7 @@ class Command(BaseCommand):
                     "Nothing to do."
                 )
             )
+            self._check_preview(opts)
             return
 
         # 7. Departments (every programme the advisor's students study) and counts
@@ -322,38 +347,41 @@ class Command(BaseCommand):
 
         # 8. Preview tables
         if arabic_names:
-            self.stdout.write(
+            self._show(
                 f"\n{'#':>3}  {'ID':<6} {'Status':<8} {'Username':<30} {'Dept':<15} "
                 f"{'Students':>8}  {'Full Name'}"
             )
-            self.stdout.write("-" * 115)
+            self._show("-" * 115)
             for idx, name in enumerate(arabic_names, 1):
                 status = "reuse" if name in reused else "NEW"
                 account = username_map.get(name) or "keeps " + ", ".join(
                     username for _user_id, username in accounts[name]
                 )
-                self.stdout.write(
+                self._show(
                     f"{idx:>3}  {id_map[name]:<6} {status:<8} {account:<30} "
                     f"{dept_map[name]:<15} {student_counts[name]:>8}  {name}"
                 )
         if missing:
-            self.stdout.write(f"\nAdvisor ids on students with no sign-in yet ({len(missing)}):")
-            self.stdout.write(
+            self._show(f"\nAdvisor ids on students with no sign-in yet ({len(missing)}):")
+            self._show(
                 f"{'#':>3}  {'ID':<6} {'Username':<30} {'Dept':<15} {'Students':>8}  {'Full Name'}"
             )
-            self.stdout.write("-" * 106)
+            self._show("-" * 106)
             for idx, item in enumerate(missing, 1):
-                self.stdout.write(
+                self._show(
                     f"{idx:>3}  {item.advisor_id:<6} {missing_usernames[item.advisor_id]:<30} "
                     f"{item.departments:<15} {item.students:>8}  {item.full_name}"
                 )
 
         new_accounts = len(needs_account) + len(missing)
-        self.stdout.write(
+        self._show(
             f"\nTotal: {len(arabic_names)} advisor name(s) to process "
             f"({sum(student_counts.values())} student(s) to renumber), "
             f"{len(missing)} advisor id(s) without a sign-in, {new_accounts} new account(s)\n"
         )
+        self.new_accounts = new_accounts
+        self.preview_fingerprint = self._preview.hexdigest()
+        self._check_preview(opts)
 
         if dry_run:
             self.stdout.write(self.style.WARNING("Dry run -- no changes made."))
@@ -465,16 +493,37 @@ class Command(BaseCommand):
             else:
                 missing.append(_MissingSignIn(advisor_id, name, _programmes(values), students))
                 continue
-            self.stdout.write(
-                self.style.WARNING(
-                    f"Skipped advisor id {advisor_id} on {students} student(s): {reason}."
-                )
+            self._show(
+                f"Skipped advisor id {advisor_id} on {students} student(s): {reason}.",
+                self.style.WARNING,
             )
         return missing
 
+    def _show(self, text: str, style: Callable[[str], str] | None = None) -> None:
+        """Print one line of the preview and fold its text into the preview's fingerprint."""
+        self._preview.update(text.encode("utf-8") + b"\n")
+        self.stdout.write(style(text) if style else text)
+
+    def _check_preview(self, opts: dict[str, Any]) -> None:
+        """Refuse a confirmed seed whose preview differs from the one the page showed."""
+        expected = opts.get("expect_preview")
+        if expected is not None and expected != self.preview_fingerprint:
+            raise StalePreviewError(
+                "The student or advisor data changed after the preview, so this is no longer "
+                "the seed you previewed. Preview it again. Nothing was changed."
+            )
+
     def _first_password(self, opts: dict[str, Any]) -> str:
         """The shared first password; a typed or given one must pass the password rules."""
-        if opts.get("ask_password"):
+        if opts.get("expect_preview") is not None:
+            # The Seed Advisors button: the password typed twice on the page, or none.
+            password = opts.get("password") or ""
+            if not password:
+                raise CommandError(
+                    "Type the shared first password for the new advisor accounts. "
+                    "Nothing was changed."
+                )
+        elif opts.get("ask_password"):
             password = _ask_password()
         else:
             password = opts.get("password") or os.getenv("SEED_ADVISOR_PASSWORD") or ""
