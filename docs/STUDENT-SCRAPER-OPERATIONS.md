@@ -69,6 +69,38 @@ student delta (`export_student_baseline`, `export_student_delta`,
 `import_student_delta`): see "Production-safe student delta sync" in
 `RELEASE_RUNBOOK.md`.
 
+### Advisors: what a scrape stores, and what comes next
+
+Every scrape stores the advisor the portal shows (ADR-009):
+
+- a name exactly one advisor row carries is stored as that row's id;
+- an unknown name is stored as the name, until `seed_advisors` creates its
+  advisor;
+- a blank or a placeholder (`null`, `none`, `-`, `nan`, `n/a`) means no advisor;
+- a page without the advisor row leaves the stored value alone;
+- a name two advisor rows share is never guessed: the stored value stays.
+
+After a scrape that brought new advisors:
+
+1. **Locally**, back up the database, then seed. Preview with
+   `seed_advisors --dry-run` and seed with `seed_advisors --ask-password` in a
+   terminal. Or use the dashboard's Seed Advisors button (Advisor Admin →
+   Advanced): **Preview seed**, type the shared first password twice, then
+   **Seed Advisors**.
+2. **Publish the students** with the student delta. It creates the new advisor
+   rows in production, but never accounts.
+3. **In production**, give those advisors their sign-ins the same way: a dry run,
+   then `--ask-password` over `ssh -t`, or the button on the live site.
+
+Each advisor gets one sign-in, and an advisor that already has one keeps it. A
+new sign-in is named from the first, second and last name parts and starts with
+the shared first password. It is held on the profile page until the advisor sets
+their own password.
+
+The button refuses, writing nothing, when the data changed after its preview.
+It never makes up a password. Each new sign-in costs about a third of a second
+inside one request, so seed 100 or more new advisors from the terminal.
+
 ### The unattended path is still there, switched off
 
 `PORTAL_UNATTENDED_LOGIN=true` makes the scraper drive Entra itself with
