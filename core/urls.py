@@ -18,6 +18,7 @@ from .advisor_views import (
     advisors_list_view,
     assign_students_advisors_view,
     ensure_students_advisor_column_view,
+    seed_advisors_preview_view,
     seed_advisors_view,
     students_by_advisor_view,
 )
@@ -665,6 +666,11 @@ urlpatterns = [
         name="assign_students_advisors",
     ),
     path("ops/advisors/seed/", seed_advisors_view, name="seed_advisors"),
+    path(
+        "ops/advisors/seed/preview/",
+        seed_advisors_preview_view,
+        name="seed_advisors_preview",
+    ),
     # Elective catalogue & mapping
     path("ops/electives/catalogue/", elective_catalogue_list_view, name="elective_catalogue_list"),
     path(

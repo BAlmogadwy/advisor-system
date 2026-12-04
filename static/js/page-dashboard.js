@@ -328,6 +328,23 @@ const IS_AR = document.documentElement.lang === 'ar';
     advisorSaveFailed: IS_AR ? 'تعذّر حفظ المرشد' : 'Advisor save failed',
     failedSaveAdvisor: IS_AR ? 'تعذّر حفظ المرشد.' : 'Failed to save advisor.',
     seedFailedMeta: IS_AR ? 'فشل بذر المرشدين.' : 'Seed advisors failed.',
+    seedPreview: IS_AR ? 'معاينة البذر' : 'Preview seed',
+    seedPreviewing: IS_AR ? 'جاري المعاينة...' : 'Previewing...',
+    seedPreviewFailed: IS_AR ? 'فشلت معاينة البذر.' : 'Seed preview failed.',
+    seedNothingToDo: IS_AR ? 'لا شيء للبذر. التفاصيل في المعاينة.' : 'Nothing to seed. The preview has the details.',
+    seedPreviewReady: IS_AR ? 'راجع المعاينة ثم أكّد. لم يتغير شيء بعد.' : 'Check the preview, then confirm. Nothing has changed yet.',
+    seedSummaryAccounts: (n) => IS_AR
+      ? `حسابات دخول جديدة للمرشدين: ${n}. تأخذ جميعها كلمة المرور الأولى التي تكتبها أدناه، وعلى كل مرشد تغييرها عند أول تسجيل دخول.`
+      : `New advisor sign-ins: ${n}. They all get the first password you type below, and each advisor must change it at first sign-in.`,
+    seedSummaryNoAccounts: IS_AR ? 'لا حاجة إلى حسابات دخول جديدة. أكّد لتطبيق ما في المعاينة.' : 'No new sign-ins are needed. Confirm to apply the preview.',
+    seedTypePassword: IS_AR ? 'اكتب كلمة المرور الأولى المشتركة مرتين.' : 'Type the shared first password twice.',
+    seedPasswordsDiffer: IS_AR ? 'كلمتا المرور غير متطابقتين. اكتبهما مرة أخرى.' : 'The two passwords differ. Type them again.',
+    seedStale: IS_AR ? 'تغيّرت البيانات بعد المعاينة، فلم يتغير شيء. اعرض المعاينة مرة أخرى.' : 'The data changed after the preview, so nothing was changed. Preview again.',
+    seedCancelled: IS_AR ? 'أُلغي البذر. لم يتغير شيء.' : 'Seed cancelled. Nothing was changed.',
+    seedSeeding: IS_AR ? 'جاري البذر...' : 'Seeding...',
+    seedConfirm: IS_AR ? 'بذر المرشدين' : 'Seed Advisors',
+    seedSucceeded: IS_AR ? 'تم بذر المرشدين بنجاح' : 'Advisors seeded successfully',
+    seedFailedToast: IS_AR ? 'فشل بذر المرشدين' : 'Seed advisors failed',
     unknownError: IS_AR ? 'خطأ غير معروف' : 'Unknown error',
     done: IS_AR ? 'تم' : 'Done',
     networkErrorReport: IS_AR ? 'خطأ في الاتصال أثناء تحميل التقرير.' : 'Network error while loading report.',
@@ -2267,40 +2284,152 @@ const IS_AR = document.documentElement.lang === 'ar';
     }
   };
 
-  /* ── Seed Advisors from Student Data ──────────────────────── */
+  /* ── Seed Advisors from Student Data: preview, then confirm ── */
+  // The preview is the seed's dry run and writes nothing. The confirm sends back
+  // the preview's fingerprint, so the server refuses a seed that is no longer the
+  // one shown, with the shared first password typed twice; both fields are
+  // cleared as soon as the request is built.
+  let advSeedFingerprint = null;
+  let advSeedNewAccounts = 0;
+  const advSeedOutput = q('advSeedOutput');
+  const advSeedConfirm = q('advSeedConfirm');
+  const advSeedPassword = q('advSeedPassword');
+  const advSeedPasswordAgain = q('advSeedPasswordAgain');
+
+  function advSeedClearPasswords() {
+    if (advSeedPassword) advSeedPassword.value = '';
+    if (advSeedPasswordAgain) advSeedPasswordAgain.value = '';
+  }
+
+  function advSeedReset() {
+    advSeedFingerprint = null;
+    advSeedNewAccounts = 0;
+    advSeedClearPasswords();
+    if (advSeedConfirm) advSeedConfirm.classList.add('d-none');
+  }
+
+  function advSeedShowOutput(text) {
+    advSeedOutput.textContent = text;
+    advSeedOutput.classList.remove('d-none');
+  }
+
   const advSeedBtn = q('advSeedBtn');
+  const advSeedConfirmBtn = q('advSeedConfirmBtn');
+  const advSeedCancelBtn = q('advSeedCancelBtn');
   if (advSeedBtn) advSeedBtn.onclick = async () => {
-    const btn = q('advSeedBtn');
-    const outputEl = q('advSeedOutput');
-    btn.disabled = true;
-    btn.textContent = IS_AR ? 'جاري البذر...' : 'Seeding...';
-    outputEl.style.display = 'block';
-    outputEl.textContent = IS_AR ? 'جاري المعالجة...' : 'Processing...';
+    advSeedReset();
+    advSeedBtn.disabled = true;
+    advSeedBtn.textContent = T.seedPreviewing;
+    advSeedShowOutput(IS_AR ? 'جاري المعالجة...' : 'Processing...');
 
     try {
-      const res = await fetch('/ops/advisors/seed/', {
+      const res = await fetch('/ops/advisors/seed/preview/', {
         method: 'POST',
         headers: csrfHeaders(),
       });
       const data = await res.json();
       if (!res.ok) {
-        q('advMeta').textContent = preciseError(res, data, T.seedFailedMeta);
-        outputEl.textContent = data.error || T.unknownError;
-        toast(IS_AR ? 'فشل بذر المرشدين' : 'Seed advisors failed', false);
+        q('advMeta').textContent = preciseError(res, data, T.seedPreviewFailed);
+        advSeedShowOutput(data.error || T.unknownError);
+        toast(T.seedPreviewFailed, false);
         return;
       }
-      q('advMeta').textContent = IS_AR ? 'تم بذر المرشدين بنجاح' : 'Advisors seeded successfully';
-      outputEl.textContent = data.output || T.done;
+      advSeedShowOutput(data.output || '');
+      if (!data.fingerprint) {
+        q('advMeta').textContent = T.seedNothingToDo;
+        return;
+      }
+      advSeedFingerprint = data.fingerprint;
+      advSeedNewAccounts = Number(data.new_accounts) || 0;
+      q('advSeedSummary').textContent = advSeedNewAccounts
+        ? T.seedSummaryAccounts(advSeedNewAccounts)
+        : T.seedSummaryNoAccounts;
+      q('advSeedPasswordRow').classList.toggle('d-none', !advSeedNewAccounts);
+      advSeedConfirm.classList.remove('d-none');
+      q('advMeta').textContent = T.seedPreviewReady;
+      (advSeedNewAccounts ? advSeedPassword : advSeedConfirmBtn).focus();
+    } catch (err) {
+      q('advMeta').textContent = preciseError(null, null, T.networkRequestFailed, err);
+      advSeedShowOutput(err.message || T.networkError);
+      toast(T.seedPreviewFailed, false);
+    } finally {
+      advSeedBtn.disabled = false;
+      advSeedBtn.textContent = T.seedPreview;
+    }
+  };
+
+  if (advSeedConfirmBtn) advSeedConfirmBtn.onclick = async () => {
+    if (!advSeedFingerprint) return;
+    const password = advSeedPassword.value;
+    const passwordAgain = advSeedPasswordAgain.value;
+    if (advSeedNewAccounts && !password) {
+      q('advMeta').textContent = T.seedTypePassword;
+      advSeedPassword.focus();
+      return;
+    }
+    if (password !== passwordAgain) {
+      q('advMeta').textContent = T.seedPasswordsDiffer;
+      advSeedClearPasswords();
+      advSeedPassword.focus();
+      return;
+    }
+    const body = JSON.stringify({
+      fingerprint: advSeedFingerprint,
+      password,
+      password_again: passwordAgain,
+    });
+    advSeedClearPasswords();
+    advSeedBtn.disabled = true;
+    advSeedConfirmBtn.disabled = true;
+    if (advSeedCancelBtn) advSeedCancelBtn.disabled = true;
+    advSeedConfirmBtn.textContent = T.seedSeeding;
+
+    try {
+      const res = await fetch('/ops/advisors/seed/', {
+        method: 'POST',
+        headers: csrfHeaders({ 'Content-Type': 'application/json' }),
+        body,
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        if (res.status === 409) {
+          advSeedReset();
+          // The table on screen is the stale preview: take it away.
+          advSeedOutput.textContent = '';
+          advSeedOutput.classList.add('d-none');
+          q('advMeta').textContent = T.seedStale;
+        } else {
+          q('advMeta').textContent = preciseError(res, data, T.seedFailedMeta);
+        }
+        toast(T.seedFailedToast, false);
+        return;
+      }
+      advSeedReset();
+      advSeedShowOutput(data.output || T.done);
+      q('advMeta').textContent = T.seedSucceeded;
       toast(IS_AR ? 'تم بذر المرشدين' : 'Advisors seeded', true);
       await refreshAdvisorsDropdown();
     } catch (err) {
       q('advMeta').textContent = preciseError(null, null, T.networkRequestFailed, err);
-      outputEl.textContent = err.message || T.networkError;
-      toast(IS_AR ? 'فشل بذر المرشدين' : 'Seed advisors failed', false);
+      toast(T.seedFailedToast, false);
     } finally {
-      btn.disabled = false;
-      btn.textContent = IS_AR ? 'بذر المرشدين' : 'Seed Advisors';
+      advSeedBtn.disabled = false;
+      advSeedConfirmBtn.disabled = false;
+      if (advSeedCancelBtn) advSeedCancelBtn.disabled = false;
+      advSeedConfirmBtn.textContent = T.seedConfirm;
+      // Still confirming (a refused password, a failed request): back to the
+      // fields. Done or stale: back to the preview button.
+      (advSeedFingerprint ? (advSeedNewAccounts ? advSeedPassword : advSeedConfirmBtn) : advSeedBtn).focus();
     }
+  };
+
+  if (advSeedPasswordAgain) advSeedPasswordAgain.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && advSeedConfirmBtn) advSeedConfirmBtn.click();
+  });
+
+  if (advSeedCancelBtn) advSeedCancelBtn.onclick = () => {
+    advSeedReset();
+    q('advMeta').textContent = T.seedCancelled;
   };
 
   const advAssignCsvBtn = q('advAssignCsvBtn');

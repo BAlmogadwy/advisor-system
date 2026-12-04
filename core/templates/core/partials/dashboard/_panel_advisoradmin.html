@@ -79,10 +79,28 @@
       <div class="advisor-block">
         <h3><span class="badge text-bg-warning">{% if LANGUAGE_CODE == 'ar' %}متقدم{% else %}Advanced{% endif %}</span> {% if LANGUAGE_CODE == 'ar' %}بذر المرشدين من بيانات الطلاب{% else %}Seed Advisors from Student Data{% endif %}</h3>
         <div class="small text-secondary mb-2">{% if LANGUAGE_CODE == 'ar' %}إنشاء سجلات المرشدين تلقائياً من بيانات الطلاب المستخرجة وتحويل الأسماء العربية إلى معرّفات رقمية.{% else %}Auto-create advisor records from scraped student data and convert Arabic names to integer IDs.{% endif %}</div>
+        <div class="small text-secondary mb-2">{% if LANGUAGE_CODE == 'ar' %}اعرض المعاينة أولاً؛ لا يتغير شيء حتى تؤكد. تشترك حسابات الدخول الجديدة للمرشدين في كلمة المرور الأولى التي تكتبها، وعلى كل مرشد تغييرها عند أول تسجيل دخول.{% else %}Preview first: nothing changes until you confirm. New advisor sign-ins share the first password you type, and each advisor must change it at first sign-in.{% endif %}</div>
         <div class="field-row-mt">
-          <button id="advSeedBtn" class="btn btn-warning" type="button">{% if LANGUAGE_CODE == 'ar' %}بذر المرشدين{% else %}Seed Advisors{% endif %}</button>
+          <button id="advSeedBtn" class="btn btn-warning" type="button">{% if LANGUAGE_CODE == 'ar' %}معاينة البذر{% else %}Preview seed{% endif %}</button>
         </div>
-        <pre id="advSeedOutput" class="small text-secondary mt-8 d-none" style="max-height:200px; overflow-y:auto; white-space:pre-wrap; font-family:monospace"></pre>
+        <pre id="advSeedOutput" dir="ltr" class="small text-secondary mt-8 d-none" style="max-height:200px; overflow-y:auto; white-space:pre-wrap; font-family:monospace"></pre>
+        <div id="advSeedConfirm" class="d-none">
+          <div id="advSeedSummary" class="small mb-2"></div>
+          <div id="advSeedPasswordRow" class="field-row">
+            <div class="flex-field" style="min-width:200px">
+              <label class="form-label" for="advSeedPassword">{% if LANGUAGE_CODE == 'ar' %}كلمة المرور الأولى المشتركة{% else %}Shared first password{% endif %}</label>
+              <div class="fb-search fb-search-full"><input id="advSeedPassword" type="password" autocomplete="new-password" spellcheck="false"></div>
+            </div>
+            <div class="flex-field" style="min-width:200px">
+              <label class="form-label" for="advSeedPasswordAgain">{% if LANGUAGE_CODE == 'ar' %}أعد كتابة كلمة المرور{% else %}Type it again{% endif %}</label>
+              <div class="fb-search fb-search-full"><input id="advSeedPasswordAgain" type="password" autocomplete="new-password" spellcheck="false"></div>
+            </div>
+          </div>
+          <div class="field-row-mt">
+            <button id="advSeedConfirmBtn" class="btn btn-warning" type="button">{% if LANGUAGE_CODE == 'ar' %}بذر المرشدين{% else %}Seed Advisors{% endif %}</button>
+            <button id="advSeedCancelBtn" class="btn btn-outline-secondary" type="button">{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button>
+          </div>
+        </div>
       </div>
 
       <div id="advMeta" class="small text-secondary mt-2">{% if LANGUAGE_CODE == 'ar' %}لا يوجد إجراء بعد.{% else %}No advisor action yet.{% endif %}</div>

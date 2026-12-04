@@ -359,3 +359,113 @@ def test_ask_password_refuses_a_terminal_that_would_echo_it(
         _seed(ask_password=True)
 
     assert not User.objects.exists()
+
+
+# --- the dashboard button's confirm: expect_preview (2026-12-04)
+
+
+def _preview() -> seed_command.Command:
+    command = seed_command.Command()
+    call_command(command, dry_run=True, stdout=StringIO(), no_color=True)
+    return command
+
+
+def _written() -> tuple:
+    return (
+        sorted(User.objects.values_list("username", flat=True)),
+        sorted(AcademicAdvisor.objects.values_list("advisor_id", "full_name", "department")),
+        sorted(Student.objects.values_list("student_id", "advisor_id")),
+    )
+
+
+def test_the_preview_fingerprint_changes_exactly_when_the_preview_does() -> None:
+    _student(4100001, HARBI)
+    _student(4100002, SAADI)
+
+    first = _preview()
+    same = _preview()
+    Student.objects.filter(student_id=4100002).update(program="DS")  # the Dept column changes
+    changed = _preview()
+
+    assert first.preview_fingerprint == same.preview_fingerprint
+    assert len(first.preview_fingerprint) == 64
+    assert changed.preview_fingerprint != first.preview_fingerprint
+    assert first.new_accounts == changed.new_accounts == 2
+
+
+def test_a_seed_whose_preview_changed_writes_nothing() -> None:
+    _student(4100001, HARBI)
+    stale = _preview().preview_fingerprint
+    _student(4100002, SAADI)
+    before = _written()
+
+    with pytest.raises(seed_command.StalePreviewError, match="changed after the preview"):
+        _seed(expect_preview=stale, password=FIRST_PASSWORD)
+
+    assert _written() == before
+
+
+@pytest.mark.parametrize("advisor_now", ["", "1"], ids=["no-advisors-left", "nothing-left-to-do"])
+def test_a_previewed_seed_with_nothing_left_to_do_is_refused(advisor_now: str) -> None:
+    _student(4100001, HARBI)
+    fingerprint = _preview().preview_fingerprint
+    # Before the confirm: the advisor is cleared, or seeded elsewhere (a numbered
+    # advisor with a sign-in), so a run now would print another preview.
+    if advisor_now:
+        _advisor_row(advisor_now, HARBI)
+        set_user_scope(
+            User.objects.create_user(username="harbi").id, advisor_id=advisor_now, departments="AI"
+        )
+        ensure_role_groups()
+        User.objects.get(username="harbi").groups.add(Group.objects.get(name=ROLE_ADVISOR))
+    Student.objects.update(advisor_id=advisor_now)
+    before = _written()
+
+    with pytest.raises(seed_command.StalePreviewError):
+        _seed(expect_preview=fingerprint, password=FIRST_PASSWORD)
+
+    assert _written() == before
+
+
+def test_a_previewed_seed_takes_its_password_from_the_page_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _student(4100001, HARBI)
+    fingerprint = _preview().preview_fingerprint
+    monkeypatch.setenv("SEED_ADVISOR_PASSWORD", FIRST_PASSWORD)
+    before = _written()
+
+    with pytest.raises(CommandError, match="Type the shared first password"):
+        _seed(expect_preview=fingerprint)
+    assert _written() == before
+
+    output = _seed(expect_preview=fingerprint, password=FIRST_PASSWORD)
+    account = User.objects.get(groups__name=ROLE_ADVISOR)
+    assert account.check_password(FIRST_PASSWORD)
+    assert "Generated random password" not in output
+
+
+def test_a_renamed_kept_account_makes_the_preview_stale() -> None:
+    # The scraper stored the name of an advisor who has a row and a sign-in: the
+    # preview reads "keeps <username>", so renaming that account changes it.
+    _advisor_row("1", HARBI)
+    _student(4100001, HARBI)
+    ensure_role_groups()
+    account = User.objects.create_user(username="harbi_old")
+    account.groups.add(Group.objects.get(name=ROLE_ADVISOR))
+    set_user_scope(account.id, advisor_id="1", departments="AI")
+    fingerprint = _preview().preview_fingerprint
+    User.objects.filter(pk=account.pk).update(username="harbi_new")
+    before = _written()
+
+    with pytest.raises(seed_command.StalePreviewError):
+        _seed(expect_preview=fingerprint)
+
+    assert _written() == before
+
+
+def test_expect_preview_is_not_a_command_line_option() -> None:
+    _student(4100001, HARBI)
+
+    with pytest.raises(CommandError, match="unrecognized arguments"):
+        call_command("seed_advisors", "--expect-preview", "0" * 64, stdout=StringIO())

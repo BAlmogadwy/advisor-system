@@ -1,10 +1,15 @@
 import io
+import re
 
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.http import HttpRequest, JsonResponse
+from django.views.decorators.debug import sensitive_variables
 from django.views.decorators.http import require_GET, require_POST
 
 from core.authz import role_required
+from core.management.commands.seed_advisors import Command as SeedAdvisorsCommand
+from core.management.commands.seed_advisors import StalePreviewError
 from core.services.advisors import (
     assign_students_to_advisors,
     ensure_students_advisor_column,
@@ -196,26 +201,88 @@ def students_by_advisor_view(request: HttpRequest) -> JsonResponse:
     )
 
 
+#: The preview fingerprint the page sends back: seed_advisors' SHA-256 hex digest.
+_PREVIEW_FINGERPRINT = re.compile(r"[0-9a-f]{64}")
+
+
+def _run_seed(**options: object) -> tuple[SeedAdvisorsCommand, str]:
+    """Run seed_advisors in this request; return the command and everything it printed."""
+    command = SeedAdvisorsCommand()
+    out = io.StringIO()
+    call_command(command, stdout=out, stderr=out, no_color=True, **options)
+    return command, out.getvalue()
+
+
+def _seed_refused(request: HttpRequest, message: str, status: int = 400) -> JsonResponse:
+    log_audit_event(request, action="advisor.seed", status="error", error_text=message)
+    return JsonResponse({"ok": False, "error": message}, status=status)
+
+
+@role_required(ROLE_SUPER_ADMIN)
+@require_POST
+def seed_advisors_preview_view(request: HttpRequest) -> JsonResponse:
+    """The Seed Advisors button's first step: the seed's dry run. It writes nothing.
+
+    The page shows the output and, when the seed would do anything, keeps the
+    preview's fingerprint to send back with the confirm.
+    """
+    try:
+        command, output = _run_seed(dry_run=True)
+    except Exception as exc:
+        log_audit_event(request, action="advisor.seed.preview", status="error", error_text=str(exc))
+        return JsonResponse({"ok": False, "error": str(exc)}, status=500)
+    log_audit_event(
+        request,
+        action="advisor.seed.preview",
+        status="ok",
+        details={"new_accounts": command.new_accounts, "output_length": len(output)},
+    )
+    return JsonResponse(
+        {
+            "ok": True,
+            "output": output,
+            "fingerprint": command.preview_fingerprint,
+            "new_accounts": command.new_accounts,
+        }
+    )
+
+
+@sensitive_variables()
 @role_required(ROLE_SUPER_ADMIN)
 @require_POST
 def seed_advisors_view(request: HttpRequest) -> JsonResponse:
-    """Run the seed_advisors management command from the UI."""
+    """The Seed Advisors button's confirm: run the seed the super admin previewed.
+
+    The page sends back the preview's fingerprint and the shared first password
+    typed twice. The seed refuses, writing nothing, unless it would do exactly
+    what that preview showed. The password is never echoed, logged or kept, and
+    the page never gets a generated one.
+    """
+    payload, err = _parse_json_body(request)
+    if err:
+        return err
+    fingerprint = payload.get("fingerprint")
+    password = payload.get("password", "")
+    password_again = payload.get("password_again", "")
+    if not isinstance(fingerprint, str) or not _PREVIEW_FINGERPRINT.fullmatch(fingerprint):
+        return _seed_refused(request, "Preview the seed first. Nothing was changed.")
+    if not isinstance(password, str) or not isinstance(password_again, str):
+        return _seed_refused(request, "The password must be text. Nothing was changed.")
+    if password != password_again:
+        return _seed_refused(request, "The two passwords differ. Nothing was changed.")
     try:
-        out = io.StringIO()
-        call_command("seed_advisors", stdout=out)
-        output = out.getvalue()
-        log_audit_event(
-            request,
-            action="advisor.seed",
-            status="ok",
-            details={"output_length": len(output)},
-        )
-        return JsonResponse({"ok": True, "output": output})
+        command, output = _run_seed(expect_preview=fingerprint, password=password or None)
+    except StalePreviewError as exc:
+        return _seed_refused(request, str(exc), status=409)
+    except CommandError as exc:
+        return _seed_refused(request, str(exc))
     except Exception as exc:
-        log_audit_event(
-            request,
-            action="advisor.seed",
-            status="error",
-            error_text=str(exc),
-        )
+        log_audit_event(request, action="advisor.seed", status="error", error_text=str(exc))
         return JsonResponse({"ok": False, "error": str(exc)}, status=500)
+    log_audit_event(
+        request,
+        action="advisor.seed",
+        status="ok",
+        details={"new_accounts": command.new_accounts, "output_length": len(output)},
+    )
+    return JsonResponse({"ok": True, "output": output})
