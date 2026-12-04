@@ -182,3 +182,18 @@
   shared first password at a prompt that does not echo it, so it lands in no shell
   history on the server, and a given or typed password must pass the site's
   password rules (the ones the profile page applies).
+- **Addendum (2026-12-04, the dashboard button):** the Seed Advisors button ran
+  the seed at once, with no preview. With `SEED_ADVISOR_PASSWORD` unset, as it is
+  locally and in production, it generated a random first password. It printed
+  that password into an output box that `d-none` kept hidden, so nobody ever saw
+  it.
+  - **Now:** it shows the dry run first, and seeds only with the shared first
+    password typed twice on the page.
+  - **The guard:** the confirm sends back the preview's fingerprint, a SHA-256 of
+    the preview's text. `seed_advisors` takes it as the stealth option
+    `expect_preview`, which never appears on the command line. A run whose own
+    preview differs raises `StalePreviewError` and writes nothing.
+  - **The password:** a previewed seed takes it only from the page, never from
+    the environment, a prompt or a generated one. The password rules are checked
+    before any write. The view is `@sensitive_variables()`, and the password
+    appears in no response, audit row or log line.

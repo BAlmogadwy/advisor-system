@@ -213,9 +213,10 @@ existing course and advisor rows are never changed. See ADR-008.
    python manage.py export_student_baseline <baseline.json>
    ```
 
-2. Locally, run `seed_advisors` if the scrape left advisor names, freeze a copy
-   of the local database (never the live file; no data-bearing WAL or journal),
-   and export:
+2. Locally, if the scrape left advisor names, seed them the way step 6 does:
+   back up the database first, then use the terminal or the dashboard button.
+   Then freeze a copy of the local database (never the live file; no data-bearing
+   WAL or journal) and export:
 
    ```powershell
    python manage.py export_student_delta <baseline.json> <frozen.sqlite3> <delta.json>
@@ -266,6 +267,17 @@ existing course and advisor rows are never changed. See ADR-008.
    row carries, a row without a usable name and a name two rows share are listed
    with the reason and skipped. Without a terminal `--ask-password` refuses and
    changes nothing.
+
+   The dashboard's Seed Advisors button (Advisor Admin → Advanced) does the same
+   from the browser, for a super admin:
+   - **Preview seed** shows the dry run and writes nothing.
+   - Then type the shared first password twice and press **Seed Advisors**.
+   - The page sends back the preview's fingerprint. A seed that would no longer do
+     what the preview showed is refused (409), and nothing is written.
+   - The button never makes up a password. The typed one must pass the password
+     rules before anything is written, and it is never shown, logged or kept.
+   - Each new sign-in costs one password hash (about 0.3 s) inside the request,
+     so use the terminal for 100 or more new advisors.
 
 Advisors are matched by full name, because each database numbers its own. A name
 production does not know gets a new id above every numeric id stored in advisor
