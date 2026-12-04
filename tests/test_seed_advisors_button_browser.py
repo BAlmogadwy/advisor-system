@@ -144,9 +144,11 @@ class SeedAdvisorsButtonTests(StaticLiveServerTestCase):
         expect(confirm).to_be_visible()
         expect(password).to_have_value("")
         expect(again).to_have_value("")
+        expect(password).to_be_focused()  # ready to type it again
         assert self._advisor_accounts() == []
 
-        # A scrape lands after the preview: the confirm is refused and its step closes.
+        # A scrape lands after the preview: the confirm is refused, its step closes
+        # and the stale table goes with it.
         with live_server_paused(self.server_thread):
             _student(4100003, JAYYAR, "IS")
         password.fill(TYPED)
@@ -156,20 +158,35 @@ class SeedAdvisorsButtonTests(StaticLiveServerTestCase):
             "The data changed after the preview, so nothing was changed. Preview again."
         )
         expect(confirm).to_be_hidden()
+        expect(output).to_be_hidden()
         expect(password).to_have_value("")
+        expect(page.locator("#advSeedBtn")).to_be_focused()
         assert self._advisor_accounts() == []
 
-        # Preview again, and confirm with Enter in the second field.
+        # Preview again, and confirm with Enter in the second field. While the
+        # seed runs, nothing on the panel can start another step or cancel it.
         page.click("#advSeedBtn")
         expect(summary).to_have_text(re.compile(r"^New advisor sign-ins: 3\. "))
+        held = []
+        page.route("**/ops/advisors/seed/", lambda route: held.append(route))
         password.fill(TYPED)
         again.fill(TYPED)
         again.press("Enter")
+        for _ in range(100):
+            if held:
+                break
+            page.wait_for_timeout(50)
+        assert len(held) == 1
+        for button in ("#advSeedBtn", "#advSeedConfirmBtn", "#advSeedCancelBtn"):
+            expect(page.locator(button)).to_be_disabled()
+        held[0].continue_()
+        page.unroute("**/ops/advisors/seed/")
         expect(meta).to_have_text("Advisors seeded successfully")
         expect(confirm).to_be_hidden()
         expect(output).to_contain_text("Done: 3 advisor account(s) created")
         expect(password).to_have_value("")
         expect(again).to_have_value("")
+        expect(page.locator("#advSeedBtn")).to_be_focused()
         accounts = self._advisor_accounts()
         assert len(accounts) == 3
         assert all(user.check_password(TYPED) for user in accounts)

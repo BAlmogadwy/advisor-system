@@ -445,6 +445,25 @@ def test_a_previewed_seed_takes_its_password_from_the_page_only(
     assert "Generated random password" not in output
 
 
+def test_a_renamed_kept_account_makes_the_preview_stale() -> None:
+    # The scraper stored the name of an advisor who has a row and a sign-in: the
+    # preview reads "keeps <username>", so renaming that account changes it.
+    _advisor_row("1", HARBI)
+    _student(4100001, HARBI)
+    ensure_role_groups()
+    account = User.objects.create_user(username="harbi_old")
+    account.groups.add(Group.objects.get(name=ROLE_ADVISOR))
+    set_user_scope(account.id, advisor_id="1", departments="AI")
+    fingerprint = _preview().preview_fingerprint
+    User.objects.filter(pk=account.pk).update(username="harbi_new")
+    before = _written()
+
+    with pytest.raises(seed_command.StalePreviewError):
+        _seed(expect_preview=fingerprint)
+
+    assert _written() == before
+
+
 def test_expect_preview_is_not_a_command_line_option() -> None:
     _student(4100001, HARBI)
 

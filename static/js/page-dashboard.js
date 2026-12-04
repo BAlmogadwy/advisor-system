@@ -2315,6 +2315,7 @@ const IS_AR = document.documentElement.lang === 'ar';
 
   const advSeedBtn = q('advSeedBtn');
   const advSeedConfirmBtn = q('advSeedConfirmBtn');
+  const advSeedCancelBtn = q('advSeedCancelBtn');
   if (advSeedBtn) advSeedBtn.onclick = async () => {
     advSeedReset();
     advSeedBtn.disabled = true;
@@ -2380,6 +2381,7 @@ const IS_AR = document.documentElement.lang === 'ar';
     advSeedClearPasswords();
     advSeedBtn.disabled = true;
     advSeedConfirmBtn.disabled = true;
+    if (advSeedCancelBtn) advSeedCancelBtn.disabled = true;
     advSeedConfirmBtn.textContent = T.seedSeeding;
 
     try {
@@ -2392,6 +2394,9 @@ const IS_AR = document.documentElement.lang === 'ar';
       if (!res.ok) {
         if (res.status === 409) {
           advSeedReset();
+          // The table on screen is the stale preview: take it away.
+          advSeedOutput.textContent = '';
+          advSeedOutput.classList.add('d-none');
           q('advMeta').textContent = T.seedStale;
         } else {
           q('advMeta').textContent = preciseError(res, data, T.seedFailedMeta);
@@ -2410,7 +2415,11 @@ const IS_AR = document.documentElement.lang === 'ar';
     } finally {
       advSeedBtn.disabled = false;
       advSeedConfirmBtn.disabled = false;
+      if (advSeedCancelBtn) advSeedCancelBtn.disabled = false;
       advSeedConfirmBtn.textContent = T.seedConfirm;
+      // Still confirming (a refused password, a failed request): back to the
+      // fields. Done or stale: back to the preview button.
+      (advSeedFingerprint ? (advSeedNewAccounts ? advSeedPassword : advSeedConfirmBtn) : advSeedBtn).focus();
     }
   };
 
@@ -2418,7 +2427,6 @@ const IS_AR = document.documentElement.lang === 'ar';
     if (e.key === 'Enter' && advSeedConfirmBtn) advSeedConfirmBtn.click();
   });
 
-  const advSeedCancelBtn = q('advSeedCancelBtn');
   if (advSeedCancelBtn) advSeedCancelBtn.onclick = () => {
     advSeedReset();
     q('advMeta').textContent = T.seedCancelled;
