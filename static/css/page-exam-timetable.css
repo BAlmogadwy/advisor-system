@@ -1722,7 +1722,9 @@ main.exam-builder-page .et-setup-form .et-section-heading h2:focus { outline: no
 main.exam-builder-page .et-setup-form .et-section-heading h2:focus-visible { outline: 2px solid var(--et-focus); outline-offset: 3px; border-radius: 2px; }
 
 main.exam-builder-page .et-setup-rail { min-width: 0; }
-main.exam-builder-page .et-rail-list { display: flex; gap: 6px; margin: 0; padding: 0 0 4px; list-style: none; overflow-x: auto; scrollbar-width: thin; counter-reset: et-setup-rail; }
+/* Positioned, so a step's spoken state (.visually-hidden, absolute) is held and clipped by the strip:
+   with <main> as its containing block, a step scrolled out of the strip widened <main> sideways. */
+main.exam-builder-page .et-rail-list { position: relative; display: flex; gap: 6px; margin: 0; padding: 0 0 4px; list-style: none; overflow-x: auto; scrollbar-width: thin; counter-reset: et-setup-rail; }
 main.exam-builder-page .et-rail-list > li { flex: none; counter-increment: et-setup-rail; }
 main.exam-builder-page .et-rail-link { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 10px; border: 1px solid var(--et-border); border-radius: var(--radius-sm); background: var(--et-surface); color: var(--et-text); font-size: var(--text-sm); font-weight: 500; line-height: 1.3; text-decoration: none; white-space: nowrap; }
 main.exam-builder-page .et-rail-link:hover { border-color: var(--et-selected-border); background: var(--et-subtle); color: var(--et-text); }

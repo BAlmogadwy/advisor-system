@@ -3349,7 +3349,8 @@ function firstBuildProblem() {
 // Where the setup stands: a saved timetable open; courses to load or to
 // choose; something a Build would refuse; a name to give; or ready.
 function setupReadiness(selected) {
-  if (savedTimetableOpen()) return { state: 'saved', note: T.loadedRunAction };
+  // Build's own test for a saved timetable, so the two cannot disagree.
+  if (_loadedRunForRebuild) return { state: 'saved', note: T.loadedRunAction };
   if (!_coursesLoaded) return { state: 'load' };
   if (!selected.length) return { state: 'choose' };
   const problem = firstBuildProblem();
@@ -3460,6 +3461,9 @@ function initSetupRail() {
     if (heading && !heading.hasAttribute('tabindex')) heading.tabIndex = -1;
     watch?.observe(section, { attributes: true, attributeFilter: ['class', 'hidden'] });
   });
+  // Opened again, the setup may sit anywhere in the page: the rail finds the step in view.
+  const details = $('examSetupDetails');
+  if (details) watch?.observe(details, { attributes: true, attributeFilter: ['open'] });
   rail.addEventListener('click', event => {
     const item = event.target.closest('[data-setup-step]');
     const section = item && railTarget(item);
