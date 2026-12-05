@@ -66,8 +66,8 @@ One pull request per stage, in this order.
 | 2 | Week board | The board as week grids (Sunday to Thursday columns) for a run of more than five week days; quiet card actions and locks; whole names on cards; a dot on a moved exam | #328 |
 | 3 | Health strip and period overview | One strip takes in the status band; a heat overview of every period; each day's invigilators in its head; cells open the existing drills (the quick metrics and the folded full summary stay: section 9) | #330 |
 | 4 | Header and unsaved-changes bar | Header menus; the saved timetables in the title switcher; the one filled button in the unsaved-changes bar | #331 |
-| 5 | Exam side panel | Clicking an exam opens a docked panel with its other times, shared students and rooms | **this PR** |
-| 6 | Setup in steps | The new-timetable form as steps with a live build summary; field ids kept | planned |
+| 5 | Exam side panel | Clicking an exam opens a docked panel with its other times, shared students and rooms | #333 |
+| 6 | Setup in steps | The new-timetable form as steps with a live build summary; field ids kept | **this PR** |
 | 7 | Phone day agenda | One exam day at a time on a phone; one layout in the page at a time | planned |
 | 8 | Final sweep | Dead CSS out; computed-style proof that the other pages are unchanged | planned |
 
@@ -118,6 +118,8 @@ Made while building stage 3: see section 9.
 Made while building stage 4: see section 10.
 
 Made while building stage 5: see section 11.
+
+Made while building stage 6: see section 12.
 
 ## 5. Course names on screen
 
@@ -257,7 +259,7 @@ to week 3, and the redraw holding the view.
 - The exam jsdom suites in English and Arabic: exam-timetable, exam-review,
   exam-student-export, exam-linked, exam-locks, exam-add-courses,
   exam-week-board, exam-health-strip, exam-header-tray, exam-inspector,
-  exam-rosters and exam-roster-drawer.
+  exam-setup, exam-rosters and exam-roster-drawer.
 - The browser tests: `tests/test_exam_*_browser.py`.
 - The guards: export buttons, HTML sinks, type scale, contrast lint, CSS
   collisions, design-system buttons.
@@ -686,3 +688,217 @@ request.
   - its text reads at 4.5:1.
 - `tests/test_exam_week_board_browser.py` checks the 124 px floor with a mouse
   above 600 px.
+
+## 12. The setup in steps (stage 6)
+
+**The steps.** The form for a new timetable is seven steps. Each step is a
+section with a number and a heading:
+
+1. Calendar (`#examConfigSection`).
+2. Students (`#examScopeSection`).
+3. Courses (`#examCoursesSection`).
+4. Fixed exam times (`#examPinEditor`).
+5. Linked exams (`#examLinkEditor`).
+6. Advanced (`#examOptionsSection`). This was a folded box; it is now open,
+   like the other steps.
+7. Locked days and periods (`#examLockEditor`). It shows only while a saved
+   timetable is open, so it moved last, after the steps a new timetable needs.
+
+CSS counters draw the numbers, so a hidden step takes no number and the steps
+on show count 01, 02, … without a gap. Fixed exam times and Linked exams show
+once courses are loaded. Every field keeps its id.
+
+**The rail** (`#examSetupRail`) lists the steps on show. Each one links to its
+section and says how it stands:
+
+| State | Mark | When |
+|---|---|---|
+| done | a tick | the step is complete |
+| needs attention | a mark and a red border | a Build would refuse it |
+| a count | a pill | the step has entries, such as 171 selected courses |
+| to do | a ring | the step is not started |
+| optional | nothing | a Build needs nothing from the step |
+
+A screen reader hears the same: "Courses, 171 selected", "Calendar, needs
+attention".
+
+How each step stands:
+
+- **Calendar** needs attention when its fields would refuse a Build. It is done
+  once the timetable is named, and to do before.
+- **Students** is done once courses are loaded. It needs attention when the
+  programs or student groups chosen would be refused.
+- **Courses** gives the number selected. It needs attention when none is
+  selected.
+- **Fixed exam times**, **Linked exams** and **Locked days and periods** each
+  need attention when an entry needs review. Otherwise each gives its count,
+  or is optional when it has none.
+- **Advanced** needs attention when the enrolment threshold is out of range.
+  Otherwise it is optional.
+
+A click on a step:
+
+- scrolls its section to the top of the window, smoothly unless the reader
+  asks for reduced motion;
+- puts the keyboard on the section's heading;
+- marks the step as the current one (`aria-current="step"`) for a second.
+
+Scrolling marks the step being read. That is the last step whose section has
+passed a line 160 px below the top of the window, or 30% of the window's
+height when that is less. The last steps can never reach that line. So over
+the page's last screen of scrolling, the line slides down to the bottom of the
+window. Each of the last steps gets its turn, and at the end the last step in
+view is current.
+
+**The build summary** (`#examBuildPanel`) sits beside the form and holds Build.
+It shows what a Build would make from the form as it stands.
+
+- **Its state** (`data-state`):
+
+  | `data-state` | The summary says |
+  |---|---|
+  | `load` | "Load courses to continue" |
+  | `choose` | "Select at least one course" |
+  | `check` | "Check the setup before building" |
+  | `name` | "Name the timetable to build it" |
+  | `ready` | "Ready to build", with "All set" |
+  | `saved` | "A saved timetable is open", with the note on how a saved timetable changes |
+
+- **The first thing Build would refuse**, in Build's own words. The summary
+  runs Build's own checks, quietly and in Build's order: the programs and
+  groups, the calendar fields, fixed exam times, linked exams, the threshold,
+  then the locks.
+  - The summary and Build cannot disagree: `firstBuildProblem()` calls the
+    readers Build calls, and `buildLocksProblem()` is shared with
+    `validatedBuildLocks()`.
+  - A missing name is not a refusal here. It is the next step.
+- **A calendar**: a small box for each exam day and a bar for each period in
+  it.
+  - When the days are week days (`W{n}-{Day}`), the boxes sit in week rows
+    under Sun to Thu, and days outside the run are left blank. Otherwise the
+    days run in one row.
+  - Fixed exam times and locked periods are marked, with a key.
+  - The line below reads, for example, "5 days × 3 periods = 15 exam periods".
+    The calendar is an image (`role="img"`) whose label says it in words:
+    the exam days, the weeks they span (when they sit in weeks), the periods a
+    day, and how many periods are fixed or locked.
+- **Four figures**:
+  - Courses: the courses selected.
+  - Seats: the sum of their enrolments.
+  - Exams a period: the selected exams, with linked exams counted once, over
+    the exam periods.
+  - Daily target: per student.
+- **What holds the timetable**:
+  - Fixed exam times.
+  - Linked exams.
+  - Locked: shown only when something is locked.
+  - Programs: "All 12", or "3 of 12".
+  - Student groups.
+  - Shuffle.
+- **Build** (`#buildBtn`), full width, and a line under it: "Build saves a new
+  timetable. No saved timetable changes." The line is hidden while a saved
+  timetable is open.
+
+The status line a screen reader hears (`#examBuildSummary`) is unchanged.
+
+The rail and the summary are drawn again once after any change: one microtask
+takes all the changes made together. A figure is rewritten only when its value
+changes.
+
+**Show** is a segmented control (`#courseVisibility`, a radiogroup labelled
+"Show") instead of a select. Its choices are All, Selected, Not selected and
+Online, each with its count of the loaded courses. The counts follow the
+ticks; a search narrows the list, not the counts.
+
+**Periods are chips**: the period's number, its start and its end, and remove.
+A time field is as wide as "HH:MM" in its own font. With a touch screen the
+fields and the remove button are 44 px. On a phone the periods stay one row
+each, across the width.
+
+**Where it sits.** The setup is a size container (`et-setup`), so the sidebar
+changes the layout as the window does.
+
+| Setup width | Window (sidebar open) | Layout |
+|---|---|---|
+| 1,088 px and wider | 1,440 px (1,107 px setup) | three columns: the rail (184 px), the form and the summary (288 px). The rail and the summary stick 12 px below the top of the window, the summary clear of the back-to-top button's band |
+| 904 px and wider | 1,366 px (1,033 px setup) | two columns: the form, and the summary (280 px) sticking. The rail runs across the form's top |
+| narrower | 1,152 px (863 px setup) | one column: the rail across the top, scrolling sideways when it does not fit, and the summary after the form. From 640 px the summary puts its calendar beside its numbers |
+
+The form is a container too (`et-setup-form`):
+
+- from 760 px it shows the programs in six columns;
+- under 700 px, and above phone widths, the fields and the course rows are
+  compact.
+
+**Made while building stage 6.**
+
+- **A missing name is the next step, not a problem.** Checked as a refusal, it
+  opened the setup with a red message before anything was typed. Instead the
+  state says "Name the timetable to build it", and Calendar stays to do.
+- **Build stays enabled.** When the setup is not ready, Build says why and
+  takes the keyboard to the field, as before. The summary says the same thing
+  beforehand.
+- **The hint says what is always true.** The plan's hint said a build runs in
+  the background and can be stopped. That holds only while background jobs are
+  on (`EXAM_JOBS_ENABLED`). What always holds is that a Build saves a new run
+  and changes no saved one.
+- **Advanced is open.** Its fields fit in one row, and a folded box hid the
+  shuffle that the summary reports.
+- **Time fields are sized by their own font**: `6ch` for a time's digits, or
+  `3.7em` for the letters of "HH:MM", whichever is wider. Arabic sets a larger
+  type, and the fixed 66 px cut the last digit off. Where Inter is missing, Noto
+  Kufi Arabic and Segoe UI draw H and M wide beside the 0, so `6ch` alone cut
+  the placeholder's last M.
+- **Figure values share a line.** When an Arabic label wraps, each value still
+  sits at the foot of its tile.
+- **Programs and Student groups have a row each.** "All 12 · Female, Male"
+  wrapped in the 288 px summary.
+
+**Hooks added**, kept from here on like those in section 2:
+
+| Hook | What it is |
+|---|---|
+| `#examSetupRail`, `[data-setup-step]` | the rail and a step in it; `data-state` is `done`, `problem`, `count`, `todo` or `optional`, and `data-count` gives the count |
+| `[data-step-state]` | how a step stands, shown and spoken |
+| `#examConfigSection`, `#examScopeSection`, `#examCoursesSection`, `#examOptionsSection` | the steps' sections, with `#examPinEditor`, `#examLinkEditor` and `#examLockEditor` |
+| `#examBuildPanel` | the build summary; `data-state` is `load`, `choose`, `check`, `name`, `ready` or `saved` |
+| `#examBuildState`, `#examBuildPill`, `#examBuildProblem` | the state line, "All set", and the first refusal or the saved note |
+| `#examBuildCalendar`, `#examBuildDays` | the calendar and its line |
+| `#examBuildCourses`, `#examBuildSeats`, `#examBuildPerPeriod`, `#examBuildTarget` | the figures |
+| `#examBuildPins`, `#examBuildLinks`, `#examBuildLocksRow`, `#examBuildLocks`, `#examBuildPrograms`, `#examBuildGroups`, `#examBuildShuffle` | what holds the timetable |
+| `#courseVisibility`, `[data-course-show-count]` | Show (a radiogroup) and its counts |
+
+**Tests.**
+
+- `tests/frontend/exam-setup.test.cjs` runs in jsdom in English and Arabic.
+  Build never runs: a fake endpoint answers every request. It covers:
+  - the rail: the seven steps in order, each linked to its section, and the
+    steps a fresh page hides;
+  - every state of every step, shown and spoken, in Arabic's words too;
+  - the summary's states, a saved timetable open among them;
+  - every figure and what holds the timetable, the Locked row included, and
+    Programs and Student groups as soon as their chips arrive;
+  - the calendar: week rows under Sun to Thu, the days outside the run left
+    blank, fixed and locked periods, and its spoken label;
+  - Show: a radio group whose counts follow the ticks and ignore the search;
+  - a click on a step: the section to the top, the keyboard to its heading,
+    the step marked current, and reduced motion;
+  - the summary's problem, word for word what Build says, for the calendar, a
+    fixed exam time and a lock;
+  - that only what changed is drawn again.
+- `tests/test_exam_setup_browser.py` runs in Chromium at widths from 1440 down
+  to 360 px, in light, dark and Verdana, in English and Arabic. It checks
+  that:
+  - the setup takes three, two or one columns by its own width, and the
+    summary's figures take one or two;
+  - the rail and the summary stick 12 px below the window's top, the summary
+    clear of the back-to-top band;
+  - nothing scrolls sideways, in the design's font or in Verdana;
+  - with a mouse, a period's fields hold their times and "HH:MM";
+  - by touch, the period fields and the rail's links are 44 px;
+  - in a row of figure tiles, every value ends on one line in Arabic;
+  - the rail and the summary read at 4.5:1 in light and dark;
+  - the rail follows the scroll down to the last step, and a click on a step
+    takes the keyboard to its heading.
+- Every test was checked by breaking the code: 79 jsdom and 33 Chromium
+  mutations, each caught.

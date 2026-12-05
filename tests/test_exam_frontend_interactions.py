@@ -30,6 +30,7 @@ ROOT = Path(__file__).resolve().parents[1]
         "exam-health-strip",
         "exam-header-tray",
         "exam-inspector",
+        "exam-setup",
     ],
 )
 def test_exam_page_frontend_interactions(tmp_path: Path, language: str, suite: str) -> None:
