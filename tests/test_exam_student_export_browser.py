@@ -227,9 +227,10 @@ class ExamStudentExportBrowserTests(StaticLiveServerTestCase):
                 .map(node => node.getBoundingClientRect().height)"""
         )
         self.assertTrue(heights and min(heights) >= 24, heights)
-        # Counts and timetable facts only: no student ID is ever on screen.
-        self.assertIsNone(
-            re.search(r"\d{7}", page.locator("#examStudentExportDialog").inner_text())
-        )
+        # Counts and timetable facts only: no student ID is ever on screen. The
+        # list code is no ID, yet its 10 hex digits hold 7 digits in a row about
+        # one time in 13, so it is taken out first.
+        shown = page.locator("#examStudentExportDialog").inner_text()
+        self.assertIsNone(re.search(r"\d{7}", re.sub(r"L-[0-9A-F]{10}", " ", shown)))
         page.locator("#examStudentExportCancel").click()
         expect(page.locator("#examStudentDataBtn")).to_be_focused()
