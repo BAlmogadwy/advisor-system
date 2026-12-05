@@ -756,7 +756,9 @@ main.exam-builder-page .et-drill-note { margin: -4px 0 12px; color: var(--et-mut
 main.exam-builder-page .et-drill-notice { margin-block: 12px; padding: 8px 12px; border: 1px solid var(--et-warning); border-radius: var(--radius-xs); background: var(--et-warning-soft); color: var(--et-warning); font-size: var(--text-sm); }
 main.exam-builder-page #kpiDrillClose { min-width: 36px; min-height: 36px; }
 main.exam-builder-page :is(#kpiDrill, .et-workspace-details, #examScheduleWorkspace, #schedFilter) { scroll-margin-block: 16px; }
-main.exam-builder-page #schedGrid :is(.et-course, button) { scroll-margin: 8px; }
+/* What the keyboard brings into view on the board stops below the toolbar
+   while it sticks, from 768 px (WCAG 2.4.11): its height comes from the script. */
+main.exam-builder-page #schedGrid :is(.et-course, button) { scroll-margin: 8px; scroll-margin-block-start: calc(var(--exam-toolbar-block, 0px) + 8px); }
 main.exam-builder-page #schedGrid .et-course.et-found-exam { opacity: 1 !important; filter: none !important; outline: 3px solid var(--et-focus); outline-offset: 2px; box-shadow: 0 0 0 5px var(--et-surface); }
 main.exam-builder-page #examSummaryCards.et-calculation-stale { border-color: var(--et-warning); }
 main.exam-builder-page #examSummaryCards.et-calculation-stale .kpi .v { color: var(--et-muted); }

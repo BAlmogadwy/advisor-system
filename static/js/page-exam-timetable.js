@@ -10330,8 +10330,12 @@ function updateExamGridGeometry() {
     $('examScheduleWorkspace')?.style.setProperty('--exam-page-pad', `${pagePadding}px`);
     // Expanded help, zoom, and small screens must not leave a tall panel
     // covering the main working area.
-    toolbar.classList.toggle('et-toolbar-sticky', window.innerWidth >= 768
-      && height > 0 && height <= Math.min(160, scroller.clientHeight / 4));
+    const sticky = window.innerWidth >= 768
+      && height > 0 && height <= Math.min(160, scroller.clientHeight / 4);
+    toolbar.classList.toggle('et-toolbar-sticky', sticky);
+    // What the keyboard brings into view on the board stops below the stuck
+    // toolbar, not under it, as the agenda's does below its strip.
+    grid.style.setProperty('--exam-toolbar-block', sticky ? `${Math.ceil(height)}px` : '0px');
   }
   syncInspectorCover();
 }
