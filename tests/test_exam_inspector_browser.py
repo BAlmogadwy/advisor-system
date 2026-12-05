@@ -126,6 +126,8 @@ PANEL = """() => {
     gridWidth: grid.clientWidth, board: grid.scrollWidth - grid.clientWidth,
     days: days.length, minDay: Math.round(Math.min(...days)),
     headSpills: heads.filter(node => node.scrollWidth > node.clientWidth + 1).map(node => node.textContent.trim()),
+    // A name that does not fit runs under the day's lock, inside the head.
+    nameSpills: [...grid.querySelectorAll('.et-week-day-name')].filter(node => node.scrollWidth > node.clientWidth + 1).map(node => node.textContent.trim()),
     page: document.documentElement.scrollWidth - innerWidth,
     scroller: scroller.scrollWidth - scroller.clientWidth,
     panelOverflow: panel.scrollWidth - panel.clientWidth, bodyOverflow: body.scrollWidth - body.clientWidth,
@@ -392,6 +394,9 @@ class ExamInspectorBrowserTests(StaticLiveServerTestCase):
                 self.assertEqual(facts["days"], 5 * 3, where)
                 self.assertGreaterEqual(facts["minDay"], 124, f"{where}: {facts}")
                 self.assertEqual(facts["headSpills"], [], f"{where}: a day head overflows")
+                self.assertEqual(
+                    facts["nameSpills"], [], f"{where}: a day's name runs under its lock"
+                )
                 self._assert_never_sideways(facts, where)
                 page.context.close()
 

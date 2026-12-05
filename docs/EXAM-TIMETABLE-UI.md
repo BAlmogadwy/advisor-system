@@ -620,7 +620,8 @@ request.
   mirrored in Arabic, so the card's markup gains no HTML sink.
 - **A narrow day head wraps.** The day's name and "Day 4" share a box
   (`.et-week-day-name`), so in a 124 px column, and in Arabic's longer words,
-  "Day 4" drops under the name and the day's lock stays in its column.
+  "Day 4" drops under the name: the day's lock stays in its column, and no
+  text runs under it.
 - **One ranking, two views.** The panel and the Move dialog share the request
   (`requestMoveOptions()`) and the ranking (`rankedMoveOptions()`), so they
   cannot disagree.

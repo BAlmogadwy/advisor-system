@@ -27,6 +27,13 @@ const AFTER = ['exam-student-export.js', 'exam-roster.js', 'exam-roster-drawer.j
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const settled = async (times = 6) => { for (let i = 0; i < times; i++) await settle(); };
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+// A state the page reaches on a timer: waited for, up to two seconds, so a
+// slow machine does not fail what a fast one passes.
+const waitFor = async (check, ms = 2000) => {
+  const end = Date.now() + ms;
+  while (!check() && Date.now() < end) await pause(20);
+  return check();
+};
 const text = node => (node?.textContent || '').replace(/\s+/g, ' ').trim();
 // Codes, days and periods sit in left-to-right isolates inside Arabic text.
 const ISOLATES = new RegExp(`[${String.fromCharCode(0x2066)}-${String.fromCharCode(0x2069)}]`, 'g');
@@ -445,9 +452,8 @@ test('while the builder works the panel waits to ask, and asks once it is done',
   draft.release(reply({ ok: false, error: 'Fixture ends here' }, 409));
   await settled(10);
   assert.equal(ui.$('examInspector').inert, false);
-  await pause(450);
-  assert.equal(ui.moveRequests().length, 2, 'asked once it is done');
-  assert.equal(ui.times().length, 2);
+  assert.ok(await waitFor(() => ui.times().length === 2), 'asked once it is done');
+  assert.equal(ui.moveRequests().length, 2);
 });
 
 // ── What the panel says about the exam ───────────────────────
@@ -683,7 +689,7 @@ test('a setup the request cannot be built from is said in the panel: the setup k
   ui.$('etThinThreshold').value = '0';
   ui.$('etThinThreshold').dispatchEvent(new ui.window.Event('input', { bubbles: true }));
   ui.$('examInspectorTitle').focus();
-  await pause(450);
+  assert.ok(await waitFor(() => ui.$('examInspectorTimesStatus').classList.contains('is-error')), 'the panel says why');
   const problem = say('Enter a whole-number enrollment threshold from 1 to 10.', 'أدخل عتبة صحيحة من 1 إلى 10 طلاب.');
   assert.equal(ui.moveRequests().length, 1, 'nothing to send');
   assert.equal(ui.$('examInspectorTimesStatus').textContent, say(`Other times could not be ranked: ${problem}`, `تعذّر ترتيب الأوقات الأخرى: ${problem}`));
@@ -716,8 +722,7 @@ test('a pin that needs review is said in the panel, and the pin editor is not dr
   assert.ok(remove, 'the pin is marked for review');
   focusInSetup(ui, remove);
   const status = ui.$('etStatus').textContent;
-  await pause(450);
-  assert.equal(ui.$('examInspectorTimesStatus').classList.contains('is-error'), true);
+  assert.ok(await waitFor(() => ui.$('examInspectorTimesStatus').classList.contains('is-error')), 'the panel says why');
   assert.equal(ui.doc.activeElement, remove, 'the keyboard stays on the pin');
   assert.equal(ui.$('etStatus').textContent, status);
 });
@@ -742,8 +747,7 @@ test('a link that needs review is said in the panel, and the link editor is not 
   assert.ok(remove, 'the link is marked for review');
   focusInSetup(ui, remove);
   const status = ui.$('etStatus').textContent;
-  await pause(450);
-  assert.equal(ui.$('examInspectorTimesStatus').classList.contains('is-error'), true);
+  assert.ok(await waitFor(() => ui.$('examInspectorTimesStatus').classList.contains('is-error')), 'the panel says why');
   assert.equal(ui.doc.activeElement, remove, 'the keyboard stays on the link');
   assert.equal(ui.$('etStatus').textContent, status);
 });
@@ -760,9 +764,8 @@ test('a lock the timetable no longer has room for is said in the panel, not at t
   ui.$('etNumDays').value = '4';
   ui.$('etNumDays').dispatchEvent(new ui.window.Event('input', { bubbles: true }));
   ui.$('examInspectorTitle').focus();
-  await pause(450);
+  assert.ok(await waitFor(() => ui.$('examInspectorTimesStatus').classList.contains('is-error')), 'the panel says why');
   assert.equal(ui.moveRequests().length, requests, 'nothing to send');
-  assert.equal(ui.$('examInspectorTimesStatus').classList.contains('is-error'), true);
   assert.match(plain(ui.$('examInspectorTimesStatus').textContent), /Thu/);
   assert.equal(ui.$('examLockRefusal').hidden, true, 'the board says nothing');
   assert.equal(ui.$('etStatus').textContent, status);
