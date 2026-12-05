@@ -1,0 +1,536 @@
+/*
+ * The run header and the changes tray (stage 4, docs/EXAM-TIMETABLE-UI.md
+ * section 10): the timetable on the board named with its size and save time,
+ * the saved timetables to switch to, the Improve and Export menus, and the
+ * tray at the board's foot holding what is unsaved. Executed through
+ * tests/test_exam_frontend_interactions.py in English and in Arabic; the
+ * unmodified page scripts and the shared menus (ux-controls.js) run against
+ * fake HTTP answers only. Focus is kept as a browser keeps it: a hidden,
+ * inert or disabled element cannot take it, and one that becomes so drops it.
+ */
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { test } = require('node:test');
+const vm = require('node:vm');
+const { JSDOM, VirtualConsole } = require('jsdom');
+
+assert.ok(process.env.EXAM_TEST_HTML, 'Run through pytest tests/test_exam_frontend_interactions.py');
+const template = fs.readFileSync(process.env.EXAM_TEST_HTML, 'utf8');
+const language = process.env.EXAM_TEST_LANGUAGE;
+const AR = language === 'ar';
+const read = name => fs.readFileSync(path.join(__dirname, '../../static/js', name), 'utf8');
+// In the page's order: base.html's shared scripts and menus, then the page's own.
+const SOURCES = ['shared-utils.js', 'ux-controls.js', 'exam-review.js'].map(name => [name, read(name)]);
+const PAGE = read('page-exam-timetable.js');
+const EXPORTER = read('exam-student-export.js');
+const settle = () => new Promise(resolve => setImmediate(resolve));
+const settled = async (times = 6) => { for (let i = 0; i < times; i++) await settle(); };
+const text = node => (node?.textContent || '').replace(/\s+/g, ' ').trim();
+
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu'];
+const PERIODS = ['08:00-10:00', '10:30-12:30', '13:00-15:00'];
+const COURSES = [
+  { course_code: 'AI212', source_course_code: 'AI212', course_name: 'MACHINE LEARNING', course_identity: 'ai212-ml', enrolled_count: 40, credit_hours: 3, programs: ['AI'] },
+  { course_code: 'CS111', source_course_code: 'CS111', course_name: 'Fundamentals of Programming', course_identity: 'cs111-fundamentals', enrolled_count: 31, credit_hours: 3, programs: ['CS'] },
+  { course_code: 'IS201', source_course_code: 'IS201', course_name: 'Databases', course_identity: 'is201-db', enrolled_count: 22, credit_hours: 3, programs: ['IS'] },
+  { course_code: 'MATH101', source_course_code: 'MATH101', course_name: 'Calculus I', course_identity: 'math101-calc', enrolled_count: 27, credit_hours: 4, programs: ['AI', 'CS'] },
+];
+const PLACES = { AI212: ['Sun', PERIODS[0]], CS111: ['Mon', PERIODS[1]], IS201: ['Tue', PERIODS[2]], MATH101: ['Wed', PERIODS[0]] };
+const RUN_ID = 23;
+
+function savedRun() {
+  const slots = DAYS.flatMap(day => PERIODS.map(period => ({ day, period })));
+  slots.forEach((slot, index) => { slot.index = index; });
+  const schedule = COURSES.map(course => {
+    const [day, period] = PLACES[course.course_code];
+    return { ...course, day, period, slot_index: slots.findIndex(slot => slot.day === day && slot.period === period), rooms: [] };
+  });
+  return {
+    ok: true, run_id: RUN_ID, run_revision: 0, label: 'Spring finals', primary_status: 'clean', status_flags: [],
+    input_fingerprint: 'header-inputs', enrollment_source: 'scraper_timetable', assign_rooms: true,
+    // No zone: read as local time, the way the page shows it.
+    created_at: '2026-11-29T08:00:00', saved_at: '2026-11-30T09:05:00',
+    courses: schedule.map(entry => entry.course_code), courses_count: schedule.length, students_count: 120,
+    schedule, slots, enrollment_scope: { programs: ['AI', 'CS', 'IS'], sections: ['F', 'M'] },
+    credit_map: Object.fromEntries(schedule.map(entry => [entry.course_code, entry.credit_hours])),
+    pinned: [], linked_exams: [],
+    qa: {
+      max_per_day: 2, conflict_count: 0, students_over_limit_per_day: 0, multi_exam_day_students: 0,
+      max_exams_per_day_per_student: 1, max_credit_load_per_day: 4, heavy_day_students: 0, slots_used: 4,
+      same_slot_conflicts: [], bucket_day_violations: [], overload_details: [], heavy_day_details: [], same_day_exam_pairs: [],
+      rooms: {
+        rooms_used: 4, avg_utilization: 0.8, total_demand: 120, total_capacity_used: 150,
+        unassigned_room_sections: [], room_double_bookings: [], invigilators_per_day: {},
+        invigilators_total: 8, invigilators_total_M: 4, invigilators_total_F: 4,
+      },
+    },
+  };
+}
+
+const reply = (data, status = 200) => ({ ok: status < 400, status, json: async () => data });
+// An answer the test releases when it chooses.
+function hold() {
+  let release;
+  const promise = new Promise(resolve => { release = resolve; });
+  return { promise, release };
+}
+
+// The page, courses loaded and no timetable open yet. `total` saved timetables
+// exist; `confirm` answers the page's questions in turn (yes once they run out).
+async function page(t, { run = savedRun(), total = 1234, confirm = [], onRequest = null } = {}) {
+  const errors = [];
+  const virtualConsole = new VirtualConsole();
+  virtualConsole.on('jsdomError', error => errors.push(error));
+  const dom = new JSDOM(template, { url: 'http://exam.test/exam-timetable/', runScripts: 'outside-only', virtualConsole });
+  const { window } = dom;
+  t.after(() => { window.close(); assert.deepEqual(errors.map(error => error.message), []); });
+  window.localStorage.setItem('exam-timetable-live-update', 'off');
+  const asked = [];
+  const answers = [...confirm];
+  window.notify = { error() {}, success() {} };
+  window.dlg = { confirm: async options => { asked.push(options); return answers.length ? answers.shift() : true; }, prompt: async () => false };
+  window.HTMLElement.prototype.scrollIntoView = function () {};
+  // Focus as a browser keeps it (jsdom keeps it anywhere): not on a hidden,
+  // inert or disabled element, nor inside a closed menu or a closed
+  // disclosure (its summary aside); a focused element that becomes so drops it.
+  const unfocusable = element => {
+    if (!element.isConnected || element.disabled === true) return true;
+    if (element.closest('[hidden], .d-none, dialog:not([open]), fieldset[disabled]')) return true;
+    const closed = element.closest('details:not([open])');
+    if (closed && !closed.querySelector(':scope > summary')?.contains(element)) return true;
+    for (let node = element; node; node = node.parentElement) {
+      if (node.inert === true || node.style?.display === 'none') return true;
+    }
+    return false;
+  };
+  const focus = window.HTMLElement.prototype.focus;
+  window.HTMLElement.prototype.focus = function (...args) {
+    return unfocusable(this) ? undefined : focus.apply(this, args);
+  };
+  const active = Object.getOwnPropertyDescriptor(window.Document.prototype, 'activeElement');
+  Object.defineProperty(window.document, 'activeElement', {
+    configurable: true,
+    get() {
+      const at = active.get.call(this);
+      if (at && at !== this.body && unfocusable(at)) {
+        at.blur();
+        return active.get.call(this);
+      }
+      return at;
+    },
+  });
+  Object.defineProperty(window.document, 'hidden', { configurable: true, get: () => false });
+  Object.defineProperty(window.document, 'visibilityState', { configurable: true, get: () => 'visible' });
+  const requests = [];
+  window.fetch = async (url, options = {}) => {
+    requests.push({ url, ...options });
+    if (onRequest) {
+      const answered = await onRequest(url, options);
+      if (answered !== undefined) return answered;
+    }
+    if (url === '/ops/exam-timetable/filters/') return reply({ ok: true, programs: run.enrollment_scope.programs, sections: run.enrollment_scope.sections });
+    if (url.startsWith('/ops/exam-timetable/list/')) {
+      const runs = total ? [{ id: RUN_ID, label: run.label }, { id: RUN_ID + 1, label: 'Autumn finals' }] : [];
+      return reply({ ok: true, runs, total, total_pages: Math.max(1, Math.ceil(total / 10)), page: 1 });
+    }
+    // A fresh copy each time: the page edits what it is given.
+    if (url === `/ops/exam-timetable/${RUN_ID}/`) return reply(JSON.parse(JSON.stringify(run)));
+    if (url === '/ops/exam-timetable/preview-courses/') return reply({ ok: true, courses: COURSES });
+    if (String(url).split('?')[0] === '/ops/exam-timetable/jobs/active/') return reply({ ok: true, job: null });
+    const error = new Error(`Unexpected HTTP request: ${url}`);
+    errors.push(error);
+    throw error;
+  };
+  window.__examJobPoll = { first: 0, quick: 0, steady: 0, slow: 0, slowAfter: 0, announce: 0, reveal: 0, stall: 0, minShown: 0, backoff: [0, 0, 0, 0], timeout: 2000, checkRetry: 30 };
+  window.__examCardClickDelay = 0;
+  window.__examStudentExportTiming = { debounce: 0, revoke: 0, busy: [0, 0] };
+  const context = dom.getInternalVMContext();
+  SOURCES.forEach(([filename, code]) => vm.runInContext(code, context, { filename }));
+  vm.runInContext(`const LANGUAGE_CODE = ${JSON.stringify(language)};\n${PAGE}`, context, { filename: 'page-exam-timetable.js' });
+  vm.runInContext(EXPORTER, context, { filename: 'exam-student-export.js' });
+  const $ = id => window.document.getElementById(id);
+  await settle();
+  $('loadCoursesBtn').click();
+  await settled();
+  const open = async () => {
+    $('historyList').querySelector('.et-run-info').click();
+    await settled(10);
+  };
+  const cell = (day, period) => Array.from($('schedGrid').querySelectorAll('td[data-day]'))
+    .find(item => item.dataset.day === day && item.dataset.period === period);
+  const drop = (code, day, period) => {
+    const target = cell(day, period);
+    assert.ok(target, `no cell ${day} ${period}`);
+    for (const type of ['dragover', 'drop']) {
+      const event = new window.Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'dataTransfer', { value: { dropEffect: 'none', effectAllowed: 'move', setData() {}, getData: () => code } });
+      target.dispatchEvent(event);
+    }
+  };
+  const place = code => {
+    const home = $('schedGrid').querySelector(`.et-course[data-course="${code}"]`)?.closest('td[data-day]');
+    return home ? [home.dataset.day, home.dataset.period] : null;
+  };
+  const key = (element, name, init = {}) => {
+    const event = new window.KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true, ...init });
+    element.dispatchEvent(event);
+    return event;
+  };
+  const pointer = element => element.dispatchEvent(new window.Event('pointerdown', { bubbles: true, cancelable: true }));
+  const focusOut = (from, to) => from.dispatchEvent(new window.FocusEvent('focusout', { bubbles: true, relatedTarget: to }));
+  const type = (id, value) => {
+    $(id).value = value;
+    $(id).dispatchEvent(new window.Event('input', { bubbles: true }));
+  };
+  const menuOpen = id => $(id).style.display !== 'none';
+  const runFetches = () => requests.filter(request => request.url === `/ops/exam-timetable/${RUN_ID}/`).length;
+  return { window, $, requests, asked, open, cell, drop, place, key, pointer, focusOut, type, menuOpen, runFetches };
+}
+
+const TEXT = AR ? {
+  newTitle: 'جدول جديد', newMeta: 'أنشئ جدولاً جديداً من الإعدادات أدناه، أو افتح جدولاً محفوظاً.',
+  saved: 'الجداول المحفوظة', meta: '4 مقررات · 120 طالباً · حُفظ في 2026-11-30 09:05',
+  unsaved: ['تغيير واحد غير محفوظ', 'تغييران غير محفوظين', '3 تغييرات غير محفوظة'], unsavedAny: 'تغييرات غير محفوظة',
+  moved: '3 منقول · 0 تغيير تثبيت', discard: 'تجاهل التغييرات غير المحفوظة؟',
+  saveFirst: 'توجد تغييرات غير محفوظة. احفظ التغييرات أو حسّن الجدول قبل التصدير.',
+} : {
+  newTitle: 'New timetable', newMeta: 'Set up a new timetable below, or open a saved one.',
+  saved: 'Saved timetables', meta: '4 courses · 120 students · Saved 2026-11-30 09:05',
+  unsaved: ['1 unsaved change', '2 unsaved changes', '3 unsaved changes'], unsavedAny: 'Unsaved changes',
+  moved: '3 moved · 0 pin changes', discard: 'Discard unsaved changes?',
+  saveFirst: 'Unsaved changes. Save Changes or Optimize before exporting.',
+};
+
+// ── The header ───────────────────────────────────────────────
+
+test('with no timetable open, the header offers a new one and counts the saved ones', async t => {
+  const ui = await page(t);
+  assert.equal(ui.$('examRunTitle').tagName, 'H2');
+  assert.equal(text(ui.$('examRunTitle')), TEXT.newTitle);
+  assert.equal(text(ui.$('examRunSummary')), TEXT.newMeta);
+  assert.equal(ui.$('examRunActions').hidden, true, 'nothing to act on yet');
+  assert.equal(ui.$('examSavedCount').hidden, false);
+  assert.equal(text(ui.$('examSavedCount')), '1,234');
+  assert.equal(text(ui.$('examHistorySummary')), `${TEXT.saved} 1,234`, 'said as two words, never run together');
+});
+
+test('with none saved, the saved timetables show no count', async t => {
+  const ui = await page(t, { total: 0 });
+  assert.equal(ui.$('examSavedCount').hidden, true);
+});
+
+test('an open timetable gives its name, its size and when it was saved; renamed, its new name at once', async t => {
+  const ui = await page(t);
+  await ui.open();
+  assert.equal(text(ui.$('examRunTitle')), 'Spring finals');
+  assert.equal(text(ui.$('examRunSummary')), TEXT.meta);
+  const when = ui.$('examRunSummary').querySelector('bdi');
+  assert.equal(when.dir, 'ltr', 'the date and time read in order in Arabic too');
+  assert.equal(when.textContent, '2026-11-30 09:05');
+  assert.equal(ui.$('examRunActions').hidden, false);
+  assert.equal(ui.$('examImproveAnchor').hidden, false);
+  assert.equal(ui.$('examChangesTray').hidden, true, 'nothing unsaved');
+  // Renamed in the setup: the header follows, and the tray says something is
+  // unsaved, with no change on the board to count.
+  ui.type('etLabel', 'Spring finals (draft)');
+  assert.equal(text(ui.$('examRunTitle')), 'Spring finals (draft)');
+  assert.equal(ui.$('examChangesTray').hidden, false);
+  assert.equal(text(ui.$('examTrayTitle')), TEXT.unsavedAny);
+  // Cleared, it keeps the saved name rather than none.
+  ui.type('etLabel', '  ');
+  assert.equal(text(ui.$('examRunTitle')), 'Spring finals');
+  ui.type('etLabel', 'Spring finals');
+  assert.equal(ui.$('examChangesTray').hidden, true, 'as saved again');
+});
+
+test('one course for two students: the singular, and in Arabic the dual', async t => {
+  const run = savedRun();
+  run.schedule = run.schedule.slice(0, 1);
+  run.courses = run.courses.slice(0, 1);
+  run.courses_count = 1;
+  run.students_count = 2;
+  const ui = await page(t, { run });
+  await ui.open();
+  assert.equal(text(ui.$('examRunSummary')), AR ? 'مقرر واحد · طالبان · حُفظ في 2026-11-30 09:05' : '1 course · 2 students · Saved 2026-11-30 09:05');
+});
+
+test('a timetable with no exams on its board has nothing to improve', async t => {
+  const run = savedRun();
+  Object.assign(run, { schedule: [], courses: [], courses_count: 0, students_count: 0, credit_map: {} });
+  const ui = await page(t, { run });
+  await ui.open();
+  assert.equal(ui.$('examRunActions').hidden, false, 'its exports are still there');
+  assert.equal(ui.$('examImproveAnchor').hidden, true);
+});
+
+test('the saved timetables close on Escape, a click or focus elsewhere and on opening one, never under their own dialogs', async t => {
+  const ui = await page(t);
+  const doc = ui.window.document;
+  const details = ui.$('examHistoryDetails');
+  const summary = ui.$('examHistorySummary');
+  const row = ui.$('historyList').querySelector('.et-run-info');
+  // Escape, from anywhere in the list: closed, the keyboard on its button.
+  details.open = true;
+  row.focus();
+  assert.equal(doc.activeElement, row);
+  const escape = ui.key(row, 'Escape');
+  assert.equal(details.open, false);
+  assert.equal(escape.defaultPrevented, true);
+  assert.equal(doc.activeElement, summary);
+  // Closed, Escape is left to the page.
+  assert.equal(ui.key(summary, 'Escape').defaultPrevented, false);
+  // A pointer elsewhere closes it; in the list, it does not.
+  details.open = true;
+  ui.pointer(ui.$('historyList'));
+  assert.equal(details.open, true);
+  ui.pointer(doc.body);
+  assert.equal(details.open, false);
+  // Focus going out closes it; leaving the window does not.
+  details.open = true;
+  row.focus();
+  ui.focusOut(row, null);
+  assert.equal(details.open, true);
+  ui.focusOut(row, ui.$('loadCoursesBtn'));
+  assert.equal(details.open, false);
+  // A dialog opened from it (Copy, Delete) keeps it open under the dialog.
+  details.open = true;
+  const dialog = doc.createElement('div');
+  dialog.setAttribute('role', 'dialog');
+  dialog.setAttribute('aria-modal', 'true');
+  const inDialog = doc.createElement('button');
+  dialog.append(inDialog);
+  doc.body.append(dialog);
+  ui.focusOut(row, inDialog);
+  ui.pointer(inDialog);
+  assert.equal(details.open, true);
+  dialog.remove();
+  // Opening a timetable closes it and takes the keyboard to the board.
+  await ui.open();
+  assert.equal(details.open, false);
+  assert.equal(doc.activeElement, ui.$('examEditHeading'));
+});
+
+// ── The menus ────────────────────────────────────────────────
+
+test('the Export menu: the keyboard reaches an export that waits, which says why and does nothing', async t => {
+  const ui = await page(t);
+  await ui.open();
+  const doc = ui.window.document;
+  const trigger = ui.$('examExportBtn');
+  const [excel, department, student] = ['exportXlsx', 'departmentFilesBtn', 'examStudentDataBtn'].map(ui.$);
+  const reason = item => item.querySelector('[data-menu-reason]');
+  // Ready: nothing to say.
+  for (const item of [excel, department, student]) assert.equal(reason(item).hidden, true, item.id);
+  assert.equal(excel.getAttribute('aria-disabled'), 'false');
+  assert.equal(excel.getAttribute('href'), `/ops/exam-timetable/${RUN_ID}/export.xlsx`);
+  // A move makes every export wait, and each says why under its name - and
+  // to a screen reader, as its description.
+  ui.drop('AI212', 'Thu', PERIODS[0]);
+  await settled();
+  assert.deepEqual(ui.place('AI212'), ['Thu', PERIODS[0]]);
+  assert.equal(excel.getAttribute('aria-disabled'), 'true');
+  assert.equal(excel.hasAttribute('href'), false);
+  assert.equal(department.disabled, true);
+  assert.equal(student.getAttribute('aria-disabled'), 'true');
+  for (const item of [excel, department, student]) {
+    assert.equal(reason(item).hidden, false, item.id);
+    assert.equal(reason(item).textContent, TEXT.saveFirst, item.id);
+    assert.equal(ui.$(item.getAttribute('aria-describedby')).textContent, TEXT.saveFirst, item.id);
+  }
+  // The keyboard reaches the two that wait; Department files, disabled, it passes.
+  trigger.focus();
+  ui.key(trigger, 'ArrowDown');
+  assert.equal(ui.menuOpen('examExportMenu'), true);
+  assert.equal(trigger.getAttribute('aria-expanded'), 'true');
+  assert.equal(doc.activeElement, excel);
+  ui.key(excel, 'ArrowDown');
+  assert.equal(doc.activeElement, student);
+  ui.key(student, 'ArrowDown');
+  assert.equal(doc.activeElement, excel, 'round again');
+  // Chosen, Student data does nothing: the menu stays open with the keyboard
+  // on it, and no dialog opens.
+  student.focus();
+  const asked = ui.requests.length;
+  student.click();
+  await settled();
+  assert.equal(ui.menuOpen('examExportMenu'), true);
+  assert.equal(doc.activeElement, student);
+  assert.equal(ui.$('examStudentExportDialog').open, false);
+  assert.equal(ui.requests.length, asked, 'nothing asked of the server');
+  // Escape closes it, back on Export.
+  ui.key(student, 'Escape');
+  assert.equal(ui.menuOpen('examExportMenu'), false);
+  assert.equal(doc.activeElement, trigger);
+  // Chosen, Excel downloads nothing: the page says why and points to Save.
+  ui.key(trigger, 'ArrowDown');
+  const click = new ui.window.MouseEvent('click', { bubbles: true, cancelable: true });
+  excel.dispatchEvent(click);
+  assert.equal(click.defaultPrevented, true, 'no download');
+  assert.equal(ui.$('etStatus').textContent, TEXT.saveFirst);
+  assert.equal(doc.activeElement, ui.$('saveLoadedBtn'));
+  // Undone, every export is ready again and says nothing.
+  ui.$('undoExamBtn').click();
+  await settled();
+  assert.deepEqual(ui.place('AI212'), PLACES.AI212);
+  for (const item of [excel, department, student]) {
+    assert.equal(reason(item).hidden, true, `${item.id} ready again`);
+    assert.equal(reason(item).textContent, '', `${item.id} ready again`);
+  }
+  assert.equal(excel.getAttribute('aria-disabled'), 'false');
+  assert.equal(department.disabled, false);
+  assert.equal(student.getAttribute('aria-disabled'), 'false');
+});
+
+test('the keyboard passes over an export the page hides', async t => {
+  const ui = await page(t);
+  await ui.open();
+  const doc = ui.window.document;
+  const trigger = ui.$('examExportBtn');
+  const [department, student] = ['departmentFilesBtn', 'examStudentDataBtn'].map(ui.$);
+  // The page hides Excel as it does with no saved run on the board (d-none).
+  ui.$('exportXlsx').classList.add('d-none');
+  trigger.focus();
+  ui.key(trigger, 'ArrowDown');
+  assert.equal(ui.menuOpen('examExportMenu'), true);
+  assert.equal(doc.activeElement, department, 'opened on the first it can reach');
+  ui.key(department, 'ArrowUp');
+  assert.equal(doc.activeElement, student, 'round the other way, past it again');
+  ui.key(student, 'Home');
+  assert.equal(doc.activeElement, department);
+  ui.key(department, 'End');
+  assert.equal(doc.activeElement, student);
+});
+
+test('a choice in the Improve menu hands the keyboard back to Improve once it is done', async t => {
+  const ui = await page(t, { onRequest: async url => (url === '/ops/exam-timetable/build/'
+    ? reply({ ok: true, saved: false, minimum_change: { status: 'OPTIMAL', moves: [], unseated: [], violations_before: 0, violations_after: 0, linked_clash_students: 0 } })
+    : undefined) });
+  await ui.open();
+  const doc = ui.window.document;
+  const trigger = ui.$('examImproveBtn');
+  trigger.focus();
+  ui.key(trigger, 'ArrowDown');
+  assert.equal(doc.activeElement, ui.$('minChangeBtn'));
+  ui.$('minChangeBtn').click();
+  // While it runs, the header waits.
+  assert.equal(ui.$('examRunActions').inert, true);
+  await settled(10);
+  const sent = ui.requests.filter(request => request.url === '/ops/exam-timetable/build/');
+  assert.equal(sent.length, 1);
+  assert.equal(JSON.parse(sent[0].body).mode, 'minimum_change_repair');
+  assert.equal(ui.menuOpen('examImproveMenu'), false);
+  assert.equal(ui.$('examRunActions').inert, false);
+  assert.equal(doc.activeElement, trigger, 'never on the body, nor on a choice in a closed menu');
+});
+
+// ── The changes tray ─────────────────────────────────────────
+
+test('the tray comes with the first unsaved change and counts the changes in words', async t => {
+  const ui = await page(t);
+  await ui.open();
+  const tray = ui.$('examChangesTray');
+  assert.equal(tray.hidden, true);
+  // A region named by its title; the quick figures and Save are in it.
+  assert.equal(tray.tagName, 'SECTION');
+  assert.equal(ui.$(tray.getAttribute('aria-labelledby')), ui.$('examTrayTitle'));
+  assert.equal(ui.$('examQuickMetrics').closest('#examChangesTray'), tray);
+  assert.equal(ui.$('saveLoadedBtn').closest('#examChangesTray'), tray);
+  const moves = [['AI212', PERIODS[0]], ['CS111', PERIODS[1]], ['IS201', PERIODS[2]]];
+  for (const [index, [code, period]] of moves.entries()) {
+    ui.drop(code, 'Thu', period);
+    await settled();
+    assert.deepEqual(ui.place(code), ['Thu', period]);
+    assert.equal(tray.hidden, false);
+    assert.equal(text(ui.$('examTrayTitle')), TEXT.unsaved[index]);
+  }
+  assert.equal(text(ui.$('examChangeCount')), TEXT.moved);
+  for (let left = moves.length - 1; left >= 0; left--) {
+    ui.$('undoExamBtn').click();
+    await settled();
+    if (left) assert.equal(text(ui.$('examTrayTitle')), TEXT.unsaved[left - 1]);
+  }
+  assert.equal(tray.hidden, true, 'nothing left unsaved');
+});
+
+test('Review changes opens the list of changes and takes the keyboard to it', async t => {
+  const ui = await page(t);
+  await ui.open();
+  ui.drop('AI212', 'Thu', PERIODS[0]);
+  await settled();
+  const details = ui.$('examChangesDetails');
+  details.open = false;
+  assert.equal(ui.$('examReviewChangesBtn').getAttribute('aria-controls'), 'examChangesDetails');
+  ui.$('examReviewChangesBtn').click();
+  assert.equal(details.open, true);
+  assert.equal(ui.window.document.activeElement, ui.$('examChangesSummary'));
+});
+
+test('Discard asks first: kept, the draft stays; discarded, the saved timetable opens again', async t => {
+  const ui = await page(t, { confirm: [false, true] });
+  await ui.open();
+  ui.drop('AI212', 'Thu', PERIODS[0]);
+  await settled();
+  const fetched = ui.runFetches();
+  ui.$('examDiscardBtn').click();
+  await settled();
+  assert.equal(ui.asked.length, 1);
+  assert.equal(ui.asked[0].title, TEXT.discard);
+  assert.equal(ui.runFetches(), fetched, 'kept: nothing asked of the server');
+  assert.deepEqual(ui.place('AI212'), ['Thu', PERIODS[0]]);
+  assert.equal(ui.$('examChangesTray').hidden, false);
+  ui.$('examDiscardBtn').click();
+  await settled(10);
+  assert.equal(ui.asked.length, 2);
+  assert.equal(ui.runFetches(), fetched + 1);
+  assert.deepEqual(ui.place('AI212'), PLACES.AI212);
+  assert.equal(ui.$('examChangesTray').hidden, true);
+  assert.equal(ui.window.document.activeElement, ui.$('examEditHeading'));
+});
+
+test('a tray that goes while it has the keyboard hands it to the board', async t => {
+  const ui = await page(t);
+  await ui.open();
+  ui.drop('AI212', 'Thu', PERIODS[0]);
+  await settled();
+  const discard = ui.$('examDiscardBtn');
+  discard.focus();
+  assert.equal(ui.window.document.activeElement, discard);
+  // Ctrl+Z from the tray undoes the move: nothing is unsaved, so the tray goes.
+  assert.equal(ui.key(discard, 'z', { ctrlKey: true }).defaultPrevented, true);
+  await settled();
+  assert.deepEqual(ui.place('AI212'), PLACES.AI212);
+  assert.equal(ui.$('examChangesTray').hidden, true);
+  assert.equal(ui.window.document.activeElement, ui.$('examEditHeading'));
+});
+
+test('while the saved timetable opens again, the header actions and the tray wait', async t => {
+  const held = hold();
+  let opened = 0;
+  const ui = await page(t, { onRequest: async url => {
+    if (url !== `/ops/exam-timetable/${RUN_ID}/`) return undefined;
+    opened += 1;
+    if (opened === 2) await held.promise;
+    return undefined;
+  } });
+  await ui.open();
+  ui.drop('AI212', 'Thu', PERIODS[0]);
+  await settled();
+  assert.equal(ui.$('examDiscardBtn').disabled, false);
+  ui.$('examDiscardBtn').click();
+  await settled();
+  assert.equal(opened, 2, 'asked for the saved timetable again');
+  for (const id of ['examRunActions', 'examChangesTray']) {
+    assert.equal(ui.$(id).inert, true, id);
+    assert.equal(ui.$(id).getAttribute('aria-busy'), 'true', id);
+  }
+  assert.equal(ui.$('examDiscardBtn').disabled, true);
+  held.release();
+  await settled(10);
+  for (const id of ['examRunActions', 'examChangesTray']) {
+    assert.equal(ui.$(id).inert, false, id);
+    assert.equal(ui.$(id).getAttribute('aria-busy'), 'false', id);
+  }
+  assert.equal(ui.$('examChangesTray').hidden, true);
+  assert.equal(ui.$('examDiscardBtn').disabled, false);
+});

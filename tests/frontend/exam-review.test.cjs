@@ -100,7 +100,13 @@ async function page(t, { run = savedRun(), onRequest = null } = {}) {
   vm.runInContext(`const LANGUAGE_CODE = ${JSON.stringify(language)};\n${pageSource}`, dom.getInternalVMContext(), { filename: 'page-exam-timetable.js' });
   const $ = id => window.document.getElementById(id);
   const emit = (element, type) => element.dispatchEvent(new window.Event(type, { bubbles: true }));
-  const select = (id, value) => { $(id).value = value; emit($(id), 'change'); };
+  // Colour by is a radio group (stage 4): choosing is checking its radio.
+  const select = (id, value) => {
+    const radio = $(id).matches('[role="radiogroup"]') ? $(id).querySelector(`input[value="${value}"]`) : null;
+    if (radio) { radio.checked = true; emit(radio, 'change'); return; }
+    $(id).value = value; emit($(id), 'change');
+  };
+  const reviewMode = () => $('examReviewMode').querySelector('input:checked')?.value;
   const input = (id, value) => { $(id).value = value; emit($(id), 'input'); };
   const chip = code => Array.from($('schedGrid').querySelectorAll('.et-course')).find(item => item.dataset.course === code);
   const key = (element, value) => element.dispatchEvent(new window.KeyboardEvent('keydown', { key: value, bubbles: true, cancelable: true }));
@@ -108,7 +114,7 @@ async function page(t, { run = savedRun(), onRequest = null } = {}) {
   $('historyList').querySelector('.et-run-info').click();
   await settle();
   assert.equal($('schedGrid').querySelectorAll('.et-course').length, courses.length);
-  return { window, $, emit, select, input, chip, key, requests, notifications, dialogs, reviewController };
+  return { window, $, emit, select, reviewMode, input, chip, key, requests, notifications, dialogs, reviewController };
 }
 
 const shown = element => element && !element.hidden && !element.closest('[hidden],.d-none');
@@ -245,6 +251,9 @@ test('review emphasis composes with course search and clearing focus preserves t
   assert.deepEqual(dimmed(), before);
   ui.$('examRelatedClear').click();
   assert.equal(focusedCode(ui), undefined);
+  // The keyboard goes back to Colour by: its checked radio (stage 4).
+  assert.equal(ui.window.document.activeElement, ui.$('examReviewMode').querySelector('input[value="students"]'));
+  assert.equal(ui.$('examReviewMode').querySelector('input[value="students"]').checked, true);
   assert.equal(ui.$('schedFilter').value, 'CS111 (2)');
   assert.deepEqual(dimmed(), before);
   ui.select('examReviewMode', 'term');
@@ -255,10 +264,15 @@ test('review emphasis composes with course search and clearing focus preserves t
 
 test('review controls are labeled and neutral mode leaves editing state unchanged', async t => {
   const ui = await page(t);
-  assert.equal(ui.$('examReviewMode').value, 'size');
+  assert.equal(ui.reviewMode(), 'size');
   assert.equal(ui.$('examReviewPlan').value, '');
   assert.equal(ui.$('schedGrid').querySelectorAll('.et-term-badge').length, 0, 'Term badges require an explicit study-plan choice');
-  assert.ok(ui.$('examReviewMode').labels.length);
+  // Colour by: a radio group named by its label, each radio by its own.
+  assert.equal(ui.$('examReviewMode').getAttribute('role'), 'radiogroup');
+  assert.ok(ui.$(ui.$('examReviewMode').getAttribute('aria-labelledby')).textContent.trim());
+  const radios = Array.from(ui.$('examReviewMode').querySelectorAll('input[type="radio"]'));
+  assert.deepEqual(radios.map(radio => radio.value), ['size', 'term', 'students', 'neutral']);
+  for (const radio of radios) assert.ok(radio.labels.length && radio.labels[0].textContent.trim(), radio.value);
   assert.ok(ui.$('examReviewPlan').labels.length);
   assert.equal(ui.$('examReviewStatus').getAttribute('role'), 'status');
   ui.select('examReviewMode', 'neutral');
@@ -292,7 +306,7 @@ test('a sole plan is selected automatically without changing saved timetable sta
   run.enrollment_scope.programs = ['AI'];
   run.schedule.forEach(entry => { entry.programs = ['AI']; });
   const ui = await page(t, { run });
-  assert.equal(ui.$('examReviewMode').value, 'size');
+  assert.equal(ui.reviewMode(), 'size');
   ui.select('examReviewMode', 'term');
   assert.equal(ui.$('examReviewPlan').value, 'AI');
   assert.equal(ui.chip('DS113').dataset.examTerm, '2');
@@ -337,7 +351,7 @@ test('Check and Save redraw preserve exact focused identity without restoring a 
   ui.$('saveLoadedBtn').click();
   await settle();
   assert.equal(focusedCode(ui), 'CS111 (2)');
-  assert.equal(ui.$('examReviewMode').value, 'students');
+  assert.equal(ui.reviewMode(), 'students');
   assert.equal(posts(ui).filter(request => request.url.endsWith('/draft-impact/')).length, 1);
   assert.equal(posts(ui).filter(request => request.url.endsWith('/build/')).length, 1);
   assert.ok(ui.$('exportXlsx').getAttribute('href')?.includes('82'));
@@ -518,7 +532,7 @@ function assertSize(card, count, band) {
 
 test('Exam size is the default with an explained legend and no course-card count line', async t => {
   const ui = await page(t, { run: sizeRun() });
-  assert.equal(ui.$('examReviewMode').value, 'size');
+  assert.equal(ui.reviewMode(), 'size');
   assert.ok(shown(ui.$('examSizeLegend')));
   assert.ok(!shown(ui.$('examReviewPlanField')));
   assert.ok(!shown(ui.$('examTermLegend')));
@@ -627,24 +641,24 @@ test('size view survives Move, Undo, Check and Save while refreshed counts repla
   } });
   openSizeDrill(ui);
   move(ui, 'DS113', 'Thu');
-  assert.equal(ui.$('examReviewMode').value, 'size');
+  assert.equal(ui.reviewMode(), 'size');
   assertSize(ui.chip(courses[0].course_code), 25, '1-30');
   assertSize(sizeDetail(ui, courses[0].course_identity), 25, '1-30');
   assert.equal(ui.$('exportXlsx').getAttribute('href'), null);
   ui.$('undoExamBtn').click();
-  assert.equal(ui.$('examReviewMode').value, 'size');
+  assert.equal(ui.reviewMode(), 'size');
   assert.ok(ui.$('exportXlsx').getAttribute('href')?.includes('81'));
   ui.$('redoExamBtn').click();
   ui.$('checkDraftBtn').click();
   await settle();
   assert.ok(refreshed);
-  assert.equal(ui.$('examReviewMode').value, 'size');
+  assert.equal(ui.reviewMode(), 'size');
   assertSize(ui.chip(courses[0].course_code), 76, '61-100');
   assertSize(sizeDetail(ui, courses[0].course_identity), 76, '61-100');
   assert.equal(ui.$('exportXlsx').getAttribute('href'), null, 'Changed enrollment data must be saved before export');
   ui.$('saveLoadedBtn').click();
   await settle();
-  assert.equal(ui.$('examReviewMode').value, 'size');
+  assert.equal(ui.reviewMode(), 'size');
   assertSize(ui.chip(courses[0].course_code), 76, '61-100');
   assert.ok(ui.$('exportXlsx').getAttribute('href')?.includes('82'));
   assert.equal(posts(ui).filter(request => request.url.endsWith('/draft-impact/')).length, 1);

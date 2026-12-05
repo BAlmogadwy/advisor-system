@@ -91,7 +91,7 @@
   function createController({ document, isArabic = false }) {
     const $ = id => document.getElementById(id);
     const panel = $('examReviewPanel'), grid = $('schedGrid');
-    const noop = { update() {}, reset() {}, refresh() {}, focusCourse() {}, getState: () => ({}) };
+    const noop = { update() {}, reset() {}, refresh() {}, focusCourse() {}, getState: () => ({}), snapshot: () => null };
     if (!panel || !grid) return noop;
     const text = (en, ar) => isArabic ? ar : en;
     const state = { mode: 'size', plan: '', term: 'all', focus: null };
@@ -181,7 +181,8 @@
       panel.hidden = !model.byCode.size;
       syncPlans();
       if (!model.byIdentity.has(state.focus)) state.focus = null;
-      $('examReviewMode').value = state.mode;
+      // Colour by (stage 4) is a set of radios: the mode's is the checked one.
+      $('examReviewMode').querySelectorAll('input[name="examReviewMode"]').forEach(radio => { radio.checked = radio.value === state.mode; });
       $('examReviewPlanField').hidden = state.mode !== 'term';
       const plan = model.plans.get(state.plan) || new Map();
       paintLegend(plan);
@@ -299,7 +300,7 @@
       const button = event.target.closest('button[data-exam-term]');
       if (button) { state.term = button.dataset.examTerm; paint(); }
     });
-    $('examRelatedClear').addEventListener('click', () => { state.focus = null; paint(); $('examReviewMode').focus(); });
+    $('examRelatedClear').addEventListener('click', () => { state.focus = null; paint(); $('examReviewMode').querySelector('input:checked')?.focus(); });
     const focusCourse = identity => {
       if (!model.overlapsAvailable || blocked || !model.byIdentity.has(identity)) return;
       state.focus = identity; state.mode = 'students'; paint();
@@ -323,6 +324,9 @@
       refresh: paint,
       focusCourse,
       getState: () => ({ ...state }),
+      // What the board's colours are drawn from, for the exam side panel to
+      // read: the model as built, and whether it is stale or blocked.
+      snapshot: () => ({ model, stale, blocked }),
     };
   }
   root.ExamReview = Object.freeze({ createModel, relationship, createController });

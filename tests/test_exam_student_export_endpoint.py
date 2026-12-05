@@ -131,7 +131,10 @@ def test_the_dialog_is_arabic_only_when_arabic_is_asked_for(committee):
     ).content.decode()
     words = {
         "title": ("Export student data to Excel", "تصدير بيانات الطلاب إلى Excel"),
-        "button": (">Student data</button>", ">بيانات الطلاب</button>"),
+        "button": (
+            '<span class="ux-menu-title">Student data</span>',
+            '<span class="ux-menu-title">بيانات الطلاب</span>',
+        ),
         "link": ("Export student data…", "تصدير بيانات الطلاب…"),
         "privacy": (
             "Contains student names and IDs. Share only with exam staff.",
