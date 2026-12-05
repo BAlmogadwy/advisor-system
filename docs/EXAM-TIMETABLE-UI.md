@@ -1092,9 +1092,10 @@ two servers over one copy of the local database.
 - **The other pages.** The timetable workspace, its split view, the MRI view
   and the dashboard, each with the sidebar, were compared before the redesign
   (master at `e91f4f1`) and after it (stages 1 to 8): 32 page views, 0
-  changes. In the split view in dark mode, 16 course cells take one of two
-  colourings from one load to the next. That happens on master too (two
-  colourings in four loads on each side), so it is not a change.
+  changes. In the split view, 16 course cells take one of two colourings
+  from one load to the next, in light mode and in dark. That happens on
+  master too (two colourings on each side, over four loads in dark mode and
+  six in light), so it is not a change.
 - **The exam page and the Student lists**, before and after the dead CSS
   went. A saved run of 71 exams was used: the 172-exam run's page has about
   39,000 elements, too many to read whole.

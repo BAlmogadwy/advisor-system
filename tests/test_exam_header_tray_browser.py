@@ -563,6 +563,8 @@ class ExamHeaderTrayBrowserTests(StaticLiveServerTestCase):
         for language in ("en", "ar"):
             for width, height in ((1440, 640), (768, 720)):
                 page = self._page(language, width, height=height)
+                # The page's script marks the toolbar sticky once it has measured it.
+                expect(page.locator("#examEditToolbar.et-toolbar-sticky")).to_be_visible()
                 for card in (False, True):
                     where = f"{language} {width}x{height} {'a card' if card else 'a button'}"
                     before = page.evaluate(UNDER_THE_TOOLBAR, {"card": card})
