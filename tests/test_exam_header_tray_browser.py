@@ -109,7 +109,9 @@ OPENED = """([selector, opener]) => {
            focused: document.activeElement && document.activeElement.id };
 }"""
 #: The tray against the window and the board: where it is, the board's last
-#: row, what spills out of it, and the filled buttons in the header and tray.
+#: row, what spills out of it, the filled buttons in the header and tray, and
+#: whether the page's back-to-top button (fixed in the window's corner) is up
+#: and on the tray.
 TRAY = """() => {
   const box = node => node.getBoundingClientRect();
   const inside = (inner, outer) => { const a = box(inner), b = box(outer);
@@ -119,8 +121,11 @@ TRAY = """() => {
   const rows = [...grid.querySelectorAll('tbody tr')].filter(row => box(row).height > 0);
   const main = document.getElementById('main-content');
   const shownButtons = selector => [...document.querySelectorAll(selector)].filter(node => box(node).width > 0);
+  const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  const corner = document.getElementById('backToTop');
   return {
     top: box(tray).top, bottom: box(tray).bottom, height: innerHeight,
+    cornerUp: corner.classList.contains('visible'), onCorner: meet(box(corner), box(tray)),
     mainBottom: box(main).bottom,
     gridTop: box(grid).top, gridBottom: box(grid).bottom, lastRowBottom: box(rows[rows.length - 1]).bottom,
     spills: shownButtons('#examChangesTray .btn').filter(node => !inside(node, tray)).map(node => node.id),
@@ -133,6 +138,12 @@ TRAY = """() => {
 BOARD_TOP = """() => {
   const main = document.getElementById('main-content');
   main.scrollTop += document.getElementById('schedGrid').getBoundingClientRect().top - main.getBoundingClientRect().top;
+}"""
+#: The page's back-to-top button has come up (it does on scrolling past
+#: 400 px) and stopped sliding.
+CORNER_UP = """() => {
+  const corner = document.getElementById('backToTop');
+  return corner.classList.contains('visible') && corner.getAnimations().length === 0;
 }"""
 #: Scrolls <main> to its end.
 PAGE_END = "() => { const main = document.getElementById('main-content'); main.scrollTop = main.scrollHeight; }"
@@ -379,7 +390,12 @@ class ExamHeaderTrayBrowserTests(StaticLiveServerTestCase):
                 page = self._page(language, width, height=height)
                 self._move_one(page)
                 page.evaluate(BOARD_TOP)
+                page.wait_for_function(CORNER_UP)
                 facts = page.evaluate(TRAY)
+                # The back-to-top button is up, and not on the tray (at 1440 px
+                # it sat on its corner, beside Save).
+                self.assertTrue(facts["cornerUp"], where)
+                self.assertFalse(facts["onCorner"], f"{where}: {facts}")
                 # The board runs on below the window, so the tray is held up
                 # inside it, over the board.
                 self.assertGreater(facts["gridBottom"], facts["height"], f"{where}: {facts}")
@@ -392,10 +408,12 @@ class ExamHeaderTrayBrowserTests(StaticLiveServerTestCase):
                 self.assertLessEqual(facts["page"], 0, f"{where}: the page scrolls sideways")
                 # At the end it stops under the board: the last row is clear.
                 page.evaluate(PAGE_END)
+                page.wait_for_function(CORNER_UP)
                 facts = page.evaluate(TRAY)
                 self.assertLessEqual(
                     facts["lastRowBottom"], facts["top"] + 0.5, f"{where}: {facts}"
                 )
+                self.assertFalse(facts["onCorner"], f"{where}: {facts}")
                 page.context.close()
 
     def test_what_scrolls_into_view_stops_clear_of_the_tray(self) -> None:

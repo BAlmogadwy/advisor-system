@@ -428,7 +428,9 @@ board while the board differs from its saved run. The foot
   - **Save Changes** is the page's one filled button.
 - **It is sticky, not fixed.** It stays at the window's foot while the board
   continues below, and stops under the board's end, so it never hides the last
-  row. Below 1,200 px it rises clear of the back-to-top button.
+  row. It rides above the band of the page's back-to-top button (fixed in
+  the window's corner), at every width: the tray spans the board, so from
+  1,200 px to about 1,850 px the button sat on it, beside Save.
 - **Room is kept for it while it shows.** `<main>`, the page's scroller, takes
   `scroll-padding-block-end` from `--et-foot-block`: the foot's height, its
   gap from the window's edge and 8 px of air, which the script measures. What

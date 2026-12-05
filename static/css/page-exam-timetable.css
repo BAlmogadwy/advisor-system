@@ -637,17 +637,17 @@ main.exam-builder-page .et-run-actions [data-menu-reason] { color: var(--et-warn
 
 /* The board's foot (stage 4): sticky at the bottom of the board while it is in
    view, a refused action's message over the unsaved changes, so the two never
-   cover each other. Sticky, not fixed: no transformed ancestor can strand it. */
-main.exam-builder-page .et-board-foot { position: sticky; bottom: 12px; z-index: 21; display: grid; justify-items: center; gap: 8px; margin-top: 12px; }
+   cover each other. Sticky, not fixed: no transformed ancestor can strand it.
+   It rides above the band of the page's back-to-top button (fixed, 2rem from
+   the window's foot, 40px tall) at every width: the tray spans the board, and
+   wherever the board reaches near the window's corner the button would sit on
+   it, beside Save. Sticky never lets it lower, wherever the page is scrolled. */
+main.exam-builder-page .et-board-foot { position: sticky; bottom: calc(2rem + 48px); z-index: 21; display: grid; justify-items: center; gap: 8px; margin-top: 12px; }
 main.exam-builder-page .et-board-foot:not(:has(> :not([hidden]))) { display: none; }
 /* <main> is the page's scroller: what scrolls into view (the keyboard's focus,
    a found course) stops clear of the foot, whose height and offset the page
    script keeps in --et-foot-block (WCAG 2.4.11, focus not obscured). */
 main.exam-builder-page { scroll-padding-block-end: var(--et-foot-block, 0px); }
-@media (max-width: 1199.98px) {
-  /* Clear of the page's back-to-top button (fixed, 2rem from the corner, 40px). */
-  main.exam-builder-page .et-board-foot { bottom: calc(2rem + 48px); }
-}
 /* The unsaved changes: how many, the figures, and the page's one filled button. */
 main.exam-builder-page .et-tray { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; width: 100%; padding: 10px 12px; padding-inline-start: 16px; border: 1px solid var(--et-border); border-radius: var(--radius-md); background: var(--et-surface); box-shadow: var(--shadow-lift); }
 main.exam-builder-page .et-tray-text { position: relative; display: grid; gap: 1px; min-width: 0; padding-inline-start: 18px; }
