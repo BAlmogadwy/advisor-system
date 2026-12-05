@@ -64,8 +64,8 @@ One pull request per stage, in this order.
 |---|---|---|---|
 | 1 | Foundations | Shared buttons replace the page's own button skin; course names shown in title case; this record | #327 |
 | 2 | Week board | The board as week grids (Sunday to Thursday columns) for a run of more than five week days; quiet card actions and locks; whole names on cards; a dot on a moved exam | #328 |
-| 3 | Health strip and period overview | One strip takes in the status band; a heat overview of every period; each day's invigilators in its head; cells open the existing drills (the quick metrics and the folded full summary stay: section 9) | **this PR** |
-| 4 | Header and unsaved-changes bar | Header menus; the saved timetables in the title switcher; the one filled button in the unsaved-changes bar | planned |
+| 3 | Health strip and period overview | One strip takes in the status band; a heat overview of every period; each day's invigilators in its head; cells open the existing drills (the quick metrics and the folded full summary stay: section 9) | #330 |
+| 4 | Header and unsaved-changes bar | Header menus; the saved timetables in the title switcher; the one filled button in the unsaved-changes bar | **this PR** |
 | 5 | Exam side panel | Clicking an exam opens a docked panel with its other times, shared students and rooms | planned |
 | 6 | Setup in steps | The new-timetable form as steps with a live build summary; field ids kept | planned |
 | 7 | Phone day agenda | One exam day at a time on a phone; one layout in the page at a time | planned |
@@ -114,6 +114,8 @@ Made while building stage 2:
   day rows has them too: the same cards behave the same in either layout.
 
 Made while building stage 3: see section 9.
+
+Made while building stage 4: see section 10.
 
 ## 5. Course names on screen
 
@@ -251,7 +253,8 @@ to week 3, and the redraw holding the view.
 
 - The exam jsdom suites in English and Arabic: exam-timetable, exam-review,
   exam-student-export, exam-linked, exam-locks, exam-add-courses,
-  exam-week-board, exam-health-strip, exam-rosters and exam-roster-drawer.
+  exam-week-board, exam-health-strip, exam-header-tray, exam-rosters and
+  exam-roster-drawer.
 - The browser tests: `tests/test_exam_*_browser.py`.
 - The guards: export buttons, HTML sinks, type scale, contrast lint, CSS
   collisions, design-system buttons.
@@ -368,3 +371,136 @@ following a move, selecting a day, and the day heads' invigilators.
 Arabic): the strip folds by its width and nothing spills, no day name is cut,
 the shades step apart in both themes, and a selected day's head comes into
 view below the toolbar and clear of the period column.
+
+## 10. The run header and the unsaved-changes tray (stage 4)
+
+**The run header** (`#examRunHeader`), under the view tabs, says which
+timetable is on the board and holds what can be done with it as a whole.
+
+- **Its name** (`#examRunTitle`): the name in the setup as it is typed, else
+  the saved name; with none open, "New timetable".
+- **Its figures** (`#examRunSummary`): "172 courses · 3,929 students · Saved
+  2026-09-29 07:27", the counts in Arabic's own forms and the date and time
+  isolated left to right; with none open, "Set up a new timetable below, or
+  open a saved one."
+- **The saved timetables** (`#examHistoryDetails`): the old list, its ids
+  kept, behind a quiet button with their count ("Saved timetables 1,234"). The
+  list drops under the header as a popover. Escape closes it and hands the
+  keyboard back to its button; a click or focus elsewhere closes it, and so
+  does opening a timetable from it. A dialog it opens (Copy, Delete) keeps it
+  open underneath.
+- **Its actions** (`#examRunActions`, only while a timetable is open): Add
+  courses… (editors), the Improve menu (Fix with fewest moves, Optimize current
+  timetable; only for a run with exams on its board) and the Export menu
+  (Excel, Department files, Student data).
+
+**A choice that waits says why.** An export that cannot run yet stays in its
+menu and says why under its name, in the warning colour. Its name is muted and
+the item keeps full strength, so the reason reads at 4.5:1. Excel and Student
+data wait with `aria-disabled`: the keyboard reaches them, and a screen reader
+reads the reason as their description. Chosen, they do nothing and the menu
+stays open (Excel, as before, also says why on the status line and points to
+Save). Department files stays disabled outright, so the keyboard passes it,
+with the same reason under its name. The shared menus now follow this rule
+(`ux-controls.js`, as in WAI-ARIA's menu pattern): an `aria-disabled` item can
+take focus and never acts, and an item the page hides is passed over. No other
+page has aria-disabled menu items. The Excel item keeps
+`tabindex="-1"`: a link that waits has no address, and without one it could
+not take focus.
+
+**Focus after a menu choice.** The menu closes on a choice, so whatever the
+choice starts hands focus back to the menu's button: Department files and
+Student data when their dialogs close, and an Improve choice when it ends.
+
+**The unsaved-changes tray** (`#examChangesTray`) is shown at the foot of the
+board while the board differs from its saved run. The foot
+(`#examBoardFoot`) also holds a refused action's message, above the tray.
+
+- Its title counts the changes in words ("3 unsaved changes", Arabic in its
+  own forms). A change with nothing to list on the board, such as a new name
+  or a setting, reads "Unsaved changes". Under the title is the breakdown
+  ("3 moved · 0 pin changes").
+- It holds the quick metrics, the figures in view while editing (stage 3 left
+  them to this stage).
+- Its buttons:
+  - **Review changes** opens the list of changes and moves the keyboard there.
+  - **Discard** opens the saved timetable again, after asking.
+  - **Save Changes** is the page's one filled button.
+- **It is sticky, not fixed.** It stays at the window's foot while the board
+  continues below, and stops under the board's end, so it never hides the last
+  row. It rides above the band of the page's back-to-top button (fixed in
+  the window's corner), at every width: the tray spans the board, so from
+  1,200 px to about 1,850 px the button sat on it, beside Save.
+- **Room is kept for it while it shows.** `<main>`, the page's scroller, takes
+  `scroll-padding-block-end` from `--et-foot-block`: the foot's height, its
+  gap from the window's edge and 8 px of air, which the script measures. What
+  scrolls into view, the keyboard's focus or a found course, stops clear of
+  the tray (WCAG 2.4.11).
+- If it goes while it has the keyboard (Ctrl+Z from it), the keyboard goes to
+  the board's heading.
+- While a request runs, the header's actions and the tray wait with the rest
+  of the editor (inert, `aria-busy`).
+
+**Colour by** (the board's card colours) is a segmented radio group
+(`#examReviewMode`, `name="examReviewMode"`) instead of a select;
+`exam-review.js` reads the checked radio.
+
+**Made while building stage 4.**
+
+- **Undo, Redo and Live update stay in the sticky toolbar**, not in the header
+  as on the canvas, because they are used while the board is scrolled. The
+  toolbar is now short enough to stick in a short window, under its own rule
+  (at most a quarter of the window's height).
+- **Setup stays where it is** until stage 6 (setup in steps). There is no
+  Setup button in the header yet.
+- **Add courses is a button of its own**, not an Improve choice: it adds to the
+  timetable rather than improving it.
+- **The quick metrics are in the tray only.** While nothing is unsaved, the
+  health strip shows the same figures.
+- **Save keeps its label**, "Save Changes", which the tests and the help text
+  name.
+- **A template comment stays on its line.** Django prints a `{# #}` comment
+  that runs past its line as page text; two did so here before review.
+  `tests/test_template_comments.py` fails on one in any template. Two older
+  ones, on the graduation pages, are listed as known until their own fix.
+
+**Hooks added**, kept from here on like those in section 2:
+
+| Hook | What it is |
+|---|---|
+| `#examRunHeader`, `#examRunTitle`, `#examRunSummary` | the run header, the timetable's name and its figures |
+| `#examSavedCount` | the saved timetables' count on their button |
+| `#examRunActions` | the header's actions (hidden with no timetable open) |
+| `#examImproveAnchor`, `#examImproveBtn`, `#examImproveMenu` | the Improve menu |
+| `#examExportAnchor`, `#examExportBtn`, `#examExportMenu` | the Export menu |
+| `[data-menu-reason]` | why a waiting menu choice waits, under its name |
+| `#examBoardFoot` | the board's foot: a refused action's message and the tray |
+| `#examChangesTray`, `#examTrayTitle` | the unsaved-changes tray and its title |
+| `#examReviewChangesBtn`, `#examDiscardBtn` | Review changes and Discard |
+| `input[name="examReviewMode"]` | a Colour by choice |
+
+**Tests.**
+
+- `tests/frontend/exam-header-tray.test.cjs` runs in jsdom in English and
+  Arabic, with the shared menus loaded and focus kept as a browser keeps it.
+  It covers:
+  - the header with and without a timetable open, its counts (one, and
+    Arabic's dual), the saved count, renaming, and no Improve menu when no
+    exam is on the board;
+  - the switcher's ways to close;
+  - the Export menu's waiting choices: reached, said, and doing nothing, and a
+    hidden one passed over;
+  - focus after an Improve choice;
+  - the tray: its counts, Review changes, Discard, the tray leaving under the
+    keyboard, and the busy state.
+- `tests/frontend/exam-review.test.cjs` checks Colour by as a radio group, and
+  that Clear hands the keyboard back to its checked radio.
+- `tests/test_exam_header_tray_browser.py` runs in Chromium at 1440, 1152, 768
+  and 390 px, in light, dark and Verdana, in English and Arabic. It checks
+  that:
+  - the header keeps its parts apart and folds;
+  - the menus and the switcher open in the window and answer the keyboard;
+  - the tray sticks, stops above the board's end and holds the one filled
+    button;
+  - what scrolls into view stops clear of the tray;
+  - what waits reads at 4.5:1.

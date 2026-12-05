@@ -334,9 +334,11 @@ test('drops and moves into or out of a locked cell are refused before any reques
   assert.deepEqual(placement(ui, 'CS111 (2)'), ['Wed', P1]);
   assert.equal(refusal(ui), TEXT.lockedIn('Sun', P3));
   assert.equal(ui.$('examLockRefusal').getAttribute('role'), 'alert');
-  // Said at the foot of the board, not in the toolbar that scrolls away with it.
+  // Said at the foot of the board, not in the toolbar that scrolls away with it:
+  // the board's foot, which it shares with the unsaved changes (stage 4).
   assert.equal(ui.$('examEditToolbar').contains(ui.$('examLockRefusal')), false);
-  assert.equal(ui.$('examLockRefusal').parentElement, ui.$('examScheduleWorkspace'));
+  assert.equal(ui.$('examLockRefusal').parentElement.className, 'et-board-foot');
+  assert.equal(ui.$('examLockRefusal').parentElement.parentElement, ui.$('examScheduleWorkspace'));
   ui.$('examLockRefusalClose').click();
   assert.equal(refusal(ui), '');
   // Over a locked cell and then off the board: ended elsewhere, nothing said.

@@ -306,13 +306,16 @@ const DEFAULT_BODY = {
 
 // ── Entry points ────────────────────────────────────────────
 
-test('Student data follows Department files in the save group and waits, with its reason, while moves are unsaved', async t => {
+test('Student data follows Department files in the Export menu and waits, with its reason, while moves are unsaved', async t => {
   const ui = await page(t);
   const button = ui.$('examStudentDataBtn');
+  const reason = button.querySelector('[data-menu-reason]');
   assert.equal(ui.$('departmentFilesBtn').nextElementSibling, button);
-  assert.equal(button.closest('.et-save-controls'), ui.$('departmentFilesBtn').closest('.et-save-controls'));
+  assert.equal(button.closest('[role="menu"]'), ui.$('examExportMenu'));
+  assert.equal(button.getAttribute('role'), 'menuitem');
   assert.equal(button.className, ui.$('departmentFilesBtn').className.replace(' d-none', ''));
-  assert.equal(button.textContent, say('Student data', 'بيانات الطلاب'));
+  assert.equal(button.querySelector('.ux-menu-title').textContent, say('Student data', 'بيانات الطلاب'));
+  assert.equal(reason.hidden, true);
   assert.equal(button.getAttribute('aria-haspopup'), 'dialog');
   assert.equal(button.getAttribute('aria-controls'), 'examStudentExportDialog');
   assert.equal(button.getAttribute('aria-disabled'), 'false');
@@ -323,6 +326,10 @@ test('Student data follows Department files in the save group and waits, with it
   assert.equal(button.disabled, false, 'aria-disabled keeps the reason reachable by keyboard');
   assert.equal(ui.$(button.getAttribute('aria-describedby')).textContent, SAVE_FIRST);
   assert.equal(button.title, SAVE_FIRST);
+  // Said under its name in the menu too, for the eye; the description is for the ear.
+  assert.equal(reason.textContent, SAVE_FIRST);
+  assert.equal(reason.hidden, false);
+  assert.equal(reason.getAttribute('aria-hidden'), 'true');
   button.click();
   await idle();
   assert.equal(ui.$('examStudentExportDialog').open, false);
@@ -332,6 +339,7 @@ test('Student data follows Department files in the save group and waits, with it
   await idle();
   assert.equal(button.getAttribute('aria-disabled'), 'false');
   assert.equal(ui.$('examStudentDataReason').textContent, '');
+  assert.equal(reason.hidden, true);
 });
 
 test('without a saved run on the board Student data says to save first and opens nothing', async t => {
@@ -347,7 +355,7 @@ test('without a saved run on the board Student data says to save first and opens
   assert.equal(ui.server.calls.length, 0);
 });
 
-test('the Department files dialog opens student data in place and focus comes back to Department files', async t => {
+test('the Department files dialog opens student data in place and focus comes back to the Export menu', async t => {
   const ui = await page(t, { browserFocus: true, onRequest: async url => (url.includes('/departments/?')
     ? json({ ok: true, departments: [{ id: 'cs', name: 'CS', programs: ['CS'], course_count: 1, student_sittings: 10 }], days: ['Sun'], genders: ['M'] }) : undefined) });
   ui.$('departmentFilesBtn').click();
@@ -364,7 +372,8 @@ test('the Department files dialog opens student data in place and focus comes ba
   assert.equal(ui.server.requests('preflight').length, 1);
   ui.$('examStudentExportCancel').click();
   assert.equal(ui.$('examStudentExportDialog').open, false);
-  assert.equal(ui.window.document.activeElement, ui.$('departmentFilesBtn'));
+  // Department files is in the Export menu, closed by now (stage 4).
+  assert.equal(ui.window.document.activeElement, ui.$('examExportBtn'));
 });
 
 // ── Opening and the check ───────────────────────────────────
@@ -1238,7 +1247,7 @@ test('the check panel is rewritten only when what it says changes', async t => {
 
 // ── Closing ─────────────────────────────────────────────────
 
-test('Cancel, the close button and Escape close the dialog, stop a download, and give focus back to Student data', async t => {
+test('Cancel, the close button and Escape close the dialog, stop a download, and give focus back to the Export menu', async t => {
   const server = exportServer();
   const held = hold();
   server.queue('export', held.answer);
@@ -1248,7 +1257,7 @@ test('Cancel, the close button and Escape close the dialog, stop a download, and
   ui.$('examStudentExportCancel').click();
   assert.equal(ui.$('examStudentExportDialog').open, false);
   assert.equal(server.requests('export')[0].options.signal.aborted, true);
-  assert.equal(ui.window.document.activeElement, ui.$('examStudentDataBtn'));
+  assert.equal(ui.window.document.activeElement, ui.$('examExportBtn'));
   held.release(file());
   await idle();
   assert.equal(ui.downloads.length, 0, 'a stopped download never saves a file');
@@ -1260,13 +1269,13 @@ test('Cancel, the close button and Escape close the dialog, stop a download, and
   ui.$('examStudentExportDialog').dispatchEvent(escape);
   assert.equal(escape.defaultPrevented, true);
   assert.equal(ui.$('examStudentExportDialog').open, false);
-  assert.equal(ui.window.document.activeElement, ui.$('examStudentDataBtn'));
+  assert.equal(ui.window.document.activeElement, ui.$('examExportBtn'));
 
   ui.$('examStudentDataBtn').click();
   await idle();
   ui.$('examStudentExportClose').click();
   assert.equal(ui.$('examStudentExportDialog').open, false);
-  assert.equal(ui.window.document.activeElement, ui.$('examStudentDataBtn'));
+  assert.equal(ui.window.document.activeElement, ui.$('examExportBtn'));
   assert.equal(ui.$('examStudentExportClose').getAttribute('aria-label'), say('Close', 'إغلاق'));
 });
 

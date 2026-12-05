@@ -1045,10 +1045,16 @@
 
   // ── Events ──────────────────────────────────────────────────
 
-  $('examStudentDataBtn')?.addEventListener('click', event => open(event.currentTarget));
+  // Student data and Department files are in the Export menu (stage 4),
+  // hidden once it closes: focus comes back to the menu's button.
+  const returnPoint = control => {
+    const menu = control?.closest('[role="menu"]');
+    return (menu && document.querySelector(`[aria-controls="${menu.id}"]`)) || control;
+  };
+  $('examStudentDataBtn')?.addEventListener('click', event => open(returnPoint(event.currentTarget)));
   $('examDepartmentStudentLink')?.addEventListener('click', () => {
     host.closeDepartmentFiles();
-    open($('departmentFilesBtn'));
+    open(returnPoint($('departmentFilesBtn')));
   });
   $('examStudentExportClose').addEventListener('click', close);
   $('examStudentExportCancel').addEventListener('click', close);
