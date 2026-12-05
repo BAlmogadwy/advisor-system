@@ -870,10 +870,10 @@ main.exam-builder-page #schedGrid .et-week-grid .et-course-card .et-course-code 
 /* Week cards show the whole name on one line, cut where the cell ends. The
    name keeps its own direction (an Arabic name is cut at its end, on the
    left) but lines up with the code at the card's start edge. */
-main.exam-builder-page #schedGrid :is(.et-week-grid, .et-unplaced) .et-course-card .et-course-short-name { display: none; }
-main.exam-builder-page #schedGrid :is(.et-week-grid, .et-unplaced) .et-course-card .et-course-full-name { display: block; grid-column: 1 / -1; grid-row: 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--et-muted); font-size: var(--text-xs); font-weight: 400; line-height: 1.3; unicode-bidi: plaintext; text-align: left; }
-html[dir="rtl"] main.exam-builder-page #schedGrid :is(.et-week-grid, .et-unplaced) .et-course-card .et-course-full-name { text-align: right; }
-main.exam-builder-page #schedGrid.et-review-students :is(.et-week-grid, .et-unplaced) .et-course-full-name { grid-column: 1; }
+main.exam-builder-page #schedGrid :is(.et-week-grid, .et-unplaced, .et-agenda-day) .et-course-card .et-course-short-name { display: none; }
+main.exam-builder-page #schedGrid :is(.et-week-grid, .et-unplaced, .et-agenda-day) .et-course-card .et-course-full-name { display: block; grid-column: 1 / -1; grid-row: 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--et-muted); font-size: var(--text-xs); font-weight: 400; line-height: 1.3; unicode-bidi: plaintext; text-align: left; }
+html[dir="rtl"] main.exam-builder-page #schedGrid :is(.et-week-grid, .et-unplaced, .et-agenda-day) .et-course-card .et-course-full-name { text-align: right; }
+main.exam-builder-page #schedGrid.et-review-students :is(.et-week-grid, .et-unplaced, .et-agenda-day) .et-course-full-name { grid-column: 1; }
 /* Moved since the last save: a dot after the code (its name says so too). */
 main.exam-builder-page #schedGrid .et-course.et-moved .et-course-code::after { content: ''; flex: none; width: 6px; height: 6px; border-radius: var(--radius-pill); background: var(--et-accent); }
 /* Exams the build could not place: one strip after the last week. */
@@ -1695,7 +1695,7 @@ main.exam-builder-page .et-course-card .et-course-card-actions .et-details-actio
      the name takes the card's width as in the other views. */
   main.exam-builder-page #schedGrid.et-review-students .et-related-action { grid-row: 3; align-self: end; }
   main.exam-builder-page #schedGrid.et-review-students .et-review-badges { grid-column: 1; }
-  main.exam-builder-page #schedGrid.et-review-students :is(.et-week-grid, .et-unplaced) .et-course-full-name { grid-column: 1 / -1; }
+  main.exam-builder-page #schedGrid.et-review-students :is(.et-week-grid, .et-unplaced, .et-agenda-day) .et-course-full-name { grid-column: 1 / -1; }
 }
 @media (hover: hover) and (pointer: fine) and (min-width: 601px) {
   main.exam-builder-page #schedGrid .et-week-grid { --exam-week-day-min-width: 124px; }
@@ -1864,6 +1864,88 @@ main.exam-builder-page .et-build-panel[data-state="saved"] .et-build-hint { disp
 }
 @media (pointer: coarse) and (max-width: 600px) {
   main.exam-builder-page #etPeriodsRepeater .et-period-row { grid-template-columns: 20px minmax(0, 1fr) 12px minmax(0, 1fr) 44px; }
+}
+
+/* ── The phone's day agenda (stage 7, docs/EXAM-TIMETABLE-UI.md section 13) ──
+   At 600 px and narrower the page script draws the board as one exam day at a
+   time (#schedGrid.et-agenda): a strip of the days that sticks at the window's
+   top while the day scrolls under it, the day's head, then its periods. The
+   board's frame goes, so the strip sticks to the page and not to the board. */
+main.exam-builder-page #schedGrid.et-agenda { overflow: visible; border: 0; border-radius: 0; }
+main.exam-builder-page .et-agenda-days { position: sticky; inset-block-start: calc(0px - var(--exam-page-pad, 16px)); z-index: 4; display: flex; gap: 6px; margin-block-start: -4px; padding: 8px 2px 10px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; border-bottom: 1px solid var(--et-border); background: var(--et-bg); }
+main.exam-builder-page .et-agenda-days::-webkit-scrollbar { display: none; }
+main.exam-builder-page .et-agenda-tab { position: relative; display: grid; flex: none; justify-items: center; align-content: center; gap: 3px; min-inline-size: 52px; min-block-size: 60px; margin: 0; padding: 6px 8px; border: 1px solid var(--et-border); border-radius: var(--radius-md); background: var(--et-surface); color: var(--et-text); font: inherit; line-height: 1.2; cursor: pointer; }
+main.exam-builder-page .et-agenda-tab.et-agenda-week-start { margin-inline-start: 8px; }
+main.exam-builder-page .et-agenda-tab:hover { border-color: var(--et-selected-border); }
+main.exam-builder-page .et-agenda-tab:focus-visible { outline: 2px solid var(--et-focus); outline-offset: 2px; }
+/* The chosen day is marked as the setup's current step is, so its bars keep their shades. */
+main.exam-builder-page .et-agenda-tab[aria-selected="true"] { border-color: var(--et-accent); background: var(--et-accent-soft); box-shadow: inset 0 0 0 1px var(--et-accent); }
+main.exam-builder-page .et-agenda-tab-name { color: var(--et-muted); font-size: var(--text-micro); font-weight: 600; white-space: nowrap; }
+main.exam-builder-page .et-agenda-tab[aria-selected="true"] .et-agenda-tab-name { color: var(--et-accent-text); }
+main.exam-builder-page .et-agenda-tab-number { font-size: var(--text-md); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+main.exam-builder-page .et-agenda-tab-bars { display: flex; gap: 2px; }
+main.exam-builder-page .et-agenda-tab-bars .et-heat { inline-size: 9px; block-size: 5px; border-radius: 2px; }
+/* A day holding a search match: a dot at the tab's top corner. */
+main.exam-builder-page .et-agenda-hit { position: absolute; inset-block-start: 4px; inset-inline-end: 4px; inline-size: 7px; block-size: 7px; border-radius: var(--radius-full); background: var(--et-accent); }
+main.exam-builder-page .et-agenda-head { padding-block: 12px 2px; }
+main.exam-builder-page .et-agenda-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
+main.exam-builder-page .et-agenda-title { margin: 0; color: var(--et-text); font-size: var(--text-md); font-weight: 700; line-height: 1.3; }
+main.exam-builder-page .et-agenda-title:focus { outline: none; }
+main.exam-builder-page .et-agenda-title:focus-visible,
+main.exam-builder-page #schedGrid .et-agenda-title.et-day-target { outline: 2px solid var(--et-accent); outline-offset: 2px; border-radius: var(--radius-xs); }
+main.exam-builder-page .et-agenda-week { color: var(--et-muted); font-size: var(--text-xs); font-weight: 600; }
+main.exam-builder-page .et-agenda-title-row > :is(.et-lock-day, .et-lock-mark) { display: inline-flex; margin-block: 0; margin-inline: auto 0; }
+main.exam-builder-page .et-agenda-head .et-week-day-facts { margin-block-start: 2px; font-size: var(--text-sm); }
+main.exam-builder-page .et-agenda-period { margin-block-start: 10px; padding-block-start: 8px; border-top: 1px solid var(--et-border); }
+main.exam-builder-page .et-agenda-period-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-block-size: 28px; margin-block-end: 6px; }
+main.exam-builder-page .et-agenda-period-title { margin: 0; color: var(--et-text); font-size: var(--text-sm); font-weight: 700; font-variant-numeric: tabular-nums; }
+/* "08:00-10:00" on one line: the dash the week grids keep for the ear shows here. */
+main.exam-builder-page #schedGrid.et-agenda .et-period-dash { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+main.exam-builder-page .et-agenda-period-facts { margin-inline-start: auto; color: var(--et-muted); font-size: var(--text-xs); }
+main.exam-builder-page .et-agenda-period-head .et-cell-lockbar { gap: 6px; min-height: 0; margin: 0; }
+main.exam-builder-page .et-agenda-period-head .et-lock-toggle { margin: 0; }
+/* A locked day or period: the board's tint and stripes, inset from the text. */
+main.exam-builder-page #schedGrid.et-agenda :is(.et-agenda-head, .et-agenda-period).et-locked { margin-inline: -8px; padding-inline: 8px; padding-block-end: 8px; border-radius: var(--radius-sm); background-color: var(--et-lock-soft); background-image: repeating-linear-gradient(135deg, transparent 0 10px, var(--et-lock-stripe) 10px 12px); }
+/* One card a row, the day's whole width: the whole name on one line. */
+main.exam-builder-page #schedGrid.et-agenda :is(.et-slot-courses, .et-link-group) { grid-template-columns: minmax(0, 1fr); }
+main.exam-builder-page #schedGrid.et-agenda .et-course-card { min-block-size: 48px; cursor: pointer; }
+/* The card's "615 students" and its other marks end the code's row, as the canvas has the count. */
+main.exam-builder-page #schedGrid .et-agenda-day .et-course-card .et-review-badges { grid-column: 2; grid-row: 1; justify-content: flex-end; }
+main.exam-builder-page #schedGrid.et-agenda .et-course-card .et-course-code,
+main.exam-builder-page #schedGrid .et-agenda-day .et-course-card .et-course-full-name { font-size: var(--text-sm); }
+@media (hover: hover) and (pointer: fine) {
+  main.exam-builder-page #schedGrid :is(.et-agenda-head, .et-agenda-period):is(:hover, :focus-within) .et-lock-toggle { opacity: 1; }
+}
+/* By touch a tap opens the panel. Details, the keyboard's way to it, shows
+   only while it has the keyboard. */
+@media not all and (hover: hover) and (pointer: fine) {
+  main.exam-builder-page #schedGrid.et-agenda .et-details-action { display: inline-flex; }
+  main.exam-builder-page #schedGrid.et-agenda .et-details-action:not(:focus-visible) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+@media (pointer: coarse) {
+  main.exam-builder-page #schedGrid.et-agenda .et-lock-toggle { width: 44px; height: 44px; }
+}
+@media (forced-colors: active) {
+  main.exam-builder-page .et-agenda-tab { border-color: ButtonText; }
+  main.exam-builder-page .et-agenda-tab[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -3px; }
+  main.exam-builder-page .et-agenda-tab-bars .et-heat,
+  main.exam-builder-page .et-agenda-hit { forced-color-adjust: none; }
+  main.exam-builder-page .et-agenda-hit { background: Highlight; }
+  main.exam-builder-page #schedGrid.et-agenda :is(.et-agenda-head, .et-agenda-period).et-locked { background-image: none; outline: 2px dashed CanvasText; outline-offset: -2px; }
+}
+/* The tray on a phone keeps the agenda in view: each figure is its label and
+   its value on one row. Its change and the line under the figures are said with
+   them, not shown; the health strip shows each change. */
+@media (max-width: 600px) {
+  main.exam-builder-page .et-tray .et-quick-metric { position: relative; align-items: center; }
+  main.exam-builder-page .et-tray .et-quick-value { grid-row: 1; }
+  main.exam-builder-page .et-tray :is(.et-quick-delta, .et-quick-context) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+/* The editing help and the pins' hint say what a phone does. */
+main.exam-builder-page .et-help-agenda { display: none; }
+@media (max-width: 600px) {
+  main.exam-builder-page .et-help-board { display: none; }
+  main.exam-builder-page .et-help-agenda { display: inline; }
 }
 
 @media (prefers-reduced-motion: reduce) {

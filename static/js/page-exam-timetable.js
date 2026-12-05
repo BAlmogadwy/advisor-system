@@ -2808,6 +2808,10 @@ const _inspectorRank = { seq: 0, code: null, signature: null, data: null, timer:
 // The options the panel lists, by the index each button carries.
 let _inspectorOptions = [];
 let _foundExamIdentity = null;
+// The phone's day agenda (stage 7): the day it shows, and the run that day
+// belongs to (another run opens on its first day with exams).
+let _agendaDay = null;
+let _agendaRunId;
 let _drillCourseMetadata = new Map();
 // The exams the last checked report keeps in locked cells, by code: a report
 // row made only of them gets a lock mark.
@@ -5576,6 +5580,7 @@ function updateDrillActionAvailability() {
 }
 
 function revealExamChip(chip) {
+  selectAgendaDayOf(chip);
   // The page owns vertical navigation. Only the day column stays fixed when
   // scrolling sideways; period headings scroll away with the timetable.
   chip.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'auto' });
@@ -5604,6 +5609,7 @@ function findExamInTimetable(identity) {
   _foundExamIdentity = identity;
   $('schedGrid').querySelectorAll('.et-found-exam').forEach(item => item.classList.remove('et-found-exam'));
   chip.classList.add('et-found-exam');
+  selectAgendaDayOf(chip);
   chip.focus({ preventScroll: true });
   revealExamChip(chip);
   if ($('examFindStatus')) $('examFindStatus').textContent = `${entry.course_code} — ${courseDisplayName(entry.course_name)} · ${examLocation(entry)}`;
@@ -6388,22 +6394,26 @@ function overviewDayPlace(day, number) {
   return weekday ? { name: OVERVIEW_DAY_NAMES[weekday], number: String(number) } : { name: String(day), number: '' };
 }
 
+// A period's exams, and its seats: null when an exam's enrolment is unknown.
+function periodLoad(grid, coursesByCode, day, period) {
+  const counts = (grid[day]?.[period] || []).map(code => coursesByCode.get(code)?.enrolled_count);
+  const known = counts.every(count => Number.isSafeInteger(count) && count >= 0);
+  return { exams: counts.length, seats: known ? counts.reduce((sum, count) => sum + count, 0) : null };
+}
+// "2 exams, 621 seats", or "no exams": what a period's bar or a day's tab says.
+const periodLoadText = ({ exams, seats }) => (!exams ? OVERVIEW_TEXT.noExams
+  : `${OVERVIEW_TEXT.exams(exams)}${OVERVIEW_TEXT.and}${seats == null ? OVERVIEW_TEXT.seatsUnknown : OVERVIEW_TEXT.seats(seats)}`);
+
 function renderPeriodOverview({ dayOrder = [], periodOrder = [], grid = {}, coursesByCode = new Map(), weeks = null } = {}) {
   const section = $('examPeriodOverview');
   if (!section) return;
   section.hidden = !dayOrder.length || !periodOrder.length;
   if (section.hidden) return;
-  // A period's exams, and its seats: null when an exam's enrolment is unknown.
-  const periodOf = (day, period) => {
-    const counts = (grid[day]?.[period] || []).map(code => coursesByCode.get(code)?.enrolled_count);
-    const known = counts.every(count => Number.isSafeInteger(count) && count >= 0);
-    return { exams: counts.length, seats: known ? counts.reduce((sum, count) => sum + count, 0) : null };
-  };
+  const periodOf = (day, period) => periodLoad(grid, coursesByCode, day, period);
   const numbers = new Map(dayOrder.map((day, index) => [day, index + 1]));
   const places = new Map(dayOrder.map(day => [day, overviewDayPlace(day, numbers.get(day))]));
   const placeText = day => `${places.get(day).name} ${places.get(day).number}`.trim();
-  const periodText = ({ exams, seats }) => (!exams ? OVERVIEW_TEXT.noExams
-    : `${OVERVIEW_TEXT.exams(exams)}${OVERVIEW_TEXT.and}${seats == null ? OVERVIEW_TEXT.seatsUnknown : OVERVIEW_TEXT.seats(seats)}`);
+  const periodText = periodLoadText;
   let busiest = null;
   let quietest = null;
   const dayButton = day => {
@@ -6440,15 +6450,24 @@ function renderPeriodOverview({ dayOrder = [], periodOrder = [], grid = {}, cour
 // column); focus moves there, and the head shows for a moment where the
 // board now is.
 let _boardDayTargetTimer = null;
-function revealBoardDay(day) {
+// Brings a day's head to the top of the board's view, below the sticky toolbar
+// or the agenda's strip of days (the agenda shows the day first). Returns the head.
+function scrollBoardDayIntoView(day) {
   const grid = $('schedGrid');
+  selectAgendaDay(day);
   const head = [...grid.querySelectorAll('[data-board-day]')].find(element => element.dataset.boardDay === day);
-  if (!head) return;
-  head.setAttribute('tabindex', '-1');
+  if (!head) return null;
   head.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'auto' });
   const { scroller, top } = examWorkspaceViewport(grid);
   const box = head.getBoundingClientRect();
   if (box.top < top + 8) scroller.scrollTop += box.top - top - 8;
+  return head;
+}
+function revealBoardDay(day) {
+  const grid = $('schedGrid');
+  const head = scrollBoardDayIntoView(day);
+  if (!head) return;
+  head.setAttribute('tabindex', '-1');
   head.focus({ preventScroll: true });
   grid.querySelectorAll('.et-day-target').forEach(element => element.classList.remove('et-day-target'));
   head.classList.add('et-day-target');
@@ -6461,6 +6480,156 @@ document.addEventListener('click', event => {
   if (button) revealBoardDay(button.dataset.overviewDay);
 });
 
+/* ── The phone's day agenda (stage 7, docs/EXAM-TIMETABLE-UI.md section 13) ──
+   At 600 px and narrower the board is one exam day at a time: a strip of the
+   days (tabs, each with its weekday, its number in the run and a bar a period
+   shaded by its seats), then the chosen day's periods, each with its exams.
+   One layout is in the page at a time: crossing 600 px draws the other. */
+const AGENDA_QUERY = window.matchMedia?.('(max-width: 600px)') ?? null;
+const examAgendaMode = () => Boolean(AGENDA_QUERY?.matches);
+// The layout the board holds now: what a click or a key acts on.
+const examAgendaShown = () => Boolean($('schedGrid')?.classList.contains('et-agenda'));
+const AGENDA_DAY_NAMES = IS_AR ? WEEK_DAY_NAMES
+  : { Sun: 'Sunday', Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday' };
+const AGENDA_TEXT = IS_AR ? {
+  days: 'أيام الاختبارات',
+  day: (name, number) => `${name} · اليوم ${number}`,
+  week: (number, total) => `الأسبوع ${number} من ${total}`,
+  noExams: 'لا اختبارات',
+  hit: '، فيه نتيجة للبحث',
+} : {
+  days: 'Exam days',
+  day: (name, number) => `${name} · day ${number}`,
+  week: (number, total) => `Week ${number} of ${total}`,
+  noExams: 'No exams',
+  hit: ', has a search match',
+};
+
+// The strip of days, then every day's periods, all but the chosen day hidden.
+// A period's cards are the board's own markup (cellChips), appended as it is.
+function examAgendaMarkup({ dayOrder, periodOrder, grid, coursesByCode, weeks, locks, cellChips, chosen }) {
+  const weekOf = new Map((weeks || []).flatMap(({ number, days }) => [...days.values()].map(day => [day, number])));
+  const tabs = [];
+  let panels = '';
+  dayOrder.forEach((day, index) => {
+    const number = index + 1;
+    const weekday = WEEK_DAY_LABEL.exec(String(day))?.[2] ?? (WORK_DAYS.includes(day) ? day : null);
+    const title = weekday ? AGENDA_TEXT.day(AGENDA_DAY_NAMES[weekday], number) : safeHtml`<bdi dir="ltr">${day}</bdi>`;
+    const loads = periodOrder.map(period => periodLoad(grid, coursesByCode, day, period));
+    const total = {
+      exams: loads.reduce((sum, load) => sum + load.exams, 0),
+      seats: loads.some(load => load.seats == null) ? null : loads.reduce((sum, load) => sum + load.seats, 0),
+    };
+    const selected = day === chosen;
+    const week = weekOf.get(day);
+    // A new week starts a little apart in the strip.
+    const weekStart = index > 0 && week !== undefined && week !== weekOf.get(dayOrder[index - 1]);
+    const bars = loads.map(load => safeHtml`<i class="et-heat" data-heat="${periodHeat(load)}"></i>`);
+    // The tab reads what it shows ("Sun 1"), then the day's exams and seats.
+    const face = weekday
+      ? safeHtml`<span class="et-agenda-tab-name">${OVERVIEW_DAY_NAMES[weekday]}</span> <span class="et-agenda-tab-number">${number}</span>`
+      : safeHtml`<span class="et-agenda-tab-number"><bdi dir="ltr">${day}</bdi></span>`;
+    tabs.push(safeHtml`<button type="button" role="tab" id="etAgendaTab${index}" class="et-agenda-tab${weekStart ? ' et-agenda-week-start' : ''}" data-agenda-day="${day}" aria-selected="${selected ? 'true' : 'false'}" aria-controls="etAgendaDay${index}" tabindex="${selected ? '0' : '-1'}">${face}<span class="visually-hidden">: ${periodLoadText(total)}</span><span class="et-agenda-hit" data-agenda-hit hidden><span class="visually-hidden">${AGENDA_TEXT.hit}</span></span><span class="et-agenda-tab-bars" aria-hidden="true">${bars}</span></button>`);
+    const dayLocked = locks.days.has(day);
+    const entries = periodOrder.flatMap(period => grid[day]?.[period] || []).map(code => coursesByCode.get(code));
+    const weekLine = week === undefined ? '' : safeHtml`<span class="et-agenda-week">${AGENDA_TEXT.week(week, weeks.length)}</span>`;
+    panels += String(safeHtml`<section role="tabpanel" id="etAgendaDay${index}" class="et-agenda-day" data-agenda-panel="${day}" aria-labelledby="etAgendaTab${index}"${selected ? '' : ' hidden'}><div class="et-agenda-head${dayLocked ? ' et-locked' : ''}"><div class="et-agenda-title-row"><h3 class="et-agenda-title" data-board-day="${day}" tabindex="-1">${title}</h3>${weekLine}${dayLockMarkup(day, dayLocked)}</div>${weekDayFactsMarkup(entries, dayInvigilatorsMarkup(day))}</div>`);
+    periodOrder.forEach((period, periodIndex) => {
+      const codes = grid[day]?.[period] || [];
+      const locked = isCellLocked(day, period, locks);
+      const { exams, seats } = loads[periodIndex];
+      const facts = !exams ? AGENDA_TEXT.noExams
+        : seats == null ? OVERVIEW_TEXT.exams(exams) : `${OVERVIEW_TEXT.exams(exams)} · ${OVERVIEW_TEXT.seats(seats)}`;
+      panels += String(safeHtml`<section class="et-agenda-period${locked ? ' et-locked' : ''}${codes.length ? '' : ' et-empty'}" data-day="${day}" data-period="${period}" data-board-row="${day}|${period}" data-locked="${locked ? 'true' : 'false'}"><div class="et-agenda-period-head"><h4 class="et-agenda-period-title">${boardPeriodLabel(period)}</h4><span class="et-agenda-period-facts">${facts}</span>${cellLockMarkup(day, period, locked, dayLocked)}</div>`)
+        + (codes.length ? '<div class="et-slot-courses">' + cellChips(codes) + '</div>' : '') + '</section>';
+    });
+    panels += '</section>';
+  });
+  return String(safeHtml`<div class="et-agenda-days" role="tablist" aria-label="${AGENDA_TEXT.days}">${tabs}</div>`) + panels;
+}
+
+// Brings a day's tab into the strip's view, sideways only: the page stays put.
+function scrollAgendaTabIntoView(tab) {
+  const strip = tab?.parentElement;
+  const frame = strip?.getBoundingClientRect();
+  if (!frame?.width) return;
+  const box = tab.getBoundingClientRect();
+  if (box.left < frame.left + 16) strip.scrollLeft += box.left - frame.left - 16;
+  else if (box.right > frame.right - 16) strip.scrollLeft += box.right - frame.right + 16;
+}
+
+// Shows a day of the agenda: its tab selected and in view, its periods shown.
+// Returns whether the agenda holds the day.
+function selectAgendaDay(day, { focus = false } = {}) {
+  const grid = $('schedGrid');
+  if (!grid?.classList.contains('et-agenda')) return false;
+  const tabs = [...grid.querySelectorAll('[data-agenda-day]')];
+  const tab = tabs.find(item => item.dataset.agendaDay === day);
+  if (!tab) return false;
+  _agendaDay = day;
+  _agendaRunId = _currentRunId;
+  for (const item of tabs) {
+    item.setAttribute('aria-selected', String(item === tab));
+    item.tabIndex = item === tab ? 0 : -1;
+  }
+  for (const panel of grid.querySelectorAll('[data-agenda-panel]')) panel.hidden = panel.dataset.agendaPanel !== day;
+  scrollAgendaTabIntoView(tab);
+  if (focus) tab.focus({ preventScroll: true });
+  return true;
+}
+
+// Find, the side panel and the conflict matrix reveal a card on any day: its
+// day is shown first.
+function selectAgendaDayOf(chip) {
+  const panel = chip?.closest?.('[data-agenda-panel]');
+  if (panel?.hidden) selectAgendaDay(panel.dataset.agendaPanel);
+}
+
+// A day chosen far down the page: its head comes up under the strip.
+function scrollAgendaDayIntoView(day) {
+  const grid = $('schedGrid');
+  const panel = [...grid.querySelectorAll('[data-agenda-panel]')].find(item => item.dataset.agendaPanel === day);
+  if (!panel) return;
+  const { scroller, top } = examWorkspaceViewport(grid);
+  const box = panel.getBoundingClientRect();
+  if (box.top < top) scroller.scrollTop += box.top - top;
+}
+
+// The board's cells, or the agenda's periods, in the window: kept by an
+// observer, since a change of width is reported after the window has changed
+// and the page has flowed again. A turn of the phone reads from it the day
+// that was in view.
+const _boardCellsInView = new Set();
+const _boardCellObserver = typeof IntersectionObserver === 'function'
+  ? new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (entry.isIntersecting && entry.target.isConnected) _boardCellsInView.add(entry.target);
+      else _boardCellsInView.delete(entry.target);
+    }
+  })
+  : null;
+function observeBoardCells() {
+  if (!_boardCellObserver) return;
+  _boardCellObserver.disconnect();
+  _boardCellsInView.clear();
+  $('schedGrid').querySelectorAll('[data-day][data-period]').forEach(cell => _boardCellObserver.observe(cell));
+}
+// The day the window showed: `prefer` while it was in view, else the first;
+// null when none was.
+function boardDayInView(prefer = null) {
+  const days = [...$('schedGrid').querySelectorAll('[data-day][data-period]')].filter(cell => _boardCellsInView.has(cell)).map(cell => cell.dataset.day);
+  return days.includes(prefer) ? prefer : days[0] ?? null;
+}
+
+// A search marks the days that hold a match.
+function markAgendaHits() {
+  const grid = $('schedGrid');
+  for (const tab of grid.querySelectorAll('[data-agenda-day]')) {
+    const hit = tab.querySelector('[data-agenda-hit]');
+    if (hit) hit.hidden = !$(tab.getAttribute('aria-controls'))?.querySelector('.et-highlight');
+  }
+}
+
 /* ── Render schedule as day×period grid ── */
 // Builds the board: the week grids above, or a table of rows = days,
 // columns = periods; cells hold course chips. Dragging moves an unpinned
@@ -6470,6 +6639,7 @@ function renderScheduleGrid(schedule, slots) {
   const selected = new Set(getCheckedValues('courseList'));
   if (_coursesLoaded) schedule = schedule.filter(entry => selected.has(entry.course_code));
   const container = $('schedGrid');
+  const agenda = examAgendaMode();
   const active = document.activeElement;
   const focusedCourse = active?.closest?.('.et-course')?.dataset.course;
   const focusedAction = ['data-exam-pin', 'data-exam-move', 'data-exam-details', 'data-exam-related'].find(name => active?.matches?.(`[${name}]`)) || null;
@@ -6478,6 +6648,8 @@ function renderScheduleGrid(schedule, slots) {
   // A period's lock sits in every week of the week grids: its week tells them apart.
   const focusedColumn = active?.matches?.('[data-lock-column]') ? [active.dataset.lockColumn, active.dataset.lockWeek || ''] : null;
   const scrollLeft = container.scrollLeft;
+  // The agenda's strip keeps its place across a redraw.
+  const agendaStripLeft = container.querySelector('.et-agenda-days')?.scrollLeft ?? 0;
   const coursesByCode = new Map(schedule.map(entry => [entry.course_code, entry]));
   const linkByCode = linkedCodeIndex();
   const locks = lockSets();
@@ -6505,11 +6677,14 @@ function renderScheduleGrid(schedule, slots) {
     // The exam the side panel shows: its card is marked, its Details expanded.
     // Details draws its icon in the stylesheet (page-exam-timetable.css).
     const inspected = code === _inspectorCode && inspectorIsOpen();
+    // On the day agenda a card keeps Details only, the keyboard's way to the
+    // panel, which holds Pin and Move; nothing drags there.
+    const agendaActions = agenda ? String(safeHtml`<span class="et-schedule-course-actions et-course-card-actions"><button type="button" class="et-details-action" data-exam-details="${code}" aria-controls="examInspector" aria-expanded="${inspected ? 'true' : 'false'}" aria-label="${INSPECTOR_TEXT.details}: ${label}" title="${INSPECTOR_TEXT.details}: ${label}"></button></span>`) : null;
     return examCourseCardMarkup(course, {
       classes: `et-course${pinned ? ' et-pinned' : ''}${locked ? ' et-in-locked' : ''}${moved ? ' et-moved' : ''}${inspected ? ' et-inspected' : ''}`, pinned,
       note: [locked ? LOCK_TEXT.locked : '', moved ? MOVED_SINCE_SAVE_NOTE : ''].filter(Boolean).join(IS_AR ? '، ' : ', '),
-      attributes: `data-course="${escapeAttr(code)}" draggable="${!pinned && !locked}"${locked ? ' data-locked="true"' : ''}`,
-      actions: `<span class="et-schedule-course-actions et-course-card-actions"><button type="button" data-exam-pin="${escapeAttr(code)}" aria-pressed="${pinned}" aria-label="${escapeAttr(`${pinLabel}: ${label}`)}" title="${escapeAttr(locked ? lockedHint : `${pinLabel}: ${label}`)}" ${course?.day === 'OVERFLOW' ? 'disabled' : ''}${refused}>${examCourseIcon('pin')}</button><button type="button" data-exam-move="${escapeAttr(code)}" aria-label="${escapeAttr(`${moveLabel}: ${label}`)}" title="${escapeAttr(locked ? lockedHint : `${pinned ? lockHint : moveLabel}: ${label}`)}" ${pinned && !locked ? 'disabled' : ''}${refused}>${examCourseIcon('move')}</button><button type="button" class="et-details-action" data-exam-details="${escapeAttr(code)}" aria-controls="examInspector" aria-expanded="${inspected ? 'true' : 'false'}" aria-label="${escapeAttr(`${INSPECTOR_TEXT.details}: ${label}`)}" title="${escapeAttr(`${INSPECTOR_TEXT.details}: ${label}`)}"></button></span>`,
+      attributes: `data-course="${escapeAttr(code)}" draggable="${!agenda && !pinned && !locked ? 'true' : 'false'}"${locked ? ' data-locked="true"' : ''}`,
+      actions: agendaActions ?? `<span class="et-schedule-course-actions et-course-card-actions"><button type="button" data-exam-pin="${escapeAttr(code)}" aria-pressed="${pinned}" aria-label="${escapeAttr(`${pinLabel}: ${label}`)}" title="${escapeAttr(locked ? lockedHint : `${pinLabel}: ${label}`)}" ${course?.day === 'OVERFLOW' ? 'disabled' : ''}${refused}>${examCourseIcon('pin')}</button><button type="button" data-exam-move="${escapeAttr(code)}" aria-label="${escapeAttr(`${moveLabel}: ${label}`)}" title="${escapeAttr(locked ? lockedHint : `${pinned ? lockHint : moveLabel}: ${label}`)}" ${pinned && !locked ? 'disabled' : ''}${refused}>${examCourseIcon('move')}</button><button type="button" class="et-details-action" data-exam-details="${escapeAttr(code)}" aria-controls="examInspector" aria-expanded="${inspected ? 'true' : 'false'}" aria-label="${escapeAttr(`${INSPECTOR_TEXT.details}: ${label}`)}" title="${escapeAttr(`${INSPECTOR_TEXT.details}: ${label}`)}"></button></span>`,
       extra: `<button type="button" class="et-related-action" data-exam-related="${escapeAttr(course?.course_identity || code)}" aria-label="${escapeAttr(`${relatedLabel}: ${label}`)}" title="${escapeAttr(`${relatedLabel}: ${label}`)}">${examCourseIcon('related')}</button>`
         + (link ? linkLabelMarkup(link.filter(other => other !== code)) : ''),
     });
@@ -6527,6 +6702,7 @@ function renderScheduleGrid(schedule, slots) {
     }).filter(Boolean).join(' ');
   };
   if (!schedule.length) {
+    container.classList.remove('et-agenda');
     container.style.setProperty('--exam-period-count', '1');
     container.innerHTML = `<p class="text-center text-secondary py-3">${IS_AR ? 'لا توجد بيانات' : 'No data'}</p>`;
     renderPeriodOverview();
@@ -6583,9 +6759,28 @@ function renderScheduleGrid(schedule, slots) {
 
   container.style.setProperty('--exam-period-count', String(Math.max(1, periodOrder.length)));
   const weeks = examBoardWeeks(dayOrder);
-  container.classList.toggle('et-board-weeks', Boolean(weeks));
+  container.classList.toggle('et-board-weeks', !agenda && Boolean(weeks));
+  container.classList.toggle('et-agenda', agenda);
+  // Exams the build could not place: one strip after the last week, or the day.
+  const unplacedMarkup = () => {
+    if (!overflowCourses.length) return '';
+    const title = IS_AR ? `لم تُوزَّع (${T.overflow})` : `Not placed (${T.overflow})`;
+    return String(safeHtml`<section class="et-unplaced" aria-labelledby="etUnplacedTitle"><h3 id="etUnplacedTitle" class="et-unplaced-title">${title} <span class="et-unplaced-count">${overflowCourses.length}</span></h3><div class="et-slot-courses">`)
+      + cellChips(overflowCourses) + '</div></section>';
+  };
   let html = '';
-  if (weeks) {
+  if (agenda) {
+    // The day kept while the run stays (Undo, Check, Discard); another run
+    // opens on its first day with exams. A card that had the keyboard keeps
+    // it: the agenda opens on its day.
+    if (_agendaRunId !== _currentRunId || !dayOrder.includes(_agendaDay)) {
+      _agendaDay = dayOrder.find(day => periodOrder.some(period => grid[day]?.[period]?.length)) ?? dayOrder[0];
+    }
+    const focusedDay = coursesByCode.get(focusedCourse)?.day;
+    if (dayOrder.includes(focusedDay)) _agendaDay = focusedDay;
+    _agendaRunId = _currentRunId;
+    html = examAgendaMarkup({ dayOrder, periodOrder, grid, coursesByCode, weeks, locks, cellChips, chosen: _agendaDay }) + unplacedMarkup();
+  } else if (weeks) {
     // One table per week: days across, periods down. A weekday the timetable
     // does not use (before its first day, after its last) takes no drop.
     // The new markup is safeHtml; a cell's own markup (cellMarkup, the cards)
@@ -6614,11 +6809,7 @@ function renderScheduleGrid(schedule, slots) {
       }
       html += '</tbody></table>';
     }
-    if (overflowCourses.length > 0) {
-      const title = IS_AR ? `لم تُوزَّع (${T.overflow})` : `Not placed (${T.overflow})`;
-      html += String(safeHtml`<section class="et-unplaced" aria-labelledby="etUnplacedTitle"><h3 id="etUnplacedTitle" class="et-unplaced-title">${title} <span class="et-unplaced-count">${overflowCourses.length}</span></h3><div class="et-slot-courses">`)
-        + cellChips(overflowCourses) + '</div></section>';
-    }
+    html += unplacedMarkup();
   } else {
     html = `<table class="et-grid"><caption class="visually-hidden">${IS_AR ? 'جدول الاختبارات: الصفوف للأيام والأعمدة لفترات الاختبار.' : 'Exam timetable: rows are days and columns are exam periods.'}</caption>`;
 
@@ -6652,7 +6843,14 @@ function renderScheduleGrid(schedule, slots) {
     html += '</tbody></table>';
   }
   container.innerHTML = html;
-  renderPeriodOverview({ dayOrder, periodOrder, grid, coursesByCode, weeks });
+  // On the agenda the strip of days stands for the overview.
+  renderPeriodOverview(agenda ? {} : { dayOrder, periodOrder, grid, coursesByCode, weeks });
+  if (agenda) {
+    const strip = container.querySelector('.et-agenda-days');
+    if (strip) strip.scrollLeft = agendaStripLeft;
+    scrollAgendaTabIntoView(container.querySelector('[data-agenda-day][aria-selected="true"]'));
+  }
+  observeBoardCells();
   updateExamGridGeometry();
   if (_foundExamIdentity) {
     const found = currentExamByIdentity(_foundExamIdentity);
@@ -6685,11 +6883,13 @@ function renderScheduleGrid(schedule, slots) {
 $('schedFilter').addEventListener('input', function() {
   const raw = this.value.trim().toLowerCase();
   const allChips = $('schedGrid').querySelectorAll('.et-course');
-  const allCells = $('schedGrid').querySelectorAll('td');
+  // A cell of the board, or a period of the agenda.
+  const allCells = $('schedGrid').querySelectorAll('[data-day][data-period]');
 
   if (!raw) {
     allChips.forEach(c => { c.classList.remove('et-highlight', 'et-dim'); });
     allCells.forEach(c => { c.classList.remove('et-dim'); });
+    markAgendaHits();
     return;
   }
 
@@ -6728,6 +6928,7 @@ $('schedFilter').addEventListener('input', function() {
       cell.classList.add('et-dim');
     }
   });
+  markAgendaHits();
 });
 
 /* ── Fixed exam editor and shared pin state ── */
@@ -7290,13 +7491,19 @@ function cancelCardClick() {
 }
 $('schedGrid').addEventListener('dblclick', event => {
   cancelCardClick();
-  if (event.target.closest('button')) return;
+  // On the day agenda a tap opens the panel; nothing pins on a double tap.
+  if (examAgendaShown() || event.target.closest('button')) return;
   const chip = event.target.closest('.et-course');
   if (chip) toggleExamPin(chip.dataset.course);
 });
 $('schedGrid').addEventListener('click', event => {
   // Whatever this click is, a card click still waiting is over.
   cancelCardClick();
+  const dayTab = event.target.closest('[data-agenda-day]');
+  if (dayTab) {
+    if (selectAgendaDay(dayTab.dataset.agendaDay)) scrollAgendaDayIntoView(dayTab.dataset.agendaDay);
+    return;
+  }
   const column = event.target.closest('[data-lock-column]');
   if (column) { toggleColumnLock(column.dataset.lockColumn); return; }
   const lock = event.target.closest('[data-lock-day]');
@@ -7322,12 +7529,42 @@ $('schedGrid').addEventListener('click', event => {
   }
   const chip = event.target.closest('.et-course');
   if (!chip || event.target.closest('button, a, input, select, summary') || _builderBusy) return;
+  // On the day agenda a tap opens the panel at once: no double tap pins there.
+  if (examAgendaShown()) { openExamInspector(chip.dataset.course); return; }
   if (event.detail > 1) return;
   const code = chip.dataset.course;
   _cardClickTimer = setTimeout(() => {
     _cardClickTimer = null;
     openExamInspector(code);
   }, CARD_CLICK_DELAY);
+});
+// The day tabs from the keyboard: the arrows step through the days (mirrored
+// in Arabic), Home and End go to the first and the last.
+$('schedGrid').addEventListener('keydown', event => {
+  const tab = event.target.closest?.('[data-agenda-day]');
+  if (!tab || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const tabs = [...$('schedGrid').querySelectorAll('[data-agenda-day]')];
+  const index = tabs.indexOf(tab);
+  const step = { ArrowRight: IS_AR ? -1 : 1, ArrowLeft: IS_AR ? 1 : -1 }[event.key];
+  const next = step ? tabs[(index + step + tabs.length) % tabs.length]
+    : event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs.at(-1) : null;
+  if (!next) return;
+  event.preventDefault();
+  if (selectAgendaDay(next.dataset.agendaDay, { focus: true })) scrollAgendaDayIntoView(next.dataset.agendaDay);
+});
+// Crossing 600 px draws the other layout. A board in view stays on its day:
+// the agenda opens on the day the window showed (a card with the keyboard keeps
+// its own), and the board comes to the agenda's day.
+AGENDA_QUERY?.addEventListener?.('change', () => {
+  if (!_currentResultData) return;
+  // The agenda's own day, when the board still shows it (a turn and back).
+  const day = boardDayInView(_agendaDay);
+  if (day && examAgendaMode()) {
+    _agendaDay = day;
+    _agendaRunId = _currentRunId;
+  }
+  renderScheduleGrid(_currentResultData.schedule, _currentResultData.slots);
+  if (day) scrollBoardDayIntoView(examAgendaMode() ? _agendaDay : day);
 });
 
 // The other times for the exam in the Move dialog. A request belongs to one
@@ -7529,7 +7766,10 @@ function closeExamMoveDialog({ reveal = false } = {}) {
   if (dialog?.close) dialog.close();
   else dialog?.removeAttribute('open');
   const chip = [...$('schedGrid').querySelectorAll('.et-course')].find(item => item.dataset.course === _moveCourseCode);
-  const back = _moveReturnFocus?.isConnected && !_moveReturnFocus.closest('[hidden]') ? _moveReturnFocus : chip?.querySelector('[data-exam-move]');
+  // A move shows the exam's new day on the agenda, whose cards have no Move.
+  if (reveal && chip) selectAgendaDayOf(chip);
+  const back = _moveReturnFocus?.isConnected && !_moveReturnFocus.closest('[hidden]') ? _moveReturnFocus
+    : chip?.querySelector('[data-exam-move]') || (examAgendaShown() ? chip : null);
   back?.focus({ preventScroll: true });
   if (reveal && chip) revealExamChip(chip);
   _moveCourseCode = null;
@@ -7683,6 +7923,7 @@ function closeExamInspector({ restoreFocus = true } = {}) {
   // gone.
   if (!restoreFocus || !hadFocus) return;
   const card = examCardFor(code);
+  selectAgendaDayOf(card);
   const details = card?.querySelector('[data-exam-details]');
   (details && getComputedStyle(details).display !== 'none' ? details : card || $('schedGrid')).focus({ preventScroll: true });
 }
@@ -9450,6 +9691,7 @@ function renderConflictMatrix(conflicts, courses) {
         filter.value = courseCode;
         filter.dispatchEvent(new Event('input'));
         const matched = $('schedGrid').querySelector('.et-highlight');
+        if (matched) selectAgendaDayOf(matched);
         matched?.focus({ preventScroll: true });
         if (matched) revealExamChip(matched);
       }
@@ -9989,6 +10231,12 @@ function examWorkspaceViewport(grid) {
     const toolbarRect = toolbar.getBoundingClientRect();
     if (toolbarRect.top < bottom && toolbarRect.bottom > top) top = toolbarRect.bottom;
   }
+  // The agenda's strip of days sticks at the top: what lies under it is hidden.
+  const strip = grid.querySelector?.('.et-agenda-days');
+  if (strip) {
+    const stripRect = strip.getBoundingClientRect();
+    if (stripRect.height && stripRect.top < bottom && stripRect.bottom > top) top = Math.max(top, stripRect.bottom);
+  }
   return { scroller, top, bottom };
 }
 
@@ -10005,8 +10253,8 @@ function captureExamWorkspaceAnchor() {
   for (const chip of grid.querySelectorAll('.et-course')) {
     const box = chip.getBoundingClientRect();
     if (!box.width || box.bottom <= top || box.top >= bottom || box.right <= left || box.left >= right) continue;
-    const cell = chip.closest('td');
-    const row = chip.closest('tr');
+    const cell = chip.closest('[data-day][data-period]');
+    const row = chip.closest('[data-board-row]');
     anchor.course = chip.dataset.course;
     anchor.day = cell?.dataset.day;
     anchor.period = cell?.dataset.period;
@@ -10019,7 +10267,7 @@ function captureExamWorkspaceAnchor() {
   }
   if (!anchor.course) {
     // An empty period still has a meaningful visible day to preserve.
-    const row = [...grid.querySelectorAll('tbody tr')].find(item => {
+    const row = [...grid.querySelectorAll('[data-board-row]')].find(item => {
       const box = item.getBoundingClientRect();
       return box.height > 0 && box.bottom > top && box.top < bottom;
     });
@@ -10039,13 +10287,13 @@ function restoreExamWorkspaceAnchor(anchor) {
   let difference = anchor.grid.getBoundingClientRect().top - anchor.top;
   if (anchor.course || anchor.rowKey) {
     const chip = [...anchor.grid.querySelectorAll('.et-course')].find(item => item.dataset.course === anchor.course);
-    const cell = chip?.closest('td');
+    const cell = chip?.closest('[data-day][data-period]');
     if (chip && cell?.dataset.day === anchor.day && cell?.dataset.period === anchor.period) {
       difference = chip.getBoundingClientRect().top - anchor.courseTop;
     } else {
       // A moved course must not take the viewport with it. Keep its old day
       // in view; an explicit Move dialog separately reveals the destination.
-      const row = [...anchor.grid.querySelectorAll('tbody tr')].find(item => item.dataset.boardRow === anchor.rowKey);
+      const row = [...anchor.grid.querySelectorAll('[data-board-row]')].find(item => item.dataset.boardRow === anchor.rowKey);
       if (row) difference = row.getBoundingClientRect().top - anchor.rowTop;
     }
   }
