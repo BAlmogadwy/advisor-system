@@ -75,8 +75,8 @@ One pull request per stage, in this order.
 | 4 | Header and unsaved-changes bar | Header menus; the saved timetables in the title switcher; the one filled button in the unsaved-changes bar | #331 |
 | 5 | Exam side panel | Clicking an exam opens a docked panel with its other times, shared students and rooms | #333 |
 | 6 | Setup in steps | The new-timetable form as steps with a live build summary; field ids kept | #334 |
-| 7 | Phone day agenda | One exam day at a time on a phone; one layout in the page at a time | **this PR** |
-| 8 | Final sweep | Dead CSS out; computed-style proof that the other pages are unchanged | planned |
+| 7 | Phone day agenda | One exam day at a time on a phone; one layout in the page at a time | #335 |
+| 8 | Final sweep | Dead CSS out; computed-style proof that the other pages are unchanged | **this PR** |
 
 ## 4. Decisions
 
@@ -227,13 +227,13 @@ is its own baseline, so a saved move loses its dot.
 
 **Widths.** The period column is 88 px and stays put when the board scrolls
 sideways. A day column is never narrower than a card's code beside its Pin and
-Move: 148 px; 172 px at 600 px wide and less, where those buttons grow to 36
-px; 180 px on a touch screen (40 px buttons). Where five such columns do not
-fit, the board scrolls sideways, never the page
-(`--exam-week-day-min-width`). Since stage 5 a mouse's floor above 600 px is
-124 px: the buttons float over the card's corner (section 11). Since stage 7 a
-window of 600 px or less shows the day agenda instead of the board (section
-13), so the 172 px floor no longer applies; stage 8 removes it.
+Move: 148 px; 180 px on a touch screen (40 px buttons). Where five such
+columns do not fit, the board scrolls sideways, never the page
+(`--exam-week-day-min-width`). Since stage 5 a mouse's floor is 124 px: the
+buttons float over the card's corner (section 11). Until stage 7 a window of
+600 px or less had a floor of its own, 172 px (36 px buttons); since then it
+shows the day agenda instead of the board (section 13), and stage 8 took that
+floor out.
 
 **Hooks added**, kept from here on like those in section 2:
 
@@ -989,9 +989,10 @@ covers its foot.
   each figure's text for a screen reader.
 - **The help speaks of a tap**: "Tap an exam to open its details, where Move
   and Pin are." The board's wording (drag, double-click) is hidden on a phone.
-- **Seen, left for stage 8.** From 768 px the board's toolbar sticks, and a
-  card the keyboard brings into view from above can stop under it (the margin
-  is 8 px). The agenda's fix, a margin as tall as what sticks, applies there.
+- **Seen, fixed in stage 8.** From 768 px the board's toolbar sticks, and a
+  card the keyboard brought into view from above could stop under it (the
+  margin was 8 px). Stage 8 gives the board the agenda's fix, a margin as tall
+  as what sticks (section 14).
 
 **Hooks added**, kept from here on like those in section 2:
 
@@ -1046,3 +1047,75 @@ covers its foot.
   view, and a day's tab brings its head in below the strip.
 - Every test was checked by breaking the code: 37 jsdom and 38 Chromium
   mutations, each caught.
+
+## 14. The final sweep (stage 8)
+
+**Dead CSS out.** Every class and id that `page-exam-timetable.css` and
+`page-exam-rosters.css` name was looked for in the templates, the page
+scripts and the Python. Both pages that load the timetable's stylesheet were
+searched: the exam timetable and the Student lists (`main.exam-builder-page`).
+A rule went when nothing on those pages can match it, and a declaration went
+when a later rule of the same selector always overrides it.
+
+- **Bootstrap leftovers**: `.form-text`, `.form-check`, `.form-check-input`
+  and `.text-primary`. Other pages have them, but no element of these two.
+- **`.et-online-label` and `.et-online-dot`**: the page draws
+  `.et-online-badge` only.
+- **The four `.et-room-tag.et-calculation-stale` rules**: room tags are drawn
+  only on other pages, where `global.css` styles them.
+- **The board's phone floors**: the 172 px day column, and the 198 px period
+  column and its cells, at 600 px and less. Since stage 7 the day agenda is
+  drawn there, with no table. The mouse's 124 px floor no longer needs its
+  `min-width: 601px`.
+- **Overridden**: the job detail's muted colour, the Move dialog title's large
+  size and 20 px bottom margin, and its actions' 24 px top margin. Also
+  `#matrixPanel`'s background in the first rule, which it shares with the page
+  for the tokens: the page's background now has a rule of its own.
+- **Kept**: the roster flags (`et-flag--clash`, `--sameday`, `--unrecorded`)
+  look unused but are built in `exam-roster.js`, and `[data-placement="above"]`
+  is set through `dataset`.
+- `check_css_collisions.py` flagged four of these. Its baseline loses them
+  (150 entries to 146), and this file has none left.
+
+**The stuck toolbar.** From 768 px the board's toolbar sticks at the window's
+top. A card the keyboard brought into view from above could stop under it:
+the margin was 8 px. While the toolbar sticks, the board now keeps a margin as
+tall as the toolbar (`--exam-toolbar-block`, measured with the board's other
+sizes), as the agenda does below its strip. Find's centred exam now centres
+in the part of the window below the toolbar.
+
+**The proof that nothing else changed.** Every element's computed style, with
+its `::before` and `::after`, was read in Chromium. That was done in English
+and Arabic, light and dark, at 1440x900 and 390x844, with reduced motion, on
+two servers over one copy of the local database.
+
+- **The other pages.** The timetable workspace, its split view, the MRI view
+  and the dashboard, each with the sidebar, were compared before the redesign
+  (master at `e91f4f1`) and after it (stages 1 to 8): 32 page views, 0
+  changes. In the split view in dark mode, 16 course cells take one of two
+  colourings from one load to the next. That happens on master too (two
+  colourings in four loads on each side), so it is not a change.
+- **The exam page and the Student lists**, before and after the dead CSS
+  went. A saved run of 71 exams was used: the 172-exam run's page has about
+  39,000 elements, too many to read whole.
+  - Two snapshots before the change match each other exactly.
+  - At 1440 px nothing changed.
+  - At 390 px the only difference is the two removed variables. `#schedGrid`
+    still passed them down to the day agenda, where nothing reads them. With
+    their old values put back in the measure, every element matches.
+  - Moving the page's background out of the shared rule changed nothing.
+- The computed style lists custom properties in no fixed order from one load
+  to the next, so each element's properties are sorted before they are
+  compared.
+
+**Tests.**
+
+- The header and tray suite (Chromium) gains a case at 1440x640 and 768x720,
+  in English and Arabic. A card's button that Shift+Tab goes back to, and a
+  card given the focus, each stop at least 6 px below the stuck toolbar, room
+  for the focus ring, with nothing over them.
+- The jsdom Find case checks the measured room: 140 px for a toolbar that
+  sticks, none for one too tall to stick.
+- Each was checked by breaking the code, and each of 7 mutations was caught:
+  the room never measured, kept when the toolbar does not stick, or measured
+  on the toolbar; no margin, or no air; buttons or cards left out.
