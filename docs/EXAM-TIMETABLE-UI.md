@@ -867,3 +867,38 @@ The form is a container too (`et-setup-form`):
 | `#examBuildCourses`, `#examBuildSeats`, `#examBuildPerPeriod`, `#examBuildTarget` | the figures |
 | `#examBuildPins`, `#examBuildLinks`, `#examBuildLocksRow`, `#examBuildLocks`, `#examBuildPrograms`, `#examBuildGroups`, `#examBuildShuffle` | what holds the timetable |
 | `#courseVisibility`, `[data-course-show-count]` | Show (a radiogroup) and its counts |
+
+**Tests.**
+
+- `tests/frontend/exam-setup.test.cjs` runs in jsdom in English and Arabic.
+  Build never runs: a fake endpoint answers every request. It covers:
+  - the rail: the seven steps in order, each linked to its section, and the
+    steps a fresh page hides;
+  - every state of every step, shown and spoken, in Arabic's words too;
+  - the summary's states, a saved timetable open among them;
+  - every figure and what holds the timetable, the Locked row included, and
+    Programs and Student groups as soon as their chips arrive;
+  - the calendar: week rows under Sun to Thu, the days outside the run left
+    blank, fixed and locked periods, and its spoken label;
+  - Show: a radio group whose counts follow the ticks and ignore the search;
+  - a click on a step: the section to the top, the keyboard to its heading,
+    the step marked current, and reduced motion;
+  - the summary's problem, word for word what Build says, for the calendar, a
+    fixed exam time and a lock;
+  - that only what changed is drawn again.
+- `tests/test_exam_setup_browser.py` runs in Chromium at widths from 1440 down
+  to 360 px, in light, dark and Verdana, in English and Arabic. It checks
+  that:
+  - the setup takes three, two or one columns by its own width, and the
+    summary's figures take one or two;
+  - the rail and the summary stick 12 px below the window's top, the summary
+    clear of the back-to-top band;
+  - nothing scrolls sideways, in the design's font or in Verdana;
+  - with a mouse, a period's fields hold their times and "HH:MM";
+  - by touch, the period fields and the rail's links are 44 px;
+  - in a row of figure tiles, every value ends on one line in Arabic;
+  - the rail and the summary read at 4.5:1 in light and dark;
+  - the rail follows the scroll down to the last step, and a click on a step
+    takes the keyboard to its heading.
+- Every test was checked by breaking the code: 79 jsdom and 33 Chromium
+  mutations, each caught.
