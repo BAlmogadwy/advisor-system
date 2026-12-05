@@ -3515,7 +3515,8 @@ const HEALTH_METRICS = {
   busiest: examMetric('kMaxDay'),
   seats: examMetric('kRoomUtil'),
   rooms: { value: data => (data.qa?.rooms?.unassigned_room_sections?.length ?? 0) + (data.qa?.rooms?.room_double_bookings?.length ?? 0), lower: true },
-  invigilators: { value: data => data.qa?.rooms?.invigilators_total ?? 0, lower: true },
+  // Staff to find, like the full summary's rooms used: neither better nor worse.
+  invigilators: { value: data => data.qa?.rooms?.invigilators_total ?? 0 },
 };
 
 function renderHealthStrip() {

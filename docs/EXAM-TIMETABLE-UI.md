@@ -279,7 +279,8 @@ above the board: the run's status, then seven figures.
 
 - A figure shows its change since the saved run by the full summary's own rule
   (`metricComparison`): "−2" in the colour of better, "+7" in the colour of
-  worse, and seats in percentage points, in grey (neither better nor worse).
+  worse; seats (in percentage points) and invigilators in grey, neither
+  better nor worse, as the summary's rooms used.
   The change is shown, not read: the cell says the comparison in words.
 - Changes not yet checked: the figures are the last check's. The strip takes a
   warning edge and its figures a dashed underline, and each figure is read as

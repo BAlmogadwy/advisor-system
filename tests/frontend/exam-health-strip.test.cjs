@@ -329,12 +329,13 @@ test('after a Check each figure shows its change since the saved run, better or 
   assert.deepEqual(ui.shown('multi-day'), { value: '538', change: '+7', tone: 'et-health-change is-worse', note: TEXT.savedStudents(531), said: TEXT.compared(531, 538, '+7'), warn: false });
   // A figure that did not change says nothing more.
   assert.deepEqual(ui.shown('over-limit'), { value: '1', change: '', tone: 'et-health-change', note: TEXT.limit, said: '', warn: true });
-  // Seats used is neither better nor worse: a change of percentage points.
+  // Seats used and the invigilators are neither better nor worse; seats
+  // change in percentage points.
   assert.equal(ui.shown('seats').value, '95%');
   assert.equal(ui.shown('seats').change, `+3 ${TEXT.pp}`);
   assert.equal(ui.shown('seats').tone, 'et-health-change is-neutral');
   assert.deepEqual([ui.shown('rooms').value, ui.shown('rooms').change, ui.shown('rooms').tone], ['2', '−1', 'et-health-change is-better']);
-  assert.deepEqual([ui.shown('invigilators').value, ui.shown('invigilators').change, ui.shown('invigilators').tone], ['770', '+10', 'et-health-change is-worse']);
+  assert.deepEqual([ui.shown('invigilators').value, ui.shown('invigilators').change, ui.shown('invigilators').tone], ['770', '+10', 'et-health-change is-neutral']);
   // The change is shown, not read twice: the cell says the comparison in words.
   for (const key of ['clashes', 'multi-day', 'seats']) assert.equal(ui.cell(key).querySelector('[data-health-change]').getAttribute('aria-hidden'), 'true');
 });
