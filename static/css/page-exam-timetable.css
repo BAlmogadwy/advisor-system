@@ -1873,6 +1873,9 @@ main.exam-builder-page .et-build-panel[data-state="saved"] .et-build-hint { disp
    board's frame goes, so the strip sticks to the page and not to the board. */
 main.exam-builder-page #schedGrid.et-agenda { overflow: visible; border: 0; border-radius: 0; }
 main.exam-builder-page .et-agenda-days { position: sticky; inset-block-start: calc(0px - var(--exam-page-pad, 16px)); z-index: 4; display: flex; gap: 6px; margin-block-start: -4px; padding: 8px 2px 10px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; border-bottom: 1px solid var(--et-border); background: var(--et-bg); }
+/* What the keyboard brings into view stops below the strip, not under it
+   (WCAG 2.4.11): the strip's height comes from the script. */
+main.exam-builder-page #schedGrid.et-agenda :is(.et-agenda-day, .et-unplaced) :is(.et-course, button) { scroll-margin-block-start: calc(var(--et-agenda-strip-block, 80px) + 8px); }
 main.exam-builder-page .et-agenda-days::-webkit-scrollbar { display: none; }
 main.exam-builder-page .et-agenda-tab { position: relative; display: grid; flex: none; justify-items: center; align-content: center; gap: 3px; min-inline-size: 52px; min-block-size: 60px; margin: 0; padding: 6px 8px; border: 1px solid var(--et-border); border-radius: var(--radius-md); background: var(--et-surface); color: var(--et-text); font: inherit; line-height: 1.2; cursor: pointer; }
 main.exam-builder-page .et-agenda-tab.et-agenda-week-start { margin-inline-start: 8px; }

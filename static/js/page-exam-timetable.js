@@ -6859,7 +6859,11 @@ function renderScheduleGrid(schedule, slots) {
   container.scrollLeft = scrollLeft;
   if (focusedCourse) {
     const chip = [...container.querySelectorAll('.et-course')].find(item => item.dataset.course === focusedCourse);
-    (focusedAction ? chip?.querySelector(`[${focusedAction}]`) : chip)?.focus({ preventScroll: true });
+    // An action the new drawing has not (the agenda has no Pin or Move) hands
+    // the keyboard to the card's Details, or to the card where none is shown.
+    const shown = button => button && getComputedStyle(button).display !== 'none';
+    const action = focusedAction && [focusedAction, 'data-exam-details'].map(name => chip?.querySelector(`[${name}]`)).find(shown);
+    (action || chip)?.focus({ preventScroll: true });
   }
   if (focusedLock) {
     [...container.querySelectorAll('[data-lock-day]')].find(button => button.dataset.lockDay === focusedLock[0]
@@ -10312,6 +10316,9 @@ function updateExamGridGeometry() {
   const grid = $('schedGrid');
   const width = grid?.querySelector('tbody th[scope="row"]')?.getBoundingClientRect().width;
   if (width > 0) grid.style.setProperty('--exam-grid-row-header-width', `${Math.ceil(width)}px`);
+  // The agenda's strip sticks over its day: the keyboard's scroll stops below it.
+  const strip = grid?.querySelector('.et-agenda-days');
+  if (strip) grid.style.setProperty('--et-agenda-strip-block', `${Math.ceil(strip.getBoundingClientRect().height)}px`);
   const toolbar = $('examEditToolbar');
   if (grid && toolbar) {
     const { scroller } = examWorkspaceViewport(grid);
