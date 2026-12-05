@@ -625,6 +625,8 @@ async function loadFilters() {
     renderChips('progList', data.programs ?? [], 'progCount');
     renderChips('secList', data.sections ?? [], 'secCount');
     if (_currentResultData?.enrollment_scope) applyScopeChips(_currentResultData.enrollment_scope);
+    // The summary was first drawn before the chips came: it sums them up now.
+    scheduleSetupRender();
     if (unedited) {
       _savedEditorSignature = editorSignature();
       _observedEditorSignature = _savedEditorSignature;
@@ -3282,7 +3284,8 @@ const SETUP_TEXT = IS_AR ? {
   groups: { F: 'طالبات', M: 'طلاب' },
   perStudent: 'لكل طالب',
   slots: (days, periods) => `${arabicCount(days, AR_RUN_DAYS)} × ${arabicCount(periods, AR_RUN_PERIODS)} = ${arabicCount(days * periods, AR_RUN_PERIODS)}`,
-  calendar: ({ days, weeks, periods, pinned, locked }) => `أيام الاختبارات: ${arabicCount(days, AR_RUN_DAYS)}، ${arabicCount(periods, AR_RUN_PERIODS)} في اليوم، الأسابيع: ${weeks}`
+  calendar: ({ days, weeks, periods, pinned, locked }) => `أيام الاختبارات: ${arabicCount(days, AR_RUN_DAYS)}، ${arabicCount(periods, AR_RUN_PERIODS)} في اليوم`
+    + (weeks ? `، الأسابيع: ${weeks}` : '')
     + (pinned ? `، فترات فيها مواعيد ثابتة: ${pinned}` : '') + (locked ? `، فترات مقفلة: ${locked}` : ''),
   keyPinned: 'موعد ثابت',
   keyLocked: 'مقفل',
@@ -3303,7 +3306,7 @@ const SETUP_TEXT = IS_AR ? {
   groups: { F: 'Female', M: 'Male' },
   perStudent: 'per student',
   slots: (days, periods) => `${setupPlural(days, 'day')} × ${setupPlural(periods, 'period')} = ${setupPlural(days * periods, 'exam period')}`,
-  calendar: ({ days, weeks, periods, pinned, locked }) => `${setupPlural(days, 'exam day')} over ${setupPlural(weeks, 'week')}, ${setupPlural(periods, 'period')} a day`
+  calendar: ({ days, weeks, periods, pinned, locked }) => `${setupPlural(days, 'exam day')}${weeks ? ` over ${setupPlural(weeks, 'week')}` : ''}, ${setupPlural(periods, 'period')} a day`
     + (pinned ? `; ${setupPlural(pinned, 'period')} with a fixed exam time` : '') + (locked ? `; ${setupPlural(locked, 'locked period')}` : ''),
   keyPinned: 'Fixed exam time',
   keyLocked: 'Locked',
@@ -3600,7 +3603,8 @@ function renderBuildCalendar(days, periods) {
   calendar.replaceChildren(...(days.length && periods.length ? rows : []));
   calendar.hidden = !days.length || !periods.length;
   calendar.setAttribute('aria-label', SETUP_TEXT.calendar({
-    days: days.length, weeks: Math.max(1, weeks.size), periods: periods.length, pinned: pinnedCells, locked: lockedCells,
+    // Weeks only where the days sit in week rows: a saved timetable's own day names make no weeks.
+    days: days.length, weeks: weeks.size, periods: periods.length, pinned: pinnedCells, locked: lockedCells,
   }));
   // What the calendar holds, and its key: said by the picture's own name.
   const keyItem = (className, label) => Object.assign(element('span', `et-cal-key ${className}`), { textContent: label });

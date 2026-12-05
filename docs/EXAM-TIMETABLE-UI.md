@@ -778,8 +778,10 @@ It shows what a Build would make from the form as it stands.
     under Sun to Thu, and days outside the run are left blank. Otherwise the
     days run in one row.
   - Fixed exam times and locked periods are marked, with a key.
-  - The line below reads, for example, "5 days × 3 periods = 15 exam periods",
-    and the calendar (`role="img"`) is labelled with the same.
+  - The line below reads, for example, "5 days × 3 periods = 15 exam periods".
+    The calendar is an image (`role="img"`) whose label says it in words:
+    the exam days, the weeks they span (when they sit in weeks), the periods a
+    day, and how many periods are fixed or locked.
 - **Four figures**:
   - Courses: the courses selected.
   - Seats: the sum of their enrolments.
@@ -805,7 +807,8 @@ changes.
 
 **Show** is a segmented control (`#courseVisibility`, a radiogroup labelled
 "Show") instead of a select. Its choices are All, Selected, Not selected and
-Online, each with its count. The counts follow the ticks and the search.
+Online, each with its count of the loaded courses. The counts follow the
+ticks; a search narrows the list, not the counts.
 
 **Periods are chips**: the period's number, its start and its end, and remove.
 A time field is as wide as "HH:MM" in its own font. With a touch screen the
