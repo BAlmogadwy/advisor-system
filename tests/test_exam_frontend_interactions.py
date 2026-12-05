@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
         "exam-linked",
         "exam-locks",
         "exam-add-courses",
+        "exam-week-board",
     ],
 )
 def test_exam_page_frontend_interactions(tmp_path: Path, language: str, suite: str) -> None:
