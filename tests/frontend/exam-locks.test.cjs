@@ -338,7 +338,9 @@ test('drops and moves into or out of a locked cell are refused before any reques
   // the board's foot, which it shares with the unsaved changes (stage 4).
   assert.equal(ui.$('examEditToolbar').contains(ui.$('examLockRefusal')), false);
   assert.equal(ui.$('examLockRefusal').parentElement.className, 'et-board-foot');
-  assert.equal(ui.$('examLockRefusal').parentElement.parentElement, ui.$('examScheduleWorkspace'));
+  // The foot is in the board's column, beside the side panel (stage 5).
+  assert.equal(ui.$('examLockRefusal').parentElement.parentElement.className, 'et-schedule-main');
+  assert.equal(ui.$('examLockRefusal').closest('section'), ui.$('examScheduleWorkspace'));
   ui.$('examLockRefusalClose').click();
   assert.equal(refusal(ui), '');
   // Over a locked cell and then off the board: ended elsewhere, nothing said.
@@ -399,7 +401,7 @@ test('drops and moves into or out of a locked cell are refused before any reques
   assert.deepEqual(ui.requests.slice(before).map(request => request.url), ['/ops/exam-timetable/move-options/'], 'Nothing else was sent');
 });
 
-test('a locked card says why it stays, and a ranked time in a locked cell is never offered', async t => {
+test('the side panel of a locked card says why it stays, and a ranked time in a locked cell is never offered', async t => {
   const option = (day, period, verdict) => ({ day, period, slot_index: 0, verdict, levels: {}, changes: {}, clashes_with: [], same_day_with: [] });
   const ui = await loaded(t, { onRequest: (url, options) => {
     if (url !== '/ops/exam-timetable/move-options/') return undefined;
@@ -409,18 +411,28 @@ test('a locked card says why it stays, and a ranked time in a locked cell is nev
   } });
   const click = code => card(ui, code).querySelector('.et-course-code').dispatchEvent(new ui.window.MouseEvent('click', { bubbles: true, detail: 1 }));
   const before = ui.requests.length;
+  // A click on a card opens its side panel (stage 5). A locked exam's panel
+  // says why it stays where its other times would be, and asks for nothing.
   click('AI212');
   await new Promise(resolve => setTimeout(resolve, 5));
   assert.equal(ui.$('examMoveDialog').open, false);
-  assert.equal(refusal(ui), TEXT.lockedOut('AI212', 'Sun', P1));
+  assert.equal(ui.$('examInspector').hidden, false);
+  assert.equal(plain(ui.$('examInspectorTimesStatus').textContent), TEXT.lockedOut('AI212', 'Sun', P1));
+  assert.equal(ui.$('examInspectorMove').getAttribute('aria-disabled'), 'true');
+  assert.equal(ui.$('examInspectorPin').getAttribute('aria-disabled'), 'true');
+  assert.equal(refusal(ui), '', 'Nothing was refused: the panel only says why');
   assert.equal(ui.requests.length, before, 'A locked card asks for nothing');
-  ui.$('examLockRefusalClose').click();
   click('CS111 (2)');
   await new Promise(resolve => setTimeout(resolve, 5));
   await settled();
-  assert.equal(ui.$('examMoveDialog').open, true);
-  const offered = Array.from(ui.$('examMoveDialog').querySelectorAll('.et-move-option-when'), when => when.textContent);
+  const offered = Array.from(ui.$('examInspectorTimes').querySelectorAll('.et-move-option-when'), when => when.textContent);
   assert.deepEqual(offered, [`Mon · ${P3}`]);
+  // The Move dialog lists the same times, from the panel's answer.
+  const asked = ui.requests.length;
+  card(ui, 'CS111 (2)').querySelector('[data-exam-move]').click();
+  assert.equal(ui.$('examMoveDialog').open, true);
+  assert.deepEqual(Array.from(ui.$('examMoveDialog').querySelectorAll('.et-move-option-when'), when => when.textContent), [`Mon · ${P3}`]);
+  assert.equal(ui.requests.length, asked, 'No second request for the same board');
 });
 
 test('a pinned exam in a locked cell is refused as locked, the reason that outlasts the pin', async t => {
@@ -431,6 +443,12 @@ test('a pinned exam in a locked cell is refused as locked, the reason that outla
   card(ui, 'AI212').querySelector('.et-course-code').dispatchEvent(new ui.window.MouseEvent('click', { bubbles: true, detail: 1 }));
   await new Promise(resolve => setTimeout(resolve, 5));
   assert.equal(ui.$('examMoveDialog').open, false);
+  // Its side panel gives the lock as the reason, not the pin.
+  assert.equal(plain(ui.$('examInspectorTimesStatus').textContent), TEXT.lockedOut('AI212', 'Sun', P1));
+  assert.equal(plain(ui.$('examInspectorActionNote').textContent), TEXT.lockedOut('AI212', 'Sun', P1));
+  assert.equal(ui.requests.length, before);
+  // The card's own Move says it on the board, as before.
+  card(ui, 'AI212').querySelector('[data-exam-move]').click();
   assert.equal(refusal(ui), TEXT.lockedOut('AI212', 'Sun', P1));
   assert.equal(ui.requests.length, before);
 });

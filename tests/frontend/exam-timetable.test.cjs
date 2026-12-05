@@ -1773,6 +1773,8 @@ test('Move dialog supplies keyboard/touch placement controls using the same undo
 });
 
 // ── Other times for an exam: the ranked list in the Move dialog ─────────────
+// A card's Move button opens the dialog; a click on the card itself opens the
+// side panel instead (stage 5: tests/frontend/exam-inspector.test.cjs).
 const LEVEL_NAMES = ['rule_breaks', 'unseated', 'seats_short', 'over_limit', 'heavy_day', 'multi_exam_day', 'spacing'];
 const moveOption = (day, period, verdict, changes = {}, extra = {}) => ({
   day, period, slot_index: 0, verdict, levels: {},
@@ -1783,9 +1785,9 @@ const rankedAnswer = (body, options) => ({ ...noMoveOptions(body), current: { da
 const moveOptionRequests = ui => ui.requests.filter(request => request.url === '/ops/exam-timetable/move-options/');
 const suggestRows = (ui, id = 'examMoveSuggestList') => Array.from(ui.$(id).querySelectorAll('.et-move-option'));
 const rowWhen = row => row.querySelector('.et-move-option-when').textContent;
-// A click on the card body, as the board receives one (the delay is 0 here).
-async function clickCard(ui, code = courses[1].course_code) {
-  examChip(ui, code).querySelector('.et-course-code').dispatchEvent(new ui.window.MouseEvent('click', { bubbles: true, detail: 1 }));
+// The card's Move button, and the dialog's answer.
+async function openMove(ui, code = courses[1].course_code) {
+  examChip(ui, code).querySelector('[data-exam-move]').click();
   await pause(5);
   await settle();
 }
@@ -1796,9 +1798,9 @@ const RANKED = [
 ];
 const answering = options => async (url, request) => url === '/ops/exam-timetable/move-options/' ? response(rankedAnswer(JSON.parse(request.body), options)) : undefined;
 
-test('clicking a course card opens Move with its other times ranked, better and unchanged first', async t => {
+test('Move opens with the other times ranked, better and unchanged first', async t => {
   const ui = await loadedEditor(t, { onRequest: answering(RANKED) });
-  await clickCard(ui);
+  await openMove(ui);
   assert.equal(ui.$('examMoveDialog').open, true);
   assert.match(ui.$('examMoveTitle').textContent, /Programming I/);
   assert.equal(ui.window.document.activeElement, ui.$('examMoveDay'), 'Focus starts where it always did');
@@ -1838,7 +1840,7 @@ test('clicking a course card opens Move with its other times ranked, better and 
 test('an invigilator count in the answer is shown nowhere in the Move dialog', async t => {
   const option = moveOption('Mon', '08:00-10:00', 'better', { multi_exam_day: -40, staff_excess: 3 });
   const ui = await loadedEditor(t, { onRequest: answering([option]) });
-  await clickCard(ui);
+  await openMove(ui);
   const [row] = suggestRows(ui);
   const chips = Array.from(row.querySelectorAll('.et-move-change'));
   assert.deepEqual(chips.map(chip => chip.textContent),
@@ -1850,7 +1852,7 @@ test('an invigilator count in the answer is shown nowhere in the Move dialog', a
 // Nothing left to say once the invigilators are out of the counting.
 test('a time whose only change was the invigilators changes no count at all', async t => {
   const ui = await loadedEditor(t, { onRequest: answering([moveOption('Mon', '08:00-10:00', 'same', { staff_excess: 3 })]) });
-  await clickCard(ui);
+  await openMove(ui);
   assert.equal(suggestRows(ui)[0].querySelector('.et-move-changes').textContent,
     language === 'ar' ? 'لا يتغير أي عدد' : 'No count changes');
 });
@@ -1880,7 +1882,7 @@ test('choosing a ranked time fills in the day and period, and Move exam moves it
 
 test('with no time as good, the least harmful times are open to choose from', async t => {
   const ui = await loadedEditor(t, { onRequest: answering([RANKED[2]]) });
-  await clickCard(ui);
+  await openMove(ui);
   assert.match(ui.$('examMoveSuggestStatus').textContent, language === 'ar' ? /لا يوجد وقت آخر يُبقي الجدول بالجودة نفسها/ : /No other time keeps the timetable as good/);
   assert.equal(ui.$('examMoveSuggestList').hidden, true);
   assert.equal(ui.$('examMoveWorse').open, true);
@@ -1889,7 +1891,7 @@ test('with no time as good, the least harmful times are open to choose from', as
 
 test('times the board on screen has no cell for are never offered', async t => {
   const ui = await loadedEditor(t, { onRequest: answering([moveOption('Fri', '08:00-10:00', 'better'), RANKED[1]]) });
-  await clickCard(ui);
+  await openMove(ui);
   assert.deepEqual(suggestRows(ui).map(rowWhen), ['Tue · 13:00-15:00']);
   assert.equal(ui.$('examMoveSuggestStatus').textContent, language === 'ar' ? 'أفضل: 0 · دون تغيير: 1 · أسوأ: 0' : 'Better: 0 · No change: 1 · Worse: 0');
 });
@@ -1921,7 +1923,7 @@ test('an answer for an earlier opening of the dialog, or for an edited board, is
 test('a ranking that fails says so inside the dialog, and the exam can still be moved', async t => {
   let answer = response({ ok: false, error: 'The ranking fixture failed.' });
   const ui = await loadedEditor(t, { onRequest: async url => url === '/ops/exam-timetable/move-options/' ? (typeof answer === 'function' ? answer() : answer) : undefined });
-  await clickCard(ui);
+  await openMove(ui);
   assert.equal(ui.$('examMoveSuggestStatus').classList.contains('is-error'), true);
   // The server's own sentence is English: Arabic says it in the page's words.
   assert.equal(ui.$('examMoveSuggestStatus').textContent, language === 'ar'
@@ -1930,37 +1932,39 @@ test('a ranking that fails says so inside the dialog, and the exam can still be 
   // A fault of the server's is no reason to reload: it is said as what it is.
   ui.$('cancelExamMove').click();
   answer = { ok: false, status: 500, json: async () => ({ ok: false, error: 'The timetable could not be produced because of a server error.' }) };
-  await clickCard(ui);
+  await openMove(ui);
   assert.equal(ui.$('examMoveSuggestStatus').textContent, language === 'ar'
     ? 'تعذّر ترتيب الأوقات الأخرى: حدث خطأ في الخادم، ولم يُنقل أو يُحفظ أي شيء. أعد المحاولة.'
     : 'Other times could not be ranked: The timetable could not be produced because of a server error.');
   ui.$('cancelExamMove').click();
   answer = response({ ok: false, error: 'The ranking fixture failed.' });
-  await clickCard(ui);
+  await openMove(ui);
   assert.equal(suggestRows(ui).length, 0);
   ui.select('examMoveDay', 'Wed');
   ui.$('confirmExamMove').click();
   assert.deepEqual(placement(ui), ['Wed', '10:30-12:30']);
   // A pinned or locked exam is said in the page's own words, not the server's.
   answer = response({ ok: false, error_code: 'exam_not_movable', error: 'Server words.' });
-  await clickCard(ui);
+  await openMove(ui);
   assert.equal(ui.$('examMoveSuggestStatus').textContent.includes('Server words.'), false);
   assert.match(ui.$('examMoveSuggestStatus').textContent, language === 'ar' ? /مثبت أو في خلية مقفلة/ : /pinned or in a locked cell/);
   ui.$('cancelExamMove').click();
   // An answer about another exam is no answer for this one.
   answer = async () => response({ ...rankedAnswer({ course_code: courses[0].course_code }, RANKED) });
-  await clickCard(ui);
+  await openMove(ui);
   assert.equal(ui.$('examMoveSuggestStatus').textContent, language === 'ar' ? 'تعذّر ترتيب الأوقات الأخرى: فشل الطلب' : 'Other times could not be ranked: Request failed');
   assert.equal(suggestRows(ui).length, 0);
   ui.$('cancelExamMove').click();
   // Unreachable: said as such, and the status is no longer the old answer.
   answer = () => { throw new ui.window.TypeError('Failed to fetch'); };
-  await clickCard(ui);
+  await openMove(ui);
   assert.match(ui.$('examMoveSuggestStatus').textContent, language === 'ar' ? /تعذّر الوصول إلى الخادم/ : /Could not reach the server/);
 });
 
 test('a double-click on a card pins it and opens nothing; its own buttons open nothing either', async t => {
   const ui = await loadedEditor(t, { cardClickDelay: 40 });
+  // Nothing opens: neither the Move dialog nor the side panel (stage 5).
+  const opened = () => ui.$('examMoveDialog').open || !ui.$('examInspector').hidden;
   // Asked for each time: a pin re-draws the board and replaces the card.
   const fire = (type, detail) => examChip(ui).querySelector('.et-course-code').dispatchEvent(new ui.window.MouseEvent(type, { bubbles: true, detail }));
   fire('click', 1);
@@ -1968,21 +1972,21 @@ test('a double-click on a card pins it and opens nothing; its own buttons open n
   fire('dblclick', 2);
   assert.equal(examChip(ui).querySelector('[data-exam-pin]').getAttribute('aria-pressed'), 'true');
   await pause(80);
-  assert.equal(ui.$('examMoveDialog').open, false);
+  assert.equal(opened(), false);
   examChip(ui).querySelector('[data-exam-pin]').click();
   await pause(80);
-  assert.equal(ui.$('examMoveDialog').open, false);
+  assert.equal(opened(), false);
   assert.equal(moveOptionRequests(ui).length, 0);
   // The second click of a double-click whose dblclick went elsewhere opens nothing.
   fire('click', 1);
   fire('click', 2);
   await pause(80);
-  assert.equal(ui.$('examMoveDialog').open, false);
+  assert.equal(opened(), false);
   // A card's other buttons are their own (shared students, the student list):
   // a click on one reaches the board too, and still opens no Move.
   examChip(ui).querySelector('[data-exam-related]').dispatchEvent(new ui.window.MouseEvent('click', { bubbles: true, detail: 1 }));
   await pause(80);
-  assert.equal(ui.$('examMoveDialog').open, false);
+  assert.equal(opened(), false);
   assert.equal(moveOptionRequests(ui).length, 0);
   // Anything else done on the board while a click waits ends the wait:
   // its Pin button, or a press that became a drag.
@@ -1990,32 +1994,36 @@ test('a double-click on a card pins it and opens nothing; its own buttons open n
   examChip(ui).querySelector('[data-exam-pin]').click();
   examChip(ui).querySelector('[data-exam-pin]').click();
   await pause(80);
-  assert.equal(ui.$('examMoveDialog').open, false);
+  assert.equal(opened(), false);
   fire('click', 1);
   const start = new ui.window.Event('dragstart', { bubbles: true, cancelable: true });
   Object.defineProperty(start, 'dataTransfer', { value: { setData() {}, effectAllowed: '' } });
   examChip(ui).dispatchEvent(start);
   await pause(80);
-  assert.equal(ui.$('examMoveDialog').open, false);
+  assert.equal(opened(), false);
   examChip(ui).dispatchEvent(new ui.window.Event('dragend', { bubbles: true }));
   assert.equal(moveOptionRequests(ui).length, 0);
-  // One click alone opens it, once the wait is over.
+  // One click alone opens the side panel, once the wait is over, and the
+  // panel asks for the other times; the Move dialog stays closed.
   fire('click', 1);
-  assert.equal(ui.$('examMoveDialog').open, false);
+  assert.equal(opened(), false);
   await pause(80);
   await settle();
-  assert.equal(ui.$('examMoveDialog').open, true);
+  assert.equal(ui.$('examInspector').hidden, false);
+  assert.equal(ui.$('examMoveDialog').open, false);
   assert.equal(moveOptionRequests(ui).length, 1);
 });
 
-test('a pinned card says on the board that it stays where it is, instead of opening Move', async t => {
+test('a pinned card opens its side panel, which says it stays where it is and asks for no times', async t => {
   const ui = await loadedEditor(t, { run: savedRun() });
-  await clickCard(ui, courses[0].course_code);
+  examChip(ui, courses[0].course_code).querySelector('.et-course-code').dispatchEvent(new ui.window.MouseEvent('click', { bubbles: true, detail: 1 }));
+  await pause(5);
+  await settle();
   assert.equal(ui.$('examMoveDialog').open, false);
-  // Said where the registrar is: the setup section, and its status line, are closed.
-  assert.equal(ui.$('examLockRefusal').hidden, false);
-  assert.equal(ui.$('examLockRefusal').getAttribute('role'), 'alert');
-  assert.match(ui.$('examLockRefusalText').textContent, language === 'ar' ? /هذا الاختبار مثبت. ألغِ تثبيته/ : /This exam is pinned. Unpin it to see other times/);
+  assert.equal(ui.$('examInspector').hidden, false);
+  // Said in the panel, where the other times would be; nothing refused.
+  assert.match(ui.$('examInspectorTimesStatus').textContent, language === 'ar' ? /هذا الاختبار مثبت. ألغِ تثبيته/ : /This exam is pinned. Unpin it to see other times/);
+  assert.equal(ui.$('examLockRefusal').hidden, true);
   assert.equal(moveOptionRequests(ui).length, 0);
 });
 
@@ -3338,7 +3346,9 @@ test('compact course cards keep two-word names and accessible icons without expo
     for (const button of chip.querySelectorAll('button')) {
       assert.equal(button.type, 'button');
       assert.equal(button.textContent.trim(), '', 'Actions are icons, with accessible names instead of printed labels');
-      assert.ok(button.querySelector('svg[aria-hidden="true"]'));
+      // Details (stage 5) draws its icon in the stylesheet: no markup at all.
+      if (button.matches('[data-exam-details]')) assert.equal(button.children.length, 0);
+      else assert.ok(button.querySelector('svg[aria-hidden="true"]'));
       assert.ok(button.getAttribute('aria-label').includes(course.course_name));
       assert.ok(button.title.includes(course.course_name));
     }
