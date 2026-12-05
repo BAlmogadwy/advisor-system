@@ -91,3 +91,57 @@ function colorForCourseBorder(code) {
   for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 360;
   return _isDark() ? `hsl(${h} 40% 40%)` : `hsl(${h} 50% 72%)`;
 }
+
+/* ── Course names for a screen ───────────────────────────────
+   The registrar's catalogue writes names in capitals ("PROGRAMMING II",
+   "ISLAMIC STUDIES: BELIEF AND WORSHIP"). courseDisplayName() returns the name
+   a screen shows: "Programming II", "Islamic Studies: Belief and Worship".
+
+   Only a name whose letters are ALL capitals changes. A name with any
+   lower-case letter was typed by a person and stays as written; Arabic has no
+   capitals and stays as written. Whitespace is tidied in every name (the
+   catalogue holds tabs and double spaces).
+
+   Kept in capitals: Roman numerals I to XII, the acronyms in
+   COURSE_NAME_CAPITALS and any word with a digit (QZ101, 3D). Small words
+   (a, and, of, the, ...) are lower case unless they open the name, end it, or
+   follow a colon, an opening bracket or a dash between words. Everything
+   between words (spaces, hyphens, "&", brackets, full stops) is kept as is.
+
+   A screen's text only: identities, requests, saved runs and exports keep the
+   name exactly as stored. */
+const COURSE_NAME_CAPITALS = new Set([
+  'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII',
+  'AI', 'API', 'CAD', 'CPU', 'ERP', 'GIS', 'GPU', 'HCI', 'ICT', 'IOT', 'IT', 'KSA',
+  'ML', 'NLP', 'OOP', 'PC', 'SQL', 'UAE', 'UI', 'UK', 'USA', 'UX', 'VR',
+  // Not in the catalogue yet: common in computing course names, never English words.
+  'AR', 'CMOS', 'CRM', 'CS', 'CSS', 'DB', 'DBMS', 'DNS', 'DSP', 'FPGA', 'GPS', 'HTML', 'HTTP',
+  'IP', 'JSON', 'LAN', 'MATLAB', 'MIS', 'OS', 'PHP', 'RF', 'SDLC', 'TCP', 'UML', 'VLSI', 'VPN', 'WAN', 'XML',
+]);
+const COURSE_NAME_SMALL_WORDS = new Set([
+  'a', 'an', 'and', 'as', 'at', 'by', 'for', 'from', 'in', 'into', 'of', 'on', 'or', 'the', 'to', 'via', 'with',
+]);
+function courseDisplayName(name) {
+  const text = String(name ?? '').replace(/\s+/g, ' ').trim();
+  const letters = text.match(/\p{L}/gu);
+  if (!letters || !letters.every(letter => /\p{Lu}/u.test(letter))) return text;
+  // A word is a run of letters, digits and apostrophes ("PROPHET’S").
+  const words = [...text.matchAll(/[\p{L}\p{N}'\u2019]+/gu)];
+  let shownText = '';
+  let end = 0;
+  let named = false;
+  words.forEach((match, index) => {
+    const word = match[0];
+    const between = text.slice(end, match.index);
+    const opensPhrase = !named || /[:(]|\s[-\u2013\u2014]\s/.test(between);
+    const lower = word.toLowerCase();
+    let shown;
+    if (COURSE_NAME_CAPITALS.has(word) || /\p{N}/u.test(word)) shown = word;
+    else if (!opensPhrase && index < words.length - 1 && COURSE_NAME_SMALL_WORDS.has(lower)) shown = lower;
+    else shown = lower.charAt(0).toUpperCase() + lower.slice(1);
+    if (/\p{L}/u.test(word)) named = true;
+    shownText += between + shown;
+    end = match.index + word.length;
+  });
+  return shownText + text.slice(end);
+}

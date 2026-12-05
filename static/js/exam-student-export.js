@@ -352,7 +352,7 @@
   const groupWord = gender => raw(`group-${String(gender).toLowerCase()}`);
 
   function examLabel(exam) {
-    return `${exam.code}${exam.name ? ` · ${exam.name}` : ''}${exam.scheduled ? '' : ` · ${raw('not-scheduled')}`}`;
+    return `${exam.code}${exam.name ? ` · ${courseDisplayName(exam.name)}` : ''}${exam.scheduled ? '' : ` · ${raw('not-scheduled')}`}`;
   }
 
   function sectionLabel(section) {

@@ -62,7 +62,9 @@ main.exam-builder-page .et-roster-status-line:empty { display: none; }
 main.exam-builder-page .et-roster-reason { margin-top: 6px !important; color: var(--et-muted); }
 main.exam-builder-page .et-roster-reason:empty { display: none; }
 main.exam-builder-page .et-roster-download-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin: 8px 0 0; padding: 8px 12px; }
-main.exam-builder-page :is(.et-roster-drawer, .et-roster-head) .btn[aria-disabled="true"] { background: var(--et-subtle) !important; border-color: var(--et-border) !important; color: var(--et-muted) !important; cursor: not-allowed; }
+main.exam-builder-page :is(.et-roster-drawer, .et-roster-head) .btn[aria-disabled="true"] { background: var(--et-subtle) !important; color: var(--et-muted) !important; cursor: not-allowed; }
+/* The edge only while unfocused: focus draws its ring in box-shadow too. */
+main.exam-builder-page :is(.et-roster-drawer, .et-roster-head) .btn[aria-disabled="true"]:not(:focus) { box-shadow: inset 0 0 0 1px var(--et-border) !important; }
 
 /* The quick Download menu: non-modal, above its button inside the drawer. */
 main.exam-builder-page .et-download { position: relative; }

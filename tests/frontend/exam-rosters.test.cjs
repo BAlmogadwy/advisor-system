@@ -10,6 +10,8 @@ const H = require('./roster-harness.cjs');
 
 const { fixture, AR, say, RUN, idle, json, hold, rosterServer, loadPage } = H;
 const SCRIPTS = [
+  // base.html loads shared-utils.js on every page, this one included.
+  ['shared-utils.js', H.read('shared-utils.js')],
   ['exam-roster.js', H.read('exam-roster.js')],
   ['page-exam-rosters.js', H.read('page-exam-rosters.js')],
   ['exam-student-export.js', H.read('exam-student-export.js')],
@@ -202,7 +204,7 @@ test('a course opens with section tabs and flag chips that carry their counts, a
   await chooseCourse(ui, 'MATH101');
   assert.deepEqual(ui.server.bodies('roster'), [{ scope: { kind: 'course', exam: 'MATH101' } }]);
   const math = MATH();
-  assert.equal(ui.text('examRostersPaneTitle'), 'MATH101 · CALCULUS I');
+  assert.equal(ui.text('examRostersPaneTitle'), 'MATH101 · Calculus I');
   assert.equal(ui.text('examRostersPaneMeta'), say('Sun 08:00-10:00 · Students: 43 · Rooms: M-B, M-C, F-A', 'Sun 08:00-10:00 · عدد الطلاب: 43 · القاعات: M-B, M-C, F-A'));
   assert.equal(ui.$('examRostersShowInTimetable').hidden, false);
   assert.equal(ui.$('examRostersShowInTimetable').getAttribute('href'), `/exam-timetable/?run=${RUN}&focus=MATH101`);
@@ -495,7 +497,7 @@ test('By room lists students with no seat under their period, never in a room; e
   await idle();
   assert.deepEqual(ui.server.bodies('roster').at(-1), { scope: { kind: 'section', exam: 'MATH101', section_key: m9Item.section_key, gender: 'M' } });
   assert.equal(ui.window.history.length, before + 1);
-  assert.equal(ui.text('examRostersPaneTitle'), 'MATH101 · CALCULUS I · M9');
+  assert.equal(ui.text('examRostersPaneTitle'), 'MATH101 · Calculus I · M9');
   assert.equal(ui.chip('no_seat').getAttribute('aria-checked'), 'true');
   assert.equal(ui.rows().length, m9Item.no_seat);
   assert.equal(ui.rooms().find(item => item.dataset.from === 'no_seat' && ui.text(item).includes('M9')).getAttribute('aria-current'), 'true');
@@ -509,7 +511,7 @@ test('By room lists students with no seat under their period, never in a room; e
   // Back returns to the new section's list, as it was shown.
   ui.window.history.back();
   await idle();
-  assert.equal(ui.text('examRostersPaneTitle'), 'MATH101 · CALCULUS I · M9');
+  assert.equal(ui.text('examRostersPaneTitle'), 'MATH101 · Calculus I · M9');
   assert.equal(ui.chip('no_seat').getAttribute('aria-checked'), 'true');
   assert.equal(ui.document.activeElement, ui.rooms().find(item => item.getAttribute('aria-current') === 'true'));
   // A room of the same period, same build: no chip that could promise a seat to all.
@@ -538,7 +540,7 @@ test('By course lists exams under their periods and filters them by program, cla
   assert.equal(ui.text(math.querySelector('.et-nav-figure')), '43');
   assert.equal(math.querySelector('.et-nav-figure').getAttribute('aria-label'), say('43 students', 'عدد الطلاب: 43'));
   assert.equal(ui.text(math.querySelector('.et-nav-detail')), say(
-    'CALCULUS I · Clash 17 · Same day 16 · Section not recorded · No room', 'CALCULUS I · تعارض: 17 · اليوم نفسه: 16 · الشعبة غير مسجلة · لم تُحدَّد قاعة'));
+    'Calculus I · Clash 17 · Same day 16 · Section not recorded · No room', 'Calculus I · تعارض: 17 · اليوم نفسه: 16 · الشعبة غير مسجلة · لم تُحدَّد قاعة'));
   const program = ui.$('examRostersProgram');
   assert.deepEqual([...program.options].map(option => option.textContent), [say('All programs', 'جميع البرامج'), 'AI · 10', 'CS · 11', 'CS2 · 6', 'IS · 16']);
   program.value = 'AI';
@@ -608,7 +610,7 @@ test('Find matches courses and rooms at once and students by one POST once typin
   assert.equal(list.hidden, false);
   assert.equal(find.getAttribute('aria-expanded'), 'true');
   assert.equal(list.getAttribute('role'), 'listbox');
-  assert.deepEqual([...list.querySelectorAll('[role="option"]')].map(node => ui.text(node)), ['MATH101 · CALCULUS I · Sun 08:00-10:00']);
+  assert.deepEqual([...list.querySelectorAll('[role="option"]')].map(node => ui.text(node)), ['MATH101 · Calculus I · Sun 08:00-10:00']);
   assert.equal(ui.text(list.querySelector('.et-find-note')), say('Looking for students…', 'جارٍ البحث عن الطلاب…'));
   assert.equal(ui.server.requests('lookup').length, 0);
   await idle();
@@ -673,7 +675,9 @@ test('a lookup lists the student\'s every exam with room and flags; Open goes to
   const exam = answer.exams[first.exam];
   const cells = [...lookupRows[0].children];
   assert.deepEqual([0, 1, 3, 4].map(i => ui.text(cells[i])), [exam.day, exam.period, first.section, first.room]);
-  assert.deepEqual([ui.text(cells[2].querySelector(':scope > bdi')), ui.text(cells[2].querySelector('.et-lookup-name'))], [first.exam, exam.name]);
+  // The recorded name is in the catalogue's capitals; the page shows it in title case.
+  assert.equal(exam.name, 'CALCULUS I');
+  assert.deepEqual([ui.text(cells[2].querySelector(':scope > bdi')), ui.text(cells[2].querySelector('.et-lookup-name'))], [first.exam, 'Calculus I']);
   // A narrow pane shows each exam as a card: when, section and room under the course.
   assert.equal(ui.text(cells[2].querySelector('.et-lookup-sub')), `${exam.day} ${exam.period} · ${first.section} · ${first.room}`);
   assert.deepEqual(cells.map(cell => cell.className), ['et-col-day', 'et-col-period', 'et-col-name', 'et-col-section', 'et-col-room', 'et-col-flags', 'et-col-open']);
@@ -1102,7 +1106,7 @@ test('the unroomed section opens as its own list; an online room waits last unde
   unroomed.click();
   await idle();
   assert.deepEqual(ui.server.bodies('roster'), [{ scope: { kind: 'section', exam: 'MATH101', section_key: 'unmapped:U:missing', gender: 'U' } }]);
-  assert.equal(ui.text('examRostersPaneTitle'), say('MATH101 · CALCULUS I · Section not recorded · Not recorded', 'MATH101 · CALCULUS I · الشعبة غير مسجلة · غير مسجل'));
+  assert.equal(ui.text('examRostersPaneTitle'), say('MATH101 · Calculus I · Section not recorded · Not recorded', 'MATH101 · Calculus I · الشعبة غير مسجلة · غير مسجل'));
   assert.equal(ui.rows().length, 1);
   assert.equal(ui.rooms().find(item => item.dataset.sectionGroup).getAttribute('aria-current'), 'true');
 });
@@ -1559,7 +1563,7 @@ test('Find never searches (or audits) a student for a course or room code, or fo
   assert.equal(ui.server.requests('lookup').length, 0);
   ui.type(find, 'MATH101');
   await idle();
-  assert.deepEqual([...ui.$('examRostersFindList').querySelectorAll('[role="option"]')].map(node => ui.text(node)), ['MATH101 · CALCULUS I · Sun 08:00-10:00']);
+  assert.deepEqual([...ui.$('examRostersFindList').querySelectorAll('[role="option"]')].map(node => ui.text(node)), ['MATH101 · Calculus I · Sun 08:00-10:00']);
   assert.equal(ui.$('examRostersFindList').querySelector('.et-find-note'), null, 'no student search is under way');
   ui.type(find, 'testname');
   await idle();
