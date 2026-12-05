@@ -182,6 +182,22 @@ CARD = """code => {
     codeCut: codeLine.scrollWidth - codeLine.clientWidth,
   };
 }"""
+STUDENTS_CARD = """code => {
+  const box = node => { const r = node.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, width: r.width }; };
+  const card = [...document.querySelectorAll('#schedGrid .et-course')].find(item => item.dataset.course === code);
+  const actions = card.querySelector('.et-course-card-actions');
+  const related = card.querySelector('[data-exam-related]');
+  const style = getComputedStyle(card);
+  const inner = card.getBoundingClientRect().width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth);
+  const r = related.getBoundingClientRect();
+  const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+  return {
+    actions: box(actions), shown: getComputedStyle(actions).opacity, related: box(related),
+    count: box(card.querySelector('.et-review-badges')), countText: card.querySelector('.et-review-badges').textContent.trim(),
+    nameWidth: box(card.querySelector('.et-course-full-name')).width, innerWidth: inner,
+    reached: Boolean(hit && related.contains(hit)),
+  };
+}"""
 #: The panel's texts, each kind with how many of it there should be (None: at
 #: least one), measured at its worst contrast.
 TEXTS = {
@@ -525,6 +541,42 @@ class ExamInspectorBrowserTests(StaticLiveServerTestCase):
             self._assert_never_sideways(facts, where)
             tray_hidden = page.evaluate(TRAY)
             self.assertEqual(tray_hidden["padding"], "0px", where)
+            # Closed, the keyboard goes back to the card: there is no Details
+            # button to go back to.
+            expect(page.locator("#examInspectorTitle")).to_be_focused()
+            page.keyboard.press("Escape")
+            expect(page.locator("#examInspector")).to_be_hidden()
+            expect(card).to_be_focused()
+            page.context.close()
+
+    def test_with_a_mouse_the_students_views_button_sits_beside_the_count(self) -> None:
+        for language in ("en", "ar"):
+            where = language
+            page = self._page(language, 1366)
+            page.locator('#examReviewMode label:has(input[value="students"])').click()
+            card = self._card(page)
+            related = card.locator("[data-exam-related]")
+            expect(related).to_be_visible()
+            card.hover()
+            facts = page.evaluate(STUDENTS_CARD, EXAM)
+            self.assertEqual(facts["shown"], "1", f"{where}: the buttons show: {facts}")
+            # Below the floating buttons, so nothing covers it.
+            self.assertGreaterEqual(
+                facts["related"]["top"], facts["actions"]["bottom"] - 0.5, f"{where}: {facts}"
+            )
+            self.assertTrue(facts["reached"], f"{where}: {facts}")
+            # On the student count's line.
+            self.assertTrue(facts["countText"], f"{where}: {facts}")
+            self.assertLess(facts["related"]["top"], facts["count"]["bottom"], f"{where}: {facts}")
+            self.assertGreater(
+                facts["related"]["bottom"], facts["count"]["top"], f"{where}: {facts}"
+            )
+            # The name keeps the card's width, as in the other views.
+            self.assertGreaterEqual(
+                facts["nameWidth"], facts["innerWidth"] - 0.5, f"{where}: {facts}"
+            )
+            related.click()
+            expect(related).to_have_attribute("aria-pressed", "true")
             page.context.close()
 
     def test_with_a_mouse_the_card_buttons_float_and_say_which_exam(self) -> None:

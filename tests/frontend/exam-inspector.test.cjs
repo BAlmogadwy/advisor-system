@@ -360,6 +360,30 @@ test('the Close button and Escape close the panel and return the keyboard to the
   assert.equal(ui.doc.activeElement, ui.details('MATH101'));
 });
 
+test('on a touch screen, which shows no Details button, closing gives the keyboard to the card', async t => {
+  const ui = await opened(t);
+  ui.click('CS111');
+  await pause(20);
+  assert.equal(ui.doc.activeElement, ui.$('examInspectorTitle'), 'a tap opens it onto its title');
+  // A touch screen's CSS hides every Details button.
+  ui.details('CS111').style.display = 'none';
+  ui.key(ui.$('examInspectorTitle'), 'Escape');
+  assert.equal(ui.shown(), false);
+  assert.equal(ui.doc.activeElement, ui.card('CS111'));
+});
+
+test('a board drawn again under the keyboard gives it back to the same card\'s Details button', async t => {
+  const ui = await opened(t);
+  ui.drop('CS111', 'Thu', P1);
+  await settled();
+  const before = ui.details('MATH101');
+  before.focus();
+  before.dispatchEvent(new ui.window.KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
+  assert.deepEqual(ui.place('CS111'), ['Mon', P2], 'Ctrl+Z undid the move');
+  assert.notEqual(ui.details('MATH101'), before, 'the board was drawn again');
+  assert.equal(ui.doc.activeElement, ui.details('MATH101'));
+});
+
 test('the panel closes by itself when its course is unticked, and the keyboard goes to the board', async t => {
   const ui = await opened(t);
   await ui.inspect('IS201');
@@ -402,6 +426,28 @@ test('while the builder is busy the panel is inert and busy like the board', asy
   await settled(10);
   assert.equal(ui.$('examInspector').inert, false);
   assert.equal(ui.$('examInspector').getAttribute('aria-busy'), 'false');
+});
+
+test('while the builder works the panel waits to ask, and asks once it is done', async t => {
+  const draft = hold();
+  const ranked = answering(RANKED);
+  const ui = await opened(t, { onRequest: (url, request) => (url === '/ops/exam-timetable/draft-impact/' ? draft.promise : ranked(url, request)) });
+  await ui.inspect('AI212');
+  assert.equal(ui.moveRequests().length, 1);
+  // The board changes, then a Save keeps the builder at work past the wait.
+  ui.drop('CS111', 'Thu', P1);
+  await settled();
+  ui.$('saveLoadedBtn').click();
+  await settled();
+  assert.equal(ui.$('examInspector').inert, true, 'the builder is at work');
+  await pause(900);
+  assert.equal(ui.moveRequests().length, 1, 'nothing is asked while it works');
+  draft.release(reply({ ok: false, error: 'Fixture ends here' }, 409));
+  await settled(10);
+  assert.equal(ui.$('examInspector').inert, false);
+  await pause(450);
+  assert.equal(ui.moveRequests().length, 2, 'asked once it is done');
+  assert.equal(ui.times().length, 2);
 });
 
 // ── What the panel says about the exam ───────────────────────
@@ -553,10 +599,15 @@ test('a locked cell: Move and Pin both refuse with the lock as the reason, and n
   }
   assert.equal(plain(ui.$('examInspectorTimesStatus').textContent), reason);
   assert.equal(ui.requests.length, before);
+  const status = ui.$('etStatus').textContent;
+  assert.equal(ui.$('examLockRefusal').hidden, true);
   ui.$('examInspectorPin').click();
   ui.$('examInspectorMove').click();
   assert.equal(ui.$('examMoveDialog').open, false);
   assert.equal(ui.$('examInspectorPin').getAttribute('aria-pressed'), 'false');
+  // The panel already says why: a press on a refused button says nothing more.
+  assert.equal(ui.$('examLockRefusal').hidden, true);
+  assert.equal(ui.$('etStatus').textContent, status);
 });
 
 // ── Other times ──────────────────────────────────────────────
@@ -620,6 +671,104 @@ test('a refused or failed request is said as the dialog says it, in an error sta
   assert.equal(good.$('examInspectorTimesStatus').classList.contains('is-error'), false);
 });
 
+test('a setup the request cannot be built from is said in the panel: the setup keeps its status, its sections and the keyboard', async t => {
+  const ui = await opened(t, { onRequest: answering(RANKED) });
+  await ui.inspect('AI212');
+  assert.equal(ui.moveRequests().length, 1);
+  const status = ui.$('etStatus').textContent;
+  const section = ui.$('etThinThreshold').closest('details');
+  assert.equal(section.open, false);
+  // A threshold out of range: the Move dialog's request cannot be built.
+  ui.$('etRelaxThin').click();
+  ui.$('etThinThreshold').value = '0';
+  ui.$('etThinThreshold').dispatchEvent(new ui.window.Event('input', { bubbles: true }));
+  ui.$('examInspectorTitle').focus();
+  await pause(450);
+  const problem = say('Enter a whole-number enrollment threshold from 1 to 10.', 'أدخل عتبة صحيحة من 1 إلى 10 طلاب.');
+  assert.equal(ui.moveRequests().length, 1, 'nothing to send');
+  assert.equal(ui.$('examInspectorTimesStatus').textContent, say(`Other times could not be ranked: ${problem}`, `تعذّر ترتيب الأوقات الأخرى: ${problem}`));
+  assert.equal(ui.$('examInspectorTimesStatus').classList.contains('is-error'), true);
+  assert.equal(ui.$('etStatus').textContent, status, 'the setup\'s status is left as it was');
+  assert.equal(section.open, false, 'its section stays closed');
+  assert.equal(ui.doc.activeElement, ui.$('examInspectorTitle'), 'the keyboard stays in the panel');
+  // Asked for in person, the Move dialog still says it at the setup.
+  ui.$('examInspectorMove').click();
+  assert.equal(ui.$('etStatus').textContent, problem);
+});
+
+// Focus on a control inside the setup, as a person tabbing there leaves it.
+const focusInSetup = (ui, control) => {
+  for (let node = control.parentElement; node; node = node.parentElement) if (node.tagName === 'DETAILS') node.open = true;
+  control.focus();
+  assert.equal(ui.doc.activeElement, control);
+};
+
+test('a pin that needs review is said in the panel, and the pin editor is not drawn again under the keyboard', async t => {
+  const ui = await opened(t, { onRequest: answering(RANKED) });
+  await ui.inspect('AI212');
+  // MATH101 pinned, then unticked: its pin needs review.
+  ui.card('MATH101').querySelector('[data-exam-pin]').click();
+  const box = ui.$('courseList').querySelector('input[value="MATH101"]');
+  box.checked = false;
+  box.dispatchEvent(new ui.window.Event('change', { bubbles: true }));
+  await settled();
+  const remove = ui.$('examPinRows').querySelector('.et-pin-invalid [data-pin-remove]');
+  assert.ok(remove, 'the pin is marked for review');
+  focusInSetup(ui, remove);
+  const status = ui.$('etStatus').textContent;
+  await pause(450);
+  assert.equal(ui.$('examInspectorTimesStatus').classList.contains('is-error'), true);
+  assert.equal(ui.doc.activeElement, remove, 'the keyboard stays on the pin');
+  assert.equal(ui.$('etStatus').textContent, status);
+});
+
+test('a link that needs review is said in the panel, and the link editor is not drawn again under the keyboard', async t => {
+  const ui = await opened(t, { run: savedRun({ edit: run => {
+    run.linked_exams = [{ members: [
+      { course_code: 'CS111', course_identity: 'cs111-fundamentals' },
+      { course_code: 'IS201', course_identity: 'is201-db' },
+    ] }];
+    run.schedule.find(entry => entry.course_code === 'IS201').day = 'Mon';
+    run.schedule.find(entry => entry.course_code === 'IS201').period = P2;
+    run.schedule.find(entry => entry.course_code === 'IS201').slot_index = 4;
+  } }), onRequest: answering(RANKED) });
+  await ui.inspect('AI212');
+  // IS201 unticked: the link has one member left and needs review.
+  const box = ui.$('courseList').querySelector('input[value="IS201"]');
+  box.checked = false;
+  box.dispatchEvent(new ui.window.Event('change', { bubbles: true }));
+  await settled();
+  const remove = ui.$('examLinkRows').querySelector('.et-link-invalid [data-link-remove]');
+  assert.ok(remove, 'the link is marked for review');
+  focusInSetup(ui, remove);
+  const status = ui.$('etStatus').textContent;
+  await pause(450);
+  assert.equal(ui.$('examInspectorTimesStatus').classList.contains('is-error'), true);
+  assert.equal(ui.doc.activeElement, remove, 'the keyboard stays on the link');
+  assert.equal(ui.$('etStatus').textContent, status);
+});
+
+test('a lock the timetable no longer has room for is said in the panel, not at the board', async t => {
+  const ui = await opened(t, { onRequest: answering(RANKED) });
+  const lock = [...ui.$('schedGrid').querySelectorAll('[data-lock-day]')].find(button => button.dataset.lockDay === 'Thu' && !button.dataset.lockPeriod);
+  lock.click();
+  await settled();
+  await ui.inspect('AI212');
+  const requests = ui.moveRequests().length;
+  const status = ui.$('etStatus').textContent;
+  // Four days: locked Thursday, with no exam in it, leaves the timetable.
+  ui.$('etNumDays').value = '4';
+  ui.$('etNumDays').dispatchEvent(new ui.window.Event('input', { bubbles: true }));
+  ui.$('examInspectorTitle').focus();
+  await pause(450);
+  assert.equal(ui.moveRequests().length, requests, 'nothing to send');
+  assert.equal(ui.$('examInspectorTimesStatus').classList.contains('is-error'), true);
+  assert.match(plain(ui.$('examInspectorTimesStatus').textContent), /Thu/);
+  assert.equal(ui.$('examLockRefusal').hidden, true, 'the board says nothing');
+  assert.equal(ui.$('etStatus').textContent, status);
+  assert.equal(ui.doc.activeElement, ui.$('examInspectorTitle'));
+});
+
 test('a timetable whose course source needs review asks for nothing and says so', async t => {
   const ui = await opened(t, { run: savedRun({ edit: run => { run.enrollment_source = 'registered'; } }) });
   const before = ui.requests.length;
@@ -672,6 +821,18 @@ test('edits to the board re-rank after the wait: several edits inside it send on
   ui.card('MATH101').querySelector('[data-exam-pin]').click();
   await pause(550);
   assert.equal(ui.moveRequests().length, 3);
+});
+
+test('the panel drawn again for the same board asks nothing more and keeps its times', async t => {
+  const ui = await opened(t, { run: savedRun({ peers: true }), onRequest: answering(RANKED) });
+  await ui.inspect('AI212');
+  assert.equal(ui.moveRequests().length, 1);
+  // Show all draws the panel again; the board is as it was.
+  ui.$('examInspectorSharedMore').click();
+  assert.equal(ui.times().length, 2, 'the times stay');
+  await pause(450);
+  assert.equal(ui.moveRequests().length, 1);
+  assert.equal(ui.times().length, 2);
 });
 
 test('an answer for an older board, or for another exam, is dropped', async t => {
@@ -735,6 +896,19 @@ test('the Move dialog lists the panel\'s times without a second request, and ask
   assert.equal(ui.moveRequests().length, 2);
 });
 
+test('the Move dialog takes the panel\'s times only for the board they were ranked for', async t => {
+  const ui = await opened(t, { onRequest: answering(RANKED) });
+  await ui.inspect('AI212');
+  assert.equal(ui.moveRequests().length, 1);
+  // A setup value the panel has not been told of yet (no event has run): the
+  // board the dialog would rank is no longer the one the panel ranked.
+  ui.$('etLabel').value = 'Spring finals, second sitting';
+  ui.card('AI212').querySelector('[data-exam-move]').click();
+  await settled();
+  assert.equal(ui.$('examMoveDialog').open, true);
+  assert.equal(ui.moveRequests().length, 2, 'the dialog asks for itself');
+});
+
 // ── Shared students ──────────────────────────────────────────
 
 const peerButtons = ui => [...ui.$('examInspectorShared').querySelectorAll('button.et-inspector-peer')];
@@ -750,6 +924,11 @@ test('shared students: a count of exams, the top five by shared students, and Sh
   const label = plain(peers[0].getAttribute('aria-label'));
   for (const part of ['XA101', 'Peer One', '9', `Sun · ${P1}`, TEXT.relation['same-period']]) assert.ok(label.includes(part), `${part} in ${label}`);
   assert.ok(plain(peers[2].getAttribute('aria-label')).includes(TEXT.relation['adjacent-day']));
+  // In Arabic the code and the time sit in left-to-right isolates, as the lock labels' do.
+  if (AR) {
+    const [open, close] = [String.fromCharCode(0x2066), String.fromCharCode(0x2069)];
+    for (const part of ['XA101', `Sun · ${P1}`]) assert.ok(peers[0].getAttribute('aria-label').includes(`${open}${part}${close}`), part);
+  }
   const more = ui.$('examInspectorSharedMore');
   assert.equal(more.hidden, false);
   assert.equal(more.textContent, TEXT.showAll(7));
@@ -772,6 +951,14 @@ test('with five peers or fewer there is nothing more to show', async t => {
   assert.deepEqual(peerButtons(ui).map(button => button.dataset.inspectorPeer), ['XA101', 'XA102']);
   assert.equal(ui.$('examInspectorSharedMore').hidden, true);
   assert.equal(ui.$('examInspectorSharedStatus').textContent, say('2 exams · 1 at the same time · 1 on the same day', 'اختبارين · 1 في الوقت نفسه · 1 في اليوم نفسه'));
+});
+
+test('exams that share as many students are listed by code, in whatever order the run gives them', async t => {
+  const overlaps = [...PEERS].reverse().map(peer => ({ course_a: peer.course_code, course_b: 'AI212', shared_students: 4 }));
+  const ui = await opened(t, { run: savedRun({ peers: true, overlaps, edit: run => { run.schedule.reverse(); } }), onRequest: answering(RANKED) });
+  await ui.inspect('AI212');
+  ui.$('examInspectorSharedMore').click();
+  assert.deepEqual(peerButtons(ui).map(button => button.dataset.inspectorPeer), ['XA101', 'XA102', 'XA103', 'XA104', 'XA105', 'XA106', 'XA107']);
 });
 
 test('a shared-student button opens that exam in the panel, and Show on the board colours the board by its students', async t => {
@@ -874,6 +1061,14 @@ test('the rooms: each room with its sections and seats, in building order, and w
   await ui.inspect('CS111');
   assert.equal(ui.$('examInspectorRoomsStatus').textContent, TEXT.rooms.none);
   assert.equal(ui.$('examInspectorRoomList').hidden, true);
+});
+
+test('a room that holds merged sections names them all', async t => {
+  const run = savedRun({ edit: saved => { saved.schedule.find(entry => entry.course_code === 'AI212').rooms[0].merged_from = ['M1', 'M2']; } });
+  const ui = await opened(t, { run, onRequest: answering(RANKED) });
+  await ui.inspect('AI212');
+  const rows = [...ui.$('examInspectorRoomList').children].map(row => [...row.children].map(part => plain(part.textContent)));
+  assert.deepEqual(rows, [['B1-101', 'F1', TEXT.roomSeats(30, 40)], ['B2-201', 'M1 + M2', TEXT.roomSeats(10, 20)]]);
 });
 
 // ── The student list ─────────────────────────────────────────

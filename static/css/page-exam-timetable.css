@@ -1720,8 +1720,14 @@ main.exam-builder-page .et-course-card .et-course-card-actions .et-details-actio
 @media (hover: hover) and (pointer: fine) {
   main.exam-builder-page #schedGrid .et-course-card .et-course-card-actions { position: absolute; inset-block-start: 3px; inset-inline-end: 3px; z-index: 1; padding: 1px; border-radius: var(--radius-xs); background-color: inherit; box-shadow: 0 0 0 1px var(--et-border); }
   /* The buttons' column is empty, so its gap goes too (the Students view keeps
-     it: its shared-students button sits in that column, beside the name). */
+     it: its shared-students button sits in that column). */
   main.exam-builder-page #schedGrid:not(.et-review-students) .et-course-card { column-gap: 0; }
+  /* The Students view's shared-students button would sit beside the name,
+     under the floating buttons: it moves down beside the student count, and
+     the name takes the card's width as in the other views. */
+  main.exam-builder-page #schedGrid.et-review-students .et-related-action { grid-row: 3; align-self: end; }
+  main.exam-builder-page #schedGrid.et-review-students .et-review-badges { grid-column: 1; }
+  main.exam-builder-page #schedGrid.et-review-students :is(.et-week-grid, .et-unplaced) .et-course-full-name { grid-column: 1 / -1; }
 }
 @media (hover: hover) and (pointer: fine) and (min-width: 601px) {
   main.exam-builder-page #schedGrid .et-week-grid { --exam-week-day-min-width: 124px; }

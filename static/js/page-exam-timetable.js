@@ -304,7 +304,28 @@ function positiveInteger(value, maximum) {
   return Number.isInteger(number) && number >= 1 && number <= maximum ? number : null;
 }
 
+// The side panel builds the Move dialog's request in the background (section
+// 11 of docs/EXAM-TIMETABLE-UI.md). While it does, a problem with the setup is
+// kept for the panel to say: nothing is written to the setup's status, no
+// section opens, no field takes the keyboard and no editor is drawn again under
+// it (the pin editor is skipped; the link editor redraws only rows that changed
+// and keeps a focused Unlink).
+let _quietProblem = null;
+function buildQuietly(build) {
+  _quietProblem = '';
+  try {
+    const value = build();
+    return { value, problem: _quietProblem };
+  } finally {
+    _quietProblem = null;
+  }
+}
+
 function inputError(message, field) {
+  if (_quietProblem !== null) {
+    _quietProblem = message;
+    return null;
+  }
   $('etStatus').textContent = message;
   $('etStatus').className = 'alert alert-warning mt-2 py-2 mb-0';
   const target = field?.id === 'examPinCourse' ? $('examPinCourseSearch')
@@ -1072,11 +1093,7 @@ function collectLoadedRunPayload(mode, { label: named = null } = {}) {
     return refuseLockedEdit(LOCK_TEXT.saveLocksFirst(actionLabel(origin)));
   }
   const selectedCourses = getCheckedValues('courseList');
-  if (!selectedCourses.length) {
-    $('etStatus').textContent = T.noSelected;
-    $('etStatus').className = 'alert alert-warning mt-2 py-2 mb-0';
-    return null;
-  }
+  if (!selectedCourses.length) return inputError(T.noSelected);
   const header = readExamHeader({ label: named });
   if (!header) return null;
   const { label, days, periods, maxPerDay } = header;
@@ -1101,11 +1118,7 @@ function collectLoadedRunPayload(mode, { label: named = null } = {}) {
   // ([] unlocks them all); otherwise nothing is sent, as before locks existed.
   const sendsLocks = ['check_draft', 'save_loaded_changes'].includes(mode) && (_examLocks.length > 0 || savedLocks().length > 0);
   const baseSchedule = loadedBaseSchedule(selectedCourses);
-  if (!baseSchedule) {
-    $('etStatus').textContent = T.loadedRunAction;
-    $('etStatus').className = 'alert alert-warning mt-2 py-2 mb-0';
-    return null;
-  }
+  if (!baseSchedule) return inputError(T.loadedRunAction);
   return {
     label,
     days,
@@ -6071,7 +6084,7 @@ function renderScheduleGrid(schedule, slots) {
   const container = $('schedGrid');
   const active = document.activeElement;
   const focusedCourse = active?.closest?.('.et-course')?.dataset.course;
-  const focusedAction = active?.matches?.('[data-exam-pin]') ? 'data-exam-pin' : active?.matches?.('[data-exam-move]') ? 'data-exam-move' : active?.matches?.('[data-exam-related]') ? 'data-exam-related' : null;
+  const focusedAction = ['data-exam-pin', 'data-exam-move', 'data-exam-details', 'data-exam-related'].find(name => active?.matches?.(`[${name}]`)) || null;
   // A lock button is found again by its day and period after the re-render.
   const focusedLock = active?.matches?.('[data-lock-day]') ? [active.dataset.lockDay, active.dataset.lockPeriod || ''] : null;
   // A period's lock sits in every week of the week grids: its week tells them apart.
@@ -6615,7 +6628,7 @@ function renderPinEditor() {
 function validatedPinPayload(header) {
   const context = pinContext(header);
   if (Object.values(_pinnedCourses).some(pin => pinProblem(pin, context))) {
-    renderPinEditor();
+    if (_quietProblem === null) renderPinEditor();
     return inputError(T.pinNeedsReview, $('examPinCourse'));
   }
   return Object.values(_pinnedCourses).map(({ course_code, day, period }) => ({ course_code, day, period }));
@@ -7205,7 +7218,7 @@ const INSPECTOR_TEXT = {
     unscheduled: IS_AR ? 'لم يُوزَّع' : 'Not placed',
   },
   peer: (code, name, students, when, relation) => IS_AR
-    ? `${code} — ${name}: ${arabicCount(students, AR_SHARED_STUDENTS, students.toLocaleString('en-US'))}، ${when}${relation ? `، ${relation}` : ''}`
+    ? `${isolateLtr(code)} — ${name}: ${arabicCount(students, AR_SHARED_STUDENTS, students.toLocaleString('en-US'))}، ${isolateLtr(when)}${relation ? `، ${relation}` : ''}`
     : `${code} — ${name}: ${students.toLocaleString('en-US')} shared student${students === 1 ? '' : 's'}, ${when}${relation ? `, ${relation}` : ''}`,
   roomsWithout: IS_AR ? 'بُني هذا الجدول دون قاعات.' : 'This timetable was built without rooms.',
   roomsNone: IS_AR ? 'لم تُخصَّص له قاعة بعد: يُخصِّصها الفحص التالي.' : 'No room yet: the next check assigns one.',
@@ -7277,9 +7290,13 @@ function closeExamInspector({ restoreFocus = true } = {}) {
   panel.closest('.et-schedule-layout')?.classList.remove('et-has-inspector');
   syncInspectorCover();
   markInspectedCard();
-  // The keyboard goes back to the card's Details button, or to the board when
-  // the card is gone.
-  if (restoreFocus && hadFocus) (examCardFor(code)?.querySelector('[data-exam-details]') || $('schedGrid')).focus({ preventScroll: true });
+  // The keyboard goes back to the card's Details button; on a touch screen,
+  // which shows no Details button, to the card; to the board when the card is
+  // gone.
+  if (!restoreFocus || !hadFocus) return;
+  const card = examCardFor(code);
+  const details = card?.querySelector('[data-exam-details]');
+  (details && getComputedStyle(details).display !== 'none' ? details : card || $('schedGrid')).focus({ preventScroll: true });
 }
 
 // The panel follows the board: called whenever the editor's state is shown.
@@ -7518,7 +7535,12 @@ function syncInspectorRanking(entry) {
   showInspectorTimes(MOVE_TEXT.loading());
   // A new exam is asked about at once; a board that changed waits a moment, so
   // a run of edits sends one request.
-  const ask = () => { _inspectorRank.timer = null; loadInspectorRanking(entry.course_code, signature); };
+  const ask = () => {
+    _inspectorRank.timer = null;
+    // The builder is at work and the board may change under it: ask once it is done.
+    if (_builderBusy) _inspectorRank.timer = setTimeout(ask, INSPECTOR_RANK_DELAY);
+    else loadInspectorRanking(entry.course_code, signature);
+  };
   if (opening) ask();
   else _inspectorRank.timer = setTimeout(ask, INSPECTOR_RANK_DELAY);
 }
@@ -7526,10 +7548,12 @@ async function loadInspectorRanking(code, signature) {
   const seq = _inspectorRank.seq;
   const current = () => seq === _inspectorRank.seq && inspectorIsOpen() && _inspectorCode === code && signature === editorSignature();
   const entry = inspectorEntry(code);
-  const payload = entry ? moveSuggestPayload(entry) : null;
+  // The Move dialog's request, built quietly: a problem is said here, in the
+  // panel, and the setup is left as it is.
+  const { value: payload, problem } = entry ? buildQuietly(() => moveSuggestPayload(entry)) : { value: null, problem: '' };
   if (!current()) return;
   if (!payload) {
-    showInspectorTimes(MOVE_TEXT.failed(needsExamSourceRebuild() ? MOVE_TEXT.sourceReview() : ($('etStatus').textContent.trim() || T.reqFailed)), { error: true });
+    showInspectorTimes(MOVE_TEXT.failed(needsExamSourceRebuild() ? MOVE_TEXT.sourceReview() : (problem || T.reqFailed)), { error: true });
     return;
   }
   const controller = new AbortController();
@@ -8574,6 +8598,10 @@ function lockHeaderProblem(header) {
 // is in view, so a refusal far down the board is seen where it happened.
 let _refusalReturnFocus = null;
 function refuseLockedEdit(message) {
+  if (_quietProblem !== null) {
+    _quietProblem = message;
+    return null;
+  }
   const alert = $('examLockRefusal');
   if (alert && !$('etResults').classList.contains('d-none')) {
     $('examLockRefusalText').textContent = message;

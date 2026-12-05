@@ -516,10 +516,13 @@ still pins). With a mouse, a card also has a Details button beside Pin and
 Move: it opens the panel at once, and pressed again for the same exam it closes
 it. Its `aria-expanded` follows the panel, and the card on show is outlined
 (`.et-inspected`). Close and Escape inside the panel close it and give the
-keyboard back to the card's Details button (to the board when the card is
-gone). The panel closes by itself when its exam leaves the board: another run
-opened, a new build, its course unticked. While a request runs it waits with
-the rest of the editor (inert, `aria-busy`).
+keyboard back to the card's Details button. On a touch screen, which draws no
+Details button, the keyboard goes to the card; when the card is gone, to the
+board. When the board is drawn again under a Details button, the keyboard
+stays on that card's button. The panel closes by itself when its exam leaves
+the board: another run opened, a new build, its course unticked. While a
+request runs it waits with the rest of the editor (inert, `aria-busy`), and it
+asks for no times until the builder is done.
 
 **Where it sits.** The schedule workspace (`#examScheduleWorkspace`) is a size
 container. Where it holds the board's narrowest week (the 88 px period column
@@ -570,6 +573,8 @@ closes. Lying there:
   - A row opens that exam in the panel.
   - **Show on the board** colours the board by this exam's shared students.
   - Without measured shared students it says so and lists nothing.
+  - The counts are the last check's enrolments, which a move does not change;
+    same time and same day follow the board as it is.
 - **Other times**: the times the Move dialog ranks, from the same request.
   - Better and unchanged come first; the worse ones are folded ("Times that
     make the timetable worse (43)"), open when nothing is as good.
@@ -578,8 +583,16 @@ closes. Lying there:
   - The ranking is asked for when the panel opens. After a board change it is
     asked for again 400 ms after the last change, so several edits in that wait
     send one request. An answer for an older board or another exam is dropped.
+    A panel drawn again for the same board asks nothing more.
   - A pinned exam, a locked cell and a run whose course source needs review ask
     for nothing and say why.
+  - The request is the Move dialog's, built quietly. When the setup cannot give
+    it (a threshold out of range, a pin or link that needs review, a lock
+    outside the timetable), the panel says why and the setup is left as it is:
+    no status line, no section opened, no field focused, no editor drawn again
+    under the keyboard. Move… still says it at the setup.
+  - A failed request is not tried again by itself: the next board change, or
+    opening the panel again, asks again.
 - **Rooms**: each room with its sections, and its students of its seats.
   - With none, it says why: not placed; built without rooms; or no room yet,
     since the next check assigns one.
@@ -616,6 +629,10 @@ request.
   back to the button that opened it.
 - **Shared students come from Colour by's own model**
   (`examReview.snapshot()`), so the panel counts what the board colours.
+- **The Students view's button moves down with a mouse.** Its shared-students
+  button sat beside the name, where the floating buttons lie. With a fine
+  pointer it sits beside the student count, at the card's end, and the name
+  takes the card's width as in the other views.
 
 **Hooks added**, kept from here on like those in section 2:
 
@@ -644,9 +661,11 @@ request.
   - the actions and their refusals;
   - the ranking: its request and answer, choosing a time, asking again after
     the wait, and dropping a stale answer;
-  - the dialog's reuse of the ranking;
+  - a setup the request cannot be built from, said in the panel with the
+    setup left as it is;
+  - the dialog's reuse of the ranking, for the board it was ranked for only;
   - shared students, the facts, the rooms and the Student list button;
-  - the busy state.
+  - the busy state, and no request until the builder is done.
 - `exam-timetable`, `exam-locks` and `exam-roster-drawer` follow the card click
   to the panel, Move to its own button, and the card's new button.
 - `tests/test_exam_inspector_browser.py` runs in Chromium at 1440, 1366, 1152,
@@ -658,7 +677,10 @@ request.
   - lying over the board, the tray and the back-to-top button stay clear of
     it;
   - the panel follows a resize;
-  - a touch screen opens it with a tap;
+  - a touch screen opens it with a tap, and closing gives the keyboard to the
+    card;
+  - with a mouse, the Students view's button sits beside the count, clear of
+    the floating buttons;
   - focus and Escape work;
   - its text reads at 4.5:1.
 - `tests/test_exam_week_board_browser.py` checks the 124 px floor with a mouse
