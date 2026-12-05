@@ -222,9 +222,10 @@ main.exam-builder-page #etPeriodsRepeater .et-period-row { display: grid !import
 main.exam-builder-page #etPeriodsRepeater .et-period-row:has(.is-invalid) { border-color: var(--et-danger); }
 main.exam-builder-page .et-period-number { color: var(--et-muted); text-align: center; font-size: var(--text-xs); font-weight: 700; font-variant-numeric: tabular-nums; }
 main.exam-builder-page :is(.et-period-start, .et-period-end) { width: 100%; max-width: 100% !important; text-align: center; font-variant-numeric: tabular-nums; }
-/* A time field is as wide as HH:MM in its own font: Arabic sets Noto Kufi first, whose digits are
-   wider than Inter's, and a fixed 66px cut the last digit off. */
-main.exam-builder-page #etPeriodsRepeater :is(.et-period-start, .et-period-end) { width: calc(6ch + 18px); padding-inline: 8px !important; }
+/* A time field is as wide as its text in its own font: 6ch holds a time's digits, and 3.7em the
+   letters of HH:MM, whose H and M are wide beside the 0 in Noto Kufi and Segoe UI (the fonts that
+   draw when Inter is missing). A fixed 66px cut the last digit of an Arabic time off. */
+main.exam-builder-page #etPeriodsRepeater :is(.et-period-start, .et-period-end) { width: calc(max(6ch, 3.7em) + 18px); padding-inline: 8px !important; }
 main.exam-builder-page #etPeriodsRepeater .btn.et-period-remove { width: 32px; }
 /* Arabic reads the chips from the right; each chip's times stay left to right (the repeater is dir="ltr"). */
 html[dir="rtl"] main.exam-builder-page #etPeriodsRepeater { flex-direction: row-reverse; }
@@ -1859,7 +1860,7 @@ main.exam-builder-page .et-build-panel[data-state="saved"] .et-build-hint { disp
 /* Period chips on a touch screen: 44px fields and remove buttons; a phone keeps its full-width rows. */
 @media (pointer: coarse) and (min-width: 601px) {
   main.exam-builder-page #etPeriodsRepeater .et-period-row { grid-template-columns: 22px max-content 10px max-content 44px; }
-  main.exam-builder-page #etPeriodsRepeater :is(.et-period-start, .et-period-end) { width: calc(6ch + 26px); padding-inline: 12px !important; }
+  main.exam-builder-page #etPeriodsRepeater :is(.et-period-start, .et-period-end) { width: calc(max(6ch, 3.7em) + 26px); padding-inline: 12px !important; }
 }
 @media (pointer: coarse) and (max-width: 600px) {
   main.exam-builder-page #etPeriodsRepeater .et-period-row { grid-template-columns: 20px minmax(0, 1fr) 12px minmax(0, 1fr) 44px; }

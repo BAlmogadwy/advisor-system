@@ -841,8 +841,11 @@ The form is a container too (`et-setup-form`):
   and changes no saved one.
 - **Advanced is open.** Its fields fit in one row, and a folded box hid the
   shuffle that the summary reports.
-- **Time fields are sized in `ch`.** Arabic sets a larger type, and the fixed
-  66 px cut the last digit off.
+- **Time fields are sized by their own font**: `6ch` for a time's digits, or
+  `3.7em` for the letters of "HH:MM", whichever is wider. Arabic sets a larger
+  type, and the fixed 66 px cut the last digit off. Where Inter is missing, Noto
+  Kufi Arabic and Segoe UI draw H and M wide beside the 0, so `6ch` alone cut
+  the placeholder's last M.
 - **Figure values share a line.** When an Arabic label wraps, each value still
   sits at the foot of its tile.
 - **Programs and Student groups have a row each.** "All 12 · Female, Male"
