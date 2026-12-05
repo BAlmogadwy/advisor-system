@@ -55,10 +55,11 @@
   const entries = [];
 
   const isOpen = entry => entry.menu.style.display !== 'none';
-  // A disabled button cannot take focus. An aria-disabled item can, so the
-  // keyboard reaches it and hears why it waits, but it never acts (APG).
+  // A disabled button cannot take focus, nor can an item the page hides. An
+  // aria-disabled item can, so the keyboard reaches it and hears why it waits,
+  // but it never acts (APG).
   const itemsOf = entry => [...entry.menu.querySelectorAll('[role="menuitem"]')]
-    .filter(item => !item.disabled);
+    .filter(item => !item.disabled && !item.closest('[hidden], .d-none'));
   const inactive = item => item.getAttribute('aria-disabled') === 'true';
 
   // What the user can see of an element: the window cut by every ancestor that
@@ -202,7 +203,8 @@
     menu.addEventListener('click', event => {
       const item = event.target.closest('[role="menuitem"]');
       if (!item) return;
-      // An item that cannot act keeps the menu open, and the focus on it.
+      // An item that cannot act keeps the menu open, and the focus on it. Its
+      // own click handler still runs, to say why: it must not act either.
       if (inactive(item)) { event.preventDefault(); return; }
       if (menu.contains(document.activeElement) && !trigger.disabled) trigger.focus({ preventScroll: true });
     }, true);

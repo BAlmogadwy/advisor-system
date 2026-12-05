@@ -382,6 +382,26 @@ test('the Export menu: the keyboard reaches an export that waits, which says why
   assert.equal(student.getAttribute('aria-disabled'), 'false');
 });
 
+test('the keyboard passes over an export the page hides', async t => {
+  const ui = await page(t);
+  await ui.open();
+  const doc = ui.window.document;
+  const trigger = ui.$('examExportBtn');
+  const [department, student] = ['departmentFilesBtn', 'examStudentDataBtn'].map(ui.$);
+  // The page hides Excel as it does with no saved run on the board (d-none).
+  ui.$('exportXlsx').classList.add('d-none');
+  trigger.focus();
+  ui.key(trigger, 'ArrowDown');
+  assert.equal(ui.menuOpen('examExportMenu'), true);
+  assert.equal(doc.activeElement, department, 'opened on the first it can reach');
+  ui.key(department, 'ArrowUp');
+  assert.equal(doc.activeElement, student, 'round the other way, past it again');
+  ui.key(student, 'Home');
+  assert.equal(doc.activeElement, department);
+  ui.key(department, 'End');
+  assert.equal(doc.activeElement, student);
+});
+
 test('a choice in the Improve menu hands the keyboard back to Improve once it is done', async t => {
   const ui = await page(t, { onRequest: async url => (url === '/ops/exam-timetable/build/'
     ? reply({ ok: true, saved: false, minimum_change: { status: 'OPTIMAL', moves: [], unseated: [], violations_before: 0, violations_after: 0, linked_clash_students: 0 } })

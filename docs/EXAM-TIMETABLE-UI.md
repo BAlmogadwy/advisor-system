@@ -403,7 +403,8 @@ stays open (Excel, as before, also says why on the status line and points to
 Save). Department files stays disabled outright, so the keyboard passes it,
 with the same reason under its name. The shared menus now follow this rule
 (`ux-controls.js`, as in WAI-ARIA's menu pattern): an `aria-disabled` item can
-take focus and never acts. No other page has such items. The Excel item keeps
+take focus and never acts, and an item the page hides is passed over. No other
+page has aria-disabled menu items. The Excel item keeps
 `tabindex="-1"`: a link that waits has no address, and without one it could
 not take focus.
 
@@ -456,6 +457,10 @@ board while the board differs from its saved run. The foot
   health strip shows the same figures.
 - **Save keeps its label**, "Save Changes", which the tests and the help text
   name.
+- **A template comment stays on its line.** Django prints a `{# #}` comment
+  that runs past its line as page text; two did so here before review.
+  `tests/test_template_comments.py` fails on one in any template. Two older
+  ones, on the graduation pages, are listed as known until their own fix.
 
 **Hooks added**, kept from here on like those in section 2:
 
@@ -481,7 +486,8 @@ board while the board differs from its saved run. The foot
     Arabic's dual), the saved count, renaming, and no Improve menu when no
     exam is on the board;
   - the switcher's ways to close;
-  - the Export menu's waiting choices: reached, said, and doing nothing;
+  - the Export menu's waiting choices: reached, said, and doing nothing, and a
+    hidden one passed over;
   - focus after an Improve choice;
   - the tray: its counts, Review changes, Discard, the tray leaving under the
     keyboard, and the busy state.
