@@ -75,9 +75,11 @@ GROUPS = """() => {
     const a = inner.getBoundingClientRect(), b = outer.getBoundingClientRect();
     return a.left >= b.left - 1 && a.right <= b.right + 1;
   };
-  return [...document.querySelectorAll('#schedGrid .et-link-group')].map(group => ({
+  // The phone's day agenda draws one day at a time: a day not shown has no box.
+  const shown = group => !document.getElementById('schedGrid').classList.contains('et-agenda') || group.getBoundingClientRect().width > 0;
+  return [...document.querySelectorAll('#schedGrid .et-link-group')].filter(shown).map(group => ({
     cards: [...group.querySelectorAll('.et-course')].map(card => card.dataset.course),
-    inCell: inside(group, group.closest('td')),
+    inCell: inside(group, group.closest('td, .et-agenda-period')),
     cardsInGroup: [...group.querySelectorAll('.et-course')].every(card => inside(card, group)),
     labelsInCards: [...group.querySelectorAll('.et-link-label')].every(label => inside(label, label.closest('.et-course'))),
     labels: [...group.querySelectorAll('.et-link-label')].map(label => label.textContent.trim()),
@@ -195,6 +197,37 @@ class ExamLinkedBrowserTests(StaticLiveServerTestCase):
         expect(page.locator("#schedGrid .et-link-group")).to_have_count(1)
         return page
 
+    def _agenda(self, page) -> bool:
+        return page.evaluate("document.getElementById('schedGrid').classList.contains('et-agenda')")
+
+    def _groups(self, page) -> list[dict]:
+        """GROUPS of the board; of the agenda's phone, of each day's tab in turn."""
+        if not self._agenda(page):
+            return page.evaluate(GROUPS)
+        groups = []
+        for tab in page.locator("#schedGrid [data-agenda-day]").all():
+            tab.click()
+            groups += page.evaluate(GROUPS)
+        return groups
+
+    def _pin(self, page, code: str) -> None:
+        card = page.locator(f'#schedGrid .et-course[data-course="{code}"]')
+        if not self._agenda(page):
+            card.locator("[data-exam-pin]").click()
+            return
+        # The agenda's cards have no Pin button: it is in the panel a tap opens.
+        day = card.evaluate("node => node.closest('[data-agenda-panel]').dataset.agendaPanel")
+        page.locator(f'#schedGrid [data-agenda-day="{day}"]').click()
+        card.click()
+        expect(page.locator("#examInspector")).to_be_visible()
+        pin = page.locator("#examInspectorPin")
+        # The board's Pin toggles the card: so does the panel's.
+        before = pin.get_attribute("aria-pressed")
+        pin.click()
+        expect(pin).to_have_attribute("aria-pressed", "false" if before == "true" else "true")
+        page.locator("#examInspectorClose").click()
+        expect(page.locator("#examInspector")).to_be_hidden()
+
     def _assert_fits(self, page, element_id: str, where: str) -> None:
         facts = page.evaluate(FITS, element_id)
         self.assertEqual(facts["outside"], [], f"{where}: {element_id} spills: {facts}")
@@ -206,7 +239,7 @@ class ExamLinkedBrowserTests(StaticLiveServerTestCase):
         where = f"{language} {width}px{' wide font' if wide_font else ''}"
         page = self._page(language, {"width": width, "height": 900}, wide_font)
         # The board: one group, both cards inside it, each naming the other.
-        groups = page.evaluate(GROUPS)
+        groups = self._groups(page)
         self.assertEqual(len(groups), 1, where)
         group = groups[0]
         self.assertEqual(sorted(group["cards"]), ["IS201", "MATH101"], where)
@@ -232,7 +265,7 @@ class ExamLinkedBrowserTests(StaticLiveServerTestCase):
         # Linking two courses that sit apart: the dialog fits, and the real
         # Check accepts the board it leaves.
         for code in ("PHYS103 (1)", "PHYS103 (2)"):
-            page.locator(f'#schedGrid .et-course[data-course="{code}"] [data-exam-pin]').click()
+            self._pin(page, code)
         for code in ("PHYS103 (1)", "PHYS103 (2)"):
             search = page.locator("#examLinkCourseSearch")
             search.click()
@@ -266,7 +299,7 @@ class ExamLinkedBrowserTests(StaticLiveServerTestCase):
         )
         expect(page.locator("#examEditorRequestError")).to_be_hidden()
         self._assert_fits(page, "examLinkEditor", f"{where}, two links")
-        for group in page.evaluate(GROUPS):
+        for group in self._groups(page):
             self.assertTrue(
                 group["inCell"] and group["cardsInGroup"] and group["labelsInCards"],
                 f"{where}: {group}",

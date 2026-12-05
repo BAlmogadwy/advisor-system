@@ -6578,8 +6578,9 @@ function selectAgendaDay(day, { focus = false } = {}) {
   return true;
 }
 
-// Find, the side panel and the conflict matrix reveal a card on any day: its
-// day is shown first.
+// Find, the side panel, the Move dialog and the conflict matrix reveal a card
+// on any day: its day is shown first, before the card takes the keyboard, as a
+// browser gives no focus to what is in a hidden day.
 function selectAgendaDayOf(chip) {
   const panel = chip?.closest?.('[data-agenda-panel]');
   if (panel?.hidden) selectAgendaDay(panel.dataset.agendaPanel);

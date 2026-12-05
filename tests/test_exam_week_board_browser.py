@@ -3,7 +3,7 @@
 A run of more than five days named as the setup form names them (W1-Sun ...
 W3-Thu) is drawn one table per week, days across and periods down. The jsdom
 suite (tests/frontend/exam-week-board.test.cjs) covers what is drawn and every
-edit; this lays the board out for real: at 1440, 1152, 768 and 390 px, in English
+edit; this lays the board out for real: at 1440, 1152, 768 and 601 px, in English
 and Arabic, light and dark, in the design's font and in a wide one (Verdana, as
 CI's Linux fonts render), the weeks line up column for column, nothing spills
 out of its cell, a card's Pin and Move and a lock that is off stay quiet until
@@ -219,7 +219,12 @@ class ExamWeekBoardBrowserTests(StaticLiveServerTestCase):
         page.on("pageerror", lambda error: errors.append(str(error)))
         self.addCleanup(lambda: self.assertEqual(errors, []))
         page.goto(f"{self.live_server_url}/exam-timetable/?run={self.run_id}")
-        expect(page.locator("#schedGrid .et-week-grid").first).to_be_visible()
+        # At 600 px and less the board is the phone's day agenda (no week grids).
+        expect(
+            page.locator(
+                "#schedGrid.et-agenda" if width <= 600 else "#schedGrid .et-week-grid"
+            ).first
+        ).to_be_visible()
         page.evaluate("async () => { await document.fonts.ready; return true; }")
         return page
 
@@ -230,7 +235,9 @@ class ExamWeekBoardBrowserTests(StaticLiveServerTestCase):
         looks = [("light", False), ("dark", False), ("light", True)]
         for language in ("en", "ar"):
             for theme, wide_font in looks:
-                for width in (1440, 1152, 768, 390):
+                # 601 px is the board's narrowest: at 600 px and less the phone gets
+                # the day agenda instead (tests/test_exam_agenda_browser.py).
+                for width in (1440, 1152, 768, 601):
                     where = f"{language} {theme} {width}px{' wide font' if wide_font else ''}"
                     page = self._page(language, width, theme=theme, wide_font=wide_font)
                     font = page.evaluate(
@@ -250,9 +257,8 @@ class ExamWeekBoardBrowserTests(StaticLiveServerTestCase):
                     self.assertEqual(facts["factBreaks"], [], where)
                     self.assertLessEqual(facts["page"], 0, f"{where}: the page scrolls sideways")
                     # A day column is never narrower than a code beside Pin and
-                    # Move: 124 px (with a mouse they float over the card), 172 px where
-                    # those buttons grow (600 px and less).
-                    self.assertGreaterEqual(facts["dayWidth"], 172 if width <= 600 else 124, where)
+                    # Move: 124 px (with a mouse they float over the card).
+                    self.assertGreaterEqual(facts["dayWidth"], 124, where)
                     if width >= 1152:
                         self.assertLessEqual(
                             facts["board"], 0, f"{where}: the board scrolls sideways"
@@ -312,7 +318,8 @@ class ExamWeekBoardBrowserTests(StaticLiveServerTestCase):
         expect(card.locator("xpath=ancestor::td").locator(".et-lock-badge")).to_be_visible()
 
     def test_a_touch_screen_shows_card_actions_and_locks_without_hover(self) -> None:
-        page = self._page("en", 390, touch=True)
+        # 601 px: the board's narrowest (the agenda covers 600 px and less).
+        page = self._page("en", 601, touch=True)
         facts = page.evaluate(LAYOUT)
         # 40 px touch buttons: a day column holds a code beside Pin and Move.
         self.assertGreaterEqual(facts["dayWidth"], 180)

@@ -118,7 +118,10 @@ TRAY = """() => {
     return a.left >= b.left - 1 && a.right <= b.right + 1 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1; };
   const tray = document.getElementById('examChangesTray');
   const grid = document.getElementById('schedGrid');
-  const rows = [...grid.querySelectorAll('tbody tr')].filter(row => box(row).height > 0);
+  // The board's last row; the phone agenda's last period of the day it shows.
+  const rows = grid.classList.contains('et-agenda')
+    ? [...grid.querySelectorAll('.et-agenda-day:not([hidden]) .et-agenda-period')]
+    : [...grid.querySelectorAll('tbody tr')].filter(row => box(row).height > 0);
   const main = document.getElementById('main-content');
   const shownButtons = selector => [...document.querySelectorAll(selector)].filter(node => box(node).width > 0);
   const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
@@ -138,6 +141,13 @@ TRAY = """() => {
 BOARD_TOP = """() => {
   const main = document.getElementById('main-content');
   main.scrollTop += document.getElementById('schedGrid').getBoundingClientRect().top - main.getBoundingClientRect().top;
+}"""
+#: Scrolls <main> so that the shown day's last exam starts just below the
+#: window: the phone's agenda is one day, which may end inside the window.
+LAST_EXAM_BELOW = """() => {
+  const main = document.getElementById('main-content');
+  const last = [...document.querySelectorAll('#schedGrid .et-agenda-day:not([hidden]) .et-course')].at(-1);
+  main.scrollTop += last.getBoundingClientRect().top - innerHeight - 20;
 }"""
 #: The page's back-to-top button has come up (it does on scrolling past
 #: 400 px) and stopped sliding.
@@ -272,18 +282,74 @@ class ExamHeaderTrayBrowserTests(StaticLiveServerTestCase):
         self.addCleanup(lambda: self.assertEqual(errors, []))
         page.goto(f"{self.live_server_url}/exam-timetable/?run={self.run_id}")
         expect(page.locator("#examRunTitle")).to_have_text(LABEL)
-        expect(page.locator("#schedGrid .et-course").first).to_be_visible()
+        if width <= 600:
+            # The phone's day agenda shows one day's cards.
+            expect(
+                page.locator("#schedGrid.et-agenda .et-agenda-day:not([hidden]) .et-course").first
+            ).to_be_visible()
+        else:
+            expect(page.locator("#schedGrid .et-course").first).to_be_visible()
         page.evaluate("async () => { await document.fonts.ready; return true; }")
         return page
 
-    def _move_one(self, page) -> None:
-        """An unsaved change: the first movable exam to the last day."""
-        mover = page.locator('#schedGrid .et-course[draggable="true"]').first
-        mover.locator("[data-exam-move]").click()
+    def _agenda(self, page) -> bool:
+        return page.evaluate("document.getElementById('schedGrid').classList.contains('et-agenda')")
+
+    def _close_panel(self, page) -> None:
+        # A move made from the panel leaves it open on the exam, a sheet over a phone.
+        if page.locator("#examInspector").is_visible():
+            page.locator("#examInspectorClose").click()
+            expect(page.locator("#examInspector")).to_be_hidden()
+
+    def _short_phone(self, page) -> None:
+        """The phone agenda is one day: only a short window makes it taller than the window."""
+        if self._agenda(page):
+            page.set_viewport_size({"width": 390, "height": 400})
+
+    def _move_one(self, page, *, crowd: bool = False) -> None:
+        """An unsaved change: the first movable exam to the last day.
+
+        The phone's agenda shows one day, so a board "taller than the window"
+        needs a crowded day: with `crowd` it also moves every other exam to the last
+        day's first period (the board does not need it, its three weeks are tall).
+        """
+        if self._agenda(page):
+            # The agenda's cards have no Move button: a tap opens the panel,
+            # and Move is there.
+            page.locator("#schedGrid .et-agenda-day:not([hidden]) .et-course").first.click()
+            expect(page.locator("#examInspector")).to_be_visible()
+            page.locator("#examInspectorMove").click()
+            expect(page.locator("#examMoveDialog")).to_be_visible()
+        else:
+            mover = page.locator('#schedGrid .et-course[draggable="true"]').first
+            mover.locator("[data-exam-move]").click()
         page.locator("#examMoveDay").select_option(DAYS[-1])
         page.locator("#examMovePeriod").select_option(P1)
         page.locator("#confirmExamMove").click()
         expect(page.locator("#examChangesTray")).to_be_visible()
+        self._close_panel(page)
+        if crowd and self._agenda(page):
+            codes = page.evaluate(
+                "() => [...document.querySelectorAll('#schedGrid .et-course')].map(card => card.dataset.course)"
+            )
+            for code in codes:
+                card = page.locator(f'#schedGrid .et-course[data-course="{code}"]')
+                where = card.evaluate(
+                    "node => [node.closest('[data-agenda-panel]').dataset.agendaPanel,"
+                    " node.closest('[data-period]').dataset.period]"
+                )
+                if where == [DAYS[-1], P1]:
+                    continue
+                page.locator(f'#schedGrid [data-agenda-day="{where[0]}"]').click()
+                card.click()
+                expect(page.locator("#examInspector")).to_be_visible()
+                page.locator("#examInspectorMove").click()
+                expect(page.locator("#examMoveDialog")).to_be_visible()
+                page.locator("#examMoveDay").select_option(DAYS[-1])
+                page.locator("#examMovePeriod").select_option(P1)
+                page.locator("#confirmExamMove").click()
+                expect(page.locator("#examMoveDialog")).to_be_hidden()
+                self._close_panel(page)
 
     def test_the_header_keeps_its_parts_apart_and_folds_at_four_widths(self) -> None:
         looks = [("light", False), ("dark", False), ("light", True)]
@@ -388,7 +454,8 @@ class ExamHeaderTrayBrowserTests(StaticLiveServerTestCase):
             for width, height in ((1440, 640), (390, 760)):
                 where = f"{language} {width}x{height}"
                 page = self._page(language, width, height=height)
-                self._move_one(page)
+                self._move_one(page, crowd=True)
+                self._short_phone(page)
                 page.evaluate(BOARD_TOP)
                 page.wait_for_function(CORNER_UP)
                 facts = page.evaluate(TRAY)
@@ -424,8 +491,13 @@ class ExamHeaderTrayBrowserTests(StaticLiveServerTestCase):
             for width, height in ((1440, 640), (390, 760)):
                 where = f"{language} {width}x{height}"
                 page = self._page(language, width, height=height)
-                self._move_one(page)
-                page.evaluate(BOARD_TOP)
+                self._move_one(page, crowd=True)
+                # The board's weeks run on below the window. The phone's one day
+                # is put below it instead of making the window short: the day's
+                # strip keeps about 88 px at the top and the tray about 281 px at
+                # the bottom, and in less than about 430 px no card fits between
+                # them (the browser then keeps the card below the strip).
+                page.evaluate(LAST_EXAM_BELOW if self._agenda(page) else BOARD_TOP)
                 facts = page.evaluate(NEAREST)
                 self.assertIsNotNone(facts, f"{where}: no course below the window")
                 # The room kept: the foot's height, its gap from the window's
@@ -436,7 +508,9 @@ class ExamHeaderTrayBrowserTests(StaticLiveServerTestCase):
                 self.assertLessEqual(facts["chipBottom"], facts["trayTop"] - 4, f"{where}: {facts}")
                 self.assertGreaterEqual(facts["chipTop"], 0, f"{where}: {facts}")
                 # Saved again (undone), the tray goes and so does the room kept.
-                page.locator("#undoExamBtn").click()
+                # One Undo per move: the phone's crowded day took one for each exam.
+                for _ in range(len(PLACES) if self._agenda(page) else 1):
+                    page.locator("#undoExamBtn").click()
                 expect(page.locator("#examChangesTray")).to_be_hidden()
                 expect(page.locator("#main-content")).to_have_css("scroll-padding-bottom", "0px")
                 page.context.close()

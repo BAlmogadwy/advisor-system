@@ -177,7 +177,10 @@ class ExamAddCoursesBrowserTests(StaticLiveServerTestCase):
         page.on("pageerror", lambda error: errors.append(str(error)))
         self.addCleanup(lambda: self.assertEqual(errors, []))
         page.goto(f"{self.live_server_url}/exam-timetable/?run={self.run_id}")
-        expect(page.locator("#schedGrid .et-grid")).to_be_visible()
+        # At 600 px and less the board is the phone's day agenda (no .et-grid).
+        expect(
+            page.locator("#schedGrid.et-agenda" if width <= 600 else "#schedGrid .et-grid")
+        ).to_be_visible()
         self.assertEqual(page.evaluate("() => document.documentElement.lang"), language)
         return page
 

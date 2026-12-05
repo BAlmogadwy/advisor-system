@@ -522,12 +522,22 @@ class ExamInspectorBrowserTests(StaticLiveServerTestCase):
         for language in ("en", "ar"):
             where = f"{language} 390x844"
             page = self._page(language, 390, height=844, touch=True)
-            facts = page.evaluate(CARD, EXAM)
-            # A coarse pointer keeps the card's two buttons, and has no Details one.
-            self.assertEqual(facts["display"], "none", f"{where}: {facts}")
-            closed = page.evaluate(PANEL)
-            self.assertGreaterEqual(closed["minDay"], 180, f"{where}: {closed}")
+            # 390 px is the phone's day agenda: no week board, no day columns.
+            self.assertTrue(
+                page.evaluate(
+                    "document.getElementById('schedGrid').classList.contains('et-agenda')"
+                ),
+                where,
+            )
             card = self._card(page)
+            # A card there has no Pin or Move (they live in the panel), and its
+            # one button, Details, is clipped away until the keyboard has it.
+            self.assertEqual(card.locator("[data-exam-pin], [data-exam-move]").count(), 0, where)
+            details = card.locator("[data-exam-details]")
+            self.assertEqual(details.count(), 1, where)
+            expect(details).to_have_css("clip-path", "inset(50%)")
+            closed = page.evaluate(PANEL)
+            self.assertEqual(closed["days"], 0, f"{where}: {closed}")
             card.scroll_into_view_if_needed()
             # The card's code, away from its buttons.
             card.locator(".et-course-code").tap()
@@ -542,16 +552,17 @@ class ExamInspectorBrowserTests(StaticLiveServerTestCase):
             self.assertAlmostEqual(facts["height"], facts["height_"], delta=1, msg=where)
             self.assertTrue(facts["covers"], where)
             self.assertEqual(facts["gridWidth"], closed["gridWidth"], where)
-            self.assertGreaterEqual(facts["minDay"], 180, f"{where}: {facts}")
+            self.assertEqual(facts["days"], 0, f"{where}: {facts}")
             self._assert_never_sideways(facts, where)
             tray_hidden = page.evaluate(TRAY)
             self.assertEqual(tray_hidden["padding"], "0px", where)
-            # Closed, the keyboard goes back to the card: there is no Details
-            # button to go back to.
+            # Closed, the keyboard goes back to the card's Details button (it
+            # shows itself while it has focus).
             expect(page.locator("#examInspectorTitle")).to_be_focused()
             page.keyboard.press("Escape")
             expect(page.locator("#examInspector")).to_be_hidden()
-            expect(card).to_be_focused()
+            expect(details).to_be_focused()
+            expect(details).not_to_have_css("clip-path", "inset(50%)")
             page.context.close()
 
     def test_with_a_mouse_the_students_views_button_sits_beside_the_count(self) -> None:
