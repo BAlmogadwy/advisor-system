@@ -11,8 +11,10 @@ touch target is 44 px, texts read at 4.5:1, a tap opens the panel at once as a
 sheet, a move made in the panel shows its destination day above the tray, turning
 the phone keeps the day, a mouse at 560 px has Details on hover and nothing
 draggable, the arrow keys step through the tabs (mirrored in Arabic), what the
-keyboard brings into view stops below the strip, and Find gives the keyboard to
-an exam of another day. Nothing leaves the machine (tests/browser_isolation.py).
+keyboard brings into view (in the day or among the exams not placed, and a card
+given the focus) stops below the strip, a taller strip too, and Find gives the
+keyboard to an exam of another day. Nothing leaves the machine
+(tests/browser_isolation.py).
 """
 
 from __future__ import annotations
@@ -183,24 +185,31 @@ FOCUS_BELOW_STRIP = """() => {
   const box = focused.getBoundingClientRect();
   const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
   return { inDay: Boolean(focused.closest('.et-agenda-day:not([hidden])')),
+           notPlaced: Boolean(focused.closest('.et-unplaced')),
            what: focused.className || focused.tagName, course: focused.dataset.course || null,
            top: box.top, bottom: box.bottom, stripBottom: strip.bottom, window: innerHeight,
            onTop: Boolean(hit && focused.contains(hit)), hit: hit && (hit.className || hit.tagName) };
 }"""
-#: Scrolls <main> so the shown day's lock sits 35 px from the window's top, under
-#: the stuck strip, and gives the keyboard (without a scroll) to what comes after
-#: it, so that Shift+Tab goes back to the lock.
-UNDER_THE_STRIP = """() => {
+#: Scrolls <main> so that what `selector` names sits 35 px from the window's top,
+#: under the stuck strip. With `focusNext`, gives the keyboard (without a scroll)
+#: to what the keyboard reaches after it, so that Shift+Tab goes back to it.
+UNDER_THE_STRIP = """({ selector, focusNext }) => {
   const main = document.getElementById('main-content');
-  const panel = document.querySelector('#schedGrid .et-agenda-day:not([hidden])');
-  const tabbable = [...panel.querySelectorAll('button, a[href], [tabindex="0"]')]
-    .filter(node => !node.disabled && node.getClientRects().length);
-  const lock = panel.querySelector('.et-agenda-head [data-lock-day]');
-  main.scrollTop += lock.getBoundingClientRect().top - main.getBoundingClientRect().top - 35;
-  tabbable[tabbable.indexOf(lock) + 1].focus({ preventScroll: true });
-  const strip = document.querySelector('#schedGrid .et-agenda-days').getBoundingClientRect();
-  return { lockTop: lock.getBoundingClientRect().top, stripTop: strip.top, stripBottom: strip.bottom };
+  const grid = document.getElementById('schedGrid');
+  const target = grid.querySelector(selector);
+  main.scrollTop += target.getBoundingClientRect().top - main.getBoundingClientRect().top - 35;
+  if (focusNext) {
+    const tabbable = [...grid.querySelectorAll('button, a[href], [tabindex]')]
+      .filter(node => node.tabIndex >= 0 && !node.disabled && node.getClientRects().length);
+    tabbable[tabbable.indexOf(target) + 1].focus({ preventScroll: true });
+  }
+  const strip = grid.querySelector('.et-agenda-days').getBoundingClientRect();
+  return { targetTop: target.getBoundingClientRect().top, stripTop: strip.top, stripBottom: strip.bottom };
 }"""
+#: The shown day's lock, in its head.
+DAY_LOCK = "#schedGrid .et-agenda-day:not([hidden]) .et-agenda-head [data-lock-day]"
+#: Two frames: what a resize observer had to do has been done.
+TWO_FRAMES = "() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))"
 #: The texts of the agenda, by kind, each with how many of it there should be
 #: (None: at least one), measured at its worst contrast.
 TEXTS = {
@@ -564,14 +573,91 @@ class ExamAgendaBrowserTests(StaticLiveServerTestCase):
         for language in ("en", "ar"):
             # A short window (a phone with its keyboard up) lets the day scroll that far.
             page = self._page(language, 390, touch=False, height=480)
-            before = page.evaluate(UNDER_THE_STRIP)
+            before = page.evaluate(UNDER_THE_STRIP, {"selector": DAY_LOCK, "focusNext": True})
             # The lock starts under the strip, which is stuck at the window's top.
             self.assertLess(abs(before["stripTop"]), 1, f"{language}: {before}")
-            self.assertLess(before["lockTop"], before["stripBottom"], f"{language}: {before}")
+            self.assertLess(before["targetTop"], before["stripBottom"], f"{language}: {before}")
             page.keyboard.press("Shift+Tab")
             facts = page.evaluate(FOCUS_BELOW_STRIP)
             self.assertEqual(facts["what"].split()[0], "et-lock-toggle", f"{language}: {facts}")
             self.assertTrue(facts["inDay"], f"{language}: {facts}")
+            self.assertGreaterEqual(facts["top"], facts["stripBottom"], f"{language}: {facts}")
+            self.assertLessEqual(facts["bottom"], facts["window"], f"{language}: {facts}")
+            self.assertTrue(facts["onTop"], f"{language}: {facts}")
+            page.context.close()
+
+    def test_a_taller_strip_still_has_the_keyboard_stop_below_it(self) -> None:
+        # Larger text makes the strip taller (here, padding does): its height is
+        # measured again, so what the keyboard brings into view clears it still.
+        for language in ("en", "ar"):
+            page = self._page(language, 390, touch=False, height=480)
+            height = page.evaluate(
+                "() => document.querySelector('#schedGrid .et-agenda-days').offsetHeight"
+            )
+            page.add_style_tag(
+                content="main.exam-builder-page .et-agenda-days { padding-block-end: 64px; }"
+            )
+            page.evaluate(TWO_FRAMES)
+            before = page.evaluate(UNDER_THE_STRIP, {"selector": DAY_LOCK, "focusNext": True})
+            self.assertGreaterEqual(
+                before["stripBottom"] - before["stripTop"], height + 40, f"{language}: {before}"
+            )
+            self.assertLess(before["targetTop"], before["stripBottom"], f"{language}: {before}")
+            page.keyboard.press("Shift+Tab")
+            facts = page.evaluate(FOCUS_BELOW_STRIP)
+            self.assertEqual(facts["what"].split()[0], "et-lock-toggle", f"{language}: {facts}")
+            self.assertGreaterEqual(facts["top"], facts["stripBottom"], f"{language}: {facts}")
+            self.assertTrue(facts["onTop"], f"{language}: {facts}")
+            page.context.close()
+
+    def test_a_card_given_the_focus_comes_into_view_below_the_strip(self) -> None:
+        # A card takes the focus from the page's script or from a screen reader,
+        # never from Tab: brought into view by it, it stops below the strip too.
+        card = "#schedGrid .et-agenda-day:not([hidden]) .et-course"
+        for language in ("en", "ar"):
+            page = self._page(language, 390, touch=False, height=480)
+            code = page.evaluate(
+                "selector => document.querySelector(selector).dataset.course", card
+            )
+            before = page.evaluate(UNDER_THE_STRIP, {"selector": card, "focusNext": False})
+            self.assertLess(abs(before["stripTop"]), 1, f"{language}: {before}")
+            self.assertLess(before["targetTop"], before["stripBottom"], f"{language}: {before}")
+            page.evaluate("selector => document.querySelector(selector).focus()", card)
+            facts = page.evaluate(FOCUS_BELOW_STRIP)
+            self.assertEqual(facts["course"], code, f"{language}: {facts}")
+            self.assertTrue(facts["inDay"], f"{language}: {facts}")
+            self.assertGreaterEqual(facts["top"], facts["stripBottom"], f"{language}: {facts}")
+            self.assertTrue(facts["onTop"], f"{language}: {facts}")
+            page.context.close()
+
+    def _not_placed(self, *codes: str) -> None:
+        """Saves the run with `codes` among the exams the build could not place."""
+        run = ExamTimetableRun.objects.get(pk=self.run_id)
+        payload = saved_payload(run)
+        slot = len(payload["slots"])
+        for entry in payload["schedule"]:
+            if entry["course_code"] in codes:
+                entry.update(day="OVERFLOW", period=f"Extra-{slot}", slot_index=slot, rooms=[])
+                slot += 1
+        save_payload(run, payload)
+
+    def test_what_the_keyboard_reaches_among_exams_not_placed_stops_below_the_strip(
+        self,
+    ) -> None:
+        # Exams the build could not place wait after the day, where the strip
+        # still sticks: Shift+Tab back to the first one's Details brings it in
+        # below the strip. (Four of them leave the page room to scroll that far.)
+        self._not_placed("IS201", "CS101", "PHYS103 (1)", "PHYS103 (2)")
+        details = "#schedGrid .et-unplaced .et-course [data-exam-details]"
+        for language in ("en", "ar"):
+            page = self._page(language, 390, touch=False, height=480)
+            before = page.evaluate(UNDER_THE_STRIP, {"selector": details, "focusNext": True})
+            self.assertLess(abs(before["stripTop"]), 1, f"{language}: {before}")
+            self.assertLess(before["targetTop"], before["stripBottom"], f"{language}: {before}")
+            page.keyboard.press("Shift+Tab")
+            facts = page.evaluate(FOCUS_BELOW_STRIP)
+            self.assertEqual(facts["what"].split()[0], "et-details-action", f"{language}: {facts}")
+            self.assertTrue(facts["notPlaced"], f"{language}: {facts}")
             self.assertGreaterEqual(facts["top"], facts["stripBottom"], f"{language}: {facts}")
             self.assertLessEqual(facts["bottom"], facts["window"], f"{language}: {facts}")
             self.assertTrue(facts["onTop"], f"{language}: {facts}")

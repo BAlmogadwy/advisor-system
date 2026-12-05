@@ -1035,13 +1035,14 @@ covers its foot.
   - a move made in the panel shows its new day above the tray;
   - turning the phone keeps the day;
   - a mouse at 560 px shows Details on hover, and no card drags;
-  - what the keyboard reaches in the day stops below the strip, and Find gives
-    the keyboard to an exam of another day;
+  - what the keyboard reaches in the day or among the exams not placed, and a
+    card given the focus, stop below the strip, a taller strip too;
+  - Find gives the keyboard to an exam of another day;
   - the arrow keys, Home and End step through the tabs, mirrored in Arabic.
 - The board's Chromium suites run their board cases at 601 px, its narrowest,
   and meet the agenda at 390 px. There the tray's move goes through the panel,
   the side panel's phone case finds Details only, linked exams and locks are
   measured a day at a time, a refused lock and a refused Move are said in
   view, and a day's tab brings its head in below the strip.
-- Every test was checked by breaking the code: 37 jsdom and 35 Chromium
+- Every test was checked by breaking the code: 37 jsdom and 38 Chromium
   mutations, each caught.
