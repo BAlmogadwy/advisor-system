@@ -62,8 +62,8 @@ One pull request per stage, in this order.
 
 | # | Stage | What it does | Status |
 |---|---|---|---|
-| 1 | Foundations | Shared buttons replace the page's own button skin; course names shown in title case; this record | **this PR** |
-| 2 | Week board | The board as week grids (Sunday to Thursday columns) from `examDayIdentity`; new exam cards carrying the size colours | planned |
+| 1 | Foundations | Shared buttons replace the page's own button skin; course names shown in title case; this record | #327 |
+| 2 | Week board | The board as week grids (Sunday to Thursday columns) for a run of more than five week days; quiet card actions and locks; whole names on cards; a dot on a moved exam | **this PR** |
 | 3 | Health strip and period overview | One strip replaces the status band, quick metrics and summary; a heat overview of every period; cells open the existing drills | planned |
 | 4 | Header and unsaved-changes bar | Header menus; the saved timetables in the title switcher; the one filled button in the unsaved-changes bar | planned |
 | 5 | Exam side panel | Clicking an exam opens a docked panel with its other times, shared students and rooms | planned |
@@ -92,6 +92,26 @@ Made while building stage 1:
 - **The Student lists page counts as an exam screen.** It shares the exam
   stylesheet, the roster drawer and the student-data dialog, so the same course
   reads the same way one click apart.
+
+Accepted by the owner for stage 2 (2026-12-05):
+
+- Week grids only for a run of more than five days whose labels are all week
+  days (`W{n}-{Sun..Thu}`); any other run keeps the table of day rows.
+- A card's Pin and Move and the lock toggles stay quiet until hover or focus,
+  and are always shown on a touch screen; the "Locked" badge shows only where
+  something is locked.
+- The period lock sits in every week.
+- One "Not placed" strip after the last week; no new colour modes.
+
+Made while building stage 2:
+
+- **A day's head counts seats, not students**: one seat for each student in
+  each exam that day, which is what the day's rooms must hold.
+- **Dragging between weeks needs no code.** Chromium scrolls the page
+  (`#main-content`) while a dragged card is held near its edge, so a card
+  dragged from week 1 reaches week 3.
+- **Quiet controls and the moved dot belong to the board**, so the table of
+  day rows has them too: the same cards behave the same in either layout.
 
 ## 5. Course names on screen
 
@@ -151,11 +171,85 @@ in requests).
   lists page's Export to Excel keep their waiting fill, with an edge while they
   have no focus (focus draws its ring in the same `box-shadow`).
 
-## 7. Checks for every stage
+## 7. The week board (stage 2)
+
+**When it is drawn.** A run of more than five days whose labels are all the
+setup form's week days (`W1-Sun` … `W3-Thu`) is drawn one table per week: days
+across, Sunday to Thursday (right to left in Arabic), and periods down.
+Any other run keeps the table of day rows: five days or fewer (one week needs no
+week grid) and saved runs with other labels (`Day 6`, `W2-Fri`).
+`examBoardWeeks()` decides; `#schedGrid.et-board-weeks` marks the week layout.
+
+**What a week shows.**
+
+- The head: "Week N" in the corner, then each day's name, its place in the
+  timetable ("Day 7", counted through the whole run, not the week), its day
+  lock and "2 exams · 71 seats". A day with an exam of unknown size shows its
+  exam count only; an empty day says "No exams".
+- One row per period, its start time over its end time.
+- A weekday outside the run (before its first day or after its last) is a
+  muted "Not an exam day" column. Its cells have no `data-day`, so they take
+  no drop.
+- Exams the build found no time for wait in one "Not placed" strip after the
+  last week. The table of day rows keeps its OVERFLOW row.
+- A card shows its whole display name, cut with an ellipsis where the cell
+  ends; the stored name stays in the card's data. A card whose exam the draft
+  has placed elsewhere than the saved run carries a dot after its code, and
+  its name adds "moved since the last save".
+- Locks: a day's lock in its head, a period's lock in its head in every week
+  (one lock: pressing any copy locks the period on every day, and focus stays
+  on the copy pressed), a cell's lock in the cell.
+
+**Quiet controls** (both layouts). A card's Pin and Move, and every lock that
+is off, are hidden until the pointer is over their card, cell or head or focus
+is inside it (`@media (hover: hover) and (pointer: fine)`). A touch screen
+always shows them, and a lock that is on always shows. In the Students card
+view, a card's shared-students button stays shown: it is that view's control.
+The moved dot also shows in both layouts. A new board (built, opened or saved)
+is its own baseline, so a saved move loses its dot.
+
+**Widths.** The period column is 88 px and stays put when the board scrolls
+sideways. A day column is never narrower than a card's code beside its Pin and
+Move: 148 px; 172 px at 600 px wide and less, where those buttons grow to 36
+px; 180 px on a touch screen (40 px buttons). Where five such columns do not
+fit, the board scrolls sideways, never the page
+(`--exam-week-day-min-width`).
+
+**Hooks added**, kept from here on like those in section 2:
+
+| Hook | What it is |
+|---|---|
+| `table.et-week-grid[data-week]` | one week's table |
+| `tr[data-board-row]` | a board row's key: the day (day rows), `W{n}\|{period}` (week grids) or `OVERFLOW` |
+| `[data-lock-column][data-lock-week]` | a period lock's copy in one week |
+| `.et-no-day` | a weekday outside the run, with no `data-day` |
+| `.et-unplaced` | the Not placed strip |
+| `.et-course.et-moved` | a card whose exam has moved since the saved run |
+
+When the board is redrawn, the view is held in place by a row's
+`data-board-row`, since every week repeats the period headings.
+
+**Moved to later stages.** Each day's invigilators in its head go to stage 3,
+with the period overview. Two-line cards (the code and the student count, then
+the name) go to stage 5, with the side panel. The canvas's "Colour by" control
+goes to stage 4 (the toolbar); until then the Card view select (size, term,
+students) colours the week cards as it colours the day rows. A cell's lock
+keeps its place at the top of the cell, an empty band while it is quiet.
+
+**Tests.** `tests/frontend/exam-week-board.test.cjs` (jsdom, English and
+Arabic): what each week draws, the layout rule, drops, the three kinds of lock,
+Find, the moved dot through Undo and Save. `tests/test_exam_week_board_browser.py`
+(Chromium at 1440, 1152, 768 and 390 px, light and dark, English and Arabic,
+in the design's font and in Verdana, as CI's Linux fonts render): the weeks
+line up, nothing spills, the column floors, a day line too long for its column
+breaks at its dot, quiet controls with and without touch, a drag from week 1
+to week 3, and the redraw holding the view.
+
+## 8. Checks for every stage
 
 - The exam jsdom suites in English and Arabic: exam-timetable, exam-review,
-  exam-student-export, exam-linked, exam-locks, exam-add-courses, exam-rosters
-  and exam-roster-drawer.
+  exam-student-export, exam-linked, exam-locks, exam-add-courses,
+  exam-week-board, exam-rosters and exam-roster-drawer.
 - The browser tests: `tests/test_exam_*_browser.py`.
 - The guards: export buttons, HTML sinks, type scale, contrast lint, CSS
   collisions, design-system buttons.

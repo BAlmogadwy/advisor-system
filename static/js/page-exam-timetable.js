@@ -3445,9 +3445,10 @@ function currentExamIsSelected(entry) {
 const AR_PLURAL = typeof Intl !== 'undefined' && Intl.PluralRules ? new Intl.PluralRules('ar') : null;
 // Arabic agrees in five forms (one, two, few 3-10, many 11-99, other 100+);
 // a 1-versus-more test gets every count from two upward wrong.
-function arabicCount(count, forms) {
+// The form follows the count; `shown` is how the count is written ("1,526").
+function arabicCount(count, forms, shown = String(count)) {
   const category = AR_PLURAL ? AR_PLURAL.select(count) : (count === 1 ? 'one' : 'other');
-  return (forms[category] || forms.other).replace('{n}', String(count));
+  return (forms[category] || forms.other).replace('{n}', shown);
 }
 
 const AR_SECONDS = { one: 'ثانية واحدة', two: 'ثانيتين', few: '{n} ثوانٍ', many: '{n} ثانيةً', other: '{n} ثانية' };
@@ -5231,6 +5232,9 @@ function renderResults(data, { evaluation = false, preserveViewport = true } = {
     _roomsForLocks = false;
     clearLockRefusal();
     _currentResultData = cloneData(data);
+    // A new board (built, opened or saved) is the baseline its moved dots are
+    // drawn against below, never the board before it.
+    _savedResultData = cloneData(_currentResultData);
     _undoCommands = [];
     _redoCommands = [];
     _editorRevision = 0;
@@ -5470,7 +5474,6 @@ function renderResults(data, { evaluation = false, preserveViewport = true } = {
   _evaluatedEditorSignature = _observedEditorSignature;
   if (!evaluation) {
     _savedEditorSignature = _observedEditorSignature;
-    _savedResultData = cloneData(_currentResultData);
     _evaluatedReportDirty = false;
     _evaluatedInputsChanged = false;
     _reviewedInputFingerprint = data.input_fingerprint || null;
@@ -5520,10 +5523,73 @@ function examCourseCardMarkup(course, { classes, attributes = '', actions = '', 
   return `<span class="et-course-card ${classes}" role="group" tabindex="-1" aria-label="${escapeAttr(label)}" title="${escapeAttr(label)}"${note ? ` data-exam-note="${escapeAttr(note)}"` : ''} ${attributes}><strong class="et-course-code">${pinned ? `<span class="et-pin-lock" aria-hidden="true">${examCourseIcon('pin')}</span> ` : ''}${escapeAttr(code)}${course?.is_online ? ` <span class="et-course-online" role="img" aria-label="${onlineLabel}" title="${onlineLabel}">${examCourseIcon('online')}</span>` : ''}</strong>${shortName ? `<span class="et-course-short-name">${escapeAttr(shortName)}</span><span class="et-course-full-name" aria-hidden="true">${escapeAttr(fullName)}</span>` : ''}${actions}${extra}<span class="et-review-badges"></span></span>`;
 }
 
+/* ── Week grids ── */
+// A run of more than five days whose labels are all the setup form's week
+// days (W1-Sun ... W3-Thu) is drawn one table per week, days across and
+// periods down (docs/EXAM-TIMETABLE-UI.md, stage 2). A run of five days or
+// fewer, or a saved one with other labels, keeps the day-rows table. Returns
+// [{ number, days: Map(weekday -> label) }] in week order, or null.
+const WEEK_DAY_LABEL = /^W([1-9][0-9]*)-(Sun|Mon|Tue|Wed|Thu)$/;
+function examBoardWeeks(dayOrder) {
+  if (dayOrder.length <= WORK_DAYS.length) return null;
+  const weeks = new Map();
+  for (const day of dayOrder) {
+    const match = WEEK_DAY_LABEL.exec(String(day));
+    if (!match) return null;
+    const number = Number(match[1]);
+    if (!weeks.has(number)) weeks.set(number, new Map());
+    weeks.get(number).set(match[2], day);
+  }
+  return [...weeks].sort((a, b) => a[0] - b[0]).map(([number, days]) => ({ number, days }));
+}
+
+const WEEK_DAY_NAMES = IS_AR
+  ? { Sun: 'الأحد', Mon: 'الاثنين', Tue: 'الثلاثاء', Wed: 'الأربعاء', Thu: 'الخميس' }
+  : { Sun: 'Sun', Mon: 'Mon', Tue: 'Tue', Wed: 'Wed', Thu: 'Thu' };
+const AR_DAY_EXAMS = { one: 'اختبار واحد', two: 'اختباران', few: '{n} اختبارات', many: '{n} اختباراً', other: '{n} اختبار' };
+const AR_DAY_SEATS = { one: 'مقعد واحد', two: 'مقعدان', few: '{n} مقاعد', many: '{n} مقعداً', other: '{n} مقعد' };
+// What a moved card's name adds: "CS113 — Programming II (moved since the last save)".
+const MOVED_SINCE_SAVE_NOTE = IS_AR ? 'نُقل منذ آخر حفظ' : 'moved since the last save';
+
+// A day's column head: its name, its place in the timetable ("Day 4") and its
+// lock. A weekday the timetable does not use has a name only.
+function weekDayHeadMarkup(name, number = null, lock = '') {
+  const place = IS_AR ? `اليوم ${number}` : `Day ${number}`;
+  const count = number ? safeHtml`<span class="et-week-day-number">${place}</span>` : '';
+  return safeHtml`<span class="et-week-day-head"><span class="et-grid-day-label">${WEEK_DAY_NAMES[name] || name}</span>${count}${lock}</span>`;
+}
+
+// "6 exams · 1,526 seats": a seat for each student in each exam that day, so
+// the seats the day's rooms must hold. Shown only when every exam's enrolment
+// is known.
+function weekDayFactsMarkup(entries) {
+  if (!entries.length) return safeHtml`<span class="et-week-day-facts">${IS_AR ? 'لا اختبارات' : 'No exams'}</span>`;
+  const exams = IS_AR ? arabicCount(entries.length, AR_DAY_EXAMS) : `${entries.length} exam${entries.length === 1 ? '' : 's'}`;
+  const counts = entries.map(entry => entry?.enrolled_count);
+  if (!counts.every(count => Number.isSafeInteger(count) && count >= 0)) return safeHtml`<span class="et-week-day-facts">${exams}</span>`;
+  const total = counts.reduce((sum, count) => sum + count, 0);
+  const shown = total.toLocaleString('en-US');
+  const seats = IS_AR ? arabicCount(total, AR_DAY_SEATS, shown) : `${shown} seat${total === 1 ? '' : 's'}`;
+  const hint = IS_AR ? 'المقاعد: مقعد لكل طالب في كل اختبار' : 'Seats: one for each student in each exam';
+  // Each count holds together; a narrow column breaks the line at the dot.
+  return safeHtml`<span class="et-week-day-facts" title="${hint}"><span class="et-week-day-fact">${exams}</span> · <span class="et-week-day-fact">${seats}</span></span>`;
+}
+
+// A period's row head in the week grids: its start over its end. The text
+// stays the period's own ("08:00-10:00"); the dash is read, not shown.
+function boardPeriodLabel(period) {
+  const match = /^(\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})$/.exec(String(period));
+  const text = match
+    ? safeHtml`<span class="et-period-start">${match[1]}</span><span class="et-period-dash">-</span><span class="et-period-end">${match[2]}</span>`
+    : period;
+  return safeHtml`<span class="et-grid-period-label"><bdi dir="ltr">${text}</bdi></span>`;
+}
+
 /* ── Render schedule as day×period grid ── */
-// Builds an HTML table: rows = days, columns = periods, cells = course chips.
-// Dragging moves an unpinned exam; pinning is a separate explicit action.
-// Courses that couldn't be placed appear in a red OVERFLOW row at the bottom.
+// Builds the board: the week grids above, or a table of rows = days,
+// columns = periods; cells hold course chips. Dragging moves an unpinned
+// exam; pinning is a separate explicit action. Courses that couldn't be
+// placed appear in the OVERFLOW row at the bottom, or the Not placed strip.
 function renderScheduleGrid(schedule, slots) {
   const selected = new Set(getCheckedValues('courseList'));
   if (_coursesLoaded) schedule = schedule.filter(entry => selected.has(entry.course_code));
@@ -5533,14 +5599,18 @@ function renderScheduleGrid(schedule, slots) {
   const focusedAction = active?.matches?.('[data-exam-pin]') ? 'data-exam-pin' : active?.matches?.('[data-exam-move]') ? 'data-exam-move' : active?.matches?.('[data-exam-related]') ? 'data-exam-related' : null;
   // A lock button is found again by its day and period after the re-render.
   const focusedLock = active?.matches?.('[data-lock-day]') ? [active.dataset.lockDay, active.dataset.lockPeriod || ''] : null;
-  const focusedColumn = active?.matches?.('[data-lock-column]') ? active.dataset.lockColumn : null;
+  // A period's lock sits in every week of the week grids: its week tells them apart.
+  const focusedColumn = active?.matches?.('[data-lock-column]') ? [active.dataset.lockColumn, active.dataset.lockWeek || ''] : null;
   const scrollLeft = container.scrollLeft;
   const coursesByCode = new Map(schedule.map(entry => [entry.course_code, entry]));
   const linkByCode = linkedCodeIndex();
   const locks = lockSets();
+  // An exam the draft has placed elsewhere than the saved run carries a dot.
+  const movedCodes = new Set(movedSinceSave().map(entry => entry.course_code));
   const courseChip = code => {
     const pinned = Boolean(groupPin(code));
     const course = coursesByCode.get(code);
+    const moved = movedCodes.has(code);
     // In a locked cell nothing moves or pins in or out: the card says so.
     const locked = Boolean(course && course.day !== 'OVERFLOW' && isCellLocked(course.day, course.period, locks));
     const lockedHint = locked ? LOCK_TEXT.lockedOut(code, course.day, course.period) : '';
@@ -5557,8 +5627,8 @@ function renderScheduleGrid(schedule, slots) {
     // Locked, Pin and Move stay reachable and say why they do nothing.
     const refused = locked ? ` aria-disabled="true" data-locked-hint="${escapeAttr(lockedHint)}"` : '';
     return examCourseCardMarkup(course, {
-      classes: `et-course${pinned ? ' et-pinned' : ''}${locked ? ' et-in-locked' : ''}`, pinned,
-      note: locked ? LOCK_TEXT.locked : '',
+      classes: `et-course${pinned ? ' et-pinned' : ''}${locked ? ' et-in-locked' : ''}${moved ? ' et-moved' : ''}`, pinned,
+      note: [locked ? LOCK_TEXT.locked : '', moved ? MOVED_SINCE_SAVE_NOTE : ''].filter(Boolean).join(IS_AR ? '، ' : ', '),
       attributes: `data-course="${escapeAttr(code)}" draggable="${!pinned && !locked}"${locked ? ' data-locked="true"' : ''}`,
       actions: `<span class="et-schedule-course-actions et-course-card-actions"><button type="button" data-exam-pin="${escapeAttr(code)}" aria-pressed="${pinned}" aria-label="${escapeAttr(`${pinLabel}: ${label}`)}" title="${escapeAttr(locked ? lockedHint : `${pinLabel}: ${label}`)}" ${course?.day === 'OVERFLOW' ? 'disabled' : ''}${refused}>${examCourseIcon('pin')}</button><button type="button" data-exam-move="${escapeAttr(code)}" aria-label="${escapeAttr(`${moveLabel}: ${label}`)}" title="${escapeAttr(locked ? lockedHint : `${pinned ? lockHint : moveLabel}: ${label}`)}" ${pinned && !locked ? 'disabled' : ''}${refused}>${examCourseIcon('move')}</button></span>`,
       extra: `<button type="button" class="et-related-action" data-exam-related="${escapeAttr(course?.course_identity || code)}" aria-label="${escapeAttr(`${relatedLabel}: ${label}`)}" title="${escapeAttr(`${relatedLabel}: ${label}`)}">${examCourseIcon('related')}</button>`
@@ -5618,49 +5688,89 @@ function renderScheduleGrid(schedule, slots) {
     }
   }
 
-  // Build HTML table
-  container.style.setProperty('--exam-period-count', String(Math.max(1, periodOrder.length)));
-  let html = `<table class="et-grid"><caption class="visually-hidden">${IS_AR ? 'جدول الاختبارات: الصفوف للأيام والأعمدة لفترات الاختبار.' : 'Exam timetable: rows are days and columns are exam periods.'}</caption>`;
-
-  // Header: corner + periods
-  html += '<thead><tr>';
-  html += `<th scope="col">${IS_AR ? 'اليوم' : 'Day'}</th>`;
-  for (const p of periodOrder) {
-    const columnLocked = isColumnLocked(p, locks);
-    html += `<th scope="col"${columnLocked ? ' class="et-locked"' : ''}><span class="et-grid-period-label"><bdi dir="ltr">${escapeAttr(p)}</bdi></span>${columnLockMarkup(p, columnLocked)}</th>`;
-  }
-  html += '</tr></thead>';
-
-  // Body: one row per day
-  html += '<tbody>';
-  for (const day of dayOrder) {
-    const dayLocked = locks.days.has(day);
-    html += dayLocked ? '<tr class="et-locked-day">' : '<tr>';
-    html += `<th scope="row"${dayLocked ? ' class="et-locked"' : ''}><span class="et-grid-day-label"><bdi dir="ltr">${escapeAttr(day)}</bdi></span>${dayLockMarkup(day, dayLocked)}</th>`;
-    for (const period of periodOrder) {
-      const courses = (grid[day] && grid[day][period]) ? grid[day][period] : [];
-      const locked = isCellLocked(day, period, locks);
-      const lockClass = locked ? ' et-locked' : '';
-      const lockAttributes = locked ? ' data-locked="true"' : '';
-      const lockBar = cellLockMarkup(day, period, locked, dayLocked);
-      if (courses.length === 0) {
-        html += `<td class="et-empty${lockClass}" data-day="${escapeAttr(day)}" data-period="${escapeAttr(period)}"${lockAttributes}>${lockBar}—</td>`;
-      } else {
-        html += `<td${locked ? ' class="et-locked"' : ''} data-day="${escapeAttr(day)}" data-period="${escapeAttr(period)}"${lockAttributes}>${lockBar}<div class="et-slot-courses">${cellChips(courses)}</div></td>`;
-      }
+  // One cell of either layout: the drop target of its day and period.
+  const cellMarkup = (day, period, dayLocked) => {
+    const courses = (grid[day] && grid[day][period]) ? grid[day][period] : [];
+    const locked = isCellLocked(day, period, locks);
+    const lockClass = locked ? ' et-locked' : '';
+    const lockAttributes = locked ? ' data-locked="true"' : '';
+    const lockBar = cellLockMarkup(day, period, locked, dayLocked);
+    if (courses.length === 0) {
+      return `<td class="et-empty${lockClass}" data-day="${escapeAttr(day)}" data-period="${escapeAttr(period)}"${lockAttributes}>${lockBar}—</td>`;
     }
-    html += '</tr>';
-  }
+    return `<td${locked ? ' class="et-locked"' : ''} data-day="${escapeAttr(day)}" data-period="${escapeAttr(period)}"${lockAttributes}>${lockBar}<div class="et-slot-courses">${cellChips(courses)}</div></td>`;
+  };
 
-  // Overflow row (if any)
-  if (overflowCourses.length > 0) {
-    html += `<tr class="et-overflow-row">`;
-    html += `<th scope="row" class="et-overflow-label"><span class="et-grid-day-label">${T.overflow}</span></th>`;
-    html += `<td colspan="${periodOrder.length}"><div class="et-slot-courses">${cellChips(overflowCourses)}</div></td>`;
-    html += '</tr>';
-  }
+  container.style.setProperty('--exam-period-count', String(Math.max(1, periodOrder.length)));
+  const weeks = examBoardWeeks(dayOrder);
+  container.classList.toggle('et-board-weeks', Boolean(weeks));
+  let html = '';
+  if (weeks) {
+    // One table per week: days across, periods down. A weekday the timetable
+    // does not use (before its first day, after its last) takes no drop.
+    // The new markup is safeHtml; a cell's own markup (cellMarkup, the cards)
+    // is appended as it is in the day-rows table.
+    const dayNumbers = new Map(dayOrder.map((day, index) => [day, index + 1]));
+    for (const { number, days } of weeks) {
+      const weekName = IS_AR ? `الأسبوع ${number}` : `Week ${number}`;
+      const caption = IS_AR ? `${weekName}: الأيام في الأعمدة وفترات الاختبار في الصفوف.` : `${weekName}: days are columns and exam periods are rows.`;
+      const heads = WORK_DAYS.map(name => {
+        const day = days.get(name);
+        if (!day) return safeHtml`<th scope="col" class="et-no-day">${weekDayHeadMarkup(name)}<span class="et-week-day-facts">${IS_AR ? 'ليس يوم اختبار' : 'Not an exam day'}</span></th>`;
+        const dayLocked = locks.days.has(day);
+        const entries = periodOrder.flatMap(period => grid[day]?.[period] || []).map(code => coursesByCode.get(code));
+        return safeHtml`<th scope="col" class="${dayLocked ? 'et-locked' : ''}">${weekDayHeadMarkup(name, dayNumbers.get(day), dayLockMarkup(day, dayLocked))}${weekDayFactsMarkup(entries)}</th>`;
+      });
+      html += String(safeHtml`<table class="et-grid et-week-grid" data-week="${number}"><caption class="visually-hidden">${caption}</caption><thead><tr><th scope="col" class="et-week-corner"><span class="et-week-label">${weekName}</span></th>${heads}</tr></thead><tbody>`);
+      for (const period of periodOrder) {
+        const columnLocked = isColumnLocked(period, locks);
+        const rowKey = `W${number}|${period}`;
+        html += String(safeHtml`<tr data-board-row="${rowKey}"><th scope="row" class="${columnLocked ? 'et-locked' : ''}">${boardPeriodLabel(period)}${columnLockMarkup(period, columnLocked, number)}</th>`);
+        for (const name of WORK_DAYS) {
+          const day = days.get(name);
+          html += day ? cellMarkup(day, period, locks.days.has(day)) : '<td class="et-no-day"></td>';
+        }
+        html += '</tr>';
+      }
+      html += '</tbody></table>';
+    }
+    if (overflowCourses.length > 0) {
+      const title = IS_AR ? `لم تُوزَّع (${T.overflow})` : `Not placed (${T.overflow})`;
+      html += String(safeHtml`<section class="et-unplaced" aria-labelledby="etUnplacedTitle"><h3 id="etUnplacedTitle" class="et-unplaced-title">${title} <span class="et-unplaced-count">${overflowCourses.length}</span></h3><div class="et-slot-courses">`)
+        + cellChips(overflowCourses) + '</div></section>';
+    }
+  } else {
+    html = `<table class="et-grid"><caption class="visually-hidden">${IS_AR ? 'جدول الاختبارات: الصفوف للأيام والأعمدة لفترات الاختبار.' : 'Exam timetable: rows are days and columns are exam periods.'}</caption>`;
 
-  html += '</tbody></table>';
+    // Header: corner + periods
+    html += '<thead><tr>';
+    html += `<th scope="col">${IS_AR ? 'اليوم' : 'Day'}</th>`;
+    for (const p of periodOrder) {
+      const columnLocked = isColumnLocked(p, locks);
+      html += `<th scope="col"${columnLocked ? ' class="et-locked"' : ''}><span class="et-grid-period-label"><bdi dir="ltr">${escapeAttr(p)}</bdi></span>${columnLockMarkup(p, columnLocked)}</th>`;
+    }
+    html += '</tr></thead>';
+
+    // Body: one row per day
+    html += '<tbody>';
+    for (const day of dayOrder) {
+      const dayLocked = locks.days.has(day);
+      html += `<tr${dayLocked ? ' class="et-locked-day"' : ''} data-board-row="${escapeAttr(day)}">`;
+      html += `<th scope="row"${dayLocked ? ' class="et-locked"' : ''}><span class="et-grid-day-label"><bdi dir="ltr">${escapeAttr(day)}</bdi></span>${dayLockMarkup(day, dayLocked)}</th>`;
+      for (const period of periodOrder) html += cellMarkup(day, period, dayLocked);
+      html += '</tr>';
+    }
+
+    // Overflow row (if any)
+    if (overflowCourses.length > 0) {
+      html += `<tr class="et-overflow-row" data-board-row="OVERFLOW">`;
+      html += `<th scope="row" class="et-overflow-label"><span class="et-grid-day-label">${T.overflow}</span></th>`;
+      html += `<td colspan="${periodOrder.length}"><div class="et-slot-courses">${cellChips(overflowCourses)}</div></td>`;
+      html += '</tr>';
+    }
+
+    html += '</tbody></table>';
+  }
   container.innerHTML = html;
   updateExamGridGeometry();
   if (_foundExamIdentity) {
@@ -5677,7 +5787,8 @@ function renderScheduleGrid(schedule, slots) {
       && (button.dataset.lockPeriod || '') === focusedLock[1])?.focus({ preventScroll: true });
   }
   if (focusedColumn !== null) {
-    [...container.querySelectorAll('[data-lock-column]')].find(button => button.dataset.lockColumn === focusedColumn)?.focus({ preventScroll: true });
+    const buttons = [...container.querySelectorAll('[data-lock-column]')].filter(button => button.dataset.lockColumn === focusedColumn[0]);
+    (buttons.find(button => (button.dataset.lockWeek || '') === focusedColumn[1]) || buttons[0])?.focus({ preventScroll: true });
   }
   $('schedFilter').dispatchEvent(new Event('input'));
   updateEditingStatus();
@@ -7369,7 +7480,7 @@ const LOCK_ISSUE = {
 function lockIcon(locked) {
   // The design system's icon: a closed or an open padlock.
   const shackle = locked ? 'M8 10V7a4 4 0 0 1 8 0v3' : 'M8 10V7a4 4 0 0 1 7.6-1.8';
-  return `<span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="${shackle}"/></svg></span>`;
+  return safeHtml`<span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="${shackle}"/></svg></span>`;
 }
 
 function lockCellKey(day, period) { return JSON.stringify([String(day), String(period)]); }
@@ -7637,34 +7748,37 @@ function boardLockFacts() {
   return { cells, exams };
 }
 
-// Markup for a day's lock control in its row header, and a period's in its cell.
+// Markup for a day's lock control in its header, and a period's in its cell.
+// safeHtml escapes each value; the result goes into either layout's markup.
 function dayLockMarkup(day, locked) {
   if (!CAN_EDIT_EXAM_TIMETABLE) {
-    return locked ? `<span class="et-lock-mark" role="img" aria-label="${escapeAttr(LOCK_TEXT.dayLocked(day))}" title="${escapeAttr(LOCK_TEXT.dayLocked(day))}">${lockIcon(true)}</span>` : '';
+    return locked ? safeHtml`<span class="et-lock-mark" role="img" aria-label="${LOCK_TEXT.dayLocked(day)}" title="${LOCK_TEXT.dayLocked(day)}">${lockIcon(true)}</span>` : '';
   }
   const name = LOCK_TEXT.lockDayName(day);
-  return `<button type="button" class="et-lock-toggle et-lock-day" data-lock-day="${escapeAttr(day)}" aria-pressed="${locked}" aria-label="${escapeAttr(name)}" title="${escapeAttr(locked ? LOCK_TEXT.unlockDayHint(day) : name)}">${lockIcon(locked)}</button>`;
+  return safeHtml`<button type="button" class="et-lock-toggle et-lock-day" data-lock-day="${day}" aria-pressed="${locked ? 'true' : 'false'}" aria-label="${name}" title="${locked ? LOCK_TEXT.unlockDayHint(day) : name}">${lockIcon(locked)}</button>`;
 }
 
 function cellLockMarkup(day, period, locked, dayLocked) {
   if (!CAN_EDIT_EXAM_TIMETABLE && !locked) return '';
-  const badge = locked ? `<span class="et-lock-badge">${lockIcon(true)}<span>${escapeAttr(LOCK_TEXT.locked)}</span></span>` : '';
+  const badge = locked ? safeHtml`<span class="et-lock-badge">${lockIcon(true)}<span>${LOCK_TEXT.locked}</span></span>` : '';
   let button = '';
   if (CAN_EDIT_EXAM_TIMETABLE) {
     const name = LOCK_TEXT.lockPeriodName(day, period);
     const hint = !locked ? name : dayLocked ? LOCK_TEXT.unlockPeriodOfDayHint(day, period) : LOCK_TEXT.unlockPeriodHint(day, period);
-    button = `<button type="button" class="et-lock-toggle et-lock-period" data-lock-day="${escapeAttr(day)}" data-lock-period="${escapeAttr(period)}" aria-pressed="${locked}" aria-label="${escapeAttr(name)}" title="${escapeAttr(hint)}">${lockIcon(locked)}</button>`;
+    button = safeHtml`<button type="button" class="et-lock-toggle et-lock-period" data-lock-day="${day}" data-lock-period="${period}" aria-pressed="${locked ? 'true' : 'false'}" aria-label="${name}" title="${hint}">${lockIcon(locked)}</button>`;
   }
-  return `<div class="et-cell-lockbar">${badge}${button}</div>`;
+  return safeHtml`<div class="et-cell-lockbar">${badge}${button}</div>`;
 }
 
-// A period's control in its column header: locks it on every day.
-function columnLockMarkup(period, locked) {
+// A period's control in its header: locks it on every day. The week grids
+// draw it in every week; `week` tells those copies apart, so focus comes back
+// to the one pressed.
+function columnLockMarkup(period, locked, week = '') {
   if (!CAN_EDIT_EXAM_TIMETABLE) {
-    return locked ? `<span class="et-lock-mark" role="img" aria-label="${escapeAttr(LOCK_TEXT.columnLocked(period))}" title="${escapeAttr(LOCK_TEXT.columnLocked(period))}">${lockIcon(true)}</span>` : '';
+    return locked ? safeHtml`<span class="et-lock-mark" role="img" aria-label="${LOCK_TEXT.columnLocked(period)}" title="${LOCK_TEXT.columnLocked(period)}">${lockIcon(true)}</span>` : '';
   }
   const name = LOCK_TEXT.lockColumnName(period);
-  return `<button type="button" class="et-lock-toggle et-lock-column" data-lock-column="${escapeAttr(period)}" aria-pressed="${locked}" aria-label="${escapeAttr(name)}" title="${escapeAttr(locked ? LOCK_TEXT.unlockColumnHint(period) : name)}">${lockIcon(locked)}</button>`;
+  return safeHtml`<button type="button" class="et-lock-toggle et-lock-column" data-lock-column="${period}" data-lock-week="${week}" aria-pressed="${locked ? 'true' : 'false'}" aria-label="${name}" title="${locked ? LOCK_TEXT.unlockColumnHint(period) : name}">${lockIcon(locked)}</button>`;
 }
 
 // "N lock changes not saved", or that rooms come first.
@@ -8509,7 +8623,9 @@ function captureExamWorkspaceAnchor() {
     anchor.day = cell?.dataset.day;
     anchor.period = cell?.dataset.period;
     anchor.courseTop = box.top;
-    anchor.rowLabel = row?.querySelector('th[scope="row"]')?.textContent;
+    // A row is found again by its key: the day, or the week and period in the
+    // week grids, where every week repeats the period headings.
+    anchor.rowKey = row?.dataset.boardRow;
     anchor.rowTop = row?.getBoundingClientRect().top;
     break;
   }
@@ -8520,7 +8636,7 @@ function captureExamWorkspaceAnchor() {
       return box.height > 0 && box.bottom > top && box.top < bottom;
     });
     if (row) {
-      anchor.rowLabel = row.querySelector('th[scope="row"]')?.textContent;
+      anchor.rowKey = row.dataset.boardRow;
       anchor.rowTop = row.getBoundingClientRect().top;
     }
   }
@@ -8533,7 +8649,7 @@ function restoreExamWorkspaceAnchor(anchor) {
   // Correct only the remaining displacement, without navigating an offscreen
   // workspace or changing its independently preserved horizontal position.
   let difference = anchor.grid.getBoundingClientRect().top - anchor.top;
-  if (anchor.course || anchor.rowLabel) {
+  if (anchor.course || anchor.rowKey) {
     const chip = [...anchor.grid.querySelectorAll('.et-course')].find(item => item.dataset.course === anchor.course);
     const cell = chip?.closest('td');
     if (chip && cell?.dataset.day === anchor.day && cell?.dataset.period === anchor.period) {
@@ -8541,7 +8657,7 @@ function restoreExamWorkspaceAnchor(anchor) {
     } else {
       // A moved course must not take the viewport with it. Keep its old day
       // in view; an explicit Move dialog separately reveals the destination.
-      const row = [...anchor.grid.querySelectorAll('tbody tr')].find(item => item.querySelector('th[scope="row"]')?.textContent === anchor.rowLabel);
+      const row = [...anchor.grid.querySelectorAll('tbody tr')].find(item => item.dataset.boardRow === anchor.rowKey);
       if (row) difference = row.getBoundingClientRect().top - anchor.rowTop;
     }
   }
