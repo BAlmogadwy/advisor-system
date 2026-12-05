@@ -682,7 +682,7 @@ test('a setup the request cannot be built from is said in the panel: the setup k
   await ui.inspect('AI212');
   assert.equal(ui.moveRequests().length, 1);
   const status = ui.$('etStatus').textContent;
-  const section = ui.$('etThinThreshold').closest('details');
+  const section = ui.$('examSetupDetails');
   assert.equal(section.open, false);
   // A threshold out of range: the Move dialog's request cannot be built.
   ui.$('etRelaxThin').click();

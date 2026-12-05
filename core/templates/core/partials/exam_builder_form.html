@@ -1,10 +1,22 @@
 {% load i18n %}
-<div id="examSettingsControls">
-  <div class="et-setup-grid">
-    <section class="et-section et-config-panel" aria-labelledby="examConfigHeading">
-      <div class="et-section-heading"><span class="et-step" aria-hidden="true">01</span><div>
-        <h2 id="examConfigHeading">{% if LANGUAGE_CODE == 'ar' %}إعدادات الجدول{% else %}Timetable setup{% endif %}</h2>
-        <p>{% if LANGUAGE_CODE == 'ar' %}حدد أيام الاختبارات والفترات المتاحة يومياً.{% else %}Set the exam days and daily time periods.{% endif %}</p>
+{# The setup in steps (stage 6, docs/EXAM-TIMETABLE-UI.md section 12): a rail of the steps and how each stands, the form, and the build summary that holds Build. #}
+<div id="examSettingsControls" class="et-setup">
+  <nav id="examSetupRail" class="et-setup-rail" aria-label="{% if LANGUAGE_CODE == 'ar' %}خطوات الإعداد{% else %}Setup steps{% endif %}">
+    <ol class="et-rail-list">
+      <li data-setup-step="calendar"><a class="et-rail-link" href="#examConfigSection"><span class="et-rail-number" aria-hidden="true"></span><span class="et-rail-name">{% if LANGUAGE_CODE == 'ar' %}التقويم{% else %}Calendar{% endif %}</span><span class="et-rail-state" data-step-state="calendar"></span></a></li>
+      <li data-setup-step="students"><a class="et-rail-link" href="#examScopeSection"><span class="et-rail-number" aria-hidden="true"></span><span class="et-rail-name">{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}</span><span class="et-rail-state" data-step-state="students"></span></a></li>
+      <li data-setup-step="courses"><a class="et-rail-link" href="#examCoursesSection"><span class="et-rail-number" aria-hidden="true"></span><span class="et-rail-name">{% if LANGUAGE_CODE == 'ar' %}المقررات{% else %}Courses{% endif %}</span><span class="et-rail-state" data-step-state="courses"></span></a></li>
+      <li data-setup-step="fixed"><a class="et-rail-link" href="#examPinEditor"><span class="et-rail-number" aria-hidden="true"></span><span class="et-rail-name">{% if LANGUAGE_CODE == 'ar' %}مواعيد اختبارات ثابتة{% else %}Fixed exam times{% endif %}</span><span class="et-rail-state" data-step-state="fixed"></span></a></li>
+      <li data-setup-step="linked"><a class="et-rail-link" href="#examLinkEditor"><span class="et-rail-number" aria-hidden="true"></span><span class="et-rail-name">{% if LANGUAGE_CODE == 'ar' %}اختبارات مرتبطة{% else %}Linked exams{% endif %}</span><span class="et-rail-state" data-step-state="linked"></span></a></li>
+      <li data-setup-step="advanced"><a class="et-rail-link" href="#examOptionsSection"><span class="et-rail-number" aria-hidden="true"></span><span class="et-rail-name">{% if LANGUAGE_CODE == 'ar' %}خيارات متقدمة{% else %}Advanced{% endif %}</span><span class="et-rail-state" data-step-state="advanced"></span></a></li>
+      <li data-setup-step="locked"><a class="et-rail-link" href="#examLockEditor"><span class="et-rail-number" aria-hidden="true"></span><span class="et-rail-name">{% if LANGUAGE_CODE == 'ar' %}الأيام والفترات المقفلة{% else %}Locked days and periods{% endif %}</span><span class="et-rail-state" data-step-state="locked"></span></a></li>
+    </ol>
+  </nav>
+  <div class="et-setup-form">
+    <section id="examConfigSection" class="et-section et-config-panel" aria-labelledby="examConfigHeading">
+      <div class="et-section-heading"><span class="et-step" aria-hidden="true"></span><div>
+        <h2 id="examConfigHeading">{% if LANGUAGE_CODE == 'ar' %}التقويم{% else %}Calendar{% endif %}</h2>
+        <p>{% if LANGUAGE_CODE == 'ar' %}أيام الاختبارات والفترات في كل يوم.{% else %}The exam days and the periods in each day.{% endif %}</p>
       </div></div>
       <div class="et-basic-fields">
         <div class="et-label-field"><label class="form-label" for="etLabel">{% if LANGUAGE_CODE == 'ar' %}اسم الجدول{% else %}Timetable name{% endif %}</label><input id="etLabel" class="form-control" placeholder="{% if LANGUAGE_CODE == 'ar' %}مثال: الاختبارات النهائية{% else %}e.g. Semester 1 final exams{% endif %}" autocomplete="off"></div>
@@ -28,8 +40,8 @@
         <input type="hidden" id="etPeriods" value="08:00-10:00,10:30-12:30,13:00-15:00">
       </div>
     </section>
-    <section class="et-section et-scope-panel" aria-labelledby="examScopeHeading">
-      <div class="et-section-heading"><span class="et-step" aria-hidden="true">02</span><div><h2 id="examScopeHeading">{% if LANGUAGE_CODE == 'ar' %}البرامج وفئات الطلاب{% else %}Programs & student groups{% endif %}</h2><p>{% if LANGUAGE_CODE == 'ar' %}اختر الطلاب الذين يشملهم الجدول ثم حمّل مقرراتهم.{% else %}Choose the student groups, then load their courses.{% endif %}</p></div></div>
+    <section id="examScopeSection" class="et-section et-scope-panel" aria-labelledby="examScopeHeading">
+      <div class="et-section-heading"><span class="et-step" aria-hidden="true"></span><div><h2 id="examScopeHeading">{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}</h2><p>{% if LANGUAGE_CODE == 'ar' %}البرامج وفئات الطلاب التي يشملها الجدول، ثم مقرراتهم.{% else %}The programs and student groups the timetable is for, then their courses.{% endif %}</p></div></div>
       <fieldset><legend class="form-label">{% if LANGUAGE_CODE == 'ar' %}البرامج{% else %}Programs{% endif %} <span id="progCount"></span></legend><div id="progList"><span class="et-field-help">{% if LANGUAGE_CODE == 'ar' %}جارٍ التحميل...{% else %}Loading…{% endif %}</span></div></fieldset>
       <fieldset><legend class="form-label">{% if LANGUAGE_CODE == 'ar' %}فئات الطلاب{% else %}Student groups{% endif %} <span id="secCount"></span></legend><div id="secList"><span class="et-field-help">{% if LANGUAGE_CODE == 'ar' %}جارٍ التحميل...{% else %}Loading…{% endif %}</span></div></fieldset>
       <p id="examEnrollmentSource" class="et-field-help">{% if LANGUAGE_CODE == 'ar' %}مصدر المقررات وأعداد الطلاب: التسجيلات الفعلية في الجداول الدراسية المستوردة للطلاب.{% else %}Course and student-count source: actual enrollments from imported student timetables.{% endif %}</p>
@@ -37,15 +49,14 @@
       {# Shown only while a saved timetable is on the board: its Build button is hidden then, and a tooltip on a hidden button explains nothing. #}
       <p id="loadedRunBuildNote" class="et-loaded-note" hidden>{% if LANGUAGE_CODE == 'ar' %}أنت تعدّل جدولاً محفوظاً. لإضافة مقررات إليه استخدم «إضافة مقررات…» أعلى الجدول. أما «تحميل المقررات» فيبدأ جدولاً جديداً من البداية.{% else %}You are editing a saved timetable. To add courses to it, use Add courses… above the schedule. Load Courses starts a new timetable from scratch.{% endif %}</p>
     </section>
-  </div>
 
-  <section class="et-section et-courses-panel" aria-labelledby="examCoursesHeading">
-    <div class="et-section-heading"><span class="et-step" aria-hidden="true">03</span><div><h2 id="examCoursesHeading">{% if LANGUAGE_CODE == 'ar' %}مقررات الاختبارات{% else %}Exam courses{% endif %}</h2><p>{% if LANGUAGE_CODE == 'ar' %}راجع المقررات المشمولة. البحث لا يغيّر اختياراتك.{% else %}Review what is included. Searching keeps your selections.{% endif %}</p></div><span id="courseCount" class="et-selection-count"></span></div>
+  <section id="examCoursesSection" class="et-section et-courses-panel" aria-labelledby="examCoursesHeading">
+    <div class="et-section-heading"><span class="et-step" aria-hidden="true"></span><div><h2 id="examCoursesHeading">{% if LANGUAGE_CODE == 'ar' %}المقررات{% else %}Courses{% endif %}</h2><p>{% if LANGUAGE_CODE == 'ar' %}لكل مقرر محدد اختبار. البحث لا يغيّر اختياراتك.{% else %}Every course ticked gets an exam. Searching keeps your ticks.{% endif %}</p></div><span id="courseCount" class="et-selection-count"></span></div>
     <div id="courseEmptyState" class="et-course-empty">{% if LANGUAGE_CODE == 'ar' %}حمّل مقررات البرامج وفئات الطلاب المحددة للبدء.{% else %}Load courses for the selected programs and student groups to begin.{% endif %}</div>
     <div id="coursePreview" class="d-none">
       <div class="et-course-toolbar">
         <div class="et-course-search"><label class="form-label" for="courseSearch">{% if LANGUAGE_CODE == 'ar' %}البحث في المقررات{% else %}Find a course{% endif %}</label><input id="courseSearch" type="search" class="form-control" placeholder="{% if LANGUAGE_CODE == 'ar' %}رمز المقرر أو اسمه أو البرنامج{% else %}Course code, name, or program{% endif %}" autocomplete="off"></div>
-        <div><label class="form-label" for="courseVisibility">{% if LANGUAGE_CODE == 'ar' %}عرض{% else %}Show{% endif %}</label><select id="courseVisibility" class="form-select"><option value="all">{% if LANGUAGE_CODE == 'ar' %}جميع المقررات{% else %}All courses{% endif %}</option><option value="selected">{% if LANGUAGE_CODE == 'ar' %}المحددة{% else %}Selected{% endif %}</option><option value="unselected">{% if LANGUAGE_CODE == 'ar' %}غير المحددة{% else %}Not selected{% endif %}</option><option value="online">{% if LANGUAGE_CODE == 'ar' %}الإلكترونية{% else %}Online{% endif %}</option></select></div>
+        <div class="et-course-show"><span id="courseVisibilityLabel" class="form-label">{% if LANGUAGE_CODE == 'ar' %}عرض{% else %}Show{% endif %}</span><div id="courseVisibility" class="ux-seg" role="radiogroup" aria-labelledby="courseVisibilityLabel"><label class="ux-seg-item"><input type="radio" name="courseVisibility" value="all" checked>{% if LANGUAGE_CODE == 'ar' %}الكل{% else %}All{% endif %} <span class="ux-seg-meta" data-course-show-count="all"></span></label><label class="ux-seg-item"><input type="radio" name="courseVisibility" value="selected">{% if LANGUAGE_CODE == 'ar' %}المحددة{% else %}Selected{% endif %} <span class="ux-seg-meta" data-course-show-count="selected"></span></label><label class="ux-seg-item"><input type="radio" name="courseVisibility" value="unselected">{% if LANGUAGE_CODE == 'ar' %}غير المحددة{% else %}Not selected{% endif %} <span class="ux-seg-meta" data-course-show-count="unselected"></span></label><label class="ux-seg-item"><input type="radio" name="courseVisibility" value="online">{% if LANGUAGE_CODE == 'ar' %}الإلكترونية{% else %}Online{% endif %} <span class="ux-seg-meta" data-course-show-count="online"></span></label></div></div>
       </div>
       <div class="et-course-actions"><span id="courseSearchCount" role="status" aria-live="polite"></span><button type="button" id="selectVisibleCourses" class="btn btn-sm btn-outline-secondary">{% if LANGUAGE_CODE == 'ar' %}تحديد الظاهر{% else %}Select shown{% endif %}</button><button type="button" id="deselectVisibleCourses" class="btn btn-sm btn-outline-secondary">{% if LANGUAGE_CODE == 'ar' %}إلغاء تحديد الظاهر{% else %}Deselect shown{% endif %}</button>
         <details class="et-selection-menu"><summary>{% if LANGUAGE_CODE == 'ar' %}اختيارات سريعة{% else %}Selection presets{% endif %}</summary><div><p>{% if LANGUAGE_CODE == 'ar' %}تُطبق على جميع المقررات المحمّلة، بما فيها المخفية بالبحث.{% else %}Applies to all loaded courses, including search results that are hidden.{% endif %}</p><button type="button" id="toggleAllCourses" class="btn btn-sm btn-outline-secondary"></button><button type="button" id="selectComputerCourses" class="btn btn-sm btn-outline-secondary"></button><button type="button" id="selectGeneralCourses" class="btn btn-sm btn-outline-secondary"></button><button type="button" id="toggleOnlineCourses" class="btn btn-sm btn-outline-secondary"></button></div></details>
@@ -63,7 +74,7 @@
   </section>
 
   <section id="examPinEditor" class="et-fixed-exams et-section d-none" aria-labelledby="examPinHeading">
-    <div class="et-section-heading"><span class="et-step" aria-hidden="true">04</span><div><h2 id="examPinHeading">{% if LANGUAGE_CODE == 'ar' %}مواعيد اختبارات ثابتة{% else %}Fixed exam times{% endif %} <span id="examPinCount"></span></h2><p>{% if LANGUAGE_CODE == 'ar' %}اختياري — أضف الاختبارات المجدولة من كلية أخرى قبل البناء.{% else %}Optional — add exams already scheduled by another college.{% endif %}</p></div><button id="clearExamPins" type="button" class="btn btn-sm btn-outline-secondary d-none">{% if LANGUAGE_CODE == 'ar' %}إلغاء تثبيت الكل{% else %}Unpin all{% endif %}</button></div>
+    <div class="et-section-heading"><span class="et-step" aria-hidden="true"></span><div><h2 id="examPinHeading">{% if LANGUAGE_CODE == 'ar' %}مواعيد اختبارات ثابتة{% else %}Fixed exam times{% endif %} <span id="examPinCount"></span></h2><p>{% if LANGUAGE_CODE == 'ar' %}اختياري — أضف الاختبارات المجدولة من كلية أخرى قبل البناء.{% else %}Optional — add exams already scheduled by another college.{% endif %}</p></div><button id="clearExamPins" type="button" class="btn btn-sm btn-outline-secondary d-none">{% if LANGUAGE_CODE == 'ar' %}إلغاء تثبيت الكل{% else %}Unpin all{% endif %}</button></div>
     <div class="et-pin-fields">
       <div class="et-pin-course-field">
         <label for="examPinCourseSearch" class="form-label">{% if LANGUAGE_CODE == 'ar' %}المقرر{% else %}Course to pin{% endif %}</label>
@@ -89,7 +100,7 @@
 
   {# Courses the committee examines as one exam: the same day and period, always moved and pinned together. Keyed by course identity in the saved run. #}
   <section id="examLinkEditor" class="et-linked-exams et-section d-none" aria-labelledby="examLinkHeading">
-    <div class="et-section-heading"><span class="et-step" aria-hidden="true">05</span><div><h2 id="examLinkHeading">{% if LANGUAGE_CODE == 'ar' %}اختبارات مرتبطة{% else %}Linked exams{% endif %} <span id="examLinkCount"></span></h2><p>{% if LANGUAGE_CODE == 'ar' %}اختياري — مقررات تُختبر اختباراً واحداً: في اليوم والفترة نفسيهما دائماً، وتُنقل وتُثبَّت معاً. يبقى لكل مقرر شعبه وقوائم طلابه.{% else %}Optional — courses examined as one exam: always the same day and period, moved and pinned together. Each course keeps its own sections and student lists.{% endif %}</p></div></div>
+    <div class="et-section-heading"><span class="et-step" aria-hidden="true"></span><div><h2 id="examLinkHeading">{% if LANGUAGE_CODE == 'ar' %}اختبارات مرتبطة{% else %}Linked exams{% endif %} <span id="examLinkCount"></span></h2><p>{% if LANGUAGE_CODE == 'ar' %}اختياري — مقررات تُختبر اختباراً واحداً: في اليوم والفترة نفسيهما دائماً، وتُنقل وتُثبَّت معاً. يبقى لكل مقرر شعبه وقوائم طلابه.{% else %}Optional — courses examined as one exam: always the same day and period, moved and pinned together. Each course keeps its own sections and student lists.{% endif %}</p></div></div>
     <div class="et-link-fields">
       <div class="et-link-course-field">
         <label for="examLinkCourseSearch" class="form-label">{% if LANGUAGE_CODE == 'ar' %}المقررات المراد ربطها{% else %}Courses to link{% endif %}</label>
@@ -113,22 +124,43 @@
     <div id="examLinkTable" class="d-none"><table class="table table-sm align-middle et-link-table"><thead><tr><th>{% if LANGUAGE_CODE == 'ar' %}المقررات المرتبطة{% else %}Linked courses{% endif %}</th><th>{% if LANGUAGE_CODE == 'ar' %}الموعد{% else %}Time{% endif %}</th><th><span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}الإجراءات{% else %}Actions{% endif %}</span></th></tr></thead><tbody id="examLinkRows"></tbody></table></div>
   </section>
 
-  {# Days and periods a saved timetable keeps exactly as saved, rooms included: nothing moves in or out. A Build keeps them and rebuilds everything else around them. #}
-  <section id="examLockEditor" class="et-locked-cells et-section d-none" aria-labelledby="examLockHeading">
-    <div class="et-section-heading"><span class="et-step" aria-hidden="true">06</span><div><h2 id="examLockHeading">{% if LANGUAGE_CODE == 'ar' %}الأيام والفترات المقفلة{% else %}Locked days and periods{% endif %} <span id="examLockCount"></span></h2><p id="examLockIntro"></p></div></div>
-    <p id="examLockNotice" role="status" aria-live="polite"></p>
-    <div id="examLockTable" class="d-none"><table class="table table-sm align-middle et-lock-table"><thead><tr><th>{% if LANGUAGE_CODE == 'ar' %}المقفل{% else %}Locked{% endif %}</th><th>{% if LANGUAGE_CODE == 'ar' %}الاختبارات{% else %}Exams{% endif %}</th><th><span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}الإجراءات{% else %}Actions{% endif %}</span></th></tr></thead><tbody id="examLockRows"></tbody></table></div>
-  </section>
 
-  <details class="et-options"><summary>{% if LANGUAGE_CODE == 'ar' %}خيارات الجدولة المتقدمة{% else %}Advanced scheduling options{% endif %}</summary><div class="et-options-fields">
+  <section id="examOptionsSection" class="et-section et-options" aria-labelledby="examOptionsHeading">
+    <div class="et-section-heading"><span class="et-step" aria-hidden="true"></span><div><h2 id="examOptionsHeading">{% if LANGUAGE_CODE == 'ar' %}خيارات متقدمة{% else %}Advanced{% endif %}</h2><p>{% if LANGUAGE_CODE == 'ar' %}كيف يبحث المُنشئ عن جدول. الإعدادات الافتراضية تناسب معظم الجداول.{% else %}How the builder searches. The defaults suit most timetables.{% endif %}</p></div></div>
+    <div class="et-options-fields">
     <label><input id="etRandomize" type="checkbox" checked><span><strong>{% if LANGUAGE_CODE == 'ar' %}تنويع الجدول{% else %}Shuffle{% endif %}</strong><small>{% if LANGUAGE_CODE == 'ar' %}إنشاء توزيع مختلف في كل عملية بناء.{% else %}Generate a different arrangement with each build.{% endif %}</small></span></label>
     <label><input id="etRelaxThin" type="checkbox"><span><strong>{% if LANGUAGE_CODE == 'ar' %}السماح بتعارضات المقررات الصغيرة{% else %}Allow tiny-course clashes{% endif %}</strong><small>{% if LANGUAGE_CODE == 'ar' %}يسمح باختبارات متزامنة للمقررات ضمن العتبة، ويُظهر التعارضات في التقرير.{% else %}Allow simultaneous exams below the enrollment threshold; report the conflicts.{% endif %}</small></span></label>
     <div><label class="form-label" for="etThinThreshold">{% if LANGUAGE_CODE == 'ar' %}الحد الأقصى للطلاب{% else %}Enrollment threshold{% endif %}</label><input id="etThinThreshold" type="text" inputmode="numeric" pattern="[0-9]*" class="form-control" value="4" disabled aria-label="{% if LANGUAGE_CODE == 'ar' %}عتبة الصغيرة{% else %}Thin threshold{% endif %}"></div>
     <small id="etSeedInfo" class="text-secondary d-none"></small>
-  </div></details>
-  <div class="et-build-footer"><div><strong>{% if LANGUAGE_CODE == 'ar' %}ملخص الإعداد{% else %}Build summary{% endif %}</strong><div id="examBuildSummary" role="status" aria-live="polite">{% if LANGUAGE_CODE == 'ar' %}حمّل المقررات للمتابعة.{% else %}Load courses to continue.{% endif %}</div></div><div class="et-build-actions">
-    <button id="buildBtn" type="button" class="btn btn-primary" disabled>{% if LANGUAGE_CODE == 'ar' %}بناء الجدول{% else %}Build Timetable{% endif %}</button>
-  </div></div>
+    </div>
+  </section>
+
+  {# Days and periods a saved timetable keeps exactly as saved, rooms included: nothing moves in or out. A Build keeps them and rebuilds everything else around them. #}
+  <section id="examLockEditor" class="et-locked-cells et-section d-none" aria-labelledby="examLockHeading">
+    <div class="et-section-heading"><span class="et-step" aria-hidden="true"></span><div><h2 id="examLockHeading">{% if LANGUAGE_CODE == 'ar' %}الأيام والفترات المقفلة{% else %}Locked days and periods{% endif %} <span id="examLockCount"></span></h2><p id="examLockIntro"></p></div></div>
+    <p id="examLockNotice" role="status" aria-live="polite"></p>
+    <div id="examLockTable" class="d-none"><table class="table table-sm align-middle et-lock-table"><thead><tr><th>{% if LANGUAGE_CODE == 'ar' %}المقفل{% else %}Locked{% endif %}</th><th>{% if LANGUAGE_CODE == 'ar' %}الاختبارات{% else %}Exams{% endif %}</th><th><span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}الإجراءات{% else %}Actions{% endif %}</span></th></tr></thead><tbody id="examLockRows"></tbody></table></div>
+  </section>
+  </div>
+  {# Live: what a Build would make from the form as it stands, the first thing it would refuse, and Build itself. #}
+  <aside id="examBuildPanel" class="et-build-panel" aria-labelledby="examBuildTitle">
+    <h2 id="examBuildTitle" class="et-build-title">{% if LANGUAGE_CODE == 'ar' %}ملخص الإعداد{% else %}Build summary{% endif %}</h2>
+    <p class="et-build-state"><span id="examBuildState">{% if LANGUAGE_CODE == 'ar' %}حمّل المقررات للمتابعة{% else %}Load courses to continue{% endif %}</span><span id="examBuildPill" class="et-build-pill" hidden></span></p>
+    <p id="examBuildProblem" class="et-build-problem" hidden></p>
+    <div class="et-build-body">
+      <div class="et-build-when">
+        <div id="examBuildCalendar" class="et-build-calendar" role="img"></div>
+        <p id="examBuildDays" class="et-build-days"></p>
+      </div>
+      <div class="et-build-numbers">
+        <dl class="et-build-figures"><div><dt>{% if LANGUAGE_CODE == 'ar' %}المقررات{% else %}Courses{% endif %}</dt><dd id="examBuildCourses">—</dd></div><div><dt>{% if LANGUAGE_CODE == 'ar' %}المقاعد{% else %}Seats{% endif %}</dt><dd id="examBuildSeats">—</dd></div><div><dt>{% if LANGUAGE_CODE == 'ar' %}اختبارات لكل فترة{% else %}Exams a period{% endif %}</dt><dd id="examBuildPerPeriod">—</dd></div><div><dt>{% if LANGUAGE_CODE == 'ar' %}الحد اليومي{% else %}Daily target{% endif %}</dt><dd id="examBuildTarget">—</dd></div></dl>
+        <dl class="et-build-holds"><div><dt>{% if LANGUAGE_CODE == 'ar' %}مواعيد ثابتة{% else %}Fixed exam times{% endif %}</dt><dd id="examBuildPins">0</dd></div><div><dt>{% if LANGUAGE_CODE == 'ar' %}اختبارات مرتبطة{% else %}Linked exams{% endif %}</dt><dd id="examBuildLinks">0</dd></div><div id="examBuildLocksRow" hidden><dt>{% if LANGUAGE_CODE == 'ar' %}المقفل{% else %}Locked{% endif %}</dt><dd id="examBuildLocks">0</dd></div><div><dt>{% if LANGUAGE_CODE == 'ar' %}البرامج{% else %}Programs{% endif %}</dt><dd id="examBuildPrograms">—</dd></div><div><dt>{% if LANGUAGE_CODE == 'ar' %}فئات الطلاب{% else %}Student groups{% endif %}</dt><dd id="examBuildGroups">—</dd></div><div><dt>{% if LANGUAGE_CODE == 'ar' %}التنويع{% else %}Shuffle{% endif %}</dt><dd id="examBuildShuffle">—</dd></div></dl>
+      </div>
+    </div>
+    <div id="examBuildSummary" class="visually-hidden" role="status" aria-live="polite">{% if LANGUAGE_CODE == 'ar' %}حمّل المقررات للمتابعة.{% else %}Load courses to continue.{% endif %}</div>
+    <button id="buildBtn" type="button" class="btn btn-primary et-build-btn" disabled>{% if LANGUAGE_CODE == 'ar' %}بناء الجدول{% else %}Build Timetable{% endif %}</button>
+    <p class="et-build-hint">{% if LANGUAGE_CODE == 'ar' %}يحفظ البناء جدولاً جديداً، ولا يتغيّر أي جدول محفوظ.{% else %}Build saves a new timetable. No saved timetable changes.{% endif %}</p>
+  </aside>
 </div>
 <div id="exportDraftNotice" role="status" class="alert alert-warning d-none"></div>
 <div id="etStatus" role="status" aria-live="polite" class="alert alert-info">{% if LANGUAGE_CODE == 'ar' %}حدد البرامج وفئات الطلاب ثم حمّل المقررات.{% else %}Choose programs and student groups, then load courses.{% endif %}</div>

@@ -646,7 +646,7 @@ function clearCoursePreview() {
   clearOutsideCourses();
   $('courseEmptyState').hidden = false;
   $('courseSearch').value = '';
-  $('courseVisibility').value = 'all';
+  setCourseVisibility('all');
   $('courseNoMatches').hidden = true;
   $('coursePreview').classList.add('d-none');
   $('courseList').innerHTML = '';
@@ -669,7 +669,7 @@ function renderCourseList(courses, { inTimetable = false } = {}) {
   reconcileLinksWithCourses();
   $('courseEmptyState').hidden = true;
   $('courseSearch').value = '';
-  $('courseVisibility').value = 'all';
+  setCourseVisibility('all');
   const box = $('courseList');
   box.innerHTML = [...courses].sort((a, b) => a.course_code.localeCompare(b.course_code, 'en', { numeric: true })).map(c => {
     const code = String(c.course_code ?? '');
@@ -696,10 +696,24 @@ function renderCourseList(courses, { inTimetable = false } = {}) {
   updateCourseCount(courses.length);
 }
 
+// Show is a radio group (stage 6): its value is its checked radio's.
+function courseVisibilityRadio() {
+  return $('courseVisibility').querySelector('input:checked') || $('courseVisibility').querySelector('input');
+}
+
+function courseVisibility() {
+  return courseVisibilityRadio()?.value || 'all';
+}
+
+function setCourseVisibility(value) {
+  const radio = [...$('courseVisibility').querySelectorAll('input')].find(input => input.value === value);
+  if (radio) radio.checked = true;
+}
+
 // Filtering only changes visibility. Every selected identity stays in the payload.
 function filterCourseList() {
   const terms = $('courseSearch').value.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
-  const visibility = $('courseVisibility').value;
+  const visibility = courseVisibility();
   const rows = [...$('courseList').querySelectorAll('.et-course-option')];
   const focusedRow = document.activeElement?.closest('.et-course-option');
   let shown = 0, selected = 0;
@@ -719,8 +733,20 @@ function filterCourseList() {
     row.hidden = !matchesState || !terms.every(term => row.dataset.search.includes(term));
     if (!row.hidden) outsideShown++;
   });
+  const checkedRows = rows.filter(row => row.querySelector('input').checked).length;
+  // Each choice says how many courses it shows before any search.
+  const online = list => list.filter(row => (row.querySelector('input')?.dataset.online ?? row.dataset.online) === '1').length;
+  const showCounts = {
+    all: rows.length + outside.length,
+    selected: checkedRows,
+    unselected: rows.length - checkedRows + outside.length,
+    online: online(rows) + online(outside),
+  };
+  $('courseVisibility').querySelectorAll('[data-course-show-count]').forEach(meta => {
+    meta.textContent = shownCount(showCounts[meta.dataset.courseShowCount] ?? 0);
+  });
   $('courseSearchCount').textContent = outside.length
-    ? ADD_TEXT.setupCount(shown + outsideShown, rows.length + outside.length, rows.filter(row => row.querySelector('input').checked).length)
+    ? ADD_TEXT.setupCount(shown + outsideShown, rows.length + outside.length, checkedRows)
     : IS_AR ? `عرض ${shown} من ${rows.length} مقرر` : `Showing ${shown} of ${rows.length} courses`;
   $('courseNoMatches').hidden = shown + outsideShown > 0;
   $('selectVisibleCourses').disabled = shown === selected;
@@ -729,7 +755,7 @@ function filterCourseList() {
     const index = rows.indexOf(focusedRow);
     const next = rows.slice(index + 1).find(row => !row.hidden)
       || rows.slice(0, index).reverse().find(row => !row.hidden);
-    (next?.querySelector('input') || $('courseVisibility')).focus();
+    (next?.querySelector('input') || courseVisibilityRadio()).focus();
   }
 }
 
@@ -3230,7 +3256,359 @@ function updateBuildSummary() {
       : `${selected} courses · ${days} days · ${periods} periods/day · ${pins} fixed`)
       + (links ? (IS_AR ? ` · ${links} مرتبط` : ` · ${links} linked`) : '')
       + (_examLocks.length ? LOCK_TEXT.summary(_examLocks.length) : '');
+  scheduleSetupRender();
 }
+
+/* ── The setup in steps (stage 6, docs/EXAM-TIMETABLE-UI.md section 12) ── */
+// Beside the form, a rail of its steps says how each stands, and the build
+// summary says what a Build would make from the form as it stands and the
+// first thing it would refuse, with Build itself. Both only read the form: a
+// problem is found quietly (buildQuietly), never said the loud way, and no
+// editor is drawn again. Many changes in one task draw them once.
+const SETUP_TEXT = IS_AR ? {
+  state: {
+    saved: 'جدول محفوظ مفتوح',
+    load: 'حمّل المقررات للمتابعة',
+    choose: 'اختر مقرراً واحداً على الأقل',
+    check: 'راجع الإعداد قبل البناء',
+    name: 'سمِّ الجدول لبنائه',
+    ready: 'جاهز للبناء',
+  },
+  allSet: 'كل شيء جاهز',
+  stepSaid: { done: '، مكتمل', problem: '، يحتاج إلى مراجعة', todo: '، لم يكتمل', optional: '، اختياري' },
+  countSaid: (key, count) => `، ${{ courses: 'المحدد', fixed: 'الثابت', linked: 'المرتبط', locked: 'المقفل' }[key]}: ${shownCount(count)}`,
+  shuffle: on => (on ? 'مفعّل' : 'غير مفعّل'),
+  programs: (count, total) => (count === total ? `الكل ${total}` : `${count} من ${total}`),
+  groups: { F: 'طالبات', M: 'طلاب' },
+  perStudent: 'لكل طالب',
+  slots: (days, periods) => `${arabicCount(days, AR_RUN_DAYS)} × ${arabicCount(periods, AR_RUN_PERIODS)} = ${arabicCount(days * periods, AR_RUN_PERIODS)}`,
+  calendar: ({ days, weeks, periods, pinned, locked }) => `أيام الاختبارات: ${arabicCount(days, AR_RUN_DAYS)}، ${arabicCount(periods, AR_RUN_PERIODS)} في اليوم، الأسابيع: ${weeks}`
+    + (pinned ? `، فترات فيها مواعيد ثابتة: ${pinned}` : '') + (locked ? `، فترات مقفلة: ${locked}` : ''),
+  keyPinned: 'موعد ثابت',
+  keyLocked: 'مقفل',
+} : {
+  state: {
+    saved: 'A saved timetable is open',
+    load: 'Load courses to continue',
+    choose: 'Select at least one course',
+    check: 'Check the setup before building',
+    name: 'Name the timetable to build it',
+    ready: 'Ready to build',
+  },
+  allSet: 'All set',
+  stepSaid: { done: ', done', problem: ', needs attention', todo: ', to do', optional: ', optional' },
+  countSaid: (key, count) => `, ${shownCount(count)} ${{ courses: 'selected', fixed: 'fixed', linked: 'linked', locked: 'locked' }[key]}`,
+  shuffle: on => (on ? 'On' : 'Off'),
+  programs: (count, total) => (count === total ? `All ${total}` : `${count} of ${total}`),
+  groups: { F: 'Female', M: 'Male' },
+  perStudent: 'per student',
+  slots: (days, periods) => `${setupPlural(days, 'day')} × ${setupPlural(periods, 'period')} = ${setupPlural(days * periods, 'exam period')}`,
+  calendar: ({ days, weeks, periods, pinned, locked }) => `${setupPlural(days, 'exam day')} over ${setupPlural(weeks, 'week')}, ${setupPlural(periods, 'period')} a day`
+    + (pinned ? `; ${setupPlural(pinned, 'period')} with a fixed exam time` : '') + (locked ? `; ${setupPlural(locked, 'locked period')}` : ''),
+  keyPinned: 'Fixed exam time',
+  keyLocked: 'Locked',
+};
+
+function setupPlural(count, word) {
+  return `${shownCount(count)} ${word}${count === 1 ? '' : 's'}`;
+}
+
+// A saved timetable on the board: Build is hidden, and its own actions change it.
+function savedTimetableOpen() {
+  return Boolean(_loadedRunForRebuild && _currentResultData
+    && Array.isArray(_currentResultData.schedule) && _currentResultData.schedule.length);
+}
+
+let _setupRenderQueued = false;
+function scheduleSetupRender() {
+  if (_setupRenderQueued) return;
+  _setupRenderQueued = true;
+  queueMicrotask(() => {
+    _setupRenderQueued = false;
+    renderSetupRail();
+    renderBuildPanel();
+  });
+}
+
+// The first thing a Build would refuse, in the order it checks, or ''. The
+// name is left out: a missing name is a step to do (setupReadiness).
+function firstBuildProblem() {
+  const scope = buildQuietly(readExamScope);
+  if (scope.problem) return scope.problem;
+  const header = buildQuietly(() => readExamHeader({ label: 'name' }));
+  if (header.problem) return header.problem;
+  const pins = buildQuietly(() => validatedPinPayload(header.value));
+  if (pins.problem) return pins.problem;
+  const context = pinContext(header.value);
+  if (_linkedExams.some(link => linkProblem(link, context))) return LINK_TEXT.needsReview;
+  const threshold = buildQuietly(readThinThresholdForPost);
+  if (threshold.problem) return threshold.problem;
+  return buildLocksProblem(scope.value);
+}
+
+// Where the setup stands: a saved timetable open; courses to load or to
+// choose; something a Build would refuse; a name to give; or ready.
+function setupReadiness(selected) {
+  if (savedTimetableOpen()) return { state: 'saved', note: T.loadedRunAction };
+  if (!_coursesLoaded) return { state: 'load' };
+  if (!selected.length) return { state: 'choose' };
+  const problem = firstBuildProblem();
+  if (problem) return { state: 'check', problem };
+  return { state: $('etLabel').value.trim() ? 'ready' : 'name' };
+}
+
+// How each step stands: [state, count]. A state is done, a count, a problem,
+// to do, or optional (a step a Build needs nothing from).
+function setupStepStates() {
+  const chipsShown = Boolean($('progList').querySelector('input'));
+  const scope = buildQuietly(readExamScope);
+  // Any name will do here: an empty one is a step to do, not a problem.
+  const header = buildQuietly(() => readExamHeader({ label: 'name' }));
+  const context = pinContext();
+  const pins = Object.values(_pinnedCourses);
+  const selected = _coursesLoaded ? getCheckedValues('courseList').length : 0;
+  const lockProblem = buildLocksProblem(scope.value);
+  const counted = (problem, count) => (problem ? ['problem'] : count ? ['count', count] : ['optional']);
+  return {
+    calendar: header.problem ? ['problem'] : $('etLabel').value.trim() ? ['done'] : ['todo'],
+    students: !chipsShown ? ['todo'] : scope.problem ? ['problem'] : _coursesLoaded ? ['done'] : ['todo'],
+    courses: !_coursesLoaded ? ['todo'] : selected ? ['count', selected] : ['problem'],
+    fixed: counted(pins.some(pin => pinProblem(pin, context)), pins.length),
+    linked: counted(_linkedExams.some(link => linkProblem(link, context)), _linkedExams.length),
+    advanced: buildQuietly(readThinThresholdForPost).problem ? ['problem'] : ['optional'],
+    locked: counted(lockProblem, _examLocks.length),
+  };
+}
+
+const railTarget = item => $(item.querySelector('.et-rail-link').getAttribute('href').slice(1));
+
+function renderSetupRail() {
+  const rail = $('examSetupRail');
+  if (!rail) return;
+  const states = setupStepStates();
+  rail.querySelectorAll('[data-setup-step]').forEach(item => {
+    // A step shows while its section does (the pin, link and lock editors come and go).
+    const section = railTarget(item);
+    item.hidden = !section || section.hidden || section.classList.contains('d-none');
+    const key = item.dataset.setupStep;
+    const [state, count = 0] = states[key] || ['optional'];
+    if (item.dataset.state === state && item.dataset.count === String(count)) return;
+    item.dataset.state = state;
+    item.dataset.count = String(count);
+    const shown = document.createElement('span');
+    shown.setAttribute('aria-hidden', 'true');
+    shown.textContent = state === 'count' ? shownCount(count) : '';
+    const said = document.createElement('span');
+    said.className = 'visually-hidden';
+    said.textContent = state === 'count' ? SETUP_TEXT.countSaid(key, count) : SETUP_TEXT.stepSaid[state];
+    item.querySelector('[data-step-state]').replaceChildren(shown, said);
+  });
+  if (!_railHeld) updateRailSpy();
+}
+
+// The step being read: the last one whose section starts above a line near
+// the top of the page; a step chosen on the rail holds until its scroll ends.
+let _railCurrent = null;
+let _railHeld = null;
+let _railHeldTimer = 0;
+let _railSpyQueued = false;
+function setRailCurrent(key) {
+  if (_railCurrent === key) return;
+  _railCurrent = key;
+  $('examSetupRail').querySelectorAll('[data-setup-step]').forEach(item => {
+    const link = item.querySelector('.et-rail-link');
+    if (item.dataset.setupStep === key) link.setAttribute('aria-current', 'step');
+    else link.removeAttribute('aria-current');
+  });
+}
+
+function updateRailSpy() {
+  const rail = $('examSetupRail');
+  if (!rail || !rail.getClientRects().length) return;
+  const steps = [...rail.querySelectorAll('[data-setup-step]:not([hidden])')]
+    .map(item => ({ key: item.dataset.setupStep, section: railTarget(item) })).filter(step => step.section);
+  if (!steps.length) return;
+  const scroller = rail.closest('main');
+  const box = scroller ? scroller.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+  let line = Math.max(0, box.top) + Math.min(160, window.innerHeight * 0.3);
+  // The last steps can never rise to the line, so over the page's last screen of scrolling the line slides
+  // down to the bottom: each step still gets its turn, and at the end the last one in view is current.
+  const travel = scroller ? Math.min(scroller.clientHeight, scroller.scrollHeight - scroller.clientHeight) : 0;
+  if (travel > 0) {
+    const left = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
+    if (left < travel) line += Math.max(0, Math.min(window.innerHeight, box.bottom) - 48 - line) * (1 - Math.max(0, left) / travel);
+  }
+  let current = steps[0].key;
+  for (const step of steps) if (step.section.getBoundingClientRect().top <= line) current = step.key;
+  setRailCurrent(current);
+}
+
+function releaseRailAfter(delay) {
+  clearTimeout(_railHeldTimer);
+  _railHeldTimer = setTimeout(() => { _railHeld = null; }, delay);
+}
+
+function initSetupRail() {
+  const rail = $('examSetupRail');
+  if (!rail) return;
+  const watch = typeof MutationObserver === 'undefined' ? null : new MutationObserver(scheduleSetupRender);
+  rail.querySelectorAll('[data-setup-step]').forEach(item => {
+    const section = railTarget(item);
+    if (!section) return;
+    // A step chosen on the rail takes the keyboard to its heading.
+    const heading = section.querySelector('h2');
+    if (heading && !heading.hasAttribute('tabindex')) heading.tabIndex = -1;
+    watch?.observe(section, { attributes: true, attributeFilter: ['class', 'hidden'] });
+  });
+  rail.addEventListener('click', event => {
+    const item = event.target.closest('[data-setup-step]');
+    const section = item && railTarget(item);
+    if (!section) return;
+    event.preventDefault();
+    _railHeld = item.dataset.setupStep;
+    setRailCurrent(_railHeld);
+    // Released when its scroll ends, or soon if nothing scrolls.
+    releaseRailAfter(1000);
+    const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    section.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' });
+    section.querySelector('h2')?.focus({ preventScroll: true });
+  });
+  document.addEventListener('scroll', () => {
+    if (_railHeld) { releaseRailAfter(160); return; }
+    if (_railSpyQueued) return;
+    _railSpyQueued = true;
+    (window.requestAnimationFrame || (step => setTimeout(step, 16)))(() => {
+      _railSpyQueued = false;
+      if (!_railHeld) updateRailSpy();
+    });
+  }, { capture: true, passive: true });
+}
+
+function setFigure(id, value, unit = '') {
+  const element = $(id);
+  const shown = unit ? `${value} ${unit}` : String(value);
+  if (element.dataset.shown === shown) return;
+  element.dataset.shown = shown;
+  if (!unit) {
+    element.textContent = shown;
+    return;
+  }
+  const small = document.createElement('small');
+  small.textContent = unit;
+  element.replaceChildren(`${value} `, small);
+}
+
+function setupScopeFigures() {
+  const total = $('progList').querySelectorAll('input').length;
+  const groups = getCheckedValues('secList').map(group => SETUP_TEXT.groups[group] || group);
+  return {
+    programs: total ? SETUP_TEXT.programs(getCheckedValues('progList').length, total) : '—',
+    groups: groups.join(IS_AR ? '، ' : ', ') || '—',
+  };
+}
+
+function renderBuildPanel() {
+  const panel = $('examBuildPanel');
+  if (!panel) return;
+  const selected = _coursesLoaded ? getCheckedValues('courseList') : [];
+  const readiness = setupReadiness(selected);
+  panel.dataset.state = readiness.state;
+  $('examBuildState').textContent = SETUP_TEXT.state[readiness.state];
+  $('examBuildPill').textContent = SETUP_TEXT.allSet;
+  $('examBuildPill').hidden = readiness.state !== 'ready';
+  const said = readiness.problem || readiness.note || '';
+  $('examBuildProblem').textContent = said;
+  $('examBuildProblem').hidden = !said;
+  $('examBuildProblem').classList.toggle('is-note', !readiness.problem);
+
+  const days = generateDayLabels();
+  const { periods } = readExamPeriods();
+  const slots = days.length * periods.length;
+  const chosen = new Set(selected);
+  // A linked exam is one exam, whatever its courses.
+  const merged = _linkedExams.reduce((sum, link) => sum
+    + Math.max(0, link.members.filter(member => chosen.has(member.course_code)).length - 1), 0);
+  const seats = selected.reduce((sum, code) => sum + (Number(_courseMetadata[code]?.enrolled_count) || 0), 0);
+  const target = positiveInteger($('etMaxPerDay').value, 10);
+  setFigure('examBuildCourses', _coursesLoaded ? shownCount(selected.length) : '—');
+  setFigure('examBuildSeats', _coursesLoaded ? shownCount(seats) : '—');
+  setFigure('examBuildPerPeriod', _coursesLoaded && slots
+    ? ((selected.length - merged) / slots).toLocaleString('en-US', { maximumFractionDigits: 1 }) : '—');
+  setFigure('examBuildTarget', target ?? '—', target ? SETUP_TEXT.perStudent : '');
+  setFigure('examBuildPins', shownCount(Object.keys(_pinnedCourses).length));
+  setFigure('examBuildLinks', shownCount(_linkedExams.length));
+  $('examBuildLocksRow').hidden = !_examLocks.length;
+  setFigure('examBuildLocks', shownCount(_examLocks.length));
+  const scope = setupScopeFigures();
+  setFigure('examBuildPrograms', scope.programs);
+  setFigure('examBuildGroups', scope.groups);
+  setFigure('examBuildShuffle', SETUP_TEXT.shuffle($('etRandomize').checked));
+  renderBuildCalendar(days, periods);
+}
+
+// The days a Build has, by week and weekday, each with its periods: those
+// with a fixed exam time and those locked are marked. Drawn again only when
+// one of those changes.
+let _buildCalendarKey = null;
+function renderBuildCalendar(days, periods) {
+  const sets = lockSets();
+  const pinned = new Set(Object.values(_pinnedCourses).map(pin => lockCellKey(pin.day, pin.period)));
+  const key = JSON.stringify([days, periods, [...pinned].sort(), [...sets.days].sort(), [...sets.cells].sort()]);
+  if (key === _buildCalendarKey) return;
+  _buildCalendarKey = key;
+  let pinnedCells = 0;
+  let lockedCells = 0;
+  const element = (tag, className) => Object.assign(document.createElement(tag), { className });
+  const dayCell = day => {
+    const cell = element('span', 'et-cal-day');
+    for (const period of periods) {
+      const bar = element('i', 'et-cal-period');
+      if (isCellLocked(day, period, sets)) { bar.classList.add('is-locked'); lockedCells += 1; }
+      if (pinned.has(lockCellKey(day, period))) { bar.classList.add('is-pinned'); pinnedCells += 1; }
+      cell.append(bar);
+    }
+    return cell;
+  };
+  const places = days.map(day => /^W([1-9][0-9]*)-(Sun|Mon|Tue|Wed|Thu)$/.exec(examDayIdentity(day)));
+  const weeks = new Map();
+  const rows = [];
+  if (places.every(Boolean)) {
+    days.forEach((day, index) => {
+      const week = Number(places[index][1]);
+      if (!weeks.has(week)) weeks.set(week, new Map());
+      weeks.get(week).set(places[index][2], day);
+    });
+    const head = element('div', 'et-cal-row et-cal-head');
+    for (const name of WORK_DAYS) head.append(Object.assign(element('span', ''), { textContent: OVERVIEW_DAY_NAMES[name] }));
+    rows.push(head);
+    for (const [, weekDays] of [...weeks].sort((a, b) => a[0] - b[0])) {
+      const row = element('div', 'et-cal-row');
+      for (const name of WORK_DAYS) row.append(weekDays.has(name) ? dayCell(weekDays.get(name)) : element('span', 'et-cal-day is-out'));
+      rows.push(row);
+    }
+  } else {
+    // Day names the week grid cannot place (a saved timetable's own): in order.
+    const row = element('div', 'et-cal-row et-cal-flow');
+    days.forEach(day => row.append(dayCell(day)));
+    rows.push(row);
+  }
+  const calendar = $('examBuildCalendar');
+  calendar.replaceChildren(...(days.length && periods.length ? rows : []));
+  calendar.hidden = !days.length || !periods.length;
+  calendar.setAttribute('aria-label', SETUP_TEXT.calendar({
+    days: days.length, weeks: Math.max(1, weeks.size), periods: periods.length, pinned: pinnedCells, locked: lockedCells,
+  }));
+  // What the calendar holds, and its key: said by the picture's own name.
+  const keyItem = (className, label) => Object.assign(element('span', `et-cal-key ${className}`), { textContent: label });
+  const keys = [pinnedCells ? keyItem('is-pinned', SETUP_TEXT.keyPinned) : null, lockedCells ? keyItem('is-locked', SETUP_TEXT.keyLocked) : null].filter(Boolean);
+  const legend = element('span', 'et-cal-legend');
+  legend.setAttribute('aria-hidden', 'true');
+  legend.append(...keys);
+  $('examBuildDays').replaceChildren(days.length && periods.length ? SETUP_TEXT.slots(days.length, periods.length) : '', ...(keys.length ? [legend] : []));
+}
+
+initSetupRail();
+scheduleSetupRender();
 
 /* ── The run header (stage 4, docs/EXAM-TIMETABLE-UI.md section 10) ── */
 // The timetable on the board - its name, its size and when it was saved -
@@ -3387,12 +3765,7 @@ function updateLoadedRunActions() {
       scheduleDraftCheck();
     }
   }
-  const hasLoadedSchedule = Boolean(
-    _loadedRunForRebuild
-    && _currentResultData
-    && Array.isArray(_currentResultData.schedule)
-    && _currentResultData.schedule.length
-  );
+  const hasLoadedSchedule = savedTimetableOpen();
   const saveBtn = $('saveLoadedBtn');
   const optimizeBtn = $('optimizeLoadedBtn');
   // The panel says whose job it is and that these wait for it.
@@ -8002,6 +8375,7 @@ function linkTimeMarkup(link) {
 let _linkRowsMarkup = '';
 let _linkPendingMarkup = '';
 function renderLinkEditor() {
+  scheduleSetupRender();
   const editor = $('examLinkEditor');
   if (!editor) return;
   editor.classList.toggle('d-none', !_coursesLoaded && !_linkedExams.length);
@@ -8824,6 +9198,7 @@ function lockItemExamCount(item) {
 
 let _lockRowsMarkup = '';
 function renderLockEditor() {
+  scheduleSetupRender();
   const editor = $('examLockEditor');
   if (!editor) return;
   editor.classList.toggle('d-none', !_examLocks.length);
@@ -8870,23 +9245,31 @@ function buildLockFacts(header) {
   return { cells, exams };
 }
 
+// Why a Build cannot keep the locks as they stand, or ''. With no scope (none
+// chosen, which a Build refuses first) only the locks themselves are checked.
+function buildLocksProblem(scope) {
+  if (!_examLocks.length || !_lockSource) return '';
+  const saved = _lockSource.run?.enrollment_scope || {};
+  const same = (a, b) => JSON.stringify([...(a || [])].map(String).sort()) === JSON.stringify([...(b || [])].map(String).sort());
+  if (scope && (!same(scope.programs, saved.programs) || !same(scope.sections, saved.sections))) {
+    return LOCK_REFUSALS.exam_locks_scope_changed[IS_AR ? 1 : 0];
+  }
+  for (const item of _examLocks) {
+    const problem = lockListProblem(item);
+    if (problem) return problem;
+  }
+  return '';
+}
+
 // What a Build sends for its locks, or null (refused, with the reason said).
 // None kept: exactly the Build without locks.
 function validatedBuildLocks(header, scope) {
   if (!_examLocks.length || !_lockSource) return { keep: false };
-  const saved = _lockSource.run?.enrollment_scope || {};
-  const same = (a, b) => JSON.stringify([...(a || [])].map(String).sort()) === JSON.stringify([...(b || [])].map(String).sort());
-  if (!same(scope.programs, saved.programs) || !same(scope.sections, saved.sections)) {
+  const problem = buildLocksProblem(scope);
+  if (problem) {
     renderLockEditor();
-    return refuseLockedEdit(LOCK_REFUSALS.exam_locks_scope_changed[IS_AR ? 1 : 0]);
-  }
-  for (const item of _examLocks) {
-    const problem = lockListProblem(item);
-    if (problem) {
-      renderLockEditor();
-      if ($('examSetupDetails')) $('examSetupDetails').open = true;
-      return refuseLockedEdit(problem);
-    }
+    if ($('examSetupDetails')) $('examSetupDetails').open = true;
+    return refuseLockedEdit(problem);
   }
   const facts = buildLockFacts(header);
   return { keep: true, runId: _lockSource.runId, locks: lockPayload(), ...facts };

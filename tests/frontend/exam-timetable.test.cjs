@@ -838,7 +838,7 @@ for (const visibility of ['selected', 'unselected']) {
     assert.equal(ui.window.document.activeElement, checkbox(courses[1].course_code));
     activate(courses[1].course_code);
     assert.deepEqual(visibleCourses(ui), []);
-    assert.equal(ui.window.document.activeElement, ui.$('courseVisibility'), 'When no rows remain, focus returns to the visibility filter');
+    assert.equal(ui.window.document.activeElement, ui.$('courseVisibility').querySelector('input:checked'), 'When no rows remain, focus returns to the Show choice');
   });
 }
 
@@ -907,11 +907,18 @@ test('changing scope after a zero-course response resets the preview for another
 
 test('course search, visibility and bulk controls are labeled keyboard-operable controls', async t => {
   const ui = await page(t, { initialCourses: selectionCourses });
-  for (const id of ['courseSearch', 'courseVisibility']) {
-    const control = ui.$(id);
-    const name = control.getAttribute('aria-label') || Array.from(control.labels || [], label => label.textContent).join(' ');
-    assert.ok(name.trim(), `${id} needs an accessible name`);
-    assert.ok(control.tabIndex >= 0);
+  const search = ui.$('courseSearch');
+  assert.ok(Array.from(search.labels, label => label.textContent).join(' ').trim(), 'the search needs an accessible name');
+  assert.ok(search.tabIndex >= 0);
+  // Show is a radio group named by its label; each choice is a labelled radio.
+  const show = ui.$('courseVisibility');
+  assert.equal(show.getAttribute('role'), 'radiogroup');
+  assert.ok(ui.$(show.getAttribute('aria-labelledby')).textContent.trim(), 'Show needs an accessible name');
+  const choices = Array.from(show.querySelectorAll('input[type="radio"]'));
+  assert.deepEqual(choices.map(radio => radio.value), ['all', 'selected', 'unselected', 'online']);
+  for (const radio of choices) {
+    assert.ok(Array.from(radio.labels, label => label.textContent).join(' ').trim(), `${radio.value} needs an accessible name`);
+    assert.ok(radio.tabIndex >= 0);
   }
   for (const id of ['selectVisibleCourses', 'deselectVisibleCourses', 'toggleAllCourses', 'selectComputerCourses', 'selectGeneralCourses', 'toggleOnlineCourses']) {
     const control = ui.$(id);
@@ -4290,7 +4297,9 @@ test('Check refreshes section-mapping diagnostics while preserving scope, placem
 
 test('F/M scope controls say student groups and retain the same API filter values', async t => {
   const ui = await page(t);
-  assert.match(ui.$('examScopeHeading').textContent, language === 'ar' ? /فئات الطلاب/ : /student groups/);
+  // The step is Students (stage 6); the F/M controls are its student groups.
+  assert.match(ui.$('secList').closest('fieldset').querySelector('legend').textContent, language === 'ar' ? /فئات الطلاب/ : /Student groups/);
+  assert.match(ui.$('examScopeSection').querySelector('.et-section-heading p').textContent, language === 'ar' ? /فئات الطلاب/ : /student groups/);
   for (const [value, english, arabic] of [['F', 'Female students', 'طالبات'], ['M', 'Male students', 'طلاب']]) {
     const checkbox = ui.$('secList').querySelector(`input[value="${value}"]`);
     assert.ok(checkbox.closest('label').textContent.includes(language === 'ar' ? arabic : english));
