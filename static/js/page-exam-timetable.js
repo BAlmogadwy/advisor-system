@@ -2756,6 +2756,16 @@ let _queuedCheck = false;
 let _undoCommands = [];
 let _redoCommands = [];
 let _moveCourseCode = null;
+// The exam side panel (stage 5): the exam it shows, by code, and the run it
+// opened on (another run on the board closes it).
+let _inspectorCode = null;
+let _inspectorRunId = null;
+let _inspectorSharedAll = false;
+// Its other times: one request at a time, for one exam on one board. `data`
+// is the answer for `signature`, which the Move dialog reuses for that board.
+const _inspectorRank = { seq: 0, code: null, signature: null, data: null, timer: null, controller: null };
+// The options the panel lists, by the index each button carries.
+let _inspectorOptions = [];
 let _foundExamIdentity = null;
 let _drillCourseMetadata = new Map();
 // The exams the last checked report keeps in locked cells, by code: a report
@@ -3179,7 +3189,7 @@ function setBuilderBusy(busy) {
   updateBuildSummary();
   // Keep the status live region readable while preventing edits to a request
   // already in flight. Inert also covers course-selection links and dragging.
-  for (const id of ['examSettingsControls', 'schedGrid', 'pinBar', 'historyList', 'historyPages', 'examRunActions', 'examEditToolbar', 'examChangesTray', 'examReviewPanel', 'examMoveDialog', 'examLinkDialog']) {
+  for (const id of ['examSettingsControls', 'schedGrid', 'pinBar', 'historyList', 'historyPages', 'examRunActions', 'examEditToolbar', 'examChangesTray', 'examReviewPanel', 'examMoveDialog', 'examLinkDialog', 'examInspector']) {
     const element = $(id);
     if (!element) continue;
     element.inert = busy;
@@ -4796,6 +4806,8 @@ function updateEditingStatus() {
   updateLinkBar();
   renderLockLine();
   renderLockBar();
+  // The side panel follows the board, its review model and its student lists.
+  renderExamInspector();
 }
 
 function cancelDraftChecks() {
@@ -5879,11 +5891,13 @@ const AR_DAY_SEATS = { one: 'مقعد واحد', two: 'مقعدان', few: '{n} 
 const MOVED_SINCE_SAVE_NOTE = IS_AR ? 'نُقل منذ آخر حفظ' : 'moved since the last save';
 
 // A day's column head: its name, its place in the timetable ("Day 4") and its
-// lock. A weekday the timetable does not use has a name only.
+// lock. A weekday the timetable does not use has a name only. The name and its
+// place share a box that lets "Day 4" drop under the name in a narrow column,
+// so the lock stays inside it.
 function weekDayHeadMarkup(name, number = null, lock = '') {
   const place = IS_AR ? `اليوم ${number}` : `Day ${number}`;
   const count = number ? safeHtml`<span class="et-week-day-number">${place}</span>` : '';
-  return safeHtml`<span class="et-week-day-head"><span class="et-grid-day-label">${WEEK_DAY_NAMES[name] || name}</span>${count}${lock}</span>`;
+  return safeHtml`<span class="et-week-day-head"><span class="et-week-day-name"><span class="et-grid-day-label">${WEEK_DAY_NAMES[name] || name}</span>${count}</span>${lock}</span>`;
 }
 
 // "6 exams · 1,526 seats": a seat for each student in each exam that day, so
@@ -6087,11 +6101,14 @@ function renderScheduleGrid(schedule, slots) {
     const relatedLabel = IS_AR ? 'عرض الطلاب المشتركين' : 'Show shared students';
     // Locked, Pin and Move stay reachable and say why they do nothing.
     const refused = locked ? ` aria-disabled="true" data-locked-hint="${escapeAttr(lockedHint)}"` : '';
+    // The exam the side panel shows: its card is marked, its Details expanded.
+    // Details draws its icon in the stylesheet (page-exam-timetable.css).
+    const inspected = code === _inspectorCode && inspectorIsOpen();
     return examCourseCardMarkup(course, {
-      classes: `et-course${pinned ? ' et-pinned' : ''}${locked ? ' et-in-locked' : ''}${moved ? ' et-moved' : ''}`, pinned,
+      classes: `et-course${pinned ? ' et-pinned' : ''}${locked ? ' et-in-locked' : ''}${moved ? ' et-moved' : ''}${inspected ? ' et-inspected' : ''}`, pinned,
       note: [locked ? LOCK_TEXT.locked : '', moved ? MOVED_SINCE_SAVE_NOTE : ''].filter(Boolean).join(IS_AR ? '، ' : ', '),
       attributes: `data-course="${escapeAttr(code)}" draggable="${!pinned && !locked}"${locked ? ' data-locked="true"' : ''}`,
-      actions: `<span class="et-schedule-course-actions et-course-card-actions"><button type="button" data-exam-pin="${escapeAttr(code)}" aria-pressed="${pinned}" aria-label="${escapeAttr(`${pinLabel}: ${label}`)}" title="${escapeAttr(locked ? lockedHint : `${pinLabel}: ${label}`)}" ${course?.day === 'OVERFLOW' ? 'disabled' : ''}${refused}>${examCourseIcon('pin')}</button><button type="button" data-exam-move="${escapeAttr(code)}" aria-label="${escapeAttr(`${moveLabel}: ${label}`)}" title="${escapeAttr(locked ? lockedHint : `${pinned ? lockHint : moveLabel}: ${label}`)}" ${pinned && !locked ? 'disabled' : ''}${refused}>${examCourseIcon('move')}</button></span>`,
+      actions: `<span class="et-schedule-course-actions et-course-card-actions"><button type="button" data-exam-pin="${escapeAttr(code)}" aria-pressed="${pinned}" aria-label="${escapeAttr(`${pinLabel}: ${label}`)}" title="${escapeAttr(locked ? lockedHint : `${pinLabel}: ${label}`)}" ${course?.day === 'OVERFLOW' ? 'disabled' : ''}${refused}>${examCourseIcon('pin')}</button><button type="button" data-exam-move="${escapeAttr(code)}" aria-label="${escapeAttr(`${moveLabel}: ${label}`)}" title="${escapeAttr(locked ? lockedHint : `${pinned ? lockHint : moveLabel}: ${label}`)}" ${pinned && !locked ? 'disabled' : ''}${refused}>${examCourseIcon('move')}</button><button type="button" class="et-details-action" data-exam-details="${escapeAttr(code)}" aria-controls="examInspector" aria-expanded="${inspected ? 'true' : 'false'}" aria-label="${escapeAttr(`${INSPECTOR_TEXT.details}: ${label}`)}" title="${escapeAttr(`${INSPECTOR_TEXT.details}: ${label}`)}"></button></span>`,
       extra: `<button type="button" class="et-related-action" data-exam-related="${escapeAttr(course?.course_identity || code)}" aria-label="${escapeAttr(`${relatedLabel}: ${label}`)}" title="${escapeAttr(`${relatedLabel}: ${label}`)}">${examCourseIcon('related')}</button>`
         + (link ? linkLabelMarkup(link.filter(other => other !== code)) : ''),
     });
@@ -6858,25 +6875,17 @@ $('schedGrid').addEventListener('drop', event => {
   if (!cell) return;
   moveExamCourse(event.dataTransfer.getData('text/plain'), cell.dataset.day, cell.dataset.period);
 });
-// A click on a card itself opens its Move dialog with the other times ranked,
-// once it is clear the click was not the first half of a double-click (which
+// A click on a card itself opens the side panel for its exam (stage 5), once
+// it is clear the click was not the first half of a double-click (which
 // pins): a second click within this wait cancels it. Windows' own double-click
-// time is 500 ms by default, so a slower wait would turn a double-click into a
-// Move; any other use of the board in the meantime cancels it too.
+// time is 500 ms by default, so a slower wait would turn a double-click into
+// an opening; any other use of the board in the meantime cancels it too. The
+// card's Details button opens the panel at once: the keyboard's way in.
 const CARD_CLICK_DELAY = Number.isFinite(window.__examCardClickDelay) ? window.__examCardClickDelay : 500;
 let _cardClickTimer = null;
 function cancelCardClick() {
   clearTimeout(_cardClickTimer);
   _cardClickTimer = null;
-}
-function openCourseSuggestions(code) {
-  const entry = _currentResultData?.schedule?.find(item => item.course_code === code);
-  if (!entry || _builderBusy || $('examMoveDialog')?.open || !currentExamIsSelected(entry)) return;
-  // A card that cannot move says why on the board, as its Move button does.
-  const place = lockedPlaceOf(code);
-  if (place) { refuseLockedEdit(LOCK_TEXT.lockedOut(code, place.day, place.period)); return; }
-  if (groupPin(code)) { refuseLockedEdit(MOVE_TEXT.pinned()); return; }
-  openExamMoveDialog(code);
 }
 $('schedGrid').addEventListener('dblclick', event => {
   cancelCardClick();
@@ -6902,13 +6911,21 @@ $('schedGrid').addEventListener('click', event => {
     openExamMoveDialog(move.dataset.examMove);
     return;
   }
+  // Details opens the panel for its exam, or closes it when it shows that exam.
+  const details = event.target.closest('[data-exam-details]');
+  if (details) {
+    if (_builderBusy) return;
+    if (inspectorIsOpen() && _inspectorCode === details.dataset.examDetails) closeExamInspector({ restoreFocus: false });
+    else openExamInspector(details.dataset.examDetails);
+    return;
+  }
   const chip = event.target.closest('.et-course');
   if (!chip || event.target.closest('button, a, input, select, summary') || _builderBusy) return;
   if (event.detail > 1) return;
   const code = chip.dataset.course;
   _cardClickTimer = setTimeout(() => {
     _cardClickTimer = null;
-    openCourseSuggestions(code);
+    openExamInspector(code);
   }, CARD_CLICK_DELAY);
 });
 
@@ -6960,15 +6977,20 @@ function showMoveSuggestError(message) {
   $('examMoveSuggestStatus').classList.add('is-error');
 }
 // The options as the server ranked them, kept only where the board on screen
-// has that cell open: a move there is the same move a drag would make.
-function renderMoveSuggestions(code, data) {
+// has that cell open: a move there is the same move a drag would make. The
+// better and unchanged times are kept apart from the worse ones. The Move
+// dialog and the side panel list the same times.
+function rankedMoveOptions(code, data) {
   const cellKey = (day, period) => JSON.stringify([day, period]);
   const open = new Set((_currentResultData?.slots || []).map(slot => cellKey(slot.day, slot.period)));
   const options = (Array.isArray(data.options) ? data.options : []).filter(option =>
     option && open.has(cellKey(option.day, option.period)) && !lockMoveProblem(code, option.day, option.period));
   const keep = options.filter(option => option.verdict === 'better' || option.verdict === 'same');
   const worse = options.filter(option => !keep.includes(option));
-  const better = keep.filter(option => option.verdict === 'better').length;
+  return { options, keep, worse, better: keep.filter(option => option.verdict === 'better').length };
+}
+function renderMoveSuggestions(code, data) {
+  const { options, keep, worse, better } = rankedMoveOptions(code, data);
   $('examMoveSuggestStatus').textContent = !options.length ? MOVE_TEXT.noOther()
     : keep.length ? MOVE_TEXT.summary(better, keep.length - better, worse.length) : MOVE_TEXT.noneAsGood();
   _moveSuggestOptions = options;
@@ -7004,30 +7026,40 @@ async function loadMoveSuggestions(code, payload) {
   }
   $('examMoveSuggestStatus').textContent = MOVE_TEXT.loading();
   try {
-    const res = await fetch('/ops/exam-timetable/move-options/', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() || CSRF },
-      body: JSON.stringify(payload),
-    });
-    const data = await readExamResponse(res);
+    const data = await requestMoveOptions(code, payload);
     if (!current()) return;
-    if (!res.ok || !data.ok) {
-      const refusal = data.error_code || data.code;
-      if (refusal === 'exam_not_movable') throw new Error(MOVE_TEXT.notMovable());
-      // A refusal with a code is one the page words itself (links, locks,
-      // courses); one without is the server's own English sentence: a
-      // refusal of the board (4xx), or a fault of the server's (5xx).
-      if (!refusal && IS_AR) throw new Error(res.status >= 500 ? MOVE_TEXT.serverFault() : MOVE_TEXT.refused());
-      throw examResponseError(data);
-    }
-    if (data.course_code !== code) throw new Error(T.reqFailed);
     renderMoveSuggestions(code, data);
   } catch (err) {
     if (!current()) return;
-    showMoveSuggestError(err instanceof TypeError
-      ? (IS_AR ? 'تعذّر الوصول إلى الخادم. تحقّق من الاتصال وأعد المحاولة.' : 'Could not reach the server. Check your connection and retry.')
-      : (err?.message || T.reqFailed));
+    showMoveSuggestError(moveOptionsFailure(err));
   }
+}
+// The other times for one exam, ranked by the server for the board in the
+// payload: the answer, or an Error worded for the page. It changes nothing.
+async function requestMoveOptions(code, payload, { signal } = {}) {
+  const res = await fetch('/ops/exam-timetable/move-options/', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() || CSRF },
+    body: JSON.stringify(payload),
+    signal,
+  });
+  const data = await readExamResponse(res);
+  if (!res.ok || !data.ok) {
+    const refusal = data.error_code || data.code;
+    if (refusal === 'exam_not_movable') throw new Error(MOVE_TEXT.notMovable());
+    // A refusal with a code is one the page words itself (links, locks,
+    // courses); one without is the server's own English sentence: a
+    // refusal of the board (4xx), or a fault of the server's (5xx).
+    if (!refusal && IS_AR) throw new Error(res.status >= 500 ? MOVE_TEXT.serverFault() : MOVE_TEXT.refused());
+    throw examResponseError(data);
+  }
+  if (data.course_code !== code) throw new Error(T.reqFailed);
+  return data;
+}
+function moveOptionsFailure(err) {
+  return err instanceof TypeError
+    ? (IS_AR ? 'تعذّر الوصول إلى الخادم. تحقّق من الاتصال وأعد المحاولة.' : 'Could not reach the server. Check your connection and retry.')
+    : (err?.message || T.reqFailed);
 }
 function moveSuggestPayload(entry) {
   const payload = collectLoadedRunPayload('check_draft');
@@ -7050,15 +7082,22 @@ $('examMoveDialog')?.addEventListener('change', event => {
   showMoveError('');
 });
 
-function openExamMoveDialog(code) {
+// `from`: the control that hands the keyboard back when the dialog closes
+// (the side panel's Move…); without it, the card's own Move button.
+let _moveReturnFocus = null;
+function openExamMoveDialog(code, { from = null } = {}) {
   const entry = _currentResultData?.schedule?.find(item => item.course_code === code);
   if (!entry || _builderBusy || groupPin(code) || !currentExamIsSelected(entry)) return;
   const place = lockedPlaceOf(code);
   if (place) { refuseLockedEdit(LOCK_TEXT.lockedOut(code, place.day, place.period)); return; }
+  // The side panel's answer for this board, when it holds one, is the same
+  // answer: no second request.
+  const ranked = inspectorRanking(entry.course_code);
   // Read before the dialog opens: a refusal it writes to the page must not
   // take focus from inside the dialog.
-  const suggestPayload = moveSuggestPayload(entry);
+  const suggestPayload = ranked ? null : moveSuggestPayload(entry);
   _moveCourseCode = entry.course_code;
+  _moveReturnFocus = from;
   showMoveError('');
   const members = linkedCodes(code);
   const help = $('examMoveHelp');
@@ -7079,7 +7118,8 @@ function openExamMoveDialog(code) {
   if (dialog.showModal) dialog.showModal();
   else dialog.setAttribute('open', '');
   $('examMoveDay').focus();
-  loadMoveSuggestions(entry.course_code, suggestPayload);
+  if (ranked) renderMoveSuggestions(entry.course_code, ranked);
+  else loadMoveSuggestions(entry.course_code, suggestPayload);
 }
 function closeExamMoveDialog({ reveal = false } = {}) {
   const dialog = $('examMoveDialog');
@@ -7088,9 +7128,11 @@ function closeExamMoveDialog({ reveal = false } = {}) {
   if (dialog?.close) dialog.close();
   else dialog?.removeAttribute('open');
   const chip = [...$('schedGrid').querySelectorAll('.et-course')].find(item => item.dataset.course === _moveCourseCode);
-  chip?.querySelector('[data-exam-move]')?.focus({ preventScroll: true });
+  const back = _moveReturnFocus?.isConnected && !_moveReturnFocus.closest('[hidden]') ? _moveReturnFocus : chip?.querySelector('[data-exam-move]');
+  back?.focus({ preventScroll: true });
   if (reveal && chip) revealExamChip(chip);
   _moveCourseCode = null;
+  _moveReturnFocus = null;
 }
 // A choice the dialog cannot make is said inside it, which stays open.
 function showMoveError(message) {
@@ -7121,6 +7163,456 @@ $('confirmExamMove')?.addEventListener('click', () => {
 });
 $('cancelExamMove')?.addEventListener('click', closeExamMoveDialog);
 $('examMoveDialog')?.addEventListener('cancel', event => { event.preventDefault(); closeExamMoveDialog(); });
+
+/* ── The exam side panel (stage 5, docs/EXAM-TIMETABLE-UI.md section 11) ──
+   One exam at a time: where it sits and what holds it there; its students,
+   seats, rooms and sections; the exams it shares students with; and its
+   other times, ranked as the Move dialog ranks them. It only reads the board:
+   its buttons act through the board's own commands (Move, Pin, the move a
+   drag makes), so Undo and the unsaved-changes tray cover them. Where it sits
+   is the stylesheet's: beside the board where the workspace has room for
+   both, over the board's end where it has not. */
+const AR_SHARED_STUDENTS = { one: 'طالب مشترك واحد', two: 'طالبان مشتركان', few: '{n} طلاب مشتركين', many: '{n} طالباً مشتركاً', other: '{n} طالب مشترك' };
+const AR_BUILDINGS = { one: 'مبنى واحد', two: 'مبنيين', few: '{n} مبانٍ', many: '{n} مبنى', other: '{n} مبنى' };
+const INSPECTOR_TEXT = {
+  details: IS_AR ? 'التفاصيل' : 'Details',
+  term: term => IS_AR ? `الفصل ${term}` : `Term ${term}`,
+  notPlaced: () => IS_AR ? `لم يُوزَّع (${T.overflow})` : `Not placed (${T.overflow})`,
+  pinned: IS_AR ? 'مثبت' : 'Pinned',
+  locked: IS_AR ? 'في خلية مقفلة' : 'In a locked cell',
+  linked: codes => IS_AR ? `مرتبط مع ${codes.join('، ')}` : `Linked with ${codes.join(', ')}`,
+  moved: IS_AR ? 'نُقل منذ آخر حفظ' : 'Moved since the last save',
+  notPinnable: IS_AR ? 'اختبار لم يُوزَّع لا يُثبَّت: انقله إلى وقت أولاً.' : 'An exam that is not placed cannot be pinned: move it to a time first.',
+  notCalculated: IS_AR ? 'لم يُحسب' : 'Not calculated',
+  gender: (women, men) => IS_AR ? `طالبات ${women} · طلاب ${men}` : `F ${women} · M ${men}`,
+  buildings: count => IS_AR ? `في ${arabicCount(count, AR_BUILDINGS)}` : `in ${count} building${count === 1 ? '' : 's'}`,
+  noRooms: IS_AR ? 'دون قاعات' : 'Rooms not assigned',
+  sectionsRecorded: IS_AR ? 'كلها مسجلة' : 'all recorded',
+  sectionsMissing: count => IS_AR ? `${count} غير مسجلة` : `${count} not recorded`,
+  shared: count => IS_AR ? arabicCount(count, AR_EXAMS) : `${count} exam${count === 1 ? '' : 's'}`,
+  sameTime: count => IS_AR ? `${count} في الوقت نفسه` : `${count} at the same time`,
+  sameDay: count => IS_AR ? `${count} في اليوم نفسه` : `${count} on the same day`,
+  noShared: IS_AR ? 'لا يشترك أي اختبار آخر محدد في طلابه.' : 'No other selected exam shares its students.',
+  sharedUnavailable: IS_AR ? 'بيانات الطلاب المشتركين غير متاحة. تحقق من التغييرات لتحديثها.' : 'Shared-student data is unavailable. Check changes to refresh it.',
+  sharedBlocked: IS_AR ? 'راجع مصدر المقررات وأعد البناء قبل استخدام علاقات الطلاب.' : 'Review the course source and rebuild before using student relationships.',
+  showAll: count => IS_AR ? `عرض الكل (${count})` : `Show all ${count}`,
+  showFewer: IS_AR ? 'عرض أقل' : 'Show fewer',
+  relation: {
+    'same-period': IS_AR ? 'في الوقت نفسه' : 'Same time',
+    'same-day': IS_AR ? 'في اليوم نفسه' : 'Same day',
+    'adjacent-day': IS_AR ? 'بفارق يوم' : 'A day apart',
+    linked: IS_AR ? 'مرتبط' : 'Linked',
+    unscheduled: IS_AR ? 'لم يُوزَّع' : 'Not placed',
+  },
+  peer: (code, name, students, when, relation) => IS_AR
+    ? `${code} — ${name}: ${arabicCount(students, AR_SHARED_STUDENTS, students.toLocaleString('en-US'))}، ${when}${relation ? `، ${relation}` : ''}`
+    : `${code} — ${name}: ${students.toLocaleString('en-US')} shared student${students === 1 ? '' : 's'}, ${when}${relation ? `, ${relation}` : ''}`,
+  roomsWithout: IS_AR ? 'بُني هذا الجدول دون قاعات.' : 'This timetable was built without rooms.',
+  roomsNone: IS_AR ? 'لم تُخصَّص له قاعة بعد: يُخصِّصها الفحص التالي.' : 'No room yet: the next check assigns one.',
+  roomsUnplaced: IS_AR ? 'لم يُوزَّع، فلا قاعة له.' : 'Not placed, so it has no room.',
+  roomsStale: IS_AR ? 'قاعات آخر فحص: افحص التغييرات لتخصيص القاعات للجدول كما هو الآن.' : 'Rooms from the last check: check the changes to assign rooms to the board as it is now.',
+  roomSeats: (students, capacity) => IS_AR ? `${students} من ${capacity}` : `${students} of ${capacity}`,
+};
+const INSPECTOR_RANK_DELAY = 400;
+
+const countText = count => Number(count).toLocaleString('en-US');
+function inspectorEntry(code = _inspectorCode) {
+  return code ? _currentResultData?.schedule?.find(item => item.course_code === code) || null : null;
+}
+function inspectorIsOpen() {
+  return Boolean(_inspectorCode) && $('examInspector')?.hidden === false;
+}
+function examCardFor(code) {
+  return [...$('schedGrid').querySelectorAll('.et-course')].find(item => item.dataset.course === code) || null;
+}
+// The card whose exam the panel shows is marked, and its Details button says so.
+function markInspectedCard() {
+  const shown = inspectorIsOpen() ? _inspectorCode : null;
+  for (const card of $('schedGrid').querySelectorAll('.et-course')) {
+    const on = card.dataset.course === shown;
+    card.classList.toggle('et-inspected', on);
+    card.querySelector('[data-exam-details]')?.setAttribute('aria-expanded', String(on));
+  }
+}
+
+function openExamInspector(code, { focus = true } = {}) {
+  const entry = inspectorEntry(code);
+  if (!entry || _builderBusy || !currentExamIsSelected(entry)) return false;
+  if (_inspectorCode !== code) {
+    _inspectorSharedAll = false;
+    resetInspectorRanking();
+  }
+  _inspectorCode = code;
+  _inspectorRunId = _currentRunId;
+  const panel = $('examInspector');
+  panel.hidden = false;
+  panel.closest('.et-schedule-layout')?.classList.add('et-has-inspector');
+  syncInspectorCover();
+  markInspectedCard();
+  renderExamInspector();
+  if (focus && inspectorIsOpen()) $('examInspectorTitle').focus({ preventScroll: true });
+  return inspectorIsOpen();
+}
+
+// Where the workspace has no room to dock it, the panel lies over the board's
+// end (position: fixed). The page's back-to-top button is fixed above the whole
+// page, so it would sit on the panel's foot: the class tells the page's CSS to
+// set it aside while the panel lies there. Called on open, on close and when
+// the board's size changes (the dock comes and goes with the workspace width).
+function syncInspectorCover() {
+  const panel = $('examInspector');
+  const covers = Boolean(panel && !panel.hidden && getComputedStyle(panel).position === 'fixed');
+  document.body.classList.toggle('et-inspector-covers', covers);
+}
+
+function closeExamInspector({ restoreFocus = true } = {}) {
+  const panel = $('examInspector');
+  const code = _inspectorCode;
+  const hadFocus = Boolean(panel?.contains(document.activeElement));
+  resetInspectorRanking();
+  _inspectorCode = null;
+  _inspectorRunId = null;
+  if (!panel || panel.hidden) return;
+  panel.hidden = true;
+  panel.closest('.et-schedule-layout')?.classList.remove('et-has-inspector');
+  syncInspectorCover();
+  markInspectedCard();
+  // The keyboard goes back to the card's Details button, or to the board when
+  // the card is gone.
+  if (restoreFocus && hadFocus) (examCardFor(code)?.querySelector('[data-exam-details]') || $('schedGrid')).focus({ preventScroll: true });
+}
+
+// The panel follows the board: called whenever the editor's state is shown.
+function renderExamInspector() {
+  if (!inspectorIsOpen()) return;
+  const entry = inspectorEntry();
+  // The exam left the board (another run, a new build, its course unticked).
+  if (!entry || _currentRunId !== _inspectorRunId || !currentExamIsSelected(entry)) {
+    closeExamInspector();
+    return;
+  }
+  const code = entry.course_code;
+  const name = courseDisplayName(entry.course_name) || '';
+  $('examInspectorCode').textContent = code;
+  $('examInspectorName').textContent = name;
+  const programs = Array.isArray(entry.programs) ? entry.programs.filter(program => typeof program === 'string' && program) : [];
+  const term = /^[1-9][0-9]?$/.test(String(entry.term ?? '')) ? INSPECTOR_TEXT.term(entry.term) : '';
+  $('examInspectorMeta').textContent = [term, programs.join(IS_AR ? '، ' : ', ')].filter(Boolean).join(' · ');
+  $('examInspectorMeta').hidden = !$('examInspectorMeta').textContent;
+  const placed = entry.day !== 'OVERFLOW';
+  $('examInspectorWhen').replaceChildren(placed ? Object.assign(document.createElement('bdi'), { dir: 'ltr', textContent: examLocation(entry) }) : INSPECTOR_TEXT.notPlaced());
+  $('examInspectorWhen').classList.toggle('is-unplaced', !placed);
+
+  // What holds it where it is.
+  const pin = groupPin(code);
+  const place = lockedPlaceOf(code);
+  const partners = linkedCodes(code).filter(other => other !== code);
+  const moved = movedSinceSave().some(item => item.course_code === code);
+  const states = [
+    pin && ['is-pinned', INSPECTOR_TEXT.pinned],
+    place && ['is-locked', INSPECTOR_TEXT.locked],
+    partners.length && ['is-linked', INSPECTOR_TEXT.linked(partners)],
+    moved && ['is-moved', INSPECTOR_TEXT.moved],
+  ].filter(Boolean);
+  $('examInspectorState').replaceChildren(...states.map(([tone, text]) => Object.assign(document.createElement('li'), { className: tone, textContent: text })));
+  $('examInspectorState').hidden = !states.length;
+
+  // Move and Pin act as the card's own buttons do. One that cannot act stays
+  // reachable and says why, under the buttons.
+  const moveRefusal = place ? LOCK_TEXT.lockedOut(code, place.day, place.period) : pin ? MOVE_TEXT.pinned() : '';
+  const pinRefusal = place ? LOCK_TEXT.lockedOut(code, place.day, place.period) : !placed ? INSPECTOR_TEXT.notPinnable : '';
+  const note = [...new Set([moveRefusal, pinRefusal].filter(Boolean))].join(' ');
+  $('examInspectorActionNote').textContent = note;
+  $('examInspectorActionNote').hidden = !note;
+  for (const [id, refusal] of [['examInspectorMove', moveRefusal], ['examInspectorPin', pinRefusal]]) {
+    const button = $(id);
+    if (refusal) {
+      button.setAttribute('aria-disabled', 'true');
+      button.setAttribute('aria-describedby', 'examInspectorActionNote');
+    } else {
+      button.removeAttribute('aria-disabled');
+      button.removeAttribute('aria-describedby');
+    }
+  }
+  $('examInspectorPin').setAttribute('aria-pressed', String(Boolean(pin)));
+  const roster = window.ExamRosterDrawer?.rosterFor?.(code) || null;
+  $('examInspectorRoster').hidden = !roster;
+  $('examInspectorRosterCount').textContent = roster ? countText(roster.count) : '';
+  if (roster) $('examInspectorRoster').dataset.rosterExam = roster.exam;
+
+  renderInspectorFacts(entry);
+  renderInspectorShared(entry);
+  renderInspectorRooms(entry);
+  syncInspectorRanking(entry);
+}
+
+function inspectorSpan(className, text, hidden = false) {
+  const span = document.createElement('span');
+  if (className) span.className = className;
+  span.textContent = text;
+  if (hidden) span.setAttribute('aria-hidden', 'true');
+  return span;
+}
+// A figure the run never measured is a dash, read as "Not calculated" (or as
+// the reason given).
+function inspectorFact(id, value, detail = '') {
+  $(id).replaceChildren(...(value === null
+    ? [inspectorSpan('et-inspector-figure', '—', true), inspectorSpan('visually-hidden', detail || INSPECTOR_TEXT.notCalculated)]
+    : [inspectorSpan('et-inspector-figure', value), ...(detail ? [inspectorSpan('et-inspector-figure-detail', detail)] : [])]));
+}
+function inspectorRooms(entry) {
+  return (Array.isArray(entry.rooms) ? entry.rooms : []).filter(room => room?.room_code && room.room_code !== 'UNASSIGNED');
+}
+function renderInspectorFacts(entry) {
+  const count = entry.enrolled_count;
+  const groups = Array.isArray(_currentResultData?.section_enrollment?.[entry.course_code]) ? _currentResultData.section_enrollment[entry.course_code] : [];
+  const byGender = gender => groups.filter(group => group?.gender === gender).reduce((sum, group) => sum + (Number(group?.student_count) || 0), 0);
+  if (Number.isSafeInteger(count) && count >= 0) {
+    const women = byGender('F');
+    const men = byGender('M');
+    // The split only where it accounts for every student.
+    inspectorFact('examInspectorStudents', countText(count), women + men === count && count > 0 ? INSPECTOR_TEXT.gender(countText(women), countText(men)) : '');
+  } else {
+    inspectorFact('examInspectorStudents', null);
+  }
+  const rooms = inspectorRooms(entry);
+  const used = rooms.reduce((sum, room) => sum + (Number(room.student_count) || 0), 0);
+  const capacity = rooms.reduce((sum, room) => sum + (Number(room.room_capacity) || 0), 0);
+  if (rooms.length && capacity > 0) {
+    inspectorFact('examInspectorSeats', `${Math.round((used / capacity) * 100)}%`, INSPECTOR_TEXT.roomSeats(countText(used), countText(capacity)));
+  } else {
+    inspectorFact('examInspectorSeats', null, _currentResultData?.assign_rooms === false ? INSPECTOR_TEXT.noRooms : '');
+  }
+  if (rooms.length) {
+    const buildings = new Set(rooms.map(room => String(room.building || '').trim()).filter(Boolean));
+    inspectorFact('examInspectorRoomCount', countText(new Set(rooms.map(room => room.room_code)).size), buildings.size ? INSPECTOR_TEXT.buildings(buildings.size) : '');
+  } else {
+    inspectorFact('examInspectorRoomCount', null, _currentResultData?.assign_rooms === false ? INSPECTOR_TEXT.noRooms : '');
+  }
+  if (groups.length) {
+    const missing = groups.filter(group => group?.mapping_status !== 'mapped').length;
+    inspectorFact('examInspectorSections', countText(groups.length), missing ? INSPECTOR_TEXT.sectionsMissing(countText(missing)) : INSPECTOR_TEXT.sectionsRecorded);
+  } else {
+    inspectorFact('examInspectorSections', null);
+  }
+}
+
+// The exams that share students with this one, most shared first. Counts are
+// pairs measured from enrolments, as the board's Shared students colours say,
+// never summed into students.
+function inspectorPeers(entry) {
+  const snapshot = examReview?.snapshot?.();
+  const model = snapshot?.model;
+  const identity = entry.course_identity || entry.course_code;
+  if (!model || snapshot.blocked) return { status: snapshot?.blocked ? INSPECTOR_TEXT.sharedBlocked : INSPECTOR_TEXT.sharedUnavailable, peers: [], usable: false };
+  if (!model.overlapsAvailable) return { status: INSPECTOR_TEXT.sharedUnavailable, peers: [], usable: false };
+  const source = model.byIdentity.get(identity) || entry;
+  const partners = model.links.get(identity) || new Set();
+  const peers = [...(model.overlaps.get(identity) || new Map())]
+    .map(([other, students]) => ({ course: model.byIdentity.get(other), students, linked: partners.has(other) }))
+    .filter(peer => peer.course)
+    .map(peer => ({ ...peer, relation: window.ExamReview.relationship(source, peer.course, model.slots, peer.linked) }))
+    .sort((a, b) => b.students - a.students || String(a.course.course_code).localeCompare(String(b.course.course_code)));
+  return { status: '', peers, usable: true };
+}
+function inspectorPeerMarkup(peer, most) {
+  const course = peer.course;
+  const name = courseDisplayName(course.course_name) || course.course_code;
+  const placed = course.day && course.day !== 'OVERFLOW';
+  const when = placed ? examLocation(course) : INSPECTOR_TEXT.relation.unscheduled;
+  const relation = ['same-period', 'same-day', 'adjacent-day', 'linked'].includes(peer.relation) ? INSPECTOR_TEXT.relation[peer.relation] : '';
+  const share = Math.max(4, Math.round((peer.students / most) * 100));
+  const label = INSPECTOR_TEXT.peer(course.course_code, name, peer.students, when, relation);
+  return safeHtml`<li><button type="button" class="et-inspector-peer is-${peer.relation}" data-inspector-peer="${course.course_code}" aria-label="${label}"><span class="et-inspector-peer-head"><bdi dir="ltr" class="et-inspector-peer-code">${course.course_code}</bdi><span class="et-inspector-peer-count">${peer.students.toLocaleString('en-US')}</span></span><span class="et-inspector-peer-name">${name}</span><span class="et-inspector-peer-when"><bdi dir="ltr">${when}</bdi>${relation ? safeHtml`<span class="et-inspector-peer-relation"> · ${relation}</span>` : ''}</span><span class="et-inspector-bar" data-share="${share}" aria-hidden="true"></span></button></li>`;
+}
+const INSPECTOR_PEERS_SHOWN = 5;
+function renderInspectorShared(entry) {
+  const { status, peers, usable } = inspectorPeers(entry);
+  const list = $('examInspectorShared');
+  const more = $('examInspectorSharedMore');
+  $('examInspectorSharedBoard').hidden = !peers.length;
+  if (!usable || !peers.length) {
+    $('examInspectorSharedStatus').textContent = status || INSPECTOR_TEXT.noShared;
+    list.replaceChildren();
+    list.hidden = true;
+    more.hidden = true;
+    return;
+  }
+  const clashes = peers.filter(peer => peer.relation === 'same-period').length;
+  const sameDay = peers.filter(peer => peer.relation === 'same-day').length;
+  $('examInspectorSharedStatus').textContent = [INSPECTOR_TEXT.shared(peers.length), clashes ? INSPECTOR_TEXT.sameTime(clashes) : '', sameDay ? INSPECTOR_TEXT.sameDay(sameDay) : ''].filter(Boolean).join(' · ');
+  const shown = _inspectorSharedAll ? peers : peers.slice(0, INSPECTOR_PEERS_SHOWN);
+  const focusedPeer = document.activeElement?.closest?.('#examInspectorShared [data-inspector-peer]')?.dataset.inspectorPeer;
+  list.innerHTML = shown.map(peer => inspectorPeerMarkup(peer, peers[0].students)).join('');
+  list.querySelectorAll('.et-inspector-bar').forEach(bar => bar.style.setProperty('--et-share', `${bar.dataset.share}%`));
+  list.hidden = false;
+  if (focusedPeer) [...list.querySelectorAll('[data-inspector-peer]')].find(button => button.dataset.inspectorPeer === focusedPeer)?.focus({ preventScroll: true });
+  more.hidden = peers.length <= INSPECTOR_PEERS_SHOWN;
+  more.textContent = _inspectorSharedAll ? INSPECTOR_TEXT.showFewer : INSPECTOR_TEXT.showAll(peers.length);
+  more.setAttribute('aria-expanded', String(_inspectorSharedAll));
+}
+
+function renderInspectorRooms(entry) {
+  const rooms = inspectorRooms(entry)
+    .slice().sort((a, b) => String(a.building || '').localeCompare(String(b.building || '')) || String(a.room_code).localeCompare(String(b.room_code)));
+  const placed = entry.day !== 'OVERFLOW';
+  const status = !placed ? INSPECTOR_TEXT.roomsUnplaced
+    : _currentResultData?.assign_rooms === false ? INSPECTOR_TEXT.roomsWithout
+      : !rooms.length ? INSPECTOR_TEXT.roomsNone
+        : hasCurrentEvaluation() ? '' : INSPECTOR_TEXT.roomsStale;
+  $('examInspectorRoomsStatus').textContent = status;
+  $('examInspectorRoomsStatus').hidden = !status;
+  const list = $('examInspectorRoomList');
+  list.innerHTML = (placed ? rooms : []).map(room => {
+    const sections = (Array.isArray(room.merged_from) && room.merged_from.length ? room.merged_from : [room.section]).filter(Boolean).join(' + ');
+    return safeHtml`<li><bdi dir="ltr" class="et-inspector-room-code">${room.room_code}</bdi><span class="et-inspector-room-section"><bdi dir="ltr">${sections}</bdi></span><span class="et-inspector-room-seats">${INSPECTOR_TEXT.roomSeats(countText(Number(room.student_count) || 0), countText(Number(room.room_capacity) || 0))}</span></li>`;
+  }).join('');
+  list.hidden = !list.children.length;
+}
+
+// The other times. A pinned or locked exam asks for nothing: the panel says
+// why it stays. Otherwise the list follows the board: a change to it drops
+// the list at once and asks again a moment later.
+function resetInspectorRanking() {
+  clearTimeout(_inspectorRank.timer);
+  _inspectorRank.timer = null;
+  _inspectorRank.controller?.abort();
+  _inspectorRank.controller = null;
+  _inspectorRank.seq++;
+  _inspectorRank.code = null;
+  _inspectorRank.signature = null;
+  _inspectorRank.data = null;
+  _inspectorOptions = [];
+}
+function showInspectorTimes(status, { error = false } = {}) {
+  $('examInspectorTimesStatus').textContent = status;
+  $('examInspectorTimesStatus').classList.toggle('is-error', error);
+  _inspectorOptions = [];
+  $('examInspectorTimes').replaceChildren();
+  $('examInspectorTimes').hidden = true;
+  $('examInspectorWorseList').replaceChildren();
+  $('examInspectorWorse').hidden = true;
+  $('examInspectorWorse').open = false;
+}
+function inspectorRankRefusal(entry) {
+  const place = lockedPlaceOf(entry.course_code);
+  if (place) return LOCK_TEXT.lockedOut(entry.course_code, place.day, place.period);
+  if (groupPin(entry.course_code)) return MOVE_TEXT.pinned();
+  if (needsExamSourceRebuild()) return MOVE_TEXT.sourceReview();
+  return '';
+}
+function syncInspectorRanking(entry) {
+  const refusal = inspectorRankRefusal(entry);
+  if (refusal) {
+    resetInspectorRanking();
+    showInspectorTimes(refusal);
+    return;
+  }
+  const signature = editorSignature();
+  // Asked for, or answered, for this exam on this board: nothing to do.
+  if (_inspectorRank.code === entry.course_code && _inspectorRank.signature === signature) return;
+  const opening = _inspectorRank.code !== entry.course_code;
+  resetInspectorRanking();
+  _inspectorRank.code = entry.course_code;
+  _inspectorRank.signature = signature;
+  showInspectorTimes(MOVE_TEXT.loading());
+  // A new exam is asked about at once; a board that changed waits a moment, so
+  // a run of edits sends one request.
+  const ask = () => { _inspectorRank.timer = null; loadInspectorRanking(entry.course_code, signature); };
+  if (opening) ask();
+  else _inspectorRank.timer = setTimeout(ask, INSPECTOR_RANK_DELAY);
+}
+async function loadInspectorRanking(code, signature) {
+  const seq = _inspectorRank.seq;
+  const current = () => seq === _inspectorRank.seq && inspectorIsOpen() && _inspectorCode === code && signature === editorSignature();
+  const entry = inspectorEntry(code);
+  const payload = entry ? moveSuggestPayload(entry) : null;
+  if (!current()) return;
+  if (!payload) {
+    showInspectorTimes(MOVE_TEXT.failed(needsExamSourceRebuild() ? MOVE_TEXT.sourceReview() : ($('etStatus').textContent.trim() || T.reqFailed)), { error: true });
+    return;
+  }
+  const controller = new AbortController();
+  _inspectorRank.controller = controller;
+  try {
+    const data = await requestMoveOptions(code, payload, { signal: controller.signal });
+    if (!current()) return;
+    _inspectorRank.data = data;
+    renderInspectorTimes(code, data);
+  } catch (err) {
+    if (!current() || err?.name === 'AbortError') return;
+    showInspectorTimes(MOVE_TEXT.failed(moveOptionsFailure(err)), { error: true });
+  } finally {
+    if (_inspectorRank.controller === controller) _inspectorRank.controller = null;
+  }
+}
+function inspectorTimeMarkup(option, index) {
+  const verdict = ['better', 'same', 'worse'].includes(option.verdict) ? option.verdict : 'worse';
+  const when = `${option.day} · ${option.period}`;
+  return safeHtml`<li><button type="button" class="et-inspector-time is-${verdict}" data-inspector-option="${index}"><span class="et-move-option-head"><bdi dir="ltr" class="et-move-option-when">${when}</bdi><span class="et-move-verdict">${MOVE_TEXT.verdict[verdict]}</span></span>${moveChangeMarkup(option)}</button></li>`;
+}
+function renderInspectorTimes(code, data) {
+  const { options, keep, worse, better } = rankedMoveOptions(code, data);
+  showInspectorTimes(!options.length ? MOVE_TEXT.noOther()
+    : keep.length ? MOVE_TEXT.summary(better, keep.length - better, worse.length) : MOVE_TEXT.noneAsGood());
+  _inspectorOptions = options;
+  $('examInspectorTimes').innerHTML = keep.map(option => inspectorTimeMarkup(option, options.indexOf(option))).join('');
+  $('examInspectorTimes').hidden = !keep.length;
+  $('examInspectorWorseList').innerHTML = worse.map(option => inspectorTimeMarkup(option, options.indexOf(option))).join('');
+  $('examInspectorWorseSummary').textContent = MOVE_TEXT.worse(worse.length);
+  $('examInspectorWorse').hidden = !worse.length;
+  // Nothing as good: the least harmful times are what there is to choose from.
+  $('examInspectorWorse').open = Boolean(worse.length) && !keep.length;
+}
+// The answer the panel holds for this exam on the board as it is now, if any.
+function inspectorRanking(code) {
+  return _inspectorRank.code === code && _inspectorRank.data && _inspectorRank.signature === editorSignature() ? _inspectorRank.data : null;
+}
+
+$('examInspectorClose')?.addEventListener('click', () => closeExamInspector());
+$('examInspector')?.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || event.defaultPrevented) return;
+  event.preventDefault();
+  closeExamInspector();
+});
+$('examInspector')?.addEventListener('click', event => {
+  if (_builderBusy) return;
+  const code = _inspectorCode;
+  if (!code) return;
+  const time = event.target.closest('[data-inspector-option]');
+  if (time) {
+    const option = _inspectorOptions[Number(time.dataset.inspectorOption)];
+    if (!option) return;
+    // The move a drag would make, in one Undo step. The board shows where the
+    // exam went, and the keyboard goes to its new time in the panel.
+    if (moveExamCourse(code, option.day, option.period) !== true) return;
+    const chip = examCardFor(code);
+    if (chip) revealExamChip(chip);
+    if (inspectorIsOpen()) $('examInspectorWhen').focus({ preventScroll: true });
+    return;
+  }
+  const peer = event.target.closest('[data-inspector-peer]');
+  if (peer) {
+    if (!openExamInspector(peer.dataset.inspectorPeer)) return;
+    const chip = examCardFor(peer.dataset.inspectorPeer);
+    if (chip) revealExamChip(chip);
+    return;
+  }
+  const button = event.target.closest('button');
+  if (!button || button.getAttribute('aria-disabled') === 'true') return;
+  if (button.id === 'examInspectorMove') openExamMoveDialog(code, { from: button });
+  else if (button.id === 'examInspectorPin') toggleExamPin(code);
+  else if (button.id === 'examInspectorRoster') window.ExamRosterDrawer?.open(button.dataset.rosterExam, button);
+  else if (button.id === 'examInspectorSharedMore') {
+    _inspectorSharedAll = !_inspectorSharedAll;
+    renderExamInspector();
+  } else if (button.id === 'examInspectorSharedBoard') {
+    const entry = inspectorEntry(code);
+    examReview?.focusCourse(entry?.course_identity || code);
+    const chip = examCardFor(code);
+    if (chip) revealExamChip(chip);
+  }
+});
 
 // Clear all pins
 $('clearPins').addEventListener('click', (e) => {
@@ -9152,11 +9644,14 @@ function updateExamGridGeometry() {
     const height = toolbar.getBoundingClientRect().height;
     const pagePadding = parseFloat(getComputedStyle(scroller).paddingTop) || 0;
     toolbar.style.setProperty('--exam-toolbar-top', `${-pagePadding}px`);
+    // The docked side panel sticks below the window's top edge by the same rule.
+    $('examScheduleWorkspace')?.style.setProperty('--exam-page-pad', `${pagePadding}px`);
     // Expanded help, zoom, and small screens must not leave a tall panel
     // covering the main working area.
     toolbar.classList.toggle('et-toolbar-sticky', window.innerWidth >= 768
       && height > 0 && height <= Math.min(160, scroller.clientHeight / 4));
   }
+  syncInspectorCover();
 }
 if (typeof ResizeObserver !== 'undefined' && $('schedGrid')) {
   const gridObserver = new ResizeObserver(updateExamGridGeometry);

@@ -111,9 +111,9 @@ test('each card\'s first badge is its "N students" link, counted from the saved 
   assert.equal(link.getAttribute('aria-haspopup'), 'dialog');
   assert.equal(link.querySelector('bdi').dir, 'ltr');
   assert.equal(ui.server.calls.length, 0, 'the count asks the server nothing');
-  // Tab order on the card: Pin, Move, then this link.
+  // Tab order on the card: Pin, Move, Details (the side panel), then this link.
   const focusable = [...ui.card('MATH101').querySelectorAll('button')].filter(button => !button.classList.contains('et-related-action'));
-  assert.deepEqual(focusable.map(button => button.dataset.examPin ? 'pin' : button.dataset.examMove ? 'move' : 'students'), ['pin', 'move', 'students']);
+  assert.deepEqual(focusable.map(button => button.dataset.examPin ? 'pin' : button.dataset.examMove ? 'move' : button.dataset.examDetails ? 'details' : 'students'), ['pin', 'move', 'details', 'students']);
   // It is never a drag handle, and a double click on it pins nothing. (The
   // fixture pins every exam: unpin one first, so its card can be dragged.)
   ui.card('CS101').querySelector('[data-exam-pin]').click();
