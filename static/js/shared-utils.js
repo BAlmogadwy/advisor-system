@@ -114,6 +114,9 @@ const COURSE_NAME_CAPITALS = new Set([
   'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII',
   'AI', 'API', 'CAD', 'CPU', 'ERP', 'GIS', 'GPU', 'HCI', 'ICT', 'IOT', 'IT', 'KSA',
   'ML', 'NLP', 'OOP', 'PC', 'SQL', 'UAE', 'UI', 'UK', 'USA', 'UX', 'VR',
+  // Not in the catalogue yet: common in computing course names, never English words.
+  'AR', 'CMOS', 'CRM', 'CS', 'CSS', 'DB', 'DBMS', 'DNS', 'DSP', 'FPGA', 'GPS', 'HTML', 'HTTP',
+  'IP', 'JSON', 'LAN', 'MATLAB', 'MIS', 'OS', 'PHP', 'RF', 'SDLC', 'TCP', 'UML', 'VLSI', 'VPN', 'WAN', 'XML',
 ]);
 const COURSE_NAME_SMALL_WORDS = new Set([
   'a', 'an', 'and', 'as', 'at', 'by', 'for', 'from', 'in', 'into', 'of', 'on', 'or', 'the', 'to', 'via', 'with',

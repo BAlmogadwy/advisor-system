@@ -104,8 +104,11 @@ shows ("Programming II"):
   capitals and stays as written.
 - Whitespace is tidied in every name (the catalogue holds tabs and double
   spaces).
-- Kept in capitals: Roman numerals I to XII, a short list of acronyms (AI, IT,
-  SQL, …: `COURSE_NAME_CAPITALS`) and any word with a digit (QZ101, 3D).
+- Kept in capitals: Roman numerals I to XII, a short list of acronyms
+  (`COURSE_NAME_CAPITALS`: the catalogue's own, such as AI, IT and SQL, and
+  common computing ones that are never English words, such as HTML and TCP/IP)
+  and any word with a digit (QZ101, 3D). An acronym missing from the list shows
+  in title case ("Html"); the fix is one word in the list, with a test case.
 - Small words (a, and, of, the, …) are lower case, unless they open the name,
   end it, or follow a colon, an opening bracket or a dash between words.
 - Everything between words (spaces, hyphens, "&", brackets, full stops) is kept.

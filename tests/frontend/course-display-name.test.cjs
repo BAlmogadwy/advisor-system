@@ -28,6 +28,9 @@ const CASES = [
   // Acronyms stay in capitals.
   ['INNOVATION AND ENTREPRENEURSHIP FOR DATA SCIENCE AND AI', 'Innovation and Entrepreneurship for Data Science and AI'],
   ['IT SYSTEMS COMPONENTS', 'IT Systems Components'],
+  ['TCP/IP NETWORKS', 'TCP/IP Networks'], // rule
+  ['WEB DESIGN WITH HTML AND CSS', 'Web Design with HTML and CSS'], // rule
+  ['DATABASE SYSTEMS (DBMS)', 'Database Systems (DBMS)'], // rule
   // Hyphens, brackets and a dash between words.
   ['CO-OP  TRAINING', 'Co-Op Training'],
   ['E-COMMERCE', 'E-Commerce'],
