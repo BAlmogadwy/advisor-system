@@ -222,7 +222,6 @@
       "comparison.modifier": 1,
       "courses": 1,
       "current": 1,
-      "dayLockMarkup(day, dayLocked)": 1,
       "description(findLabel)": 2,
       "description(moveLabel)": 2,
       "drillCourseListMarkup(r.courses)": 3,

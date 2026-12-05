@@ -63,8 +63,8 @@ One pull request per stage, in this order.
 | # | Stage | What it does | Status |
 |---|---|---|---|
 | 1 | Foundations | Shared buttons replace the page's own button skin; course names shown in title case; this record | #327 |
-| 2 | Week board | The board as week grids (Sunday to Thursday columns) for a run of more than five week days; quiet card actions and locks; whole names on cards; a dot on a moved exam | **this PR** |
-| 3 | Health strip and period overview | One strip replaces the status band, quick metrics and summary; a heat overview of every period; cells open the existing drills | planned |
+| 2 | Week board | The board as week grids (Sunday to Thursday columns) for a run of more than five week days; quiet card actions and locks; whole names on cards; a dot on a moved exam | #328 |
+| 3 | Health strip and period overview | One strip takes in the status band; a heat overview of every period; each day's invigilators in its head; cells open the existing drills (the quick metrics and the folded full summary stay: section 9) | **this PR** |
 | 4 | Header and unsaved-changes bar | Header menus; the saved timetables in the title switcher; the one filled button in the unsaved-changes bar | planned |
 | 5 | Exam side panel | Clicking an exam opens a docked panel with its other times, shared students and rooms | planned |
 | 6 | Setup in steps | The new-timetable form as steps with a live build summary; field ids kept | planned |
@@ -112,6 +112,8 @@ Made while building stage 2:
   dragged from week 1 reaches week 3.
 - **Quiet controls and the moved dot belong to the board**, so the table of
   day rows has them too: the same cards behave the same in either layout.
+
+Made while building stage 3: see section 9.
 
 ## 5. Course names on screen
 
@@ -249,7 +251,7 @@ to week 3, and the redraw holding the view.
 
 - The exam jsdom suites in English and Arabic: exam-timetable, exam-review,
   exam-student-export, exam-linked, exam-locks, exam-add-courses,
-  exam-week-board, exam-rosters and exam-roster-drawer.
+  exam-week-board, exam-health-strip, exam-rosters and exam-roster-drawer.
 - The browser tests: `tests/test_exam_*_browser.py`.
 - The guards: export buttons, HTML sinks, type scale, contrast lint, CSS
   collisions, design-system buttons.
@@ -258,3 +260,111 @@ to week 3, and the redraw holding the view.
   wide, light and dark, English and Arabic.
 - Every new test is mutation-tested: break the code and watch it fail.
 - One reviewer on the diff; the full suite locally before pushing.
+
+## 9. The health strip and the period overview (stage 3)
+
+**The health strip** (`#examHealthStrip`) is the latest check in one band
+above the board: the run's status, then seven figures.
+
+| Cell | Figure | Note | Opens |
+|---|---|---|---|
+| Status | the run's status (the old status band) | its flags as quiet text, "a · b" | — |
+| Clashes | two exams at the same time | — | the clashes |
+| Over daily limit | students over the day's limit | "limit 2 exams a day" | the overloads |
+| 2+ exams a day | students with two or more exams on one day | "students"; after a Check that changed it, "students · saved 531" | the same-day pairs |
+| Busiest student day | the most exams one student sits on a day | the most credit hours on a day | the heavy days |
+| Seats used | the rooms' seats used, in % | "1,526 of 1,660 seats" | — |
+| Room problems | groups without a room, plus rooms booked twice | a link for each kind | its kind's details |
+| Invigilators | the run's invigilators | the busiest day's count | — |
+
+- A figure shows its change since the saved run by the full summary's own rule
+  (`metricComparison`): "−2" in the colour of better, "+7" in the colour of
+  worse; seats (in percentage points) and invigilators in grey, neither
+  better nor worse, as the summary's rooms used.
+  The change is shown, not read: the cell says the comparison in words.
+- Changes not yet checked: the figures are the last check's. The strip takes a
+  warning edge and its figures a dashed underline, and each figure is read as
+  "Last checked — changes pending".
+- A figure a saved run never measured is a dash, read as "Not calculated". A
+  run built without rooms has no seats, room problems or invigilators to
+  count: dashes, "rooms not assigned", and no room details offered. The run's
+  own `assign_rooms` decides, so a run that asked for rooms and found no seats
+  still counts its groups without a room.
+- While the builder is busy, the strip offers no details, as the quick
+  metrics do.
+
+**Folding.** The strip folds by its own width (a container query on
+`.et-glance`), not the window's, since the side panel takes room at any window
+size: one row of eight above 74 em, four columns with the Status cell on a row
+of its own above 40 em, and two columns below that. The widths are in em, so
+Arabic, set two pixels larger, folds sooner: below 1,036 and 560 px in English,
+1,184 and 640 px in Arabic.
+
+**The period overview** (`#examPeriodOverview`) shows every period of the run
+at a glance. A day is a button: its name, one bar for each period, and its
+number in the run. The days sit in their weeks as the board draws them (Sunday
+to Thursday; a weekday outside the run is a muted space), or in one row for a
+run of day rows; a saved run's own label ("Day 6") stands alone.
+
+- A bar's shade counts the period's seats, as the day heads do: six steps of
+  one blue, from 1, 150, 300, 450, 600 and 800 seats. A period without exams
+  is a dashed outline; one with an exam of unknown size is hatched and read as
+  "seats not known". Light runs from `#cfe3f3` to `#154676`; dark runs the
+  other way, from `#26405a` to `#b0d2ee`, more seats lighter. Each shade is at
+  least 1.3 times the light of the next (the browser test measures it).
+- The key names the busiest and the quietest period by seats. A period of
+  unknown seats is in neither; when one period has exams, it is named once.
+- Each day's name reads its periods in words ("Sun 1: 08:00-10:00: 2 exams,
+  301 seats; …"), and each bar's title says its period.
+- Selecting a day takes the board to its head: below the sticky toolbar and,
+  across the week grids, clear of the period column. Focus moves to the head,
+  which is outlined for a moment.
+
+**Each day's invigilators** (moved here from stage 2): the rooms' count for
+the day at the latest check, after the day's facts in a week head ("2 exams ·
+301 seats · 54") and under the day in the day rows. A day with no count (no
+exams at the last check, or a run without rooms) shows none. While changes
+wait for a Check, the counts take the strip's dashed underline
+(`#schedGrid[data-figures-stale]`).
+
+**Made while building stage 3.**
+
+- **The strip takes in the status band** as its first cell. `#kStatusBanner`,
+  `#kStatusLabel`, `#kStatusPrimary` and `#kStatusFlags` keep their ids; the
+  flags become quiet text.
+- **The quick metrics stay, in the editing bar.** They are the figures in view
+  while the board is scrolled and the strip is not. Stage 4 rebuilds that bar
+  and decides them. The strip opens the same details.
+- **The full summary stays, folded.** It keeps what the strip leaves out
+  (courses, students, slots used, thin courses, rooms used). The strip is what
+  one reads first.
+- **Closing the details returns focus to the control that opened them**: a
+  strip cell, a quick metric or a summary card, found again if it was redrawn.
+  If that control is out of sight, focus goes to the first control in sight
+  that opens the same details.
+- **Heat by seats, not exams**: the seats a period's rooms must hold, the same
+  count as the day heads.
+
+**Hooks added**, kept from here on like those in section 2:
+
+| Hook | What it is |
+|---|---|
+| `#examHealthStrip [data-health]` | a strip cell: `status`, `clashes`, `over-limit`, `multi-day`, `busiest`, `seats`, `rooms` or `invigilators` |
+| `[data-health-value]`, `[data-health-change]`, `[data-health-note]`, `[data-health-said]` | a cell's figure, its change, its note, and its words for a screen reader |
+| `[data-health-links]` | the room problems' two links |
+| `#examPeriodOverview`, `[data-overview-day]` | the overview, and a day's button in it |
+| `.et-heat[data-heat]` | a period's bar: `0` (no exams) to `6`, or `unknown` |
+| `th[data-board-day]` | a day's head on the board: its column head (week grids) or row head (day rows) |
+| `.et-day-invigilators` | a day head's invigilator count |
+| `#schedGrid[data-figures-stale]` | the board's figures are the last check's |
+
+**Tests.** `tests/frontend/exam-health-strip.test.cjs` (jsdom, English and
+Arabic): what each cell shows and says before and after a Check, unchecked
+changes, runs with and without rooms, the Status cell, the busy builder, where
+focus returns, the overview's shades, weeks and labels, busiest and quietest,
+following a move, selecting a day, and the day heads' invigilators.
+`tests/test_exam_health_strip_browser.py` (Chromium at 1440, 1152, 768 and
+390 px; light, dark, and Verdana as CI's Linux fonts render; English and
+Arabic): the strip folds by its width and nothing spills, no day name is cut,
+the shades step apart in both themes, and a selected day's head comes into
+view below the toolbar and clear of the period column.

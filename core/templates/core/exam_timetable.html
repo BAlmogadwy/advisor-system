@@ -6,7 +6,7 @@
 
 {% block main_attrs %}data-exam-builder="true" data-can-delete-exam-timetable="{{ can_delete_exam_timetable|yesno:'true,false' }}" data-can-edit-exam-timetable="{{ can_edit_exam_timetable|yesno:'true,false' }}"{% endblock %}
 {% block main_padding %}p-4 exam-builder-page{% endblock %}
-{% block extra_css %}<link href="{% static 'css/page-exam-timetable.css' %}?v=41" rel="stylesheet"><link href="{% static 'css/page-exam-rosters.css' %}?v=6" rel="stylesheet">{% endblock %}
+{% block extra_css %}<link href="{% static 'css/page-exam-timetable.css' %}?v=42" rel="stylesheet"><link href="{% static 'css/page-exam-rosters.css' %}?v=6" rel="stylesheet">{% endblock %}
 
 {% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}جدول الاختبارات{% else %}Exam Timetable{% endif %}{% endblock %}
 
@@ -77,12 +77,70 @@
       data-flag-multi_sitting_required="{% if LANGUAGE_CODE == 'ar' %}توزيع على عدة قاعات{% else %}split across rooms{% endif %}"
       data-flag-legacy_incomplete_qa="{% if LANGUAGE_CODE == 'ar' %}بيانات قديمة غير كاملة{% else %}legacy / incomplete QA data{% endif %}">
     </div>
-    <div id="kStatusBanner" class="et-panel et-status-banner d-none mb-2">
-      <div class="d-flex align-items-center gap-2 flex-wrap">
-        <span id="kStatusLabel" class="text-secondary small">{% if LANGUAGE_CODE == 'ar' %}الحالة{% else %}Status{% endif %}:</span>
-        <span id="kStatusPrimary" class="badge">—</span>
-        <span id="kStatusFlags" class="d-flex gap-1 flex-wrap"></span>
-      </div>
+    <!-- Stage 3 (docs/EXAM-TIMETABLE-UI.md, section 9): the health strip and
+         the period overview. The Status cell is the old status band
+         (#kStatusBanner); renderHealthStrip fills the other cells, and
+         renderPeriodOverview draws the overview with the board. -->
+    <div class="et-glance">
+      <section id="examHealthStrip" class="et-health-strip" aria-label="{% if LANGUAGE_CODE == 'ar' %}حالة الجدول في آخر فحص{% else %}Timetable health at the latest check{% endif %}">
+        <div id="kStatusBanner" class="et-health-cell et-health-status d-none" data-health="status">
+          <span id="kStatusLabel" class="et-health-label">{% if LANGUAGE_CODE == 'ar' %}الحالة{% else %}Status{% endif %}</span>
+          <span class="et-health-value"><span id="kStatusPrimary" class="badge">—</span></span>
+          <span id="kStatusFlags" class="et-health-note et-health-flags"></span>
+        </div>
+        <button type="button" class="et-health-cell" data-health="clashes" data-open-drill="conflicts" aria-controls="kpiDrill" aria-expanded="false">
+          <span class="et-health-label">{% if LANGUAGE_CODE == 'ar' %}التعارضات{% else %}Clashes{% endif %}</span>
+          <span class="et-health-value"><span data-health-value>—</span><span class="et-health-change" data-health-change dir="ltr" aria-hidden="true"></span></span>
+          <span class="et-health-note" data-health-note></span><span class="visually-hidden" data-health-said></span>
+        </button>
+        <button type="button" class="et-health-cell" data-health="over-limit" data-open-drill="overload" aria-controls="kpiDrill" aria-expanded="false">
+          <span class="et-health-label">{% if LANGUAGE_CODE == 'ar' %}تجاوز الحد اليومي{% else %}Over daily limit{% endif %}</span>
+          <span class="et-health-value"><span data-health-value>—</span><span class="et-health-change" data-health-change dir="ltr" aria-hidden="true"></span></span>
+          <span class="et-health-note" data-health-note></span><span class="visually-hidden" data-health-said></span>
+        </button>
+        <button type="button" class="et-health-cell" data-health="multi-day" data-open-drill="same-day-pairs" aria-controls="kpiDrill" aria-expanded="false">
+          <span class="et-health-label">{% if LANGUAGE_CODE == 'ar' %}أكثر من اختبار في اليوم{% else %}2+ exams a day{% endif %}</span>
+          <span class="et-health-value"><span data-health-value>—</span><span class="et-health-change" data-health-change dir="ltr" aria-hidden="true"></span></span>
+          <span class="et-health-note" data-health-note></span><span class="visually-hidden" data-health-said></span>
+        </button>
+        <button type="button" class="et-health-cell" data-health="busiest" data-open-drill="heavy" aria-controls="kpiDrill" aria-expanded="false">
+          <span class="et-health-label">{% if LANGUAGE_CODE == 'ar' %}أثقل يوم لطالب{% else %}Busiest student day{% endif %}</span>
+          <span class="et-health-value"><span data-health-value>—</span><span class="et-health-change" data-health-change dir="ltr" aria-hidden="true"></span></span>
+          <span class="et-health-note" data-health-note></span><span class="visually-hidden" data-health-said></span>
+        </button>
+        <div class="et-health-cell" data-health="seats">
+          <span class="et-health-label">{% if LANGUAGE_CODE == 'ar' %}إشغال المقاعد{% else %}Seats used{% endif %}</span>
+          <span class="et-health-value"><span data-health-value>—</span><span class="et-health-change" data-health-change dir="ltr" aria-hidden="true"></span></span>
+          <span class="et-health-note" data-health-note></span><span class="visually-hidden" data-health-said></span>
+        </div>
+        <div class="et-health-cell" data-health="rooms">
+          <span class="et-health-label">{% if LANGUAGE_CODE == 'ar' %}مشكلات القاعات{% else %}Room problems{% endif %}</span>
+          <span class="et-health-value"><span data-health-value>—</span><span class="et-health-change" data-health-change dir="ltr" aria-hidden="true"></span></span>
+          <span class="et-health-note" data-health-note hidden></span>
+          <span class="et-health-note et-health-links" data-health-links>
+            <button type="button" class="et-health-link" data-open-drill="room-unassigned" aria-controls="kpiDrill" aria-expanded="false"><span data-health-link-text></span><span class="visually-hidden" data-health-link-said></span></button>
+            <button type="button" class="et-health-link" data-open-drill="room-double" aria-controls="kpiDrill" aria-expanded="false"><span data-health-link-text></span><span class="visually-hidden" data-health-link-said></span></button>
+          </span><span class="visually-hidden" data-health-said></span>
+        </div>
+        <div class="et-health-cell" data-health="invigilators">
+          <span class="et-health-label">{% if LANGUAGE_CODE == 'ar' %}المراقبون{% else %}Invigilators{% endif %}</span>
+          <span class="et-health-value"><span data-health-value>—</span><span class="et-health-change" data-health-change dir="ltr" aria-hidden="true"></span></span>
+          <span class="et-health-note" data-health-note></span><span class="visually-hidden" data-health-said></span>
+        </div>
+      </section>
+      <section id="examPeriodOverview" class="et-period-overview" aria-labelledby="examPeriodOverviewTitle" hidden>
+        <div class="et-overview-intro">
+          <h2 id="examPeriodOverviewTitle" class="et-overview-title">{% if LANGUAGE_CODE == 'ar' %}فترة الاختبارات{% else %}Exam period{% endif %}</h2>
+          <p id="examPeriodOverviewSize" class="et-overview-size"></p>
+          <p class="et-overview-help">{% if LANGUAGE_CODE == 'ar' %}كل شريط فترة واحدة، ويشتد لونه بعدد مقاعدها. اختر يوماً لتنتقل إليه في الجدول.{% else %}Each bar is one period, shaded by its seats. Select a day to go to it on the board.{% endif %}</p>
+        </div>
+        <div id="examPeriodOverviewDays" class="et-overview-groups"></div>
+        <div class="et-overview-key">
+          <span class="et-overview-ramp"><span aria-hidden="true">1</span><i class="et-heat" data-heat="1"></i><i class="et-heat" data-heat="2"></i><i class="et-heat" data-heat="3"></i><i class="et-heat" data-heat="4"></i><i class="et-heat" data-heat="5"></i><i class="et-heat" data-heat="6"></i><span aria-hidden="true">800+</span><span class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}درجات اللون: الأفتح أقل من 150 مقعداً، والأغمق 800 مقعد أو أكثر.{% else %}Shading: the lightest bar is fewer than 150 seats, the darkest 800 or more.{% endif %}</span></span>
+          <p id="examPeriodBusiest" class="et-overview-extreme"></p>
+          <p id="examPeriodQuietest" class="et-overview-extreme"></p>
+        </div>
+      </section>
     </div>
     <section id="examSectionMappingNotice" class="et-section-mapping-notice" aria-labelledby="examSectionMappingHeading" hidden>
       <div><h3 id="examSectionMappingHeading">{% if LANGUAGE_CODE == 'ar' %}شعب المقررات تحتاج مراجعة{% else %}Teaching sections need review{% endif %}</h3><p id="examSectionMappingText" role="status"></p></div>
@@ -349,7 +407,7 @@
   const djCsrfToken = "{{ csrf_token }}";
 </script>
 <script src="{% static 'js/exam-review.js' %}?v=9"></script>
-<script src="{% static 'js/page-exam-timetable.js' %}?v=43"></script>
+<script src="{% static 'js/page-exam-timetable.js' %}?v=44"></script>
 <script src="{% static 'js/exam-student-export.js' %}?v=5"></script>
 <script src="{% static 'js/exam-roster.js' %}?v=2"></script>
 <script src="{% static 'js/exam-roster-drawer.js' %}?v=4"></script>
