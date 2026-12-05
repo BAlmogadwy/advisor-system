@@ -73,19 +73,37 @@
 
   // ── Card links: the saved count, no request ─────────────────
 
+  // The saved run's list for an exam on the board, matched by identity: the
+  // code the saved run gives it and its student count, or null.
+  function savedRoster(run, saved, entry) {
+    const match = entry ? saved.get(entry.course_identity || entry.course_code) : null;
+    const n = match ? savedCount(run, match.course_code) : null;
+    return n === null ? null : { exam: match.course_code, count: n };
+  }
+
+  function savedIndex(run) {
+    return new Map((run?.schedule || []).map(entry => [entry.course_identity || entry.course_code, entry]));
+  }
+
+  // For the exam side panel's Student list: what the card's link would open.
+  function rosterFor(code) {
+    const run = host.runId() ? host.savedRun() : null;
+    if (!run) return null;
+    return savedRoster(run, savedIndex(run), host.currentSchedule().find(entry => entry.course_code === code));
+  }
+
   function paintLinks() {
     const grid = $('schedGrid');
     if (!grid) return;
     const run = host.runId() ? host.savedRun() : null;
-    const saved = new Map((run?.schedule || []).map(entry => [entry.course_identity || entry.course_code, entry]));
+    const saved = savedIndex(run);
     const draft = new Map(host.currentSchedule().map(entry => [entry.course_code, entry]));
     grid.querySelectorAll('.et-course[data-course]').forEach(card => {
       const badges = card.querySelector('.et-review-badges');
       if (!badges) return;
       let link = [...badges.children].find(child => child.classList.contains('et-roster-link')) || null;
-      const entry = draft.get(card.dataset.course);
-      const match = entry ? saved.get(entry.course_identity || entry.course_code) : null;
-      const n = match ? savedCount(run, match.course_code) : null;
+      const roster = savedRoster(run, saved, draft.get(card.dataset.course));
+      const n = roster ? roster.count : null;
       if (n === null) {
         link?.remove();
         return;
@@ -94,10 +112,10 @@
         link = el('button', { type: 'button', class: 'et-roster-link', 'aria-haspopup': 'dialog', 'aria-controls': 'examRosterDrawer' });
       }
       const one = n === 1 ? '-one' : '';
-      link.dataset.rosterExam = match.course_code;
+      link.dataset.rosterExam = roster.exam;
       link.innerHTML = LIST_ICON;
       link.append(el('span', {}, words.fragment(`card-link${one}`, { n: count(n) })));
-      link.setAttribute('aria-label', words.text(`card-link-label${one}`, { code: match.course_code, n: R.NUMBER.format(n) }));
+      link.setAttribute('aria-label', words.text(`card-link-label${one}`, { code: roster.exam, n: R.NUMBER.format(n) }));
       if (badges.firstElementChild !== link) badges.prepend(link);
     });
   }
@@ -226,7 +244,9 @@
     const runId = host.runId();
     const run = host.savedRun();
     if (!runId || !run || savedCount(run, code) === null) return;
-    context = { runId, run, card: from?.closest?.('.et-course')?.dataset.course ?? null };
+    // Focus goes back to the card's link, or to what opened the drawer when
+    // that is not on a card (the exam side panel's Student list).
+    context = { runId, run, card: from?.closest?.('.et-course')?.dataset.course ?? null, from };
     stack = [];
     current = { code, answer: null, section: 'all', flag: 'all' };
     clearDownload();
@@ -248,9 +268,14 @@
     if (drawer.close) drawer.close();
     else drawer.removeAttribute('open');
     const card = context?.card;
+    const from = context?.from;
     context = null;
     current = null;
     stack = [];
+    if (card === null && from?.isConnected) {
+      from.focus({ preventScroll: true });
+      return;
+    }
     // The grid may have re-rendered while the drawer was open.
     const chip = [...document.querySelectorAll('#schedGrid .et-course')].find(item => item.dataset.course === card);
     (chip?.querySelector('.et-roster-link') || chip)?.focus({ preventScroll: true });
@@ -438,5 +463,5 @@
     if (lastDownload) download(lastDownload);
   });
 
-  window.ExamRosterDrawer = Object.freeze({ paintLinks, open, close, isOpen: () => drawer.open });
+  window.ExamRosterDrawer = Object.freeze({ paintLinks, rosterFor, open, close, isOpen: () => drawer.open });
 })();

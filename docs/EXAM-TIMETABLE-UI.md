@@ -65,8 +65,8 @@ One pull request per stage, in this order.
 | 1 | Foundations | Shared buttons replace the page's own button skin; course names shown in title case; this record | #327 |
 | 2 | Week board | The board as week grids (Sunday to Thursday columns) for a run of more than five week days; quiet card actions and locks; whole names on cards; a dot on a moved exam | #328 |
 | 3 | Health strip and period overview | One strip takes in the status band; a heat overview of every period; each day's invigilators in its head; cells open the existing drills (the quick metrics and the folded full summary stay: section 9) | #330 |
-| 4 | Header and unsaved-changes bar | Header menus; the saved timetables in the title switcher; the one filled button in the unsaved-changes bar | **this PR** |
-| 5 | Exam side panel | Clicking an exam opens a docked panel with its other times, shared students and rooms | planned |
+| 4 | Header and unsaved-changes bar | Header menus; the saved timetables in the title switcher; the one filled button in the unsaved-changes bar | #331 |
+| 5 | Exam side panel | Clicking an exam opens a docked panel with its other times, shared students and rooms | **this PR** |
 | 6 | Setup in steps | The new-timetable form as steps with a live build summary; field ids kept | planned |
 | 7 | Phone day agenda | One exam day at a time on a phone; one layout in the page at a time | planned |
 | 8 | Final sweep | Dead CSS out; computed-style proof that the other pages are unchanged | planned |
@@ -116,6 +116,8 @@ Made while building stage 2:
 Made while building stage 3: see section 9.
 
 Made while building stage 4: see section 10.
+
+Made while building stage 5: see section 11.
 
 ## 5. Course names on screen
 
@@ -217,7 +219,8 @@ sideways. A day column is never narrower than a card's code beside its Pin and
 Move: 148 px; 172 px at 600 px wide and less, where those buttons grow to 36
 px; 180 px on a touch screen (40 px buttons). Where five such columns do not
 fit, the board scrolls sideways, never the page
-(`--exam-week-day-min-width`).
+(`--exam-week-day-min-width`). Since stage 5 a mouse's floor above 600 px is
+124 px: the buttons float over the card's corner (section 11).
 
 **Hooks added**, kept from here on like those in section 2:
 
@@ -253,8 +256,8 @@ to week 3, and the redraw holding the view.
 
 - The exam jsdom suites in English and Arabic: exam-timetable, exam-review,
   exam-student-export, exam-linked, exam-locks, exam-add-courses,
-  exam-week-board, exam-health-strip, exam-header-tray, exam-rosters and
-  exam-roster-drawer.
+  exam-week-board, exam-health-strip, exam-header-tray, exam-inspector,
+  exam-rosters and exam-roster-drawer.
 - The browser tests: `tests/test_exam_*_browser.py`.
 - The guards: export buttons, HTML sinks, type scale, contrast lint, CSS
   collisions, design-system buttons.
@@ -504,3 +507,182 @@ board while the board differs from its saved run. The foot
     button;
   - what scrolls into view stops clear of the tray;
   - what waits reads at 4.5:1.
+
+## 11. The exam side panel (stage 5)
+
+**Opening it.** A click on a card opens the side panel (`#examInspector`) for
+its exam, after the wait that tells a click from a double-click (a double-click
+still pins). With a mouse, a card also has a Details button beside Pin and
+Move: it opens the panel at once, and pressed again for the same exam it closes
+it. Its `aria-expanded` follows the panel, and the card on show is outlined
+(`.et-inspected`). Close and Escape inside the panel close it and give the
+keyboard back to the card's Details button. On a touch screen, which draws no
+Details button, the keyboard goes to the card; when the card is gone, to the
+board. When the board is drawn again under a Details button, the keyboard
+stays on that card's button. The panel closes by itself when its exam leaves
+the board: another run opened, a new build, its course unticked. While a
+request runs it waits with the rest of the editor (inert, `aria-busy`), and it
+asks for no times until the builder is done.
+
+**Where it sits.** The schedule workspace (`#examScheduleWorkspace`) is a size
+container. Where it holds the board's narrowest week (the 88 px period column
+and five 124 px days), the panel's 300 px and 16 px between, that is 1,024 px
+(a 1,366 px window with the sidebar open), the panel docks beside the board
+(`.et-schedule-layout.et-has-inspector`, two columns). It sticks 12 px below
+the window's top, its foot clear of the back-to-top button's band, as the tray
+is. Narrower, it lies over the board's end at the window's full height, 360 px
+wide (the whole window at 600 px and less), and covers the last days until it
+closes. Lying there:
+
+- the board's foot keeps the unsaved-changes tray clear of it, so Save stays in
+  view;
+- the page's back-to-top button steps aside (`body.et-inspector-covers`). The
+  button is fixed above the whole page, and the page's own layers sit under it.
+
+**What it shows.**
+
+- **The exam**: code and name, term and programmes, and its day and period
+  (isolated left to right), or "Not placed" for an exam in the Overflow slot.
+  Chips say what holds it: moved since the save, pinned, linked, in a locked
+  cell.
+- **Its actions**:
+  - **Move…** opens the Move dialog, and closing the dialog gives the keyboard
+    back to Move.
+  - **Pin** works as the card's does (`aria-pressed`).
+  - **Student list**, with its count, shows when the saved run has the exam's
+    list.
+
+  An action that cannot be taken stays reachable and says why (`aria-disabled`,
+  with the reason as its description): Move for a pinned exam, Move and Pin in
+  a locked cell, and Pin for an exam that is not placed.
+- **The facts**:
+  - students, with women and men when the sections' genders add up to the
+    count;
+  - seats used, as a share of the rooms' capacity;
+  - rooms, and their buildings;
+  - sections: all recorded, or how many are not.
+
+  A figure the run never measured is a dash for the eye, with its reason for a
+  screen reader.
+- **Shares students with**: how many selected exams share its students, and
+  how many of them sit at the same time or on the same day. Then the top five
+  by shared students, with Show all for the rest.
+  - Each row gives the exam's code, name, time and count, with a bar scaled to
+    the largest.
+  - Same time is in the danger colour, same day in the warning colour.
+  - A row opens that exam in the panel.
+  - **Show on the board** colours the board by this exam's shared students.
+  - Without measured shared students it says so and lists nothing.
+  - The counts are the last check's enrolments, which a move does not change;
+    same time and same day follow the board as it is.
+- **Other times**: the times the Move dialog ranks, from the same request.
+  - Better and unchanged come first; the worse ones are folded ("Times that
+    make the timetable worse (43)"), open when nothing is as good.
+  - Choosing one moves the exam there as a drag would, in one Undo step, and
+    the keyboard goes to its new time.
+  - The ranking is asked for when the panel opens. After a board change it is
+    asked for again 400 ms after the last change, so several edits in that wait
+    send one request. An answer for an older board or another exam is dropped.
+    A panel drawn again for the same board asks nothing more.
+  - A pinned exam, a locked cell and a run whose course source needs review ask
+    for nothing and say why.
+  - The request is the Move dialog's, built quietly. When the setup cannot give
+    it (a threshold out of range, a pin or link that needs review, a lock
+    outside the timetable), the panel says why and the setup is left as it is:
+    no status line, no section opened, no field focused, no editor drawn again
+    under the keyboard. Move… still says it at the setup.
+  - A failed request is not tried again by itself: the next board change, or
+    opening the panel again, asks again.
+- **Rooms**: each room with its sections, and its students of its seats.
+  - With none, it says why: not placed; built without rooms; or no room yet,
+    since the next check assigns one.
+  - After board changes that are not checked, it shows the rooms from the last
+    check, and says so.
+
+**The Move dialog reuses the panel's ranking.** Opened for the exam the panel
+holds, on the same board, the dialog lists the panel's times without a second
+request.
+
+**Made while building stage 5.**
+
+- **Cards keep three lines**: code, name, then the count. The canvas had two
+  (the code and the count, then the name). The count is the student-list link
+  (the roster drawer), and with the panel docked a day column narrows to
+  124 px, where the code and "615 students" do not fit on one line. This ends
+  the deferral in section 7.
+- **A card's buttons float with a mouse.** With a fine pointer they lie over
+  the card's top corner while they show (hover or focus) instead of keeping a
+  column of their own. So above 600 px the day columns' floor drops from 148 px
+  to 124 px, which is what lets the panel dock at 1,366 px. On a touch screen
+  the buttons keep their place and Details is not drawn: a tap on the card
+  opens the panel.
+- **Details is drawn in CSS.** Its icon is a mask on the button's `::before`,
+  mirrored in Arabic, so the card's markup gains no HTML sink.
+- **A narrow day head wraps.** The day's name and "Day 4" share a box
+  (`.et-week-day-name`), so in a 124 px column, and in Arabic's longer words,
+  "Day 4" drops under the name: the day's lock stays in its column, and no
+  text runs under it.
+- **One ranking, two views.** The panel and the Move dialog share the request
+  (`requestMoveOptions()`) and the ranking (`rankedMoveOptions()`), so they
+  cannot disagree.
+- **The Student list button uses the drawer's own count**
+  (`ExamRosterDrawer.rosterFor()`), and closing the drawer gives the keyboard
+  back to the button that opened it.
+- **Shared students come from Colour by's own model**
+  (`examReview.snapshot()`), so the panel counts what the board colours.
+- **The Students view's button moves down with a mouse.** Its shared-students
+  button sat beside the name, where the floating buttons lie. With a fine
+  pointer it sits beside the student count, at the card's end, and the name
+  takes the card's width as in the other views.
+
+**Hooks added**, kept from here on like those in section 2:
+
+| Hook | What it is |
+|---|---|
+| `#examInspector` | the side panel (`hidden` while closed) |
+| `.et-schedule-layout`, `.et-has-inspector` | the board and the panel side by side; the class is set while the panel shows |
+| `.et-schedule-main` | the board's column |
+| `[data-exam-details]` | a card's Details button |
+| `.et-course.et-inspected` | the card the panel shows |
+| `#examInspectorTitle`, `#examInspectorCode`, `#examInspectorName`, `#examInspectorMeta`, `#examInspectorWhen`, `#examInspectorState` | the panel's header |
+| `#examInspectorMove`, `#examInspectorPin`, `#examInspectorRoster`, `#examInspectorActionNote` | its actions, and why one cannot be taken |
+| `#examInspectorStudents`, `#examInspectorSeats`, `#examInspectorRoomCount`, `#examInspectorSections` | its facts |
+| `#examInspectorShared`, `#examInspectorSharedMore`, `#examInspectorSharedBoard` | shared students, Show all, and Show on the board |
+| `#examInspectorTimes`, `#examInspectorWorse`, `[data-inspector-option]` | other times, and the worse ones |
+| `#examInspectorRoomList` | its rooms |
+| `body.et-inspector-covers` | set while the panel lies over the board |
+| `.et-week-day-name` | a day head's name and its place in the run |
+
+**Tests.**
+
+- `tests/frontend/exam-inspector.test.cjs` runs in jsdom in English and Arabic.
+  It covers:
+  - opening and closing, and focus;
+  - the header and the chips;
+  - the actions and their refusals;
+  - the ranking: its request and answer, choosing a time, asking again after
+    the wait, and dropping a stale answer;
+  - a setup the request cannot be built from, said in the panel with the
+    setup left as it is;
+  - the dialog's reuse of the ranking, for the board it was ranked for only;
+  - shared students, the facts, the rooms and the Student list button;
+  - the busy state, and no request until the builder is done.
+- `exam-timetable`, `exam-locks` and `exam-roster-drawer` follow the card click
+  to the panel, Move to its own button, and the card's new button.
+- `tests/test_exam_inspector_browser.py` runs in Chromium at 1440, 1366, 1152,
+  768 and 390 px, in light, dark and Verdana, in English and Arabic. It checks
+  that:
+  - the panel docks, or lies over the board, by the workspace's width;
+  - docked, nothing scrolls sideways and the panel sticks clear of the
+    back-to-top band;
+  - lying over the board, the tray and the back-to-top button stay clear of
+    it;
+  - the panel follows a resize;
+  - a touch screen opens it with a tap, and closing gives the keyboard to the
+    card;
+  - with a mouse, the Students view's button sits beside the count, clear of
+    the floating buttons;
+  - focus and Escape work;
+  - its text reads at 4.5:1.
+- `tests/test_exam_week_board_browser.py` checks the 124 px floor with a mouse
+  above 600 px.

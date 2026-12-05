@@ -250,8 +250,9 @@ class ExamWeekBoardBrowserTests(StaticLiveServerTestCase):
                     self.assertEqual(facts["factBreaks"], [], where)
                     self.assertLessEqual(facts["page"], 0, f"{where}: the page scrolls sideways")
                     # A day column is never narrower than a code beside Pin and
-                    # Move: 148 px, 172 px where those buttons grow (600 px and less).
-                    self.assertGreaterEqual(facts["dayWidth"], 172 if width <= 600 else 148, where)
+                    # Move: 124 px (with a mouse they float over the card), 172 px where
+                    # those buttons grow (600 px and less).
+                    self.assertGreaterEqual(facts["dayWidth"], 172 if width <= 600 else 124, where)
                     if width >= 1152:
                         self.assertLessEqual(
                             facts["board"], 0, f"{where}: the board scrolls sideways"
@@ -273,7 +274,7 @@ class ExamWeekBoardBrowserTests(StaticLiveServerTestCase):
                     page.context.close()
 
     def test_a_day_line_too_long_for_its_column_breaks_at_the_dot_and_stays_inside(self) -> None:
-        # 768 px: the day columns are at their 148 px floor.
+        # 768 px: the day columns are at their 124 px floor.
         for language, seats in (("en", r"^1,234,\d{3} seats$"), ("ar", r"^1,234,\d{3} مقعداً$")):
             for wide_font in (False, True):
                 where = f"{language}{' wide font' if wide_font else ''}"

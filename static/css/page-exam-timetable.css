@@ -862,6 +862,10 @@ main.exam-builder-page #schedGrid .et-grid.et-week-grid td { min-width: 0; }
 main.exam-builder-page #schedGrid .et-week-grid thead th { vertical-align: bottom; }
 main.exam-builder-page .et-week-label { display: block; color: var(--et-text); font-size: var(--text-xs); font-weight: 700; }
 main.exam-builder-page .et-week-day-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+/* The name and "Day 4" share a line while they fit. In a narrow column (the
+   board beside the docked side panel, at its 124px floor, in Arabic's longer
+   words) "Day 4" drops under the name instead of pushing the lock out. */
+main.exam-builder-page .et-week-day-name { display: flex; flex-wrap: wrap; align-items: center; column-gap: 6px; min-width: 0; }
 main.exam-builder-page .et-week-day-head .et-grid-day-label { color: var(--et-text); font-size: var(--text-sm); font-weight: 700; letter-spacing: normal; text-transform: none; }
 main.exam-builder-page .et-week-day-number { color: var(--et-muted); font-size: var(--text-xs); font-weight: 500; white-space: nowrap; }
 main.exam-builder-page #schedGrid .et-week-grid thead .et-week-day-head :is(.et-lock-day, .et-lock-mark) { display: inline-flex; margin-block: 0; margin-inline: auto 0; }
@@ -1600,6 +1604,140 @@ main.exam-builder-page .et-loaded-note { margin: 10px 0 0; padding: 8px 10px; bo
 @media (forced-colors: active) {
   main.exam-builder-page .et-add-badge { border: 1px solid CanvasText; }
   main.exam-builder-page .et-add-row:has(input:checked) { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+
+/* ── The exam side panel (stage 5, docs/EXAM-TIMETABLE-UI.md section 11) ──
+   The workspace is a size container. The panel docks beside the board where
+   the workspace holds the board's narrowest week (the 88 px period column and
+   five 124 px days), the panel's 300 px and the 16 px between: 1,024 px, a
+   1,366 px window with the sidebar open. Narrower, it lies over the board's
+   end at the window's full height. */
+main.exam-builder-page #examScheduleWorkspace { container: et-workspace / inline-size; }
+main.exam-builder-page .et-schedule-main { min-width: 0; }
+main.exam-builder-page .et-inspector { position: fixed; inset-block: 0; inset-inline-end: 0; z-index: 1030; inline-size: min(360px, 100vw); border-inline-start: 1px solid var(--et-border); background: var(--et-surface); box-shadow: var(--shadow-lift); }
+/* Lying over the board's end, the panel would hide the tray's Save: the board's
+   foot keeps the tray clear of it (the panel's 360 px, less the page's padding
+   it lies over, and 12 px between). Docked, or on a phone where the panel
+   covers the window, the foot spans the board again. */
+main.exam-builder-page .et-schedule-layout.et-has-inspector .et-board-foot { padding-inline-end: calc(360px - var(--exam-page-pad, 24px) + 12px); }
+/* The page's back-to-top button is fixed above the whole page (the page's own
+   layers sit under it), so while the panel lies over the board the button
+   steps aside instead of sitting on the panel's foot. The page script sets the
+   class while the panel is fixed. */
+body.et-inspector-covers .back-to-top.visible { opacity: 0; visibility: hidden; pointer-events: none; }
+@container et-workspace (min-width: 1024px) {
+  main.exam-builder-page .et-schedule-layout.et-has-inspector { display: grid; grid-template-columns: minmax(0, 1fr) 300px; column-gap: 16px; align-items: start; }
+  main.exam-builder-page .et-schedule-layout.et-has-inspector .et-board-foot { padding-inline-end: 0; }
+  /* Sticky 12 px below the window's top, and clear of the back-to-top
+     button's band at its foot (fixed, 2rem up, 40 px tall), as the tray is. */
+  main.exam-builder-page .et-inspector { position: sticky; inset-block: calc(12px - var(--exam-page-pad, 24px)) auto; inset-inline-end: auto; z-index: 3; inline-size: auto; max-block-size: calc(100dvh - 12px - 2rem - 48px); border: 1px solid var(--et-border); border-radius: var(--radius-sm); box-shadow: none; }
+}
+@media (max-width: 600px) {
+  main.exam-builder-page .et-inspector { inline-size: 100vw; border-inline-start: 0; }
+  main.exam-builder-page .et-schedule-layout.et-has-inspector .et-board-foot { padding-inline-end: 0; }
+}
+main.exam-builder-page .et-inspector-head { gap: 8px; padding-inline: 16px 6px; }
+main.exam-builder-page .et-inspector-kicker { color: var(--et-muted); font-size: var(--text-xs); }
+main.exam-builder-page .et-inspector-close { display: inline-flex; flex: none; align-items: center; justify-content: center; inline-size: 32px; block-size: 32px; padding: 0; border: 1px solid transparent; border-radius: var(--radius-xs); background: transparent; color: var(--et-icon); cursor: pointer; }
+main.exam-builder-page .et-inspector-close:hover { background: var(--et-subtle); color: var(--et-text); }
+main.exam-builder-page :is(.et-inspector-close, .et-inspector-peer, .et-inspector-time):focus-visible { outline: 2px solid var(--et-focus); outline-offset: 1px; }
+main.exam-builder-page :is(.et-inspector-title, .et-inspector-when):focus { outline: none; }
+main.exam-builder-page :is(.et-inspector-title, .et-inspector-when):focus-visible { outline: 2px solid var(--et-focus); outline-offset: 2px; }
+main.exam-builder-page .et-inspector-body { display: grid; align-content: start; gap: 12px; padding: 14px 16px 18px; }
+main.exam-builder-page .et-inspector-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 0; color: var(--et-text); font-size: var(--text-md); font-weight: 700; line-height: 1.3; }
+main.exam-builder-page .et-inspector-name { font-weight: 600; overflow-wrap: anywhere; unicode-bidi: plaintext; }
+main.exam-builder-page .et-inspector-meta { margin: -6px 0 0; color: var(--et-muted); font-size: var(--text-xs); overflow-wrap: anywhere; }
+main.exam-builder-page .et-inspector-when { margin: 0; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--et-subtle); color: var(--et-text); font-size: var(--text-sm); font-weight: 600; }
+main.exam-builder-page .et-inspector-when.is-unplaced { background: var(--et-danger-soft); color: var(--et-danger); }
+main.exam-builder-page .et-inspector-state { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+main.exam-builder-page .et-inspector-state li { padding: 1px 8px; border: 1px solid var(--et-border); border-radius: var(--radius-pill); color: var(--et-muted); font-size: var(--text-xs); font-weight: 600; line-height: 1.6; }
+main.exam-builder-page .et-inspector-state li:is(.is-pinned, .is-moved) { border-color: var(--et-selected-border); background: var(--et-accent-soft); color: var(--et-accent-text); }
+main.exam-builder-page .et-inspector-state li.is-locked { border-color: var(--et-lock-border); background: var(--et-lock-soft); color: var(--et-lock); }
+main.exam-builder-page .et-inspector-state li.is-linked { background: var(--et-related-soft); color: var(--et-related); }
+main.exam-builder-page :is(.et-inspector-actions, .et-inspector-more) { display: flex; flex-wrap: wrap; gap: 6px; }
+main.exam-builder-page :is(.et-inspector-actions, .et-inspector-more) .btn { display: inline-flex; align-items: center; gap: 6px; min-height: var(--control-h-sm); padding: 5px 10px !important; font-size: var(--text-sm) !important; line-height: 1.3; }
+main.exam-builder-page .et-inspector-actions .btn[aria-pressed="true"] { border-color: var(--et-accent) !important; background: var(--et-accent-soft) !important; color: var(--et-accent-text) !important; }
+main.exam-builder-page .et-inspector-actions .btn[aria-disabled="true"] { opacity: .6; cursor: not-allowed; }
+main.exam-builder-page .et-inspector-badge { padding: 0 6px; border-radius: var(--radius-pill); background: var(--et-subtle); color: var(--et-muted); font-size: var(--text-xs); font-weight: 600; font-variant-numeric: tabular-nums; }
+main.exam-builder-page :is(.et-inspector-note, .et-inspector-hint, .et-inspector-status) { margin: 0; color: var(--et-muted); font-size: var(--text-xs); }
+main.exam-builder-page .et-inspector-note { margin-block-start: -4px; }
+main.exam-builder-page .et-inspector-status.is-error { color: var(--et-danger); }
+main.exam-builder-page .et-inspector-status:empty { display: none; }
+main.exam-builder-page .et-inspector-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; }
+main.exam-builder-page .et-inspector-facts > div { min-width: 0; padding: 8px 10px; border: 1px solid var(--et-border); border-radius: var(--radius-sm); }
+main.exam-builder-page .et-inspector-facts dt { color: var(--et-muted); font-size: var(--text-xs); font-weight: 600; }
+main.exam-builder-page .et-inspector-facts dd { display: grid; margin: 2px 0 0; }
+main.exam-builder-page .et-inspector-figure { color: var(--et-text); font-size: var(--text-md); font-weight: 700; line-height: 1.25; font-variant-numeric: tabular-nums; }
+main.exam-builder-page .et-inspector-figure-detail { color: var(--et-muted); font-size: var(--text-xs); overflow-wrap: anywhere; }
+main.exam-builder-page .et-inspector-section { display: grid; gap: 8px; padding-block-start: 12px; border-top: 1px solid var(--et-border); }
+main.exam-builder-page .et-inspector-heading { margin: 0; color: var(--et-text); font-size: var(--text-sm); font-weight: 700; }
+main.exam-builder-page :is(.et-inspector-peers, .et-inspector-times, .et-inspector-rooms) { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+/* A shared exam: its code and count, its name, its time and how it sits
+   beside this one, and a bar of the count against the most shared. */
+main.exam-builder-page .et-inspector-peer { display: grid; gap: 1px; inline-size: 100%; padding: 7px 10px 9px; border: 1px solid var(--et-border); border-inline-start-width: 3px; border-radius: var(--radius-sm); background: var(--et-surface); color: var(--et-text); font: inherit; text-align: start; cursor: pointer; }
+main.exam-builder-page .et-inspector-peer:hover { background: var(--et-subtle); }
+main.exam-builder-page .et-inspector-peer.is-same-period { border-inline-start-color: var(--et-danger); }
+main.exam-builder-page .et-inspector-peer.is-same-day { border-inline-start-color: var(--et-warning); }
+main.exam-builder-page .et-inspector-peer-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+main.exam-builder-page .et-inspector-peer-code { font-size: var(--text-sm); font-weight: 700; }
+main.exam-builder-page .et-inspector-peer-count { color: var(--et-text); font-size: var(--text-sm); font-weight: 700; font-variant-numeric: tabular-nums; }
+main.exam-builder-page .et-inspector-peer-name { overflow: hidden; color: var(--et-muted); font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; unicode-bidi: plaintext; }
+main.exam-builder-page .et-inspector-peer-when { color: var(--et-muted); font-size: var(--text-xs); }
+main.exam-builder-page .et-inspector-peer.is-same-period .et-inspector-peer-relation { color: var(--et-danger); font-weight: 600; }
+main.exam-builder-page .et-inspector-peer.is-same-day .et-inspector-peer-relation { color: var(--et-warning); font-weight: 600; }
+main.exam-builder-page .et-inspector-bar { position: relative; display: block; block-size: 4px; margin-block-start: 5px; overflow: hidden; border-radius: 2px; background: var(--et-subtle); }
+main.exam-builder-page .et-inspector-bar::before { content: ''; position: absolute; inset-block: 0; inset-inline-start: 0; inline-size: var(--et-share, 0%); border-radius: inherit; background: var(--et-related); }
+/* Another time: as the Move dialog lists it, a button that moves the exam. */
+main.exam-builder-page .et-inspector-time { display: grid; gap: 4px; inline-size: 100%; padding: 7px 10px; border: 1px solid var(--et-border); border-inline-start-width: 4px; border-radius: var(--radius-sm); background: var(--et-surface); color: var(--et-text); font: inherit; text-align: start; cursor: pointer; }
+main.exam-builder-page .et-inspector-time:hover { border-color: var(--et-accent); background: var(--et-accent-soft); }
+main.exam-builder-page .et-inspector-time.is-better { border-inline-start-color: var(--et-accent); }
+main.exam-builder-page .et-inspector-time.is-worse { border-inline-start-color: var(--et-danger); }
+main.exam-builder-page .et-inspector-time .et-move-option-when { font-size: var(--text-sm); }
+main.exam-builder-page .et-inspector-time.is-better .et-move-verdict { background: var(--et-accent-soft); color: var(--et-accent-text); }
+main.exam-builder-page .et-inspector-time.is-worse .et-move-verdict { background: var(--et-danger-soft); color: var(--et-danger); }
+main.exam-builder-page .et-inspector-worse > summary { color: var(--et-accent-text); font-size: var(--text-sm); font-weight: 600; cursor: pointer; }
+main.exam-builder-page .et-inspector-worse[open] > summary { margin-block-end: 6px; }
+main.exam-builder-page .et-inspector-rooms li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--et-border); font-size: var(--text-xs); }
+main.exam-builder-page .et-inspector-room-code { font-weight: 600; }
+main.exam-builder-page .et-inspector-room-section { color: var(--et-muted); }
+main.exam-builder-page .et-inspector-room-seats { color: var(--et-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* The exam the panel shows is marked on the board. */
+main.exam-builder-page #schedGrid .et-course.et-inspected { box-shadow: 0 0 0 2px var(--et-accent); }
+/* A card's Details button: its icon, a panel at the inline end, is drawn
+   here, so the card's markup holds no new HTML. A touch screen opens the
+   panel with a tap on the card and keeps the card's two buttons, so its day
+   columns keep their width. */
+main.exam-builder-page .et-course-card .et-course-card-actions .et-details-action::before { content: ''; inline-size: 16px; block-size: 16px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='16' rx='2'/%3E%3Cpath d='M15 4v16'/%3E%3C/svg%3E") center / 16px no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='16' rx='2'/%3E%3Cpath d='M15 4v16'/%3E%3C/svg%3E") center / 16px no-repeat; }
+html[dir="rtl"] main.exam-builder-page .et-course-card .et-course-card-actions .et-details-action::before { transform: scaleX(-1); }
+main.exam-builder-page .et-course-card .et-course-card-actions .et-details-action[aria-expanded="true"] { color: var(--et-accent-text) !important; }
+@media not all and (hover: hover) and (pointer: fine) {
+  main.exam-builder-page #schedGrid .et-details-action { display: none; }
+}
+/* With a mouse, a card's buttons float over its top corner while they show,
+   so they keep no column of their own and, above a phone's width, a week's
+   days can narrow to 124 px: room for the panel beside the board. A window of
+   600 px or less keeps the phone's 172 px floor. */
+@media (hover: hover) and (pointer: fine) {
+  main.exam-builder-page #schedGrid .et-course-card .et-course-card-actions { position: absolute; inset-block-start: 3px; inset-inline-end: 3px; z-index: 1; padding: 1px; border-radius: var(--radius-xs); background-color: inherit; box-shadow: 0 0 0 1px var(--et-border); }
+  /* The buttons' column is empty, so its gap goes too (the Students view keeps
+     it: its shared-students button sits in that column). */
+  main.exam-builder-page #schedGrid:not(.et-review-students) .et-course-card { column-gap: 0; }
+  /* The Students view's shared-students button would sit beside the name,
+     under the floating buttons: it moves down beside the student count, and
+     the name takes the card's width as in the other views. */
+  main.exam-builder-page #schedGrid.et-review-students .et-related-action { grid-row: 3; align-self: end; }
+  main.exam-builder-page #schedGrid.et-review-students .et-review-badges { grid-column: 1; }
+  main.exam-builder-page #schedGrid.et-review-students :is(.et-week-grid, .et-unplaced) .et-course-full-name { grid-column: 1 / -1; }
+}
+@media (hover: hover) and (pointer: fine) and (min-width: 601px) {
+  main.exam-builder-page #schedGrid .et-week-grid { --exam-week-day-min-width: 124px; }
+}
+@media (forced-colors: active) {
+  main.exam-builder-page .et-inspector { border: 2px solid CanvasText; }
+  main.exam-builder-page #schedGrid .et-course.et-inspected { outline: 3px solid Highlight; outline-offset: 1px; }
+  main.exam-builder-page .et-course-card .et-course-card-actions .et-details-action::before { background: ButtonText; forced-color-adjust: none; }
+  main.exam-builder-page .et-inspector-bar::before { background: CanvasText; forced-color-adjust: none; }
+  main.exam-builder-page .et-inspector-actions .btn[aria-pressed="true"] { outline: 2px solid Highlight; }
 }
 
 @media (prefers-reduced-motion: reduce) {

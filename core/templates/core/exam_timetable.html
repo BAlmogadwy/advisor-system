@@ -6,7 +6,7 @@
 
 {% block main_attrs %}data-exam-builder="true" data-can-delete-exam-timetable="{{ can_delete_exam_timetable|yesno:'true,false' }}" data-can-edit-exam-timetable="{{ can_edit_exam_timetable|yesno:'true,false' }}"{% endblock %}
 {% block main_padding %}p-4 exam-builder-page{% endblock %}
-{% block extra_css %}<link href="{% static 'css/page-exam-timetable.css' %}?v=43" rel="stylesheet"><link href="{% static 'css/page-exam-rosters.css' %}?v=6" rel="stylesheet">{% endblock %}
+{% block extra_css %}<link href="{% static 'css/page-exam-timetable.css' %}?v=44" rel="stylesheet"><link href="{% static 'css/page-exam-rosters.css' %}?v=6" rel="stylesheet">{% endblock %}
 
 {% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}جدول الاختبارات{% else %}Exam Timetable{% endif %}{% endblock %}
 
@@ -247,6 +247,9 @@
         <div><h2 id="examScheduleHeading">{% if LANGUAGE_CODE == 'ar' %}جدول الاختبارات{% else %}Exam Schedule{% endif %}</h2></div>
         <input id="schedFilter" class="form-control form-control-sm" aria-label="{% if LANGUAGE_CODE == 'ar' %}تصفية الاختبارات حسب البرنامج أو رمز المقرر{% else %}Filter exams by program or course code{% endif %}" placeholder="{% if LANGUAGE_CODE == 'ar' %}تصفية: AI=برنامج، CS*=رمز المقرر{% else %}Filter: AI=program, CS*=course code{% endif %}">
       </div>
+      {# Stage 5: the board's column, and beside it the exam side panel (#examInspector) while one is open. #}
+      <div class="et-schedule-layout">
+      <div class="et-schedule-main">
       <section id="examEditToolbar" class="et-edit-toolbar" aria-labelledby="examEditHeading">
         <h3 id="examEditHeading" class="visually-hidden">{% if LANGUAGE_CODE == 'ar' %}تعديل الجدول{% else %}Edit timetable{% endif %}</h3>
         <div class="et-edit-controls">
@@ -346,6 +349,54 @@
           </div>
         </section>
       </div>
+      </div>
+      {# The exam side panel (stage 5, docs/EXAM-TIMETABLE-UI.md section 11): one exam at a time, docked beside the board where both fit and over its end where they do not. The script fills it; only what never changes is written here. #}
+      <aside id="examInspector" class="et-inspector ux-pane" aria-labelledby="examInspectorTitle" hidden>
+        <div class="ux-pane-head et-inspector-head">
+          <p class="ux-pane-title et-inspector-kicker">{% if LANGUAGE_CODE == 'ar' %}تفاصيل الاختبار{% else %}Exam details{% endif %}</p>
+          <button id="examInspectorClose" type="button" class="et-inspector-close" aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق تفاصيل الاختبار{% else %}Close exam details{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إغلاق تفاصيل الاختبار{% else %}Close exam details{% endif %}"><span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></span></button>
+        </div>
+        <div class="ux-pane-body et-inspector-body">
+          <h3 id="examInspectorTitle" class="et-inspector-title" tabindex="-1"><bdi id="examInspectorCode" class="et-inspector-code" dir="ltr"></bdi> <span id="examInspectorName" class="et-inspector-name"></span></h3>
+          <p id="examInspectorMeta" class="et-inspector-meta"></p>
+          <p id="examInspectorWhen" class="et-inspector-when" tabindex="-1"></p>
+          <ul id="examInspectorState" class="et-inspector-state" hidden></ul>
+          <div class="et-inspector-actions" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}إجراءات الاختبار{% else %}Exam actions{% endif %}">
+            <button id="examInspectorMove" type="button" class="btn btn-outline-secondary" aria-haspopup="dialog" aria-controls="examMoveDialog"><span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg></span><span>{% if LANGUAGE_CODE == 'ar' %}نقل…{% else %}Move…{% endif %}</span></button>
+            <button id="examInspectorPin" type="button" class="btn btn-outline-secondary" aria-pressed="false"><span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M16 3 9 3 10 9 6 13 11 13 11 21 13 18 13 13 18 13 14 9Z"/></svg></span><span>{% if LANGUAGE_CODE == 'ar' %}تثبيت{% else %}Pin{% endif %}</span></button>
+            <button id="examInspectorRoster" type="button" class="btn btn-outline-secondary" aria-haspopup="dialog" aria-controls="examRosterDrawer" hidden><span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg></span><span>{% if LANGUAGE_CODE == 'ar' %}قائمة الطلاب{% else %}Student list{% endif %}</span><span id="examInspectorRosterCount" class="et-inspector-badge"></span></button>
+          </div>
+          <p id="examInspectorActionNote" class="et-inspector-note" hidden></p>
+          <dl class="et-inspector-facts">
+            <div><dt>{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}</dt><dd id="examInspectorStudents"></dd></div>
+            <div><dt>{% if LANGUAGE_CODE == 'ar' %}المقاعد المشغولة{% else %}Seats used{% endif %}</dt><dd id="examInspectorSeats"></dd></div>
+            <div><dt>{% if LANGUAGE_CODE == 'ar' %}القاعات{% else %}Rooms{% endif %}</dt><dd id="examInspectorRoomCount"></dd></div>
+            <div><dt>{% if LANGUAGE_CODE == 'ar' %}الشعب{% else %}Sections{% endif %}</dt><dd id="examInspectorSections"></dd></div>
+          </dl>
+          <section class="et-inspector-section" aria-labelledby="examInspectorSharedHeading">
+            <h4 id="examInspectorSharedHeading" class="et-inspector-heading">{% if LANGUAGE_CODE == 'ar' %}يشترك في الطلاب مع{% else %}Shares students with{% endif %}</h4>
+            <p id="examInspectorSharedStatus" class="et-inspector-status"></p>
+            <ul id="examInspectorShared" class="et-inspector-peers" hidden></ul>
+            <div class="et-inspector-more">
+              <button id="examInspectorSharedMore" type="button" class="btn btn-outline-secondary" aria-controls="examInspectorShared" aria-expanded="false" hidden></button>
+              <button id="examInspectorSharedBoard" type="button" class="btn btn-outline-secondary" aria-controls="schedGrid"><span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 21v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6M21 21v-2a6 6 0 0 0-4-5"/></svg></span><span>{% if LANGUAGE_CODE == 'ar' %}عرضهم في الجدول{% else %}Show on the board{% endif %}</span></button>
+            </div>
+          </section>
+          <section class="et-inspector-section" aria-labelledby="examInspectorTimesHeading">
+            <h4 id="examInspectorTimesHeading" class="et-inspector-heading">{% if LANGUAGE_CODE == 'ar' %}أوقات أخرى{% else %}Other times{% endif %}</h4>
+            <p class="et-inspector-hint">{% if LANGUAGE_CODE == 'ar' %}اختر وقتاً لنقل الاختبار إليه كما يفعل السحب، ويعيده التراجع.{% else %}Choose a time to move the exam there, as a drag would. Undo puts it back.{% endif %}</p>
+            <p id="examInspectorTimesStatus" class="et-inspector-status" role="status" aria-live="polite"></p>
+            <ul id="examInspectorTimes" class="et-inspector-times" hidden></ul>
+            <details id="examInspectorWorse" class="et-inspector-worse" hidden><summary id="examInspectorWorseSummary"></summary><ul id="examInspectorWorseList" class="et-inspector-times"></ul></details>
+          </section>
+          <section class="et-inspector-section" aria-labelledby="examInspectorRoomsHeading">
+            <h4 id="examInspectorRoomsHeading" class="et-inspector-heading">{% if LANGUAGE_CODE == 'ar' %}القاعات{% else %}Rooms{% endif %}</h4>
+            <p id="examInspectorRoomsStatus" class="et-inspector-status"></p>
+            <ul id="examInspectorRoomList" class="et-inspector-rooms" hidden></ul>
+          </section>
+        </div>
+      </aside>
+      </div>
     </section>
 
     <!-- Conflict Matrix (collapsed by default) -->
@@ -444,9 +495,9 @@
   const LANGUAGE_CODE = "{{ LANGUAGE_CODE|default:'en' }}";
   const djCsrfToken = "{{ csrf_token }}";
 </script>
-<script src="{% static 'js/exam-review.js' %}?v=10"></script>
-<script src="{% static 'js/page-exam-timetable.js' %}?v=45"></script>
+<script src="{% static 'js/exam-review.js' %}?v=11"></script>
+<script src="{% static 'js/page-exam-timetable.js' %}?v=46"></script>
 <script src="{% static 'js/exam-student-export.js' %}?v=6"></script>
 <script src="{% static 'js/exam-roster.js' %}?v=2"></script>
-<script src="{% static 'js/exam-roster-drawer.js' %}?v=4"></script>
+<script src="{% static 'js/exam-roster-drawer.js' %}?v=5"></script>
 {% endblock %}

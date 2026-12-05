@@ -91,7 +91,7 @@
   function createController({ document, isArabic = false }) {
     const $ = id => document.getElementById(id);
     const panel = $('examReviewPanel'), grid = $('schedGrid');
-    const noop = { update() {}, reset() {}, refresh() {}, focusCourse() {}, getState: () => ({}) };
+    const noop = { update() {}, reset() {}, refresh() {}, focusCourse() {}, getState: () => ({}), snapshot: () => null };
     if (!panel || !grid) return noop;
     const text = (en, ar) => isArabic ? ar : en;
     const state = { mode: 'size', plan: '', term: 'all', focus: null };
@@ -324,6 +324,9 @@
       refresh: paint,
       focusCourse,
       getState: () => ({ ...state }),
+      // What the board's colours are drawn from, for the exam side panel to
+      // read: the model as built, and whether it is stale or blocked.
+      snapshot: () => ({ model, stale, blocked }),
     };
   }
   root.ExamReview = Object.freeze({ createModel, relationship, createController });
