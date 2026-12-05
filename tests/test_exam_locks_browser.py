@@ -449,8 +449,9 @@ class ExamLocksBrowserTests(StaticLiveServerTestCase):
             self.assertEqual(seen, {"shown": True, "inView": True, "closeFree": True}, language)
 
     def test_a_refusal_is_said_in_view_wherever_on_the_board_it_happened(self) -> None:
-        # A short window, so the board is taller than it: the toolbar at the top
-        # scrolls away while the registrar works on the last day.
+        # A short window, so the board is taller than it: the board's top
+        # scrolls away while the registrar works on the last day. (The edit
+        # toolbar may stay: short enough, it is sticky - stage 4 trimmed it.)
         for language, width, wide_font in (("en", 1440, False), ("ar", 390, True)):
             where = f"{language} {width}px"
             page = self._page(language, width, self.locked_run, height=560, wide_font=wide_font)
@@ -506,12 +507,12 @@ class ExamLocksBrowserTests(StaticLiveServerTestCase):
                 {"shown": True, "inView": True, "closeFree": True},
                 where,
             )
-            self.assertEqual(
+            self.assertLess(
                 page.evaluate(
-                    "() => document.getElementById('examEditToolbar').getBoundingClientRect().bottom > 0"
+                    "() => document.getElementById('schedGrid').getBoundingClientRect().top"
                 ),
-                False,
-                f"{where}: the toolbar scrolled away, so the check above means something",
+                0,
+                f"{where}: the board's top scrolled away, so the check above means something",
             )
             # And at the top of the board, far above its foot: said in view there too.
             page.locator("#examLockRefusalClose").click()

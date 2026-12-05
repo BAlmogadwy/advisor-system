@@ -137,9 +137,13 @@ test('the link stays first whatever the review view paints, and a card missing f
   const ui = await timetable(t, { routes: { detail } });
   assert.equal(ui.link('CS101'), null);
   // A study plan's term badges painted first: the link still leads once the grid is drawn again.
-  const mode = ui.$('examReviewMode');
-  mode.value = 'term';
-  mode.dispatchEvent(new ui.window.Event('change', { bubbles: true }));
+  // Colour by is a radio group (stage 4).
+  const colourBy = value => {
+    const radio = ui.$('examReviewMode').querySelector(`input[value="${value}"]`);
+    radio.checked = true;
+    radio.dispatchEvent(new ui.window.Event('change', { bubbles: true }));
+  };
+  colourBy('term');
   const plan = ui.$('examReviewPlan');
   plan.value = [...plan.options].find(option => option.value === 'CS').value;
   plan.dispatchEvent(new ui.window.Event('change', { bubbles: true }));
@@ -149,10 +153,8 @@ test('the link stays first whatever the review view paints, and a card missing f
   const painted = ui.card('MATH101').querySelector('.et-review-badges');
   assert.ok(painted.children.length > 1, 'a term badge is painted beside the link');
   assert.ok(painted.firstElementChild.classList.contains('et-roster-link'));
-  const select = ui.$('examReviewMode');
   for (const mode of ['term', 'students', 'neutral', 'size']) {
-    select.value = mode;
-    select.dispatchEvent(new ui.window.Event('change', { bubbles: true }));
+    colourBy(mode);
     await idle();
     const badges = ui.card('MATH101').querySelector('.et-review-badges');
     assert.equal(badges.firstElementChild.classList.contains('et-roster-link'), true, mode);

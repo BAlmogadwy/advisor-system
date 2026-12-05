@@ -241,15 +241,6 @@ test('a cell opens its details; closing them returns to the cell or the quick me
   ui.$('kpiDrillClose').click();
   assert.equal(clashes.getAttribute('aria-expanded'), 'false');
   assert.equal(doc.activeElement, clashes);
-  // The quick metric opens the same details: closing them goes back to it, not the strip.
-  const quick = ui.$('examQuickMetrics').querySelector('[data-open-drill="conflicts"]');
-  quick.click();
-  assert.equal(clashes.getAttribute('aria-expanded'), 'true');
-  ui.$('kpiDrillClose').click();
-  assert.equal(doc.activeElement, quick);
-  clashes.click();
-  ui.$('kpiDrillClose').click();
-  assert.equal(doc.activeElement, clashes);
   // Each room problem opens its own details.
   for (const type of ['room-unassigned', 'room-double']) {
     const link = ui.cell('rooms').querySelector(`[data-open-drill="${type}"]`);
@@ -272,6 +263,20 @@ test('a cell opens its details; closing them returns to the cell or the quick me
   full.click();
   assert.equal(ui.$('kpiDrill').dataset.type, 'conflicts');
   summary.open = false;
+  ui.$('kpiDrillClose').click();
+  assert.equal(doc.activeElement, clashes);
+  // The quick metrics are in the unsaved-changes bar (stage 4), in view once
+  // the board differs from its saved run. A quick metric opens the same
+  // details: closing them goes back to it, not the strip.
+  ui.drop(ui.tableCell('W3-Tue', P1), 'CS111 (2)');
+  await settled();
+  assert.equal(ui.$('examChangesTray').hidden, false);
+  const quick = ui.$('examQuickMetrics').querySelector('[data-open-drill="conflicts"]');
+  quick.click();
+  assert.equal(clashes.getAttribute('aria-expanded'), 'true');
+  ui.$('kpiDrillClose').click();
+  assert.equal(doc.activeElement, quick);
+  clashes.click();
   ui.$('kpiDrillClose').click();
   assert.equal(doc.activeElement, clashes);
 });

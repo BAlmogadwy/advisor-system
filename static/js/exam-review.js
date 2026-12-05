@@ -181,7 +181,8 @@
       panel.hidden = !model.byCode.size;
       syncPlans();
       if (!model.byIdentity.has(state.focus)) state.focus = null;
-      $('examReviewMode').value = state.mode;
+      // Colour by (stage 4) is a set of radios: the mode's is the checked one.
+      $('examReviewMode').querySelectorAll('input[name="examReviewMode"]').forEach(radio => { radio.checked = radio.value === state.mode; });
       $('examReviewPlanField').hidden = state.mode !== 'term';
       const plan = model.plans.get(state.plan) || new Map();
       paintLegend(plan);
@@ -299,7 +300,7 @@
       const button = event.target.closest('button[data-exam-term]');
       if (button) { state.term = button.dataset.examTerm; paint(); }
     });
-    $('examRelatedClear').addEventListener('click', () => { state.focus = null; paint(); $('examReviewMode').focus(); });
+    $('examRelatedClear').addEventListener('click', () => { state.focus = null; paint(); $('examReviewMode').querySelector('input:checked')?.focus(); });
     const focusCourse = identity => {
       if (!model.overlapsAvailable || blocked || !model.byIdentity.has(identity)) return;
       state.focus = identity; state.mode = 'students'; paint();

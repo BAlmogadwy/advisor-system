@@ -55,8 +55,11 @@
   const entries = [];
 
   const isOpen = entry => entry.menu.style.display !== 'none';
+  // A disabled button cannot take focus. An aria-disabled item can, so the
+  // keyboard reaches it and hears why it waits, but it never acts (APG).
   const itemsOf = entry => [...entry.menu.querySelectorAll('[role="menuitem"]')]
-    .filter(item => !item.disabled && item.getAttribute('aria-disabled') !== 'true');
+    .filter(item => !item.disabled);
+  const inactive = item => item.getAttribute('aria-disabled') === 'true';
 
   // What the user can see of an element: the window cut by every ancestor that
   // clips sideways.
@@ -197,13 +200,17 @@
     // before the page's own handler runs): a dialog the item opens then returns
     // focus to the trigger when it closes, not to an item that is now hidden.
     menu.addEventListener('click', event => {
-      if (!event.target.closest('[role="menuitem"]')) return;
+      const item = event.target.closest('[role="menuitem"]');
+      if (!item) return;
+      // An item that cannot act keeps the menu open, and the focus on it.
+      if (inactive(item)) { event.preventDefault(); return; }
       if (menu.contains(document.activeElement) && !trigger.disabled) trigger.focus({ preventScroll: true });
     }, true);
     // ... then closes the menu. If the choice disabled the trigger (a job
     // started), focus goes to the page's announced status region instead.
     menu.addEventListener('click', event => {
-      if (!event.target.closest('[role="menuitem"]')) return;
+      const item = event.target.closest('[role="menuitem"]');
+      if (!item || inactive(item)) return;
       close(entry);
       const lost = document.activeElement === trigger || document.activeElement === document.body
         || menu.contains(document.activeElement);

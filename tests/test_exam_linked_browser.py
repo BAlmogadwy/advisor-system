@@ -289,7 +289,7 @@ class ExamLinkedBrowserTests(StaticLiveServerTestCase):
         for theme in ("light", "dark"):
             page.evaluate("theme => { document.documentElement.dataset.theme = theme; }", theme)
             for mode in ("size", "neutral", "students"):
-                page.select_option("#examReviewMode", mode)
+                page.locator(f'#examReviewMode label:has(input[value="{mode}"])').click()
                 if mode == "students":
                     page.locator(
                         '#schedGrid .et-course[data-course="MATH101"] [data-exam-related]'

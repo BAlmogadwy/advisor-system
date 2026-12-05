@@ -157,45 +157,68 @@ class ExamSharedButtonsBrowserTests(StaticLiveServerTestCase):
                     # Not a vacuous pass: focus really changed the look.
                     self.assertNotEqual(focused_outside["box-shadow"], outside["box-shadow"], where)
 
-    def test_the_toolbar_exports_match_and_waiting_student_data_looks_disabled(self) -> None:
+    def test_the_export_menu_items_match_and_waiting_student_data_looks_disabled(self) -> None:
         page = self._page(open_run=True)
+        # Stage 4: one Export button, the app's export button, opens the three.
+        trigger = page.locator("#examExportBtn")
+        self.assertIn("btn-export", (trigger.get_attribute("class") or "").split())
+        trigger.click()
+        expect(page.locator("#examExportMenu")).to_be_visible()
         exports = ["#exportXlsx", "#departmentFilesBtn", "#examStudentDataBtn"]
+        for selector in exports:
+            expect(page.locator(selector)).to_be_visible()
         looks = page.evaluate(
             """(selectors) => selectors.map(selector => {
                 const node = document.querySelector(selector);
                 const style = getComputedStyle(node);
-                return [node.classList.contains('btn-export'),
-                    ...['background-color', 'color', 'box-shadow', 'font-size', 'font-weight', 'height', 'opacity']
-                        .map(name => style.getPropertyValue(name))];
+                const title = getComputedStyle(node.querySelector('.ux-menu-title'));
+                return [node.getAttribute('role'), node.classList.contains('ux-menu-item'),
+                    ...['background-color', 'color', 'font-size', 'font-weight', 'line-height', 'opacity',
+                        'cursor', 'padding-top', 'padding-inline-start', 'text-decoration-line', 'height']
+                        .map(name => style.getPropertyValue(name)),
+                    title.color, title.fontWeight];
             })""",
             exports,
         )
-        self.assertTrue(all(look[0] for look in looks), looks)
-        self.assertEqual(looks[0], looks[1], "Export Excel and Department files")
+        for look in looks:
+            self.assertEqual(look[:2], ["menuitem", True], looks)
+        # The Excel link reads exactly as the two buttons under it.
+        self.assertEqual(looks[0], looks[1], "Excel and Department files")
         self.assertEqual(looks[1], looks[2], "Department files and Student data")
         # Student data waits with aria-disabled (still focusable, so its reason
         # can be read); Department files beside it is disabled outright. The
-        # two must read as the same state, at rest and under the pointer.
+        # two must read as the same state, at rest and under the pointer: at
+        # full strength with the name muted, so the reason under it (in the
+        # warning colour) stays as readable as anything else in the menu.
         compare = """([theme, hovered]) => {
             document.documentElement.setAttribute('data-theme', theme);
-            const look = node => ['opacity', 'background-color', 'color', 'box-shadow']
-                .map(name => getComputedStyle(node).getPropertyValue(name));
+            const look = node => [
+                ...['opacity', 'background-color', 'cursor'].map(name => getComputedStyle(node).getPropertyValue(name)),
+                getComputedStyle(node.querySelector('.ux-menu-title')).color];
             const waiting = document.getElementById('examStudentDataBtn');
             const disabled = document.getElementById('departmentFilesBtn');
             for (const node of [waiting, disabled]) node.style.setProperty('transition', 'none', 'important');
             waiting.setAttribute('aria-disabled', 'true');
             disabled.disabled = true;
-            return [look(waiting), look(disabled), waiting.matches(':hover') === hovered];
+            const muted = document.createElement('span');
+            muted.style.color = 'var(--et-muted)';
+            waiting.parentElement.append(muted);
+            const mutedColour = getComputedStyle(muted).color;
+            muted.remove();
+            return [look(waiting), look(disabled), waiting.matches(':hover') === hovered, mutedColour];
         }"""
         for theme in ("light", "dark"):
-            waiting, disabled, as_expected = page.evaluate(compare, [theme, False])
+            waiting, disabled, as_expected, muted = page.evaluate(compare, [theme, False])
             self.assertTrue(as_expected)
             self.assertEqual(waiting, disabled, f"Student data waiting at rest ({theme})")
-            self.assertEqual(waiting[0], "0.62", "the shared disabled opacity")
-            # Under the pointer it stays as it is: a waiting control never
+            self.assertEqual(waiting[0], "1", f"full strength ({theme})")
+            self.assertEqual(waiting[1], "rgba(0, 0, 0, 0)", f"no fill ({theme})")
+            self.assertEqual(waiting[2], "not-allowed", f"the waiting pointer ({theme})")
+            self.assertEqual(waiting[3], muted, f"the muted name ({theme})")
+            # Under the pointer it stays as it is: a waiting item never
             # lights up as if it would act.
             page.locator("#examStudentDataBtn").hover()
-            waiting, disabled, as_expected = page.evaluate(compare, [theme, True])
+            waiting, disabled, as_expected, _ = page.evaluate(compare, [theme, True])
             self.assertTrue(as_expected, "the pointer is on Student data")
             self.assertEqual(waiting, disabled, f"Student data waiting under the pointer ({theme})")
             page.mouse.move(0, 0)
@@ -209,6 +232,7 @@ class ExamSharedButtonsBrowserTests(StaticLiveServerTestCase):
         page.route("**/students/export/preflight/", lambda route: held.append(route))
         page.route("**/rosters/**", lambda route: held.append(route))
         try:
+            page.locator("#examExportBtn").click()
             page.locator("#examStudentDataBtn").click()
             download = page.locator("#examStudentExportDownload")
             expect(download).to_have_attribute("aria-disabled", "true")

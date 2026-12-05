@@ -154,7 +154,12 @@ async function page(t, { history = [], initialCourses = courses, run = null, loa
   const $ = id => window.document.getElementById(id);
   const emit = (element, type) => element.dispatchEvent(new window.Event(type, { bubbles: true }));
   const input = (element, value) => { element.value = value; emit(element, 'input'); };
-  const select = (id, value) => { $(id).value = value; emit($(id), 'change'); };
+  // Colour by is a radio group (stage 4): choosing is checking its radio.
+  const select = (id, value) => {
+    const radio = $(id).matches('[role="radiogroup"]') ? $(id).querySelector(`input[value="${value}"]`) : null;
+    if (radio) { radio.checked = true; emit(radio, 'change'); return; }
+    $(id).value = value; emit($(id), 'change');
+  };
   const options = id => Array.from($(id).options, option => option.value).filter(Boolean);
   const rows = () => Array.from($('etPeriodsRepeater').querySelectorAll('.et-period-row'));
   const times = row => [row.querySelector('.et-period-start'), row.querySelector('.et-period-end')];
@@ -255,7 +260,8 @@ test('department dialog defaults to combined AI/DS, Arabic files and all actual 
   assert.deepEqual(selectedDepartments(ui), []);
   ui.$('closeExamDepartment').click();
   assert.equal(ui.$('examDepartmentDialog').open, false);
-  assert.equal(ui.window.document.activeElement, ui.$('departmentFilesBtn'));
+  // Department files is in the Export menu, closed by now (stage 4).
+  assert.equal(ui.window.document.activeElement, ui.$('examExportBtn'));
   assert.equal(ui.$('exportXlsx').getAttribute('href'), '/ops/exam-timetable/17/export.xlsx');
 });
 
@@ -359,7 +365,7 @@ test('department catalogue network errors stay visible and Escape restores focus
   ui.$('examDepartmentDialog').dispatchEvent(event);
   assert.equal(event.defaultPrevented, true);
   assert.equal(ui.$('examDepartmentDialog').open, false);
-  assert.equal(ui.window.document.activeElement, ui.$('departmentFilesBtn'));
+  assert.equal(ui.window.document.activeElement, ui.$('examExportBtn'));
 });
 
 test('a catalogue response cannot enable exports after the editor changes', async t => {
@@ -2791,7 +2797,10 @@ test('the compact workspace preserves configuration and only collapses setup and
   assert.equal(ui.$('etLabel').value, 'Saved regression fixture');
   assert.equal(ui.$('etNumDays').value, '5');
   assert.equal(ui.rows().length, 3);
-  assert.match(ui.$('examRunSummary').textContent, /Saved regression fixture.*2.*45/);
+  // The run header (stage 4): the timetable's name, then its figures.
+  assert.equal(ui.$('examRunTitle').textContent, 'Saved regression fixture');
+  // Arabic says two with the dual alone, never a numeral; no date, no "Saved".
+  assert.equal(ui.$('examRunSummary').textContent, language === 'ar' ? 'مقرران · 45 طالباً' : '2 courses · 45 students');
   assert.equal(ui.$('examQuickMetrics').querySelector('[data-open-drill="conflicts"] .et-quick-value').textContent, '2');
   assert.equal(ui.$('examQuickMetrics').querySelector('[data-open-drill="overload"] .et-quick-value').textContent, '1');
   assert.equal(ui.$('examQuickMetrics').querySelector('[data-open-drill="room-unassigned"] .et-quick-value').textContent, '1');
@@ -3235,6 +3244,10 @@ test('automatic checks preserve focus in the expanded change review and keep its
 
 test('user-initiated quick and keyboard drill actions navigate and focus their visible detail heading', async t => {
   const ui = await loadedEditor(t, { run: workspaceRun() });
+  // The quick metrics are in the unsaved-changes bar (stage 4), in view once
+  // the board differs from its saved run.
+  dropExam(ui, 'Tue');
+  assert.equal(ui.$('examChangesTray').hidden, false);
   ui.scrollCalls.length = 0;
   const quick = ui.$('examQuickMetrics').querySelector('[data-open-drill="conflicts"]');
   quick.click();

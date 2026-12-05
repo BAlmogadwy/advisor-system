@@ -93,8 +93,13 @@ class ExamStudentExportBrowserTests(StaticLiveServerTestCase):
         expect(page.locator("#examStudentDataBtn")).to_have_attribute("aria-disabled", "false")
         return page
 
-    def _open(self, page):
+    def _student_data(self, page):
+        # Student data is in the header's Export menu (stage 4).
+        page.locator("#examExportBtn").click()
         page.locator("#examStudentDataBtn").click()
+
+    def _open(self, page):
+        self._student_data(page)
         expect(page.locator("#examStudentExportDialog")).to_be_visible()
         expect(page.locator("#examStudentExportCheck")).to_have_attribute("data-state", "matches")
         expect(page.locator("#examStudentExportDownload")).to_have_attribute(
@@ -103,7 +108,7 @@ class ExamStudentExportBrowserTests(StaticLiveServerTestCase):
 
     def test_english_course_export_downloads_the_workbook_the_dialog_described(self) -> None:
         page = self._page("en")
-        page.locator("#examStudentDataBtn").click()
+        self._student_data(page)
         # Focus is on the heading, as Chromium keeps it.
         expect(page.locator("#examStudentExportTitle")).to_be_focused()
         expect(page.locator("#examStudentExportCheck")).to_have_attribute("data-state", "matches")
@@ -150,13 +155,13 @@ class ExamStudentExportBrowserTests(StaticLiveServerTestCase):
 
         page.keyboard.press("Escape")
         expect(page.locator("#examStudentExportDialog")).to_be_hidden()
-        expect(page.locator("#examStudentDataBtn")).to_be_focused()
+        expect(page.locator("#examExportBtn")).to_be_focused()
 
         # Reopened while the check is on its way, Download shows it waits from
         # its first frame, never the last visit's ready colour fading out.
         held = []
         page.route("**/students/export/preflight/", lambda route: held.append(route))
-        page.locator("#examStudentDataBtn").click()
+        self._student_data(page)
         state = page.evaluate(
             """() => { const button = document.getElementById('examStudentExportDownload');
                 // The waiting fill is --et-subtle (page-exam-timetable.css, the
@@ -233,4 +238,4 @@ class ExamStudentExportBrowserTests(StaticLiveServerTestCase):
         shown = page.locator("#examStudentExportDialog").inner_text()
         self.assertIsNone(re.search(r"\d{7}", re.sub(r"L-[0-9A-F]{10}", " ", shown)))
         page.locator("#examStudentExportCancel").click()
-        expect(page.locator("#examStudentDataBtn")).to_be_focused()
+        expect(page.locator("#examExportBtn")).to_be_focused()

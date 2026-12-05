@@ -2670,7 +2670,9 @@ async function runLoadedRunAction(mode, button, busyText, successText, prepared 
     if (focusAfterAction) focusExamEditor();
     else if (document.activeElement === document.body) {
       // Save disables itself once nothing is unsaved; the board keeps focus then.
-      if (!button.disabled) button.focus({ preventScroll: true });
+      // An Improve choice hands back to the menu's button: the menu is closed.
+      const target = menuReturnPoint(button);
+      if (target && !target.disabled && !target.closest('[hidden], .d-none')) target.focus({ preventScroll: true });
       else {
         $('examEditHeading').setAttribute('tabindex', '-1');
         $('examEditHeading').focus({ preventScroll: true });
@@ -2857,6 +2859,8 @@ function updateExportState() {
   else button.removeAttribute('href');
   $('exportDraftNotice').classList.toggle('d-none', !_currentRunId || !blocked);
   $('exportDraftNotice').textContent = sourceBlocked ? checkBeforeExport : _scheduleHasDraftMoves ? T.saveBeforeExport : checkBeforeExport;
+  // In the Export menu (stage 4) an export that waits says why under its name.
+  setMenuReason(button, blocked ? button.title : '');
   // The health strip's Status label (stage 3): a label over its value, so no colon.
   $('kStatusLabel').textContent = _currentResultData && (sourceBlocked || _evaluatedEditorSignature !== editorSignature() || ['loading', 'error'].includes(_checkState))
     ? (IS_AR ? 'الحالة السابقة (غير محدثة)' : 'Previous status (outdated)')
@@ -2865,6 +2869,7 @@ function updateExportState() {
   departmentButton.classList.toggle('d-none', !_currentRunId);
   departmentButton.disabled = blocked || !_currentRunId;
   departmentButton.title = blocked ? button.title : '';
+  setMenuReason(departmentButton, departmentButton.title);
   if (_departmentContext && !departmentContextIsCurrent()) invalidateDepartmentExport();
   // Student data stays in view and says why it waits, not only greyed out.
   const studentButton = $('examStudentDataBtn');
@@ -2872,7 +2877,15 @@ function updateExportState() {
   studentButton.setAttribute('aria-disabled', String(Boolean(studentReason)));
   studentButton.title = studentReason;
   $('examStudentDataReason').textContent = studentReason;
+  setMenuReason(studentButton, studentReason);
   updateRosterTab();
+}
+
+function setMenuReason(item, reason) {
+  const line = item?.querySelector('[data-menu-reason]');
+  if (!line) return;
+  if (line.textContent !== reason) line.textContent = reason;
+  line.hidden = !reason;
 }
 
 /* The Student lists view tab opens the saved run on the board, else the
@@ -2949,7 +2962,8 @@ function closeDepartmentExport() {
   const dialog = $('examDepartmentDialog');
   if (dialog.close) dialog.close();
   else dialog.removeAttribute('open');
-  $('departmentFilesBtn').focus({ preventScroll: true });
+  // Department files is in the Export menu, closed by now (stage 4).
+  menuReturnPoint($('departmentFilesBtn')).focus({ preventScroll: true });
 }
 
 function syncDepartmentSelection() {
@@ -3165,7 +3179,7 @@ function setBuilderBusy(busy) {
   updateBuildSummary();
   // Keep the status live region readable while preventing edits to a request
   // already in flight. Inert also covers course-selection links and dragging.
-  for (const id of ['examSettingsControls', 'schedGrid', 'pinBar', 'historyList', 'historyPages', 'examEditToolbar', 'examReviewPanel', 'examMoveDialog', 'examLinkDialog']) {
+  for (const id of ['examSettingsControls', 'schedGrid', 'pinBar', 'historyList', 'historyPages', 'examRunActions', 'examEditToolbar', 'examChangesTray', 'examReviewPanel', 'examMoveDialog', 'examLinkDialog']) {
     const element = $(id);
     if (!element) continue;
     element.inert = busy;
@@ -3194,6 +3208,142 @@ function updateBuildSummary() {
       + (links ? (IS_AR ? ` · ${links} مرتبط` : ` · ${links} linked`) : '')
       + (_examLocks.length ? LOCK_TEXT.summary(_examLocks.length) : '');
 }
+
+/* ── The run header (stage 4, docs/EXAM-TIMETABLE-UI.md section 10) ── */
+// The timetable on the board - its name, its size and when it was saved -
+// and what can be done with it as a whole; with none on the board, a new one.
+const AR_RUN_COURSES = { one: 'مقرر واحد', two: 'مقرران', few: '{n} مقررات', many: '{n} مقرراً', other: '{n} مقرر' };
+const AR_RUN_STUDENTS = { one: 'طالب واحد', two: 'طالبان', few: '{n} طلاب', many: '{n} طالباً', other: '{n} طالب' };
+const AR_UNSAVED_CHANGES = { one: 'تغيير واحد غير محفوظ', two: 'تغييران غير محفوظين', few: '{n} تغييرات غير محفوظة', many: '{n} تغييراً غير محفوظ', other: '{n} تغيير غير محفوظ' };
+const RUN_HEAD_TEXT = IS_AR ? {
+  courses: n => arabicCount(n, AR_RUN_COURSES, shownCount(n)),
+  students: n => arabicCount(n, AR_RUN_STUDENTS, shownCount(n)),
+  saved: 'حُفظ في',
+  unsaved: n => arabicCount(n, AR_UNSAVED_CHANGES, shownCount(n)),
+  unsavedAny: 'تغييرات غير محفوظة',
+} : {
+  courses: n => `${shownCount(n)} ${n === 1 ? 'course' : 'courses'}`,
+  students: n => `${shownCount(n)} ${n === 1 ? 'student' : 'students'}`,
+  saved: 'Saved',
+  unsaved: n => `${shownCount(n)} unsaved ${n === 1 ? 'change' : 'changes'}`,
+  unsavedAny: 'Unsaved changes',
+};
+let _runHeaderKey = null;
+
+// A choice in a header menu is hidden once its menu closes: what it hands focus
+// back to is the menu's button.
+function menuReturnPoint(control) {
+  const menu = control?.closest('[role="menu"]');
+  return (menu && document.querySelector(`[aria-controls="${menu.id}"]`)) || control;
+}
+
+function renderRunHeader() {
+  const title = $('examRunTitle');
+  const meta = $('examRunSummary');
+  if (!title || !meta) return;
+  const data = _currentResultData;
+  const name = data ? ($('etLabel').value.trim() || data.label || '') : '';
+  const titleText = name || title.dataset.empty;
+  if (title.textContent !== titleText) title.textContent = titleText;
+  $('examRunActions').hidden = !data;
+  const courses = data ? data.courses_count ?? data.schedule?.length ?? 0 : 0;
+  const students = data ? data.students_count ?? 0 : 0;
+  // When the run on the board was saved: a Save rewrites it in place.
+  const savedAt = data && _currentRunId
+    ? fmtDate(_savedResultData?.saved_at || _savedResultData?.created_at || data.saved_at || data.created_at) : '';
+  const key = data ? `${courses}|${students}|${savedAt}` : '';
+  if (key === _runHeaderKey) return;
+  _runHeaderKey = key;
+  if (!data) {
+    meta.textContent = meta.dataset.empty;
+    return;
+  }
+  const nodes = [document.createTextNode(`${RUN_HEAD_TEXT.courses(courses)} · ${RUN_HEAD_TEXT.students(students)}`)];
+  if (savedAt) {
+    // Latin digits in an Arabic line: isolated, so the date and time read in order.
+    const when = document.createElement('bdi');
+    when.dir = 'ltr';
+    when.textContent = savedAt;
+    nodes.push(document.createTextNode(` · ${RUN_HEAD_TEXT.saved} `), when);
+  }
+  meta.replaceChildren(...nodes);
+}
+
+// The unsaved changes (stage 4): while the board differs from its saved run, a
+// bar at the board's foot says so and holds Review changes, Discard and Save.
+function updateChangesTray(hasLoadedSchedule) {
+  const tray = $('examChangesTray');
+  if (!tray) return;
+  const shown = Boolean(hasLoadedSchedule && _scheduleHasDraftMoves);
+  // Hidden under the keyboard, it hands the keyboard to the board.
+  const focusInside = !shown && tray.contains(document.activeElement);
+  tray.hidden = !shown;
+  $('examDiscardBtn').disabled = _builderBusy || !_currentRunId;
+  if (focusInside) {
+    $('examEditHeading').setAttribute('tabindex', '-1');
+    $('examEditHeading').focus({ preventScroll: true });
+  }
+}
+
+// The board's foot (the unsaved changes, a refused action's message) sticks
+// over the board's last rows: the page's scroller keeps what scrolls into view
+// clear of it - its height, its gap from the scroller's edge (the scroller's
+// padding, then its own offset: sticky insets count from the content edge)
+// and 8px of air.
+function updateBoardFootBlock() {
+  const foot = $('examBoardFoot');
+  const scroller = foot?.closest('main');
+  if (!scroller) return;
+  const style = getComputedStyle(foot);
+  const height = style.display === 'none' ? 0 : foot.getBoundingClientRect().height;
+  const gap = (parseFloat(style.bottom) || 0) + (parseFloat(getComputedStyle(scroller).paddingBottom) || 0);
+  const block = height ? Math.ceil(height + gap + 8) : 0;
+  scroller.style.setProperty('--et-foot-block', `${block}px`);
+}
+if (typeof ResizeObserver !== 'undefined' && $('examBoardFoot')) new ResizeObserver(updateBoardFootBlock).observe($('examBoardFoot'));
+// Its gap from the window's edge changes with the window's width.
+window.addEventListener('resize', updateBoardFootBlock);
+
+$('examReviewChangesBtn')?.addEventListener('click', () => {
+  const details = $('examChangesDetails');
+  if (!details) return;
+  details.open = true;
+  $('examChangesSummary').focus();
+});
+
+// Discard: the saved run again. Opening it asks first, as any draft is left.
+$('examDiscardBtn')?.addEventListener('click', () => {
+  if (!_builderBusy && _currentRunId) loadRun(_currentRunId);
+});
+
+/* The saved timetables switcher (stage 4): the list opens under the header as
+   a popover. Escape or a click elsewhere closes it, and so does opening a
+   timetable from it; a dialog opened from it (Copy, Delete) keeps it open. */
+const RUN_SWITCHER_KEEPERS = 'dialog[open], [aria-modal="true"]';
+
+function closeRunSwitcher({ focus = false } = {}) {
+  const details = $('examHistoryDetails');
+  if (!details?.open) return;
+  details.open = false;
+  if (focus) $('examHistorySummary').focus({ preventScroll: true });
+}
+
+$('examHistoryDetails')?.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || !event.currentTarget.open) return;
+  event.preventDefault();
+  event.stopPropagation();
+  closeRunSwitcher({ focus: true });
+});
+$('examHistoryDetails')?.addEventListener('focusout', event => {
+  const next = event.relatedTarget;
+  if (!next || event.currentTarget.contains(next) || next.closest(RUN_SWITCHER_KEEPERS)) return;
+  closeRunSwitcher();
+});
+document.addEventListener('pointerdown', event => {
+  const details = $('examHistoryDetails');
+  if (!details?.open || details.contains(event.target) || document.querySelector(RUN_SWITCHER_KEEPERS)) return;
+  closeRunSwitcher();
+});
 
 function updateLoadedRunActions() {
   updateBuildSummary();
@@ -3247,6 +3397,9 @@ function updateLoadedRunActions() {
     // Not disabled for unsaved edits: pressing it says why and offers Save.
     addBtn.disabled = _builderBusy || laneHeld || needsExamSourceRebuild() || !hasLoadedSchedule;
   }
+  // The header's Improve menu goes with its choices.
+  if ($('examImproveAnchor')) $('examImproveAnchor').hidden = !hasLoadedSchedule;
+  updateChangesTray(hasLoadedSchedule);
   // The hidden Build button's tooltip explains nothing: the note does.
   const note = $('loadedRunBuildNote');
   if (note) {
@@ -4534,6 +4687,8 @@ function updateChangeReview() {
     + (lockChanges.length ? LOCK_TEXT.changeCount(lockChanges.length) : '');
   const changeTotal = moved.length + pinChanges.length + linkChanges.length + lockChanges.length;
   $('examChangesSummary').textContent = IS_AR ? `مراجعة التغييرات (${changeTotal})` : `Review changes (${changeTotal})`;
+  // Unsaved with nothing to list: the source data changed since the save.
+  if ($('examTrayTitle')) $('examTrayTitle').textContent = changeTotal ? RUN_HEAD_TEXT.unsaved(changeTotal) : RUN_HEAD_TEXT.unsavedAny;
   const row = (entry, before, after, kind) => `<li class="et-change-item" data-change-identity="${escapeAttr(entry.course_identity || entry.course_code)}" data-change-kind="${kind}"><span class="et-change-course"><strong>${escapeAttr(entry.course_code)}</strong><small class="et-course-name">${escapeAttr(courseDisplayName(entry.course_name))}</small></span><span class="et-change-times"><span>${IS_AR ? 'المحفوظ: ' : 'Saved: '}<bdi dir="ltr">${escapeAttr(examLocation(before))}</bdi></span><span aria-hidden="true"> ${IS_AR ? '←' : '→'} </span><span>${IS_AR ? 'الحالي: ' : 'Current: '}<bdi dir="ltr">${escapeAttr(examLocation(after))}</bdi></span></span>${examActionMarkup(entry, { allowStaleMove: true })}</li>`;
   const movedRows = moved.map(entry => row(entry, baseline.get(entry.course_identity || entry.course_code), entry, 'placement')).join('');
   const pinRows = pinChanges.map(identity => {
@@ -4615,10 +4770,9 @@ function updateEditingStatus() {
     if (banner.textContent !== bannerText) banner.textContent = bannerText;
   }
   if ($('examLiveMode')) $('examLiveMode').textContent = $('examLiveUpdate')?.checked ? (IS_AR ? 'التحديث المباشر: مفعّل' : 'Live update: on') : (IS_AR ? 'التحديث المباشر: متوقف' : 'Live update: off');
-  if ($('examRunSummary') && _currentResultData) {
+  renderRunHeader();
+  if (_currentResultData) {
     const courseCount = _currentResultData.courses_count ?? _currentResultData.schedule?.length ?? 0;
-    const studentCount = _currentResultData.students_count ?? 0;
-    $('examRunSummary').textContent = `${$('etLabel').value.trim()} · ` + (IS_AR ? `${courseCount} مقرر · ${studentCount} طالب` : `${courseCount} courses · ${studentCount} students`);
     if ($('examSetupSummary')) {
       let meta = $('examSetupSummary').querySelector('.et-details-meta');
       if (!meta) { meta = document.createElement('span'); meta.className = 'et-details-meta'; $('examSetupSummary').appendChild(meta); }
@@ -8428,6 +8582,8 @@ async function loadHistory(page) {
     const total = data.total ?? 0;
     _historyPage = data.page ?? 1;
     _savedRunsTotal = data.total ?? runs.length;
+    $('examSavedCount').textContent = shownCount(_savedRunsTotal);
+    $('examSavedCount').hidden = !_savedRunsTotal;
     updateRosterTab();
     const kept = captureHistoryFocus();
 
@@ -8681,8 +8837,10 @@ async function copyRun(runId, label, trigger) {
     $('etStatus').className = 'alert alert-danger mt-2 py-2 mb-0';
   } finally {
     setBuilderBusy(false);
-    if (navigateToResult) focusExamEditor();
-    else if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+    if (navigateToResult) {
+      closeRunSwitcher();
+      focusExamEditor();
+    } else if (trigger?.isConnected) trigger.focus({ preventScroll: true });
     else restoreHistoryFocus(kept);
     // A queued live check may have reached its timer while the dialog was open.
     scheduleDraftCheck();
@@ -8748,7 +8906,10 @@ async function loadRun(runId, { addReport = false, optimiseReport = false } = {}
     $('etStatus').className = 'alert alert-danger mt-2 py-2 mb-0';
   } finally {
     setBuilderBusy(false);
-    if (navigateToResult) focusExamEditor();
+    if (navigateToResult) {
+      closeRunSwitcher();
+      focusExamEditor();
+    }
   }
   return outcome;
 }
