@@ -46,6 +46,13 @@ them, with the same meaning:
 | `.et-link-group[data-link-group]` | linked exams drawn together in one cell |
 | every element id | `saveLoadedBtn`, `kpiDrill`, `schedGrid`, `exportXlsx`, `examStudentDataBtn`, … |
 
+At 600 px or less the board is drawn as a day agenda (stage 7, section 13),
+where three of these take another form. A period section,
+`.et-agenda-period[data-day][data-period]`, stands for the cell. A card's Pin
+and Move are in the side panel (`#examInspectorPin`, `#examInspectorMove`).
+There is no column lock. The script finds a cell by `[data-day][data-period]`
+and a row by `[data-board-row]`, which both layouts carry.
+
 Behaviour that stays exactly as it is:
 
 - Day labels (`W1-Sun`, …) come from `generateDayLabels` / `examDayIdentity`.
@@ -67,8 +74,8 @@ One pull request per stage, in this order.
 | 3 | Health strip and period overview | One strip takes in the status band; a heat overview of every period; each day's invigilators in its head; cells open the existing drills (the quick metrics and the folded full summary stay: section 9) | #330 |
 | 4 | Header and unsaved-changes bar | Header menus; the saved timetables in the title switcher; the one filled button in the unsaved-changes bar | #331 |
 | 5 | Exam side panel | Clicking an exam opens a docked panel with its other times, shared students and rooms | #333 |
-| 6 | Setup in steps | The new-timetable form as steps with a live build summary; field ids kept | **this PR** |
-| 7 | Phone day agenda | One exam day at a time on a phone; one layout in the page at a time | planned |
+| 6 | Setup in steps | The new-timetable form as steps with a live build summary; field ids kept | #334 |
+| 7 | Phone day agenda | One exam day at a time on a phone; one layout in the page at a time | **this PR** |
 | 8 | Final sweep | Dead CSS out; computed-style proof that the other pages are unchanged | planned |
 
 ## 4. Decisions
@@ -120,6 +127,8 @@ Made while building stage 4: see section 10.
 Made while building stage 5: see section 11.
 
 Made while building stage 6: see section 12.
+
+Made while building stage 7: see section 13.
 
 ## 5. Course names on screen
 
@@ -222,7 +231,9 @@ Move: 148 px; 172 px at 600 px wide and less, where those buttons grow to 36
 px; 180 px on a touch screen (40 px buttons). Where five such columns do not
 fit, the board scrolls sideways, never the page
 (`--exam-week-day-min-width`). Since stage 5 a mouse's floor above 600 px is
-124 px: the buttons float over the card's corner (section 11).
+124 px: the buttons float over the card's corner (section 11). Since stage 7 a
+window of 600 px or less shows the day agenda instead of the board (section
+13), so the 172 px floor no longer applies; stage 8 removes it.
 
 **Hooks added**, kept from here on like those in section 2:
 
@@ -248,9 +259,10 @@ keeps its place at the top of the cell, an empty band while it is quiet.
 **Tests.** `tests/frontend/exam-week-board.test.cjs` (jsdom, English and
 Arabic): what each week draws, the layout rule, drops, the three kinds of lock,
 Find, the moved dot through Undo and Save. `tests/test_exam_week_board_browser.py`
-(Chromium at 1440, 1152, 768 and 390 px, light and dark, English and Arabic,
-in the design's font and in Verdana, as CI's Linux fonts render): the weeks
-line up, nothing spills, the column floors, a day line too long for its column
+(Chromium at 1440, 1152, 768 and 601 px, the board's narrowest since stage 7;
+light and dark, English and Arabic, in the design's font and in Verdana, as
+CI's Linux fonts render): the weeks line up, nothing spills, the column floor,
+a day line too long for its column
 breaks at its dot, quiet controls with and without touch, a drag from week 1
 to week 3, and the redraw holding the view.
 
@@ -259,7 +271,7 @@ to week 3, and the redraw holding the view.
 - The exam jsdom suites in English and Arabic: exam-timetable, exam-review,
   exam-student-export, exam-linked, exam-locks, exam-add-courses,
   exam-week-board, exam-health-strip, exam-header-tray, exam-inspector,
-  exam-setup, exam-rosters and exam-roster-drawer.
+  exam-setup, exam-agenda, exam-rosters and exam-roster-drawer.
 - The browser tests: `tests/test_exam_*_browser.py`.
 - The guards: export buttons, HTML sinks, type scale, contrast lint, CSS
   collisions, design-system buttons.
@@ -371,11 +383,12 @@ Arabic): what each cell shows and says before and after a Check, unchecked
 changes, runs with and without rooms, the Status cell, the busy builder, where
 focus returns, the overview's shades, weeks and labels, busiest and quietest,
 following a move, selecting a day, and the day heads' invigilators.
-`tests/test_exam_health_strip_browser.py` (Chromium at 1440, 1152, 768 and
-390 px; light, dark, and Verdana as CI's Linux fonts render; English and
+`tests/test_exam_health_strip_browser.py` (Chromium at 1440, 1152, 768, 601
+and 390 px; light, dark, and Verdana as CI's Linux fonts render; English and
 Arabic): the strip folds by its width and nothing spills, no day name is cut,
 the shades step apart in both themes, and a selected day's head comes into
-view below the toolbar and clear of the period column.
+view below the toolbar and clear of the period column. Since stage 7, 390 px
+is the day agenda: there a day's tab brings its head in below the strip.
 
 ## 10. The run header and the unsaved-changes tray (stage 4)
 
@@ -680,8 +693,8 @@ request.
   - lying over the board, the tray and the back-to-top button stay clear of
     it;
   - the panel follows a resize;
-  - a touch screen opens it with a tap, and closing gives the keyboard to the
-    card;
+  - on a phone (the day agenda since stage 7) a tap opens it as a sheet, and
+    closing gives the keyboard to the card's Details button;
   - with a mouse, the Students view's button sits beside the count, clear of
     the floating buttons;
   - focus and Escape work;
@@ -900,5 +913,136 @@ The form is a container too (`et-setup-form`):
   - the rail and the summary read at 4.5:1 in light and dark;
   - the rail follows the scroll down to the last step, and a click on a step
     takes the keyboard to its heading.
-- Every test was checked by breaking the code: 79 jsdom and 33 Chromium
+- Every test was checked by breaking the code: 82 jsdom and 34 Chromium
+  mutations, each caught.
+
+## 13. The phone day agenda (stage 7)
+
+**When it is drawn.** At 600 px or less, `#schedGrid` shows one exam day at a
+time instead of the board, and `#schedGrid.et-agenda` marks it. 600 px is the
+page's phone width: the side panel becomes a sheet there too. A landscape
+phone (844 px) keeps the board. `matchMedia('(max-width: 600px)')` decides.
+One layout is in the page at a time: crossing 600 px draws the other one from
+the run in hand. jsdom has no `matchMedia`, so the jsdom suites see the board
+unless a test provides one.
+
+**What it shows.**
+
+- **The days**: a strip of tabs (`.et-agenda-days`, a tab list) that sticks to
+  the top of the page while the day scrolls. A tab gives the short weekday,
+  the day's number through the run, and one bar for each period, shaded as in
+  the period overview. A week's first day sits a little apart. A dot marks a
+  day that holds a search match. The strip scrolls sideways (right to left in
+  Arabic) and keeps the chosen tab in view.
+- **The chosen day**: "Sunday · day 1", "Week 1 of 3", the day lock, and the
+  day's exams, seats and invigilators as in the board's day head.
+- **Each period**: its times, "2 exams · 621 seats" or "No exams", its lock,
+  then its exams as full-width cards in one column.
+- **Exams not placed**: the "Not placed" strip after the day.
+- The period overview is hidden: the tabs' bars stand in for it.
+
+**A tap opens the panel.** A tap on a card opens the side panel at once (the
+board waits 500 ms for a double click). Pin and Move are in the panel. The
+agenda has no drag and no double-tap pin. A card keeps only Details: on a
+touch screen it is hidden until it has the keyboard's focus, and with a mouse
+it shows on hover. Closing the panel gives the keyboard back to that Details
+button.
+
+**The day is kept.** The chosen day stays while the same run is open: Undo,
+Check and Discard keep it. Another run opens on its first day with exams.
+When the agenda is drawn while a card has the keyboard's focus, it opens on
+that card's day. Find, the panel's links, the matrix and the Move dialog
+switch to the exam's day. Turning the phone keeps the day in view: the
+board opens at the agenda's day, and the agenda opens on a day the board
+showed: its own day if that was still in the window, else the first one that
+was. An observer keeps which cells were in the window, because a change of
+width is reported only after the page has flowed again. A card whose Pin or
+Move had the keyboard when the phone turned gives it to its Details button.
+
+**The keyboard.** The strip is one tab stop. The arrow keys move to the next
+or the previous day (mirrored in Arabic) and wrap round; Home and End go to
+the first and the last day. The day follows the focus. What the keyboard
+brings into view in the day stops below the strip, not under it (its height
+is measured, as `--et-agenda-strip-block`). A window too short to hold a card
+between the strip and the tray keeps the card below the strip, and the tray
+covers its foot.
+
+**Made while building stage 7.**
+
+- **600 px, the page's phone width.** A landscape phone has room for the
+  board.
+- **One layout in the page, not two with one hidden.** The hooks then always
+  name what is on screen, and nothing is drawn twice.
+- **Cards keep Details only.** Pin and Move are in the panel. A touch screen
+  has no hover, so a tap on the card is the way in.
+- **No column lock.** A period locked in every week belongs to the board; the
+  agenda locks a day or one of its periods.
+- **Seats, not students**, as in the board's day heads.
+- **The chosen tab is marked like the setup's current step**: an accent
+  border, tint and ring. The mockup filled it with ink, which hid its period
+  bars.
+- **The roster link moves to the end of the code row**, so the name takes the
+  card's width.
+- **The health strip keeps its phone layout.**
+- **The tray's figures lose their change line on a phone.** The tray was
+  about 212 px high; it is now 178 px. The change is still spoken: it stays in
+  each figure's text for a screen reader.
+- **The help speaks of a tap**: "Tap an exam to open its details, where Move
+  and Pin are." The board's wording (drag, double-click) is hidden on a phone.
+- **Seen, left for stage 8.** From 768 px the board's toolbar sticks, and a
+  card the keyboard brings into view from above can stop under it (the margin
+  is 8 px). The agenda's fix, a margin as tall as what sticks, applies there.
+
+**Hooks added**, kept from here on like those in section 2:
+
+| Hook | What it is |
+|---|---|
+| `#schedGrid.et-agenda` | the board drawn as the day agenda |
+| `[data-agenda-day]` | a day's tab; `aria-selected="true"` marks the chosen day |
+| `[data-agenda-panel]` | a day's panel; only the chosen one is shown |
+| `[data-agenda-hit]` | a tab's search-match dot |
+| `.et-agenda-period[data-day][data-period]` | a period of the day, the agenda's board cell; `data-locked` is `true` or `false` |
+| `.et-help-board`, `.et-help-agenda` | the help's wording for the board and for the agenda |
+
+**Tests.**
+
+- `tests/frontend/exam-agenda.test.cjs` runs in jsdom in English and Arabic,
+  with a `matchMedia` the test turns. It covers:
+  - the agenda in place of the board, and the board when the query does not
+    match;
+  - what the tabs, the day's title, its week line and its periods say, and
+    counts of 1, 2, 3 and 11 exams in the right form;
+  - every placed exam in one period of one day, and the exam with no time in
+    the strip after the days;
+  - the tabs by click and by keyboard;
+  - the cards: no drag, Details only, the panel at once, and no pin on a
+    double click;
+  - the day kept through Undo, Check and Discard, and another run opening on
+    its first day with exams;
+  - Find, the panel's close and the matrix showing the exam's day;
+  - the search's marks on the tabs;
+  - the period and day locks, and no column lock;
+  - turning the phone both ways, the keyboard handed to Details when Pin or
+    Move had it, and a move made on the board shown on the agenda.
+- `tests/test_exam_agenda_browser.py` runs in Chromium at 390 and 360 px, in
+  light, dark and Verdana, in English and Arabic, on a touch screen and with a
+  mouse. It checks that:
+  - only the strip scrolls sideways, and no card's text spills;
+  - the strip sticks and stays on top;
+  - touch targets are 44 px;
+  - the texts read at 4.5:1;
+  - a tap opens the panel at once as a sheet, and closing returns to Details;
+  - a move made in the panel shows its new day above the tray;
+  - turning the phone keeps the day;
+  - a mouse at 560 px shows Details on hover, and no card drags;
+  - what the keyboard reaches in the day or among the exams not placed, and a
+    card given the focus, stop below the strip, a taller strip too;
+  - Find gives the keyboard to an exam of another day;
+  - the arrow keys, Home and End step through the tabs, mirrored in Arabic.
+- The board's Chromium suites run their board cases at 601 px, its narrowest,
+  and meet the agenda at 390 px. There the tray's move goes through the panel,
+  the side panel's phone case finds Details only, linked exams and locks are
+  measured a day at a time, a refused lock and a refused Move are said in
+  view, and a day's tab brings its head in below the strip.
+- Every test was checked by breaking the code: 37 jsdom and 38 Chromium
   mutations, each caught.

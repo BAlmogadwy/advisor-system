@@ -87,7 +87,7 @@ LAYOUT = """() => {
     // The key's shades and its busiest line side by side (a row), not one under the other.
     keyRow: box(document.getElementById('examPeriodBusiest')).top < box(overview.querySelector('.et-overview-ramp')).bottom,
     staff: staff.length,
-    staffOutside: staff.filter(node => !inside(node, node.closest('th'))).length,
+    staffOutside: staff.filter(node => !inside(node, node.closest('th, .et-agenda-head'))).length,
     staffWraps: staff.filter(wraps).length,
     page: document.documentElement.scrollWidth - window.innerWidth,
   };
@@ -113,6 +113,22 @@ REVEALED = """day => {
 }"""
 #: Squeezes the busiest and quietest lines to the width of their period's
 #: place and time, so each line must break, and says where it broke.
+#: Where the phone agenda's day head is after a day tab is chosen, against the
+#: window and the sticky strip of day tabs.
+AGENDA_REVEALED = """day => {
+  const grid = document.getElementById('schedGrid');
+  const tab = [...grid.querySelectorAll('[data-agenda-day]')].find(node => node.dataset.agendaDay === day);
+  const panel = [...grid.querySelectorAll('[data-agenda-panel]')].find(node => node.dataset.agendaPanel === day);
+  const head = panel.querySelector('[data-board-day]');
+  const strip = grid.querySelector('.et-agenda-days').getBoundingClientRect();
+  const box = head.getBoundingClientRect();
+  return {
+    selected: tab.getAttribute('aria-selected'), shown: !panel.hidden,
+    others: [...grid.querySelectorAll('[data-agenda-panel]')].filter(node => !node.hidden).length,
+    top: box.top, bottom: box.bottom, left: box.left, right: box.right,
+    strip: strip.bottom, height: innerHeight, width: innerWidth,
+  };
+}"""
 SQUEEZED = """() => [...document.querySelectorAll('.et-overview-extreme')].filter(line => !line.hidden).map(line => {
   const place = line.querySelector('b');
   line.style.width = `${Math.ceil(place.getBoundingClientRect().width)}px`;
@@ -226,7 +242,12 @@ class ExamHealthStripBrowserTests(StaticLiveServerTestCase):
         page.on("pageerror", lambda error: errors.append(str(error)))
         self.addCleanup(lambda: self.assertEqual(errors, []))
         page.goto(f"{self.live_server_url}/exam-timetable/?run={self.run_id}")
-        expect(page.locator("#examPeriodOverviewDays .et-overview-day").first).to_be_visible()
+        if width <= 600:
+            # The phone's day agenda: the period overview is not drawn there.
+            expect(page.locator("#schedGrid.et-agenda")).to_be_visible()
+            expect(page.locator("#examHealthStrip")).to_be_visible()
+        else:
+            expect(page.locator("#examPeriodOverviewDays .et-overview-day").first).to_be_visible()
         page.evaluate("async () => { await document.fonts.ready; return true; }")
         return page
 
@@ -234,7 +255,7 @@ class ExamHealthStripBrowserTests(StaticLiveServerTestCase):
         looks = [("light", False), ("dark", False), ("light", True)]
         for language in ("en", "ar"):
             for theme, wide_font in looks:
-                for width in (1440, 1152, 768, 390):
+                for width in (1440, 1152, 768, 601, 390):
                     where = f"{language} {theme} {width}px{' wide font' if wide_font else ''}"
                     page = self._page(language, width, theme=theme, wide_font=wide_font)
                     facts = page.evaluate(LAYOUT)
@@ -246,6 +267,18 @@ class ExamHealthStripBrowserTests(StaticLiveServerTestCase):
                     self.assertEqual(facts["cells"], 8, where)
                     self.assertEqual(facts["rows"], {8: 1, 4: 3, 2: 5}[columns], where)
                     self.assertEqual(facts["spills"], [], where)
+                    if width <= 600:
+                        # The phone's day agenda draws no period overview or week
+                        # columns: the strip is all that is left to lay out.
+                        expect(page.locator("#examPeriodOverview")).to_be_hidden()
+                        # The day shown keeps its invigilators line inside its head.
+                        self.assertEqual(facts["staffOutside"], 0, where)
+                        self.assertEqual(facts["staffWraps"], 0, where)
+                        self.assertLessEqual(
+                            facts["page"], 0, f"{where}: the page scrolls sideways"
+                        )
+                        page.context.close()
+                        continue
                     self.assertEqual(facts["days"], len(DAYS), where)
                     self.assertEqual(facts["cut"], [], f"{where}: a day name is cut short")
                     self.assertEqual(facts["outside"], [], where)
@@ -281,7 +314,9 @@ class ExamHealthStripBrowserTests(StaticLiveServerTestCase):
 
     def test_a_busiest_or_quietest_line_breaks_before_its_period_never_inside_it(self) -> None:
         for language in ("en", "ar"):
-            page = self._page(language, 390)
+            # 601 px: the board's narrowest, where the overview is still drawn
+            # (the agenda covers 600 px and less and has none).
+            page = self._page(language, 601)
             lines = page.evaluate(SQUEEZED)
             self.assertEqual(len(lines), 2, language)
             for line in lines:
@@ -299,7 +334,8 @@ class ExamHealthStripBrowserTests(StaticLiveServerTestCase):
         # scrolls back to past the period column.
         cases = (
             (1440, 600, (("W1-Mon", False), ("W3-Tue", False))),
-            (390, 900, (("W3-Tue", False), ("W3-Sun", True))),
+            # 601 px, the board's narrowest: the phone agenda (600 and less) has its own case.
+            (601, 900, (("W3-Tue", False), ("W3-Sun", True))),
         )
         for language in ("en", "ar"):
             for width, height, days in cases:
@@ -340,3 +376,23 @@ class ExamHealthStripBrowserTests(StaticLiveServerTestCase):
                     expect(head).not_to_have_class(re.compile(r"\bet-day-target\b"), timeout=3000)
                     expect(head).to_be_focused()
                 page.context.close()
+
+    def test_on_a_phone_choosing_a_day_tab_shows_that_day_below_the_strip_of_days(self) -> None:
+        # The agenda (600 px and less) has no period overview to select a day
+        # in: its day tabs bring a day's head up under the sticky strip.
+        for language in ("en", "ar"):
+            page = self._page(language, 390, height=700)
+            for day in ("W3-Tue", "W1-Mon", "W3-Sun"):
+                where = f"{language} 390 {day}"
+                # Scrolled down the page first, so the day has to come back up.
+                page.evaluate("() => { document.getElementById('main-content').scrollTop += 300; }")
+                page.locator(f'#schedGrid [data-agenda-day="{day}"]').click()
+                facts = page.evaluate(AGENDA_REVEALED, day)
+                self.assertEqual(facts["selected"], "true", where)
+                self.assertTrue(facts["shown"], where)
+                self.assertEqual(facts["others"], 1, f"{where}: one day at a time")
+                self.assertGreaterEqual(facts["top"], facts["strip"] - 1, f"{where}: {facts}")
+                self.assertLessEqual(facts["bottom"], facts["height"], f"{where}: {facts}")
+                self.assertGreaterEqual(facts["left"], -1, f"{where}: {facts}")
+                self.assertLessEqual(facts["right"], facts["width"] + 1, f"{where}: {facts}")
+            page.context.close()

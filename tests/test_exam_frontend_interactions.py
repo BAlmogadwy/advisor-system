@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
         "exam-locks",
         "exam-add-courses",
         "exam-week-board",
+        "exam-agenda",
         "exam-health-strip",
         "exam-header-tray",
         "exam-inspector",

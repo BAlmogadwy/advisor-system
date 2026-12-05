@@ -6,7 +6,7 @@
 
 {% block main_attrs %}data-exam-builder="true" data-can-delete-exam-timetable="{{ can_delete_exam_timetable|yesno:'true,false' }}" data-can-edit-exam-timetable="{{ can_edit_exam_timetable|yesno:'true,false' }}"{% endblock %}
 {% block main_padding %}p-4 exam-builder-page{% endblock %}
-{% block extra_css %}<link href="{% static 'css/page-exam-timetable.css' %}?v=45" rel="stylesheet"><link href="{% static 'css/page-exam-rosters.css' %}?v=6" rel="stylesheet">{% endblock %}
+{% block extra_css %}<link href="{% static 'css/page-exam-timetable.css' %}?v=46" rel="stylesheet"><link href="{% static 'css/page-exam-rosters.css' %}?v=6" rel="stylesheet">{% endblock %}
 
 {% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}جدول الاختبارات{% else %}Exam Timetable{% endif %}{% endblock %}
 
@@ -263,7 +263,7 @@
           <span id="examLockLine" class="et-lock-line" role="status" hidden></span>
           <details id="examEditingHelpDetails" class="et-edit-help">
             <summary>{% if LANGUAGE_CODE == 'ar' %}مساعدة التعديل{% else %}Editing help{% endif %}</summary>
-            <div><p id="examEditHelp">{% if LANGUAGE_CODE == 'ar' %}اسحب لنقل اختبار. انقر مرتين أو استخدم زر التثبيت لتثبيت موعده. بعد النقل، يصلح «إصلاح بأقل تغيير» أي تعارض بنقل أقل عدد ممكن من الاختبارات الأخرى، أما «تحسين الجدول الحالي» فيبحث عن جدول أفضل انطلاقاً من الجدول المعروض. ولإضافة مقررات من برامج الجدول وشعبه دون إعادة بنائه استخدم «إضافة مقررات…».{% else %}Drag to move an exam. Double-click or use Pin to fix its time. After a move, Fix with fewest moves clears any clash by moving as few other exams as possible; Optimize current timetable looks for a better timetable, starting from this one. To add courses of this timetable's programmes and sections without rebuilding it, use Add courses….{% endif %}</p><p>{% if LANGUAGE_CODE == 'ar' %}الفحص يحدّث النتائج دون تغيير مواعيد الاختبارات. يزيل «تحسين الجدول الحالي» أولاً مخالفات القواعد بين الاختبارات التي يجوز نقلها، ولو اقتضى ذلك نقل اختبار إلى «فترة إضافية (تجاوز)»، ثم يقلّل عدد الطلاب الذين لديهم اختباران أو أكثر في يوم واحد. لا ينقل اختباراً مثبّتاً أو مقفلاً، ويُبقي الاختبارات المرتبطة معاً، وقد ينقل أي اختبار آخر، ومنها اختبارات نقلتَها دون تثبيتها. وعند إسناد القاعات يحاول ألا يتجاوز عدد المراقبين في أي يوم أعلى عدد يومي في الجدول الحالي. ويحفظ جدولاً جديداً إذا وجد جدولاً أفضل، أو إذا غيّرتَ المقررات أو التثبيتات أو الروابط أو الأقفال أو الإعدادات؛ وإلا فلا يحفظ شيئاً.{% else %}Checking updates results while keeping exam times. Optimize current timetable first clears rule breaks among exams it may move, even if an exam has to go to the Overflow slot, then reduces students with two or more exams in a day. It never moves a pinned or locked exam and keeps linked exams together. It may move any other exam, including ones you moved and did not pin. When rooms are assigned, it tries to keep each day's invigilators within the current busiest day. It saves a new timetable if it finds a better one, or if you changed courses, pins, links, locks or settings; otherwise it saves nothing.{% endif %}</p></div>
+            <div><p id="examEditHelp">{% if LANGUAGE_CODE == 'ar' %}<span class="et-help-board">اسحب لنقل اختبار. انقر مرتين أو استخدم زر التثبيت لتثبيت موعده.</span><span class="et-help-agenda">المس اختباراً لفتح تفاصيله، وفيها النقل والتثبيت.</span> بعد النقل، يصلح «إصلاح بأقل تغيير» أي تعارض بنقل أقل عدد ممكن من الاختبارات الأخرى، أما «تحسين الجدول الحالي» فيبحث عن جدول أفضل انطلاقاً من الجدول المعروض. ولإضافة مقررات من برامج الجدول وشعبه دون إعادة بنائه استخدم «إضافة مقررات…».{% else %}<span class="et-help-board">Drag to move an exam. Double-click or use Pin to fix its time.</span><span class="et-help-agenda">Tap an exam to open its details, where Move and Pin are.</span> After a move, Fix with fewest moves clears any clash by moving as few other exams as possible; Optimize current timetable looks for a better timetable, starting from this one. To add courses of this timetable's programmes and sections without rebuilding it, use Add courses….{% endif %}</p><p>{% if LANGUAGE_CODE == 'ar' %}الفحص يحدّث النتائج دون تغيير مواعيد الاختبارات. يزيل «تحسين الجدول الحالي» أولاً مخالفات القواعد بين الاختبارات التي يجوز نقلها، ولو اقتضى ذلك نقل اختبار إلى «فترة إضافية (تجاوز)»، ثم يقلّل عدد الطلاب الذين لديهم اختباران أو أكثر في يوم واحد. لا ينقل اختباراً مثبّتاً أو مقفلاً، ويُبقي الاختبارات المرتبطة معاً، وقد ينقل أي اختبار آخر، ومنها اختبارات نقلتَها دون تثبيتها. وعند إسناد القاعات يحاول ألا يتجاوز عدد المراقبين في أي يوم أعلى عدد يومي في الجدول الحالي. ويحفظ جدولاً جديداً إذا وجد جدولاً أفضل، أو إذا غيّرتَ المقررات أو التثبيتات أو الروابط أو الأقفال أو الإعدادات؛ وإلا فلا يحفظ شيئاً.{% else %}Checking updates results while keeping exam times. Optimize current timetable first clears rule breaks among exams it may move, even if an exam has to go to the Overflow slot, then reduces students with two or more exams in a day. It never moves a pinned or locked exam and keeps linked exams together. It may move any other exam, including ones you moved and did not pin. When rooms are assigned, it tries to keep each day's invigilators within the current busiest day. It saves a new timetable if it finds a better one, or if you changed courses, pins, links, locks or settings; otherwise it saves nothing.{% endif %}</p></div>
           </details>
         </div>
         <div id="examRepairReport" class="et-repair-report" role="status" aria-live="polite"></div>
@@ -318,7 +318,7 @@
       <div id="pinBar" class="et-pin-bar d-none">
         <span id="pinCount"></span>
         <a href="#" id="clearPins">{% if LANGUAGE_CODE == 'ar' %}مسح التثبيت{% else %}Clear all pins{% endif %}</a>
-        <small class="text-secondary">{% if LANGUAGE_CODE == 'ar' %}انقر مرتين أو استخدم زر التثبيت. ألغِ التثبيت قبل السحب.{% else %}Double-click or use Pin. Unpin an exam before dragging it.{% endif %}</small>
+        <small class="text-secondary">{% if LANGUAGE_CODE == 'ar' %}<span class="et-help-board">انقر مرتين أو استخدم زر التثبيت. ألغِ التثبيت قبل السحب.</span><span class="et-help-agenda">ثبّت اختباراً أو ألغِ تثبيته من تفاصيله.</span>{% else %}<span class="et-help-board">Double-click or use Pin. Unpin an exam before dragging it.</span><span class="et-help-agenda">Pin or unpin an exam from its details.</span>{% endif %}</small>
       </div>
       {# Linked exams on the board: how many, and what the last check warns about them. Never blocks Save. #}
       <div id="linkBar" class="et-pin-bar et-link-bar d-none">
@@ -496,7 +496,7 @@
   const djCsrfToken = "{{ csrf_token }}";
 </script>
 <script src="{% static 'js/exam-review.js' %}?v=11"></script>
-<script src="{% static 'js/page-exam-timetable.js' %}?v=47"></script>
+<script src="{% static 'js/page-exam-timetable.js' %}?v=48"></script>
 <script src="{% static 'js/exam-student-export.js' %}?v=6"></script>
 <script src="{% static 'js/exam-roster.js' %}?v=2"></script>
 <script src="{% static 'js/exam-roster-drawer.js' %}?v=5"></script>

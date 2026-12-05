@@ -51,17 +51,25 @@ LAYOUT = """() => {
   const box = node => node.getBoundingClientRect();
   const inside = (inner, outer) => { const a = box(inner), b = box(outer);
     return a.left >= b.left - 1 && a.right <= b.right + 1 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1; };
+  // The phone's day agenda draws one day at a time: what is not shown has no
+  // box, so only what is shown is measured (a day at a time, see _layout).
+  const agenda = grid.classList.contains('et-agenda');
+  const shown = node => !agenda || box(node).width > 0;
+  const cellOf = node => node.closest('td, th, .et-agenda-period, .et-agenda-head');
   const toggles = [...grid.querySelectorAll('.et-lock-toggle')];
+  const seen = toggles.filter(shown);
+  const bars = agenda ? [...grid.querySelectorAll('.et-agenda-period .et-cell-lockbar')] : [...grid.querySelectorAll('td > .et-cell-lockbar')];
   return {
     toggles: toggles.length,
-    outside: toggles.filter(toggle => !inside(toggle, toggle.closest('td, th'))).map(toggle => toggle.getAttribute('aria-label')),
-    small: toggles.filter(toggle => box(toggle).width < 24 || box(toggle).height < 24).map(toggle => toggle.getAttribute('aria-label')),
-    underCards: [...grid.querySelectorAll('td > .et-cell-lockbar')].filter(bar => {
-      const cards = bar.parentElement.querySelector('.et-slot-courses');
+    seen: seen.length,
+    outside: seen.filter(toggle => !inside(toggle, cellOf(toggle))).map(toggle => toggle.getAttribute('aria-label')),
+    small: seen.filter(toggle => box(toggle).width < 24 || box(toggle).height < 24).map(toggle => toggle.getAttribute('aria-label')),
+    underCards: bars.filter(shown).filter(bar => {
+      const cards = (agenda ? bar.closest('.et-agenda-period') : bar.parentElement).querySelector('.et-slot-courses');
       return cards && box(cards).top < box(bar).bottom - 0.5;
     }).length,
-    badges: [...grid.querySelectorAll('.et-lock-badge')].map(badge => ({ inCell: inside(badge, badge.closest('td')), text: badge.textContent })),
-    locked: grid.querySelectorAll('td[data-locked="true"]').length,
+    badges: [...grid.querySelectorAll('.et-lock-badge')].filter(shown).map(badge => ({ inCell: inside(badge, cellOf(badge)), text: badge.textContent })),
+    locked: grid.querySelectorAll('td[data-locked="true"], .et-agenda-period[data-locked="true"]').length,
     page: document.documentElement.scrollWidth - window.innerWidth,
   };
 }"""
@@ -112,7 +120,7 @@ REFUSAL_SEEN = """() => {
 # Where a card is on the board: [day, period].
 PLACE = """code => {
   const card = [...document.querySelectorAll('#schedGrid .et-course')].find(item => item.dataset.course === code);
-  const cell = card.closest('td');
+  const cell = card.closest('td, .et-agenda-period');
   return [cell.dataset.day, cell.dataset.period];
 }"""
 # Resolves once the page has stopped moving for ten frames: the editor scrolls
@@ -265,18 +273,47 @@ class ExamLocksBrowserTests(StaticLiveServerTestCase):
         page.on("pageerror", lambda error: errors.append(str(error)))
         self.addCleanup(lambda: self.assertEqual(errors, []))
         page.goto(f"{self.live_server_url}/exam-timetable/?run={run}")
-        expect(page.locator("#schedGrid .et-grid")).to_be_visible()
+        # At 600 px and less the board is the phone's day agenda (no .et-grid).
+        expect(
+            page.locator("#schedGrid.et-agenda" if width <= 600 else "#schedGrid .et-grid")
+        ).to_be_visible()
         self.assertEqual(page.evaluate("() => document.documentElement.dataset.theme"), theme)
         return page
+
+    def _layout(self, page) -> dict:
+        """LAYOUT of the board; of the agenda, merged over each day's tab in turn."""
+        if not page.evaluate(
+            "document.getElementById('schedGrid').classList.contains('et-agenda')"
+        ):
+            return page.evaluate(LAYOUT)
+        merged = None
+        for tab in page.locator("#schedGrid [data-agenda-day]").all():
+            tab.click()
+            facts = page.evaluate(LAYOUT)
+            if merged is None:
+                merged = facts
+                continue
+            for key in ("seen", "underCards"):
+                merged[key] += facts[key]
+            for key in ("outside", "small", "badges"):
+                merged[key] += facts[key]
+            merged["page"] = max(merged["page"], facts["page"])
+        # Back on the first day, where the locked Sunday is.
+        page.locator("#schedGrid [data-agenda-day]").first.click()
+        return merged
 
     def _assert_layout(self, language: str, width: int, **options) -> None:
         where = f"{language} {width}px {options}"
         page = self._page(language, width, self.locked_run, **options)
         page.evaluate("async () => { await document.fonts.ready; return true; }")
-        facts = page.evaluate(LAYOUT)
+        facts = self._layout(page)
         # A toggle for every day and every period cell (4 days x 2 periods), and
-        # one per period column in the header, each inside its own cell.
-        self.assertEqual(facts["toggles"], len(DAYS) * (len(PERIODS) + 1) + len(PERIODS), where)
+        # one per period column in the header (the agenda has no columns), each
+        # inside its own cell.
+        columns = 0 if width <= 600 else len(PERIODS)
+        self.assertEqual(facts["toggles"], len(DAYS) * (len(PERIODS) + 1) + columns, where)
+        # Every toggle was measured (the agenda: on the day its tab shows).
+        self.assertEqual(facts["seen"], facts["toggles"], where)
         self.assertEqual(facts["outside"], [], where)
         self.assertEqual(facts["small"], [], where)
         self.assertEqual(facts["underCards"], 0, where)
@@ -307,8 +344,8 @@ class ExamLocksBrowserTests(StaticLiveServerTestCase):
             # High Contrast drops tints: a locked cell is framed instead, and a
             # pressed toggle takes the system highlight.
             style = page.evaluate("""() => {
-              const cell = document.querySelector('#schedGrid td[data-locked="true"]');
-              const pressed = document.querySelector('#schedGrid .et-lock-toggle[aria-pressed="true"]');
+              const cell = document.querySelector('#schedGrid td[data-locked="true"], #schedGrid .et-agenda-day:not([hidden]) .et-agenda-period[data-locked="true"]');
+              const pressed = document.querySelector('#schedGrid .et-lock-toggle[aria-pressed="true"]:not([hidden] *)');
               const c = getComputedStyle(cell), p = getComputedStyle(pressed);
               return { outline: c.outlineStyle, width: c.outlineWidth, adjust: p.forcedColorAdjust, background: p.backgroundColor };
             }""")
@@ -452,7 +489,8 @@ class ExamLocksBrowserTests(StaticLiveServerTestCase):
         # A short window, so the board is taller than it: the board's top
         # scrolls away while the registrar works on the last day. (The edit
         # toolbar may stay: short enough, it is sticky - stage 4 trimmed it.)
-        for language, width, wide_font in (("en", 1440, False), ("ar", 390, True)):
+        # (601 px is the board's narrowest; the phone agenda has its own test below.)
+        for language, width, wide_font in (("en", 1440, False), ("ar", 601, True)):
             where = f"{language} {width}px"
             page = self._page(language, width, self.locked_run, height=560, wide_font=wide_font)
             last = DAYS[-1]
@@ -534,3 +572,80 @@ class ExamLocksBrowserTests(StaticLiveServerTestCase):
                 100,
                 f"{where}: the board's foot is below the window, so the check above means something",
             )
+
+    def _tap_card(self, page, code: str) -> None:
+        """Opens the panel on an exam of the phone agenda: its day's tab, then a tap."""
+        card = page.locator(f'#schedGrid .et-course[data-course="{code}"]')
+        day = card.evaluate("node => node.closest('[data-agenda-panel]').dataset.agendaPanel")
+        page.locator(f'#schedGrid [data-agenda-day="{day}"]').click()
+        card.click()
+        expect(page.locator("#examInspector")).to_be_visible()
+
+    def test_a_refusal_is_said_in_view_on_the_phone_agenda(self) -> None:
+        # The same short-window check at phone width: the agenda has no Move
+        # button on a card, so Move is the panel's, and the panel is a sheet that
+        # must not hide the refusal or its Close button.
+        for language, wide_font in (("en", False), ("ar", True)):
+            where = f"{language} 390px"
+            page = self._page(language, 390, self.locked_run, height=560, wide_font=wide_font)
+            last = DAYS[-1]
+            code = page.evaluate(
+                """last => [...document.querySelectorAll('#schedGrid .et-agenda-period[data-locked="false"]')]
+                  .filter(period => period.dataset.day !== last)
+                  .flatMap(period => [...period.querySelectorAll('.et-course')])[0].dataset.course""",
+                last,
+            )
+            # Moved into the last day, a cell no longer matches the saved run:
+            # its lock is refused, and the reason is on screen.
+            self._tap_card(page, code)
+            page.locator("#examInspectorMove").click()
+            page.locator("#examMoveDay").select_option(last)
+            page.locator("#examMovePeriod").select_option(PERIODS[1])
+            page.locator("#confirmExamMove").click()
+            self.assertEqual(page.evaluate(PLACE, code), [last, PERIODS[1]], where)
+            page.locator("#examInspectorClose").click()
+            expect(page.locator("#examInspector")).to_be_hidden()
+            lock = page.locator(
+                f'#schedGrid [data-lock-day="{last}"][data-lock-period="{PERIODS[1]}"]'
+            )
+            lock.scroll_into_view_if_needed()
+            lock.click()
+            expect(lock).to_have_attribute("aria-pressed", "false")
+            expect(page.locator("#examLockRefusal")).to_be_visible()
+            self.assertIn(last, _plain(page.locator("#examLockRefusalText").text_content()), where)
+            self.assertEqual(
+                page.evaluate(REFUSAL_SEEN),
+                {"shown": True, "inView": True, "closeFree": True},
+                where,
+            )
+            # Closed from the keyboard: gone, and focus is back on the refused lock.
+            page.locator("#examLockRefusalClose").focus()
+            page.keyboard.press("Enter")
+            expect(page.locator("#examLockRefusal")).to_be_hidden()
+            self.assertEqual(
+                page.evaluate("() => document.activeElement.dataset.lockPeriod"), PERIODS[1], where
+            )
+            # Undone, the day matches the saved run and locks; Move, in the
+            # panel of one of its exams, is refused, said on screen too.
+            page.locator("#undoExamBtn").click()
+            page.locator(f'#schedGrid [data-agenda-day="{last}"]').click()
+            day_lock = page.locator(f'#schedGrid [data-lock-day="{last}"]:not([data-lock-period])')
+            day_lock.scroll_into_view_if_needed()
+            day_lock.click()
+            expect(day_lock).to_have_attribute("aria-pressed", "true")
+            last_code = page.evaluate(
+                """last => [...document.querySelectorAll(`#schedGrid [data-agenda-panel="${last}"] .et-course`)].pop().dataset.course""",
+                last,
+            )
+            self._tap_card(page, last_code)
+            # The panel's Move stays focusable but says why it cannot act, in its
+            # own note, in view (the panel is where the phone's Move is).
+            move = page.locator("#examInspectorMove")
+            expect(move).to_have_attribute("aria-disabled", "true")
+            move.focus()
+            page.keyboard.press("Enter")
+            expect(page.locator("#examMoveDialog")).not_to_have_attribute("open", "")
+            note = page.locator("#examInspectorActionNote")
+            expect(note).to_be_visible()
+            self.assertIn(last, _plain(note.text_content()), where)
+            expect(note).to_be_in_viewport()
