@@ -152,54 +152,10 @@ main.exam-builder-page .form-check-input:checked { background-color: var(--et-ac
 main.exam-builder-page .form-text { margin-top: .5rem; font-size: var(--text-sm); line-height: 1.5; }
 main.exam-builder-page .et-field-help { margin: .5rem 0 0; color: var(--et-muted); font-size: var(--text-sm); line-height: 1.5; }
 main.exam-builder-page .et-field-error { color: var(--et-danger); }
-main.exam-builder-page .btn,
-main.exam-builder-page .btn.btn-sm {
-  min-height: var(--control-h);
-  padding: var(--space-2) var(--control-px) !important;
-  border: 1px solid var(--et-field-border) !important;
-  border-radius: var(--radius-sm) !important;
-  background: var(--et-surface) !important;
-  color: var(--et-text) !important;
-  box-shadow: none !important;
-  font-size: var(--text-sm) !important;
-  font-weight: 600 !important;
-  line-height: 1.35;
-  text-decoration: none;
-  transition: background-color .15s ease, border-color .15s ease !important;
-}
-main.exam-builder-page .btn:hover { background: var(--et-subtle) !important; border-color: var(--et-muted) !important; }
-main.exam-builder-page :is(.btn-primary, .btn-success) {
-  background: var(--et-accent) !important;
-  border-color: var(--et-accent) !important;
-  color: #fff !important;
-}
-main.exam-builder-page :is(.btn-primary, .btn-success):hover {
-  background: var(--et-accent-hover) !important;
-  border-color: var(--et-accent-hover) !important;
-}
-html[data-theme="dark"] main.exam-builder-page :is(.btn-primary, .btn-success) { color: #102b26 !important; }
-main.exam-builder-page :is(.btn-outline-primary, .btn-outline-success) { color: var(--et-accent-text) !important; border-color: var(--et-accent) !important; }
-main.exam-builder-page .btn-outline-danger { color: var(--et-danger) !important; }
-main.exam-builder-page .btn-outline-danger:hover { background: var(--et-danger-soft) !important; border-color: var(--et-danger) !important; }
-main.exam-builder-page .btn:disabled,
-main.exam-builder-page .btn.disabled {
-  opacity: 1;
-  background: var(--et-subtle) !important;
-  border-color: var(--et-border) !important;
-  color: var(--et-muted) !important;
-  cursor: not-allowed;
-  box-shadow: none !important;
-}
-html[data-theme="dark"] main.exam-builder-page .btn:is(:disabled, .disabled) { color: var(--et-muted) !important; }
-/* The primary action stays the primary action while it has nothing to save: a
-   teal wash and edge, not the grey of Undo and Redo beside it. */
-main.exam-builder-page #saveLoadedBtn:is(:disabled, .disabled) {
-  background: color-mix(in srgb, var(--et-accent) 14%, var(--et-surface)) !important;
-  border-color: color-mix(in srgb, var(--et-accent) 55%, var(--et-surface)) !important;
-  color: var(--et-accent-text) !important;
-}
-main.exam-builder-page :is(.btn, input[type="checkbox"], summary, .kpi-click, .et-del-btn, .et-copy-btn, .et-run-info):focus-visible,
-main.exam-builder-page .btn:focus {
+/* Buttons are the app's own (global.css: size ladder, fills, outline rings,
+   focus ring, disabled state). The exam screens add layout and a few
+   component sizes below, never a second skin: docs/EXAM-TIMETABLE-UI.md. */
+main.exam-builder-page :is(input[type="checkbox"], summary, .kpi-click, .et-del-btn, .et-copy-btn, .et-run-info):focus-visible {
   outline: 2px solid var(--et-focus) !important;
   outline-offset: 3px;
   box-shadow: none !important;
@@ -257,8 +213,8 @@ main.exam-builder-page #etPeriodsRepeater .et-period-row { display: grid !import
 main.exam-builder-page .et-period-number { color: var(--et-muted); text-align: center; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 main.exam-builder-page :is(.et-period-start, .et-period-end) { width: 100%; max-width: 100% !important; text-align: center; font-variant-numeric: tabular-nums; }
 main.exam-builder-page .et-period-sep { color: var(--et-muted); text-align: center; }
-main.exam-builder-page .et-period-remove { width: var(--control-h); min-height: var(--control-h); padding: .375rem !important; font-size: var(--text-lg) !important; border-color: transparent !important; color: var(--et-muted) !important; }
-main.exam-builder-page .et-period-remove:hover { color: var(--et-danger) !important; border-color: var(--et-danger) !important; background: var(--et-danger-soft) !important; }
+main.exam-builder-page .btn.et-period-remove { width: var(--control-h); min-height: var(--control-h); padding: .375rem !important; font-size: var(--text-lg) !important; border-color: transparent !important; color: var(--et-muted) !important; }
+main.exam-builder-page .btn.et-period-remove:hover { color: var(--et-danger) !important; border-color: var(--et-danger) !important; background: var(--et-danger-soft) !important; }
 main.exam-builder-page #etPeriodsFeedback { padding: .6rem .75rem; border-inline-start: 3px solid var(--et-danger); border-radius: 3px; background: var(--et-danger-soft); font-size: var(--text-sm); }
 main.exam-builder-page #etCalendarDetails { margin-top: 8px; color: var(--et-muted); font-size: var(--text-sm); }
 main.exam-builder-page #etCalendarDetails summary { width: fit-content; padding: 6px 0; cursor: pointer; color: var(--et-text); font-weight: 500; }
@@ -1008,7 +964,19 @@ main.exam-builder-page .et-link-button { display: inline-flex; align-items: cent
 main.exam-builder-page .et-link-button:hover { color: var(--et-accent-hover); }
 main.exam-builder-page .et-link-button:focus-visible { outline: 2px solid var(--et-focus); outline-offset: 2px; border-radius: 3px; }
 /* aria-disabled keeps the control focusable, so its reason can be read. */
-main.exam-builder-page :is(#examStudentDataBtn, .et-export-foot .btn)[aria-disabled="true"] { background: var(--et-subtle) !important; border-color: var(--et-border) !important; color: var(--et-muted) !important; cursor: not-allowed; }
+/* Student data waits with aria-disabled: still focusable and still under the
+   pointer, so its reason (a tooltip; screen-reader text) can be read. It looks
+   like the disabled exports beside it (global.css .btn:disabled, light and
+   dark), and the pointer never lights it up: the resting export wash stays.
+   tests/test_exam_shared_buttons_browser.py holds the two looks equal. */
+main.exam-builder-page #examStudentDataBtn[aria-disabled="true"] { opacity: .62; cursor: not-allowed; }
+main.exam-builder-page #examStudentDataBtn[aria-disabled="true"]:not(:focus) { box-shadow: var(--shadow-neu-sm) !important; }
+html[data-theme="dark"] main.exam-builder-page #examStudentDataBtn[aria-disabled="true"]:not(:focus) { box-shadow: 0 1px 4px rgba(0, 0, 0, .2) !important; }
+main.exam-builder-page #examStudentDataBtn[aria-disabled="true"]:hover { background: color-mix(in srgb, var(--teal) 6%, transparent) !important; }
+main.exam-builder-page .et-export-foot .btn[aria-disabled="true"] { background: var(--et-subtle) !important; color: var(--et-muted) !important; cursor: not-allowed; }
+/* The shared buttons draw their edge as a box-shadow, which focus replaces
+   with its ring: the edge only while the control has no focus. */
+main.exam-builder-page .et-export-foot .btn[aria-disabled="true"]:not(:focus) { box-shadow: inset 0 0 0 1px var(--et-border) !important; }
 
 /* Student data export: the flat .et-move-dialog look, with the header and
    footer fixed while the options scroll. Only an open dialog gets a display:
@@ -1140,8 +1108,9 @@ main.exam-builder-page #historyPages .pg-btn:focus-visible { outline: 2px solid 
 #matrixPanel #examMatrixHeading { margin: 0; color: var(--et-text); font-size: var(--text-md); font-weight: 600; line-height: 1.4; }
 #matrixPanel .et-matrix-toolbar { padding: 8px 0; margin-bottom: 8px; gap: 12px; flex-wrap: wrap; }
 #matrixPanel .et-matrix-title { color: var(--et-muted); font-family: inherit; font-size: var(--text-xs); font-weight: 500; letter-spacing: 0; text-transform: none; }
-#matrixPanel :is(.et-zoom-btn, .btn) { min-width: 36px; min-height: 36px; padding: 6px 10px !important; border: 1px solid var(--et-field-border) !important; border-radius: var(--radius-sm) !important; background: var(--et-surface) !important; color: var(--et-text) !important; box-shadow: none !important; font-family: inherit; font-size: var(--text-sm); font-weight: 600; }
-#matrixPanel :is(.et-zoom-btn, .btn):hover { border-color: var(--et-accent) !important; background: var(--et-accent-soft) !important; }
+/* 36 px squares that widen for a longer label (Arabic "Fit"): global.css
+   gives .et-zoom-btn a fixed 28 px width. */
+#matrixPanel :is(.et-zoom-btn, .btn) { width: auto; min-width: 36px; min-height: 36px; padding: 6px 10px !important; }
 #matrixPanel .et-zoom-level { min-width: 48px; color: var(--et-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 #matrixPanel .et-matrix-viewport { max-height: 52dvh; overflow: auto; border: 1px solid var(--et-border); border-radius: var(--radius-sm); background: var(--et-surface); scrollbar-gutter: stable; }
 #matrixPanel .et-matrix { display: table; overflow: visible; }
@@ -1150,7 +1119,7 @@ main.exam-builder-page #historyPages .pg-btn:focus-visible { outline: 2px solid 
 #matrixPanel .et-matrix th, #matrixPanel .et-matrix thead th > span { color: var(--et-text); }
 #matrixPanel .et-matrix .cm-1 { color: #754a00; }
 html[data-theme="dark"] #matrixPanel .et-matrix .cm-1 { color: #f5cf85; }
-#matrixPanel :is(.btn, .et-zoom-btn, .et-matrix-viewport):focus-visible { outline: 2px solid var(--et-focus); outline-offset: 3px; }
+#matrixPanel .et-matrix-viewport:focus-visible { outline: 2px solid var(--et-focus); outline-offset: 3px; }
 #matrixPanel .et-matrix [role="button"]:focus-visible { position: relative; outline: 3px solid var(--et-focus); outline-offset: -3px; z-index: 1; }
 #matrixPanel.matrix-fullscreen { padding: 20px; gap: 8px; border: 0; border-radius: 0; background: var(--et-bg); color: var(--et-text); box-shadow: none; }
 #matrixPanel.matrix-fullscreen #conflictMatrix { display: flex; flex-direction: column; min-height: 0; flex: 1; }
@@ -1261,7 +1230,7 @@ html[data-theme="dark"] #matrixPanel .et-matrix .cm-1 { color: #f5cf85; }
   main.exam-builder-page .et-basic-fields > :nth-child(2) { grid-column: 1 / -1; }
   main.exam-builder-page .et-periods-heading { align-items: center; }
   main.exam-builder-page #etPeriodsRepeater .et-period-row { grid-template-columns: 20px minmax(0, 1fr) 12px minmax(0, 1fr) 32px; gap: 5px !important; }
-  main.exam-builder-page .et-period-remove { width: 32px; }
+  main.exam-builder-page .btn.et-period-remove { width: 32px; }
   main.exam-builder-page #progList { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   main.exam-builder-page :is(#progList, #secList) .et-chip { padding: 8px; min-height: 40px; height: 40px; }
   main.exam-builder-page .et-scope-footer { align-items: stretch; flex-direction: column; gap: 8px; }

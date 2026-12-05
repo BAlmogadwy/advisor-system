@@ -27,7 +27,7 @@
     <div class="et-roster-actions">
       <a id="examRosterDrawerOpenPage" class="btn btn-outline-secondary" href="{% url 'exam_rosters_page' %}" target="_blank" rel="noopener">{% if LANGUAGE_CODE == 'ar' %}فتح في قوائم الطلاب{% else %}Open in Student lists{% endif %} <span aria-hidden="true">↗</span><span class="visually-hidden"> {% if LANGUAGE_CODE == 'ar' %}(يفتح في تبويب جديد){% else %}(opens in a new tab){% endif %}</span></a>
       <div class="et-download">
-        <button id="examRosterDrawerDownload" type="button" class="btn btn-outline-primary" aria-haspopup="menu" aria-expanded="false" aria-controls="examRosterDrawerMenu">{% if LANGUAGE_CODE == 'ar' %}تنزيل{% else %}Download{% endif %} <span aria-hidden="true">▾</span></button>
+        <button id="examRosterDrawerDownload" type="button" class="btn btn-export" aria-haspopup="menu" aria-expanded="false" aria-controls="examRosterDrawerMenu">{% if LANGUAGE_CODE == 'ar' %}تنزيل{% else %}Download{% endif %} <span aria-hidden="true">▾</span></button>
         <div id="examRosterDrawerMenu" class="et-menu" role="menu" aria-labelledby="examRosterDrawerDownload" hidden>
           <button type="button" role="menuitem" data-download="section" tabindex="-1"><span><span class="et-menu-label"></span><span id="examRosterDrawerSectionHint" class="et-menu-hint" hidden>{% if LANGUAGE_CODE == 'ar' %}اختر تبويب شعبة أولاً.{% else %}Choose a section tab first.{% endif %}</span></span></button>
           <button type="button" role="menuitem" data-download="course" tabindex="-1">{% if LANGUAGE_CODE == 'ar' %}جميع الشعب · إكسل{% else %}All sections · Excel{% endif %}</button>

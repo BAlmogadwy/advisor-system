@@ -590,6 +590,34 @@ test('choosing search results pins distinct same-code courses to their own fixed
   ]);
 });
 
+test('catalogue capitals read in title case in the course list and pins; the build sends the stored names', async t => {
+  const capitals = [
+    { ...courses[0], course_name: 'FUNDAMENTALS OF PROGRAMMING' },
+    { ...courses[1], course_name: 'PROGRAMMING I' },
+  ];
+  const ui = await page(t, { initialCourses: capitals });
+  const box = ui.$('courseList').querySelector(`input[value="${courses[0].course_code}"]`);
+  assert.equal(box.closest('label').querySelector('.et-course-name').textContent, 'Fundamentals of Programming');
+  assert.equal(box.dataset.courseName, 'FUNDAMENTALS OF PROGRAMMING');
+  // Search ignores letter case: the shown name finds the stored capitals.
+  const option = searchPinCourses(ui, 'fundamentals of programming').find(item => item.dataset.value === courses[0].course_code);
+  assert.equal(option.querySelector('span').textContent, 'Fundamentals of Programming');
+  option.click();
+  assert.equal(ui.$('examPinCourseSearch').value, `${courses[0].course_code} — Fundamentals of Programming`);
+  ui.select('examPinDay', 'Sun');
+  ui.select('examPinPeriod', '08:00-10:00');
+  ui.$('applyExamPin').click();
+  const pinRow = ui.$('examPinRows').querySelector('tr');
+  assert.equal(pinRow.querySelector('.et-course-name').textContent, 'Fundamentals of Programming');
+  for (const button of pinRow.querySelectorAll('[data-pin-edit], [data-pin-remove]')) {
+    assert.ok(button.getAttribute('aria-label').endsWith(`${courses[0].course_code} Fundamentals of Programming`), button.getAttribute('aria-label'));
+  }
+  ui.$('buildBtn').click();
+  await settle();
+  const payload = JSON.parse(ui.requests.find(request => request.url === '/ops/exam-timetable/build/').body);
+  assert.deepEqual(payload.selected_course_entries.map(entry => entry.course_name), ['FUNDAMENTALS OF PROGRAMMING', 'PROGRAMMING I']);
+});
+
 test('typing an unmatched course clears the old value and survives day/period edits and Tab', async t => {
   const ui = await page(t);
   readyToPin(ui);
@@ -3313,23 +3341,28 @@ test('compact course cards keep two-word names and accessible icons without expo
   assert.deepEqual(payload.base_schedule.map(entry => entry.course_name), courses.map(course => course.course_name), 'Name abbreviation is presentation only');
 });
 
-test('compact names skip copied number prefixes without changing full names or letter-bearing words', async t => {
-  for (const [name, expected] of [
-    [') 321 COMPUTER ORGANIZATION & ARCHITECTURE II', 'COMPUTER ORGANIZATION…'],
-    [') 224 DIGITAL LOGIC DESIGN', 'DIGITAL LOGIC…'],
-    ['345 WEB APPLICATION DEVELOPMENT', 'WEB APPLICATION…'],
-    ['( ٣٢١ هندسة البرمجيات المتقدمة', 'هندسة البرمجيات…'],
-    ['3D COMPUTER GRAPHICS', '3D COMPUTER…'],
-    ['C++ PROGRAMMING', 'C++ PROGRAMMING'],
+test('compact names skip copied number prefixes; cards show capitals in title case and requests keep the stored name', async t => {
+  for (const [name, short, full] of [
+    [') 321 COMPUTER ORGANIZATION & ARCHITECTURE II', 'Computer Organization…', ') 321 Computer Organization & Architecture II'],
+    [') 224 DIGITAL LOGIC DESIGN', 'Digital Logic…', ') 224 Digital Logic Design'],
+    ['345 WEB APPLICATION DEVELOPMENT', 'Web Application…', '345 Web Application Development'],
+    ['( ٣٢١ هندسة البرمجيات المتقدمة', 'هندسة البرمجيات…', '( ٣٢١ هندسة البرمجيات المتقدمة'],
+    ['3D COMPUTER GRAPHICS', '3D Computer…', '3D Computer Graphics'],
+    ['C++ PROGRAMMING', 'C++ Programming', 'C++ Programming'],
+    ['Machine learning for IoT', 'Machine learning…', 'Machine learning for IoT'],
   ]) {
     const run = savedRun();
     run.schedule[0].course_name = name;
     const ui = await loadedEditor(t, { run });
     const chip = examChip(ui, courses[0].course_code);
-    assert.equal(chip.querySelector('.et-course-short-name').textContent, expected);
-    assert.equal(chip.querySelector('.et-course-full-name').textContent, name);
-    assert.ok(chip.getAttribute('aria-label').includes(name));
-    assert.ok(chip.title.includes(name));
+    assert.equal(chip.querySelector('.et-course-short-name').textContent, short);
+    assert.equal(chip.querySelector('.et-course-full-name').textContent, full);
+    assert.ok(chip.getAttribute('aria-label').includes(full));
+    assert.ok(chip.title.includes(full));
+    // Each action names the course as the card shows it.
+    for (const action of chip.querySelectorAll('[data-exam-pin], [data-exam-move], [data-exam-related]')) {
+      assert.ok(action.getAttribute('aria-label').endsWith(`${courses[0].course_code} — ${full}`), action.getAttribute('aria-label'));
+    }
     ui.$('checkDraftBtn').click();
     await settle();
     assert.equal(JSON.parse(draftRequests(ui)[0].body).base_schedule[0].course_name, name);

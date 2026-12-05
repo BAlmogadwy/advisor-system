@@ -160,7 +160,7 @@
       delete card.dataset.examTerm;
       delete card.dataset.examSize;
       card.dataset.examBaseLabel ||= card.getAttribute('aria-label') || card.title || '';
-      let label = course ? `${course.course_code} — ${String(course.course_name || '').trim() || course.course_code}` : card.dataset.examBaseLabel;
+      let label = course ? `${course.course_code} — ${courseDisplayName(course.course_name) || course.course_code}` : card.dataset.examBaseLabel;
       if (course) card.dataset.examBaseLabel = label;
       // A state the board gives the card - "Locked" in a locked cell - stays in its name.
       if (course && card.dataset.examNote) label += ` (${card.dataset.examNote})`;
@@ -206,7 +206,7 @@
       $('examRelatedSummary').hidden = state.mode !== 'students' || !source;
       $('examRelatedClear').hidden = state.mode !== 'students' || !source;
       $('examRelatedSummary').textContent = source
-        ? `${source.course_code} — ${source.course_name || source.course_code} · ` + text(`${neighbors.size} related exams`, `${neighbors.size} اختبارات مرتبطة`) : '';
+        ? `${source.course_code} — ${courseDisplayName(source.course_name) || source.course_code} · ` + text(`${neighbors.size} related exams`, `${neighbors.size} اختبارات مرتبطة`) : '';
       const status = [];
       if (state.mode === 'students' && !usable) status.push(text('Shared-student data is unavailable. Check changes to refresh it.', 'بيانات الطلاب المشتركين غير متاحة. تحقق من التغييرات لتحديثها.'));
       if (blocked) status.push(text('Review the course source and rebuild before using student relationships.', 'راجع مصدر المقررات وأعد البناء قبل استخدام علاقات الطلاب.'));

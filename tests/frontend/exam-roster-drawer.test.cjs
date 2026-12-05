@@ -169,7 +169,7 @@ test('the link opens the drawer on its heading with the saved run named, then it
   assert.equal(ui.drawer.getAttribute('aria-labelledby'), 'examRosterDrawerTitle');
   assert.equal(ui.drawer.getAttribute('aria-describedby'), 'examRosterDrawerSource');
   assert.equal(ui.document.activeElement, ui.$('examRosterDrawerTitle'));
-  assert.equal(ui.text('examRosterDrawerTitle'), 'MATH101 · CALCULUS I');
+  assert.equal(ui.text('examRosterDrawerTitle'), 'MATH101 · Calculus I');
   assert.equal(ui.text('examRosterDrawerMeta'), say('Sun 08:00-10:00 · Students: 43 · Rooms: 3', 'Sun 08:00-10:00 · عدد الطلاب: 43 · عدد القاعات: 3'));
   assert.match(ui.text('examRosterDrawerSource'), say(
     new RegExp(`^Saved timetable #${RUN} “${fixture.index.run.label}” · saved \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d · Lists checked \\d\\d:\\d\\d:\\d\\d · ✓ Lists match the saved timetable$`),

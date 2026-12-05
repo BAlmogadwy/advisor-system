@@ -113,7 +113,7 @@
   function renderHeader() {
     const { code, answer } = current;
     const entry = savedEntry(code);
-    const name = examName(code);
+    const name = courseDisplayName(examName(code));
     $('examRosterDrawerTitle').replaceChildren(bdi(code), ...(name ? [' · ', R.nameNode(name)] : []));
 
     const placed = entry && entry.day !== OVERFLOW;

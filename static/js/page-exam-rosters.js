@@ -142,7 +142,7 @@
     const name = words.locale === 'ar' && exam?.name_ar ? exam.name_ar : exam?.name;
     const out = document.createDocumentFragment();
     out.append(bdi(exam?.code || ''));
-    if (name) out.append(' · ', R.nameNode(name));
+    if (name) out.append(' · ', R.nameNode(courseDisplayName(name)));
     return out;
   }
 
@@ -490,7 +490,7 @@
       type: 'button', class: 'et-nav-item', 'data-course': exam.code, 'aria-current': chosen ? 'true' : null, tabindex: '-1',
     }, el('span', { class: 'et-nav-code' }, bdi(exam.code), exam.online ? [' ', el('span', { class: 'et-online-badge' }, words.raw('online'))] : null),
     el('span', { class: 'et-nav-figure', 'aria-label': words.text('item-students', { n: R.NUMBER.format(exam.students) }) }, bdi(R.NUMBER.format(exam.students))),
-    el('span', { class: 'et-nav-detail' }, R.join([name ? R.nameNode(name) : null, ...examFlagWords(exam)]))));
+    el('span', { class: 'et-nav-detail' }, R.join([name ? R.nameNode(courseDisplayName(name)) : null, ...examFlagWords(exam)]))));
   }
 
   function renderCourseNav() {
@@ -880,7 +880,7 @@
     return el('tr', { role: 'row', class: `et-lookup-row${row.clash ? ' is-clash' : ''}` },
       el('td', { role: 'cell', class: 'et-col-day' }, exam.day ? bdi(exam.day) : words.raw('not-scheduled')),
       el('td', { role: 'cell', class: 'et-col-period' }, exam.period ? bdi(exam.period) : '—'),
-      el('td', { role: 'cell', class: 'et-col-name' }, bdi(row.exam), exam.name ? [' ', el('small', { class: 'et-lookup-name' }, R.nameNode(words.locale === 'ar' && exam.name_ar ? exam.name_ar : exam.name))] : null, sub),
+      el('td', { role: 'cell', class: 'et-col-name' }, bdi(row.exam), exam.name ? [' ', el('small', { class: 'et-lookup-name' }, R.nameNode(courseDisplayName(words.locale === 'ar' && exam.name_ar ? exam.name_ar : exam.name)))] : null, sub),
       el('td', { role: 'cell', class: 'et-col-section' }, sectionLabel(row)),
       el('td', { role: 'cell', class: 'et-col-room' }, roomWords()), flags,
       el('td', { role: 'cell', class: 'et-col-open' }, open));

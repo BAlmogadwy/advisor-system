@@ -32,12 +32,9 @@ _EXPORT_WORDS = re.compile(r"\b(?:CSV|XLSX|Excel|Export|Download|Copy)\b|تصد�
 
 #: Export-worded controls that are deliberately NOT `btn-export`, and why.
 EXEMPT = {
-    # The exam screens draw their own buttons: `main.exam-builder-page` restyles
-    # every `.btn` (white face, navy edge), so `btn-export` would change nothing
-    # there, and their export buttons already match each other. The three
-    # dialog/page Downloads are also each screen's single main action.
-    ("core/templates/core/exam_timetable.html", "exportXlsx"),
-    ("core/templates/core/partials/exam_roster_drawer.html", "examRosterDrawerDownload"),
+    # Each is its screen's or dialog's single main action, drawn as the one
+    # filled button: the Student lists page's Export to Excel and the Download
+    # of the student-data and department-files dialogs.
     ("core/templates/core/exam_rosters.html", "examRostersExport"),
     ("core/templates/core/partials/exam_student_export.html", "examStudentExportDownload"),
     ("core/templates/core/partials/exam_department_export.html", "downloadExamDepartments"),

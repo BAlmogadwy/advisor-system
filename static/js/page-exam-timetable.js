@@ -659,7 +659,7 @@ function renderCourseList(courses, { inTimetable = false } = {}) {
     const inRun = inTimetable ? `<span class="et-add-badge">${IS_AR ? 'في الجدول' : 'In timetable'}</span>` : '';
     return `<label class="et-chip et-course-option active" data-search="${escapeAttr(searchable)}">
       <input type="checkbox" value="${escapeAttr(code)}" checked data-online="${c.is_online ? '1' : '0'}" data-source-code="${escapeAttr(sourceCode)}" data-course-name="${escapeAttr(c.course_name || '')}" data-course-identity="${escapeAttr(c.course_identity || '')}">
-      <span class="et-course-main"><span class="et-course-code" dir="ltr">${escapeAttr(code)}</span>${online}${inRun}<span class="et-course-name">${escapeAttr(c.course_name || code)}</span></span>
+      <span class="et-course-main"><span class="et-course-code" dir="ltr">${escapeAttr(code)}</span>${online}${inRun}<span class="et-course-name">${escapeAttr(courseDisplayName(c.course_name) || code)}</span></span>
       <span class="et-course-plans">${escapeAttr(plans.join(' · ') || '—')}</span>
       <span class="et-course-level"><span class="et-mobile-label">${IS_AR ? 'الساعات' : 'Credits'} </span>${escapeAttr(c.credit_hours || '—')}</span>
       <span class="et-course-enrollment"><span class="et-mobile-label">${IS_AR ? 'الطلاب' : 'Students'} </span>${escapeAttr(c.enrolled_count ?? 0)}</span>
@@ -4089,12 +4089,12 @@ function renderAddCourses() {
     if (course.in_timetable) {
       const code = course.timetable_course_code || course.course_code;
       const badge = course.missing ? ADD_TEXT.noRegistrations : addPlacementText(course);
-      return `<div class="et-add-row is-in" data-search="${escapeAttr(addSearchText(course))}" data-state="in"><span class="et-add-mark" aria-hidden="true">✓</span><span class="et-course-main"><span class="et-course-code" dir="ltr">${escapeAttr(code)}</span>${online}<span class="et-course-name">${escapeAttr(course.course_name || '')}</span><span class="et-add-badge">${escapeAttr(badge)}</span><span class="visually-hidden">${escapeAttr(ADD_TEXT.alreadyThere)}</span></span><span class="et-course-plans">${plans}</span>${students}</div>`;
+      return `<div class="et-add-row is-in" data-search="${escapeAttr(addSearchText(course))}" data-state="in"><span class="et-add-mark" aria-hidden="true">✓</span><span class="et-course-main"><span class="et-course-code" dir="ltr">${escapeAttr(code)}</span>${online}<span class="et-course-name">${escapeAttr(courseDisplayName(course.course_name))}</span><span class="et-add-badge">${escapeAttr(badge)}</span><span class="visually-hidden">${escapeAttr(ADD_TEXT.alreadyThere)}</span></span><span class="et-course-plans">${plans}</span>${students}</div>`;
     }
     const code = course.add_code || course.course_code;
     const renumbered = code !== course.course_code ? `<span class="et-add-note">${escapeAttr(ADD_TEXT.addsAs(code))}</span>` : '';
     const shared = Array.isArray(course.same_code_as) && course.same_code_as.length ? `<span class="et-add-note">${escapeAttr(ADD_TEXT.sameCode(course.same_code_as))}</span>` : '';
-    return `<label class="et-add-row" data-search="${escapeAttr(addSearchText(course))}" data-state="out"><input type="checkbox" value="${escapeAttr(course.course_identity)}" data-code="${escapeAttr(code)}" aria-label="${escapeAttr(ADD_TEXT.rowName(code, course.course_name || code))}"><span class="et-course-main"><span class="et-course-code" dir="ltr">${escapeAttr(code)}</span>${online}<span class="et-course-name">${escapeAttr(course.course_name || '')}</span>${renumbered}${shared}</span><span class="et-course-plans">${plans}</span>${students}</label>`;
+    return `<label class="et-add-row" data-search="${escapeAttr(addSearchText(course))}" data-state="out"><input type="checkbox" value="${escapeAttr(course.course_identity)}" data-code="${escapeAttr(code)}" aria-label="${escapeAttr(ADD_TEXT.rowName(code, courseDisplayName(course.course_name) || code))}"><span class="et-course-main"><span class="et-course-code" dir="ltr">${escapeAttr(code)}</span>${online}<span class="et-course-name">${escapeAttr(courseDisplayName(course.course_name))}</span>${renumbered}${shared}</span><span class="et-course-plans">${plans}</span>${students}</label>`;
   });
   list.innerHTML = rows.join('') + (addable.length ? '' : `<p class="et-add-empty">${escapeAttr(ADD_TEXT.nothingToAdd)}</p>`);
   // Sent before and refused: ticked again - only those still addable.
@@ -4223,7 +4223,7 @@ async function ensureOutsideCourses() {
     const online = course.is_online ? `<span class="et-online-badge">${IS_AR ? 'إلكتروني' : 'Online'}</span>` : '';
     return `<div class="et-course-option et-course-outside-row" role="listitem" data-search="${escapeAttr(addSearchText(course))}" data-online="${course.is_online ? '1' : '0'}">
       <span class="et-add-mark" aria-hidden="true">+</span>
-      <span class="et-course-main"><span class="et-course-code" dir="ltr">${escapeAttr(code)}</span>${online}<span class="et-add-badge is-out">${escapeAttr(ADD_TEXT.outBadge)}</span><span class="et-course-name">${escapeAttr(course.course_name || code)}</span></span>
+      <span class="et-course-main"><span class="et-course-code" dir="ltr">${escapeAttr(code)}</span>${online}<span class="et-add-badge is-out">${escapeAttr(ADD_TEXT.outBadge)}</span><span class="et-course-name">${escapeAttr(courseDisplayName(course.course_name) || code)}</span></span>
       <span class="et-course-plans">${escapeAttr((course.programs || []).join(' · ') || '—')}</span>
       <span class="et-course-level"><span class="et-mobile-label">${IS_AR ? 'الساعات' : 'Credits'} </span>${escapeAttr(course.credit_hours || '—')}</span>
       <span class="et-course-enrollment"><span class="et-mobile-label">${IS_AR ? 'الطلاب' : 'Students'} </span>${escapeAttr(course.enrolled_count ?? 0)}</span>
@@ -4262,7 +4262,7 @@ function describeAddCourses(report) {
     parts.push(`<p class="et-add-report-title">${escapeAttr(ADD_TEXT.placedTitle)}</p>`);
     parts.push(addReportItems(onBoard, row => {
       const entry = entries.get(row.course_code);
-      const label = `${IS_AR ? 'إظهار في الجدول' : 'Find in timetable'}: ${row.course_code} — ${entry?.course_name || ''}`;
+      const label = `${IS_AR ? 'إظهار في الجدول' : 'Find in timetable'}: ${row.course_code} — ${courseDisplayName(entry?.course_name)}`;
       const find = entry
         ? ` <button type="button" class="et-add-find" data-find-exam="${escapeAttr(entry.course_identity || entry.course_code)}" aria-label="${escapeAttr(label)}">${IS_AR ? 'إظهار' : 'Find'}</button>`
         : '';
@@ -4333,7 +4333,7 @@ function examLocation(entry) {
 
 function examActionMarkup(entry, { allowStaleMove = false, allowMove = true, compact = false, courseLabel = '' } = {}) {
   const identity = entry?.course_identity || entry?.course_code || '';
-  const label = courseLabel || `${entry?.course_code || ''} — ${entry?.course_name || ''}`;
+  const label = courseLabel || `${entry?.course_code || ''} — ${courseDisplayName(entry?.course_name)}`;
   const findLabel = IS_AR ? 'إظهار في الجدول' : 'Find in timetable';
   const moveLabel = IS_AR ? 'نقل' : 'Move';
   const description = action => escapeAttr(`${action}: ${label}`);
@@ -4376,7 +4376,7 @@ function updateChangeReview() {
     + (lockChanges.length ? LOCK_TEXT.changeCount(lockChanges.length) : '');
   const changeTotal = moved.length + pinChanges.length + linkChanges.length + lockChanges.length;
   $('examChangesSummary').textContent = IS_AR ? `مراجعة التغييرات (${changeTotal})` : `Review changes (${changeTotal})`;
-  const row = (entry, before, after, kind) => `<li class="et-change-item" data-change-identity="${escapeAttr(entry.course_identity || entry.course_code)}" data-change-kind="${kind}"><span class="et-change-course"><strong>${escapeAttr(entry.course_code)}</strong><small class="et-course-name">${escapeAttr(entry.course_name || '')}</small></span><span class="et-change-times"><span>${IS_AR ? 'المحفوظ: ' : 'Saved: '}<bdi dir="ltr">${escapeAttr(examLocation(before))}</bdi></span><span aria-hidden="true"> ${IS_AR ? '←' : '→'} </span><span>${IS_AR ? 'الحالي: ' : 'Current: '}<bdi dir="ltr">${escapeAttr(examLocation(after))}</bdi></span></span>${examActionMarkup(entry, { allowStaleMove: true })}</li>`;
+  const row = (entry, before, after, kind) => `<li class="et-change-item" data-change-identity="${escapeAttr(entry.course_identity || entry.course_code)}" data-change-kind="${kind}"><span class="et-change-course"><strong>${escapeAttr(entry.course_code)}</strong><small class="et-course-name">${escapeAttr(courseDisplayName(entry.course_name))}</small></span><span class="et-change-times"><span>${IS_AR ? 'المحفوظ: ' : 'Saved: '}<bdi dir="ltr">${escapeAttr(examLocation(before))}</bdi></span><span aria-hidden="true"> ${IS_AR ? '←' : '→'} </span><span>${IS_AR ? 'الحالي: ' : 'Current: '}<bdi dir="ltr">${escapeAttr(examLocation(after))}</bdi></span></span>${examActionMarkup(entry, { allowStaleMove: true })}</li>`;
   const movedRows = moved.map(entry => row(entry, baseline.get(entry.course_identity || entry.course_code), entry, 'placement')).join('');
   const pinRows = pinChanges.map(identity => {
     const entry = currentExamByIdentity(identity) || baseline.get(identity) || _pinnedCourses[identity] || savedPins.get(identity);
@@ -4384,7 +4384,7 @@ function updateChangeReview() {
   }).join('');
   const linkRows = linkChanges.map(change => {
     const codes = change.members.map(member => `<bdi dir="ltr">${escapeAttr(member.course_code)}</bdi>`).join(' + ');
-    const names = change.members.map(member => member.course_name).filter(Boolean).join(IS_AR ? '، ' : ', ');
+    const names = change.members.map(member => courseDisplayName(member.course_name)).filter(Boolean).join(IS_AR ? '، ' : ', ');
     const state = linked => linked ? (IS_AR ? 'مرتبطة' : 'Linked') : (IS_AR ? 'غير مرتبطة' : 'Not linked');
     const first = currentExamByIdentity(change.members[0].course_identity) || change.members[0];
     // Find and Move act on the first course: on the whole link only while it is one.
@@ -4752,7 +4752,7 @@ function drillCourseMarkup(reference, options = {}) {
   return examCourseCardMarkup(course, {
     classes: 'et-drill-course',
     attributes: `data-course-identity="${escapeAttr(identity)}"`,
-    actions: examActionMarkup(entry, { ...options, compact: true, courseLabel: `${code} — ${course.course_name || code}` }),
+    actions: examActionMarkup(entry, { ...options, compact: true, courseLabel: `${code} — ${courseDisplayName(course.course_name) || code}` }),
   });
 }
 
@@ -4878,7 +4878,7 @@ function findExamInTimetable(identity) {
   chip.classList.add('et-found-exam');
   chip.focus({ preventScroll: true });
   revealExamChip(chip);
-  if ($('examFindStatus')) $('examFindStatus').textContent = `${entry.course_code} — ${entry.course_name || ''} · ${examLocation(entry)}`;
+  if ($('examFindStatus')) $('examFindStatus').textContent = `${entry.course_code} — ${courseDisplayName(entry.course_name)} · ${examLocation(entry)}`;
 }
 
 document.addEventListener('click', event => {
@@ -5511,7 +5511,8 @@ function examCourseIcon(name) {
 
 function examCourseCardMarkup(course, { classes, attributes = '', actions = '', extra = '', pinned = false, note = '' }) {
   const code = String(course?.course_code || '');
-  const fullName = String(course?.course_name || '').trim();
+  // The name screens show (shared-utils.js); data keeps the stored name.
+  const fullName = courseDisplayName(course?.course_name);
   const shortName = compactExamCourseName(fullName);
   // `note`: a state the card's name carries, as "locked" in a locked cell.
   const label = `${code} — ${fullName || code}${note ? ` (${note})` : ''}`;
@@ -5543,7 +5544,7 @@ function renderScheduleGrid(schedule, slots) {
     // In a locked cell nothing moves or pins in or out: the card says so.
     const locked = Boolean(course && course.day !== 'OVERFLOW' && isCellLocked(course.day, course.period, locks));
     const lockedHint = locked ? LOCK_TEXT.lockedOut(code, course.day, course.period) : '';
-    const fullName = String(course?.course_name || '').trim();
+    const fullName = courseDisplayName(course?.course_name);
     const label = `${code} — ${fullName || code}`;
     const link = linkByCode.get(code);
     // A linked card's Pin and Move act on the whole link, and say so.
@@ -5882,7 +5883,7 @@ function createCoursePicker(prefix, onSearch) {
     list.innerHTML = matches.map((option, index) => {
       const course = _courseMetadata[option.value];
       const plans = course?.programs?.join(' · ') || '';
-      return `<div id="${prefix}CourseOption-${index}" role="option" data-value="${escapeAttr(option.value)}" aria-selected="false" class="et-course-picker-option"><strong dir="ltr">${escapeAttr(option.value)}</strong><span>${escapeAttr(course?.course_name || option.textContent)}</span>${plans ? `<small>${escapeAttr(plans)}</small>` : ''}</div>`;
+      return `<div id="${prefix}CourseOption-${index}" role="option" data-value="${escapeAttr(option.value)}" aria-selected="false" class="et-course-picker-option"><strong dir="ltr">${escapeAttr(option.value)}</strong><span>${escapeAttr(courseDisplayName(course?.course_name) || option.textContent)}</span>${plans ? `<small>${escapeAttr(plans)}</small>` : ''}</div>`;
     }).join('');
     $(`${prefix}CourseEmpty`).hidden = matches.length > 0;
     $(`${prefix}CourseSearchStatus`).textContent = IS_AR ? `${matches.length} مقرر مطابق` : `${matches.length} matching courses`;
@@ -5988,7 +5989,7 @@ function renderPinEditor() {
   $('examPinEditor').classList.toggle('d-none', !_coursesLoaded && !pins.length);
   const context = pinContext();
   const courses = Object.values(_courseMetadata).filter(course => context.selected.has(course.course_code));
-  pinOptions('examPinCourse', courses.map(course => [course.course_code, `${course.course_code} — ${course.course_name || course.course_code}`, pinIdentity(course)]), T.choosePinCourse);
+  pinOptions('examPinCourse', courses.map(course => [course.course_code, `${course.course_code} — ${courseDisplayName(course.course_name) || course.course_code}`, pinIdentity(course)]), T.choosePinCourse);
   pinCoursePicker.sync();
   renderPinDayOptions(context.days);
   pinOptions('examPinPeriod', context.periods.map(period => [period, period]), T.choosePinPeriod);
@@ -6002,9 +6003,9 @@ function renderPinEditor() {
     const problem = pinProblem(pin, context);
     invalid ||= Boolean(problem);
     return `<tr class="${problem ? 'et-pin-invalid' : ''}" data-pin-identity="${escapeAttr(identity)}">
-      <td><strong>${escapeAttr(pin.course_code)}</strong><small class="et-course-name">${escapeAttr(pin.course_name)}</small>${problem ? `<small class="et-pin-problem">${escapeAttr(problem)}</small>` : ''}</td>
+      <td><strong>${escapeAttr(pin.course_code)}</strong><small class="et-course-name">${escapeAttr(courseDisplayName(pin.course_name))}</small>${problem ? `<small class="et-pin-problem">${escapeAttr(problem)}</small>` : ''}</td>
       <td>${escapeAttr(pin.day)}</td><td>${escapeAttr(pin.period)}</td>
-      <td><div class="et-pin-actions"><button type="button" class="btn btn-sm btn-outline-secondary" data-pin-edit="${escapeAttr(identity)}" aria-label="${escapeAttr(`${T.pinEdit}: ${pin.course_code} ${pin.course_name}`)}">${T.pinEdit}</button><button type="button" class="btn btn-sm btn-outline-secondary" data-pin-remove="${escapeAttr(identity)}" aria-label="${escapeAttr(`${T.pinRemove}: ${pin.course_code} ${pin.course_name}`)}">${T.pinRemove}</button></div></td></tr>`;
+      <td><div class="et-pin-actions"><button type="button" class="btn btn-sm btn-outline-secondary" data-pin-edit="${escapeAttr(identity)}" aria-label="${escapeAttr(`${T.pinEdit}: ${pin.course_code} ${courseDisplayName(pin.course_name)}`)}">${T.pinEdit}</button><button type="button" class="btn btn-sm btn-outline-secondary" data-pin-remove="${escapeAttr(identity)}" aria-label="${escapeAttr(`${T.pinRemove}: ${pin.course_code} ${courseDisplayName(pin.course_name)}`)}">${T.pinRemove}</button></div></td></tr>`;
   }).join('');
   const selectedCourse = $('examPinCourse').value;
   const selectedDay = $('examPinDay').value;
@@ -6492,7 +6493,7 @@ function openExamMoveDialog(code) {
     $('examMoveTitle').textContent = (IS_AR ? 'نقل الاختبارات المرتبطة: ' : 'Move linked exams: ') + members.join(IS_AR ? '، ' : ', ');
     help.textContent = IS_AR ? 'تُنقل المقررات المرتبطة معاً إلى اليوم والفترة المختارين.' : 'Linked courses move together to the day and period you choose.';
   } else {
-    $('examMoveTitle').textContent = (IS_AR ? 'نقل الاختبار: ' : 'Move exam: ') + `${entry.course_code} — ${entry.course_name || entry.course_code}`;
+    $('examMoveTitle').textContent = (IS_AR ? 'نقل الاختبار: ' : 'Move exam: ') + `${entry.course_code} — ${courseDisplayName(entry.course_name) || entry.course_code}`;
     help.textContent = help.dataset.defaultText;
   }
   pinOptions('examMoveDay', uniqueByOrder(_currentResultData.slots.map(slot => slot.day)).map(day => [day, day]), T.choosePinDay);
@@ -6924,7 +6925,7 @@ function renderLinkEditor() {
   const choices = selectedCourses
     .filter(course => !linked.has(pinIdentity(course)) && !_pendingLinkMembers.includes(pinIdentity(course)))
     .sort((a, b) => a.course_code.localeCompare(b.course_code, 'en', { numeric: true }))
-    .map(course => [course.course_code, `${course.course_code} — ${course.course_name || course.course_code}`, pinIdentity(course)]);
+    .map(course => [course.course_code, `${course.course_code} — ${courseDisplayName(course.course_name) || course.course_code}`, pinIdentity(course)]);
   pinOptions('examLinkCourse', choices, LINK_TEXT.chooseCourse);
   // Kept usable when every course is linked or chosen: it then says so, and
   // the search a registrar is typing in never goes disabled under them.
@@ -6934,8 +6935,8 @@ function renderLinkEditor() {
   const pendingHtml = _pendingLinkMembers.map(identity => {
     const course = courseForIdentity(identity);
     const code = course?.course_code || identity;
-    const label = `${LINK_TEXT.removePending}: ${code} — ${course?.course_name || code}`;
-    return `<li class="et-link-chip" data-link-pending="${escapeAttr(identity)}"><bdi dir="ltr" class="et-link-code">${escapeAttr(code)}</bdi><span class="et-link-chip-name">${escapeAttr(course?.course_name || '')}</span><button type="button" class="et-link-chip-remove" data-link-pending-remove="${escapeAttr(identity)}" aria-label="${escapeAttr(label)}" title="${escapeAttr(label)}">&times;</button></li>`;
+    const label = `${LINK_TEXT.removePending}: ${code} — ${courseDisplayName(course?.course_name) || code}`;
+    return `<li class="et-link-chip" data-link-pending="${escapeAttr(identity)}"><bdi dir="ltr" class="et-link-code">${escapeAttr(code)}</bdi><span class="et-link-chip-name">${escapeAttr(courseDisplayName(course?.course_name))}</span><button type="button" class="et-link-chip-remove" data-link-pending-remove="${escapeAttr(identity)}" aria-label="${escapeAttr(label)}" title="${escapeAttr(label)}">&times;</button></li>`;
   }).join('');
   if (pendingHtml !== _linkPendingMarkup) {
     $('examLinkPending').innerHTML = pendingHtml;
@@ -6954,7 +6955,7 @@ function renderLinkEditor() {
     const problem = refused?.message || linkProblem(link, context);
     invalid ||= Boolean(problem);
     const codes = link.members.map(member => member.course_code).join(IS_AR ? '، ' : ', ');
-    const members = link.members.map((member, position) => `<span class="et-link-member${refused?.member === position ? ' is-invalid' : ''}"><bdi dir="ltr" class="et-link-code">${escapeAttr(member.course_code)}</bdi><small class="et-course-name">${escapeAttr(member.course_name || '')}</small></span>`).join('');
+    const members = link.members.map((member, position) => `<span class="et-link-member${refused?.member === position ? ' is-invalid' : ''}"><bdi dir="ltr" class="et-link-code">${escapeAttr(member.course_code)}</bdi><small class="et-course-name">${escapeAttr(courseDisplayName(member.course_name))}</small></span>`).join('');
     return `<tr class="${problem ? 'et-link-invalid' : ''}" data-link-index="${index}"><td><div class="et-link-members">${members}</div>${problem ? `<small class="et-link-problem">${escapeAttr(problem)}</small>` : ''}</td><td class="et-link-time">${linkTimeMarkup(link)}</td><td><button type="button" class="btn btn-sm btn-outline-secondary" data-link-remove="${index}" aria-label="${escapeAttr(`${LINK_TEXT.unlink}: ${codes}`)}">${LINK_TEXT.unlink}</button></td></tr>`;
   }).join('');
   if (rowsHtml !== _linkRowsMarkup) {

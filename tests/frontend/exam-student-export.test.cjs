@@ -397,8 +397,8 @@ test('the dialog opens on its heading with the saved run in its pickers and save
   // order (natural within a period, unplaced last), no OVERFLOW period or day.
   assert.deepEqual(values(ui.$('examStudentCourse')), ['MATH101', 'CS101', 'CS9', 'CS10', 'PHYS103 (2)', 'GS104']);
   assert.deepEqual(values(ui.$('examStudentSectionExam')), values(ui.$('examStudentCourse')));
-  assert.equal(labels(ui.$('examStudentCourse'))[0], 'MATH101 · CALCULUS I');
-  assert.equal(labels(ui.$('examStudentCourse')).at(-1), `GS104 · ISLAMIC CULTURE · ${say('Not scheduled', 'غير مجدول')}`);
+  assert.equal(labels(ui.$('examStudentCourse'))[0], 'MATH101 · Calculus I');
+  assert.equal(labels(ui.$('examStudentCourse')).at(-1), `GS104 · Islamic Culture · ${say('Not scheduled', 'غير مجدول')}`);
   // Exam labels lead with a code: they read left to right in either language.
   assert.deepEqual([ui.$('examStudentCourse').dir, ui.$('examStudentSectionExam').dir], ['ltr', 'ltr']);
   assert.deepEqual(labels(ui.$('examStudentSection')), ['M1', 'F1']);
