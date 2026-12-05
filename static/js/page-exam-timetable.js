@@ -2857,9 +2857,10 @@ function updateExportState() {
   else button.removeAttribute('href');
   $('exportDraftNotice').classList.toggle('d-none', !_currentRunId || !blocked);
   $('exportDraftNotice').textContent = sourceBlocked ? checkBeforeExport : _scheduleHasDraftMoves ? T.saveBeforeExport : checkBeforeExport;
+  // The health strip's Status label (stage 3): a label over its value, so no colon.
   $('kStatusLabel').textContent = _currentResultData && (sourceBlocked || _evaluatedEditorSignature !== editorSignature() || ['loading', 'error'].includes(_checkState))
-    ? (IS_AR ? 'الحالة السابقة (غير محدثة):' : 'Previous status (outdated):')
-    : (IS_AR ? 'الحالة:' : 'Status:');
+    ? (IS_AR ? 'الحالة السابقة (غير محدثة)' : 'Previous status (outdated)')
+    : (IS_AR ? 'الحالة' : 'Status');
   const departmentButton = $('departmentFilesBtn');
   departmentButton.classList.toggle('d-none', !_currentRunId);
   departmentButton.disabled = blocked || !_currentRunId;
@@ -3303,10 +3304,35 @@ function enterFreshBuildMode() {
   updateLoadedRunActions();
 }
 
+// The control that opened the details, so closing them returns there: since
+// stage 3 a health strip cell and a quick metric can open the same details.
+let _drillOpener = null;
+function rememberDrillOpener(element, type) {
+  _drillOpener = { element, container: element.closest('[id]'), type };
+}
+// The opener, or the same control drawn again (the quick metrics are redrawn
+// by every status update); null when it is gone. Every click or key that
+// opens the details sets the opener first, so it is always theirs.
+function drillOpenerTarget() {
+  if (!_drillOpener) return null;
+  const { container, type } = _drillOpener;
+  if (_drillOpener.element.isConnected) return _drillOpener.element;
+  return container?.isConnected ? [...container.querySelectorAll('[data-open-drill], .kpi-click[data-drill]')].find(candidate => (candidate.dataset.openDrill || candidate.dataset.drill) === type) || null : null;
+}
+const drillControlShown = element => !element.closest('[hidden], .d-none, details:not([open])');
+
 function closeDrill(restoreFocus = false) {
   const fullCard = document.querySelector('.kpi-click.active');
-  const quickCard = document.querySelector('[data-open-drill][aria-expanded="true"]');
-  const activeCard = $('examSummaryDetails')?.open ? (fullCard || quickCard) : (quickCard || fullCard);
+  // The health strip and the quick metrics both open these details.
+  const openers = [...document.querySelectorAll('[data-open-drill][aria-expanded="true"]')];
+  const opener = restoreFocus === true ? drillOpenerTarget() : null;
+  // The control that opened the details; if it is out of sight, the first in
+  // sight that opens them.
+  const candidates = [opener, ...($('examSummaryDetails')?.open ? [fullCard, ...openers] : [...openers, fullCard])].filter(Boolean);
+  const activeCard = candidates.find(drillControlShown) || candidates[0];
+  // A Check closes and reopens the details without a click: the opener stays
+  // for that; a close that returns focus has used it.
+  if (restoreFocus === true) _drillOpener = null;
   document.querySelectorAll('[data-open-drill]').forEach(button => button.setAttribute('aria-expanded', 'false'));
   $('kpiDrill').classList.add('d-none');
   document.querySelectorAll('.kpi-click.active').forEach(el => {
@@ -3399,6 +3425,9 @@ function metricComparison(metric, fresh) {
     text: IS_AR ? `المحفوظ ${before}${suffix} ← المتحقق ${after}${suffix} (${change})` : `Saved ${before}${suffix} → Checked ${after}${suffix} (${change})`,
     modifier: before === after ? 'is-neutral is-unchanged' : difference && metric.lower ? (difference < 0 ? 'is-better' : 'is-worse') : 'is-neutral',
     compact: `${before}${suffix} → ${after}${suffix}${difference ? ` (${change})` : ''}`,
+    // The change alone ("−2"), for the health strip; empty when unchanged.
+    delta: difference ? change : '',
+    saved: before,
   };
 }
 
@@ -3429,6 +3458,133 @@ function updateMetricComparisons() {
     $('examQuickMetrics').insertAdjacentHTML('beforeend', `<small class="et-quick-context">${escapeAttr(contextText)}</small>`);
     if (focused) [...$('examQuickMetrics').querySelectorAll('[data-open-drill]')].find(button => button.dataset.openDrill === focused)?.focus({ preventScroll: true });
   }
+}
+
+/* ── The health strip (stage 3, docs/EXAM-TIMETABLE-UI.md section 9) ── */
+// Eight figures of the latest check across the top of the results. The Status
+// cell is the status band it replaced (#kStatusBanner, filled by
+// renderResults); a cell with details opens them as the quick metrics do
+// ([data-open-drill]). A figure shows its change since the saved run by the
+// full summary's own rule (metricComparison).
+const AR_CREDIT_HOURS = { one: 'ساعة معتمدة واحدة', two: 'ساعتان معتمدتان', few: '{n} ساعات معتمدة', many: '{n} ساعة معتمدة', other: '{n} ساعة معتمدة' };
+const AR_GROUPS_WITHOUT_ROOM = { one: 'مجموعة واحدة دون قاعة', two: 'مجموعتان دون قاعة', few: '{n} مجموعات دون قاعة', many: '{n} مجموعة دون قاعة', other: '{n} مجموعة دون قاعة' };
+const AR_ROOMS_DOUBLE_BOOKED = { one: 'قاعة واحدة محجوزة مرتين', two: 'قاعتان محجوزتان مرتين', few: '{n} قاعات محجوزة مرتين', many: '{n} قاعة محجوزة مرتين', other: '{n} قاعة محجوزة مرتين' };
+const AR_INVIGILATORS = { one: 'مراقب واحد', two: 'مراقبان', few: '{n} مراقبين', many: '{n} مراقباً', other: '{n} مراقب' };
+// A count as the strip writes it: "1,526", in both languages.
+const shownCount = count => Number(count).toLocaleString('en-US');
+
+const HEALTH_TEXT = IS_AR ? {
+  clashes: 'اختباران في الوقت نفسه',
+  limit: n => `الحد ${arabicCount(n, AR_DAY_EXAMS, shownCount(n))} في اليوم`,
+  students: saved => (saved == null ? 'طلاب' : `طلاب · المحفوظ ${shownCount(saved)}`),
+  exams: n => arabicCount(n, AR_DAY_EXAMS, shownCount(n)),
+  credits: n => `${arabicCount(n, AR_CREDIT_HOURS, shownCount(n))} كحد أقصى`,
+  seats: (used, capacity) => `${shownCount(used)} من ${arabicCount(capacity, AR_DAY_SEATS, shownCount(capacity))}`,
+  noRooms: 'لم تُسند القاعات',
+  // What a button shows, then what it adds for a screen reader.
+  unassigned: n => [arabicCount(n, AR_GROUPS_WITHOUT_ROOM, shownCount(n)), ''],
+  double: n => [arabicCount(n, AR_ROOMS_DOUBLE_BOOKED, shownCount(n)), ''],
+  peak: n => `الذروة ${shownCount(n)} في اليوم`,
+  notCalculated: 'لم يُحسب',
+} : {
+  clashes: 'two exams at the same time',
+  limit: n => `limit ${shownCount(n)} exam${n === 1 ? '' : 's'} a day`,
+  students: saved => (saved == null ? 'students' : `students · saved ${shownCount(saved)}`),
+  exams: n => `${shownCount(n)} exam${n === 1 ? '' : 's'}`,
+  credits: n => `${shownCount(n)} credit hour${n === 1 ? '' : 's'} at most`,
+  seats: (used, capacity) => `${shownCount(used)} of ${shownCount(capacity)} seats`,
+  noRooms: 'rooms not assigned',
+  unassigned: n => [`${shownCount(n)} unassigned`, ` room group${n === 1 ? '' : 's'}`],
+  double: n => [`${shownCount(n)} double-booked`, ` room${n === 1 ? '' : 's'}`],
+  peak: n => `peak ${shownCount(n)} a day`,
+  notCalculated: 'Not calculated',
+};
+
+// Whether the run's rooms were assigned: the run says so, or, saved before it
+// did, the seats its rooms hold.
+function examRoomsAssigned(data) {
+  if (typeof data?.assign_rooms === 'boolean') return data.assign_rooms;
+  return Number(data?.qa?.rooms?.total_capacity_used) > 0;
+}
+
+const examMetric = id => EXAM_METRICS.find(metric => metric.id === id);
+const HEALTH_METRICS = {
+  clashes: examMetric('kConflicts'),
+  'over-limit': examMetric('kOver2'),
+  'multi-day': examMetric('kMultiExamDay'),
+  busiest: examMetric('kMaxDay'),
+  seats: examMetric('kRoomUtil'),
+  rooms: { value: data => (data.qa?.rooms?.unassigned_room_sections?.length ?? 0) + (data.qa?.rooms?.room_double_bookings?.length ?? 0), lower: true },
+  invigilators: { value: data => data.qa?.rooms?.invigilators_total ?? 0, lower: true },
+};
+
+function renderHealthStrip() {
+  const strip = $('examHealthStrip');
+  const data = _currentResultData;
+  if (!strip || !data) return;
+  const fresh = hasCurrentEvaluation();
+  const qa = data.qa || {};
+  const rooms = qa.rooms || {};
+  const roomsAssigned = examRoomsAssigned(data);
+  const write = (element, text) => { if (element && element.textContent !== text) element.textContent = text; };
+  // One cell: its figure (null: none, shown as a dash), its change since the
+  // saved run and its note (a function of that change, or text; null: kept).
+  const figure = (key, value, note, { warn = false, compare = true, said = null } = {}) => {
+    const cell = strip.querySelector(`[data-health="${key}"]`);
+    if (!cell) return;
+    const shown = cell.querySelector('[data-health-value]');
+    write(shown, value == null ? '—' : String(value));
+    if (value == null) shown.setAttribute('aria-hidden', 'true');
+    else shown.removeAttribute('aria-hidden');
+    shown.classList.toggle('is-warn', warn);
+    const comparison = compare ? metricComparison(HEALTH_METRICS[key], fresh) : {};
+    const delta = comparison.delta || '';
+    if (note !== null) write(cell.querySelector('[data-health-note]'), typeof note === 'function' ? note(comparison) : note);
+    const change = cell.querySelector('[data-health-change]');
+    write(change, delta);
+    change.className = `et-health-change${delta ? ` ${comparison.modifier}` : ''}`;
+    // Read with the figure: its change in words, or that it is the last check's.
+    const told = delta || comparison.modifier === 'is-stale' ? comparison.text : '';
+    write(cell.querySelector('[data-health-said]'), said ?? (value == null ? HEALTH_TEXT.notCalculated : told));
+  };
+  const link = (button, [text, more]) => {
+    write(button.querySelector('[data-health-link-text]'), text);
+    write(button.querySelector('[data-health-link-said]'), more);
+  };
+
+  const clashes = HEALTH_METRICS.clashes.value(data);
+  figure('clashes', shownCount(clashes), HEALTH_TEXT.clashes, { warn: clashes > 0 });
+  const overLimit = HEALTH_METRICS['over-limit'].value(data);
+  figure('over-limit', shownCount(overLimit), HEALTH_TEXT.limit(Number(qa.max_per_day ?? 2)), { warn: overLimit > 0 });
+  // A saved run that never measured it shows a dash, as the full summary does.
+  const multiDay = HEALTH_METRICS['multi-day'].value(data);
+  figure('multi-day', multiDay == null ? null : shownCount(multiDay), comparison => HEALTH_TEXT.students(comparison.delta ? comparison.saved : null));
+  figure('busiest', HEALTH_TEXT.exams(Number(qa.max_exams_per_day_per_student ?? 0)), HEALTH_TEXT.credits(Number(qa.max_credit_load_per_day ?? 0)));
+
+  const roomsCell = strip.querySelector('[data-health="rooms"]');
+  const roomLinks = roomsCell?.querySelector('[data-health-links]');
+  if (roomsAssigned) {
+    figure('seats', `${HEALTH_METRICS.seats.value(data)}%`, HEALTH_TEXT.seats(Number(rooms.total_demand ?? 0), Number(rooms.total_capacity_used ?? 0)));
+    const unassigned = rooms.unassigned_room_sections?.length ?? 0;
+    const doubled = rooms.room_double_bookings?.length ?? 0;
+    figure('rooms', shownCount(unassigned + doubled), null, { warn: unassigned + doubled > 0 });
+    if (roomLinks) {
+      const [unassignedLink, doubleLink] = roomLinks.querySelectorAll('[data-open-drill]');
+      link(unassignedLink, HEALTH_TEXT.unassigned(unassigned));
+      link(doubleLink, HEALTH_TEXT.double(doubled));
+    }
+    const peak = Object.values(rooms.invigilators_per_day || {}).reduce((most, counts) => Math.max(most, Number(counts?.total) || 0), 0);
+    figure('invigilators', shownCount(Number(rooms.invigilators_total ?? 0)), HEALTH_TEXT.peak(peak));
+  } else {
+    // A run built without rooms has no seats, room problems or invigilators to count.
+    for (const key of ['seats', 'rooms', 'invigilators']) figure(key, null, HEALTH_TEXT.noRooms, { compare: false, said: '' });
+  }
+  if (roomLinks) {
+    roomLinks.hidden = !roomsAssigned;
+    roomsCell.querySelector('[data-health-note]').hidden = roomsAssigned;
+  }
+  // As the quick metrics: no details while the builder is busy.
+  strip.querySelectorAll('[data-open-drill]').forEach(button => { button.disabled = _builderBusy; });
 }
 
 function currentExamByIdentity(identity) {
@@ -4442,9 +4598,11 @@ function updateEditingStatus() {
   const checkText = hasSchedule ? (labels[state] || labels.stale) + dirtyLabel : '';
   if (checkStatus && checkStatus.textContent !== checkText) checkStatus.textContent = checkText;
   $('etResults').dataset.calculationState = hasSchedule ? state : '';
-  for (const id of ['examSummaryCards', 'kStatusBanner', 'kpiDrill']) {
+  for (const id of ['examSummaryCards', 'examHealthStrip', 'kStatusBanner', 'kpiDrill']) {
     $(id)?.classList.toggle('et-calculation-stale', hasSchedule && !fresh);
   }
+  // The day heads' invigilator counts are the latest check's, as the strip's.
+  $('schedGrid')?.toggleAttribute('data-figures-stale', hasSchedule && !fresh);
   const banner = $('draftImpactBanner');
   if (banner) {
     banner.classList.toggle('d-none', !hasSchedule || sourceRebuild || (fresh && state !== 'review'));
@@ -4467,6 +4625,7 @@ function updateEditingStatus() {
     }
   }
   updateMetricComparisons();
+  renderHealthStrip();
   updateChangeReview();
   updateSectionMappingNotice();
   updateDrillActionAvailability();
@@ -5162,7 +5321,10 @@ document.addEventListener('click', (e) => {
   const card = e.target.closest('.kpi-click, [data-open-drill]');
   if (card && !_builderBusy) {
     const type = card.dataset.drill || card.dataset.openDrill;
-    if (type) openDrill(type, { navigate: true });
+    if (type) {
+      rememberDrillOpener(card, type);
+      openDrill(type, { navigate: true });
+    }
     return;
   }
 });
@@ -5172,7 +5334,10 @@ document.addEventListener('keydown', (event) => {
   const card = event.target.closest?.('.kpi-click[role="button"]');
   if (!card || _builderBusy) return;
   event.preventDefault();
-  if (!event.repeat && card.dataset.drill) openDrill(card.dataset.drill, { navigate: true });
+  if (!event.repeat && card.dataset.drill) {
+    rememberDrillOpener(card, card.dataset.drill);
+    openDrill(card.dataset.drill, { navigate: true });
+  }
 });
 
 $('kpiDrillClose').addEventListener('click', () => closeDrill(true));
@@ -5384,17 +5549,24 @@ function renderResults(data, { evaluation = false, preserveViewport = true } = {
       if (bi === -1) return -1;
       return ai - bi;
     });
-    uniqueFlags.forEach(flag => {
+    uniqueFlags.forEach((flag, index) => {
       const flagKey = flag.replace(/-/g, '_');
       // Same defensive fallback as primary_status: unknown flag renders
       // the raw key, never disappears.
       const flagLabel = copyMap.getAttribute(`data-flag-${flagKey}`) || flag;
-      const pill = document.createElement('span');
-      // Sized by the banner's badge rule (the type scale), not inline: an inline
-      // 0.75rem was 10.5px on a phone and outranked the scale in both languages.
-      pill.className = 'badge bg-light text-dark border';
-      pill.textContent = flagLabel;
-      flagsEl.appendChild(pill);
+      // The health strip's Status note (stage 3): the flags as quiet text
+      // under the status, "a · b", not a row of pills.
+      if (index) {
+        const separator = document.createElement('span');
+        separator.className = 'et-health-sep';
+        separator.setAttribute('aria-hidden', 'true');
+        separator.textContent = '·';
+        flagsEl.append(' ', separator, ' ');
+      }
+      const item = document.createElement('span');
+      item.className = 'et-health-flag';
+      item.textContent = flagLabel;
+      flagsEl.appendChild(item);
     });
   } else {
     banner.classList.add('d-none');
@@ -5561,18 +5733,19 @@ function weekDayHeadMarkup(name, number = null, lock = '') {
 
 // "6 exams · 1,526 seats": a seat for each student in each exam that day, so
 // the seats the day's rooms must hold. Shown only when every exam's enrolment
-// is known.
-function weekDayFactsMarkup(entries) {
+// is known. The day's invigilators follow (stage 3), when there are any.
+function weekDayFactsMarkup(entries, invigilators = '') {
   if (!entries.length) return safeHtml`<span class="et-week-day-facts">${IS_AR ? 'لا اختبارات' : 'No exams'}</span>`;
   const exams = IS_AR ? arabicCount(entries.length, AR_DAY_EXAMS) : `${entries.length} exam${entries.length === 1 ? '' : 's'}`;
+  const staff = invigilators ? safeHtml` · ${invigilators}` : '';
   const counts = entries.map(entry => entry?.enrolled_count);
-  if (!counts.every(count => Number.isSafeInteger(count) && count >= 0)) return safeHtml`<span class="et-week-day-facts">${exams}</span>`;
+  if (!counts.every(count => Number.isSafeInteger(count) && count >= 0)) return safeHtml`<span class="et-week-day-facts">${exams}${staff}</span>`;
   const total = counts.reduce((sum, count) => sum + count, 0);
   const shown = total.toLocaleString('en-US');
   const seats = IS_AR ? arabicCount(total, AR_DAY_SEATS, shown) : `${shown} seat${total === 1 ? '' : 's'}`;
   const hint = IS_AR ? 'المقاعد: مقعد لكل طالب في كل اختبار' : 'Seats: one for each student in each exam';
   // Each count holds together; a narrow column breaks the line at the dot.
-  return safeHtml`<span class="et-week-day-facts" title="${hint}"><span class="et-week-day-fact">${exams}</span> · <span class="et-week-day-fact">${seats}</span></span>`;
+  return safeHtml`<span class="et-week-day-facts" title="${hint}"><span class="et-week-day-fact">${exams}</span> · <span class="et-week-day-fact">${seats}</span>${staff}</span>`;
 }
 
 // A period's row head in the week grids: its start over its end. The text
@@ -5584,6 +5757,139 @@ function boardPeriodLabel(period) {
     : period;
   return safeHtml`<span class="et-grid-period-label"><bdi dir="ltr">${text}</bdi></span>`;
 }
+
+// A day's invigilators at the latest check (stage 3), from the rooms' count
+// for the day: in a week grid's day head after the day's facts, in the day
+// rows under the day. Nothing when the run has no rooms or no count for it.
+const INVIGILATOR_ICON = safeHtml`<span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><circle cx="12" cy="7" r="4"/><path d="M5 21v-1a7 7 0 0 1 14 0v1"/></svg></span>`;
+function dayInvigilatorsMarkup(day) {
+  const data = _currentResultData;
+  if (!data || !examRoomsAssigned(data)) return '';
+  const total = data.qa?.rooms?.invigilators_per_day?.[day]?.total;
+  if (!Number.isSafeInteger(total) || total < 0) return '';
+  const shown = shownCount(total);
+  const said = IS_AR ? `${arabicCount(total, AR_INVIGILATORS, shown)} في آخر فحص` : `${shown} invigilator${total === 1 ? '' : 's'} at the latest check`;
+  return safeHtml`<span class="et-day-invigilators" title="${said}">${INVIGILATOR_ICON}<span aria-hidden="true">${shown}</span><span class="visually-hidden">${said}</span></span>`;
+}
+
+/* ── The period overview (stage 3, docs/EXAM-TIMETABLE-UI.md section 9) ── */
+// Every period of the run at a glance, above the board: one bar a period,
+// darker for more seats (a seat for each student in each exam, as the day
+// heads count them), the days in their weeks as the board draws them.
+// Selecting a day takes the board to it.
+const AR_RUN_DAYS = { one: 'يوم واحد', two: 'يومان', few: '{n} أيام', many: '{n} يوماً', other: '{n} يوم' };
+const AR_RUN_PERIODS = { one: 'فترة واحدة', two: 'فترتان', few: '{n} فترات', many: '{n} فترةً', other: '{n} فترة' };
+const OVERVIEW_DAY_NAMES = IS_AR
+  ? { Sun: 'أحد', Mon: 'اثنين', Tue: 'ثلاثاء', Wed: 'أربعاء', Thu: 'خميس' }
+  : { Sun: 'Sun', Mon: 'Mon', Tue: 'Tue', Wed: 'Wed', Thu: 'Thu' };
+// The seats each shade starts at, 1 to 6; the key under the overview says so.
+// 0 is a period without exams; "unknown", one whose seats are not all known.
+const PERIOD_HEAT_STEPS = [1, 150, 300, 450, 600, 800];
+const periodHeat = ({ exams, seats }) => (!exams ? 0 : seats == null ? 'unknown'
+  : Math.max(1, PERIOD_HEAT_STEPS.filter(step => seats >= step).length));
+const OVERVIEW_TEXT = IS_AR ? {
+  size: (days, periods) => `${arabicCount(days, AR_RUN_DAYS, shownCount(days))} · ${arabicCount(periods, AR_RUN_PERIODS, shownCount(periods))}`,
+  week: number => `الأسبوع ${number}`,
+  exams: n => arabicCount(n, AR_DAY_EXAMS, shownCount(n)),
+  seats: n => arabicCount(n, AR_DAY_SEATS, shownCount(n)),
+  noExams: 'لا اختبارات',
+  seatsUnknown: 'المقاعد غير معروفة',
+  busiest: 'الأكثر ازدحاماً',
+  quietest: 'الأقل ازدحاماً',
+  and: '، ',
+  then: '؛ ',
+} : {
+  size: (days, periods) => `${shownCount(days)} day${days === 1 ? '' : 's'} · ${shownCount(periods)} period${periods === 1 ? '' : 's'}`,
+  week: number => `Week ${number}`,
+  exams: n => `${shownCount(n)} exam${n === 1 ? '' : 's'}`,
+  seats: n => `${shownCount(n)} seat${n === 1 ? '' : 's'}`,
+  noExams: 'no exams',
+  seatsUnknown: 'seats not known',
+  busiest: 'Busiest',
+  quietest: 'Quietest',
+  and: ', ',
+  then: '; ',
+};
+
+// A day's name in the overview: its weekday, short, over its number in the
+// run ("Sun" over "1"); a saved run's own label stands alone.
+function overviewDayPlace(day, number) {
+  const weekday = WEEK_DAY_LABEL.exec(String(day))?.[2] ?? (WORK_DAYS.includes(day) ? day : null);
+  return weekday ? { name: OVERVIEW_DAY_NAMES[weekday], number: String(number) } : { name: String(day), number: '' };
+}
+
+function renderPeriodOverview({ dayOrder = [], periodOrder = [], grid = {}, coursesByCode = new Map(), weeks = null } = {}) {
+  const section = $('examPeriodOverview');
+  if (!section) return;
+  section.hidden = !dayOrder.length || !periodOrder.length;
+  if (section.hidden) return;
+  // A period's exams, and its seats: null when an exam's enrolment is unknown.
+  const periodOf = (day, period) => {
+    const counts = (grid[day]?.[period] || []).map(code => coursesByCode.get(code)?.enrolled_count);
+    const known = counts.every(count => Number.isSafeInteger(count) && count >= 0);
+    return { exams: counts.length, seats: known ? counts.reduce((sum, count) => sum + count, 0) : null };
+  };
+  const numbers = new Map(dayOrder.map((day, index) => [day, index + 1]));
+  const places = new Map(dayOrder.map(day => [day, overviewDayPlace(day, numbers.get(day))]));
+  const placeText = day => `${places.get(day).name} ${places.get(day).number}`.trim();
+  const periodText = ({ exams, seats }) => (!exams ? OVERVIEW_TEXT.noExams
+    : `${OVERVIEW_TEXT.exams(exams)}${OVERVIEW_TEXT.and}${seats == null ? OVERVIEW_TEXT.seatsUnknown : OVERVIEW_TEXT.seats(seats)}`);
+  let busiest = null;
+  let quietest = null;
+  const dayButton = day => {
+    const periods = periodOrder.map(period => ({ period, ...periodOf(day, period) }));
+    for (const entry of periods) {
+      if (!entry.seats) continue;
+      if (!busiest || entry.seats > busiest.seats) busiest = { day, ...entry };
+      if (!quietest || entry.seats < quietest.seats) quietest = { day, ...entry };
+    }
+    // The name starts with what the button shows, then reads what its bars show.
+    const label = `${placeText(day)}: ${periods.map(entry => `${entry.period}: ${periodText(entry)}`).join(OVERVIEW_TEXT.then)}`;
+    const { name, number } = places.get(day);
+    const bars = periods.map(entry => safeHtml`<i class="et-heat" data-heat="${periodHeat(entry)}" title="${entry.period} · ${periodText(entry)}"></i>`);
+    return safeHtml`<button type="button" class="et-overview-day" data-overview-day="${day}" aria-label="${label}"><span class="et-overview-day-name"><bdi>${name}</bdi></span><span class="et-overview-bars">${bars}</span><span class="et-overview-day-number">${number}</span></button>`;
+  };
+  const groups = weeks
+    ? weeks.map(({ number, days }) => safeHtml`<div class="et-overview-week" role="group" aria-labelledby="examOverviewWeek${number}"><p id="examOverviewWeek${number}" class="et-overview-week-label">${OVERVIEW_TEXT.week(number)}</p><div class="et-overview-days">${WORK_DAYS.map(name => (days.has(name)
+      ? dayButton(days.get(name))
+      : safeHtml`<span class="et-overview-day et-no-day" aria-hidden="true"><span class="et-overview-day-name">${OVERVIEW_DAY_NAMES[name]}</span></span>`))}</div></div>`)
+    : safeHtml`<div class="et-overview-week et-overview-run"><div class="et-overview-days">${dayOrder.map(dayButton)}</div></div>`;
+  $('examPeriodOverviewDays').innerHTML = String(safeHtml`${groups}`);
+  $('examPeriodOverviewSize').textContent = OVERVIEW_TEXT.size(dayOrder.length, dayOrder.length * periodOrder.length);
+  const extreme = (element, title, entry) => {
+    element.hidden = !entry;
+    element.innerHTML = entry ? String(safeHtml`${title}: <b>${placeText(entry.day)} · <bdi dir="ltr">${entry.period}</bdi></b> · ${OVERVIEW_TEXT.seats(entry.seats)}`) : '';
+  };
+  extreme($('examPeriodBusiest'), OVERVIEW_TEXT.busiest, busiest);
+  // One period with exams is the busiest and the quietest: it is named once.
+  extreme($('examPeriodQuietest'), OVERVIEW_TEXT.quietest, quietest && (quietest.day !== busiest.day || quietest.period !== busiest.period) ? quietest : null);
+}
+
+// Takes the board to a day: its head below the sticky toolbar (across the
+// week grids, the board's scroll padding keeps it clear of the period
+// column); focus moves there, and the head shows for a moment where the
+// board now is.
+let _boardDayTargetTimer = null;
+function revealBoardDay(day) {
+  const grid = $('schedGrid');
+  const head = [...grid.querySelectorAll('[data-board-day]')].find(element => element.dataset.boardDay === day);
+  if (!head) return;
+  head.setAttribute('tabindex', '-1');
+  head.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'auto' });
+  const { scroller, top } = examWorkspaceViewport(grid);
+  const box = head.getBoundingClientRect();
+  if (box.top < top + 8) scroller.scrollTop += box.top - top - 8;
+  head.focus({ preventScroll: true });
+  grid.querySelectorAll('.et-day-target').forEach(element => element.classList.remove('et-day-target'));
+  head.classList.add('et-day-target');
+  clearTimeout(_boardDayTargetTimer);
+  _boardDayTargetTimer = setTimeout(() => head.classList.remove('et-day-target'), 1600);
+}
+
+document.addEventListener('click', event => {
+  const button = event.target.closest?.('[data-overview-day]');
+  if (button) revealBoardDay(button.dataset.overviewDay);
+});
 
 /* ── Render schedule as day×period grid ── */
 // Builds the board: the week grids above, or a table of rows = days,
@@ -5650,6 +5956,7 @@ function renderScheduleGrid(schedule, slots) {
   if (!schedule.length) {
     container.style.setProperty('--exam-period-count', '1');
     container.innerHTML = `<p class="text-center text-secondary py-3">${IS_AR ? 'لا توجد بيانات' : 'No data'}</p>`;
+    renderPeriodOverview();
     return;
   }
 
@@ -5719,7 +6026,7 @@ function renderScheduleGrid(schedule, slots) {
         if (!day) return safeHtml`<th scope="col" class="et-no-day">${weekDayHeadMarkup(name)}<span class="et-week-day-facts">${IS_AR ? 'ليس يوم اختبار' : 'Not an exam day'}</span></th>`;
         const dayLocked = locks.days.has(day);
         const entries = periodOrder.flatMap(period => grid[day]?.[period] || []).map(code => coursesByCode.get(code));
-        return safeHtml`<th scope="col" class="${dayLocked ? 'et-locked' : ''}">${weekDayHeadMarkup(name, dayNumbers.get(day), dayLockMarkup(day, dayLocked))}${weekDayFactsMarkup(entries)}</th>`;
+        return safeHtml`<th scope="col" class="${dayLocked ? 'et-locked' : ''}" data-board-day="${day}">${weekDayHeadMarkup(name, dayNumbers.get(day), dayLockMarkup(day, dayLocked))}${weekDayFactsMarkup(entries, dayInvigilatorsMarkup(day))}</th>`;
       });
       html += String(safeHtml`<table class="et-grid et-week-grid" data-week="${number}"><caption class="visually-hidden">${caption}</caption><thead><tr><th scope="col" class="et-week-corner"><span class="et-week-label">${weekName}</span></th>${heads}</tr></thead><tbody>`);
       for (const period of periodOrder) {
@@ -5756,7 +6063,7 @@ function renderScheduleGrid(schedule, slots) {
     for (const day of dayOrder) {
       const dayLocked = locks.days.has(day);
       html += `<tr${dayLocked ? ' class="et-locked-day"' : ''} data-board-row="${escapeAttr(day)}">`;
-      html += `<th scope="row"${dayLocked ? ' class="et-locked"' : ''}><span class="et-grid-day-label"><bdi dir="ltr">${escapeAttr(day)}</bdi></span>${dayLockMarkup(day, dayLocked)}</th>`;
+      html += String(safeHtml`<th scope="row" class="${dayLocked ? 'et-locked' : ''}" data-board-day="${day}"><span class="et-grid-day-label"><bdi dir="ltr">${day}</bdi></span>${dayInvigilatorsMarkup(day)}${dayLockMarkup(day, dayLocked)}</th>`);
       for (const period of periodOrder) html += cellMarkup(day, period, dayLocked);
       html += '</tr>';
     }
@@ -5772,6 +6079,7 @@ function renderScheduleGrid(schedule, slots) {
     html += '</tbody></table>';
   }
   container.innerHTML = html;
+  renderPeriodOverview({ dayOrder, periodOrder, grid, coursesByCode, weeks });
   updateExamGridGeometry();
   if (_foundExamIdentity) {
     const found = currentExamByIdentity(_foundExamIdentity);
