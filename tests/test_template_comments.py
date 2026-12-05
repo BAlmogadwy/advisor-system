@@ -13,11 +13,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 #: Templates with an open comment from before this check, each to be fixed in
-#: its own change. The set only shrinks.
-KNOWN = {
-    "core/templates/core/advisor_student_graduation.html",
-    "core/templates/core/student_graduation.html",
-}
+#: its own change. The set only shrinks. It is empty now: the two graduation
+#: pages were the last, and both close their notes with ``{% comment %}``.
+KNOWN: set[str] = set()
 
 
 def _templates() -> list[Path]:
