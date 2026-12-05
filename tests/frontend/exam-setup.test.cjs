@@ -634,6 +634,17 @@ test('a saved timetable\'s own day names, which no week holds, run in one row', 
   assert.deepEqual(hiddenSteps(ui), ['locked']);
 });
 
+test('a saved timetable with no exam on its board is still saved: the summary says what Build says', async t => {
+  // Build asks only whether a saved timetable is open, not whether its board
+  // holds an exam; the summary asks the same.
+  const run = savedRun({ locks: [] });
+  run.schedule = [];
+  const ui = await page(t, { run });
+  await ui.open();
+  assert.deepEqual(summary(ui), { state: 'saved', said: STATE.saved, pill: null, problem: TEXT.savedNote, note: true });
+  assert.equal(await pressBuild(ui), TEXT.savedNote);
+});
+
 test('Load Courses from a saved timetable with locks: Locked stays a step and a row, and the calendar keeps the locks until each is unlocked', async t => {
   const ui = await page(t, { run: savedRun() });
   await ui.open();
@@ -871,4 +882,24 @@ test('a step is drawn again only when how it stands changes, and a figure or the
   await settled();
   assert.notEqual(ui.$('examBuildCalendar').children[1], week);
   assert.deepEqual(picture(ui), [HEAD, '--- --- --- --- x']);
+});
+
+test('the setup opened again draws the rail again; set open while open, it draws nothing', async t => {
+  const ui = await page(t);
+  await ui.load();
+  const details = ui.$('examSetupDetails');
+  let drawn = 0;
+  const draw = ui.window.renderSetupRail;
+  ui.window.renderSetupRail = (...args) => { drawn += 1; return draw(...args); };
+  // A refused Build sets open on the open setup. That changes nothing, and a
+  // draw answering it would answer itself, for ever, if a draw ever set it.
+  details.open = true;
+  await settled();
+  assert.equal(drawn, 0);
+  details.open = false;
+  await settled();
+  assert.equal(drawn, 1);
+  details.open = true;
+  await settled();
+  assert.equal(drawn, 2, 'Opened again, the rail finds the step in view');
 });

@@ -3464,9 +3464,16 @@ function initSetupRail() {
     if (heading && !heading.hasAttribute('tabindex')) heading.tabIndex = -1;
     watch?.observe(section, { attributes: true, attributeFilter: ['class', 'hidden'] });
   });
-  // Opened again, the setup may sit anywhere in the page: the rail finds the step in view.
+  // A browser that lays nothing out in a closed setup cannot follow the scroll while it
+  // is closed: opened again, the rail finds the step in view. Only a real change draws:
+  // a refused Build sets open on the open setup, which is recorded too, and a draw
+  // answering each such record could answer itself for ever.
   const details = $('examSetupDetails');
-  if (details) watch?.observe(details, { attributes: true, attributeFilter: ['open'] });
+  if (details && watch) {
+    new MutationObserver(records => {
+      if ((records[0].oldValue !== null) !== details.open) scheduleSetupRender();
+    }).observe(details, { attributes: true, attributeFilter: ['open'], attributeOldValue: true });
+  }
   rail.addEventListener('click', event => {
     const item = event.target.closest('[data-setup-step]');
     const section = item && railTarget(item);

@@ -75,6 +75,11 @@ TOP = """async () => {
   for (let i = 0; i < 3; i += 1) await new Promise(resolve => requestAnimationFrame(resolve));
   return true;
 }"""
+#: Waits three frames, scrolling nothing.
+FRAMES = """async () => {
+  for (let i = 0; i < 3; i += 1) await new Promise(resolve => requestAnimationFrame(resolve));
+  return true;
+}"""
 #: The setup, its three parts and the summary's areas, with the rail's links.
 LAYOUT = """() => {
   const rect = node => { const r = node.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; };
@@ -752,4 +757,29 @@ class ExamSetupBrowserTests(StaticLiveServerTestCase):
                     self.assertGreaterEqual(facts["top"], STICKY_TOP - 1.5, at)
                 self.assertEqual(page.evaluate(CURRENT), key, at)
                 expect(page.locator(heading)).to_be_focused()
+            page.context.close()
+
+    def test_the_setup_opened_again_has_the_rail_find_the_step_in_view(self) -> None:
+        for language, theme in LOOKS:
+            where = f"{language} {theme}"
+            page = self._page(language, theme=theme)
+            # As a browser that lays nothing out in a closed disclosure. Chromium
+            # lays a closed one's content out when asked, so its rail follows the
+            # scroll even while the setup is closed.
+            page.add_style_tag(
+                content="#examSetupDetails:not([open]) > .et-setup-details-content"
+                " { display: none !important; }"
+            )
+            facts = page.evaluate(STEP_TO_TOP, "students")
+            self.assertEqual(facts["current"], "students", f"{where}: {facts}")
+            setup = page.locator("#examSetupDetails")
+            page.locator("#examSetupSummary").click()
+            expect(setup).not_to_have_attribute("open", "")
+            # Closed, the setup leaves a short page, seen from its top.
+            page.evaluate(TOP)
+            page.locator("#examSetupSummary").click()
+            expect(setup).to_have_attribute("open", "")
+            # Opening it scrolls nothing: the rail finds the step in view by itself.
+            page.evaluate(FRAMES)
+            self.assertEqual(page.evaluate(CURRENT), STEPS[0], where)
             page.context.close()
