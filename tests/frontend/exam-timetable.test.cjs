@@ -5582,6 +5582,7 @@ test('a new action takes away an ended panel at once, so its buttons never act o
 
 test('after an ended panel, a quick action is still never shown and never waits', async t => {
   let submits = 0;
+  let hiddenWhenPolled = null;
   const ui = await loadedEditor(t, {
     onRequest: async (url, options) => {
       if (url === '/ops/exam-timetable/build/') {
@@ -5589,12 +5590,19 @@ test('after an ended panel, a quick action is still never shown and never waits'
         return jobReply({ ok: true, job: { ...jobFrame('optimize_loaded', 'queued'), id: submits === 1 ? JOB_ID : JOB_B } }, 202);
       }
       if (url === pollUrl(JOB_ID)) return jobReply({ ok: true, job: failedFrame('optimize_loaded') });
-      if (url === pollUrl(JOB_B)) return jobReply({ ok: true, job: { ...OPTIMISED[2], id: JOB_B } });
+      if (url === pollUrl(JOB_B)) {
+        // Asked as soon as the quick action starts: the ended panel is gone by then.
+        hiddenWhenPolled = ui.$('examJobPanel').hidden;
+        return jobReply({ ok: true, job: { ...OPTIMISED[2], id: JOB_B } });
+      }
       if (url === `/ops/exam-timetable/jobs/${JOB_B}/result/`) return response({ ...evaluatedRun(JSON.parse(ui.requests.filter(r => r.url === '/ops/exam-timetable/build/').at(-1).body)), run_id: 94 });
       if (url === seenUrl(JOB_ID)) return jobReply({ ok: true, marked: true });
       return undefined;
     },
-    poll: { reveal: 400, stall: 2000, minShown: 1500 },
+    // The page's own waits are far beyond the 3 s wait below: a minimum-shown
+    // wait would hold the answer 10 s, and a stall would not show the panel
+    // before then. A slow machine cannot fail this; a wrongful wait always does.
+    poll: { reveal: 400, stall: 10000, minShown: 10000 },
   });
   ui.$('optimizeLoadedBtn').click();
   await until(() => !ui.$('examJobClose').hidden && !ui.$('optimizeLoadedBtn').disabled);
@@ -5602,8 +5610,8 @@ test('after an ended panel, a quick action is still never shown and never waits'
   ui.scrollCalls.length = 0;
   const started = Date.now();
   ui.$('optimizeLoadedBtn').click();
-  await until(() => /alert-success/.test(ui.$('etStatus').className));
-  assert.ok(Date.now() - started < 1000, `Took ${Date.now() - started} ms: no minimum-shown wait for a panel never shown`);
+  await until(() => /alert-success/.test(ui.$('etStatus').className), () => `No answer after ${Date.now() - started} ms (a minimum-shown wait?)`);
+  assert.equal(hiddenWhenPolled, true, 'The ended panel stayed up while the quick action ran');
   assert.equal(seen.shownAt, null);
   assert.equal(ui.$('examJobPanel').hidden, true);
   assert.equal(ui.scrollCalls.some(call => call.element === ui.$('examJobPanel')), false);
