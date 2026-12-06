@@ -10,7 +10,9 @@ The menus and the saved timetables open inside the window, over what is under
 them, and answer the keyboard; on a phone a menu is a sheet across the header.
 The tray sticks to the foot of the window while the board runs on under it,
 stops above the board's end so the last row is never under it, and holds the
-one filled button; what scrolls into view stops clear of it. What waits says
+one filled button; what scrolls into view stops clear of it, and what the
+keyboard brings into view from above stops below the board's stuck toolbar
+(stage 8). What waits says
 why in text that reads at 4.5:1, light and dark. Nothing leaves the machine
 (tests/browser_isolation.py).
 """
@@ -171,6 +173,44 @@ NEAREST = """() => {
            block: getComputedStyle(document.getElementById('main-content')).getPropertyValue('--et-foot-block').trim(),
            foot: foot.getBoundingClientRect().height, offset: parseFloat(getComputedStyle(foot).bottom),
            padding: parseFloat(getComputedStyle(document.getElementById('main-content')).paddingBottom) };
+}"""
+#: Puts the board's top at the window's top (the toolbar sticks there from 768
+#: px), then a card's button some way down the board, or its card, 20 px up
+#: under the toolbar's bottom edge. With `card`, the card takes the focus as
+#: the page's script gives it; else what follows the button takes it, without
+#: a scroll, so that Shift+Tab goes back to the button.
+UNDER_THE_TOOLBAR = """({ card }) => {
+  const main = document.getElementById('main-content');
+  const toolbar = document.getElementById('examEditToolbar');
+  const grid = document.getElementById('schedGrid');
+  main.scrollTop += grid.getBoundingClientRect().top - main.getBoundingClientRect().top;
+  const tabbable = [...grid.querySelectorAll('button, a[href], [tabindex]')]
+    .filter(node => node.tabIndex >= 0 && !node.disabled && node.getClientRects().length);
+  const button = tabbable.find(node => node.closest('.et-course')
+    && node.getBoundingClientRect().top > toolbar.getBoundingClientRect().bottom + 100);
+  const target = card ? button.closest('.et-course') : button;
+  main.scrollTop += target.getBoundingClientRect().top - (toolbar.getBoundingClientRect().bottom - 20);
+  const bar = toolbar.getBoundingClientRect();
+  const before = {
+    sticky: toolbar.classList.contains('et-toolbar-sticky'), barTop: bar.top, barBottom: bar.bottom,
+    targetTop: target.getBoundingClientRect().top, course: target.closest('.et-course').dataset.course,
+    what: `${target.tagName} ${target.getAttribute('aria-label') || target.className}`,
+  };
+  if (card) target.focus();
+  else tabbable[tabbable.indexOf(button) + 1].focus({ preventScroll: true });
+  return before;
+}"""
+#: What has the keyboard's focus against the toolbar, and whether it is on top
+#: at its middle (nothing covers it there).
+FOCUS_BELOW_TOOLBAR = """() => {
+  const focused = document.activeElement;
+  const bar = document.getElementById('examEditToolbar').getBoundingClientRect();
+  const box = focused.getBoundingClientRect();
+  const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+  return { course: focused.closest('.et-course')?.dataset.course ?? null,
+           what: `${focused.tagName} ${focused.getAttribute('aria-label') || focused.className}`,
+           top: box.top, bottom: box.bottom, barBottom: bar.bottom, window: innerHeight,
+           onTop: Boolean(hit && focused.contains(hit)) };
 }"""
 #: The texts stage 4 shows, by kind, each kind with how many of it there
 #: should be (None: at least one), measured at its worst contrast.
@@ -513,6 +553,37 @@ class ExamHeaderTrayBrowserTests(StaticLiveServerTestCase):
                     page.locator("#undoExamBtn").click()
                 expect(page.locator("#examChangesTray")).to_be_hidden()
                 expect(page.locator("#main-content")).to_have_css("scroll-padding-bottom", "0px")
+                page.context.close()
+
+    def test_what_the_keyboard_brings_into_view_stops_below_the_stuck_toolbar(self) -> None:
+        # From 768 px the board's toolbar sticks at the window's top. What the
+        # keyboard brings into view from above, a card's button or a card given
+        # the focus, stops below it, not under it: the board keeps a margin as
+        # tall as the toolbar (WCAG 2.4.11).
+        for language in ("en", "ar"):
+            for width, height in ((1440, 640), (768, 720)):
+                page = self._page(language, width, height=height)
+                # The page's script marks the toolbar sticky once it has measured it.
+                expect(page.locator("#examEditToolbar.et-toolbar-sticky")).to_be_visible()
+                for card in (False, True):
+                    where = f"{language} {width}x{height} {'a card' if card else 'a button'}"
+                    before = page.evaluate(UNDER_THE_TOOLBAR, {"card": card})
+                    self.assertTrue(before["sticky"], f"{where}: {before}")
+                    self.assertLess(abs(before["barTop"]), 1, f"{where}: {before}")
+                    self.assertLess(before["targetTop"], before["barBottom"], f"{where}: {before}")
+                    if not card:
+                        page.keyboard.press("Shift+Tab")
+                    facts = page.evaluate(FOCUS_BELOW_TOOLBAR)
+                    self.assertEqual(
+                        (facts["course"], facts["what"]), (before["course"], before["what"]), where
+                    )
+                    # Clear of it by the margin's 8 px, room for the focus ring
+                    # (3 px outside a button) to show whole.
+                    self.assertGreaterEqual(
+                        facts["top"], facts["barBottom"] + 6, f"{where}: {facts}"
+                    )
+                    self.assertLessEqual(facts["bottom"], facts["window"], f"{where}: {facts}")
+                    self.assertTrue(facts["onTop"], f"{where}: something covers it: {facts}")
                 page.context.close()
 
     def test_what_waits_says_why_in_text_that_reads_at_4_5_to_1(self) -> None:

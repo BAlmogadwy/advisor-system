@@ -3501,6 +3501,9 @@ test('Find uses page navigation and corrects only sticky day-column occlusion ho
   chip.getBoundingClientRect = () => ({ top: 120, bottom: 165, left: language === 'ar' ? 790 : 130, right: language === 'ar' ? 870 : 210, width: 80, height: 45 });
   ui.window.dispatchEvent(new ui.window.Event('resize'));
   assert.equal(grid.style.getPropertyValue('--exam-grid-row-header-width'), '80px');
+  // The toolbar sticks (140 px, within a quarter of the 700 px window): the
+  // board keeps that much room above what the keyboard brings into view.
+  assert.equal(grid.style.getPropertyValue('--exam-toolbar-block'), '140px');
   ui.scrollCalls.length = 0;
   drillAction(ui, 'find').click();
   assert.equal(ui.window.document.activeElement, chip);
@@ -3508,6 +3511,12 @@ test('Find uses page navigation and corrects only sticky day-column occlusion ho
   assert.equal(main.scrollTop, 1148, 'Find clears the actual sticky toolbar even with a 24px page-padding inset');
   assert.equal(grid.scrollTop, 0, 'Period headings scroll away; Find must not create vertical grid scrolling');
   assert.equal(grid.scrollLeft, language === 'ar' ? -242 : 242, 'Horizontal correction respects the sticky row header and signed RTL scrolling');
+  // A toolbar taller than 160 px (the help open, a zoom) does not stick, and
+  // the board keeps no room for it.
+  ui.$('examEditToolbar').getBoundingClientRect = () => ({ top: 24, bottom: 224, left: 100, right: 1000, width: 900, height: 200 });
+  ui.window.dispatchEvent(new ui.window.Event('resize'));
+  assert.equal(ui.$('examEditToolbar').classList.contains('et-toolbar-sticky'), false);
+  assert.equal(grid.style.getPropertyValue('--exam-toolbar-block'), '0px');
 });
 
 test('confirming a dialog Move reveals the new position without making live checks navigate', async t => {
