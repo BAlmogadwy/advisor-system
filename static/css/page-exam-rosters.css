@@ -3,8 +3,6 @@
    page-exam-timetable.css on both exam pages and scoped to its workspace, so
    it speaks the same flat --et-* language (dark mode comes with the tokens). */
 
-html[dir="rtl"] main.exam-builder-page { --et-dir: -1; }
-
 /* ── View tabs: real links, not ARIA tabs ─────────────────────── */
 main.exam-builder-page .et-view-tabs {
   display: flex;
@@ -112,6 +110,7 @@ main.exam-builder-page .et-roster-drawer[open] {
   display: flex;
   flex-direction: column;
 }
+html[dir="rtl"] main.exam-builder-page { --et-dir: -1; }
 @starting-style {
   main.exam-builder-page .et-roster-drawer[open] { translate: calc(var(--et-dir, 1) * 100%) 0; }
 }
@@ -517,7 +516,7 @@ main.exam-builder-page .et-roster-table td {
    container the rows scrolled through a 24px (page) or 12px (drawer) gap above
    it. The offset is the padding, negated. */
 main.exam-rosters-page .et-roster-table { --et-roster-stick: -1.5rem; }
-.et-roster-drawer-body .et-roster-table { --et-roster-stick: -12px; }
+main.exam-builder-page .et-roster-drawer-body .et-roster-table { --et-roster-stick: -12px; }
 /* A code, an ID or a time stays whole while its column can hold it, and
    breaks only in a column narrower than the code itself. */
 main.exam-builder-page .et-roster-table :is(th, td) bdi[dir="ltr"] {
@@ -652,21 +651,25 @@ main.exam-builder-page a.et-flag:focus-visible {
   outline-offset: 1px;
 }
 main.exam-builder-page .et-flag--clash {
+  --et-flag-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M5.6 5.6l12.8 12.8'/%3E%3C/svg%3E");
   border-color: var(--et-danger);
   background: var(--et-danger-soft);
   color: var(--et-danger);
 }
 main.exam-builder-page .et-flag--sameday {
+  --et-flag-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7v5l3 2'/%3E%3C/svg%3E");
   border-color: var(--et-warning);
   background: var(--et-warning-soft);
   color: var(--et-warning);
 }
 main.exam-builder-page .et-flag--noseat {
+  --et-flag-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M6 20v-6h12v6M8 14V6h8v8M4 20h16'/%3E%3C/svg%3E");
   border-color: var(--et-danger);
   background: transparent;
   color: var(--et-danger);
 }
 main.exam-builder-page .et-flag--unrecorded {
+  --et-flag-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M9 9a3 3 0 1 1 4 2.8c-.8.4-1 1-1 2.2M12 18h.01'/%3E%3C/svg%3E");
   border-color: var(--et-border);
   border-style: dashed;
   background: var(--et-subtle);
@@ -683,18 +686,6 @@ main.exam-builder-page .et-flag-icon {
   background: currentColor;
   -webkit-mask: var(--et-flag-glyph) center / contain no-repeat;
   mask: var(--et-flag-glyph) center / contain no-repeat;
-}
-main.exam-builder-page .et-flag--clash {
-  --et-flag-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M5.6 5.6l12.8 12.8'/%3E%3C/svg%3E");
-}
-main.exam-builder-page .et-flag--sameday {
-  --et-flag-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7v5l3 2'/%3E%3C/svg%3E");
-}
-main.exam-builder-page .et-flag--noseat {
-  --et-flag-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M6 20v-6h12v6M8 14V6h8v8M4 20h16'/%3E%3C/svg%3E");
-}
-main.exam-builder-page .et-flag--unrecorded {
-  --et-flag-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M9 9a3 3 0 1 1 4 2.8c-.8.4-1 1-1 2.2M12 18h.01'/%3E%3C/svg%3E");
 }
 
 main.exam-builder-page .et-roster-empty {
