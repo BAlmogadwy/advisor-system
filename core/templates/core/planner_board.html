@@ -176,7 +176,7 @@
               <p class="plb-bstate" id="plbBuildState" aria-live="polite" aria-atomic="true"></p>
               <p class="plb-acts-note" id="plbBuildLine" role="status" aria-live="polite"></p>
               {% comment %}Build places the courses of Your plan: with none there it stays off, and this says why (the button's description while it is off).{% endcomment %}
-              <p class="plb-acts-note" id="plbBuildWhy" hidden>{% if LANGUAGE_CODE == 'ar' %}انقل مقررًا واحدًا على الأقل إلى خطتك لبناء الخيارات.{% else %}Move at least one course into Your plan to build options.{% endif %}</p>
+              <p class="plb-acts-note plb-buildwhy" id="plbBuildWhy" role="status"></p>
               <p class="plb-acts-note" id="plbLastBuild" hidden></p>
             </div>
             <button type="button" class="btn btn-primary" id="plbBuild" disabled>{% if LANGUAGE_CODE == 'ar' %}ابنِ الخيارات{% else %}Build options{% endif %}</button>

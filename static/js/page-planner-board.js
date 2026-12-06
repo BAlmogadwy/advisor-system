@@ -186,6 +186,8 @@
     bandGraduates: IS_AR ? 'يتخرّج كما هو الحال' : 'Graduates as it stands',
     optionsCurrent: IS_AR ? 'الخيارات أدناه تطابق هذه المقررات والقواعد' : 'The options below match these courses and rules',
     optionsStale: IS_AR ? 'الخيارات قديمة، أعد البناء' : 'Options are out of date — rebuild',
+    // Build is off for want of a course in Your plan: what to do.
+    buildWhy: IS_AR ? 'انقل مقررًا واحدًا على الأقل إلى خطتك لبناء الخيارات.' : 'Move at least one course into Your plan to build options.',
     kicker: IS_AR ? 'المخطِّط' : 'Planner',
     afterFirstBuild: IS_AR ? 'بعد أول بناء' : 'After the first build',
     curTTNone: IS_AR ? 'بلا محاضرات' : 'No timed classes',
@@ -2929,6 +2931,9 @@
       for (const id of [...ids]) if (!listed.has(id)) ids.delete(id);
       if (!ids.size) { state.pick.secs.delete(code); state.pick.ticked.delete(code); }
     }
+    // A course the section list says has no section folds away, words only: its tick goes too, or
+    // it would come back ticked when a later list gives it sections.
+    if (!all) for (const code of [...state.pick.ticked]) if (sectionsKnown(code) && !catalogSections(code).length) state.pick.ticked.delete(code);
   }
   function renderCourses() {
     const pick = $('plbPick');
@@ -3534,8 +3539,12 @@
     // Your plan emptied under the keyboard (another student, a save, a reload by a rule): the next
     // step is to choose a course, so the keyboard goes to the course search, not nowhere.
     if (had && empty && !$('plbFind').disabled) $('plbFind').focus({ preventScroll: true });
-    // Off for want of a course, the button says why (its description while it is off).
-    $('plbBuildWhy').hidden = !empty;
+    // Off for want of a course, the button says why (its description while it is off). A status
+    // region that stays in the accessibility tree (empty, it takes no room), so the reason is
+    // announced when it appears; only a change of words is written.
+    const why = $('plbBuildWhy');
+    const reason = empty ? T.buildWhy : '';
+    if (why.textContent !== reason) why.textContent = reason;
     if (empty) build.setAttribute('aria-describedby', 'plbBuildWhy'); else build.removeAttribute('aria-describedby');
     // Beside Rebuild: whether the options below still match the courses and rules (nothing before a
     // build, nor while one runs: a new build retires the last one at once; nor over an empty plan,

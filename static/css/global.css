@@ -8632,6 +8632,9 @@ html[data-theme="dark"] .plb-req[aria-pressed="true"] { background: rgba(46,201,
 .plb-bstate::before { content: ""; flex: none; inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--text-brand); }
 /* Empty (no build, or one running), the live region stays in the accessibility tree and takes no room. */
 .plb-bstate:empty { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* Why Build is off: a status region that stays in the accessibility tree while it is empty (it takes
+   no room), so its words are announced when they appear. */
+.plb-acts-note.plb-buildwhy:empty { display: block; position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .plb-bstate[data-kind="warn"] { color: var(--sev-warning-ink); }
 .plb-bstate[data-kind="warn"]::before { background: var(--sev-warning-ink); }
 .plb-buildrow[data-stale="true"] #plbBuildLine {
@@ -8784,11 +8787,10 @@ html[data-theme="dark"] .plb-req[aria-pressed="true"] { background: rgba(46,201,
   .plb-termpop { inset-inline: 0; margin-top: 4px; }
   .plb-termpop .plb-cap { flex: 1 1 120px; }
   .plb-w-year { width: 6ch; }
-  /* the start panel: the same two rows, at the phone's touch size; the steps one under another */
+  /* the start panel: the same two rows (the control tokens make them 44px here); the steps one
+     under another */
   .plb-start { padding: 16px 14px 18px; }
   .plb-start .plb-load { align-items: end; gap: 10px; }
-  .plb-start .plb-w-id { inline-size: 100%; min-height: var(--control-h-lg); }
-  .plb-start .plb-load .btn { min-height: var(--control-h-lg); }
   .plb-steps { grid-template-columns: minmax(0, 1fr); margin-block-start: 20px; }
   /* rules: one per line, segmented controls in equal halves */
   .plb-rules { flex-direction: column; align-items: stretch; gap: 14px; }

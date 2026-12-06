@@ -206,7 +206,9 @@ class PlannerBoardGapsTests(PlannerBoardCase):
         # No course of the adviser's is left: a build would have nothing to place, so Build is off
         # and says why.
         expect(page.locator("#plbBuild")).to_be_disabled()
-        expect(page.locator("#plbBuildWhy")).to_be_visible()
+        expect(page.locator("#plbBuildWhy")).to_have_text(
+            "Move at least one course into Your plan to build options."
+        )
         # The recommended courses moved back keep the recommender's priority and score.
         self._plan_recommended(page)
         page.click("#plbBuild")

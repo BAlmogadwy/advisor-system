@@ -27,6 +27,7 @@ from tests.planner_board_support import (
     PlannerBoardCase,
     _rec,
     board_fake,
+    catalog_plus,
     expect,
 )
 from tests.test_planner_board_guards_browser import CONTRAST, FALSE_AFFORDANCES
@@ -155,6 +156,10 @@ class PlannerBoardStartPanelTests(PlannerBoardCase):
                 term = page.locator("#plbTermBtn").bounding_box()
                 fetch = page.locator("#plbFetch").bounding_box()
                 self.assertGreaterEqual(term["y"], sid["y"] + sid["height"] - 1)
+                # The ID fills its row: as wide as the term and Fetch below it together.
+                row = max(term["x"] + term["width"], fetch["x"] + fetch["width"])
+                row -= min(term["x"], fetch["x"])
+                self.assertAlmostEqual(sid["width"], row, delta=1)
                 self.assertAlmostEqual(
                     term["y"] + term["height"], fetch["y"] + fetch["height"], delta=1
                 )
@@ -246,17 +251,23 @@ class PlannerBoardBuildGateTests(PlannerBoardCase):
                 # Keep: the registered courses are kept as they are; nothing is planned yet.
                 expect(page.locator("#plbBuild")).to_be_disabled()
                 expect(page.locator("#plbBuildWhy")).to_be_visible()
-                self.assertEqual(self._text(page, "#plbBuildWhy"), WHY[language])
+                expect(page.locator("#plbBuildWhy")).to_have_text(WHY[language])
                 self.assertEqual(page.get_attribute("#plbBuild", "aria-describedby"), "plbBuildWhy")
+                # A status region, so the reason is announced when it appears.
+                self.assertEqual(page.get_attribute("#plbBuildWhy", "role"), "status")
                 # The first course moved in turns Build on (no build on screen redraws anything else).
                 self._add(page, "STAT305")
                 expect(page.locator("#plbBuild")).to_be_enabled()
-                expect(page.locator("#plbBuildWhy")).to_be_hidden()
+                # Emptied, the region stays in the accessibility tree and takes no room.
+                expect(page.locator("#plbBuildWhy")).to_be_empty()
+                box = page.locator("#plbBuildWhy").bounding_box()
+                self.assertIsNotNone(box)  # still rendered, so still in the tree
+                self.assertLessEqual(box["width"] * box["height"], 1)
                 self.assertIsNone(page.get_attribute("#plbBuild", "aria-describedby"))
                 # The last one taken out turns it off again.
                 self._remove(page, "STAT305")
                 expect(page.locator("#plbBuild")).to_be_disabled()
-                expect(page.locator("#plbBuildWhy")).to_be_visible()
+                expect(page.locator("#plbBuildWhy")).to_have_text(WHY[language])
                 page.context.close()
 
     def test_ignore_holds_the_registered_courses_as_planned_rows_and_can_build(self) -> None:
@@ -265,7 +276,7 @@ class PlannerBoardBuildGateTests(PlannerBoardCase):
         self._rules(page, mode="ignore")
         expect(page.locator("#plbPlanList .plb-prow[data-reg]")).to_have_count(3)
         expect(page.locator("#plbBuild")).to_be_enabled()
-        expect(page.locator("#plbBuildWhy")).to_be_hidden()
+        expect(page.locator("#plbBuildWhy")).to_be_empty()
         page.click("#plbBuild")
         expect(page.locator("#plbBuild")).to_have_text("Rebuild options")
         self.assertEqual(
@@ -275,21 +286,21 @@ class PlannerBoardBuildGateTests(PlannerBoardCase):
         # Every row taken out: nothing left to place.
         self._registered_ignored(page)
         expect(page.locator("#plbBuild")).to_be_disabled()
-        expect(page.locator("#plbBuildWhy")).to_be_visible()
+        expect(page.locator("#plbBuildWhy")).to_have_text(WHY["en"])
 
     def test_an_emptied_plan_after_a_build_says_what_to_do_not_rebuild(self) -> None:
         page, _fake = self._built()
         expect(page.locator("#plbBuildState")).to_have_text(MATCH)
         page.click("#plbXRemAll")  # « in Keep starts from scratch: the plan is empty
         expect(page.locator("#plbBuild")).to_be_disabled()
-        expect(page.locator("#plbBuildWhy")).to_be_visible()
+        expect(page.locator("#plbBuildWhy")).to_have_text(WHY["en"])
         # No "rebuild" beside a button that cannot: the options stay, out of date.
         expect(page.locator("#plbBuildState")).to_have_text("")
         expect(page.locator("#plbActs")).to_have_attribute("data-stale", "changed")
         # A course back: Rebuild is on, and the line says the options are out of date.
         self._plan_recommended(page)
         expect(page.locator("#plbBuild")).to_be_enabled()
-        expect(page.locator("#plbBuildWhy")).to_be_hidden()
+        expect(page.locator("#plbBuildWhy")).to_be_empty()
         expect(page.locator("#plbBuildState")).to_have_text("Options are out of date — rebuild")
 
     def test_a_build_that_found_no_option_claims_no_match(self) -> None:
@@ -395,6 +406,26 @@ class PlannerBoardNoSectionFoldTests(PlannerBoardCase):
         fake.pending_catalog.pop().fulfill(json={**SECTIONS_CATALOG, "sections": sections})
         expect(page.locator(f"{row} .plb-meta")).to_contain_text("1 section")
         expect(page.locator("#plbFoldNoSec")).to_have_count(0)
+
+    def test_a_tick_on_a_course_that_folds_away_goes_with_it(self) -> None:
+        # Ticked before the section list arrived, then folded for want of a section: when a later
+        # list gives it a section it comes back unticked (no hidden tick rode along).
+        fake = with_no_section_course(Fake())
+        fake.hold_catalog = 1
+        page = self._open(fake, source="recommended", plan=False)
+        tick = "#plbAvailList > .plb-arow[data-code='AI360'] input[data-act='tick']"
+        page.check(tick)
+        expect(page.locator("#plbAvailTicked")).to_have_text("1 ticked · 3 cr")
+        _wait_until(page, lambda: fake.pending_catalog)
+        fake.pending_catalog.pop().fulfill(json=SECTIONS_CATALOG)
+        expect(page.locator("#plbFoldNoSec")).to_be_visible()
+        expect(page.locator("#plbAvailTicked")).to_have_text("0 ticked · 0 cr")
+        # Another rule asks again, and this time the registrar lists a section of it.
+        fake.catalog_payload = catalog_plus("AI360")
+        self._rules(page, prog=False)
+        expect(page.locator(tick)).to_be_visible()
+        expect(page.locator(tick)).not_to_be_checked()
+        expect(page.locator("#plbAvailTicked")).to_have_text("0 ticked · 0 cr")
 
     def test_the_fold_in_arabic(self) -> None:
         page = self._open(

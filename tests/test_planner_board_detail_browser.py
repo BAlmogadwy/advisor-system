@@ -87,7 +87,9 @@ class PlannerBoardDetailBrowserTests(PlannerBoardCase):
         expect(page.locator("#plbBuild")).to_have_text(rebuild)
         # Over an emptied plan Rebuild is off until a course is back, and the line says why.
         self.assertEqual(page.locator("#plbBuild").is_enabled(), not empty)
-        self.assertEqual(page.locator("#plbBuildWhy").is_visible(), empty)
+        expect(page.locator("#plbBuildWhy")).to_have_text(
+            "Move at least one course into Your plan to build options." if empty else ""
+        )
         # Out of date, Rebuild is the outline in the brand colour; Review and apply is disabled.
         self.assertIn("btn-outline-primary", page.get_attribute("#plbBuild", "class"))
         self.assertNotIn("btn-primary", page.get_attribute("#plbBuild", "class").split())

@@ -43,7 +43,7 @@ class PlannerBoardRulesInlineTests(PlannerBoardCase):
         # a rule reloaded the student) gets the recommended courses first, the same way on both
         # pages a test compares.
         expect(page.locator("#plbRoot")).not_to_have_attribute("aria-busy", "true")
-        if page.locator("#plbBuildWhy").is_visible():
+        if page.locator("#plbBuildWhy").text_content():
             self._plan_recommended(page)
         before = len(fake.build_bodies)
         page.click("#plbBuild")

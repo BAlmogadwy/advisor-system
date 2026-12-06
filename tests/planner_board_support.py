@@ -251,7 +251,9 @@ class Fake:
     def held_sections(self, body) -> list[dict]:
         """The sections the student holds, as the server adds them when the board asks with
         `include_registered` (Ignore: the registered courses are rows of the plan): listed whatever
-        the programme filter says, for the courses the request names."""
+        the programme filter says, for the courses the request names. Simplified: the server reads
+        them from the student's effective timetable, within the student's cohort and the live
+        timetable, which is where every fake's registered week is anyway."""
         if not body.get("include_registered"):
             return []
         wanted = {str(c).replace(" ", "").upper() for c in body.get("course_codes") or []}
