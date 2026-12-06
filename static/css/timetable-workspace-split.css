@@ -761,6 +761,26 @@ body.tws-block-mode .tws-pane .block-grid .cell:not(.filled) { cursor: cell; }
 body.tws-block-mode .tws-pane .block-grid .cell:not(.filled):hover {
   outline: 2px dashed rgba(244, 114, 114, 0.7); outline-offset: -2px;
 }
+/* In block mode a day name blocks its whole day and a period number its whole
+   period: both are toggle buttons then (syncBlockHeads). */
+body.tws-block-mode .tws-pane .block-grid [data-block-day],
+body.tws-block-mode .tws-pane .block-grid [data-block-start] { cursor: pointer; }
+body.tws-block-mode .tws-pane .block-grid [data-block-day]:hover,
+body.tws-block-mode .tws-pane .block-grid [data-block-start]:hover,
+body.tws-block-mode .tws-pane .block-grid [data-block-day]:focus-visible,
+body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
+  outline: 2px dashed rgba(244, 114, 114, 0.7); outline-offset: -2px; border-radius: 3px;
+}
+/* A day or a period blocked in full: its name wears the blocked cells' hatch. */
+.tws-pane .block-grid .pane-ruler .dh.blocked-all,
+.tws-pane .block-grid .slot-row .slbl.blocked-all {
+  color: var(--tws-bad-ink); border-radius: 3px;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(244, 114, 114, 0.16) 0, rgba(244, 114, 114, 0.16) 6px,
+    transparent 6px, transparent 12px
+  );
+}
 #twsBlockMode.active, #twsBlockMode[aria-pressed="true"] {
   background: color-mix(in srgb, #f47272 18%, transparent);
   border-color: rgba(244, 114, 114, 0.55); color: var(--tws-bad-ink);

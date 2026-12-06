@@ -139,6 +139,7 @@ const S = {
   search: '',
   // When on, clicking an empty grid cell toggles it as an institutionally
   // blocked slot (scenario.blocked_slots) — enforced by the planner + publish.
+  // A day name blocks the whole day, a period number the whole period.
   blockMode: false,
   protections: {
     instructors: new Set(),
@@ -3376,28 +3377,32 @@ function splitGroupSubtabs(lane, pack, chosen) {
   return row;
 }
 
-function renderGridHTML(slots, placements, issueMap, kind) {
+function renderGridHTML(slots, placements, issueMap, kind, blockCtx = splitBlockContext(splitScenarioColumns(slots))) {
   if (kind === 'lect' && globalThis.TimetableMeetingPolicy) {
     const english = placements.filter(TimetableMeetingPolicy.isEnglish);
-    if (english.length) return renderGridHTML(slots, placements.filter(row => !TimetableMeetingPolicy.isEnglish(row)), issueMap, 'ordinary-lect')
+    if (english.length) return renderGridHTML(slots, placements.filter(row => !TimetableMeetingPolicy.isEnglish(row)), issueMap, 'ordinary-lect', blockCtx)
       + `<div class="tw-english-heading">${IS_AR ? 'الإنجليزية · ثلاث ساعات متصلة' : 'English · three continuous hours'}</div>`
-      + renderGridHTML(TimetableMeetingPolicy.gridSlots(english), english, issueMap, 'english');
+      + renderGridHTML(TimetableMeetingPolicy.gridSlots(english), english, issueMap, 'english', blockCtx);
   }
   // Mockup layout: slots on Y-axis (rows), days on X-axis (columns).
   // pane-ruler: one header row — "SLOT"/"LAB" corner + day labels.
   // slot-row × N: one per slot — slot number + cells for each day.
   const isLab = kind === 'lab';
-  const blockedSet = new Set(((S.scenarioMeta && S.scenarioMeta.blocked_slots) || []).map(b => `${b.day}|${b.start}`));
+  const blockedSet = blockCtx.blocked;
+  // In block mode a day name blocks its whole day and a period number its
+  // whole period (syncBlockHeads). The English table's rows come from its
+  // meetings, not from the columns, so they are no period of their own.
+  const periodHeads = kind !== 'english';
   let h = `<div class="block-grid ${isLab ? 'lab-grid' : 'lect-grid'}${kind === 'english' ? ' english-grid' : ''}">`;
   h += `<div class="pane-ruler"><div class="cor">${isLab ? 'LAB' : 'SLOT'}</div>`;
-  DAYS.forEach((day, di) => h += `<div class="dh">${esc(DAY_LABELS[di])}</div>`);
+  DAYS.forEach((day, di) => h += `<div class="dh${blockCtx.dayFull.has(day) ? ' blocked-all' : ''}" data-block-day="${esc(day)}">${esc(DAY_LABELS[di])}</div>`);
   h += `</div>`;
   slots.forEach((slot, si) => {
     // Always label with a compact number/prefix — full time lives in the
     // title tooltip and (for labs) in the lab-head ruler meta line.
     const label = kind === 'english' ? `${slot.start}–${slot.end}` : isLab ? `L${si + 1}` : String(si + 1);
     h += `<div class="slot-row" title="${esc(slot.start)}–${esc(slot.end)}">`;
-    h += `<div class="slbl">${label}</div>`;
+    h += `<div class="slbl${periodHeads && blockCtx.periodFull.has(slot.start) ? ' blocked-all' : ''}"${periodHeads ? ` data-block-start="${esc(slot.start)}" data-block-end="${esc(slot.end)}"` : ''}>${label}</div>`;
     DAYS.forEach((day) => {
       const placement = placements.find(pl => pl.day === day && pl.start_time === slot.start);
       const issues = placement ? placementIssuesFromMap(issueMap, placement.id) : [];
@@ -3440,6 +3445,25 @@ function renderGridHTML(slots, placements, issueMap, kind) {
   });
   h += '</div>';
   return h;
+}
+
+/* The scenario's columns, lecture and lab (online windows included): the
+   ones a whole-day block writes (`_scenario_column_starts` in the views). A
+   grid's own columns stand in until the scenario's are known. */
+function splitScenarioColumns(fallback) {
+  const columns = [...boardLectureSlots(S.scenarioMeta), ...boardLabSlots(S.scenarioMeta)];
+  return columns.length ? columns : (fallback || []);
+}
+
+/* The scenario's blocked cells, and which whole days and whole periods they
+   fill. A day is blocked in full when every column start of the scenario is
+   blocked on it; a period when its start is blocked on every teaching day. */
+function splitBlockContext(columns) {
+  const blocked = new Set(((S.scenarioMeta && S.scenarioMeta.blocked_slots) || []).map(b => `${b.day}|${b.start}`));
+  const starts = [...new Set((columns || []).map(column => column && column.start).filter(Boolean))];
+  const dayFull = new Set(DAYS.filter(day => starts.length && starts.every(start => blocked.has(`${day}|${start}`))));
+  const periodFull = new Set(starts.filter(start => DAYS.every(day => blocked.has(`${day}|${start}`))));
+  return { blocked, dayFull, periodFull };
 }
 
 function bindPaneControls(idx) {
@@ -3487,6 +3511,20 @@ function bindPaneControls(idx) {
     }
   });
   // Cell interactions — click to select, drag/drop, sync-hover
+  // Block-slots mode: a day name or a period number blocks or unblocks all of it.
+  el.querySelectorAll('.block-grid [data-block-day], .block-grid [data-block-start]').forEach(head => {
+    head.addEventListener('click', e => {
+      if (!S.blockMode) return;
+      e.stopPropagation();
+      doBlockScope(head);
+    });
+    head.addEventListener('keydown', e => {
+      if (!S.blockMode || (e.key !== 'Enter' && e.key !== ' ')) return;
+      e.preventDefault();
+      doBlockScope(head);
+    });
+  });
+  syncBlockHeads(el);
   el.querySelectorAll('.cell').forEach(cell => {
     cell.addEventListener('mouseenter', () => {
       broadcastHover(idx, cell.dataset.day, cell.dataset.start);
@@ -9267,6 +9305,7 @@ function setBlockMode(on) {
     btn.setAttribute('aria-pressed', S.blockMode ? 'true' : 'false');
   }
   document.body.classList.toggle('tws-block-mode', S.blockMode);
+  syncBlockHeads(document);
 }
 
 function toggleBlockMode() {
@@ -9276,9 +9315,129 @@ function toggleBlockMode() {
   const hint = $('twsStatusHover');
   if (hint) {
     hint.textContent = S.blockMode
-      ? (IS_AR ? 'وضع الحجب مُفعّل — انقر خانة فارغة لحجبها' : 'Block mode on — click an empty cell to reserve it')
+      ? BLOCK_WORDS.modeOn
       : (IS_AR ? 'تم إيقاف وضع الحجب' : 'Block mode off');
   }
+}
+
+const BLOCK_WORDS = IS_AR ? {
+  modeOn: 'وضع الحجب مُفعّل — انقر خانة فارغة أو اسم يوم أو رقم فترة لحجبها',
+  dayName: day => `اليوم كاملاً: ${day}`,
+  periodName: range => `الفترة كاملة: ${range}`,
+  blockDay: day => `احجب يوم ${day} كاملاً — لن يستخدمه المخطِّط`,
+  unblockDay: day => `ارفع الحجب عن يوم ${day} كاملاً`,
+  blockPeriod: range => `احجب الفترة ${range} في كل الأيام`,
+  unblockPeriod: range => `ارفع الحجب عن الفترة ${range} في كل الأيام`,
+  dayBlocked: day => `يوم ${day} محجوب`,
+  periodBlocked: range => `الفترة ${range} محجوبة في كل الأيام`,
+  dayDone: (day, blocked) => (blocked ? `تم حجب يوم ${day} — لن يستخدمه المخطِّط.` : `تم رفع الحجب عن يوم ${day}.`),
+  periodDone: (range, blocked) => (blocked ? `تم حجب الفترة ${range} في كل الأيام.` : `تم رفع الحجب عن الفترة ${range} في كل الأيام.`),
+  occupied: n => ` اللقاءات الموجودة في الخانات المحجوبة: ${n}، وتظهر «في وقت محجوب» حتى تُنقل.`,
+} : {
+  modeOn: 'Block mode on — click an empty cell, a day name or a period number to block it',
+  dayName: day => `Whole day: ${day}`,
+  periodName: range => `Whole period: ${range}`,
+  blockDay: day => `Block all of ${day} — the planner will not use it`,
+  unblockDay: day => `Unblock all of ${day}`,
+  blockPeriod: range => `Block ${range} on every day`,
+  unblockPeriod: range => `Unblock ${range} on every day`,
+  dayBlocked: day => `${day} is blocked`,
+  periodBlocked: range => `${range} is blocked on every day`,
+  dayDone: (day, blocked) => (blocked ? `${day} blocked — the planner will not use it.` : `${day} unblocked.`),
+  periodDone: (range, blocked) => (blocked ? `${range} blocked on every day.` : `${range} unblocked on every day.`),
+  occupied: n => (n === 1
+    ? ' 1 meeting already there shows “On a blocked time” until it is moved.'
+    : ` ${n} meetings already there show “On a blocked time” until they are moved.`),
+};
+
+/* What a day name or period number blocks, in words: the day's own label, or
+   the period's start–end. */
+function blockHeadName(head) {
+  const day = head.dataset.blockDay;
+  if (day) return DAY_LABELS[DAYS.indexOf(day)] || day;
+  return `${head.dataset.blockStart}–${head.dataset.blockEnd}`;
+}
+
+/* The day names and period numbers of the grids block a whole day or a whole
+   period, but only in block mode: there they are toggle buttons, pressed when
+   their day or period is blocked in full. Elsewhere they are plain labels,
+   with a tooltip when blocked in full. */
+function syncBlockHeads(root = document) {
+  root.querySelectorAll('.block-grid [data-block-day], .block-grid [data-block-start]').forEach(head => {
+    const isDay = Boolean(head.dataset.blockDay);
+    const name = blockHeadName(head);
+    const full = head.classList.contains('blocked-all');
+    if (S.blockMode) {
+      head.setAttribute('role', 'button');
+      head.tabIndex = 0;
+      head.setAttribute('aria-pressed', full ? 'true' : 'false');
+      head.setAttribute('aria-label', isDay ? BLOCK_WORDS.dayName(name) : BLOCK_WORDS.periodName(name));
+      head.title = isDay
+        ? (full ? BLOCK_WORDS.unblockDay(name) : BLOCK_WORDS.blockDay(name))
+        : (full ? BLOCK_WORDS.unblockPeriod(name) : BLOCK_WORDS.blockPeriod(name));
+    } else {
+      for (const attribute of ['role', 'tabindex', 'aria-pressed', 'aria-label']) head.removeAttribute(attribute);
+      if (full) head.title = isDay ? BLOCK_WORDS.dayBlocked(name) : BLOCK_WORDS.periodBlocked(name);
+      else head.removeAttribute('title');
+    }
+  });
+}
+
+/* Blocked-slot writes run one at a time, in click order, so the list the page
+   keeps (S.scenarioMeta.blocked_slots) is always the server's latest. With
+   none in flight a write starts at once; one queued behind another is dropped
+   when the scenario changed meanwhile. */
+let blockWriteTail = null;
+function postBlockedSlots(body) {
+  const scenarioId = S.scenarioId;
+  const send = () => (S.scenarioId === scenarioId
+    ? api(`/ops/tw/scenarios/${scenarioId}/blocked-slots/`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    })
+    : null);
+  const run = blockWriteTail ? blockWriteTail.then(send) : Promise.resolve(send());
+  const tail = run.then(() => undefined, () => undefined);
+  blockWriteTail = tail;
+  tail.then(() => { if (blockWriteTail === tail) blockWriteTail = null; });
+  return run;
+}
+
+/* Whole-day and whole-period writes in flight, by scope: a second click on
+   the same day name or period number while its write runs does nothing. */
+const BLOCK_SCOPES_PENDING = new Set();
+
+/* Block or unblock the whole day or whole period of a day name or period
+   number clicked in block mode. The server writes the cells (every column
+   start of the day, or the period's start on every teaching day). A day or
+   period drawn as blocked in full is unblocked, any other is blocked in full;
+   unblocking also clears its cells blocked one by one. */
+async function doBlockScope(head) {
+  if (!S.blockMode || !head) return;
+  if (!S.scenarioId || !S.scenarioMeta) { notify.error(IS_AR ? 'اختر سيناريو أولاً' : 'Select a scenario first'); return; }
+  if (S.scenarioMeta.status === 'published') { notify.error(IS_AR ? 'السيناريو منشور' : 'Published scenarios are read-only'); return; }
+  const day = head.dataset.blockDay;
+  const start = head.dataset.blockStart;
+  if (!day && !start) return;
+  const key = day ? `day|${day}` : `period|${start}`;
+  if (BLOCK_SCOPES_PENDING.has(key)) return;
+  const blocked = !head.classList.contains('blocked-all');
+  const name = blockHeadName(head);
+  const scenarioId = S.scenarioId;
+  BLOCK_SCOPES_PENDING.add(key);
+  let data;
+  try {
+    data = await postBlockedSlots(day ? { scope: 'day', day, blocked } : { scope: 'period', start, blocked });
+  } finally {
+    BLOCK_SCOPES_PENDING.delete(key);
+  }
+  if (!data || S.scenarioId !== scenarioId || !S.scenarioMeta) return;
+  S.scenarioMeta.blocked_slots = data.blocked_slots || [];
+  const occupied = Number(data.occupied || 0);
+  notify.success((day ? BLOCK_WORDS.dayDone(name, data.blocked) : BLOCK_WORDS.periodDone(name, data.blocked))
+    + (data.blocked && occupied ? BLOCK_WORDS.occupied(occupied) : ''));
+  for (let i = 0; i < paneCount(); i++) await loadAndRenderPane(i);
+  // Meetings in the scope's cells gained or lost the publish check's blocked-time item.
+  if (occupied && data.changed) await refreshBoardsSummary();
 }
 
 /* Toggle a (day,start) cell in scenario.blocked_slots, then repaint panes. */
@@ -9286,10 +9445,9 @@ async function doToggleBlockedSlot(day, start) {
   if (!S.scenarioId || !S.scenarioMeta) { notify.error(IS_AR ? 'اختر سيناريو أولاً' : 'Select a scenario first'); return; }
   if (S.scenarioMeta.status === 'published') { notify.error(IS_AR ? 'السيناريو منشور' : 'Published scenarios are read-only'); return; }
   if (!day || !start) return;
-  const data = await api(`/ops/tw/scenarios/${S.scenarioId}/blocked-slots/`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ day, start }),
-  });
-  if (!data) return;
+  const scenarioId = S.scenarioId;
+  const data = await postBlockedSlots({ day, start });
+  if (!data || S.scenarioId !== scenarioId || !S.scenarioMeta) return;
   S.scenarioMeta.blocked_slots = data.blocked_slots || [];
   notify.success(data.blocked
     ? (IS_AR ? 'تم حجب الخانة' : 'Slot blocked')

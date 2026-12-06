@@ -297,6 +297,50 @@ html[data-theme="dark"] .tw-grid { --tw-warning-ink: var(--sev-warning); }
 .tw-lab-grid { background: color-mix(in srgb, var(--teal) 4%, var(--card)); }
 .tw-lab-grid .tw-grid-header { background: color-mix(in srgb, var(--teal) 10%, var(--surface)); }
 
+/* ── Block slots (scenario.blocked_slots) ──
+   A blocked cell is one the planner never uses; the publish check refuses a
+   meeting in it. Hatched, and an empty one carries the mark. A day or a
+   period blocked in full wears the hatch on its label. */
+.tw-cell.tw-cell-blocked,
+.tw-grid-header.tw-blocked-all,
+.tw-grid-slot-label.tw-blocked-all {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    color-mix(in srgb, var(--sev-critical) 14%, transparent) 0,
+    color-mix(in srgb, var(--sev-critical) 14%, transparent) 6px,
+    transparent 6px, transparent 12px
+  );
+}
+.tw-cell.tw-cell-blocked:empty::after {
+  content: '⛔'; position: absolute; inset: 0;
+  display: grid; place-items: center;
+  font-size: 13px; line-height: 1; opacity: 0.55; pointer-events: none;
+}
+.tw-grid-header.tw-blocked-all,
+.tw-grid-slot-label.tw-blocked-all { color: var(--sev-critical); }
+/* Block mode: an empty cell, a day name and a period header invite a click.
+   The day names and period headers hold a button that fills them and looks
+   like them (their own layout, inherited). */
+body.tw-block-mode .tw-cell:empty { cursor: cell; }
+body.tw-block-mode .tw-cell:empty:hover {
+  outline: 2px dashed color-mix(in srgb, var(--sev-critical) 70%, transparent); outline-offset: -2px;
+}
+.tw-block-head {
+  display: inherit; flex-direction: inherit; align-items: inherit; justify-content: inherit;
+  width: 100%; margin: 0; padding: 0; border: 0; border-radius: var(--radius-sm);
+  background: none; color: inherit; font: inherit; line-height: inherit; text-align: inherit;
+  cursor: pointer;
+}
+.tw-block-head:hover,
+.tw-block-head:focus-visible {
+  outline: 2px dashed color-mix(in srgb, var(--sev-critical) 70%, transparent); outline-offset: -2px;
+}
+#twBlockMode[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--sev-critical) 14%, transparent);
+  border-color: color-mix(in srgb, var(--sev-critical) 55%, transparent);
+  color: var(--sev-critical);
+}
+
 /* A placement. Its course hue (--tw-card-hue, set by the script) is the light
    pastel in light mode; in dark mode it is mixed into the surface so the board
    is not a wall of light tiles, and the ink follows the theme. Severity is a

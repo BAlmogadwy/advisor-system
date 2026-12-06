@@ -72,6 +72,8 @@ test('split renders all English meetings in continuous three-hour lecture cells'
   const context = vm.createContext({ TimetableMeetingPolicy: h.policy, S: { scenarioMeta: {} }, IS_AR: false,
     DAYS: ['SUN', 'MON', 'TUE', 'WED', 'THU'], DAY_LABELS: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu'], esc,
     placementIssuesFromMap: () => [], courseColor: () => '#eee', courseColorBorder: () => '#bbb', planLensBadgesHtml: () => '',
+    // The scenario's columns are unknown here: the grids' own stand in (splitScenarioColumns).
+    boardLectureSlots: () => [], boardLabSlots: () => [],
   });
   vm.runInContext(slice(split, 'function splitSeatLimit(', 'function splitBoardLanes('), context);
   vm.runInContext(slice(split, 'function renderGridHTML(', 'function bindPaneControls('), context);

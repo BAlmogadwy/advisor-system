@@ -12,7 +12,7 @@
 {% block extra_css %}
   {# Timetable MRI is loaded as a versioned additive extension stylesheet. #}
   <link href="{% static 'css/timetable-mri.css' %}?v=1" rel="stylesheet">
-  <link href="{% static 'css/timetable-workspace.css' %}?v=31" rel="stylesheet">
+  <link href="{% static 'css/timetable-workspace.css' %}?v=32" rel="stylesheet">
   <link href="{% static 'css/timetable-meeting-policy.css' %}?v=4" rel="stylesheet">
 {% endblock %}
 
@@ -152,6 +152,11 @@
   </button>
   <button class="btn btn-sm btn-neutral btn-icon" id="twRedo" type="button" disabled aria-label="{% if LANGUAGE_CODE == 'ar' %}إعادة{% else %}Redo{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إعادة{% else %}Redo{% endif %}">
     <svg class="i-flip-rtl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+  </button>
+  {# Block slots: on, a click on an empty cell, a day name or a period header blocks it (scenario.blocked_slots: the planner never uses a blocked cell, and publish is refused while one is occupied). #}
+  <button class="btn btn-sm btn-neutral" id="twBlockMode" type="button" disabled aria-pressed="false" title="{% if LANGUAGE_CODE == 'ar' %}فعّل ثم انقر خانة فارغة لحجبها، أو اسم يوم لحجب اليوم كاملاً، أو رأس فترة لحجبها في كل الأيام (يُطبّقها المخطِّط ويمنع النشر إن شُغلت){% else %}Toggle on, then click an empty cell to block it, a day name for the whole day or a period header for that period on every day — the planner avoids blocked cells and publish is blocked if one is occupied{% endif %}">
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="5.6" y1="5.6" x2="18.4" y2="18.4"/></svg>
+    {% if LANGUAGE_CODE == 'ar' %}حجب الخانات{% else %}Block slots{% endif %}
   </button>
   <span class="ux-spacer"></span>
   <div class="ux-menu-anchor" id="twOpenGroup">
@@ -602,6 +607,6 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
 <script src="{% static 'js/timetable-hotspots.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-course-editor.js' %}?v=3"></script>
 <script src="{% static 'js/timetable-lane-groups.js' %}?v=1"></script>
-<script src="{% static 'js/page-timetable-workspace.js' %}?v=81"></script>
+<script src="{% static 'js/page-timetable-workspace.js' %}?v=82"></script>
 <script src="{% static 'js/timetable-workspace-panes.js' %}?v=2"></script>
 {% endblock %}

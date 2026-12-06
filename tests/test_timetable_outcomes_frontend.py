@@ -34,12 +34,13 @@ def test_timetable_outcome_frontend_regressions() -> None:
             "tests/frontend/timetable-room-choice.test.cjs",
             "tests/frontend/timetable-hotspots.test.cjs",
             "tests/frontend/timetable-board-lanes.test.cjs",
+            "tests/frontend/timetable-block-slots.test.cjs",
         ],
         cwd=root,
         capture_output=True,
         text=True,
         encoding="utf-8",
-        # Eighteen jsdom files with the workspace's dialogs; a shared CI runner
+        # Nineteen jsdom files with the workspace's dialogs; a shared CI runner
         # takes several times a laptop's ~20 s. The suite's own failures fail
         # the test; this only stops a hung run.
         timeout=240,
