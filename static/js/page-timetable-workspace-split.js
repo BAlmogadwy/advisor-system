@@ -9423,6 +9423,12 @@ async function doBlockScope(head) {
   const blocked = !head.classList.contains('blocked-all');
   const name = blockHeadName(head);
   const scenarioId = S.scenarioId;
+  // The panes are drawn again: a keyboard user goes back to this day name or
+  // period number, in the same pane and the same table.
+  const refocus = document.activeElement === head;
+  const paneIdx = head.closest('.tws-pane')?.dataset.idx;
+  const table = head.closest('.english-grid') ? '.english-grid'
+    : head.closest('.lab-grid') ? '.lab-grid' : '.lect-grid:not(.english-grid)';
   BLOCK_SCOPES_PENDING.add(key);
   let data;
   try {
@@ -9438,6 +9444,11 @@ async function doBlockScope(head) {
   for (let i = 0; i < paneCount(); i++) await loadAndRenderPane(i);
   // Meetings in the scope's cells gained or lost the publish check's blocked-time item.
   if (occupied && data.changed) await refreshBoardsSummary();
+  if (refocus) {
+    const pane = document.querySelector(`.tws-pane[data-idx="${paneIdx}"]`);
+    [...(pane?.querySelectorAll(`${table} [data-block-day], ${table} [data-block-start]`) || [])]
+      .find(other => (day ? other.dataset.blockDay === day : other.dataset.blockStart === start))?.focus();
+  }
 }
 
 /* Toggle a (day,start) cell in scenario.blocked_slots, then repaint panes. */

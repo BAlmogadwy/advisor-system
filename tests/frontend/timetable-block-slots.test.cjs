@@ -210,6 +210,28 @@ test('split: Enter or Space on a day name or period number blocks it, and presse
   assert.deepEqual(h.writes().at(-1), { scope: 'period', start: '10:30', blocked: true });
 });
 
+test('split: a day name or period number pressed from the keyboard keeps the focus when the panes are drawn again', async t => {
+  const h = await splitPage(t);
+  h.w.toggleBlockMode();
+  // The lab table's Tuesday: the focus comes back there, not to the lecture table's.
+  h.day('TUE', '.lab-grid').focus();
+  h.day('TUE', '.lab-grid').dispatchEvent(new h.w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  await wait(() => h.day('TUE', '.lab-grid')?.classList.contains('blocked-all'));
+  await quiesce(h.requests);
+  assert.equal(h.d.activeElement, h.day('TUE', '.lab-grid'));
+  h.period('10:30').focus();
+  h.period('10:30').dispatchEvent(new h.w.KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }));
+  await wait(() => h.period('10:30')?.classList.contains('blocked-all'));
+  await quiesce(h.requests);
+  assert.equal(h.d.activeElement, h.period('10:30'));
+  // A mouse click leaves the focus where the page puts it.
+  h.d.activeElement.blur();
+  h.day('WED').click();
+  await wait(() => h.day('WED')?.classList.contains('blocked-all'));
+  await quiesce(h.requests);
+  assert.notEqual(h.d.activeElement, h.day('WED'));
+});
+
 test('split: cell and whole-day writes run one at a time, in click order', async t => {
   const gate = deferred();
   let first = true;
@@ -465,11 +487,16 @@ test('classic: a published scenario has no block mode, and publishing ends it', 
   const h = await classicPage(t);
   h.toggle.click();
   assert.equal(h.w.TW.blockMode, true);
+  assert.ok(h.head('SUN'));
   h.w.TW.scenario = { ...h.w.TW.scenario, status: 'published' };
   h.w.syncWorkspaceControls();
   assert.equal(h.w.TW.blockMode, false);
   assert.equal(h.toggle.getAttribute('aria-pressed'), 'false');
   assert.equal(h.toggle.disabled, true);
+  // Not drawn again: its buttons are plain labels again, where they were.
+  assert.equal(h.d.querySelector('#twGrid .tw-block-head'), null);
+  assert.equal(h.label('SUN').textContent, 'Sun');
+  assert.equal(h.d.body.classList.contains('tw-block-mode'), false);
 });
 
 test('classic: the English table has day buttons but no periods of its own, and adds no Tab stop', async t => {

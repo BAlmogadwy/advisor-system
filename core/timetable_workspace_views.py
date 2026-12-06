@@ -4351,10 +4351,12 @@ def _block_scope(scenario_id: int, payload: dict) -> JsonResponse:
     click writes, so the engines, the board check and the publish check need
     nothing new. ``blocked`` (true or false) says whether to block or unblock;
     without it a scope blocked in full is unblocked and any other is blocked in
-    full. Unblocking removes every cell of the scope, the ones blocked one by
-    one included. ``occupied`` counts the scenario's meetings in the scope's
-    cells: a block never moves a meeting, and the board and publish checks flag
-    each one while its cell is blocked.
+    full. Unblocking removes every blocked cell of the day (or at the period's
+    start): the ones blocked one by one, and one at a start no column has any
+    more (the columns were edited after it was blocked), which no board draws
+    and so no click could clear. ``occupied`` counts the scenario's meetings
+    in the scope's cells: a block never moves a meeting, and the board and
+    publish checks flag each one while its cell is blocked.
     """
     scope = payload.get("scope")
     if scope not in ("day", "period"):
@@ -4399,10 +4401,9 @@ def _block_scope(scenario_id: int, payload: dict) -> JsonResponse:
             blocked = current + added
             changed = len(added)
         else:
+            ((field, value),) = where.items()
             blocked = [
-                row
-                for row in current
-                if not (isinstance(row, dict) and (row.get("day"), row.get("start")) in targets)
+                row for row in current if not (isinstance(row, dict) and row.get(field) == value)
             ]
             changed = len(current) - len(blocked)
         if changed:

@@ -2669,15 +2669,17 @@ function decorateBlockHead(head, scope, ctx) {
 }
 
 /* The mode draws the day names and period headers as buttons: the board is
-   drawn again when it changes (not when its scenario goes away: that clears
-   the board anyway). */
+   drawn again when it changes. Ended without a redraw (its scenario went
+   away or was published), the buttons go back to plain labels in place. */
 function setBlockMode(on, { redraw = true } = {}) {
   const next = Boolean(on);
   const changed = TW.blockMode !== next;
   TW.blockMode = next;
   $('twBlockMode')?.setAttribute('aria-pressed', next ? 'true' : 'false');
   document.body.classList.toggle('tw-block-mode', next);
-  if (changed && redraw && TW.loadedBoardId != null && !$('twGrid').classList.contains('d-none')) renderGrid();
+  if (!changed) return;
+  if (redraw && TW.loadedBoardId != null && !$('twGrid').classList.contains('d-none')) renderGrid();
+  else if (!next) document.querySelectorAll('#twGrid .tw-block-head').forEach(button => button.replaceWith(...button.childNodes));
 }
 
 function toggleBlockMode() {

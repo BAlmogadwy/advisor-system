@@ -176,6 +176,20 @@ def test_scope_with_blocked_sets_it_and_a_repeat_changes_nothing() -> None:
     assert scenario.blocked_slots == []
 
 
+def test_unblocking_a_scope_clears_cells_no_column_draws_any_more() -> None:
+    # Blocked before the columns were edited: 07:00 is no column now, so no
+    # board draws these cells and no click could clear them.
+    kept = {"day": "MON", "start": "07:00"}
+    stale = [{"day": "SUN", "start": "07:00"}, kept, {"day": "FRI", "start": "09:00"}]
+    scenario = _scenario("stale", blocked_slots=stale)
+    day = _post(scenario.id, {"scope": "day", "day": "SUN", "blocked": False}).json()
+    assert (day["blocked"], day["changed"]) == (False, 1)
+    period = _post(scenario.id, {"scope": "period", "start": "09:00", "blocked": False}).json()
+    assert (period["blocked"], period["changed"]) == (False, 1)
+    scenario.refresh_from_db()
+    assert scenario.blocked_slots == [kept]
+
+
 @pytest.mark.parametrize(
     "body",
     [
