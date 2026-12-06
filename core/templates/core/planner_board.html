@@ -16,19 +16,7 @@
             <span class="plb-ctx" id="plbContext" hidden></span>
 {% endblock %}
 
-{% block page_header_right %}
-      <form class="plb-load" id="plbLoad" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}تحميل طالب{% else %}Load a student{% endif %}" novalidate>
-        <label class="plb-cap"><span>{% if LANGUAGE_CODE == 'ar' %}رقم الطالب{% else %}Student ID{% endif %}</span><input id="plbStudentId" class="plb-w-id" type="text" inputmode="numeric" autocomplete="off" dir="ltr"></label>
-        <div class="plb-termwrap">
-          <button type="button" class="btn btn-sm btn-neutral plb-termbtn" id="plbTermBtn" aria-expanded="false" aria-controls="plbTermPop"></button>
-          <div class="plb-termpop" id="plbTermPop" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}الفصل الدراسي{% else %}Term{% endif %}" hidden>
-            <label class="plb-cap"><span>{% if LANGUAGE_CODE == 'ar' %}سنة{% else %}Year{% endif %}</span><input id="plbYear" class="plb-w-year" type="text" inputmode="numeric" maxlength="4" autocomplete="off" dir="ltr" value="{{ default_year }}"></label>
-            <label class="plb-cap"><span>{% if LANGUAGE_CODE == 'ar' %}فصل{% else %}Semester{% endif %}</span><select id="plbTerm"><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></label>
-          </div>
-        </div>
-        <button type="submit" id="plbFetch" class="btn btn-sm btn-neutral">{% if LANGUAGE_CODE == 'ar' %}جلب{% else %}Fetch{% endif %}</button>
-      </form>
-{% endblock %}
+{% block page_header_right %}{# The load form (#plbLoad) starts in the start panel below and moves here once a student is loaded (page-planner-board.js, moveLoadForm). #}{% endblock %}
 
 {% block page_intro %}{% endblock %}
 
@@ -36,6 +24,33 @@
       <div class="plb" id="plbRoot" data-default-term="{{ default_term }}" data-loaded="false">
 
         <p class="plb-status" id="plbStatus" role="status" aria-live="polite"></p>
+
+        <!-- ═══ Before a student is loaded the page is one task: who, which term, Fetch. The band, the
+             zones and the apply bar wait until a student loads (the stylesheet, [data-loaded="false"]).
+             The load form is the page's only one: once a student loads it moves to the page header
+             and this panel goes (page-planner-board.js, moveLoadForm). ═══ -->
+        <section class="plb-start" id="plbStart" aria-labelledby="plbStartTitle">
+          <h2 class="plb-start-t" id="plbStartTitle">{% if LANGUAGE_CODE == 'ar' %}تحميل طالب{% else %}Load a student{% endif %}</h2>
+          <p class="plb-start-p">{% if LANGUAGE_CODE == 'ar' %}أدخل رقم الطالب الجامعي ثم اضغط جلب. تُحمَّل معه مقرراته المسجّلة.{% else %}Type the student's university ID and press Fetch. Their registered courses come with them.{% endif %}</p>
+          <form class="plb-load" id="plbLoad" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}تحميل طالب{% else %}Load a student{% endif %}" novalidate>
+            <label class="plb-cap"><span>{% if LANGUAGE_CODE == 'ar' %}رقم الطالب{% else %}Student ID{% endif %}</span><input id="plbStudentId" class="plb-w-id" type="text" inputmode="numeric" autocomplete="off" dir="ltr"></label>
+            <div class="plb-termwrap">
+              <span class="plb-start-l" aria-hidden="true">{% if LANGUAGE_CODE == 'ar' %}الفصل{% else %}Term{% endif %}</span>
+              <button type="button" class="btn btn-neutral plb-termbtn" id="plbTermBtn" aria-expanded="false" aria-controls="plbTermPop"></button>
+              <div class="plb-termpop" id="plbTermPop" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}الفصل الدراسي{% else %}Term{% endif %}" hidden>
+                <label class="plb-cap"><span>{% if LANGUAGE_CODE == 'ar' %}سنة{% else %}Year{% endif %}</span><input id="plbYear" class="plb-w-year" type="text" inputmode="numeric" maxlength="4" autocomplete="off" dir="ltr" value="{{ default_year }}"></label>
+                <label class="plb-cap"><span>{% if LANGUAGE_CODE == 'ar' %}فصل{% else %}Semester{% endif %}</span><select id="plbTerm"><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></label>
+              </div>
+            </div>
+            <button type="submit" id="plbFetch" class="btn btn-primary">{% if LANGUAGE_CODE == 'ar' %}جلب{% else %}Fetch{% endif %}</button>
+          </form>
+          <p class="plb-start-safe">{% if LANGUAGE_CODE == 'ar' %}لا يُحفظ شيء ولا يُحجز أي مقعد حتى تضغط تطبيق.{% else %}Nothing is saved and no seat is held until you apply.{% endif %}</p>
+        </section>
+        <ol class="plb-steps" id="plbSteps" aria-label="{% if LANGUAGE_CODE == 'ar' %}الخطوات التالية{% else %}What happens next{% endif %}">
+          <li class="plb-step"><p class="plb-step-h"><span class="plb-zn" aria-hidden="true">01</span> {% if LANGUAGE_CODE == 'ar' %}القواعد{% else %}Rules{% endif %}</p><p class="plb-step-p">{% if LANGUAGE_CODE == 'ar' %}أبقِ المقررات المسجّلة أو تجاهلها، واختر قاعدة المتطلبات السابقة وأقصى عدد للساعات.{% else %}Keep or ignore what is registered, choose the prerequisite rule and the most credits.{% endif %}</p></li>
+          <li class="plb-step"><p class="plb-step-h"><span class="plb-zn" aria-hidden="true">02</span> {% if LANGUAGE_CODE == 'ar' %}المقررات{% else %}Courses{% endif %}</p><p class="plb-step-p">{% if LANGUAGE_CODE == 'ar' %}انقل المقررات من القائمة إلى خطتك، المقرر كاملًا أو شُعبًا مختارة منه.{% else %}Move courses from the list into Your plan, the whole course or chosen sections.{% endif %}</p></li>
+          <li class="plb-step"><p class="plb-step-h"><span class="plb-zn" aria-hidden="true">03</span> {% if LANGUAGE_CODE == 'ar' %}الخيارات{% else %}Options{% endif %}</p><p class="plb-step-p">{% if LANGUAGE_CODE == 'ar' %}ابنِ الخيارات، وقارن بين الأسابيع وفصل التخرّج، ثم راجع وطبّق.{% else %}Build options, compare the weeks and the graduation term, then review and apply.{% endif %}</p></li>
+        </ol>
 
         <!-- ═══ Student band: who, how far, what is registered, when it ends ═══ -->
         <section class="plb-sband" aria-label="{% if LANGUAGE_CODE == 'ar' %}الطالب{% else %}Student{% endif %}">
@@ -160,6 +175,8 @@
             <div class="plb-buildnotes">
               <p class="plb-bstate" id="plbBuildState" aria-live="polite" aria-atomic="true"></p>
               <p class="plb-acts-note" id="plbBuildLine" role="status" aria-live="polite"></p>
+              {% comment %}Build places the courses of Your plan: with none there it stays off, and this says why (the button's description while it is off).{% endcomment %}
+              <p class="plb-acts-note plb-buildwhy" id="plbBuildWhy" role="status"></p>
               <p class="plb-acts-note" id="plbLastBuild" hidden></p>
             </div>
             <button type="button" class="btn btn-primary" id="plbBuild" disabled>{% if LANGUAGE_CODE == 'ar' %}ابنِ الخيارات{% else %}Build options{% endif %}</button>
@@ -268,5 +285,5 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="{% static 'js/page-planner-board.js' %}?v=21"></script>
+<script src="{% static 'js/page-planner-board.js' %}?v=22"></script>
 {% endblock %}

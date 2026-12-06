@@ -15,6 +15,7 @@ from tests.planner_board_support import (
     BuildFake,
     PlannerBoardCase,
     _plan_course,
+    catalog_plus,
     expect,
 )
 
@@ -30,6 +31,7 @@ class PlannerBoardParityBrowserTests(PlannerBoardCase):
         ]
         fake = BuildFake()
         fake.plan_payload = plan
+        fake.catalog_payload = catalog_plus(*(f"EL{n:03d}" for n in range(1, extra + 1)))
         return fake
 
     # ── item 3: no inner scroll; a long source shows its first rows and a button ───────────

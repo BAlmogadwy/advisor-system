@@ -21,6 +21,7 @@ from tests.planner_board_support import (
     PlannerBoardCase,
     _rec,
     _row,
+    catalog_plus,
     context_for,
     expect,
 )
@@ -92,6 +93,8 @@ def owner_fake(recs=OWNER_RECS, filled=FILLED, tag_recs=True):
         }
     ]
     fake.plan_payload = plan
+    # The registrar offers each of them this term (the elective rows have sections of their own).
+    fake.catalog_payload = catalog_plus("ENG101", "FE1", "GSE1")
     return fake
 
 
@@ -143,7 +146,6 @@ class PlannerBoardFetchTests(PlannerBoardCase):
 
     def test_in_ignore_mode_fetch_adds_no_course_either(self) -> None:
         page = self._open(owner_fake(), load=False)
-        page.click("#plbRegIgnore")  # before any student: a load starts in Keep all the same (S7)
         self._fetch(page, STUDENT_ID)
         expect(page.locator("#plbSource")).to_be_enabled()
         expect(page.locator("#plbRegKeep")).to_be_checked()

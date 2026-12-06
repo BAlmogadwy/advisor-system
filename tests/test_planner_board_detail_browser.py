@@ -75,7 +75,9 @@ class PlannerBoardDetailBrowserTests(PlannerBoardCase):
             r"\s+", " ", page.locator(f"#plbPop [data-tsid='{tsid}']").inner_text().strip()
         )
 
-    def _stale(self, page, text=STALE, kind="changed", rebuild="Rebuild options") -> None:
+    def _stale(
+        self, page, text=STALE, kind="changed", rebuild="Rebuild options", empty=False
+    ) -> None:
         expect(page.locator("#plbBuildLine")).to_have_text(text)
         # The tabs keep the order they were laid out in (the options ranked, C1 first).
         self.assertEqual(self._tab_names(page), ["C1", "B1", "C2", "(registered)"])
@@ -83,7 +85,11 @@ class PlannerBoardDetailBrowserTests(PlannerBoardCase):
         self.assertTrue(page.locator("#plbReview").is_disabled())
         self.assertEqual(page.get_attribute("#plbReview", "aria-describedby"), "plbBuildLine")
         expect(page.locator("#plbBuild")).to_have_text(rebuild)
-        self.assertTrue(page.locator("#plbBuild").is_enabled())
+        # Over an emptied plan Rebuild is off until a course is back, and the line says why.
+        self.assertEqual(page.locator("#plbBuild").is_enabled(), not empty)
+        expect(page.locator("#plbBuildWhy")).to_have_text(
+            "Move at least one course into Your plan to build options." if empty else ""
+        )
         # Out of date, Rebuild is the outline in the brand colour; Review and apply is disabled.
         self.assertIn("btn-outline-primary", page.get_attribute("#plbBuild", "class"))
         self.assertNotIn("btn-primary", page.get_attribute("#plbBuild", "class").split())
@@ -261,7 +267,11 @@ class PlannerBoardDetailBrowserTests(PlannerBoardCase):
         self._reopen(page)
         for tsid in (11, 16):
             self.assertFalse(page.locator(f"#plbPop input[value='{tsid}']").is_disabled())
-        self.assertNotIn("Clashes", self._section_text(page, 11))
+        # Not a registered class any more: CS322 is a required row of the plan now (S7, its own
+        # section listed as the server lists a held one), so that is the clash the panel names.
+        held = self._section_text(page, 11)
+        self.assertNotIn("registered class", held)
+        self.assertIn("Clashes with CS322 §M2 (required)", held)
         page.check("#plbPop input[value='16']")
         page.check("#plbPop input[value='11']")
         self._rules(page, full=False, mode="keep")
@@ -406,12 +416,14 @@ class PlannerBoardDetailBrowserTests(PlannerBoardCase):
                 else:
                     self._open_panel(page, "AI331")
                     page.check("#plbPop input[value='12']")
-                self._stale(page)
+                self._stale(page, empty=change == "remove-all")
                 # The tabs can still be selected and read.
                 self._pick(page, "B2")  # one of the "More options"
                 self.assertEqual(page.get_attribute("#plbTab_B2", "aria-selected"), "true")
                 self.assertEqual(self._blocks(page, "new"), ["AI331 new", "AI331 new"])
-                # A rebuild clears it.
+                # A rebuild clears it (after Remove all, once a course is back in Your plan).
+                if change == "remove-all":
+                    self._plan_recommended(page)
                 page.click("#plbBuild")
                 expect(page.locator("#plbBuildLine")).to_have_text("")
                 self.assertIsNone(page.get_attribute("#plbStrip", "data-stale"))

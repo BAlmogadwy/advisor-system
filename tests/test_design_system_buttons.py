@@ -77,8 +77,10 @@ NEUTRAL_TEMPLATE_SITES = {
     ("core/templates/core/advisor_inbox_case.html", "add_note"),
     ("core/templates/core/db_admin.html", "elecRefreshBtn"),
     ("core/templates/core/instructor_management.html", "imModalCancel"),
-    # The new planner screen (planner_board.html): Fetch and the eligibility confirm's Go.
-    ("core/templates/core/planner_board.html", "plbFetch"),
+    # The new planner screen (planner_board.html): the term button and the eligibility confirm's
+    # Go. (Fetch is the start panel's one filled button in the template; the board's script makes
+    # it neutral when the load form moves to the page header, which
+    # tests/test_planner_board_start_browser.py checks.)
     ("core/templates/core/planner_board.html", "plbTermBtn"),
     ("core/templates/core/planner_board.html", "plbEligGo"),
     # ... and the Go of the notice bar's own confirm (Back to Keep with changes, S7).

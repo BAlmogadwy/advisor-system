@@ -347,7 +347,10 @@ class PlannerBoardBuildBrowserTests(PlannerBoardCase):
         self.assertEqual(sorted(self._blocks(page, "reg")).count("AI331 reg"), 2)
         self.assertEqual(sorted(self._blocks(page, "reg")).count("AI342 reg"), 1)
         self.assertEqual(self._blocks(page, "new"), [])
-        expect(page.locator("#plbBuild")).to_be_focused()
+        # Keep starts again from the registered courses: nothing is planned, so Build is off and
+        # the keyboard goes on to the next step, the course search.
+        expect(page.locator("#plbBuild")).to_be_disabled()
+        expect(page.locator("#plbFind")).to_be_focused()
 
     def test_what_a_save_removed_or_clashed_with_is_said(self) -> None:
         fake = BuildFake()
@@ -434,7 +437,9 @@ class PlannerBoardBuildBrowserTests(PlannerBoardCase):
         route.fulfill(json=context_for(OTHER_ID))
         expect(page.locator("#plbApplyDialog")).to_be_hidden()
         self._assert_options_gone(page)
-        expect(page.locator("#plbBuild")).to_be_focused()
+        # The other student has nothing planned yet: the keyboard goes to the course search.
+        expect(page.locator("#plbBuild")).to_be_disabled()
+        expect(page.locator("#plbFind")).to_be_focused()
         self.assertEqual(fake.save_bodies, [])
 
     def test_apply_after_the_options_went_during_a_refused_save_closes_the_review(self) -> None:

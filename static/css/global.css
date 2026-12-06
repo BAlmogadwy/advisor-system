@@ -7884,6 +7884,43 @@ html[data-theme="dark"] .plb {
   box-shadow: var(--shadow-lift), 0 0 0 1px var(--rule);
 }
 .plb-termpop[hidden] { display: none; }
+/* Before a student is loaded the page is one task, the start panel: who, which term, Fetch. The
+   band, the closed timetable, the three zones and the apply bar wait for a student. */
+.plb[data-loaded="false"] > :is(.plb-sband, .plb-curtt, .plb-zone, .plb-applybar) { display: none; }
+/* The start panel is a white card with the load form in it, larger than in the header (the same
+   form: page-planner-board.js moves it to the header once a student loads, and the panel goes).
+   Each field has its micro label above it; the three steps sit on the page under the card. */
+.plb-start { padding: 20px 22px 22px; background: var(--card); border-block: 1px solid var(--rule-strong); }
+.plb-start-t { margin: 0; font-size: var(--text-md); font-weight: 600; line-height: 24px; color: var(--ink); }
+.plb-start-p { margin: 2px 0 16px; font-size: var(--text-sm); line-height: 20px; color: var(--t3); }
+.plb-start .plb-load { align-items: flex-end; gap: 12px; }
+.plb-start .plb-load > .plb-cap {
+  flex-direction: column; align-items: stretch; gap: 6px; min-height: 0; padding: 0; box-shadow: none; cursor: default;
+}
+.plb-start .plb-load > .plb-cap:focus-within { box-shadow: none; }
+.plb-start .plb-load > .plb-cap > span, .plb-start .plb-start-l {
+  font-family: var(--font-mono); font-size: var(--text-micro); font-weight: 600; line-height: 14px;
+  letter-spacing: .06em; text-transform: uppercase; color: var(--t3);
+}
+.plb-start .plb-load > .plb-cap > span:lang(ar), .plb-start .plb-start-l:lang(ar) { letter-spacing: 0; }
+.plb-start .plb-w-id {
+  inline-size: 16ch; min-height: var(--control-h); padding: 0 12px; border-radius: var(--radius-sm);
+  box-shadow: inset 0 0 0 1px var(--control-edge); font-family: var(--font-mono); font-size: var(--text-md); letter-spacing: .04em;
+}
+.plb-start .plb-w-id:focus { box-shadow: inset 0 0 0 2px var(--text-brand); }
+/* the Term label shows only in the start panel (the header's button says "Term 1, 1448" alone) */
+.plb-start-l { display: none; }
+.plb-start .plb-termwrap { display: flex; flex-direction: column; gap: 6px; }
+.plb-start .plb-start-l { display: block; }
+.plb-start .plb-termbtn { gap: 8px; }
+.plb-start-safe { margin: 12px 0 0; font-size: var(--text-xs); line-height: 16px; color: var(--t3); }
+.plb-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 32px; margin: 28px 0 0; padding: 0; list-style: none; }
+.plb-step { padding-block-start: 10px; border-block-start: 1px solid var(--rule-strong); }
+.plb-step-h {
+  display: flex; align-items: baseline; gap: 8px; margin: 0 0 4px;
+  font-family: var(--font-serif); font-size: var(--text-lg); font-weight: 400; line-height: 24px; color: var(--ink);
+}
+.plb-step-p { margin: 0; max-inline-size: 40ch; font-size: var(--text-sm); line-height: 20px; color: var(--t3); }
 .plb-lk {
   display: inline-flex; align-items: center; gap: 4px; min-height: var(--control-h-sm); padding: 0;
   border: 0; background: none; cursor: pointer;
@@ -8063,11 +8100,20 @@ html[dir="rtl"] .plb-curtt[open] .plb-curtt-ch { transform: scaleX(-1) rotate(90
 /* zone 02: the course picker. Available | transfer column | Your plan. Flat: 1px rules, no cards. */
 .plb-srcrow { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 16px; }
 .plb-srcf { display: flex; flex-direction: column; gap: 4px; flex: 0 1 320px; min-width: 0; }
+/* "Courses from" draws the design system's chevron (the --t3 grey), not the browser's own arrow,
+   which differs by browser and ignores the theme: at the inline end, so on the left in Arabic. */
 .plb-select {
-  width: 100%; min-height: var(--control-h); padding: 0 10px; border: 0; border-radius: var(--radius-sm);
-  background: transparent; box-shadow: inset 0 0 0 1px var(--control-edge);
+  width: 100%; min-height: var(--control-h); padding-block: 0; padding-inline: 10px 34px; border: 0; border-radius: var(--radius-sm);
+  -webkit-appearance: none; -moz-appearance: none; appearance: none;
+  background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%235c5c7a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 12px center / 12px 12px;
+  box-shadow: inset 0 0 0 1px var(--control-edge);
   font: inherit; font-size: var(--text-base); color: var(--ink);
 }
+html[dir="rtl"] .plb-select { background-position: left 12px center; }
+html[data-theme="dark"] .plb-select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23a0a4b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+}
+.plb-select option { background: var(--card); color: var(--ink); }
 .plb-select:focus-visible { outline: 2px solid var(--text-brand); outline-offset: 1px; }
 .plb-find { min-height: var(--control-h); }
 .plb-find input { flex: 1 1 auto; width: 100%; font-size: var(--text-base); }
@@ -8586,6 +8632,9 @@ html[data-theme="dark"] .plb-req[aria-pressed="true"] { background: rgba(46,201,
 .plb-bstate::before { content: ""; flex: none; inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--text-brand); }
 /* Empty (no build, or one running), the live region stays in the accessibility tree and takes no room. */
 .plb-bstate:empty { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* Why Build is off: a status region that stays in the accessibility tree while it is empty (it takes
+   no room), so its words are announced when they appear. */
+.plb-acts-note.plb-buildwhy:empty { display: block; position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .plb-bstate[data-kind="warn"] { color: var(--sev-warning-ink); }
 .plb-bstate[data-kind="warn"]::before { background: var(--sev-warning-ink); }
 .plb-buildrow[data-stale="true"] #plbBuildLine {
@@ -8738,6 +8787,11 @@ html[data-theme="dark"] .plb-req[aria-pressed="true"] { background: rgba(46,201,
   .plb-termpop { inset-inline: 0; margin-top: 4px; }
   .plb-termpop .plb-cap { flex: 1 1 120px; }
   .plb-w-year { width: 6ch; }
+  /* the start panel: the same two rows (the control tokens make them 44px here); the steps one
+     under another */
+  .plb-start { padding: 16px 14px 18px; }
+  .plb-start .plb-load { align-items: end; gap: 10px; }
+  .plb-steps { grid-template-columns: minmax(0, 1fr); margin-block-start: 20px; }
   /* rules: one per line, segmented controls in equal halves */
   .plb-rules { flex-direction: column; align-items: stretch; gap: 14px; }
   .plb-rc-row, .plb-seg { width: 100%; }

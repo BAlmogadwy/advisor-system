@@ -48,6 +48,7 @@ CATALOG = {
         _section(2, "CS322", "M2", ["SUN", "TUE"], "10:00", "11:15", 20, 40),
         _section(32, "CS322", "M5", ["SUN", "TUE"], "08:00", "09:15", 20, 40),
         _section(3, "CS330", "M3", ["MON", "WED"], "12:45", "14:00", 20, 40),
+        _section(41, "GSE1", "M1", ["THU"], "13:00", "14:15", 10, 40),  # an elective row's own
         *SECTIONS_CATALOG["sections"],
     ],
 }
@@ -544,7 +545,10 @@ class TestBackToKeep(RegisteredRowsCase):
 
     def test_ignore_chosen_before_a_student_does_not_ride_along(self) -> None:
         page = self._open(RegFake(), load=False)
-        page.click("#plbRegIgnore")
+        # The rules wait for a student (the start panel), so no adviser can choose Ignore here; the
+        # switch is still made by hand, so that a load is seen to start in Keep all the same.
+        expect(page.locator("#plbRegIgnore")).to_be_hidden()
+        page.locator("#plbRegIgnore").evaluate("n => n.click()")
         self._fetch(page, STUDENT_ID)
         expect(page.locator("#plbPlanList .plb-prow--kept")).to_have_count(4)
         self.assertEqual(self._mode(page), "keep")

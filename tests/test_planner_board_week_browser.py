@@ -28,6 +28,7 @@ from tests.planner_board_support import (
     _plan_course,
     _row,
     build_reply,
+    catalog_plus,
     context_for,
     expect,
 )
@@ -138,6 +139,7 @@ class PlannerBoardWeekColourTests(PlannerBoardCase):
         ]
         fake = BuildFake()
         fake.plan_payload = plan
+        fake.catalog_payload = catalog_plus(*(f"EL{n:03d}" for n in range(1, 14)))
         fake.context_answer = lambda body: (
             200,
             {**context_for(str(body["student_id"])), "baseline": [], "recommendations": []},
