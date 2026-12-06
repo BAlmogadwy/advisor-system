@@ -5600,8 +5600,8 @@ test('after an ended panel, a quick action is still never shown and never waits'
       return undefined;
     },
     // The page's own waits are far beyond the 3 s wait below: a minimum-shown
-    // wait would hold the answer 10 s, and a stall would show the panel no
-    // sooner. A slow machine cannot fail this; a wrongful wait always does.
+    // wait would hold the answer 10 s, and a stall would not show the panel
+    // before then. A slow machine cannot fail this; a wrongful wait always does.
     poll: { reveal: 400, stall: 10000, minShown: 10000 },
   });
   ui.$('optimizeLoadedBtn').click();
@@ -5610,7 +5610,7 @@ test('after an ended panel, a quick action is still never shown and never waits'
   ui.scrollCalls.length = 0;
   const started = Date.now();
   ui.$('optimizeLoadedBtn').click();
-  await until(() => /alert-success/.test(ui.$('etStatus').className), () => `No answer after ${Date.now() - started} ms: a minimum-shown wait for a panel never shown`);
+  await until(() => /alert-success/.test(ui.$('etStatus').className), () => `No answer after ${Date.now() - started} ms (a minimum-shown wait?)`);
   assert.equal(hiddenWhenPolled, true, 'The ended panel stayed up while the quick action ran');
   assert.equal(seen.shownAt, null);
   assert.equal(ui.$('examJobPanel').hidden, true);
