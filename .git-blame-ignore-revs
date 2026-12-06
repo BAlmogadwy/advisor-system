@@ -1,0 +1,6 @@
+# Commits that git blame skips: whitespace-only reformats, nothing else.
+# GitHub's blame view reads this file; locally run once:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# Exam stylesheets: one declaration a line (whitespace only)
+5d2940092ca665e23ff984fc868b9f717978b0b7

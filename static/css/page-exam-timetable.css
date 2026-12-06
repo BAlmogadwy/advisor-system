@@ -1,18 +1,71 @@
-/* Exam builder: a task-oriented workspace. Kept local so the shared shell and
-   other planning screens retain their existing visual treatment. */
+/* Exam timetable: the builder and its board (/exam-timetable/). The Student
+   lists page (/exam-timetable/rosters/) loads this file too, then
+   page-exam-rosters.css. Design notes: docs/EXAM-TIMETABLE-UI.md.
 
+   Scope: every rule names main.exam-builder-page, so nothing here reaches
+   the app's shell or another screen. Two exceptions: #matrixPanel, which
+   fullscreen moves to <body> (section 23), and the page's back-to-top button
+   while the side panel lies over the board (section 26).
+
+   Conventions
+   - Nearly every colour is an --et-* token: the page's set (section 1) and
+     the review colours' palette of terms and size bands (section 16). Dark
+     mode redefines the tokens, so few rules need a dark variant of their
+     own.
+   - Sides are logical (inline-start, inline-end), so Arabic mirrors itself;
+     html[dir="rtl"] and html[lang="ar"] rules adjust type and direction
+     where mirroring is not enough.
+   - Phones are 600 px and narrower (the day agenda, section 28). The
+     health strip, the workspace and the setup fold by their own width
+     (container queries): the side panel and the sidebar take room at any
+     window size.
+   - !important mostly answers rules that carry it themselves: global.css
+     draws the shared controls with it, and the utility classes in
+     bootstrap-compat.css use it.
+   - "Section N" in a comment is this file's; the design notes' sections
+     are written "docs/EXAM-TIMETABLE-UI.md, section N".
+
+   Contents
+    1. Tokens
+    2. Page base and form controls
+    3. Setup form: steps, periods, scope and courses
+    4. Fixed exam times
+    5. Linked exams
+    6. Locked days and periods
+    7. Options, status and request errors
+    8. Workspace
+    9. Run header
+   10. Board foot and unsaved-changes tray
+   11. Edit toolbar, minimum-change report and job progress
+   12. Quick figures and changes
+   13. Board grid
+   14. Exam cards
+   15. Week grids and unplaced exams
+   16. Review colours, terms and size bands
+   17. Saved timetables
+   18. Health strip and period overview
+   19. Status banner, summary figures and drills
+   20. Dialogs: shared look and Move
+   21. Department files dialog
+   22. Student data export dialog
+   23. Matrix panel
+   24. Narrow screens and touch
+   25. Add courses dialog
+   26. Side panel
+   27. Setup in steps
+   28. Phone day agenda
+   29. Reduced motion and utilities
+*/
+
+/* ── 1. Tokens ─────────────────────────────────────────────────────────── */
 main.exam-builder-page,
 #matrixPanel {
-  /* This screen carries a complete token set of its own, which is why it kept
-     a cool grey ground of its own after the app moved to warm paper: --bg never
-     reached it. The ground and the separators follow the sheet now. Measured
-     against paper first, every ink on this page still clears its bar:
-     --et-text 13.01:1, --et-muted 5.64:1, --et-accent-text 6.06:1, and the
-     non-text --et-icon 3.93:1 against the 3:1 it needs.
+  /* The ground and the separators are the app's own (--bg, --rule). Every ink
+     is measured against that ground: --et-text 13.01:1, --et-muted 5.64:1,
+     --et-accent-text 6.06:1, and the non-text --et-icon 3.93:1 (3:1 needed).
 
-     --et-surface stays #ffffff and --et-accent stays as it is: the surface is
-     the opaque fill behind controls and the scrolling course list, and the
-     accent's contrast was measured against THESE fills, not the page. */
+     --et-surface is the opaque white behind controls and the scrolling course
+     list; the accent's contrast is measured against that fill, not the page. */
   --et-bg: var(--bg);
   --et-surface: #ffffff;
   --et-subtle: var(--surface);
@@ -20,15 +73,9 @@ main.exam-builder-page,
   --et-muted: #52627a;
   --et-icon: #6b7b90;
   --et-border: var(--rule);
-  /* The control edge, and the one token the ground change broke. #8796a8 was
-     3.02:1 against the white .et-section card these fields used to sit in —
-     passing WCAG 1.4.11 by two hundredths. On the sheet they sit on --bg, where
-     it measures 2.74:1, and on --et-subtle 2.63:1: a failure on every input,
-     select and button on this screen. #71808f measures 3.68 / 3.52 / 4.05 on
-     paper, subtle and white, so it clears the bar on all three with room, in
-     the same spirit as --btn-neutral-border's computed alpha. It is now the
-     app's own --control-edge (3.4-3.9:1 on the same surfaces), so this page's
-     fields share one edge with every other field. */
+  /* The edge of every input, select and button: the app's --control-edge,
+     3.4-3.9:1 against the ground, --et-subtle and white (WCAG 1.4.11 asks 3:1),
+     so these fields share one edge with every other field. */
   --et-field-border: var(--control-edge);
   --et-accent: #087f72;
   --et-accent-hover: #06685e;
@@ -38,7 +85,7 @@ main.exam-builder-page,
   --et-selected-border: #81b9ae;
   --et-danger: #b42332;
   --et-danger-soft: #fff3f3;
-  /* The app's one keyboard-focus colour (it was a blue of its own, #2368bf). */
+  /* The app's one keyboard-focus colour. */
   --et-focus: var(--teal);
   --et-warning: #85530a;
   --et-warning-soft: #fff8e6;
@@ -46,14 +93,15 @@ main.exam-builder-page,
   --et-success: #198754;
   --et-related: #3f719d;
   --et-related-soft: #eef4f9;
-  /* Locked days and periods: a calm indigo, apart from pins (amber) and links (teal). */
+  /* Locked days and periods: a calm indigo, apart from pins (amber) and links
+     (teal). */
   --et-lock: #454a86;
   --et-lock-soft: #f0f1f9;
   --et-lock-stripe: rgb(69 74 134 / 8%);
   --et-lock-border: #9a9fd0;
-  /* The period overview's shades (stage 3): one blue ramp, the exam cards'
-     own, from fewer than 150 seats to 800 and more. Each step is darker than
-     the one before (the browser test measures it). */
+  /* The period overview's shades: one blue ramp, the exam cards' own, from
+     fewer than 150 seats to 800 and more. Each step is darker than the one
+     before (a browser test measures it). */
   --et-heat-1: #cfe3f3;
   --et-heat-2: #a4c7e5;
   --et-heat-3: #7eaed6;
@@ -72,6 +120,9 @@ main.exam-builder-page,
   min-width: 0;
 }
 
+/* Dark mode: the tokens whose value changes. --et-bg, --et-field-border and
+   --et-focus name app tokens (--bg, --control-edge, --teal) that global.css
+   sets for each theme. */
 html[data-theme="dark"] main.exam-builder-page,
 html[data-theme="dark"] #matrixPanel {
   --et-surface: #172330;
@@ -105,7 +156,8 @@ html[data-theme="dark"] #matrixPanel {
   color-scheme: dark;
 }
 
-/* The page's ground. The matrix panel has its own (#matrixPanel below). */
+/* ── 2. Page base and form controls ────────────────────────────────────── */
+/* The page's ground. The matrix panel has its own (section 23). */
 main.exam-builder-page { background: var(--et-bg); }
 main.exam-builder-page *,
 main.exam-builder-page *::before,
@@ -128,8 +180,9 @@ main.exam-builder-page .text-danger { color: var(--et-danger) !important; }
 main.exam-builder-page :is(h2, h3, h4, h5, h6) { color: var(--et-text); }
 main.exam-builder-page :is(input, select, button, summary, a) { scroll-margin-block: 6rem; }
 
-/* Override the global raised/inset controls only inside this workspace. The
-   shared primitives currently use !important for these visual properties. */
+/* Restyles the app's raised and inset controls, inside this workspace only.
+   global.css sets these visual properties with !important, so the rules here
+   carry it too. */
 main.exam-builder-page .form-label {
   color: var(--et-text) !important;
   font-size: var(--text-sm) !important;
@@ -139,7 +192,7 @@ main.exam-builder-page .form-label {
   margin-bottom: .375rem;
 }
 main.exam-builder-page :is(.form-control, .form-select) {
-  /* the app's control ladder (it was a 40px system of its own) */
+  /* Heights follow the app's control ladder. */
   min-height: var(--control-h);
   width: 100%;
   max-width: 100% !important;
@@ -195,8 +248,9 @@ main.exam-builder-page :is(input[type="checkbox"], summary, .kpi-click, .et-del-
   box-shadow: none !important;
 }
 
-/* Each numbered step was a bordered white card. On the sheet a step opens with
-   a rule, like every other section in the app. */
+/* ── 3. Setup form: steps, periods, scope and courses ──────────────────── */
+/* A step opens with a rule on the page's ground, like every other section in
+   the app. */
 main.exam-builder-page .et-section,
 main.exam-builder-page .et-panel {
   min-width: 0;
@@ -316,15 +370,17 @@ main.exam-builder-page :is(.et-period-start, .et-period-end) {
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
-/* A time field is as wide as its text in its own font: 6ch holds a time's digits, and 3.7em the
-   letters of HH:MM, whose H and M are wide beside the 0 in Noto Kufi and Segoe UI (the fonts that
-   draw when Inter is missing). A fixed 66px cut the last digit of an Arabic time off. */
+/* A time field is as wide as its text in its own font: 6ch holds a time's
+   digits, and 3.7em the letters of HH:MM, whose H and M are wide beside the 0
+   in Noto Kufi and Segoe UI (the fonts that draw when Inter is missing). No
+   fixed width cuts the last digit of an Arabic time. */
 main.exam-builder-page #etPeriodsRepeater :is(.et-period-start, .et-period-end) {
   width: calc(max(6ch, 3.7em) + 18px);
   padding-inline: 8px !important;
 }
 main.exam-builder-page #etPeriodsRepeater .btn.et-period-remove { width: 32px; }
-/* Arabic reads the chips from the right; each chip's times stay left to right (the repeater is dir="ltr"). */
+/* Arabic reads the chips from the right; each chip's times stay left to right
+   (the repeater is dir="ltr"). */
 html[dir="rtl"] main.exam-builder-page #etPeriodsRepeater { flex-direction: row-reverse; }
 main.exam-builder-page .et-period-sep {
   color: var(--et-muted);
@@ -458,12 +514,10 @@ main.exam-builder-page :is(#progCount, #secCount, #courseCount) {
   margin-inline-start: .375rem;
 }
 main.exam-builder-page #courseCount { margin-inline-start: auto; }
-/* an empty count is not drawn as an empty pill */
+/* An empty count draws no empty pill. */
 main.exam-builder-page :is(#progCount, #secCount, #courseCount):empty { display: none; }
-/* `margin-top: auto` pinned Load Courses to the bottom of the stretched
-   column, leaving 96px of dead space between it and the note it belongs to --
-   on wide screens only, since the <=1150px block below already replaces it
-   with a fixed margin. Sit under the note, as that block does. */
+/* Load Courses sits under the note it belongs to, not at the foot of the
+   stretched column; narrow screens set their own gap (section 24). */
 main.exam-builder-page .et-scope-footer {
   display: flex;
   align-items: center;
@@ -668,6 +722,7 @@ main.exam-builder-page .et-online-badge {
   font-weight: 500;
 }
 
+/* ── 4. Fixed exam times ───────────────────────────────────────────────── */
 main.exam-builder-page .et-fixed-exams .et-pin-fields {
   display: grid;
   grid-template-columns: minmax(0, 2.2fr) minmax(120px, .8fr) minmax(150px, 1fr) auto;
@@ -770,8 +825,9 @@ main.exam-builder-page .et-pin-invalid { background: var(--et-danger-soft) !impo
 main.exam-builder-page .et-pin-problem { color: var(--et-danger); }
 main.exam-builder-page .et-pin-actions { gap: 8px; }
 
-/* Linked exams: courses examined as one exam. The builder section mirrors
-   Fixed exam times; the board draws a link's cards as one group. */
+/* ── 5. Linked exams ───────────────────────────────────────────────────── */
+/* Courses examined as one exam. The builder section mirrors Fixed exam times
+   (section 4); the board draws a link's cards as one group. */
 main.exam-builder-page .et-link-fields {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -978,9 +1034,10 @@ main.exam-builder-page .et-link-bar-warnings {
   overflow-wrap: anywhere;
 }
 
-/* Locked days and periods. A locked cell is closed: a calm tint with fine
-   stripes, a lock badge that says so in words, and cards that neither drag
-   nor pin. The lock toggles are native buttons with aria-pressed. */
+/* ── 6. Locked days and periods ────────────────────────────────────────── */
+/* A locked cell is closed: a calm tint with fine stripes, a lock badge that
+   says so in words, and cards that neither drag nor pin. The lock toggles are
+   native buttons with aria-pressed. */
 main.exam-builder-page #schedGrid .et-grid :is(td, tbody th, thead th).et-locked {
   background-color: var(--et-lock-soft);
   background-image: repeating-linear-gradient(135deg, transparent 0 10px, var(--et-lock-stripe) 10px 12px);
@@ -1067,10 +1124,10 @@ main.exam-builder-page #schedGrid .et-grid td.et-drag-refused {
   outline-offset: -2px;
   cursor: no-drop;
 }
-/* Quiet controls (stage 2): a card's Pin and Move, and a lock that is off,
-   show while the pointer is over their card or cell or focus is inside it.
-   A touch screen has no hover, so it always shows them. A lock that is on
-   always shows, beside its badge. */
+/* Quiet controls: a card's Pin and Move, and a lock that is off, show while the
+   pointer is over their card or cell or focus is inside it. A touch screen has
+   no hover, so it always shows them. A lock that is on always shows, beside its
+   badge. */
 @media (hover: hover) and (pointer: fine) {
   main.exam-builder-page #schedGrid .et-course-card-actions { opacity: 0; }
   main.exam-builder-page #schedGrid .et-course:is(:hover, :focus-within) .et-course-card-actions {
@@ -1244,7 +1301,8 @@ main.exam-builder-page .et-lock-problem {
   main.exam-builder-page #lockBarReview { min-height: 44px; }
 }
 @media (forced-colors: active) {
-  /* Tints and stripes are dropped in High Contrast: a dashed frame says "locked". */
+  /* Tints and stripes are dropped in High Contrast: a dashed frame says
+     "locked". */
   main.exam-builder-page #schedGrid .et-grid :is(td, tbody th, thead th).et-locked {
     background-image: none;
     outline: 2px dashed CanvasText;
@@ -1268,6 +1326,8 @@ main.exam-builder-page .et-lock-problem {
   }
   main.exam-builder-page .et-lock-refusal-close { border-color: ButtonText; }
 }
+
+/* ── 7. Options, status and request errors ─────────────────────────────── */
 main.exam-builder-page .et-options-fields {
   display: flex;
   align-items: center;
@@ -1360,6 +1420,7 @@ main.exam-builder-page .et-request-error .et-source-review-action {
   white-space: normal;
 }
 
+/* ── 8. Workspace ──────────────────────────────────────────────────────── */
 /* The page owns vertical scrolling; only compact editing controls follow it. */
 main.exam-builder-page .et-workspace-details {
   min-width: 0;
@@ -1427,9 +1488,11 @@ main.exam-builder-page .et-schedule-heading #schedFilter {
   min-width: 200px;
   min-height: var(--control-h-sm);
 }
-/* ── The run header (stage 4, docs/EXAM-TIMETABLE-UI.md section 10) ──
-   The timetable on the board, the saved ones to switch to, its figures, and
-   what can be done with it as a whole. */
+
+/* ── 9. Run header ─────────────────────────────────────────────────────── */
+/* The timetable on the board, the saved ones to switch to, its figures, and
+   what can be done with it as a whole (docs/EXAM-TIMETABLE-UI.md,
+   section 10). */
 main.exam-builder-page .et-run-head {
   position: relative;
   display: flex;
@@ -1543,7 +1606,8 @@ main.exam-builder-page .et-menu-trigger {
   align-items: center;
   gap: 6px;
 }
-/* Beside its button; on a phone (640 px and less) the shared sheet across the bar. */
+/* Beside its button; on a phone (640 px and less) the shared sheet across the
+   bar. */
 @media (min-width: 640.02px) {
   main.exam-builder-page .et-run-actions .ux-menu {
     width: max-content;
@@ -1566,13 +1630,15 @@ main.exam-builder-page .et-run-actions [data-menu-reason] {
   main.exam-builder-page :is(.et-switcher-toggle, .et-switcher-panel) { border-color: CanvasText; }
 }
 
-/* The board's foot (stage 4): sticky at the bottom of the board while it is in
-   view, a refused action's message over the unsaved changes, so the two never
-   cover each other. Sticky, not fixed: no transformed ancestor can strand it.
-   It rides above the band of the page's back-to-top button (fixed, 2rem from
-   the window's foot, 40px tall) at every width: the tray spans the board, and
-   wherever the board reaches near the window's corner the button would sit on
-   it, beside Save. Sticky never lets it lower, wherever the page is scrolled. */
+/* ── 10. Board foot and unsaved-changes tray ───────────────────────────── */
+/* The board's foot: sticky at the bottom of the board while it is in view, a
+   refused action's message over the unsaved changes, so the two never cover
+   each other. Sticky, not fixed: no transformed ancestor can strand it. It
+   rides above the band of the page's back-to-top button (fixed, 2rem from
+   the window's foot, 40px tall) at every width: the tray spans the board,
+   and wherever the board reaches near the window's corner the button would
+   sit on it, beside Save. Sticky never lets it lower, wherever the page is
+   scrolled. */
 main.exam-builder-page .et-board-foot {
   position: sticky;
   bottom: calc(2rem + 48px);
@@ -1587,7 +1653,8 @@ main.exam-builder-page .et-board-foot:not(:has(> :not([hidden]))) { display: non
    a found course) stops clear of the foot, whose height and offset the page
    script keeps in --et-foot-block (WCAG 2.4.11, focus not obscured). */
 main.exam-builder-page { scroll-padding-block-end: var(--et-foot-block, 0px); }
-/* The unsaved changes: how many, the figures, and the page's one filled button. */
+/* The unsaved changes: how many, the figures, and the page's one filled
+   button. */
 main.exam-builder-page .et-tray {
   display: flex;
   flex-wrap: wrap;
@@ -1661,9 +1728,10 @@ main.exam-builder-page .et-tray-actions .btn {
   }
 }
 
-/* The page's own ground, not a white band: nothing else on the page sits on a
-   fill, and the band ran to its controls' edges with no gutter. Opaque, so the
-   sticky state below still covers the rows it scrolls over. */
+/* ── 11. Edit toolbar, minimum-change report and job progress ──────────── */
+/* On the page's own ground, like everything else on the page: no band of its
+   own. Opaque, so in its sticky state (below) it covers the rows it scrolls
+   over. */
 main.exam-builder-page .et-edit-toolbar {
   position: static;
   padding: 0 0 10px;
@@ -1691,10 +1759,10 @@ main.exam-builder-page .et-check-status {
   line-height: 1.4;
 }
 main.exam-builder-page :is(.et-check-status, .et-change-count):empty { display: none; }
-/* The minimum-change report sits in the editing area, not the setup section:
-   renderResults collapses setup for a saved run, which hid the one thing this
-   action exists to tell the registrar. :empty rather than [hidden] keeps the
-   live region in the tree, so it is announced when content arrives. */
+/* The minimum-change report sits in the editing area, which stays open for a
+   saved run (renderResults collapses the setup). :empty rather than [hidden]
+   keeps the live region in the tree, so it is announced when content
+   arrives. */
 main.exam-builder-page .et-repair-report {
   margin-block: 0 12px;
   padding: 10px 12px;
@@ -1915,6 +1983,8 @@ main.exam-builder-page .et-edit-help p {
   line-height: 1.5;
 }
 main.exam-builder-page .et-edit-help p + p { margin-top: 4px; }
+
+/* ── 12. Quick figures and changes ─────────────────────────────────────── */
 main.exam-builder-page .et-quick-metrics {
   display: flex;
   align-items: center;
@@ -2028,6 +2098,8 @@ main.exam-builder-page .et-change-times {
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
+
+/* ── 13. Board grid ────────────────────────────────────────────────────── */
 main.exam-builder-page :is(.table, .et-grid) {
   --bs-table-color: var(--et-text);
   --bs-table-bg: var(--et-surface);
@@ -2116,8 +2188,8 @@ main.exam-builder-page .et-grid-day-label {
 html[dir="rtl"] main.exam-builder-page #schedGrid .et-grid tbody th {
   box-shadow: -1px 0 0 var(--et-field-border);
 }
-/* What the keyboard brings into view on the board stops below the toolbar
-   while it sticks, from 768 px (WCAG 2.4.11): its height comes from the script. */
+/* What the keyboard brings into view on the board stops below the toolbar while
+   it sticks, from 768 px (WCAG 2.4.11): its height comes from the script. */
 main.exam-builder-page #schedGrid :is(.et-course, button) {
   scroll-margin: 8px;
   scroll-margin-block-start: calc(var(--exam-toolbar-block, 0px) + 8px);
@@ -2129,13 +2201,16 @@ main.exam-builder-page #schedGrid .et-course.et-found-exam {
   outline-offset: 2px;
   box-shadow: 0 0 0 5px var(--et-surface);
 }
+
+/* ── 14. Exam cards ────────────────────────────────────────────────────── */
 main.exam-builder-page .et-slot-courses {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
   align-items: start;
   gap: 4px;
 }
-/* Timetable and report cards share neutral surfaces and plan-specific stripes. */
+/* Timetable and report cards share one neutral surface; the stripe and fill
+   that carry a plan, a term or a size are the review colours (section 16). */
 main.exam-builder-page .et-course-card {
   display: grid;
   position: relative;
@@ -2176,11 +2251,11 @@ main.exam-builder-page .et-course-card .et-course-short-name {
   font-size: var(--text-xs);
   font-weight: 400;
   line-height: 1.3;
+  /* A Latin name on the Arabic page runs left to right, so its "..." and its
+     punctuation stay at its own end, not at the start of the line. */
   unicode-bidi: plaintext;
   text-align: match-parent;
 }
-/* (plaintext: a Latin name on the Arabic page runs left to right, so its "..."
-   and its punctuation stay at its own end, not at the start of the line) */
 main.exam-builder-page .et-course-card :is(.et-pin-lock, .et-course-online) {
   display: inline-flex;
   flex: 0 0 auto;
@@ -2237,7 +2312,8 @@ main.exam-builder-page .et-course-card .et-course-card-actions button:disabled {
   cursor: not-allowed;
 }
 main.exam-builder-page .et-course[draggable="false"] { cursor: default; }
-/* A link's cards sit in one outlined group across the cell, each naming its partners. */
+/* A link's cards sit in one outlined group across the cell, each naming its
+   partners. */
 main.exam-builder-page .et-link-group {
   display: grid;
   grid-column: 1 / -1;
@@ -2274,13 +2350,14 @@ main.exam-builder-page .et-link-icon svg {
    inside this scrolling grid would be clipped or obscure adjacent exams. */
 main.exam-builder-page .et-course-full-name { display: none; }
 
-/* Week grids (stage 2, docs/EXAM-TIMETABLE-UI.md): one table per week, days
-   across and periods down. Five equal day columns follow the 88 px period
-   column. A day column is never narrower than a card's widest code (about
-   64 px) beside its Pin and Move: 148 px, 180 px where those buttons grow to
-   40 px (touch). Narrower than that, the board scrolls sideways and the
-   period column stays put (the sticky row header above). At 600 px and
-   narrower the day agenda takes the board's place (section 13). */
+/* ── 15. Week grids and unplaced exams ─────────────────────────────────── */
+/* One table per week, days across and periods down (docs/EXAM-TIMETABLE-UI.md,
+   section 7). Five equal day columns follow the 88 px period column. A day
+   column is never narrower than a card's widest code (about 64 px) beside its
+   Pin and Move: 148 px, 180 px where those buttons grow to 40 px (touch).
+   Narrower than that, the board scrolls sideways and the period column stays
+   put (the sticky row header, section 13). At 600 px and narrower the day
+   agenda takes the board's place (section 28). */
 main.exam-builder-page #schedGrid { --exam-week-day-min-width: 148px; }
 main.exam-builder-page #schedGrid .et-week-grid {
   min-width: calc(88px + 5 * var(--exam-week-day-min-width));
@@ -2289,7 +2366,8 @@ main.exam-builder-page #schedGrid .et-week-grid + .et-week-grid {
   margin-block-start: 16px;
   border-top: 1px solid var(--et-border);
 }
-/* Above the day rows' cell widths, phones' included: the columns' floor rules. */
+/* Above the day rows' cell widths, phones' included: the columns' floor
+   rules. */
 main.exam-builder-page #schedGrid .et-grid.et-week-grid td { min-width: 0; }
 main.exam-builder-page #schedGrid .et-week-grid thead th { vertical-align: bottom; }
 main.exam-builder-page .et-week-label {
@@ -2332,7 +2410,8 @@ main.exam-builder-page #schedGrid .et-week-grid thead .et-week-day-head :is(.et-
   margin-block: 0;
   margin-inline: auto 0;
 }
-/* "6 exams · 1,526 seats" in sentence case; a narrow column breaks it at the dot. */
+/* "6 exams · 1,526 seats" in sentence case; a narrow column breaks it at the
+   dot. */
 main.exam-builder-page .et-week-day-facts {
   display: block;
   margin-block-start: 2px;
@@ -2447,6 +2526,7 @@ main.exam-builder-page .et-unplaced-count {
   font-size: var(--text-xs);
 }
 
+/* ── 16. Review colours, terms and size bands ──────────────────────────── */
 /* Review colours express the selected study plan or a shared population.
    Text badges and explicit warnings carry the meaning without colour alone. */
 main.exam-builder-page .et-review-panel {
@@ -2628,11 +2708,10 @@ html[data-theme="dark"] main.exam-builder-page [data-exam-term="10"] { --et-term
 html[data-theme="dark"] main.exam-builder-page [data-exam-term="11"] { --et-term-color: #a1b4c4; }
 html[data-theme="dark"] main.exam-builder-page [data-exam-term="12"] { --et-term-color: #bba4c3; }
 
-/* Fixed enrollment bands: one blue ramp, light to deep.
-   Size changes only the surface and stripe, never card dimensions or status. */
-/* Size bands are ONE sequential ramp (light to deep blue = few to many students).
-   They were six hues, and the largest band was the pink-maroon the page also uses
-   for a conflict. Fills stay light enough for the 4.5:1 body and muted text. */
+/* Size bands: fixed enrolment bands on one blue ramp, light to deep for few to
+   many students, so no band reads as a conflict. Size changes only a card's
+   surface and stripe, never its size or status. Every fill stays light enough
+   for the body and muted text at 4.5:1. */
 main.exam-builder-page [data-exam-size="1-30"] {
   --et-size-stripe: #6fa6cc;
   --et-size-fill: #eef6fa;
@@ -2755,7 +2834,8 @@ main.exam-builder-page #schedGrid .et-course.et-related-focus {
   box-shadow: inset 0 0 0 1px var(--et-accent);
 }
 /* Search and review may dim the same course. Apply opacity once to the card,
-   never to both its enclosing slot and the card. Focus keeps actions readable. */
+   never to both its enclosing slot and the card. Focus keeps actions
+   readable. */
 main.exam-builder-page #schedGrid td.et-dim { opacity: 1; }
 main.exam-builder-page #schedGrid .et-course:is(.et-dim, .et-review-muted) { opacity: .45; }
 main.exam-builder-page #schedGrid .et-course:is(.et-dim, .et-review-muted):is(:hover, :focus-within) {
@@ -2816,6 +2896,8 @@ main.exam-builder-page #schedGrid .et-related-action:disabled {
   opacity: .5;
   cursor: not-allowed;
 }
+
+/* ── 17. Saved timetables ──────────────────────────────────────────────── */
 main.exam-builder-page .et-history-item {
   min-height: 54px;
   padding: 10px 12px;
@@ -2902,18 +2984,18 @@ main.exam-builder-page #historyPages .pg-btn:focus-visible {
   outline: 2px solid var(--et-focus);
   outline-offset: 2px;
 }
-/* Arabic: the history count is 12px, as the rest of the page's running text */
+/* Arabic: the history count is 12px, like the page's other running text. */
 html[dir="rtl"] main.exam-builder-page #historyShowing { font-size: var(--text-xs); }
 
-/* The health strip and the period overview (stage 3, docs/EXAM-TIMETABLE-UI.md
-   section 9). The strip is the latest check in one band: the status, then
-   seven figures, each with its change since the saved run and a note; a cell
-   with details opens them. The overview draws every period of the run as a
-   bar shaded by its seats. Both fold by the width they have (a container
-   query), not the window's: the side panel takes room at any window size.
-   The widths are in em, the glance's text size, so Arabic, set two pixels
-   larger, folds sooner: to four columns below 1,036 px in English and 1,184
-   px in Arabic, to two below 560 and 640. */
+/* ── 18. Health strip and period overview ──────────────────────────────── */
+/* The strip is the latest check in one band: the status, then seven figures,
+   each with its change since the saved run and a note; a cell with details
+   opens them. The overview draws every period of the run as a bar shaded by its
+   seats (docs/EXAM-TIMETABLE-UI.md, section 9). Both fold by the width they
+   have (a container query), not the window's: the side panel takes room at any
+   window size. The widths are in em, the glance's text size, so Arabic, set two
+   pixels larger, folds sooner: to four columns below 1,036 px in English and
+   1,184 px in Arabic, to two below 560 and 640. */
 main.exam-builder-page .et-glance {
   container: et-glance / inline-size;
   margin-block-end: 12px;
@@ -3057,7 +3139,8 @@ main.exam-builder-page .et-overview-help {
   line-height: 1.4;
 }
 /* Weeks side by side while each day keeps room for its whole name: an Arabic
-   day name is wider for its size ("خميس" is 41 px), so its weeks wrap sooner. */
+   day name is wider for its size ("خميس" is 41 px), so its weeks wrap
+   sooner. */
 main.exam-builder-page .et-overview-groups {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 12.5em), 1fr));
@@ -3263,7 +3346,9 @@ html[lang="ar"] main.exam-builder-page :is(.et-health-label, .et-overview-title,
   }
 }
 
-/* Expanded reports share the same spacing and keyboard affordances. */
+/* ── 19. Status banner, summary figures and drills ─────────────────────── */
+/* The status banner: a badge per state, in the page's colours, and the warning
+   colours while changes are not yet checked. */
 main.exam-builder-page #kStatusBanner .badge {
   padding: 5px 8px;
   border: 1px solid var(--et-border);
@@ -3533,6 +3618,7 @@ main.exam-builder-page #kpiDrillClose {
   min-height: 36px;
 }
 
+/* ── 20. Dialogs: shared look and Move ─────────────────────────────────── */
 main.exam-builder-page .et-move-dialog {
   width: min(480px, calc(100vw - 32px));
   max-height: calc(100vh - 48px);
@@ -3702,6 +3788,8 @@ main.exam-builder-page .et-move-suggest-note {
   font-size: var(--text-xs);
   line-height: 1.5;
 }
+
+/* ── 21. Department files dialog ───────────────────────────────────────── */
 main.exam-builder-page .et-department-dialog { width: min(580px, calc(100vw - 32px)); }
 main.exam-builder-page .et-department-dialog fieldset {
   min-inline-size: 0;
@@ -3834,6 +3922,8 @@ main.exam-builder-page .et-link-button:focus-visible {
   outline-offset: 2px;
   border-radius: 3px;
 }
+
+/* ── 22. Student data export dialog ────────────────────────────────────── */
 /* aria-disabled keeps the control focusable, so its reason can be read. */
 main.exam-builder-page .et-export-foot .btn[aria-disabled="true"] {
   background: var(--et-subtle) !important;
@@ -3923,9 +4013,11 @@ main.exam-builder-page .et-export-body {
 main.exam-builder-page .et-export-dialog :is(bdi, .et-export-count) {
   font-variant-numeric: tabular-nums;
 }
-/* A code, count or time never breaks across lines; a long file name ends in an ellipsis instead. */
+/* A code, count or time never breaks across lines; a long file name ends in an
+   ellipsis instead. */
 main.exam-builder-page .et-export-dialog bdi[dir="ltr"] { white-space: nowrap; }
-/* Exam pickers lead with a code, so they read left to right; the arrow follows them. */
+/* Exam pickers lead with a code, so they read left to right; the arrow follows
+   them. */
 html[dir="rtl"] main.exam-builder-page .et-export-pickers .form-select[dir="ltr"] {
   background-position: right .75rem center;
 }
@@ -4291,6 +4383,7 @@ main.exam-builder-page .et-export-foot .btn[aria-busy="true"] { cursor: progress
   }
 }
 
+/* ── 23. Matrix panel ──────────────────────────────────────────────────── */
 /* Fullscreen moves this panel to body, so its theme and controls are scoped to
    its own ID instead of depending on the main workspace as an ancestor. */
 #matrixPanel { background: var(--et-surface); }
@@ -4388,8 +4481,8 @@ html[data-theme="dark"] #matrixPanel .et-matrix .cm-1 { color: #f5cf85; }
   min-height: 0;
 }
 
+/* ── 24. Narrow screens and touch ──────────────────────────────────────── */
 @media (max-width: 1150px) {
-  /* `padding-top: 0` here undid a padding the base rule no longer sets. */
   main.exam-builder-page .et-scope-footer { margin-top: 20px; }
 }
 
@@ -4778,7 +4871,8 @@ html[data-theme="dark"] #matrixPanel .et-matrix .cm-1 { color: #f5cf85; }
   }
 }
 
-/* Add courses: every course of a saved timetable's scope, its own marked. */
+/* ── 25. Add courses dialog ────────────────────────────────────────────── */
+/* Every course of a saved timetable's scope, its own marked. */
 main.exam-builder-page .et-add-dialog { width: min(760px, calc(100vw - 32px)); }
 /* A body over a foot. The body is a column whose list takes what is left, so
    everything fits the window. A window too short even for that (a laptop at
@@ -5066,12 +5160,12 @@ main.exam-builder-page .et-loaded-note {
   }
 }
 
-/* ── The exam side panel (stage 5, docs/EXAM-TIMETABLE-UI.md section 11) ──
-   The workspace is a size container. The panel docks beside the board where
-   the workspace holds the board's narrowest week (the 88 px period column and
-   five 124 px days), the panel's 300 px and the 16 px between: 1,024 px, a
-   1,366 px window with the sidebar open. Narrower, it lies over the board's
-   end at the window's full height. */
+/* ── 26. Side panel ────────────────────────────────────────────────────── */
+/* The workspace is a size container (docs/EXAM-TIMETABLE-UI.md, section 11).
+   The panel docks beside the board where the workspace holds the board's
+   narrowest week (the 88 px period column and five 124 px days), the panel's
+   300 px and the 16 px between: 1,024 px, a 1,366 px window with the sidebar
+   open. Narrower, it lies over the board's end at the window's full height. */
 main.exam-builder-page #examScheduleWorkspace { container: et-workspace / inline-size; }
 main.exam-builder-page .et-schedule-main { min-width: 0; }
 main.exam-builder-page .et-inspector {
@@ -5535,13 +5629,14 @@ main.exam-builder-page .et-course-card .et-course-card-actions .et-details-actio
   }
 }
 
-/* ── The setup in steps (stage 6, docs/EXAM-TIMETABLE-UI.md section 12) ──
-   The rail of steps, the form and the build summary that holds Build, laid
-   out by the setup's own width (a size container: the sidebar and the window
-   both change it). From 1,088 px, three columns; from 904 px, the form and
-   the summary, the rail across the form's top; narrower, one column with the
-   summary after the form. The rail and the summary stick 12 px below the
-   window's top, the summary clear of the back-to-top button's band. */
+/* ── 27. Setup in steps ────────────────────────────────────────────────── */
+/* The rail of steps, the form and the build summary that holds Build, laid out
+   by the setup's own width (a size container: the sidebar and the window both
+   change it; docs/EXAM-TIMETABLE-UI.md, section 12). From 1,088 px, three
+   columns; from 904 px, the form and the summary, the rail across the form's
+   top; narrower, one column with the summary after the form. The rail and the
+   summary stick 12 px below the window's top, the summary clear of the
+   back-to-top button's band. */
 main.exam-builder-page .et-setup-details-content { container: et-setup / inline-size; }
 main.exam-builder-page .et-setup {
   display: grid;
@@ -5554,7 +5649,8 @@ main.exam-builder-page .et-setup-form {
   container: et-setup-form / inline-size;
   counter-reset: et-setup-step;
 }
-/* Steps are numbered as shown: a step whose section is hidden takes no number. */
+/* Steps are numbered as shown: a step whose section is hidden takes no
+   number. */
 main.exam-builder-page .et-setup-form > .et-section {
   counter-increment: et-setup-step;
   scroll-margin-block-start: 12px;
@@ -5570,8 +5666,9 @@ main.exam-builder-page .et-setup-form .et-section-heading h2:focus-visible {
 }
 
 main.exam-builder-page .et-setup-rail { min-width: 0; }
-/* Positioned, so a step's spoken state (.visually-hidden, absolute) is held and clipped by the strip:
-   with <main> as its containing block, a step scrolled out of the strip widened <main> sideways. */
+/* Positioned, so a step's spoken state (.visually-hidden, absolute) is held and
+   clipped by the strip: with <main> as its containing block, a step scrolled
+   out of the strip would widen <main> sideways. */
 main.exam-builder-page .et-rail-list {
   position: relative;
   display: flex;
@@ -5587,7 +5684,8 @@ main.exam-builder-page .et-rail-list > li {
   flex: none;
   counter-increment: et-setup-rail;
 }
-/* Above a phone the steps wrap: a strip that scrolls hid the last steps past its end (Advanced at 1,366 px). */
+/* Above a phone the steps wrap, so no step hides past the end of a scrolling
+   strip. */
 @media (min-width: 601px) {
   main.exam-builder-page .et-rail-list {
     flex-wrap: wrap;
@@ -5893,11 +5991,13 @@ main.exam-builder-page .et-build-hint {
   font-size: var(--text-xs);
   line-height: 1.45;
 }
-/* A saved timetable is changed by its own actions: there is no Build to explain. */
+/* A saved timetable is changed by its own actions: there is no Build to
+   explain. */
 main.exam-builder-page .et-build-panel[data-state="saved"] .et-build-hint { display: none; }
 
-/* One wide column: the summary lays the calendar with the figures under it beside what holds the
-   timetable, so no column runs empty under the calendar. */
+/* One wide column: the summary lays the calendar with the figures under it
+   beside what holds the timetable, so no column runs empty under the
+   calendar. */
 @container et-setup (min-width: 640px) and (max-width: 903.98px) {
   main.exam-builder-page .et-build-body {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -6041,7 +6141,8 @@ main.exam-builder-page .et-build-panel[data-state="saved"] .et-build-hint { disp
   }
 }
 
-/* Period chips on a touch screen: 44px fields and remove buttons; a phone keeps its full-width rows. */
+/* Period chips on a touch screen: 44px fields and remove buttons; a phone keeps
+   its full-width rows. */
 @media (pointer: coarse) and (min-width: 601px) {
   main.exam-builder-page #etPeriodsRepeater .et-period-row {
     grid-template-columns: 22px max-content 10px max-content 44px;
@@ -6057,11 +6158,12 @@ main.exam-builder-page .et-build-panel[data-state="saved"] .et-build-hint { disp
   }
 }
 
-/* ── The phone's day agenda (stage 7, docs/EXAM-TIMETABLE-UI.md section 13) ──
-   At 600 px and narrower the page script draws the board as one exam day at a
-   time (#schedGrid.et-agenda): a strip of the days that sticks at the window's
-   top while the day scrolls under it, the day's head, then its periods. The
-   board's frame goes, so the strip sticks to the page and not to the board. */
+/* ── 28. Phone day agenda ──────────────────────────────────────────────── */
+/* At 600 px and narrower the page script draws the board as one exam day at a
+   time (#schedGrid.et-agenda; docs/EXAM-TIMETABLE-UI.md, section 13): a strip
+   of the days that sticks at the window's top while the day scrolls under it,
+   the day's head, then its periods. The board's frame goes, so the strip sticks
+   to the page and not to the board. */
 main.exam-builder-page #schedGrid.et-agenda {
   overflow: visible;
   border: 0;
@@ -6112,7 +6214,8 @@ main.exam-builder-page .et-agenda-tab:focus-visible {
   outline: 2px solid var(--et-focus);
   outline-offset: 2px;
 }
-/* The chosen day is marked as the setup's current step is, so its bars keep their shades. */
+/* The chosen day is marked as the setup's current step is, so its bars keep
+   their shades. */
 main.exam-builder-page .et-agenda-tab[aria-selected="true"] {
   border-color: var(--et-accent);
   background: var(--et-accent-soft);
@@ -6207,7 +6310,8 @@ main.exam-builder-page .et-agenda-period-title {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
-/* "08:00-10:00" on one line: the dash the week grids keep for the ear shows here. */
+/* "08:00-10:00" on one line: the dash the week grids keep for the ear shows
+   here. */
 main.exam-builder-page #schedGrid.et-agenda .et-period-dash {
   position: static;
   width: auto;
@@ -6243,7 +6347,7 @@ main.exam-builder-page #schedGrid.et-agenda .et-course-card {
   min-block-size: 48px;
   cursor: pointer;
 }
-/* The card's "615 students" and its other marks end the code's row, as the canvas has the count. */
+/* The card's "615 students" and its other marks end the code's row. */
 main.exam-builder-page #schedGrid .et-agenda-day .et-course-card .et-review-badges {
   grid-column: 2;
   grid-row: 1;
@@ -6318,6 +6422,7 @@ main.exam-builder-page .et-help-agenda { display: none; }
   main.exam-builder-page .et-help-agenda { display: inline; }
 }
 
+/* ── 29. Reduced motion and utilities ──────────────────────────────────── */
 @media (prefers-reduced-motion: reduce) {
   main.exam-builder-page *,
   main.exam-builder-page *::before,
