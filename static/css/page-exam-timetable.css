@@ -15,7 +15,7 @@
    - Sides are logical (inline-start, inline-end), so Arabic mirrors itself;
      html[dir="rtl"] and html[lang="ar"] rules adjust type and direction
      where mirroring is not enough.
-   - Phones are 600 px and narrower (the day agenda, section 28). The
+   - Phones are 600px and narrower (the day agenda, section 28). The
      health strip, the workspace and the setup fold by their own width
      (container queries): the side panel and the sidebar take room at any
      window size.
@@ -517,7 +517,7 @@ main.exam-builder-page #courseCount { margin-inline-start: auto; }
 /* An empty count draws no empty pill. */
 main.exam-builder-page :is(#progCount, #secCount, #courseCount):empty { display: none; }
 /* Load Courses sits under the note it belongs to, not at the foot of the
-   stretched column; narrow screens set their own gap (section 24). */
+   stretched column; narrow screens set their own spacing (section 24). */
 main.exam-builder-page .et-scope-footer {
   display: flex;
   align-items: center;
@@ -1606,8 +1606,8 @@ main.exam-builder-page .et-menu-trigger {
   align-items: center;
   gap: 6px;
 }
-/* Beside its button; on a phone (640 px and less) the shared sheet across the
-   bar. */
+/* Wider than 640px, a run menu opens beside its button, as wide as its items;
+   at 640px and narrower, global.css draws it as a sheet across the toolbar. */
 @media (min-width: 640.02px) {
   main.exam-builder-page .et-run-actions .ux-menu {
     width: max-content;
@@ -2189,7 +2189,7 @@ html[dir="rtl"] main.exam-builder-page #schedGrid .et-grid tbody th {
   box-shadow: -1px 0 0 var(--et-field-border);
 }
 /* What the keyboard brings into view on the board stops below the toolbar while
-   it sticks, from 768 px (WCAG 2.4.11): its height comes from the script. */
+   it sticks, from 768px (WCAG 2.4.11): its height comes from the script. */
 main.exam-builder-page #schedGrid :is(.et-course, button) {
   scroll-margin: 8px;
   scroll-margin-block-start: calc(var(--exam-toolbar-block, 0px) + 8px);
@@ -2352,11 +2352,11 @@ main.exam-builder-page .et-course-full-name { display: none; }
 
 /* ── 15. Week grids and unplaced exams ─────────────────────────────────── */
 /* One table per week, days across and periods down (docs/EXAM-TIMETABLE-UI.md,
-   section 7). Five equal day columns follow the 88 px period column. A day
-   column is never narrower than a card's widest code (about 64 px) beside its
-   Pin and Move: 148 px, 180 px where those buttons grow to 40 px (touch).
+   section 7). Five equal day columns follow the 88px period column. A day
+   column is never narrower than a card's widest code (about 64px) beside its
+   Pin and Move: 148px, 180px where those buttons grow to 40px (touch).
    Narrower than that, the board scrolls sideways and the period column stays
-   put (the sticky row header, section 13). At 600 px and narrower the day
+   put (the sticky row header, section 13). At 600px and narrower the day
    agenda takes the board's place (section 28). */
 main.exam-builder-page #schedGrid { --exam-week-day-min-width: 148px; }
 main.exam-builder-page #schedGrid .et-week-grid {
@@ -2708,10 +2708,11 @@ html[data-theme="dark"] main.exam-builder-page [data-exam-term="10"] { --et-term
 html[data-theme="dark"] main.exam-builder-page [data-exam-term="11"] { --et-term-color: #a1b4c4; }
 html[data-theme="dark"] main.exam-builder-page [data-exam-term="12"] { --et-term-color: #bba4c3; }
 
-/* Size bands: fixed enrolment bands on one blue ramp, light to deep for few to
-   many students, so no band reads as a conflict. Size changes only a card's
-   surface and stripe, never its size or status. Every fill stays light enough
-   for the body and muted text at 4.5:1. */
+/* Size bands: fixed enrolment bands on one blue ramp that grows stronger with
+   the number of students (deeper in light mode, brighter in dark mode), so no
+   band reads as a conflict. Size changes only a card's surface and stripe,
+   never its size or status. In both themes the body and muted text keep 4.5:1
+   or more on every fill. */
 main.exam-builder-page [data-exam-size="1-30"] {
   --et-size-stripe: #6fa6cc;
   --et-size-fill: #eef6fa;
@@ -2992,8 +2993,8 @@ main.exam-builder-page #historyPages .pg-btn:focus-visible {
    seats (docs/EXAM-TIMETABLE-UI.md, section 9). Both fold by the width they
    have (a container query), not the window's: the side panel takes room at any
    window size. The widths are in em, the glance's text size, so Arabic, set two
-   pixels larger, folds sooner: to four columns below 1,036 px in English and
-   1,184 px in Arabic, to two below 560 and 640. */
+   pixels larger, folds sooner: to four columns below 1,036px in English and
+   1,184px in Arabic, to two below 560 and 640. */
 main.exam-builder-page .et-glance {
   container: et-glance / inline-size;
   margin-block-end: 12px;
@@ -3137,7 +3138,7 @@ main.exam-builder-page .et-overview-help {
   line-height: 1.4;
 }
 /* Weeks side by side while each day keeps room for its whole name: an Arabic
-   day name is wider for its size ("خميس" is 41 px), so its weeks wrap
+   day name is wider for its size ("خميس" is 41px), so its weeks wrap
    sooner. */
 main.exam-builder-page .et-overview-groups {
   display: grid;
@@ -4414,8 +4415,8 @@ main.exam-builder-page .et-export-foot .btn[aria-busy="true"] { cursor: progress
   letter-spacing: 0;
   text-transform: none;
 }
-/* 36 px squares that widen for a longer label (Arabic "Fit"): global.css
-   gives .et-zoom-btn a fixed 28 px width. */
+/* 36px squares that widen for a longer label (Arabic "Fit"): global.css
+   gives .et-zoom-btn a fixed 28px width. */
 #matrixPanel :is(.et-zoom-btn, .btn) {
   width: auto;
   min-width: 36px;
@@ -5161,8 +5162,8 @@ main.exam-builder-page .et-loaded-note {
 /* ── 26. Side panel ────────────────────────────────────────────────────── */
 /* The workspace is a size container (docs/EXAM-TIMETABLE-UI.md, section 11).
    The panel docks beside the board where the workspace holds the board's
-   narrowest week (the 88 px period column and five 124 px days), the panel's
-   300 px and the 16 px between: 1,024 px, a 1,366 px window with the sidebar
+   narrowest week (the 88px period column and five 124px days), the panel's
+   300px and the 16px between: 1,024px, a 1,366px window with the sidebar
    open. Narrower, it lies over the board's end at the window's full height. */
 main.exam-builder-page #examScheduleWorkspace { container: et-workspace / inline-size; }
 main.exam-builder-page .et-schedule-main { min-width: 0; }
@@ -5177,8 +5178,8 @@ main.exam-builder-page .et-inspector {
   box-shadow: var(--shadow-lift);
 }
 /* Lying over the board's end, the panel would hide the tray's Save: the board's
-   foot keeps the tray clear of it (the panel's 360 px, less the page's padding
-   it lies over, and 12 px between). Docked, or on a phone where the panel
+   foot keeps the tray clear of it (the panel's 360px, less the page's padding
+   it lies over, and 12px between). Docked, or on a phone where the panel
    covers the window, the foot spans the board again. */
 main.exam-builder-page .et-schedule-layout.et-has-inspector .et-board-foot {
   padding-inline-end: calc(360px - var(--exam-page-pad, 24px) + 12px);
@@ -5202,8 +5203,8 @@ body.et-inspector-covers .back-to-top.visible {
   main.exam-builder-page .et-schedule-layout.et-has-inspector .et-board-foot {
     padding-inline-end: 0;
   }
-  /* Sticky 12 px below the window's top, and clear of the back-to-top
-     button's band at its foot (fixed, 2rem up, 40 px tall), as the tray is. */
+  /* Sticky 12px below the window's top, and clear of the back-to-top
+     button's band at its foot (fixed, 2rem up, 40px tall), as the tray is. */
   main.exam-builder-page .et-inspector {
     position: sticky;
     inset-block: calc(12px - var(--exam-page-pad, 24px)) auto;
@@ -5579,7 +5580,7 @@ main.exam-builder-page .et-course-card .et-course-card-actions .et-details-actio
   main.exam-builder-page #schedGrid .et-details-action { display: none; }
 }
 /* With a mouse, a card's buttons float over its top corner while they show,
-   so they keep no column of their own and a week's days can narrow to 124 px:
+   so they keep no column of their own and a week's days can narrow to 124px:
    room for the panel beside the board. */
 @media (hover: hover) and (pointer: fine) {
   main.exam-builder-page #schedGrid .et-week-grid { --exam-week-day-min-width: 124px; }
@@ -5630,10 +5631,10 @@ main.exam-builder-page .et-course-card .et-course-card-actions .et-details-actio
 /* ── 27. Setup in steps ────────────────────────────────────────────────── */
 /* The rail of steps, the form and the build summary that holds Build, laid out
    by the setup's own width (a size container: the sidebar and the window both
-   change it; docs/EXAM-TIMETABLE-UI.md, section 12). From 1,088 px, three
-   columns; from 904 px, the form and the summary, the rail across the form's
+   change it; docs/EXAM-TIMETABLE-UI.md, section 12). From 1,088px, three
+   columns; from 904px, the form and the summary, the rail across the form's
    top; narrower, one column with the summary after the form. The rail and the
-   summary stick 12 px below the window's top, the summary clear of the
+   summary stick 12px below the window's top, the summary clear of the
    back-to-top button's band. */
 main.exam-builder-page .et-setup-details-content { container: et-setup / inline-size; }
 main.exam-builder-page .et-setup {
@@ -6157,7 +6158,7 @@ main.exam-builder-page .et-build-panel[data-state="saved"] .et-build-hint { disp
 }
 
 /* ── 28. Phone day agenda ──────────────────────────────────────────────── */
-/* At 600 px and narrower the page script draws the board as one exam day at a
+/* At 600px and narrower the page script draws the board as one exam day at a
    time (#schedGrid.et-agenda; docs/EXAM-TIMETABLE-UI.md, section 13): a strip
    of the days that sticks at the window's top while the day scrolls under it,
    the day's head, then its periods. The board's frame goes, so the strip sticks
