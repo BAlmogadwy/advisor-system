@@ -785,6 +785,68 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
   background: color-mix(in srgb, #f47272 18%, transparent);
   border-color: rgba(244, 114, 114, 0.55); color: var(--tws-bad-ink);
 }
+/* Hover block toggles (splitBlockToggleHtml): a no-entry sign over the top
+   end corner of every cell, the end of every day name, and the whole of every
+   period number (its column is too narrow to share), taking no room. It shows
+   while the pointer is over its cell or label. Off, it is a small chip, so it
+   reads over a course colour; on (blocked), it is the sign itself, a red disc
+   with a white bar. An empty cell's pressed one always shows, and is the
+   cell's blocked mark then (in place of the ⛔). A cell with a meeting says so
+   on the meeting (its issue), and a day or period blocked in full on its label
+   (the hatch), so theirs show only under the pointer. A meeting's own marks
+   in that corner give way while its toggle shows: the issue dot hides under
+   it (z-index above the dot's 6) and the padlock steps aside. A touch screen
+   has no hover: no toggle shows there (Block slots mode blocks by tapping),
+   and an empty blocked cell keeps its ⛔. */
+.tws-pane .block-grid .pane-ruler .dh,
+.tws-pane .block-grid .slot-row .slbl { position: relative; }
+.tws-pane .block-grid .tws-block-toggle {
+  position: absolute; inset-block-start: 1px; inset-inline-end: 1px; z-index: 7;
+  display: none; place-items: center;
+  width: 16px; height: 16px; margin: 0; padding: 0;
+  border: 1px solid var(--line-strong); border-radius: 3px;
+  background: var(--tws-sticky); color: var(--t2);
+  cursor: pointer;
+}
+.tws-pane .block-grid .pane-ruler .dh > .tws-block-toggle { inset-block: 0; margin-block: auto; }
+.tws-pane .block-grid .slot-row .slbl > .tws-block-toggle { inset: 0; width: auto; height: auto; }
+.tws-pane .block-grid .tws-block-toggle:hover { border-color: var(--tws-bad); color: var(--tws-bad-ink); }
+.tws-pane .block-grid .tws-block-toggle[aria-pressed="true"] {
+  border-color: transparent; background: transparent; color: var(--tws-bad);
+}
+.tws-pane .block-grid .tws-block-toggle[aria-pressed="true"]:hover { border-color: var(--tws-bad); background: var(--tws-sticky); }
+/* The period number's toggle covers the number: never see-through. */
+.tws-pane .block-grid .slot-row .slbl > .tws-block-toggle[aria-pressed="true"] { background: var(--tws-sticky); }
+.tws-pane .block-grid .tws-block-icon {
+  width: 12px; height: 12px; pointer-events: none;
+  fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round;
+}
+.tws-pane .block-grid .tws-block-toggle[aria-pressed="true"] .tws-block-icon { width: 14px; height: 14px; }
+.tws-pane .block-grid .tws-block-toggle[aria-pressed="true"] .tws-block-icon circle { fill: currentColor; }
+.tws-pane .block-grid .tws-block-toggle[aria-pressed="true"] .tws-block-icon path { stroke: #fff; stroke-width: 2.2; }
+@media (hover: hover) and (pointer: fine) {
+  .tws-pane .block-grid .tws-block-toggle { display: grid; opacity: 0; }
+  .tws-pane .block-grid :is(.cell, .dh, .slbl):hover > .tws-block-toggle,
+  .tws-pane .block-grid .cell:not(.filled) > .tws-block-toggle[aria-pressed="true"] { opacity: 1; }
+  .tws-pane .block-grid .cell.blocked:has(> .tws-block-toggle)::after { content: none; }
+  .tws-pane .block-grid .cell.clash:hover:has(> .tws-block-toggle)::after { visibility: hidden; }
+  .tws-pane .block-grid .cell.locked:hover:has(> .tws-block-toggle)::before { inset-inline-end: 19px; }
+}
+/* A short screen draws a lab row 16 px high (the max-height: 760px rules). */
+@media (max-height: 760px) {
+  .tws-pane .block-grid.lab-grid .cell > .tws-block-toggle { width: 14px; height: 14px; }
+  .tws-pane .block-grid.lab-grid .cell > .tws-block-toggle .tws-block-icon { width: 11px; height: 11px; }
+}
+/* In block mode the day name or period number is the toggle itself. */
+.tws-pane .block-grid .tws-block-toggle[hidden] { display: none; }
+@media (forced-colors: active) {
+  .tws-pane .block-grid .tws-block-toggle:hover { border-color: ButtonText; }
+  .tws-pane .block-grid .tws-block-toggle[aria-pressed="true"] {
+    forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText;
+  }
+  .tws-pane .block-grid .tws-block-toggle[aria-pressed="true"] .tws-block-icon circle { fill: none; }
+  .tws-pane .block-grid .tws-block-toggle[aria-pressed="true"] .tws-block-icon path { stroke: currentColor; }
+}
 .tws-pane .block-grid .cell .cid {
   font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-weight: 700;
   font-size: var(--text-xs); line-height: 1; letter-spacing: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 100%;

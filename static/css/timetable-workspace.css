@@ -300,7 +300,8 @@ html[data-theme="dark"] .tw-grid { --tw-warning-ink: var(--sev-warning); }
 /* ── Block slots (scenario.blocked_slots) ──
    A blocked cell is one the planner never uses; the publish check refuses a
    meeting in it. Hatched, and an empty one carries the mark. A day or a
-   period blocked in full wears the hatch on its label. */
+   period blocked in full wears the hatch on its label. A cell with no card
+   is "empty" (its hover toggle is no card). */
 .tw-cell.tw-cell-blocked,
 .tw-grid-header.tw-blocked-all,
 .tw-grid-slot-label.tw-blocked-all {
@@ -311,7 +312,7 @@ html[data-theme="dark"] .tw-grid { --tw-warning-ink: var(--sev-warning); }
     transparent 6px, transparent 12px
   );
 }
-.tw-cell.tw-cell-blocked:empty::after {
+.tw-cell.tw-cell-blocked:not(:has(.tw-card))::after {
   content: '⛔'; position: absolute; inset: 0;
   display: grid; place-items: center;
   font-size: var(--text-sm); line-height: 1; opacity: 0.55; pointer-events: none;
@@ -321,8 +322,8 @@ html[data-theme="dark"] .tw-grid { --tw-warning-ink: var(--sev-warning); }
 /* Block mode: an empty cell, a day name and a period header invite a click.
    The day names and period headers hold a button that fills them and looks
    like them (their own layout, inherited). */
-body.tw-block-mode .tw-cell:empty { cursor: cell; }
-body.tw-block-mode .tw-cell:empty:hover {
+body.tw-block-mode .tw-cell:not(:has(.tw-card)) { cursor: cell; }
+body.tw-block-mode .tw-cell:not(:has(.tw-card)):hover {
   outline: 2px dashed color-mix(in srgb, var(--sev-critical) 70%, transparent); outline-offset: -2px;
 }
 .tw-block-head {
@@ -347,6 +348,49 @@ body.tw-block-mode .tw-cell:empty:hover {
 .tw-block-banner-icon { flex: none; color: var(--sev-critical); }
 .tw-block-banner-text { flex: 1 1 auto; min-width: 0; margin: 0; }
 .tw-block-banner > .btn { flex: none; }
+/* Hover block toggles (addBlockToggle): a no-entry sign in the top end corner
+   of every cell, day name and period header, over what is there (it takes no
+   room). It shows while the pointer is over its cell or label. Off, it is a
+   small chip, so it reads over a card; on (blocked), it is the sign itself, a
+   red disc with a white bar. An empty cell's pressed one always shows, and is
+   the cell's blocked mark then (in place of the ⛔). A cell with a meeting
+   says so on its card (On a blocked time), and a day or period blocked in
+   full on its label (the hatch), so theirs show only under the pointer. A
+   touch screen has no hover: no toggle shows there (Block slots mode blocks
+   by tapping), and an empty blocked cell keeps its ⛔. */
+.tw-block-toggle {
+  position: absolute; inset-block-start: 2px; inset-inline-end: 2px; z-index: 3;
+  display: none; place-items: center;
+  width: 20px; height: 20px; margin: 0; padding: 0;
+  border: 1px solid var(--line-strong); border-radius: var(--radius-xs);
+  background: var(--surface); color: var(--t2); box-shadow: var(--shadow-sm);
+  cursor: pointer;
+}
+.tw-block-toggle:hover { border-color: var(--sev-critical); color: var(--sev-critical); }
+.tw-block-toggle:disabled { cursor: progress; }
+.tw-block-toggle[aria-pressed="true"] { border-color: transparent; background: transparent; box-shadow: none; color: var(--sev-critical); }
+.tw-block-toggle[aria-pressed="true"]:hover { border-color: var(--sev-critical); background: var(--surface); }
+.tw-block-icon {
+  width: 14px; height: 14px; pointer-events: none;
+  fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round;
+}
+/* Ringed in the card's colour, so the disc reads on any course colour. */
+.tw-block-toggle[aria-pressed="true"] .tw-block-icon { width: 16px; height: 16px; filter: drop-shadow(0 0 1px var(--card)); }
+.tw-block-toggle[aria-pressed="true"] .tw-block-icon circle { fill: currentColor; }
+.tw-block-toggle[aria-pressed="true"] .tw-block-icon path { stroke: #fff; stroke-width: 2; }
+@media (hover: hover) and (pointer: fine) {
+  .tw-block-toggle { display: grid; opacity: 0; }
+  :is(.tw-cell, .tw-grid-slot-label, .tw-grid-header):hover > .tw-block-toggle,
+  .tw-cell:not(:has(.tw-card)) > .tw-block-toggle[aria-pressed="true"] { opacity: 1; }
+  .tw-cell.tw-cell-blocked:not(:has(.tw-card)):has(> .tw-block-toggle)::after { content: none; }
+}
+@media (forced-colors: active) {
+  .tw-block-toggle:hover { border-color: ButtonText; }
+  .tw-block-toggle[aria-pressed="true"] { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
+  .tw-block-toggle[aria-pressed="true"] .tw-block-icon { filter: none; }
+  .tw-block-toggle[aria-pressed="true"] .tw-block-icon circle { fill: none; }
+  .tw-block-toggle[aria-pressed="true"] .tw-block-icon path { stroke: currentColor; }
+}
 
 /* A placement. Its course hue (--tw-card-hue, set by the script) is the light
    pastel in light mode; in dark mode it is mixed into the surface so the board

@@ -3036,6 +3036,8 @@ function syncSplitScenarioActions() {
     if ($(id)) $(id).disabled = !loaded || COPY_ACTIVITY.optimising;
   }
   if (!editable && S.blockMode) setBlockMode(false);
+  // Nor are there hover block toggles then: the ones drawn go (splitBlockToggleHtml).
+  if (!editable) document.querySelectorAll('.tws-pane .tws-block-toggle').forEach(toggle => toggle.remove());
 }
 
 function clearLoadedSplitScenario() {
@@ -3395,15 +3397,23 @@ function renderGridHTML(slots, placements, issueMap, kind, blockCtx = splitBlock
   const periodHeads = kind !== 'english';
   let h = `<div class="block-grid ${isLab ? 'lab-grid' : 'lect-grid'}${kind === 'english' ? ' english-grid' : ''}">`;
   h += `<div class="pane-ruler"><div class="cor">${isLab ? 'LAB' : 'SLOT'}</div>`;
-  DAYS.forEach((day, di) => h += `<div class="dh${blockCtx.dayFull.has(day) ? ' blocked-all' : ''}" data-block-day="${esc(day)}">${esc(DAY_LABELS[di])}</div>`);
+  DAYS.forEach((day, di) => {
+    h += `<div class="dh${blockCtx.dayFull.has(day) ? ' blocked-all' : ''}" data-block-day="${esc(day)}">${esc(DAY_LABELS[di])}`;
+    h += splitBlockToggleHtml('day', day, '', '', blockCtx.dayFull.has(day));
+    h += '</div>';
+  });
   h += `</div>`;
   slots.forEach((slot, si) => {
     // Always label with a compact number/prefix — full time lives in the
     // title tooltip and (for labs) in the lab-head ruler meta line.
     const label = kind === 'english' ? `${slot.start}–${slot.end}` : isLab ? `L${si + 1}` : String(si + 1);
     h += `<div class="slot-row" title="${esc(slot.start)}–${esc(slot.end)}">`;
-    h += `<div class="slbl${periodHeads && blockCtx.periodFull.has(slot.start) ? ' blocked-all' : ''}"${periodHeads ? ` data-block-start="${esc(slot.start)}" data-block-end="${esc(slot.end)}"` : ''}>${label}</div>`;
+    h += `<div class="slbl${periodHeads && blockCtx.periodFull.has(slot.start) ? ' blocked-all' : ''}"${periodHeads ? ` data-block-start="${esc(slot.start)}" data-block-end="${esc(slot.end)}"` : ''}>${label}`;
+    if (periodHeads) h += splitBlockToggleHtml('period', '', slot.start, slot.end, blockCtx.periodFull.has(slot.start));
+    h += '</div>';
     DAYS.forEach((day) => {
+      const isBlocked = blockedSet.has(`${day}|${slot.start}`);
+      const toggle = splitBlockToggleHtml('cell', day, slot.start, slot.end, isBlocked);
       const placement = placements.find(pl => pl.day === day && pl.start_time === slot.start);
       const issues = placement ? placementIssuesFromMap(issueMap, placement.id) : [];
       const hasClash = issues.length > 0;
@@ -3434,11 +3444,13 @@ function renderGridHTML(slots, placements, issueMap, kind, blockCtx = splitBlock
         if (globalThis.TimetableMeetingPolicy?.isEnglish(placement)) h += `<span class="tw-pattern-label">${esc(TimetableMeetingPolicy.label(placement, IS_AR))}</span>`;
         h += `<span class="cmeta">${room}${stu ? '·' + stu : ''}</span>`;
         h += planLensBadgesHtml(placement);
+        h += toggle;
         h += `</div>`;
       } else {
-        const isBlocked = blockedSet.has(`${day}|${slot.start}`);
         const blockTitle = isBlocked ? ` title="${esc(IS_AR ? 'خانة محجوبة' : 'Blocked slot')}"` : '';
-        h += `<div class="cell${isBlocked ? ' blocked' : ''}" ${cellAttrs}${blockTitle}></div>`;
+        h += `<div class="cell${isBlocked ? ' blocked' : ''}" ${cellAttrs}${blockTitle}>`;
+        h += toggle;
+        h += '</div>';
       }
     });
     h += `</div>`;
@@ -3464,6 +3476,36 @@ function splitBlockContext(columns) {
   const dayFull = new Set(DAYS.filter(day => starts.length && starts.every(start => blocked.has(`${day}|${start}`))));
   const periodFull = new Set(starts.filter(start => DAYS.every(day => blocked.has(`${day}|${start}`))));
   return { blocked, dayFull, periodFull };
+}
+
+/* ── Hover block toggles (owner, 2026-12-06: as on the exam timetable) ──
+   Every cell, day name and period number holds a small no-entry toggle. It
+   shows while the pointer is over its cell or label, a pressed one (blocked)
+   always shows on a cell, and a click blocks or unblocks that cell, or the
+   whole day or period at once (as the label itself does in block mode, where
+   the labels' toggles are hidden: syncBlockHeads). They are for the pointer
+   only (tabindex -1): the keyboard blocks in block mode. A touch screen has
+   no hover: the stylesheet hides them there, and Block slots mode blocks by
+   tapping. A published scenario draws none. */
+function splitBlockTogglesDrawn() {
+  return Boolean(S.scenarioId && S.scenarioMeta && S.scenarioMeta.status !== 'published');
+}
+
+function splitBlockToggleHtml(kind, day, start, end, pressed) {
+  if (!splitBlockTogglesDrawn()) return '';
+  const dayName = day ? DAY_LABELS[DAYS.indexOf(day)] || day : '';
+  const range = start ? `${start}–${end}` : '';
+  const label = kind === 'cell' ? BLOCK_WORDS.toggleCell(dayName, range)
+    : kind === 'day' ? BLOCK_WORDS.toggleDay(dayName) : BLOCK_WORDS.blockPeriod(range);
+  const title = kind === 'cell' ? (pressed ? BLOCK_WORDS.unblockCell : BLOCK_WORDS.blockCell)
+    : kind === 'day' ? (pressed ? BLOCK_WORDS.unblockDay(dayName) : BLOCK_WORDS.blockDay(dayName))
+      : (pressed ? BLOCK_WORDS.unblockPeriod(range) : BLOCK_WORDS.blockPeriod(range));
+  return `<button type="button" class="tws-block-toggle" tabindex="-1" data-block-toggle="${esc(kind)}" data-day="${esc(day)}" data-start="${esc(start)}" aria-pressed="${pressed ? 'true' : 'false'}" aria-label="${esc(label)}" title="${esc(title)}"><svg class="tws-block-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.25"/><path d="M4.75 8h6.5"/></svg></button>`;
+}
+
+/* A click (or double-click) that a hover block toggle has handled already. */
+function fromBlockToggle(event) {
+  return Boolean(event.target?.closest?.('.tws-block-toggle'));
 }
 
 function bindPaneControls(idx) {
@@ -3525,6 +3567,20 @@ function bindPaneControls(idx) {
     });
   });
   syncBlockHeads(el);
+  // Hover block toggles: a cell, or a whole day or period, in any mode. The
+  // cell's own handlers leave a toggle's click alone; a label's toggle is
+  // hidden in block mode (syncBlockHeads), where the label itself blocks.
+  el.querySelectorAll('.block-grid .tws-block-toggle').forEach(toggle => {
+    // The pointer's own control: pressing it leaves the keyboard where it was
+    // (and never starts dragging the meeting under it).
+    toggle.addEventListener('mousedown', e => e.preventDefault());
+    toggle.addEventListener('click', e => {
+      // A double-click blocks once; it never blocks and then unblocks.
+      if (e.detail > 1) return;
+      if (toggle.dataset.blockToggle === 'cell') doToggleBlockedSlot(toggle.dataset.day, toggle.dataset.start);
+      else doBlockScope(toggle.closest('[data-block-day], [data-block-start]'));
+    });
+  });
   el.querySelectorAll('.cell').forEach(cell => {
     cell.addEventListener('mouseenter', () => {
       broadcastHover(idx, cell.dataset.day, cell.dataset.start);
@@ -3539,6 +3595,7 @@ function bindPaneControls(idx) {
       cell.classList.remove('drop-valid', 'drop-warning', 'drop-critical'));
     cell.addEventListener('drop', (e) => onCellDrop(idx, cell, e));
     cell.addEventListener('click', async (e) => {
+      if (fromBlockToggle(e)) return;
       // Block-slots mode: clicking an empty cell toggles it blocked.
       if (S.blockMode && !cell.classList.contains('filled')) {
         e.stopPropagation();
@@ -3564,6 +3621,7 @@ function bindPaneControls(idx) {
       });
       cell.addEventListener('dragend', () => clearSlotAssist());
       cell.addEventListener('click', (e) => {
+        if (fromBlockToggle(e)) return;
         document.querySelectorAll('.tws-pane .cell.selected').forEach(c => c.classList.remove('selected'));
         cell.classList.add('selected');
         S.selectedPaneIdx = idx;
@@ -3576,6 +3634,7 @@ function bindPaneControls(idx) {
         if (e.detail === 1) armCardDoubleClick(idx, S.selectedPlacementId);
       });
       cell.addEventListener('dblclick', (e) => {
+        if (fromBlockToggle(e)) return;
         e.stopPropagation();
         openDrawer(idx, parseInt(cell.dataset.placementId));
       });
@@ -9322,19 +9381,29 @@ function toggleBlockMode() {
 
 const BLOCK_WORDS = IS_AR ? {
   modeOn: 'وضع الحجب مُفعّل — انقر خانة فارغة أو اسم يوم أو رقم فترة لحجبها',
+  cellDone: blocked => (blocked ? 'تم حجب الخانة.' : 'تم رفع الحجب عن الخانة.'),
+  toggleCell: (day, range) => `احجب ${day} ⁦${range}⁩`,
+  toggleDay: day => `احجب يوم ${day} كاملاً`,
+  blockCell: 'احجب هذه الخانة — لن يستخدمها المخطِّط',
+  unblockCell: 'ارفع الحجب عن هذه الخانة',
   dayName: day => `اليوم كاملاً: ${day}`,
-  periodName: range => `الفترة كاملة: ${range}`,
+  periodName: range => `الفترة كاملة: ⁦${range}⁩`,
   blockDay: day => `احجب يوم ${day} كاملاً — لن يستخدمه المخطِّط`,
   unblockDay: day => `ارفع الحجب عن يوم ${day} كاملاً`,
-  blockPeriod: range => `احجب الفترة ${range} في كل الأيام`,
-  unblockPeriod: range => `ارفع الحجب عن الفترة ${range} في كل الأيام`,
+  blockPeriod: range => `احجب الفترة ⁦${range}⁩ في كل الأيام`,
+  unblockPeriod: range => `ارفع الحجب عن الفترة ⁦${range}⁩ في كل الأيام`,
   dayBlocked: day => `يوم ${day} محجوب`,
-  periodBlocked: range => `الفترة ${range} محجوبة في كل الأيام`,
+  periodBlocked: range => `الفترة ⁦${range}⁩ محجوبة في كل الأيام`,
   dayDone: (day, blocked) => (blocked ? `تم حجب يوم ${day} — لن يستخدمه المخطِّط.` : `تم رفع الحجب عن يوم ${day}.`),
-  periodDone: (range, blocked) => (blocked ? `تم حجب الفترة ${range} في كل الأيام.` : `تم رفع الحجب عن الفترة ${range} في كل الأيام.`),
+  periodDone: (range, blocked) => (blocked ? `تم حجب الفترة ⁦${range}⁩ في كل الأيام.` : `تم رفع الحجب عن الفترة ⁦${range}⁩ في كل الأيام.`),
   occupied: n => ` اللقاءات الموجودة في الخانات المحجوبة: ${n}، وتظهر «في وقت محجوب» حتى تُنقل.`,
 } : {
   modeOn: 'Block mode on — click an empty cell, a day name or a period number to block it',
+  cellDone: blocked => (blocked ? 'Slot blocked.' : 'Slot unblocked.'),
+  toggleCell: (day, range) => `Block ${day} ${range}`,
+  toggleDay: day => `Block all of ${day}`,
+  blockCell: 'Block this slot — the planner will not use it',
+  unblockCell: 'Unblock this slot',
   dayName: day => `Whole day: ${day}`,
   periodName: range => `Whole period: ${range}`,
   blockDay: day => `Block all of ${day} — the planner will not use it`,
@@ -9367,6 +9436,8 @@ function syncBlockHeads(root = document) {
     const isDay = Boolean(head.dataset.blockDay);
     const name = blockHeadName(head);
     const full = head.classList.contains('blocked-all');
+    // In block mode the label is the toggle: its hover toggle is hidden then.
+    head.querySelector('.tws-block-toggle')?.toggleAttribute('hidden', S.blockMode);
     if (S.blockMode) {
       head.setAttribute('role', 'button');
       head.tabIndex = 0;
@@ -9407,12 +9478,13 @@ function postBlockedSlots(body) {
 const BLOCK_SCOPES_PENDING = new Set();
 
 /* Block or unblock the whole day or whole period of a day name or period
-   number clicked in block mode. The server writes the cells (every column
-   start of the day, or the period's start on every teaching day). A day or
-   period drawn as blocked in full is unblocked, any other is blocked in full;
-   unblocking also clears its cells blocked one by one. */
+   number clicked in block mode, or of its hover toggle. The server writes the
+   cells (every column start of the day, or the period's start on every
+   teaching day). A day or period drawn as blocked in full is unblocked, any
+   other is blocked in full; unblocking also clears its cells blocked one by
+   one. */
 async function doBlockScope(head) {
-  if (!S.blockMode || !head) return;
+  if (!head) return;
   if (!S.scenarioId || !S.scenarioMeta) { notify.error(IS_AR ? 'اختر سيناريو أولاً' : 'Select a scenario first'); return; }
   if (S.scenarioMeta.status === 'published') { notify.error(IS_AR ? 'السيناريو منشور' : 'Published scenarios are read-only'); return; }
   const day = head.dataset.blockDay;
@@ -9451,7 +9523,10 @@ async function doBlockScope(head) {
   }
 }
 
-/* Toggle a (day,start) cell in scenario.blocked_slots, then repaint panes. */
+/* Toggle a (day,start) cell in scenario.blocked_slots (an empty cell clicked
+   in block mode, or any cell's hover toggle), then repaint panes. `occupied`
+   counts the scenario's meetings at that time, on every board: a block never
+   moves one, and the publish check flags each while its cell is blocked. */
 async function doToggleBlockedSlot(day, start) {
   if (!S.scenarioId || !S.scenarioMeta) { notify.error(IS_AR ? 'اختر سيناريو أولاً' : 'Select a scenario first'); return; }
   if (S.scenarioMeta.status === 'published') { notify.error(IS_AR ? 'السيناريو منشور' : 'Published scenarios are read-only'); return; }
@@ -9460,11 +9535,12 @@ async function doToggleBlockedSlot(day, start) {
   const data = await postBlockedSlots({ day, start });
   if (!data || S.scenarioId !== scenarioId || !S.scenarioMeta) return;
   S.scenarioMeta.blocked_slots = data.blocked_slots || [];
-  notify.success(data.blocked
-    ? (IS_AR ? 'تم حجب الخانة' : 'Slot blocked')
-    : (IS_AR ? 'تم رفع الحجب' : 'Slot unblocked'));
+  const occupied = Number(data.occupied || 0);
+  notify.success(BLOCK_WORDS.cellDone(data.blocked) + (data.blocked && occupied ? BLOCK_WORDS.occupied(occupied) : ''));
   // Placements are unchanged — repaint each visible pane to reflect the marker.
   for (let i = 0; i < paneCount(); i++) await loadAndRenderPane(i);
+  // Meetings at that time gained or lost the publish check's blocked-time item.
+  if (occupied) await refreshBoardsSummary();
 }
 
 async function refreshEnglishSplit() {

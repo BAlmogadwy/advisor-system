@@ -4267,7 +4267,9 @@ def tw_blocked_slots_view(request: HttpRequest, scenario_id: int) -> JsonRespons
     blocker if a placement still occupies one. POST body, one of:
 
     * ``{day, start}``: toggle that one cell — added if absent, removed if
-      present. ``blocked`` answers whether the cell is now blocked.
+      present. ``blocked`` answers whether the cell is now blocked, and
+      ``occupied`` counts the scenario's meetings in it (on every board), as a
+      scope's answer does.
     * ``{scope: "day", day, blocked?}``: a whole teaching day, written as one
       cell per column start of the scenario (:func:`_scenario_column_starts`).
     * ``{scope: "period", start, blocked?}``: one column start on every
@@ -4317,12 +4319,18 @@ def tw_blocked_slots_view(request: HttpRequest, scenario_id: int) -> JsonRespons
 
         scenario.blocked_slots = blocked
         scenario.save(update_fields=["blocked_slots", "updated_at"])
+    # A block never moves a meeting: the board and publish checks flag each
+    # one in a blocked cell, and the page says how many there are.
+    occupied = SectionPlacement.objects.filter(
+        board__scenario_id=scenario_id, day=day, start_time=start
+    ).count()
     return _ok(
         {
             "scenario_id": scenario_id,
             "day": day,
             "start": start,
             "blocked": now_blocked,
+            "occupied": occupied,
             "blocked_slots": blocked,
         }
     )

@@ -271,3 +271,36 @@ def test_scope_counts_the_meetings_in_its_cells_moves_none_and_publish_flags_the
     # The other scenario's blocked list is untouched.
     stranger.refresh_from_db()
     assert stranger.blocked_slots == []
+
+
+def test_a_cell_counts_the_meetings_in_it_on_every_board_and_moves_none() -> None:
+    """A cell's hover toggle blocks a cell with meetings: the answer counts them."""
+    scenario = _scenario("cell-occupied")
+    board = DeliveryBoard.objects.create(
+        scenario=scenario, label="T1", nominal_term=1, program="AI"
+    )
+    other_board = DeliveryBoard.objects.create(
+        scenario=scenario, label="T2", nominal_term=2, program="AI"
+    )
+    stranger = TimetableScenario.objects.create(
+        academic_year="1448", term="1", name="elsewhere-cell"
+    )
+    stranger_board = DeliveryBoard.objects.create(
+        scenario=stranger, label="T1", nominal_term=1, program="AI"
+    )
+    tuesday = _meeting(board, "AI101", "TUE", "09:00")
+    _meeting(other_board, "AI102", "TUE", "09:00")
+    # Not in the cell: another start that day, the same start another day,
+    # and the same cell in another scenario.
+    _meeting(board, "AI104", "TUE", "10:30")
+    _meeting(board, "AI105", "WED", "09:00")
+    _meeting(stranger_board, "AI103", "TUE", "09:00")
+
+    blocked = _post(scenario.id, {"day": "TUE", "start": "09:00"}).json()
+    assert (blocked["blocked"], blocked["occupied"]) == (True, 2)
+    tuesday.refresh_from_db()
+    assert (tuesday.day, tuesday.start_time) == ("TUE", "09:00")
+    # Unblocking answers the same count (the page says it only for a block).
+    unblocked = _post(scenario.id, {"day": "TUE", "start": "09:00"}).json()
+    assert (unblocked["blocked"], unblocked["occupied"]) == (False, 2)
+    assert _post(scenario.id, {"day": "THU", "start": "09:00"}).json()["occupied"] == 0
