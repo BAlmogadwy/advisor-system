@@ -98,6 +98,58 @@ const TW = {
   qualityVersion: -1,
   readiness: null,
   readinessVersion: -1,
+  // Block-slots mode: an empty cell blocks or unblocks itself, a day name its
+  // whole day and a period header its whole period (scenario.blocked_slots,
+  // which every engine and the publish check obey).
+  blockMode: false,
+};
+
+/* Block-slots mode's words (the split view says the same). Times are isolated
+   so an Arabic sentence keeps them in reading order. */
+const BLOCK_WORDS = IS_AR ? {
+  modeOn: 'وضع الحجب مُفعّل — انقر خانة فارغة أو اسم يوم أو رأس فترة لحجبها.',
+  modeOff: 'تم إيقاف وضع الحجب.',
+  menuStart: 'حجب الخانات',
+  menuStartDesc: 'خانات يتركها المخطِّط فارغة',
+  menuStop: 'إنهاء حجب الخانات',
+  menuStopDesc: 'تبقى الخانات المحجوبة محجوبة',
+  cellBlocked: 'خانة محجوبة',
+  cellDone: blocked => (blocked ? 'تم حجب الخانة.' : 'تم رفع الحجب عن الخانة.'),
+  dayName: day => `اليوم كاملاً: ${day}`,
+  periodName: range => `الفترة كاملة: ⁦${range}⁩`,
+  blockDay: day => `احجب يوم ${day} كاملاً — لن يستخدمه المخطِّط`,
+  unblockDay: day => `ارفع الحجب عن يوم ${day} كاملاً`,
+  blockPeriod: range => `احجب الفترة ⁦${range}⁩ في كل الأيام`,
+  unblockPeriod: range => `ارفع الحجب عن الفترة ⁦${range}⁩ في كل الأيام`,
+  dayBlocked: day => `يوم ${day} محجوب`,
+  periodBlocked: range => `الفترة ⁦${range}⁩ محجوبة في كل الأيام`,
+  dayDone: (day, blocked) => (blocked ? `تم حجب يوم ${day} — لن يستخدمه المخطِّط.` : `تم رفع الحجب عن يوم ${day}.`),
+  periodDone: (range, blocked) => (blocked
+    ? `تم حجب الفترة ⁦${range}⁩ في كل الأيام.`
+    : `تم رفع الحجب عن الفترة ⁦${range}⁩ في كل الأيام.`),
+  occupied: n => ` اللقاءات الموجودة في الخانات المحجوبة: ${n}، وتظهر «في وقت محجوب» حتى تُنقل.`,
+} : {
+  modeOn: 'Block mode on — click an empty cell, a day name or a period header to block it.',
+  modeOff: 'Block mode off.',
+  menuStart: 'Block slots',
+  menuStartDesc: 'Cells the planner leaves free',
+  menuStop: 'Stop blocking slots',
+  menuStopDesc: 'Blocked cells stay blocked',
+  cellBlocked: 'Blocked slot',
+  cellDone: blocked => (blocked ? 'Slot blocked.' : 'Slot unblocked.'),
+  dayName: day => `Whole day: ${day}`,
+  periodName: range => `Whole period: ${range}`,
+  blockDay: day => `Block all of ${day} — the planner will not use it`,
+  unblockDay: day => `Unblock all of ${day}`,
+  blockPeriod: range => `Block ${range} on every day`,
+  unblockPeriod: range => `Unblock ${range} on every day`,
+  dayBlocked: day => `${day} is blocked`,
+  periodBlocked: range => `${range} is blocked on every day`,
+  dayDone: (day, blocked) => (blocked ? `${day} blocked — the planner will not use it.` : `${day} unblocked.`),
+  periodDone: (range, blocked) => (blocked ? `${range} blocked on every day.` : `${range} unblocked on every day.`),
+  occupied: n => (n === 1
+    ? ' 1 meeting already there shows “On a blocked time” until it is moved.'
+    : ` ${n} meetings already there show “On a blocked time” until they are moved.`),
 };
 
 /* ── Keyboard (design record §7.3, 5a) ──
@@ -116,7 +168,11 @@ const boardNav = window.UXControls?.roving?.($('twGrid'), {
   stop: '.tw-card, .tw-fold-toggle',
   hint: $('twGridKeys'),
   initial: () => (TW.selectedPlacementId ? `placement:${TW.selectedPlacementId}` : ''),
-  activate: stop => { if (stop.matches('.tw-card')) selectCardFromKeyboard(stop); },
+  activate: stop => {
+    if (stop.matches('.tw-card')) selectCardFromKeyboard(stop);
+    // Block mode: Enter on an empty cell blocks or unblocks it, as a click does.
+    else if (TW.blockMode && stop.matches('.tw-cell[data-day][data-start]')) toggleBlockedCell(stop.dataset.day, stop.dataset.start);
+  },
   keys: { Escape: () => clearSelectionFromKeyboard(), M: card => runCardKey('move', card), R: card => runCardKey('room', card), L: card => runCardKey('lane', card), G: card => runCardKey('group', card) },
 });
 const listNav = window.UXControls?.roving?.($('twSectionList'), {
@@ -424,9 +480,12 @@ function syncWorkspaceControls() {
     'twYear', 'twTerm'].forEach(id => {
     if ($(id)) $(id).disabled = busy;
   });
-  ['twNewBoard', 'twSlotEdit', 'twOptimise', 'twOptimiseMenu'].forEach(id => {
+  ['twNewBoard', 'twSlotEdit', 'twOptimise', 'twOptimiseMenu', 'twBlockMode'].forEach(id => {
     if ($(id)) $(id).disabled = !editable;
   });
+  // Block mode ends with its scenario, or when the scenario is published (a
+  // write in flight, its own included, only pauses the button).
+  if (TW.blockMode && (!TW.scenarioId || TW.scenario?.status === 'published')) setBlockMode(false, { redraw: false });
   if ($('twUndo')) $('twUndo').disabled = !editable || !TW.undoStack.length;
   if ($('twRedo')) $('twRedo').disabled = !editable || !TW.redoStack.length;
   // `data-tw-hold`: a control that is off for its own reason as well (a
@@ -879,6 +938,8 @@ async function showSchedulerOutcome(jobId) {
   // keeps the focused, else the chosen, board in view through every render
   // and resize.
   $('twNewBoard').addEventListener('click', createBoardPrompt);
+  $('twBlockMode')?.addEventListener('click', toggleBlockMode);
+  $('twBlockDone')?.addEventListener('click', endBlockMode);
   $('twAddCourse')?.addEventListener('click', () => openCourseEditor());
   // The filter is a view over the board (§7.2 item 6, 6c): it folds and dims in
   // place (applyGridView, which also writes the count), never redraws it, so
@@ -2558,6 +2619,159 @@ function renderGrid() {
   renderGridWithSlots(scenarioLectureSlots(), scenarioLabSlots());
 }
 
+/* ── Block-slots mode ──
+   The scenario's blocked cells, and the whole days and whole periods they
+   fill (as the split view's splitBlockContext): a day when every column start
+   of the scenario (lecture and lab, online windows included) is blocked on
+   it, the cells a whole-day block writes (`_scenario_column_starts` in the
+   views); a period when its start is blocked on every teaching day. */
+function blockContext(columns) {
+  const blocked = new Set((TW.scenario?.blocked_slots || []).map(b => `${b.day}|${b.start}`));
+  const starts = [...new Set((columns || []).map(column => column && column.start).filter(Boolean))];
+  const dayFull = new Set(DAYS.filter(day => starts.length && starts.every(start => blocked.has(`${day}|${start}`))));
+  const periodFull = new Set(starts.filter(start => DAYS.every(day => blocked.has(`${day}|${start}`))));
+  return { blocked, dayFull, periodFull };
+}
+
+function blockDayName(day) {
+  const index = DAYS.indexOf(day);
+  return (IS_AR ? DAY_LABELS[index] : DAY_NAMES_EN[index]) || day;
+}
+
+function blockScopeKey(head) {
+  return head.dataset.blockDay ? `day|${head.dataset.blockDay}` : `period|${head.dataset.blockStart}`;
+}
+
+/* A day name (`{day}`) or a period header (`{start, end}`). In block mode it
+   holds a toggle button that blocks or unblocks all of it (blockScope),
+   pressed when it is blocked in full; elsewhere it is a plain label, hatched
+   with a tooltip when blocked in full. The same day or period in the board's
+   other tables repeats the button for the mouse; only its first is a Tab stop. */
+function decorateBlockHead(head, scope, ctx) {
+  const full = scope.day ? ctx.dayFull.has(scope.day) : ctx.periodFull.has(scope.start);
+  const name = scope.day ? blockDayName(scope.day) : `${scope.start}–${scope.end}`;
+  head.classList.toggle('tw-blocked-all', full);
+  if (!TW.blockMode) {
+    if (full) head.title = scope.day ? BLOCK_WORDS.dayBlocked(name) : BLOCK_WORDS.periodBlocked(name);
+    return;
+  }
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'tw-block-head';
+  if (scope.day) button.dataset.blockDay = scope.day;
+  else { button.dataset.blockStart = scope.start; button.dataset.blockEnd = scope.end; }
+  button.setAttribute('aria-pressed', full ? 'true' : 'false');
+  button.setAttribute('aria-label', scope.day ? BLOCK_WORDS.dayName(name) : BLOCK_WORDS.periodName(name));
+  button.title = scope.day
+    ? (full ? BLOCK_WORDS.unblockDay(name) : BLOCK_WORDS.blockDay(name))
+    : (full ? BLOCK_WORDS.unblockPeriod(name) : BLOCK_WORDS.blockPeriod(name));
+  if (!TW.blockHeadStops) TW.blockHeadStops = new Set();
+  const key = blockScopeKey(button);
+  if (TW.blockHeadStops.has(key)) button.tabIndex = -1;
+  else TW.blockHeadStops.add(key);
+  button.append(...head.childNodes);
+  head.appendChild(button);
+  button.addEventListener('click', event => {
+    event.stopPropagation();
+    blockScope(button);
+  });
+}
+
+/* The mode draws the day names and period headers as buttons: the board is
+   drawn again when it changes. Ended without a redraw (its scenario went
+   away or was published), the buttons go back to plain labels in place. */
+function setBlockMode(on, { redraw = true } = {}) {
+  const next = Boolean(on);
+  const changed = TW.blockMode !== next;
+  TW.blockMode = next;
+  syncBlockModeControls();
+  document.body.classList.toggle('tw-block-mode', next);
+  if (!changed) return;
+  if (redraw && TW.loadedBoardId != null && !$('twGrid').classList.contains('d-none')) renderGrid();
+  else if (!next) document.querySelectorAll('#twGrid .tw-block-head').forEach(button => button.replaceWith(...button.childNodes));
+}
+
+/* The scenario menu's item says what it will do; the banner shows while the
+   mode is on. */
+function syncBlockModeControls() {
+  const title = $('twBlockModeTitle'), desc = $('twBlockModeDesc'), banner = $('twBlockBanner');
+  if (title) title.textContent = TW.blockMode ? BLOCK_WORDS.menuStop : BLOCK_WORDS.menuStart;
+  if (desc) desc.textContent = TW.blockMode ? BLOCK_WORDS.menuStopDesc : BLOCK_WORDS.menuStartDesc;
+  if (banner) banner.hidden = !TW.blockMode;
+}
+
+function toggleBlockMode() {
+  if (!TW.blockMode && !workspaceCanEdit()) return;
+  setBlockMode(!TW.blockMode);
+  announceBoard(TW.blockMode ? BLOCK_WORDS.modeOn : BLOCK_WORDS.modeOff);
+}
+
+/* The banner's Done: the mode ends, and the keyboard goes to the scenario
+   menu, where the mode is turned on again. */
+function endBlockMode() {
+  if (!TW.blockMode) return;
+  toggleBlockMode();
+  $('twMoreMenu')?.focus();
+}
+
+/* One write of the scenario's blocked slots: a cell `{day, start}`, or a
+   whole day or period `{scope, day | start, blocked}`. twFetch refuses it
+   while another write runs or the scenario is busy. An answer that changed
+   nothing (a scope already as asked) keeps every read current. */
+function writeBlockedSlots(body) {
+  const scenarioId = TW.scenarioId;
+  if (!scenarioId || TW.scenario?.status === 'published') return Promise.resolve(null);
+  return twFetch(`/ops/tw/scenarios/${scenarioId}/blocked-slots/`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    _changed: answer => answer?.changed !== 0,
+  }).then(data => (data && TW.scenarioId === scenarioId ? data : null));
+}
+
+/* After a write: the scenario keeps the server's list and the board is read
+   again (its cells, its issues and the publish check follow the blocked
+   cells); a write that changed nothing only draws the board again. */
+async function afterBlockWrite(data) {
+  TW.scenario = { ...TW.scenario, blocked_slots: data.blocked_slots || [] };
+  if (TW.boardId && data.changed !== 0) await selectBoard(TW.boardId);
+  else if (TW.loadedBoardId != null && !$('twGrid').classList.contains('d-none')) {
+    renderGrid();
+    renderBoardIssueViews();
+  }
+}
+
+/* Block or unblock one cell: a click (or Enter) on an empty cell in block mode. */
+async function toggleBlockedCell(day, start) {
+  if (!TW.blockMode || !day || !start) return;
+  const data = await writeBlockedSlots({ day, start });
+  if (!data) return;
+  notify.success(BLOCK_WORDS.cellDone(data.blocked));
+  await afterBlockWrite(data);
+}
+
+/* Block or unblock the whole day or whole period of a block button. The
+   server writes the cells (every column start of the day, or the period's
+   start on every teaching day). A day or period blocked in full is
+   unblocked, any other is blocked in full; unblocking also clears its cells
+   blocked one by one. */
+async function blockScope(head) {
+  if (!TW.blockMode || !head) return;
+  const day = head.dataset.blockDay;
+  const start = head.dataset.blockStart;
+  if (!day && !start) return;
+  const blocked = head.getAttribute('aria-pressed') !== 'true';
+  const name = day ? blockDayName(day) : `${start}–${head.dataset.blockEnd}`;
+  const key = blockScopeKey(head);
+  const refocus = document.activeElement === head;
+  const data = await writeBlockedSlots(day ? { scope: 'day', day, blocked } : { scope: 'period', start, blocked });
+  if (!data) return;
+  const occupied = Number(data.occupied || 0);
+  notify.success((day ? BLOCK_WORDS.dayDone(name, data.blocked) : BLOCK_WORDS.periodDone(name, data.blocked))
+    + (data.blocked && occupied ? BLOCK_WORDS.occupied(occupied) : ''));
+  await afterBlockWrite(data);
+  // The board was drawn again: the keyboard goes back to this day's or period's Tab stop.
+  if (refocus) [...document.querySelectorAll('#twGrid .tw-block-head')].find(button => blockScopeKey(button) === key && button.tabIndex !== -1)?.focus();
+}
+
 // 20 pastel course colours (a way to find your place, not an identity).
 const COURSE_COLORS = [
   '#D4E6F1','#D5F5E3','#FADBD8','#FCF3CF','#D7BDE2',
@@ -4034,6 +4248,10 @@ function renderGridWithSlots(slots, labSlots) {
   TW.overlayIds = new Set();
 
   labSlots = labSlots || [];
+  // The blocked cells, days and periods every table of this draw shows, and
+  // the block buttons already given a Tab stop (one per day or period).
+  TW.blockCtx = blockContext([...slots, ...labSlots]);
+  TW.blockHeadStops = new Set();
   // Every meeting is drawn: the filter folds and dims in place
   // (applyGridView), so typing never draws the board again.
   const placements = TW.placements;
@@ -4264,6 +4482,7 @@ function _renderSingleGrid(container, slots, placements, className, secKey, kind
   // layout fact the stylesheet cannot know; everything else is in its classes
   // (a table with no column, drawn only for its strip, still lays out one).
   const numSlots = slots.length;
+  const blockCtx = TW.blockCtx || blockContext([...scenarioLectureSlots(), ...scenarioLabSlots()]);
   const table = document.createElement('div');
   table.className = className;
   table.style.setProperty('--tw-slots', String(Math.max(numSlots, 1)));
@@ -4331,6 +4550,8 @@ function _renderSingleGrid(container, slots, placements, className, secKey, kind
     hdr.setAttribute('role', 'columnheader');
     hdr.setAttribute('aria-label', `${IS_AR ? 'الفترة' : 'Slot'} ${i + 1}${IS_AR ? '،' : ','} \u2066${s.start}–${s.end}\u2069`);
     hdr.innerHTML = `<span class="tw-slot-no">${i + 1}</span><bdi class="tw-slot-time">${esc(s.start)}–${esc(s.end)}</bdi>`;
+    // The English table's columns come from its meetings: no period of their own.
+    if (kind !== 'english') decorateBlockHead(hdr, { start: s.start, end: s.end }, blockCtx);
     head.appendChild(hdr);
   });
 
@@ -4361,6 +4582,7 @@ function _renderSingleGrid(container, slots, placements, className, secKey, kind
     lbl.setAttribute('role', 'rowheader');
     if (!IS_AR) lbl.setAttribute('aria-label', DAY_NAMES_EN[di]);
     lbl.textContent = DAY_LABELS[di];
+    decorateBlockHead(lbl, { day }, blockCtx);
     line.appendChild(lbl);
 
     // Slot cells
@@ -4396,6 +4618,21 @@ function _renderSingleGrid(container, slots, placements, className, secKey, kind
             ? `(${i + 1} من ${cellPlacements.length} في هذا الوقت)`
             : `(${i + 1} of ${cellPlacements.length} at this time)`}</span>`);
           cell.appendChild(card);
+        });
+      }
+
+      // A blocked cell (scenario.blocked_slots, keyed by its raw day and
+      // start, as the engines key it) is hatched. In block mode a click on an
+      // empty cell blocks or unblocks it (Enter: the board's activate).
+      if (blockCtx.blocked.has(`${day}|${slot.start}`)) {
+        cell.classList.add('tw-cell-blocked');
+        if (!cellPlacements.length) cell.title = BLOCK_WORDS.cellBlocked;
+      }
+      if (!cellPlacements.length) {
+        cell.addEventListener('click', event => {
+          if (!TW.blockMode) return;
+          event.stopPropagation();
+          toggleBlockedCell(day, slot.start);
         });
       }
 

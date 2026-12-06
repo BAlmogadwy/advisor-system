@@ -65,6 +65,7 @@ from dataclasses import dataclass, field
 
 from django.contrib.auth.decorators import login_required
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.http import FileResponse, HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import render
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
@@ -171,6 +172,7 @@ from core.services.timetable_section_policy import (
     switch_policy_section_bundle,
 )
 from core.services.timetable_slot_config import (
+    GRID_DAYS,
     carry_slot_flags,
     clean_slot_rows,
     confirmation_fingerprint,
@@ -4258,13 +4260,21 @@ def tw_section_group_view(request: HttpRequest) -> JsonResponse:
 @require_POST
 @guard_manual_scenario_write
 def tw_blocked_slots_view(request: HttpRequest, scenario_id: int) -> JsonResponse:
-    """Toggle a ``(day, start)`` cell in the scenario's blocked-slots list.
+    """Block or unblock cells in the scenario's blocked-slots list.
 
     Blocked slots are institutionally reserved cells the planner must never use
     — enforced by construction across every placement stage, and a publish
-    blocker if a placement still occupies one. POST body: ``{day, start}``.
-    Adds the cell if absent, removes it if present. Returns the updated
-    ``blocked_slots`` list and whether the cell is now blocked.
+    blocker if a placement still occupies one. POST body, one of:
+
+    * ``{day, start}``: toggle that one cell — added if absent, removed if
+      present. ``blocked`` answers whether the cell is now blocked.
+    * ``{scope: "day", day, blocked?}``: a whole teaching day, written as one
+      cell per column start of the scenario (:func:`_scenario_column_starts`).
+    * ``{scope: "period", start, blocked?}``: one column start on every
+      teaching day (``GRID_DAYS``); ``start`` must be a column start.
+
+    See :func:`_block_scope` for the two scopes. Returns the updated
+    ``blocked_slots`` list.
     """
     deny = _require_general_advisor(request)
     if deny:
@@ -4282,29 +4292,139 @@ def tw_blocked_slots_view(request: HttpRequest, scenario_id: int) -> JsonRespons
     if err:
         return err
 
+    if payload.get("scope") is not None:
+        return _block_scope(scenario_id, payload)
+
     day = str(payload.get("day", "")).strip()
     start = str(payload.get("start", "")).strip()
     if not day or not start:
         return _err("day and start are required", code="VALIDATION", status=400)
 
-    blocked = list(scenario.blocked_slots or [])
     key = (day, start)
-    already = any((bs.get("day"), bs.get("start")) == key for bs in blocked)
-    if already:
-        blocked = [bs for bs in blocked if (bs.get("day"), bs.get("start")) != key]
-        now_blocked = False
-    else:
-        blocked.append({"day": day, "start": start})
-        now_blocked = True
+    with transaction.atomic():
+        # Locked: a whole-day or whole-period write must not interleave with this one.
+        scenario = TimetableScenario.objects.select_for_update().get(pk=scenario_id)
+        if scenario.status == "published":
+            return _err("Cannot modify published scenario", code="SCENARIO_PUBLISHED", status=400)
+        blocked = list(scenario.blocked_slots or [])
+        already = any((bs.get("day"), bs.get("start")) == key for bs in blocked)
+        if already:
+            blocked = [bs for bs in blocked if (bs.get("day"), bs.get("start")) != key]
+            now_blocked = False
+        else:
+            blocked.append({"day": day, "start": start})
+            now_blocked = True
 
-    scenario.blocked_slots = blocked
-    scenario.save(update_fields=["blocked_slots", "updated_at"])
+        scenario.blocked_slots = blocked
+        scenario.save(update_fields=["blocked_slots", "updated_at"])
     return _ok(
         {
             "scenario_id": scenario_id,
             "day": day,
             "start": start,
             "blocked": now_blocked,
+            "blocked_slots": blocked,
+        }
+    )
+
+
+def _scenario_column_starts(scenario: TimetableScenario) -> list[str]:
+    """Every column start of the scenario, lecture columns first, once each.
+
+    Raw strings, as the engines key a blocked cell (``blocked_slot_keys``).
+    Every lecture and lab column counts, the online windows (``online_only``)
+    and the policy columns (``policy_only``) included, so a whole day blocked
+    with them leaves no start an automatic placer could still use that day.
+    """
+    starts: list[str] = []
+    for slot in [*effective_lecture_slots(scenario), *effective_lab_slots(scenario)]:
+        start = slot.get("start")
+        if isinstance(start, str) and start and start not in starts:
+            starts.append(start)
+    return starts
+
+
+def _block_scope(scenario_id: int, payload: dict) -> JsonResponse:
+    """Block or unblock a whole day or a whole period of a scenario.
+
+    A scope is written as cells, exactly the ``{day, start}`` entries a cell
+    click writes, so the engines, the board check and the publish check need
+    nothing new. ``blocked`` (true or false) says whether to block or unblock;
+    without it a scope blocked in full is unblocked and any other is blocked in
+    full. Unblocking removes every blocked cell of the day (or at the period's
+    start): the ones blocked one by one, and one at a start no column has any
+    more (the columns were edited after it was blocked), which no board draws
+    and so no click could clear. ``occupied`` counts the scenario's meetings
+    in the scope's cells: a block never moves a meeting, and the board and
+    publish checks flag each one while its cell is blocked.
+    """
+    scope = payload.get("scope")
+    if scope not in ("day", "period"):
+        return _err("scope must be day or period", code="VALIDATION", status=400)
+    want = payload.get("blocked")
+    if want is not None and not isinstance(want, bool):
+        return _err("blocked must be true or false", code="VALIDATION", status=400)
+
+    with transaction.atomic():
+        scenario = TimetableScenario.objects.select_for_update().get(pk=scenario_id)
+        if scenario.status == "published":
+            return _err("Cannot modify published scenario", code="SCENARIO_PUBLISHED", status=400)
+        starts = _scenario_column_starts(scenario)
+        if scope == "day":
+            day = str(payload.get("day", "")).strip()
+            if day not in GRID_DAYS:
+                return _err(
+                    f"day must be one of {', '.join(GRID_DAYS)}", code="VALIDATION", status=400
+                )
+            cells = [(day, start) for start in starts]
+            where = {"day": day}
+        else:
+            start = str(payload.get("start", "")).strip()
+            if start not in starts:
+                return _err(
+                    "start must be a column start of this scenario",
+                    code="VALIDATION",
+                    status=400,
+                )
+            cells = [(grid_day, start) for grid_day in GRID_DAYS]
+            where = {"start": start}
+        if not cells:
+            return _err("This scenario has no columns to block", code="VALIDATION", status=400)
+
+        targets = set(cells)
+        current = list(scenario.blocked_slots or [])
+        held = {(row.get("day"), row.get("start")) for row in current if isinstance(row, dict)}
+        if want is None:
+            want = not targets <= held
+        if want:
+            added = [{"day": d, "start": s} for d, s in cells if (d, s) not in held]
+            blocked = current + added
+            changed = len(added)
+        else:
+            ((field, value),) = where.items()
+            blocked = [
+                row for row in current if not (isinstance(row, dict) and row.get(field) == value)
+            ]
+            changed = len(current) - len(blocked)
+        if changed:
+            scenario.blocked_slots = blocked
+            scenario.save(update_fields=["blocked_slots", "updated_at"])
+
+    in_cells = Q()
+    for cell_day, cell_start in cells:
+        in_cells |= Q(day=cell_day, start_time=cell_start)
+    occupied = (
+        SectionPlacement.objects.filter(board__scenario_id=scenario_id).filter(in_cells).count()
+    )
+    return _ok(
+        {
+            "scenario_id": scenario_id,
+            "scope": scope,
+            **where,
+            "blocked": want,
+            "cells": [{"day": d, "start": s} for d, s in cells],
+            "changed": changed,
+            "occupied": occupied,
             "blocked_slots": blocked,
         }
     )

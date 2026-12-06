@@ -5059,6 +5059,7 @@ As drafted:
    - Stage 3 makes split safe (E1) and fixes its rooms (E3) and labels (E2).
    - Its unique value is side-by-side boards plus the repair console, fix queue and resolvers, about 2,850 lines. On the QA copy those tools were last used on 2026-05-28/29 (N-16; production unverified).
    - **Recommended:** keep the repair console and fix queue on the shared models; retire block mode, bulk "clean rooms" and safe-time moves unless used; decide whether a "compare boards" layout inside classic replaces split's grid.
+   - **Block mode: answered by the owner (2026-12-06): keep it.** It now blocks a whole day or a whole period too, and classic has it as well: Block slots in the scenario's ⋯ menu, with a banner while it is on (PR #339).
    - **Default: E0, E4 and E5 are not started.**
    - Please name the split-only tools the department uses.
 4. **Q7: the MRI page.** **Answered by the owner (2026-10-23): never do anything for the MRI page; keep it as it is.**
