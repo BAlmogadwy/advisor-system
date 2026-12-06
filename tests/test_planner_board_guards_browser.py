@@ -172,6 +172,8 @@ class PlannerBoardEligibilityRequestTests(PlannerBoardCase):
             page.wait_for_timeout(20)
         self.assertEqual(fake.context_bodies[-1]["eligibility_mode"], "relaxed")
         self.assertIn("eligibility_mode=relaxed", fake.plan_urls[-1])
+        # The reload cleared Your plan (Fetch adds no course): the adviser plans the courses again.
+        self._plan_recommended(page)
         page.click("#plbBuild")
         expect(page.locator("#plbBuild")).to_be_enabled()
         self.assertEqual(fake.build_bodies[-1]["eligibility_mode"], "relaxed")

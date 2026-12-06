@@ -134,6 +134,10 @@
     addOnly: (n) => (IS_AR ? `أضف ${T.sectionWord(n)} فقط` : `Add only these ${T.sectionWord(n)}`),
     showAll: (n) => (IS_AR ? `عرض الكل ${n}` : `Show all ${n}`),
     blockedFold: (n) => (IS_AR ? `${n} لا يمكن تسجيلها بعد · متطلبات سابقة ناقصة` : `${n} can't be registered yet · prerequisites missing`),
+    // A course with no section this term (the section list is in): a build cannot place it.
+    noSectionFold: (n) => (IS_AR ? `${n} لا يمكن إضافتها · لا شُعب هذا الفصل` : `${n} can't be added · no section this term`),
+    noSectionChip: IS_AR ? 'لا شُعب' : 'No section',
+    noSectionRest: IS_AR ? 'هذا الفصل' : 'this term',
     sectionsOf: (code) => (IS_AR ? `شُعب ${code}` : `Sections of ${code}`),
     tickCourse: (code) => (IS_AR ? `تحديد ${code}` : `Tick ${code}`),
     tickSection: (code, label) => (IS_AR ? `تحديد الشعبة ${label} من ${code}` : `Tick section ${label} of ${code}`),
@@ -577,6 +581,7 @@
     bandEnds: '',      // the completion term the student band shows
     planCredits: null, // {done, total}: the plan's credits passed and in all, once the plan reply is in
     catalog: null,     // Map normalised course code -> [section]; null = unknown
+    catalogAsked: new Set(), // the course codes the request behind `catalog` named
     catState: 'idle',  // the section catalogue: idle | loading | ready | error
     shortlist: [],
     // Ignore with the registered courses as rows (S7). `converted` is null in Keep; once a control of
@@ -2303,6 +2308,10 @@
     const all = state.allCatalog ? state.allCatalog.get(code) : null;
     return all || own || [];
   }
+  // Whether the section list speaks for a course: its request named it. A course that came into the
+  // lists after that request (the registered courses made rows, a reload still on its way) is not
+  // known yet, so it is never called sectionless.
+  const sectionsKnown = (code) => state.catalog !== null && state.catalogAsked.has(norm(code));
   function iconButton(icon, label, act, code, extra) {
     const button = el('button', `plb-ib ${extra || ''}`.trim(), svg(ICONS[icon]));
     button.type = 'button';
@@ -2327,7 +2336,7 @@
   const SOURCES = ['recommended', 'plan', 'eligible', 'all'];
   const newPick = () => ({
     src: 'recommended', find: '', ticked: new Set(), secs: new Map(), opened: new Set(),
-    planTicked: new Set(), blockedOpen: false, showAll: false,
+    planTicked: new Set(), blockedOpen: false, nosecOpen: false, showAll: false,
   });
   // What the search box compares: Arabic-Indic digits read as digits, no case, no spaces.
   const fold = (text) => String(text || '')
@@ -2348,7 +2357,7 @@
       return { code, name: String(r.course_name || ''), credits: Number(r.credits) || 0, rec: true, plan: poolBy.get(code) || null, recRow: r };
     };
     const fromPlan = (c) => ({ code: c.code, name: c.name, credits: c.credits, rec: recCodes.has(c.code), plan: c, recRow: null });
-    const out = { avail: [], blocked: [] };
+    const out = { avail: [], blocked: [], nosec: [] };
     const seen = new Set();
     const push = (list, entry) => { if (!seen.has(entry.code)) { seen.add(entry.code); list.push(entry); } };
     if (src === 'recommended') {
@@ -2388,6 +2397,14 @@
         push(out.avail, entry);
       }
     }
+    // A course the section list was asked for and has no section this term folds away like the
+    // blocked ones: a build has nothing to place it in. (Source 4 lists only courses that have
+    // sections.)
+    if (src !== 'all') {
+      const none = (e) => sectionsKnown(e.code) && !catalogSections(e.code).length;
+      out.nosec = out.avail.filter(none);
+      out.avail = out.avail.filter((e) => !none(e));
+    }
     return out;
   }
   const listsFor = (src) => {
@@ -2396,7 +2413,7 @@
     if (!needle) return lists;
     const keep = (e) => fold(e.code).includes(needle) || fold(e.name).includes(needle)
       || fold(courseName(e.code, e.name)).includes(needle);
-    return { avail: lists.avail.filter(keep), blocked: lists.blocked.filter(keep) };
+    return { avail: lists.avail.filter(keep), blocked: lists.blocked.filter(keep), nosec: lists.nosec.filter(keep) };
   };
   const entrySections = (entry, src) => (src === 'all' && state.allCatalog ? state.allCatalog.get(entry.code) || [] : catalogSections(entry.code));
   const sortSections = (list) => list.slice().sort((a, b) => String(a.section || '').localeCompare(String(b.section || ''), 'en', { numeric: true }));
@@ -2431,7 +2448,7 @@
     for (const src of SOURCES) {
       if (src === 'all' && !state.allCatalog) { counts[src] = null; continue; }
       const l = sourceLists(src);
-      counts[src] = l.avail.length + l.blocked.length;
+      counts[src] = l.avail.length + l.blocked.length + l.nosec.length;
     }
     const names = {
       recommended: T.srcRecommended(counts.recommended), plan: T.srcPlan(counts.plan),
@@ -2512,7 +2529,7 @@
     box.dataset.code = code;
     box.setAttribute('aria-label', T.tickCourse(code));
     if (box.disabled) box.title = T.creditsUnknownWhy;
-    const known = src === 'all' || state.catalog !== null;
+    const known = src === 'all' || sections.length > 0 || sectionsKnown(code);
     const caps = sections.map(sectionCapacity);
     const openCaps = caps.filter((c) => c.known && !c.full);
     const metaText = [entry.credits === null ? T.creditsUnknown : T.credits(entry.credits)];
@@ -2551,7 +2568,7 @@
     body.id = secsId;
     body.hidden = !open;
     if (open) {
-      if (!sections.length) body.append(el('p', 'plb-empty', known ? T.noSections : T.noCatalog));
+      if (!sections.length) body.append(el('p', 'plb-empty', known ? T.noSections : (state.catState === 'loading' ? T.loadingSections : T.noCatalog)));
       else {
         body.append(el('div', 'plb-sec plb-sec--h', el('span', ''), el('span', 'plb-mic', T.secHead),
           el('span', 'plb-mic', T.meetsHead), el('span', 'plb-mic', T.seatsHead)));
@@ -2583,17 +2600,45 @@
   function paneHead(node, [title, count]) {
     node.replaceChildren(`${title} `, el('span', 'plb-h3-n', `· ${count}`));
   }
+  // What a course with no section this term says in its fold: the chip, then its credits.
+  function noSectionReason(entry) {
+    const cell = el('span', 'plb-sc plb-sc--blocked', el('span', 'plb-chip', T.noSectionChip), ' ', T.noSectionRest);
+    if (Number(entry.credits) > 0) cell.append(' · ', T.credits(Number(entry.credits)));
+    return cell;
+  }
+  // A fold of courses that cannot be added, closed until asked for. Its rows are words only: no
+  // tick, no "+", and a double-click does nothing (the picker's handler skips `.plb-blocked`).
+  function foldNode({ id, listId, act, open, label, entries, reasonOf }) {
+    const button = el('button', 'plb-fold', svg(ICONS.chev, 14), label);
+    button.type = 'button';
+    button.dataset.act = act;
+    button.id = id;
+    button.setAttribute('aria-expanded', String(open));
+    button.setAttribute('aria-controls', listId);
+    const list = el('div', 'plb-blocked');
+    list.id = listId;
+    list.hidden = !open;
+    if (open) {
+      for (const entry of entries) {
+        const row = el('div', 'plb-arow plb-arow--off', el('div', 'plb-ar-main plb-ar-main--off',
+          el('span', 'plb-code', bdi(entry.code)), nameNode('plb-nm', entry.code, entry.name), reasonOf(entry)));
+        row.dataset.code = entry.code;
+        list.append(row);
+      }
+    }
+    return el('div', 'plb-foldrow', button, list);
+  }
   function renderAvailable() {
     const host = $('plbAvailList');
     const src = state.pick.src;
     const ready = !!state.ctx;
-    const lists = ready ? listsFor(src) : { avail: [], blocked: [] };
+    const lists = ready ? listsFor(src) : { avail: [], blocked: [], nosec: [] };
     const nodes = [];
     if (!ready) nodes.push(el('p', 'plb-empty plb-pad', T.loadFirstCourses));
     else if (src === 'all' && state.allState === 'loading') nodes.push(el('p', 'plb-empty plb-pad', T.allLoading));
     else if (src === 'all' && state.allState === 'error') nodes.push(el('p', 'plb-empty plb-pad', T.allFailed));
     else if ((src === 'plan' || src === 'eligible') && state.planState === 'loading' && !lists.avail.length) nodes.push(el('p', 'plb-empty plb-pad', T.loadingPlan));
-    else if (!lists.avail.length && !lists.blocked.length) nodes.push(el('p', 'plb-empty plb-pad', emptyText(src)));
+    else if (!lists.avail.length && !lists.blocked.length && !lists.nosec.length) nodes.push(el('p', 'plb-empty plb-pad', emptyText(src)));
     // The list grows with its content (the page scrolls); a long source shows its first rows and a button.
     const shown = state.pick.showAll ? lists.avail : lists.avail.slice(0, AVAIL_CAP);
     for (const entry of shown) nodes.push(availRowNode(entry, src));
@@ -2604,25 +2649,16 @@
       nodes.push(el('div', 'plb-showall-row', more));
     }
     if (lists.blocked.length) {
-      const open = state.pick.blockedOpen;
-      const fold2 = el('button', 'plb-fold', svg(ICONS.chev, 14), T.blockedFold(lists.blocked.length));
-      fold2.type = 'button';
-      fold2.dataset.act = 'fold';
-      fold2.id = 'plbFold';
-      fold2.setAttribute('aria-expanded', String(open));
-      fold2.setAttribute('aria-controls', 'plbBlocked');
-      const list = el('div', 'plb-blocked');
-      list.id = 'plbBlocked';
-      list.hidden = !open;
-      if (open) {
-        for (const entry of lists.blocked) {
-          const row = el('div', 'plb-arow plb-arow--off', el('div', 'plb-ar-main plb-ar-main--off',
-            el('span', 'plb-code', bdi(entry.code)), nameNode('plb-nm', entry.code, entry.name), entry.reason));
-          row.dataset.code = entry.code;
-          list.append(row);
-        }
-      }
-      nodes.push(el('div', 'plb-foldrow', fold2, list));
+      nodes.push(foldNode({
+        id: 'plbFold', listId: 'plbBlocked', act: 'fold', open: state.pick.blockedOpen,
+        label: T.blockedFold(lists.blocked.length), entries: lists.blocked, reasonOf: (entry) => entry.reason,
+      }));
+    }
+    if (lists.nosec.length) {
+      nodes.push(foldNode({
+        id: 'plbFoldNoSec', listId: 'plbNoSec', act: 'foldnosec', open: state.pick.nosecOpen,
+        label: T.noSectionFold(lists.nosec.length), entries: lists.nosec, reasonOf: noSectionReason,
+      }));
     }
     host.replaceChildren(...nodes);
     const tickedEntries = lists.avail.filter((e) => state.pick.ticked.has(e.code));
@@ -2910,6 +2946,7 @@
     renderPickTabs(ready ? lists : null);
     renderConvBar();
     renderDetail();
+    renderBuildGate();
     restoreFocus(mark);
   }
   function restoreFocus(mark) {
@@ -2993,6 +3030,7 @@
     state.pick.secs.clear();
     state.pick.opened.clear();
     state.pick.blockedOpen = false;
+    state.pick.nosecOpen = false;
     state.pick.showAll = false;
     if (src === 'all' && state.allState !== 'ready' && state.allState !== 'loading') loadAllCatalog(state.gen);
     renderCourses();
@@ -3101,7 +3139,7 @@
       ...planPool().map((c) => c.code), ...state.shortlist.map((c) => norm(c.course_code)),
       ...state.recs.map((r) => norm(r.course_code)).filter(Boolean),
     ])];
-    if (!codes.length) { state.catalog = new Map(); state.catState = 'ready'; renderCourses(); return; }
+    if (!codes.length) { state.catalog = new Map(); state.catalogAsked = new Set(); state.catState = 'ready'; renderCourses(); return; }
     state.catState = 'loading';
     let result = null;
     try {
@@ -3118,6 +3156,7 @@
     state.catState = result && result.response.ok ? 'ready' : 'error';
     if (!result || !result.response.ok || !result.data || !Array.isArray(result.data.sections)) {
       state.catalog = null;
+      state.catalogAsked = new Set();
       state.catState = 'error';
       setStatus('warn', T.sectionsFailed);
     } else {
@@ -3128,6 +3167,7 @@
         map.get(key).push(section);
       }
       state.catalog = map;
+      state.catalogAsked = new Set(codes);
     }
     renderCourses();
     // The glance's names: the plan (asked just before) brings the curriculum's, the sections the
@@ -3170,6 +3210,24 @@
   }
 
   /* ── Loading a student ─────────────────────────────────────────────────── */
+  // The first student loaded: the load form leaves the start panel for the page header, and the
+  // start panel goes. It is the same form, moved, so its fields keep their values and listeners;
+  // its buttons take the header's smaller, quieter look (Build is the one filled button now).
+  // Moving a node drops the keyboard: whatever in the form had it gets it back.
+  function moveLoadForm() {
+    const start = $('plbStart');
+    const header = document.querySelector('.page-header-right');
+    if (!start || !header) return;
+    const form = $('plbLoad');
+    const had = form.contains(document.activeElement) ? document.activeElement : null;
+    header.append(form);
+    $('plbFetch').classList.replace('btn-primary', 'btn-neutral');
+    for (const id of ['plbFetch', 'plbTermBtn']) $(id).classList.add('btn-sm');
+    start.remove();
+    const steps = $('plbSteps');
+    if (steps) steps.remove();
+    if (had && document.activeElement !== had) had.focus({ preventScroll: true });
+  }
   // Disabling the button that has the keyboard drops the keyboard on the page: it comes back to
   // Fetch when the load ends, unless the user has moved on meanwhile.
   function releaseFetch() {
@@ -3275,6 +3333,7 @@
     state.planCourses = null;
     state.planCredits = null;
     state.catalog = null;
+    state.catalogAsked = new Set();
     state.catState = 'idle';
     // The picker starts again on the same source; the whole-term list belongs to this student and term.
     state.pick = { ...newPick(), src: state.pick ? state.pick.src : 'recommended', find: state.pick ? state.pick.find : '' };
@@ -3288,6 +3347,7 @@
       state.allGen += 1;
     }
     $('plbRoot').dataset.loaded = 'true';
+    moveLoadForm();
     $('plbYear').value = state.ctx.year;
     if ([...$('plbTerm').options].some((o) => o.value === state.ctx.term)) $('plbTerm').value = state.ctx.term;
     renderTermBtn();
@@ -3343,7 +3403,7 @@
     renderCourses();
     renderActions();
     // The button that opened the review is disabled now: put the keyboard on the next step.
-    if (reviewing && !$('plbBuild').disabled) $('plbBuild').focus();
+    if (reviewing) focusNextStep();
   }
 
   // The plan or a rule changed: a build in flight was made for the old plan and is not believed;
@@ -3366,7 +3426,7 @@
       renderCourses();
       renderActions();
     });
-    if (reviewing && !$('plbBuild').disabled) $('plbBuild').focus();
+    if (reviewing) focusNextStep();
   }
   // A redraw replaces the nodes it draws. When the page redraws by itself (the age check runs on
   // a timer, a forecast lands when the server answers) the keyboard must stay where it was: the same
@@ -3460,11 +3520,51 @@
     button.classList.remove('btn-primary', 'btn-neutral', 'btn-outline-primary');
     button.classList.add(tone);
   }
+  // A build places the courses of Your plan (Keep keeps the registered courses as they are; Ignore
+  // holds the edited ones as planned rows): with none there it has nothing to place.
+  const nothingToBuild = () => !!state.ctx && !state.shortlist.length;
+  // Build and the lines beside it, read from the plan and the build on screen. The picker redraws
+  // this too: moving the first course in (or the last one out) turns Build on or off even when no
+  // build is on screen, which is when nothing else redraws the actions.
+  function renderBuildGate() {
+    const build = $('plbBuild');
+    const empty = nothingToBuild();
+    const had = document.activeElement === build;
+    build.disabled = !state.ctx || empty || state.inflight > 0 || state.applying;
+    // Your plan emptied under the keyboard (another student, a save, a reload by a rule): the next
+    // step is to choose a course, so the keyboard goes to the course search, not nowhere.
+    if (had && empty && !$('plbFind').disabled) $('plbFind').focus({ preventScroll: true });
+    // Off for want of a course, the button says why (its description while it is off).
+    $('plbBuildWhy').hidden = !empty;
+    if (empty) build.setAttribute('aria-describedby', 'plbBuildWhy'); else build.removeAttribute('aria-describedby');
+    // Beside Rebuild: whether the options below still match the courses and rules (nothing before a
+    // build, nor while one runs: a new build retires the last one at once; nor over an empty plan,
+    // where the line above says what to do). A build that found no option claims no match: the
+    // options zone says why there is none. A live region: it is never hidden, so the line it says is
+    // in the accessibility tree already when its words change, and a screen reader announces it
+    // ("Options are out of date — rebuild"). Empty, it takes no room (the stylesheet). Only a change
+    // of words is written: a redraw that says the same is not announced again.
+    const bstate = $('plbBuildState');
+    const row = bstate.closest('.plb-buildrow');
+    const stale = !!(state.build && state.build.stale);
+    let said = '';
+    if (state.build && !empty) said = stale ? T.optionsStale : (state.build.options.length ? T.optionsCurrent : '');
+    bstate.dataset.kind = stale ? 'warn' : 'ok';
+    if (bstate.textContent !== said) bstate.textContent = said;
+    row.dataset.stale = stale ? 'true' : '';
+  }
+  // Where the keyboard goes when the button it was on went away (a review closed, a save reloaded
+  // the student): Build when it can run, else, with Your plan empty, the course search.
+  function focusNextStep() {
+    const build = $('plbBuild');
+    if (!build.disabled) build.focus();
+    else if (nothingToBuild() && !$('plbFind').disabled) $('plbFind').focus();
+  }
   function renderActions() {
     const building = state.inflight > 0;
     const build = $('plbBuild');
     build.textContent = state.build ? T.rebuild : T.buildFirst;
-    build.disabled = !state.ctx || building || state.applying;
+    renderBuildGate();
     if (building) build.setAttribute('aria-busy', 'true'); else build.removeAttribute('aria-busy');
     const verdict = applicability();
     if (!state.build) { setTone(build, 'btn-primary'); setTone($('plbReview'), 'btn-neutral'); }
@@ -3486,17 +3586,6 @@
     renderGuide();
     renderGrad();
     holdBandHeight(false);
-    // Beside Rebuild: whether the options below still match the courses and rules (nothing before a
-    // build, nor while one runs: a new build retires the last one at once). A live region: it is never hidden, so the line it says is in the
-    // accessibility tree already when its words change, and a screen reader announces it ("Options
-    // are out of date — rebuild"). Empty, it takes no room (the stylesheet). Only a change of words
-    // is written: a redraw that says the same is not announced again.
-    const bstate = $('plbBuildState');
-    const row = bstate.closest('.plb-buildrow');
-    const said = state.build ? (state.build.stale ? T.optionsStale : T.optionsCurrent) : '';
-    bstate.dataset.kind = state.build && state.build.stale ? 'warn' : 'ok';
-    if (bstate.textContent !== said) bstate.textContent = said;
-    row.dataset.stale = state.build && state.build.stale ? 'true' : '';
     const last = $('plbLastBuild');
     if (state.build) last.replaceChildren(`${T.lastBuild} `, bdi(state.build.at));
     else last.replaceChildren();
@@ -4042,7 +4131,7 @@
     };
   }
   async function runBuild() {
-    if (!state.ctx || state.inflight > 0 || state.applying) return;
+    if (!state.ctx || state.inflight > 0 || state.applying || nothingToBuild()) return;
     const button = $('plbBuild');
     const hadFocus = document.activeElement === button;
     state.inflight += 1;
@@ -4250,8 +4339,9 @@
       setBuildLine('warn', T.savedNoReload);
     }
     renderActions();
-    const build = $('plbBuild');
-    if (!build.disabled) build.focus();
+    // The keyboard goes on to the next step (Keep starts again from the registered courses, so a
+    // save leaves Your plan empty).
+    focusNextStep();
   }
 
   /* ── The course detail panel ───────────────────────────────────────────── */
@@ -4659,6 +4749,7 @@
         if (target) target.focus();
       }
       else if (act === 'fold') { state.pick.blockedOpen = !state.pick.blockedOpen; renderCourses(); }
+      else if (act === 'foldnosec') { state.pick.nosecOpen = !state.pick.nosecOpen; renderCourses(); }
       else if (act === 'only') moveOne(code, true);
       else if (act === 'add') moveOne(code, false, 'plus');
     });

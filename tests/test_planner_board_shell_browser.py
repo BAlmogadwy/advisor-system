@@ -21,6 +21,7 @@ from tests.planner_board_support import (
     PlannerBoardCase,
     _rec,
     _row,
+    catalog_plus,
     context_for,
     expect,
 )
@@ -30,6 +31,11 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
     # ── The student ──────────────────────────────────────────────────────────
     def test_before_a_student_is_loaded_the_page_is_calm(self) -> None:
         page = self._open(Fake(), load=False)
+        # On screen: the start panel alone (tests/test_planner_board_start_browser.py). The band
+        # and the zones wait for a student, holding their calm empty state meanwhile.
+        expect(page.locator("#plbStart")).to_be_visible()
+        for waiting in ("#plbStudent", "#plbZoneCourses", "#plbZoneOptions"):
+            expect(page.locator(waiting)).to_be_hidden()
         self.assertIn("No student loaded", self._text(page, "#plbStudent"))
         self.assertIn("Build options to see the projection", self._text(page, ".plb-grad"))
         self.assertTrue(page.locator("#plbGuide").is_hidden())
@@ -269,6 +275,7 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
             return 200, payload
 
         fake.context_answer = answer
+        fake.catalog_payload = catalog_plus("AI431")  # offered this term
         page = self._open(fake)
         self.assertEqual(self._rows(page, "new"), ["AI331", "AI342"])
         # The adviser changes the plan and one rule, then eligibility.
@@ -729,9 +736,14 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
         page.fill("#plbStudentId", "")
         page.click("#plbFetch")
         expect(page.locator("#plbStatus")).to_have_text("أدخل رقم الطالب.")
+        # The rules wait for a student: the max credits refusal is said once one is loaded, with
+        # the student's regulatory maximum (19) as its bound.
+        fake.context_answer = Fake().context_answer
+        self._fetch(page, STUDENT_ID)
+        expect(page.locator("#plbMaxIn")).to_be_visible()
         page.fill("#plbMaxIn", "x")
         page.press("#plbMaxIn", "Enter")
-        expect(page.locator("#plbMaxInErr")).to_have_text("أدخل عددًا صحيحًا من 1 إلى 99.")
+        expect(page.locator("#plbMaxInErr")).to_have_text("أدخل عددًا صحيحًا من 1 إلى 19.")
         self.assertIn("القواعد", self._text(page, "#plbRulesTitle"))
 
     # ── Fit ──────────────────────────────────────────────────────────────────

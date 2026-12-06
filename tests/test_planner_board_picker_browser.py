@@ -179,9 +179,14 @@ class PlannerBoardPickerTests(PlannerBoardCase):
             "sections": [x for x in SECTIONS if x["course_key"] != "CS351"],
         }
         self._rules(page, prog=False)
-        expect(page.locator(f"{row} .plb-meta")).to_contain_text("No sections")
+        # With no section left it folds away with the courses that cannot be added, and its ticked
+        # sections and their button go with it.
+        expect(page.locator("#plbFoldNoSec")).to_have_text(
+            "1 can't be added · no section this term"
+        )
+        expect(page.locator(f"{row}:not(.plb-arow--off)")).to_have_count(0)
         self.assertEqual(page.locator(f"{row} button[data-act='only']").count(), 0)
-        expect(page.locator(f"{row} input[data-act='tick']")).not_to_be_checked()
+        self.assertEqual(page.locator(f"{row} input[data-act='tick']").count(), 0)
         expect(page.locator("#plbAvailTicked")).to_have_text("0 ticked · 0 cr")
 
     def test_the_whole_term_list_survives_a_reload_of_the_same_student(self) -> None:

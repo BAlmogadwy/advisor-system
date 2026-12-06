@@ -69,7 +69,9 @@ NONE_ = _multi(24, "AI331", "M4", [], ["AI"])
 STAT = _multi(
     13, "STAT305", "M1", [("MON", "08:00", "09:15"), ("WED", "10:00", "11:15")], ["AI"], 37, 40
 )
-CATALOG = _catalog(ONE, TWO, THREE, NONE_, STAT)
+# The other recommended course the boards plan (a course with no section this term folds away).
+VISION = _multi(15, "AI342", "M1", [("SUN", "13:00", "14:15"), ("TUE", "13:00", "14:15")], ["AI"])
+CATALOG = _catalog(ONE, TWO, THREE, NONE_, STAT, VISION)
 
 
 def _fake(catalog=CATALOG) -> BuildFake:
@@ -201,10 +203,10 @@ class PlannerBoardGapsTests(PlannerBoardCase):
         page.click("#plbConvGo")
         self.assertEqual(self._rows(page, "new"), [])
         self.assertEqual(self._rows(page, "registered"), ["CS301", "CS322", "CS330"])
-        # What a build would send is the registered courses' room and no course of the adviser's.
-        page.click("#plbBuild")
-        expect(page.locator("#plbBuild")).to_have_text("Rebuild options")
-        self.assertEqual(fake.build_bodies[-1]["shortlist"], [])
+        # No course of the adviser's is left: a build would have nothing to place, so Build is off
+        # and says why.
+        expect(page.locator("#plbBuild")).to_be_disabled()
+        expect(page.locator("#plbBuildWhy")).to_be_visible()
         # The recommended courses moved back keep the recommender's priority and score.
         self._plan_recommended(page)
         page.click("#plbBuild")
@@ -524,7 +526,7 @@ class PlannerBoardGapsTests(PlannerBoardCase):
             ],
             ["AI", "DS", "CS", "COE", "CYP", "IS", "AI2", "DS2"],
         )
-        catalog = _catalog(ONE, TWO, THREE, crowded, STAT)
+        catalog = _catalog(ONE, TWO, THREE, crowded, STAT, VISION)
         many = [
             _row(f"CS3{n}0", f"Course {n}", "M9", 3, None, None, None, 90 + n) for n in range(6)
         ]

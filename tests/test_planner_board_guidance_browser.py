@@ -25,6 +25,9 @@ from tests.planner_board_support import (
 )
 
 MORNING = (["SUN", "TUE"], "08:00", "09:15")
+# AI331, the other course every board plans, has a section with room: a course with no section this
+# term folds away, and only AI342's seats are watched.
+AI331_ROOMY = (11, "AI331", "M1", 5, 40)
 LATE_MORNING = (["MON", "WED"], "10:00", "11:15")
 NOON = (["SUN", "TUE"], "11:30", "12:45")
 AFTERNOON = (["MON", "WED"], "14:00", "15:15")
@@ -644,7 +647,9 @@ class PlannerBoardGuidanceTests(PlannerBoardCase):
     def test_the_fallback_is_the_first_option_in_the_order_without_a_nearly_full_section(
         self,
     ) -> None:
-        catalog = catalog_with((15, "AI342", "M1", 36, 40), (16, "AI342", "M2", 10, 40))
+        catalog = catalog_with(
+            AI331_ROOMY, (15, "AI342", "M1", 36, 40), (16, "AI342", "M2", 10, 40)
+        )
         options = [
             week_option(
                 "B1",
@@ -672,7 +677,9 @@ class PlannerBoardGuidanceTests(PlannerBoardCase):
         self.assertTrue(self._sentences(page)[1].startswith("A1 is the fallback:"))
 
     def test_watch_without_a_fallback_and_without_anything_to_watch(self) -> None:
-        catalog = catalog_with((15, "AI342", "M1", 36, 40), (16, "AI342", "M2", 37, 40))
+        catalog = catalog_with(
+            AI331_ROOMY, (15, "AI342", "M1", 36, 40), (16, "AI342", "M2", 37, 40)
+        )
         both = [
             week_option("B1", MORNING, (["MON"], "08:00", "09:15"), tsids={"AI342": 15}),
             week_option(
@@ -686,14 +693,14 @@ class PlannerBoardGuidanceTests(PlannerBoardCase):
         self.assertEqual(page.locator("#plbGuide .plb-view").count(), 0)
         # Not nearly full: 6 seats left, an unknown capacity, a full section: nothing to watch.
         for registered, capacity in ((34, 40), (None, None), (40, 40)):
-            catalog = catalog_with((15, "AI342", "M1", registered, capacity))
+            catalog = catalog_with(AI331_ROOMY, (15, "AI342", "M1", registered, capacity))
             page, _ = self._suggest(
                 [week_option("B1", MORNING, (["MON"], "08:00", "09:15"), tsids={"AI342": 15})],
                 catalog=catalog,
             )
             self.assertNotIn("Watch", self._guide_rows(page), (registered, capacity))
         # Five seats is still a warning.
-        catalog = catalog_with((15, "AI342", "M1", 35, 40))
+        catalog = catalog_with(AI331_ROOMY, (15, "AI342", "M1", 35, 40))
         page, _ = self._suggest(
             [
                 week_option(
@@ -709,7 +716,9 @@ class PlannerBoardGuidanceTests(PlannerBoardCase):
         self.assertIn("AI342 §M1 has 5 seats left", self._guide_rows(page)["Watch"])
 
     def test_watch_in_arabic(self) -> None:
-        catalog = catalog_with((15, "AI342", "M1", 36, 40), (16, "AI342", "M2", 10, 40))
+        catalog = catalog_with(
+            AI331_ROOMY, (15, "AI342", "M1", 36, 40), (16, "AI342", "M2", 10, 40)
+        )
         options = [
             week_option(
                 "B1",
@@ -989,6 +998,9 @@ class PlannerBoardGuidanceTests(PlannerBoardCase):
             (902, codes[0], "102", 10, 40),
             (903, codes[1], "201", 37, 40),
             (904, codes[1], "202", 10, 40),
+            # Offered, with room, but clashing in every option (so the build leaves them out).
+            (905, codes[2], "301", 10, 40),
+            (906, codes[3], "401", 10, 40),
         ]
 
         def option(name, tsids, days):

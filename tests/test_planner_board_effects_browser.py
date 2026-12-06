@@ -19,6 +19,7 @@ from tests.planner_board_support import (
     BuildFake,
     PlannerBoardCase,
     _plan_course,
+    catalog_plus,
     expect,
     forecast,
     projection_reply,
@@ -89,6 +90,7 @@ class PlannerBoardEffectsBrowserTests(PlannerBoardCase):
         plan["terms"][0]["courses"] += [_plan_course(c, c, "not_taken", True) for c in extra]
         fake = BuildFake()
         fake.plan_payload = plan
+        fake.catalog_payload = catalog_plus(*extra)  # offered this term, so they can be added
         page, fake = self._projected(STANDARD, fake=fake)
         rows = self._rows(page, "could")
         self.assertEqual(len(rows), 9)
@@ -131,8 +133,9 @@ class PlannerBoardEffectsBrowserTests(PlannerBoardCase):
         fake.projection_answer = lambda body: (200, STANDARD)
         page = self._open(fake, load=False)
         self._fetch(page, STUDENT_ID)
-        expect(page.locator("#plbBuild")).to_be_enabled()
+        self._eligible(page)
         self._plan_recommended(page)
+        expect(page.locator("#plbBuild")).to_be_enabled()
         page.click("#plbBuild")
         self._wait_until(page, lambda: len(fake.projection_bodies) == 1)
         self.assertEqual(fake.projection_bodies, [{"token": "token"}])
@@ -151,6 +154,8 @@ class PlannerBoardEffectsBrowserTests(PlannerBoardCase):
         fake.projection_raw = lambda route: route.fulfill(status=409, json={"error": "expired"})
         page = self._open(fake, load=False)
         self._fetch(page, STUDENT_ID)
+        self._eligible(page)
+        self._plan_recommended(page)  # Build waits for a course in Your plan
         expect(page.locator("#plbBuild")).to_be_enabled()
         page.click("#plbBuild")
         self._wait_until(page, lambda: len(fake.projection_bodies) == 1)
@@ -195,8 +200,9 @@ class PlannerBoardEffectsBrowserTests(PlannerBoardCase):
         fake.hold_plan = 1
         page = self._open(fake, load=False)
         self._fetch(page, STUDENT_ID)
-        expect(page.locator("#plbBuild")).to_be_enabled()
+        self._eligible(page)
         self._plan_recommended(page)
+        expect(page.locator("#plbBuild")).to_be_enabled()
         page.click("#plbBuild")
         self._wait_until(page, lambda: len(fake.projection_bodies) == 1)
         return page

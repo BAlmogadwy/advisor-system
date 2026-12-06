@@ -39,6 +39,12 @@ def _squash(text: str) -> str:
 class PlannerBoardRulesInlineTests(PlannerBoardCase):
     # ── helpers ──────────────────────────────────────────────────────────────
     def _built_body(self, page, fake) -> dict:
+        # Build waits for a course in Your plan. A page whose plan is empty (it opened with none, or
+        # a rule reloaded the student) gets the recommended courses first, the same way on both
+        # pages a test compares.
+        expect(page.locator("#plbRoot")).not_to_have_attribute("aria-busy", "true")
+        if page.locator("#plbBuildWhy").is_visible():
+            self._plan_recommended(page)
         before = len(fake.build_bodies)
         page.click("#plbBuild")
         for _ in range(200):
@@ -332,22 +338,29 @@ class PlannerBoardRulesInlineTests(PlannerBoardCase):
         self.assertEqual(page.locator("dialog#plbRulesDialog").count(), 0)
 
     # ── before a student is loaded ──────────────────────────────────────────
-    def test_the_controls_work_before_a_student_is_loaded(self) -> None:
+    def test_the_rules_wait_for_a_student_and_work_once_one_is_loaded(self) -> None:
+        # The empty page is the start panel alone (2026-12-06): no rule is set for a student who
+        # is not there yet, and the first load asks with the default rules.
         fake = BuildFake()
         page = self._open(fake, load=False)
-        page.click("#plbRegIgnore")
-        page.click("#plbEligRelaxed")
-        expect(page.locator("#plbEligConfirm")).to_be_hidden()  # no list to lose
-        page.fill("#plbMaxIn", "15")
-        page.press("#plbMaxIn", "Enter")
-        self.assertEqual(self._rules_now(page), {"mode": "ignore", "elig": "relaxed", "max": "15"})
-        self.assertEqual(fake.context_bodies, [])  # no student: nothing to reload
+        for control in ("#plbRegIgnore", "#plbEligRelaxed", "#plbMaxIn", "#plbRulesReset"):
+            expect(page.locator(control)).to_be_hidden()
         self._fetch(page, STUDENT_ID)
         self._eligible(page)
-        self.assertEqual(fake.context_bodies[0]["eligibility_mode"], "relaxed")
-        # A load starts in Keep (S7: the registered courses as registered); the others ride along.
-        expect(page.locator("#plbRegKeep")).to_be_checked()
-        expect(page.locator("#plbEligRelaxed")).to_be_checked()
+        self.assertEqual(fake.context_bodies[0]["eligibility_mode"], "strict")
+        # A load starts in Keep (S7: the registered courses as registered), strict, at the cap.
+        self.assertEqual(self._rules_now(page), {"mode": "keep", "elig": "strict", "max": "18"})
+        # The controls work at once: nothing is added, so the switch reloads without asking.
+        page.click("#plbEligRelaxed")
+        expect(page.locator("#plbEligConfirm")).to_be_hidden()
+        for _ in range(250):
+            if len(fake.context_bodies) == 2:
+                break
+            page.wait_for_timeout(20)
+        self.assertEqual(fake.context_bodies[1]["eligibility_mode"], "relaxed")
+        page.fill("#plbMaxIn", "15")
+        page.press("#plbMaxIn", "Enter")
+        self.assertEqual(self._rules_now(page), {"mode": "keep", "elig": "relaxed", "max": "15"})
 
     # ── touch and size ──────────────────────────────────────────────────────
     def test_every_control_has_the_boards_touch_size_on_a_phone(self) -> None:
@@ -413,11 +426,13 @@ class PlannerBoardRulesInlineTests(PlannerBoardCase):
     def test_the_student_id_field_has_the_keyboard_when_the_empty_page_opens(self) -> None:
         page = self._open(BuildFake(), load=False)
         expect(page.locator("#plbStudentId")).to_be_focused()
-        # Once: moving on is respected, nothing takes the keyboard back.
+        # Once: moving on is respected, nothing takes the keyboard back (the term picker opened
+        # and closed, a refused Fetch).
+        page.click("#plbTermBtn")
+        page.keyboard.press("Escape")
         page.focus("#plbFetch")
-        page.click("#plbRegIgnore")
-        page.fill("#plbMaxIn", "15")
-        page.press("#plbMaxIn", "Enter")
+        page.keyboard.press("Enter")
+        expect(page.locator("#plbStatus")).to_have_text("Enter a student ID.")
         page.wait_for_timeout(300)
         self.assertNotEqual(page.evaluate("document.activeElement.id"), "plbStudentId")
 
@@ -436,16 +451,20 @@ class PlannerBoardRulesInlineTests(PlannerBoardCase):
         expect(page.locator("#plbStudentId")).not_to_be_focused()
         self.assertEqual(page.input_value("#plbStudentId"), STUDENT_ID)
 
-    def test_build_options_looks_disabled_until_a_student_is_loaded(self) -> None:
+    def test_build_options_looks_disabled_until_there_is_a_course_to_place(self) -> None:
         read = """() => {
           const s = getComputedStyle(document.getElementById('plbBuild'));
           return {bg: s.backgroundColor, color: s.color, opacity: s.opacity, cursor: s.cursor,
                   pointer: s.pointerEvents};
         }"""
-        page = self._open(BuildFake(), load=False)
+        page = self._open(BuildFake(), plan=False)
+        # A student, and nothing planned yet: Build is there and off.
+        expect(page.locator("#plbBuild")).to_be_visible()
         expect(page.locator("#plbBuild")).to_be_disabled()
+        page.mouse.move(0, 0)
+        page.wait_for_function("() => document.getAnimations().length === 0")
         off = page.evaluate(read)
-        self._fetch(page, STUDENT_ID)
+        self._plan_recommended(page)
         expect(page.locator("#plbBuild")).to_be_enabled()
         page.mouse.move(0, 0)
         page.wait_for_function("() => document.getAnimations().length === 0")

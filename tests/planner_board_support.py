@@ -224,6 +224,7 @@ class Fake:
         self.pending_catalog: list = []
         self.hold_plan = 0  # how many of the next plan requests to hold back
         self.pending_plan: list = []
+        self.baseline: list[dict] = []  # the registered week of the last student answered
 
     def context(self, route) -> None:
         body = route.request.post_data_json
@@ -232,6 +233,8 @@ class Fake:
             self.pending.append((body, route))
             return
         status, payload = self.context_answer(body)
+        if status == 200 and isinstance(payload, dict):
+            self.baseline = list(payload.get("baseline") or [])
         route.fulfill(status=status, json=payload)
 
     def plan(self, route) -> None:
@@ -245,8 +248,36 @@ class Fake:
             return
         route.fulfill(json=self.plan_payload)
 
+    def held_sections(self, body) -> list[dict]:
+        """The sections the student holds, as the server adds them when the board asks with
+        `include_registered` (Ignore: the registered courses are rows of the plan): listed whatever
+        the programme filter says, for the courses the request names."""
+        if not body.get("include_registered"):
+            return []
+        wanted = {str(c).replace(" ", "").upper() for c in body.get("course_codes") or []}
+        held: dict = {}
+        for row in self.baseline:
+            tsid, code = row.get("term_section_id"), str(row.get("course_key") or "")
+            if not tsid or code not in wanted:
+                continue
+            section = held.setdefault(
+                tsid, _section(tsid, code, row.get("section") or "", [], "", "", None, None)
+            )
+            if row.get("day"):
+                section["meetings"].append(
+                    {
+                        "day": row["day"],
+                        "start_time": row["start_time"],
+                        "end_time": row["end_time"],
+                        "room": "",
+                        "instructor": "",
+                    }
+                )
+        return list(held.values())
+
     def catalog(self, route) -> None:
-        self.catalog_bodies.append(route.request.post_data_json)
+        body = route.request.post_data_json
+        self.catalog_bodies.append(body)
         if self.hold_catalog:
             self.hold_catalog -= 1
             self.pending_catalog.append(route)
@@ -254,7 +285,13 @@ class Fake:
         if self.catalog_status != 200:
             route.fulfill(status=self.catalog_status, json={"error": "catalog failed"})
             return
-        route.fulfill(json=self.catalog_payload)
+        payload = self.catalog_payload
+        listed = {s.get("term_section_id") for s in payload.get("sections") or []}
+        held = [s for s in self.held_sections(body or {}) if s["term_section_id"] not in listed]
+        if held:
+            sections = [*payload["sections"], *held]
+            payload = {**payload, "sections": sections, "count": len(sections)}
+        route.fulfill(json=payload)
 
 
 def _mapping(code, section, tsid, days, start, end):
@@ -561,6 +598,20 @@ def week_option(name: str, first=None, second=None, *, sections=(None, None), ts
         tsid = (tsids or {}).get(code) or _tsid(name, k)
         placed.append(_mapping(code, sections[k] or f"{name}{k}", tsid, days, start, end))
     return _option(name, placed, unscheduled=left)
+
+
+def catalog_plus(*codes, first_tsid: int = 500) -> dict:
+    """SECTIONS_CATALOG and one section of each of these courses. A course the picker lists with
+    no section this term folds away and cannot be added, so a test that lists or adds courses of
+    its own gives them a section (as the registrar's timetable would)."""
+    sections = [
+        *SECTIONS_CATALOG["sections"],
+        *(
+            _section(first_tsid + n, code, "M1", ["THU"], "13:00", "14:15", 10, 40)
+            for n, code in enumerate(codes)
+        ),
+    ]
+    return {**SECTIONS_CATALOG, "count": len(sections), "sections": sections}
 
 
 def catalog_with(*rows):
