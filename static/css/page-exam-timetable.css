@@ -2984,8 +2984,6 @@ main.exam-builder-page #historyPages .pg-btn:focus-visible {
   outline: 2px solid var(--et-focus);
   outline-offset: 2px;
 }
-/* Arabic: the history count is 12px, like the page's other running text. */
-html[dir="rtl"] main.exam-builder-page #historyShowing { font-size: var(--text-xs); }
 
 /* ── 18. Health strip and period overview ──────────────────────────────── */
 /* The strip is the latest check in one band: the status, then seven figures,
