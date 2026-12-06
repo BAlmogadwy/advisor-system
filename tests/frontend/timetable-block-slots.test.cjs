@@ -33,15 +33,17 @@ const STARTS = ['09:00', '10:30', '15:50'];
 
 /* The server's answer to a write: a cell toggles; a scope blocks or unblocks
    its cells (every column start of the day, or the start on every day), as
-   `blocked` says, else by whether it is blocked in full. */
+   `blocked` says, else by whether it is blocked in full. `occupied` (a count,
+   or a count by write) is the scenario's meetings in the written cells. */
 function serverWrite(state, body, occupied) {
   const has = (day, start) => state.blocked.some(row => row.day === day && row.start === start);
+  const meetings = typeof occupied === 'function' ? occupied(body) : occupied;
   if (!body.scope) {
     const now = !has(body.day, body.start);
     state.blocked = now
       ? [...state.blocked, { day: body.day, start: body.start }]
       : state.blocked.filter(row => !(row.day === body.day && row.start === body.start));
-    return { ok: true, day: body.day, start: body.start, blocked: now, blocked_slots: state.blocked };
+    return { ok: true, day: body.day, start: body.start, blocked: now, occupied: meetings, blocked_slots: state.blocked };
   }
   const cells = body.scope === 'day' ? STARTS.map(start => [body.day, start]) : DAYS.map(day => [day, body.start]);
   const want = typeof body.blocked === 'boolean' ? body.blocked : !cells.every(([day, start]) => has(day, start));
@@ -49,7 +51,7 @@ function serverWrite(state, body, occupied) {
   if (want) state.blocked = [...state.blocked, ...cells.filter(([day, start]) => !has(day, start)).map(([day, start]) => ({ day, start }))];
   else state.blocked = state.blocked.filter(row => !cells.some(([day, start]) => row.day === day && row.start === start));
   return {
-    ok: true, scope: body.scope, blocked: want, changed: Math.abs(state.blocked.length - before), occupied,
+    ok: true, scope: body.scope, blocked: want, changed: Math.abs(state.blocked.length - before), occupied: meetings,
     cells: cells.map(([day, start]) => ({ day, start })), blocked_slots: state.blocked,
   };
 }
@@ -92,9 +94,9 @@ async function splitPage(t, { blocked = [], hold = null, occupied = 0, arabic = 
   for (const file of ['shared-utils.js', 'timetable-meeting-policy.js', 'timetable-slot-config.js', 'timetable-section-teacher.js', 'timetable-programme-mark.js']) {
     w.eval(read(`static/js/${file}`));
   }
-  w.eval(read('static/js/page-timetable-workspace-split.js') + '\n;globalThis.__blockAudit = { S };');
+  w.eval(read('static/js/page-timetable-workspace-split.js') + '\n;globalThis.__blockAudit = { S, DRAWER };');
   await settle();
-  const { S } = w.__blockAudit;
+  const { S, DRAWER } = w.__blockAudit;
   S.scenarioId = 1;
   S.scenarioMeta = { id: 1, status: 'draft', blocked_slots: state.blocked, effective_slot_config: LECTURES, effective_lab_slot_config: LABS };
   S.boards = [board];
@@ -106,7 +108,7 @@ async function splitPage(t, { blocked = [], hold = null, occupied = 0, arabic = 
   const period = (start, grid = '.lect-grid') => pane().querySelector(`${grid} [data-block-start="${start}"]`);
   const cell = (dayName, start, grid = '.lect-grid') => pane().querySelector(`${grid} .cell[data-day="${dayName}"][data-start="${start}"]`);
   const writes = () => requests.filter(row => row.url.endsWith('/blocked-slots/')).map(row => JSON.parse(row.options.body));
-  return { w, d, S, state, notices, requests, pane, day, period, cell, writes };
+  return { w, d, S, DRAWER, state, notices, requests, pane, day, period, cell, writes };
 }
 
 test('split: outside block mode the day names and period numbers are plain labels that write nothing', async t => {
@@ -285,6 +287,145 @@ test('split: the English table has day names to block but no periods of its own'
   assert.ok(grid, 'the English table is drawn');
   assert.equal(grid.querySelectorAll('[data-block-day]').length, 5);
   assert.equal(grid.querySelectorAll('[data-block-start]').length, 0);
+  // Its day names hold hover toggles; it has no period numbers to hold one.
+  assert.equal(grid.querySelectorAll('.tws-block-toggle[data-block-toggle="day"]').length, 5);
+  assert.equal(grid.querySelectorAll('.tws-block-toggle[data-block-toggle="period"]').length, 0);
+});
+
+/* Hover block toggles (owner, 2026-12-06): a no-entry toggle on every cell,
+   day name and period number, as on the exam timetable. The stylesheet shows
+   them under a fine pointer only; jsdom draws every one. */
+const splitToggle = host => host.querySelector(':scope > .tws-block-toggle');
+const kindsOf = toggles => toggles.reduce((acc, toggle) => {
+  const kind = toggle.dataset.blockToggle || toggle.dataset.blockScope;
+  return { ...acc, [kind]: (acc[kind] || 0) + 1 };
+}, {});
+
+test('split: every cell, day name and period number holds a hover block toggle, for the pointer only', async t => {
+  const h = await splitPage(t);
+  const toggles = grid => [...h.pane().querySelectorAll(`${grid} .tws-block-toggle`)];
+  // Five days by two columns in each table, the meeting's cell included.
+  assert.deepEqual(kindsOf(toggles('.lect-grid')), { day: 5, period: 2, cell: 10 });
+  assert.deepEqual(kindsOf(toggles('.lab-grid')), { day: 5, period: 2, cell: 10 });
+  assert.ok(h.cell('SUN', '10:30').classList.contains('filled'));
+  assert.ok(splitToggle(h.cell('SUN', '10:30')));
+  // Never a Tab stop, nothing pressed yet, and words that say what a click does.
+  assert.ok(toggles('').every(toggle => toggle.getAttribute('tabindex') === '-1' && toggle.type === 'button'));
+  assert.ok(toggles('').every(toggle => toggle.getAttribute('aria-pressed') === 'false'));
+  const cell = splitToggle(h.cell('MON', '09:00'));
+  assert.equal(cell.getAttribute('aria-label'), 'Block Mon 09:00–10:15');
+  assert.equal(cell.title, 'Block this slot — the planner will not use it');
+  assert.equal(splitToggle(h.day('SUN')).getAttribute('aria-label'), 'Block all of Sun');
+  assert.equal(splitToggle(h.day('SUN')).title, 'Block all of Sun — the planner will not use it');
+  assert.equal(splitToggle(h.period('10:30')).getAttribute('aria-label'), 'Block 10:30–11:45 on every day');
+  assert.ok(splitToggle(h.period('15:50', '.lab-grid')));
+  // Pressing one with the mouse moves no focus (and starts no drag).
+  const down = new h.w.MouseEvent('mousedown', { bubbles: true, cancelable: true });
+  splitToggle(h.cell('SUN', '10:30')).dispatchEvent(down);
+  assert.equal(down.defaultPrevented, true);
+});
+
+test("split: a cell's toggle blocks it in any mode, a meeting's cell too, and says how many meetings stay flagged", async t => {
+  const h = await splitPage(t, { occupied: body => (body.day === 'SUN' && body.start === '10:30' ? 1 : 0) });
+  const boardLists = () => h.requests.filter(row => row.url.startsWith('/ops/tw/boards/?')).length;
+  assert.equal(h.S.blockMode, false);
+  const listsBefore = boardLists();
+  splitToggle(h.cell('MON', '09:00')).click();
+  await wait(() => h.cell('MON', '09:00')?.classList.contains('blocked'));
+  await quiesce(h.requests);
+  assert.deepEqual(h.writes(), [{ day: 'MON', start: '09:00' }]);
+  assert.equal(h.notices.at(-1).message, 'Slot blocked.');
+  assert.equal(splitToggle(h.cell('MON', '09:00')).getAttribute('aria-pressed'), 'true');
+  assert.equal(splitToggle(h.cell('MON', '09:00')).title, 'Unblock this slot');
+  // No meeting there: the boards' counts stand.
+  assert.equal(boardLists(), listsBefore);
+  // The meeting's cell: blocked under it, the meeting stays, and the boards are read again.
+  splitToggle(h.cell('SUN', '10:30')).click();
+  await wait(() => h.notices.length === 2);
+  assert.deepEqual(h.writes()[1], { day: 'SUN', start: '10:30' });
+  assert.equal(h.notices.at(-1).message,
+    'Slot blocked. 1 meeting already there shows “On a blocked time” until it is moved.');
+  await wait(() => boardLists() > listsBefore);
+  await quiesce(h.requests);
+  assert.ok(h.cell('SUN', '10:30').classList.contains('filled'));
+  assert.equal(splitToggle(h.cell('SUN', '10:30')).getAttribute('aria-pressed'), 'true');
+  // A second click unblocks it, and a count is said only for a block.
+  splitToggle(h.cell('SUN', '10:30')).click();
+  await wait(() => h.notices.length === 3);
+  assert.equal(h.notices.at(-1).message, 'Slot unblocked.');
+  assert.deepEqual(h.state.blocked, [{ day: 'MON', start: '09:00' }]);
+});
+
+test("split: a toggle's click never selects or opens the meeting under it, and a double-click blocks once", async t => {
+  const h = await splitPage(t);
+  const toggle = splitToggle(h.cell('SUN', '10:30'));
+  const fire = (type, detail) => toggle.dispatchEvent(new h.w.MouseEvent(type, { bubbles: true, cancelable: true, detail }));
+  fire('click', 1);
+  fire('click', 2);
+  fire('dblclick', 2);
+  await wait(() => h.notices.some(row => row.kind === 'success'));
+  await quiesce(h.requests);
+  assert.deepEqual(h.writes(), [{ day: 'SUN', start: '10:30' }]);
+  assert.equal(h.S.selectedPlacementId, null);
+  assert.equal(h.pane().querySelector('.cell.selected'), null);
+  assert.equal(h.DRAWER.placementId, null);
+  // The meeting's own click still selects it.
+  h.cell('SUN', '10:30').querySelector('.cid').click();
+  assert.equal(h.S.selectedPlacementId, 10);
+});
+
+test("split: a day name's or period number's toggle blocks all of it; in block mode the label is the toggle", async t => {
+  const h = await splitPage(t);
+  splitToggle(h.day('SUN')).click();
+  await wait(() => h.day('SUN')?.classList.contains('blocked-all'));
+  assert.deepEqual(h.writes(), [{ scope: 'day', day: 'SUN', blocked: true }]);
+  assert.equal(splitToggle(h.day('SUN')).getAttribute('aria-pressed'), 'true');
+  assert.equal(splitToggle(h.day('SUN')).title, 'Unblock all of Sun');
+  assert.equal(splitToggle(h.cell('SUN', '09:00')).getAttribute('aria-pressed'), 'true');
+  assert.equal(h.notices.at(-1).message, 'Sun blocked — the planner will not use it.');
+  splitToggle(h.period('10:30')).click();
+  await wait(() => h.period('10:30')?.classList.contains('blocked-all'));
+  await quiesce(h.requests);
+  assert.deepEqual(h.writes()[1], { scope: 'period', start: '10:30', blocked: true });
+  // Block mode: the day names and period numbers are the toggles, so their
+  // own are hidden; a cell keeps its own, and a click on it writes once (the
+  // cell's own click, which blocks an empty cell in block mode, stays out).
+  h.w.toggleBlockMode();
+  assert.equal(splitToggle(h.day('MON')).hidden, true);
+  assert.equal(splitToggle(h.period('09:00')).hidden, true);
+  assert.equal(splitToggle(h.cell('TUE', '09:00')).hidden, false);
+  splitToggle(h.cell('TUE', '09:00')).click();
+  await wait(() => h.cell('TUE', '09:00')?.classList.contains('blocked'));
+  await quiesce(h.requests);
+  assert.deepEqual(h.writes().slice(2), [{ day: 'TUE', start: '09:00' }]);
+  assert.deepEqual(h.notices.map(row => row.kind), ['success', 'success', 'success']);
+  // Drawn again in block mode, the labels' toggles stay hidden.
+  assert.equal(splitToggle(h.day('MON')).hidden, true);
+  h.w.toggleBlockMode();
+  assert.equal(splitToggle(h.day('MON')).hidden, false);
+});
+
+test('split: a published scenario draws no toggles, and publishing takes them away', async t => {
+  const h = await splitPage(t);
+  assert.ok(h.pane().querySelector('.tws-block-toggle'));
+  h.S.scenarioMeta.status = 'published';
+  h.w.syncSplitScenarioActions();
+  assert.equal(h.d.querySelector('.tws-block-toggle'), null);
+  h.w.renderPane(0);
+  assert.equal(h.d.querySelector('.tws-block-toggle'), null);
+  assert.ok(h.day('SUN'));
+});
+
+test('split: in Arabic the toggles are in Arabic and keep the times in order', async t => {
+  const h = await splitPage(t, { arabic: true });
+  const cell = splitToggle(h.cell('SUN', '09:00'));
+  assert.equal(cell.getAttribute('aria-label'), 'احجب الأحد ⁦09:00–10:15⁩');
+  assert.equal(cell.title, 'احجب هذه الخانة — لن يستخدمها المخطِّط');
+  assert.equal(splitToggle(h.day('SUN')).getAttribute('aria-label'), 'احجب يوم الأحد كاملاً');
+  assert.equal(splitToggle(h.period('10:30')).title, 'احجب الفترة ⁦10:30–11:45⁩ في كل الأيام');
+  cell.click();
+  await wait(() => h.notices.some(row => row.kind === 'success'));
+  assert.equal(h.notices.at(-1).message, 'تم حجب الخانة.');
 });
 
 /* ── Classic workspace ── */
@@ -553,4 +694,133 @@ test('classic: in Arabic the words are Arabic and the times are isolated', async
   assert.equal(h.notices.at(-1).text, 'تم حجب الفترة ⁦09:00–10:15⁩ في كل الأيام.');
   h.toggle.click();
   assert.deepEqual(h.menuWords(), ['حجب الخانات', 'خانات يتركها المخطِّط فارغة']);
+});
+
+/* Hover block toggles on the classic board (owner, 2026-12-06). */
+const classicToggle = host => host?.querySelector(':scope > .tw-block-toggle') || null;
+
+test('classic: every cell, day name and period header holds a hover block toggle, and none is a Tab stop', async t => {
+  const h = await classicPage(t);
+  const lecture = '.tw-grid-table:not(.tw-lab-grid)';
+  const toggles = (table = '') => [...h.d.querySelectorAll(`#twGrid ${table} .tw-block-toggle`)];
+  // Five days by two columns in each table, the meeting's cell included.
+  assert.deepEqual(kindsOf(toggles(lecture)), { period: 2, day: 5, cell: 10 });
+  assert.deepEqual(kindsOf(toggles('.tw-lab-grid')), { period: 2, day: 5, cell: 10 });
+  assert.ok(h.cell('SUN', '10:30').querySelector('.tw-card'));
+  assert.ok(classicToggle(h.cell('SUN', '10:30')));
+  // The board stays one Tab stop; each toggle is off while the workspace is busy, as every write is.
+  assert.ok(toggles().every(toggle => toggle.tabIndex === -1 && toggle.type === 'button'));
+  assert.ok(toggles().every(toggle => toggle.hasAttribute('data-tw-mutation') && !toggle.disabled));
+  assert.ok(toggles().every(toggle => toggle.getAttribute('aria-pressed') === 'false'));
+  const cell = classicToggle(h.cell('TUE', '09:00'));
+  assert.equal(cell.getAttribute('aria-label'), 'Block Tuesday 09:00–10:15');
+  assert.equal(cell.title, 'Block this slot — the planner will not use it');
+  assert.equal(classicToggle(h.label('SUN')).getAttribute('aria-label'), 'Block all of Sunday');
+  assert.equal(classicToggle(h.label('SUN')).title, 'Block all of Sunday — the planner will not use it');
+  const period = h.d.querySelector(`#twGrid ${lecture} .tw-grid-header > .tw-block-toggle[data-block-start="10:30"]`);
+  assert.equal(period.getAttribute('aria-label'), 'Block 10:30–11:45 on every day');
+  // Pressing one with the mouse moves no focus.
+  const down = new h.w.MouseEvent('mousedown', { bubbles: true, cancelable: true });
+  cell.dispatchEvent(down);
+  assert.equal(down.defaultPrevented, true);
+});
+
+test("classic: a cell's toggle blocks it outside block mode, a meeting's cell too, and the keyboard stays on its card", async t => {
+  const h = await classicPage(t, { occupied: body => (body.day === 'SUN' && body.start === '10:30' ? 1 : 0) });
+  assert.equal(h.w.TW.blockMode, false);
+  const card = () => h.d.querySelector('#twGrid .tw-card[data-placement-id="10"]');
+  card().focus();
+  classicToggle(h.cell('TUE', '09:00')).click();
+  await wait(() => classicToggle(h.cell('TUE', '09:00'))?.getAttribute('aria-pressed') === 'true');
+  assert.deepEqual(h.writes(), [{ day: 'TUE', start: '09:00' }]);
+  assert.equal(h.cell('TUE', '09:00').classList.contains('tw-cell-blocked'), true);
+  assert.equal(classicToggle(h.cell('TUE', '09:00')).title, 'Unblock this slot');
+  assert.equal(h.notices.at(-1).text, 'Slot blocked.');
+  // The meeting's cell: blocked under it; the meeting stays, is flagged, and is not selected.
+  classicToggle(h.cell('SUN', '10:30')).click();
+  await wait(() => classicToggle(h.cell('SUN', '10:30'))?.getAttribute('aria-pressed') === 'true');
+  assert.deepEqual(h.writes()[1], { day: 'SUN', start: '10:30' });
+  assert.equal(h.notices.at(-1).text, 'Slot blocked. 1 meeting already there shows “On a blocked time” until it is moved.');
+  await wait(() => card()?.classList.contains('critical'));
+  await quiesce(h.requests);
+  assert.equal(h.w.TW.selectedPlacementId ?? null, null);
+  assert.equal(h.d.activeElement, card());
+  // A second click unblocks it, and a count is said only for a block.
+  classicToggle(h.cell('SUN', '10:30')).click();
+  await wait(() => classicToggle(h.cell('SUN', '10:30'))?.getAttribute('aria-pressed') === 'false');
+  assert.equal(h.notices.at(-1).text, 'Slot unblocked.');
+  assert.deepEqual(h.state.blocked, [{ day: 'TUE', start: '09:00' }]);
+});
+
+test("classic: a day name's or period header's toggle blocks all of it; in block mode the label is the button instead", async t => {
+  const h = await classicPage(t);
+  classicToggle(h.label('SUN')).click();
+  await wait(() => classicToggle(h.label('SUN'))?.getAttribute('aria-pressed') === 'true');
+  assert.deepEqual(h.writes(), [{ scope: 'day', day: 'SUN', blocked: true }]);
+  assert.equal(h.label('SUN').classList.contains('tw-blocked-all'), true);
+  assert.equal(classicToggle(h.label('SUN')).title, 'Unblock all of Sunday');
+  assert.equal(classicToggle(h.cell('SUN', '09:00')).getAttribute('aria-pressed'), 'true');
+  assert.equal(h.notices.at(-1).text, 'Sunday blocked — the planner will not use it.');
+  const period = () => h.d.querySelector('#twGrid .tw-grid-header > .tw-block-toggle[data-block-start="10:30"]');
+  period().click();
+  await wait(() => period()?.getAttribute('aria-pressed') === 'true');
+  assert.deepEqual(h.writes()[1], { scope: 'period', start: '10:30', blocked: true });
+  await quiesce(h.requests);
+  // Block mode: the labels are the buttons and hold no toggle; a cell keeps
+  // its own, and a click on it writes once (the cell's own click stays out).
+  h.toggle.click();
+  assert.equal(h.d.querySelector('#twGrid :is(.tw-grid-slot-label, .tw-grid-header) .tw-block-toggle'), null);
+  assert.ok(h.head('SUN'));
+  classicToggle(h.cell('TUE', '09:00')).click();
+  await wait(() => h.cell('TUE', '09:00')?.classList.contains('tw-cell-blocked'));
+  await quiesce(h.requests);
+  assert.deepEqual(h.writes().slice(2), [{ day: 'TUE', start: '09:00' }]);
+  // Nothing was refused on the way (a second write would be, with a warning).
+  assert.deepEqual(h.notices.map(row => row.type), ['success', 'success', 'success']);
+  h.toggle.click();
+  assert.ok(classicToggle(h.label('MON')));
+});
+
+test('classic: while a block saves every toggle is off, and a double-click blocks once', async t => {
+  const gate = deferred();
+  let first = true;
+  const h = await classicPage(t, { hold: () => { if (first) { first = false; return gate.promise; } return null; } });
+  classicToggle(h.cell('TUE', '09:00')).click();
+  await settle();
+  assert.ok([...h.d.querySelectorAll('#twGrid .tw-block-toggle')].every(button => button.disabled));
+  classicToggle(h.cell('WED', '09:00')).click();
+  await settle();
+  assert.equal(h.writes().length, 1);
+  gate.resolve();
+  await wait(() => h.cell('TUE', '09:00')?.classList.contains('tw-cell-blocked'));
+  await quiesce(h.requests);
+  assert.ok([...h.d.querySelectorAll('#twGrid .tw-block-toggle')].every(button => !button.disabled));
+  // A double-click's second click lands on the toggle drawn again: it unblocks nothing.
+  classicToggle(h.cell('TUE', '09:00')).dispatchEvent(new h.w.MouseEvent('click', { bubbles: true, cancelable: true, detail: 2 }));
+  await settle();
+  await quiesce(h.requests);
+  assert.deepEqual(h.writes(), [{ day: 'TUE', start: '09:00' }]);
+  assert.deepEqual(h.notices.map(row => row.type), ['success']);
+});
+
+test('classic: a published scenario draws no toggles, and publishing takes them away', async t => {
+  const published = await classicPage(t, { status: 'published' });
+  assert.equal(published.d.querySelector('#twGrid .tw-block-toggle'), null);
+  assert.ok(published.cell('TUE', '09:00'));
+  const h = await classicPage(t);
+  assert.ok(h.d.querySelector('#twGrid .tw-block-toggle'));
+  h.w.TW.scenario = { ...h.w.TW.scenario, status: 'published' };
+  h.w.syncWorkspaceControls();
+  assert.equal(h.d.querySelector('#twGrid .tw-block-toggle'), null);
+});
+
+test('classic: in Arabic the toggles are in Arabic and keep the times in order', async t => {
+  const h = await classicPage(t, { arabic: true });
+  const cell = classicToggle(h.cell('SUN', '09:00'));
+  assert.equal(cell.getAttribute('aria-label'), 'احجب الأحد ⁦09:00–10:15⁩');
+  assert.equal(cell.title, 'احجب هذه الخانة — لن يستخدمها المخطِّط');
+  assert.equal(classicToggle(h.label('SUN')).getAttribute('aria-label'), 'احجب يوم الأحد كاملاً');
+  cell.click();
+  await wait(() => h.notices.some(row => row.type === 'success'));
+  assert.equal(h.notices.at(-1).text, 'تم حجب الخانة.');
 });

@@ -115,6 +115,10 @@ const BLOCK_WORDS = IS_AR ? {
   menuStopDesc: 'تبقى الخانات المحجوبة محجوبة',
   cellBlocked: 'خانة محجوبة',
   cellDone: blocked => (blocked ? 'تم حجب الخانة.' : 'تم رفع الحجب عن الخانة.'),
+  toggleCell: (day, range) => `احجب ${day} ⁦${range}⁩`,
+  toggleDay: day => `احجب يوم ${day} كاملاً`,
+  blockCell: 'احجب هذه الخانة — لن يستخدمها المخطِّط',
+  unblockCell: 'ارفع الحجب عن هذه الخانة',
   dayName: day => `اليوم كاملاً: ${day}`,
   periodName: range => `الفترة كاملة: ⁦${range}⁩`,
   blockDay: day => `احجب يوم ${day} كاملاً — لن يستخدمه المخطِّط`,
@@ -137,6 +141,10 @@ const BLOCK_WORDS = IS_AR ? {
   menuStopDesc: 'Blocked cells stay blocked',
   cellBlocked: 'Blocked slot',
   cellDone: blocked => (blocked ? 'Slot blocked.' : 'Slot unblocked.'),
+  toggleCell: (day, range) => `Block ${day} ${range}`,
+  toggleDay: day => `Block all of ${day}`,
+  blockCell: 'Block this slot — the planner will not use it',
+  unblockCell: 'Unblock this slot',
   dayName: day => `Whole day: ${day}`,
   periodName: range => `Whole period: ${range}`,
   blockDay: day => `Block all of ${day} — the planner will not use it`,
@@ -486,6 +494,8 @@ function syncWorkspaceControls() {
   // Block mode ends with its scenario, or when the scenario is published (a
   // write in flight, its own included, only pauses the button).
   if (TW.blockMode && (!TW.scenarioId || TW.scenario?.status === 'published')) setBlockMode(false, { redraw: false });
+  // Nor are there hover block toggles then: the ones drawn go (addBlockToggle).
+  if (!blockTogglesDrawn()) document.querySelectorAll('#twGrid .tw-block-toggle').forEach(toggle => toggle.remove());
   if ($('twUndo')) $('twUndo').disabled = !editable || !TW.undoStack.length;
   if ($('twRedo')) $('twRedo').disabled = !editable || !TW.redoStack.length;
   // `data-tw-hold`: a control that is off for its own reason as well (a
@@ -2645,14 +2655,16 @@ function blockScopeKey(head) {
 /* A day name (`{day}`) or a period header (`{start, end}`). In block mode it
    holds a toggle button that blocks or unblocks all of it (blockScope),
    pressed when it is blocked in full; elsewhere it is a plain label, hatched
-   with a tooltip when blocked in full. The same day or period in the board's
-   other tables repeats the button for the mouse; only its first is a Tab stop. */
+   with a tooltip when blocked in full, and it holds a hover block toggle
+   (addBlockToggle). The same day or period in the board's other tables
+   repeats the button for the mouse; only its first is a Tab stop. */
 function decorateBlockHead(head, scope, ctx) {
   const full = scope.day ? ctx.dayFull.has(scope.day) : ctx.periodFull.has(scope.start);
   const name = scope.day ? blockDayName(scope.day) : `${scope.start}–${scope.end}`;
   head.classList.toggle('tw-blocked-all', full);
   if (!TW.blockMode) {
     if (full) head.title = scope.day ? BLOCK_WORDS.dayBlocked(name) : BLOCK_WORDS.periodBlocked(name);
+    addBlockToggle(head, scope.day ? { kind: 'day', day: scope.day } : { kind: 'period', start: scope.start, end: scope.end }, full);
     return;
   }
   const button = document.createElement('button');
@@ -2675,6 +2687,80 @@ function decorateBlockHead(head, scope, ctx) {
     event.stopPropagation();
     blockScope(button);
   });
+}
+
+/* ── Hover block toggles (owner, 2026-12-06: as on the exam timetable) ──
+   Every cell, day name and period header holds a small no-entry toggle. It
+   shows while the pointer is over its cell or label, a pressed one (blocked)
+   always shows on a cell, and a click blocks or unblocks that cell, or the
+   whole day or period at once (the label's own toggle in block mode does the
+   same). They are for the pointer only: the board is one Tab stop
+   (boardNav), and the keyboard blocks in block mode, where the day names and
+   period headers are the toggles themselves. A touch screen has no hover:
+   the stylesheet hides them there, and Block slots mode blocks by tapping.
+   A published scenario draws none. */
+const BLOCK_TOGGLE_SVG = 'http://www.w3.org/2000/svg';
+function blockToggleIcon() {
+  const svg = document.createElementNS(BLOCK_TOGGLE_SVG, 'svg');
+  svg.setAttribute('class', 'tw-block-icon');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  const ring = document.createElementNS(BLOCK_TOGGLE_SVG, 'circle');
+  ring.setAttribute('cx', '8');
+  ring.setAttribute('cy', '8');
+  ring.setAttribute('r', '6.25');
+  const bar = document.createElementNS(BLOCK_TOGGLE_SVG, 'path');
+  bar.setAttribute('d', 'M4.75 8h6.5');
+  svg.append(ring, bar);
+  return svg;
+}
+
+function blockTogglesDrawn() {
+  return Boolean(TW.scenarioId && TW.scenario && TW.scenario.status !== 'published');
+}
+
+/* One toggle: `{kind: 'cell', day, start, end}`, `{kind: 'day', day}` or
+   `{kind: 'period', start, end}`. Off while the workspace is busy, as every
+   write is (`data-tw-mutation`, syncWorkspaceControls). */
+function addBlockToggle(host, scope, pressed) {
+  if (!blockTogglesDrawn()) return null;
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.className = 'tw-block-toggle';
+  toggle.tabIndex = -1;
+  toggle.dataset.twMutation = '';
+  toggle.disabled = !workspaceCanEdit();
+  toggle.dataset.blockScope = scope.kind;
+  if (scope.day) toggle.dataset.blockDay = scope.day;
+  if (scope.start) {
+    toggle.dataset.blockStart = scope.start;
+    toggle.dataset.blockEnd = scope.end;
+  }
+  toggle.setAttribute('aria-pressed', pressed ? 'true' : 'false');
+  const day = scope.day ? blockDayName(scope.day) : '';
+  const range = scope.start ? `${scope.start}–${scope.end}` : '';
+  if (scope.kind === 'cell') {
+    toggle.setAttribute('aria-label', BLOCK_WORDS.toggleCell(day, range));
+    toggle.title = pressed ? BLOCK_WORDS.unblockCell : BLOCK_WORDS.blockCell;
+  } else if (scope.kind === 'day') {
+    toggle.setAttribute('aria-label', BLOCK_WORDS.toggleDay(day));
+    toggle.title = pressed ? BLOCK_WORDS.unblockDay(day) : BLOCK_WORDS.blockDay(day);
+  } else {
+    toggle.setAttribute('aria-label', BLOCK_WORDS.blockPeriod(range));
+    toggle.title = pressed ? BLOCK_WORDS.unblockPeriod(range) : BLOCK_WORDS.blockPeriod(range);
+  }
+  toggle.appendChild(blockToggleIcon());
+  // The pointer's own control: pressing it leaves the keyboard where it was.
+  toggle.addEventListener('mousedown', event => event.preventDefault());
+  toggle.addEventListener('click', event => {
+    // A double-click blocks once; it never blocks and then unblocks.
+    if (event.detail > 1) return;
+    if (scope.kind === 'cell') toggleBlockedCell(scope.day, scope.start);
+    else blockScope(toggle);
+  });
+  host.appendChild(toggle);
+  return toggle;
 }
 
 /* The mode draws the day names and period headers as buttons: the board is
@@ -2739,22 +2825,25 @@ async function afterBlockWrite(data) {
   }
 }
 
-/* Block or unblock one cell: a click (or Enter) on an empty cell in block mode. */
+/* Block or unblock one cell: a click (or Enter) on an empty cell in block
+   mode, or a cell's hover toggle. `occupied` counts the scenario's meetings
+   at that time, on every board: a block never moves one. */
 async function toggleBlockedCell(day, start) {
-  if (!TW.blockMode || !day || !start) return;
+  if (!day || !start) return;
   const data = await writeBlockedSlots({ day, start });
   if (!data) return;
-  notify.success(BLOCK_WORDS.cellDone(data.blocked));
+  const occupied = Number(data.occupied || 0);
+  notify.success(BLOCK_WORDS.cellDone(data.blocked) + (data.blocked && occupied ? BLOCK_WORDS.occupied(occupied) : ''));
   await afterBlockWrite(data);
 }
 
-/* Block or unblock the whole day or whole period of a block button. The
-   server writes the cells (every column start of the day, or the period's
-   start on every teaching day). A day or period blocked in full is
-   unblocked, any other is blocked in full; unblocking also clears its cells
-   blocked one by one. */
+/* Block or unblock the whole day or whole period of a block button (block
+   mode's, or a hover toggle). The server writes the cells (every column start
+   of the day, or the period's start on every teaching day). A day or period
+   blocked in full is unblocked, any other is blocked in full; unblocking also
+   clears its cells blocked one by one. */
 async function blockScope(head) {
-  if (!TW.blockMode || !head) return;
+  if (!head) return;
   const day = head.dataset.blockDay;
   const start = head.dataset.blockStart;
   if (!day && !start) return;
@@ -4623,14 +4712,18 @@ function _renderSingleGrid(container, slots, placements, className, secKey, kind
 
       // A blocked cell (scenario.blocked_slots, keyed by its raw day and
       // start, as the engines key it) is hatched. In block mode a click on an
-      // empty cell blocks or unblocks it (Enter: the board's activate).
-      if (blockCtx.blocked.has(`${day}|${slot.start}`)) {
+      // empty cell blocks or unblocks it (Enter: the board's activate); its
+      // hover toggle does so in any mode, a cell with meetings included.
+      const blocked = blockCtx.blocked.has(`${day}|${slot.start}`);
+      if (blocked) {
         cell.classList.add('tw-cell-blocked');
         if (!cellPlacements.length) cell.title = BLOCK_WORDS.cellBlocked;
       }
+      addBlockToggle(cell, { kind: 'cell', day, start: slot.start, end: slot.end }, blocked);
       if (!cellPlacements.length) {
         cell.addEventListener('click', event => {
-          if (!TW.blockMode) return;
+          // The toggle's own click has blocked it already.
+          if (!TW.blockMode || event.target.closest?.('.tw-block-toggle')) return;
           event.stopPropagation();
           toggleBlockedCell(day, slot.start);
         });
