@@ -314,7 +314,7 @@ html[data-theme="dark"] .tw-grid { --tw-warning-ink: var(--sev-warning); }
 .tw-cell.tw-cell-blocked:empty::after {
   content: '⛔'; position: absolute; inset: 0;
   display: grid; place-items: center;
-  font-size: 13px; line-height: 1; opacity: 0.55; pointer-events: none;
+  font-size: var(--text-sm); line-height: 1; opacity: 0.55; pointer-events: none;
 }
 .tw-grid-header.tw-blocked-all,
 .tw-grid-slot-label.tw-blocked-all { color: var(--sev-critical); }
@@ -335,11 +335,18 @@ body.tw-block-mode .tw-cell:empty:hover {
 .tw-block-head:focus-visible {
   outline: 2px dashed color-mix(in srgb, var(--sev-critical) 70%, transparent); outline-offset: -2px;
 }
-#twBlockMode[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--sev-critical) 14%, transparent);
-  border-color: color-mix(in srgb, var(--sev-critical) 55%, transparent);
-  color: var(--sev-critical);
+/* Block mode's banner, only while the mode is on: it takes a row then (the
+   board gives it the height; the page never scrolls). */
+.tw-block-banner {
+  display: flex; align-items: center; gap: 10px;
+  padding: 4px 16px;
+  background: var(--sev-critical-bg);
+  border-bottom: 1px solid var(--line);
+  color: var(--t1); font-size: var(--text-sm); line-height: 1.4;
 }
+.tw-block-banner-icon { flex: none; color: var(--sev-critical); }
+.tw-block-banner-text { flex: 1 1 auto; min-width: 0; margin: 0; }
+.tw-block-banner > .btn { flex: none; }
 
 /* A placement. Its course hue (--tw-card-hue, set by the script) is the light
    pastel in light mode; in dark mode it is mixed into the surface so the board

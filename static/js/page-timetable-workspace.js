@@ -109,6 +109,10 @@ const TW = {
 const BLOCK_WORDS = IS_AR ? {
   modeOn: 'وضع الحجب مُفعّل — انقر خانة فارغة أو اسم يوم أو رأس فترة لحجبها.',
   modeOff: 'تم إيقاف وضع الحجب.',
+  menuStart: 'حجب الخانات',
+  menuStartDesc: 'خانات يتركها المخطِّط فارغة',
+  menuStop: 'إنهاء حجب الخانات',
+  menuStopDesc: 'تبقى الخانات المحجوبة محجوبة',
   cellBlocked: 'خانة محجوبة',
   cellDone: blocked => (blocked ? 'تم حجب الخانة.' : 'تم رفع الحجب عن الخانة.'),
   dayName: day => `اليوم كاملاً: ${day}`,
@@ -127,6 +131,10 @@ const BLOCK_WORDS = IS_AR ? {
 } : {
   modeOn: 'Block mode on — click an empty cell, a day name or a period header to block it.',
   modeOff: 'Block mode off.',
+  menuStart: 'Block slots',
+  menuStartDesc: 'Cells the planner leaves free',
+  menuStop: 'Stop blocking slots',
+  menuStopDesc: 'Blocked cells stay blocked',
   cellBlocked: 'Blocked slot',
   cellDone: blocked => (blocked ? 'Slot blocked.' : 'Slot unblocked.'),
   dayName: day => `Whole day: ${day}`,
@@ -931,6 +939,7 @@ async function showSchedulerOutcome(jobId) {
   // and resize.
   $('twNewBoard').addEventListener('click', createBoardPrompt);
   $('twBlockMode')?.addEventListener('click', toggleBlockMode);
+  $('twBlockDone')?.addEventListener('click', endBlockMode);
   $('twAddCourse')?.addEventListener('click', () => openCourseEditor());
   // The filter is a view over the board (§7.2 item 6, 6c): it folds and dims in
   // place (applyGridView, which also writes the count), never redraws it, so
@@ -2675,18 +2684,34 @@ function setBlockMode(on, { redraw = true } = {}) {
   const next = Boolean(on);
   const changed = TW.blockMode !== next;
   TW.blockMode = next;
-  $('twBlockMode')?.setAttribute('aria-pressed', next ? 'true' : 'false');
+  syncBlockModeControls();
   document.body.classList.toggle('tw-block-mode', next);
   if (!changed) return;
   if (redraw && TW.loadedBoardId != null && !$('twGrid').classList.contains('d-none')) renderGrid();
   else if (!next) document.querySelectorAll('#twGrid .tw-block-head').forEach(button => button.replaceWith(...button.childNodes));
 }
 
+/* The scenario menu's item says what it will do; the banner shows while the
+   mode is on. */
+function syncBlockModeControls() {
+  const title = $('twBlockModeTitle'), desc = $('twBlockModeDesc'), banner = $('twBlockBanner');
+  if (title) title.textContent = TW.blockMode ? BLOCK_WORDS.menuStop : BLOCK_WORDS.menuStart;
+  if (desc) desc.textContent = TW.blockMode ? BLOCK_WORDS.menuStopDesc : BLOCK_WORDS.menuStartDesc;
+  if (banner) banner.hidden = !TW.blockMode;
+}
+
 function toggleBlockMode() {
   if (!TW.blockMode && !workspaceCanEdit()) return;
   setBlockMode(!TW.blockMode);
-  if (TW.blockMode) notify.info(BLOCK_WORDS.modeOn);
-  else announceBoard(BLOCK_WORDS.modeOff);
+  announceBoard(TW.blockMode ? BLOCK_WORDS.modeOn : BLOCK_WORDS.modeOff);
+}
+
+/* The banner's Done: the mode ends, and the keyboard goes to the scenario
+   menu, where the mode is turned on again. */
+function endBlockMode() {
+  if (!TW.blockMode) return;
+  toggleBlockMode();
+  $('twMoreMenu')?.focus();
 }
 
 /* One write of the scenario's blocked slots: a cell `{day, start}`, or a

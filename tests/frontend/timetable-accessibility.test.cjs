@@ -53,8 +53,8 @@ test('Publish is a native button; every menu item is a button or a real link', (
   assert.equal(h.doc.getElementById('twPublish').tagName, 'BUTTON');
   assert.match(h.doc.getElementById('twPublish').textContent, /Publish/);
   const items = [...h.doc.querySelectorAll('[role="menuitem"]')];
-  // New (2), scenario actions (3), Optimise (2), Export (2), Open in (3).
-  assert.equal(items.length, 12);
+  // New (2), scenario actions (4, Block slots among them), Optimise (2), Export (2), Open in (3).
+  assert.equal(items.length, 13);
   for (const item of items) {
     if (item.tagName === 'A') assert.match(item.getAttribute('href'), /^\/timetable-workspace\/(mri|graph|split)\/$/);
     else assert.equal(item.tagName, 'BUTTON');
@@ -110,8 +110,10 @@ test('type-ahead moves to the next item starting with the typed letter', () => {
   assert.equal(h.doc.activeElement, items[0]);
   h.key(items[0], 'e');
   assert.equal(h.doc.activeElement, items[1], 'Edit time slots…');
+  // Past Block slots, which does not start with the letter.
   h.key(items[1], 'e');
-  assert.equal(h.doc.activeElement, items[2], 'Elective mapping…');
+  assert.equal(items[2].id, 'twBlockMode');
+  assert.equal(h.doc.activeElement, items[3], 'Elective mapping…');
   h.dom.window.close();
 });
 

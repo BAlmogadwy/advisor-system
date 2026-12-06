@@ -101,6 +101,7 @@ NEUTRAL_TEMPLATE_SITES = {
     # The Timetable Workspace's toolbar, pane and dialog controls.
     ("core/templates/core/timetable_workspace.html", "twNewMenu"),
     ("core/templates/core/timetable_workspace.html", "twMoreMenu"),
+    ("core/templates/core/timetable_workspace.html", "twBlockDone"),
     ("core/templates/core/timetable_workspace.html", "twOptimise"),
     ("core/templates/core/timetable_workspace.html", "twOptimiseMenu"),
     ("core/templates/core/timetable_workspace.html", "twExport"),

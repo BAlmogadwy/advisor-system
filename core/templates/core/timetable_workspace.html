@@ -71,6 +71,11 @@
           <span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}تعديل الفترات الزمنية…{% else %}Edit time slots…{% endif %}</span>
           <span class="ux-menu-desc">{% if LANGUAGE_CODE == 'ar' %}أعمدة الجدول لكل لوحات هذا السيناريو{% else %}The grid's columns, for every board of this scenario{% endif %}</span>
         </button>
+        {# Block slots: blocked cells belong to the whole scenario (every board). On, a click on an empty cell, a day name or a period header blocks it (scenario.blocked_slots: the planner never uses a blocked cell, and publish is refused while one is occupied); the banner under the board bar (#twBlockBanner) says so and has the way out. The script words the item for what it will do. #}
+        <button type="button" role="menuitem" tabindex="-1" class="ux-menu-item" id="twBlockMode" disabled>
+          <span class="ux-menu-title" id="twBlockModeTitle">{% if LANGUAGE_CODE == 'ar' %}حجب الخانات{% else %}Block slots{% endif %}</span>
+          <span class="ux-menu-desc" id="twBlockModeDesc">{% if LANGUAGE_CODE == 'ar' %}خانات يتركها المخطِّط فارغة{% else %}Cells the planner leaves free{% endif %}</span>
+        </button>
         <button type="button" role="menuitem" tabindex="-1" class="ux-menu-item" id="twMapElectives">
           <span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}ربط المقررات الاختيارية…{% else %}Elective mapping…{% endif %}</span>
           <span class="ux-menu-desc">{% if LANGUAGE_CODE == 'ar' %}أي مقرر يحقق كل خانة اختيارية في هذا الفصل{% else %}Which course fills each elective slot this term{% endif %}</span>
@@ -153,11 +158,6 @@
   <button class="btn btn-sm btn-neutral btn-icon" id="twRedo" type="button" disabled aria-label="{% if LANGUAGE_CODE == 'ar' %}إعادة{% else %}Redo{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إعادة{% else %}Redo{% endif %}">
     <svg class="i-flip-rtl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
   </button>
-  {# Block slots: on, a click on an empty cell, a day name or a period header blocks it (scenario.blocked_slots: the planner never uses a blocked cell, and publish is refused while one is occupied). #}
-  <button class="btn btn-sm btn-neutral" id="twBlockMode" type="button" disabled aria-pressed="false" title="{% if LANGUAGE_CODE == 'ar' %}فعّل ثم انقر خانة فارغة لحجبها، أو اسم يوم لحجب اليوم كاملاً، أو رأس فترة لحجبها في كل الأيام (يُطبّقها المخطِّط ويمنع النشر إن شُغلت){% else %}Toggle on, then click an empty cell to block it, a day name for the whole day or a period header for that period on every day — the planner avoids blocked cells and publish is blocked if one is occupied{% endif %}">
-    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="5.6" y1="5.6" x2="18.4" y2="18.4"/></svg>
-    {% if LANGUAGE_CODE == 'ar' %}حجب الخانات{% else %}Block slots{% endif %}
-  </button>
   <span class="ux-spacer"></span>
   <div class="ux-menu-anchor" id="twOpenGroup">
     <button id="twOpenMenu" class="btn btn-sm btn-neutral" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="twOpenDropdown">
@@ -186,6 +186,13 @@
   <button class="btn btn-sm btn-neutral btn-icon" id="twToggleRight" type="button" aria-controls="twRight" aria-pressed="true" title="{% if LANGUAGE_CODE == 'ar' %}لوحة الفحص ( ] ){% else %}Inspector ( ] ){% endif %}" aria-label="{% if LANGUAGE_CODE == 'ar' %}إظهار لوحة الفحص{% else %}Show the inspector{% endif %}">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="15" y1="4" x2="15" y2="20"/></svg>
   </button>
+</div>
+
+{# Block mode (the scenario menu's Block slots), only while it is on: what a click does, and the way out. Not a live region: the board's status announces the mode turning on or off. #}
+<div class="tw-block-banner" id="twBlockBanner" hidden>
+  <svg class="tw-block-banner-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="5.6" y1="5.6" x2="18.4" y2="18.4"/></svg>
+  <p class="tw-block-banner-text">{% if LANGUAGE_CODE == 'ar' %}وضع الحجب: انقر خانة فارغة أو اسم يوم أو رأس فترة لحجبها عن المخطِّط، وانقرها مرة أخرى لرفع الحجب.{% else %}Block mode: click an empty cell, a day name or a period header to keep the planner off it; click it again to unblock.{% endif %}</p>
+  <button class="btn btn-sm btn-neutral" id="twBlockDone" type="button">{% if LANGUAGE_CODE == 'ar' %}إنهاء{% else %}Done{% endif %}</button>
 </div>
 
 {# Generation progress and results; a live region, shown only while it says something. #}

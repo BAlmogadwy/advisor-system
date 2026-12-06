@@ -349,19 +349,26 @@ async function classicPage(t, { blocked = [], status = 'draft', occupied = 0, ho
   const label = (day, table = lecture) => [...d.querySelectorAll(`#twGrid ${table} .tw-grid-slot-label`)][DAYS.indexOf(day)];
   const head = key => d.querySelector(`#twGrid .tw-block-head[data-block-${key.includes(':') ? 'start' : 'day'}="${key}"]`);
   const writes = () => requests.filter(row => row.url.endsWith('/blocked-slots/')).map(row => JSON.parse(row.opts.body));
+  // The scenario menu's Block slots item, and the banner the mode shows.
   const toggle = d.getElementById('twBlockMode');
-  return { w, d, state, notices, requests, cell, label, head, writes, toggle };
+  const banner = d.getElementById('twBlockBanner');
+  const boardStatus = () => d.getElementById('twBoardStatus').textContent;
+  const menuWords = () => [d.getElementById('twBlockModeTitle').textContent, d.getElementById('twBlockModeDesc').textContent];
+  return { w, d, state, notices, requests, cell, label, head, writes, toggle, banner, boardStatus, menuWords };
 }
 
 test('classic: Block slots draws the day names and period headers as buttons, one Tab stop each', async t => {
   const h = await classicPage(t);
   assert.equal(h.toggle.disabled, false);
-  assert.equal(h.toggle.getAttribute('aria-pressed'), 'false');
+  assert.equal(h.toggle.getAttribute('role'), 'menuitem');
+  assert.equal(h.banner.hidden, true);
   assert.equal(h.d.querySelector('#twGrid .tw-block-head'), null);
   h.toggle.click();
-  assert.equal(h.toggle.getAttribute('aria-pressed'), 'true');
+  // On: the banner says what a click does, the item now ends the mode, and the board's status says so.
+  assert.equal(h.banner.hidden, false);
+  assert.deepEqual(h.menuWords(), ['Stop blocking slots', 'Blocked cells stay blocked']);
   assert.equal(h.d.body.classList.contains('tw-block-mode'), true);
-  assert.match(h.notices.at(-1).text, /^Block mode on/);
+  assert.match(h.boardStatus(), /^Block mode on/);
   const heads = [...h.d.querySelectorAll('#twGrid .tw-block-head')];
   // Two tables (lectures, labs), each with its five days and its two periods.
   assert.equal(heads.length, 14);
@@ -377,6 +384,25 @@ test('classic: Block slots draws the day names and period headers as buttons, on
   h.toggle.click();
   assert.equal(h.d.querySelector('#twGrid .tw-block-head'), null);
   assert.equal(h.d.body.classList.contains('tw-block-mode'), false);
+  assert.equal(h.banner.hidden, true);
+  assert.deepEqual(h.menuWords(), ['Block slots', 'Cells the planner leaves free']);
+  assert.equal(h.boardStatus(), 'Block mode off.');
+});
+
+test("classic: the banner's Done ends block mode and gives the keyboard to the scenario menu", async t => {
+  const h = await classicPage(t);
+  h.toggle.click();
+  assert.equal(h.banner.hidden, false);
+  h.d.getElementById('twBlockDone').click();
+  assert.equal(h.w.TW.blockMode, false);
+  assert.equal(h.banner.hidden, true);
+  assert.equal(h.d.querySelector('#twGrid .tw-block-head'), null);
+  assert.equal(h.d.activeElement, h.d.getElementById('twMoreMenu'));
+  assert.equal(h.boardStatus(), 'Block mode off.');
+  // Done once more (as from a stale click) never turns the mode back on.
+  h.d.getElementById('twBlockDone').click();
+  assert.equal(h.w.TW.blockMode, false);
+  assert.equal(h.banner.hidden, true);
 });
 
 test('classic: blocked cells are hatched, and a day blocked in full says so on its label', async t => {
@@ -491,7 +517,7 @@ test('classic: a published scenario has no block mode, and publishing ends it', 
   h.w.TW.scenario = { ...h.w.TW.scenario, status: 'published' };
   h.w.syncWorkspaceControls();
   assert.equal(h.w.TW.blockMode, false);
-  assert.equal(h.toggle.getAttribute('aria-pressed'), 'false');
+  assert.equal(h.banner.hidden, true);
   assert.equal(h.toggle.disabled, true);
   // Not drawn again: its buttons are plain labels again, where they were.
   assert.equal(h.d.querySelector('#twGrid .tw-block-head'), null);
@@ -519,9 +545,12 @@ test('classic: the English table has day buttons but no periods of its own, and 
 test('classic: in Arabic the words are Arabic and the times are isolated', async t => {
   const h = await classicPage(t, { arabic: true });
   h.toggle.click();
+  assert.deepEqual(h.menuWords(), ['إنهاء حجب الخانات', 'تبقى الخانات المحجوبة محجوبة']);
   assert.equal(h.head('SUN').getAttribute('aria-label'), 'اليوم كاملاً: الأحد');
   assert.equal(h.head('09:00').getAttribute('aria-label'), 'الفترة كاملة: ⁦09:00–10:15⁩');
   h.head('09:00').click();
   await wait(() => h.head('09:00')?.getAttribute('aria-pressed') === 'true');
   assert.equal(h.notices.at(-1).text, 'تم حجب الفترة ⁦09:00–10:15⁩ في كل الأيام.');
+  h.toggle.click();
+  assert.deepEqual(h.menuWords(), ['حجب الخانات', 'خانات يتركها المخطِّط فارغة']);
 });
