@@ -3086,7 +3086,7 @@ test('the same-day card counts students and its detail lists exam pairs with the
   assert.equal(clash.title, language === 'ar' ? 'في الفترة نفسها، ومحسوب أيضاً ضمن التعارضات' : 'Same period, also counted under Conflicts');
   // jsdom paints nothing: the mark's only class must be one this page styles.
   assert.equal(clash.className, 'et-pair-clash');
-  assert.match(cssRule('.et-pair-clash'), /background: var\(--et-danger-soft\);.*color: var\(--et-danger\);/);
+  assert.match(cssRule('.et-pair-clash'), /background: var\(--et-danger-soft\);[\s\S]*color: var\(--et-danger\);/);
   for (const bdi of ui.$('kpiDrillBody').querySelectorAll('bdi')) assert.equal(bdi.getAttribute('dir'), 'ltr');
   assert.equal(ui.$('kpiDrill').querySelector('[dir="auto"]'), null);
   assert.doesNotMatch(ui.$('kpiDrill').innerHTML, /4410001|student_id/);
