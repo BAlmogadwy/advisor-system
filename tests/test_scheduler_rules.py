@@ -3511,8 +3511,8 @@ def _gappy_day():
     # 15-minute changeover, but 10:30->14:30 is a 165-minute hole. Four sessions
     # over two days can therefore be arranged for 30 minutes of idle or for
     # several hundred, and a pass that only minimises DAYS has no reason to
-    # prefer either. Measured: the day-only pass lands on 270 or 600 across
-    # seeds and never on the optimum.
+    # prefer either -- so which one it returns is up to the search; see
+    # `_WORK_CAP` for why the tests below run that search on one worker.
     grid = Grid.from_spec(
         lecture_starts={"09:00": 75, "10:30": 75, "14:30": 75, "16:00": 75},
         lab_starts={"09:00": 100},
@@ -3528,6 +3528,28 @@ def _gappy_day():
     )
 
 
+#: The two tests below run CP-SAT on `_gappy_day()` on ONE worker, with this
+#: cap on its deterministic time.
+#:
+#: Every two-day board is equally good to the day-only pass, so the one it
+#: returns is the one its search reaches first. With the default eight workers
+#: that is a race between threads, and the machine's load decides it. Measured
+#: on 2026-12-07 (OR-Tools 9.15), seed 0: run alone, 270 or 600 idle minutes;
+#: with three other solver processes running, as in a sharded suite run, the
+#: optimum itself (30) in 14 of 160 solves -- which fails the first test's
+#: premise and the second test's `after < before`. One worker searches in one
+#: order: 600 for every seed, every time, at any load.
+#:
+#: These solves end by proving the optimum, after at most 0.002 deterministic
+#: seconds. The cap is fifty times that, so that a search which does stop early
+#: stops after the same work on every machine. The clock must never be what
+#: stops it, so the wall limits in these two tests are only a safety net: 0.1
+#: deterministic seconds took at most 5.3 s of wall time with 56 busy CPU loops
+#: on a 28-thread machine, and the limits are 60 s and 120 s (pass 1 of
+#: `plan()` gets half).
+_WORK_CAP = 0.1
+
+
 def test_the_second_pass_actually_shortens_the_instructor_s_day():
     """MUTATION: `second = first`. The suite could not see it.
 
@@ -3536,8 +3558,21 @@ def test_the_second_pass_actually_shortens_the_instructor_s_day():
     guards to whatever object `second` is."""
     snapshot = _gappy_day()
     for seed in (0, 1, 2):
-        alone = solve(snapshot, time_limit_seconds=8.0, span_weight=0, seed=seed)
-        both = plan(snapshot, time_limit_seconds=16.0, seed=seed)
+        alone = solve(
+            snapshot,
+            time_limit_seconds=60.0,
+            span_weight=0,
+            seed=seed,
+            workers=1,
+            deterministic_time_limit=_WORK_CAP,
+        )
+        both = plan(
+            snapshot,
+            time_limit_seconds=120.0,
+            seed=seed,
+            workers=1,
+            deterministic_time_limit=_WORK_CAP,
+        )
         assert both.board.placements
         idle_alone = instructor_metrics(snapshot, alone.board)["idle_minutes"]
         idle_both = instructor_metrics(snapshot, both.board)["idle_minutes"]
@@ -3555,11 +3590,32 @@ def test_the_two_pass_note_describes_a_pass_that_ran():
     """The note claims 'idle X -> Y'. If those are the same number, either the
     pass did nothing or it never happened, and the note should not be there."""
     snapshot = _gappy_day()
-    result = plan(snapshot, time_limit_seconds=16.0)
+    result = plan(snapshot, time_limit_seconds=120.0, workers=1, deterministic_time_limit=_WORK_CAP)
     note = next((n for n in result.notes if "two-pass" in n), None)
     assert note is not None, f"no two-pass note at all: {result.notes}"
     before, after = (int(x) for x in re.findall(r"idle (\d+) -> (\d+) min", note)[0])
     assert after < before, f"the note reports no improvement: {note!r}"
+
+
+def test_the_work_cap_reaches_the_solver():
+    """MUTATION: drop the `max_deterministic_time` line in `solve()`.
+
+    The cap is what keeps the two tests above off the clock, and they would
+    still pass without it -- these solves finish long before it binds. So it is
+    checked on its own: a cap far below what this model needs must stop the
+    search before the optimum is proven, with the wall-clock limit nowhere near."""
+    snapshot = _gappy_day()
+    free = solve(snapshot, time_limit_seconds=60.0, span_weight=0, workers=1)
+    assert free.proven_optimal, (
+        "uncapped, this solve proves the optimum -- or the check means nothing"
+    )
+    capped = solve(
+        snapshot, time_limit_seconds=60.0, span_weight=0, workers=1, deterministic_time_limit=1e-6
+    )
+    assert not capped.proven_optimal, (
+        f"a cap of 1e-6 deterministic seconds still ended in {capped.status}: "
+        "the cap is not reaching CP-SAT"
+    )
 
 
 def test_a_gap_pass_that_lengthens_somebody_s_week_is_discarded():

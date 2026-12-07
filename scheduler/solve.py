@@ -169,6 +169,13 @@ def solve(
     time_limit_seconds: float = 60.0,
     workers: int = 8,
     seed: int = 0,
+    # A cap on CP-SAT's deterministic time (its own count of work done, in
+    # roughly seconds), applied on top of the wall clock. None leaves it off,
+    # and every production caller leaves it off. It exists for reproducible
+    # runs: with one worker, a search stopped by this cap stops at the same
+    # point on every machine, while one stopped by the wall clock stops
+    # wherever the machine's load let it reach.
+    deterministic_time_limit: float | None = None,
     # A class with nowhere to meet cannot be taught; a student clash is a
     # timetable somebody can still work around. The original 5 was a guess that
     # nobody tested, and it left meetings unroomed that the estate could hold.
@@ -1177,6 +1184,8 @@ def solve(
     solver.parameters.max_time_in_seconds = time_limit_seconds
     solver.parameters.num_search_workers = workers
     solver.parameters.random_seed = seed
+    if deterministic_time_limit is not None:
+        solver.parameters.max_deterministic_time = deterministic_time_limit
     status = solver.solve(model)
     elapsed = time.perf_counter() - started
 
