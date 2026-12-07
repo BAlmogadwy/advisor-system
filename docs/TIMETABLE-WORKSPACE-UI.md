@@ -296,7 +296,11 @@ wider:
   request seated, now and after this move", or "unknown" and why. Shown
   only: the slots' order, tones and badges and what applying does stay as
   they were, and the outcome reads that rank slots (a drag's, the fix
-  queue's, the guided fix's) never ask for it.
+  queue's, the guided fix's) never ask for it. A newer preview, another
+  section selected or dragged, or the end of the selection cancels the read:
+  one still waiting to be sent (a burst's pause, a retry after
+  `SERVER_BUSY`) is never sent, and an answer for a move no longer
+  previewed is dropped.
 - *Instructors (n counted)*: Sections with a teacher (one-teacher rule on) ·
   Teaching days · Idle minutes. With no instructor data: "—" and the reason.
 

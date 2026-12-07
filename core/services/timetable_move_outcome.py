@@ -94,7 +94,7 @@ def preview_placement_student_outcome_candidates(
     baseline_summary = summarise_evaluation(baseline, sections, statuses=baseline_statuses)
     baseline_quality = baseline.quality_score or {}
     best_of = _best_counter(scenario_id, profiles, course_tiers) if with_best else None
-    best_before = best_of(sections, baseline) if best_of else None
+    best_before: dict[str, Any] | None = None
     placement_ids = {placement.id}
     for row in source_candidates:
         explicit_moves = row.get("moves") if isinstance(row.get("moves"), list) else []
@@ -183,6 +183,9 @@ def preview_placement_student_outcome_candidates(
             before_status=baseline_statuses,
         )
         if best_of is not None:
+            if best_before is None:
+                # Counted with the first candidate: a preview with none counts nothing.
+                best_before = best_of(sections, baseline)
             outcome["best"] = {
                 "before": best_before,
                 "after": best_of(candidate_sections, candidate_eval),

@@ -2863,6 +2863,8 @@ function beginSlotAssist(paneIdx, placementId, opts = {}) {
   S.slotAssist.placementId = placementId;
   S.slotAssist.kind = slotKindForPlacement(placement);
   S.slotAssist.requestToken += 1;
+  // A new slot assist has no move previewed: the old one's best seating stops counting.
+  abortPreview('move-best');
   S.slotAssist.pendingMove = null;
   S.slotAssist.deepRepairRun = null;
   S.slotAssist.deepRepairLoading = !!opts.sticky && candidates.length > 0;

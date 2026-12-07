@@ -203,6 +203,52 @@ def test_one_budget_for_the_whole_preview_each_board_from_its_own_seating(
 
 
 @pytest.mark.django_db
+def test_a_count_that_overruns_leaves_no_budget_for_any_other(flags, monkeypatch):  # noqa: F811
+    """A count can take longer than its limit (the solver stops between steps), so the
+    budget goes below 0 s: every later board's counts are then unknown (``out_of_time``)
+    without a count. Mutation: refuse to count only at exactly 0 s left."""
+    sc = _incident_board()
+    clock = [100.0]
+    monkeypatch.setattr(tmo, "perf_counter", lambda: clock[0])
+    calls = []
+    real_exact = timetable_exact_seating.exact_seat_counts
+
+    def overrun(*args, **kwargs):
+        calls.append(kwargs)
+        clock[0] += 4.0  # past the whole budget
+        return real_exact(*args, **kwargs)
+
+    monkeypatch.setattr(timetable_exact_seating, "exact_seat_counts", overrun)
+    rows = _by_day(_preview(sc, OUT, INSIDE, with_best=True))
+    assert [call["time_limit"] for call in calls] == [3.0]
+    late = {**UNKNOWN_COUNTS, "reason": "out_of_time"}
+    assert rows["TUE"]["student_outcome"]["best"] == {"before": BEST, "after": late}
+    assert rows["MON"]["student_outcome"]["best"] == {"before": BEST, "after": late}
+
+
+@pytest.mark.django_db
+def test_a_preview_with_no_candidate_counts_nothing(flags, monkeypatch):  # noqa: F811
+    """The board now is counted with the first candidate, so a preview with none (no
+    free slot, nothing asked) spends nothing on it. Mutation: count the board up front."""
+    sc = _incident_board()
+    calls = []
+    monkeypatch.setattr(
+        timetable_exact_seating, "exact_seat_counts", lambda *args, **kwargs: calls.append(kwargs)
+    )
+    real_quick = tmo.preview_placement_slot_candidates
+    monkeypatch.setattr(
+        tmo,
+        "preview_placement_slot_candidates",
+        lambda placement_id: {**real_quick(placement_id), "candidates": []},
+    )
+    mon, _wed = _s2(sc)
+    asked = tmo.preview_placement_student_outcome_candidates(mon.id, with_best=True)
+    assert asked["student_outcome_available"] is True
+    assert asked["candidates"] == []
+    assert calls == []
+
+
+@pytest.mark.django_db
 @pytest.mark.parametrize("reason", ["too_large", "out_of_time", "not_proven"])
 def test_counts_that_cannot_be_proven_say_why_and_change_nothing_else(
     flags,  # noqa: F811

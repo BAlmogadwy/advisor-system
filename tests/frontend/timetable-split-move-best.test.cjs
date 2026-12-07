@@ -26,7 +26,10 @@ const AR_ORDER = ' (المعرضون للخطر أولاً، ثم الأساسي
 const AR_TIP = order => `أفضل توزيع للطلاب على هذه الشعب والأوقات، مُثبت بحساب دقيق${order}: ما يتركه بلا مقعد الآن، ثم بعد هذا النقل.`;
 
 /* `best(move)`: the `best` of the move's outcome, a promise of it, or
-   undefined for an outcome without one; `{ httpError }` fails the read. */
+   undefined for an outcome without one; `{ httpError }` fails the read;
+   `{ busy }` answers 503 SERVER_BUSY (Retry-After 1 s); `{ otherRow, best }`
+   adds another move's row first; `{ noRow }` leaves out the asked move's row;
+   `{ noCandidates }` the whole list. */
 async function harness(t, best = () => ({ before: TIERED, after: TIERED }), { arabic = false, bundle = false } = {}) {
   const html = read('core/templates/core/timetable_workspace_split.html')
     .replace(/<script[\s\S]*?<\/script>/g, '').replace(/{%[\s\S]*?%}/g, '').replace(/{{[\s\S]*?}}/g, '');
@@ -52,13 +55,12 @@ async function harness(t, best = () => ({ before: TIERED, after: TIERED }), { ar
       const move = JSON.parse(options.body).candidates[0];
       // As the server: the best seating only for ?best=1.
       const answer = url.endsWith('?best=1') ? await best(move, url) : undefined;
+      if (answer?.busy) return { ok: false, status: 503, headers: { get: name => (name === 'Retry-After' ? '1' : null) }, json: async () => ({ ok: false, code: 'SERVER_BUSY' }) };
+      const own = { ...move, student_outcome: { before: {}, after: {}, ...(answer ? { best: answer.otherRow ? answer.best : answer } : {}) }, student_outcome_tone: 'stable' };
       body = answer?.httpError ? answer : {
         ok: true,
         student_outcome_available: true,
-        candidates: [
-          ...(answer?.otherRow ? [answer.otherRow] : []),
-          { ...move, student_outcome: { before: {}, after: {}, ...(answer ? { best: answer.otherRow ? answer.best : answer } : {}) }, student_outcome_tone: 'stable' },
-        ],
+        ...(answer?.noCandidates ? {} : { candidates: [...(answer?.otherRow ? [answer.otherRow] : []), ...(answer?.noRow ? [] : [own])] }),
       };
     }
     else if (url.startsWith('/ops/tw/scenarios/?')) body = { scenarios: [] };
@@ -192,7 +194,7 @@ test('MB6 an answer for a move no longer previewed is dropped', async t => {
   await h.preview('MON');
   await h.preview('WED');
   assert.equal(h.state.slotAssist.pendingMove.day, 'WED');
-  // The newer read aborts the older (one kind), so the server can stop counting.
+  // The newer read aborts the older (one kind): the page stops waiting for it.
   assert.equal(h.bestReads()[0].options.signal.aborted, true);
   answers.WED.resolve({ before: TIERED, after: { ...TIERED, required: 10, total: 13 } });
   await wait(() => h.line()?.textContent !== 'Best seating: counting…');
@@ -286,4 +288,70 @@ test('MB10 the line is for the move asked about, whatever other rows the answer 
   await h.preview('MON');
   await wait(() => h.line()?.textContent !== 'Best seating: counting…');
   assert.equal(h.line().textContent, 'Unseated in the best seating: required 24 → 7 · flexible 3 → 3');
+});
+
+test('MB11 a busy server: the line keeps counting while the read waits to ask again, then shows the answer or goes', async t => {
+  const second = [
+    [{ before: TIERED, after: { ...TIERED, required: 5, total: 8 } }, 'Unseated in the best seating: required 24 → 5 · flexible 3 → 3'],
+    [{ httpError: 500 }, null],
+  ];
+  for (const [answer, text] of second) {
+    const asked = [];
+    const h = await harness(t, () => { asked.push(Date.now()); return asked.length === 1 ? { busy: true } : answer; });
+    await h.select();
+    await h.preview('MON');
+    await wait(() => asked.length === 1);
+    await settle(); await settle();
+    assert.equal(h.line().textContent, 'Best seating: counting…');
+    if (text) await wait(() => h.line()?.textContent === text);
+    else await wait(() => !h.line());
+    // The same read, asked again once Retry-After (1 s) has passed.
+    assert.equal(asked.length, 2);
+    assert.ok(asked[1] - asked[0] >= 900, `asked again after ${asked[1] - asked[0]} ms`);
+    assert.deepEqual(h.bestReads().map(read => read.options.body), Array(2).fill(h.bestReads()[0].options.body));
+  }
+});
+
+test('MB12 an answer with no row for the move asked takes the line away', async t => {
+  const other = { kind: 'lect', day: 'WED', start: '09:00', end: '10:15', student_outcome: { best: { before: TIERED, after: TIERED } } };
+  for (const answer of [{ otherRow: other, noRow: true }, { noRow: true }, { noCandidates: true }]) {
+    const h = await harness(t, () => answer);
+    await h.select();
+    await h.preview('MON');
+    await wait(() => !h.line());
+    assert.equal(h.bestReads().length, 1);
+    assert.deepEqual(plain(h.state.slotAssist.pendingMove.best), { state: 'failed' });
+  }
+});
+
+test('MB13 a new slot assist (another section selected or dragged) stops the read and drops its answer', async t => {
+  for (const opts of [{ sticky: true }, {}]) {
+    const late = deferred();
+    const h = await harness(t, () => late.promise);
+    await h.select();
+    await h.preview('MON');
+    const pending = h.state.slotAssist.pendingMove;
+    assert.equal(h.line().textContent, 'Best seating: counting…');
+    h.w.beginSlotAssist(0, 11, opts);
+    assert.equal(h.state.slotAssist.pendingMove, null);
+    assert.equal(h.bestReads()[0].options.signal.aborted, true);
+    late.resolve({ before: TIERED, after: TIERED });
+    await settle(); await settle();
+    h.w.renderRpanel();
+    assert.equal(h.line(), null);
+    assert.deepEqual(plain(pending.best), { state: 'loading' });
+  }
+});
+
+test('MB14 a read waiting out a busy server is never sent again once a new slot assist begins', async t => {
+  const h = await harness(t, () => ({ busy: true }));
+  await h.select();
+  await h.preview('MON');
+  await wait(() => h.bestReads().length === 1);
+  await settle(); await settle();
+  h.w.beginSlotAssist(0, 11, { sticky: true });
+  // Well past Retry-After (1 s): the lane is not asked again for a move no longer previewed.
+  await new Promise(resolve => setTimeout(resolve, 2000));
+  await settle();
+  assert.equal(h.bestReads().length, 1);
 });
