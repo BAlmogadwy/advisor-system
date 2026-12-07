@@ -258,6 +258,19 @@ wider:
   requests unseated (gen-ed, electives, foundations within tolerance) ·
   Students with a clash (unique students, not pairs) · Meetings without a
   suitable room. With tiering off: one "Unseated".
+
+  Beside each unseated count, a small note gives the **best seating**
+  (`quality/?best=1`): the counts of the seating the score ranks best
+  (at-risk, then required, then flexible) for the same sections and times,
+  proven by an exact count (`core/services/timetable_exact_seating.py`, 3 s
+  and 150,000 weeks at most). The counts stay the quick (greedy) seating's,
+  with their tones. The note shows only where the best differs ("10 best
+  2"), or as "best —" with why in its tooltip (too many weeks, out of time,
+  not proven, failed) beside a count above 0 that could not be checked; a
+  count the best matches says "(proven)" in its own tooltip. The note sits
+  on the count's line, so the strip keeps its height (a line under the label
+  put the chrome at 183-186 px). Display only: no engine module loads the
+  exact count.
 - *Instructors (n counted)*: Sections with a teacher (one-teacher rule on) ·
   Teaching days · Idle minutes. With no instructor data: "—" and the reason.
 

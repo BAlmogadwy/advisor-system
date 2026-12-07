@@ -411,10 +411,29 @@ def test_it_refuses_rather_than_guesses():
     profiles = {sid: _student(sid, ["A::A", "B::B"]) for sid in "abc"}
     tiers = {"A::A": "T1", "B::B": "T1"}
     with _flags():
-        with pytest.raises(ExactSeatingUnavailable):
+        with pytest.raises(ExactSeatingUnavailable) as too_large:
             exact_seat_counts(sections, profiles, tiers, max_weeks=1)
-        with pytest.raises(ExactSeatingUnavailable):
+        with pytest.raises(ExactSeatingUnavailable) as late:
             exact_seat_counts(sections, profiles, tiers, time_limit=0.0)
+    assert (too_large.value.reason, late.value.reason) == ("too_large", "out_of_time")
+
+
+def test_a_solve_stopped_by_its_time_limit_is_out_of_time_and_any_other_stop_not_proven():
+    from types import SimpleNamespace
+
+    from ortools.math_opt.python import mathopt
+
+    def stopped(reason, limit):
+        return SimpleNamespace(termination=SimpleNamespace(reason=reason, limit=limit))
+
+    timed = timetable_exact_seating._ended(
+        stopped(mathopt.TerminationReason.NO_SOLUTION_FOUND, mathopt.Limit.TIME), "LP", mathopt
+    )
+    other = timetable_exact_seating._ended(
+        stopped(mathopt.TerminationReason.NUMERICAL_ERROR, None), "integer step", mathopt
+    )
+    assert (timed.reason, str(timed)) == ("out_of_time", "LP ended NO_SOLUTION_FOUND")
+    assert (other.reason, str(other)) == ("not_proven", "integer step ended NUMERICAL_ERROR")
 
 
 def test_the_week_guard_counts_the_weeks_of_every_group():
@@ -428,8 +447,9 @@ def test_the_week_guard_counts_the_weeks_of_every_group():
     tiers = {"A::A": "T1", "B::B": "T1"}
     with _flags():
         assert exact_seat_counts(sections, profiles, tiers, max_weeks=8)["weeks"] == 8
-        with pytest.raises(ExactSeatingUnavailable, match="more than 7 weeks"):
+        with pytest.raises(ExactSeatingUnavailable, match="more than 7 weeks") as refused:
             exact_seat_counts(sections, profiles, tiers, max_weeks=7)
+    assert refused.value.reason == "too_large"
 
 
 def test_the_time_limit_holds_while_weeks_are_listed():
@@ -444,8 +464,9 @@ def test_the_time_limit_holds_while_weeks_are_listed():
     tiers = {f"C{c}::X": "T1" for c in range(7)}
     with _flags():
         assert exact_seat_counts(sections, profiles, tiers)["weeks"] == 4**7
-        with pytest.raises(ExactSeatingUnavailable, match="out of time listing weeks"):
+        with pytest.raises(ExactSeatingUnavailable, match="out of time listing weeks") as late:
             exact_seat_counts(sections, profiles, tiers, time_limit=0.0)
+    assert late.value.reason == "out_of_time"
 
 
 def _triangle():
@@ -497,8 +518,11 @@ def test_an_integer_search_that_finds_nothing_stops_at_the_known_seating(monkeyp
             ):
                 exact_seat_counts(sections, profiles, None, time_limit=5.0)
         _searching(monkeypatch, nothing_for={"students"})
-        with pytest.raises(ExactSeatingUnavailable, match="^students: no whole answer up to 2$"):
+        with pytest.raises(
+            ExactSeatingUnavailable, match="^students: no whole answer up to 2$"
+        ) as trouble:
             exact_seat_counts(sections, profiles, None, time_limit=5.0)
+    assert trouble.value.reason == "not_proven"
 
 
 def test_the_integer_target_may_reach_the_known_seatings_value():

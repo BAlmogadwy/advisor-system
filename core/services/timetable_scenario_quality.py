@@ -150,6 +150,66 @@ def _seat_tiers(evaluation: TimetableEvaluationResult) -> dict[str, Any]:
     return {"assessed": True, "layout": "legacy", "total": int(score["unresolved_courses"])}
 
 
+#: The best seating's budget on a panel read: real boards take under a second.
+BEST_SEATS_TIME_LIMIT_SECONDS = 3.0
+#: Above this many weeks (seating choices) a panel read does not try.
+BEST_SEATS_MAX_WEEKS = 150_000
+
+
+def _unknown_seats() -> dict[str, Any]:
+    return {
+        "assessed": False,
+        "layout": None,
+        "high_risk": None,
+        "required": None,
+        "flexible": None,
+        "total": None,
+    }
+
+
+def _best_seats(
+    scenario_id: int,
+    sections: list[SectionState],
+    profiles: dict[str, Any],
+    tiers: dict[str, str] | None,
+    evaluation: TimetableEvaluationResult,
+) -> dict[str, Any]:
+    """The counts of the best seating the board allows, in ``_seat_tiers``'
+    shape: what ``seats`` would read had the greedy found the best seating.
+
+    ``timetable_exact_seating`` on the inputs the greedy seated (it seats a
+    copy, so ``sections`` are as stored), its seating only as a start. When
+    they cannot be proven: ``assessed`` False and a ``reason`` (``too_large``,
+    ``out_of_time``, ``not_proven``; ``assessment_failed`` on any other
+    error, logged), never a lost panel. Imported here, so the engine's
+    modules never load it.
+    """
+    from core.services.timetable_exact_seating import ExactSeatingUnavailable, exact_seat_counts
+
+    unknown = _unknown_seats()
+    try:
+        counts = exact_seat_counts(
+            sections,
+            profiles,
+            tiers,
+            hint=evaluation.assignment_states,
+            time_limit=BEST_SEATS_TIME_LIMIT_SECONDS,
+            max_weeks=BEST_SEATS_MAX_WEEKS,
+        )
+    except ExactSeatingUnavailable as exc:
+        unknown["reason"] = exc.reason
+        return unknown
+    except Exception:
+        logger.exception("Could not work out the best seating of scenario %s", scenario_id)
+        unknown["reason"] = "assessment_failed"
+        return unknown
+    if counts["layout"] == "tiered":
+        keys = ("assessed", "layout", "high_risk", "required", "flexible", "total")
+    else:
+        keys = ("assessed", "layout", "total")
+    return {key: counts[key] for key in keys}
+
+
 class _Seated(NamedTuple):
     """What this read's own seating leaves for the lens: the evaluation, when
     it ran to the end; ``no_demand`` when there was nobody to seat. Neither:
@@ -167,6 +227,7 @@ def build_scenario_quality(
     with_lens: bool = False,
     with_blockers: bool = False,
     with_lanes: bool = False,
+    with_best: bool = False,
 ) -> dict[str, Any]:
     """The scenario's quality; ``with_lens`` adds ``plan_lens`` as its last key.
 
@@ -183,6 +244,12 @@ def build_scenario_quality(
     board's programme lanes (``timetable_board_lanes``) from that same seating,
     or ``null`` when they cannot be built. Display only; without it nothing
     changes.
+
+    ``with_best`` adds ``best_seats`` after the quality keys (after any
+    blockers, before any lens): the counts of the best seating the board
+    allows (``timetable_exact_seating``), in ``seats``' shape, beside the
+    greedy's own. It counts on the same inputs, so no read and no seating
+    more. Display only; without it nothing changes.
     """
     from core.services.timetable_flags import is_one_teacher_active
 
@@ -192,15 +259,28 @@ def build_scenario_quality(
 
         with assignment_scope(scenario_id):  # one teacher map for the whole panel
             return _quality_and_lens(
-                scenario_id, with_lens=with_lens, with_blockers=with_blockers, with_lanes=lanes
+                scenario_id,
+                with_lens=with_lens,
+                with_blockers=with_blockers,
+                with_lanes=lanes,
+                with_best=with_best,
             )
     return _quality_and_lens(
-        scenario_id, with_lens=with_lens, with_blockers=with_blockers, with_lanes=lanes
+        scenario_id,
+        with_lens=with_lens,
+        with_blockers=with_blockers,
+        with_lanes=lanes,
+        with_best=with_best,
     )
 
 
 def _quality_and_lens(
-    scenario_id: int, *, with_lens: bool, with_blockers: bool = False, with_lanes: bool = False
+    scenario_id: int,
+    *,
+    with_lens: bool,
+    with_blockers: bool = False,
+    with_lanes: bool = False,
+    with_best: bool = False,
 ) -> dict[str, Any]:
     """Quality, then (``with_lens``) the plan lens from the same seating.
 
@@ -216,7 +296,7 @@ def _quality_and_lens(
     ``None``; the quality keys are never touched.
     """
     result, seated = _build_scenario_quality(
-        scenario_id, keep_demands=with_lens, with_blockers=with_blockers
+        scenario_id, keep_demands=with_lens, with_blockers=with_blockers, with_best=with_best
     )
     if not with_lens:
         return result
@@ -276,13 +356,18 @@ def _lens_seating(seated: _Seated) -> SeatingEvidence | None:
 
 
 def _build_scenario_quality(
-    scenario_id: int, *, keep_demands: bool = False, with_blockers: bool = False
+    scenario_id: int,
+    *,
+    keep_demands: bool = False,
+    with_blockers: bool = False,
+    with_best: bool = False,
 ) -> tuple[dict[str, Any], _Seated]:
     """Quality, and what its seating leaves for a lens (``_Seated``).
 
     ``keep_demands``: hold the demand rows for a lens; without one they are
     let go before the seating, as they always were. ``with_blockers``: add
-    ``registration_blockers`` (see ``build_scenario_quality``).
+    ``registration_blockers``; ``with_best``: add ``best_seats`` (see
+    ``build_scenario_quality``).
 
     ``english_access`` (after the seating keys) is the evaluator's English
     access side band as it is (``violations`` V, ``blocked_students``,
@@ -335,6 +420,8 @@ def _build_scenario_quality(
             "requests": None,
             "courses": [],
         }
+    if with_best:
+        result["best_seats"] = _unknown_seats()
     try:
         result["rooms"] = _rooms(scenario_id)
     except Exception:
@@ -388,6 +475,8 @@ def _build_scenario_quality(
             result["assigned_student_clashes"]["reason"] = "no_student_demand"
             if with_blockers:
                 result["registration_blockers"]["reason"] = "no_student_demand"
+            if with_best:
+                result["best_seats"]["reason"] = "no_student_demand"
             return result, _Seated(no_demand=True, demands=demands)
         tiers = (
             build_course_tier_map_for_scenario(scenario_id)
@@ -429,7 +518,11 @@ def _build_scenario_quality(
         result["assigned_student_clashes"]["reason"] = "assessment_failed"
         if with_blockers:
             result["registration_blockers"]["reason"] = "assessment_failed"
+        if with_best:
+            result["best_seats"]["reason"] = "assessment_failed"
         return result, _Seated()
+    if with_best:
+        result["best_seats"] = _best_seats(scenario_id, sections, profiles, tiers, evaluation)
     if with_blockers:
         result["registration_blockers"] = _registration_blockers(scenario_id, evaluation, sections)
     return result, _Seated(evaluation=evaluation, demands=demands)

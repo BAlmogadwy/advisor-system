@@ -92,7 +92,23 @@ _T2_OVER = "t2_over"
 
 
 class ExactSeatingUnavailable(Exception):
-    """The counts could not be proven: too many weeks, out of time, or solver trouble."""
+    """The counts could not be proven. ``reason`` says why, for a reader to word:
+    ``too_large`` (more weeks than the guard allows), ``out_of_time``, or
+    ``not_proven`` (solver trouble)."""
+
+    def __init__(self, message: str, *, reason: str = "not_proven") -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
+def _ended(res: Any, what: str, mathopt: Any) -> ExactSeatingUnavailable:
+    """The refusal for a solve that did not end optimal: ``out_of_time`` when the
+    solver's own time limit stopped it."""
+    term = res.termination
+    timed_out = getattr(term, "limit", None) == mathopt.Limit.TIME
+    return ExactSeatingUnavailable(
+        f"{what} ended {term.reason.name}", reason="out_of_time" if timed_out else "not_proven"
+    )
 
 
 @dataclass(frozen=True)
@@ -261,9 +277,11 @@ def _list_weeks(
                 out.append(tuple(chosen))
                 total += 1
                 if total > max_weeks:
-                    raise ExactSeatingUnavailable(f"more than {max_weeks} weeks to list")
+                    raise ExactSeatingUnavailable(
+                        f"more than {max_weeks} weeks to list", reason="too_large"
+                    )
                 if not total % _LIST_CHECK_EVERY and perf_counter() > deadline:
-                    raise ExactSeatingUnavailable("out of time listing weeks")
+                    raise ExactSeatingUnavailable("out of time listing weeks", reason="out_of_time")
                 return
             chosen.append(-1)
             walk(i + 1, occupied)
@@ -291,7 +309,9 @@ def _list_weeks(
         # Groups with the same courses (but counting differently) share one
         # listing, yet each needs its own columns: the guard counts columns.
         if len(cols.group) + len(weeks) > max_weeks:
-            raise ExactSeatingUnavailable(f"more than {max_weeks} weeks to list")
+            raise ExactSeatingUnavailable(
+                f"more than {max_weeks} weeks to list", reason="too_large"
+            )
         for week in weeks:
             skipped = [c for c, rep in zip(courses, week, strict=True) if rep < 0]
             j = len(cols.group)
@@ -408,7 +428,7 @@ class _Solver:
     def _remaining(self) -> float:
         left = self.deadline - perf_counter()
         if left <= 0:
-            raise ExactSeatingUnavailable("out of time")
+            raise ExactSeatingUnavailable("out of time", reason="out_of_time")
         return left
 
     def _goal_terms(self, goal: str, keep: list[int], xs: Mapping[int, Any]) -> list[Any]:
@@ -443,7 +463,7 @@ class _Solver:
             )
             res = self.lp.solve(params=params)
             if res.termination.reason != mathopt.TerminationReason.OPTIMAL:
-                raise ExactSeatingUnavailable(f"LP ended {res.termination.reason.name}")
+                raise _ended(res, "LP", mathopt)
             rc = self._reduced_costs(res, goal)
             fresh = np.nonzero((rc < -_PRICE_EPS) & ~self.active)[0]
             if not len(fresh):
@@ -590,7 +610,7 @@ class _Solver:
         ):
             return None
         if reason != mathopt.TerminationReason.OPTIMAL:
-            raise ExactSeatingUnavailable(f"integer step ended {reason.name}")
+            raise _ended(res, "integer step", mathopt)
         values = res.variable_values([xs[j] for j in keep])
         solution = {j: round(v) for j, v in zip(keep, values, strict=True) if round(v)}
         return round(res.objective_value()), solution
