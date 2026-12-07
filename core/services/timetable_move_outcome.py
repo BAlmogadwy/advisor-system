@@ -8,7 +8,9 @@ apply one proposed placement move in memory, and compare evaluator outcomes.
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import replace
+from time import perf_counter
 from typing import Any
 
 from core.models import SectionPlacement
@@ -33,17 +35,30 @@ from core.services.timetable_workspace import _to_minutes, preview_placement_slo
 
 DAY_INDEX = {day: idx for idx, day in enumerate(WEEKDAYS)}
 
+#: A move preview's budget for the best seating's counts (``with_best``): the
+#: time its exact counts may take in all, the board before and every candidate
+#: after. Real boards take a fraction of a second each.
+BEST_OUTCOME_TIME_LIMIT_SECONDS = 3.0
+
 
 def preview_placement_student_outcome_candidates(
     placement_id: int,
     *,
     candidate_moves: list[dict[str, Any]] | None = None,
+    with_best: bool = False,
 ) -> dict[str, Any]:
     """Return slot candidates enriched with real student reassignment outcome.
 
     The existing slot preview answers local feasibility questions. This service
     adds the global student outcome by re-running the same evaluator used by the
     optimiser after each candidate move.
+
+    ``with_best`` adds to each outcome ``best``: the counts of the best seating
+    ``before`` and ``after`` the move, in the quality panel's ``best_seats``
+    shape (without ``courses``), proven by the exact count within one budget
+    for the whole preview (``BEST_OUTCOME_TIME_LIMIT_SECONDS``); past it,
+    unknown (``out_of_time``). Shown only: nothing here or in a caller reads
+    them, so the candidates' order, tones and badges stay the evaluator's.
     """
 
     placement = SectionPlacement.objects.select_related("board__scenario", "term_section").get(
@@ -78,6 +93,8 @@ def preview_placement_student_outcome_candidates(
     baseline_statuses = student_statuses(baseline, ssa.build_sections_by_id(sections))
     baseline_summary = summarise_evaluation(baseline, sections, statuses=baseline_statuses)
     baseline_quality = baseline.quality_score or {}
+    best_of = _best_counter(scenario_id, profiles, course_tiers) if with_best else None
+    best_before = best_of(sections, baseline) if best_of else None
     placement_ids = {placement.id}
     for row in source_candidates:
         explicit_moves = row.get("moves") if isinstance(row.get("moves"), list) else []
@@ -165,6 +182,11 @@ def preview_placement_student_outcome_candidates(
             before=baseline_summary,
             before_status=baseline_statuses,
         )
+        if best_of is not None:
+            outcome["best"] = {
+                "before": best_before,
+                "after": best_of(candidate_sections, candidate_eval),
+            }
         enriched.append(
             {
                 **row,
@@ -192,6 +214,34 @@ def preview_placement_student_outcome_candidates(
         "baseline_timetable_quality": baseline_quality,
         "candidates": enriched,
     }
+
+
+def _best_counter(
+    scenario_id: int, profiles: dict[str, Any], course_tiers: dict[str, str] | None
+) -> Callable[[list[SectionState], TimetableEvaluationResult], dict[str, Any]]:
+    """The best seating's counts of a board (``best_seat_counts``), the
+    evaluator's seating of it as the start, over the preview's one budget:
+    only the time the exact counts take is charged to it. Imported here, as
+    the quality read imports the exact count, so loading this module never
+    loads it.
+    """
+    from core.services.timetable_scenario_quality import best_seat_counts
+
+    left = BEST_OUTCOME_TIME_LIMIT_SECONDS
+
+    def best_of(
+        sections: list[SectionState], evaluation: TimetableEvaluationResult
+    ) -> dict[str, Any]:
+        nonlocal left
+        started = perf_counter()
+        counts = best_seat_counts(
+            scenario_id, sections, profiles, course_tiers, evaluation, time_limit=left
+        )
+        left -= perf_counter() - started
+        counts.pop("courses", None)
+        return counts
+
+    return best_of
 
 
 def apply_candidate_move(

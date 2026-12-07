@@ -168,12 +168,14 @@ def _unknown_seats() -> dict[str, Any]:
     }
 
 
-def _best_seats(
+def best_seat_counts(
     scenario_id: int,
     sections: list[SectionState],
     profiles: dict[str, Any],
     tiers: dict[str, str] | None,
     evaluation: TimetableEvaluationResult,
+    *,
+    time_limit: float = BEST_SEATS_TIME_LIMIT_SECONDS,
 ) -> dict[str, Any]:
     """The counts of the best seating the board allows, in ``_seat_tiers``'
     shape: what ``seats`` would read had the greedy found the best seating.
@@ -187,17 +189,24 @@ def _best_seats(
     ``out_of_time``, ``not_proven``; ``assessment_failed`` on any other
     error, logged), never a lost panel. Imported here, so the engine's
     modules never load it.
+
+    ``time_limit`` is the panel's own budget, unless a caller shares one over
+    several boards (the move preview, ``timetable_move_outcome``): with none
+    left, unknown (``out_of_time``) without trying.
     """
     from core.services.timetable_exact_seating import ExactSeatingUnavailable, exact_seat_counts
 
     unknown = _unknown_seats()
+    if time_limit <= 0:
+        unknown["reason"] = "out_of_time"
+        return unknown
     try:
         counts = exact_seat_counts(
             sections,
             profiles,
             tiers,
             hint=evaluation.assignment_states,
-            time_limit=BEST_SEATS_TIME_LIMIT_SECONDS,
+            time_limit=time_limit,
             max_weeks=BEST_SEATS_MAX_WEEKS,
         )
     except ExactSeatingUnavailable as exc:
@@ -526,7 +535,7 @@ def _build_scenario_quality(
             result["best_seats"]["reason"] = "assessment_failed"
         return result, _Seated()
     if with_best:
-        result["best_seats"] = _best_seats(scenario_id, sections, profiles, tiers, evaluation)
+        result["best_seats"] = best_seat_counts(scenario_id, sections, profiles, tiers, evaluation)
     if with_blockers:
         result["registration_blockers"] = _registration_blockers(scenario_id, evaluation, sections)
     return result, _Seated(evaluation=evaluation, demands=demands)

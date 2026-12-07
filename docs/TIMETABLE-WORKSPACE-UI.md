@@ -283,6 +283,20 @@ wider:
   seating just as good may split them differently), and the row's tooltip
   says so. An unknown best seating adds nothing to the rows; the strip says
   why.
+
+  Split view's Move preview (a highlighted slot clicked once, a guided fix
+  or a fix-queue item previewed) reads the best seating for that one move:
+  `student-outcome-candidates/?best=1` counts the board as it is and with
+  the move made (its bundled meeting too, as applying it moves both), all
+  within one 3 s budget (`BEST_OUTCOME_TIME_LIMIT_SECONDS`), and puts
+  `best: {before, after}` in the move's outcome, in `best_seats`' shape
+  without `courses`. The preview says "Best seating: counting…", then
+  "Unseated in the best seating: required 24 → 20 · flexible 3 → 3" (the
+  rows above 0 in either; Arabic "←", pointing from now to after), "every
+  request seated, now and after this move", or "unknown" and why. Shown
+  only: the slots' order, tones and badges and what applying does stay as
+  they were, and the outcome reads that rank slots (a drag's, the fix
+  queue's, the guided fix's) never ask for it.
 - *Instructors (n counted)*: Sections with a teacher (one-teacher rule on) ·
   Teaching days · Idle minutes. With no instructor data: "—" and the reason.
 
