@@ -290,7 +290,9 @@ def _exact_fields(
     the best any seating of it reaches under the same rules, so a change is judged on what the
     board allows. The evaluator seats a copy of ``sections``, so they are still unseated here;
     its seating only seeds the search. None, with the reason in ``errors``, when the counts
-    cannot be proven (a board too large, out of time), never a lost board.
+    cannot be proven (a board too large, or not within the module's 20 s budget, which a run's
+    before and after measures can each spend; real boards take under a second), never a lost
+    board.
     """
     out: dict[str, Any] = dict.fromkeys(EXACT_FIELDS)
     try:

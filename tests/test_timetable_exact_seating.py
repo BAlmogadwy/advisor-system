@@ -16,6 +16,7 @@ import pytest
 from django.test import override_settings
 from ortools.sat.python import cp_model
 
+from core.services import timetable_exact_seating
 from core.services.timetable_assignment_models import (
     RiskTier,
     SectionMeeting,
@@ -414,6 +415,115 @@ def test_it_refuses_rather_than_guesses():
             exact_seat_counts(sections, profiles, tiers, max_weeks=1)
         with pytest.raises(ExactSeatingUnavailable):
             exact_seat_counts(sections, profiles, tiers, time_limit=0.0)
+
+
+def test_the_week_guard_counts_the_weeks_of_every_group():
+    """Two groups want the same two courses (one student is high-risk, so they count apart):
+    one listing of 4 weeks, but 8 columns, and the guard counts the columns."""
+    sections = [_sec("A1", "A::A", [(0, 540, 615)], 5), _sec("B1", "B::B", [(1, 540, 615)], 5)]
+    profiles = {
+        "a": _student("a", ["A::A", "B::B"], RiskTier.A),
+        "c": _student("c", ["A::A", "B::B"]),
+    }
+    tiers = {"A::A": "T1", "B::B": "T1"}
+    with _flags():
+        assert exact_seat_counts(sections, profiles, tiers, max_weeks=8)["weeks"] == 8
+        with pytest.raises(ExactSeatingUnavailable, match="more than 7 weeks"):
+            exact_seat_counts(sections, profiles, tiers, max_weeks=7)
+
+
+def test_the_time_limit_holds_while_weeks_are_listed():
+    """Seven courses of three sections that never clash: 4**7 = 16,384 weeks for one student.
+    Out of time, the listing itself stops, before any solver runs."""
+    sections = [
+        _sec(f"C{c}S{k}", f"C{c}::X", [(k, 480 + 90 * c, 555 + 90 * c)], 1)
+        for c in range(7)
+        for k in range(3)
+    ]
+    profiles = {"a": _student("a", [f"C{c}::X" for c in range(7)])}
+    tiers = {f"C{c}::X": "T1" for c in range(7)}
+    with _flags():
+        assert exact_seat_counts(sections, profiles, tiers)["weeks"] == 4**7
+        with pytest.raises(ExactSeatingUnavailable, match="out of time listing weeks"):
+            exact_seat_counts(sections, profiles, tiers, time_limit=0.0)
+
+
+def _triangle():
+    """Three high-risk students who each want two of three one-seat courses: the LP seats 1.5
+    of them fully, so the integer step runs; the best whole seating leaves 2 students short."""
+    sections = [
+        _sec("A1", "A::A", [(0, 540, 615)], 1),
+        _sec("B1", "B::B", [(1, 540, 615)], 1),
+        _sec("C1", "C::C", [(2, 540, 615)], 1),
+    ]
+    profiles = {
+        "a": _student("a", ["A::A", "B::B"], RiskTier.A),
+        "b": _student("b", ["B::B", "C::C"], RiskTier.A),
+        "c": _student("c", ["A::A", "C::C"], RiskTier.A),
+    }
+    return sections, profiles
+
+
+def _searching(monkeypatch, *, nothing_for):
+    """The integer search, finding nothing for the goals in ``nothing_for`` (solver trouble);
+    like the real one, it refuses once out of time."""
+    real = timetable_exact_seating._Solver._mip
+
+    def search(solver, keep, goal, target):
+        if goal not in nothing_for:
+            return real(solver, keep, goal, target)
+        solver._remaining()
+        return None
+
+    monkeypatch.setattr(timetable_exact_seating._Solver, "_mip", search)
+
+
+def test_an_integer_search_that_finds_nothing_stops_at_the_known_seating(monkeypatch):
+    """Were the integer search to find nothing, the target stops at a seating already known
+    and the call refuses at once instead of running out its time: for the first goal that is
+    everyone on their all-skip week (3 students short), for a later one the last goal's best
+    seating (2 short), never everyone unseated again."""
+    sections, profiles = _triangle()
+    with _flags(tiered=False):
+        assert exact_seat_counts(sections, profiles, None)["goals"] == {
+            "tier_a_students": 2,
+            "students": 2,
+            "total": 3,
+        }
+        with monkeypatch.context() as patch:
+            _searching(patch, nothing_for={"tier_a_students"})
+            with pytest.raises(
+                ExactSeatingUnavailable, match="^tier_a_students: no whole answer up to 3$"
+            ):
+                exact_seat_counts(sections, profiles, None, time_limit=5.0)
+        _searching(monkeypatch, nothing_for={"students"})
+        with pytest.raises(ExactSeatingUnavailable, match="^students: no whole answer up to 2$"):
+            exact_seat_counts(sections, profiles, None, time_limit=5.0)
+
+
+def test_the_integer_target_may_reach_the_known_seatings_value():
+    """The cap's edge: when the search finds nothing below the known seating's value (3) but
+    an answer worth exactly 3, that answer is taken, not refused."""
+    import numpy as np
+
+    sections, profiles = _triangle()
+    rules = timetable_exact_seating._rules(None)
+    board = timetable_exact_seating._fold_sections(sections)
+    groups = timetable_exact_seating._group_students(profiles, board, rules)
+    deadline = timetable_exact_seating.perf_counter() + 60.0
+    cols = timetable_exact_seating._list_weeks(groups, board, rules, 1000, deadline)
+    solver = timetable_exact_seating._Solver(groups, cols, board, rules, deadline)
+    answer = {cols.empty[0]: 1}
+    tried = []
+
+    def search(keep, goal, target):
+        tried.append(target)
+        return (3, answer) if target == 3 else None
+
+    solver._mip = search
+    rc = np.zeros(len(cols.group))
+    assert solver._integer_step("total", {}, rc, 1.5, 2, 3) == (3, answer)
+    assert tried == [2, 2, 2, 3]
 
 
 def test_the_answer_has_the_panels_shape():

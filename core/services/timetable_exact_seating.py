@@ -18,12 +18,15 @@ This module answers the same counts exactly, under the greedy's own rules:
   released), so here they are seats like any other;
 - a wanted course with no section, or none with a free seat, is unseated.
 
-and the same priority order (``evaluate_assignability_lexicographic``), each goal
-solved to a proven optimum and then held while the next one is solved:
+and the panel's counts, each goal solved to a proven optimum and then held while
+the next one is solved, in the order the score ranks them
+(``evaluate_assignability_lexicographic``):
 
 - tiered: high-risk students with an unseated T1/T2 course, then unseated T1
   requests, then unseated T2 requests over each course's tolerance (0 for an
-  English course under the English access rule), then all unseated requests;
+  English course under the English access rule), then all unseated requests
+  (the panel's total: the score ranks student gap minutes, which are not a
+  seat count, before the rest of it);
 - legacy: tier-A students with an unseated course, then students with an
   unseated course, then unseated requests.
 
@@ -66,9 +69,12 @@ from core.services.timetable_flags import (
 
 logger = logging.getLogger(__name__)
 
-#: Above this many listed weeks a board is not assessed (a memory and time guard;
-#: the largest local board lists about 37,000).
+#: Above this many weeks, counted over every group (one LP column each), a board
+#: is not assessed (a memory and time guard; the largest local board has about
+#: 37,000).
 MAX_WEEKS = 400_000
+#: While weeks are listed, the time limit is checked once per this many.
+_LIST_CHECK_EVERY = 1024
 #: Wall-clock budget for one board, all goals together.
 DEFAULT_TIME_LIMIT_SECONDS = 20.0
 #: Weeks one group may add to the LP in one pricing round.
@@ -236,7 +242,9 @@ class _Columns:
     at: dict[tuple[int, tuple[int, ...]], int]
 
 
-def _list_weeks(groups: _Groups, board: _Board, rules: _Rules, max_weeks: int) -> _Columns:
+def _list_weeks(
+    groups: _Groups, board: _Board, rules: _Rules, max_weeks: int, deadline: float
+) -> _Columns:
     listed: dict[tuple[str, ...], list[tuple[int, ...]]] = {}
     total = 0
 
@@ -254,6 +262,8 @@ def _list_weeks(groups: _Groups, board: _Board, rules: _Rules, max_weeks: int) -
                 total += 1
                 if total > max_weeks:
                     raise ExactSeatingUnavailable(f"more than {max_weeks} weeks to list")
+                if not total % _LIST_CHECK_EVERY and perf_counter() > deadline:
+                    raise ExactSeatingUnavailable("out of time listing weeks")
                 return
             chosen.append(-1)
             walk(i + 1, occupied)
@@ -278,6 +288,10 @@ def _list_weeks(groups: _Groups, board: _Board, rules: _Rules, max_weeks: int) -
         weeks = listed.get(courses)
         if weeks is None:
             weeks = listed[courses] = weeks_of(courses)
+        # Groups with the same courses (but counting differently) share one
+        # listing, yet each needs its own columns: the guard counts columns.
+        if len(cols.group) + len(weeks) > max_weeks:
+            raise ExactSeatingUnavailable(f"more than {max_weeks} weeks to list")
         for week in weeks:
             skipped = [c for c, rep in zip(courses, week, strict=True) if rep < 0]
             j = len(cols.group)
@@ -353,6 +367,9 @@ class _Solver:
         self.goal = rules.goals[0]
         for j in cols.empty:
             self._add(j)
+        # A whole seating that meets every goal held so far: everyone on their
+        # all-skip week at first, then each goal's best seating.
+        self.incumbent = {j: groups.sizes[cols.group[j]] for j in cols.empty}
         self.lp = mathopt.IncrementalSolver(model, mathopt.SolverType.GLOP)
 
     # ── model upkeep ──
@@ -445,11 +462,13 @@ class _Solver:
         if max((abs(x - round(x)) for x in values), default=0.0) < _INT_EPS:
             value, solution = round(z), {j: round(x) for j, x in xs.items() if round(x)}
         else:
-            value, solution = self._integer_step(goal, xs, rc, z, target)
+            upper = _recheck(self.incumbent, self.groups, self.cols, self.board, self.rules)[goal]
+            value, solution = self._integer_step(goal, xs, rc, z, target, upper)
         for j in solution:
             if not self.active[j]:
                 self._add(j)
         self._hold(goal, value)
+        self.incumbent = solution
         return value, solution
 
     def _reduced_costs(self, res: Any, goal: str) -> Any:
@@ -471,13 +490,16 @@ class _Solver:
         return rc
 
     def _integer_step(
-        self, goal: str, xs: dict[int, float], rc: Any, z: float, target: int
+        self, goal: str, xs: dict[int, float], rc: Any, z: float, target: int, upper: int
     ) -> tuple[int, dict[int, int]]:
         """The best whole answer, proven: no whole answer is below ``ceil(z)``,
         so one worth ``target`` found on any set of weeks is the best. Search
         the LP's weeks first, then the split groups' cheap weeks, then every
         week whose reduced cost fits under ``target - z`` (no whole answer worth
-        ``target`` can use another), raising ``target`` while none exists."""
+        ``target`` can use another), raising ``target`` while none exists.
+        ``upper`` is the goal's value at the known seating, which meets every
+        held goal: ``target`` never needs to pass it, so a search that has
+        found nothing by then is solver trouble, refused at once."""
         np = self.np
         support = sorted(j for j, x in xs.items() if x > 1e-9)
         got = self._mip(support, goal, target)
@@ -492,6 +514,8 @@ class _Solver:
             got = self._mip(keep, goal, target)
             if got is None:
                 target += 1
+                if target > upper:
+                    raise ExactSeatingUnavailable(f"{goal}: no whole answer up to {upper}")
         value, solution = got
         if value != target:
             raise ExactSeatingUnavailable(f"{goal}: found {value}, expected {target}")
@@ -642,7 +666,8 @@ def exact_seat_counts(
     in order), ``seconds`` and ``weeks`` (listed).
 
     Raises ``ExactSeatingUnavailable`` when the counts cannot be proven within
-    ``time_limit`` seconds or the board lists more than ``max_weeks`` weeks.
+    ``time_limit`` seconds or the board has more than ``max_weeks`` weeks over
+    all its groups.
     """
     started = perf_counter()
     rules = _rules(course_tiers)
@@ -652,9 +677,10 @@ def exact_seat_counts(
     weeks = 0
     deciding = [g for g, (courses, _flags) in enumerate(groups.keys) if courses]
     if deciding:
-        cols = _list_weeks(groups, board, rules, max_weeks)
+        deadline = started + time_limit
+        cols = _list_weeks(groups, board, rules, max_weeks, deadline)
         weeks = len(cols.group)
-        solver = _Solver(groups, cols, board, rules, deadline=started + time_limit)
+        solver = _Solver(groups, cols, board, rules, deadline=deadline)
         if hint:
             solver.add_hint(hint)
         solution: dict[int, int] = {}
