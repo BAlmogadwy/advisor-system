@@ -2896,7 +2896,11 @@ def tw_placement_slot_candidates_view(request: HttpRequest, placement_id: int) -
 def tw_placement_student_outcome_candidates_view(
     request: HttpRequest, placement_id: int
 ) -> JsonResponse:
-    """Return move candidates scored by full student reassignment outcome."""
+    """Return move candidates scored by full student reassignment outcome.
+
+    ``?best=1`` (exactly) adds the best seating's counts before and after each
+    move (``best`` in each outcome), as ``?best=1`` adds them to the quality.
+    """
     deny = _require_general_advisor(request)
     if deny:
         return deny
@@ -2912,6 +2916,7 @@ def tw_placement_student_outcome_candidates_view(
         preview = preview_placement_student_outcome_candidates(
             placement_id,
             candidate_moves=candidate_moves,
+            with_best=request.GET.get("best") == "1",
         )
     except SectionPlacement.DoesNotExist:
         return _err("Placement not found", code="NOT_FOUND", status=404)

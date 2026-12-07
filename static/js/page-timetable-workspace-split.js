@@ -2357,6 +2357,7 @@ function clearSlotAssist() {
   clearSlotAssistDecorations();
   abortPreview('slot-outcome');
   abortPreview('slot-analysis');
+  abortPreview('move-best');
   S.slotAssist.active = false;
   S.slotAssist.paneIdx = null;
   S.slotAssist.placementId = null;
@@ -2667,6 +2668,75 @@ async function enrichMoveCandidate(placementId, placement, candidate) {
   }
 }
 
+/* The best seating before and after the previewed move (the Move preview):
+   the student-outcome read with ?best=1 for this one move, its bundled
+   meeting too (what applying it moves). The server proves the counts by an
+   exact count within one budget; they are shown only, so nothing ranks,
+   tones or applies a move by them. `pending.best`: {state: 'loading'}, then
+   {state: 'ready', before, after} or {state: 'failed'} (no answer: the line
+   goes). */
+const MOVE_BEST_WHY = {
+  too_large: IS_AR ? 'طرق التوزيع أكثر من أن تُفحص' : 'too many ways to seat the students to check',
+  out_of_time: IS_AR ? 'لم يُثبت في الوقت المتاح' : 'not proven in the time allowed',
+  assessment_failed: IS_AR ? 'تعذّر الحساب الدقيق' : 'the exact count failed',
+};
+
+async function loadPendingMoveBest(pending, placement, candidate) {
+  if (!pending || !placement || !candidate) return;
+  pending.best = { state: 'loading' };
+  let best = null;
+  try {
+    const payload = moveOutcomeCandidatePayload(candidate, placement);
+    const data = await api(`/ops/tw/placements/${pending.placementId}/student-outcome-candidates/?best=1`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ candidates: [payload] }),
+      _preview: { kind: 'move-best' },
+    });
+    // The server answers every candidate it has when it reads none of these.
+    const row = (data?.candidates || []).find(item => item.day === payload.day && item.start === payload.start);
+    best = row?.student_outcome?.best || null;
+  } catch {
+    best = null;
+  }
+  // Another move previewed since, or none: the answer is not this one's.
+  if (S.slotAssist.pendingMove !== pending) return;
+  pending.best = best?.before && best?.after
+    ? { state: 'ready', before: best.before, after: best.after }
+    : { state: 'failed' };
+  if (RP.open && RP.tab === 'selection') renderRpanel();
+}
+
+/* The Move preview's best seating line, {text, title}, or null for none:
+   each count the best seating leaves unseated, now -> after the move (the
+   rows above 0 in either), or why it is unknown. */
+function moveBestLine(best) {
+  const lead = IS_AR ? 'أفضل توزيع' : 'Best seating';
+  if (best?.state === 'loading') return { text: `${lead}: ${IS_AR ? 'جارٍ الحساب…' : 'counting…'}`, title: '' };
+  if (best?.state !== 'ready') return null;
+  const { before, after } = best;
+  if (!before.assessed || !after.assessed) {
+    const why = MOVE_BEST_WHY[(after.assessed ? before : after).reason] || (IS_AR ? 'لم يُثبت' : 'not proven');
+    return { text: `${lead}: ${IS_AR ? 'غير معروف' : 'unknown'} (${why})`, title: '' };
+  }
+  const tiered = before.layout === 'tiered';
+  const order = !tiered ? '' : IS_AR ? ' (المعرضون للخطر أولاً، ثم الأساسية، ثم المرنة)' : ' (at-risk first, then required, then flexible)';
+  const title = IS_AR
+    ? `أفضل توزيع للطلاب على هذه الشعب والأوقات، مُثبت بحساب دقيق${order}: ما يتركه بلا مقعد الآن، ثم بعد هذا النقل.`
+    : `The best seating of the students into these sections and times, proven by an exact count${order}: what it leaves unseated now, then after this move.`;
+  const rows = tiered
+    ? [['high_risk', IS_AR ? 'المعرضون للخطر' : 'at-risk'], ['required', IS_AR ? 'الأساسية' : 'required'], ['flexible', IS_AR ? 'المرنة' : 'flexible']]
+    : [['total', '']];
+  // An arrow that points from the count now to the count after, in either direction of text.
+  const arrow = IS_AR ? '←' : '→';
+  const shown = rows.filter(([key]) => Number(before[key]) > 0 || Number(after[key]) > 0)
+    .map(([key, label]) => `${label ? `${label} ` : ''}${Number(before[key]).toLocaleString()} ${arrow} ${Number(after[key]).toLocaleString()}`);
+  if (!shown.length) {
+    return { text: `${lead}: ${IS_AR ? 'كل الطلبات لها مقاعد، الآن وبعد هذا النقل' : 'every request seated, now and after this move'}`, title };
+  }
+  return { text: `${IS_AR ? 'بلا مقعد في أفضل توزيع' : 'Unseated in the best seating'}: ${shown.join(' · ')}`, title };
+}
+
 async function refreshStudentAwareSlotAssist(placementId, token, opts = {}) {
   const localCandidates = Array.from(S.slotAssist.candidates.values());
   const data = await api(`/ops/tw/placements/${placementId}/student-outcome-candidates/`, {
@@ -2793,6 +2863,8 @@ function beginSlotAssist(paneIdx, placementId, opts = {}) {
   S.slotAssist.placementId = placementId;
   S.slotAssist.kind = slotKindForPlacement(placement);
   S.slotAssist.requestToken += 1;
+  // A new slot assist has no move previewed: the old one's best seating stops counting.
+  abortPreview('move-best');
   S.slotAssist.pendingMove = null;
   S.slotAssist.deepRepairRun = null;
   S.slotAssist.deepRepairLoading = !!opts.sticky && candidates.length > 0;
@@ -4093,6 +4165,7 @@ function previewSelectedMoveToSlot(paneIdx, cell) {
   cell.classList.add('assist-preview');
   S.slotAssist.pendingMove = { placementId: S.selectedPlacementId, paneIdx, day, start, end };
   const located = findPlacement(S.selectedPlacementId);
+  if (located) loadPendingMoveBest(S.slotAssist.pendingMove, located.placement, candidate);
   const label = located ? placementShortLabel(located.placement) : 'Selection';
   const pairText = canBundleCandidate(candidate)
     ? ` Bundle ${placementShortLabel(candidate.pair.companion)} ${candidate.pair.relation} ${candidate.pair.start}-${candidate.pair.end}.`
@@ -5000,6 +5073,7 @@ function paintGuidedResolverTarget(resolver) {
     start: candidate.start,
     end: candidate.end,
   };
+  loadPendingMoveBest(S.slotAssist.pendingMove, placement, candidate);
   $('twsStatusHover').textContent = `Guided fix preview ${placementShortLabel(placement)} -> ${candidate.day} ${candidate.start}-${candidate.end}: ${splitSlotDetail(candidate)}`;
 }
 
@@ -7893,6 +7967,7 @@ function renderRpanelSelection(body) {
   const pendingCandidate = pending
     ? S.slotAssist.candidates.get(slotAssistKey(S.slotAssist.kind, pending.day, pending.start))
     : null;
+  const pendingBest = pending ? moveBestLine(pending.best) : null;
   const instructorKey = protectionValue(instructor);
   const roomKey = protectionValue(p.room);
   const timeKey = timeProtectionKey(p.day, p.start_time);
@@ -7932,7 +8007,7 @@ function renderRpanelSelection(body) {
     ${guidedResolverHtml(p)}
     <div class="tws-sel-action">
       ${pending
-        ? `<b>${IS_AR ? 'معاينة النقل' : 'Move preview'}:</b> ${esc(pending.day)} ${esc(pending.start)}-${esc(pending.end)} · ${esc(splitSlotDetail(pendingCandidate))}<br>${IS_AR ? 'انقر نفس الخلية مرة أخرى للتطبيق.' : 'Click the same highlighted slot again to apply.'}`
+        ? `<b>${IS_AR ? 'معاينة النقل' : 'Move preview'}:</b> ${esc(pending.day)} ${esc(pending.start)}-${esc(pending.end)} · ${esc(splitSlotDetail(pendingCandidate))}${pendingBest ? `<br><span class="tws-move-best" title="${esc(pendingBest.title)}">${esc(pendingBest.text)}</span>` : ''}<br>${IS_AR ? 'انقر نفس الخلية مرة أخرى للتطبيق.' : 'Click the same highlighted slot again to apply.'}`
         : `<b>${IS_AR ? 'إجراء سريع' : 'Quick action'}:</b> ${IS_AR ? 'بعد تحديد الشعبة، انقر خانة مضاءة للمعاينة ثم انقرها مرة ثانية للنقل.' : 'After selecting this section, click a highlighted empty slot to preview, then click it again to move.'}`}
     </div>
     <div class="tws-builder-panel">
