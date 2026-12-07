@@ -20,6 +20,8 @@ The numbers come from the project's own evaluators, not a score of this module's
   both arms of a rule-on/rule-off comparison are measured alike;
 * teacher overloads: the evaluator's ``instructor_overload_count``; teaching-time rule
   violations: ``scenario_instructor_availability_report`` (the persisted-board count);
+* the proven-best seat counts the stored board allows: ``exact_seat_counts``
+  (``timetable_exact_seating``), beside the greedy seating every other student number reads;
 * outcome, rollback reasons, dropped stages, second try: the keys of the run result dict.
 
 Per-stage wall time and "did this stage change the board" come from :class:`StageRecorder`,
@@ -210,15 +212,16 @@ def measure_board(scenario_id: int) -> dict[str, Any]:
     except Exception as exc:  # a board whose teacher map cannot be read still has students
         teachers = None
         measured["errors"].append(f"teacher map: {type(exc).__name__}: {exc}")
+    tiers = (
+        build_course_tier_map_for_scenario(scenario_id) if is_tiered_objective_enabled() else None
+    )
     evaluation = evaluate_generated_timetable_candidate(
         candidate_id="bench",
         generated_sections=sections,
         student_profiles=profiles,
         course_rigidity=build_course_rigidity_for_scenario(scenario_id),
         section_instructor_ids=teachers,
-        course_tiers=build_course_tier_map_for_scenario(scenario_id)
-        if is_tiered_objective_enabled()
-        else None,
+        course_tiers=tiers,
     )
     score = tuple(int(v) for v in evaluation.lexicographic_score)
     decoded = decode_score(score)
@@ -259,6 +262,7 @@ def measure_board(scenario_id: int) -> dict[str, Any]:
     # Added after every key above, which none of this reads or rewrites: a field that
     # cannot be read is None with its reason in ``errors``, never a lost board.
     measured.update(_rule_fields(scenario_id, sections, profiles, evaluation, teachers, measured))
+    measured.update(_exact_fields(sections, profiles, tiers, evaluation, measured))
     return measured
 
 
@@ -271,6 +275,38 @@ ENGLISH_ACCESS_FIELDS = (
     "english_capacity_short",
 )
 RULE_FIELDS = (*ENGLISH_ACCESS_FIELDS, "instructor_overloads", "availability_violations")
+#: The fields :func:`_exact_fields` adds after them: high-risk students, required and all
+#: unseated requests in the best seating the board allows (high-risk and required only under
+#: the tiered objective; None otherwise).
+EXACT_FIELDS = ("exact_high_risk", "exact_required", "exact_total")
+
+
+def _exact_fields(
+    sections: list, profiles: dict, tiers: dict | None, evaluation: Any, measured: dict[str, Any]
+) -> dict[str, Any]:
+    """The proven-best seat counts of the stored board (``exact_seat_counts``).
+
+    The other student numbers come from the greedy seating, one seating of the board; these are
+    the best any seating of it reaches under the same rules, so a change is judged on what the
+    board allows. The evaluator seats a copy of ``sections``, so they are still unseated here;
+    its seating only seeds the search. None, with the reason in ``errors``, when the counts
+    cannot be proven (a board too large, or not within the module's 20 s budget, which a run's
+    before and after measures can each spend; real boards take under a second), never a lost
+    board.
+    """
+    out: dict[str, Any] = dict.fromkeys(EXACT_FIELDS)
+    try:
+        from core.services.timetable_exact_seating import exact_seat_counts
+
+        counts = exact_seat_counts(sections, profiles, tiers, hint=evaluation.assignment_states)
+    except Exception as exc:
+        measured["errors"].append(f"exact seating: {type(exc).__name__}: {exc}")
+        return out
+    out["exact_total"] = counts["total"]
+    if counts["layout"] == "tiered":
+        out["exact_high_risk"] = counts["high_risk"]
+        out["exact_required"] = counts["required"]
+    return out
 
 
 def _rule_fields(
@@ -692,6 +728,7 @@ DELTA_KEYS = (
     "teacher_idle_minutes",
     "teachers_on_five_days",
     *RULE_FIELDS,
+    *EXACT_FIELDS,
 )
 
 
@@ -870,6 +907,7 @@ _SPREAD_KEYS = (
     "teachers_on_five_days",
     "meetings_moved",
     *RULE_FIELDS,
+    *EXACT_FIELDS,
 )
 
 
@@ -987,9 +1025,10 @@ def render_table(rows: list[dict]) -> str:
     ``overload``/``avail``: teacher daily overloads and teaching-time rule violations;
     ``V``/``B``/``E_time``: English access violations, blocked students and seating losses;
     ``eng_unres``/``eng_short``: English students unseated and English capacity short, summed
-    over the English courses (per course in the JSON).
+    over the English courses (per course in the JSON); ``x_risk``/``x_req``/``x_total``:
+    high-risk students, required and all unseated requests in the best seating the board allows.
     """
-    header = (*TABLE_COLUMNS, *TABLE_RULE_COLUMNS)
+    header = (*TABLE_COLUMNS, *TABLE_RULE_COLUMNS, *TABLE_EXACT_COLUMNS)
     lines = [header]
     for row in rows:
         second = row.get("second_try")
@@ -1015,6 +1054,7 @@ def render_table(rows: list[dict]) -> str:
                 (second["kept"] + "/" + str(second["second_outcome"])) if second else "-",
                 _cell(row.get("wall_seconds")),
                 *(_arrow(row, key) for key in RULE_FIELD_COLUMNS),
+                *(_arrow(row, key) for key in EXACT_FIELD_COLUMNS),
             )
         )
     return _columns(lines)
@@ -1050,6 +1090,13 @@ RULE_FIELD_COLUMNS = {
     "english_capacity_short": "eng_short",
 }
 TABLE_RULE_COLUMNS = tuple(RULE_FIELD_COLUMNS.values())
+#: The proven-best seat counts' columns, after the rule columns.
+EXACT_FIELD_COLUMNS = {
+    "exact_high_risk": "x_risk",
+    "exact_required": "x_req",
+    "exact_total": "x_total",
+}
+TABLE_EXACT_COLUMNS = tuple(EXACT_FIELD_COLUMNS.values())
 
 
 def render_stage_table(summary: list[dict]) -> str:
