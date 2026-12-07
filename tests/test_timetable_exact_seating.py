@@ -1,0 +1,442 @@
+"""Exact seat counts (``timetable_exact_seating``).
+
+Checked three ways: against an independent per-student CP-SAT model on many
+small random boards (same rules, a different formulation and solver), against
+the panel's own greedy seating (the exact counts are never worse), and on
+hand-made boards whose answers can be read off by eye.
+"""
+
+from __future__ import annotations
+
+import random
+from collections import defaultdict
+from itertools import combinations
+
+import pytest
+from django.test import override_settings
+from ortools.sat.python import cp_model
+
+from core.services.timetable_assignment_models import (
+    RiskTier,
+    SectionMeeting,
+    SectionState,
+    StudentProfile,
+)
+from core.services.timetable_exact_seating import (
+    ExactSeatingUnavailable,
+    exact_seat_counts,
+)
+from core.services.timetable_student_assignment import (
+    assign_students_to_sections,
+    build_sections_by_course,
+    build_sections_by_id,
+    decode_score,
+    evaluate_assignability_lexicographic,
+)
+
+ENGLISH = "ENG102::ENGLISH_LANGUAGE_II"
+
+
+def _sec(sid, course, meetings, cap, *, enrolled=0, reserve=0):
+    return SectionState(
+        section_id=sid,
+        course_code=course,
+        meetings=[SectionMeeting(day, start, end) for day, start, end in meetings],
+        max_capacity=cap,
+        reserve_capacity=reserve,
+        current_enrollment=enrolled,
+    )
+
+
+def _student(sid, courses, tier=RiskTier.C):
+    return StudentProfile(
+        student_id=sid,
+        department="X",
+        recommended_courses=list(courses),
+        risk_tier=tier,
+        intra_tier_score=0.0,
+    )
+
+
+def _flags(*, tiered=True, tolerance=3, english_rule=True):
+    return override_settings(
+        TIMETABLE_TIERED_OBJECTIVE_ENABLED=tiered,
+        TIMETABLE_TIERED_T2_TOLERANCE=tolerance,
+        TIMETABLE_ENGLISH_ACCESS_RULE=english_rule,
+    )
+
+
+# ── an independent model: one 0/1 per (student, section), solved by CP-SAT ──
+
+
+def _reference(sections, profiles, tiers, *, tolerance, english_rule):
+    """Every goal's best value, goal after goal, from a per-student model."""
+    tiered = tiers is not None
+    free = {s.section_id: s.max_capacity - s.current_enrollment for s in sections}
+    by_course = defaultdict(list)
+    for s in sections:
+        if free[s.section_id] > 0:
+            by_course[s.course_code].append(s)
+
+    def clash(a, b):
+        return any(ma.day == mb.day and ma.mask & mb.mask for ma in a.meetings for mb in b.meetings)
+
+    def tier(course):
+        return tiers.get(course, "T1")
+
+    def tolerance_of(course):
+        return 0 if english_rule and course.startswith("ENG10") else tolerance
+
+    model = cp_model.CpModel()
+    x = {}
+    miss = {}
+    for sid, profile in profiles.items():
+        courses = sorted(set(profile.recommended_courses))
+        for course in courses:
+            picks = [
+                x.setdefault((sid, s.section_id), model.new_bool_var(f"x_{sid}_{s.section_id}"))
+                for s in by_course.get(course, [])
+            ]
+            model.add(sum(picks) <= 1)
+            miss[sid, course] = 1 - sum(picks)
+        options = [(c, s) for c in courses for s in by_course.get(c, [])]
+        for (c1, s1), (c2, s2) in combinations(options, 2):
+            if c1 != c2 and clash(s1, s2):
+                model.add(x[sid, s1.section_id] + x[sid, s2.section_id] <= 1)
+    for s in sections:
+        seated = [v for (_sid, sec), v in x.items() if sec == s.section_id]
+        if seated:
+            model.add(sum(seated) <= free[s.section_id])
+
+    def any_miss(sid, courses):
+        flag = model.new_bool_var(f"any_{sid}_{len(courses)}")
+        for course in courses:
+            model.add(flag >= miss[sid, course])
+        return flag
+
+    goals = {}
+    if tiered:
+        goals["high_risk"] = sum(
+            any_miss(sid, [c for c in set(p.recommended_courses) if tier(c) in ("T1", "T2")])
+            for sid, p in profiles.items()
+            if p.risk_tier == RiskTier.A
+        )
+        goals["t1"] = sum(m for (_sid, c), m in miss.items() if tier(c) == "T1")
+        overs = []
+        for course in sorted({c for (_sid, c) in miss if tier(c) == "T2"}):
+            over = model.new_int_var(0, len(profiles), f"over_{course}")
+            model.add(
+                over >= sum(m for (_s, c), m in miss.items() if c == course) - tolerance_of(course)
+            )
+            overs.append(over)
+        goals["t2_over"] = sum(overs)
+    else:
+        goals["tier_a_students"] = sum(
+            any_miss(sid, list(set(p.recommended_courses)))
+            for sid, p in profiles.items()
+            if p.risk_tier == RiskTier.A
+        )
+        goals["students"] = sum(
+            any_miss(sid, list(set(p.recommended_courses))) for sid, p in profiles.items()
+        )
+    goals["total"] = sum(miss.values())
+
+    solver = cp_model.CpSolver()
+    solver.parameters.num_workers = 1
+    solver.parameters.max_time_in_seconds = 30
+    best = {}
+    for name, expr in goals.items():
+        if isinstance(expr, int):
+            best[name] = expr
+            continue
+        model.minimize(expr)
+        assert solver.solve(model) == cp_model.OPTIMAL
+        best[name] = round(solver.objective_value)
+        model.add(expr <= best[name])
+    return best
+
+
+COURSES = ["CS101::A", "CS102::B", "MATH201::C", "STAT103::D", ENGLISH]
+
+
+def _random_board(seed):
+    """A small, clash-heavy board: 2-5 courses, 1-3 sections each, 2-7 students."""
+    rng = random.Random(seed)
+    courses = rng.sample(COURSES, rng.randint(2, 5))
+    sections = []
+    for course in courses:
+        if rng.random() < 0.1:
+            continue  # wanted, but no section at all
+        for k in range(rng.randint(1, 3)):
+            meetings = []
+            for _ in range(rng.randint(1, 2)):
+                day, start = rng.randint(0, 2), 480 + 30 * rng.randint(0, 6)
+                meetings.append((day, start, start + rng.choice([50, 75, 100])))
+            cap = rng.randint(0, 3)
+            enrolled = rng.randint(0, cap) if rng.random() < 0.2 else 0
+            sections.append(_sec(f"{course}_S{k + 1}", course, meetings, cap, enrolled=enrolled))
+    profiles = {}
+    for i in range(rng.randint(2, 7)):
+        wanted = rng.sample(courses, rng.randint(1, min(4, len(courses))))
+        if rng.random() < 0.1:
+            wanted.append("GS999::NO_SECTION")
+        sid = f"s{i:02d}"
+        profiles[sid] = _student(sid, wanted, rng.choice(list(RiskTier)))
+    tiers = {
+        c: rng.choice(["T1", "T2", "T3"])
+        for c in [*courses, "GS999::NO_SECTION"]
+        if rng.random() < 0.85  # the rest fall back to T1, as in the evaluator
+    }
+    return sections, profiles, tiers, rng.randint(0, 2), rng.random() < 0.5
+
+
+@pytest.mark.parametrize("seed", range(60))
+def test_tiered_counts_match_an_independent_per_student_model(seed):
+    sections, profiles, tiers, tolerance, english_rule = _random_board(seed)
+    with _flags(tolerance=tolerance, english_rule=english_rule):
+        got = exact_seat_counts(sections, profiles, tiers)
+    want = _reference(sections, profiles, tiers, tolerance=tolerance, english_rule=english_rule)
+    assert got["goals"] == want
+    required = want["t1"] + want["t2_over"]
+    assert (got["high_risk"], got["required"], got["flexible"], got["total"]) == (
+        want["high_risk"],
+        required,
+        want["total"] - required,
+        want["total"],
+    )
+
+
+def _crowded_board(seed, fewest, most):
+    """``_random_board`` plus more students on its courses: crowded boards whose
+    linear relaxation is often fractional, so the integer step must do the work."""
+    rng = random.Random(seed)
+    sections, profiles, tiers, tolerance, english_rule = _random_board(seed)
+    courses = sorted({s.course_code for s in sections}) or ["CS101::A"]
+    for i in range(rng.randint(fewest, most)):
+        sid = f"w{i:02d}"
+        wanted = rng.sample(courses, rng.randint(1, min(3, len(courses))))
+        profiles[sid] = _student(sid, wanted, rng.choice(list(RiskTier)))
+    return sections, profiles, tiers, tolerance, english_rule
+
+
+# Seeds 24, 34, 187 (4-8 more students) and 73, 387 (8-14) are boards where an
+# integer step that forgot the goals already held gives a wrong answer.
+CROWDED = sorted(
+    {(4, 8, seed) for seed in (24, 34, 187, *range(30))}
+    | {(8, 14, seed) for seed in (73, 387, *range(30))}
+)
+
+
+@pytest.mark.parametrize(("fewest", "most", "seed"), CROWDED)
+def test_crowded_boards_match_an_independent_per_student_model(fewest, most, seed):
+    sections, profiles, tiers, tolerance, english_rule = _crowded_board(seed, fewest, most)
+    with _flags(tolerance=tolerance, english_rule=english_rule):
+        got = exact_seat_counts(sections, profiles, tiers)
+    assert got["goals"] == _reference(
+        sections, profiles, tiers, tolerance=tolerance, english_rule=english_rule
+    )
+
+
+@pytest.mark.parametrize("seed", range(30))
+def test_legacy_counts_match_an_independent_per_student_model(seed):
+    sections, profiles, _tiers, _tolerance, _english = _random_board(1000 + seed)
+    with _flags(tiered=False):
+        got = exact_seat_counts(sections, profiles, None)
+    want = _reference(sections, profiles, None, tolerance=0, english_rule=False)
+    assert got["layout"] == "legacy"
+    assert got["goals"] == want
+    assert got["total"] == want["total"]
+
+
+def sections_copy(sections):
+    return [
+        _sec(
+            s.section_id,
+            s.course_code,
+            [(m.day, m.start_min, m.end_min) for m in s.meetings],
+            s.max_capacity,
+            enrolled=s.current_enrollment,
+            reserve=s.reserve_capacity,
+        )
+        for s in sections
+    ]
+
+
+def _greedy(sections, profiles, tiers):
+    """The panel's own seating and its decoded score."""
+    by_id = build_sections_by_id(sections)
+    states, _ = assign_students_to_sections(
+        profiles, by_id, build_sections_by_course(by_id), {}, course_tiers=tiers
+    )
+    score = evaluate_assignability_lexicographic(states, profiles, by_id, None, tiers)
+    return states, decode_score(score)
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_never_worse_than_the_panels_greedy_seating_and_the_hint_changes_nothing(seed):
+    tiered = seed % 2 == 0
+    sections, profiles, tiers, tolerance, english_rule = _random_board(2000 + seed)
+    tiers = tiers if tiered else None
+    with _flags(tiered=tiered, tolerance=tolerance, english_rule=english_rule):
+        states, score = _greedy(sections_copy(sections), profiles, tiers)
+        plain = exact_seat_counts(sections, profiles, tiers)
+        hinted = exact_seat_counts(sections, profiles, tiers, hint=states)
+    assert hinted["goals"] == plain["goals"]
+    if tiered:
+        greedy = (
+            score["highrisk_unresolved"],
+            score["t1_unresolved"],
+            score["t2_unresolved_over_tol"],
+            score["unresolved_courses"],
+        )
+    else:
+        greedy = (
+            score["unresolved_tier_a"],
+            score["blocked_students"],
+            score["unresolved_courses"],
+        )
+    assert tuple(plain["goals"].values()) <= greedy
+
+
+def test_beats_the_greedy_where_a_first_come_seat_blocks_a_later_student():
+    # X has a seat on Sunday and one on Monday; Y meets only on Monday. The
+    # at-risk student, seated first, takes X's Sunday seat (lowest section id),
+    # which leaves the other student X on Monday against Y: one unseated. The
+    # best seating gives the at-risk student Monday and seats everyone.
+    sections = [
+        _sec("X_S1", "X::A", [(0, 540, 615)], 1),
+        _sec("X_S2", "X::A", [(1, 540, 615)], 1),
+        _sec("Y_S1", "Y::B", [(1, 540, 615)], 1),
+    ]
+    profiles = {
+        "a": _student("a", ["X::A"], RiskTier.A),
+        "b": _student("b", ["X::A", "Y::B"]),
+    }
+    tiers = {"X::A": "T1", "Y::B": "T1"}
+    with _flags():
+        _states, score = _greedy(sections_copy(sections), profiles, tiers)
+        exact = exact_seat_counts(sections, profiles, tiers)
+    assert score["unresolved_courses"] == 1
+    assert (exact["high_risk"], exact["required"], exact["total"]) == (0, 0, 0)
+
+
+def _crowd(course, n, tier=RiskTier.C):
+    return {f"{course[:3]}{i}": _student(f"{course[:3]}{i}", [course], tier) for i in range(n)}
+
+
+@pytest.mark.parametrize(
+    ("course", "english_rule", "required", "flexible"),
+    [
+        ("STAT103::D", True, 1, 3),  # 4 unseated, tolerance 3: one over
+        (ENGLISH, True, 4, 0),  # English tolerates none under the English rule
+        (ENGLISH, False, 1, 3),  # ... and the global tolerance without it
+    ],
+)
+def test_t2_requests_over_the_tolerance_are_required(course, english_rule, required, flexible):
+    sections = [_sec("S1", course, [(0, 540, 615)], 1)]
+    with _flags(tolerance=3, english_rule=english_rule):
+        got = exact_seat_counts(sections, _crowd(course, 5), {course: "T2"})
+    assert (got["required"], got["flexible"], got["total"]) == (required, flexible, 4)
+
+
+def test_a_high_risk_student_counts_once_and_t3_never_makes_them_high_risk():
+    sections = [
+        _sec("A1", "A::A", [(0, 540, 615)], 1),
+        _sec("B1", "B::B", [(0, 540, 615)], 1),
+        _sec("C1", "C::C", [(0, 540, 615)], 1),
+        _sec("G1", "G::G", [(2, 540, 615)], 0),  # a gen-ed with no free seat
+    ]
+    profiles = {
+        "r": _student("r", ["A::A", "B::B", "C::C"], RiskTier.A),
+        "g": _student("g", ["G::G"], RiskTier.A),
+    }
+    with _flags():
+        got = exact_seat_counts(
+            sections, profiles, {"A::A": "T1", "B::B": "T1", "C::C": "T1", "G::G": "T3"}
+        )
+    # r keeps one of three clashing T1 courses: 2 T1 misses, one high-risk student.
+    assert got["goals"] == {"high_risk": 1, "t1": 2, "t2_over": 0, "total": 3}
+
+
+def test_courses_with_no_free_seat_are_unseated_and_untiered_courses_count_as_t1():
+    sections = [
+        _sec("F1", "F::FULL", [(0, 540, 615)], 2, enrolled=2),  # no free seat left
+        _sec("K1", "K::KEPT", [(1, 540, 615)], 5),
+    ]
+    profiles = {
+        "a": _student("a", ["F::FULL", "K::KEPT", "N::NONE"], RiskTier.A),
+        "c": _student("c", ["N::NONE"]),
+    }
+    with _flags():
+        got = exact_seat_counts(sections, profiles, {"K::KEPT": "T3"})
+    # F and N are always unseated, and both fall back to T1.
+    assert got["goals"] == {"high_risk": 1, "t1": 3, "t2_over": 0, "total": 3}
+
+
+def test_a_section_meeting_over_itself_can_still_be_taken():
+    # Like COE332 S3 on live scenario 71: its own lecture and lab overlap on one
+    # day. The greedy never checks a section against itself, and neither does this.
+    sections = [_sec("L1", "L::LAB", [(3, 1060, 1160), (3, 1125, 1200)], 2)]
+    profiles = {"a": _student("a", ["L::LAB"]), "b": _student("b", ["L::LAB"])}
+    with _flags():
+        got = exact_seat_counts(sections, profiles, {"L::LAB": "T1"})
+        _states, score = _greedy(sections_copy(sections), profiles, {"L::LAB": "T1"})
+    assert got["total"] == 0
+    assert score["unresolved_courses"] == 0
+
+
+def test_sections_meeting_at_the_same_times_add_up_their_seats():
+    same = [(0, 540, 615), (2, 540, 615)]
+    sections = [
+        _sec("T_S1", "T::TWIN", same, 1),
+        _sec("T_S2", "T::TWIN", same, 1),
+        _sec("T_S3", "T::TWIN", [(1, 540, 615)], 1),
+        _sec("O_S1", "O::OTHER", [(1, 540, 615)], 3),
+    ]
+    profiles = {sid: _student(sid, ["T::TWIN", "O::OTHER"]) for sid in "abc"}
+    with _flags():
+        got = exact_seat_counts(sections, profiles, {"T::TWIN": "T1", "O::OTHER": "T1"})
+    # The two Sunday/Tuesday twins seat two students beside O on Monday; the
+    # third student's T must be the Monday section, which clashes with O.
+    assert got["goals"]["total"] == 1
+
+
+def test_it_refuses_rather_than_guesses():
+    sections = [
+        _sec("A1", "A::A", [(0, 540, 615)], 1),
+        _sec("A2", "A::A", [(1, 540, 615)], 1),
+        _sec("B1", "B::B", [(0, 540, 615)], 1),
+    ]
+    profiles = {sid: _student(sid, ["A::A", "B::B"]) for sid in "abc"}
+    tiers = {"A::A": "T1", "B::B": "T1"}
+    with _flags():
+        with pytest.raises(ExactSeatingUnavailable):
+            exact_seat_counts(sections, profiles, tiers, max_weeks=1)
+        with pytest.raises(ExactSeatingUnavailable):
+            exact_seat_counts(sections, profiles, tiers, time_limit=0.0)
+
+
+def test_the_answer_has_the_panels_shape():
+    sections = [_sec("A1", "A::A", [(0, 540, 615)], 1)]
+    profiles = {"a": _student("a", ["A::A"]), "b": _student("b", ["A::A"])}
+    with _flags():
+        tiered = exact_seat_counts(sections, profiles, {"A::A": "T1"})
+    with _flags(tiered=False):
+        legacy = exact_seat_counts(sections, profiles, None)
+    assert {
+        k: tiered[k] for k in ("assessed", "layout", "high_risk", "required", "flexible", "total")
+    } == {
+        "assessed": True,
+        "layout": "tiered",
+        "high_risk": 0,
+        "required": 1,
+        "flexible": 0,
+        "total": 1,
+    }
+    assert {k: legacy[k] for k in ("assessed", "layout", "total")} == {
+        "assessed": True,
+        "layout": "legacy",
+        "total": 1,
+    }
+    assert "high_risk" not in legacy
+    assert tiered["weeks"] >= 1 and tiered["seconds"] >= 0

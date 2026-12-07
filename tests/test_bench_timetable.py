@@ -710,6 +710,8 @@ NEW_FIELDS = (
     "instructor_overloads",
     "availability_violations",
 )
+#: The proven-best seat counts (``timetable_exact_seating``), appended after NEW_FIELDS.
+EXACT_FIELDS = ("exact_high_risk", "exact_required", "exact_total")
 RESULT_FIELDS_AT_5A642C6 = {
     "outcome",
     "error",
@@ -857,7 +859,7 @@ def test_g2_with_the_rule_off_the_board_is_measured_alike_and_the_old_keys_are_u
     _sections, evaluation = _seating(sc)
     assert "english_access" not in evaluation.quality_score  # the board path is the one read
     off = bench.measure_board(sc)
-    assert list(off) == [*MEASURE_AT_5A642C6, *NEW_FIELDS]
+    assert list(off) == [*MEASURE_AT_5A642C6, *NEW_FIELDS, *EXACT_FIELDS]
     assert {key: off[key] for key in MEASURE_AT_5A642C6} == MEASURE_AT_5A642C6
     assert repr({key: off[key] for key in MEASURE_AT_5A642C6}) == repr(MEASURE_AT_5A642C6)
     assert {key: off[key] for key in NEW_FIELDS} == {key: on[key] for key in NEW_FIELDS}
@@ -1157,8 +1159,9 @@ TABLE_AT_5A642C6 = (
 def test_h3_the_old_columns_keep_their_places_and_the_rule_columns_come_after():
     """Pins that a reader of the 5a642c6 table reads the same text at the same positions:
     every line of the new table starts with the old line, character for character (an outcome
-    with a space in it included), and the 7 rule columns follow ``wall_s`` in a fixed order.
-    Mutation: put the rule columns back between ``missing`` and ``t_days``."""
+    with a space in it included), and the 7 rule columns, then the 3 exact columns, follow
+    ``wall_s`` in a fixed order. Mutation: put the rule columns back between ``missing`` and
+    ``t_days``."""
     rows = [
         _row(1, "kept", 2, 10.0, [1], True),
         _row(3, "rolled_back", 10, 20.0, [9], False, dropped=["search"]),
@@ -1175,8 +1178,11 @@ def test_h3_the_old_columns_keep_their_places_and_the_rule_columns_come_after():
         "E_time",
         "eng_unres",
         "eng_short",
+        "x_risk",
+        "x_req",
+        "x_total",
     ]
-    assert lines[1][len(TABLE_AT_5A642C6[1]) :].split() == ["->-"] * 7
+    assert lines[1][len(TABLE_AT_5A642C6[1]) :].split() == ["->-"] * 10
 
 
 def test_i_result_fields_copy_the_engines_english_reports_only_when_present():
@@ -1193,6 +1199,82 @@ def test_i_result_fields_copy_the_engines_english_reports_only_when_present():
     fields = bench._result_fields({"english_access": {}})
     assert set(fields) == RESULT_FIELDS_AT_5A642C6 | {"english_access"}
     assert fields["english_access"] == {}
+
+
+# ── the proven-best seat counts (timetable_exact_seating) ──────────────────
+
+
+@pytest.mark.django_db
+def test_j_the_exact_fields_are_the_best_seating_the_stored_board_allows(flags):
+    """Pins each exact field to the best seating of the stored incident board, which can be
+    read off by hand: STAT103 S2 (MON/WED 14:45-16:00) lies inside both ENG102 sections' hours,
+    so the 77 students who need both can take STAT103 only in S1, 50 seats. 27 of them lose
+    STAT103 (T2; losing ENG102, T1, instead is worse) and nothing else need be lost: the 8
+    STAT103-only students fit in S2 (MATH243 and ENG102A meet on Tuesday), English seats its 81
+    on 100. So 27 unseated, 24 required (27 over the T2 tolerance of 3), no high-risk student,
+    where the greedy seating loses 31 (``score`` t2_over 28). ENG102 is T1, so the English
+    rule's tolerance does not apply and both arms read alike; under the legacy objective only
+    the total is reported.
+    Mutations: read the greedy's numbers; count on the sections the evaluator seated; drop the
+    tiers; swap two fields."""
+    sc = _incident_board()
+    for rule in (True, False):
+        flags.TIMETABLE_ENGLISH_ACCESS_RULE = rule
+        measured = bench.measure_board(sc)
+        assert measured["errors"] == []
+        assert measured["score"][2:4] == [0, 28] and measured["unresolved_students"] == 31
+        assert [measured[key] for key in EXACT_FIELDS] == [0, 24, 27], rule
+    flags.TIMETABLE_TIERED_OBJECTIVE_ENABLED = False
+    measured = bench.measure_board(sc)
+    assert measured["errors"] == [] and measured["score"][1:3] == [31, 31]
+    assert [measured[key] for key in EXACT_FIELDS] == [None, None, 27]
+
+
+@pytest.mark.django_db
+def test_j2_counts_that_cannot_be_proven_are_none_with_the_reason_never_a_lost_board(
+    flags, monkeypatch
+):
+    """Pins the isolation of the exact fields: a board the exact seating refuses (too many
+    weeks, out of time) leaves every other key as measured, the reason in ``errors``.
+    Mutation: let the refusal escape measure_board."""
+    from core.services import timetable_exact_seating as exact
+
+    sc = _incident_board()
+    proven = bench.measure_board(sc)
+    assert None not in [proven[key] for key in EXACT_FIELDS]
+
+    def refuse(*args, **kwargs):
+        raise exact.ExactSeatingUnavailable("out of time")
+
+    monkeypatch.setattr(exact, "exact_seat_counts", refuse)
+    measured = bench.measure_board(sc)
+    assert [measured[key] for key in EXACT_FIELDS] == [None, None, None]
+    assert measured["errors"] == ["exact seating: ExactSeatingUnavailable: out of time"]
+    others = [key for key in proven if key not in (*EXACT_FIELDS, "errors")]
+    assert list(measured) == list(proven)
+    assert {key: measured[key] for key in others} == {key: proven[key] for key in others}
+
+
+def test_j3_the_exact_fields_are_deltas_spreads_and_the_last_three_columns():
+    """Pins the exact fields after every older key of DELTA_KEYS/_SPREAD_KEYS and their columns
+    after the rule columns, before > after. Mutations: drop a field from either tuple; show
+    one field in another's column."""
+    assert bench.DELTA_KEYS[-3:] == EXACT_FIELDS and bench._SPREAD_KEYS[-3:] == EXACT_FIELDS
+    base = _row(1, "kept", 2, 10.0, [1], True)
+    exact_before = {"exact_high_risk": 2, "exact_required": 26, "exact_total": 40}
+    exact_after = {"exact_high_risk": 0, "exact_required": 22, "exact_total": None}
+    row = {
+        **base,
+        "before": {**base["before"], **exact_before},
+        "after": {**base["after"], **exact_after},
+    }
+    header, line = bench.render_table([row]).splitlines()
+    assert header.split()[-3:] == ["x_risk", "x_req", "x_total"]
+    assert line.split()[-3:] == ["2>0", "26>22", "40>-"]
+    rows = [{**row, "repeat": n, "after": {**row["after"], "exact_total": n}} for n in (3, 5, 4)]
+    (entry,) = bench.summarise(rows)
+    assert entry["spread"]["exact_total"] == {"min": 3, "median": 4, "max": 5, "n": 3}
+    assert entry["spread"]["exact_required"] == {"min": 22, "median": 22, "max": 22, "n": 3}
 
 
 # ── the phase-3 hooks ──────────────────────────────────────────────────────
