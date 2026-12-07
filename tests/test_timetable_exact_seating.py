@@ -70,8 +70,12 @@ def _flags(*, tiered=True, tolerance=3, english_rule=True):
 # ── an independent model: one 0/1 per (student, section), solved by CP-SAT ──
 
 
-def _reference(sections, profiles, tiers, *, tolerance, english_rule):
-    """Every goal's best value, goal after goal, from a per-student model."""
+def _reference(sections, profiles, tiers, *, tolerance, english_rule, split=None):
+    """Every goal's best value, goal after goal, from a per-student model.
+
+    With ``split`` (unseated requests by course), it also checks that a seating
+    with every goal at its best leaves out exactly that many of each course.
+    """
     tiered = tiers is not None
     free = {s.section_id: s.max_capacity - s.current_enrollment for s in sections}
     by_course = defaultdict(list)
@@ -154,7 +158,25 @@ def _reference(sections, profiles, tiers, *, tolerance, english_rule):
         assert solver.solve(model) == cp_model.OPTIMAL
         best[name] = round(solver.objective_value)
         model.add(expr <= best[name])
+    if split is not None:
+        wanted = sorted({c for (_sid, c) in miss})
+        assert set(split) <= set(wanted), "a course nobody wants"
+        for course in wanted:
+            left = sum(m for (_sid, c), m in miss.items() if c == course)
+            if isinstance(left, int):  # no free section: every request is out
+                assert left == split.get(course, 0), course
+            else:
+                model.add(left == split.get(course, 0))
+        assert solver.solve(model) in (cp_model.OPTIMAL, cp_model.FEASIBLE), "no best seating"
     return best
+
+
+def _check_courses(got):
+    """The answer's ``courses``: by key, each above 0, adding up to the total."""
+    courses = got["courses"]
+    assert list(courses) == sorted(courses)
+    assert all(isinstance(n, int) and n > 0 for n in courses.values())
+    assert sum(courses.values()) == got["total"]
 
 
 COURSES = ["CS101::A", "CS102::B", "MATH201::C", "STAT103::D", ENGLISH]
@@ -196,7 +218,15 @@ def test_tiered_counts_match_an_independent_per_student_model(seed):
     sections, profiles, tiers, tolerance, english_rule = _random_board(seed)
     with _flags(tolerance=tolerance, english_rule=english_rule):
         got = exact_seat_counts(sections, profiles, tiers)
-    want = _reference(sections, profiles, tiers, tolerance=tolerance, english_rule=english_rule)
+    _check_courses(got)
+    want = _reference(
+        sections,
+        profiles,
+        tiers,
+        tolerance=tolerance,
+        english_rule=english_rule,
+        split=got["courses"],
+    )
     assert got["goals"] == want
     required = want["t1"] + want["t2_over"]
     assert (got["high_risk"], got["required"], got["flexible"], got["total"]) == (
@@ -233,8 +263,14 @@ def test_crowded_boards_match_an_independent_per_student_model(fewest, most, see
     sections, profiles, tiers, tolerance, english_rule = _crowded_board(seed, fewest, most)
     with _flags(tolerance=tolerance, english_rule=english_rule):
         got = exact_seat_counts(sections, profiles, tiers)
+    _check_courses(got)
     assert got["goals"] == _reference(
-        sections, profiles, tiers, tolerance=tolerance, english_rule=english_rule
+        sections,
+        profiles,
+        tiers,
+        tolerance=tolerance,
+        english_rule=english_rule,
+        split=got["courses"],
     )
 
 
@@ -243,7 +279,10 @@ def test_legacy_counts_match_an_independent_per_student_model(seed):
     sections, profiles, _tiers, _tolerance, _english = _random_board(1000 + seed)
     with _flags(tiered=False):
         got = exact_seat_counts(sections, profiles, None)
-    want = _reference(sections, profiles, None, tolerance=0, english_rule=False)
+    _check_courses(got)
+    want = _reference(
+        sections, profiles, None, tolerance=0, english_rule=False, split=got["courses"]
+    )
     assert got["layout"] == "legacy"
     assert got["goals"] == want
     assert got["total"] == want["total"]
@@ -319,6 +358,7 @@ def test_beats_the_greedy_where_a_first_come_seat_blocks_a_later_student():
         exact = exact_seat_counts(sections, profiles, tiers)
     assert score["unresolved_courses"] == 1
     assert (exact["high_risk"], exact["required"], exact["total"]) == (0, 0, 0)
+    assert exact["courses"] == {}
 
 
 def _crowd(course, n, tier=RiskTier.C):
@@ -338,6 +378,7 @@ def test_t2_requests_over_the_tolerance_are_required(course, english_rule, requi
     with _flags(tolerance=3, english_rule=english_rule):
         got = exact_seat_counts(sections, _crowd(course, 5), {course: "T2"})
     assert (got["required"], got["flexible"], got["total"]) == (required, flexible, 4)
+    assert got["courses"] == {course: 4}
 
 
 def test_a_high_risk_student_counts_once_and_t3_never_makes_them_high_risk():
@@ -357,6 +398,10 @@ def test_a_high_risk_student_counts_once_and_t3_never_makes_them_high_risk():
         )
     # r keeps one of three clashing T1 courses: 2 T1 misses, one high-risk student.
     assert got["goals"] == {"high_risk": 1, "t1": 2, "t2_over": 0, "total": 3}
+    # Which one r keeps is the seating's own choice: only the shape is fixed.
+    courses = dict(got["courses"])
+    assert courses.pop("G::G") == 1
+    assert sorted(courses.values()) == [1, 1] and set(courses) < {"A::A", "B::B", "C::C"}
 
 
 def test_courses_with_no_free_seat_are_unseated_and_untiered_courses_count_as_t1():
@@ -372,6 +417,7 @@ def test_courses_with_no_free_seat_are_unseated_and_untiered_courses_count_as_t1
         got = exact_seat_counts(sections, profiles, {"K::KEPT": "T3"})
     # F and N are always unseated, and both fall back to T1.
     assert got["goals"] == {"high_risk": 1, "t1": 3, "t2_over": 0, "total": 3}
+    assert got["courses"] == {"F::FULL": 1, "N::NONE": 2}
 
 
 def test_a_section_meeting_over_itself_can_still_be_taken():
@@ -573,4 +619,5 @@ def test_the_answer_has_the_panels_shape():
         "total": 1,
     }
     assert "high_risk" not in legacy
+    assert tiered["courses"] == legacy["courses"] == {"A::A": 1}
     assert tiered["weeks"] >= 1 and tiered["seconds"] >= 0

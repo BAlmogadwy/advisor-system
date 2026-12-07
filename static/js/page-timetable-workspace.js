@@ -7808,9 +7808,10 @@ function renderRightPanel(tab) {
         const inner = `<span class="tw-issue-kind">${esc(row.label || issueKindLabel(row.kind))}${row.pending ? ` · ${pendingWord}` : ''}</span>`
           + `<span class="tw-issue-subject"><bdi>${isolateTimes(row.subject)}</bdi></span>`
           + (row.detail ? `<span class="tw-issue-detail"><bdi>${isolateTimes(row.detail)}</bdi></span>` : '');
+        // A row may explain itself (a registration row's best count).
         html += row.ids.length
-          ? `<button type="button" class="tw-issue-row" data-tone="${esc(look)}" data-focus-key="${esc(`${row.kind}:${row.ids.join(',')}`)}" data-ids='${esc(JSON.stringify(row.ids))}'${row.boardTarget ? ` data-board-target="${esc(row.boardTarget)}"` : ''}>${inner}</button>`
-          : `<div class="tw-issue-row tw-issue-static" data-tone="${esc(look)}">${inner}</div>`;
+          ? `<button type="button" class="tw-issue-row"${row.title ? ` title="${esc(row.title)}"` : ''} data-tone="${esc(look)}" data-focus-key="${esc(`${row.kind}:${row.ids.join(',')}`)}" data-ids='${esc(JSON.stringify(row.ids))}'${row.boardTarget ? ` data-board-target="${esc(row.boardTarget)}"` : ''}>${inner}</button>`
+          : `<div class="tw-issue-row tw-issue-static"${row.title ? ` title="${esc(row.title)}"` : ''} data-tone="${esc(look)}">${inner}</div>`;
       });
       html += '</div></section>';
     });
@@ -8348,9 +8349,7 @@ function renderWorkspaceQuality() {
     out_of_time: IS_AR ? 'لم يُثبت في الوقت المتاح' : 'not proven in the time allowed',
     assessment_failed: IS_AR ? 'تعذّر الحساب الدقيق' : 'the exact count failed',
   };
-  // Tiered, "best" ranks the rows in order, so a later row's best is the best
-  // given the rows above it; with tiering off it is the lowest total.
-  const bestOrder = !tiered ? '' : IS_AR ? ' (المعرضون للخطر أولاً، ثم الأساسية، ثم المرنة)' : ' (at-risk first, then required, then flexible)';
+  const bestOrder = bestSeatingOrder(tiered);
   const putBest = (id, count, bestCount) => {
     const el = $(id);
     if (!el) return;
@@ -8362,8 +8361,7 @@ function renderWorkspaceQuality() {
     el.hidden = !show;
     el.textContent = show ? `${IS_AR ? 'الأفضل' : 'best'} ${number(proven ? bestCount : null)}` : '';
     el.title = !show ? '' : proven
-      ? (IS_AR ? `أفضل توزيع للطلاب على هذه الشعب والأوقات، مُثبت بحساب دقيق${bestOrder}. الرقم بجانبه من التوزيع السريع.`
-        : `The best seating of the students into these sections and times, proven by an exact count${bestOrder}. The count beside it is the quick seating’s.`)
+      ? `${bestSeatingLead(tiered)}${IS_AR ? '. الرقم بجانبه من التوزيع السريع.' : '. The count beside it is the quick seating’s.'}`
       : `${IS_AR ? 'أفضل توزيع غير معروف' : 'The best seating is unknown'}: ${bestWhy[best.reason] || (IS_AR ? 'لم يُثبت' : 'not proven')}.`;
     if (proven && !show && el.parentElement) el.parentElement.title += IS_AR ? ` أفضل توزيع${bestOrder} يترك العدد نفسه (مُثبت).` : ` The best seating${bestOrder} leaves the same (proven).`;
   };
@@ -8414,6 +8412,17 @@ function renderWorkspaceQuality() {
   if (!quality) { status.textContent = IS_AR ? 'التقييم غير متاح؛ — تعني غير معروف.' : 'Assessment unavailable; — means unknown.'; return; }
   status.textContent = IS_AR ? 'تم تحديث مؤشرات الجودة.' : 'Quality figures updated.';
 }
+/* The best seating (`quality/?best=1`, `best_seats`): the seating the score
+   ranks best for the scenario's sections and times, proven by an exact count.
+   Tiered, it ranks the rows in order, so a later row's best is the best given
+   the rows above it; with tiering off it is the lowest total. Its words, for
+   the strip's notes (above) and the Issues rows. Defined here, beside the
+   strip, so a test that loads the strip on its own has them. */
+const bestSeatingOrder = tiered => (!tiered ? ''
+  : IS_AR ? ' (المعرضون للخطر أولاً، ثم الأساسية، ثم المرنة)' : ' (at-risk first, then required, then flexible)');
+const bestSeatingLead = tiered => (IS_AR
+  ? `أفضل توزيع للطلاب على هذه الشعب والأوقات، مُثبت بحساب دقيق${bestSeatingOrder(tiered)}`
+  : `The best seating of the students into these sections and times, proven by an exact count${bestSeatingOrder(tiered)}`);
 function activeBoardRoomShortages() {
   const ids = new Set(TW.placements.map(placement => String(placement.id)));
   return (TW.quality?.rooms?.details || []).filter(detail => (detail.placement_ids || []).some(id => ids.has(String(id))));
@@ -8536,10 +8545,21 @@ const REGISTRATION_REASONS = {
    section drawn on it. Subject: the course and how many cannot register.
    Detail: the sections that take its times (the ones that take every section
    first, at most three), then the seats a full course needs. The ids are the
-   course's and its blockers' meetings on this board, so a click shows both. */
+   course's and its blockers' meetings on this board, so a click shows both.
+   Where the best seating (`best_seats.courses`, same read) leaves out a
+   different number of the course's students, the subject ends "best N", and
+   the row's tooltip says what that is: the best seating's counts are proven,
+   not how they split between courses. A best seating that is unknown shows
+   nothing here (the strip says why). */
 function registrationRows(fresh) {
   const blockers = TW.quality?.registration_blockers;
   if (!blockers?.assessed || !TW.boardId) return [];
+  const best = TW.quality?.best_seats;
+  // Null while the best seating is unknown; absent from an older answer.
+  const bestByCourse = best?.courses || null;
+  const bestTip = n => `${bestSeatingLead(best.layout === 'tiered')}${IS_AR
+    ? `، ${n > 0 ? `يبقى فيه ${studentsCount(n)} من هذا المقرر بلا مقعد` : 'لا يبقى فيه أحد من طلاب هذا المقرر بلا مقعد'}. أعداده مُثبتة، أما توزّعها على المقررات فقد يختلف في توزيع آخر بالجودة نفسها.`
+    : `, ${n > 0 ? `leaves ${studentsCount(n)} of this course without a seat` : 'seats every student of this course'}. Its counts are proven, not how they split between courses: another seating just as good may split them differently.`}`;
   const here = String(TW.boardId);
   const onBoard = list => (list || []).filter(p => String(p.board_id) === here).map(p => String(p.id));
   const boardLabel = id => (TW.boards.find(b => String(b.id) === String(id)) || {}).label || '';
@@ -8570,11 +8590,14 @@ function registrationRows(fresh) {
         : (IS_AR ? `تتعارض مع ${list}` : `Clashes with ${list}`));
     }
     if (reasons.full) parts.push(seatsNeeded(reasons.full));
+    // A course the best seating seats in full is not in its map: 0.
+    const bestCount = bestByCourse ? Number(bestByCourse[course.course_key]) || 0 : null;
+    const bestShown = bestCount !== null && bestCount !== course.students;
     return [{
       ids: [...new Set(ids)],
-      subject: `${course.course_code} · ${studentsCount(course.students)}`,
+      subject: `${course.course_code} · ${studentsCount(course.students)}${bestShown ? ` · ${IS_AR ? 'الأفضل' : 'best'} ${bestCount}` : ''}`,
       detail: parts.join(' · '),
-      extra: { pending: !fresh, label: IS_AR ? words.ar : words.en },
+      extra: { pending: !fresh, label: IS_AR ? words.ar : words.en, ...(bestShown ? { title: bestTip(bestCount) } : {}) },
     }];
   });
 }

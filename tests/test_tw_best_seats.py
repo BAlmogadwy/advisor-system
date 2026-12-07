@@ -2,7 +2,8 @@
 
 On the bench's English access incident board (``tests.test_bench_timetable``): the
 greedy seating leaves 31 STAT103 requests unseated (28 over the T2 tolerance), the
-best seating 27 (24 over), as worked out by hand there. Without the parameter the
+best seating 27 (24 over), as worked out by hand there; under the legacy objective,
+31 ENG102 requests, the best seating 27. Without the parameter the
 quality read is exactly what it was.
 """
 
@@ -43,7 +44,15 @@ UNKNOWN = {
     "required": None,
     "flexible": None,
     "total": None,
+    "courses": None,
 }
+
+
+def _short(answer, code):
+    """The one course the greedy leaves 31 short here, as the Issues rows name it."""
+    (course,) = answer["registration_blockers"]["courses"]
+    assert (course["course_code"], course["students"]) == (code, 31)
+    return course["course_key"]
 
 
 @pytest.mark.django_db
@@ -54,23 +63,30 @@ def test_the_best_seating_comes_only_when_asked_beside_the_greedy_counts(flags):
     asked = build_scenario_quality(sc, with_best=True)
     assert "best_seats" not in plain
     assert plain["seats"] == GREEDY
-    assert asked["best_seats"] == BEST
+    every = build_scenario_quality(sc, with_best=True, with_blockers=True, with_lens=True)
+    # Each course's count in the best seating, keyed as the greedy's blockers are.
+    assert asked["best_seats"] == {**BEST, "courses": {_short(every, "STAT103"): 27}}
     rest = {key: value for key, value in asked.items() if key != "best_seats"}
     assert json.dumps(rest) == json.dumps(plain)
     # After the quality keys and any blockers, before the board's English band and any lens.
     assert list(asked).index("best_seats") == list(plain).index("assigned_student_clashes") + 1
-    every = list(build_scenario_quality(sc, with_best=True, with_blockers=True, with_lens=True))
-    assert every.index("best_seats") == every.index("registration_blockers") + 1
-    assert every[-1] == "plan_lens"
+    assert list(every).index("best_seats") == list(every).index("registration_blockers") + 1
+    assert list(every)[-1] == "plan_lens"
 
 
 @pytest.mark.django_db
 def test_under_the_legacy_objective_only_the_total(flags):  # noqa: F811
     flags.TIMETABLE_TIERED_OBJECTIVE_ENABLED = False
     sc = _incident_board()
-    asked = build_scenario_quality(sc, with_best=True)
+    asked = build_scenario_quality(sc, with_best=True, with_blockers=True)
     assert asked["seats"] == {"assessed": True, "layout": "legacy", "total": 31}
-    assert asked["best_seats"] == {"assessed": True, "layout": "legacy", "total": 27}
+    assert asked["best_seats"] == {
+        "assessed": True,
+        "layout": "legacy",
+        "total": 27,
+        # This objective seats STAT103 and leaves ENG102 short instead.
+        "courses": {_short(asked, "ENG102"): 27},
+    }
 
 
 @pytest.mark.django_db
@@ -180,7 +196,8 @@ def test_the_endpoint_adds_the_best_seating_only_for_exactly_best_1(flags, http)
     for other in ("?best=0", "?best=true", "?best="):
         assert "best_seats" not in http.get(url + other).json(), other
     asked = http.get(url + "?blockers=1&best=1").json()
-    assert asked["ok"] is True and asked["best_seats"] == BEST
+    assert asked["ok"] is True
+    assert asked["best_seats"] == {**BEST, "courses": {_short(asked, "STAT103"): 27}}
     assert list(asked).index("best_seats") == list(asked).index("registration_blockers") + 1
 
 
