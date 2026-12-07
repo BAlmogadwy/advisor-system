@@ -3520,7 +3520,22 @@ html[dir="rtl"] .ux-stat-scope { letter-spacing: 0; text-transform: none; }
 .ux-stat[data-tone="warning"]  > dd::before { color: var(--sev-warning);  --ux-tone-icon: var(--ux-icon-warning); }
 .ux-stat[data-tone="ok"]       > dd::before { color: var(--sev-ok);       --ux-tone-icon: var(--ux-icon-ok); }
 .ux-stat[data-tone="unknown"]  > dd { color: var(--t3); }
-.ux-stat-note { color: var(--t3); font-size: var(--text-2xs); font-weight: 500; white-space: nowrap; }
+.ux-stat-note,
+.ux-stat > dd.ux-stat-note { color: var(--t3); font-size: var(--text-2xs); font-weight: 500; white-space: nowrap; }
+/* A stat's note (a `<dd class="ux-stat-note">` after its value) sits beside
+   the value, so the strip keeps its height: the value and the note on the
+   first line, the label under both. The longer selector above outranks the
+   value's size and colour, and the note never carries the tone's icon. */
+.ux-stat:has(> dd.ux-stat-note:not([hidden])) {
+  display: grid;
+  grid-template-columns: auto auto; justify-content: start;
+  grid-template-areas: "value note" "label label";
+  align-content: start; align-items: center; column-gap: 6px;
+}
+.ux-stat:has(> dd.ux-stat-note:not([hidden])) > dt { grid-area: label; }
+.ux-stat:has(> dd.ux-stat-note:not([hidden])) > dd:not(.ux-stat-note) { grid-area: value; }
+.ux-stat > dd.ux-stat-note { grid-area: note; }
+.ux-stat[data-tone] > dd.ux-stat-note::before { content: none; }
 
 /* Status icons as masks (data URIs; nothing for the static manifest to rewrite).
    Octagon = blocks something; triangle = lowers quality; check = meets its

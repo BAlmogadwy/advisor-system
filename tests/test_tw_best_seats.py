@@ -1,0 +1,206 @@
+"""The best seating's counts beside the panel's greedy counts (``?best=1``).
+
+On the bench's English access incident board (``tests.test_bench_timetable``): the
+greedy seating leaves 31 STAT103 requests unseated (28 over the T2 tolerance), the
+best seating 27 (24 over), as worked out by hand there. Without the parameter the
+quality read is exactly what it was.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from pathlib import Path
+
+import pytest
+from django.contrib.auth.models import Group, User
+from django.db import connection
+from django.test import Client
+from django.test.utils import CaptureQueriesContext
+
+from core.models import ScenarioStudentCourseRequest
+from core.services import timetable_exact_seating
+from core.services import timetable_scenario_quality as quality_module
+from core.services.rbac import ROLE_SUPER_ADMIN
+from core.services.timetable_scenario_quality import build_scenario_quality
+from tests._import_guard import load_time_imports
+from tests.test_bench_timetable import _incident_board, flags  # noqa: F401 (a fixture)
+
+ROOT = Path(__file__).resolve().parents[1]
+GREEDY = {
+    "assessed": True,
+    "layout": "tiered",
+    "high_risk": 0,
+    "required": 28,
+    "flexible": 3,
+    "total": 31,
+}
+BEST = {**GREEDY, "required": 24, "total": 27}
+UNKNOWN = {
+    "assessed": False,
+    "layout": None,
+    "high_risk": None,
+    "required": None,
+    "flexible": None,
+    "total": None,
+}
+
+
+@pytest.mark.django_db
+def test_the_best_seating_comes_only_when_asked_beside_the_greedy_counts(flags):  # noqa: F811
+    """Mutations: count on the evaluator's seated copy; always add the key; put it last."""
+    sc = _incident_board()
+    plain = build_scenario_quality(sc)
+    asked = build_scenario_quality(sc, with_best=True)
+    assert "best_seats" not in plain
+    assert plain["seats"] == GREEDY
+    assert asked["best_seats"] == BEST
+    rest = {key: value for key, value in asked.items() if key != "best_seats"}
+    assert json.dumps(rest) == json.dumps(plain)
+    # After the quality keys and any blockers, before the board's English band and any lens.
+    assert list(asked).index("best_seats") == list(plain).index("assigned_student_clashes") + 1
+    every = list(build_scenario_quality(sc, with_best=True, with_blockers=True, with_lens=True))
+    assert every.index("best_seats") == every.index("registration_blockers") + 1
+    assert every[-1] == "plan_lens"
+
+
+@pytest.mark.django_db
+def test_under_the_legacy_objective_only_the_total(flags):  # noqa: F811
+    flags.TIMETABLE_TIERED_OBJECTIVE_ENABLED = False
+    sc = _incident_board()
+    asked = build_scenario_quality(sc, with_best=True)
+    assert asked["seats"] == {"assessed": True, "layout": "legacy", "total": 31}
+    assert asked["best_seats"] == {"assessed": True, "layout": "legacy", "total": 27}
+
+
+@pytest.mark.django_db
+def test_the_best_seating_costs_no_read_and_no_second_seating(flags, monkeypatch):  # noqa: F811
+    """It counts on the inputs the greedy seated, within the panel's own budget, the greedy's
+    seating as its start. Mutations: build the inputs again; drop the budget or the hint."""
+    sc = _incident_board()
+    seatings, calls = [], []
+    real_seating = quality_module.evaluate_generated_timetable_candidate
+    real_exact = timetable_exact_seating.exact_seat_counts
+
+    def counted(*args, **kwargs):
+        seatings.append(1)
+        return real_seating(*args, **kwargs)
+
+    def spied(*args, **kwargs):
+        calls.append(kwargs)
+        return real_exact(*args, **kwargs)
+
+    monkeypatch.setattr(quality_module, "evaluate_generated_timetable_candidate", counted)
+    monkeypatch.setattr(timetable_exact_seating, "exact_seat_counts", spied)
+    build_scenario_quality(sc)  # warm: a cache filled by the first read is not this one's
+    with CaptureQueriesContext(connection) as without:
+        build_scenario_quality(sc)
+    with CaptureQueriesContext(connection) as asked:
+        build_scenario_quality(sc, with_best=True)
+    assert seatings == [1, 1, 1]
+    assert [q["sql"] for q in asked.captured_queries] == [
+        q["sql"] for q in without.captured_queries
+    ]
+    (call,) = calls
+    assert call["time_limit"] == quality_module.BEST_SEATS_TIME_LIMIT_SECONDS == 3.0
+    assert call["max_weeks"] == quality_module.BEST_SEATS_MAX_WEEKS == 150_000
+    assert len(call["hint"]) == 89  # every student's greedy seat
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("reason", ["too_large", "out_of_time", "not_proven"])
+def test_counts_that_cannot_be_proven_say_why_and_cost_nothing_else(
+    flags,  # noqa: F811
+    monkeypatch,
+    reason,
+):
+    sc = _incident_board()
+    plain = build_scenario_quality(sc)
+
+    def refuse(*args, **kwargs):
+        raise timetable_exact_seating.ExactSeatingUnavailable("refused", reason=reason)
+
+    monkeypatch.setattr(timetable_exact_seating, "exact_seat_counts", refuse)
+    asked = build_scenario_quality(sc, with_best=True)
+    assert asked["best_seats"] == {**UNKNOWN, "reason": reason}
+    assert {key: value for key, value in asked.items() if key != "best_seats"} == plain
+
+
+@pytest.mark.django_db
+def test_an_error_is_logged_and_never_costs_the_panel(flags, monkeypatch, caplog):  # noqa: F811
+    sc = _incident_board()
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("solver missing")
+
+    monkeypatch.setattr(timetable_exact_seating, "exact_seat_counts", boom)
+    with caplog.at_level(logging.ERROR, logger="core.services.timetable_scenario_quality"):
+        asked = build_scenario_quality(sc, with_best=True, with_blockers=True)
+    assert asked["best_seats"] == {**UNKNOWN, "reason": "assessment_failed"}
+    assert asked["seats"] == GREEDY and asked["registration_blockers"]["assessed"] is True
+    assert any("best seating" in record.getMessage() for record in caplog.records)
+
+
+@pytest.mark.django_db
+def test_without_a_seating_the_best_is_unknown_for_the_seatings_reason(
+    flags,  # noqa: F811
+    monkeypatch,
+):
+    sc = _incident_board()
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("seating failed")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(quality_module, "evaluate_generated_timetable_candidate", boom)
+        failed = build_scenario_quality(sc, with_best=True)
+    assert failed["seats"]["reason"] == "assessment_failed"
+    assert failed["best_seats"] == {**UNKNOWN, "reason": "assessment_failed"}
+
+    ScenarioStudentCourseRequest.objects.filter(scenario_id=sc).delete()
+    nobody = build_scenario_quality(sc, with_best=True)
+    assert nobody["seats"]["reason"] == "no_student_demand"
+    assert nobody["best_seats"] == {**UNKNOWN, "reason": "no_student_demand"}
+
+
+@pytest.fixture
+def http():
+    user = User.objects.create_user(username="best-seats-admin")
+    user.groups.add(Group.objects.get_or_create(name=ROLE_SUPER_ADMIN)[0])
+    client = Client()
+    client.force_login(user)
+    return client
+
+
+@pytest.mark.django_db
+def test_the_endpoint_adds_the_best_seating_only_for_exactly_best_1(flags, http):  # noqa: F811
+    sc = _incident_board()
+    url = f"/ops/tw/scenarios/{sc}/quality/"
+    assert "best_seats" not in http.get(url).json()
+    for other in ("?best=0", "?best=true", "?best="):
+        assert "best_seats" not in http.get(url + other).json(), other
+    asked = http.get(url + "?blockers=1&best=1").json()
+    assert asked["ok"] is True and asked["best_seats"] == BEST
+    assert list(asked).index("best_seats") == list(asked).index("registration_blockers") + 1
+
+
+def test_no_engine_module_loads_the_exact_seating():
+    """Display and measure only: only the quality read and the bench name it, and both
+    import it lazily, so the optimiser, seating, scheduler, planner and exports never load
+    it. Mutation: import it at the top of the quality read."""
+    allowed = {
+        "core/services/timetable_scenario_quality.py",
+        "core/services/timetable_benchmark.py",
+    }
+    found = set()
+    for folder in ("core", "scheduler"):
+        for path in (ROOT / folder).rglob("*.py"):
+            name = path.relative_to(ROOT).as_posix()
+            if name == "core/services/timetable_exact_seating.py":
+                continue
+            if "timetable_exact_seating" in path.read_text(encoding="utf-8"):
+                found.add(name)
+    assert found == allowed
+    for name in sorted(allowed):
+        source = (ROOT / name).read_text(encoding="utf-8")
+        assert not [m for m in load_time_imports(source) if "timetable_exact_seating" in m], name

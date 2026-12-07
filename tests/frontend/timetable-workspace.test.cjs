@@ -2738,7 +2738,7 @@ const planLensReads = h => h.requests.filter(r => r.url.includes('/plan-lens/'))
 
 test('LN1 the lens comes with the quality read: on open, while the filter names a programme, never on a read of its own', async t => {
   const h = await lensHarness(t);
-  assert.deepEqual(h.requests.filter(r => r.url.includes('/quality/')).map(r => r.url), ['/ops/tw/scenarios/1/quality/?blockers=1&lanes=1&lens=1'],
+  assert.deepEqual(h.requests.filter(r => r.url.includes('/quality/')).map(r => r.url), ['/ops/tw/scenarios/1/quality/?blockers=1&best=1&lanes=1&lens=1'],
     'open: the first quality read brings the lens (and, grouped by programme, the lanes)');
   await edit(h);
   assert.deepEqual(h.reads, ['lens', 'plain'], 'an edit with no programme in the filter: a plain read');
@@ -2793,7 +2793,7 @@ test('LN1b a scenario generated in place never shows the one before it: its boar
   h.w.renderGridWithSlots = (...args) => { draw(...args); names.push(card(h, 10)?.querySelector('.tw-card-name')?.textContent || ''); };
   await h.w.runGenerate('classic', GENERATE);
   assert.deepEqual(names, [''], 'the new board is drawn without the old scenario’s lens');
-  assert.ok(reads.includes('/ops/tw/scenarios/7/quality/?blockers=1&lanes=1&lens=1'), JSON.stringify(reads));
+  assert.ok(reads.includes('/ops/tw/scenarios/7/quality/?blockers=1&best=1&lanes=1&lens=1'), JSON.stringify(reads));
   assert.deepEqual([h.w.TW.planLens.loaded, Object.keys(h.w.TW.planLens.courses)], [true, []], 'its own lens');
 });
 
@@ -8526,4 +8526,115 @@ test('J-C6 the inspector MRI tab changes only its warnings number', async t => {
   const a = await mriOf(quiet), b = await mriOf({ ...quiet, teacher_rule_violations: [RULE_ROW] });
   assert.equal(Number(b.metrics[1]), Number(a.metrics[1]) + 1);
   assert.deepEqual([b.metrics[0], b.score, b.layers], [a.metrics[0], a.score, a.layers]);
+});
+
+/* The best seating (`quality/?best=1`): beside each unseated count of the quick
+   seating, the count of the seating the score ranks best for the same sections
+   and times. Shown only where it differs; "—" with why where a count above 0
+   could not be checked; a count it matches says so in its own tooltip. */
+const QUICK_SEATS = { assessed: true, layout: 'tiered', high_risk: 0, required: 28, flexible: 3, total: 31 };
+const BEST_SEATS = { ...QUICK_SEATS, required: 24, total: 27 };
+const UNKNOWN_SEATS = { assessed: false, layout: null, high_risk: null, required: null, flexible: null, total: null };
+const BEST_IDS = ['twQualityHighRiskBest', 'twQualityRequiredBest', 'twQualityUnplacedBest'];
+const bestNotes = h => BEST_IDS.map(id => {
+  const el = h.d.getElementById(id);
+  return el.hidden ? null : [el.textContent, el.title];
+});
+const drawQuality = (h, answer) => { h.w.TW.quality = answer; h.w.renderWorkspaceQuality(); };
+const rowTitle = (h, id) => h.d.getElementById(id).title;
+// Tiered, the best ranks the rows in order; with tiering off it is the lowest total.
+const PROVEN_TIP = 'The best seating of the students into these sections and times, proven by an exact count (at-risk first, then required, then flexible). The count beside it is the quick seating’s.';
+const SAME = ' The best seating (at-risk first, then required, then flexible) leaves the same (proven).';
+const LEGACY_TIP = 'The best seating of the students into these sections and times, proven by an exact count. The count beside it is the quick seating’s.';
+const LEGACY_SAME = ' The best seating leaves the same (proven).';
+
+test('BS1 the strip asks for the best seating and shows it only beside a count it differs from', async t => {
+  const h = await harness(t); await h.select();
+  assert.ok(h.requests.some(r => r.url.startsWith('/ops/tw/scenarios/1/quality/?blockers=1&best=1')), 'asked with the quality');
+  assert.deepEqual(bestNotes(h), [null, null, null], 'an answer without the best seating shows none');
+  const titles = ['twStatHighRiskRow', 'twStatRequiredRow', 'twStatFlexibleRow'].map(id => rowTitle(h, id));
+  drawQuality(h, { ...quality, seats: QUICK_SEATS, best_seats: BEST_SEATS });
+  assert.deepEqual(bestNotes(h), [null, ['best 24', PROVEN_TIP], null]);
+  // The counts, their tones and their order stay the quick seating's.
+  assert.deepEqual(['twQualityHighRisk', 'twQualityRequired', 'twQualityUnplaced'].map(id => h.d.getElementById(id).textContent), ['0', '28', '3']);
+  assert.deepEqual(['twStatHighRiskRow', 'twStatRequiredRow', 'twStatFlexibleRow'].map(id => h.d.getElementById(id).dataset.tone), ['ok', 'critical', 'warning']);
+  // A count the best seating matches is proven; the one it beats is not.
+  const proven = [titles[0] + SAME, titles[1], titles[2] + SAME];
+  assert.deepEqual(['twStatHighRiskRow', 'twStatRequiredRow', 'twStatFlexibleRow'].map(id => rowTitle(h, id)), proven);
+  h.w.renderWorkspaceQuality();
+  assert.deepEqual(['twStatHighRiskRow', 'twStatRequiredRow', 'twStatFlexibleRow'].map(id => rowTitle(h, id)), proven, 'said once, however often drawn');
+  // Each row is a term, its count, then the note: a screen reader reads them in that order.
+  const row = h.d.getElementById('twStatRequiredRow');
+  assert.deepEqual([...row.children].map(node => node.tagName + (node.id ? `#${node.id}` : '')), ['DT', 'DD#twQualityRequired', 'DD#twQualityRequiredBest']);
+  // A best seating that trades one row for another shows both rows.
+  drawQuality(h, { ...quality, seats: { ...QUICK_SEATS, high_risk: 2, required: 10, total: 15 }, best_seats: { ...QUICK_SEATS, high_risk: 0, required: 12, total: 15 } });
+  assert.deepEqual(bestNotes(h).map(note => note && note[0]), ['best 0', 'best 12', null]);
+});
+
+test('BS2 a best seating that could not be proven shows "—" with why, beside counts above 0 only', async t => {
+  const h = await harness(t); await h.select();
+  for (const [reason, why] of [
+    ['too_large', 'too many ways to seat the students to check'],
+    ['out_of_time', 'not proven in the time allowed'],
+    ['not_proven', 'not proven'],
+    ['assessment_failed', 'the exact count failed'],
+  ]) {
+    drawQuality(h, { ...quality, seats: QUICK_SEATS, best_seats: { ...UNKNOWN_SEATS, reason } });
+    const note = ['best —', `The best seating is unknown: ${why}.`];
+    assert.deepEqual(bestNotes(h), [null, note, note], reason);
+    assert.ok(!rowTitle(h, 'twStatHighRiskRow').includes('(proven)'), reason);
+  }
+});
+
+test('BS3 under the legacy objective the one unseated count has the best total', async t => {
+  const h = await harness(t); await h.select();
+  drawQuality(h, { ...quality, seats: { assessed: true, layout: 'legacy', total: 31 }, best_seats: { assessed: true, layout: 'legacy', total: 27 } });
+  // The best is the lowest total here: no order of rows in its tooltips.
+  assert.deepEqual(bestNotes(h), [null, null, ['best 27', LEGACY_TIP]]);
+  assert.equal(h.d.getElementById('twStatFlexibleRow').querySelector('dt').textContent, 'Unseated');
+  assert.deepEqual([h.d.getElementById('twStatHighRiskRow').hidden, h.d.getElementById('twStatRequiredRow').hidden], [true, true]);
+  drawQuality(h, { ...quality, seats: { assessed: true, layout: 'legacy', total: 31 }, best_seats: { assessed: true, layout: 'legacy', total: 31 } });
+  assert.deepEqual(bestNotes(h), [null, null, null]);
+  assert.ok(rowTitle(h, 'twStatFlexibleRow').endsWith(LEGACY_SAME));
+  assert.ok(!rowTitle(h, 'twStatFlexibleRow').includes('first'));
+});
+
+test('BS4 without the quick seating’s counts there is nothing to put the best beside, and an old note goes', async t => {
+  const h = await harness(t); await h.select();
+  const shown = { ...quality, seats: QUICK_SEATS, best_seats: BEST_SEATS };
+  for (const answer of [
+    // The seating failed: the flexible count is the soft-seat estimate, not a seating's.
+    { ...quality, seats: { ...UNKNOWN_SEATS, reason: 'assessment_failed' }, best_seats: { ...UNKNOWN_SEATS, reason: 'assessment_failed' } },
+    { ...quality, seats: QUICK_SEATS },
+    null,
+  ]) {
+    drawQuality(h, shown);
+    assert.notDeepEqual(bestNotes(h), [null, null, null]);
+    drawQuality(h, answer);
+    assert.deepEqual(bestNotes(h), [null, null, null], JSON.stringify(answer));
+    assert.deepEqual(BEST_IDS.map(id => [h.d.getElementById(id).textContent, h.d.getElementById(id).title]), [['', ''], ['', ''], ['', '']]);
+    assert.ok(['twStatHighRiskRow', 'twStatRequiredRow', 'twStatFlexibleRow'].every(id => !rowTitle(h, id).includes('(proven)')));
+  }
+});
+
+test('BS5 in Arabic', async t => {
+  const h = await harness(t, undefined, {}, true); await h.select();
+  drawQuality(h, { ...quality, seats: QUICK_SEATS, best_seats: BEST_SEATS });
+  const [atRisk, required, flexible] = bestNotes(h);
+  assert.deepEqual([atRisk, flexible], [null, null]);
+  assert.deepEqual(required, ['الأفضل 24', 'أفضل توزيع للطلاب على هذه الشعب والأوقات، مُثبت بحساب دقيق (المعرضون للخطر أولاً، ثم الأساسية، ثم المرنة). الرقم بجانبه من التوزيع السريع.']);
+  assert.ok(rowTitle(h, 'twStatFlexibleRow').endsWith(' أفضل توزيع (المعرضون للخطر أولاً، ثم الأساسية، ثم المرنة) يترك العدد نفسه (مُثبت).'));
+  for (const [reason, why] of [
+    ['too_large', 'طرق التوزيع أكثر من أن تُفحص'],
+    ['out_of_time', 'لم يُثبت في الوقت المتاح'],
+    ['not_proven', 'لم يُثبت'],
+    ['assessment_failed', 'تعذّر الحساب الدقيق'],
+  ]) {
+    drawQuality(h, { ...quality, seats: QUICK_SEATS, best_seats: { ...UNKNOWN_SEATS, reason } });
+    assert.deepEqual(bestNotes(h)[1], ['الأفضل —', `أفضل توزيع غير معروف: ${why}.`], reason);
+  }
+  drawQuality(h, { ...quality, seats: { assessed: true, layout: 'legacy', total: 31 }, best_seats: { assessed: true, layout: 'legacy', total: 27 } });
+  assert.deepEqual(bestNotes(h)[2], ['الأفضل 27', 'أفضل توزيع للطلاب على هذه الشعب والأوقات، مُثبت بحساب دقيق. الرقم بجانبه من التوزيع السريع.']);
+  drawQuality(h, { ...quality, seats: { assessed: true, layout: 'legacy', total: 31 }, best_seats: { assessed: true, layout: 'legacy', total: 31 } });
+  assert.ok(rowTitle(h, 'twStatFlexibleRow').endsWith(' أفضل توزيع يترك العدد نفسه (مُثبت).'));
 });

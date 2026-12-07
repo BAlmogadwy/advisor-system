@@ -8254,8 +8254,9 @@ async function refreshWorkspaceQuality(force = false, { lens = lensWanted() } = 
     let data;
     try {
       // `blockers=1`: who cannot register and what blocks them, off the same
-      // seating (the Issues tab's first group). `lens=1` stays last.
-      data = await twFetch(`/ops/tw/scenarios/${scenarioId}/quality/?blockers=1${lanes ? '&lanes=1' : ''}${lens ? '&lens=1' : ''}`);
+      // seating (the Issues tab's first group); `best=1`: the best seating's
+      // counts beside the strip's. `lens=1` stays last.
+      data = await twFetch(`/ops/tw/scenarios/${scenarioId}/quality/?blockers=1&best=1${lanes ? '&lanes=1' : ''}${lens ? '&lens=1' : ''}`);
     } finally {
       if (revision === qualityLoadRevision) setQualityRead(null);
     }
@@ -8335,6 +8336,40 @@ function renderWorkspaceQuality() {
     : quality?.soft_seats?.assessed ? quality.soft_seats.unresolved : null;
   put('twQualityUnplaced', flexible, { tone: flexible > 0 ? 'warning' : flexible === 0 ? 'ok' : null, danger: flexible > 0,
     title: IS_AR ? 'مقررات عامة واختيارية ومقررات مشتركة ضمن الحد المسموح دون مقعد.' : 'Gen-ed, elective and shared-foundation requests (within tolerance) left without a seat.' });
+  // The best seating (`best=1`): the counts of the seating the score ranks best
+  // (at-risk first, then required, then flexible) for these sections and times,
+  // proven by an exact count. The counts are the quick seating's. A note beside
+  // a count says the best only where it differs, or "—" (why in its tooltip)
+  // where a count above 0 could not be checked; a count the best matches says
+  // so in its own tooltip.
+  const best = quality?.best_seats;
+  const bestWhy = {
+    too_large: IS_AR ? 'طرق التوزيع أكثر من أن تُفحص' : 'too many ways to seat the students to check',
+    out_of_time: IS_AR ? 'لم يُثبت في الوقت المتاح' : 'not proven in the time allowed',
+    assessment_failed: IS_AR ? 'تعذّر الحساب الدقيق' : 'the exact count failed',
+  };
+  // Tiered, "best" ranks the rows in order, so a later row's best is the best
+  // given the rows above it; with tiering off it is the lowest total.
+  const bestOrder = !tiered ? '' : IS_AR ? ' (المعرضون للخطر أولاً، ثم الأساسية، ثم المرنة)' : ' (at-risk first, then required, then flexible)';
+  const putBest = (id, count, bestCount) => {
+    const el = $(id);
+    if (!el) return;
+    // A count is a seating's only while the seating is assessed (else null).
+    const checked = Boolean(best) && Number.isFinite(count);
+    // An unproven best seating's counts are null.
+    const proven = checked && Number.isFinite(bestCount);
+    const show = proven ? bestCount !== count : checked && count > 0;
+    el.hidden = !show;
+    el.textContent = show ? `${IS_AR ? 'الأفضل' : 'best'} ${number(proven ? bestCount : null)}` : '';
+    el.title = !show ? '' : proven
+      ? (IS_AR ? `أفضل توزيع للطلاب على هذه الشعب والأوقات، مُثبت بحساب دقيق${bestOrder}. الرقم بجانبه من التوزيع السريع.`
+        : `The best seating of the students into these sections and times, proven by an exact count${bestOrder}. The count beside it is the quick seating’s.`)
+      : `${IS_AR ? 'أفضل توزيع غير معروف' : 'The best seating is unknown'}: ${bestWhy[best.reason] || (IS_AR ? 'لم يُثبت' : 'not proven')}.`;
+    if (proven && !show && el.parentElement) el.parentElement.title += IS_AR ? ` أفضل توزيع${bestOrder} يترك العدد نفسه (مُثبت).` : ` The best seating${bestOrder} leaves the same (proven).`;
+  };
+  putBest('twQualityHighRiskBest', tiered ? seats.high_risk : null, best?.high_risk);
+  putBest('twQualityRequiredBest', tiered ? seats.required : null, best?.required);
+  putBest('twQualityUnplacedBest', tiered ? seats.flexible : seats?.assessed ? seats.total : null, tiered ? best?.flexible : best?.total);
   const clashes = quality?.assigned_student_clashes;
   const clashStudents = clashes?.assessed ? (clashes.students ?? clashes.count) : null;
   put('twQualityClashes', clashStudents, { tone: clashStudents > 0 ? 'critical' : clashStudents === 0 ? 'ok' : null, danger: clashStudents > 0,
