@@ -8348,6 +8348,9 @@ function renderWorkspaceQuality() {
     out_of_time: IS_AR ? 'لم يُثبت في الوقت المتاح' : 'not proven in the time allowed',
     assessment_failed: IS_AR ? 'تعذّر الحساب الدقيق' : 'the exact count failed',
   };
+  // Tiered, "best" ranks the rows in order, so a later row's best is the best
+  // given the rows above it; with tiering off it is the lowest total.
+  const bestOrder = !tiered ? '' : IS_AR ? ' (المعرضون للخطر أولاً، ثم الأساسية، ثم المرنة)' : ' (at-risk first, then required, then flexible)';
   const putBest = (id, count, bestCount) => {
     const el = $(id);
     if (!el) return;
@@ -8359,10 +8362,10 @@ function renderWorkspaceQuality() {
     el.hidden = !show;
     el.textContent = show ? `${IS_AR ? 'الأفضل' : 'best'} ${number(proven ? bestCount : null)}` : '';
     el.title = !show ? '' : proven
-      ? (IS_AR ? 'أفضل توزيع للطلاب على هذه الشعب والأوقات، مُثبت بحساب دقيق (المعرضون للخطر أولاً، ثم الأساسية، ثم المرنة). الرقم بجانبه من التوزيع السريع.'
-        : 'The best seating of the students into these sections and times, proven by an exact count (at-risk first, then required, then flexible). The count beside it is the quick seating’s.')
+      ? (IS_AR ? `أفضل توزيع للطلاب على هذه الشعب والأوقات، مُثبت بحساب دقيق${bestOrder}. الرقم بجانبه من التوزيع السريع.`
+        : `The best seating of the students into these sections and times, proven by an exact count${bestOrder}. The count beside it is the quick seating’s.`)
       : `${IS_AR ? 'أفضل توزيع غير معروف' : 'The best seating is unknown'}: ${bestWhy[best.reason] || (IS_AR ? 'لم يُثبت' : 'not proven')}.`;
-    if (proven && !show && el.parentElement) el.parentElement.title += IS_AR ? ' أفضل توزيع يترك العدد نفسه (مُثبت).' : ' The best seating leaves the same (proven).';
+    if (proven && !show && el.parentElement) el.parentElement.title += IS_AR ? ` أفضل توزيع${bestOrder} يترك العدد نفسه (مُثبت).` : ` The best seating${bestOrder} leaves the same (proven).`;
   };
   putBest('twQualityHighRiskBest', tiered ? seats.high_risk : null, best?.high_risk);
   putBest('twQualityRequiredBest', tiered ? seats.required : null, best?.required);

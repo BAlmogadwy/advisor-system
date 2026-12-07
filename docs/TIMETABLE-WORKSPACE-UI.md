@@ -261,7 +261,9 @@ wider:
 
   Beside each unseated count, a small note gives the **best seating**
   (`quality/?best=1`): the counts of the seating the score ranks best
-  (at-risk, then required, then flexible) for the same sections and times,
+  (at-risk first, then required, then flexible, so a later row's best is
+  the best given the rows above it; with tiering off, the lowest total)
+  for the same sections and times,
   proven by an exact count (`core/services/timetable_exact_seating.py`, 3 s
   and 150,000 weeks at most). The counts stay the quick (greedy) seating's,
   with their tones. The note shows only where the best differs ("10 best

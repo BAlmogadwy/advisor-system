@@ -8542,8 +8542,11 @@ const bestNotes = h => BEST_IDS.map(id => {
 });
 const drawQuality = (h, answer) => { h.w.TW.quality = answer; h.w.renderWorkspaceQuality(); };
 const rowTitle = (h, id) => h.d.getElementById(id).title;
+// Tiered, the best ranks the rows in order; with tiering off it is the lowest total.
 const PROVEN_TIP = 'The best seating of the students into these sections and times, proven by an exact count (at-risk first, then required, then flexible). The count beside it is the quick seating’s.';
-const SAME = ' The best seating leaves the same (proven).';
+const SAME = ' The best seating (at-risk first, then required, then flexible) leaves the same (proven).';
+const LEGACY_TIP = 'The best seating of the students into these sections and times, proven by an exact count. The count beside it is the quick seating’s.';
+const LEGACY_SAME = ' The best seating leaves the same (proven).';
 
 test('BS1 the strip asks for the best seating and shows it only beside a count it differs from', async t => {
   const h = await harness(t); await h.select();
@@ -8586,12 +8589,14 @@ test('BS2 a best seating that could not be proven shows "—" with why, beside c
 test('BS3 under the legacy objective the one unseated count has the best total', async t => {
   const h = await harness(t); await h.select();
   drawQuality(h, { ...quality, seats: { assessed: true, layout: 'legacy', total: 31 }, best_seats: { assessed: true, layout: 'legacy', total: 27 } });
-  assert.deepEqual(bestNotes(h), [null, null, ['best 27', PROVEN_TIP]]);
+  // The best is the lowest total here: no order of rows in its tooltips.
+  assert.deepEqual(bestNotes(h), [null, null, ['best 27', LEGACY_TIP]]);
   assert.equal(h.d.getElementById('twStatFlexibleRow').querySelector('dt').textContent, 'Unseated');
   assert.deepEqual([h.d.getElementById('twStatHighRiskRow').hidden, h.d.getElementById('twStatRequiredRow').hidden], [true, true]);
   drawQuality(h, { ...quality, seats: { assessed: true, layout: 'legacy', total: 31 }, best_seats: { assessed: true, layout: 'legacy', total: 31 } });
   assert.deepEqual(bestNotes(h), [null, null, null]);
-  assert.ok(rowTitle(h, 'twStatFlexibleRow').endsWith(SAME));
+  assert.ok(rowTitle(h, 'twStatFlexibleRow').endsWith(LEGACY_SAME));
+  assert.ok(!rowTitle(h, 'twStatFlexibleRow').includes('first'));
 });
 
 test('BS4 without the quick seating’s counts there is nothing to put the best beside, and an old note goes', async t => {
@@ -8618,9 +8623,18 @@ test('BS5 in Arabic', async t => {
   const [atRisk, required, flexible] = bestNotes(h);
   assert.deepEqual([atRisk, flexible], [null, null]);
   assert.deepEqual(required, ['الأفضل 24', 'أفضل توزيع للطلاب على هذه الشعب والأوقات، مُثبت بحساب دقيق (المعرضون للخطر أولاً، ثم الأساسية، ثم المرنة). الرقم بجانبه من التوزيع السريع.']);
+  assert.ok(rowTitle(h, 'twStatFlexibleRow').endsWith(' أفضل توزيع (المعرضون للخطر أولاً، ثم الأساسية، ثم المرنة) يترك العدد نفسه (مُثبت).'));
+  for (const [reason, why] of [
+    ['too_large', 'طرق التوزيع أكثر من أن تُفحص'],
+    ['out_of_time', 'لم يُثبت في الوقت المتاح'],
+    ['not_proven', 'لم يُثبت'],
+    ['assessment_failed', 'تعذّر الحساب الدقيق'],
+  ]) {
+    drawQuality(h, { ...quality, seats: QUICK_SEATS, best_seats: { ...UNKNOWN_SEATS, reason } });
+    assert.deepEqual(bestNotes(h)[1], ['الأفضل —', `أفضل توزيع غير معروف: ${why}.`], reason);
+  }
+  drawQuality(h, { ...quality, seats: { assessed: true, layout: 'legacy', total: 31 }, best_seats: { assessed: true, layout: 'legacy', total: 27 } });
+  assert.deepEqual(bestNotes(h)[2], ['الأفضل 27', 'أفضل توزيع للطلاب على هذه الشعب والأوقات، مُثبت بحساب دقيق. الرقم بجانبه من التوزيع السريع.']);
+  drawQuality(h, { ...quality, seats: { assessed: true, layout: 'legacy', total: 31 }, best_seats: { assessed: true, layout: 'legacy', total: 31 } });
   assert.ok(rowTitle(h, 'twStatFlexibleRow').endsWith(' أفضل توزيع يترك العدد نفسه (مُثبت).'));
-  drawQuality(h, { ...quality, seats: QUICK_SEATS, best_seats: { ...UNKNOWN_SEATS, reason: 'out_of_time' } });
-  assert.deepEqual(bestNotes(h)[1], ['الأفضل —', 'أفضل توزيع غير معروف: لم يُثبت في الوقت المتاح.']);
-  drawQuality(h, { ...quality, seats: QUICK_SEATS, best_seats: { ...UNKNOWN_SEATS, reason: 'too_large' } });
-  assert.equal(bestNotes(h)[1][1], 'أفضل توزيع غير معروف: طرق التوزيع أكثر من أن تُفحص.');
 });
