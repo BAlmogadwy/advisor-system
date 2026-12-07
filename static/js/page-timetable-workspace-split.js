@@ -5323,16 +5323,21 @@ async function refreshFixQueue(boards) {
   }
 
   const token = ++RP.fixQueue.token;
+  // The reads below take seconds. Meanwhile the panel can show another tab
+  // (selecting a placement shows Selection), render the queue again, or drop
+  // the cache after a write. After each read, a refresh that is no longer the
+  // newest, or whose queue has left the page, stops and writes nothing: no
+  // cache entry, items, count or cards.
+  const current = () => token === RP.fixQueue.token && container.isConnected;
   container.innerHTML = `<div class="tws-fix-empty">${IS_AR ? 'جاري حساب أفضل النقلات...' : 'Calculating best moves...'}</div>`;
   // One preview at a time: a burst of up to 18 would fill the server's
   // preview lane and be turned away.
   for (const id of placementIds) {
-    if (token !== RP.fixQueue.token) return;
     if (RP.fixQueue.cache[id]) continue;
     const data = await api(`/ops/tw/placements/${id}/slot-candidates/`, { _preview: true });
+    if (!current()) return;
     if (data) RP.fixQueue.cache[id] = data;
   }
-  if (token !== RP.fixQueue.token) return;
 
   const preliminaryItems = [];
   placementIds.forEach(id => {
@@ -5353,8 +5358,8 @@ async function refreshFixQueue(boards) {
   preliminaryItems.sort(compareFixQueueItems);
   const items = [];
   for (const item of preliminaryItems.slice(0, 12)) {
-    if (token !== RP.fixQueue.token) return;
     const enriched = await enrichFixQueueItem(item);
+    if (!current()) return;
     if (candidateIsHardRegression(enriched.candidate)) continue;
     if (!candidateHasUsefulImprovement(enriched.candidate)) continue;
     items.push(enriched);
@@ -5373,6 +5378,8 @@ async function refreshFixQueue(boards) {
     seenMoveKeys.add(key);
     dedupedItems.push(item);
   });
+  // Past the last read's check: the queue, and the count rendered with it,
+  // are on the page.
   RP.fixQueue.items = dedupedItems.slice(0, 6);
   $('twsFixQueueCount').textContent = String(RP.fixQueue.items.length);
   if (!RP.fixQueue.items.length) {
