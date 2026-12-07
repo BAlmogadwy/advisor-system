@@ -273,6 +273,16 @@ wider:
   on the count's line, so the strip keeps its height (a line under the label
   put the chrome at 183-186 px). Display only: no engine module loads the
   exact count.
+
+  The Issues tab's "Students can't register" rows (one per course) use the
+  same answer: a row's subject ends "best N" ("STAT103 · 24 students · best
+  3") where the best seating leaves a different number of that course's
+  students without a seat (`best_seats.courses`, by course key, as
+  `registration_blockers` counts the quick seating's). Only the best
+  seating's counts are proven, not how they split between courses (another
+  seating just as good may split them differently), and the row's tooltip
+  says so. An unknown best seating adds nothing to the rows; the strip says
+  why.
 - *Instructors (n counted)*: Sections with a teacher (one-teacher rule on) ·
   Teaching days · Idle minutes. With no instructor data: "—" and the reason.
 

@@ -164,6 +164,7 @@ def _unknown_seats() -> dict[str, Any]:
         "required": None,
         "flexible": None,
         "total": None,
+        "courses": None,
     }
 
 
@@ -176,6 +177,9 @@ def _best_seats(
 ) -> dict[str, Any]:
     """The counts of the best seating the board allows, in ``_seat_tiers``'
     shape: what ``seats`` would read had the greedy found the best seating.
+    Then ``courses``: each course's unseated requests in that seating, by
+    course key, as ``registration_blockers`` counts the greedy's (only the
+    counts above are proven, not how they split between courses).
 
     ``timetable_exact_seating`` on the inputs the greedy seated (it seats a
     copy, so ``sections`` are as stored), its seating only as a start. When
@@ -204,9 +208,9 @@ def _best_seats(
         unknown["reason"] = "assessment_failed"
         return unknown
     if counts["layout"] == "tiered":
-        keys = ("assessed", "layout", "high_risk", "required", "flexible", "total")
+        keys = ("assessed", "layout", "high_risk", "required", "flexible", "total", "courses")
     else:
-        keys = ("assessed", "layout", "total")
+        keys = ("assessed", "layout", "total", "courses")
     return {key: counts[key] for key in keys}
 
 
