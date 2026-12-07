@@ -3598,22 +3598,26 @@ def test_the_two_pass_note_describes_a_pass_that_ran():
 
 
 def test_the_work_cap_reaches_the_solver():
-    """MUTATION: drop the `max_deterministic_time` line in `solve()`.
+    """MUTATION: drop the `max_deterministic_time` line in `solve()`, or test the
+    cap for truth instead of for None.
 
     The cap is what keeps the two tests above off the clock, and they would
     still pass without it -- these solves finish long before it binds. So it is
-    checked on its own: a cap far below what this model needs must stop the
-    search before the optimum is proven, with the wall-clock limit nowhere near."""
+    checked on its own. A cap of zero allows no work at all, so the search must
+    stop before it proves anything, however easy the model, with the wall-clock
+    limit nowhere near. A tiny positive cap would be weaker: CP-SAT notices the
+    limit only at its next check, and a cap of 1e-6 let it do about a tenth of
+    this solve first."""
     snapshot = _gappy_day()
     free = solve(snapshot, time_limit_seconds=60.0, span_weight=0, workers=1)
     assert free.proven_optimal, (
         "uncapped, this solve proves the optimum -- or the check means nothing"
     )
     capped = solve(
-        snapshot, time_limit_seconds=60.0, span_weight=0, workers=1, deterministic_time_limit=1e-6
+        snapshot, time_limit_seconds=60.0, span_weight=0, workers=1, deterministic_time_limit=0.0
     )
     assert not capped.proven_optimal, (
-        f"a cap of 1e-6 deterministic seconds still ended in {capped.status}: "
+        f"a cap of zero deterministic seconds still ended in {capped.status}: "
         "the cap is not reaching CP-SAT"
     )
 
