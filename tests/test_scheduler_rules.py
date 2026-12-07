@@ -3543,10 +3543,10 @@ def _gappy_day():
 #: Which board that order reaches is still the search's choice, not the
 #: fixture's: another OR-Tools build, or any change to the model, can move a
 #: seed straight onto the optimum. With CP-SAT's own variable and constraint
-#: shuffles switched on, 9 searches in 300 came back with 30 (same day, same
-#: build). So the tests look for seeds whose first pass leaves a gap, rather
-#: than assuming which ones do; on this build those are the first three. They
-#: read that first pass off the board `plan()`'s own first `solve()` call
+#: shuffles switched on, 9 searches in 300 came back with 30 (2026-12-07,
+#: OR-Tools 9.15). So the tests look for seeds whose first pass leaves a gap,
+#: rather than assuming which ones do; on this build those are the first three.
+#: They read that first pass off the board `plan()`'s own first `solve()` call
 #: returned, not off a separate solve meant to match it.
 #:
 #: These solves end by proving the optimum, after at most 0.002 deterministic
