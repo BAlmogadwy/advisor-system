@@ -484,6 +484,7 @@ function syncWorkspaceControls() {
   TW.busy = busy;
   const editable = workspaceCanEdit();
   if ($('twCopyScenario')) $('twCopyScenario').disabled = !TW.scenarioId || !TW.scenario || busy;
+  if ($('twSuggestMoves')) $('twSuggestMoves').disabled = !TW.scenarioId || !TW.scenario || busy;
   ['twGenerate', 'twGenerateRun', 'twEmptyGenerate', 'twMapElectives', 'twNewScenario', 'twScenario',
     'twYear', 'twTerm'].forEach(id => {
     if ($(id)) $(id).disabled = busy;
@@ -513,6 +514,7 @@ function syncWorkspaceControls() {
   syncRoomDialog();
   syncPlaceDialog();
   syncSlotDialog();
+  syncSuggestDialog();
 }
 
 /* The other views of this timetable are real links, so they open in a new tab
@@ -926,6 +928,8 @@ async function showSchedulerOutcome(jobId) {
   // ⋯ scenario actions
   $('twCopyScenario')?.addEventListener('click', copyScenarioPrompt);
   $('twSlotEdit').addEventListener('click', () => openSlotDialog());
+  // Optimise ▾ → Suggest moves… (a read, beside the optimiser's runs)
+  $('twSuggestMoves')?.addEventListener('click', () => openSuggestDialog());
 
   // Scenario picker and its scope
   $('twScenario').addEventListener('change', () => onScenarioChange());
@@ -6518,7 +6522,7 @@ Object.assign(MOVE_WORDS, { serverBusy: ROOM_WORDS.serverBusy, retry: ROOM_WORDS
 const MOVE = {
   token: 0, read: 0, placementId: null, scenarioId: null, boardId: null, origin: '', snapshot: null, seen: null,
   state: 'loading', answer: null, failure: null, choice: '', picked: false, version: null, pending: false,
-  blocked: '', held: '', view: '', words: '', drawn: null,
+  blocked: '', held: '', view: '', words: '', drawn: null, prefer: '',
 };
 function moveDialogOpen() {
   return Boolean(window.UXControls?.dialog?.isOpen($('twMoveDialog')));
@@ -6715,14 +6719,18 @@ function moveDialogHtml(view) {
 
 /* The whole dialog from MOVE and the board, through the global redraw (the
    same content leaves the nodes, and the keyboard, alone). Until the user
-   chooses, the choice is the best time that can be chosen. */
+   chooses, the choice is the time a suggestion asked for (`prefer`, Suggest
+   moves) while it can be chosen, else the best time that can be chosen. */
 function drawMoveDialog() {
   const body = $('twMoveBody');
   if (!body || MOVE.placementId == null) return;
   const view = moveDialogView();
   MOVE.view = view.state;
   MOVE.words = moveViewWords(view);
-  if (!MOVE.picked) MOVE.choice = view.state === 'ready' ? (rankedMoves(MOVE.answer).filter(moveChoosable).map(moveKey)[0] || '') : '';
+  if (!MOVE.picked) {
+    const keys = view.state === 'ready' ? rankedMoves(MOVE.answer).filter(moveChoosable).map(moveKey) : [];
+    MOVE.choice = keys.includes(MOVE.prefer) ? MOVE.prefer : (keys[0] || '');
+  }
   setDialogHead('twMoveTitle', `${esc(MOVE_WORDS.title)} <bdi>${esc(view.p.course_code)}</bdi> <bdi>${esc(view.p.section)}</bdi>`);
   setDialogHead('twMoveSub', moveSubHtml(view.p));
   const html = moveDialogHtml(view);
@@ -6782,10 +6790,11 @@ function syncMoveDialog() {
 }
 
 /* Opened from a card (M) or from Selection; `origin` names where the
-   keyboard goes back to at close. Any open dialog first, then the gate,
+   keyboard goes back to at close; `prefer` (day|start) the time chosen
+   first, if the dialog offers it. Any open dialog first, then the gate,
    then an English section's own route (its chooser, after "Finding
    patterns…"), then the dialog and its read. */
-function openMoveDialog(p, { origin = '' } = {}) {
+function openMoveDialog(p, { origin = '', prefer = '' } = {}) {
   if (anyDialogOpen()) return false;
   const refusal = cardActionRefusal('move', p);
   if (refusal) {
@@ -6807,7 +6816,7 @@ function openMoveDialog(p, { origin = '' } = {}) {
   Object.assign(MOVE, {
     token: MOVE.token + 1, placementId: p.id, scenarioId: TW.scenarioId, boardId: TW.boardId, origin, snapshot: null, seen: p,
     state: 'loading', answer: null, failure: null, choice: '', picked: false, version: null, pending: false,
-    blocked: '', held: '', view: '', words: '', drawn: null,
+    blocked: '', held: '', view: '', words: '', drawn: null, prefer: String(prefer || ''),
   });
   const alert = $('twMoveAlert');
   if (alert) { alert.textContent = ''; alert.hidden = true; }
@@ -6946,6 +6955,328 @@ function moveActionHtml(p) {
   return `<button type="button" class="btn btn-sm btn-neutral" data-tw-action="move" data-focus-key="move" data-placement-id="${p.id}" aria-haspopup="dialog"`
     + `${refusal ? ' disabled data-tw-hold aria-describedby="twSelActionNote"' : ''}>${esc(MOVE_WORDS.action)}</button>`;
 }
+
+/* ── Suggest moves (step 2 of the best seating) ──
+   Which one meeting, moved to which time, lets the most students be seated,
+   in #twSuggestDialog, from Optimise ▾ → Suggest moves…: the server ranks every
+   single-meeting move of the scenario by the proven-best seating after it
+   (/scenarios/<id>/move-suggestions/, timetable_move_suggestions), group by
+   group of the score's goals (at-risk first), each row with the Move
+   dialog's own verdict for its time. Read only: a row's Move… closes this
+   dialog and opens the Move dialog on that meeting with that time chosen,
+   and nothing changes until the meeting is moved there. A locked meeting is
+   listed only under "Any meeting" (its lock is the cost), and its row shows
+   the card instead. The answer is kept for the data version it was read at,
+   and a read in flight is joined, so the dialog opens again at once until
+   something is written; Check again always reads afresh. */
+const SUGGEST_WORDS = IS_AR ? {
+  loading: 'جارٍ وزن كل نقلة للقاء واحد… قد يستغرق ذلك نصف دقيقة.',
+  failed: 'تعذّر حساب الاقتراحات.', gone: 'لم يعد هذا السيناريو موجوداً.',
+  stale: 'تغيّر الجدول منذ وزن هذه النقلات.',
+  reasons: {
+    no_placements: 'لا شيء موضوع في هذا السيناريو بعد.',
+    no_student_demand: 'لا يحتاج أي طالب إلى مقعد في مقررات هذا السيناريو.',
+    too_large: 'لا تُرتَّب أي نقلة: طرق التوزيع أكثر من أن تُفحص.',
+    out_of_time: 'لم يُثبت أفضل توزيع لهذا الجدول في الوقت المتاح، فلم تُرتَّب أي نقلة.',
+    not_proven: 'تعذّر إثبات أفضل توزيع لهذا الجدول، فلم تُرتَّب أي نقلة.',
+    assessment_failed: 'تعذّر الحساب الدقيق، فلم تُرتَّب أي نقلة.',
+  },
+  now: 'أفضل توزيع الآن', which: 'اللقاءات', any: 'أي لقاء', unlocked: 'غير المقفلة فقط',
+  counts: {
+    high_risk: 'معرضون للخطر بلا مقعد', required: 'أساسية بلا مقعد', flexible: 'مرنة بلا مقعد',
+    tier_a_students: 'طلاب معرضون للخطر بلا مقعد', students: 'طلاب بلا مقعد', total: 'بلا مقعد',
+  },
+  groups: {
+    high_risk: 'عدد أقل من الطلاب المعرضين للخطر بلا مقعد', required: 'عدد أقل من الطلبات الأساسية بلا مقعد',
+    flexible: 'عدد أقل من الطلبات المرنة بلا مقعد', students: 'عدد أقل من الطلاب بلا مقعد', total: 'عدد أقل من الطلبات بلا مقعد',
+  },
+  above: 'كل نقلة هنا تترك أعداد المجموعات السابقة دون تغيير.',
+  none: 'لا توجد نقلة واحدة تخفض هذا العدد.',
+  t1: 'طلبات مقررات التخصص', t2: 'المقررات المشتركة فوق الحد',
+  locked: 'الوقت مقفل', lockedNote: 'وقت هذا اللقاء مقفل: افتح القفل أولاً لنقله.', show: 'عرض على اللوحة',
+  incomplete: 'انتهى الوقت قبل وزن كل النقلات: كل نقلة معروضة مُثبتة، لكن قد توجد نقلة أفضل.',
+  weighed: (meetings, moves, seconds) => `وُزنت النقلات: اللقاءات ${meetings} · النقلات ${moves}${seconds ? ` · ${seconds} ث` : ''}.`,
+  notWeighed: 'لقاءات لم تُوزن',
+  excluded: { policy: 'الإنجليزية (تُنقل بأنماطها)', external: 'لسيناريو آخر', shared_boards: 'على أكثر من لوحة', parked: 'خارج أيام الأسبوع' },
+  goneNow: 'لم يعد هذا اللقاء في الجدول.',
+} : {
+  loading: 'Weighing every move of one meeting… This can take half a minute.',
+  failed: 'The suggestions could not be worked out.', gone: 'This scenario no longer exists.',
+  stale: 'The timetable changed since these moves were weighed.',
+  reasons: {
+    no_placements: 'Nothing is placed in this scenario yet.',
+    no_student_demand: "No student needs a seat in this scenario's courses.",
+    too_large: 'No move is ranked: there are too many ways to seat the students to check.',
+    out_of_time: 'The best seating of this timetable was not proven in the time allowed, so no move is ranked.',
+    not_proven: 'The best seating of this timetable could not be proven, so no move is ranked.',
+    assessment_failed: 'The exact count failed, so no move is ranked.',
+  },
+  now: 'Best seating now', which: 'Meetings', any: 'Any meeting', unlocked: 'Unlocked only',
+  counts: {
+    high_risk: 'At-risk unseated', required: 'Required unseated', flexible: 'Flexible unseated',
+    tier_a_students: 'At-risk students unseated', students: 'Students unseated', total: 'Unseated',
+  },
+  groups: {
+    high_risk: 'Fewer at-risk students unseated', required: 'Fewer required requests unseated',
+    flexible: 'Fewer flexible requests unseated', students: 'Fewer students unseated', total: 'Fewer requests unseated',
+  },
+  above: 'Each move here leaves the counts of the groups above unchanged.',
+  none: 'No single move lowers this.',
+  t1: 'Major-course requests', t2: 'Shared foundations over tolerance',
+  locked: 'Time locked', lockedNote: 'This meeting’s time is locked: unlock it first to move it.', show: 'Show on the board',
+  incomplete: 'Time ran out before every move was weighed: each move listed is proven, but a better one may exist.',
+  weighed: (meetings, moves, seconds) => `Weighed ${meetings} ${meetings === '1' ? 'meeting' : 'meetings'} and ${moves} ${moves === '1' ? 'move' : 'moves'}${seconds ? ` in ${seconds} s` : ''}.`,
+  notWeighed: 'Meetings not weighed',
+  excluded: { policy: 'English (moves by its patterns)', external: "another scenario's", shared_boards: 'on more than one board', parked: 'parked off the week' },
+  goneNow: 'This meeting is no longer in the timetable.',
+};
+Object.assign(SUGGEST_WORDS, { serverBusy: ROOM_WORDS.serverBusy });
+
+/* The counts each layout shows and its groups, in the score's order. A row
+   changes no count of the groups above its own, so the counts it changes are
+   the ones it shows. Tiered `total` is required plus flexible: not shown. */
+const SUGGEST_LAYOUTS = {
+  tiered: { counts: ['high_risk', 'required', 'flexible'], groups: ['high_risk', 'required', 'flexible'] },
+  legacy: { counts: ['tier_a_students', 'students', 'total'], groups: ['students', 'total'] },
+};
+
+/* The dialog's session: the scenario and the data version its answer was
+   read at, the read's state, the list shown (`best`: any meeting, or
+   `unlocked`), and `flight`, the read itself (joined while in flight, kept
+   for its version once it answered). */
+const SUGGEST = { token: 0, scenarioId: null, version: null, state: 'loading', answer: null, failure: null, list: 'best', flight: null, drawn: null };
+function suggestDialogOpen() {
+  return Boolean(window.UXControls?.dialog?.isOpen($('twSuggestDialog')));
+}
+const suggestCount = value => (Number.isFinite(value) ? value.toLocaleString() : '—');
+const suggestArrow = () => (IS_AR ? '←' : '→');
+// What a redraw follows on its own; the dialog's own changes draw it at once.
+const suggestDataKey = () => [TW.scenarioId, TW.dataVersion];
+
+/* One read per scenario and data version: a second open joins the one in
+   flight, and an answer is kept (a failure is not); `fresh` (Check again)
+   asks again once the last read has answered. Answers {data} or {code,
+   status, message} (the server's own words for a refusal it explains). */
+function suggestRead(scenarioId, { fresh = false } = {}) {
+  const version = TW.dataVersion;
+  const known = SUGGEST.flight;
+  if (known && known.scenarioId === scenarioId && known.version === version && (!known.settled || (!fresh && known.result?.data))) return known.promise;
+  const flight = { scenarioId, version, settled: false, result: null, promise: null };
+  let failure = null;
+  flight.promise = twFetch(`/ops/tw/scenarios/${scenarioId}/move-suggestions/`, {
+    _quiet: true,
+    _onError: (body, status) => {
+      failure = { code: body?.error?.code || body?.code || (status ? String(status) : 'NETWORK'), status, message: String(body?.error?.message || '') };
+      return true;
+    },
+  }).then(data => {
+    flight.settled = true;
+    flight.result = data ? { data } : (failure || { code: 'NETWORK', status: 0, message: '' });
+    return flight.result;
+  });
+  SUGGEST.flight = flight;
+  return flight.promise;
+}
+
+/* What the dialog shows: the read's state, then its answer, stale once the
+   data moved since it was read (a write here) or the scenario changed. */
+function suggestView() {
+  if (SUGGEST.scenarioId !== TW.scenarioId) return 'stale';
+  if (SUGGEST.state !== 'ready') return SUGGEST.state;
+  if (SUGGEST.version !== TW.dataVersion) return 'stale';
+  return SUGGEST.answer?.available ? 'ready' : 'unavailable';
+}
+function suggestStatusWords(view) {
+  const W = SUGGEST_WORDS;
+  if (view === 'loading') return W.loading;
+  if (view === 'stale') return W.stale;
+  if (view === 'unavailable') return W.reasons[SUGGEST.answer?.reason] || W.failed;
+  if (view === 'error') {
+    const failure = SUGGEST.failure || {};
+    if (failure.code === 'NOT_FOUND' || failure.status === 404) return W.gone;
+    if (failure.code === 'SERVER_BUSY' || failure.status === 503) return W.serverBusy;
+    // A refusal the server words for the page (an English section with no
+    // one complete weekly pattern): its own sentence, in the page's language.
+    if (failure.status === 409 && failure.message) return failure.message;
+    return W.failed;
+  }
+  return SUGGEST.answer?.coverage?.complete === false ? W.incomplete : '';
+}
+/* The body's last line: how many meetings and moves were weighed, and in how
+   long, then the meetings left out by reason. */
+function suggestNoteText(view) {
+  const coverage = view === 'ready' || view === 'unavailable' ? SUGGEST.answer?.coverage : null;
+  if (!coverage) return '';
+  const W = SUGGEST_WORDS;
+  const seconds = Number.isFinite(coverage.seconds) ? coverage.seconds.toFixed(1) : '';
+  const parts = [W.weighed(suggestCount(coverage.meetings), suggestCount(coverage.moves), seconds)];
+  const left = Object.keys(W.excluded).filter(why => Number(coverage.excluded?.[why]) > 0)
+    .map(why => `${W.excluded[why]} ${suggestCount(coverage.excluded[why])}`);
+  if (left.length) parts.push(`${W.notWeighed}: ${left.join(' · ')}.`);
+  return parts.join(' ');
+}
+
+/* One move: the section (its time lock, if any) and the verdict of its new
+   time, the move itself and its board, the counts that change from the
+   group's own on (before → after), and the way on. A required row whose
+   required count does not fall moved major-course requests before shared
+   foundations: the two are said apart. */
+function suggestRowHtml(row, group, list, index) {
+  const W = SUGGEST_WORDS;
+  const answer = SUGGEST.answer;
+  const layout = SUGGEST_LAYOUTS[answer.layout] || SUGGEST_LAYOUTS.legacy;
+  const arrow = suggestArrow();
+  const id = `twSuggest-${group}-${index}`;
+  const verdict = row.verdict || null;
+  const tone = verdict?.severity || '';
+  const when = slot => safeHtml`${moveDayWord(slot?.day)} <bdi dir="ltr">${slot?.start || ''}–${slot?.end || ''}</bdi>`;
+  const counts = layout.counts.filter(key => row.change?.[key])
+    .map(key => `${W.counts[key]} ${suggestCount(answer.before?.[key])} ${arrow} ${suggestCount(row.after?.[key])}`).join(' · ');
+  const split = group === 'required' && !(row.change?.required < 0)
+    ? [`${W.t1} ${suggestCount(answer.goals?.t1)} ${arrow} ${suggestCount(row.goals?.t1)}`,
+      `${W.t2} ${suggestCount(answer.goals?.t2_over)} ${arrow} ${suggestCount(row.goals?.t2_over)}`].join(' · ')
+    : '';
+  const showOnly = row.locked || TW.scenario?.status === 'published';
+  const said = [`${id}-title`, `${id}-when`, counts ? `${id}-counts` : '', split ? `${id}-split` : ''].filter(Boolean).join(' ');
+  // Every listed move was admitted, so it has a verdict, and its tone.
+  return safeHtml`<div class="ux-choice ux-choice-static" data-tone="${tone}"><span class="ux-choice-title" id="${id}-title">${tone ? safeHtml`<span class="ux-tone-icon" data-tone="${tone}" aria-hidden="true"></span>` : ''}<bdi>${row.course_code} ${row.section}</bdi>${row.locked ? safeHtml`<span class="pill-status pill-b">${W.locked}</span>` : ''}<span class="tw-move-verdict">${moveVerdictWords(verdict)}</span></span><span class="ux-choice-desc" id="${id}-when">${when(row.from)} ${arrow} ${when(row.to)} · <bdi>${row.board_label || ''}</bdi></span>${counts ? safeHtml`<span class="ux-choice-desc" id="${id}-counts">${counts}</span>` : ''}${split ? safeHtml`<span class="ux-choice-desc" id="${id}-split">${split}</span>` : ''}${row.locked ? safeHtml`<span class="ux-choice-desc">${W.lockedNote}</span>` : ''}<p class="tw-move-action"><button type="button" class="btn btn-sm btn-neutral" data-tw-suggest-go data-group="${group}" data-list="${list}" data-index="${index}" data-focus-key="suggest-go:${group}:${list}:${index}" aria-describedby="${said}">${showOnly ? W.show : MOVE_WORDS.action}</button></p></div>`;
+}
+
+/* The body: the best seating now, the list switch (only when a locked
+   meeting makes the two lists differ), then each group with its rows, best
+   first, or why it has none, and last what was weighed (in the body, not the
+   foot: a long line there split the foot's two buttons onto two lines).
+   Every other state is its words in the status line, and Check again (in the
+   foot) is its way on; an answer that ranks nothing still says what it
+   weighed. */
+function suggestBodyHtml(view) {
+  const W = SUGGEST_WORDS;
+  if (view === 'loading') return safeHtml`<div class="ux-choice-list" aria-busy="true"></div>`;
+  const note = suggestNoteText(view);
+  const weighed = note ? safeHtml`<p class="ux-field-hint" id="twSuggestNote">${note}</p>` : '';
+  if (view !== 'ready') return safeHtml`${weighed}`;
+  const answer = SUGGEST.answer;
+  const layout = SUGGEST_LAYOUTS[answer.layout] || SUGGEST_LAYOUTS.legacy;
+  const groups = answer.groups || {};
+  const names = layout.groups;
+  const now = layout.counts.map(key => `${W.counts[key]} ${suggestCount(answer.before?.[key])}`).join(' · ');
+  // With no locked meeting among the best rows, "Unlocked only" lists the
+  // same rows: there is nothing to choose.
+  const locks = names.some(name => (groups[name]?.best || []).some(row => row.locked));
+  const list = locks ? SUGGEST.list : 'best';
+  const choice = (value, words) => safeHtml`<label class="ux-seg-item"><input type="radio" name="twSuggestList" value="${value}" data-focus-key="suggest-list:${value}">${words}</label>`;
+  const sections = names.map((name, index) => {
+    const rows = groups[name]?.[list] || [];
+    const items = rows.length
+      ? safeHtml`<div class="ux-choice-list">${rows.map((row, i) => suggestRowHtml(row, name, list, i))}</div>`
+      : safeHtml`<p class="ux-field-hint">${W.none}</p>`;
+    return safeHtml`<fieldset class="ux-field"><legend class="ux-field-label">${W.groups[name] || name}</legend>${index ? safeHtml`<p class="ux-field-hint">${W.above}</p>` : ''}${items}</fieldset>`;
+  });
+  const seg = locks ? safeHtml`<div class="ux-field-row"><div class="ux-seg" role="radiogroup" aria-label="${W.which}">${choice('best', W.any)}${choice('unlocked', W.unlocked)}</div></div>` : '';
+  return safeHtml`<p class="ux-field-hint">${W.now}: ${now}</p>${seg}${sections}${weighed}`;
+}
+
+/* The whole dialog from SUGGEST, through the global redraw (the same content
+   leaves the nodes, and the keyboard, alone). */
+function drawSuggestDialog() {
+  const body = $('twSuggestBody');
+  if (!body) return;
+  const view = suggestView();
+  const status = $('twSuggestStatus');
+  const words = suggestStatusWords(view);
+  if (status.textContent !== words) status.textContent = words;
+  const html = String(suggestBodyHtml(view));
+  if (window.UXControls?.redraw) window.UXControls.redraw(body, html);
+  else body.innerHTML = html;
+  body.querySelectorAll('input[name="twSuggestList"]').forEach(radio => { radio.checked = radio.value === SUGGEST.list; });
+  const name = TW.scenario?.name || '';
+  if ($('twSuggestScenario').textContent !== name) $('twSuggestScenario').textContent = name;
+  SUGGEST.drawn = suggestDataKey();
+}
+/* With every control sync: a write since the answer was read shows it stale. */
+function syncSuggestDialog() {
+  if (!suggestDialogOpen()) return;
+  if (!SUGGEST.drawn || suggestDataKey().some((value, i) => value !== SUGGEST.drawn[i])) drawSuggestDialog();
+}
+
+/* The moves, drawn if the answer is still this session's latest read. */
+async function readSuggestions({ fresh = false } = {}) {
+  const token = ++SUGGEST.token;
+  const scenarioId = TW.scenarioId;
+  Object.assign(SUGGEST, { scenarioId, version: TW.dataVersion, state: 'loading', answer: null, failure: null });
+  drawSuggestDialog();
+  const result = await suggestRead(scenarioId, { fresh });
+  if (token !== SUGGEST.token || !suggestDialogOpen()) return;
+  if (result.data) Object.assign(SUGGEST, { state: 'ready', answer: result.data });
+  else Object.assign(SUGGEST, { state: 'error', failure: result });
+  drawSuggestDialog();
+}
+
+/* Optimise ▾ → Suggest moves…: the answer kept for this data version at
+   once, else a read. The keyboard goes back to the Optimise menu's button at
+   close. */
+function openSuggestDialog() {
+  const dialog = $('twSuggestDialog');
+  if (!dialog || !window.UXControls?.dialog) return false;
+  const kept = SUGGEST.scenarioId === TW.scenarioId && SUGGEST.version === TW.dataVersion && SUGGEST.state === 'ready';
+  if (!kept) Object.assign(SUGGEST, { token: SUGGEST.token + 1, scenarioId: TW.scenarioId, version: TW.dataVersion, state: 'loading', answer: null, failure: null });
+  SUGGEST.drawn = null;
+  drawSuggestDialog();
+  if (!window.UXControls.dialog.open(dialog, { initialFocus: () => $('twSuggestBody'), returnFocus: () => $('twOptimiseMenu') })) return false;
+  if (!kept) readSuggestions();
+  return true;
+}
+
+/* A row's Move…: this dialog closes, the row's board opens, and the Move
+   dialog opens on the meeting with the row's time chosen (if the dialog
+   still offers it). A meeting the gate holds now (its time locked, a
+   published scenario, a planner job) is shown instead: its card selected,
+   pointed at and given the keyboard, with the gate's words unless the row
+   already said so. */
+async function goToSuggestion(row) {
+  const dialog = $('twSuggestDialog');
+  const scenarioId = TW.scenarioId;
+  const showOnly = Boolean(row.locked) || TW.scenario?.status === 'published';
+  window.UXControls.dialog.close(dialog, 'close');
+  const onBoard = () => String(TW.boardId) === String(row.board_id) && String(TW.loadedBoardId) === String(row.board_id);
+  if (!onBoard()) await selectBoard(row.board_id);
+  if (TW.scenarioId !== scenarioId || !onBoard()) return;
+  const p = TW.placements.find(placement => String(placement.id) === String(row.placement_id));
+  if (!p) {
+    notify.warning(SUGGEST_WORDS.goneNow);
+    return;
+  }
+  const key = `placement:${p.id}`;
+  const refusal = cardActionRefusal('move', p);
+  if (showOnly || refusal) {
+    const card = highlightWorkspacePlacements([p.id]);
+    card?.click();
+    boardNav?.element(key)?.focus({ preventScroll: true });
+    if (refusal && !showOnly) notify.warning(refusal.text);
+    return;
+  }
+  openMoveDialog(p, { origin: key, prefer: `${row.to?.day}|${row.to?.start}` });
+}
+
+(function wireSuggestDialog() {
+  const dialog = $('twSuggestDialog');
+  if (!dialog) return;
+  dialog.addEventListener('change', event => {
+    if (event.target.name !== 'twSuggestList') return;
+    SUGGEST.list = event.target.value;
+    drawSuggestDialog();
+  });
+  dialog.addEventListener('click', event => {
+    if (!event.target.closest) return;
+    const go = event.target.closest('[data-tw-suggest-go]');
+    if (go) {
+      const row = SUGGEST.answer?.groups?.[go.dataset.group]?.[go.dataset.list]?.[Number(go.dataset.index)];
+      if (row) goToSuggestion(row);
+    } else if (event.target.closest('#twSuggestAgain')) {
+      readSuggestions({ fresh: true });
+    }
+  });
+})();
 
 /* ── Place (design record §7.3, 5f) ──
    A planned section placed with its whole weekly pattern, in #twPlaceDialog:

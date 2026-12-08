@@ -146,6 +146,11 @@ NEUTRAL_TEMPLATE_SITES = {
     # template's data-dialog-close).
     ("static/js/page-timetable-workspace.js", "place-recheck"),
     ("static/js/page-timetable-workspace.js", "place-retry"),
+    # Suggested moves (Optimise ▾ → Suggest moves…): the dialog's Check again
+    # (its × and Close are the template's data-dialog-close), and each row's
+    # Move…/Show on the board (built by the page script).
+    ("core/templates/core/timetable_workspace.html", "twSuggestAgain"),
+    ("static/js/page-timetable-workspace.js", "suggest-go:${group}:${list}:${index}"),
     # Edit time slots (§7.2 item 6, 6f): each list's Add, the draft's "Start
     # from the saved columns", the review's Back (its × and Cancel are the
     # template's data-dialog-close), and each row's Up, Down and Remove.
