@@ -285,8 +285,12 @@ test('S4 a locked meeting is shown on the board: its card selected and given the
   assert.equal(h.w.UXControls.dialog.isOpen(h.d.getElementById('twMoveDialog')), false);
   assert.ok(!h.requests.some(r => r.url.includes('/slot-candidates/')));
   assert.deepEqual(h.notices, []);
-  // Published: every row shows its card; Move… would be refused.
+  // Published: the read is reachable (Optimise ▾ opens; its runs and the
+  // Optimise button stay off), and every row shows its card; Move… would be refused.
   const published = await harness(t, { extra: { status: 'published' } });
+  assert.deepEqual(['twOptimiseMenu', 'twOptimise'].map(id => published.d.getElementById(id).disabled), [false, true]);
+  assert.deepEqual([...published.d.querySelectorAll('#twOptimiseDropdown .tw-opt-item')].map(item => item.disabled), [true, true]);
+  assert.equal(published.item.disabled, false);
   published.item.click();
   await ready(published);
   assert.deepEqual(published.buttons().map(button => button.textContent), ['Show on the board', 'Show on the board', 'Show on the board']);
@@ -472,4 +476,38 @@ test('S11 a required row whose counts do not change says the trade alone', async
   assert.deepEqual(h.buttons()[0].getAttribute('aria-describedby').split(' ').map(id => h.d.getElementById(id).textContent),
     ['MATH201 S2Blocks publishing: Room double-booked', 'Tuesday 09:00–10:15 → Thursday 10:30–11:45 · Term 4', 'Major-course requests 10 → 9 · Shared foundations over tolerance 12 → 13']);
   assert.deepEqual(h.groups()[0].hint, ['No single move lowers this.']);
+});
+
+test('S12 a card the board does not draw is said; the keyboard comes back to the board when the menu button is off', async t => {
+  const cardOf = (h, id) => h.d.querySelector(`.tw-card[data-placement-id="${id}"]`);
+  // The locked meeting's card is not drawn (a filter of the board's own): said, never silently skipped.
+  const h = await harness(t);
+  h.item.click();
+  await ready(h);
+  cardOf(h, 11).remove();
+  h.buttons()[1].click();
+  await wait(() => h.notices.length > 0);
+  assert.deepEqual(h.notices, [{ type: 'warning', text: 'This meeting is not drawn on the board now.' }]);
+  assert.notEqual(h.w.TW.selectedPlacementId, 11);
+  assert.equal(h.w.UXControls.dialog.isOpen(h.d.getElementById('twMoveDialog')), false);
+  // A lane shown alone: its words say how to see it.
+  const lane = await harness(t);
+  lane.w.TW.laneFocus = 'AI';
+  lane.item.click();
+  await ready(lane);
+  cardOf(lane, 11).remove();
+  lane.buttons()[1].click();
+  await wait(() => lane.notices.length > 0);
+  assert.deepEqual(lane.notices, [{ type: 'warning', text: 'This meeting is not drawn while a lane is shown alone: choose “All lanes” to see it.' }]);
+  // A write starts while the dialog is open: the Optimise menu's button is off at close, so the keyboard goes to the board's tab stop.
+  const busy = await harness(t);
+  busy.item.click();
+  await ready(busy);
+  const write = busy.w.twFetch('/ops/tw/placements/10/lock/', { method: 'POST' });
+  assert.equal(busy.d.getElementById('twOptimiseMenu').disabled, true);
+  busy.dialog.querySelector('.ux-dialog-foot [data-dialog-close]').click();
+  assert.equal(busy.open(), false);
+  assert.ok(busy.d.activeElement.classList.contains('tw-card'), busy.d.activeElement.outerHTML.slice(0, 80));
+  busy.w.__releaseLock();
+  await write;
 });

@@ -484,12 +484,17 @@ function syncWorkspaceControls() {
   TW.busy = busy;
   const editable = workspaceCanEdit();
   if ($('twCopyScenario')) $('twCopyScenario').disabled = !TW.scenarioId || !TW.scenario || busy;
-  if ($('twSuggestMoves')) $('twSuggestMoves').disabled = !TW.scenarioId || !TW.scenario || busy;
+  // Suggest moves is a read, so it stays open on a published scenario. Its
+  // menu's caret does too; the optimiser runs in that menu (.tw-opt-item,
+  // below) and the Optimise button itself still need an editable scenario.
+  ['twSuggestMoves', 'twOptimiseMenu'].forEach(id => {
+    if ($(id)) $(id).disabled = !TW.scenarioId || !TW.scenario || busy;
+  });
   ['twGenerate', 'twGenerateRun', 'twEmptyGenerate', 'twMapElectives', 'twNewScenario', 'twScenario',
     'twYear', 'twTerm'].forEach(id => {
     if ($(id)) $(id).disabled = busy;
   });
-  ['twNewBoard', 'twSlotEdit', 'twOptimise', 'twOptimiseMenu', 'twBlockMode'].forEach(id => {
+  ['twNewBoard', 'twSlotEdit', 'twOptimise', 'twBlockMode'].forEach(id => {
     if ($(id)) $(id).disabled = !editable;
   });
   // Block mode ends with its scenario, or when the scenario is published (a
@@ -6995,10 +7000,12 @@ const SUGGEST_WORDS = IS_AR ? {
   t1: 'طلبات مقررات التخصص', t2: 'المقررات المشتركة فوق الحد',
   locked: 'الوقت مقفل', lockedNote: 'وقت هذا اللقاء مقفل: افتح القفل أولاً لنقله.', show: 'عرض على اللوحة',
   incomplete: 'انتهى الوقت قبل وزن كل النقلات: كل نقلة معروضة مُثبتة، لكن قد توجد نقلة أفضل.',
-  weighed: (meetings, moves, seconds) => `وُزنت النقلات: اللقاءات ${meetings} · النقلات ${moves}${seconds ? ` · ${seconds} ث` : ''}.`,
+  weighed: (meetings, moves, seconds) => `وُزنت النقلات: اللقاءات ${suggestCount(meetings)} · النقلات ${suggestCount(moves)}${seconds ? ` · ${seconds} ث` : ''}.`,
   notWeighed: 'لقاءات لم تُوزن',
   excluded: { policy: 'الإنجليزية (تُنقل بأنماطها)', external: 'لسيناريو آخر', shared_boards: 'على أكثر من لوحة', parked: 'خارج أيام الأسبوع' },
   goneNow: 'لم يعد هذا اللقاء في الجدول.',
+  laneAlone: `هذا اللقاء غير معروض ما دام مسارٌ معروضاً وحده: اختر «${LANE_WORDS.all}» لرؤيته.`,
+  notDrawn: 'هذا اللقاء غير معروض على اللوحة الآن.',
 } : {
   loading: 'Weighing every move of one meeting… This can take half a minute.',
   failed: 'The suggestions could not be worked out.', gone: 'This scenario no longer exists.',
@@ -7025,10 +7032,13 @@ const SUGGEST_WORDS = IS_AR ? {
   t1: 'Major-course requests', t2: 'Shared foundations over tolerance',
   locked: 'Time locked', lockedNote: 'This meeting’s time is locked: unlock it first to move it.', show: 'Show on the board',
   incomplete: 'Time ran out before every move was weighed: each move listed is proven, but a better one may exist.',
-  weighed: (meetings, moves, seconds) => `Weighed ${meetings} ${meetings === '1' ? 'meeting' : 'meetings'} and ${moves} ${moves === '1' ? 'move' : 'moves'}${seconds ? ` in ${seconds} s` : ''}.`,
+  // The plural follows the number, never its digits in the browser's locale.
+  weighed: (meetings, moves, seconds) => `Weighed ${suggestCount(meetings)} ${Number(meetings) === 1 ? 'meeting' : 'meetings'} and ${suggestCount(moves)} ${Number(moves) === 1 ? 'move' : 'moves'}${seconds ? ` in ${seconds} s` : ''}.`,
   notWeighed: 'Meetings not weighed',
   excluded: { policy: 'English (moves by its patterns)', external: "another scenario's", shared_boards: 'on more than one board', parked: 'parked off the week' },
   goneNow: 'This meeting is no longer in the timetable.',
+  laneAlone: `This meeting is not drawn while a lane is shown alone: choose “${LANE_WORDS.all}” to see it.`,
+  notDrawn: 'This meeting is not drawn on the board now.',
 };
 Object.assign(SUGGEST_WORDS, { serverBusy: ROOM_WORDS.serverBusy });
 
@@ -7109,7 +7119,7 @@ function suggestNoteText(view) {
   if (!coverage) return '';
   const W = SUGGEST_WORDS;
   const seconds = Number.isFinite(coverage.seconds) ? coverage.seconds.toFixed(1) : '';
-  const parts = [W.weighed(suggestCount(coverage.meetings), suggestCount(coverage.moves), seconds)];
+  const parts = [W.weighed(coverage.meetings, coverage.moves, seconds)];
   const left = Object.keys(W.excluded).filter(why => Number(coverage.excluded?.[why]) > 0)
     .map(why => `${W.excluded[why]} ${suggestCount(coverage.excluded[why])}`);
   if (left.length) parts.push(`${W.notWeighed}: ${left.join(' · ')}.`);
@@ -7214,7 +7224,8 @@ async function readSuggestions({ fresh = false } = {}) {
 
 /* Optimise ▾ → Suggest moves…: the answer kept for this data version at
    once, else a read. The keyboard goes back to the Optimise menu's button at
-   close. */
+   close, or, if the page became busy meanwhile (the button is off), to the
+   board's tab stop. */
 function openSuggestDialog() {
   const dialog = $('twSuggestDialog');
   if (!dialog || !window.UXControls?.dialog) return false;
@@ -7222,7 +7233,8 @@ function openSuggestDialog() {
   if (!kept) Object.assign(SUGGEST, { token: SUGGEST.token + 1, scenarioId: TW.scenarioId, version: TW.dataVersion, state: 'loading', answer: null, failure: null });
   SUGGEST.drawn = null;
   drawSuggestDialog();
-  if (!window.UXControls.dialog.open(dialog, { initialFocus: () => $('twSuggestBody'), returnFocus: () => $('twOptimiseMenu') })) return false;
+  const returnFocus = () => [$('twOptimiseMenu'), boardNav?.element()].find(element => element && !element.disabled) || null;
+  if (!window.UXControls.dialog.open(dialog, { initialFocus: () => $('twSuggestBody'), returnFocus })) return false;
   if (!kept) readSuggestions();
   return true;
 }
@@ -7232,7 +7244,8 @@ function openSuggestDialog() {
    still offers it). A meeting the gate holds now (its time locked, a
    published scenario, a planner job) is shown instead: its card selected,
    pointed at and given the keyboard, with the gate's words unless the row
-   already said so. */
+   already said so. A card the board does not draw now (a lane, or a group
+   in it, shown alone) is said, never silently skipped. */
 async function goToSuggestion(row) {
   const dialog = $('twSuggestDialog');
   const scenarioId = TW.scenarioId;
@@ -7250,7 +7263,11 @@ async function goToSuggestion(row) {
   const refusal = cardActionRefusal('move', p);
   if (showOnly || refusal) {
     const card = highlightWorkspacePlacements([p.id]);
-    card?.click();
+    if (!card) {
+      notify.warning(TW.laneFocus ? SUGGEST_WORDS.laneAlone : SUGGEST_WORDS.notDrawn);
+      return;
+    }
+    card.click();
     boardNav?.element(key)?.focus({ preventScroll: true });
     if (refusal && !showOnly) notify.warning(refusal.text);
     return;
