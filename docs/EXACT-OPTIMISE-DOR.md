@@ -1,8 +1,9 @@
 # Exact seat counts inside Optimise Current (step 3): definition of ready
 
-> **Status: DRAFT for the owner's approval (2026-12-08), revised after one Sonnet
-> review.** No production code is written until the owner says go, and nothing is
-> deployed or switched on without a separate yes.
+> **Status: APPROVED by the owner on 2026-12-08** ("Yes, as recommended"), after
+> one Sonnet review. Every decision in §9 is settled at its recommended answer,
+> and PR-A (measurement only) is under way. Nothing is deployed or switched on
+> without a separate yes.
 >
 > This is step 3 of the owner's plan for exact student seating:
 > - **Step 1** shows the proven-best seat counts beside the greedy ones. It is live
@@ -585,9 +586,13 @@ one Sonnet reviewer. Auto-merge is armed only on the owner's word.
 | **PR-C: measured** (docs only) | Both arms (§7); the `--compare` verdict and table folded into this DoR. | None |
 | **Release** (owner's yes for each step) | Deploy PR-B with the switch off: no behaviour change. The read-only smoke runs the stage alone in a rolled-back transaction on prod boards 71, 61 and 70, and records its time there (§4.5). Only after PR-C, and only on the owner's go: set `TIMETABLE_EXACT_OPTIMISE=true` in the OVH runtime env and restart. Rollback: unset the switch and restart. | Only with the owner's go |
 
-## 9. Open decisions for the owner
+## 9. Decisions (settled by the owner, 2026-12-08)
 
-| # | Decision | Recommended |
+The owner was asked "Approve the step 3 plan as recommended and start PR-A?" and
+answered "Yes, as recommended" (2026-12-08). Each decision below is settled at
+the answer in its last column.
+
+| # | Decision | Decided (as recommended) |
 |---|---|---|
 | **O0** | Approve this DoR and start PR-A | Yes |
 | **O1** | When the exact and greedy counts disagree. (A) **Both no worse**: take a move only when the exact key improves AND the panel's greedy block is no worse (§4.3). (B) **Exact leads**: take it on the exact count alone; then the runner's student gate must read the exact counts, and the panel's first number may rise after Optimise. | **A** for step 3. Every move B would refuse is counted (`refused.greedy_hard_worse`), so B can be decided later with evidence. |
