@@ -201,23 +201,36 @@ def test_the_endpoint_adds_the_best_seating_only_for_exactly_best_1(flags, http)
     assert list(asked).index("best_seats") == list(asked).index("registration_blockers") + 1
 
 
-def test_no_engine_module_loads_the_exact_seating():
-    """Display and measure only: only the quality read and the bench name it, and both
-    import it lazily, so the optimiser, seating, scheduler, planner and exports never load
-    it. Mutation: import it at the top of the quality read."""
-    allowed = {
-        "core/services/timetable_scenario_quality.py",
-        "core/services/timetable_benchmark.py",
+#: The exact family, display and measure only: the best seating, the best moves by
+#: it and the suggested moves. Its members load each other.
+EXACT_FAMILY = ("timetable_exact_seating", "timetable_exact_moves", "timetable_move_suggestions")
+#: Outside it, the only modules that name a member, and the members each names.
+EXACT_READERS = {
+    "core/services/timetable_scenario_quality.py": {"timetable_exact_seating"},
+    "core/services/timetable_benchmark.py": {"timetable_exact_seating"},
+    "core/timetable_workspace_views.py": {"timetable_move_suggestions"},
+}
+
+
+def test_no_engine_module_loads_the_exact_family():
+    """Display and measure only: outside the family only the quality read, the bench
+    and the views name a member, and each imports it lazily, so the optimiser, seating,
+    scheduler, planner and exports never load any of it. Mutations: import the exact
+    seating at the top of the quality read; import the suggestions at the top of the
+    views; name the best moves in an engine module."""
+    family = {f"core/services/{module}.py" for module in EXACT_FAMILY}
+    sources = {
+        path.relative_to(ROOT).as_posix(): path.read_text(encoding="utf-8")
+        for folder in ("core", "scheduler")
+        for path in (ROOT / folder).rglob("*.py")
     }
-    found = set()
-    for folder in ("core", "scheduler"):
-        for path in (ROOT / folder).rglob("*.py"):
-            name = path.relative_to(ROOT).as_posix()
-            if name == "core/services/timetable_exact_seating.py":
-                continue
-            if "timetable_exact_seating" in path.read_text(encoding="utf-8"):
-                found.add(name)
-    assert found == allowed
-    for name in sorted(allowed):
-        source = (ROOT / name).read_text(encoding="utf-8")
-        assert not [m for m in load_time_imports(source) if "timetable_exact_seating" in m], name
+    assert family <= set(sources)
+    named = {
+        name: {module for module in EXACT_FAMILY if module in source}
+        for name, source in sources.items()
+        if name not in family
+    }
+    assert {name: members for name, members in named.items() if members} == EXACT_READERS
+    for name in sorted(EXACT_READERS):
+        loaded = load_time_imports(sources[name])
+        assert not [m for m in loaded if any(module in m for module in EXACT_FAMILY)], name

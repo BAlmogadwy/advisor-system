@@ -262,14 +262,28 @@ class _Columns:
 
 
 def _list_weeks(
-    groups: _Groups, board: _Board, rules: _Rules, max_weeks: int, deadline: float
+    groups: _Groups,
+    board: _Board,
+    rules: _Rules,
+    max_weeks: int,
+    deadline: float,
+    take: Mapping[str, int] | None = None,
 ) -> _Columns:
+    """Every clash-free week of every group, with what it costs on each goal.
+
+    ``take`` (optional): courses every listed week takes, each at the folded
+    section given; no listed week skips them (``timetable_exact_moves`` lists a
+    moved section's own weeks with it)."""
     listed: dict[tuple[str, ...], list[tuple[int, ...]]] = {}
     total = 0
 
     def weeks_of(courses: tuple[str, ...]) -> list[tuple[int, ...]]:
         nonlocal total
-        options = [board.reps_by_course[c] for c in courses]
+        must = [c in take for c in courses] if take else [False] * len(courses)
+        options = [
+            [take[c]] if forced and take else board.reps_by_course[c]
+            for c, forced in zip(courses, must, strict=True)
+        ]
         masks = board.rep_masks
         out: list[tuple[int, ...]] = []
         chosen: list[int] = []
@@ -286,9 +300,10 @@ def _list_weeks(
                 if not total % _LIST_CHECK_EVERY and perf_counter() > deadline:
                     raise ExactSeatingUnavailable("out of time listing weeks", reason="out_of_time")
                 return
-            chosen.append(-1)
-            walk(i + 1, occupied)
-            chosen.pop()
+            if not must[i]:
+                chosen.append(-1)
+                walk(i + 1, occupied)
+                chosen.pop()
             for rep in options[i]:
                 rep_masks = masks[rep]
                 if any(occupied.get(day, 0) & mask for day, mask in rep_masks):
