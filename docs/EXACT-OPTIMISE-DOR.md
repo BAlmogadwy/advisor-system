@@ -1,8 +1,8 @@
 # Exact seat counts inside Optimise Current (step 3): definition of ready
 
-> **Status: DRAFT for the owner's approval (2026-12-08).** No production code is
-> written until the owner says go, and nothing is deployed or switched on without
-> a separate yes.
+> **Status: DRAFT for the owner's approval (2026-12-08), revised after one Sonnet
+> review.** No production code is written until the owner says go, and nothing is
+> deployed or switched on without a separate yes.
 >
 > This is step 3 of the owner's plan for exact student seating:
 > - **Step 1** shows the proven-best seat counts beside the greedy ones. It is live
@@ -24,11 +24,12 @@ section to another time pattern) for those that the **proven-best seating**
 (`timetable_exact_seating`) says seat more at-risk students or more required
 requests. It takes the best such move only when:
 - every rule the engine checks today still holds, and
-- the panel's own (greedy) counts get no worse.
+- the panel's own (greedy) at-risk and required counts get no worse.
 
-It repeats until no move helps or its budget runs out. Every stage before it runs
-exactly as today. With the switch off, which is the default, the optimiser is
-byte-identical to today.
+It repeats until no move helps or its budget runs out. A gain may cost student
+gap, flexible seats or teacher idle within today's rules, as the tiered goal order
+allows (§4.3). Every stage before it runs exactly as today. With the switch off,
+which is the default, the optimiser is byte-identical to today.
 
 ## 2. Words used here
 
@@ -37,9 +38,10 @@ byte-identical to today.
 | **board** | One whole timetable of a scenario as the seating sees it: all its programme-term boards together, because students are seated scenario-wide. This is the exact modules' meaning. Here it never means one `DeliveryBoard`. |
 | **greedy counts** | What the panel shows first. `assign_students_to_sections` builds one seating in priority order plus one repair pass, and `evaluate_assignability_lexicographic` scores it as the 9-tuple. |
 | **exact counts** | `exact_seat_counts` / `best_single_moves`: the fewest unseated students and requests the board allows under the same seating rules. The goals are proven in order: `high_risk`, `t1`, `t2_over`, `total`. |
+| **exact key** | `(high_risk, t1, t2_over)` of the exact counts, compared lexicographically: at-risk first, then T1, then T2 over tolerance, as `docs/TIMETABLE-CONSTRAINTS.md` §3 item 3 orders them. The stage (§4.3) and the bar (§7) both use it. "Required" (`t1 + t2_over`) is only reported. |
 | **required block** | At-risk students (score position 0), T1 unseated (2) and T2 over tolerance (3). Position 1 (seated clashes) depends on the seating but is 0 except where a section overlaps itself, a data defect. |
 | **flexible** | T3 plus T2 within tolerance: the greedy's position 5, and the exact `total` minus `required`. |
-| **unknown** | The exact counts could not be proven: `too_large`, `out_of_time`, `not_proven`, or any other error (`assessment_failed`). |
+| **unknown** | The exact counts could not be proven: `too_large`, `out_of_time` or `not_proven`. Any other failure (the panel's `assessment_failed`) is an error, not an unknown (§4.6). |
 
 **What the exact count promises.** It is the most students *any* seating could
 seat on that timetable, under the panel's own rules.
@@ -76,9 +78,14 @@ per board, both scores judged each move:
 - For comparison, the greedy evaluation costs 2.9 / 12.2 / 12.3 / 226 ms on
   663 / 665 / 666 / 669.
 
-The product search of step 2 (`best_single_moves`, behind Suggest moves) ranks
-the candidate single-meeting moves of prod boards 71, 61 and 70 by proven counts
-in 3.6–8.6 s.
+On the server (the M1208 release smoke), the product search of step 2
+(`best_single_moves`, behind Suggest moves) timed as follows:
+- prod board 71: 8.6 s for every single-meeting move (193 meetings, 5,191 moves,
+  complete);
+- board 70: 7.8 s;
+- board 61: 3.6 s.
+
+The proof of board 71 alone took 0.8 s (B1208).
 
 **Why one stage, not every evaluation.**
 - One Optimise click evaluates about 10^4 candidates.
@@ -103,117 +110,202 @@ runner (run_v2_optimisation_guarded): snapshot → run → rollback gates → se
 
 - **Step 5b works in memory**, on `sections_by_id` and `current_eval`, as the
   CP-SAT polish does. It writes nothing. Saving stays the optimiser's job.
+- **It carries the state forward as the polish does.**
+  - After each move it overlays `current_eval`, `result["final_score"]`,
+    `quality_score`, `unresolved_students` and `hotspot_result_fields`.
+  - The runner's student gate reads `score_before_instructor_passes`, which is
+    copied from `final_score`. The S1 teacher re-pick scores the board that
+    `search_persisted` points at. Both must therefore see the stage's board (§4.4).
+- **It keeps two snapshots.**
+  - The search, chain and polish change `SectionState`s in place, and persist
+    writes the whole `sections_by_id`.
+  - So the optimiser snapshots each section's time pattern, meetings and room
+    twice: before Step 3 (the baseline board) and before Step 5b (the stage's
+    input board).
+  - The stage restores from them (§4.4, §4.6). PR-B pins the fields with a test:
+    a restore gives back the same board digest.
 - **It runs only under the tiered objective** (production's layout). Under the
   legacy layout it is skipped with reason `legacy_layout`.
-- **The exact score enters nowhere else.** Not in the candidate scoring of the
-  local, chain or CP-SAT stages. Not in the repairs, compaction, recovery or
-  Generate. Not in the runner's gates or the second try's choice. Not in the
-  panel, the previews or Suggest moves.
+- **It runs wherever Optimise Current runs** once the switch is on:
+  - in each attempt of the runner, including a second try;
+  - in the `instructor_gap_report` command, which calls
+    `optimise_current_timetable` directly.
+- **The exact score enters nowhere else.**
+  - Not in the candidate scoring of the local, chain or CP-SAT stages.
+  - Not in the repairs, compaction, recovery or Generate.
+  - Not in the runner's gates or the second try's choice.
+  - Not in the panel, the previews or Suggest moves.
 
 ### 4.2 One iteration of the stage
 
-1. **Prove the current board** with `best_single_moves`' own base solve. It is
-   cold, under the board ceiling of §4.5.
-2. **Build the candidates.**
+1. **Build the candidates.**
    - They come from `generate_all_repattern_moves(sections_by_id, pattern_catalog,
      locked_section_ids=locked)`: the local search's own re-pattern moves, from
      the same pattern catalogue.
    - The same exclusions apply. Locked sections are out: any locked placement
      freezes the whole section's time (`build_locked_section_ids_for_scenario`).
      External shared sections are out, and so are online sections.
-   - Each move becomes `Move(section_id, meetings=<the whole pattern after the
-     move>, locked=False)`.
+   - Each move becomes `Move(key=i, section_id=..., meetings=<the section's whole
+     pattern after the move>, locked=False)`, where `i` is its index in the
+     generated list.
+   - A re-pattern may move several meetings at once, and that is still one `Move`:
+     `best_single_moves` compares whole weekly patterns (`_candidate`), although
+     `Move`'s docstring says "one meeting". PR-B corrects the docstring and adds a
+     brute-force test of a two-meeting re-pattern.
    - Swap moves (two sections) are out, because the exact search handles one
      section per move.
-3. **Rank by proven counts.** `best_single_moves(..., admissible=..., keep=5,
-   max_checked=N)` ranks the candidates by proven counts, using its Lagrangian
-   bound, dominance and warm-started LPs. Its `unlocked` lists of the `high_risk`
-   and `required` groups are read, in that order.
-   - `admissible` applies the local search's structural gates to the moved board.
-     These gates are same-course overlap, section day-run (flag), teaching-time
-     availability, the daily cap and instructor clash, all delta-scoped.
-   - They are the same functions the local search calls today. The block is moved
-     into one shared helper that both stages call, so no rule is copied (the July
-     review's "one rulebook" lesson).
-4. **Try the winners in rank order.** For each winner: apply the move, run the
-   greedy evaluation once, and test the acceptance rule (§4.3). The first that
-   passes is kept.
-   - A refused move is left out until the board changes.
-   - When no listed row passes, the search runs again without them, within the
-     iteration's work cap.
+2. **Prove the board and rank its moves in one call:** `best_single_moves(sections,
+   profiles, tiers, moves, admissible=accept, keep=5, time_limit=<20 s, or the
+   run's time left if less>, max_weeks=EXACT_OPTIMISE_MAX_WEEKS,
+   max_checked=N_iter)`.
+   - Its own base solve is the proof of the board in hand. It shares the
+     iteration's time limit, because the function has one deadline.
+3. **The acceptance rule runs inside `accept`.** `best_single_moves` asks
+   `admissible` at most once per move, and only for a move that could still make a
+   list.
+   - `accept` builds the moved board and runs the local search's structural gates
+     on it. It then runs one greedy evaluation and parts (a) and (b) of the
+     acceptance rule (§4.3).
+   - The structural gates are same-course overlap, section day-run (flag),
+     teaching-time availability, the daily cap and instructor clash, all
+     delta-scoped. They are the same functions the local search calls today. The
+     block is moved into one shared helper that both stages call, so no rule is
+     copied (the July review's "one rulebook" lesson).
+   - Part (c) is the search's own ranking. A row is listed in the `high_risk` or
+     `required` group only when its exact key is strictly better: a row's group is
+     the first goal it changes, and only when that change is an improvement.
+   - So every listed row can be taken, and no iteration has to run twice.
+   - Each greedy evaluation counts against the work cap (§4.5).
+   - **Fallback.** If PR-B's calibration shows `accept` costing more than the
+     proofs (it runs before a move is proven), PR-B may instead run the greedy part
+     on the ranked rows only, in rank order. The search then runs again only when
+     every row of both groups is refused. Both ways take the same move, and PR-B's
+     brute-force oracle test (§8) checks the one that is built.
+4. **Take the top row.** That is the first row of the `high_risk` group's
+   `unlocked` list or, when that list is empty, of the `required` group's.
+   - Apply it in memory and carry the state forward (§4.1).
+   - The `flexible` group is never read (decision O2).
+   - Every candidate is unlocked, so the `best` and `unlocked` lists hold the same
+     rows.
 5. **Stop** when any of these happens:
-   - no admissible move improves the proven counts (`converged`);
-   - the accepted-move limit is reached;
-   - the work cap is spent;
-   - a ceiling is reached;
-   - the base board turns unknown (§4.6).
+   - both lists are empty and the search was `complete` (`converged`);
+   - both lists are empty and some moved boards could not be proven
+     (`incomplete`: a better move may exist, but none was proven);
+   - the accepted-move limit is reached (`move_limit`);
+   - a work cap is spent (`work_limit`);
+   - a wall-clock ceiling ends the run or an iteration (`wall_ceiling`);
+   - the base board turns unknown (`unknown_base`, §4.6);
+   - an error happens (`error`, §4.6).
 
 ### 4.3 The acceptance rule
 
 A move from board *b* (the board in hand) to board *m* is taken only when all
 three hold:
 
-**(a) Today's per-move vetoes, unchanged.**
-- Under the day-off policy (on in production), these are `DayOffPolicy.step`'s
-  vetoes:
-  - the hard positions no worse;
+**(a) Today's vetoes, unchanged, per move and against the baseline.**
+- Under the day-off policy (on in production), `DayOffPolicy.step`'s vetoes
+  against *b*:
+  - the hard positions (0–3) each no worse;
   - no rise in overloads or teaching-time violations;
   - the English access V veto (`refuse`);
-  - no new day-off breach and no fifth day;
+  - complete teacher evidence: a board the day-off measure cannot read is refused;
+  - no new day-off breach and no fifth day. The breach measure counts from the run
+    start, so a day given up earlier must keep its student gain over the run-start
+    score (`_student_gain`);
   - a working day given up only for a strictly better greedy score (R2);
   - no spare day paid in idle.
-- Otherwise they are `evaluation_is_better`'s vetoes: the V veto and, with
+- Otherwise, `evaluation_is_better`'s vetoes against *b*: the V veto and, with
   instructor priority, the hard positions, overloads, availability, complete
   teacher evidence, and day and idle regressions.
-- Both relations are split into "vetoes" and "ranking" with no change of
-  behaviour: each relation stays `vetoes and ranking`, byte-identical, proved as
-  in §6.
+- **Against the baseline too.** The vetoes of the stage boundary
+  (`stage_is_better`: V not refused, then the veto part of `DayOffPolicy.core` or
+  `evaluation_is_better`) must hold between *m* and the run's baseline board.
+  - Each of these vetoes compares counts one by one, so they hold at the end if
+    they held at every move.
+  - Checking them per move makes §4.4's boundary check a backstop that should
+    never fire.
+- **The split.** The three relations, `evaluation_is_better`,
+  `DayOffPolicy.step` and `DayOffPolicy.core`, are each split into "vetoes" and
+  "ranking" with no change of behaviour.
+  - Each relation stays `vetoes and ranking`, byte-identical, proved by an oracle
+    test (§6).
+  - The stage uses only the vetoes. Their ranking parts compare greedy keys, and
+    (c) takes their place.
 
 **(b) The panel's greedy required block is no worse.** Greedy positions 0–3 of
 *m* must each be ≤ *b*'s. With instructor priority or the day-off policy this is
 already part of (a). It is stated here because with priority off it is not.
 
-**(c) The exact required block is strictly better.** *m*'s `(high_risk, t1,
+**(c) The exact key is strictly better.** *m*'s exact key `(high_risk, t1,
 t2_over)` must be lexicographically below *b*'s.
 - A flexible-only gain is not a reason to take a move (decision O2).
-- A move that improves the required block may cost flexible seats, as the tiered
-  order allows.
+- A move that improves the exact key may cost flexible seats, as the tiered order
+  allows.
 
 What follows from (a)–(c):
-- **The runner's rollback gate can never fire because of the stage.**
+- **The runner's student gate can never fire because of the stage.**
   `optimiser_student_outcome_regression` blocks a run when a greedy position 0–3
   rises above the baseline. Every stage move keeps positions 0–3 ≤ the board in
   hand's, so any rise the gate sees was there without the stage.
+- **The runner's other gates are not proven unreachable.**
+  - They gate safety, instructor days and idle, teacher coverage, English access
+    and teaching time.
+  - They judge the stage's moves as they judge the local search's: through the
+    same per-move vetoes.
+  - The bar (§7, item 3) counts rollbacks and needs B ≤ A.
 - **English access.** V never rises. Lowering V stays the English close pass's
   job (`docs/ENGLISH-ACCESS-DOR.md` D1–D4 unchanged).
-- **The tiered goal order holds.** The order is at-risk, then T1, then T2 over
-  tolerance. The bounded trade (gap + 120 × soft) for flexible seats is untouched
-  (`docs/TIMETABLE-CONSTRAINTS.md` §3: items 1, 2 and 2a outrank 3, which outranks
-  4 and 5).
+- **The tiered goal order holds.**
+  - The stage's key is item 3's order: at-risk, then T1, then T2 over tolerance.
+  - Items 1, 2 and 2a outrank it through the vetoes
+    (`docs/TIMETABLE-CONSTRAINTS.md` §3: items 1, 2 and 2a outrank 3, which
+    outranks 4 and 5).
+- **What may get worse.**
+  - Greedy positions 4 and up may be worse on the saved board than on the
+    baseline: student cost (gap ⟷ soft enrolment), the soft count, reserve,
+    same-course spread, and teacher idle within the day-off allowances.
+  - Today such a board is saved only when the greedy key improves
+    (`stage_is_better`). With the stage on, a proven required gain is enough. That
+    is item 3 outranking items 4 and 5.
+  - The bench prints the price per seat, and decision O10 asks the owner about a
+    cap.
 
 ### 4.4 Which board is saved
 
 Today the search's board is saved when `stage_is_better(searched, baseline)`
 holds; otherwise nothing is saved.
 
-**Where the stage starts.** It starts from the board that would be saved:
+**Where the stage starts.** It starts from the board today's rule would save:
 - the searched board, when that test holds;
-- otherwise the baseline board, as if the search had found nothing.
+- otherwise the baseline board, restored from the snapshot taken before Step 3
+  (§4.1), as if the search had found nothing.
 
-**When its result is saved.** A per-move relation does not compose across a stage
-(the comment on `stage_is_better` says so). So the stage's output is saved only
-when it passes the stage-boundary vetoes against the baseline:
-- the hard positions;
-- overloads and teaching time;
-- V;
-- day-off breaches and the fifth day.
+**When its result is saved.**
+- If the stage took no move, today's decision stands, unchanged.
+- If it took moves, its output is saved. `search_persisted` is set to true, even
+  when `stage_is_better(searched, baseline)` was false, so persist, the S1 re-pick
+  and the later passes see the stage's board.
+- **The backstop.** A per-move relation does not compose across a stage (the
+  comment on `stage_is_better` says so). So the output must also pass the
+  stage-boundary vetoes against the baseline: the hard positions, overloads and
+  teaching time, complete teacher evidence, V, day-off breaches and the fifth day.
+- Every move already passed them (§4.3a), so a failure here means a defect. The
+  stage then restores its input board from its snapshot, logs an error and reports
+  `dropped_at_boundary`. The bar requires that this never happens (§7, item 2).
 
-If it fails them, the stage's moves are dropped, today's decision stands, and the
-stage reports `dropped_at_boundary`.
+**The week-closure guard.** `run_stage_under_week_closure` keeps or drops the
+whole persisted board.
+- If the board with the stage's moves breaches the guard, persist is tried once
+  more with the stage's input board, restored from its snapshot.
+- That first breach is recorded under the stage's own name (`exact_seats`), never
+  as a dropped search, so it cannot start a second try.
+- Only if the retry breaches too does today's drop happen: back to the baseline,
+  recorded as a dropped search, and a second try may follow, as today.
+- The stage reports the breach in `result["exact_stage"]["week_closure"]`, and
+  the bench counts it.
 
-The week-closure guard, rooming, meeting sync and every later pass run exactly as
-today. With the switch off, or when the stage takes no move, the decision is
-today's, unchanged.
+The rooming, meeting sync and every later pass run exactly as today. With the
+switch off, or when the stage takes no move, the decision is today's, unchanged.
 
 ### 4.5 Time and work budgets
 
@@ -221,53 +313,96 @@ The seating is scenario-wide, so there is no budget per programme-term board.
 
 | Scope | Wall-clock ceiling | Deterministic work cap | Basis |
 |---|---|---|---|
-| **One evaluated board, cold** (the stage's base board, each iteration) | 5 s | none: a proof either finishes or is unknown | Prod 71 proves in 0.8 s; local boards under 1 s. The panel allows 3 s, the bench 20 s. |
-| **One moved board, warm** | inside the iteration's ceiling | counted in `checked` | Prototype: 3–69 ms per candidate (HiGHS) or 21–106 ms (GLOP). |
-| **One iteration** (every candidate of the base board) | 20 s | `checked` ≤ N_iter (provisional 300) | Step 2 ranks the moves of prod 71/61/70 in 3.6–8.6 s (71: about 5 s here, 12 s on the server). |
-| **One run** (the whole stage, per Optimise Current attempt) | 120 s | at most 20 accepted moves, and Σ `checked` + greedy evaluations ≤ N_run (provisional 3,000) | Adds at most 2 minutes to a click that takes 4–7 minutes today (local, production flags). |
+| **One iteration** (one `best_single_moves` call: the proof of the board in hand, then its moves) | 20 s, or the run's time left if less | `max_checked` ≤ N_iter (provisional 300) proven moves | The server ranked every single-meeting move of 71 (5,191 moves) in 8.6 s, of 70 in 7.8 s and of 61 in 3.6 s; the proof of 71 alone took 0.8 s. PR-B measures the stage's own candidates and time per iteration. |
+| **One run** (the whole stage, per attempt) | 120 s | at most 20 accepted moves, and proven moves plus `accept`'s greedy evaluations ≤ N_run (provisional 3,000) | Adds at most 2 minutes to an attempt that takes 4–7 minutes today (local, production flags). |
 
 - **The provisional caps are calibrated in PR-B on the bench boards.** The target
-  is that the stage ends on convergence or its work cap, never its ceiling, with
-  at least 2× margin.
+  is that, on this machine, the stage ends on convergence or a work cap, never a
+  ceiling, with at least 2× margin.
+- **On the server the ceiling may bind.**
+  - The server is slower than this machine. Twenty iterations of up to about 9 s
+    each on a board like 71 would pass 120 s.
+  - There the run ceiling may end the stage on the largest boards. Those runs
+    report `repeatable: False`, as any stage ended by a ceiling does.
+  - The release smoke measures the stage on 71, 61 and 70. Decision O4 then weighs
+    a larger ceiling against fewer moves.
+- **A second try runs a whole new attempt with its own stage.**
+  - So the worst case per click is two stage budgets.
+  - A second try is rare. It runs only when the week-closure guard drops the
+    search after the run-start teacher re-pick changed who teaches what
+    (`_search_dropped_after_run_start`).
 - **Stopping on work keeps a seeded run repeatable**, as `timetable_work_budget`
   promises for every other search (#266).
   - The stage records its stop with `record_search_stop("exact_seats", ...)`.
   - When a ceiling ends it, the run reports `repeatable: False`, like every other
-    stage. That is expected on a slower server.
-- **What the work cap needs.** `best_single_moves` gains an optional `max_checked`
-  (default `None` = today). Suggest moves keeps its 30 s budget and behaviour.
+    stage.
+- **What the work cap needs.** `best_single_moves` gains an optional
+  `max_checked` (default `None` = today). That is its only API change. Suggest
+  moves keeps its 30 s budget and behaviour.
+- **`accept`'s share of the work.** `accept` counts its greedy evaluations
+  against the run's cap. Once the cap is spent, it refuses every further move,
+  and the stage stops with `work_limit`. It never reports `converged` then,
+  because a refusal by `admissible` does not clear `best_single_moves`'
+  `complete`, and a move refused this way was never judged.
+- **The weeks guard.**
+  - The stage passes `max_weeks=EXACT_OPTIMISE_MAX_WEEKS` (150,000), its own
+    constant. Without it the function's default, 400,000, would apply.
+  - The stage may not import the panel's quality module (§6). So a test pins the
+    constant equal to `BEST_SEATS_MAX_WEEKS`, as `test_tw_move_suggestions.py`
+    pins `SUGGESTIONS_MAX_WEEKS`.
 - **One HiGHS thread.** The stage adds no solver call site of its own. It solves
   only through `timetable_exact_moves`' existing GLOP (`threads=1`) and HiGHS
   (`int_options["threads"] = 1`) paths.
 
-### 4.6 When the exact count is unknown
+### 4.6 When the exact count is unknown, and errors
 
 **The rule.** Unknown is never "better". It never blocks the rest of Optimise
 Current, and it never fails, blocks or rolls back a run. Every move the stage has
 already taken was proven better when it was taken, so it is kept.
 
-| When | `too_large` (weeks > `BEST_SEATS_MAX_WEEKS`, 150,000) | `out_of_time` | `not_proven` (solver trouble) | `assessment_failed` (any other error) |
-|---|---|---|---|---|
-| **The first base board** | Stage skipped. The run continues exactly as with the switch off. | Same | Same, and a warning is logged | Same, and `logger.exception` |
-| **A moved board inside an iteration** | That move is not taken. The same new time is refused again at once (`ext_too_large`). | That move is not taken; the iteration stops, as its ceiling has passed | That move is not taken; the search goes on (step 2 already behaves this way) | The error escapes `best_single_moves` (it catches only `ExactSeatingUnavailable`): the stage stops, keeps its moves so far, and `logger.exception` |
-| **A later base board** (after k accepted moves) | Stage stops and keeps its k moves | Same | Same, and a warning is logged | Same, and `logger.exception` |
+| When | `too_large` (weeks > 150,000) | `out_of_time` | `not_proven` (solver trouble) |
+|---|---|---|---|
+| **The first base board** | Stage skipped (`unknown_base`). The run continues exactly as with the switch off. | Same | Same, and a warning is logged |
+| **A moved board inside an iteration** | That move is not listed, and its new time is refused again at once (`ext_too_large`). The search goes on; the iteration is not complete. | That move is not listed and the iteration stops, as its time has passed. Rows proven before it may still be taken. | That move is not listed. The search goes on (step 2 already behaves this way); the iteration is not complete. |
+| **A later base board** (after k accepted moves) | Stage stops and keeps its k moves (`unknown_base`) | Same | Same, and a warning is logged |
 
-The run reports the reason in `result["exact_stage"]["reason"]`. The bench treats
-an unknown count as a failure of the pass bar, never as a dropped row (§7).
+**Any other error.** This covers the panel's `assessment_failed` and any error in
+the stage's own code, such as applying a move. Such an error escapes
+`best_single_moves`, which catches only `ExactSeatingUnavailable`.
+- The stage restores its input board from its snapshot and drops all its moves,
+  because the moves of a defect are not trusted.
+- It calls `logger.exception` and reports `stop: error`.
+- The run goes on exactly as with the switch off.
+- The bar counts `error` as a failure (§7).
+
+**Cancellation.**
+- The stage calls `checkpoint()` between iterations, outside its error handling.
+  A cancel therefore waits at most one iteration (20 s).
+- Its `except` block calls `checkpoint()` first, as the runner does at its own
+  catch, so a cancel that arrives with an error still wins.
+- This matters because the planner's cancel signal (`_PlannerCancelled`) is a
+  plain `Exception`, so a catch that skipped it would swallow a cancel.
+
+The run reports the reason in `result["exact_stage"]["reason"]`. In the bench, an
+after-board whose exact counts cannot be measured fails the bar; it is never a
+dropped row (§7).
 
 ### 4.7 What the run reports
 
 The run result gains `result["exact_stage"]`. It is absent when the switch is
 off, so the result keys are byte-identical.
 - `ran`, `reason`.
-- `before` and `after`: the proven `high_risk`, `required`, `flexible` and
-  `total` of the stage's input and output boards.
+- `before` and `after`: the proven `high_risk`, `t1`, `t2_over`, `required`,
+  `flexible` and `total` of the stage's input and output boards.
 - `moves`: one entry per move taken, with the section, from and to pattern ids,
   and the proven counts after it.
-- `iterations`, `checked`, `seconds`, `stop` (`converged`, `move_limit`,
-  `work_limit`, `wall_ceiling`, `unknown_base` or `dropped_at_boundary`).
-- `refused`: counts by cause (`greedy_hard_worse`, `english_v`, `teacher_rules`,
-  `overload`, `availability`). The first of these is the evidence for decision O1.
+- `iterations`, `checked`, `greedy_evaluations`, `seconds`.
+- `stop`: one of `converged`, `incomplete`, `move_limit`, `work_limit`,
+  `wall_ceiling`, `unknown_base`, `error` or `dropped_at_boundary`.
+- `week_closure`: absent, or the breach and which board was kept.
+- `refused`: counts by cause (`structural`, `greedy_hard_worse`, `english_v`,
+  `teacher_rules`, `overload`, `availability`, `baseline_veto`).
+  `greedy_hard_worse` is the evidence for decision O1.
 
 No UI change in step 3 (decision O7). After a run, the panel's "best N" already
 shows the result.
@@ -284,8 +419,8 @@ is, so the bench records them through its generic dump.
 | `TIMETABLE_EXACT_OPTIMISE_MAX_MOVES` | `20` | Moves taken per run |
 | `TIMETABLE_EXACT_OPTIMISE_MAX_WORK` | calibrated in PR-B | The run's work cap |
 
-The board ceiling (5 s), the iteration ceiling (20 s), `keep` (5) and the weeks
-guard (`BEST_SEATS_MAX_WEEKS`) are module constants, as the panel's are.
+The iteration ceiling (20 s), `keep` (5) and the weeks guard
+(`EXACT_OPTIMISE_MAX_WEEKS`, 150,000) are module constants, as the panel's are.
 
 There is no migration and no new package: mathopt's GLOP and HiGHS come with the
 pinned OR-Tools 9.15, and `highspy` stays tools-only.
@@ -295,14 +430,15 @@ pinned OR-Tools 9.15, and `highspy` stays tools-only.
 | Rule | How this design keeps it | What holds it |
 |---|---|---|
 | **A lock freezes time only**; the room may change; external sections are fully frozen | Candidates come only from `generate_all_repattern_moves(..., locked_section_ids=locked)`, so locked, external and online sections never move. Rooms are re-assigned after persist by today's rooming pass (`respect_locked=True`), unchanged. | New test: a board whose best proven move is a locked section's, and another where it is an external section's; the stage moves neither. |
-| **A manual move is never refused for any clash** | The stage is engine-only. The move, switch-pattern and create endpoints, the Move dialog, the previews and Suggest moves are not touched. | The guard (§6): only Optimise Current and the bench can load the stage. The manual-move tests are unchanged. |
-| **The English access rule** | V is vetoed on every move (§4.3a). English sections move only between their policy patterns (the same generator). The English close pass after the search is unchanged. English tolerance is 0 in the exact rules too (`_Rules.tolerance_of`). | New test: a move that seats more by the exact count but raises V is refused. |
-| **The tiered goal order** | The stage's key is (at-risk, T1, T2 over) in that order. A flexible-only gain is never taken. The 9-tuple layout and its readers are unchanged. The legacy layout skips the stage. | New tests: an at-risk gain beats a larger T1 gain; a required gain that costs flexible seats is taken; a flexible-only gain is not; the legacy layout skips the stage. |
+| **A manual move is never refused for any clash** | The stage is engine-only. The move, switch-pattern and create endpoints, the Move dialog, the previews and Suggest moves are not touched. | The guard (§6): only Optimise Current (the runner, and the `instructor_gap_report` command that calls it) and the bench can load the stage. The manual-move tests are unchanged. |
+| **The English access rule** | V is vetoed on every move and against the baseline (§4.3a). English sections move only between their policy patterns (the same generator). The English close pass after the search is unchanged. English tolerance is 0 in the exact rules too (`_Rules.tolerance_of`). | New test: a move that seats more by the exact count but raises V is refused. |
+| **The tiered goal order** | The stage's key and the bar's are the same exact key: at-risk, then T1, then T2 over. A flexible-only gain is never taken. The 9-tuple layout and its readers are unchanged. The legacy layout skips the stage. | New tests: an at-risk gain beats a larger T1 gain; a T1 gain beats a larger T2-over gain; a required gain that costs flexible seats is taken; a flexible-only gain is not; the legacy layout skips the stage. |
 | **HiGHS always `threads=1`** (one HiGHS thread scheduler per process) | The stage adds no solver call site. | New repo-wide guard: every file under `core/` and `scheduler/` that names `SolverType.HIGHS` is on a reviewed list (today `timetable_exact_seating.py` and `timetable_exact_moves.py`), and each call site sets `int_options["threads"] = 1`. A runtime spy, like `test_every_solve_runs_on_one_thread`, covers the stage. |
 | **Online saved exam timetables are untouched** | No exam module changes. Every measurement runs on local database copies (`bench_timetable` refuses the real `db.sqlite3` and anything that is not SQLite). Live checks stay read-only, in rolled-back transactions. | The PR file lists, checked at review |
 | **Nothing on the MRI page** | Step 3 changes no template, JS or CSS at all. MRI: out of scope (owner). | The PR file lists |
-| **Today's optimiser with the switch off** | Every new branch sits behind the switch. The relation split (§4.3a) is a pure refactor. | Flag-off board digests identical to master on 2 seeds × 4 scenarios; the policy's existing tests; an oracle test (§6) |
-| **The runner's rollback and safety gates; the second try's choice** | Not changed. §4.3 shows the stage cannot trip the student gate. The stage runs inside each attempt. | Existing runner tests, plus a test that a stage-only run is never rolled back |
+| **Today's optimiser with the switch off** | Every new branch sits behind the switch, the snapshots included. The relation split (§4.3a) is a pure refactor. | Flag-off board digests identical to master on 2 seeds × 4 scenarios; the policy's existing tests; an oracle test (§6) |
+| **The runner's rollback and safety gates; the second try's choice** | Not changed. §4.3 shows the stage cannot trip the student gate; the other gates judge its moves through today's per-move vetoes. The stage runs inside each attempt, and its own week-closure breach never starts a second try (§4.4). | Existing runner tests, plus a test that a stage-only run is never rolled back by the student gate; the bar counts every rollback (§7, item 3) |
+| **A cancel, and a failure inside the stage** | A cancel propagates. An error in the stage restores its input board, and the run goes on (§4.6). | New tests: a cancel raised at the stage's checkpoint propagates; an injected error leaves the input board's digest and the run's other results. |
 | **Day-off rulings R1–R5, the one-teacher map, the repairs, compaction and recovery** | Not changed. The stage applies today's vetoes as they are. | Existing tests |
 | **Panel, Issues rows, Move preview, Suggest moves** | Not changed | Existing tests |
 
@@ -329,35 +465,43 @@ allows exactly three readers, each importing lazily:
 | `test_tw_best_seats.py::test_no_engine_module_loads_the_exact_family` | `EXACT_FAMILY` gains `timetable_exact_optimise` (the new stage module). `EXACT_READERS` gains `core/services/timetable_optimizer_v2.py: {"timetable_exact_optimise"}`. The bench's entry becomes `{"timetable_exact_seating", "timetable_exact_optimise"}`, for its stage recorder. Both still import lazily, which the test already checks. |
 | New: the stage is reachable only from Optimise Current | An AST check: in `timetable_optimizer_v2.py` the stage is imported and called only inside `_optimise_current_timetable` (never in Generate's `_optimise_scenario_timetable_v2`), under the switch. |
 | New: the stage never loads the manual-move rules | `timetable_exact_optimise` imports neither `timetable_move_suggestions` nor `timetable_scenario_quality` nor the workspace previews. The manual-move semantics (clashes allowed) never become engine rules. |
+| New: the stage's weeks guard equals the panel's | `EXACT_OPTIMISE_MAX_WEEKS == BEST_SEATS_MAX_WEEKS == 150_000`, asserted in the test, and a spy shows the stage passes it as `max_weeks`. |
 | New: the stage writes nothing and reads nothing | Run on the bench's incident board, it issues 0 queries (`CaptureQueriesContext`), and its source holds no ORM write. |
 | New: every HiGHS solve runs on one thread | The repo-wide guard of §5 |
-| New: the relation split changes nothing | The old `evaluation_is_better` and `DayOffPolicy.step` stay in a test as oracles, compared with the new `vetoes and ranking` on randomised evaluation pairs |
+| New: the relation split changes nothing | The old `evaluation_is_better`, `DayOffPolicy.step` and `DayOffPolicy.core` stay in a test as oracles, compared with the new `vetoes and ranking` on randomised evaluation pairs |
+| New: a snapshot restore is exact | Restoring the pre-search snapshot gives back the baseline board's digest; restoring the stage's input snapshot gives back its digest |
 | `test_tw_move_best.py::test_only_the_move_preview_endpoint_asks_...` | Unchanged: the repair still never asks `with_best` |
 | `test_tw_move_suggestions.py` (writes nothing; never suggests what the Move dialog calls critical) | Unchanged: Suggest moves stays display only |
-| `test_timetable_exact_moves.py` / `test_timetable_exact_seating.py` | Unchanged, plus tests of `max_checked`: by default the result is identical; with a cap it stops after that many proven moves and says `complete: False` |
-| Docstrings | The "Display only" paragraphs of `timetable_exact_seating.py` and `timetable_exact_moves.py`, and the `EXACT_FAMILY` comment, say the one exception. `timetable_move_suggestions.py` keeps "Display only". |
+| `test_timetable_exact_moves.py` / `test_timetable_exact_seating.py` | Unchanged, plus new tests. For `max_checked`: by default the result is identical; with a cap it stops after that many proven moves and says `complete: False`. For a two-meeting re-pattern given as one `Move`: brute force. |
+| Docstrings | The "Display only" paragraphs of `timetable_exact_seating.py` and `timetable_exact_moves.py`, and the `EXACT_FAMILY` comment, say the one exception. `Move`'s docstring says a move may change several meetings of one section. `timetable_move_suggestions.py` keeps "Display only". |
 
 ## 7. How it is judged
 
-**Two arms.**
+**Two arms, on one build, in one session.**
 - **A** is today's optimiser: the PR-B build with the switch off. Its boards are
   digest-identical to master's, as PR-B proves.
 - **B** is the same build with `--set TIMETABLE_EXACT_OPTIMISE=true`.
+- Both arms run in PR-C, on the same idle machine and in one session, alternating
+  seed by seed: A then B for seed 1, then for seed 2, and so on. `--compare` pairs
+  the runs by (scenario, seed).
+- PR-A's run of today's optimiser on master is the baseline for headroom, phantom
+  rates and calibration. It is not one of the compared arms.
 
-**Runs.** `python manage.py bench_timetable --database <copy.sqlite3> --scenarios
-663 665 666 669 --action optimise_current --flags production --repeats 12
---vary-seed --seed 1 --json <arm>.json`.
-- Seeds 1–12 are paired across the arms.
+**Runs.** For each arm, scenario `<s>` and seed `<k>` = 1 to 12: `python manage.py
+bench_timetable --database <copy.sqlite3> --scenarios <s> --action
+optimise_current --flags production --seed <k> --repeats 1 --json
+<arm>-<s>-<k>.json`.
 - Production flags apply (§8 checks they still match the server).
 - Every run is rolled back, and runs go one at a time on an idle machine.
 - 662 and 664 are left out because Optimise Current errors on their English
   patterns.
 
-**Score.** Each run's after-board is scored by `measure_board`'s exact counts:
-`(exact_high_risk, exact_required)`, compared lexicographically. Flexible and
-total are reported. The greedy counts, rule counts, gap, teacher days and idle,
-unroomed meetings and time are reported beside them as median [min–max] over the
-seeds.
+**Score.** Each run's after-board is scored by `measure_board`'s exact counts: the
+exact key `(exact_high_risk, exact_t1, exact_t2_over)`, compared
+lexicographically (PR-A adds the two T fields).
+- `exact_required`, flexible and total are reported.
+- Reported beside them, as median [min–max] over the seeds: the greedy counts,
+  rule counts, gap, teacher days and idle, unroomed meetings and time.
 
 **Pass bar, fixed now, before any measurement.** Every item must hold:
 
@@ -365,6 +509,8 @@ seeds.
    - Over all 48 (scenario, seed) pairs, B's exact key beats A's in significantly
      more pairs than it loses: a one-sided exact sign test over the non-tied
      pairs, p ≤ 0.05.
+   - B is net-better (more B-better than B-worse pairs) on at least 2 of the 4
+     scenarios, so no single board carries the bar.
    - No scenario has more B-worse pairs than B-better pairs.
    - If every pair ties, the bar fails: no gain.
 2. **The stage keeps every rule, in every B run** (from its report, checked
@@ -373,7 +519,9 @@ seeds.
      violations;
    - it adds no day-off breach and no fifth day;
    - it never moves a locked, external or online section;
-   - it never triggers a rollback.
+   - it never ends on `error` or `dropped_at_boundary`;
+   - no B run is rolled back by the student gate where A's run with the same
+     seed was not.
 3. **No rule regression at the end of the run.** For each of these counts, the
    number of B runs ending above their own stored board is ≤ A's:
    - hard clashes;
@@ -383,34 +531,47 @@ seeds.
    - English V;
    - five-day teachers.
 
-   B's safety-gate rollbacks are ≤ A's on every scenario.
+   On every scenario, B's safety-gate rollbacks, week-closure drops and second
+   tries are each ≤ A's.
 4. **The panel's numbers are not worse.** Two one-sided sign tests at p ≤ 0.05
    must not find B worse:
    - the greedy required block (positions 0, 2, 3);
    - unroomed meetings.
 5. **Time and repeatability.**
-   - In every B run, the stage's own seconds are within its ceiling, and B's wall
-     time minus A's for the same seed is ≤ the ceiling + 10 s.
-   - In at least 11 of 12 seeds per scenario, the stage ends on convergence or its
-     work cap, not the ceiling.
+   - In every B run, the stage's own seconds are within its ceiling.
+   - In at least 11 of 12 seeds per scenario, the stage ends without a
+     wall-clock ceiling (on `converged`, `incomplete`, `move_limit` or
+     `work_limit`).
    - One B seed run twice ends on the same board digest.
-6. **Measurability.** All 96 runs have proven exact counts before and after. An
-   unknown fails the bar; it is never dropped.
+   - B's wall time minus A's for the same seed is reported (median and max) but
+     not judged. CP-SAT and the chain search keep wall-clock limits, so it carries
+     noise.
+6. **Every run counts.**
+   - All 96 runs end without an error outcome and have proven exact counts before
+     and after.
+   - `--compare` reads every row. It never uses `summarise`'s filter, which drops
+     error rows.
+   - An error or an unknown fails the bar; it is never dropped.
 
 **What the bar decides.**
-- The comparison is computed by PR-A's `--compare` tool from the two JSON files.
-  The bar is in its code, so it cannot drift.
-- A miss keeps the switch off and goes to the owner with the table. There is no
-  tuning loop to chase the bar: at most one re-run after fixing a real defect,
+- The comparison is computed by PR-A's `--compare` tool from the JSON files. The
+  bar is in its code, so it cannot drift.
+- **When the set cannot pass.** PR-A may find fewer than 2 scenarios whose
+  after-boards miss any at-risk or required seat by the exact count (663's
+  required block is already 0).
+  - Then item 1 cannot be met on this set. PR-A says so before PR-B starts.
+  - Decision O5 (a copy of live 71) comes first.
+- **A miss** keeps the switch off and goes to the owner with the table. There is
+  no tuning loop to chase the bar: at most one re-run after fixing a real defect,
   reported as such.
-- Meeting the bar makes the switch **eligible**. Switching it on in production is
-  still the owner's decision, made with the table, including the costs reported
-  under item 4 (student gap, teacher idle), which the tiered order allows the
-  required block to buy.
+- **Meeting the bar** makes the switch **eligible**. Switching it on in production
+  is still the owner's decision, made with the table.
+  - The table includes the price per seat: the median student gap and teacher idle
+    minutes per exact required seat gained (decision O10).
 
-**Cost.** About 12–14 hours of machine time for both arms (Optimise Current takes
-4–7 min a run on 663/665/666, about 12–15 min on 669 with the 600 s chain limit).
-Arm A runs once in PR-A and is reused, so PR-C runs only arm B.
+**Cost.** About 6–7 hours of machine time for PR-A's baseline, and 12–14 hours for
+PR-C's two arms. Optimise Current takes 4–7 min a run on 663/665/666, and about
+12–15 min on 669 with the 600 s chain limit.
 
 ## 8. PR plan
 
@@ -419,25 +580,26 @@ one Sonnet reviewer. Auto-merge is armed only on the owner's word.
 
 | PR | Contents | Behaviour change |
 |---|---|---|
-| **PR-A: measure first** (bench only) | In `timetable_benchmark.py`: `exact_flexible` and unroomed-meeting fields; per-stage exact counts in `stage_trace` behind `--stage-exact`, which proves each stage's output board and so measures how often today's stages keep a board the exact count calls worse; `bench_timetable --compare A.json B.json` with this DoR's pass bar in code. A read-only check that `render.yaml`'s `TIMETABLE_*` values (the bench's "production flags") match the OVH runtime env. Arm A measured (scratch/tools folder: student ids never enter the repo), and this DoR updated with the baseline table. | None (measurement only) |
-| **PR-B: the stage** (switch off) | (1) The vetoes split out of `evaluation_is_better` and `DayOffPolicy.step`, byte-identical (oracle test). (2) The local search's structural gates moved into one shared helper, byte-identical. (3) `best_single_moves(..., max_checked=None)`. (4) New `core/services/timetable_exact_optimise.py`, Step 5b, the boundary rule of §4.4, `result["exact_stage"]`, the search-stop record, the flags. (5) The guards of §6 and the bench's stage list. Work caps calibrated on the bench boards. Tests on small boards with a brute-force oracle (the stage's descent equals enumeration), every veto, every unknown reason, repeatability, flag-off parity; mutation-tested by the author; the full suite in 10 shards locally, then CI. | None with the switch off (proven by digests) |
-| **PR-C: measured** (docs only) | Arm B; the `--compare` verdict and table folded into this DoR. | None |
-| **Release** (owner's yes for each step) | Deploy PR-B with the switch off: no behaviour change, and the read-only smoke runs the stage alone in a rolled-back transaction on prod boards 71, 61 and 70. Only after PR-C, and only on the owner's go: set `TIMETABLE_EXACT_OPTIMISE=true` in the OVH runtime env and restart. Rollback: unset the switch and restart. | Only with the owner's go |
+| **PR-A: measure first** (bench only) | In `timetable_benchmark.py`: `exact_t1`, `exact_t2_over`, `exact_flexible` and unroomed-meeting fields. Per-stage exact counts in `stage_trace` behind `--stage-exact`, which proves each stage's output board and so measures how often today's stages keep a board the exact count calls worse. For the in-memory stages (search, chain, polish) the probe proves the stage's output sections: the `sections_by_id` the stage changed in place, or the polisher's `improved_sections` overlaid on it. PR-A pins which, per stage, with a test. `bench_timetable --compare`, with this DoR's pass bar in code: it pairs runs by (scenario, seed) from any number of JSON files and reads every row. A read-only check that `render.yaml`'s `TIMETABLE_*` values (the bench's "production flags") match the OVH runtime env. Today's optimiser measured on master (scratch/tools folder: student ids never enter the repo), and this DoR updated with the baseline table. | None (measurement only) |
+| **PR-B: the stage** (switch off) | (1) The vetoes split out of `evaluation_is_better`, `DayOffPolicy.step` and `DayOffPolicy.core`, byte-identical (oracle test). (2) The local search's structural gates moved into one shared helper, byte-identical. (3) `best_single_moves(..., max_checked=None)`, and `Move`'s docstring. (4) New `core/services/timetable_exact_optimise.py`, holding: Step 5b with its snapshots, state overlay and `search_persisted`; the backstop and week-closure retry of §4.4; the error and cancel handling of §4.6; `result["exact_stage"]`; the search-stop record; the flags. (5) The guards of §6 and the bench's stage list. Work caps calibrated on the bench boards. Tests on small boards with a brute-force oracle (the stage's descent equals enumeration), covering every veto, every unknown reason, errors, cancel, repeatability and flag-off parity. Mutation-tested by the author; the full suite in 10 shards locally, then CI. | None with the switch off (proven by digests) |
+| **PR-C: measured** (docs only) | Both arms (§7); the `--compare` verdict and table folded into this DoR. | None |
+| **Release** (owner's yes for each step) | Deploy PR-B with the switch off: no behaviour change. The read-only smoke runs the stage alone in a rolled-back transaction on prod boards 71, 61 and 70, and records its time there (§4.5). Only after PR-C, and only on the owner's go: set `TIMETABLE_EXACT_OPTIMISE=true` in the OVH runtime env and restart. Rollback: unset the switch and restart. | Only with the owner's go |
 
 ## 9. Open decisions for the owner
 
 | # | Decision | Recommended |
 |---|---|---|
 | **O0** | Approve this DoR and start PR-A | Yes |
-| **O1** | When the exact and greedy counts disagree. (A) **Both no worse**: take a move only when the exact required block improves AND the panel's greedy block is no worse (§4.3). (B) **Exact leads**: take it on the exact count alone; then the runner's rollback gate must read the exact counts, and the panel's first number may rise after Optimise. | **A** for step 3. Every move B would refuse is counted (`refused.greedy_hard_worse`), so B can be decided later with evidence. |
+| **O1** | When the exact and greedy counts disagree. (A) **Both no worse**: take a move only when the exact key improves AND the panel's greedy block is no worse (§4.3). (B) **Exact leads**: take it on the exact count alone; then the runner's student gate must read the exact counts, and the panel's first number may rise after Optimise. | **A** for step 3. Every move B would refuse is counted (`refused.greedy_hard_worse`), so B can be decided later with evidence. |
 | **O2** | Which goals the stage chases | At-risk and required only. Flexible seats keep the owner's bounded trade (gap + 120 × soft), which the exact model cannot price yet: that would need a least-idle goal in the product model. |
 | **O3** | May a proven seat gain buy a teacher's spare day (R2) or idle (R3/R4)? | **No** in step 3. Today's vetoes apply as they are, and R2's "strictly better score" stays the greedy one. |
-| **O4** | Budget: up to 2 more minutes per Optimise Current click (120 s ceiling, 20 moves) | Yes, with the caps calibrated in PR-B |
-| **O5** | Bench set: local 663/665/666/669 only, or also a copy of live 71 (the largest gap: 59 vs 22)? No prod → local scenario copy exists today. | Local four for the bar. A one-scenario read-only export is its own small task, if wanted. |
+| **O4** | Budget: up to 2 more minutes per Optimise Current attempt (120 s ceiling, 20 moves). A second try, which is rare, gets its own budget. On the server the largest boards may reach the ceiling (§4.5). | Yes, with the caps calibrated in PR-B. Revisit with the release smoke's timing on 71. |
+| **O5** | Bench set: local 663/665/666/669 only, or also a copy of live 71 (the largest gap: 59 vs 22)? No prod → local scenario copy exists today. | The local four for the bar. If PR-A finds fewer than 2 of them with any exact required miss, the bar cannot be met on them (§7). Then a one-scenario read-only export of 71 comes first, as its own small task. |
 | **O6** | Add the stage to Generate too | Not in step 3; decide after PR-C |
 | **O7** | Show the stage's line ("exact seats: 3 moves, required 22 → 6") in the Optimise summary | Not in step 3. A follow-up UI PR (both languages, `?v` bumps) if wanted. |
 | **O8** | Also stop the greedy stages keeping boards the exact count proves worse (a check at the stage boundaries) | Decide after PR-A measures how often it happens |
 | **O9** | Switch it on in production | Only after PR-C meets the bar, on the owner's go |
+| **O10** | Should the bar cap what a seat may cost (student gap, flexible seats, teacher idle)? | No cap in the bar. The tiered order ranks a required seat above gap and flexible seats (§3 items 3 > 4 > 5), and teacher days and idle are held per move by today's day-off rules (R2–R4). The table prints the price per seat, and the owner can still refuse O9 on it. §3's worst example (+10,005 idle minutes) had no proven gain, so the stage would never take it. |
 
 ## 10. Risks, and what is not verified at design time
 
@@ -447,18 +609,30 @@ one Sonnet reviewer. Auto-merge is armed only on the owner's word.
   stage later are follow-up decisions.
 - **The "both no worse" rule may refuse many real gains.** The stage counts them
   (O1 evidence).
-- **The budgets are provisional.** They are calibrated in PR-B. The server is
-  slower than this machine (step 2 on 71: 5 s here, 12 s there), so a ceiling
-  stop there makes a run not repeatable, as with every other stage on the server.
-- **The bench boards may have little headroom.** 663's required block is already
-  0 by the exact count. 669's misses are real capacity (698 = 698). A "no gain"
-  result is possible and would be reported as such.
-- **The exact and greedy rules could drift.** Any change to the greedy seating's
-  rules must change the exact model too.
-  `test_never_worse_than_the_panels_greedy_seating...` (exact ≤ greedy on random
-  boards) is the existing net. PR-B names this in both modules' docstrings.
-- **Load on the web process.** The stage runs in the planner job's thread, as
-  every Optimise stage does. Memory is bounded by the 150,000-week guard.
+- **The budgets are provisional, and the server is slower.**
+  - They are calibrated in PR-B on this machine.
+  - On the server, step 2's search took 8.6 s on 71 (M1208). The stage's ceiling
+    may end runs there on the largest boards. Those runs are then not repeatable,
+    as with every other stage stopped by a ceiling (§4.5).
+- **The cost of `accept`.**
+  - Each move that could make a list costs one greedy evaluation before it is
+    proven: 2.9–226 ms on the bench boards.
+  - PR-B weighs that against the proofs and may move the greedy part to the ranked
+    rows (§4.2, step 3).
+- **The bench boards may have little headroom.**
+  - 663's required block is already 0 by the exact count.
+  - 669's misses are real capacity (698 = 698).
+  - Item 1 needs gains on 2 scenarios (§7). A "no gain" result is possible and
+    would be reported as such.
+- **The exact and greedy rules could drift.**
+  - Any change to the greedy seating's rules must change the exact model too.
+  - `test_never_worse_than_the_panels_greedy_seating...` (exact ≤ greedy on
+    random boards) is the existing net.
+  - PR-B names this in both modules' docstrings.
+- **Load on the web process.**
+  - The stage runs in the planner job's thread, as every Optimise stage does.
+  - One proof's memory is bounded by the 150,000-week guard. `best_single_moves`
+    also caches arrays per proven move (`ext_cache`), which the work cap bounds.
 - **Phantom rate.** How often today's gated moves are greedy artefacts is unknown.
   The 7 of 17 above came from random moves; PR-A measures it on real runs.
 
