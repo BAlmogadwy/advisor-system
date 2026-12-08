@@ -37,6 +37,8 @@ HEAVY_PREVIEW_VIEWS = [
     views.tw_repair_analyse_view,
     # A full seating evaluation (the drawer's seated mix by programme).
     views.tw_scenario_plan_lens_view,
+    # The best seating of up to hundreds of boards (the suggested moves).
+    views.tw_scenario_move_suggestions_view,
 ]
 #: Never gated: the health check and the manual writes.
 UNGATED_VIEWS = [

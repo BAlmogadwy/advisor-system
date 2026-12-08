@@ -414,6 +414,30 @@ def test_the_student_outcome_preview_refuses_in_words(production, language) -> N
     )
 
 
+@pytest.mark.django_db
+@pytest.mark.parametrize("language", ["en", "ar"])
+def test_the_move_suggestions_refuse_in_words(production, language) -> None:
+    """They seat every student on every board they rank: like the student
+    outcomes, a refusal in words in the page's language, never a raw 500."""
+    fx = Fx()
+
+    response = _admin_client().get(
+        f"/ops/tw/scenarios/{fx.sc.id}/move-suggestions/", HTTP_ACCEPT_LANGUAGE=language
+    )
+
+    assert response.status_code == 409, response.content[:300]
+    error = response.json()["error"]
+    assert error["code"] == "INCOMPLETE_ENGLISH_PATTERN"
+    assert error["details"]["section"] == "S1"
+    assert error["message"] == (
+        "Move suggestions need every English section on one complete weekly pattern; "
+        "ENG102\u00a0S1 is not. Remove it and place it again."
+        if language == "en"
+        else "تحتاج اقتراحات النقل إلى نمط أسبوعي كامل واحد لكل شعبة إنجليزية، "
+        "والشعبة ENG102\u00a0S1 ليست كذلك. احذفها وضعها من جديد."
+    )
+
+
 # ── The exports: a dash, the notice, and words for a failure ───────────────
 
 

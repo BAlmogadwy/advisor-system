@@ -2041,6 +2041,7 @@ def _export_failed(request: HttpRequest, scenario_id: int, kind: str) -> JsonRes
 _NEEDS_EVERY_SECTION = {
     "student_blockers": ("Student blockers", "تعارضات الطلاب الفعلية"),
     "student_outcomes": ("Student outcomes", "نتائج الطلاب"),
+    "move_suggestions": ("Move suggestions", "اقتراحات النقل"),
 }
 
 
@@ -2166,6 +2167,30 @@ def tw_scenario_student_blockers_view(request: HttpRequest, scenario_id: int) ->
         # Seating needs every section's meetings; one English section has no
         # one complete pattern, so the blockers cannot be counted honestly.
         return _incomplete_english_refusal(request, exc, what="student_blockers")
+
+
+@login_required(login_url="login")
+@require_GET
+@preview_lane
+@_one_teacher_request
+def tw_scenario_move_suggestions_view(request: HttpRequest, scenario_id: int) -> JsonResponse:
+    """The best single-meeting moves of the scenario by the best seating
+    (``timetable_move_suggestions``): which meeting, moved where, lets the
+    most students be seated, each move proven and checked by the Move
+    dialog's slot verdict. Read-only and display only; laned, as it proves
+    the best seating of up to hundreds of boards in one request."""
+    deny = _require_general_advisor(request)
+    if deny:
+        return deny
+    if not TimetableScenario.objects.filter(id=scenario_id).exists():
+        return _err("Scenario not found", code="NOT_FOUND", status=404)
+    from core.services.timetable_move_suggestions import suggest_moves
+
+    try:
+        return _ok(suggest_moves(scenario_id))
+    except IncompletePolicyPattern as exc:
+        # Seats every student on every board it ranks, as the outcomes do.
+        return _incomplete_english_refusal(request, exc, what="move_suggestions")
 
 
 # ── Board Endpoints ──────────────────────────────────────────────
