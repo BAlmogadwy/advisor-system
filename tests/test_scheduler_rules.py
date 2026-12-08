@@ -3511,8 +3511,8 @@ def _gappy_day():
     # 15-minute changeover, but 10:30->14:30 is a 165-minute hole. Four sessions
     # over two days can therefore be arranged for 30 minutes of idle or for
     # several hundred, and a pass that only minimises DAYS has no reason to
-    # prefer either. Measured: the day-only pass lands on 270 or 600 across
-    # seeds and never on the optimum.
+    # prefer either -- so which one it returns is up to the search; see
+    # `_WORK_CAP` for why the tests below run that search on one worker.
     grid = Grid.from_spec(
         lecture_starts={"09:00": 75, "10:30": 75, "14:30": 75, "16:00": 75},
         lab_starts={"09:00": 100},
@@ -3528,38 +3528,138 @@ def _gappy_day():
     )
 
 
-def test_the_second_pass_actually_shortens_the_instructor_s_day():
+#: The two tests below run CP-SAT on `_gappy_day()` on ONE worker, with this
+#: cap on its deterministic time.
+#:
+#: Every two-day board is equally good to the day-only pass, so the one it
+#: returns is the one its search reaches first. With the default eight workers
+#: that is a race between threads, and the machine's load decides it. Measured
+#: on 2026-12-07 (OR-Tools 9.15), seed 0: run alone, 270 or 600 idle minutes;
+#: with three other solver processes running, as in a sharded suite run, the
+#: optimum itself (30) in 14 of 160 solves -- which fails the first test's
+#: premise and the second test's `after < before`. One worker searches in one
+#: order: 600 for every seed, every time, at any load.
+#:
+#: Which board that order reaches is still the search's choice, not the
+#: fixture's: another OR-Tools build, or any change to the model, can move a
+#: seed straight onto the optimum. With CP-SAT's own variable and constraint
+#: shuffles switched on, 9 searches in 300 came back with 30 (2026-12-07,
+#: OR-Tools 9.15). So the tests look for seeds whose first pass leaves a gap,
+#: rather than assuming which ones do; on this build those are the first three.
+#: They read that first pass off the board `plan()`'s own first `solve()` call
+#: returned, not off a separate solve meant to match it.
+#:
+#: These solves end by proving the optimum, after at most 0.002 deterministic
+#: seconds. The cap is fifty times that, so that a search which does stop early
+#: stops after the same work on every machine. The clock must never be what
+#: stops it, so the wall limit -- 120 s for `plan()`, half of it for pass 1 --
+#: is only a safety net: 0.1 deterministic seconds took at most 5.3 s of wall
+#: time with 56 busy CPU loops on a 28-thread machine.
+_WORK_CAP = 0.1
+
+#: Where the two tests below look for seeds whose first pass leaves a gap.
+_SEEDS_TRIED = range(10)
+
+
+def _plan_and_first_pass_idle(snapshot, seed, monkeypatch):
+    """`plan()` for `seed`, and the idle minutes its own first pass left: the
+    board the first `solve()` call inside it returned."""
+    import scheduler.solve as solve_module
+
+    boards = []
+    real = solve_module.solve
+
+    def recording(*args, **kwargs):
+        result = real(*args, **kwargs)
+        boards.append(result.board)
+        return result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(solve_module, "solve", recording)
+        result = plan(
+            snapshot,
+            time_limit_seconds=120.0,
+            seed=seed,
+            workers=1,
+            deterministic_time_limit=_WORK_CAP,
+        )
+    return result, instructor_metrics(snapshot, boards[0])["idle_minutes"]
+
+
+def test_the_second_pass_actually_shortens_the_instructor_s_day(monkeypatch):
     """MUTATION: `second = first`. The suite could not see it.
 
     Asserted on the OUTCOME -- idle strictly below what a single day-minimising
     pass leaves -- rather than on a note, because the note is written after the
-    guards to whatever object `second` is."""
+    guards to whatever object `second` is.
+
+    Shown on three seeds whose first pass leaves a gap: on a seed whose first
+    pass lands on the optimum, `second = first` returns 30 as well and proves
+    nothing. Every seed tried must end at 30 all the same."""
     snapshot = _gappy_day()
-    for seed in (0, 1, 2):
-        alone = solve(snapshot, time_limit_seconds=8.0, span_weight=0, seed=seed)
-        both = plan(snapshot, time_limit_seconds=16.0, seed=seed)
+    gappy = []
+    for seed in _SEEDS_TRIED:
+        both, idle_first = _plan_and_first_pass_idle(snapshot, seed, monkeypatch)
         assert both.board.placements
-        idle_alone = instructor_metrics(snapshot, alone.board)["idle_minutes"]
         idle_both = instructor_metrics(snapshot, both.board)["idle_minutes"]
-        assert idle_alone > 30, (
-            f"seed {seed}: the day-only pass already found the optimum "
-            f"({idle_alone}), so this fixture proves nothing"
-        )
         assert idle_both == 30, (
             f"seed {seed}: the gap pass left {idle_both} minutes where 30 is "
             "reachable — two adjacent pairs, one on each day"
         )
+        if idle_first > 30:
+            gappy.append(seed)
+            if len(gappy) == 3:
+                break
+    assert len(gappy) == 3, (
+        f"the first pass left a gap on only {gappy} of seeds 0-{_SEEDS_TRIED[-1]}; "
+        "on every other one it already found the optimum (30), so this fixture "
+        "proves too little"
+    )
 
 
-def test_the_two_pass_note_describes_a_pass_that_ran():
+def test_the_two_pass_note_describes_a_pass_that_ran(monkeypatch):
     """The note claims 'idle X -> Y'. If those are the same number, either the
-    pass did nothing or it never happened, and the note should not be there."""
+    pass did nothing or it never happened, and the note should not be there.
+
+    Run on the first seed whose first pass leaves a gap. Where the first pass
+    lands on the optimum there is nothing left to close: pass 2 keeps an equal
+    board, the note reads 'idle 30 -> 30', and a pass that never ran would read
+    the same."""
     snapshot = _gappy_day()
-    result = plan(snapshot, time_limit_seconds=16.0)
+    runs = (_plan_and_first_pass_idle(snapshot, seed, monkeypatch) for seed in _SEEDS_TRIED)
+    result = next((run for run, idle_first in runs if idle_first > 30), None)
+    assert result is not None, (
+        f"the first pass found the optimum (30) on every seed 0-{_SEEDS_TRIED[-1]}"
+    )
     note = next((n for n in result.notes if "two-pass" in n), None)
     assert note is not None, f"no two-pass note at all: {result.notes}"
     before, after = (int(x) for x in re.findall(r"idle (\d+) -> (\d+) min", note)[0])
     assert after < before, f"the note reports no improvement: {note!r}"
+
+
+def test_the_work_cap_reaches_the_solver():
+    """MUTATION: drop the `max_deterministic_time` line in `solve()`, or test the
+    cap for truth instead of for None.
+
+    The cap is what keeps the two tests above off the clock, and they would
+    still pass without it -- these solves finish long before it binds. So it is
+    checked on its own. A cap of zero allows no work at all, so the search must
+    stop before it proves anything, however easy the model, with the wall-clock
+    limit nowhere near. A tiny positive cap would be weaker: CP-SAT notices the
+    limit only at its next check, and a cap of 1e-6 let it do about a tenth of
+    this solve first."""
+    snapshot = _gappy_day()
+    free = solve(snapshot, time_limit_seconds=60.0, span_weight=0, workers=1)
+    assert free.proven_optimal, (
+        "uncapped, this solve proves the optimum -- or the check means nothing"
+    )
+    capped = solve(
+        snapshot, time_limit_seconds=60.0, span_weight=0, workers=1, deterministic_time_limit=0.0
+    )
+    assert not capped.proven_optimal, (
+        f"a cap of zero deterministic seconds still ended in {capped.status}: "
+        "the cap is not reaching CP-SAT"
+    )
 
 
 def test_a_gap_pass_that_lengthens_somebody_s_week_is_discarded():
