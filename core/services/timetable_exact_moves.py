@@ -590,6 +590,8 @@ class _Search:
         }
         self.lp = _Lp(self.groups, self.rules, cols.t2_courses, self.reps)
         self.ext_cache: dict[tuple[str, tuple[tuple[int, int], ...]], tuple] = {}
+        # New times whose weeks would be too many: refused again at once.
+        self.ext_too_large: set[tuple[str, tuple[tuple[int, int], ...]]] = set()
         self.stages: dict[str, _Stage | None] = {}
         base = _View(
             self.base,
@@ -928,6 +930,10 @@ class _Search:
         cached = self.ext_cache.get(key)
         if cached is not None:
             return cached
+        if key in self.ext_too_large:
+            raise ExactSeatingUnavailable(
+                f"more than {self.max_weeks} weeks to list", reason="too_large"
+            )
         np = self.np
         board = self.board
         wanting = [gi for gi, (courses, _f) in enumerate(self.groups.keys) if course in courses]
@@ -945,18 +951,20 @@ class _Search:
             rep_of_section={},
             reps_by_course={**board.reps_by_course, course: [self.reps]},
         )
-        listed = _list_weeks(
-            sub_groups,
-            sub_board,
-            self.rules,
-            self.max_weeks,
-            self.deadline,
-            take={course: self.reps},
-        )
-        if self.weeks + len(listed.group) > self.max_weeks:
-            raise ExactSeatingUnavailable(
-                f"more than {self.max_weeks} weeks to list", reason="too_large"
+        # Weeks the board has room for: more raise too_large while listing.
+        try:
+            listed = _list_weeks(
+                sub_groups,
+                sub_board,
+                self.rules,
+                self.max_weeks - self.weeks,
+                self.deadline,
+                take={course: self.reps},
             )
+        except ExactSeatingUnavailable as exc:
+            if exc.reason == "too_large":
+                self.ext_too_large.add(key)
+            raise
         group = [wanting[g] for g in listed.group]
         t2 = [tuple(self.t2_index[listed.t2_courses[t]] for t in row) for row in listed.t2]
         arrays = _Arrays(
@@ -991,7 +999,8 @@ class _Search:
         ones first, at most ``free`` students (``gain``). Rounded up, a goal's
         bound holds whenever the move is no worse on every goal before it, so
         after the first goal it proves worse the rest are left at minus
-        infinity: then the vector is a lexicographic lower bound."""
+        infinity: then the vector is a lexicographic lower bound. Raises
+        ``ExactSeatingUnavailable`` (``out_of_time``) when time runs out."""
         rules = self.rules
         board = self.board
         groups = self.groups
@@ -1055,6 +1064,7 @@ class _Search:
             got = price_cache.get(key)
             if got is not None:
                 return got
+            self._remaining()  # the bound's one costly step keeps to the budget
             courses, flags = groups.keys[gi]
             options: list[tuple[float, list[tuple[int, float]], float, bool] | None] = []
             for i, course in enumerate(courses):
@@ -1188,7 +1198,12 @@ class _Search:
         candidates = [
             c for c in (self._candidate(move, i) for i, move in enumerate(moves)) if c is not None
         ]
-        self._bounds(candidates)
+        try:
+            self._bounds(candidates)
+        except ExactSeatingUnavailable:
+            # Time ran out before any move was weighed.
+            report["complete"] = False
+            return self._report(layout, lists, report, keep)
         self._clashes(candidates)
         by_section: dict[str, list[_Candidate]] = defaultdict(list)
         for candidate in candidates:

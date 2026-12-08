@@ -233,6 +233,37 @@ def test_a_section_another_scenario_places_is_never_moved(production) -> None:
     assert _moves(got["groups"]["required"]["best"]) == [("AI101", "SUN", "10:30")]
 
 
+def test_a_meeting_parked_off_the_week_is_never_moved(production) -> None:
+    """The seating's state builder skips a meeting on Friday or Saturday (or on
+    a day it does not read, such as "MON " with a space), so no student is
+    seated in it: it is no candidate, its section's Sunday meeting is, and a
+    section with no state at all is not either. Each is counted."""
+    fx = _clash()
+    gamma = section(fx.sc, fx.keys["AI103"], "S1")
+    parked = [("FRI", "09:00", "10:15"), ("MON ", "16:00", "17:15")]  # off every column
+    place(fx.board, gamma, [("SUN", "13:00", "14:15"), *parked], room="R3")
+    delta = section(fx.sc, fx.keys["AI103"], "S2")
+    place(fx.board, delta, [("SAT", "09:00", "10:15")], room="R4")
+    got = suggest_moves(fx.sc.id)
+    assert got["coverage"]["excluded"] == {"parked": 3}
+    assert (got["coverage"]["meetings"], got["coverage"]["moves"]) == (3, 3 * COLUMNS)
+    assert _moves(got["groups"]["required"]["best"]) == [
+        ("AI101", "SUN", "10:30"),
+        ("MATH102", "SUN", "10:30"),
+    ]
+    sunday = SectionPlacement.objects.get(term_section=gamma, day="SUN").id
+    sections = build_section_states_for_scenario(fx.sc.id)
+    candidates = _Candidates(fx.sc, sections)
+    movers = {move.key[0] for move in candidates.moves}
+    assert movers == {fx.placement(fx.a).id, fx.placement(fx.b).id, sunday}
+    # A section the seating has no state for (none today but parked ones) is
+    # counted with them, never moved by a guess at its meeting.
+    without = [state for state in sections if "AI103" not in state.course_code]
+    candidates = _Candidates(fx.sc, without)
+    assert {move.key[0] for move in candidates.moves} == movers - {sunday}
+    assert candidates.excluded == {"parked": 4}
+
+
 def test_under_the_legacy_objective_the_student_and_total_groups(production) -> None:
     production.TIMETABLE_TIERED_OBJECTIVE_ENABLED = False
     fx = _clash()

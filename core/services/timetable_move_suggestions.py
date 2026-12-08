@@ -17,6 +17,8 @@ Not candidates:
   patterns, never one meeting at a time;
 - a section another scenario also places: it is fully frozen here;
 - a section placed on more than one board: moving one copy would split it;
+- a meeting parked off the week (Friday, Saturday): no student is seated in
+  it, as the seating's state builder skips it;
 - the slot the meeting is in now, a blocked time, and a slot that overlaps a
   section of the same course on the board (all three critical in the verdict).
 
@@ -77,7 +79,7 @@ SUGGESTIONS_KEEP = 3
 #: A meeting longer than this many minutes is a lab (the Move dialog's rule).
 LAB_OVER_MINUTES = 80
 #: Why a placed meeting is not a candidate (``coverage.excluded``).
-EXCLUDED = ("policy", "external", "shared_boards")
+EXCLUDED = ("policy", "external", "shared_boards", "parked")
 
 
 def suggest_moves(
@@ -303,11 +305,13 @@ class _Candidates:
                 self.excluded[why] += len(placed)
                 continue
             state = states.get(_section_id_for_placement(placed[0]))
-            if state is None:
-                continue
             course_key = term_section.course_key or term_section.course_code
             for placement in placed:
-                if str(placement.day).strip().upper() not in DAY_INDEX:
+                # The state builder's own test: a meeting parked off the week
+                # is not in the state, and a section with no other meeting
+                # has no state at all.
+                if state is None or str(placement.day).upper() not in DAY_INDEX:
+                    self.excluded["parked"] += 1
                     continue
                 self.meetings += 1
                 minutes = _to_minutes(placement.end_time) - _to_minutes(placement.start_time)

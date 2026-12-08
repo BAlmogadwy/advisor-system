@@ -507,6 +507,52 @@ def test_a_move_that_cannot_be_proven_leaves_the_search_incomplete(monkeypatch, 
     assert shown == ([] if reason == "out_of_time" else ["B to 13:00"])
 
 
+def test_time_that_runs_out_while_bounding_weighs_no_move(monkeypatch):
+    """The bound keeps to the budget too: out of time there, the search stops
+    before it weighs any move, and says it is incomplete."""
+    sections, profiles, tiers, moves = _two_clashing_courses()
+    real = tem._Search._bounds
+    weighed = []
+
+    def late(self, candidates):
+        self.deadline = perf_counter() - 1  # the board itself took the budget
+        real(self, candidates)
+
+    monkeypatch.setattr(tem._Search, "_bounds", late)
+    monkeypatch.setattr(tem._Search, "_clashes", lambda self, cands: weighed.append(cands))
+    with _flags():
+        got = best_single_moves(sections, profiles, tiers, moves)
+    assert (got["complete"], got["may_improve"], got["checked"]) == (False, 0, 0)
+    assert not any(rows for lists in got["groups"].values() for rows in lists.values())
+    assert weighed == []
+
+
+def test_a_new_time_with_too_many_weeks_is_listed_once(monkeypatch):
+    """Two sections of A moved to one new time add the same weeks. Past the
+    board's room for weeks, the first move's listing is refused, and so is the
+    second's at once, without listing them again."""
+    sections, profiles, tiers, _moves = _two_clashing_courses()
+    sections = [*sections, _sec("A_S2", "A::A", [(0, 480, 555)], 10)]
+    moves = [
+        Move("A_S1 to 10:00", "A_S1", (SectionMeeting(0, 600, 675),)),
+        Move("A_S2 to 10:00", "A_S2", (SectionMeeting(0, 600, 675),)),
+    ]
+    listed = []
+    real = tem._list_weeks
+
+    def spy(*args, **kwargs):
+        listed.append(kwargs.get("take"))
+        return real(*args, **kwargs)
+
+    with _flags():
+        roomy = best_single_moves(sections, profiles, tiers, moves)
+        assert roomy["complete"] is True and roomy["checked"] == 2
+        monkeypatch.setattr(tem, "_list_weeks", spy)
+        got = best_single_moves(sections, profiles, tiers, moves, max_weeks=roomy["weeks"])
+    assert (got["complete"], got["checked"], got["weeks"]) == (False, 0, roomy["weeks"])
+    assert len(listed) == 2 and listed[0] is None and list(listed[1]) == ["A::A"]
+
+
 def test_every_solve_runs_on_one_thread(monkeypatch):
     """GLOP by mathopt's own setting, HiGHS by its own option (mathopt refuses
     its generic one for HiGHS), as every solver of the app."""
