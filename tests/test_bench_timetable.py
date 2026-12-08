@@ -12,6 +12,7 @@ The engine itself is the one the week-closure tests use (a small board with one 
 from __future__ import annotations
 
 import dataclasses
+import io
 import json
 import os
 import sys
@@ -663,6 +664,7 @@ def test_f_the_command_runs_the_repeats_and_writes_json(flags, monkeypatch, tmp_
     assert meta["flags"]["TIMETABLE_ONE_TEACHER_PER_SECTION"] is True  # from render.yaml
     assert meta["flags"]["TIMETABLE_INSTRUCTOR_DAY_OFF_POLICY"] is False  # the override
     assert meta["effective_flags"]["day_off_policy"] is False
+    assert meta["stage_exact"] is False
     with pytest.raises(CommandError, match="--repeats"):
         call_command(
             "bench_timetable", database=str(tmp_path / "c.sqlite3"), scenarios=[1], repeats=0
@@ -712,6 +714,10 @@ NEW_FIELDS = (
 )
 #: The proven-best seat counts (``timetable_exact_seating``), appended after NEW_FIELDS.
 EXACT_FIELDS = ("exact_high_risk", "exact_required", "exact_total")
+#: The exact key's split (docs/EXACT-OPTIMISE-DOR.md PR-A), appended after EXACT_FIELDS, and
+#: the panel's room counts after them.
+EXACT_SPLIT_FIELDS = ("exact_t1", "exact_t2_over", "exact_flexible")
+ROOM_FIELDS = ("room_missing", "room_shortages")
 RESULT_FIELDS_AT_5A642C6 = {
     "outcome",
     "error",
@@ -859,7 +865,13 @@ def test_g2_with_the_rule_off_the_board_is_measured_alike_and_the_old_keys_are_u
     _sections, evaluation = _seating(sc)
     assert "english_access" not in evaluation.quality_score  # the board path is the one read
     off = bench.measure_board(sc)
-    assert list(off) == [*MEASURE_AT_5A642C6, *NEW_FIELDS, *EXACT_FIELDS]
+    assert list(off) == [
+        *MEASURE_AT_5A642C6,
+        *NEW_FIELDS,
+        *EXACT_FIELDS,
+        *EXACT_SPLIT_FIELDS,
+        *ROOM_FIELDS,
+    ]
     assert {key: off[key] for key in MEASURE_AT_5A642C6} == MEASURE_AT_5A642C6
     assert repr({key: off[key] for key in MEASURE_AT_5A642C6}) == repr(MEASURE_AT_5A642C6)
     assert {key: off[key] for key in NEW_FIELDS} == {key: on[key] for key in NEW_FIELDS}
@@ -1181,8 +1193,13 @@ def test_h3_the_old_columns_keep_their_places_and_the_rule_columns_come_after():
         "x_risk",
         "x_req",
         "x_total",
+        "x_t1",
+        "x_t2o",
+        "x_flex",
+        "no_room",
+        "room_short",
     ]
-    assert lines[1][len(TABLE_AT_5A642C6[1]) :].split() == ["->-"] * 10
+    assert lines[1][len(TABLE_AT_5A642C6[1]) :].split() == ["->-"] * 15
 
 
 def test_i_result_fields_copy_the_engines_english_reports_only_when_present():
@@ -1248,18 +1265,19 @@ def test_j2_counts_that_cannot_be_proven_are_none_with_the_reason_never_a_lost_b
 
     monkeypatch.setattr(exact, "exact_seat_counts", refuse)
     measured = bench.measure_board(sc)
-    assert [measured[key] for key in EXACT_FIELDS] == [None, None, None]
+    assert [measured[key] for key in (*EXACT_FIELDS, *EXACT_SPLIT_FIELDS)] == [None] * 6
     assert measured["errors"] == ["exact seating: ExactSeatingUnavailable: out of time"]
-    others = [key for key in proven if key not in (*EXACT_FIELDS, "errors")]
+    others = [key for key in proven if key not in (*EXACT_FIELDS, *EXACT_SPLIT_FIELDS, "errors")]
     assert list(measured) == list(proven)
     assert {key: measured[key] for key in others} == {key: proven[key] for key in others}
 
 
 def test_j3_the_exact_fields_are_deltas_spreads_and_the_last_three_columns():
-    """Pins the exact fields after every older key of DELTA_KEYS/_SPREAD_KEYS and their columns
-    after the rule columns, before > after. Mutations: drop a field from either tuple; show
-    one field in another's column."""
-    assert bench.DELTA_KEYS[-3:] == EXACT_FIELDS and bench._SPREAD_KEYS[-3:] == EXACT_FIELDS
+    """Pins the exact fields after every older key of DELTA_KEYS/_SPREAD_KEYS (then the split
+    and room fields) and their columns after the rule columns, before > after. Mutations: drop
+    a field from either tuple; show one field in another's column."""
+    newest = (*EXACT_FIELDS, *EXACT_SPLIT_FIELDS, *ROOM_FIELDS)
+    assert bench.DELTA_KEYS[-8:] == newest and bench._SPREAD_KEYS[-8:] == newest
     base = _row(1, "kept", 2, 10.0, [1], True)
     exact_before = {"exact_high_risk": 2, "exact_required": 26, "exact_total": 40}
     exact_after = {"exact_high_risk": 0, "exact_required": 22, "exact_total": None}
@@ -1269,8 +1287,8 @@ def test_j3_the_exact_fields_are_deltas_spreads_and_the_last_three_columns():
         "after": {**base["after"], **exact_after},
     }
     header, line = bench.render_table([row]).splitlines()
-    assert header.split()[-3:] == ["x_risk", "x_req", "x_total"]
-    assert line.split()[-3:] == ["2>0", "26>22", "40>-"]
+    assert header.split()[-8:-5] == ["x_risk", "x_req", "x_total"]
+    assert line.split()[-8:-5] == ["2>0", "26>22", "40>-"]
     rows = [{**row, "repeat": n, "after": {**row["after"], "exact_total": n}} for n in (3, 5, 4)]
     (entry,) = bench.summarise(rows)
     assert entry["spread"]["exact_total"] == {"min": 3, "median": 4, "max": 5, "n": 3}
@@ -1456,3 +1474,545 @@ def test_j5_an_in_place_post_build_pass_reaches_the_row(flags, monkeypatch, phas
     row = bench.run_once(sc.id, "scheduler_generate", seed=1, tuning=TUNING)
     assert row["outcome"] == "kept" and row["english_access_repair"] == report
     assert sys.modules[phase3_module_on_disk].calls == [("enforce", sc.id)] * 2
+
+
+# ── PR-A of the step-3 DoR (docs/EXACT-OPTIMISE-DOR.md §8): measure first ──
+
+
+def _seat_inputs(scenario_id: int):
+    from core.services.timetable_optimizer_v2 import (
+        build_course_tier_map_for_scenario,
+        build_student_profiles_for_scenario,
+    )
+
+    return (
+        build_student_profiles_for_scenario(scenario_id),
+        build_course_tier_map_for_scenario(scenario_id),
+    )
+
+
+def _proven(sections, scenario_id: int) -> dict:
+    """The exact counts of ``sections``, proven here, independently of the recorder."""
+    from core.services.timetable_exact_seating import exact_seat_counts
+
+    profiles, tiers = _seat_inputs(scenario_id)
+    return bench.exact_summary(exact_seat_counts(list(sections), profiles, tiers))
+
+
+STAT103_S2 = f"{STAT103}_S2"
+
+
+#: STAT103 S2's new days, out of the English window (English: Sun/Mon/Wed/Thu 13:00-16:00;
+#: MATH243 and the lab meet on Tuesday): Sunday and Thursday 08:00-09:15.
+OFF_ENGLISH = ((0, "SUN"), (4, "THU"))
+
+
+def _on_sunday(section):
+    """STAT103 S2 out of the English window: the 77 students who need both ENG102 and STAT103
+    can then take either STAT103 section, so the board seats everyone."""
+    meetings = [
+        dataclasses.replace(m, day=day, start_min=480, end_min=555)
+        for m, (day, _name) in zip(section.meetings, OFF_ENGLISH, strict=True)
+    ]
+    return dataclasses.replace(section, meetings=meetings)
+
+
+def _register(monkeypatch, **stages) -> types.ModuleType:
+    """Fake engine stages ``name=(function, probe)``, the recorder's only stages."""
+    module = types.ModuleType("bench_exact_stages")
+    monkeypatch.setitem(sys.modules, "bench_exact_stages", module)
+    entries = []
+    for name, (function, probe) in stages.items():
+        setattr(module, name, function)
+        entries.append(("bench_exact_stages", name, name, probe))
+    monkeypatch.setattr(bench, "STAGE_FUNCTIONS", tuple(entries))
+    monkeypatch.setattr(bench, "PENDING_STAGE_FUNCTIONS", ())
+    return module
+
+
+@pytest.mark.django_db
+def test_k_the_split_fields_are_the_proofs_goals_and_add_up(flags):
+    """Pins exact_t1, exact_t2_over, exact_flexible on the incident board (test_j: 27 unseated,
+    all STAT103, a T2 course over its tolerance of 3: 24 required, 3 flexible, no T1): they are
+    the proof's own goals, t1 + t2_over is exact_required and required + flexible is
+    exact_total; under the legacy objective only the total is proven. Mutations: swap t1 and
+    t2_over; read flexible as the total; fill the split under the legacy layout."""
+    sc = _incident_board()
+    measured = bench.measure_board(sc)
+    assert [measured[key] for key in EXACT_SPLIT_FIELDS] == [0, 24, 3]
+    assert measured["exact_t1"] + measured["exact_t2_over"] == measured["exact_required"]
+    assert measured["exact_required"] + measured["exact_flexible"] == measured["exact_total"]
+    flags.TIMETABLE_TIERED_OBJECTIVE_ENABLED = False
+    legacy = bench.measure_board(sc)
+    assert [legacy[key] for key in EXACT_SPLIT_FIELDS] == [None, None, None]
+    assert legacy["exact_total"] == 27
+
+
+@pytest.mark.django_db
+def test_k2_the_room_fields_are_the_panels_own_room_audit(flags, monkeypatch):
+    """Pins room_missing / room_shortages to the panel's rooms block (``_rooms``), and that a
+    meeting losing its room is counted: the audit's 7 physical meetings (the English sections
+    are not in it) all sit in rooms the test catalogue does not hold, so the incident board
+    reads 0 missing of 7 shortages; STAT103 S1 losing its room turns its 2 meetings from
+    "wrong type" to "no room": 2 missing, still 7 shortages. A stand-in audit whose counts all
+    differ pins which count each field reads. An audit that fails is None with its reason,
+    never a lost board. Mutations: swap the two fields; count physical meetings; let the
+    audit's failure escape."""
+    from core.services import timetable_scenario_quality as quality
+
+    sc = _incident_board()
+    measured = bench.measure_board(sc)
+    rooms = quality._rooms(sc)
+    assert [measured["room_missing"], measured["room_shortages"]] == [
+        rooms["missing"],
+        rooms["shortages"],
+    ]
+    assert [measured["room_missing"], measured["room_shortages"]] == [0, 7]
+    SectionPlacement.objects.filter(
+        board__scenario_id=sc, term_section__course_key=STAT103, term_section__section="S1"
+    ).update(room="")
+    unroomed = bench.measure_board(sc)
+    assert [unroomed["room_missing"], unroomed["room_shortages"]] == [2, 7]
+
+    def distinct(scenario_id):  # every count different, so no field can read another
+        return {
+            "missing": 1,
+            "shortages": 2,
+            "undersized": 3,
+            "incompatible": 4,
+            "clashes": 5,
+            "physical_meetings": 6,
+            "details": [],
+        }
+
+    monkeypatch.setattr(quality, "_rooms", distinct)
+    assert [bench.measure_board(sc)[key] for key in ROOM_FIELDS] == [1, 2]
+
+    def broken(scenario_id):
+        raise RuntimeError("no rooms")
+
+    monkeypatch.setattr(quality, "_rooms", broken)
+    failed = bench.measure_board(sc)
+    assert [failed["room_missing"], failed["room_shortages"]] == [None, None]
+    assert failed["errors"] == ["rooms: RuntimeError: no rooms"]
+    assert {k: v for k, v in failed.items() if k not in (*ROOM_FIELDS, "errors")} == {
+        k: v for k, v in unroomed.items() if k not in (*ROOM_FIELDS, "errors")
+    }
+
+
+def test_k3_the_exact_verdict_ranks_at_risk_then_t1_then_t2_over():
+    """Pins the exact key's order (docs/EXACT-OPTIMISE-DOR.md §2): one at-risk student fewer
+    beats any T1 or T2 change, one T1 request fewer beats any T2-over change; an error, a
+    legacy summary or a missing side is "unknown". Mutations: compare the sum; compare
+    ``required``; call a missing side "same"."""
+
+    def summary(high_risk, t1, t2_over):
+        return {"high_risk": high_risk, "t1": t1, "t2_over": t2_over, "required": t1 + t2_over}
+
+    assert bench.exact_verdict(summary(1, 0, 0), summary(0, 5, 50)) == "better"
+    assert bench.exact_verdict(summary(0, 1, 0), summary(0, 0, 9)) == "better"
+    assert bench.exact_verdict(summary(0, 1, 9), summary(0, 2, 0)) == "worse"
+    assert bench.exact_verdict(summary(0, 1, 9), summary(0, 1, 9)) == "same"
+    assert bench.exact_verdict(summary(0, 1, 9), {"error": "out of time"}) == "unknown"
+    assert bench.exact_verdict({"total": 4}, {"total": 3}) == "unknown"
+    assert bench.exact_verdict(summary(0, 1, 9), None) == "unknown"
+
+
+@pytest.mark.django_db
+def test_k4_each_probe_proves_the_board_its_stage_reads_and_the_board_it_leaves(flags, monkeypatch):
+    """Pins which board the --stage-exact probe proves, per probe (the DoR's PR-A): the search
+    changes ``sections_by_id`` in place, so its board after the call is its output; the polish
+    returns rebuilt ``improved_sections`` that the optimiser overlays (and None when nothing
+    is adopted); a board stage leaves the stored board. Each side equals a proof made here.
+    Mutations: prove the search's input copy after it; skip the polish's overlay; prove the
+    stored board for the in-memory stages; prove the board stage's input after it."""
+    from core.services.timetable_optimizer_v2 import build_section_states_for_scenario
+
+    sc = _incident_board()
+    stored = build_section_states_for_scenario(sc)
+    moved = [_on_sunday(s) if s.section_id == STAT103_S2 else s for s in stored]
+    before, after = _proven(stored, sc), _proven(moved, sc)
+    assert bench.exact_key(after) < bench.exact_key(before)  # the move seats more
+
+    def search(*, best_candidate, sections_by_id):  # changes its board in place
+        sections_by_id[STAT103_S2] = _on_sunday(sections_by_id[STAT103_S2])
+        return types.SimpleNamespace(lexicographic_score=(0, 1))
+
+    def polish(*, scenario_id, current_sections, current_eval):  # rebuilds what it moves
+        (s2,) = [s for s in current_sections if s.section_id == STAT103_S2]
+        return {
+            "eval": types.SimpleNamespace(lexicographic_score=(0, 1)),
+            "improved_sections": [_on_sunday(s2)],
+        }
+
+    def idle_polish(*, scenario_id, current_sections, current_eval):
+        return None
+
+    def write(scenario_id):  # a board stage: the stored placements move
+        rows = SectionPlacement.objects.filter(
+            board__scenario_id=scenario_id,
+            term_section__course_key=STAT103,
+            term_section__section="S2",
+        ).order_by("id")
+        for placement, (_day, name) in zip(rows, OFF_ENGLISH, strict=True):
+            placement.day, placement.start_time, placement.end_time = name, "08:00", "09:15"
+            placement.save()
+
+    fake = _register(
+        monkeypatch,
+        search=(search, "score"),
+        polish=(polish, "cpsat"),
+        idle_polish=(idle_polish, "cpsat"),
+        write=(write, "board"),
+    )
+    candidate = types.SimpleNamespace(lexicographic_score=(0, 5))
+    with bench.StageRecorder(sc, exact=True) as recorder:
+        fake.search(best_candidate=candidate, sections_by_id={s.section_id: s for s in stored})
+        fake.polish(scenario_id=sc, current_sections=list(stored), current_eval=candidate)
+        fake.idle_polish(scenario_id=sc, current_sections=list(stored), current_eval=candidate)
+        fake.write(sc)
+    sides = [(c["stage"], c["exact_before"], c["exact_after"]) for c in recorder.calls]
+    assert sides == [
+        ("search", before, after),
+        ("polish", before, after),
+        ("idle_polish", before, before),
+        ("write", before, after),
+    ]
+    assert after == {
+        goal: bench.measure_board(sc)[f"exact_{goal}"]
+        for goal in ("high_risk", "t1", "t2_over", "required", "flexible", "total")
+    }  # the stored board after the write, as the row's measure reads it
+    verdicts = recorder.totals()
+    assert verdicts["search"]["exact"] == {
+        "better": 1,
+        "same": 0,
+        "worse": 0,
+        "unknown": 0,
+        "phantom": 0,
+    }
+    assert verdicts["idle_polish"]["exact"]["same"] == 1
+
+
+@pytest.mark.django_db
+def test_k5_a_board_is_proven_once_and_a_proof_never_reaches_the_engine(flags, monkeypatch):
+    """Pins the proof cache (one proof per distinct board, keyed by what the seating reads)
+    and the isolation of the probes: a proof that raises, or a stage whose board cannot be
+    read, is recorded as an error while the stage runs and returns as it would. Mutations:
+    drop the cache; let a failed proof or an unreadable board raise."""
+    from core.services import timetable_exact_seating as exact
+    from core.services.timetable_optimizer_v2 import build_section_states_for_scenario
+
+    sc = _incident_board()
+    board = {s.section_id: s for s in build_section_states_for_scenario(sc)}
+    proofs = []
+    real = exact.exact_seat_counts
+
+    def counted(*args, **kwargs):
+        proofs.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(exact, "exact_seat_counts", counted)
+
+    def idle(*, best_candidate, sections_by_id=None):
+        return best_candidate
+
+    fake = _register(monkeypatch, idle=(idle, "score"))
+    candidate = types.SimpleNamespace(lexicographic_score=(0, 5))
+    with bench.StageRecorder(sc, exact=True) as recorder:
+        assert fake.idle(best_candidate=candidate, sections_by_id=board) is candidate
+        assert fake.idle(best_candidate=candidate, sections_by_id=dict(board)) is candidate
+    assert len(proofs) == 1  # four sides, one board
+    assert recorder.exact_seconds > 0
+
+    refusals = []
+
+    def refuse(*args, **kwargs):
+        refusals.append(1)
+        raise exact.ExactSeatingUnavailable("out of time", reason="out_of_time")
+
+    monkeypatch.setattr(exact, "exact_seat_counts", refuse)
+    with bench.StageRecorder(sc, exact=True) as failing:
+        assert fake.idle(best_candidate=candidate, sections_by_id=board) is candidate
+        assert fake.idle(best_candidate=candidate) is candidate  # no board to read at all
+    first, second = failing.calls
+    assert (
+        first["exact_before"]
+        == first["exact_after"]
+        == {"error": "ExactSeatingUnavailable: out of time"}
+    )
+    assert len(refusals) == 1  # a refused board is not asked again
+    assert second["exact_before"]["error"].startswith("IndexError")
+    assert failing.totals()["idle"]["exact"]["unknown"] == 2
+
+
+def test_k6_phantoms_are_greedy_judged_changes_the_exact_key_does_not_call_better():
+    """Pins the tallies of a --stage-exact run: a search or chain call that changed its score
+    but not for the better by the exact key is a phantom; a board stage that changed only
+    rooms is not (its probe is not a greedy judgement); an unproven side is "unknown".
+    Mutations: count phantoms on every stage; count a better call as a phantom."""
+    recorder = bench.StageRecorder(1, exact=True)
+
+    def call(stage, changed, before, after):
+        keys = ("high_risk", "t1", "t2_over")
+        return {
+            "stage": stage,
+            "seconds": 0.1,
+            "changed": changed,
+            "digest": None,
+            "exact_before": dict(zip(keys, before, strict=True)),
+            "exact_after": dict(zip(keys, after, strict=True)) if after else {"error": "x"},
+        }
+
+    recorder.calls = [
+        call("search", True, (0, 1, 5), (0, 1, 5)),  # greedy better, exact same: phantom
+        call("search", True, (0, 1, 5), (0, 1, 3)),  # truly better
+        call("chain", True, (0, 1, 5), (0, 2, 0)),  # exact worse: phantom
+        call("rooming", True, (0, 0, 0), (0, 0, 0)),  # rooms only: same, no phantom
+        call("cpsat", None, (0, 0, 1), None),  # unproven after
+    ]
+    totals = recorder.totals()
+    assert totals["search"]["exact"] == {
+        "better": 1,
+        "same": 1,
+        "worse": 0,
+        "unknown": 0,
+        "phantom": 1,
+    }
+    assert totals["chain"]["exact"] == {
+        "better": 0,
+        "same": 0,
+        "worse": 1,
+        "unknown": 0,
+        "phantom": 1,
+    }
+    assert totals["rooming"]["exact"] == {
+        "better": 0,
+        "same": 1,
+        "worse": 0,
+        "unknown": 0,
+        "phantom": 0,
+    }
+    assert totals["cpsat"]["exact"]["unknown"] == 1 and totals["cpsat"]["exact"]["phantom"] == 0
+
+
+@pytest.mark.django_db
+def test_k7_a_stage_exact_run_traces_every_judged_stage_and_changes_nothing(flags):
+    """A real Optimise Current run on the incident board: with --stage-exact every stage whose
+    probe is score, cpsat or board carries its board's exact counts before and after it, a
+    timed-only or teacher stage none; the first judged call starts from the row's before
+    board, the search's output is what persist stores, the last call ends on the row's after
+    board. The same seed without the flag ends on the same board with the same measures, and
+    its row has no stage-exact key. Mutations: attach counts to a teacher stage; leave the
+    probes' seconds in other_seconds; add the keys without the flag; perturb the engine's
+    board from a probe."""
+    sc = _incident_board()
+    plain = bench.run_once(sc, "optimise_current", seed=3, tuning=TUNING)
+    row = bench.run_once(sc, "optimise_current", seed=3, tuning=TUNING, stage_exact=True)
+    assert row["outcome"] == plain["outcome"] == "kept"
+    assert row["board_digest"] == plain["board_digest"] and row["after"] == plain["after"]
+    assert [c["digest"] for c in row["stage_trace"]] == [c["digest"] for c in plain["stage_trace"]]
+    probes = {
+        stage: probe
+        for _m, _a, stage, probe in (*bench.STAGE_FUNCTIONS, *bench.PENDING_STAGE_FUNCTIONS)
+    }
+    for call in row["stage_trace"]:
+        proven = probes.get(call["stage"]) in ("score", "cpsat", "board")  # the DoR's, not ours
+        assert ("exact_before" in call) == ("exact_after" in call) == proven, call["stage"]
+    traced = [c for c in row["stage_trace"] if "exact_before" in c]
+    key = ("exact_high_risk", "exact_t1", "exact_t2_over")
+    assert bench.exact_key(traced[0]["exact_before"]) == tuple(row["before"][k] for k in key)
+    assert bench.exact_key(traced[-1]["exact_after"]) == tuple(row["after"][k] for k in key)
+    (search,) = [c for c in traced if c["stage"] == "search"]
+    (persist,) = [c for c in traced if c["stage"] == "persist"]
+    assert search["exact_after"] == persist["exact_after"] != search["exact_before"]
+    assert row["stage_exact_verdicts"]["search"]["better"] == 1
+    assert row["stage_exact_seconds"] > 0
+    staged = sum(row["stage_seconds"].values())
+    assert (
+        row["other_seconds"]
+        <= round(row["wall_seconds"] - staged - row["stage_exact_seconds"], 3) + 0.002
+    )
+    assert "stage_exact_verdicts" not in plain and "stage_exact_seconds" not in plain
+    assert not any("exact_before" in c for c in plain["stage_trace"])
+
+
+def test_k8_the_summary_sums_the_verdicts_and_the_stage_table_shows_them_only_when_run():
+    """Pins exact_calls in the summary (summed over runs) and the stage table's last column,
+    which appears only when a run carries verdicts, so a plain run's table is unchanged.
+    Mutations: always add the column; take one run's tallies only."""
+    plain = [_row(1, "kept", 2, 10.0, [1], True), _row(2, "kept", 3, 12.0, [1], True)]
+    tally = {"better": 1, "same": 2, "worse": 0, "unknown": 0, "phantom": 1}
+    exact = [{**r, "stage_exact_verdicts": {"search": tally}} for r in plain]
+    (entry,) = bench.summarise(exact)
+    assert entry["stages"]["search"]["exact_calls"] == {
+        "better": 2,
+        "same": 4,
+        "worse": 0,
+        "unknown": 0,
+        "phantom": 2,
+    }
+    assert "exact_calls" not in entry["stages"]["chain"]
+    header, *lines = bench.render_stage_table([entry]).splitlines()
+    assert header.split()[-2:] == ["exact", "b/s/w/?/ph"]
+    assert [line.split()[-1] for line in lines] == ["-", "2/4/0/0/2"]  # chain, search
+    (old,) = bench.summarise(plain)
+    assert "exact" not in bench.render_stage_table([old])
+    assert bench.render_stage_table([old]).splitlines()[0].split() == [
+        "scn",
+        "action",
+        "stage",
+        "runs",
+        "sec_median",
+        "sec_max",
+        "changed",
+    ]
+
+
+@pytest.mark.django_db
+def test_k9_a_run_records_the_sections_it_may_not_move_and_any_it_moved(flags, monkeypatch):
+    """Pins the row's ``frozen`` record (item 2 of the bar reads it): the fixture board locks
+    every section but X, so the four P sections are frozen and X, which the search moves, is
+    not; nothing frozen moved. A build has no record. ``frozen_reading`` adds the online
+    sections (physical delivery or the gap flag) to the locked and external ones, and a
+    frozen section whose times differ after the run is reported. Mutations: drop the locked
+    set; drop the online sections; compare days only; record a Generate run."""
+    from core.services import timetable_optimizer_v2
+
+    sc, x = _fixture_board()
+    _search_that_moves_x(monkeypatch, x)
+    row = bench.run_once(sc.id, "optimise_current", seed=7, tuning=TUNING)
+    assert row["meetings_moved"] >= 1
+    locked = sorted(timetable_optimizer_v2.build_locked_section_ids_for_scenario(sc.id))
+    assert len(locked) == 4 and f"{x}_S1" not in locked
+    assert row["frozen"] == {"sections": locked, "moved": []}
+    assert bench.run_once(sc.id, "generate", seed=7, tuning=TUNING)["frozen"] is None
+
+    states = timetable_optimizer_v2.build_section_states_for_scenario(sc.id)
+    real = timetable_optimizer_v2.build_section_states_for_scenario
+    online = {f"{x}_S1": "delivery_is_online", locked[0]: "is_online"}
+
+    def with_online(scenario_id, **kwargs):
+        return [
+            dataclasses.replace(s, **{online[s.section_id]: True}) if s.section_id in online else s
+            for s in real(scenario_id, **kwargs)
+        ]
+
+    monkeypatch.setattr(timetable_optimizer_v2, "build_section_states_for_scenario", with_online)
+    frozen, times = bench.frozen_reading(sc.id)
+    assert frozen == sorted({*locked, f"{x}_S1"})
+    assert times == {s.section_id: bench._meeting_times(s) for s in states}
+    shifted = {**times, locked[1]: tuple((d, s + 5, e + 5) for d, s, e in times[locked[1]])}
+    assert bench._frozen_moved(sc.id, frozen, shifted) == {"sections": frozen, "moved": [locked[1]]}
+
+
+@pytest.mark.django_db
+def test_k10_the_json_records_the_build_and_the_settings_the_runs_read(
+    flags, monkeypatch, tmp_path
+):
+    """Pins the meta a comparison needs (item 6): the build (commit, dirty), --stage-exact,
+    and the TIMETABLE_* settings read INSIDE the run's flag scope, so an override is recorded
+    as the runs saw it. Mutations: read the settings after the scope; drop the build."""
+    sc, x = _fixture_board()
+    _search_that_moves_x(monkeypatch, x)
+    monkeypatch.setattr(bench_timetable, "point_default_database_at", lambda path: Path(path))
+    monkeypatch.setattr(bench, "build_state", lambda: {"commit": "c0ffee", "dirty": False})
+    out = tmp_path / "out.json"
+    call_command(
+        "bench_timetable",
+        database=str(tmp_path / "copy.sqlite3"),
+        scenarios=[sc.id],
+        flags="production",
+        overrides=["TIMETABLE_INSTRUCTOR_DAY_OFF_POLICY=false"],
+        max_iterations=3,
+        no_chain=True,
+        no_cpsat=True,
+        stage_exact=True,
+        json_path=str(out),
+    )
+    data = json.loads(out.read_text(encoding="utf-8"))
+    meta = data["meta"]
+    assert meta["effective_settings"]["TIMETABLE_INSTRUCTOR_DAY_OFF_POLICY"] is False
+    assert meta["build"] == {"commit": "c0ffee", "dirty": False}
+    assert meta["stage_exact"] is True and "stage_exact_verdicts" in data["rows"][0]
+
+
+def test_k11_the_build_state_is_the_commit_and_tracked_changes_only(monkeypatch):
+    """Pins build_state: HEAD's commit; dirty only for a tracked change (untracked files, such
+    as bench results, are not the build); no git = unknown, never a guess. Mutations: count
+    untracked files; return a commit when git fails."""
+    import subprocess
+
+    seen = []
+
+    def run(args, **kwargs):
+        seen.append(args)
+        out = "abc123\n" if args[1] == "rev-parse" else " M core/x.py\n"
+        return types.SimpleNamespace(stdout=out)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    assert bench.build_state() == {"commit": "abc123", "dirty": True}
+    assert ["git", "status", "--porcelain", "--untracked-files=no"] in seen
+
+    def no_git(args, **kwargs):
+        raise OSError("git not found")
+
+    monkeypatch.setattr(subprocess, "run", no_git)
+    assert bench.build_state() == {"commit": None, "dirty": None}
+
+
+def test_k12_a_server_dump_is_compared_with_what_a_production_run_reads(tmp_path, settings):
+    """Pins the production-flags check: the server's TIMETABLE_* settings (JSON or KEY=VALUE)
+    against render.yaml's values over this machine's settings, with the run's --set overrides
+    on top; a differing value, a setting either side lacks, and a True for a 1 are each listed;
+    the command fails on any. Mutations: compare against render.yaml alone; ignore a key the
+    server lacks; let True equal 1; ignore the --set overrides."""
+    assert bench.read_settings_dump('{"TIMETABLE_A": true, "OTHER": 1}') == {"TIMETABLE_A": True}
+    assert bench.read_settings_dump("TIMETABLE_A=true\nTIMETABLE_B=600\nHOME=/x\n") == {
+        "TIMETABLE_A": True,
+        "TIMETABLE_B": 600,
+    }
+    assert bench.flag_mismatches({"TIMETABLE_A": "60"}, {"TIMETABLE_A": 60.0}) == []
+    assert bench.flag_mismatches({"TIMETABLE_A": [1, 2]}, {"TIMETABLE_A": (1, 2)}) == []
+    assert bench.flag_mismatches(
+        {"TIMETABLE_A": 1, "TIMETABLE_B": 2}, {"TIMETABLE_A": True, "TIMETABLE_C": 3}
+    ) == [
+        {"key": "TIMETABLE_A", "server": 1, "bench": True},
+        {"key": "TIMETABLE_B", "server": 2, "bench": bench.ABSENT},
+        {"key": "TIMETABLE_C", "server": bench.ABSENT, "bench": 3},
+    ]
+    settings.TIMETABLE_BENCH_ONLY_LOCAL = 7  # a setting render.yaml does not name
+    production = bench.bench_production_settings()
+    for key, value in bench.production_flags().items():
+        assert production[key] == value
+    assert production["TIMETABLE_BENCH_ONLY_LOCAL"] == 7
+    dump = tmp_path / "server.json"
+    dump.write_text(json.dumps(production, default=str), encoding="utf-8")
+    out = io.StringIO()
+    call_command("bench_timetable", check_flags=str(dump), stdout=out)
+    assert "every TIMETABLE_* setting matches" in out.getvalue()
+    dump.write_text(
+        json.dumps({**production, "TIMETABLE_BENCH_ONLY_LOCAL": 8}, default=str), encoding="utf-8"
+    )
+    out = io.StringIO()
+    with pytest.raises(CommandError, match="1 TIMETABLE_"):
+        call_command("bench_timetable", check_flags=str(dump), stdout=out)
+    assert "TIMETABLE_BENCH_ONLY_LOCAL: server 8, bench 7" in out.getvalue()
+    # the run's --set overrides count: they are what makes a run read the server's settings
+    out = io.StringIO()
+    call_command(
+        "bench_timetable",
+        check_flags=str(dump),
+        overrides=["TIMETABLE_BENCH_ONLY_LOCAL=8"],
+        stdout=out,
+    )
+    assert "matches: --flags production with 1 --set reads the server's" in out.getvalue()
+    with pytest.raises(CommandError, match="--set expects KEY=VALUE"):
+        call_command("bench_timetable", check_flags=str(dump), overrides=["8"])
+
+
+def test_k13_the_comparison_modes_need_no_database_and_a_run_still_does(tmp_path):
+    """Mutations: keep --database required; run a benchmark without one."""
+    with pytest.raises(CommandError, match="--database"):
+        call_command("bench_timetable", scenarios=[1])
+    with pytest.raises(CommandError, match="--arm-a"):
+        call_command("bench_timetable", compare=True)
