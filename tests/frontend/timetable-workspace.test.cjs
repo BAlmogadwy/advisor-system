@@ -156,9 +156,14 @@ test('unconfirmed polling keeps ownership protection without inventing a failed 
 
 test('published scenario stays read only while all read views and exports remain accessible', async t => {
   const h = await harness(t, undefined, { status: 'published' }); await h.select();
-  for (const id of ['twOptimise', 'twOptimiseMenu', 'twPublish', 'twNewBoard']) assert.equal(h.d.getElementById(id).disabled, true, id);
+  for (const id of ['twOptimise', 'twPublish', 'twNewBoard']) assert.equal(h.d.getElementById(id).disabled, true, id);
   assert.equal(h.d.getElementById('twGenerate').disabled, false);
   assert.equal(h.d.getElementById('twExport').disabled, false);
+  // Optimise ▾ opens for its one read (Suggest moves); its runs stay off.
+  assert.equal(h.d.getElementById('twOptimiseMenu').disabled, false);
+  assert.equal(h.d.getElementById('twSuggestMoves').disabled, false);
+  const runs = [...h.d.querySelectorAll('#twOptimiseDropdown .tw-opt-item')];
+  assert.deepEqual(runs.map(item => item.disabled), [true, true]);
   await h.w.toggleLock(10); await h.w.runOptimiseV2('current');
   assert.equal(h.requests.some(r => r.opts.method === 'POST'), false);
 });

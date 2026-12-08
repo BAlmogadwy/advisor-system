@@ -53,8 +53,8 @@ test('Publish is a native button; every menu item is a button or a real link', (
   assert.equal(h.doc.getElementById('twPublish').tagName, 'BUTTON');
   assert.match(h.doc.getElementById('twPublish').textContent, /Publish/);
   const items = [...h.doc.querySelectorAll('[role="menuitem"]')];
-  // New (2), scenario actions (4, Block slots among them), Optimise (2), Export (2), Open in (3).
-  assert.equal(items.length, 13);
+  // New (2), scenario actions (4, Block slots among them), Optimise (3, Suggest moves among them), Export (2), Open in (3).
+  assert.equal(items.length, 14);
   for (const item of items) {
     if (item.tagName === 'A') assert.match(item.getAttribute('href'), /^\/timetable-workspace\/(mri|graph|split)\/$/);
     else assert.equal(item.tagName, 'BUTTON');

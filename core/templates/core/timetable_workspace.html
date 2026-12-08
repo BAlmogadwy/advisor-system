@@ -101,6 +101,11 @@
           <span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}إعادة بناء كاملة…{% else %}Full rebuild…{% endif %}</span>
           <span class="ux-menu-desc">{% if LANGUAGE_CODE == 'ar' %}يستبدل كل الشعب غير المقفلة: 7 استراتيجيات وبحث محلي (عدة دقائق){% else %}Replaces every unlocked placement: 7 strategies + local search (several minutes){% endif %}</span>
         </button>
+        {# Suggest moves (read only): one meeting moved to another time, ranked by the best seating of the students after the move, each move proven, with the Move dialog's own verdict. Nothing changes until a meeting is moved by hand. It is not an optimiser run, so it is no tw-opt-item. #}
+        <button type="button" role="menuitem" tabindex="-1" class="ux-menu-item" id="twSuggestMoves" disabled>
+          <span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}اقتراح نقلات…{% else %}Suggest moves…{% endif %}</span>
+          <span class="ux-menu-desc">{% if LANGUAGE_CODE == 'ar' %}نقلات للقاء واحد تُجلس طلاباً أكثر، كلٌّ منها مُثبت{% else %}One-meeting moves that seat more students, each proven{% endif %}</span>
+        </button>
       </div>
     </div>
     <div class="btn-split" id="twExportGroup">
@@ -594,6 +599,26 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
   </form>
 </dialog>
 
+{# ── Suggest moves (read only; step 2 of the best seating): one meeting moved to another time, ranked by the best seating after the move. The page draws the groups and their rows; a row's Move… closes this dialog and opens the Move dialog on that meeting with that time chosen. ── #}
+<dialog id="twSuggestDialog" class="ux-dialog ux-dialog-scroll ux-dialog-wide" aria-labelledby="twSuggestTitle" aria-describedby="twSuggestSub">
+  <div class="ux-dialog-head">
+    <div>
+      <h2 class="ux-dialog-title" id="twSuggestTitle">{% if LANGUAGE_CODE == 'ar' %}نقلات مقترحة{% else %}Suggested moves{% endif %}</h2>
+      <p class="ux-dialog-sub" id="twSuggestSub">{% if LANGUAGE_CODE == 'ar' %}لقاء واحد ينتقل إلى وقت آخر، مرتبة بأفضل توزيع للطلاب بعد النقل{% else %}One meeting moved to another time, ranked by the best seating of the students after the move{% endif %} · <bdi id="twSuggestScenario"></bdi></p>
+    </div>
+    <button type="button" class="btn btn-sm btn-neutral btn-icon" data-dialog-close aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    </button>
+  </div>
+  {# What the read is doing (weighing, a failure, nothing to rank, a timetable that changed): in view above the scrolling body, and said (always in the page, empty when there is nothing to say). #}
+  <p id="twSuggestStatus" class="ux-choice-status tw-dialog-status" role="status" aria-live="polite"></p>
+  <div class="ux-dialog-body" id="twSuggestBody" tabindex="-1"></div>
+  <div class="ux-dialog-foot">
+    <button type="button" class="btn btn-sm btn-neutral" id="twSuggestAgain">{% if LANGUAGE_CODE == 'ar' %}إعادة التحقق{% else %}Check again{% endif %}</button>
+    <button type="button" class="btn btn-sm btn-neutral" data-dialog-close>{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}</button>
+  </div>
+</dialog>
+
 {% include "core/partials/pr8_async_job_card.html" %}
 
 {% endblock %}
@@ -614,6 +639,6 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
 <script src="{% static 'js/timetable-hotspots.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-course-editor.js' %}?v=3"></script>
 <script src="{% static 'js/timetable-lane-groups.js' %}?v=1"></script>
-<script src="{% static 'js/page-timetable-workspace.js' %}?v=85"></script>
+<script src="{% static 'js/page-timetable-workspace.js' %}?v=86"></script>
 <script src="{% static 'js/timetable-workspace-panes.js' %}?v=2"></script>
 {% endblock %}
