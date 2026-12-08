@@ -18,6 +18,10 @@ in a wide font, and checks what is on screen:
 - the stat strip's, the board bar's and the grid headers' text clears 4.5:1
   against what is behind it.
 
+All of it with the best seating's note beside each unseated count: on the
+count's line, after it, no larger than the label, in its colour, without the
+tone's icon, and without making the strip any taller.
+
 And Publish: on a scenario the server will not publish, the button says how
 many blockers there are, is not the filled primary, and opening it lists them
 without ever calling publish. Nothing is sent but reads, and nothing leaves the
@@ -97,6 +101,7 @@ CONTRAST = r"""(selectors) => {
 TEXT = [
     ".ux-stat > dt",
     ".ux-stat > dd",
+    ".ux-stat > dd.ux-stat-note",
     ".ux-stat-scope",
     ".ux-toolbar-label",
     ".tw-grid-header",
@@ -104,6 +109,51 @@ TEXT = [
     # Only where the required-sections list is open (it starts collapsed below 1600px).
     "?.tw-section-item .meta",
 ]
+
+# The best seating's note beside each unseated count (`quality/?best=1`). The
+# fixture has no student demand to seat, so the page is handed a quality answer
+# that has them.
+WITH_NOTES = r"""() => {
+  const seats = { assessed: true, layout: 'tiered', high_risk: 2, required: 28, flexible: 3, total: 33 };
+  window.TW.quality = { ...window.TW.quality, seats, best_seats: { ...seats, high_risk: 0, required: 24, flexible: 1, total: 25 } };
+  renderWorkspaceQuality();
+}"""
+
+# Each note on its count's line, after the count, with the label under both;
+# inside its stat, no larger than the label, in its colour, and without the
+# tone's icon, which stays on the count. And the strip keeps its height.
+NOTES = r"""() => {
+  const bad = [];
+  const box = el => el.getBoundingClientRect();
+  const rtl = document.documentElement.dir === 'rtl';
+  for (const [row, value, note] of [
+    ['twStatHighRiskRow', 'twQualityHighRisk', 'twQualityHighRiskBest'],
+    ['twStatRequiredRow', 'twQualityRequired', 'twQualityRequiredBest'],
+    ['twStatFlexibleRow', 'twQualityUnplaced', 'twQualityUnplacedBest'],
+  ].map(ids => ids.map(id => document.getElementById(id)))) {
+    const label = row.querySelector('dt');
+    const [n, l] = [note, label].map(el => getComputedStyle(el));
+    const name = note.id;
+    if (!note.getClientRects().length) { bad.push(`${name} not drawn`); continue; }
+    const [b, v, t, r] = [box(note), box(value), box(label), box(row)];
+    if (rtl ? b.right > v.left + 0.5 : b.left < v.right - 0.5) bad.push(`${name}: not after the count`);
+    if (b.top < v.top - 0.5 || b.bottom > v.bottom + 0.5) bad.push(`${name}: not on the count's line`);
+    if (t.top < v.bottom - 0.5) bad.push(`${name}: the label is not under the count`);
+    if (b.left < r.left - 0.5 || b.right > r.right + 0.5) bad.push(`${name}: outside its stat`);
+    if (parseFloat(n.fontSize) > parseFloat(l.fontSize)) bad.push(`${name}: ${n.fontSize} over the label's ${l.fontSize}`);
+    if (n.color !== l.color) bad.push(`${name}: colour ${n.color}, the label's ${l.color}`);
+    if (getComputedStyle(note, '::before').content !== 'none') bad.push(`${name}: an icon`);
+    if (getComputedStyle(value, '::before').content === 'none') bad.push(`${value.id}: no icon`);
+  }
+  const strip = document.getElementById('twQualitySummary');
+  const shown = [...strip.querySelectorAll('.ux-stat-note')].filter(note => !note.hidden);
+  const tall = box(strip).height;
+  shown.forEach(note => { note.hidden = true; });
+  const plain = box(strip).height;
+  shown.forEach(note => { note.hidden = false; });
+  if (Math.abs(tall - plain) > 0.5) bad.push(`the notes make the strip ${(tall - plain).toFixed(1)}px taller`);
+  return bad;
+}"""
 
 
 class WorkspaceFrameBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
@@ -115,7 +165,9 @@ class WorkspaceFrameBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase
             for theme in ("light", "dark"):
                 for width, height in WINDOWS:
                     page, sent, errors = self._load(language, theme, width, height)
+                    page.evaluate(WITH_NOTES)
                     found = page.evaluate(FRAME, 1440) + page.evaluate(CONTRAST, TEXT)
+                    found += page.evaluate(NOTES)
                     if sent or errors:
                         found += [*sent, *errors]
                     if found:

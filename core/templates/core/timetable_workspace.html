@@ -205,9 +205,9 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
   <div class="ux-stat-group">
     <h2 class="ux-stat-scope" id="twStatScenarioScope">{% if LANGUAGE_CODE == 'ar' %}السيناريو كاملاً{% else %}Whole scenario{% endif %}</h2>
     <dl aria-labelledby="twStatScenarioScope">
-      <div class="ux-stat" id="twStatHighRiskRow"><dt>{% if LANGUAGE_CODE == 'ar' %}معرضون للخطر بلا مقعد{% else %}At-risk unseated{% endif %}</dt><dd id="twQualityHighRisk">—</dd></div>
-      <div class="ux-stat" id="twStatRequiredRow"><dt>{% if LANGUAGE_CODE == 'ar' %}أساسية بلا مقعد{% else %}Required unseated{% endif %}</dt><dd id="twQualityRequired">—</dd></div>
-      <div class="ux-stat" id="twStatFlexibleRow"><dt>{% if LANGUAGE_CODE == 'ar' %}مرنة بلا مقعد{% else %}Flexible unseated{% endif %}</dt><dd id="twQualityUnplaced">—</dd></div>
+      <div class="ux-stat" id="twStatHighRiskRow"><dt>{% if LANGUAGE_CODE == 'ar' %}معرضون للخطر بلا مقعد{% else %}At-risk unseated{% endif %}</dt><dd id="twQualityHighRisk">—</dd><dd class="ux-stat-note" id="twQualityHighRiskBest" hidden></dd></div>
+      <div class="ux-stat" id="twStatRequiredRow"><dt>{% if LANGUAGE_CODE == 'ar' %}أساسية بلا مقعد{% else %}Required unseated{% endif %}</dt><dd id="twQualityRequired">—</dd><dd class="ux-stat-note" id="twQualityRequiredBest" hidden></dd></div>
+      <div class="ux-stat" id="twStatFlexibleRow"><dt>{% if LANGUAGE_CODE == 'ar' %}مرنة بلا مقعد{% else %}Flexible unseated{% endif %}</dt><dd id="twQualityUnplaced">—</dd><dd class="ux-stat-note" id="twQualityUnplacedBest" hidden></dd></div>
       <div class="ux-stat" id="twStatClashRow"><dt>{% if LANGUAGE_CODE == 'ar' %}طلاب لديهم تعارض{% else %}Students with a clash{% endif %}</dt><dd id="twQualityClashes">—</dd></div>
       <div class="ux-stat" id="twStatRoomsRow"><dt>{% if LANGUAGE_CODE == 'ar' %}لقاءات بلا قاعة{% else %}Meetings without a room{% endif %}</dt><dd id="twQualityRooms">—</dd></div>
     </dl>
@@ -614,6 +614,6 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
 <script src="{% static 'js/timetable-hotspots.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-course-editor.js' %}?v=3"></script>
 <script src="{% static 'js/timetable-lane-groups.js' %}?v=1"></script>
-<script src="{% static 'js/page-timetable-workspace.js' %}?v=83"></script>
+<script src="{% static 'js/page-timetable-workspace.js' %}?v=85"></script>
 <script src="{% static 'js/timetable-workspace-panes.js' %}?v=2"></script>
 {% endblock %}

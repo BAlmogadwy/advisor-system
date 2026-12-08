@@ -1567,6 +1567,11 @@ def tw_scenario_quality_view(request: HttpRequest, scenario_id: int) -> JsonResp
     ``?lanes=1`` (exactly ``"1"``, only with ``?lens=1``) adds ``board_lanes``
     after the lens: each board's programme lanes from the same seating
     (display only; ``null`` when they cannot be built).
+
+    ``?best=1`` (exactly ``"1"``) adds ``best_seats`` after the quality keys
+    (after any blockers, before any lens): the counts of the best seating the
+    board allows, in ``seats``' shape, or ``assessed: false`` with a
+    ``reason`` when they cannot be proven in time (display only).
     """
     deny = _require_general_advisor(request)
     if deny:
@@ -1578,9 +1583,14 @@ def tw_scenario_quality_view(request: HttpRequest, scenario_id: int) -> JsonResp
     with_lens = request.GET.get("lens") == "1"
     with_blockers = request.GET.get("blockers") == "1"
     with_lanes = request.GET.get("lanes") == "1"
+    with_best = request.GET.get("best") == "1"
     return _ok(
         build_scenario_quality(
-            scenario_id, with_lens=with_lens, with_blockers=with_blockers, with_lanes=with_lanes
+            scenario_id,
+            with_lens=with_lens,
+            with_blockers=with_blockers,
+            with_lanes=with_lanes,
+            with_best=with_best,
         )
     )
 
@@ -2886,7 +2896,11 @@ def tw_placement_slot_candidates_view(request: HttpRequest, placement_id: int) -
 def tw_placement_student_outcome_candidates_view(
     request: HttpRequest, placement_id: int
 ) -> JsonResponse:
-    """Return move candidates scored by full student reassignment outcome."""
+    """Return move candidates scored by full student reassignment outcome.
+
+    ``?best=1`` (exactly) adds the best seating's counts before and after each
+    move (``best`` in each outcome), as ``?best=1`` adds them to the quality.
+    """
     deny = _require_general_advisor(request)
     if deny:
         return deny
@@ -2902,6 +2916,7 @@ def tw_placement_student_outcome_candidates_view(
         preview = preview_placement_student_outcome_candidates(
             placement_id,
             candidate_moves=candidate_moves,
+            with_best=request.GET.get("best") == "1",
         )
     except SectionPlacement.DoesNotExist:
         return _err("Placement not found", code="NOT_FOUND", status=404)

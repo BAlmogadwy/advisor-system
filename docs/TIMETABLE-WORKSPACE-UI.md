@@ -258,6 +258,49 @@ wider:
   requests unseated (gen-ed, electives, foundations within tolerance) ·
   Students with a clash (unique students, not pairs) · Meetings without a
   suitable room. With tiering off: one "Unseated".
+
+  Beside each unseated count, a small note gives the **best seating**
+  (`quality/?best=1`): the counts of the seating the score ranks best
+  (at-risk first, then required, then flexible, so a later row's best is
+  the best given the rows above it; with tiering off, the lowest total)
+  for the same sections and times,
+  proven by an exact count (`core/services/timetable_exact_seating.py`, 3 s
+  and 150,000 weeks at most). The counts stay the quick (greedy) seating's,
+  with their tones. The note shows only where the best differs ("10 best
+  2"), or as "best —" with why in its tooltip (too many weeks, out of time,
+  not proven, failed) beside a count above 0 that could not be checked; a
+  count the best matches says "(proven)" in its own tooltip. The note sits
+  on the count's line, so the strip keeps its height (a line under the label
+  put the chrome at 183-186 px). Display only: no engine module loads the
+  exact count.
+
+  The Issues tab's "Students can't register" rows (one per course) use the
+  same answer: a row's subject ends "best N" ("STAT103 · 24 students · best
+  3") where the best seating leaves a different number of that course's
+  students without a seat (`best_seats.courses`, by course key, as
+  `registration_blockers` counts the quick seating's). Only the best
+  seating's counts are proven, not how they split between courses (another
+  seating just as good may split them differently), and the row's tooltip
+  says so. An unknown best seating adds nothing to the rows; the strip says
+  why.
+
+  Split view's Move preview (a highlighted slot clicked once, a guided fix
+  or a fix-queue item previewed) reads the best seating for that one move:
+  `student-outcome-candidates/?best=1` counts the board as it is and with
+  the move made (its bundled meeting too, as applying it moves both), all
+  within one 3 s budget (`BEST_OUTCOME_TIME_LIMIT_SECONDS`), and puts
+  `best: {before, after}` in the move's outcome, in `best_seats`' shape
+  without `courses`. The preview says "Best seating: counting…", then
+  "Unseated in the best seating: required 24 → 20 · flexible 3 → 3" (the
+  rows above 0 in either; Arabic "←", pointing from now to after), "every
+  request seated, now and after this move", or "unknown" and why. Shown
+  only: the slots' order, tones and badges and what applying does stay as
+  they were, and the outcome reads that rank slots (a drag's, the fix
+  queue's, the guided fix's) never ask for it. A newer preview, another
+  section selected or dragged, or the end of the selection cancels the read:
+  one still waiting to be sent (a burst's pause, a retry after
+  `SERVER_BUSY`) is never sent, and an answer for a move no longer
+  previewed is dropped.
 - *Instructors (n counted)*: Sections with a teacher (one-teacher rule on) ·
   Teaching days · Idle minutes. With no instructor data: "—" and the reason.
 

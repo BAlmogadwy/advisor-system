@@ -92,7 +92,23 @@ _T2_OVER = "t2_over"
 
 
 class ExactSeatingUnavailable(Exception):
-    """The counts could not be proven: too many weeks, out of time, or solver trouble."""
+    """The counts could not be proven. ``reason`` says why, for a reader to word:
+    ``too_large`` (more weeks than the guard allows), ``out_of_time``, or
+    ``not_proven`` (solver trouble)."""
+
+    def __init__(self, message: str, *, reason: str = "not_proven") -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
+def _ended(res: Any, what: str, mathopt: Any) -> ExactSeatingUnavailable:
+    """The refusal for a solve that did not end optimal: ``out_of_time`` when the
+    solver's own time limit stopped it."""
+    term = res.termination
+    timed_out = getattr(term, "limit", None) == mathopt.Limit.TIME
+    return ExactSeatingUnavailable(
+        f"{what} ended {term.reason.name}", reason="out_of_time" if timed_out else "not_proven"
+    )
 
 
 @dataclass(frozen=True)
@@ -181,12 +197,14 @@ class _Groups:
     ``(high_risk,)``; legacy ``(tier_a_students, students)``. A student already
     certain to count (a wanted course has no section with a free seat) is a
     constant, and the flag is cleared so the model never counts them twice.
+    ``dead`` counts those requests by course: unseated in every seating.
     """
 
     keys: list[tuple[tuple[str, ...], tuple[bool, ...]]]
     sizes: list[int]
     members: list[list[str]]
     constants: dict[str, int]
+    dead: Counter[str]
 
 
 def _group_students(
@@ -225,6 +243,7 @@ def _group_students(
         sizes=[len(by_key[k]) for k in keys],
         members=[by_key[k] for k in keys],
         constants=constants,
+        dead=dead_requests,
     )
 
 
@@ -261,9 +280,11 @@ def _list_weeks(
                 out.append(tuple(chosen))
                 total += 1
                 if total > max_weeks:
-                    raise ExactSeatingUnavailable(f"more than {max_weeks} weeks to list")
+                    raise ExactSeatingUnavailable(
+                        f"more than {max_weeks} weeks to list", reason="too_large"
+                    )
                 if not total % _LIST_CHECK_EVERY and perf_counter() > deadline:
-                    raise ExactSeatingUnavailable("out of time listing weeks")
+                    raise ExactSeatingUnavailable("out of time listing weeks", reason="out_of_time")
                 return
             chosen.append(-1)
             walk(i + 1, occupied)
@@ -291,7 +312,9 @@ def _list_weeks(
         # Groups with the same courses (but counting differently) share one
         # listing, yet each needs its own columns: the guard counts columns.
         if len(cols.group) + len(weeks) > max_weeks:
-            raise ExactSeatingUnavailable(f"more than {max_weeks} weeks to list")
+            raise ExactSeatingUnavailable(
+                f"more than {max_weeks} weeks to list", reason="too_large"
+            )
         for week in weeks:
             skipped = [c for c, rep in zip(courses, week, strict=True) if rep < 0]
             j = len(cols.group)
@@ -408,7 +431,7 @@ class _Solver:
     def _remaining(self) -> float:
         left = self.deadline - perf_counter()
         if left <= 0:
-            raise ExactSeatingUnavailable("out of time")
+            raise ExactSeatingUnavailable("out of time", reason="out_of_time")
         return left
 
     def _goal_terms(self, goal: str, keep: list[int], xs: Mapping[int, Any]) -> list[Any]:
@@ -443,7 +466,7 @@ class _Solver:
             )
             res = self.lp.solve(params=params)
             if res.termination.reason != mathopt.TerminationReason.OPTIMAL:
-                raise ExactSeatingUnavailable(f"LP ended {res.termination.reason.name}")
+                raise _ended(res, "LP", mathopt)
             rc = self._reduced_costs(res, goal)
             fresh = np.nonzero((rc < -_PRICE_EPS) & ~self.active)[0]
             if not len(fresh):
@@ -462,8 +485,8 @@ class _Solver:
         if max((abs(x - round(x)) for x in values), default=0.0) < _INT_EPS:
             value, solution = round(z), {j: round(x) for j, x in xs.items() if round(x)}
         else:
-            upper = _recheck(self.incumbent, self.groups, self.cols, self.board, self.rules)[goal]
-            value, solution = self._integer_step(goal, xs, rc, z, target, upper)
+            known, _ = _recheck(self.incumbent, self.groups, self.cols, self.board, self.rules)
+            value, solution = self._integer_step(goal, xs, rc, z, target, known[goal])
         for j in solution:
             if not self.active[j]:
                 self._add(j)
@@ -590,7 +613,7 @@ class _Solver:
         ):
             return None
         if reason != mathopt.TerminationReason.OPTIMAL:
-            raise ExactSeatingUnavailable(f"integer step ended {reason.name}")
+            raise _ended(res, "integer step", mathopt)
         values = res.variable_values([xs[j] for j in keep])
         solution = {j: round(v) for j, v in zip(keep, values, strict=True) if round(v)}
         return round(res.objective_value()), solution
@@ -611,8 +634,12 @@ class _Solver:
 
 def _recheck(
     solution: dict[int, int], groups: _Groups, cols: _Columns, board: _Board, rules: _Rules
-) -> dict[str, int]:
-    """Count the goals again straight from the final seating, and check it."""
+) -> tuple[dict[str, int], Counter[str]]:
+    """Count the goals again straight from a seating, and check it.
+
+    Also the seating's unseated requests by course, for the courses it decides
+    (``groups.dead`` holds the rest).
+    """
     seated: Counter[int] = Counter()
     load: Counter[int] = Counter()
     unseated: Counter[str] = Counter()
@@ -642,7 +669,7 @@ def _recheck(
         raise ExactSeatingUnavailable("recheck: a group is not fully placed")
     if any(load[rep] > board.rep_cap[rep] for rep in load):
         raise ExactSeatingUnavailable("recheck: a section is over its seats")
-    return counts
+    return counts, unseated
 
 
 def exact_seat_counts(
@@ -662,8 +689,12 @@ def exact_seat_counts(
 
     Tiered: ``high_risk`` (students), ``required`` (T1 + T2 over tolerance),
     ``flexible`` and ``total`` (requests), as ``_seat_tiers`` reads them off the
-    greedy. Legacy: ``total`` only. Plus ``goals`` (every goal's proven value,
-    in order), ``seconds`` and ``weeks`` (listed).
+    greedy. Legacy: ``total`` only. Then ``courses``: each course's unseated
+    requests in the best seating found, by course key (a course with none is
+    left out); they add up to ``total``. Only the counts are proven: another
+    seating as good on every goal may split them between courses differently.
+    Plus ``goals`` (every goal's proven value, in order), ``seconds`` and
+    ``weeks`` (listed).
 
     Raises ``ExactSeatingUnavailable`` when the counts cannot be proven within
     ``time_limit`` seconds or the board has more than ``max_weeks`` weeks over
@@ -674,6 +705,7 @@ def exact_seat_counts(
     board = _fold_sections(sections)
     groups = _group_students(profiles, board, rules)
     values = dict.fromkeys(rules.goals, 0)
+    misses: Counter[str] = Counter(groups.dead)
     weeks = 0
     deciding = [g for g, (courses, _flags) in enumerate(groups.keys) if courses]
     if deciding:
@@ -690,9 +722,12 @@ def exact_seat_counts(
                 solution = reached
         # "total" always has weeks that count (every group can skip a course), so
         # the last goal's seating is the final one and meets every held goal.
-        if _recheck(solution, groups, cols, board, rules) != values:
+        rechecked, decided = _recheck(solution, groups, cols, board, rules)
+        if rechecked != values:
             raise ExactSeatingUnavailable("recheck: the seating does not give the proven counts")
+        misses.update(decided)
     counts = {goal: values[goal] + groups.constants[goal] for goal in rules.goals}
+    courses = {course: misses[course] for course in sorted(misses) if misses[course] > 0}
     seconds = round(perf_counter() - started, 3)
     if rules.tiered:
         required = counts["t1"] + counts[_T2_OVER]
@@ -703,6 +738,7 @@ def exact_seat_counts(
             "required": required,
             "flexible": counts["total"] - required,
             "total": counts["total"],
+            "courses": courses,
             "goals": counts,
             "seconds": seconds,
             "weeks": weeks,
@@ -711,6 +747,7 @@ def exact_seat_counts(
         "assessed": True,
         "layout": "legacy",
         "total": counts["total"],
+        "courses": courses,
         "goals": counts,
         "seconds": seconds,
         "weeks": weeks,

@@ -114,7 +114,7 @@ const qualityReads = h => h.requests.filter(url => url.includes('/quality/'));
 
 test('grouped by programme, the board opens in its lanes: programmes in order, then Shared, each card with its section and who sits there', async t => {
   const h = await classic(t);
-  assert.deepEqual(qualityReads(h), ['/ops/tw/scenarios/1/quality/?blockers=1&lanes=1&lens=1'], 'one read on open, the lens and the lanes together');
+  assert.deepEqual(qualityReads(h), ['/ops/tw/scenarios/1/quality/?blockers=1&best=1&lanes=1&lens=1'], 'one read on open, the lens and the lanes together');
   assert.deepEqual(heads(h), ['AI', 'AI2', 'SHARED']);
   const ai2 = h.d.querySelector('#twGrid .tw-lane-head[data-lane="AI2"]');
   assert.equal(ai2.querySelector('.tw-group-meta').textContent, '2 sections');
@@ -168,7 +168,7 @@ test('lanes never reshuffle while the user edits; a changed mark moves its secti
 
 test('Group by Section number brings the section groups back and is kept; Programme again reads the lanes once', async t => {
   const h = await classic(t, { groupBy: 'section' });
-  assert.deepEqual(qualityReads(h), ['/ops/tw/scenarios/1/quality/?blockers=1&lens=1'], 'by section: no lanes asked');
+  assert.deepEqual(qualityReads(h), ['/ops/tw/scenarios/1/quality/?blockers=1&best=1&lens=1'], 'by section: no lanes asked');
   assert.deepEqual(heads(h), ['Section S1', 'Section S2']);
   assert.equal(h.d.querySelector('input[name="twGroupBy"][value="section"]').checked, true);
   assert.equal(h.d.getElementById('twLaneChips').hidden, true);
