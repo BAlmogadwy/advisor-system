@@ -267,6 +267,9 @@ class Command(BaseCommand):
                 json.dumps(report, indent=2, default=str), encoding="utf-8"
             )
             self.stderr.write(f"wrote {options['json_path']}")
+        if options["arm_b"] and not report["passed"]:  # a script must not read a FAIL as success
+            failed = [name for name, item in report["items"].items() if not item["passed"]]
+            raise CommandError(f"the pass bar is not met: {', '.join(failed)}")
 
     def _check_flags(self, path: str, overrides: list[str] | None) -> None:
         try:

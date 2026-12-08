@@ -209,6 +209,17 @@ def _comparable(value: Any) -> Any:
     return _coerce(plain) if isinstance(plain, str) else plain
 
 
+def _same(theirs: Any, ours: Any) -> bool:
+    """Equal, where a bool never equals a number, at any depth (``[True]`` is not ``[1]``)."""
+    if isinstance(theirs, bool) or isinstance(ours, bool):
+        return isinstance(theirs, bool) and isinstance(ours, bool) and theirs == ours
+    if isinstance(theirs, list) and isinstance(ours, list):
+        return len(theirs) == len(ours) and all(map(_same, theirs, ours))
+    if isinstance(theirs, dict) and isinstance(ours, dict):
+        return theirs.keys() == ours.keys() and all(_same(theirs[k], ours[k]) for k in theirs)
+    return theirs == ours
+
+
 def flag_mismatches(server: dict[str, Any], bench: dict[str, Any]) -> list[dict[str, Any]]:
     """``[{"key", "server", "bench"}]``: every ``TIMETABLE_*`` setting the server reads
     differently from a ``--flags production`` bench run (:data:`ABSENT` for a side without it).
@@ -216,14 +227,13 @@ def flag_mismatches(server: dict[str, Any], bench: dict[str, Any]) -> list[dict[
     The server side is its effective settings (or its environment); the bench side
     :func:`bench_production_settings`. A setting the server's dump lacks while the bench has
     it is listed as well: the bench cannot show it is the server's default. A ``True`` never
-    equals a ``1``.
+    equals a ``1``, at any depth.
     """
     out = []
     for key in sorted(set(server) | set(bench)):
         theirs = _comparable(server[key]) if key in server else ABSENT
         ours = _comparable(bench[key]) if key in bench else ABSENT
-        same = theirs == ours and (isinstance(theirs, bool) == isinstance(ours, bool))
-        if not same:
+        if not _same(theirs, ours):
             out.append({"key": key, "server": theirs, "bench": ours})
     return out
 
@@ -583,6 +593,9 @@ EXACT_VERDICTS = ("better", "same", "worse", "unknown")
 #: The probes whose stages get exact counts: the in-memory searches and the board writers.
 #: A "time" stage is not judged at all, and a teacher-map stage changes no meeting time.
 EXACT_PROBES = ("score", "cpsat", "board")
+#: The verdicts that make a greedy-judged change a phantom: proven not better. An unknown
+#: verdict proves nothing either way, so it is never a phantom.
+PHANTOM = ("same", "worse")
 
 
 def seat_digest(sections: list) -> str:
@@ -757,8 +770,9 @@ class StageRecorder:
 
     Every board is proven with the scenario's students and tiers as :func:`measure_board`
     reads them, so a trace and the row's before and after measures count alike. Proofs run
-    outside the stage's timed call, are cached by :func:`seat_digest` and never reach the
-    engine: a failed one is recorded, not raised. Their time is ``exact_seconds``.
+    outside the stage's timed call, are cached by :func:`seat_digest` and the course tiers,
+    and never reach the engine: a failed one is recorded, not raised. Their time is
+    ``exact_seconds``.
     """
 
     def __init__(self, scenario_id: int, *, exact: bool = False) -> None:
@@ -768,8 +782,8 @@ class StageRecorder:
         self.calls: list[dict[str, Any]] = []
         self._active: str | None = None
         self._undo: list[Callable[[], None]] = []
-        self._proven: dict[str, dict[str, Any]] = {}
-        self._seat_inputs: tuple[dict, dict | None] | None = None
+        self._proven: dict[tuple[str, str | None], dict[str, Any]] = {}
+        self._profiles: dict | None = None
 
     def __enter__(self) -> StageRecorder:
         try:
@@ -873,12 +887,15 @@ class StageRecorder:
         raise ValueError(f"no exact board for the {probe!r} probe")
 
     def _exact_of(self, sections: list) -> dict[str, Any]:
-        key = seat_digest(sections)
+        profiles, tiers = self._inputs()
+        key = (
+            seat_digest(sections),
+            None if tiers is None else digest_of(tuple(sorted(tiers.items()))),
+        )
         proven = self._proven.get(key)
         if proven is None:
             from core.services.timetable_exact_seating import exact_seat_counts
 
-            profiles, tiers = self._inputs()
             try:
                 proven = exact_summary(exact_seat_counts(sections, profiles, tiers))
             except Exception as exc:  # cached too: the same board is never proven twice
@@ -887,22 +904,24 @@ class StageRecorder:
         return dict(proven)
 
     def _inputs(self) -> tuple[dict, dict | None]:
-        """The scenario's students and tiers, read once per run as :func:`measure_board` reads
-        them (the engine reads the same rows, which no stage changes)."""
-        if self._seat_inputs is None:
-            from core.services.timetable_flags import is_tiered_objective_enabled
-            from core.services.timetable_optimizer_v2 import (
-                build_course_tier_map_for_scenario,
-                build_student_profiles_for_scenario,
-            )
+        """The scenario's students and course tiers, read as :func:`measure_board` reads them.
+        The students once per run (no stage changes them); the tiers for every proof, because
+        a stage that places a missing section (``reinstate_required``) may add a course the
+        map lacked, which would otherwise default to T1."""
+        from core.services.timetable_flags import is_tiered_objective_enabled
+        from core.services.timetable_optimizer_v2 import (
+            build_course_tier_map_for_scenario,
+            build_student_profiles_for_scenario,
+        )
 
-            self._seat_inputs = (
-                build_student_profiles_for_scenario(self.scenario_id),
-                build_course_tier_map_for_scenario(self.scenario_id)
-                if is_tiered_objective_enabled()
-                else None,
-            )
-        return self._seat_inputs
+        if self._profiles is None:
+            self._profiles = build_student_profiles_for_scenario(self.scenario_id)
+        tiers = (
+            build_course_tier_map_for_scenario(self.scenario_id)
+            if is_tiered_objective_enabled()
+            else None
+        )
+        return self._profiles, tiers
 
     @staticmethod
     def _probe(function: Callable, *args: Any) -> Any:
@@ -955,8 +974,8 @@ class StageRecorder:
     def totals(self) -> dict[str, dict[str, Any]]:
         """Per stage: calls, seconds, whether it changed anything; with ``exact`` also its
         calls' exact verdicts (:data:`EXACT_VERDICTS`) and ``phantom``: the calls of a greedy
-        judged search (score or cpsat probe) that changed its score but not for the better by
-        the exact key."""
+        judged search (score or cpsat probe) that changed its score while the exact key proves
+        its board the same or worse (an unknown verdict is no phantom)."""
         greedy_judged = {s for _m, _a, s, probe in STAGE_FUNCTIONS if probe in ("score", "cpsat")}
         by_stage: dict[str, dict[str, Any]] = {}
         for call in self.calls:
@@ -972,7 +991,7 @@ class StageRecorder:
                 tally = row.setdefault("exact", {**dict.fromkeys(EXACT_VERDICTS, 0), "phantom": 0})
                 verdict = exact_verdict(call["exact_before"], call.get("exact_after"))
                 tally[verdict] += 1
-                if call["stage"] in greedy_judged and call["changed"] and verdict != "better":
+                if call["stage"] in greedy_judged and call["changed"] and verdict in PHANTOM:
                     tally["phantom"] += 1
         for row in by_stage.values():
             row["seconds"] = round(row["seconds"], 3)
@@ -1482,8 +1501,8 @@ TABLE_SPLIT_AND_ROOM_COLUMNS = tuple(SPLIT_AND_ROOM_COLUMNS.values())
 def render_stage_table(summary: list[dict]) -> str:
     """One line per stage. With ``--stage-exact`` runs, a last column ``exact b/s/w/?/ph``:
     the stage's calls whose output board the exact key calls better, the same, worse or could
-    not judge, and its phantoms (a greedy-judged search that changed its score, not for the
-    better by the exact key)."""
+    not judge, and its phantoms (a greedy-judged search that changed its score while the exact
+    key proves its board the same or worse)."""
     exact = any("exact_calls" in s for entry in summary for s in entry["stages"].values())
     head = ("scn", "action", "stage", "runs", "sec_median", "sec_max", "changed")
     lines = [(*head, "exact b/s/w/?/ph") if exact else head]

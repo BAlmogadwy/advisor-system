@@ -9,8 +9,9 @@ code, so the bar cannot drift from the DoR:
 3. no rule regression at the end of a run; rollbacks, drops and second tries per scenario;
 4. the panel's numbers are not worse (greedy required block, unroomed meetings);
 5. stage time within its ceiling, clean stops, one repeated seed on one board;
-6. every run counts: no error, proven exact counts before and after, every run paired, both
-   arms from one clean build whose settings differ only in the switch.
+6. every run counts: the bar's run set exactly (§7: 663/665/666/669, seeds 1-12), no error,
+   proven exact counts before and after, every run paired, both arms started from one board,
+   from one clean build and one tuning, whose settings differ only in the switch.
 
 Arm A is today's optimiser: its runs carry no stage report. Arm B is the same build with
 ``TIMETABLE_EXACT_OPTIMISE`` on: each of its runs carries the stage's report, of which the bar
@@ -90,6 +91,17 @@ STAGE_REPORT_KEYS = (
     "rules_after",
 )
 
+#: The bar's run set (§7): Optimise Current on these scenarios, each with these seeds. A
+#: comparison that leaves a run out, or adds one, fails item 6; changing the set is a change
+#: to the bar, made here and in the DoR together.
+BAR_SCENARIOS = (663, 665, 666, 669)
+BAR_SEEDS = tuple(range(1, 13))
+BAR_ACTION = "optimise_current"
+#: The JSON meta both arms must share (besides the build and the settings): the bench's own
+#: tuning (iterations, CP-SAT and chain switches, scheduler budgets), --stage-exact (its
+#: proofs add wall time) and the Python version.
+SHARED_META = ("tuning", "stage_exact", "python")
+
 Row = dict[str, Any]
 Key = tuple[Any, Any, Any]
 
@@ -99,17 +111,30 @@ Key = tuple[Any, Any, Any]
 
 def expand(paths: Iterable[str]) -> list[str]:
     """The files named, a glob pattern expanded in name order (PowerShell does not expand
-    them); a pattern that matches nothing is an error, never an empty arm."""
+    them); a pattern that matches nothing is an error, never an empty arm, and so is a file
+    named twice (its runs would count twice). An existing file is taken as named, even if
+    its name holds a glob character."""
     out: list[str] = []
+    seen: set[Path] = set()
     for path in paths:
-        if any(ch in path for ch in "*?["):
+        if any(ch in path for ch in "*?[") and not Path(path).exists():
             found = sorted(glob.glob(path))
             if not found:
                 raise ValueError(f"{path!r} matches no file")
-            out.extend(found)
         else:
-            out.append(path)
+            found = [path]
+        for name in found:
+            resolved = Path(name).resolve()
+            if resolved in seen:
+                raise ValueError(f"{name!r} is named twice")
+            seen.add(resolved)
+            out.append(name)
     return out
+
+
+def bar_keys(scenarios: Iterable[Any] = BAR_SCENARIOS, seeds: Iterable[Any] = BAR_SEEDS) -> set:
+    """The (scenario, action, seed) keys of the bar's run set."""
+    return {(scenario, BAR_ACTION, seed) for scenario in scenarios for seed in seeds}
 
 
 def load_arm(paths: Iterable[str]) -> tuple[list[Row], list[dict[str, Any]]]:
@@ -291,9 +316,10 @@ def proven_gain(pairs: list[tuple[Key, Row, Row]]) -> dict[str, Any]:
 
 def stage_keeps_rules(arm_b: list[Row], a_by: dict[Key, list[Row]]) -> dict[str, Any]:
     """Item 2, on every B run: the stage report says it never raised a greedy position 0-3 or a
-    rule count of STAGE_RULE_KEYS, never moved a frozen section (the bench's own record of
-    them), never ended on a failed stop; and no B run was rolled back by the student gate
-    where A's run of the same seed was not."""
+    rule count of STAGE_RULE_KEYS, never moved a frozen section (its moves against the bench's
+    record of the frozen sections, and the bench's record of those that moved against A's run
+    of the same seed), never ended on a failed stop; and no B run was rolled back by the
+    student gate where A's run of the same seed was not."""
     failures: list[str] = []
     for row in arm_b:
         label = _label(row)
@@ -312,14 +338,22 @@ def stage_keeps_rules(arm_b: list[Row], a_by: dict[Key, list[Row]]) -> dict[str,
             failures.extend(f"{label}: {msg}" for msg in _stage_rule_rises(report))
         elif moves:
             failures.append(f"{label}: a stage that did not run took {len(moves)} move(s)")
+        twin = a_by.get(key_of(row), [])[:1]
         frozen = row.get("frozen") or {}
-        if not isinstance(frozen.get("sections"), list):
+        if not isinstance(frozen.get("sections"), list) or not isinstance(
+            frozen.get("moved"), list
+        ):
             failures.append(f"{label}: the frozen sections were not read")
         else:
             moved = sorted({str(m.get("section")) for m in moves} & set(frozen["sections"]))
             if moved:
                 failures.append(f"{label}: the stage moved frozen section(s) {moved}")
-        twin = a_by.get(key_of(row), [])[:1]
+            # The bench's own record (the board before and after the run), whatever the stage
+            # reports: a frozen section that moved in B's run but not in A's of the same seed.
+            twin_moved = {str(s) for a in twin for s in (a.get("frozen") or {}).get("moved") or []}
+            extra = sorted({str(s) for s in frozen["moved"]} - twin_moved)
+            if extra:
+                failures.append(f"{label}: frozen section(s) {extra} moved; A's run moved none")
         if _student_gate(row) and not any(_student_gate(a) for a in twin):
             failures.append(f"{label}: rolled back by the student gate where A's run was not")
     return _result(failures, runs=len(arm_b))
@@ -445,12 +479,17 @@ def time_and_repeatability(
 
 
 def every_run_counts(
-    arms: dict[str, list[Row]], metas: dict[str, list[dict[str, Any]]]
+    arms: dict[str, list[Row]],
+    metas: dict[str, list[dict[str, Any]]],
+    pairs: list[tuple[Key, Row, Row]],
+    expected: set,
 ) -> dict[str, Any]:
-    """Item 6: every run of both arms (repeats too) is an Optimise Current run without an error
-    outcome, with proven exact counts before and after; every (scenario, action, seed) is in
-    both arms; arm A carries no stage report; every file ran production flags on one clean
-    build, the arms' settings differing only in the switch (off in A, on in B)."""
+    """Item 6: the runs are the bar's set, no more and no fewer; every run of both arms
+    (repeats too) is an Optimise Current run without an error outcome, with proven exact
+    counts before and after; every (scenario, action, seed) is in both arms, once in A; arm A
+    carries no stage report; each pair started from one board; every file ran production
+    flags on one clean build with one tuning, the arms' settings differing only in the switch
+    (off in A, on in B)."""
     failures: list[str] = []
     for arm, rows in arms.items():
         for row in rows:
@@ -467,6 +506,19 @@ def every_run_counts(
     keys = {arm: set(by_key(rows)) for arm, rows in arms.items()}
     for key in sorted(keys["A"] ^ keys["B"], key=repr):
         failures.append(f"{key}: run in one arm only")
+    present = keys["A"] | keys["B"]
+    for key in sorted(expected - present, key=repr):
+        failures.append(f"{key}: in the bar's set, run in neither arm")
+    for key in sorted(present - expected, key=repr):
+        failures.append(f"{key}: not in the bar's set")
+    for key, rows in sorted(by_key(arms["A"]).items(), key=lambda item: repr(item[0])):
+        if len(rows) > 1:
+            failures.append(f"{key}: run {len(rows)} times in arm A, which runs each seed once")
+    for key, a, b in pairs:
+        start_a = ((a.get("before") or {}).get("score"), exact_key(a.get("before")))
+        start_b = ((b.get("before") or {}).get("score"), exact_key(b.get("before")))
+        if None not in start_a and None not in start_b and start_a != start_b:
+            failures.append(f"{key}: the arms did not start from one board")
     every = [meta for arm_metas in metas.values() for meta in arm_metas]
     commits = {(meta.get("build") or {}).get("commit") for meta in every}
     if len(commits) != 1 or None in commits:
@@ -476,6 +528,10 @@ def every_run_counts(
     ]
     if unclean:
         failures.append(f"not a clean build (dirty, or git could not say): {unclean}")
+    for name in SHARED_META:
+        values = {json.dumps(meta.get(name), sort_keys=True, default=str) for meta in every}
+        if len(values) != 1:
+            failures.append(f"the files differ in {name}: {sorted(values)}")
     for meta in every:
         if meta.get("flags_mode") != "production":
             failures.append(f"{meta.get('file')}: flags {meta.get('flags_mode')!r}, not production")
@@ -524,10 +580,16 @@ def price_per_seat(pairs: list[tuple[Key, Row, Row]]) -> dict[str, Any] | None:
 
 
 def compare(
-    arm_a: list[Row], arm_b: list[Row], meta_a: list[dict[str, Any]], meta_b: list[dict[str, Any]]
+    arm_a: list[Row],
+    arm_b: list[Row],
+    meta_a: list[dict[str, Any]],
+    meta_b: list[dict[str, Any]],
+    expected: set | None = None,
 ) -> dict[str, Any]:
     """The bar's verdict on two arms. A pair is the first run of a (scenario, action, seed) in
-    each arm, in file order; items 2, 5 and 6 also read every repeat."""
+    each arm, in file order; items 2, 5 and 6 also read every repeat. ``expected`` is the run
+    set item 6 holds them to (default :func:`bar_keys`)."""
+    expected = bar_keys() if expected is None else set(expected)
     a_by, b_by = by_key(arm_a), by_key(arm_b)
     keys = sorted(set(a_by) & set(b_by), key=repr)
     pairs = [(key, a_by[key][0], b_by[key][0]) for key in keys]
@@ -538,7 +600,7 @@ def compare(
         "4 the panel's numbers are not worse": panel_not_worse(pairs),
         "5 time and repeatability": time_and_repeatability(arm_b, b_by, pairs),
         "6 every run counts": every_run_counts(
-            {"A": arm_a, "B": arm_b}, {"A": meta_a, "B": meta_b}
+            {"A": arm_a, "B": arm_b}, {"A": meta_a, "B": meta_b}, pairs, expected
         ),
     }
     return {
@@ -592,9 +654,18 @@ def stage_verdicts(rows: list[Row]) -> dict[Any, dict[str, dict[str, int]]]:
 
 
 def one_arm(rows: list[Row]) -> dict[str, Any]:
+    """One arm's report (PR-A's baseline): errors, unproven runs, the bar's runs it lacks, the
+    frozen sections a run moved (today's engine should move none), the headroom, the stage
+    verdicts and the table."""
     return {
         "runs": len(rows),
         "errors": [_label(r) for r in rows if r.get("outcome") == "error" or r.get("error")],
+        "missing": sorted(bar_keys() - set(by_key(rows)), key=repr),
+        "frozen_moved": {
+            _label(r): (r.get("frozen") or {}).get("moved")
+            for r in rows
+            if r.get("action") == BAR_ACTION and (r.get("frozen") or {}).get("moved") != []
+        },
         "unproven": [
             _label(r)
             for r in rows
@@ -672,10 +743,16 @@ def render(report: dict[str, Any]) -> str:
 def render_one_arm(report: dict[str, Any]) -> str:
     room = report["headroom"]
     lines = [
-        f"{report['runs']} runs; errors {len(report['errors'])}; unproven {len(report['unproven'])}"
+        f"{report['runs']} runs; errors {len(report['errors'])}; unproven {len(report['unproven'])};"
+        f" missing from the bar's set {len(report['missing'])}"
     ]
     lines.extend(f"  error: {label}" for label in report["errors"])
     lines.extend(f"  unproven: {label}" for label in report["unproven"])
+    lines.extend(f"  missing: {key}" for key in report["missing"])
+    lines.extend(
+        f"  frozen sections moved (or unread): {label}: {moved}"
+        for label, moved in report["frozen_moved"].items()
+    )
     lines.append(
         f"headroom: {len(room['scenarios_with_misses'])} scenario(s) with an exact at-risk/T1/T2-over"
         f" miss {room['scenarios_with_misses']} — {'enough' if room['enough'] else 'NOT enough'}"

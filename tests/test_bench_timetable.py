@@ -1694,6 +1694,40 @@ def test_k4_each_probe_proves_the_board_its_stage_reads_and_the_board_it_leaves(
 
 
 @pytest.mark.django_db
+def test_k14_a_proof_reads_the_course_tiers_in_force_when_it_is_made(flags, monkeypatch):
+    """Pins that each proof reads the tiers of its moment, not the run's first: a stage that
+    places a missing section (``reinstate_required``) may add a course the tier map lacked,
+    which would otherwise default to T1. Here the same board is proven twice, the second time
+    with STAT103 read as T1, and each proof equals one made here with that moment's tiers.
+    Mutations: read the tiers once per run; key the proof cache on the board alone."""
+    from core.services import timetable_optimizer_v2
+    from core.services.timetable_exact_seating import exact_seat_counts
+
+    sc = _incident_board()
+    board = {s.section_id: s for s in timetable_optimizer_v2.build_section_states_for_scenario(sc)}
+    profiles, tiers = _seat_inputs(sc)
+    as_t1 = {key: "T1" if key.split("::")[0] == "STAT103" else tier for key, tier in tiers.items()}
+    assert as_t1 != tiers
+
+    def idle(*, best_candidate, sections_by_id=None):
+        return best_candidate
+
+    fake = _register(monkeypatch, idle=(idle, "score"))
+    candidate = types.SimpleNamespace(lexicographic_score=(0, 5))
+    with bench.StageRecorder(sc, exact=True) as recorder:
+        fake.idle(best_candidate=candidate, sections_by_id=board)
+        monkeypatch.setattr(
+            timetable_optimizer_v2, "build_course_tier_map_for_scenario", lambda sid: as_t1
+        )
+        fake.idle(best_candidate=candidate, sections_by_id=board)
+    first, second = recorder.calls
+    then = bench.exact_summary(exact_seat_counts(list(board.values()), profiles, tiers))
+    now = bench.exact_summary(exact_seat_counts(list(board.values()), profiles, as_t1))
+    assert first["exact_before"] == first["exact_after"] == then
+    assert second["exact_before"] == second["exact_after"] == now != then
+
+
+@pytest.mark.django_db
 def test_k5_a_board_is_proven_once_and_a_proof_never_reaches_the_engine(flags, monkeypatch):
     """Pins the proof cache (one proof per distinct board, keyed by what the seating reads)
     and the isolation of the probes: a proof that raises, or a stage whose board cannot be
@@ -1748,8 +1782,9 @@ def test_k5_a_board_is_proven_once_and_a_proof_never_reaches_the_engine(flags, m
 def test_k6_phantoms_are_greedy_judged_changes_the_exact_key_does_not_call_better():
     """Pins the tallies of a --stage-exact run: a search or chain call that changed its score
     but not for the better by the exact key is a phantom; a board stage that changed only
-    rooms is not (its probe is not a greedy judgement); an unproven side is "unknown".
-    Mutations: count phantoms on every stage; count a better call as a phantom."""
+    rooms is not (its probe is not a greedy judgement); an unproven side is "unknown", never
+    a phantom. Mutations: count phantoms on every stage; count a better or an unknown call as
+    a phantom."""
     recorder = bench.StageRecorder(1, exact=True)
 
     def call(stage, changed, before, after):
@@ -1767,6 +1802,7 @@ def test_k6_phantoms_are_greedy_judged_changes_the_exact_key_does_not_call_bette
         call("search", True, (0, 1, 5), (0, 1, 5)),  # greedy better, exact same: phantom
         call("search", True, (0, 1, 5), (0, 1, 3)),  # truly better
         call("chain", True, (0, 1, 5), (0, 2, 0)),  # exact worse: phantom
+        call("chain", True, (0, 1, 5), None),  # changed, but its board unproven: no phantom
         call("rooming", True, (0, 0, 0), (0, 0, 0)),  # rooms only: same, no phantom
         call("cpsat", None, (0, 0, 1), None),  # unproven after
     ]
@@ -1782,7 +1818,7 @@ def test_k6_phantoms_are_greedy_judged_changes_the_exact_key_does_not_call_bette
         "better": 0,
         "same": 0,
         "worse": 1,
-        "unknown": 0,
+        "unknown": 1,
         "phantom": 1,
     }
     assert totals["rooming"]["exact"] == {
@@ -1973,6 +2009,10 @@ def test_k12_a_server_dump_is_compared_with_what_a_production_run_reads(tmp_path
     }
     assert bench.flag_mismatches({"TIMETABLE_A": "60"}, {"TIMETABLE_A": 60.0}) == []
     assert bench.flag_mismatches({"TIMETABLE_A": [1, 2]}, {"TIMETABLE_A": (1, 2)}) == []
+    assert bench.flag_mismatches({"TIMETABLE_A": [True]}, {"TIMETABLE_A": [1]}) == [
+        {"key": "TIMETABLE_A", "server": [True], "bench": [1]}
+    ]
+    assert bench.flag_mismatches({"TIMETABLE_A": {"x": 1}}, {"TIMETABLE_A": {"x": True}}) != []
     assert bench.flag_mismatches(
         {"TIMETABLE_A": 1, "TIMETABLE_B": 2}, {"TIMETABLE_A": True, "TIMETABLE_C": 3}
     ) == [

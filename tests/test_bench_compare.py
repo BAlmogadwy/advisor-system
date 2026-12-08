@@ -98,6 +98,9 @@ def _meta(arm, **over):
         "flags_mode": "production",
         "build": {"commit": "abc123", "dirty": False},
         "effective_settings": {"TIMETABLE_CHAIN_TIME_LIMIT_SECONDS": 600, bar.SWITCH: arm == "B"},
+        "tuning": {"max_iterations": 4000, "run_cpsat": True},
+        "stage_exact": False,
+        "python": "3.11.9",
     }
     meta.update(over)
     return meta
@@ -192,7 +195,8 @@ def test_c_item1_needs_a_significant_gain_on_two_scenarios_and_no_net_loss():
 def test_d_item2_reads_every_b_runs_stage_report():
     """One failure per rule the stage must keep, each caught on one run (repeats included).
     Mutations: skip each check; accept a stop of error; let a stage that did not run take a
-    move; skip the repeat runs; compare a student-gate rollback without A's twin."""
+    move; skip the repeat runs; compare a student-gate rollback without A's twin; trust the
+    stage's moves over the bench's record of what moved, or blame it for what A's run moved."""
     a, b = _arms()
     cases = {
         "no stage report": dict(exact_stage=None),
@@ -220,6 +224,9 @@ def test_d_item2_reads_every_b_runs_stage_report():
             exact_stage=_report(moves=[{"section": "LOCKED_S1"}])
         ),
         "the frozen sections were not read": dict(frozen={"error": "boom"}),
+        "frozen section(s) ['LOCKED_S1'] moved; A's run moved none": dict(
+            frozen={"sections": ["LOCKED_S1"], "moved": ["LOCKED_S1"]}  # the stage did not say
+        ),
         "rolled back by the student gate where A's run was not": dict(
             outcome="rolled_back", blocking_reasons=["t1_unresolved"]
         ),
@@ -231,6 +238,16 @@ def test_d_item2_reads_every_b_runs_stage_report():
         broken = [*b[:-1], _run(663, 1, "B", repeat=2, **over)]  # the repeat run only
         item = _item(_verdict(a, broken), 2)
         assert item["failures"] == [f"scenario 663 seed 1 rep 2: {message}"], message
+    # a record without the moved sections is not read
+    unread = [*b[:-1], _run(663, 1, "B", repeat=2, frozen={"sections": ["LOCKED_S1"]})]
+    assert _item(_verdict(a, unread), 2)["failures"] == [
+        "scenario 663 seed 1 rep 2: the frozen sections were not read"
+    ]
+    # a frozen section A's run of the seed moved too is not the stage's doing
+    moved = dict(frozen={"sections": ["LOCKED_S1"], "moved": ["LOCKED_S1"]})
+    assert _item(_verdict(_swap(a, 666, 3, "A", **moved), _swap(b, 666, 3, "B", **moved)), 2)[
+        "passed"
+    ]
     # the same student-gate rollback in A's run of that seed is not the stage's doing
     gate = dict(outcome="rolled_back", blocking_reasons=["t1_unresolved"])
     assert _item(_verdict(_swap(a, 665, 4, "A", **gate), _swap(b, 665, 4, "B", **gate)), 2)[
@@ -328,7 +345,8 @@ def test_g_item5_time_clean_stops_and_one_board_per_repeated_seed():
 def test_h_item6_every_run_counts_and_both_arms_are_one_clean_build():
     """Mutations: drop error rows (as summarise does); accept an unproven before or after;
     pair only what both arms have; let A carry a stage report; skip each meta check; call a
-    build git could not judge clean."""
+    build git could not judge clean; accept two starting boards, a seed run twice in A, a set
+    smaller or larger than the bar's, or files that differ in tuning, --stage-exact or Python."""
     a, b = _arms()
     error = _swap(b, 663, 2, "B", outcome="error", error="RuntimeError: boom")
     assert _item(_verdict(a, error), 6)["failures"] == [
@@ -347,6 +365,28 @@ def test_h_item6_every_run_counts_and_both_arms_are_one_clean_build():
     staged = _swap(a, 663, 2, "A", exact_stage=_report())
     assert _item(_verdict(staged, b), 6)["failures"] == [
         "A scenario 663 seed 2 rep 1: carries a stage report; arm A is today's optimiser"
+    ]
+    other_start = _swap(b, 663, 2, "B", before=_measure((0, 4, 12)))
+    assert _item(_verdict(a, other_start), 6)["failures"] == [
+        "(663, 'optimise_current', 2): the arms did not start from one board"
+    ]
+    other_greedy = _swap(b, 665, 2, "B", before=_measure(BEFORE_KEY, score=[1, *GREEDY[1:]]))
+    assert _item(_verdict(a, other_greedy), 6)["failures"] == [
+        "(665, 'optimise_current', 2): the arms did not start from one board"
+    ]
+    twice = [*a, _run(665, 7, "A", repeat=2)]
+    assert _item(_verdict(twice, b), 6)["failures"] == [
+        "(665, 'optimise_current', 7): run 2 times in arm A, which runs each seed once"
+    ]
+    # both arms agree on a smaller set, or on a larger one: neither is the bar's
+    no_669 = [r for r in a if r["scenario_id"] != 669], [r for r in b if r["scenario_id"] != 669]
+    failures = _item(_verdict(*no_669), 6)["failures"]
+    assert len(failures) == 12 and failures[0] == (
+        "(669, 'optimise_current', 1): in the bar's set, run in neither arm"
+    )
+    extra = [*a, _run(700, 1, "A")], [*b, _run(700, 1, "B")]
+    assert _item(_verdict(*extra), 6)["failures"] == [
+        "(700, 'optimise_current', 1): not in the bar's set"
     ]
     generate = _swap(a, 663, 2, "A", action="generate")
     assert (
@@ -369,6 +409,9 @@ def test_h_item6_every_run_counts_and_both_arms_are_one_clean_build():
             [_meta("A")],
             [_meta("A", file="B.json")],
         ),
+        ("the files differ in tuning", [_meta("A", tuning={"max_iterations": 3})], [_meta("B")]),
+        ("the files differ in stage_exact", [_meta("A")], [_meta("B", stage_exact=True)]),
+        ("the files differ in python", [_meta("A")], [_meta("B", python="3.12.1")]),
         (
             f"the files differ in 2 ways beyond {bar.SWITCH}",
             [_meta("A")],
@@ -400,8 +443,9 @@ def test_i_the_student_gate_metrics_are_the_runners():
 def test_j_one_arm_reports_the_headroom_and_the_stage_verdicts():
     """The baseline mode: per scenario how many runs end with an exact at-risk/T1/T2-over miss
     (item 1 needs 2 such scenarios), errors and unproven runs listed, and the --stage-exact
-    verdicts summed. Mutations: count flexible misses as headroom; need 1 scenario; drop a
-    run's tallies."""
+    verdicts summed, the bar's runs it lacks, and any run whose frozen sections moved (or
+    whose record is unread). Mutations: count flexible misses as headroom; need 1 scenario;
+    drop a run's tallies; skip the missing runs or a frozen move."""
     rows = [_run(663, k, "A", key=(0, 0, 0)) for k in (1, 2)]
     rows += [_run(665, 1, "A", key=(0, 0, 2)), _run(665, 2, "A", key=(0, 0, 0))]
     rows[0]["stage_exact_verdicts"] = {
@@ -425,14 +469,24 @@ def test_j_one_arm_reports_the_headroom_and_the_stage_verdicts():
     }
     assert report["stage_verdicts"][663]["search"]["better"] == 1
     rows.append(_run(666, 1, "A", key=(1, 0, 0), outcome="error", error="boom"))
+    rows[1]["frozen"] = {"sections": ["LOCKED_S1"], "moved": ["LOCKED_S1"]}
+    rows[2]["frozen"] = {"error": "boom"}
     report = bar.one_arm(rows)
     assert report["headroom"]["enough"] and report["errors"] == ["scenario 666 seed 1 rep 1"]
+    assert len(report["missing"]) == 48 - 5 and (669, "optimise_current", 1) in report["missing"]
+    assert report["frozen_moved"] == {
+        "scenario 663 seed 2 rep 1": ["LOCKED_S1"],
+        "scenario 665 seed 1 rep 1": None,
+    }
     text = bar.render_one_arm(report)
     assert "headroom: 2 scenario(s)" in text and "enough for item 1" in text and "phantom" in text
+    assert "missing from the bar's set 43" in text
+    assert "frozen sections moved (or unread): scenario 663 seed 2 rep 1: ['LOCKED_S1']" in text
 
 
 def test_k_the_command_reads_files_and_globs_and_needs_no_database(tmp_path):
-    """Mutations: read one file per arm only; drop the glob; accept a pattern matching nothing."""
+    """Mutations: read one file per arm only; drop the glob; accept a pattern matching nothing;
+    read a file named twice; glob an existing name; exit 0 on a FAIL verdict."""
     a, b = _arms()
     for arm, rows, meta in (("a", a, _meta("A")), ("b", b, _meta("B"))):
         for scenario in SCENARIOS:
@@ -457,6 +511,35 @@ def test_k_the_command_reads_files_and_globs_and_needs_no_database(tmp_path):
     assert "24 runs" in out.getvalue() and "headroom" in out.getvalue()
     with pytest.raises(CommandError, match="matches no file"):
         call_command("bench_timetable", compare=True, arm_a=[str(tmp_path / "z-*.json")])
+    with pytest.raises(CommandError, match="named twice"):
+        call_command(
+            "bench_timetable",
+            compare=True,
+            arm_a=[str(tmp_path / "a-*.json"), str(tmp_path / "a-663.json")],
+        )
+    literal = tmp_path / "a[663].json"  # an existing file is read as named
+    literal.write_text((tmp_path / "a-663.json").read_text(encoding="utf-8"), encoding="utf-8")
+    out = io.StringIO()
+    call_command("bench_timetable", compare=True, arm_a=[str(literal)], stdout=out)
+    assert out.getvalue().startswith("12 runs")
+    # a FAIL verdict is written and printed, then the command fails
+    ties = tmp_path / "ties.json"
+    tied = [_run(s, k, "B", key=A_KEY) for s in SCENARIOS for k in SEEDS]
+    tied.append(_run(663, 1, "B", key=A_KEY, repeat=2))
+    ties.write_text(json.dumps({"meta": _meta("B"), "rows": tied}), encoding="utf-8")
+    out, verdict = io.StringIO(), tmp_path / "fail.json"
+    with pytest.raises(CommandError, match="the pass bar is not met: 1 proven gain"):
+        call_command(
+            "bench_timetable",
+            compare=True,
+            arm_a=[str(tmp_path / "a-*.json")],
+            arm_b=[str(ties)],
+            json_path=str(verdict),
+            stdout=out,
+            stderr=io.StringIO(),
+        )
+    assert out.getvalue().startswith("VERDICT: FAIL — 48 pairs")
+    assert json.loads(verdict.read_text(encoding="utf-8"))["passed"] is False
     (tmp_path / "junk.json").write_text("[]", encoding="utf-8")
     with pytest.raises(CommandError, match="not a bench_timetable --json result"):
         call_command("bench_timetable", compare=True, arm_a=[str(tmp_path / "junk.json")])
