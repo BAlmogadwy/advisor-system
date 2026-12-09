@@ -492,8 +492,9 @@ the stage's own code, such as applying a move. Such an error escapes
   A cancel therefore waits at most one iteration: about 25 s on 669 (a full
   share), never past its 60 s ceiling. Today's local search, chain search,
   CP-SAT polish and secondary recovery never check for a cancel, so a cancel
-  already waits for whichever stage is running (on 669 the chain search, up to
-  600 s).
+  already waits for whichever stage is running. On 669 that is the chain search,
+  which runs to the 600 s limit per chain call that production sets (the bench's
+  production flags; the settings default, 0, sets no limit).
 - Its `except` block calls `checkpoint()` first, as the runner does at its own
   catch, so a cancel that arrives with an error still wins.
 - This matters because the planner's cancel signal (`_PlannerCancelled`) is a
@@ -577,7 +578,7 @@ pinned OR-Tools 9.15, and `highspy` stays tools-only.
 | Week closure: "persist is tried once more with the stage's input board" | Today's decision runs on the board and state the optimiser had before the stage (§4.4) | The same boards are saved, through today's code path, and the undone save's report fields are put back. |
 | Stops and report | `skipped` added; `start`, `work`, `work_limit`, `move_limit` and `dropped_moves` added | Every outcome is named, and PR-C reads where the stage started and what it spent. |
 | Rooms not discussed | The stage assigns none; the save clears and today's rooming assigns (§4.4) | As for the search's moves. |
-| §5: flag-off digests on 2 seeds × 4 scenarios | 2 seeds × 3 scenarios (663, 665, 666), and a test pinning the incident board's run recorded from master. Measured: all 6 equal §7.1's master runs at every stage. 663 seed 2 matched on a run alone; its first run, beside other work, first differed at the second try's recovery, whose room solves keep a wall-clock backstop. | 669's search, chain and recovery stop on wall time (§7.1), so its boards depend on machine load. |
+| §5: flag-off digests on 2 seeds × 4 scenarios | 2 seeds × 3 scenarios (663, 665, 666), and a test pinning the incident board's run recorded from master. Measured: in the first batch, which ran beside other work, 5 of 6 equal §7.1's master runs at every stage. The sixth, 663 seed 2, first differed at the second try's recovery, whose room solves keep a wall-clock backstop; run alone, it equals its master run at every stage. | 669's search, chain and recovery stop on wall time (§7.1), so its boards depend on machine load. |
 
 ## 5. What must not change
 
