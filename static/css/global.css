@@ -11,7 +11,7 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=DM+Serif+Display:ital@0;1&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
 
 /* Arabic (loads only when page lang=ar) */
-@import url('https://fonts.googleapis.com/css2?family=Noto+Kufi+Arabic:wght@400;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Noto+Kufi+Arabic:wght@400;600;700&family=Noto+Naskh+Arabic:wght@400;500;600;700&display=swap');
 
 /* ============================================================
    DESIGN TOKENS
@@ -445,21 +445,55 @@ html[dir="rtl"] {
 html[dir="rtl"]:not(:has(> body.twm-root, > body.tws-root)) {
   --fs-floor:       13px;
   --text-micro:     max(13px, 0.8125rem);
-  --text-xs:        max(14px, 0.875rem);
-  --text-sm:        max(15px, 0.9375rem);
-  --text-base:      max(16px, 1rem);
-  --text-md:        max(18px, 1.125rem);
-  --text-lg:        max(20px, 1.25rem);
-  --text-body:      max(16px, 1.0625rem);
-  --control-fs-sm:  max(14px, 0.875rem);
-  --control-fs:     max(15px, 0.9375rem);
-  --field-fs-sm:    max(14px, 0.875rem);
-  --field-fs:       max(15px, 0.9375rem);
+  --text-xs:        max(13px, 0.8125rem);
+  --text-sm:        max(14px, 0.875rem);
+  --text-base:      max(15px, 0.9375rem);
+  --text-md:        max(16px, 1rem);
+  --text-lg:        max(18px, 1.125rem);
+  --text-body:      max(15px, 0.9375rem);
+  --control-fs-sm:  max(13px, 0.8125rem);
+  --control-fs:     max(14px, 0.875rem);
+  --field-fs-sm:    max(13px, 0.8125rem);
+  --field-fs:       max(14px, 0.875rem);
 }
 @media (max-width: 768px), (pointer: coarse) {
   html[dir="rtl"]:not(:has(> body.twm-root, > body.tws-root)) {
     --field-fs:     max(16px, 1rem);
     --field-fs-sm:  max(16px, 1rem);
+  }
+}
+/* ── Formal Arabic face + compact working screens (owner, 2026-12-09) ─────────
+   Arabic is set in Noto Naskh Arabic, the formal Naskh style of the
+   university's own e-services, on every page but the MRI page (owner: that
+   page is left exactly as it is, so it keeps Noto Kufi). Latin stays Inter.
+   On a desktop (a fine pointer wider than 768px) the working screens take the
+   compact control ladder of enterprise data tools (IBM Carbon / SAP Fiori
+   "compact"): 32px fields and buttons. The dashboard overview and the login
+   card keep the roomy ladder; phones and touch keep 44px (the block above);
+   the MRI page and split view keep theirs. */
+html:not(:has(> body.twm-root)) {
+  --font-body:      'Inter', 'Noto Naskh Arabic', system-ui, sans-serif;
+  --font-mono:      'JetBrains Mono', 'Noto Naskh Arabic', 'Cascadia Code', ui-monospace, monospace;
+  --font-serif:     'DM Serif Display', 'Noto Naskh Arabic', serif;
+}
+html[dir="rtl"]:not(:has(> body.twm-root)) body {
+  font-family: 'Noto Naskh Arabic', 'Inter', system-ui, sans-serif !important;
+}
+@media (min-width: 769px) and (not (pointer: coarse)) {
+  html:not(:has(> body.twm-root, > body.tws-root)) {
+    --control-h-sm:   28px;
+    --control-h:      32px;
+    --control-h-lg:   36px;
+    --control-px:     12px;
+  }
+  :where(#overview, .login-wrap) {
+    --control-h-sm:   32px;
+    --control-h:      38px;
+    --control-h-lg:   44px;
+    --control-px:     16px;
+  }  /* the sidebar's section rows follow the 32px ladder (40px before) */
+  html:not([data-sidebar-rail]):not(:has(> body.twm-root)) [data-inline-sections] .nav-lbl {
+    min-height: 34px;
   }
 }
 /* What keeps the Arabic sizes it has today:
@@ -13298,7 +13332,7 @@ html[data-theme="dark"] .ap-batch-bar {
 body:has(.login-wrap) {
     display: flex; align-items: center; justify-content: center;
     min-height: 100vh; margin: 0;
-    font-family: 'Inter', 'Noto Kufi Arabic', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-family: 'Inter', 'Noto Naskh Arabic', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   }
   .login-wrap {
     width: 100%; max-width: 420px; padding: 1.5rem;

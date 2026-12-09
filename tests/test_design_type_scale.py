@@ -286,19 +286,20 @@ def test_arabic_has_its_own_steps_on_every_page_but_mri_and_split() -> None:
     off the MRI page and split view by those pages' body class."""
     tokens = _tokens(_rule(ARABIC))
     floors = {
+        # the compact Naskh scale (owner, 2026-12-09)
         "--fs-floor": "13px",
         "--text-micro": "max(13px,",
-        "--text-xs": "max(14px,",
-        "--text-sm": "max(15px,",
-        "--text-base": "max(16px,",
-        "--text-md": "max(18px,",
-        "--text-lg": "max(20px,",
-        "--text-body": "max(16px,",
+        "--text-xs": "max(13px,",
+        "--text-sm": "max(14px,",
+        "--text-base": "max(15px,",
+        "--text-md": "max(16px,",
+        "--text-lg": "max(18px,",
+        "--text-body": "max(15px,",
         # controls stop a step short: filter bars keep to one line
-        "--control-fs-sm": "max(14px,",
-        "--control-fs": "max(15px,",
-        "--field-fs-sm": "max(14px,",
-        "--field-fs": "max(15px,",
+        "--control-fs-sm": "max(13px,",
+        "--control-fs": "max(14px,",
+        "--field-fs-sm": "max(13px,",
+        "--field-fs": "max(14px,",
     }
     for token, start in floors.items():
         assert tokens.get(token, "").startswith(start), (token, tokens.get(token))
