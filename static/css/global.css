@@ -468,30 +468,33 @@ html[dir="rtl"]:not(:has(> body.twm-root, > body.tws-root)) {
    page is left exactly as it is, so it keeps Noto Kufi). Latin stays Inter.
    On a desktop (a fine pointer wider than 768px) the working screens take the
    compact control ladder of enterprise data tools (IBM Carbon / SAP Fiori
-   "compact"): 32px fields and buttons. The dashboard overview and the login
-   card keep the roomy ladder; phones and touch keep 44px (the block above);
+   "compact"): 32px fields and buttons. The dashboard overview, the login
+   card and the planner board keep the roomy ladder; phones and touch keep 44px (the block above);
    the MRI page and split view keep theirs. */
 html:not(:has(> body.twm-root)) {
   --font-body:      'Inter', 'Noto Naskh Arabic', system-ui, sans-serif;
-  --font-mono:      'JetBrains Mono', 'Noto Naskh Arabic', 'Cascadia Code', ui-monospace, monospace;
+  /* Naskh also draws Latin digits, so it comes after the Latin fallbacks */
+  --font-mono:      'JetBrains Mono', 'Cascadia Code', 'Noto Naskh Arabic', ui-monospace, monospace;
   --font-serif:     'DM Serif Display', 'Noto Naskh Arabic', serif;
 }
 html[dir="rtl"]:not(:has(> body.twm-root)) body {
   font-family: 'Noto Naskh Arabic', 'Inter', system-ui, sans-serif !important;
 }
 @media (min-width: 769px) and (not (pointer: coarse)) {
+  /* the compact tier (32px) is already the smallest target a pointer gets */
   html:not(:has(> body.twm-root, > body.tws-root)) {
-    --control-h-sm:   28px;
     --control-h:      32px;
-    --control-h-lg:   36px;
     --control-px:     12px;
   }
-  :where(#overview, .login-wrap) {
-    --control-h-sm:   32px;
+  /* also held: the planner board, whose panels are measured to the
+     full-size ladder (it takes the Naskh face) */
+  :where(#overview, .login-wrap, main:has(#plbRoot)) {
     --control-h:      38px;
-    --control-h-lg:   44px;
     --control-px:     16px;
-  }  /* the sidebar's section rows follow the 32px ladder (40px before) */
+  }}
+/* the sidebar's section rows follow the 32px ladder (40px before) on the full
+   252px rail, where every section name keeps to one line */
+@media (min-width: 1201px) and (not (pointer: coarse)) {
   html:not([data-sidebar-rail]):not(:has(> body.twm-root)) [data-inline-sections] .nav-lbl {
     min-height: 34px;
   }

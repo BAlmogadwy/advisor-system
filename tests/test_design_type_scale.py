@@ -405,3 +405,20 @@ def test_the_phone_drawer_sizes_never_reach_the_mri_page() -> None:
     # the visible-height rule is held here: without it a phone's toolbar
     # covers the drawer's footer.
     assert re.search(r"\.sidebar \{ height: 100dvh; \}", section), "the drawer is 100dvh"
+
+
+def test_the_naskh_face_and_the_compact_ladder_never_reach_the_mri_page() -> None:
+    """Owner, 2026-12-09: Arabic is set in Noto Naskh Arabic and desktop working
+    screens take 32px controls, everywhere but the MRI page (left as it is, so it
+    keeps Noto Kufi and the 38px ladder); split view keeps its control sizes."""
+    root = _tokens(_root_block())
+    assert "Noto Kufi Arabic" in root["--font-body"], "the first :root block stays Kufi"
+    naskh = [m.start() for m in re.finditer(r"'Noto Naskh Arabic'", GLOBAL)]
+    assert len(naskh) >= 4, naskh
+    for rule in re.finditer(r"([^{}]*)\{[^{}]*--font-body:\s*'Inter', 'Noto Naskh Arabic'", GLOBAL):
+        assert ":not(:has(> body.twm-root))" in rule.group(1), rule.group(1)
+    body = re.search(r"([^{}]*)\{\s*font-family: 'Noto Naskh Arabic'", GLOBAL)
+    assert body and ":not(:has(> body.twm-root))" in body.group(1), body
+    ladder = re.search(r"([^{}]*)\{\s*(?:/\*[^*]*\*/\s*)?--control-h:\s*32px;", GLOBAL)
+    assert ladder, "the compact ladder"
+    assert ":not(:has(> body.twm-root, > body.tws-root))" in ladder.group(1), ladder.group(1)
