@@ -85,14 +85,17 @@ STAGE = "exact_seats"
 #: a test, because the stage does not load the panel's quality module).
 EXACT_OPTIMISE_MAX_WEEKS = 150_000
 #: Wall-clock ceiling of one iteration (one ``best_single_moves`` call: the proof of the board
-#: in hand, then its moves), or the run's time left if less.
-ITERATION_SECONDS = 20.0
+#: in hand, then its moves), or the run's time left if less. A backstop: a full share costs
+#: about 25 s on the bench's largest board (669: 0.7 s an evaluation, 2-3 s of proofs), so
+#: the share ends an iteration first, with more than 2x margin (DoR section 4.5).
+ITERATION_SECONDS = 60.0
 #: Kept back from an iteration's time for what follows it (applying the move taken, its greedy
 #: evaluation and the report), so the stage's own seconds stay within its ceiling.
 RESERVE_SECONDS = 2.0
 #: Work cap of one iteration: moves proven plus the acceptance rule's greedy evaluations,
-#: within the run's work left (less the one evaluation of the move it takes).
-ITERATION_MAX_WORK = 300
+#: within the run's work left (less the one evaluation of the move it takes). Sized on 669,
+#: where one evaluation costs 0.7 s, so a full share takes about 25 s there.
+ITERATION_MAX_WORK = 30
 #: The least work an iteration needs: one move judged, proven and taken. With less left, the
 #: stage stops (``work_limit``) rather than prove a board whose moves it cannot afford.
 ITERATION_MIN_WORK = 3
@@ -389,8 +392,12 @@ class _Run:
             if share.capped or share.evaluations + share.admitted + 2 > share.budget:
                 share.capped = True
                 return False
-            share.evaluations += 1
+            # The share pays for the evaluations the judgement made: a move the structural
+            # gates refuse makes none (a quarter of a millisecond, against 0.7 s for an
+            # evaluation on the bench's largest board), so it costs no work.
+            evaluations = self.evaluations
             cause = self.judge(by_key[candidate.key])
+            share.evaluations += self.evaluations - evaluations
             if cause is not None:
                 self.refused[cause] += 1
                 return False

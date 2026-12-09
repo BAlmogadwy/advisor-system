@@ -662,7 +662,8 @@ def test_the_groups_asked_for_hold_the_rows_they_hold_without_the_filter(seed):
     """``groups`` lists only the groups named, with the brute force's rows (which of two
     equal sections shows may differ: the search without the filter may rule a move out with
     a proof the filtered search never makes). Mutations: keep the other groups in
-    ``useful``; place rows of other groups; ignore ``groups``."""
+    ``useful``; ignore ``groups``. (``place``'s own check of the groups never fires:
+    ``useful`` stops every proof outside them before it completes.)"""
     sections, profiles, tiers, tolerance, english_rule = _clash_board(seed)
     moves = _repatterns(sections, seed) if seed % 2 else _moves(sections, seed)
     admissible = None

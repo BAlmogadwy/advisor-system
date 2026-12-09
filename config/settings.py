@@ -1201,10 +1201,13 @@ TIMETABLE_EXACT_OPTIMISE = os.getenv("TIMETABLE_EXACT_OPTIMISE", "false").lower(
 )
 # The stage's budgets (DoR section 4.5): its wall-clock ceiling per run (seconds), the moves
 # it may take per run, and its deterministic work cap per run (moves proven plus the greedy
-# evaluations of its acceptance rule), calibrated on the bench boards.
+# evaluations of its acceptance rule). The work cap is calibrated on the bench's largest
+# board, 669, where one greedy evaluation costs 0.7 s: 60 units is two full iteration shares
+# and about 50 s there, so the work ends the stage before its 120 s ceiling with 2x margin.
+# On 663, 665 and 666 the stage converged in at most 10 units.
 TIMETABLE_EXACT_OPTIMISE_SECONDS = float(os.getenv("TIMETABLE_EXACT_OPTIMISE_SECONDS", "120"))
 TIMETABLE_EXACT_OPTIMISE_MAX_MOVES = int(os.getenv("TIMETABLE_EXACT_OPTIMISE_MAX_MOVES", "20"))
-TIMETABLE_EXACT_OPTIMISE_MAX_WORK = int(os.getenv("TIMETABLE_EXACT_OPTIMISE_MAX_WORK", "3000"))
+TIMETABLE_EXACT_OPTIMISE_MAX_WORK = int(os.getenv("TIMETABLE_EXACT_OPTIMISE_MAX_WORK", "60"))
 
 # TIMETABLE_TIERED_OBJECTIVE_ENABLED: gates the course-tier-aware lexicographic
 # objective in the candidate evaluator. When True the evaluator returns a

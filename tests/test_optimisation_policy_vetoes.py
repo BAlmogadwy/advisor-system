@@ -12,12 +12,15 @@ key). So the vetoes never rank, and no veto is skipped when the vetoes are asked
 
 from __future__ import annotations
 
+import dataclasses
 from collections import Counter
 
 import pytest
 from django.test import override_settings
 
 from core.services.timetable_optimisation_policy import (
+    DayOffMeasure,
+    DayOffPolicy,
     day_off_scope,
     english_access_verdict,
     evaluation_is_better,
@@ -44,9 +47,10 @@ def _plain(evaluation):
 
 @pytest.mark.parametrize("rule", [False, True])
 def test_every_relation_is_its_vetoes_and_then_its_ranking(rule):
-    """An English refusal is a veto too. Mutations: return before the last day-off veto
-    (the spare day paid in idle, R2 per move); move the English refusal of ``core`` after
-    its vetoes; rank in the vetoes; return the priority-off ranking from the vetoes."""
+    """An English refusal is a veto too. Mutations: move the English refusal of ``core``
+    after its vetoes; rank in the vetoes; return the priority-off ranking from the vetoes.
+    (A move R2 or the spare day refuses never ranks better either, so this cannot see those
+    two vetoes dropped from the vetoes alone: the test below pins them.)"""
     seen: Counter = Counter()
 
     def check(name, better, vetoes, ranking):
@@ -146,3 +150,42 @@ def test_every_relation_is_its_vetoes_and_then_its_ranking(rule):
     # The English rule refuses some candidates in every relation when it is on.
     names = {name for name, _what in seen}
     assert all(bool(seen[name, "refused"]) == rule for name in names), seen
+
+
+#: Teacher 7 on two days, no idle: the board in hand, measured against the run's start.
+IN_HAND = DayOffMeasure(
+    days={"7": 2},
+    idle={"7": 0},
+    covered={"7": 0},
+    breaches=(0, 0, 0, 0),
+    unsanctioned=0,
+    student_gain=False,
+)
+
+
+@pytest.mark.parametrize(
+    "move, vetoes",
+    [
+        ("as in hand", True),
+        ("a day given up, the score no better (R2)", False),
+        ("a second day off paid in idle", False),
+    ],
+)
+def test_the_step_vetoes_refuse_r2_and_the_spare_day_alone(monkeypatch, move, vetoes):
+    """The stage asks a move's day-off vetoes without the ranking (``evaluation_vetoes`` in a
+    day-off scope), so R2 per move and the spare day paid in idle must refuse on their own.
+    The measures are stood in for, on a board whose score the move leaves as it is.
+    Mutations: return the vetoes before R2; return them before the spare day."""
+    board, _incumbent, _ceilings = relation_corpus()[0]
+    policy = _policy_for(board)
+    assert policy is not None
+    after = {
+        "as in hand": IN_HAND,
+        "a day given up, the score no better (R2)": dataclasses.replace(IN_HAND, days={"7": 3}),
+        "a second day off paid in idle": dataclasses.replace(
+            IN_HAND, days={"7": 1}, idle={"7": 30}
+        ),
+    }[move]
+    measures = iter([after, IN_HAND])  # the move's board, then the board in hand
+    monkeypatch.setattr(DayOffPolicy, "measure", lambda self, metrics, score: next(measures))
+    assert policy.step_vetoes(board, board, base=board) is vetoes

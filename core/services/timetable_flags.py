@@ -241,8 +241,8 @@ def get_exact_optimise_max_moves() -> int:
 
 def get_exact_optimise_max_work() -> int:
     """The exact seat stage's work cap per run: moves proven plus its acceptance
-    rule's greedy evaluations (default 3000, floored at 0)."""
-    return max(0, int(getattr(settings, EXACT_OPTIMISE_MAX_WORK_SETTING, 3000)))
+    rule's greedy evaluations (default 60, floored at 0)."""
+    return max(0, int(getattr(settings, EXACT_OPTIMISE_MAX_WORK_SETTING, 60)))
 
 
 def is_async_planner_enabled() -> bool:

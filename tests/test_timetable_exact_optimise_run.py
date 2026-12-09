@@ -13,6 +13,7 @@ field the save wrote put back, and today's decision runs on the board the stage 
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import sys
 
@@ -160,9 +161,10 @@ def test_with_the_switch_off_optimise_is_today_s_and_never_loads_the_stage(
 ):
     """The switch as it ships (off): Optimise never loads (so never calls) the stage, and the
     run is the one recorded from today's Optimise. The bench's own row (it loads every stage
-    it times, the stage too) records the same stages as today. Mutations: import the stage at
-    the top of the optimiser; take the snapshots or run the stage with the switch off; a
-    change of today's acceptance that shows on this board."""
+    it times, the stage too) records the same stages as today. Mutations: take the snapshots
+    or run the stage with the switch off; a change of today's acceptance that shows on this
+    board. (An import of the stage at the top of the optimiser runs when this file loads it;
+    ``test_no_engine_module_loads_the_exact_family`` refuses one.)"""
     from core.services.timetable_run_seed import seeded_timetable_run
     from core.services.timetable_v2_runner import run_v2_optimisation_guarded
 
@@ -273,13 +275,38 @@ def test_a_stage_that_keeps_nothing_leaves_the_run_as_with_the_switch_off(
         assert start == "baseline" and given == saved_board
 
 
+def test_the_report_fields_an_undone_save_wrote_are_put_back():
+    """As ``_persist_search`` writes them: the persist record, the rooming trace (in place),
+    the rooming telemetry (added to in place) and the meeting sync. The incident board's
+    rooming writes no trace, so the run tests cannot see a trace kept by reference.
+    Mutations: keep the trace or the telemetry by reference; leave the meeting sync."""
+    result = {
+        "persist_result": None,
+        "decision_trace": {"A_S1": "search"},
+        "stage_telemetry": {
+            "stage_ms": {"rooming_repair": 5},
+            "stage_iterations": {"rooming_repair": 1},
+        },
+    }
+    before = copy.deepcopy(result)
+    saved = optimiser._persist_report_fields(result)
+    result["persist_result"] = {"action": "updated_in_place", "updated": 1, "skipped": 0}
+    result["decision_trace"]["A_S1"] = "rooming"
+    result["decision_trace"]["B_S1"] = "rooming"
+    result["stage_telemetry"]["stage_ms"]["rooming_repair"] += 7
+    result["stage_telemetry"]["stage_iterations"]["rooming_repair"] += 2
+    result["meeting_sync"] = {"sections": 1, "written": 2}
+    optimiser._restore_persist_report_fields(result, saved)
+    assert result == before
+
+
 BREACH = {"label": "a stand-in breach", "sections": []}
 
 
-def _week_closure_refuses_the_first_save(monkeypatch):
-    """The guard, stood in for: the optimiser's first save (the stage's board) is written in
-    a savepoint, rolled back and reported breached, as the real guard does; every other
-    stage it guards is judged as it is."""
+def _week_closure_refuses_saves(monkeypatch, refuse=1):
+    """The guard, stood in for: the optimiser's first ``refuse`` saves (the stage's board
+    first) are written in a savepoint, rolled back and reported breached, as the real guard
+    does; every later save and every other stage it guards is judged as it is."""
     real = teacher_assignment.run_stage_under_week_closure
     saves = []
 
@@ -287,7 +314,7 @@ def _week_closure_refuses_the_first_save(monkeypatch):
         if getattr(stage, "__name__", "") != "_persist_search":
             return real(scenario_id, stage, score=score)
         saves.append(score)
-        if len(saves) > 1:
+        if len(saves) > refuse:
             return real(scenario_id, stage, score=score)
         with transaction.atomic():
             stage()
@@ -317,7 +344,7 @@ def test_a_stage_board_the_week_closure_refuses_is_undone_and_today_decides(
     off = _run(sc, monkeypatch, settings, stage=False)
     saved_off = list(saves)
     saves.clear()
-    calls = _week_closure_refuses_the_first_save(monkeypatch)
+    calls = _week_closure_refuses_saves(monkeypatch)
     on = _run(sc, monkeypatch, settings, stage=True)
     row, result = on
     assert result["exact_stage"]["moves"] and len(calls) == 1 + (search == "kept")
@@ -334,3 +361,88 @@ def test_a_stage_board_the_week_closure_refuses_is_undone_and_today_decides(
         (dict(row_off, stages_dropped=row["stages_dropped"]), off[1]),
         (row, {k: v for k, v in result.items() if k != "week_closure_dropped"}),
     )
+
+
+def test_when_the_search_board_breaches_too_the_run_keeps_the_baseline(
+    settings,
+    monkeypatch,
+    saves,
+):
+    """The stage's board breaches and is undone; the searched board, saved next as with the
+    switch off, breaches too and is today's drop. The run is the switch-off run whose search
+    board breaches, with the stage's breach recorded first. Mutations: report the stage's
+    breach as kept on the search; skip today's save after the stage's breach."""
+    SEARCHES["kept"](monkeypatch)
+    sc = _incident_board()
+    real_guard = teacher_assignment.run_stage_under_week_closure
+    _week_closure_refuses_saves(monkeypatch)
+    off = _run(sc, monkeypatch, settings, stage=False)
+    saved_off = list(saves)
+    saves.clear()
+    monkeypatch.setattr(teacher_assignment, "run_stage_under_week_closure", real_guard)
+    calls = _week_closure_refuses_saves(monkeypatch, refuse=2)
+    row, result = _run(sc, monkeypatch, settings, stage=True)
+    row_off, result_off = off
+    assert result["exact_stage"]["moves"] and len(calls) >= 2
+    assert result_off["search_reverted_by_week_closure"] == BREACH
+    assert result["exact_stage"]["week_closure"] == {"breach": BREACH, "kept": "baseline"}
+    assert result["week_closure_dropped"] == [
+        {"stage": "exact_seats", **BREACH},
+        {"stage": "search", **BREACH},
+    ]
+    assert result_off["week_closure_dropped"] == [{"stage": "search", **BREACH}]
+    assert saves[0][STAT_S2] != saved_off[0][STAT_S2] and saves[1:] == saved_off
+    assert row["stages_dropped"] == ["exact_seats", "search"]
+    assert row_off["stages_dropped"] == ["search"]
+    _same_run(
+        (dict(row_off, stages_dropped=row["stages_dropped"]), result_off),
+        (row, {k: v for k, v in result.items() if k != "week_closure_dropped"}),
+    )
+
+
+def _share_with_another_scenario(sc, section_id):
+    """Places the section's first meeting on another scenario's board too: an external
+    section, which ``build_locked_section_ids_for_scenario`` freezes."""
+    from core.models import DeliveryBoard, SectionPlacement, TimetableScenario
+
+    course_key, section = section_id.rsplit("_", 1)
+    placement = (
+        SectionPlacement.objects.filter(
+            board__scenario_id=sc,
+            term_section__course_key=course_key,
+            term_section__section=section,
+        )
+        .order_by("pk")
+        .first()
+    )
+    other = TimetableScenario.objects.create(
+        academic_year="1448", term="1", name="External", gender="M", programs=["AI"]
+    )
+    board = DeliveryBoard.objects.create(
+        scenario=other, label="External", nominal_term=1, program="AI"
+    )
+    SectionPlacement.objects.create(
+        board=board,
+        term_section=placement.term_section,
+        day=placement.day,
+        start_time=placement.start_time,
+        end_time=placement.end_time,
+        room=placement.room,
+    )
+
+
+def test_an_external_section_never_moves_in_the_stage(settings, monkeypatch, saves):
+    """The optimiser hands the stage the run's frozen set, as it hands the search: with
+    STAT103 S2 also placed on another scenario's board (external, so frozen), the stage never
+    moves it, though without the share its move is the stage's one move (above). Mutations:
+    hand the stage no frozen set; drop the frozen ids from the stage's candidates."""
+    _no_search(monkeypatch)
+    sc = _incident_board()
+    original = _meetings({s.section_id: s for s in optimiser.build_section_states_for_scenario(sc)})
+    _share_with_another_scenario(sc, STAT_S2)
+    assert STAT_S2 in optimiser.build_locked_section_ids_for_scenario(sc)
+    _row, result = _run(sc, monkeypatch, settings, stage=True)
+    stage = result["exact_stage"]
+    assert stage["start"] == "baseline" and stage["stop"] in (teo.CONVERGED, teo.MOVE_LIMIT)
+    assert STAT_S2 not in [m["section"] for m in stage["moves"]], stage["moves"]
+    assert all(board[STAT_S2] == original[STAT_S2] for board in saves)

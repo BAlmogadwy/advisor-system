@@ -31,7 +31,13 @@ from ortools.math_opt.python import mathopt
 
 from core.services import timetable_exact_moves as tem
 from core.services import timetable_exact_optimise as teo
-from core.services.instructor_availability import EMPTY_AVAILABILITY
+from core.services.instructor_availability import (
+    EMPTY_AVAILABILITY,
+    KIND_UNAVAILABLE,
+    TimeRule,
+    compile_rules,
+    mask_from_days,
+)
 from core.services.timetable_assignment_models import (
     CanonicalPattern,
     RiskTier,
@@ -43,7 +49,11 @@ from core.services.timetable_constraints import move_breaks_structural_rule
 from core.services.timetable_exact_moves import Move, best_single_moves
 from core.services.timetable_exact_seating import ExactSeatingUnavailable, exact_seat_counts
 from core.services.timetable_local_search_v2 import generate_all_repattern_moves
-from core.services.timetable_optimisation_policy import evaluation_vetoes, stage_vetoes
+from core.services.timetable_optimisation_policy import (
+    english_access_violation_count,
+    evaluation_vetoes,
+    stage_vetoes,
+)
 from core.services.timetable_room_repair import PatternNotInCatalog, apply_move_to_grid
 from core.services.timetable_work_budget import COMPLETED, WALL_CEILING, capture_search_stops
 from tests.test_timetable_exact_seating import _student
@@ -73,7 +83,7 @@ def _pid(family, meetings):
     return family + ":" + "/".join(f"{day}@{start}" for day, start, _end in meetings)
 
 
-def _catalog():
+def _catalog(families=None):
     return {
         family: [
             CanonicalPattern(
@@ -89,7 +99,7 @@ def _catalog():
             )
             for meetings in patterns
         ]
-        for family, patterns in FAMILIES.items()
+        for family, patterns in (FAMILIES if families is None else families).items()
     }
 
 
@@ -151,14 +161,16 @@ def _board(seed):
 
 def _flags(board, *, priority=False, **extra):
     return override_settings(
-        TIMETABLE_TIERED_OBJECTIVE_ENABLED=True,
-        TIMETABLE_TIERED_T2_TOLERANCE=board.tolerance,
-        TIMETABLE_ENGLISH_ACCESS_RULE=True,
-        TIMETABLE_INSTRUCTOR_PRIORITY_ENABLED=priority,
-        TIMETABLE_PR4_INSTRUCTOR_CLASH_ENABLED=True,
-        TIMETABLE_INSTRUCTOR_DAILY_CAP_ENABLED=False,
-        TIMETABLE_SECTION_DAY_SPREAD=True,
-        **extra,
+        **{
+            "TIMETABLE_TIERED_OBJECTIVE_ENABLED": True,
+            "TIMETABLE_TIERED_T2_TOLERANCE": board.tolerance,
+            "TIMETABLE_ENGLISH_ACCESS_RULE": True,
+            "TIMETABLE_INSTRUCTOR_PRIORITY_ENABLED": priority,
+            "TIMETABLE_PR4_INSTRUCTOR_CLASH_ENABLED": True,
+            "TIMETABLE_INSTRUCTOR_DAILY_CAP_ENABLED": False,
+            "TIMETABLE_SECTION_DAY_SPREAD": True,
+            **extra,
+        }
     )
 
 
@@ -290,7 +302,7 @@ def _replay(start, report, baseline):
     return board, here, base, rows
 
 
-def test_every_move_the_stage_takes_is_the_best_of_its_group_by_a_brute_force():
+def test_every_move_the_stage_takes_is_the_best_of_its_group_by_a_brute_force(monkeypatch):
     """The stage's descent, replayed: each move one of the best of the first group that has
     one (at-risk, then required) among the moves the acceptance rule admits, counted cold;
     the counts it reports are the boards' own; a stage that converged leaves no such move;
@@ -299,13 +311,16 @@ def test_every_move_the_stage_takes_is_the_best_of_its_group_by_a_brute_force():
     end keep the test honest: moves were taken, some runs took several, both groups were
     used, and the gates, the greedy, the teacher rules and the baseline refused moves.
     Mutations: take the required group first; drop the greedy hard positions or the baseline
-    vetoes from the rule; skip the structural gate; take the last row; let ``flexible`` in."""
+    vetoes from the rule; skip the structural gate; take the last row; let ``flexible`` in.
+    The work caps are raised (to the design's provisional 300 and 3,000) so that no run stops
+    on its work: this test judges the descent, and the budget tests judge the caps."""
+    monkeypatch.setattr(teo, "ITERATION_MAX_WORK", 300)
     taken, chains, judged, groups, refused, stops = 0, 0, Counter(), Counter(), Counter(), Counter()
     for seed in range(24):
         priority = seed % 3 == 2
         start, baseline = _searched(seed, priority=priority)
         board = copy.deepcopy(start)
-        with _flags(board, priority=priority):
+        with _flags(board, priority=priority, TIMETABLE_EXACT_OPTIMISE_MAX_WORK=3000):
             outcome = _stage(board, baseline)
             report = outcome.report
             final, here, base, rows = _replay(start, report, baseline)
@@ -642,27 +657,31 @@ class _Cancelled(Exception):
     """As the planner's cancel: a plain Exception."""
 
 
-@pytest.mark.parametrize("with_error", [False, True])
-def test_a_cancel_always_propagates(monkeypatch, two_move_seed, with_error):
-    """Between iterations, and when an error and a cancel arrive together. Mutations: call
-    the checkpoint inside the try; drop the checkpoint from the error path."""
+@pytest.mark.parametrize("when", ["between iterations", "first evaluation fails", "a search fails"])
+def test_a_cancel_always_propagates(monkeypatch, two_move_seed, when):
+    """Between iterations, and when an error and a cancel arrive together, in the first
+    evaluation or in an iteration. Mutations: drop the checkpoint between iterations; drop
+    it from either error path."""
     start, baseline = _searched(two_move_seed)
     board = copy.deepcopy(start)
-    calls = []
+    calls, failed = [], []
 
     def checkpoint():
         calls.append(1)
-        if with_error or len(calls) == 2:
+        if failed or (when == "between iterations" and len(calls) == 2):
             raise _Cancelled
 
-    if with_error:
-        monkeypatch.setattr(
-            teo,
-            "evaluate_generated_timetable_candidate",
-            lambda **kwargs: (_ for _ in ()).throw(RuntimeError("no evaluation")),
-        )
+    def fail(*args, **kwargs):
+        failed.append(1)
+        raise RuntimeError("boom")
+
+    if when == "first evaluation fails":
+        monkeypatch.setattr(teo, "evaluate_generated_timetable_candidate", fail)
+    elif when == "a search fails":
+        monkeypatch.setattr(teo, "best_single_moves", fail)
     with _flags(board), pytest.raises(_Cancelled):
         _stage(board, baseline, checkpoint=checkpoint)
+    assert bool(failed) == (when != "between iterations")
 
 
 def test_the_stage_is_repeatable(two_move_seed):
@@ -734,6 +753,37 @@ def test_a_search_its_work_share_cut_with_nothing_listed_is_a_work_stop(monkeypa
     with _flags(board):
         report = _stage(board, baseline).report
     assert (report["stop"], report["moves"], report["iterations"]) == (teo.WORK_LIMIT, [], 1)
+
+
+def test_a_move_the_structural_gates_refuse_costs_no_work(monkeypatch, two_move_seed):
+    """A move the structural gates refuse makes no greedy evaluation, so it takes none of the
+    iteration's work. With a share that affords a single judged move, and gates that refuse
+    every move but the one the stage takes first, the stage takes that move; the next
+    iteration's gates refuse every move it asks about (two or more), its search completes,
+    and the stage ends converged, not on its work. Mutation: charge the share for every move
+    asked about, judged or not."""
+    start, baseline = _searched(two_move_seed)
+    with _flags(start):
+        first = _stage(copy.deepcopy(start), baseline).report["moves"][0]
+    wanted = (first["section"], first["to"])
+    asked = []
+    real = teo._Run.breaks_structure
+
+    def gates(self, move, snapshot):
+        asked.append((move.section_id_a, move.to_pattern_id_a))
+        return asked[-1] != wanted or real(self, move, snapshot)
+
+    monkeypatch.setattr(teo._Run, "breaks_structure", gates)
+    monkeypatch.setattr(teo, "ITERATION_MAX_WORK", teo.ITERATION_MIN_WORK)
+    board = copy.deepcopy(start)
+    with _flags(board):
+        report = _stage(board, baseline).report
+    # The move is asked about, then judged again as it is taken; the next iteration asks the rest.
+    taken = asked.index(wanted)
+    assert asked[taken + 1] == wanted and len(asked) - taken - 2 >= 2, asked
+    assert report["moves"] == [first], report["moves"]
+    assert (report["stop"], report["iterations"]) == (teo.CONVERGED, 2), report
+    assert report["refused"] == {"structural": len(asked) - 2}, (report["refused"], len(asked))
 
 
 def test_a_move_listed_as_the_iterations_time_ran_out_is_taken_and_the_stage_stops(
@@ -907,6 +957,112 @@ def test_an_at_risk_gain_comes_before_any_number_of_required_seats():
     assert [m["section"] for m in report["moves"]] == ["A_S1", "C_S1"], report["moves"]
     assert report["before"]["high_risk"] == 1 and report["moves"][0]["exact"]["high_risk"] == 0
     assert report["after"]["required"] < report["moves"][0]["exact"]["required"]
+
+
+#: The English PM bundle (SUN, MON, WED, THU 13:00-16:00), as the course policy defines it.
+ENGLISH_PM = [(day, 780, 960) for day in (0, 1, 3, 4)]
+
+
+@pytest.mark.parametrize("rule", [False, True])
+def test_a_move_that_seats_more_but_blocks_english_is_refused(rule):
+    """A's only times away from B are inside the English PM bundle (B and the English
+    section locked): moving A seats five A+B students and blocks the one A+English student,
+    so the exact key improves and V rises from 0. With the English access rule on, the stage
+    refuses the move (``english_v``); with it off it takes it, so the refusal is the rule's.
+    Mutations: drop the English veto from the acceptance."""
+    times = [[(2, 480, 530)], [(0, 780, 830)], [(1, 780, 830)]]
+    courses = ("CS101::A", "CS102::B", "ENG102::E")
+    sections = {
+        "A_S1": _section("A_S1", "CS101::A", "LX", times[0], 10),
+        "B_S1": _section("B_S1", "CS102::B", "LX", times[0], 10),
+        "E_S1": _section("E_S1", "ENG102::E", "ENG", ENGLISH_PM, 10),
+    }
+    profiles = {f"s{i}": _student(f"s{i}", list(courses[:2]), RiskTier.C) for i in range(5)}
+    profiles["e"] = _student("e", ["CS101::A", "ENG102::E"], RiskTier.C)
+    board = _Board(
+        sections=sections,
+        catalog=_catalog({"LX": times}),
+        profiles=profiles,
+        rigidity=dict.fromkeys(courses, 0.5),
+        tiers=dict.fromkeys(courses, "T1"),
+        teachers=None,
+        locked={"B_S1", "E_S1"},
+        tolerance=0,
+    )
+    with _flags(board, TIMETABLE_ENGLISH_ACCESS_RULE=rule):
+        start = _evaluate(board)
+        report = _stage(board, start).report
+        assert english_access_violation_count(start) == 0
+    assert report["before"]["t1"] == 5 and report["stop"] == teo.CONVERGED
+    if rule:
+        assert report["moves"] == [] and report["refused"] == {"english_v": 2}, report
+    else:
+        assert [m["section"] for m in report["moves"]] == ["A_S1"], report
+        assert report["after"]["t1"] == 1 and board.sections["A_S1"].meetings[0].start_min == 780
+
+
+def _one_cure(now, cure):
+    """A high-risk student wants A and B, which meet together on SUN at 08:00; B never moves,
+    and A's one other time, ``cure``, seats them. A is taught by teacher 7."""
+    fixed = [(0, 480, 530)]
+    courses = ("CS101::A", "CS102::B")
+    return _Board(
+        sections={
+            "A_S1": _section("A_S1", courses[0], "LA", now, 5),
+            "B_S1": _section("B_S1", courses[1], "LB", fixed, 5),
+        },
+        catalog=_catalog({"LA": [now, cure], "LB": [fixed]}),
+        profiles={"r": _student("r", list(courses), RiskTier.A)},
+        rigidity=dict.fromkeys(courses, 0.5),
+        tiers=dict.fromkeys(courses, "T1"),
+        teachers={"A_S1": frozenset({7}), "B_S1": frozenset({8})},
+        locked=set(),
+        tolerance=0,
+    )
+
+
+@pytest.mark.parametrize("rule", [False, True])
+def test_a_move_to_three_days_in_a_row_is_refused_under_the_day_spread_rule(rule):
+    """A meets three times; its cure is MON, TUE and WED, a day run. With the day-spread rule
+    the stage refuses it as structural (the greedy evaluation never reads the rule, so
+    nothing else would); without the rule it takes it. Mutations: drop the day spread from
+    the structural gates."""
+    board = _one_cure(
+        [(0, 480, 530), (2, 480, 530), (4, 480, 530)],
+        [(1, 600, 650), (2, 600, 650), (3, 600, 650)],
+    )
+    with _flags(board, TIMETABLE_SECTION_DAY_SPREAD=rule):
+        report = _stage(board, _evaluate(board)).report
+    assert report["before"]["high_risk"] == 1 and report["stop"] == teo.CONVERGED
+    if rule:
+        assert report["moves"] == [] and set(report["refused"]) == {"structural"}, report
+    else:
+        assert [m["section"] for m in report["moves"]] == ["A_S1"], report
+        assert report["after"]["high_risk"] == 0
+
+
+#: Teacher 7 cannot teach MON or WED before 13:00.
+NO_MON_WED_MORNINGS = compile_rules(
+    [TimeRule(7, KIND_UNAVAILABLE, mask_from_days(("MON", "WED")), 0, 13 * 60)]
+)
+
+
+@pytest.mark.parametrize("rule", [False, True])
+def test_a_move_to_a_time_the_teacher_may_not_teach_is_refused(rule):
+    """A's cure is MON and WED mornings, when its teacher may not teach. With the rule the
+    stage refuses it as structural; without it, it takes it. Outside a run's teaching-time
+    scope the greedy evaluation counts no availability breach, so the structural gate is the
+    only one that sees it here. Mutations: give the structural gates no availability."""
+    board = _one_cure([(0, 480, 555), (2, 480, 555)], [(1, 480, 555), (3, 480, 555)])
+    availability = NO_MON_WED_MORNINGS if rule else EMPTY_AVAILABILITY
+    with _flags(board):
+        report = _stage(board, _evaluate(board), instructor_availability=availability).report
+    assert report["before"]["high_risk"] == 1 and report["stop"] == teo.CONVERGED
+    if rule:
+        assert report["moves"] == [] and set(report["refused"]) == {"structural"}, report
+    else:
+        assert [m["section"] for m in report["moves"]] == ["A_S1"], report
+        assert report["after"]["high_risk"] == 0
 
 
 def test_under_the_legacy_layout_the_stage_is_skipped():
