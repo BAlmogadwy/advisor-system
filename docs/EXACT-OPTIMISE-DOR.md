@@ -2,8 +2,9 @@
 
 > **Status: APPROVED by the owner on 2026-12-08** ("Yes, as recommended"), after
 > one Sonnet review. Every decision in §9 is settled at its recommended answer,
-> and PR-A (measurement only) is under way. Nothing is deployed or switched on
-> without a separate yes.
+> and PR-A (measurement only) has measured today's optimiser: the baseline is
+> §7.1, which asks the owner one question before PR-B starts (how to read O5).
+> Nothing is deployed or switched on without a separate yes.
 >
 > This is step 3 of the owner's plan for exact student seating:
 > - **Step 1** shows the proven-best seat counts beside the greedy ones. It is live
@@ -70,8 +71,9 @@ per board, both scores judged each move:
 - 17 greedy "improvements" are counts the exact score calls unchanged.
 - 7 of those 17 are truly worse moves that the engine's order would accept. For
   example, 666 DS451 onto CS163 adds 27 unseated requests and 10,005 idle minutes.
-- These were random moves, not the engine's gated moves. PR-A (§8) measures the
-  real rate.
+- These were random moves, not the engine's gated moves. PR-A measured today's
+  stages per call, not per move (§7.1): no greedy-judged stage call ended on a
+  worse key. The moves inside a call were not proven one by one.
 
 **An exact score is affordable** (prototype, this PC):
 - 3–69 ms per candidate with HiGHS and an exact price screen.
@@ -405,6 +407,21 @@ off, so the result keys are byte-identical.
   `teacher_rules`, `overload`, `availability`, `baseline_veto`).
   `greedy_hard_worse` is the evidence for decision O1.
 
+PR-A's `--compare` also reads these, so the report must hold them
+(`STAGE_REPORT_KEYS` in `core/services/timetable_bench_compare.py`):
+- `ceiling_seconds`: the stage's own wall ceiling. Item 5 of §7 checks `seconds`
+  against it.
+- `greedy_before` and `greedy_after`: the greedy score tuple of the stage's input
+  and output boards. Positions 0–3 must not rise (item 2).
+- `rules_before` and `rules_after`: `english_v`, `overloads`, `availability`,
+  `day_off_breaches` and `five_day_teachers` on those boards. None may rise
+  (item 2).
+- Each `moves` entry's `section`: item 2 checks it against the bench's own record
+  of the frozen sections.
+
+A stage that did not run (`ran` false) may leave the greedy and rule pairs None,
+and must have taken no move.
+
 No UI change in step 3 (decision O7). After a run, the panel's "best N" already
 shows the result.
 
@@ -490,9 +507,24 @@ allows exactly three readers, each importing lazily:
 
 **Runs.** For each arm, scenario `<s>` and seed `<k>` = 1 to 12: `python manage.py
 bench_timetable --database <copy.sqlite3> --scenarios <s> --action
-optimise_current --flags production --seed <k> --repeats 1 --json
-<arm>-<s>-<k>.json`.
-- Production flags apply (§8 checks they still match the server).
+optimise_current --flags production <the five --set below> --seed <k> --repeats 1
+--json <arm>-<s>-<k>.json`.
+- Production flags apply. `--flags production` alone reads `render.yaml`, which
+  does NOT reproduce the server. PR-A's `--check-flags`, run read-only against
+  OVH's running release (M1208, 2026-12-08), found 5 settings that OVH's runtime
+  env sets and `render.yaml` never had:
+  - three engine settings: `TIMETABLE_GAP_REGULAR_STUDENTS_ONLY=true`,
+    `TIMETABLE_INSTRUCTOR_COMPACTION_TIME_BUDGET_SECONDS=600.0` (the bench's
+    default is 20) and `TIMETABLE_INSTRUCTOR_DAY_TRADE_ENABLED=true`;
+  - two feedback-form flags the engine never reads:
+    `TIMETABLE_FEEDBACK_ENABLED=true` and `TIMETABLE_FEEDBACK_ACCEPTING=true`.
+
+  Every run adds all five as `--set`; with them the bench reads all 72 of the
+  server's `TIMETABLE_*` settings. Before PR-C, `bench_timetable --check-flags
+  <a fresh read-only dump> --set ...` is run again, and any difference is settled
+  first.
+- PR-C's arms run without `--stage-exact`, whose proofs add wall time. PR-A's
+  baseline runs with it, for the per-stage verdicts (decision O8).
 - Every run is rolled back, and runs go one at a time on an idle machine.
 - 662 and 664 are left out because Optimise Current errors on their English
   patterns.
@@ -519,7 +551,9 @@ lexicographically (PR-A adds the two T fields).
    - it never raises greedy positions 0–3, V, overloads or teaching-time
      violations;
    - it adds no day-off breach and no fifth day;
-   - it never moves a locked, external or online section;
+   - it never moves a locked, external or online section, by its own report or by
+     the bench's before-and-after record of those sections (one that moved in B's
+     run but not in A's run of the same seed fails);
    - it never ends on `error` or `dropped_at_boundary`;
    - no B run is rolled back by the student gate where A's run with the same
      seed was not.
@@ -553,15 +587,26 @@ lexicographically (PR-A adds the two T fields).
    - `--compare` reads every row. It never uses `summarise`'s filter, which drops
      error rows.
    - An error or an unknown fails the bar; it is never dropped.
+   - The run set is exactly the bar's: 663, 665, 666 and 669, seeds 1–12,
+     Optimise Current. It is pinned in code (`BAR_SCENARIOS`, `BAR_SEEDS`,
+     `BAR_ACTION`), so a run left out or added fails. A runs each seed once, and
+     a file named twice is refused.
+   - The two runs of a pair start from one board: equal score and exact key.
+   - Both arms come from one clean build, with production flags and the same
+     tuning, `--stage-exact` and Python. Their settings differ only in the
+     switch.
 
 **What the bar decides.**
 - The comparison is computed by PR-A's `--compare` tool from the JSON files. The
-  bar is in its code, so it cannot drift.
+  bar is in its code, so it cannot drift. It exits non-zero when the bar is not
+  met, after writing its JSON.
 - **When the set cannot pass.** PR-A may find fewer than 2 scenarios whose
   after-boards miss any at-risk or required seat by the exact count (663's
   required block is already 0).
   - Then item 1 cannot be met on this set. PR-A says so before PR-B starts.
   - Decision O5 (a copy of live 71) comes first.
+  - PR-A found 3 such scenarios by this wording, but 1 by O5's wording read
+    literally (§7.1). Which reading holds is the owner's call before PR-B starts.
 - **A miss** keeps the switch off and goes to the owner with the table. There is
   no tuning loop to chase the bar: at most one re-run after fixing a real defect,
   reported as such.
@@ -570,9 +615,137 @@ lexicographically (PR-A adds the two T fields).
   - The table includes the price per seat: the median student gap and teacher idle
     minutes per exact required seat gained (decision O10).
 
-**Cost.** About 6–7 hours of machine time for PR-A's baseline, and 12–14 hours for
-PR-C's two arms. Optimise Current takes 4–7 min a run on 663/665/666, and about
-12–15 min on 669 with the 600 s chain limit.
+**Cost.** PR-A's baseline took 4 h 27 min of machine time (§7.1). A run takes
+1–3.5 min on 663/665/666, and about 14.3 min on 669, whose chain stops at its
+600 s limit. PR-C's two arms need about 9–11 hours:
+- A about 4.4 h, a little less than the baseline, which also ran the proofs of
+  `--stage-exact`;
+- B the same, plus up to 2 minutes for each of its 60 stage attempts (48 runs and
+  663's 12 second tries, O4), plus item 5's repeat run.
+
+### 7.1 Baseline: today's optimiser, measured (PR-A, 2026-12-08)
+
+**What ran.**
+- Engine: master `50ee12a`, the live release M1208. Bench: PR-A at `6010da7`.
+- 663, 665, 666 and 669, seeds 1–12, Optimise Current: 48 runs, one at a time,
+  each rolled back. `--flags production` with the five `--set` of §7, plus
+  `--stage-exact`. The database was a local copy made on 2026-12-08.
+- The outputs stay outside the repo (`myUniproject-tools/exact-bench/`), so no
+  student id enters it. `bench_timetable --compare --arm-a` read them.
+- All 48 runs ended `kept`, with exact counts proven before and after, and the
+  bar's run set was complete. No locked, external or online section moved. Each
+  run was rolled back, so a scenario's 12 runs started from the same stored board
+  (equal score and exact key, as item 6 checks). The 48 runs took 4 h 27 min.
+
+**The after-boards**, median [min–max] over the 12 seeds:
+
+| | 663 | 665 | 666 | 669 |
+|---|---|---|---|---|
+| Exact at-risk | 0 | 0 [0–1] | 1 [0–1] | 1 [0–5] |
+| Exact T1 | 0 | 0 | 0 | 0 [0–5] |
+| Exact T2 over | 0 | 0 | 0 | 2 [2–13] |
+| Exact required | 0 | 0 | 0 | 3.5 [2–14] |
+| Exact flexible | 1 [0–2] | 5.5 [3–30] | 5 [3–9] | 5.5 [4–16] |
+| Exact total | 1 [0–2] | 5.5 [3–30] | 5 [3–9] | 9.5 [6–27] |
+| Greedy unresolved students | 1 [0–2] | 13 [3–38] | 11.5 [5–18] | 33 [19–40] |
+| Greedy at-risk (position 0) | 0 | 0 [0–1] | 1 [0–1] | 3 [0–6] |
+| Greedy T1 (position 2) | 0 | 0 | 0 | 0 [0–5] |
+| Greedy T2 over (position 3) | 0 | 1 [0–6] | 5 [0–5] | 14.5 [10–27] |
+| Hard clashes | 0 [0–1] | 0 | 0 | 19 [16–20] |
+| Required sections missing | 0 | 0 | 0 | 1 |
+| English V | 0 | 0 | 0 | 0 [0–6] |
+| Overloads, teaching-time violations, five-day teachers | 0 | 0 | 0 | 0 |
+| Student gap minutes | 1,277.5 [1,070–1,655] | 64,670 [61,210–84,935] | 56,645 [52,140–79,295] | 168,475 [150,805–184,435] |
+| Teacher working days | 19 | – | – | – |
+| Teacher idle minutes | 480 [390–495] | – | – | – |
+| Unroomed meetings | 2 [2–4] | 3 [3–4] | 4 [3–10] | 54 [44–59] |
+| Wall seconds, with the proofs | 204 [192–212] | 119 [66–154] | 141 [125–163] | 859 [855–871] |
+
+"–": the board has no teachers assigned.
+
+**Headroom: item 1 is possible on this set, and one question for the owner (O5).**
+- 3 of the 4 scenarios end with an exact key miss (at-risk, T1 or T2 over): 665 in
+  3 of 12 seeds, 666 in 8 and 669 in all 12. 663 ends at (0, 0, 0) on every seed.
+  Item 1 needs at least 2 such scenarios. A miss makes a gain possible, not
+  certain: it may be capacity that no timetable can seat.
+- 665's and 666's misses are at-risk students only. Their `exact_required`
+  (T1 + T2 over) is 0 on every seed, so only 669 misses required seats (2–14).
+- **The owner's question before PR-B starts.** O5 says the 71 export comes first
+  "if PR-A finds fewer than 2 of them with any exact required miss".
+  - Read as §7 words it ("any at-risk or required seat", the exact key that item
+    1 judges): 3 scenarios, so PR-B can start on the local four.
+  - Read literally, as `exact_required` (§2): 1 scenario (669), so the 71 export
+    comes first.
+  - Recommended: the first reading. Item 1 judges the key, and at-risk comes
+    first in it. Its cost: the bar could then be met by seating one at-risk
+    student on 665 and 666, with required-seat gains shown on 669 alone. If the
+    owner wants required-seat gains shown on 2 boards, take the second reading.
+- The misses are not all capacity. On each of the three, some seeds reach a lower
+  key (at-risk, T1, T2 over) than others, so a better board exists for 22 of their
+  36 runs:
+  - 665: (0, 0, 0) on 9 seeds, (1, 0, 0) on 3;
+  - 666: (0, 0, 0) on 4 seeds, (1, 0, 0) on 8;
+  - 669: its best seed ends at (0, 0, 2) and the other 11 above it, the worst at
+    (5, 4, 2).
+- The room is still small. On 665 and 666 a pair can only be won by one at-risk
+  student. Item 1's sign test needs at least 5 B-better pairs when none is lost
+  (p = 1/32), and every lost pair raises that number. On 669, PR-C's A runs may
+  not end on these same keys, because its stages stop on wall time (below).
+- 669 keeps one required section missing in every run. The required-section
+  guarantee reinstates 31 of the 32 courses short a section, but CS112
+  Programming I stays one section short (of 6). Part of 669's required block may
+  be that capacity (§10).
+
+**Per-stage verdicts: the evidence for O8.** `--stage-exact` proved the board
+before and after each of the 900 stage calls it judges.
+- 94 calls made the exact key better, 805 left it the same and 1 made it worse.
+  - The 94 are 12 `reinstate_required` calls (all on 669), 36 search, 10 chain and
+    36 `persist`. A `persist` call stores the in-memory board, so its gain repeats
+    the search's and chain's: 58 of the 94 are separate gains.
+  - The worse one is a repair, not a greedy search: on 669 seed 12,
+    `clash_repair` took the key from (0, 0, 11) to (0, 0, 13).
+- That is also the only run whose stored-board passes ended on a worse key than
+  the in-memory stages (search, chain and polish) left: 1 of 48, counting each
+  run's kept attempt. In the other 47, those passes left at most 1 more student
+  unseated by the exact total (in 4 runs), and the median run seated 1 more.
+- The greedy-judged stages (search, chain, CP-SAT polish) never ended a call on a
+  worse key: 0 of 180.
+- Their phantoms (the greedy score changed, the key did not) number 63: 663's
+  search 24 and chain 24, 665's chain 5, 666's chain 8 and 669's chain 2. Most are
+  not greedy artefacts.
+  - 663's key is (0, 0, 0) from the start, so every change there counts as one.
+    Its search seated 13–15 more students below the key in all 24 calls, and its
+    chain 1–2 more in 16 of 24.
+  - Across every same-key search and chain call, only 5 left more students
+    unseated: 1 or 2 flexible seats each (665's chain 1, 666's 3, 669's 1).
+- So on these boards a check at the greedy stages' boundaries (O8) would have
+  stopped none of their calls if it judged by the exact key, and 5 chain calls
+  (1 or 2 flexible seats each) if it judged by the exact total. O8 stays the
+  owner's decision (§9).
+
+**The CP-SAT polish never ran.** All 60 of its calls stopped before solving: the
+model grew past the production cap of 40,000 variables and constraints
+(`TIMETABLE_CPSAT_MAX_MODEL_ELEMENTS`). Under production settings the polish
+changes nothing on these boards.
+
+**Stops and time, for PR-B's calibration.**
+- 663, 665 and 666: no stage stops on a wall ceiling. The search stops on its work
+  limit or completes, the chain completes, and the recovery stops on its work
+  limit or completes.
+- 669: the search (180 s), chain (600 s) and recovery (45 s) all stop on their
+  wall ceilings in every run. Because those stops are by wall time, its results
+  can vary with machine speed and load, and its pairs carry that noise.
+- Item 3's counts for A, which B may not exceed on any scenario:
+  - safety-gate rollbacks: none;
+  - week-closure drops (`stages_dropped`, here `secondary_recovery`): 2 of 12
+    runs on 663, none elsewhere;
+  - second tries (`kept: second`): every 663 run, none elsewhere.
+- O4 assumed a second try is rare. On 663 every run takes one, so B spends two
+  stage budgets there (O4 gives a second try its own budget).
+- Medians per run: 663 3.4 min (the search 179 s over its two tries), 665
+  2.0 min, 666 2.3 min, 669 14.3 min (the chain 600 s, the search 181 s).
+- The proofs of `--stage-exact` cost 0.6–8.6 s a run, outside every stage's
+  timer.
 
 ## 8. PR plan
 
@@ -612,6 +785,8 @@ the answer in its last column.
   close, compaction and secondary recovery are judged by the greedy counts.
   PR-A's per-stage trace measures this. If erosion is large, O8 or moving the
   stage later are follow-up decisions.
+  - Measured (§7.1): the stored-board passes after the in-memory stages ended on
+    a worse key in 1 of 48 runs (a clash repair on 669).
 - **The "both no worse" rule may refuse many real gains.** The stage counts them
   (O1 evidence).
 - **The budgets are provisional, and the server is slower.**
@@ -629,6 +804,13 @@ the answer in its last column.
   - 669's misses are real capacity (698 = 698).
   - Item 1 needs gains on 2 scenarios (§7). A "no gain" result is possible and
     would be reported as such.
+  - Measured (§7.1): 665, 666 and 669 end with key misses, and a better key
+    exists on 22 of their 36 runs. On 665 and 666 the misses are one at-risk
+    student; only 669 misses required seats. How O5 reads this is the owner's
+    question in §7.1.
+  - The 698 above is 669's stored board, before the required-section guarantee
+    reinstates 31 of its 32 short courses. After it, every run starts the search
+    at (7, 6, 11), 17 required, and ends at 2–14 required.
 - **The exact and greedy rules could drift.**
   - Any change to the greedy seating's rules must change the exact model too.
   - `test_never_worse_than_the_panels_greedy_seating...` (exact ≤ greedy on
@@ -640,6 +822,9 @@ the answer in its last column.
     also caches arrays per proven move (`ext_cache`), which the work cap bounds.
 - **Phantom rate.** How often today's gated moves are greedy artefacts is unknown.
   The 7 of 17 above came from random moves; PR-A measures it on real runs.
+  - Measured per stage call, not per move (§7.1): no greedy-judged call ended on
+    a worse key (0 of 180), and 5 same-key calls left 1 or 2 more flexible
+    students unseated.
 
 ## 11. Out of scope
 

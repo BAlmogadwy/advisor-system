@@ -7,6 +7,21 @@ Run it on a COPY of the database: it refuses the repository's own ``db.sqlite3``
 done inside a transaction that is rolled back, so the copy is unchanged afterwards and every
 repeat starts from the same stored board. Measurement only; no engine behaviour changes. See
 ``core/services/timetable_benchmark.py`` for what a row holds and where each number comes from.
+``--stage-exact`` also proves each stage's input and output board (slower; the proofs never
+reach the engine).
+
+Two modes need no database:
+
+    python manage.py bench_timetable --compare --arm-a "a-*.json" --arm-b "b-*.json"
+
+decides the step-3 pass bar (``core/services/timetable_bench_compare.py``) over the JSON results
+of two arms, or with ``--arm-a`` alone reports one arm (the baseline); and
+
+    python manage.py bench_timetable --check-flags server-settings.json [--set KEY=VALUE ...]
+
+lists every ``TIMETABLE_*`` setting the server reads differently from a ``--flags production``
+run with the same ``--set`` overrides (the file: the server's effective settings as JSON, or
+``KEY=VALUE`` lines), so it proves which overrides make a run read the server's settings.
 """
 
 from __future__ import annotations
@@ -20,6 +35,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection, connections
 
+from core.services import timetable_bench_compare as bar
 from core.services import timetable_benchmark as bench
 
 
@@ -87,7 +103,7 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument(
-            "--database", required=True, help="path of a SQLite COPY of the database"
+            "--database", help="path of a SQLite COPY of the database (needed to run anything)"
         )
         parser.add_argument("--scenarios", nargs="*", type=int, default=[], help="scenario ids")
         parser.add_argument(
@@ -127,10 +143,36 @@ class Command(BaseCommand):
         )
         parser.add_argument("--no-chain", action="store_true")
         parser.add_argument("--no-cpsat", action="store_true")
+        parser.add_argument(
+            "--stage-exact",
+            action="store_true",
+            help="also prove the exact seat counts of each stage's input and output board",
+        )
         parser.add_argument("--json", dest="json_path", help="write the full result as JSON here")
         parser.add_argument("--list", action="store_true", help="list the scenarios and exit")
+        parser.add_argument(
+            "--compare",
+            action="store_true",
+            help="decide the step-3 pass bar over --arm-a/--arm-b JSON results (no database)",
+        )
+        parser.add_argument("--arm-a", nargs="+", default=[], metavar="JSON", help="arm A files")
+        parser.add_argument("--arm-b", nargs="+", default=[], metavar="JSON", help="arm B files")
+        parser.add_argument(
+            "--check-flags",
+            metavar="FILE",
+            help="compare a server's TIMETABLE_* settings with --flags production and any --set"
+            " (no database)",
+        )
 
     def handle(self, *args, **options):
+        if options["compare"]:
+            self._compare(options)
+            return
+        if options["check_flags"]:
+            self._check_flags(options["check_flags"], options["overrides"])
+            return
+        if not options["database"]:
+            raise CommandError("give --database (a SQLite COPY of the database)")
         database = point_default_database_at(options["database"])
         if options["repeats"] < 1:
             raise CommandError("--repeats must be at least 1")
@@ -158,12 +200,19 @@ class Command(BaseCommand):
         self.stderr.write(f"database: {database}  flags: {options['flags']} {flags}")
         with bench.flag_scope(flags):
             self.stderr.write(f"effective: {bench.effective_flags()}")
+            # Read inside the scope: the settings the runs read, overrides included.
+            settings_in_force = bench.effective_settings()
             for scenario_id in options["scenarios"]:
                 for action in actions:
                     for repeat in range(1, options["repeats"] + 1):
                         seed = options["seed"] + (repeat - 1 if options["vary_seed"] else 0)
                         row = bench.run_once(
-                            scenario_id, action, seed=seed, tuning=tuning, repeat=repeat
+                            scenario_id,
+                            action,
+                            seed=seed,
+                            tuning=tuning,
+                            repeat=repeat,
+                            stage_exact=options["stage_exact"],
                         )
                         rows.append(row)
                         self.stderr.write(
@@ -181,7 +230,9 @@ class Command(BaseCommand):
                     "flags_mode": options["flags"],
                     "flags": flags,
                     "effective_flags": None,
-                    "effective_settings": bench.effective_settings(),
+                    "effective_settings": settings_in_force,
+                    "build": bench.build_state(),
+                    "stage_exact": options["stage_exact"],
                     "tuning": tuning,
                     "python": sys.version.split()[0],
                     "repeats": options["repeats"],
@@ -196,6 +247,51 @@ class Command(BaseCommand):
                 json.dumps(payload, indent=2, default=str), encoding="utf-8"
             )
             self.stderr.write(f"wrote {options['json_path']}")
+
+    def _compare(self, options: dict) -> None:
+        if not options["arm_a"]:
+            raise CommandError("--compare needs --arm-a files (and --arm-b for the bar)")
+        try:
+            arm_a, meta_a = bar.load_arm(options["arm_a"])
+            arm_b, meta_b = bar.load_arm(options["arm_b"]) if options["arm_b"] else ([], [])
+        except (OSError, ValueError) as exc:
+            raise CommandError(str(exc)) from exc
+        if options["arm_b"]:
+            report = bar.compare(arm_a, arm_b, meta_a, meta_b)
+            self.stdout.write(bar.render(report))
+        else:
+            report = bar.one_arm(arm_a)
+            self.stdout.write(bar.render_one_arm(report))
+        if options["json_path"]:
+            Path(options["json_path"]).write_text(
+                json.dumps(report, indent=2, default=str), encoding="utf-8"
+            )
+            self.stderr.write(f"wrote {options['json_path']}")
+        if options["arm_b"] and not report["passed"]:  # a script must not read a FAIL as success
+            failed = [name for name, item in report["items"].items() if not item["passed"]]
+            raise CommandError(f"the pass bar is not met: {', '.join(failed)}")
+
+    def _check_flags(self, path: str, overrides: list[str] | None) -> None:
+        try:
+            server = bench.read_settings_dump(Path(path).read_text(encoding="utf-8"))
+            extra = bench.parse_overrides(overrides)
+        except (OSError, ValueError) as exc:
+            raise CommandError(f"--check-flags {path!r}: {exc}") from exc
+        if not server:
+            raise CommandError(f"--check-flags {path!r} holds no TIMETABLE_* setting")
+        mismatches = bench.flag_mismatches(server, bench.bench_production_settings(extra))
+        runs = f"--flags production with {len(extra)} --set" if extra else "--flags production"
+        self.stdout.write(f"{len(server)} server settings read from {path}")
+        for item in mismatches:
+            self.stdout.write(
+                f"  {item['key']}: server {item['server']!r}, bench {item['bench']!r}"
+            )
+        if mismatches:
+            raise CommandError(
+                f"{len(mismatches)} TIMETABLE_* setting(s) differ: {runs} does not reproduce"
+                " the server"
+            )
+        self.stdout.write(f"every TIMETABLE_* setting matches: {runs} reads the server's")
 
     def _list_scenarios(self, database: Path) -> None:
         from core.models import SectionInstructor, SectionPlacement, TimetableScenario
