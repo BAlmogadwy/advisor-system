@@ -473,8 +473,9 @@ html[dir="rtl"]:not(:has(> body.twm-root, > body.tws-root)) {
    the MRI page and split view keep theirs. */
 html:not(:has(> body.twm-root)) {
   --font-body:      'Inter', 'Noto Naskh Arabic', system-ui, sans-serif;
-  /* Naskh also draws Latin digits, so it comes after the Latin fallbacks */
-  --font-mono:      'JetBrains Mono', 'Cascadia Code', 'Noto Naskh Arabic', ui-monospace, monospace;
+  /* Naskh also draws Latin letters, proportionally: it comes after every
+     monospace, so a code is never set in it (Arabic still falls through to it) */
+  --font-mono:      'JetBrains Mono', 'Cascadia Code', ui-monospace, monospace, 'Noto Naskh Arabic';
   --font-serif:     'DM Serif Display', 'Noto Naskh Arabic', serif;
 }
 html[dir="rtl"]:not(:has(> body.twm-root)) body {
