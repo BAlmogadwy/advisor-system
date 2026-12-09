@@ -139,9 +139,12 @@ Make the next pair from the newest one by exact, once-only replacements
 (`make_<tag>.py` shows how): the release's context checks, expected `?v=`
 numbers, migration plan, smoke and outside checks. Rename both halves together.
 The local half feeds the server half **by name**, and a stale name would run
-the previous release's checks against the new tree. A release without a
-migration starts from A1209's pair. A release with one also takes the migration
-steps of A1203's `prod_release.sh` (in `advisor-master-c8ef85864a70.A1203/`).
+the previous release's checks against the new tree. Re-make the preflight and
+postcheck the same way: both name this release's TAG, and the preflight also
+names the previous release's directory, `Dockerfile.production` and image,
+which must be the newest release's. A release without a migration starts from
+A1209's scripts. A release with one also takes the migration steps of A1203's
+`prod_release.sh` (in `advisor-master-c8ef85864a70.A1203/`).
 
 **Strip carriage returns before `ssh ... sh -s`.** A script saved on Windows
 has CRLF line ends, and the server's `sh` stops at once
@@ -166,6 +169,7 @@ ssh <vps> 'sh -n -s' < prod_release_<tag>.sh   # parses only, runs nothing
    sessions deploy to the same box: tell them before you start, and wait while
    one of their builds or deploys runs.
 3. Note the running image: it is the third argument, the running-image guard.
+   The preflight prints it (`running ...`). On the VPS:
 
    ```sh
    cd ~/ovh-migration
@@ -177,15 +181,23 @@ ssh <vps> 'sh -n -s' < prod_release_<tag>.sh   # parses only, runs nothing
 
 ### What the server half does
 
-In `~/ovh-migration`, with `F` the four `-f` options above,
-`REL=advisor-master-<sha12>.<TAG>` and `IMG=ovh-advisor:master-<sha40>-<TAG>`:
+The script works in `~/ovh-migration` with these names, which the commands
+below use:
+
+```sh
+cd ~/ovh-migration
+F="-f compose.yaml -f advisor.production.yaml -f committee.production.yaml -f caddy.production.yaml"
+REL=advisor-master-<sha12>.<TAG>
+IMG=ovh-advisor:master-<sha40>-<TAG>
+```
 
 1. **Guards.** `$REL/source.tar` exists, and this TAG's backup and rollback
    yaml do not. No `docker build` is running. **The running image is
    `<running-image>`**, so no other deploy happened in between, and the four
    files resolve to that same image. (The script reads `config --format json`
-   through `python3` and prints only the image.) An existing `$IMG` is reused
-   only if its revision label is `<sha40>`.
+   through `python3` and prints only the image, plus any entrypoint or command
+   override: never the whole config.) An existing `$IMG` is reused only if its
+   revision label is `<sha40>`.
 2. **Backup.** The database container supplies the password, so none is typed.
    Keep the single quotes: `$POSTGRES_PASSWORD` must expand inside the
    container, not on the host.
@@ -259,6 +271,7 @@ owner's `DATABASE_URL` and the base env only). A release-local override points
 it at the new image:
 
 ```sh
+# F, REL and IMG as set under "What the server half does"
 printf 'services:\n  advisor-admin:\n    image: %s\n' "$IMG" > "$REL/admin.override.yaml"
 sudo docker compose $F -f "$REL/admin.override.yaml" --profile maintenance \
   run --rm --no-deps -T advisor-admin python manage.py migrate --noinput < /dev/null
@@ -328,39 +341,50 @@ end to end.
 
 ### Rollback
 
-Code only, from the rollback yaml kept in step 6:
+Code only, back to the image that ran before this release: the
+`<running-image>` it was given, which its log prints as `current`. First check,
+on the VPS, that this image still exists. A rollback yaml older than the last
+prune can point at a deleted image: rebuild that commit under the same name
+first.
 
 ```sh
 cd ~/ovh-migration
+sudo docker image inspect <previous-image> \
+  --format '{{index .Config.Labels "org.opencontainers.image.revision"}}'
+```
+
+The rollback itself is the yaml kept in step 6, copied back, and the four-file
+`up`:
+
+```sh
 sudo cp -p private/advisor.production.rollback.<TAG>.yaml advisor.production.yaml
 sudo docker compose -f compose.yaml -f advisor.production.yaml \
   -f committee.production.yaml -f caddy.production.yaml \
   up -d --no-build --no-deps --wait --wait-timeout 240 advisor-web
 ```
 
-Then run the checks in "After the release". The previous image must still exist
-(`sudo docker image inspect <image>`). A rollback yaml older than the last prune
-can point at a deleted image: rebuild that commit first. Migrations stay
-applied, and the previous release ignores an additive change, provided the
-AddField trap above was handled. Restoring the database from
-`private/advisor-before-<TAG>.pgdump` throws away every write since the dump: it
-is a separate step that needs the owner's yes.
+Then run the checks in "After the release": the revision label is now the
+previous commit. Migrations stay applied, and the previous release ignores an
+additive change, provided the AddField trap above was handled. Restoring the
+database from `private/advisor-before-<TAG>.pgdump` throws away every write
+since the dump: it is a separate step that needs the owner's yes.
 
 ### Disk and pruning
 
 Each release adds an image (a build added about 3.8 GB on 2026-12-03). The
 preflight shows `df -h /`. When the disk nears 90%, and on the owner's yes,
-remove old release images by name:
+remove old release images (`ovh-advisor:master-*`) by name:
 
 ```sh
 sudo docker images ovh-advisor --format '{{.Tag}} {{.CreatedSince}} {{.Size}}'
-sudo docker rmi ovh-advisor:<old-tag> ...
+sudo docker rmi ovh-advisor:master-<sha40>-<old-TAG> ...
 ```
 
-Keep the running image, the two releases before it (the rollback targets),
-`ovh-advisor:production-profile`, and `ovh-advisor:staging`, which
-`advisor-retention` runs. A plain `docker rmi` refuses an image that a container
-uses. Never run `docker system prune`, `docker image prune` or
+Keep the running image and the two releases before it (the rollback targets).
+Leave every other image alone: `ovh-advisor:production-profile`,
+`ovh-advisor:staging` (which `advisor-retention` runs), the other `ovh-advisor`
+tags and the committee app's images. A plain `docker rmi` refuses an image that
+a container uses. Never run `docker system prune`, `docker image prune` or
 `docker builder prune`: the committee app shares the daemon and the build cache.
 On 2026-12-03, removing 13 old images took the disk from 95% to 73%.
 
