@@ -69,47 +69,300 @@ migrations or discard imported assignments just to run the previous application.
 
 Since 2026-11-28 production runs on an OVH VPS behind
 `https://smartacademicadviser.online/`, not on Render. **A merge to `master`
-deploys nothing**: a release is a Docker image built on the VPS and switched in
-by hand. `render.yaml` and its validator below are kept only as history.
+deploys nothing.** A release is a Docker image built on the VPS from the tip of
+`master` and switched in by hand, only on the owner's yes. `render.yaml` and its
+validator are kept as history. Other sections that name Render predate the
+move: on the VPS the "web service" is `advisor-web`, and its settings live in
+the files listed under "Layout on the VPS".
 
-Layout on the VPS (user `ubuntu`, key-only SSH, passwordless `sudo`): one Docker
-Compose project in `~/ovh-migration` with `compose.yaml` plus the overrides
-`advisor.production.yaml`, `committee.production.yaml` and
-`caddy.production.yaml`. Services: `advisor-web` (gunicorn), `advisor-db`
-(PostgreSQL 18), `advisor-retention`, `caddy` (ports 80/443) and the separate
-Exam Committee app (`committee-*`), which a planner release never touches.
-Runtime settings and feature flags live in `~/ovh-migration/private/*.env` and the
-`environment:` block of `advisor.production.yaml` (secrets: never print them).
+### Layout on the VPS
 
-Before a release, check what production runs (`docker inspect
-ovh-migration-advisor-web-1 --format '{{.Config.Image}}'`; the image label
-`org.opencontainers.image.revision` is the commit). If it carries commits that are
-not in `master`, build the release from `master` **merged with them**, or the
-features they provide (for example the student login email provider) break.
+- One Docker Compose project in `~/ovh-migration`. SSH in as `ubuntu` with the
+  deploy key only, and pass `-o BatchMode=yes` so that `ssh` never asks for the
+  server's password. `docker` needs `sudo`. Below, `ssh <vps>` stands for that
+  command.
+- Services: `advisor-web` (gunicorn), `advisor-db` (PostgreSQL 18),
+  `advisor-retention`, `caddy` (ports 80/443) and the Exam Committee app
+  (`committee-*`). A release recreates `advisor-web` only. **Never touch the
+  committee app**: its services, files and images.
+- Settings and feature flags come from `private/*.env` and the `environment:`
+  block of `advisor.production.yaml`. These hold secrets: never print them or
+  the rendered compose config, and grep a flag by its name only. A flag change
+  (on the owner's yes) is: back up the env file, append the line, then run the
+  four-file `up` below.
+- The app connects to the `advisor_ovh` database as `advisor_runtime`, which
+  reads and writes rows but cannot create or alter tables. `advisor_owner` owns
+  the database and its tables.
+- Each release has a directory `advisor-master-<sha12>.<TAG>/` (its
+  `source.tar`, `context/`, `Dockerfile.production`, `build.log`, scripts and
+  their output) and an image `ovh-advisor:master-<sha40>-<TAG>`. The latest is
+  A1209, in `advisor-master-3b06326d2536.A1209/`. `TAG` is a letter plus the
+  month and day, and each one is used once. Backups and rollback files sit in
+  `private/`.
 
-1. Locally: `git archive --format=tar -o source.tar <commit> manage.py
-   site_defaults.json requirements.txt config core scheduler telegram_gateway
-   whatsapp_gateway static policies data/department_courses.csv
-   data/department_prerequisites.csv`.
-2. On the VPS: make `~/ovh-migration/advisor-<name>-<sha12>.<tag>/context`, copy
-   `source.tar` in, `tar -xf source.tar -C context`, copy
-   `../advisor/Dockerfile.production` beside it.
-3. Build: `sudo docker build -f Dockerfile.production --build-arg
-   ADVISOR_REVISION=<sha40> -t ovh-advisor:<name>-<sha40>-<tag> context >
-   build.log 2>&1` (static files are collected inside the build).
-4. Keep a rollback copy: `cp -p advisor.production.yaml
-   private/advisor.production.rollback.<tag>.yaml`, then set
-   `advisor-web.image` in `advisor.production.yaml` to the new tag.
-5. Switch only the web container: `sudo docker compose -f compose.yaml -f
-   advisor.production.yaml -f committee.production.yaml -f caddy.production.yaml
-   up -d --no-build --no-deps advisor-web`, wait for `healthy`.
-6. Check from outside: `/health/` answers 200 and `/login/` or `/planner/` serve
-   the new `global.<hash>.css?v=N`. A release with a migration runs `python
-   manage.py migrate` in the new container after a database backup; plan that
-   separately.
+### Every `up` takes the four compose files
 
-Rollback: copy the rollback yaml back over `advisor.production.yaml` and repeat
-step 5 (the previous image stays on the VPS).
+`.env` sets no `COMPOSE_FILE`, so a plain `docker compose up` resolves
+`advisor-web` to `ovh-advisor:staging` **without** the production env files.
+Every `up` passes all four files:
+
+```sh
+cd ~/ovh-migration
+sudo docker compose -f compose.yaml -f advisor.production.yaml \
+  -f committee.production.yaml -f caddy.production.yaml \
+  up -d --no-build --no-deps --wait --wait-timeout 240 advisor-web
+```
+
+`--wait` returns once the healthcheck (`/health/`) passes, and fails after
+240 s. `ps` and `exec` work with a plain `docker compose`: they find the running
+container.
+
+### The release scripts
+
+A release runs a guarded pair of scripts. They are not in this repository: each
+release directory keeps its own, and the next release starts from the newest.
+A1209's are `prod_deploy_a1209.sh` and `prod_release_a1209.sh`, with
+`preflight_a1209.sh`, `postcheck_a1209.sh` and `make_a1209.py`.
+
+- **Local half**, from Git Bash:
+  `bash prod_deploy_<tag>.sh <sha40> <TAG> <running-image>`. It checks that
+  the login page serves the `global.css` `?v=` of the release now running, and
+  that `origin/master` is `<sha40>`. It then `git archive`s that commit to
+  `source.tar`, copies it into the new release directory, and feeds the server
+  half to `ssh <vps> sh -s <sha40> <TAG> <running-image>`. Last, it checks the
+  site from outside.
+- **Server half**, `prod_release_<tag>.sh`: the steps under "What the server
+  half does". Every failure before the switch prints `ABORT: ...` and leaves
+  production as it was.
+
+Make the next pair from the newest one by exact, once-only replacements
+(`make_<tag>.py` shows how): the release's context checks, expected `?v=`
+numbers, migration plan, smoke and outside checks. Rename both halves together.
+The local half feeds the server half **by name**, and a stale name would run
+the previous release's checks against the new tree. A release without a
+migration starts from A1209's pair. A release with one also takes the migration
+steps of A1203's `prod_release.sh` (in `advisor-master-c8ef85864a70.A1203/`).
+
+**Strip carriage returns before `ssh ... sh -s`.** A script saved on Windows
+has CRLF line ends, and the server's `sh` stops at once
+(`set: Illegal option -`); Git Bash's `bash` fails on them too. For each script:
+
+```sh
+tr -d '\r' < prod_release_<tag>.sh > tmp.sh && mv tmp.sh prod_release_<tag>.sh
+grep -c $'\r' prod_release_<tag>.sh            # must print 0
+ssh <vps> 'sh -n -s' < prod_release_<tag>.sh   # parses only, runs nothing
+```
+
+### Before the release
+
+1. The commit is the tip of `master`, CI passed on its tree, and the owner said
+   yes to deploying it.
+2. Run the read-only preflight: `ssh <vps> sh -s < preflight_<tag>.sh`. It
+   shows the running image with its restarts and health, and **the number of
+   `docker build` processes, which must be 0** (`pgrep -fc 'docker build'`).
+   It also shows the disk and free memory, the newest release directories,
+   that this TAG's backup and rollback yaml do not exist yet, and that the
+   previous release's `Dockerfile.production` does. Other operators and Claude
+   sessions deploy to the same box: tell them before you start, and wait while
+   one of their builds or deploys runs.
+3. Note the running image: it is the third argument, the running-image guard.
+
+   ```sh
+   cd ~/ovh-migration
+   sudo docker inspect "$(sudo docker compose ps -q advisor-web)" \
+     --format '{{.Config.Image}}'
+   ```
+
+4. Run the local half: `bash prod_deploy_<tag>.sh <sha40> <TAG> <running-image>`.
+
+### What the server half does
+
+In `~/ovh-migration`, with `F` the four `-f` options above,
+`REL=advisor-master-<sha12>.<TAG>` and `IMG=ovh-advisor:master-<sha40>-<TAG>`:
+
+1. **Guards.** `$REL/source.tar` exists, and this TAG's backup and rollback
+   yaml do not. No `docker build` is running. **The running image is
+   `<running-image>`**, so no other deploy happened in between, and the four
+   files resolve to that same image. (The script reads `config --format json`
+   through `python3` and prints only the image.) An existing `$IMG` is reused
+   only if its revision label is `<sha40>`.
+2. **Backup.** The database container supplies the password, so none is typed.
+   Keep the single quotes: `$POSTGRES_PASSWORD` must expand inside the
+   container, not on the host.
+
+   ```sh
+   DUMP=private/advisor-before-<TAG>.pgdump
+   sudo docker exec ovh-migration-advisor-db-1 sh -c \
+     'PGPASSWORD="$POSTGRES_PASSWORD" pg_dump -w -h 127.0.0.1 -U postgres -d advisor_ovh -Fc' \
+     > "$DUMP"
+   chmod 600 "$DUMP"
+   sudo docker exec -i ovh-migration-advisor-db-1 pg_restore -l < "$DUMP" \
+     | grep -c 'TABLE DATA'
+   ```
+
+   The count must reach the number of tables, or the release stops. It is 81
+   today: raise it when a migration adds a table. A1209's dump was 19 MB.
+3. **Context.** Only what `Dockerfile.production` copies is unpacked from
+   `source.tar` into `$REL/context`: `manage.py site_defaults.json
+   requirements.txt config core scheduler telegram_gateway whatsapp_gateway
+   static policies data/department_courses.csv
+   data/department_prerequisites.csv`. Release-specific greps then prove that
+   the context holds the change: template `?v=` numbers, new ids, routes and
+   functions.
+4. **Dockerfile.** `Dockerfile.production` is not in the repository. The script
+   copies it, with `sudo cp`, from the newest earlier release directory
+   (`ls -1dt advisor-master-*`).
+5. **Build**, with the commit as the image's revision label:
+
+   ```sh
+   sudo docker build --network host -f "$REL/Dockerfile.production" \
+     --build-arg ADVISOR_REVISION=<sha40> -t "$IMG" "$REL/context" \
+     > "$REL/build.log" 2>&1
+   ```
+
+   `ARG ADVISOR_REVISION` sits above every `RUN`, so each build downloads the
+   apt, pip and Playwright packages again. `--network host` lets it use the
+   host's IPv6: on 2026-12-02, IPv4 to `deb.debian.org` timed out half the
+   time. The script then checks that the image's
+   `org.opencontainers.image.revision` label is `<sha40>`.
+6. **Rollback yaml, then the image line.** `sudo cp -p advisor.production.yaml
+   private/advisor.production.rollback.<TAG>.yaml`, then `sed` the image line
+   to `$IMG` and check that the four files now resolve to it. The old container
+   still serves. Until the switch, any exit (an error, `HUP`, `INT` or `TERM`)
+   copies the rollback yaml back, and `trap '' PIPE` keeps a dropped `ssh` from
+   killing the script.
+7. **Migration plan.** `migrate --plan`, in a one-off `advisor-web` container
+   of the new image, must list exactly the release's migrations, or say "No
+   planned migration operations" for a release without any. Anything else stops
+   here, with nothing applied.
+8. **Migrations**, for a release that has them: as `advisor_owner`, **before
+   the switch** (next section).
+9. **Smoke.** A release-specific check in a one-off container of the new image,
+   as the runtime role, inside a read-only transaction that is rolled back. The
+   changed templates compile, the changed pages render 200 in English and
+   Arabic with their new `?v=` numbers and ids, and the new code runs on
+   production data. It prints counts and ids only, never anything about a
+   person, and must print `SMOKE ok`. It needs 800 MB of free memory.
+10. **Switch** with the four-file `up --wait`. If the new container does not
+    become healthy, the script copies the rollback yaml back, runs the same `up`
+    again and stops.
+11. **Verify**: see "After the release".
+
+If a run stops after the backup, move that TAG's dump and rollback yaml aside
+(for example to `.attempt1`) before running it again. A built image is reused.
+
+### Migrations: as `advisor_owner`, before the switch
+
+`advisor_runtime` has no CREATE on schema `public`, so schema migrations run
+through compose's own `advisor-admin` service (profile `maintenance`: the
+owner's `DATABASE_URL` and the base env only). A release-local override points
+it at the new image:
+
+```sh
+printf 'services:\n  advisor-admin:\n    image: %s\n' "$IMG" > "$REL/admin.override.yaml"
+sudo docker compose $F -f "$REL/admin.override.yaml" --profile maintenance \
+  run --rm --no-deps -T advisor-admin python manage.py migrate --noinput < /dev/null
+```
+
+Before `migrate`, the script reads the resolved `advisor-admin` config with
+`python3` and prints **only** the image and the database user, which must be
+`$IMG` and `advisor_owner`: the rendered config holds every secret. Migrating
+before the switch keeps the old release serving. An additive change (a new
+table, a new nullable column) leaves it untouched, and a failed `migrate` stops
+the release with production unchanged. Never drop or rename a column in the
+release that stops reading it.
+
+**Trap: AddField drops the database default.** On PostgreSQL, Django's
+`AddField` with a `default` fills the existing rows, then DROPS the column's
+database default. Code that inserts the model without the new field then fails
+NOT NULL: the old release between `migrate` and the switch, and any code
+rollback. Migration 0090 (A1203) hit this, because a student's first OTP sign-in
+creates a `core_user_scope` row. Right after `migrate`, A1203 ran this as
+`advisor_owner` through `advisor-admin`, and checked `information_schema.columns`
+for `NO` / `false`:
+
+```sql
+ALTER TABLE core_user_scope ALTER COLUMN password_change_required SET DEFAULT false
+```
+
+Production keeps that default on purpose: a fresh `migrate` would not create it,
+and Django does not compare defaults. The next NOT NULL `AddField` on a model
+that old code inserts needs the same step, or `db_default` on the field.
+
+### After the release
+
+The script pair prints all of these, and each must hold:
+
+- `advisor-web` runs `$IMG`, **healthy**, with **0 restarts**, and every
+  container is up (8 today):
+
+  ```sh
+  id=$(sudo docker compose ps -q advisor-web)
+  sudo docker inspect "$id" \
+    --format '{{.Config.Image}} restarts={{.RestartCount}} health={{.State.Health.Status}}'
+  sudo docker compose ps --format '{{.Service}} {{.State}} {{.Status}}'
+  ```
+
+- **0 error lines** in the new container's log:
+  `sudo docker logs --since 10m "$id" 2>&1 | grep -ci 'error\|traceback\|exception'`.
+  The log has no access lines, so a grep for 5xx proves nothing: check from
+  outside.
+- The **revision label** is the commit:
+  `sudo docker inspect "$id" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}'`.
+- The template `?v=` numbers inside the container are the release's, and
+  `python manage.py showmigrations core` ends with the expected migration.
+- From outside: `/health/` and `/login/` answer 200, signed-in pages answer 302
+  to the login page, and a new route answers 302 signed out (an unknown path is
+  404). The login page's `global.<hash>.css?v=N` stays the same, or moves to the
+  new number when the release changes `global.css`. Each changed static file is
+  served exactly as committed: the md5 of the served file matches the one in
+  `source.tar`, with CRs and `url()` lines left out, because the static manifest
+  rewrites `url()`.
+- Shortly after, the read-only `postcheck_<tag>.sh` shows that all this still
+  holds (healthy, 0 restarts, 0 error lines, the release's own failure lines at
+  0), and the disk use.
+
+Then copy the scripts, their outputs and the deploy log into the release
+directory: the next release starts from them. A release takes about 4 minutes
+end to end.
+
+### Rollback
+
+Code only, from the rollback yaml kept in step 6:
+
+```sh
+cd ~/ovh-migration
+sudo cp -p private/advisor.production.rollback.<TAG>.yaml advisor.production.yaml
+sudo docker compose -f compose.yaml -f advisor.production.yaml \
+  -f committee.production.yaml -f caddy.production.yaml \
+  up -d --no-build --no-deps --wait --wait-timeout 240 advisor-web
+```
+
+Then run the checks in "After the release". The previous image must still exist
+(`sudo docker image inspect <image>`). A rollback yaml older than the last prune
+can point at a deleted image: rebuild that commit first. Migrations stay
+applied, and the previous release ignores an additive change, provided the
+AddField trap above was handled. Restoring the database from
+`private/advisor-before-<TAG>.pgdump` throws away every write since the dump: it
+is a separate step that needs the owner's yes.
+
+### Disk and pruning
+
+Each release adds an image (a build added about 3.8 GB on 2026-12-03). The
+preflight shows `df -h /`. When the disk nears 90%, and on the owner's yes,
+remove old release images by name:
+
+```sh
+sudo docker images ovh-advisor --format '{{.Tag}} {{.CreatedSince}} {{.Size}}'
+sudo docker rmi ovh-advisor:<old-tag> ...
+```
+
+Keep the running image, the two releases before it (the rollback targets),
+`ovh-advisor:production-profile`, and `ovh-advisor:staging`, which
+`advisor-retention` runs. A plain `docker rmi` refuses an image that a container
+uses. Never run `docker system prune`, `docker image prune` or
+`docker builder prune`: the committee app shares the daemon and the build cache.
+On 2026-12-03, removing 13 old images took the disk from 95% to 73%.
 
 ## Production web domains
 
