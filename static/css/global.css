@@ -8739,7 +8739,9 @@ html[data-theme="dark"] .plb-req[aria-pressed="true"] { background: rgba(46,201,
    189px cell; 207px without it), so a row changed height from one option tab to the next. */
 .plb-plist { container: plblist / inline-size; }
 @container plblist (min-width: 600px) {
-  .plb-prow > .plb-code { min-inline-size: calc(7ch + 16px); }
+  /* 18px: the swatch and its gap (16px) plus room for a 7-letter code's subpixel
+     overflow, which put one name 1px apart on CI's fonts */
+  .plb-prow > .plb-code { min-inline-size: calc(7ch + 18px); }
   .plb-ar-main > .plb-code { min-inline-size: 7ch; }
 }
 .plb-b[data-hue="1"] { --h: var(--plb-c1); --ht: var(--plb-c1-t); }
