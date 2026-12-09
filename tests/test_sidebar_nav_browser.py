@@ -651,7 +651,8 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
     # ── Section groups ───────────────────────────────────────────────────
     def test_staff_heading_density_on_desktop_and_large_touchscreens(self) -> None:
         for language, width, touch, height, tile, gap in (
-            ("en", 1440, False, 40, 24, 2),
+            # the compact desktop ladder (owner, 2026-12-09): 34px headings on the full rail
+            ("en", 1440, False, 34, 24, 2),
             ("ar", 900, False, 40, 24, 2),  # Longer section names wrap at this width.
             ("en", 1440, True, 46, 28, 3),
         ):

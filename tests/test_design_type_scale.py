@@ -286,19 +286,20 @@ def test_arabic_has_its_own_steps_on_every_page_but_mri_and_split() -> None:
     off the MRI page and split view by those pages' body class."""
     tokens = _tokens(_rule(ARABIC))
     floors = {
+        # the compact Naskh scale (owner, 2026-12-09)
         "--fs-floor": "13px",
         "--text-micro": "max(13px,",
-        "--text-xs": "max(14px,",
-        "--text-sm": "max(15px,",
-        "--text-base": "max(16px,",
-        "--text-md": "max(18px,",
-        "--text-lg": "max(20px,",
-        "--text-body": "max(16px,",
+        "--text-xs": "max(13px,",
+        "--text-sm": "max(14px,",
+        "--text-base": "max(15px,",
+        "--text-md": "max(16px,",
+        "--text-lg": "max(18px,",
+        "--text-body": "max(15px,",
         # controls stop a step short: filter bars keep to one line
-        "--control-fs-sm": "max(14px,",
-        "--control-fs": "max(15px,",
-        "--field-fs-sm": "max(14px,",
-        "--field-fs": "max(15px,",
+        "--control-fs-sm": "max(13px,",
+        "--control-fs": "max(14px,",
+        "--field-fs-sm": "max(13px,",
+        "--field-fs": "max(14px,",
     }
     for token, start in floors.items():
         assert tokens.get(token, "").startswith(start), (token, tokens.get(token))
@@ -404,3 +405,30 @@ def test_the_phone_drawer_sizes_never_reach_the_mri_page() -> None:
     # the visible-height rule is held here: without it a phone's toolbar
     # covers the drawer's footer.
     assert re.search(r"\.sidebar \{ height: 100dvh; \}", section), "the drawer is 100dvh"
+
+
+def test_the_naskh_face_and_the_compact_ladder_never_reach_the_mri_page() -> None:
+    """Owner, 2026-12-09: Arabic is set in Noto Naskh Arabic and desktop working
+    screens take 32px controls, everywhere but the MRI page (left as it is, so it
+    keeps Noto Kufi and the 38px ladder); split view keeps its control sizes."""
+    root = _tokens(_root_block())
+    assert "Noto Kufi Arabic" in root["--font-body"], "the first :root block stays Kufi"
+    naskh = [m.start() for m in re.finditer(r"'Noto Naskh Arabic'", GLOBAL)]
+    assert len(naskh) >= 4, naskh
+    for rule in re.finditer(r"([^{}]*)\{[^{}]*--font-body:\s*'Inter', 'Noto Naskh Arabic'", GLOBAL):
+        assert ":not(:has(> body.twm-root))" in rule.group(1), rule.group(1)
+    body = re.search(r"([^{}]*)\{\s*font-family: 'Noto Naskh Arabic'", GLOBAL)
+    assert body and ":not(:has(> body.twm-root))" in body.group(1), body
+    ladder = re.search(r"([^{}]*)\{\s*(?:/\*[^*]*\*/\s*)?--control-h:\s*32px;", GLOBAL)
+    assert ladder, "the compact ladder"
+    assert ":not(:has(> body.twm-root, > body.tws-root))" in ladder.group(1), ladder.group(1)
+    # desktop only: phones and touch keep 44px
+    media = GLOBAL.rindex("@media", 0, ladder.start())
+    assert GLOBAL[media : ladder.start()].startswith(
+        "@media (min-width: 769px) and (not (pointer: coarse)) {"
+    ), GLOBAL[media : media + 80]
+    # the dashboard overview, the login card and the planner board keep 38px
+    held = re.search(r":where\(([^{]*)\) \{\s*--control-h:\s*38px;", GLOBAL)
+    assert held, "the roomy holds"
+    for zone in ("#overview", ".login-wrap", "main:has(#plbRoot)"):
+        assert zone in held.group(1), zone

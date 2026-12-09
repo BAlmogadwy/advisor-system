@@ -372,10 +372,11 @@ main.exam-builder-page :is(.et-period-start, .et-period-end) {
 }
 /* A time field is as wide as its text in its own font: 6ch holds a time's
    digits, and 3.7em the letters of HH:MM, whose H and M are wide beside the 0
-   in Noto Kufi and Segoe UI (the fonts that draw when Inter is missing). No
+   in Noto Kufi, Noto Naskh and Segoe UI (the fonts that draw when Inter is
+   missing). No
    fixed width cuts the last digit of an Arabic time. */
 main.exam-builder-page #etPeriodsRepeater :is(.et-period-start, .et-period-end) {
-  width: calc(max(6ch, 3.7em) + 18px);
+  width: calc(max(6ch, 3.9em) + 18px);
   padding-inline: 8px !important;
 }
 main.exam-builder-page #etPeriodsRepeater .btn.et-period-remove { width: 32px; }
@@ -391,6 +392,7 @@ main.exam-builder-page .btn.et-period-remove {
   min-height: var(--control-h);
   padding: .375rem !important;
   font-size: var(--text-lg) !important;
+  line-height: 1;                 /* as tall as its fields on the 32px ladder */
   border-color: transparent !important;
   color: var(--et-muted) !important;
 }
@@ -3147,7 +3149,8 @@ main.exam-builder-page .et-overview-groups {
   min-width: 0;
 }
 html[lang="ar"] main.exam-builder-page .et-overview-groups {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15.5em), 1fr));
+  /* 248px, as at the 16px Arabic step: the compact 15px step keeps the days' room */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16.55em), 1fr));
 }
 main.exam-builder-page .et-overview-week { min-width: 0; }
 main.exam-builder-page .et-overview-week-label { margin-block-end: 5px; }
@@ -6147,7 +6150,7 @@ main.exam-builder-page .et-build-panel[data-state="saved"] .et-build-hint { disp
     grid-template-columns: 22px max-content 10px max-content 44px;
   }
   main.exam-builder-page #etPeriodsRepeater :is(.et-period-start, .et-period-end) {
-    width: calc(max(6ch, 3.7em) + 26px);
+    width: calc(max(6ch, 3.9em) + 26px);
     padding-inline: 12px !important;
   }
 }

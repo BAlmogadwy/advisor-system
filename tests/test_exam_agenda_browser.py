@@ -615,7 +615,9 @@ class ExamAgendaBrowserTests(StaticLiveServerTestCase):
         # never from Tab: brought into view by it, it stops below the strip too.
         card = "#schedGrid .et-agenda-day:not([hidden]) .et-course"
         for language in ("en", "ar"):
-            page = self._page(language, 390, touch=False, height=480)
+            # 400px tall: the compact Arabic scale (owner, 2026-12-09) left a 480px
+            # page too short to scroll the first card under the strip
+            page = self._page(language, 390, touch=False, height=400)
             code = page.evaluate(
                 "selector => document.querySelector(selector).dataset.course", card
             )

@@ -292,8 +292,9 @@ class ExamHealthStripBrowserTests(StaticLiveServerTestCase):
                     self.assertEqual(facts["staffWraps"], 0, where)
                     self.assertLessEqual(facts["page"], 0, f"{where}: the page scrolls sideways")
                     if width == 1440:
-                        # Arabic, set two pixels larger, takes four columns where English has one row.
-                        self.assertEqual(columns, 8 if language == "en" else 4, where)
+                        # One row of eight in both languages: the compact Naskh scale
+                        # (owner, 2026-12-09) sets Arabic one pixel larger, not two.
+                        self.assertEqual(columns, 8, where)
                     page.context.close()
 
     def test_each_shade_is_darker_than_the_one_before_and_lighter_in_dark_mode(self) -> None:
