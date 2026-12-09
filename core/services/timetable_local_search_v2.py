@@ -23,25 +23,13 @@ from core.services.timetable_assignment_models import (
     TimetableMove,
 )
 from core.services.timetable_candidate_eval import evaluate_generated_timetable_candidate
-from core.services.timetable_constraints import (
-    before_meetings_of,
-    move_adds_availability_violation,
-    move_exceeds_instructor_daily_cap,
-    move_introduces_day_run,
-    move_introduces_instructor_clash,
-    move_introduces_same_course_overlap,
-)
+from core.services.timetable_constraints import move_breaks_structural_rule
 from core.services.timetable_course_policy import get_course_meeting_policy
 from core.services.timetable_flags import is_section_day_spread_enabled
 from core.services.timetable_optimisation_policy import (
     evaluation_is_better,
     instructor_focus_courses,
     schedule_metrics_of,
-)
-from core.services.timetable_pr4_instructor import (
-    get_instructor_daily_cap,
-    is_instructor_clash_enabled,
-    is_instructor_daily_cap_enabled,
 )
 from core.services.timetable_room_repair import (
     PatternNotInCatalog,
@@ -395,58 +383,26 @@ def diagnostic_driven_local_search(
                 # whole optimiser run.
                 continue
 
-            # Moved section id(s) — the delta-scoped structural gates below only
-            # reject violations THIS move introduces, so a pre-existing violation
-            # elsewhere on the board can't block an unrelated improving move.
+            # The structural gates, in the one helper every optional move asks
+            # (``move_breaks_structural_rule``), in this order: a same-course
+            # overlap (the same instructor teaches all sections), a section
+            # day-run (flag-gated: a three-meeting section must not newly land
+            # on three consecutive days), a teaching-time violation (online
+            # sections are locked above), the instructor daily-session cap
+            # (lectures + labs) and an instructor clash (interval). Each is
+            # delta-scoped to the moved section(s): only a violation THIS move
+            # introduces rejects it, so a pre-existing violation elsewhere on
+            # the board can't block an unrelated improving move.
             _moved = {move.section_id_a}
             if move.section_id_b:
                 _moved.add(move.section_id_b)
-
-            # Same-course hard-reject: two sections of the same course cannot
-            # overlap (the same instructor teaches all sections). Delta-scoped.
-            if move_introduces_same_course_overlap(sections_by_id, _moved):
-                _rollback(snapshot, sections_by_id, room_occupancies)
-                continue
-
-            # Section day-run reject (flag-gated): a three-meeting section must
-            # not newly land on three consecutive days. Delta-scoped: a run the
-            # section already had may stay.
-            if day_spread_on and move_introduces_day_run(
-                sections_by_id, before_meetings_of(snapshot.snapshots)
-            ):
-                _rollback(snapshot, sections_by_id, room_occupancies)
-                continue
-
-            # Teaching-time rules: a moved section never gains a meeting its
-            # charged teacher may not teach (online sections are locked above).
-            if instructor_availability and move_adds_availability_violation(
+            if move_breaks_structural_rule(
+                [snapshot],
+                _moved,
                 sections_by_id,
-                section_instructor_ids or {},
+                section_instructor_ids,
                 instructor_availability,
-                before_meetings_of(snapshot.snapshots),
-            ):
-                _rollback(snapshot, sections_by_id, room_occupancies)
-                continue
-
-            # Instructor daily-session cap hard-reject (lectures + labs): reject
-            # only when a moved section lands on an (instructor, day) cell that
-            # now exceeds the cap.
-            if (
-                section_instructor_ids
-                and is_instructor_daily_cap_enabled()
-                and move_exceeds_instructor_daily_cap(
-                    sections_by_id, section_instructor_ids, get_instructor_daily_cap(), _moved
-                )
-            ):
-                _rollback(snapshot, sections_by_id, room_occupancies)
-                continue
-
-            # Instructor-clash hard-reject: an instructor can't teach two sections
-            # whose times overlap (interval), for a clash this move introduces.
-            if (
-                section_instructor_ids
-                and is_instructor_clash_enabled()
-                and move_introduces_instructor_clash(sections_by_id, section_instructor_ids, _moved)
+                day_spread=day_spread_on,
             ):
                 _rollback(snapshot, sections_by_id, room_occupancies)
                 continue

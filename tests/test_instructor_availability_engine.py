@@ -4352,7 +4352,9 @@ AV_FLAG_READS = re.compile(
     r"|settings\.TIMETABLE_INSTRUCTOR_AVAILABILITY|[\"']TIMETABLE_INSTRUCTOR_AVAILABILITY[\"']"
 )
 ASKS = re.compile(r"\bavailability_for\(|\bsection_rule_checker\(")
-KERNELS = re.compile(r"\bmove_adds_availability_violation\(")
+#: The move delta, called directly or through the one structural helper that holds it
+#: with the other move gates (``move_breaks_structural_rule``).
+KERNELS = re.compile(r"\bmove_adds_availability_violation\(|\bmove_breaks_structural_rule\(")
 HELPER_REFERENCE = re.compile(rf"{ASKS.pattern}|{KERNELS.pattern}|\binstructor_availability\b")
 
 
@@ -4405,7 +4407,9 @@ def test_only_the_automatic_stages_and_the_semi_automatic_writers_ask_for_the_ru
 
 def test_only_the_in_memory_searches_use_the_move_delta() -> None:
     """The one strict move rule (fix plan D-D): every stage that moves an
-    already-placed section, the English bundle search included."""
+    already-placed section, the English bundle search, the five-day repair and
+    the exact seat stage included (the last two and the local search through
+    the structural helper)."""
     assert _av_sources_matching(KERNELS) == {
         "core/services/timetable_constraints.py",
         "core/services/timetable_local_search_v2.py",
@@ -4413,6 +4417,8 @@ def test_only_the_in_memory_searches_use_the_move_delta() -> None:
         "core/services/timetable_secondary_recovery.py",
         "core/services/timetable_fixed_pattern_search.py",
         "core/services/timetable_english_access_repair.py",
+        "core/services/timetable_five_day_repair.py",
+        "core/services/timetable_exact_optimise.py",
     }
 
 
@@ -4434,6 +4440,7 @@ TIME_CHOOSERS = {
     "core/services/section_teacher_assignment.py",
     "core/services/timetable_fixed_pattern_search.py",
     "core/services/timetable_english_access_repair.py",
+    "core/services/timetable_exact_optimise.py",
 }
 
 

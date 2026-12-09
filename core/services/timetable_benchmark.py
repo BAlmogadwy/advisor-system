@@ -669,6 +669,9 @@ STAGE_FUNCTIONS: tuple[tuple[str, str, str, str], ...] = (
     ),
     ("core.services.timetable_local_search_chains", "chain_local_search", "chain", "score"),
     ("core.services.timetable_cpsat_polisher", "polish_scenario_with_cpsat", "cpsat", "cpsat"),
+    # Optimise Current's exact seat stage (switch-guarded): in memory, it proves its own boards
+    # and reports them in ``exact_stage``, so it is only timed here.
+    ("core.services.timetable_exact_optimise", "run_exact_seat_stage", "exact_seats", "time"),
     (
         "core.services.timetable_optimizer_v2",
         "persist_section_states_to_scenario",

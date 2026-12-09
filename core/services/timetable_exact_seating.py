@@ -39,8 +39,13 @@ bounds every seating. If the LP answer is not whole, HiGHS searches only the
 weeks that can still be in a best answer (reduced-cost fixing), so the integer
 search stays small and complete.
 
-Display only: it reads the same inputs as the panel, writes nothing, and no
-optimiser stage reads it.
+Display only, with one exception: it reads the same inputs as the panel and
+writes nothing, and no optimiser stage reads it except Optimise Current's exact
+seat stage (``timetable_exact_optimise``, through ``timetable_exact_moves``),
+behind ``TIMETABLE_EXACT_OPTIMISE`` (docs/EXACT-OPTIMISE-DOR.md). Its rules are
+the greedy's, written again here, so a change to the greedy seating's rules must
+change this model too (``test_never_worse_than_the_panels_greedy_seating`` is the
+net).
 """
 
 from __future__ import annotations

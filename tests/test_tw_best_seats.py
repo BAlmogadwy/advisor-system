@@ -201,23 +201,34 @@ def test_the_endpoint_adds_the_best_seating_only_for_exactly_best_1(flags, http)
     assert list(asked).index("best_seats") == list(asked).index("registration_blockers") + 1
 
 
-#: The exact family, display and measure only: the best seating, the best moves by
-#: it and the suggested moves. Its members load each other.
-EXACT_FAMILY = ("timetable_exact_seating", "timetable_exact_moves", "timetable_move_suggestions")
-#: Outside it, the only modules that name a member, and the members each names.
+#: The exact family, display and measure only, with one exception: the best seating, the
+#: best moves by it, the suggested moves, and Optimise Current's exact seat stage, the one
+#: engine stage that reads them, behind TIMETABLE_EXACT_OPTIMISE (docs/EXACT-OPTIMISE-DOR.md
+#: §6). Its members load each other.
+EXACT_FAMILY = (
+    "timetable_exact_seating",
+    "timetable_exact_moves",
+    "timetable_move_suggestions",
+    "timetable_exact_optimise",
+)
+#: Outside it, the only modules that name a member, and the members each names: the optimiser
+#: names the stage alone (Optimise Current's Step 5b), the bench the stage too (its recorder).
 EXACT_READERS = {
     "core/services/timetable_scenario_quality.py": {"timetable_exact_seating"},
-    "core/services/timetable_benchmark.py": {"timetable_exact_seating"},
+    "core/services/timetable_benchmark.py": {"timetable_exact_seating", "timetable_exact_optimise"},
     "core/timetable_workspace_views.py": {"timetable_move_suggestions"},
+    "core/services/timetable_optimizer_v2.py": {"timetable_exact_optimise"},
 }
 
 
 def test_no_engine_module_loads_the_exact_family():
-    """Display and measure only: outside the family only the quality read, the bench
-    and the views name a member, and each imports it lazily, so the optimiser, seating,
-    scheduler, planner and exports never load any of it. Mutations: import the exact
-    seating at the top of the quality read; import the suggestions at the top of the
-    views; name the best moves in an engine module."""
+    """Display and measure only, but for Optimise Current's exact seat stage: outside the
+    family only the quality read, the bench, the views and the optimiser (the stage alone)
+    name a member, and each imports it lazily, so Generate, seating, the scheduler, the
+    planner and exports never load any of it, and the optimiser only when it runs the stage.
+    Mutations: import the exact seating at the top of the quality read; import the
+    suggestions at the top of the views; name the best moves in an engine module; import the
+    stage at the top of the optimiser."""
     family = {f"core/services/{module}.py" for module in EXACT_FAMILY}
     sources = {
         path.relative_to(ROOT).as_posix(): path.read_text(encoding="utf-8")

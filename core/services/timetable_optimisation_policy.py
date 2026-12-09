@@ -401,15 +401,63 @@ def evaluation_is_better(
     student-score position, in both priority modes, but a lower V counts only
     when the four hard student positions are each no worse than the board in
     hand's (with priority off too, where they are otherwise not gated).
+
+    The relation is its vetoes, then its ranking, in one body
+    (``_evaluation_relation``); ``evaluation_vetoes`` asks the vetoes alone.
     """
+    return _evaluation_relation(
+        candidate,
+        incumbent,
+        day_ceilings=day_ceilings,
+        idle_ceilings=idle_ceilings,
+        feasibility_ceilings=feasibility_ceilings,
+        rank=True,
+    )
+
+
+def evaluation_vetoes(
+    candidate: TimetableEvaluationResult,
+    incumbent: TimetableEvaluationResult,
+    *,
+    day_ceilings: Mapping | None = None,
+    idle_ceilings: Mapping | None = None,
+    feasibility_ceilings: TimetableEvaluationResult | None = None,
+) -> bool:
+    """``evaluation_is_better``'s vetoes alone: True when none of them refuses
+    ``candidate``; the ranking against ``incumbent`` is not asked. Inside a
+    day-off scope these are ``DayOffPolicy.step_vetoes``. Optimise Current's
+    exact seat stage reads them in place of a greedy ranking."""
+    return _evaluation_relation(
+        candidate,
+        incumbent,
+        day_ceilings=day_ceilings,
+        idle_ceilings=idle_ceilings,
+        feasibility_ceilings=feasibility_ceilings,
+        rank=False,
+    )
+
+
+def _evaluation_relation(
+    candidate: TimetableEvaluationResult,
+    incumbent: TimetableEvaluationResult,
+    *,
+    day_ceilings: Mapping | None,
+    idle_ceilings: Mapping | None,
+    feasibility_ceilings: TimetableEvaluationResult | None,
+    rank: bool,
+) -> bool:
+    """``evaluation_is_better`` (``rank``) or its vetoes alone (not ``rank``):
+    every veto first, then, with ``rank``, the ranking."""
     base = feasibility_ceilings if feasibility_ceilings is not None else incumbent
     english = english_access_verdict(candidate, incumbent, base)
     if english == "refuse":
         return False
     policy = current_day_off_policy()
     if policy is not None:
-        return policy.step(candidate, incumbent, base=base)
+        return policy._step(candidate, incumbent, base=base, rank=rank)
     if not is_instructor_priority_enabled():
+        if not rank:
+            return True
         if english is not None:  # 'better' or 'worse': (V,) + the score
             return english == "better"
         return bool(candidate.lexicographic_score < incumbent.lexicographic_score)
@@ -454,6 +502,8 @@ def evaluation_is_better(
         return False
     if instructor_idle_regressions(idle_metrics, candidate_metrics):
         return False
+    if not rank:
+        return True
     if english is not None:  # 'better' or 'worse': (V,) + evaluation_order_key
         return english == "better"
     return evaluation_order_key(candidate) < evaluation_order_key(incumbent)
@@ -809,6 +859,17 @@ class DayOffPolicy:
 
     def core(self, out: TimetableEvaluationResult, inp: TimetableEvaluationResult) -> bool:
         """A stage's output against its input (stage boundaries, persist gates)."""
+        return self._core(out, inp, rank=True)
+
+    def core_vetoes(self, out: TimetableEvaluationResult, inp: TimetableEvaluationResult) -> bool:
+        """``core``'s vetoes alone (its ranking is not asked): hard positions,
+        overloads, availability, complete evidence, no new breach or fifth day,
+        and V not refused."""
+        return self._core(out, inp, rank=False)
+
+    def _core(
+        self, out: TimetableEvaluationResult, inp: TimetableEvaluationResult, *, rank: bool
+    ) -> bool:
         new, old = tuple(out.lexicographic_score), tuple(inp.lexicographic_score)
         if len(new) != len(old) or not _hard_no_worse(new, old):
             return False
@@ -825,6 +886,10 @@ class DayOffPolicy:
         # (V,) + _key at equal placement: the English access measure ranks above
         # the whole key; a stage that places more sections is judged on the key.
         english = english_access_verdict(out, inp)
+        if english == "refuse":
+            return False  # a veto (``"refuse" == "better"`` is False when ranked too)
+        if not rank:
+            return True
         if english is not None:
             return english == "better"
         return self._key(new, after) < self._key(old, before)
@@ -838,6 +903,28 @@ class DayOffPolicy:
     ) -> bool:
         """One move inside a scan: gated against ``base`` (the board in hand),
         ranked against ``incumbent`` (the scan's tentative winner or ``base``)."""
+        return self._step(candidate, incumbent, base=base, rank=True)
+
+    def step_vetoes(
+        self,
+        candidate: TimetableEvaluationResult,
+        incumbent: TimetableEvaluationResult,
+        *,
+        base: TimetableEvaluationResult,
+    ) -> bool:
+        """``step``'s vetoes alone (its ranking against ``incumbent`` is not
+        asked): everything ``step`` gates on ``base``, R2 per move and the spare
+        day paid in idle included."""
+        return self._step(candidate, incumbent, base=base, rank=False)
+
+    def _step(
+        self,
+        candidate: TimetableEvaluationResult,
+        incumbent: TimetableEvaluationResult,
+        *,
+        base: TimetableEvaluationResult,
+        rank: bool,
+    ) -> bool:
         new, here = tuple(candidate.lexicographic_score), tuple(base.lexicographic_score)
         if len(new) != len(here) or len(incumbent.lexicographic_score) != len(new):
             return False
@@ -860,6 +947,8 @@ class DayOffPolicy:
             return False  # R2 per move: a day given up buys a strictly better score
         if _spare_day_paid_in_idle(after, before):
             return False
+        if not rank:
+            return True
         # (V,) + _key against the incumbent, as the key itself is ranked.
         if english is not None:
             return english == "better"
@@ -1212,9 +1301,25 @@ def stage_is_better(out: TimetableEvaluationResult, inp: TimetableEvaluationResu
     so boundaries never use it. First, as in ``evaluation_is_better``, a stage
     whose output raises the English access measure V without placing more
     sections is refused (``english_access_verdict``; no say with the rule off)."""
+    return _stage_relation(out, inp, rank=True)
+
+
+def stage_vetoes(out: TimetableEvaluationResult, inp: TimetableEvaluationResult) -> bool:
+    """A stage boundary's vetoes alone: V not refused, then the vetoes of
+    ``DayOffPolicy.core`` inside a day-off scope, else ``evaluation_vetoes``;
+    the ranking is not asked. The exact seat stage holds every move to them
+    against the run's baseline (docs/EXACT-OPTIMISE-DOR.md §4.3a)."""
+    return _stage_relation(out, inp, rank=False)
+
+
+def _stage_relation(
+    out: TimetableEvaluationResult, inp: TimetableEvaluationResult, *, rank: bool
+) -> bool:
     if english_access_verdict(out, inp) == "refuse":
         return False
     policy = current_day_off_policy()
     if policy is not None:
-        return policy.core(out, inp)
-    return evaluation_is_better(out, inp)
+        return policy._core(out, inp, rank=rank)
+    return _evaluation_relation(
+        out, inp, day_ceilings=None, idle_ceilings=None, feasibility_ceilings=None, rank=rank
+    )

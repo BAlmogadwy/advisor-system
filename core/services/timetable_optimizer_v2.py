@@ -63,6 +63,7 @@ from core.services.timetable_course_tier import (
 from core.services.timetable_demand import StudentCourseDemand, load_scenario_course_demands
 from core.services.timetable_flags import (
     is_english_access_rule_enabled,
+    is_exact_optimise_enabled,
     is_gap_regular_students_only_enabled,
     is_online_gap_exclusion_enabled,
     is_section_programme_preference_enabled,
@@ -2583,6 +2584,41 @@ def _own_day_off_anchor(scenario_id: int, baseline) -> DayOffAnchor | None:
     )
 
 
+#: The result fields a stage that carries its board forward overlays (as the polish does).
+_EXACT_STAGE_OVERLAY = (
+    "final_score",
+    "quality_score",
+    "unresolved_students",
+    "hotspot_courses",
+    "hotspot_students",
+)
+
+
+def _persist_report_fields(result: dict) -> dict:
+    """What persisting a board writes into ``result`` (the persist record, the rooming
+    traces and telemetry, the meeting sync), to put back when the week-closure guard undoes
+    that board."""
+    return {
+        "persist_result": result.get("persist_result"),
+        "decision_trace": dict(result["decision_trace"]),
+        "stage_telemetry": {k: dict(v) for k, v in result["stage_telemetry"].items()},
+        "meeting_sync": result.get("meeting_sync"),
+    }
+
+
+def _restore_persist_report_fields(result: dict, saved: dict) -> None:
+    result["persist_result"] = saved["persist_result"]
+    result["decision_trace"].clear()
+    result["decision_trace"].update(saved["decision_trace"])
+    for key, values in saved["stage_telemetry"].items():
+        result["stage_telemetry"][key].clear()
+        result["stage_telemetry"][key].update(values)
+    if saved["meeting_sync"] is None:
+        result.pop("meeting_sync", None)
+    else:
+        result["meeting_sync"] = saved["meeting_sync"]
+
+
 def _optimise_current_timetable(
     scenario_id: int,
     *,
@@ -2777,6 +2813,14 @@ def _optimise_current_timetable(
         scenario_id, **_catalog_rules(availability, section_instructor_ids)
     )
 
+    # The exact seat stage (Step 5b) may start from the baseline board, which the search,
+    # chain and polish change in place: with its switch on, snapshot the board first.
+    exact_stage_on = is_exact_optimise_enabled()
+    if exact_stage_on:
+        from core.services.timetable_exact_optimise import BoardSnapshot
+
+        baseline_board = BoardSnapshot.take(sections_by_id)
+
     if run_local_search:
         # Room repair is DISABLED — the auto-placer handles per-meeting room
         # types correctly (75min→lecture, 100min→lab). The optimizer only
@@ -2909,6 +2953,47 @@ def _optimise_current_timetable(
             result["cpsat_polish_applied"] = False
         logger.info("CP-SAT polisher completed in %.1fs", time.time() - t_cpsat)
 
+    # ── Step 5b: exact seat stage (docs/EXACT-OPTIMISE-DOR.md), only with its switch on ──
+    # It starts from the board today's rule would save: the searched board when it beats
+    # the baseline, else the baseline board. In memory, as the polish: it writes nothing.
+    stage_taken = None
+    if exact_stage_on:
+        from core.services.timetable_exact_optimise import BoardSnapshot, run_exact_seat_stage
+
+        searched_board = BoardSnapshot.take(sections_by_id)
+        search_kept = stage_is_better(current_eval, baseline)
+        if not search_kept:
+            baseline_board.restore(sections_by_id)
+        stage = run_exact_seat_stage(
+            sections_by_id=sections_by_id,
+            pattern_catalog=pattern_catalog,
+            student_profiles=student_profiles,
+            course_rigidity=course_rigidity,
+            course_tiers=course_tiers,
+            section_instructor_ids=section_instructor_ids,
+            locked_section_ids=locked_section_ids,
+            baseline=baseline,
+            start="search" if search_kept else "baseline",
+            checkpoint=checkpoint,
+            **_kernel_rules(availability),
+        )
+        result["exact_stage"] = stage.report
+        if stage.evaluation is None:
+            searched_board.restore(sections_by_id)  # no move kept: the board as with it off
+        else:
+            # Its board carries forward, as the polish's does; the state before it is kept
+            # in case the week-closure guard undoes it at persist.
+            stage_taken = (
+                current_eval,
+                {key: result[key] for key in _EXACT_STAGE_OVERLAY if key in result},
+                searched_board,
+            )
+            current_eval = stage.evaluation
+            result["final_score"] = list(current_eval.lexicographic_score)
+            result.update(hotspot_result_fields(current_eval))
+            result["quality_score"] = current_eval.quality_score
+            result["unresolved_students"] = len(current_eval.unresolved_student_ids)
+
     # ── Step 6: Persist improvements ──
     if checkpoint:
         checkpoint()
@@ -2963,9 +3048,29 @@ def _optimise_current_timetable(
             "written": _sync.meetings_written,
         }
 
-    search_persisted = stage_is_better(current_eval, baseline)
+    # The exact seat stage's board, when it took moves, is saved even when the search's was
+    # not (DoR §4.4). If the week-closure guard drops it, the breach is the stage's own (it
+    # never starts a second try) and today's decision runs on the stage's input board.
+    stage_persisted = False
+    stage_breach = None
+    if stage_taken is not None:
+        input_eval, input_fields, searched_board = stage_taken
+        persist_fields = _persist_report_fields(result)
+        _, stage_breach = run_stage_under_week_closure(
+            scenario_id, _persist_search, score=tuple(current_eval.lexicographic_score)
+        )
+        stage_persisted = stage_breach is None
+        if stage_breach is not None:
+            searched_board.restore(sections_by_id)
+            current_eval = input_eval
+            result.update(input_fields)
+            _restore_persist_report_fields(result, persist_fields)
+            record_dropped_stage(result, "exact_seats", stage_breach)
+            logger.info("Exact seat stage board undone: %s", stage_breach["label"])
+
+    search_persisted = stage_persisted or stage_is_better(current_eval, baseline)
     week_closure_breach = None
-    if search_persisted:
+    if search_persisted and not stage_persisted:
         # An optimiser board that lets the closure hand a teacher-less section to a
         # teacher at a blocked week is not kept (``WeekClosureGuard``): the run keeps
         # the board it began with, as when the search finds nothing.
@@ -2985,6 +3090,11 @@ def _optimise_current_timetable(
             result["search_reverted_by_week_closure"] = week_closure_breach
             record_dropped_stage(result, "search", week_closure_breach)
             logger.info("Search board undone: %s", week_closure_breach["label"])
+    if stage_breach is not None:
+        result["exact_stage"]["week_closure"] = {
+            "breach": stage_breach,
+            "kept": "search" if search_persisted else "baseline",
+        }
     if not search_persisted:
         result["persist_result"] = {"action": "no_change"}
         logger.info("No improvement found — board unchanged")

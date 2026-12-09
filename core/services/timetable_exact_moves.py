@@ -9,7 +9,10 @@ the search may leave unproven when time runs out is only whether a better move
 exists, and it says so (``complete``).
 
 A move's counts are the exact module's, with the same rules and goals, on the
-moved board (the move's section at its new weekly pattern). Moves are grouped
+moved board (the move's section at its new weekly pattern: Suggest moves gives
+one meeting at another time, the exact seat stage a whole re-pattern, which may
+move several meetings of the section; the search compares whole patterns either
+way). Moves are grouped
 by the first goal they improve, in the order the counts rank them:
 
 - tiered: ``high_risk`` (seats more high-risk students), ``required`` (fewer
@@ -39,17 +42,21 @@ The search, from cheapest to dearest:
    by goal, and only while it could still make a list: each goal's LP starts
    from the board's own basis for that goal, so a move costs a few pivots.
 
-Display only: it reads the same inputs as the panel, writes nothing, and no
-engine reads it. It solves its own LPs (GLOP) and integer steps (HiGHS, one
-thread) from arrays built for each solve, which is what makes hundreds of
-boards affordable in one request.
+Display only, with one exception: it reads the same inputs as the panel and
+writes nothing, and no engine reads it except Optimise Current's exact seat
+stage (``timetable_exact_optimise``), behind ``TIMETABLE_EXACT_OPTIMISE``, which
+takes the top row of its at-risk and required groups
+(docs/EXACT-OPTIMISE-DOR.md). It solves its own LPs (GLOP) and integer steps
+(HiGHS, one thread) from arrays built for each solve, which is what makes
+hundreds of boards affordable in one request. Its rules are the exact module's,
+so a change to the greedy seating's rules must change both.
 """
 
 from __future__ import annotations
 
 import math
 from collections import defaultdict
-from collections.abc import Callable, Hashable, Mapping, Sequence
+from collections.abc import Callable, Collection, Hashable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 from time import perf_counter
@@ -101,12 +108,14 @@ _NO_GROUP = -1
 
 @dataclass(frozen=True)
 class Move:
-    """One meeting of one section at another time.
+    """One section at another weekly pattern: one of its meetings at another
+    time (Suggest moves), or several (a re-pattern of the exact seat stage).
 
     ``key`` is the caller's name for the move, returned as given. ``meetings``
-    is the section's whole weekly pattern after the move (the moved meeting at
-    its new time, the others as they are), as ``SectionState.meetings`` holds
-    it. ``locked``: the meeting is locked, so the move needs it unlocked first.
+    is the section's whole weekly pattern after the move (the moved meetings at
+    their new times, the others as they are), as ``SectionState.meetings``
+    holds it; the search compares whole patterns. ``locked``: a moved meeting is
+    locked, so the move needs it unlocked first.
     """
 
     key: Hashable
@@ -1180,8 +1189,12 @@ class _Search:
         moves: Sequence[Move],
         admissible: Callable[[Move], bool] | None,
         keep: int,
+        max_checked: int | None = None,
+        groups: Collection[str] | None = None,
     ) -> dict[str, Any]:
         layout = TIERED_GROUPS if self.rules.tiered else LEGACY_GROUPS
+        # The groups whose lists are filled: every one, or the ones the caller reads.
+        wanted = [g for g, (name, _goals) in enumerate(layout) if groups is None or name in groups]
         z = self.z
         first = [self.goals.index(goals[0]) for _name, goals in layout]
         ends = [f + len(goals) for f, (_name, goals) in zip(first, layout, strict=True)]
@@ -1261,7 +1274,7 @@ class _Search:
             if any(goals[j] > z[j] for j in range(n)):
                 key[n:] = [-math.inf] * (len(key) - n)  # the later bounds no longer hold
             section = c.move.section_id
-            for g in range(len(layout)):
+            for g in wanted:
                 f, end = first[g], ends[g]
                 if any((key[j] != z[j]) if j < n else (key[j] > z[j]) for j in range(f)):
                     continue  # its first change is before the group
@@ -1285,7 +1298,7 @@ class _Search:
             return False
 
         def place(c: _Candidate) -> None:
-            if not c.complete or c.group is None or c.group == _NO_GROUP or not c.admissible:
+            if not c.complete or c.group not in wanted or not c.admissible:
                 return
             key = c.goals[first[c.group] :]
             for name in LISTS:
@@ -1307,6 +1320,10 @@ class _Search:
                 break
             if not useful(c, ()):
                 continue
+            if max_checked is not None and report["checked"] >= max_checked:
+                # The work cap: a move that could still make a list is not weighed.
+                report["complete"] = False
+                break
             if c.admissible is None:
                 c.admissible = True if admissible is None else bool(admissible(c.move))
             if not c.admissible:
@@ -1371,6 +1388,8 @@ def best_single_moves(
     keep: int = DEFAULT_KEEP,
     time_limit: float = DEFAULT_TIME_LIMIT_SECONDS,
     max_weeks: int = MAX_WEEKS,
+    max_checked: int | None = None,
+    groups: Collection[str] | None = None,
 ) -> dict[str, Any]:
     """The best of ``moves`` by the proven-best seating, group by group.
 
@@ -1388,6 +1407,16 @@ def best_single_moves(
     when time ran out or a moved board could not be proven: the lists hold
     proven moves, but a better one may exist), ``weeks`` and ``seconds``.
 
+    ``max_checked`` (optional; None: no cap) is a work cap: once that many
+    moves are proven, the search stops before the next move that could still
+    make a list, and says ``complete: False``. It never stops one already
+    being proven, and a search that has no such move left stays complete.
+
+    ``groups`` (optional; None: every group) names the groups the caller reads.
+    A move that could make only another group's list is neither asked about nor
+    proven, and the other groups' lists stay empty; the lists of the groups
+    named are the ones the search gives without it.
+
     Raises ``ExactSeatingUnavailable`` when the board itself cannot be proven
     within ``time_limit`` seconds or has more than ``max_weeks`` weeks.
     """
@@ -1399,6 +1428,9 @@ def best_single_moves(
         deadline=started + time_limit,
         max_weeks=max_weeks,
     )
-    result = search.run(moves, admissible, keep)
+    known = {name for layout in (TIERED_GROUPS, LEGACY_GROUPS) for name, _goals in layout}
+    if groups is not None and not set(groups) <= known:
+        raise ValueError(f"unknown groups: {sorted(set(groups) - known)}")
+    result = search.run(moves, admissible, keep, max_checked, groups)
     result["seconds"] = round(perf_counter() - started, 3)
     return result

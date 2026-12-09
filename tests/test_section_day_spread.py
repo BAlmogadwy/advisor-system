@@ -629,6 +629,7 @@ ALLOWED_READERS = {
     "core/services/timetable_instructor_compaction.py",
     "core/services/timetable_five_day_repair.py",
     "core/services/timetable_english_access_repair.py",
+    "core/services/timetable_exact_optimise.py",
 }
 FLAG_NAMES = re.compile(
     r"is_section_day_spread_enabled|get_section_day_spread_weight"
