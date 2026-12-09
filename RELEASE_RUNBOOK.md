@@ -73,7 +73,8 @@ deploys nothing.** A release is a Docker image built on the VPS from the tip of
 `master` and switched in by hand, only on the owner's yes. `render.yaml` and its
 validator are kept as history. Other sections that name Render predate the
 move: on the VPS the "web service" is `advisor-web`, and its settings live in
-the files listed under "Layout on the VPS".
+the files listed under "Layout on the VPS". In the commands below, `<...>` is a
+placeholder: fill it in before running the command.
 
 ### Layout on the VPS
 
@@ -343,9 +344,9 @@ end to end.
 
 Code only, back to the image that ran before this release: the
 `<running-image>` it was given, which its log prints as `current`. First check,
-on the VPS, that this image still exists. A rollback yaml older than the last
-prune can point at a deleted image: rebuild that commit under the same name
-first.
+on the VPS, that this image still exists: the command below must print the
+previous commit. A rollback yaml older than the last prune can point at a
+deleted image: rebuild that commit under the same name first.
 
 ```sh
 cd ~/ovh-migration
