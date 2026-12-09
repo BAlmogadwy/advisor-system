@@ -165,7 +165,7 @@ runner (run_v2_optimisation_guarded): snapshot → run → rollback gates → se
    - Swap moves (two sections) are out, because the exact search handles one
      section per move.
 2. **Prove the board and rank its moves in one call:** `best_single_moves(sections,
-   profiles, tiers, moves, admissible=accept, keep=1, time_limit=<20 s, or the
+   profiles, tiers, moves, admissible=accept, keep=1, time_limit=<60 s, or the
    run's time left less a 2 s reserve if less>, max_weeks=EXACT_OPTIMISE_MAX_WEEKS,
    max_checked=<the iteration's work share, §4.5>, groups=("high_risk",
    "required"))`.
@@ -384,26 +384,39 @@ The seating is scenario-wide, so there is no budget per programme-term board.
     units would take about 210 s there: on 669 the ceilings, not the work, ended
     the stage.
   - The share also charged a unit for each move the structural gates refused,
-    which makes no greedy evaluation and takes about 0.25 ms. Seed 1's first
-    iteration refused 274 moves that way, so a smaller share would have been
-    spent on them. A structural refusal now costs no work.
+    which makes no greedy evaluation and takes about 0.25 ms. Seed 1's replay
+    refused 274 moves that way in its two iterations (its bench run, 270), so a
+    smaller share would have been spent on them. A structural refusal now costs
+    no work.
   - So the caps are sized by 669: `ITERATION_MAX_WORK` 30 (a full share takes
     about 25 s there) and `TIMETABLE_EXACT_OPTIMISE_MAX_WORK` 60 (two full
     shares, about 50 s). The iteration ceiling is now 60 s, a backstop behind the
     share. The run ceiling (120 s) and the 20 moves stay (O4).
-  - On 669's captured inputs (quiet replay), seed 1 converged in 10.7 s and 14
-    units, with the same move. Seed 2 converged in 33.8 s and 46 units with two
-    moves: at-risk 4 → 0 and T1 4 → 0, where the provisional caps stopped after
-    one move at at-risk 1. Its longest iteration took 20.9 s of its 60 s. A share
-    of 40 and a cap of 80 took the same moves in 40.8 s.
+  - The replays use the stage's inputs captured from a fresh bench run of each
+    seed. 669's search, chain and recovery stop on wall time (§7.1), so those
+    boards differ a little from the first batch's.
+  - On those inputs (quiet replay), seed 1 converged in 10.7 s and 14 units (its
+    bench run: 10.0 s and 12), with the same move. Seed 2 converged in 33.8 s
+    and 46 units with two moves: at-risk 4 → 0 and T1 4 → 0, where the
+    provisional caps stopped after one move at at-risk 1. Its longest iteration
+    took 20.9 s of its 60 s. A share of 40 and a cap of 80 took the same moves in
+    40.8 s.
   - The margin on 669 is about 25 s of 60 s for a full share and about 50 s of
     120 s for a full run. The worst case the caps allow spends every unit in a
     separate cheap iteration (20 moves of 3 units). That adds 21 uncounted proofs:
     about 42 s + 63 s = 105 s, within the ceiling but without the 2× margin. The
     bench runs used at most 3 iterations.
-  - On the brute-force test's 24 random boards, the caps took the same 15 moves
-    as 300 and 3,000. Five runs stopped on work instead of converging: their last
-    iteration's share ran out while proving that no move was left.
+  - Measured once, not pinned by a test: on the brute-force test's 24 random
+    boards, the caps took the same 15 moves as 300 and 3,000. Five runs stopped
+    on work instead of converging: their last iteration's share ran out while
+    proving that no move was left.
+  - The bench re-run on the final code (669, seeds 1 and 2, switch on, two runs
+    at once): seed 1 converged in 11.1 s and 12 units with one move (at-risk
+    1 → 0). Seed 2 stopped on its work cap in 46.6 s, 58 of its 60 units, after
+    two moves (at-risk 4 → 0, T1 4 → 0); its board was not the replay's, which
+    converged in 46 units. Neither stopped on a ceiling; 46.6 s is 2.6× inside
+    the run's 120 s. On 669 the work cap can end the stage, as designed, and item
+    5 counts `work_limit` as a pass (§7).
 - **On the server the ceiling may bind.**
   - The server is slower than this machine. Twenty iterations of up to about 9 s
     each on a board like 71 would pass 120 s.
@@ -476,7 +489,11 @@ the stage's own code, such as applying a move. Such an error escapes
 
 **Cancellation.**
 - The stage calls `checkpoint()` between iterations, outside its error handling.
-  A cancel therefore waits at most one iteration (20 s).
+  A cancel therefore waits at most one iteration: about 25 s on 669 (a full
+  share), never past its 60 s ceiling. Today's local search, chain search,
+  CP-SAT polish and secondary recovery never check for a cancel, so a cancel
+  already waits for whichever stage is running (on 669 the chain search, up to
+  600 s).
 - Its `except` block calls `checkpoint()` first, as the runner does at its own
   catch, so a cancel that arrives with an error still wins.
 - This matters because the planner's cancel signal (`_PlannerCancelled`) is a
@@ -537,9 +554,9 @@ is, so the bench records them through its generic dump.
 | `TIMETABLE_EXACT_OPTIMISE` | `false` | The switch |
 | `TIMETABLE_EXACT_OPTIMISE_SECONDS` | `120` | The run ceiling |
 | `TIMETABLE_EXACT_OPTIMISE_MAX_MOVES` | `20` | Moves taken per run |
-| `TIMETABLE_EXACT_OPTIMISE_MAX_WORK` | `3000` (calibrated in PR-B, §4.5) | The run's work cap |
+| `TIMETABLE_EXACT_OPTIMISE_MAX_WORK` | `60` (calibrated in PR-B, §4.5) | The run's work cap |
 
-The iteration ceiling (20 s) and its 2 s reserve, the iteration's work (300, at
+The iteration ceiling (60 s) and its 2 s reserve, the iteration's work (30, at
 least 3), `keep` (1), the groups read and the weeks guard
 (`EXACT_OPTIMISE_MAX_WEEKS`, 150,000) are module constants, as the panel's are.
 
@@ -560,7 +577,7 @@ pinned OR-Tools 9.15, and `highspy` stays tools-only.
 | Week closure: "persist is tried once more with the stage's input board" | Today's decision runs on the board and state the optimiser had before the stage (§4.4) | The same boards are saved, through today's code path, and the undone save's report fields are put back. |
 | Stops and report | `skipped` added; `start`, `work`, `work_limit`, `move_limit` and `dropped_moves` added | Every outcome is named, and PR-C reads where the stage started and what it spent. |
 | Rooms not discussed | The stage assigns none; the save clears and today's rooming assigns (§4.4) | As for the search's moves. |
-| §5: flag-off digests on 2 seeds × 4 scenarios | 2 seeds × 3 scenarios (663, 665, 666), and a test pinning the incident board's run recorded from master | 669's search, chain and recovery stop on wall time (§7.1), so its boards depend on machine load. |
+| §5: flag-off digests on 2 seeds × 4 scenarios | 2 seeds × 3 scenarios (663, 665, 666), and a test pinning the incident board's run recorded from master. Measured: all 6 equal §7.1's master runs at every stage. 663 seed 2 matched on a run alone; its first run, beside other work, first differed at the second try's recovery, whose room solves keep a wall-clock backstop. | 669's search, chain and recovery stop on wall time (§7.1), so its boards depend on machine load. |
 
 ## 5. What must not change
 
