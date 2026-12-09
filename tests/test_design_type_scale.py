@@ -422,3 +422,13 @@ def test_the_naskh_face_and_the_compact_ladder_never_reach_the_mri_page() -> Non
     ladder = re.search(r"([^{}]*)\{\s*(?:/\*[^*]*\*/\s*)?--control-h:\s*32px;", GLOBAL)
     assert ladder, "the compact ladder"
     assert ":not(:has(> body.twm-root, > body.tws-root))" in ladder.group(1), ladder.group(1)
+    # desktop only: phones and touch keep 44px
+    media = GLOBAL.rindex("@media", 0, ladder.start())
+    assert GLOBAL[media : ladder.start()].startswith(
+        "@media (min-width: 769px) and (not (pointer: coarse)) {"
+    ), GLOBAL[media : media + 80]
+    # the dashboard overview, the login card and the planner board keep 38px
+    held = re.search(r":where\(([^{]*)\) \{\s*--control-h:\s*38px;", GLOBAL)
+    assert held, "the roomy holds"
+    for zone in ("#overview", ".login-wrap", "main:has(#plbRoot)"):
+        assert zone in held.group(1), zone
