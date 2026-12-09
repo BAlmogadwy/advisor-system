@@ -2042,6 +2042,7 @@ _NEEDS_EVERY_SECTION = {
     "student_blockers": ("Student blockers", "تعارضات الطلاب الفعلية"),
     "student_outcomes": ("Student outcomes", "نتائج الطلاب"),
     "move_suggestions": ("Move suggestions", "اقتراحات النقل"),
+    "best_seating": ("Best seating counts", "أعداد أفضل توزيع"),
 }
 
 
@@ -2191,6 +2192,30 @@ def tw_scenario_move_suggestions_view(request: HttpRequest, scenario_id: int) ->
     except IncompletePolicyPattern as exc:
         # Seats every student on every board it ranks, as the outcomes do.
         return _incomplete_english_refusal(request, exc, what="move_suggestions")
+
+
+@login_required(login_url="login")
+@require_GET
+@preview_lane
+def tw_scenario_best_seating_view(request: HttpRequest, scenario_id: int) -> JsonResponse:
+    """The strip's and Issues' seating parts (``seats``,
+    ``assigned_student_clashes``, ``registration_blockers``) off the best
+    seating the board allows, for the workspace's Apply best seating
+    (``timetable_scenario_quality.build_best_seating``): ``assessed`` False
+    with a ``reason`` when it cannot be proven. Read-only and display only:
+    nothing is saved and no optimiser reads it. Laned: it proves the best
+    seating with up to 20 s and every week listed."""
+    deny = _require_general_advisor(request)
+    if deny:
+        return deny
+    if not TimetableScenario.objects.filter(id=scenario_id).exists():
+        return _err("Scenario not found", code="NOT_FOUND", status=404)
+    from core.services.timetable_scenario_quality import build_best_seating
+
+    try:
+        return _ok(build_best_seating(scenario_id))
+    except IncompletePolicyPattern as exc:
+        return _incomplete_english_refusal(request, exc, what="best_seating")
 
 
 # ── Board Endpoints ──────────────────────────────────────────────

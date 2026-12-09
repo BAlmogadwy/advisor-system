@@ -78,6 +78,35 @@
   background: var(--card);
   border-bottom: 1px solid var(--line-strong);
 }
+/* The whole scenario's heading line carries the Best seating toggle
+   (#twSeatingToggle), no taller than the heading, so the strip keeps its
+   height. Pressed (aria-pressed), it is tinted and ticked: the counts are the
+   best seating's. Its own text sizes and colours: never a `.btn`. */
+.tw-stat-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.tw-seating-toggle {
+  display: inline-flex; align-items: center; gap: 4px;
+  margin: 0; padding: 0 7px;
+  border: 1px solid color-mix(in srgb, currentColor 70%, transparent);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--t2);
+  font: inherit; font-size: var(--text-2xs); font-weight: 600; line-height: 14px;
+  white-space: nowrap; cursor: pointer;
+}
+.tw-seating-toggle:hover:not(:disabled) { color: var(--text-brand); }
+.tw-seating-toggle:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.tw-seating-toggle[aria-pressed="true"] {
+  color: var(--text-brand);
+  background: color-mix(in srgb, var(--text-brand) 10%, transparent);
+}
+.tw-seating-toggle[aria-pressed="true"]::before {
+  content: ''; flex: none; width: 10px; height: 10px;
+  background: currentColor;
+  -webkit-mask: var(--ux-icon-ok) center / contain no-repeat;
+          mask: var(--ux-icon-ok) center / contain no-repeat;
+}
+.tw-seating-toggle[aria-busy="true"] { cursor: progress; }
+.tw-seating-toggle:disabled:not([aria-busy="true"]) { cursor: default; border-style: dashed; }
 
 /* ── Panes ──────────────────────────────────────────────────────────
    Left: required sections, collapsible to a rail. Centre: the board.

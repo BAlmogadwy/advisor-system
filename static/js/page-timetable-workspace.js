@@ -96,6 +96,12 @@ const TW = {
   // readiness) are cached against it, so switching boards never recomputes them.
   dataVersion: 0,
   qualityVersion: -1,
+  // The best seating while it is applied (the strip's Best seating toggle):
+  // `{ scenarioId, version, data }`, the answer of /scenarios/<id>/best-seating/
+  // for that scenario and data version, so any write sets it aside
+  // (appliedBestSeating). `bestSeatingRead`: its read in flight, if any.
+  bestSeating: null,
+  bestSeatingRead: null,
   readiness: null,
   readinessVersion: -1,
   // Block-slots mode: an empty cell blocks or unblocks itself, a day name its
@@ -520,6 +526,8 @@ function syncWorkspaceControls() {
   syncPlaceDialog();
   syncSlotDialog();
   syncSuggestDialog();
+  // The strip's Best seating toggle is a read: off only while busy.
+  renderSeatingToggle();
 }
 
 /* The other views of this timetable are real links, so they open in a new tab
@@ -935,6 +943,8 @@ async function showSchedulerOutcome(jobId) {
   $('twSlotEdit').addEventListener('click', () => openSlotDialog());
   // Optimise ▾ → Suggest moves… (a read, beside the optimiser's runs)
   $('twSuggestMoves')?.addEventListener('click', () => openSuggestDialog());
+  // The strip's Best seating toggle (a read)
+  $('twSeatingToggle')?.addEventListener('click', () => toggleBestSeating());
 
   // Scenario picker and its scope
   $('twScenario').addEventListener('change', () => onScenarioChange());
@@ -1625,6 +1635,10 @@ async function onScenarioChange(requestedBoardId = null) {
   const sid = $('twScenario').value;
   const revision = ++scenarioLoadRevision;
   TW_ACTIVITY.loading = revision;
+  // Any (re)load, after a planner job too, which changes the boards without
+  // a write of the page's own: the quick seating again, and a best seating
+  // read in flight lands for nothing.
+  TW.bestSeating = null; TW.bestSeatingRead = null;
   syncWorkspaceControls();
   try {
     if (!sid) {
@@ -2543,6 +2557,7 @@ function resetWorkspace() {
   TW.boards = []; TW.placements = []; TW.conflicts = {}; TW.conflictsBoardId = null; TW.capacityData = null;
   TW.quality = null; TW.undoStack = []; TW.redoStack = []; TW.selectedPlacementId = null;
   TW.readiness = null; TW.readinessVersion = -1; TW.qualityVersion = -1;
+  TW.bestSeating = null; TW.bestSeatingRead = null;
   TW.sectionBudget = null; TW.unplacedSections = [];
   resetPlanLens();
   renderMeetingSummary();
@@ -8638,6 +8653,54 @@ async function refreshWorkspaceQuality(force = false, { lens = lensWanted() } = 
   if (lanes) renderLaneBar();
   return read.promise;
 }
+/* Best seating (the strip's toggle): the strip's unseated and clash counts
+   and Issues' "Students can't register" rows from the best seating the board
+   allows (/scenarios/<id>/best-seating/: proven by an exact count, up to 20 s),
+   held for this scenario and data version (appliedBestSeating). Any write, so
+   a drag or a move, goes back to the quick seating, the one a move is
+   previewed with; pressed again, it goes back at once. A read, so nothing is
+   saved, and it stays open on a published scenario. An answer that lands
+   after the data changed, or after a reload set its read aside, is dropped;
+   one that could not be proven leaves the quick seating, with a warning. */
+async function toggleBestSeating() {
+  if (appliedBestSeating()) {
+    TW.bestSeating = null;
+    redrawSeating();
+    return;
+  }
+  const scenarioId = TW.scenarioId;
+  if (!scenarioId || TW.busy || (TW.bestSeatingRead && TW.bestSeatingRead.scenarioId === scenarioId)) return;
+  const read = { scenarioId, version: TW.dataVersion };
+  TW.bestSeatingRead = read;
+  renderSeatingToggle();
+  let data = null;
+  let kept = false;
+  try {
+    data = await twFetch(`/ops/tw/scenarios/${scenarioId}/best-seating/`);
+  } finally {
+    kept = TW.bestSeatingRead === read;
+    if (kept) TW.bestSeatingRead = null;
+  }
+  // A reload (another scenario, a finished job) set the read aside, or the
+  // data changed meanwhile: the answer is about a timetable no longer shown.
+  const current = kept && TW.scenarioId === scenarioId && TW.dataVersion === read.version;
+  if (current && data?.ok && !data.assessed) {
+    const why = data.reason === 'no_student_demand'
+      ? (IS_AR ? 'لا يوجد طلاب لتوزيعهم' : 'there are no students to seat')
+      : BEST_SEATING_WHY[data.reason] || (IS_AR ? 'لم يُثبت' : 'not proven');
+    notify.warning(IS_AR
+      ? `تعذّر حساب أفضل توزيع: ${why}. الأعداد من التوزيع السريع.`
+      : `The best seating could not be worked out: ${why}. The counts are the quick seating’s.`);
+  }
+  if (current && data?.ok && data.assessed) TW.bestSeating = { scenarioId, version: read.version, data };
+  redrawSeating();
+}
+/* The strip and the open inspector tab, after the seating shown changed. */
+function redrawSeating() {
+  renderWorkspaceQuality();
+  const active = document.querySelector('.tw-right .tw-panel-tab.active');
+  if (active) renderRightPanel(active.dataset.tab);
+}
 /* The stat strip. Two scopes (whole scenario / instructors), each number with
    its meaning in its label and its direction in its tone:
    critical blocks something, warning lowers quality, ok meets its target.
@@ -8648,6 +8711,10 @@ async function refreshWorkspaceQuality(force = false, { lens = lensWanted() } = 
 function renderWorkspaceQuality() {
   renderBoardIssueViews();
   const quality = TW.quality;
+  // The best seating while it is applied (the Best seating toggle): its seats
+  // and clashes stand in for the quick seating's, and the notes beside the
+  // counts go (each count is the best).
+  const applied = appliedBestSeating();
   const number = value => Number.isFinite(value) ? value.toLocaleString() : '—';
   const put = (id, value, { tone = null, title = '', danger = false } = {}) => {
     const el = $(id);
@@ -8665,7 +8732,7 @@ function renderWorkspaceQuality() {
   };
   const lowerIsBetter = IS_AR ? 'الأقل أفضل' : 'Lower is better';
 
-  const seats = quality?.seats;
+  const seats = applied ? applied.seats : quality?.seats;
   const tiered = seats?.assessed && seats.layout === 'tiered';
   const highRiskRow = $('twStatHighRiskRow');
   const requiredRow = $('twStatRequiredRow');
@@ -8690,13 +8757,9 @@ function renderWorkspaceQuality() {
   // proven by an exact count. The counts are the quick seating's. A note beside
   // a count says the best only where it differs, or "—" (why in its tooltip)
   // where a count above 0 could not be checked; a count the best matches says
-  // so in its own tooltip.
-  const best = quality?.best_seats;
-  const bestWhy = {
-    too_large: IS_AR ? 'طرق التوزيع أكثر من أن تُفحص' : 'too many ways to seat the students to check',
-    out_of_time: IS_AR ? 'لم يُثبت في الوقت المتاح' : 'not proven in the time allowed',
-    assessment_failed: IS_AR ? 'تعذّر الحساب الدقيق' : 'the exact count failed',
-  };
+  // so in its own tooltip. Applied, there is nothing to put beside a count.
+  const best = applied ? null : quality?.best_seats;
+  const bestWhy = BEST_SEATING_WHY;
   const bestOrder = bestSeatingOrder(tiered);
   const putBest = (id, count, bestCount) => {
     const el = $(id);
@@ -8716,7 +8779,22 @@ function renderWorkspaceQuality() {
   putBest('twQualityHighRiskBest', tiered ? seats.high_risk : null, best?.high_risk);
   putBest('twQualityRequiredBest', tiered ? seats.required : null, best?.required);
   putBest('twQualityUnplacedBest', tiered ? seats.flexible : seats?.assessed ? seats.total : null, tiered ? best?.flexible : best?.total);
-  const clashes = quality?.assigned_student_clashes;
+  // Applied, each unseated count's tooltip says it is the best seating's,
+  // and what the quick seating (the one a move is previewed with) leaves.
+  const quick = applied?.quick_seats;
+  const appliedNote = (id, quickCount) => {
+    const row = $(id)?.parentElement;
+    if (!applied || !row || !Number.isFinite(quickCount)) return;
+    row.title += IS_AR
+      ? ` مطبّق: ${bestSeatingLead(tiered)}. التوزيع السريع، الذي تُعاين به اللوحة نقل الشعب، يترك ${number(quickCount)}.`
+      : ` Applied: ${bestSeatingLead(tiered).replace(/^The/, 'the')}. The quick seating, which the board previews a move with, leaves ${number(quickCount)}.`;
+  };
+  if (tiered) {
+    appliedNote('twQualityHighRisk', quick?.high_risk);
+    appliedNote('twQualityRequired', quick?.required);
+  }
+  appliedNote('twQualityUnplaced', tiered ? quick?.flexible : quick?.total);
+  const clashes = applied ? applied.assigned_student_clashes : quality?.assigned_student_clashes;
   const clashStudents = clashes?.assessed ? (clashes.students ?? clashes.count) : null;
   put('twQualityClashes', clashStudents, { tone: clashStudents > 0 ? 'critical' : clashStudents === 0 ? 'ok' : null, danger: clashStudents > 0,
     title: IS_AR ? 'طلاب في التعيين المُقيّم لديهم شعبتان في وقت واحد.' : 'Students whose evaluated seating puts them in two sections at once.' });
@@ -8754,12 +8832,55 @@ function renderWorkspaceQuality() {
     if (coverageRow?.dataset) coverageRow.dataset.tone = over ? 'warning' : 'ok';
   }
 
+  renderSeatingToggle();
   const status = $('twQualityStatus');
   if (!status) return;
   if (!TW.scenarioId) { status.textContent = IS_AR ? 'اختر سيناريو لعرض جودة الجدول.' : 'Select a scenario to view timetable quality.'; return; }
   if (!quality) { status.textContent = IS_AR ? 'التقييم غير متاح؛ — تعني غير معروف.' : 'Assessment unavailable; — means unknown.'; return; }
-  status.textContent = IS_AR ? 'تم تحديث مؤشرات الجودة.' : 'Quality figures updated.';
+  status.textContent = applied
+    ? (IS_AR ? 'تم تحديث مؤشرات الجودة؛ أعداد المقاعد من أفضل توزيع.' : 'Quality figures updated; the seat counts are the best seating’s.')
+    : (IS_AR ? 'تم تحديث مؤشرات الجودة.' : 'Quality figures updated.');
 }
+/* The best seating's answer while it is applied (the Best seating toggle,
+   toggleBestSeating, which holds only a proven one): held for the scenario
+   open and the data as it is now, so any write (a drag, a move, an undo) sets
+   it aside. Else null: the strip and Issues show the quick seating. */
+function appliedBestSeating() {
+  const held = TW.bestSeating;
+  if (!held || held.scenarioId !== TW.scenarioId || held.version !== TW.dataVersion) return null;
+  return held.data;
+}
+/* The Best seating toggle on the whole scenario's heading line: hidden with no
+   scenario open; pressed while the best seating is applied; busy (and its
+   words say so) while it is worked out, so a second press waits for it; off
+   while the page is busy, or with no quick seating to compare with. A tooltip
+   says what pressing it does. */
+function renderSeatingToggle() {
+  const toggle = $('twSeatingToggle');
+  if (!toggle) return;
+  const applied = Boolean(appliedBestSeating());
+  const reading = Boolean(TW.bestSeatingRead) && TW.bestSeatingRead.scenarioId === TW.scenarioId;
+  const seated = Boolean(TW.quality?.seats?.assessed);
+  toggle.hidden = !TW.scenarioId;
+  toggle.disabled = Boolean(TW.busy) || (!applied && !reading && !seated);
+  toggle.setAttribute?.('aria-pressed', String(applied));
+  if (reading) toggle.setAttribute?.('aria-busy', 'true'); else toggle.removeAttribute?.('aria-busy');
+  toggle.textContent = reading ? (IS_AR ? 'جارٍ الحساب…' : 'Working out…') : (IS_AR ? 'أفضل توزيع' : 'Best seating');
+  toggle.title = reading
+    ? (IS_AR ? 'يُحسب أفضل توزيع للطلاب على هذه الشعب والأوقات…' : 'Working out the best seating of the students into these sections and times…')
+    : applied
+      ? (IS_AR ? 'الأعداد وتبويب المشكلات من أفضل توزيع (مُثبت). اضغط للعودة إلى التوزيع السريع.' : 'The counts and Issues show the best seating (proven). Press to go back to the quick seating.')
+      : seated
+        ? (IS_AR ? 'احسب أفضل توزيع للطلاب على هذه الشعب والأوقات (حساب دقيق، حتى 20 ثانية) واعرضه في هذه الأعداد وفي تبويب المشكلات. أي تغيير في الجدول يعيد التوزيع السريع، الذي تُعاين به اللوحة نقل الشعب. لا يُحفظ شيء.' : 'Work out the best seating of the students into these sections and times (an exact count, up to 20 s) and show it in these counts and in Issues. Any change to the timetable goes back to the quick seating, which the board previews a move with. Nothing is saved.')
+        : (IS_AR ? 'لا توجد أعداد مقاعد للمقارنة بها.' : 'There are no seat counts to compare it with.');
+}
+/* Why the best seating is unknown, in words: the strip's notes and the
+   toggle's warning. */
+const BEST_SEATING_WHY = {
+  too_large: IS_AR ? 'طرق التوزيع أكثر من أن تُفحص' : 'too many ways to seat the students to check',
+  out_of_time: IS_AR ? 'لم يُثبت في الوقت المتاح' : 'not proven in the time allowed',
+  assessment_failed: IS_AR ? 'تعذّر الحساب الدقيق' : 'the exact count failed',
+};
 /* The best seating (`quality/?best=1`, `best_seats`): the seating the score
    ranks best for the scenario's sections and times, proven by an exact count.
    Tiered, it ranks the rows in order, so a later row's best is the best given
@@ -8898,11 +9019,13 @@ const REGISTRATION_REASONS = {
    different number of the course's students, the subject ends "best N", and
    the row's tooltip says what that is: the best seating's counts are proven,
    not how they split between courses. A best seating that is unknown shows
-   nothing here (the strip says why). */
+   nothing here (the strip says why). While the best seating is applied (the
+   Best seating toggle), the rows are its own blockers, with nothing beside. */
 function registrationRows(fresh) {
-  const blockers = TW.quality?.registration_blockers;
+  const applied = appliedBestSeating();
+  const blockers = applied ? applied.registration_blockers : TW.quality?.registration_blockers;
   if (!blockers?.assessed || !TW.boardId) return [];
-  const best = TW.quality?.best_seats;
+  const best = applied ? null : TW.quality?.best_seats;
   // Null while the best seating is unknown; absent from an older answer.
   const bestByCourse = best?.courses || null;
   const bestTip = n => `${bestSeatingLead(best.layout === 'tiered')}${IS_AR
@@ -9145,7 +9268,7 @@ function computeBoardIssues() {
 let issueMemo = null;
 function buildBoardIssues() {
   const key = [TW.boardId, TW.loadedBoardId, TW.conflicts, TW.conflictsBoardId, TW.quality, TW.qualityVersion, TW.readiness,
-    TW.readinessVersion, TW.dataVersion, TW.placements, TW.scenario, TW.qualityLoading, TW.readinessLoading];
+    TW.readinessVersion, TW.dataVersion, TW.placements, TW.scenario, TW.qualityLoading, TW.readinessLoading, TW.bestSeating];
   if (issueMemo && issueMemo.key.every((value, i) => value === key[i])) return issueMemo.model;
   const model = computeBoardIssues();
   issueMemo = { key, model };

@@ -8724,3 +8724,229 @@ test('BS5 in Arabic', async t => {
   drawQuality(h, { ...quality, seats: { assessed: true, layout: 'legacy', total: 31 }, best_seats: { assessed: true, layout: 'legacy', total: 31 } });
   assert.ok(rowTitle(h, 'twStatFlexibleRow').endsWith(' أفضل توزيع يترك العدد نفسه (مُثبت).'));
 });
+
+/* The Best seating toggle (`/scenarios/<id>/best-seating/`): pressed, the strip's
+   unseated and clash counts and Issues' registration rows are the best
+   seating's, held for the scenario and the data as they are, so a write goes
+   back to the quick seating (the one a move is previewed with); pressed
+   again, at once. Nothing is saved. */
+const QUICK_BLOCKERS = [stuck('AI10', 31, { course_key: 'AI10::A', placements: [{ id: 10, board_id: 2 }] })];
+const seatingQ = { ...bestQ(QUICK_BLOCKERS, { ...BEST_SEATS, courses: { 'AI10::A': 27 } }), seats: QUICK_SEATS,
+  assigned_student_clashes: { assessed: true, count: 2, students: 2 } };
+const APPLIED = { ok: true, scenario_id: 1, assessed: true, seats: BEST_SEATS, quick_seats: QUICK_SEATS,
+  assigned_student_clashes: { count: 0, students: 0, assessed: true, source: 'best_seating' },
+  registration_blockers: { assessed: true, students: 27, requests: 27,
+    courses: [stuck('AI10', 27, { course_key: 'AI10::A', placements: [{ id: 10, board_id: 2 }] })] },
+  seconds: 0.2 };
+const NOT_APPLIED = reason => ({ ...APPLIED, assessed: false, seats: UNKNOWN_SEATS, reason,
+  assigned_student_clashes: { count: null, students: null, assessed: false, source: 'best_seating' },
+  registration_blockers: { assessed: false, students: null, requests: null, courses: [] }, seconds: null });
+function seatingHarness(t, best, { q = seatingQ, arabic = false } = {}) {
+  return harness(t, url => {
+    if (url === '/ops/tw/boards/2/') return { placements: [at(10)], slot_config: scenario.slot_config };
+    if (url.includes('/conflicts/')) return quiet;
+    if (url.includes('/quality/')) return q;
+    if (url.includes('/readiness/')) return { readiness: { ready: true, blockers: [], warnings: [], blocker_items: [], warning_items: [] } };
+    if (url === '/ops/tw/scenarios/1/best-seating/') return typeof best === 'function' ? best() : best;
+    return undefined;
+  }, {}, arabic);
+}
+const seatToggle = h => h.d.getElementById('twSeatingToggle');
+const seatCounts = h => ['twQualityHighRisk', 'twQualityRequired', 'twQualityUnplaced', 'twQualityClashes'].map(id => h.d.getElementById(id).textContent);
+const seatTones = h => ['twStatHighRiskRow', 'twStatRequiredRow', 'twStatFlexibleRow'].map(id => h.d.getElementById(id).dataset.tone);
+const pressSeating = async (h, pressed) => {
+  seatToggle(h).click();
+  await wait(() => seatToggle(h).getAttribute('aria-pressed') === String(pressed) && !seatToggle(h).hasAttribute('aria-busy'));
+};
+const bestSeatingReads = h => h.requests.filter(r => r.url === '/ops/tw/scenarios/1/best-seating/').length;
+const appliedTip = (count, order = ' (at-risk first, then required, then flexible)') =>
+  ` Applied: the best seating of the students into these sections and times, proven by an exact count${order}. The quick seating, which the board previews a move with, leaves ${count}.`;
+
+test('BT1 pressed, the strip and Issues show the best seating, with nothing beside its counts', async t => {
+  const h = await seatingHarness(t, APPLIED);
+  await h.select();
+  const toggle = seatToggle(h);
+  assert.deepEqual([toggle.hidden, toggle.disabled, toggle.getAttribute('aria-pressed'), toggle.textContent], [false, false, 'false', 'Best seating']);
+  assert.equal(toggle.title, 'Work out the best seating of the students into these sections and times (an exact count, up to 20 s) and show it in these counts and in Issues. Any change to the timetable goes back to the quick seating, which the board previews a move with. Nothing is saved.');
+  assert.deepEqual(seatCounts(h), ['0', '28', '3', '2']);
+  assert.deepEqual(bestNotes(h), [null, ['best 24', PROVEN_TIP], null]);
+  const titles = ['twStatHighRiskRow', 'twStatRequiredRow', 'twStatFlexibleRow'].map(id => rowTitle(h, id).replace(SAME, ''));
+  h.w.renderRightPanel('issues');
+  assert.deepEqual(rowTexts(h), [['Every section clashes', 'AI10 · 31 students · best 27']]);
+  assert.equal(bestSeatingReads(h), 0, 'asked only when pressed');
+
+  await pressSeating(h, true);
+  assert.equal(bestSeatingReads(h), 1);
+  assert.deepEqual(seatCounts(h), ['0', '24', '3', '0']);
+  assert.deepEqual(seatTones(h), ['ok', 'critical', 'warning']);
+  assert.deepEqual(bestNotes(h), [null, null, null], 'each count is the best: nothing beside it');
+  // Each unseated count says it is the best seating's, and what the quick one leaves.
+  assert.deepEqual(['twStatHighRiskRow', 'twStatRequiredRow', 'twStatFlexibleRow'].map(id => rowTitle(h, id)),
+    [titles[0] + appliedTip(0), titles[1] + appliedTip(28), titles[2] + appliedTip(3)]);
+  h.w.renderWorkspaceQuality();
+  assert.ok(rowTitle(h, 'twStatRequiredRow').endsWith(`.${appliedTip(28)}`), 'said once, however often drawn');
+  assert.equal(h.d.getElementById('twQualityStatus').textContent, 'Quality figures updated; the seat counts are the best seating’s.');
+  assert.equal(toggle.title, 'The counts and Issues show the best seating (proven). Press to go back to the quick seating.');
+  // The open Issues tab is drawn again: the best seating's own rows, nothing beside them.
+  assert.deepEqual(rowTexts(h), [['Every section clashes', 'AI10 · 27 students']]);
+  assert.equal(registrationRows(h)[0].getAttribute('title'), null);
+  // Another seating just as good may split the counts between courses another
+  // way (the strip's best split, here 26): the rows are this seating's own.
+  h.w.TW.quality = { ...seatingQ, best_seats: { ...seatingQ.best_seats, courses: { 'AI10::A': 26 } } };
+  h.w.renderRightPanel('issues');
+  assert.deepEqual(rowTexts(h), [['Every section clashes', 'AI10 · 27 students']]);
+  assert.deepEqual([h.notices, h.errors], [[], []]);
+});
+
+test('BT2 a second press, a write or a reload goes back to the quick seating', async t => {
+  const h = await seatingHarness(t, APPLIED);
+  await h.select();
+  h.w.renderRightPanel('issues');
+  await pressSeating(h, true);
+  // Pressed again: the quick seating at once, asking nothing.
+  await pressSeating(h, false);
+  assert.equal(bestSeatingReads(h), 1);
+  assert.deepEqual(seatCounts(h), ['0', '28', '3', '2']);
+  assert.deepEqual(bestNotes(h), [null, ['best 24', PROVEN_TIP], null]);
+  assert.ok(!rowTitle(h, 'twStatRequiredRow').includes('Applied'));
+  assert.deepEqual(rowTexts(h), [['Every section clashes', 'AI10 · 31 students · best 27']]);
+  assert.equal(h.d.getElementById('twQualityStatus').textContent, 'Quality figures updated.');
+  // A write (a drag, a move, an undo) moves the data on.
+  await pressSeating(h, true);
+  h.w.TW.dataVersion++;
+  h.w.renderWorkspaceQuality();
+  assert.equal(seatToggle(h).getAttribute('aria-pressed'), 'false');
+  assert.equal(h.w.appliedBestSeating(), null);
+  assert.equal(seatCounts(h)[1], '28');
+  h.w.renderRightPanel('issues');
+  assert.match(rowTexts(h)[0][1], /^AI10 · 31 students/);
+  // A reload (another scenario, a finished planner job) asks the quick seating again.
+  await pressSeating(h, true);
+  await h.w.onScenarioChange();
+  assert.deepEqual([seatToggle(h).getAttribute('aria-pressed'), h.w.TW.bestSeating, seatCounts(h)[1]], ['false', null, '28']);
+  assert.equal(bestSeatingReads(h), 3);
+  assert.deepEqual([h.notices, h.errors], [[], []]);
+});
+
+test('BT3 while it works it says so and asks once; an answer that lands after a write or a reload is dropped', async t => {
+  let pending = deferred();
+  const h = await seatingHarness(t, () => pending.promise);
+  await h.select();
+  const toggle = seatToggle(h);
+  toggle.click();
+  await settle();
+  assert.deepEqual([toggle.getAttribute('aria-busy'), toggle.textContent, toggle.disabled], ['true', 'Working out…', false], 'it keeps the keyboard while it works');
+  assert.equal(toggle.title, 'Working out the best seating of the students into these sections and times…');
+  toggle.click();
+  h.w.toggleBestSeating();
+  await settle();
+  assert.equal(bestSeatingReads(h), 1, 'a press while it works asks nothing more');
+  h.w.TW.dataVersion++;  // an edit while it works
+  pending.resolve(APPLIED);
+  await wait(() => !toggle.hasAttribute('aria-busy'));
+  assert.deepEqual([toggle.getAttribute('aria-pressed'), h.w.TW.bestSeating, toggle.textContent], ['false', null, 'Best seating']);
+  // A reload while it works sets the read aside.
+  pending = deferred();
+  toggle.click();
+  await settle();
+  await h.w.onScenarioChange();
+  assert.equal(toggle.hasAttribute('aria-busy'), false);
+  pending.resolve(APPLIED);
+  for (let i = 0; i < 5; i++) await settle();
+  assert.deepEqual([toggle.getAttribute('aria-pressed'), h.w.TW.bestSeating, h.w.TW.bestSeatingRead], ['false', null, null]);
+  // It can be pressed again at once.
+  pending = deferred();
+  toggle.click();
+  await settle();
+  pending.resolve(APPLIED);
+  await wait(() => toggle.getAttribute('aria-pressed') === 'true');
+  assert.deepEqual([h.notices, h.errors], [[], []]);
+});
+
+test('BT4 a best seating that could not be worked out says why and keeps the quick seating', async t => {
+  for (const [reason, why] of [
+    ['too_large', 'too many ways to seat the students to check'],
+    ['out_of_time', 'not proven in the time allowed'],
+    ['not_proven', 'not proven'],
+    ['assessment_failed', 'the exact count failed'],
+    ['no_student_demand', 'there are no students to seat'],
+  ]) {
+    const h = await seatingHarness(t, NOT_APPLIED(reason));
+    await h.select();
+    seatToggle(h).click();
+    await wait(() => h.notices.length > 0);
+    assert.deepEqual(h.notices, [{ type: 'warning', text: `The best seating could not be worked out: ${why}. The counts are the quick seating’s.` }], reason);
+    assert.deepEqual([seatToggle(h).getAttribute('aria-pressed'), h.w.TW.bestSeating], ['false', null], reason);
+    assert.deepEqual(seatCounts(h), ['0', '28', '3', '2'], reason);
+  }
+  // A refusal (the server's 409 in words): its message, and nothing applied.
+  const message = 'Best seating counts need every English section on one complete weekly pattern; ENG102 S1 is not. Remove it and place it again.';
+  const h = await seatingHarness(t, { httpError: 409, error: { code: 'INCOMPLETE_ENGLISH_PATTERN', message } });
+  await h.select();
+  seatToggle(h).click();
+  await wait(() => h.notices.length > 0);
+  await wait(() => !seatToggle(h).hasAttribute('aria-busy'));
+  assert.deepEqual(h.notices, [{ type: 'error', text: message }]);
+  assert.deepEqual([seatToggle(h).getAttribute('aria-pressed'), h.w.TW.bestSeating, seatCounts(h)[1]], ['false', null, '28']);
+});
+
+test('BT5 hidden with no scenario open; off while the page is busy or with no quick counts to compare', async t => {
+  const h = await seatingHarness(t, APPLIED);
+  const toggle = seatToggle(h);
+  assert.equal(toggle.hidden, true, 'no scenario yet');
+  await h.select();
+  assert.deepEqual([toggle.hidden, toggle.disabled], [false, false]);
+  // A planner job holds the scenario: off, and a press asks nothing.
+  h.w.TW.plannerJob = { status: 'running' };
+  h.w.syncWorkspaceControls();
+  assert.equal(toggle.disabled, true);
+  await h.w.toggleBestSeating();
+  assert.equal(bestSeatingReads(h), 0);
+  h.w.TW.plannerJob = null;
+  h.w.syncWorkspaceControls();
+  assert.equal(toggle.disabled, false);
+  // The quick seating failed: no counts to compare it with.
+  drawQuality(h, { ...seatingQ, seats: { ...UNKNOWN_SEATS, reason: 'assessment_failed' } });
+  assert.deepEqual([toggle.disabled, toggle.title], [true, 'There are no seat counts to compare it with.']);
+  // Applied, it stays on, to go back.
+  drawQuality(h, seatingQ);
+  await pressSeating(h, true);
+  h.w.TW.quality = { ...seatingQ, seats: { ...UNKNOWN_SEATS, reason: 'assessment_failed' } };
+  h.w.renderWorkspaceQuality();
+  assert.deepEqual([toggle.disabled, toggle.getAttribute('aria-pressed')], [false, 'true']);
+});
+
+test('BT6 under the legacy objective the one unseated count is the best total', async t => {
+  const legacy = { assessed: true, layout: 'legacy', total: 31 };
+  const h = await seatingHarness(t, { ...APPLIED, seats: { assessed: true, layout: 'legacy', total: 27 }, quick_seats: legacy },
+    { q: { ...seatingQ, seats: legacy, best_seats: { assessed: true, layout: 'legacy', total: 27, courses: { 'AI10::A': 27 } } } });
+  await h.select();
+  assert.deepEqual(bestNotes(h), [null, null, ['best 27', LEGACY_TIP]]);
+  await pressSeating(h, true);
+  assert.equal(h.d.getElementById('twQualityUnplaced').textContent, '27');
+  assert.deepEqual(bestNotes(h), [null, null, null]);
+  assert.ok(rowTitle(h, 'twStatFlexibleRow').endsWith(appliedTip(31, '')));
+  assert.deepEqual([h.d.getElementById('twStatHighRiskRow').hidden, h.d.getElementById('twStatRequiredRow').hidden], [true, true]);
+});
+
+test('BT7 in Arabic', async t => {
+  const h = await seatingHarness(t, APPLIED, { arabic: true });
+  await h.select();
+  const toggle = seatToggle(h);
+  assert.equal(toggle.textContent, 'أفضل توزيع');
+  assert.equal(toggle.title, 'احسب أفضل توزيع للطلاب على هذه الشعب والأوقات (حساب دقيق، حتى 20 ثانية) واعرضه في هذه الأعداد وفي تبويب المشكلات. أي تغيير في الجدول يعيد التوزيع السريع، الذي تُعاين به اللوحة نقل الشعب. لا يُحفظ شيء.');
+  await pressSeating(h, true);
+  assert.equal(toggle.title, 'الأعداد وتبويب المشكلات من أفضل توزيع (مُثبت). اضغط للعودة إلى التوزيع السريع.');
+  assert.ok(rowTitle(h, 'twStatRequiredRow').endsWith(' مطبّق: أفضل توزيع للطلاب على هذه الشعب والأوقات، مُثبت بحساب دقيق (المعرضون للخطر أولاً، ثم الأساسية، ثم المرنة). التوزيع السريع، الذي تُعاين به اللوحة نقل الشعب، يترك 28.'));
+  assert.equal(h.d.getElementById('twQualityStatus').textContent, 'تم تحديث مؤشرات الجودة؛ أعداد المقاعد من أفضل توزيع.');
+  await pressSeating(h, false);
+  const busy = deferred();
+  const ar = await seatingHarness(t, () => busy.promise, { arabic: true });
+  await ar.select();
+  seatToggle(ar).click();
+  await settle();
+  assert.deepEqual([seatToggle(ar).textContent, seatToggle(ar).title], ['جارٍ الحساب…', 'يُحسب أفضل توزيع للطلاب على هذه الشعب والأوقات…']);
+  busy.resolve(NOT_APPLIED('out_of_time'));
+  await wait(() => ar.notices.length > 0);
+  assert.deepEqual(ar.notices, [{ type: 'warning', text: 'تعذّر حساب أفضل توزيع: لم يُثبت في الوقت المتاح. الأعداد من التوزيع السريع.' }]);
+});
