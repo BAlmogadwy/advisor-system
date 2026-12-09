@@ -12,7 +12,7 @@
 {% block extra_css %}
   {# Timetable MRI is loaded as a versioned additive extension stylesheet. #}
   <link href="{% static 'css/timetable-mri.css' %}?v=1" rel="stylesheet">
-  <link href="{% static 'css/timetable-workspace.css' %}?v=33" rel="stylesheet">
+  <link href="{% static 'css/timetable-workspace.css' %}?v=34" rel="stylesheet">
   <link href="{% static 'css/timetable-meeting-policy.css' %}?v=4" rel="stylesheet">
 {% endblock %}
 
@@ -208,7 +208,11 @@ Board-level counts are not repeated here: blocking issues are on the board's but
 Issues tab, sections to place on the list's count, publish blockers on the Publish button.{% endcomment %}
 <section id="twQualitySummary" class="tw-stats ux-stat-strip" aria-label="{% if LANGUAGE_CODE == 'ar' %}جودة الجدول{% else %}Timetable quality{% endif %}">
   <div class="ux-stat-group">
-    <h2 class="ux-stat-scope" id="twStatScenarioScope">{% if LANGUAGE_CODE == 'ar' %}السيناريو كاملاً{% else %}Whole scenario{% endif %}</h2>
+    {# Best seating: pressed, the counts below and Issues' "Students can't register" come from the best seating the board allows (proven, worked out on the press), until the timetable changes. Drawn by the page once a scenario is open. #}
+    <div class="tw-stat-head">
+      <h2 class="ux-stat-scope" id="twStatScenarioScope">{% if LANGUAGE_CODE == 'ar' %}السيناريو كاملاً{% else %}Whole scenario{% endif %}</h2>
+      <button type="button" class="tw-seating-toggle" id="twSeatingToggle" aria-pressed="false" hidden>{% if LANGUAGE_CODE == 'ar' %}أفضل توزيع{% else %}Best seating{% endif %}</button>
+    </div>
     <dl aria-labelledby="twStatScenarioScope">
       <div class="ux-stat" id="twStatHighRiskRow"><dt>{% if LANGUAGE_CODE == 'ar' %}معرضون للخطر بلا مقعد{% else %}At-risk unseated{% endif %}</dt><dd id="twQualityHighRisk">—</dd><dd class="ux-stat-note" id="twQualityHighRiskBest" hidden></dd></div>
       <div class="ux-stat" id="twStatRequiredRow"><dt>{% if LANGUAGE_CODE == 'ar' %}أساسية بلا مقعد{% else %}Required unseated{% endif %}</dt><dd id="twQualityRequired">—</dd><dd class="ux-stat-note" id="twQualityRequiredBest" hidden></dd></div>
@@ -639,6 +643,6 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
 <script src="{% static 'js/timetable-hotspots.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-course-editor.js' %}?v=3"></script>
 <script src="{% static 'js/timetable-lane-groups.js' %}?v=1"></script>
-<script src="{% static 'js/page-timetable-workspace.js' %}?v=86"></script>
+<script src="{% static 'js/page-timetable-workspace.js' %}?v=87"></script>
 <script src="{% static 'js/timetable-workspace-panes.js' %}?v=2"></script>
 {% endblock %}

@@ -438,6 +438,30 @@ def test_the_move_suggestions_refuse_in_words(production, language) -> None:
     )
 
 
+@pytest.mark.django_db
+@pytest.mark.parametrize("language", ["en", "ar"])
+def test_the_best_seating_refuses_in_words(production, language) -> None:
+    """It seats every student, like the suggestions: a refusal in words in the
+    page's language, never a raw 500 (the strip keeps the quick seating)."""
+    fx = Fx()
+
+    response = _admin_client().get(
+        f"/ops/tw/scenarios/{fx.sc.id}/best-seating/", HTTP_ACCEPT_LANGUAGE=language
+    )
+
+    assert response.status_code == 409, response.content[:300]
+    error = response.json()["error"]
+    assert error["code"] == "INCOMPLETE_ENGLISH_PATTERN"
+    assert error["details"]["section"] == "S1"
+    assert error["message"] == (
+        "Best seating counts need every English section on one complete weekly pattern; "
+        "ENG102\u00a0S1 is not. Remove it and place it again."
+        if language == "en"
+        else "تحتاج أعداد أفضل توزيع إلى نمط أسبوعي كامل واحد لكل شعبة إنجليزية، "
+        "والشعبة ENG102\u00a0S1 ليست كذلك. احذفها وضعها من جديد."
+    )
+
+
 # ── The exports: a dash, the notice, and words for a failure ───────────────
 
 

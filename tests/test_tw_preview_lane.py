@@ -39,6 +39,8 @@ HEAVY_PREVIEW_VIEWS = [
     views.tw_scenario_plan_lens_view,
     # The best seating of up to hundreds of boards (the suggested moves).
     views.tw_scenario_move_suggestions_view,
+    # The best seating itself, up to 20 s (the strip's Best seating toggle).
+    views.tw_scenario_best_seating_view,
 ]
 #: Never gated: the health check and the manual writes.
 UNGATED_VIEWS = [

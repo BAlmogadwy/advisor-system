@@ -12,15 +12,25 @@ built is ``None`` and never costs the quality read.
 from __future__ import annotations
 
 import logging
+from collections import Counter, defaultdict
+from collections.abc import Mapping
+from dataclasses import replace
 from itertools import combinations
 from typing import Any, NamedTuple
 
-from core.services.timetable_assignment_models import SectionState, TimetableEvaluationResult
+from core.services.timetable_assignment_models import (
+    SectionState,
+    StudentAssignmentState,
+    StudentProfile,
+    TimetableEvaluationResult,
+    UnresolvedReason,
+)
 from core.services.timetable_candidate_eval import evaluate_generated_timetable_candidate
 from core.services.timetable_demand import StudentCourseDemand, load_scenario_course_demands
 from core.services.timetable_flags import is_tiered_objective_enabled
 from core.services.timetable_optimisation_policy import instructor_schedule_metrics
 from core.services.timetable_optimizer_v2 import (
+    IncompletePolicyPattern,
     build_course_rigidity_for_scenario,
     build_course_tier_map_for_scenario,
     build_section_instructor_map_for_scenario,
@@ -36,7 +46,7 @@ from core.services.timetable_plan_lens import (
 from core.services.timetable_recovery_rooming import build_recovery_room_evaluator
 from core.services.timetable_room_audit import QUALITY_REASON
 from core.services.timetable_secondary_recovery import soft_unresolved_count
-from core.services.timetable_student_assignment import decode_score
+from core.services.timetable_student_assignment import decode_score, diagnose_unresolved
 
 logger = logging.getLogger(__name__)
 
@@ -100,9 +110,16 @@ def _assignment_clash_counts(
     duplicate meeting rows. ``students`` counts the unique students with at
     least one such pair.
     """
+    return _seated_clash_counts(evaluation.assignment_states, sections)
+
+
+def _seated_clash_counts(
+    states: Mapping[str, StudentAssignmentState], sections: list[SectionState]
+) -> tuple[int, int]:
+    """``_assignment_clash_counts`` of any seating's per-student states."""
     by_id = {section.section_id: section for section in sections}
     pairs = students = 0
-    for state in evaluation.assignment_states.values():
+    for state in states.values():
         student_pairs = sum(
             any(
                 left.day == right.day
@@ -221,6 +238,186 @@ def best_seat_counts(
     else:
         keys = ("assessed", "layout", "total", "courses")
     return {key: counts[key] for key in keys}
+
+
+#: The best seating's budget when the workspace applies it (Apply best seating,
+#: ``build_best_seating``): the exact module's own default, with every week
+#: listed. Real boards take under a second; one the panel's own 3 s and
+#: 150,000 weeks cannot prove can still be proven here.
+APPLY_BEST_TIME_LIMIT_SECONDS = 20.0
+
+
+def build_best_seating(
+    scenario_id: int, *, time_limit: float = APPLY_BEST_TIME_LIMIT_SECONDS
+) -> dict[str, Any]:
+    """The panel's seating parts off the best seating the board allows, for the
+    workspace's Apply best seating.
+
+    The quality read (``build_scenario_quality``) answers ``seats``,
+    ``assigned_student_clashes`` and ``registration_blockers`` off the quick
+    (greedy) seating. This answers the same three, in the same shapes, off the
+    proven-best seating (``timetable_exact_seating.exact_seating``): the same
+    inputs as that read, the quick seating only as the start, ``time_limit``
+    seconds and every week listed. ``quick_seats``: the quick seating's
+    ``seats`` from the same inputs (the best is never above it on the first
+    count that differs). ``seconds``: the best seating's own time.
+
+    ``assessed`` False and a ``reason`` (``no_student_demand``, ``too_large``,
+    ``out_of_time``, ``not_proven``, ``assessment_failed``) when there is no
+    best seating to show: its parts then stay unknown and the page keeps the
+    quick seating's. Display only: it writes nothing, and no optimiser stage
+    reads it. An English section with no one complete pattern raises
+    ``IncompletePolicyPattern``, which the view words.
+    """
+    from core.services.timetable_exact_seating import ExactSeatingUnavailable, exact_seating
+
+    result: dict[str, Any] = {
+        "scenario_id": scenario_id,
+        "assessed": False,
+        "seats": _unknown_seats_only(),
+        "quick_seats": _unknown_seats_only(),
+        "assigned_student_clashes": {
+            "count": None,
+            "students": None,
+            "assessed": False,
+            "source": "best_seating",
+        },
+        "registration_blockers": {
+            "assessed": False,
+            "students": None,
+            "requests": None,
+            "courses": [],
+        },
+        "seconds": None,
+    }
+    try:
+        sections = build_section_states_for_scenario(scenario_id)
+        profiles = build_student_profiles_for_scenario(scenario_id)
+    except IncompletePolicyPattern:
+        raise
+    except Exception:
+        logger.exception("Could not read the seating inputs of scenario %s", scenario_id)
+        result["reason"] = "assessment_failed"
+        return result
+    if not profiles:
+        result["reason"] = "no_student_demand"
+        return result
+    try:
+        tiers = (
+            build_course_tier_map_for_scenario(scenario_id)
+            if is_tiered_objective_enabled()
+            else None
+        )
+        # The quick seating, exactly as the quality read runs it: the start,
+        # and the counts the best is shown against.
+        evaluation = evaluate_generated_timetable_candidate(
+            candidate_id=f"best-seating:{scenario_id}",
+            generated_sections=sections,
+            student_profiles=profiles,
+            course_rigidity=build_course_rigidity_for_scenario(scenario_id),
+            section_instructor_ids=build_section_instructor_map_for_scenario(
+                scenario_id, release_unteachable=False
+            ),
+            course_tiers=tiers,
+        )
+        result["quick_seats"] = _seat_tiers(evaluation)
+        best = exact_seating(
+            sections,
+            profiles,
+            tiers,
+            hint=evaluation.assignment_states,
+            time_limit=time_limit,
+        )
+        states = _best_states(best["seating"], sections, profiles)
+        unseated = Counter(
+            course for state in states.values() for course in state.unresolved_courses
+        )
+        if unseated != Counter(best["courses"]):
+            raise ValueError("the best seating's states do not leave its counted requests")
+        clash_pairs, clash_students = _seated_clash_counts(states, sections)
+    except ExactSeatingUnavailable as exc:
+        result["reason"] = exc.reason
+        return result
+    except IncompletePolicyPattern:
+        raise
+    except Exception:
+        logger.exception("Could not apply the best seating of scenario %s", scenario_id)
+        result["reason"] = "assessment_failed"
+        return result
+    if best["layout"] == "tiered":
+        keys = ("assessed", "layout", "high_risk", "required", "flexible", "total")
+    else:
+        keys = ("assessed", "layout", "total")
+    result.update(
+        assessed=True,
+        seats={key: best[key] for key in keys},
+        assigned_student_clashes={
+            "count": clash_pairs,
+            "students": clash_students,
+            "assessed": True,
+            "source": "best_seating",
+        },
+        registration_blockers=_registration_blockers(scenario_id, states, sections),
+        seconds=best["seconds"],
+    )
+    return result
+
+
+def _unknown_seats_only() -> dict[str, Any]:
+    """``seats`` when unknown, as the quality read starts it."""
+    return {
+        "assessed": False,
+        "layout": None,
+        "high_risk": None,
+        "required": None,
+        "flexible": None,
+        "total": None,
+    }
+
+
+def _best_states(
+    seating: Mapping[str, Mapping[str, str]],
+    sections: list[SectionState],
+    profiles: Mapping[str, StudentProfile],
+) -> dict[str, StudentAssignmentState]:
+    """The best seating as the quick seating's per-student states, for the
+    panel's readers (``registration_blockers``, the clash count).
+
+    Each student's seated sections and their meeting cells; each wanted course
+    left without a seat gets the quick seating's own reason
+    (``diagnose_unresolved``) over every section of the course, as the seating
+    leaves them full, with reserve seats open to everyone, as the best seating
+    counts them. Gap minutes are not measured (no reader of these needs them).
+    """
+    by_id = {section.section_id: section for section in sections}
+    load: Counter[str] = Counter(
+        section_id for courses in seating.values() for section_id in courses.values()
+    )
+    by_course: dict[str, list[SectionState]] = defaultdict(list)
+    for section in sections:
+        by_course[section.course_code].append(
+            replace(
+                section,
+                current_enrollment=section.current_enrollment + load[section.section_id],
+                enrolled_student_ids=set(),
+            )
+        )
+    states: dict[str, StudentAssignmentState] = {}
+    for student_id in sorted(profiles):
+        state = StudentAssignmentState(student_id=student_id)
+        for course, section_id in sorted(seating.get(student_id, {}).items()):
+            state.assigned_sections[course] = section_id
+            state.section_ids.add(section_id)
+            for meeting in by_id[section_id].meetings:
+                state.occupied_mask_by_day[meeting.day] = (
+                    state.occupied_mask_by_day.get(meeting.day, 0) | meeting.mask
+                )
+        for course in sorted(set(profiles[student_id].recommended_courses)):
+            if course not in state.assigned_sections:
+                reason = diagnose_unresolved(by_course.get(course, []), state, allow_reserve=True)
+                state.unresolved_courses[course] = UnresolvedReason(course, reason)
+        states[student_id] = state
+    return states
 
 
 class _Seated(NamedTuple):
@@ -537,14 +734,17 @@ def _build_scenario_quality(
     if with_best:
         result["best_seats"] = best_seat_counts(scenario_id, sections, profiles, tiers, evaluation)
     if with_blockers:
-        result["registration_blockers"] = _registration_blockers(scenario_id, evaluation, sections)
+        result["registration_blockers"] = _registration_blockers(
+            scenario_id, evaluation.assignment_states, sections
+        )
     return result, _Seated(evaluation=evaluation, demands=demands)
 
 
 def _registration_blockers(
-    scenario_id: int, evaluation: TimetableEvaluationResult, sections: list[SectionState]
+    scenario_id: int, states: Mapping[str, StudentAssignmentState], sections: list[SectionState]
 ) -> dict[str, Any]:
-    """Who cannot register and what blocks them, off this read's seating.
+    """Who cannot register and what blocks them, off a seating's per-student
+    states (this read's, or the best seating's: ``build_best_seating``).
 
     Its own failure is logged and leaves it unknown; it never touches the
     quality keys, which the seating has already answered.
@@ -568,7 +768,7 @@ def _registration_blockers(
                 "term_section__section",
             )
         ]
-        return registration_blockers(evaluation.assignment_states, sections, placements)
+        return registration_blockers(states, sections, placements)
     except Exception:
         logger.exception("Could not name the registration blockers of scenario %s", scenario_id)
         return {

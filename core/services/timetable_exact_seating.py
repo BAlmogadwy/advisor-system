@@ -716,21 +716,96 @@ def exact_seat_counts(
     all its groups.
     """
     started = perf_counter()
+    answer = _solve(
+        sections,
+        profiles,
+        course_tiers,
+        hint=hint,
+        deadline=started + time_limit,
+        max_weeks=max_weeks,
+    )
+    return _counts(answer, started)
+
+
+def exact_seating(
+    sections: list[SectionState],
+    profiles: Mapping[str, StudentProfile],
+    course_tiers: Mapping[str, str] | None,
+    *,
+    hint: Mapping[str, StudentAssignmentState] | None = None,
+    time_limit: float = DEFAULT_TIME_LIMIT_SECONDS,
+    max_weeks: int = MAX_WEEKS,
+) -> dict[str, Any]:
+    """``exact_seat_counts``' answer and the seating itself: ``seating`` maps
+    every student of ``profiles`` to their sections in that proven-best
+    seating, course key -> section id (empty for a student with no seat).
+
+    The counts are the proven ones; the seating is one of the seatings that
+    reach them. Where the seating leaves a choice (which students of a group
+    take which week, which of two sections that meet at the same times), it
+    keeps ``hint``'s, so a student the hint seats well keeps their sections
+    (``_expand``). For the workspace's Apply best seating, display only:
+    nothing is saved and no optimiser stage reads it.
+
+    Raises ``ExactSeatingUnavailable`` as ``exact_seat_counts`` does.
+    """
+    started = perf_counter()
+    answer = _solve(
+        sections,
+        profiles,
+        course_tiers,
+        hint=hint,
+        deadline=started + time_limit,
+        max_weeks=max_weeks,
+    )
+    seating = _expand(answer, sections, hint)
+    result = _counts(answer, started)
+    result["seating"] = seating
+    return result
+
+
+@dataclass
+class _Answer:
+    """A board's proven-best seating as the solver leaves it: ``solution``
+    holds how many students of each group take each listed week of ``cols``
+    (None, with no solution, when no group wants a seatable course);
+    ``counts`` every goal with the constants added; ``misses`` the unseated
+    requests by course."""
+
+    rules: _Rules
+    board: _Board
+    groups: _Groups
+    cols: _Columns | None
+    solution: dict[int, int]
+    counts: dict[str, int]
+    misses: Counter[str]
+    weeks: int
+
+
+def _solve(
+    sections: list[SectionState],
+    profiles: Mapping[str, StudentProfile],
+    course_tiers: Mapping[str, str] | None,
+    *,
+    hint: Mapping[str, StudentAssignmentState] | None,
+    deadline: float,
+    max_weeks: int,
+) -> _Answer:
     rules = _rules(course_tiers)
     board = _fold_sections(sections)
     groups = _group_students(profiles, board, rules)
     values = dict.fromkeys(rules.goals, 0)
     misses: Counter[str] = Counter(groups.dead)
     weeks = 0
+    cols: _Columns | None = None
+    solution: dict[int, int] = {}
     deciding = [g for g, (courses, _flags) in enumerate(groups.keys) if courses]
     if deciding:
-        deadline = started + time_limit
         cols = _list_weeks(groups, board, rules, max_weeks, deadline)
         weeks = len(cols.group)
         solver = _Solver(groups, cols, board, rules, deadline=deadline)
         if hint:
             solver.add_hint(hint)
-        solution: dict[int, int] = {}
         for goal in rules.goals:
             values[goal], reached = solver.solve_goal(goal)
             if reached is not None:
@@ -742,6 +817,98 @@ def exact_seat_counts(
             raise ExactSeatingUnavailable("recheck: the seating does not give the proven counts")
         misses.update(decided)
     counts = {goal: values[goal] + groups.constants[goal] for goal in rules.goals}
+    return _Answer(rules, board, groups, cols, solution, counts, misses, weeks)
+
+
+def _expand(
+    answer: _Answer,
+    sections: list[SectionState],
+    hint: Mapping[str, StudentAssignmentState] | None,
+) -> dict[str, dict[str, str]]:
+    """Each student's sections in the answer's seating: course key -> section id.
+
+    The model counts the students of a group on each week, and they are
+    interchangeable, so this only decides WHO takes each week and which of a
+    folded section's sections (same course, same times) each of its students
+    sits in. Both keep the hint's choice where the seating allows it:
+
+    - a week goes first to the group's students the hint seats on that very
+      week, then to the rest in id order, the weeks in order;
+    - a folded section's students go first to the section the hint seats them
+      in while it has a free seat, then each to the one with the most free
+      seats left (then the lowest id).
+
+    The answer itself never changes: the same weeks, the same seats per folded
+    section, so the counts stay the proven ones.
+    """
+    groups, board, cols = answer.groups, answer.board, answer.cols
+    hint = hint or {}
+    seating: dict[str, dict[str, str]] = {
+        student_id: {} for members in groups.members for student_id in members
+    }
+    if cols is None:
+        return seating
+    rep_of = board.rep_of_section
+    left_by_group: dict[int, dict[tuple[int, ...], int]] = defaultdict(dict)
+    for j, n in answer.solution.items():
+        if n > 0:
+            left_by_group[cols.group[j]][cols.week[j]] = n
+    holders: dict[int, list[tuple[str, str]]] = defaultdict(list)
+
+    def take(student_id: str, courses: tuple[str, ...], week: tuple[int, ...]) -> None:
+        for course, rep in zip(courses, week, strict=True):
+            if rep >= 0:
+                holders[rep].append((student_id, course))
+
+    for gi, (courses, _flags) in enumerate(groups.keys):
+        left = left_by_group.get(gi, {})
+        rest: list[str] = []
+        for student_id in groups.members[gi]:
+            state = hint.get(student_id)
+            own = tuple(
+                rep_of.get(state.assigned_sections.get(course, ""), -1) if state else -1
+                for course in courses
+            )
+            if left.get(own, 0) > 0:
+                left[own] -= 1
+                take(student_id, courses, own)
+            else:
+                rest.append(student_id)
+        weeks = [week for week in sorted(left) for _ in range(left[week])]
+        if len(weeks) != len(rest):
+            raise ExactSeatingUnavailable("expand: a group's weeks do not match its students")
+        for student_id, week in zip(rest, weeks, strict=True):
+            take(student_id, courses, week)
+
+    twins: dict[int, list[str]] = defaultdict(list)
+    free: dict[str, int] = {}
+    for section in sorted(sections, key=lambda s: s.section_id):
+        rep = rep_of.get(section.section_id)
+        if rep is not None:
+            twins[rep].append(section.section_id)
+            free[section.section_id] = section.max_capacity - section.current_enrollment
+    for rep in sorted(holders):
+        later: list[tuple[str, str]] = []
+        for student_id, course in holders[rep]:
+            state = hint.get(student_id)
+            mine = state.assigned_sections.get(course) if state is not None else None
+            if mine is not None and rep_of.get(mine) == rep and free[mine] > 0:
+                free[mine] -= 1
+                seating[student_id][course] = mine
+            else:
+                later.append((student_id, course))
+        for student_id, course in later:
+            pick = min(twins[rep], key=lambda section_id: (-free[section_id], section_id))
+            if free[pick] <= 0:
+                raise ExactSeatingUnavailable("expand: a section is over its seats")
+            free[pick] -= 1
+            seating[student_id][course] = pick
+    return seating
+
+
+def _counts(answer: _Answer, started: float) -> dict[str, Any]:
+    """``exact_seat_counts``' answer from a solved board."""
+    rules, counts, misses, weeks = answer.rules, answer.counts, answer.misses, answer.weeks
     courses = {course: misses[course] for course in sorted(misses) if misses[course] > 0}
     seconds = round(perf_counter() - started, 3)
     if rules.tiered:

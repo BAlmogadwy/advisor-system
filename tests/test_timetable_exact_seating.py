@@ -9,8 +9,10 @@ hand-made boards whose answers can be read off by eye.
 from __future__ import annotations
 
 import random
-from collections import defaultdict
+from collections import Counter, defaultdict
+from dataclasses import replace
 from itertools import combinations
+from time import perf_counter
 
 import pytest
 from django.test import override_settings
@@ -21,11 +23,13 @@ from core.services.timetable_assignment_models import (
     RiskTier,
     SectionMeeting,
     SectionState,
+    StudentAssignmentState,
     StudentProfile,
 )
 from core.services.timetable_exact_seating import (
     ExactSeatingUnavailable,
     exact_seat_counts,
+    exact_seating,
 )
 from core.services.timetable_student_assignment import (
     assign_students_to_sections,
@@ -621,3 +625,189 @@ def test_the_answer_has_the_panels_shape():
     assert "high_risk" not in legacy
     assert tiered["courses"] == legacy["courses"] == {"A::A": 1}
     assert tiered["weeks"] >= 1 and tiered["seconds"] >= 0
+
+
+# ── the seating itself (``exact_seating``, the workspace's Best seating) ──
+
+
+def _clash(first, second):
+    return any(a.day == b.day and a.mask & b.mask for a in first.meetings for b in second.meetings)
+
+
+def _check_seating(got, sections, profiles, tiers, *, tolerance=0, english_rule=False):
+    """``exact_seating``'s seating, checked from scratch: every student listed,
+    only courses they want, each in a section of that course with a free seat,
+    never two courses at once; and what it leaves unseated is the answer's
+    ``courses``, with every goal at the answer's proven value."""
+    by_id = {section.section_id: section for section in sections}
+    seating = got["seating"]
+    assert set(seating) == set(profiles)
+    load, unseated, goals = Counter(), Counter(), Counter()
+
+    def tier(course):
+        return (tiers or {}).get(course, "T1")
+
+    for student_id, seats in seating.items():
+        wanted = set(profiles[student_id].recommended_courses)
+        assert set(seats) <= wanted, student_id
+        for course, section_id in seats.items():
+            assert by_id[section_id].course_code == course, (student_id, section_id)
+            load[section_id] += 1
+        for first, second in combinations(sorted(seats.values()), 2):
+            assert not _clash(by_id[first], by_id[second]), (student_id, first, second)
+        missed = sorted(wanted - set(seats))
+        unseated.update(missed)
+        tier_a = profiles[student_id].risk_tier == RiskTier.A
+        if tiers is not None:
+            goals["high_risk"] += tier_a and any(tier(c) in ("T1", "T2") for c in missed)
+            goals["t1"] += sum(tier(c) == "T1" for c in missed)
+        else:
+            goals["tier_a_students"] += tier_a and bool(missed)
+            goals["students"] += bool(missed)
+        goals["total"] += len(missed)
+    for section_id, seated in load.items():
+        section = by_id[section_id]
+        assert seated <= section.max_capacity - section.current_enrollment, section_id
+    assert dict(unseated) == got["courses"]
+    if tiers is not None:
+        goals["t2_over"] = sum(
+            max(0, n - (0 if english_rule and c.startswith("ENG10") else tolerance))
+            for c, n in unseated.items()
+            if tier(c) == "T2"
+        )
+    assert {goal: goals[goal] for goal in got["goals"]} == got["goals"]
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_the_seating_is_one_that_gives_the_proven_counts(seed):
+    """The answer is ``exact_seat_counts``' own, and its seating reaches it:
+    checked from scratch, with the greedy's seating as the hint or without.
+    Mutations: skip a week's students; drop the twin unfolding's seat count;
+    seat a student in the hint's section whatever its week."""
+    tiered = seed % 2 == 0
+    if seed % 4 >= 2:
+        sections, profiles, tiers, tolerance, english_rule = _crowded_board(3000 + seed, 4, 10)
+    else:
+        sections, profiles, tiers, tolerance, english_rule = _random_board(3000 + seed)
+    tiers = tiers if tiered else None
+    hinted = seed % 3 != 0
+    with _flags(tiered=tiered, tolerance=tolerance, english_rule=english_rule):
+        states, _score = _greedy(sections_copy(sections), profiles, tiers)
+        counts = exact_seat_counts(sections, profiles, tiers)
+        got = exact_seating(sections, profiles, tiers, hint=states if hinted else None)
+    _check_seating(got, sections, profiles, tiers, tolerance=tolerance, english_rule=english_rule)
+    # The same answer; with a hint, the best seating found may split its
+    # unseated requests between courses another way.
+    leave = {"seating", "seconds"} | ({"courses"} if hinted else set())
+    assert {k: v for k, v in got.items() if k not in leave} == {
+        k: v for k, v in counts.items() if k not in leave
+    }
+
+
+def _seated(student_id, **sections):
+    """A hint's student: course key -> section id."""
+    return StudentAssignmentState(student_id=student_id, assigned_sections=dict(sections))
+
+
+def test_where_the_best_leaves_a_choice_the_hints_is_kept():
+    """Two students want X (a seat on Sunday, one on Monday) and T (two sections at
+    the same times, a seat each): every way round is best. Without a hint the
+    seating goes in order; with one, each student keeps the hint's sections.
+    A hint is only a preference, never a seat it does not have. Mutations: give
+    the weeks out in order whatever the hint; unfold twins in order whatever the
+    hint; keep the hint's twin with no seat left in it."""
+    sections = [
+        _sec("T1", "T::TWIN", [(2, 540, 615)], 1),
+        _sec("T2", "T::TWIN", [(2, 540, 615)], 1),
+        _sec("X1", "X::A", [(0, 540, 615)], 1),
+        _sec("X2", "X::A", [(1, 540, 615)], 1),
+    ]
+    profiles = {sid: _student(sid, ["T::TWIN", "X::A"]) for sid in "ab"}
+    tiers = {"T::TWIN": "T1", "X::A": "T1"}
+    hint = {
+        "a": _seated("a", **{"T::TWIN": "T2", "X::A": "X2"}),
+        "b": _seated("b", **{"T::TWIN": "T1", "X::A": "X1"}),
+    }
+    with _flags():
+        plain = exact_seating(sections, profiles, tiers)
+        kept = exact_seating(sections, profiles, tiers, hint=hint)
+    assert plain["total"] == kept["total"] == 0
+    assert plain["seating"] == {
+        "a": {"T::TWIN": "T1", "X::A": "X1"},
+        "b": {"T::TWIN": "T2", "X::A": "X2"},
+    }
+    assert kept["seating"] == {sid: state.assigned_sections for sid, state in hint.items()}
+    # A hint that puts both students in T2, which has one seat: the second goes to T1.
+    both = {
+        "a": _seated("a", **{"T::TWIN": "T2", "X::A": "X2"}),
+        "b": _seated("b", **{"T::TWIN": "T2", "X::A": "X1"}),
+    }
+    with _flags():
+        crowded = exact_seating(sections, profiles, tiers, hint=both)
+    assert crowded["seating"] == {
+        "a": {"T::TWIN": "T2", "X::A": "X2"},
+        "b": {"T::TWIN": "T1", "X::A": "X1"},
+    }
+
+
+def test_a_student_the_best_seats_elsewhere_moves_off_the_hint():
+    """The board where the greedy's first-come seat blocks a later student: the
+    best seating moves the at-risk student to Monday so the other one gets both
+    courses, whatever the hint says."""
+    sections = [
+        _sec("X_S1", "X::A", [(0, 540, 615)], 1),
+        _sec("X_S2", "X::A", [(1, 540, 615)], 1),
+        _sec("Y_S1", "Y::B", [(1, 540, 615)], 1),
+    ]
+    profiles = {
+        "a": _student("a", ["X::A"], RiskTier.A),
+        "b": _student("b", ["X::A", "Y::B"]),
+    }
+    tiers = {"X::A": "T1", "Y::B": "T1"}
+    with _flags():
+        states, _score = _greedy(sections_copy(sections), profiles, tiers)
+        got = exact_seating(sections, profiles, tiers, hint=states)
+    assert states["a"].assigned_sections == {"X::A": "X_S1"}  # the greedy's first come
+    assert got["seating"] == {"a": {"X::A": "X_S2"}, "b": {"X::A": "X_S1", "Y::B": "Y_S1"}}
+
+
+def test_students_left_without_any_seat_are_listed_with_none():
+    """No wanted course has a free seat, so nothing is solved: everyone is still
+    listed. Mutation: answer no one when nothing is solved."""
+    sections = [_sec("F1", "F::FULL", [(0, 540, 615)], 2, enrolled=2)]
+    profiles = {"a": _student("a", ["F::FULL"]), "b": _student("b", ["N::NONE"])}
+    with _flags():
+        got = exact_seating(sections, profiles, {"F::FULL": "T1"})
+    assert got["seating"] == {"a": {}, "b": {}}
+    assert got["courses"] == {"F::FULL": 1, "N::NONE": 1}
+
+
+def test_the_seating_refuses_rather_than_misplace_a_student():
+    """A solution whose weeks do not match its students, or sections with fewer
+    seats than it was solved for, are refused, never seated anyway. Mutations:
+    drop either check."""
+    sections = [
+        _sec("T1", "T::TWIN", [(2, 540, 615)], 1),
+        _sec("T2", "T::TWIN", [(2, 540, 615)], 1),
+    ]
+    profiles = {sid: _student(sid, ["T::TWIN"]) for sid in "ab"}
+    with _flags():
+        answer = timetable_exact_seating._solve(
+            sections,
+            profiles,
+            {"T::TWIN": "T1"},
+            hint=None,
+            deadline=perf_counter() + 60.0,
+            max_weeks=1000,
+        )
+    assert timetable_exact_seating._expand(answer, sections, None) == {
+        "a": {"T::TWIN": "T1"},
+        "b": {"T::TWIN": "T2"},
+    }
+    (week,) = [j for j, n in answer.solution.items() if n]
+    one_more = replace(answer, solution={**answer.solution, week: answer.solution[week] + 1})
+    with pytest.raises(ExactSeatingUnavailable, match="a group's weeks do not match"):
+        timetable_exact_seating._expand(one_more, sections, None)
+    fewer = [sections[0], _sec("T2", "T::TWIN", [(2, 540, 615)], 1, enrolled=1)]
+    with pytest.raises(ExactSeatingUnavailable, match="a section is over its seats"):
+        timetable_exact_seating._expand(answer, fewer, None)
