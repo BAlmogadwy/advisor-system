@@ -1187,6 +1187,28 @@ TIMETABLE_ENGLISH_ACCESS_REPAIR_SECONDS = float(
     os.getenv("TIMETABLE_ENGLISH_ACCESS_REPAIR_SECONDS", "30")
 )
 
+# TIMETABLE_EXACT_OPTIMISE: Optimise Current's exact seat stage (docs/EXACT-OPTIMISE-DOR.md,
+# step 3 of the owner's exact seating plan). After the CP-SAT polish it takes re-pattern
+# moves that the proven-best seating (timetable_exact_seating) says seat more at-risk students
+# or required requests, only when every rule the engine checks today still holds and the
+# panel's greedy required block gets no worse. Default OFF: off, the optimiser is
+# byte-identical to before. Switching it on is the owner's decision, after the bench verdict.
+TIMETABLE_EXACT_OPTIMISE = os.getenv("TIMETABLE_EXACT_OPTIMISE", "false").lower() in (
+    "1",
+    "true",
+    "yes",
+    "on",
+)
+# The stage's budgets (DoR section 4.5): its wall-clock ceiling per run (seconds), the moves
+# it may take per run, and its deterministic work cap per run (moves proven plus the greedy
+# evaluations of its acceptance rule). The work cap is calibrated on the bench's largest
+# board, 669, where one greedy evaluation costs 0.7 s: 60 units is two full iteration shares
+# and about 50 s there, so the work ends the stage before its 120 s ceiling with 2x margin.
+# On 663, 665 and 666 the stage converged in at most 10 units.
+TIMETABLE_EXACT_OPTIMISE_SECONDS = float(os.getenv("TIMETABLE_EXACT_OPTIMISE_SECONDS", "120"))
+TIMETABLE_EXACT_OPTIMISE_MAX_MOVES = int(os.getenv("TIMETABLE_EXACT_OPTIMISE_MAX_MOVES", "20"))
+TIMETABLE_EXACT_OPTIMISE_MAX_WORK = int(os.getenv("TIMETABLE_EXACT_OPTIMISE_MAX_WORK", "60"))
+
 # TIMETABLE_TIERED_OBJECTIVE_ENABLED: gates the course-tier-aware lexicographic
 # objective in the candidate evaluator. When True the evaluator returns a
 # 9-element tuple that ranks resolution by course tier — Tier-1 (specialised

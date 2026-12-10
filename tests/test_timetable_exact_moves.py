@@ -591,3 +591,166 @@ def test_a_high_risk_move_comes_first():
     assert got["goals"]["high_risk"] == 1
     (row,) = got["groups"]["high_risk"]["best"]
     assert row["move"] == "A away" and row["goals"]["high_risk"] == 0
+
+
+# ── whole re-patterns, the groups asked for, the work cap (the exact seat stage's use) ──
+
+
+def _repatterns(sections, seed, *, per_section=4, locked=0.2):
+    """Up to ``per_section`` random whole new patterns for every section: every meeting at a
+    new time on its own day (same lengths), as the exact seat stage moves a section."""
+    rng = random.Random(seed)
+    out = {}
+    for section in sections:
+        for _ in range(per_section):
+            days = rng.sample(range(5), len(section.meetings))
+            meetings = tuple(
+                SectionMeeting(day, start, start + (m.end_min - m.start_min))
+                for m, day, start in zip(
+                    section.meetings,
+                    days,
+                    [480 + 30 * rng.randint(0, 6) for _ in section.meetings],
+                    strict=True,
+                )
+            )
+            same = [(m.day, m.start_min, m.end_min) for m in section.meetings]
+            if [(m.day, m.start_min, m.end_min) for m in meetings] == same:
+                continue
+            key = (section.section_id, tuple((m.day, m.start_min) for m in meetings))
+            out[key] = Move(key, section.section_id, meetings, rng.random() < locked)
+    return list(out.values())
+
+
+def _refuses_some_patterns(move):
+    """A deterministic ``admissible`` for ``_repatterns``: about one move in three refused."""
+    _sid, times = move.key
+    return sum(day + start // 30 for day, start in times) % 3 != 0
+
+
+@pytest.mark.parametrize("seed", range(24))
+def test_whole_re_patterns_match_a_brute_force(seed):
+    """A move may set every meeting of its section at once (the exact seat stage's
+    re-patterns, two meetings on these boards as often as one): the lists are still the
+    brute force's. Mutations: bound a move by its first meeting only; take a move's clash
+    set from one meeting."""
+    sections, profiles, tiers, tolerance, english_rule = _clash_board(700 + seed)
+    moves = _repatterns(sections, seed)
+    with _flags(tolerance=tolerance, english_rule=english_rule):
+        _check(
+            sections,
+            profiles,
+            tiers,
+            moves,
+            admissible=_refuses_some_patterns if seed % 2 else None,
+        )
+
+
+def test_the_re_pattern_boards_move_two_meetings_at_once():
+    """Keeps the brute force above honest: its boards' moves set two meetings at once."""
+    both = 0
+    for seed in range(24):
+        sections, *_rest = _clash_board(700 + seed)
+        by_id = {s.section_id: s for s in sections}
+        for move in _repatterns(sections, seed):
+            old = by_id[move.section_id].meetings
+            both += len(old) == 2 and all(a != b for a, b in zip(old, move.meetings, strict=True))
+    assert both >= 50, both
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_the_groups_asked_for_hold_the_rows_they_hold_without_the_filter(seed):
+    """``groups`` lists only the groups named, with the brute force's rows (which of two
+    equal sections shows may differ: the search without the filter may rule a move out with
+    a proof the filtered search never makes). Mutations: keep the other groups in
+    ``useful``; ignore ``groups``. (``place``'s own check of the groups never fires:
+    ``useful`` stops every proof outside them before it completes.)"""
+    sections, profiles, tiers, tolerance, english_rule = _clash_board(seed)
+    moves = _repatterns(sections, seed) if seed % 2 else _moves(sections, seed)
+    admissible = None
+    if seed % 4 < 2:
+        admissible = _refuses_some_patterns if seed % 2 else _refuses_some
+    asked = {"all": [], "named": []}
+
+    def spy(name):
+        def ask(move):
+            asked[name].append(move.key)
+            return admissible(move) if admissible else True
+
+        return ask
+
+    named = ("high_risk", "required")
+    with _flags(tolerance=tolerance, english_rule=english_rule):
+        full = best_single_moves(sections, profiles, tiers, moves, admissible=spy("all"))
+        got = best_single_moves(
+            sections, profiles, tiers, moves, admissible=spy("named"), groups=named
+        )
+        _base, lists, proven, first = _brute(
+            sections, profiles, tiers, moves, admissible=admissible
+        )
+    assert got["goals"] == full["goals"] and got["complete"] is True
+    for g, (group, _goals) in enumerate(TIERED_GROUPS):
+        for name in LISTS:
+            rows = got["groups"][group][name]
+            if group not in named:
+                assert rows == [], (group, name)
+                continue
+            assert [tuple(r["goals"].values())[first[g] :] for r in rows] == lists[group, name]
+            for row in rows:
+                assert tuple(row["goals"].values()) == proven[row["move"]]
+    for move in asked["named"]:
+        assert asked["named"].count(move) == 1  # asked at most once a move
+
+
+def test_the_groups_asked_for_save_work_on_these_boards():
+    """What the filter is for: the stage reads two groups, so the flexible moves are not
+    weighed. Mutations: ignore ``groups`` in ``useful``."""
+    weighed = {"all": 0, "named": 0}
+    for seed in range(20):
+        sections, profiles, tiers, tolerance, english_rule = _clash_board(seed)
+        moves = _repatterns(sections, seed)
+        with _flags(tolerance=tolerance, english_rule=english_rule):
+            weighed["all"] += best_single_moves(sections, profiles, tiers, moves)["checked"]
+            weighed["named"] += best_single_moves(
+                sections, profiles, tiers, moves, groups=("high_risk", "required")
+            )["checked"]
+    assert weighed["named"] < weighed["all"], weighed
+
+
+def test_an_unknown_group_is_refused_and_no_group_weighs_nothing():
+    sections, profiles, tiers, moves = _two_clashing_courses()
+    with _flags():
+        with pytest.raises(ValueError, match="unknown groups"):
+            best_single_moves(sections, profiles, tiers, moves, groups=("required", "seats"))
+        got = best_single_moves(sections, profiles, tiers, moves, groups=())
+    assert got["checked"] == 0 and got["complete"] is True
+    assert not any(rows for lists in got["groups"].values() for rows in lists.values())
+
+
+@pytest.mark.parametrize("seed", range(12))
+def test_the_work_cap_weighs_at_most_that_many_moves_and_says_so(seed):
+    """Every row shown is still a move proven in full; a search the cap cut says it is
+    incomplete; with room enough it is the search without a cap. Mutations: check the cap
+    after weighing; leave ``complete`` True when the cap cuts; ask about a move past it."""
+    sections, profiles, tiers, tolerance, english_rule = _clash_board(seed)
+    moves = _repatterns(sections, seed)
+    with _flags(tolerance=tolerance, english_rule=english_rule):
+        full = best_single_moves(sections, profiles, tiers, moves)
+        _base, _lists, proven, _first = _brute(sections, profiles, tiers, moves)
+        for cap in range(full["checked"] + 2):
+            asked = []
+
+            def ask(move, asked=asked):
+                asked.append(move.key)
+                return True
+
+            got = best_single_moves(
+                sections, profiles, tiers, moves, admissible=ask, max_checked=cap
+            )
+            assert got["checked"] <= cap and len(asked) <= cap, (cap, got["checked"])
+            assert got["complete"] is (cap >= full["checked"]), cap
+            if cap >= full["checked"]:
+                assert {**got, "seconds": 0} == {**full, "seconds": 0}
+            for lists in got["groups"].values():
+                for rows in lists.values():
+                    for row in rows:
+                        assert tuple(row["goals"].values()) == proven[row["move"]]

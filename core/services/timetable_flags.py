@@ -32,6 +32,10 @@ ENGLISH_ACCESS_RULE_SETTING = "TIMETABLE_ENGLISH_ACCESS_RULE"
 ENGLISH_BUNDLE_BALANCE_SETTING = "TIMETABLE_ENGLISH_BUNDLE_BALANCE"
 ENGLISH_ACCESS_REPAIR_MAX_EVALUATIONS_SETTING = "TIMETABLE_ENGLISH_ACCESS_REPAIR_MAX_EVALUATIONS"
 ENGLISH_ACCESS_REPAIR_SECONDS_SETTING = "TIMETABLE_ENGLISH_ACCESS_REPAIR_SECONDS"
+EXACT_OPTIMISE_SETTING = "TIMETABLE_EXACT_OPTIMISE"
+EXACT_OPTIMISE_SECONDS_SETTING = "TIMETABLE_EXACT_OPTIMISE_SECONDS"
+EXACT_OPTIMISE_MAX_MOVES_SETTING = "TIMETABLE_EXACT_OPTIMISE_MAX_MOVES"
+EXACT_OPTIMISE_MAX_WORK_SETTING = "TIMETABLE_EXACT_OPTIMISE_MAX_WORK"
 
 
 def is_stage_telemetry_enabled() -> bool:
@@ -217,6 +221,30 @@ def get_english_access_repair_seconds() -> float:
     return max(0.0, float(getattr(settings, ENGLISH_ACCESS_REPAIR_SECONDS_SETTING, 30)))
 
 
+def is_exact_optimise_enabled() -> bool:
+    """Optimise Current's exact seat stage (docs/EXACT-OPTIMISE-DOR.md) —
+    default OFF. Read at call time, never cached.
+    Off, the optimiser never loads the exact seating modules and is
+    byte-identical to before."""
+    return bool(getattr(settings, EXACT_OPTIMISE_SETTING, False))
+
+
+def get_exact_optimise_seconds() -> float:
+    """The exact seat stage's wall-clock ceiling per run (default 120, floored at 0)."""
+    return max(0.0, float(getattr(settings, EXACT_OPTIMISE_SECONDS_SETTING, 120.0)))
+
+
+def get_exact_optimise_max_moves() -> int:
+    """Moves the exact seat stage may take per run (default 20, floored at 0)."""
+    return max(0, int(getattr(settings, EXACT_OPTIMISE_MAX_MOVES_SETTING, 20)))
+
+
+def get_exact_optimise_max_work() -> int:
+    """The exact seat stage's work cap per run: moves proven plus its acceptance
+    rule's greedy evaluations (default 60, floored at 0)."""
+    return max(0, int(getattr(settings, EXACT_OPTIMISE_MAX_WORK_SETTING, 60)))
+
+
 def is_async_planner_enabled() -> bool:
     return bool(getattr(settings, ASYNC_PLANNER_SETTING, False))
 
@@ -241,6 +269,10 @@ __all__ = [
     "ENGLISH_ACCESS_REPAIR_SECONDS_SETTING",
     "ENGLISH_ACCESS_RULE_SETTING",
     "ENGLISH_BUNDLE_BALANCE_SETTING",
+    "EXACT_OPTIMISE_MAX_MOVES_SETTING",
+    "EXACT_OPTIMISE_MAX_WORK_SETTING",
+    "EXACT_OPTIMISE_SECONDS_SETTING",
+    "EXACT_OPTIMISE_SETTING",
     "GAP_REGULAR_STUDENTS_ONLY_SETTING",
     "INSTRUCTOR_AVAILABILITY_SETTING",
     "ONE_TEACHER_PER_SECTION_SETTING",
@@ -254,6 +286,9 @@ __all__ = [
     "TIERED_T2_TOLERANCE_SETTING",
     "get_english_access_repair_max_evaluations",
     "get_english_access_repair_seconds",
+    "get_exact_optimise_max_moves",
+    "get_exact_optimise_max_work",
+    "get_exact_optimise_seconds",
     "get_section_day_spread_weight",
     "get_tiered_soft_gap_budget",
     "get_tiered_t2_tolerance",
@@ -262,6 +297,7 @@ __all__ = [
     "is_async_planner_enabled",
     "is_english_access_rule_enabled",
     "is_english_bundle_balance_enabled",
+    "is_exact_optimise_enabled",
     "is_gap_regular_students_only_enabled",
     "is_instructor_availability_enabled",
     "is_one_teacher_active",
