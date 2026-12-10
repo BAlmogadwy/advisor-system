@@ -139,7 +139,10 @@ directories hold no scripts, so A1209's is the newest set on the VPS.
 
 Make the next pair from the newest one by exact, once-only replacements
 (`make_<tag>.py` shows how): the release's context checks, expected `?v=`
-numbers, migration plan, smoke and outside checks. Rename both halves together.
+numbers, migration plan, smoke and outside checks. The local half's login-page
+check must expect the stylesheet link to stay the same when the release leaves
+`global.css` alone, and its hash to move when the release changes `global.css`.
+Rename both halves together.
 The local half feeds the server half **by name**, and a stale name would run
 the previous release's checks against the new tree. Re-make the preflight and
 postcheck the same way: both name this release's TAG, and the preflight also
