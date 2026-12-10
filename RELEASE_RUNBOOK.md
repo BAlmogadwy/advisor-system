@@ -121,10 +121,13 @@ container.
 
 A release runs a guarded pair of scripts. They are not in this repository:
 after a release, its scripts go into its release directory, and the next
-release starts from the newest set there. A1209's directory holds
-`prod_deploy_a1209.sh` and `prod_release_a1209.sh`, with `preflight_a1209.sh`,
-`postcheck_a1209.sh` and `make_a1209.py`. As of 2026-12-10 the N1210 and S1210
-directories hold no scripts, so A1209's is the newest set on the VPS.
+release starts from the newest set there. O1210's directory,
+`advisor-master-adcc837d0ed2.O1210/`, holds `prod_deploy_o1210.sh` and
+`prod_release_o1210.sh`, with `preflight_o1210.sh`, `postcheck_o1210.sh`,
+`make_o1210.py` and the helpers of its local proof and disk prune
+(`smoke_part_local.py`, `prove_smoke.sh`, `prune_1210.sh`). The N1210 and S1210
+directories hold no scripts, so as of 2026-12-10 O1210's is the newest set on
+the VPS.
 
 - **Local half**, from Git Bash:
   `bash prod_deploy_<tag>.sh <sha40> <TAG> <running-image>`. It checks that
