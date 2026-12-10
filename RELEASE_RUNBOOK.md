@@ -96,10 +96,9 @@ placeholder: fill it in before running the command.
   the database and its tables.
 - Each release has a directory `advisor-master-<sha12>.<TAG>/` (its
   `source.tar`, `context/`, `Dockerfile.production`, `build.log`, scripts and
-  their output) and an image `ovh-advisor:master-<sha40>-<TAG>`. The latest is
-  A1209, in `advisor-master-3b06326d2536.A1209/`. `TAG` is a letter plus the
-  month and day, and each one is used once. Backups and rollback files sit in
-  `private/`.
+  their output) and an image `ovh-advisor:master-<sha40>-<TAG>`: for A1209,
+  `advisor-master-3b06326d2536.A1209/`. `TAG` is a letter plus the month and
+  day, and each one is used once. Backups and rollback files sit in `private/`.
 
 ### Every `up` takes the four compose files
 
@@ -120,10 +119,12 @@ container.
 
 ### The release scripts
 
-A release runs a guarded pair of scripts. They are not in this repository: each
-release directory keeps its own, and the next release starts from the newest.
-A1209's are `prod_deploy_a1209.sh` and `prod_release_a1209.sh`, with
-`preflight_a1209.sh`, `postcheck_a1209.sh` and `make_a1209.py`.
+A release runs a guarded pair of scripts. They are not in this repository:
+after a release, its scripts go into its release directory, and the next
+release starts from the newest set there. A1209's directory holds
+`prod_deploy_a1209.sh` and `prod_release_a1209.sh`, with `preflight_a1209.sh`,
+`postcheck_a1209.sh` and `make_a1209.py`. As of 2026-12-10 the N1210 and S1210
+directories hold no scripts, so A1209's is the newest set on the VPS.
 
 - **Local half**, from Git Bash:
   `bash prod_deploy_<tag>.sh <sha40> <TAG> <running-image>`. It checks that
@@ -144,7 +145,7 @@ the previous release's checks against the new tree. Re-make the preflight and
 postcheck the same way: both name this release's TAG, and the preflight also
 names the previous release's directory, `Dockerfile.production` and image,
 which must be the newest release's. A release without a migration starts from
-A1209's scripts. A release with one also takes the migration steps of A1203's
+the newest set. A release with one also takes the migration steps of A1203's
 `prod_release.sh` (in `advisor-master-c8ef85864a70.A1203/`).
 
 **Strip carriage returns before `ssh ... sh -s`.** A script saved on Windows
@@ -327,8 +328,10 @@ The script pair prints all of these, and each must hold:
   `python manage.py showmigrations core` ends with the expected migration.
 - From outside: `/health/` and `/login/` answer 200, signed-in pages answer 302
   to the login page, and a new route answers 302 signed out (an unknown path is
-  404). The login page's `global.<hash>.css?v=N` stays the same, or moves to the
-  new number when the release changes `global.css`. Each changed static file is
+  404). The login page's `global.<hash>.css?v=N` stays exactly the same when the
+  release leaves `global.css` alone. When the release changes `global.css`, the
+  hash moves, and `?v=N` moves only if the release bumps it in `base.html`
+  (N1210 and S1210 kept `?v=169`). Each changed static file is
   served exactly as committed: the md5 of the served file matches the one in
   `source.tar`, with CRs and `url()` lines left out, because the static manifest
   rewrites `url()`.
