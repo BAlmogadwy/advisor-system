@@ -13,6 +13,9 @@ code, so the bar cannot drift from the DoR:
    proven exact counts before and after, every run paired, both arms started from one board,
    from one clean build and one tuning, whose settings differ only in the switch.
 
+Reported beside the bar, never judged: the line on required seats and the gains table, at-risk
+and required (T1 + T2 over) seats apart, and the price per required seat (decision O10).
+
 Arm A is today's optimiser: its runs carry no stage report. Arm B is the same build with
 ``TIMETABLE_EXACT_OPTIMISE`` on: each of its runs carries the stage's report, of which the bar
 reads :data:`STAGE_REPORT_KEYS` (PR-B's stage must write them). With ``--arm-a`` alone it
@@ -555,28 +558,104 @@ def every_run_counts(
 
 def price_per_seat(pairs: list[tuple[Key, Row, Row]]) -> dict[str, Any] | None:
     """Decision O10, reported, not judged: over the pairs where B proves fewer required misses,
-    the student gap and teacher idle minutes B added per required seat it gained."""
-    gains = []
+    the student gap and teacher idle minutes B added per required seat it gained; None when B
+    gained no required seat in any pair. Each price reads only the pairs that measure it and
+    says over how many seats (``gap_seats``, ``idle_seats``). A board with no teacher assigned
+    (no teacher working days) has 0 idle minutes that measure nothing, so its pairs stay out
+    of the idle price, never out of the seats."""
+    gained = []
     for _key, a, b in pairs:
         ra, rb = _after("exact_required")(a), _after("exact_required")(b)
         if ra is None or rb is None or rb >= ra:
             continue
-        gap_a, gap_b = _after("student_gap_minutes")(a), _after("student_gap_minutes")(b)
-        idle_a, idle_b = _after("teacher_idle_minutes")(a), _after("teacher_idle_minutes")(b)
-        if None in (gap_a, gap_b, idle_a, idle_b):
-            continue
-        gains.append((ra - rb, gap_b - gap_a, idle_b - idle_a))
-    if not gains:
+        teachers = _has_teachers(a) or _has_teachers(b)
+        idle = _added(a, b, "teacher_idle_minutes") if teachers else None
+        gained.append((ra - rb, _added(a, b, "student_gap_minutes"), idle))
+    if not gained:
         return None
-    seats = sum(g[0] for g in gains)
-    return {
-        "pairs": len(gains),
-        "seats": seats,
-        "gap_minutes_per_seat_median": statistics.median(g[1] / g[0] for g in gains),
-        "idle_minutes_per_seat_median": statistics.median(g[2] / g[0] for g in gains),
-        "gap_minutes_per_seat_pooled": sum(g[1] for g in gains) / seats,
-        "idle_minutes_per_seat_pooled": sum(g[2] for g in gains) / seats,
-    }
+    out: dict[str, Any] = {"pairs": len(gained), "seats": sum(g[0] for g in gained)}
+    for name, index in (("gap", 1), ("idle", 2)):
+        measured = [(g[0], g[index]) for g in gained if g[index] is not None]
+        seats = sum(s for s, _added_minutes in measured)
+        out[f"{name}_seats"] = seats
+        out[f"{name}_minutes_per_seat_median"] = (
+            statistics.median(added / s for s, added in measured) if measured else None
+        )
+        out[f"{name}_minutes_per_seat_pooled"] = (
+            sum(added for _s, added in measured) / seats if measured else None
+        )
+    return out
+
+
+def _added(a: Row, b: Row, field: str) -> Any:
+    """B's after-value of ``field`` minus A's; None when either is unread."""
+    va, vb = _after(field)(a), _after(field)(b)
+    return None if va is None or vb is None else vb - va
+
+
+def _has_teachers(row: Row) -> bool:
+    days = _after("teacher_working_days")(row)
+    return isinstance(days, int | float) and not isinstance(days, bool) and days > 0
+
+
+#: The gains table (§7, "What the bar decides"), reported, not judged: per scenario, the
+#: students A leaves unseated that B seats, by the exact count. At-risk and required (T1 + T2
+#: over) stand in separate columns, so at-risk seats never read as required ones; flexible
+#: seats stand beside them, because the key never weighs them.
+GAIN_FIELDS = (
+    ("at-risk", "exact_high_risk"),
+    ("required", "exact_required"),
+    ("flexible", "exact_flexible"),
+)
+
+
+def gains(pairs: list[tuple[Key, Row, Row]]) -> dict[str, Any]:
+    """``{"per_scenario": {scenario: tally}, "all": tally}``. A tally counts its ``pairs`` and,
+    for each of GAIN_FIELDS, ``seats`` (A's unseated minus B's, summed over its pairs: the seats
+    B gained, below 0 when it lost more than it gained), ``fewer`` and ``more`` (the pairs where
+    B leaves fewer, or more, unseated) and ``unread`` (pairs missing either count; they add no
+    seat)."""
+
+    def tally() -> dict[str, Any]:
+        cells = ("seats", "fewer", "more", "unread")
+        return {"pairs": 0, **{name: dict.fromkeys(cells, 0) for name, _field in GAIN_FIELDS}}
+
+    per_scenario: dict[Any, dict[str, Any]] = {}
+    every = tally()
+    for key, a, b in pairs:
+        if key[0] not in per_scenario:
+            per_scenario[key[0]] = tally()
+        for counts in (per_scenario[key[0]], every):
+            counts["pairs"] += 1
+            for name, field in GAIN_FIELDS:
+                cell = counts[name]
+                va, vb = _after(field)(a), _after(field)(b)
+                if va is None or vb is None:
+                    cell["unread"] += 1
+                    continue
+                cell["seats"] += va - vb
+                cell["fewer"] += int(vb < va)
+                cell["more"] += int(vb > va)
+    ordered = dict(sorted(per_scenario.items(), key=lambda item: repr(item[0])))
+    return {"per_scenario": ordered, "all": every}
+
+
+def required_line(gain: dict[str, Any]) -> str:
+    """§7's verdict line on required seats (T1 + T2 over), read before O9 is asked: whether B
+    gained any, net over every pair, and the pairs where it left fewer and more unseated."""
+    cell = gain["all"]["required"]
+    where = [s for s, t in gain["per_scenario"].items() if t["required"]["fewer"]]
+    seats = cell["seats"]
+    head = f"GAINED, {seats:g} net" if seats > 0 else "NONE GAINED"
+    if seats < 0:
+        head += f", net {seats:g}"
+    text = (
+        f"required seats (T1 + T2 over): {head}: B leaves fewer unseated in {cell['fewer']}"
+        f" pair(s){f' (scenario(s) {where})' if where else ''} and more in {cell['more']}"
+    )
+    if cell["unread"]:
+        text += f"; {cell['unread']} pair(s) unread"
+    return text
 
 
 def compare(
@@ -610,6 +689,7 @@ def compare(
         "seeds": sorted({key[2] for key in keys}, key=repr),
         "items": items,
         "price_per_seat": price_per_seat(pairs),
+        "gains": gains(pairs),
         "table": table({"A": [p[1] for p in pairs], "B": [p[2] for p in pairs]}),
     }
 
@@ -709,8 +789,82 @@ def render_table(grid: dict[Any, dict[str, dict[str, Any]]]) -> list[str]:
     return out
 
 
+def _signed(value: Any) -> str:
+    return f"{value:+g}" if value else "0"
+
+
+def _gain_cell(cell: dict[str, int]) -> str:
+    text = f"{_signed(cell['seats'])} [{cell['fewer']}/{cell['more']}]"
+    return f"{text} {cell['unread']} unread" if cell["unread"] else text
+
+
+def _key_cell(tally: dict[str, int]) -> str:
+    text = f"{tally['better']}/{tally['worse']}/{tally['tie']}"
+    return f"{text} {tally['unread']} unread" if tally.get("unread") else text
+
+
+def render_gains(report: dict[str, Any]) -> list[str]:
+    """The gains table: per scenario and in all, the pairs, the exact key's verdicts (item 1)
+    and the seats B gains over A, at-risk, required and flexible apart."""
+    gain, keys = report["gains"], report["items"]["1 proven gain"]["per_scenario"]
+    every = {
+        v: sum(t.get(v, 0) for t in keys.values()) for v in ("better", "worse", "tie", "unread")
+    }
+
+    def cells(tally: dict[str, Any]) -> list[str]:
+        return [_gain_cell(tally[name]) for name, _field in GAIN_FIELDS]
+
+    lines = [
+        (
+            "scenario",
+            "pairs",
+            "key better/worse/tie",
+            "at-risk",
+            "required (T1 + T2 over)",
+            "flexible",
+        )
+    ]
+    lines.extend(
+        (str(scenario), str(tally["pairs"]), _key_cell(keys[scenario]), *cells(tally))
+        for scenario, tally in gain["per_scenario"].items()
+    )
+    lines.append(("all", str(gain["all"]["pairs"]), _key_cell(every), *cells(gain["all"])))
+    return [
+        "seats B gains over A by the exact count: A's unseated minus B's, summed over the pairs"
+        " [the pairs where B leaves fewer/more unseated]",
+        *_grid(lines),
+    ]
+
+
+def _price_text(price: dict[str, Any] | None) -> str:
+    if price is None:
+        return "price per exact required seat: no required seat gained"
+    unmeasured = {
+        "gap": "student gap unread",
+        "idle": "teacher idle not measured: no teacher assigned on those boards (or unread)",
+    }
+    parts = []
+    for name, label in (("gap", "student gap"), ("idle", "teacher idle")):
+        seats = price[f"{name}_seats"]
+        if not seats:
+            parts.append(unmeasured[name])
+            continue
+        part = (
+            f"{label} {price[f'{name}_minutes_per_seat_median']:.1f} min"
+            f" (median; pooled {price[f'{name}_minutes_per_seat_pooled']:.1f})"
+        )
+        if seats != price["seats"]:
+            part += f" over {seats:g} of the {price['seats']:g} seats"
+        parts.append(part)
+    return (
+        f"price per exact required seat ({price['seats']} seats in {price['pairs']} pairs): "
+        + "; ".join(parts)
+    )
+
+
 def render(report: dict[str, Any]) -> str:
-    """The verdict, item by item with every failure, then the price per seat and the table."""
+    """The verdict, item by item with every failure; the exact key, the line on required seats,
+    the price per seat and B's extra wall time; then the gains table and the table."""
     lines = [
         f"VERDICT: {'PASS' if report['passed'] else 'FAIL'} — {report['pairs']} pairs,"
         f" scenarios {report['scenarios']}, seeds {report['seeds']}",
@@ -724,19 +878,12 @@ def render(report: dict[str, Any]) -> str:
         f"\nexact key: B better in {gain['better']} pairs, worse in {gain['worse']}"
         f" (one-sided sign test p = {gain['p']:.4f})"
     )
+    lines.append(required_line(report["gains"]))
+    lines.append(_price_text(report["price_per_seat"]))
     wall = report["items"]["5 time and repeatability"]["wall_b_minus_a"]
     if wall:
         lines.append(f"wall seconds B - A: median {wall['median']:.1f}, max {wall['max']:.1f}")
-    price = report["price_per_seat"]
-    lines.append(
-        "price per exact required seat: none gained"
-        if price is None
-        else f"price per exact required seat ({price['seats']} seats in {price['pairs']} pairs):"
-        f" gap {price['gap_minutes_per_seat_median']:.1f} min, teacher idle"
-        f" {price['idle_minutes_per_seat_median']:.1f} min (medians; pooled"
-        f" {price['gap_minutes_per_seat_pooled']:.1f} / {price['idle_minutes_per_seat_pooled']:.1f})"
-    )
-    lines.extend(["", *render_table(report["table"])])
+    lines.extend(["", *render_gains(report), "", *render_table(report["table"])])
     return "\n".join(lines).rstrip() + "\n"
 
 
