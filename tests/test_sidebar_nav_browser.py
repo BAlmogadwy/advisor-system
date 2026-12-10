@@ -649,6 +649,28 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
         expect(page.locator("#nav-grp-advising")).to_be_visible()
 
     # ── Section groups ───────────────────────────────────────────────────
+    def test_arabic_sidebar_lines_start_at_the_right(self) -> None:
+        """`text-align: end` is the left edge in Arabic: a wrapped link name left a
+        gap beside its icon. Every line of every link name hugs the right edge."""
+        # 1100px: the 210px rail, where the longer names wrap
+        context = self._context(language="ar", width=1100)
+        page = self._open(context, path="/", language="ar")
+        page.evaluate(
+            "() => document.querySelectorAll('#menu .nav-lbl[aria-expanded=false]')"
+            ".forEach(b => b.click())"
+        )
+        gaps = page.evaluate(
+            """() => [...document.querySelectorAll('#menu .nav-a .nav-t')]
+              .filter(t => t.getClientRects().length)
+              .map(t => { const r = document.createRange(); r.selectNodeContents(t);
+                const right = t.getBoundingClientRect().right;
+                return [...r.getClientRects()].map(x => Math.round(right - x.right)); })"""
+        )
+        self.assertGreater(len(gaps), 10, gaps)
+        self.assertTrue(any(len(lines) > 1 for lines in gaps), "no name wraps: nothing tested")
+        strays = [lines for lines in gaps if max(lines) > 1]
+        self.assertEqual(strays, [], gaps)
+
     def test_staff_heading_density_on_desktop_and_large_touchscreens(self) -> None:
         for language, width, touch, height, tile, gap in (
             # the compact desktop ladder (owner, 2026-12-09): 34px headings on the full rail

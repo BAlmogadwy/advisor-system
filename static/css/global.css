@@ -5171,6 +5171,12 @@ html[dir="rtl"] .sidebar {
   order:      2 !important;
   text-align: end;
 }
+/* `end` is the LEFT edge in Arabic: a sidebar label that wraps (two-line link
+   names, the brand title) left a gap beside its icon. Its lines start at the
+   right, the reading start. Not on the MRI page (left as it is). */
+html[dir="rtl"] :where(body:not(.twm-root)) .sidebar {
+  text-align: start;
+}
 
 html[dir="rtl"] main.flex-grow-1 {
   order: 1 !important;
