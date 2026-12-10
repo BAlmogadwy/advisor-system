@@ -5,8 +5,10 @@
 > PR-A (measurement only) measured today's optimiser: the baseline is §7.1. How
 > to read O5, and O8, were resolved on 2026-12-09 (§9). PR-B builds the stage
 > with its switch off; §4 describes it as built, and §4.9 lists what PR-B
-> changed in the approved design, and why. Nothing is deployed or switched on
-> without a separate yes.
+> changed in the approved design, and why. PR-B is live with the switch off
+> (release O1210). PR-C measured both arms on 2026-12-10: the bar is met
+> (§7.2), so the switch is eligible. It stays off until the owner's yes (O9).
+> Nothing is deployed or switched on without a separate yes.
 >
 > This is step 3 of the owner's plan for exact student seating:
 > - **Step 1** shows the proven-best seat counts beside the greedy ones. It is live
@@ -765,6 +767,8 @@ lexicographically (PR-A adds the two T fields).
   `--stage-exact`;
 - B the same, plus up to 2 minutes for each of its 60 stage attempts (48 runs and
   663's 12 second tries, O4), plus item 5's repeat run.
+- Measured (§7.2): 9 h 4 min in one session, with A 4.43 h and B 4.58 h of run
+  time.
 
 ### 7.1 Baseline: today's optimiser, measured (PR-A, 2026-12-08)
 
@@ -893,6 +897,235 @@ changes nothing on these boards.
 - The proofs of `--stage-exact` cost 0.6–8.6 s a run, outside every stage's
   timer.
 
+### 7.2 PR-C: both arms, measured (2026-12-10)
+
+**Verdict: the bar is met.** `bench_timetable --compare` passed all six items over
+the 48 pairs and exited 0. The switch is therefore **eligible**. It stays off:
+switching it on in production is the owner's decision (O9).
+- **Required seats (T1 + T2 over): gained, 17 net.** B leaves fewer required
+  requests unseated in 5 pairs, all on 669, and more in none. 16 of the 17 are the
+  stage's own moves. The 17th comes from 669's wall-clock noise (seed 10, below).
+- **At-risk seats: 27 net, in 18 pairs** (665: 3, 666: 5, 669: 10), and none
+  lost. All 27 are the stage's own moves.
+- **The price per required seat (O10):** student gap +335 minutes a seat (the
+  median of the 5 pairs; pooled over the 17 seats, −250). Per pair it runs from
+  −4,580 to +1,830 minutes a seat, and 4 of the 5 pairs carry 669's noise
+  (below). No teacher is assigned on 669, so there is no idle price.
+
+**What ran.**
+- Engine: `adcc837`, master with PR-B, which is the live release O1210. All 97
+  runs came from that one clean build. A ran with the switch off; B added
+  `--set TIMETABLE_EXACT_OPTIMISE=true`. The comparison is this PR's `--compare`,
+  at `67c4f98`.
+- 663, 665, 666 and 669, seeds 1–12, Optimise Current: 96 runs, plus item 5's
+  repeat, 97 in all.
+  - The runs went one at a time, each rolled back, A then B for each scenario,
+    seed by seed.
+  - The repeat is B on 666 seed 2. It was chosen before any run: in PR-B's
+    calibration its stage took one move, and 666 stops on no wall ceiling.
+- The database was a copy of the local database made on 2026-12-10. All four
+  scenarios start from the baseline's board (same score and exact key).
+- Flags: `--flags production` with the five `--set` of §7.
+  - `--check-flags` was run against a fresh read-only dump of O1210's runtime
+    settings. It has 76 `TIMETABLE_*` keys: the 72 of §7 plus PR-B's four, with
+    the switch off.
+  - A matches all 76. B differs only in the switch.
+  - No `--stage-exact`. Python 3.11.9 for every run.
+- One session on 2026-12-10, 08:21Z to 17:25Z: 9 h 4 min. Run time was A 4.43 h
+  and B 4.58 h.
+- Every run ended `kept`. The CPU before each run was at 6% (median), at most 27%.
+  - Before 3 runs, another project's Python was running (1, 1 and 2 processes, at
+    2–6% CPU): `b-665-9`, `a-663-11` and the repeat.
+  - None of the three shows an effect. 665 seed 9 and 663 seed 11 reach the stage
+    on A's board, 663 seed 11 ends on A's digest, and the repeat ends on its
+    pair's digest.
+- As in §7.1, 669's required-section guarantee leaves CS112 Programming I one
+  section short in every run of both arms.
+
+**Item by item.**
+1. **Proven gain.**
+   - B is better by the exact key in 18 pairs and worse in 0 (one-sided sign
+     test, p = 3.8 × 10⁻⁶).
+   - By scenario (better / worse / tie): 665 3/0/9, 666 5/0/7, 669 10/0/2, so B
+     is net-better on all three.
+   - 663 ties all 12: its key is (0, 0, 0) in both arms.
+2. **The stage keeps every rule**, in all 49 B runs (the repeat included).
+3. **No rule regression.** No run of either arm ends with a rule count above its
+   own stored board.
+   - Rollbacks: none in either arm.
+   - Week-closure drops: 2 and 2, both on 663.
+   - Second tries: 12 and 12, on 663 only.
+4. **The panel's numbers are not worse.**
+   - Greedy required block: better in 17 pairs, worse in 1, tied in 30. The one
+     worse pair is 669 seed 8 (below). The test for "B worse" gives p ≈ 1.0.
+   - Unroomed meetings: better in 9, worse in 6 (by 1–4 meetings), tied in 33.
+     The test for "B worse" gives p = 0.85.
+5. **Time and repeatability.**
+   - Every B run's stage stopped cleanly: 45 converged and 3 hit the work limit,
+     all 3 on 669.
+   - Its slowest run took 39.1 s of its 120 s ceiling.
+   - The repeat ended on its pair's board digest.
+   - B's wall time minus A's: median 4.2 s, max 39.7 s.
+6. **Every run counts.**
+   - 48 A runs and 49 B runs, each pair starting from one board.
+   - One build, with settings that differ only in the switch.
+
+**The gains table** (from `--compare`). Each cell is A's unseated minus B's,
+summed over the pairs. In brackets: the pairs where B leaves fewer unseated / more
+unseated.
+
+| Scenario | Pairs | Key better / worse / tie | At-risk | Required (T1 + T2 over) | Flexible |
+|---|---|---|---|---|---|
+| 663 | 12 | 0 / 0 / 12 | 0 [0/0] | 0 [0/0] | 0 [0/0] |
+| 665 | 12 | 3 / 0 / 9 | +3 [3/0] | 0 [0/0] | −1 [2/1] |
+| 666 | 12 | 5 / 0 / 7 | +5 [5/0] | 0 [0/0] | +12 [4/0] |
+| 669 | 12 | 10 / 0 / 2 | +19 [10/0] | +17 [5/0] | 0 [6/4] |
+| All | 48 | 18 / 0 / 30 | +27 [18/0] | +17 [5/0] | +11 [12/5] |
+
+**The after-boards**, A → B, as median [min–max] over the 12 seeds. One value
+means the two arms are equal.
+
+| | 663 | 665 | 666 | 669 |
+|---|---|---|---|---|
+| Exact at-risk | 0 | 0 [0–1] → 0 | 1 [0–1] → 0 [0–1] | 1 [0–5] → 0 [0–1] |
+| Exact T1 | 0 | 0 | 0 | 0 [0–5] → 0 |
+| Exact T2 over | 0 | 0 | 0 | 2 [2–13] |
+| Exact required | 0 | 0 | 0 | 4 [2–14] → 2 [2–13] |
+| Exact flexible | 1 [0–2] | 5.5 [3–30] → 5.5 [3–33] | 5 [3–9] → 4 [1–7] | 5 [4–14] → 6 [3–14] |
+| Exact total | 1 [0–2] | 5.5 [3–30] → 5.5 [3–33] | 5 [3–9] → 4 [1–7] | 9.5 [6–27] → 8 [5–27] |
+| Greedy unresolved students | 1 [0–2] | 13 [3–38] → 13 [3–36] | 11.5 [5–18] → 10.5 [3–13] | 30.5 [15–42] → 30 [20–39] |
+| Greedy at-risk (position 0) | 0 | 0 [0–1] → 0 | 1 [0–1] → 0 [0–1] | 3 [0–6] → 2 [1–3] |
+| Greedy T1 (position 2) | 0 | 0 | 0 | 1 [0–5] → 0 [0–4] |
+| Greedy T2 over (position 3) | 0 | 1 [0–6] | 5 [0–5] | 15 [8–27] → 15 [7–27] |
+| Hard clashes | 0 [0–1] | 0 | 0 | 19 [16–20] → 19 [18–20] |
+| Required sections missing | 0 | 0 | 0 | 1 |
+| English V | 0 | 0 | 0 | 0 [0–6] |
+| Overloads, teaching-time violations, five-day teachers | 0 | 0 | 0 | 0 |
+| Student gap minutes | 1,277.5 [1,070–1,655] | 64,670 [61,210–84,935] → 66,835 [61,210–82,940] | 56,645 [52,140–79,295] → 57,287.5 [52,265–74,845] | 170,872.5 [151,350–181,720] → 172,112.5 [151,015–190,180] |
+| Teacher working days | 19 | – | – | – |
+| Teacher idle minutes | 480 [390–495] | – | – | – |
+| Unroomed meetings | 2 [2–4] | 3 [3–4] → 3 [3–5] | 4 [3–10] → 3.5 [3–8] | 52 [43–58] → 50 [45–57] |
+| Wall seconds | 208 [189–234] → 205.6 [190–235] | 119.3 [58–163] → 122.6 [60–159] | 140.6 [120–154] → 146.2 [124–159] | 851.8 [848–863] → 868.7 [853–892] |
+
+"–": the board has no teachers assigned.
+
+**The stage in B.**
+- It started from the searched board in all 48 runs, because the search beat the
+  baseline every time.
+- It took 21 moves in 18 runs:
+  - 665: 3 moves, all of a DS3 elective section;
+  - 666: 5 moves, a DS3 elective section in 3 and IS244 S1 in 2;
+  - 669: 13 moves in 10 runs, at most 2 a run, on sections of DS331, AI236,
+    IS124, DS1, CS289 and AI201.
+- On 665 and 666, each move seated the board's one at-risk student. Both arms
+  reach the stage on the same board there. Student gap B − A was mixed: median
+  −1,425 minutes on 665's 3 runs and −535 on 666's 5 (sums +1,760 and +295).
+- Stops: 45 converged, and 3 hit the work limit (on 669).
+
+  | | 663 | 665 | 666 | 669 |
+  |---|---|---|---|---|
+  | Seconds | 0.7 [0.6–1.0] | 1.9 [1.6–3.8] | 2.1 [1.6–4.1] | 16 [2.9–39.1] |
+  | Work (cap 60) | 1 | 1 [1–8] | 4 [1–17] | 19 [1–58] |
+- Candidate moves the stage refused before their proof, by cause:
+  - greedy block worse (O1's rule A): 109 (665: 5, 666: 32, 669: 72);
+  - a structural gate: 623 (666: 10, 669: 613);
+  - English V: 58 (669).
+- Its board was never dropped: no week-closure breach, no boundary drop, no
+  error.
+
+**Erosion after the stage: the O8 trigger.**
+- The stage reports the exact counts of the board it starts from and of the board
+  it hands on. Persist, rooming, the teacher stages, compaction and recovery then
+  run on the board it hands on.
+- As in §7.1, a later pass erodes the stage's result when B's final board leaves
+  more students unseated on a tier than that board did.
+
+| | Pairs | Worse by the key | At-risk worse | Required worse | Flexible: worse / better |
+|---|---|---|---|---|---|
+| All B runs | 48 | 1 | 0 | 1 (+2 requests) | 4 (+4) / 29 (−191) |
+| The 18 where the stage took moves | 18 | 0 | 0 | 0 | 2 (+1 each) / 11 (−118) |
+
+- **No later pass undid an at-risk or required seat the stage took.** The O8
+  revisit trigger is not met.
+- The one required erosion in the 48 B runs is 669 seed 12, where the stage took
+  no move.
+  - A later pass took the key from (0, 0, 11) to (0, 0, 13) in both arms alike,
+    with equal digests after every stage.
+  - In §7.1 the same seed's `clash_repair` did exactly that.
+- Flexible seats are not a stage goal (O2). After 2 of the 18 runs with moves
+  (665 seed 3, 666 seed 5), later passes lost 1 flexible seat each. After 11,
+  they seated more.
+- **Did the stage start from A's board?** In 41 of the 48 pairs it did.
+  - In those pairs, both arms reached the stage with the same greedy scores after
+    every earlier stage of every try (reinstate, search, chain, polish). That
+    covers all of 663, 665 and 666, and 669 seeds 1, 2, 4, 5 and 12.
+  - There, the stage's starting board is A's board at that point. All 29 of those
+    pairs where the stage took no move end on A's board digest.
+  - In the other 7 (669 seeds 3 and 6–11), the arms had already split at the
+    search, which stops on its 180 s wall ceiling after different amounts of
+    work. A's board at the stage's point was never measured there.
+- Where B − A comes from, summed over the 48 pairs (+ means B leaves more
+  unseated):
+
+| Tier | B − A | The stage | + B's later passes | − A's later passes (41 shared pairs) | + split pairs: B's board at the stage minus A's final (7, all on 669) |
+|---|---|---|---|---|---|
+| At-risk | −27 | −27 | 0 | 0 | 0 |
+| Required | −17 | −16 | +2 | +2 | −1 |
+| Flexible | −11 | −84 | −187 | −164 | +96 |
+
+  - The at-risk and required seats are the stage's own and all survive to the
+    end. Required's +2 and +2 are 669 seed 12 in both arms, and its −1 is 669
+    seed 10.
+  - On flexible seats, later passes seat many students in both arms. On the 41
+    shared pairs, the stage seated 62, B's later passes 118 more, and A's later
+    passes 164. So B ends 16 ahead there, and 11 ahead over all 48.
+
+**669 seeds 7 and 8.**
+- **Seed 8: B ties A on the key and ends 2 flexible seats behind** (0 at-risk,
+  2 required, 9 in all, against A's 7). It is also item 4's one pair with a worse
+  greedy block: A (0, 0, 8), B (1, 0, 13).
+  - The arms split at the search. In its 180 s, A did 3,384,000 units of work and
+    B 3,628,800, and their score digests differ from the search on.
+  - B's stage received (0, 0, 2) with 7 flexible students unseated, (1, 0, 15) by
+    the greedy count. It found no move and handed the board on unchanged.
+  - B's later passes ended on exactly those exact counts.
+  - So nothing eroded. Both the 2 flexible seats and the worse greedy block come
+    from the split before the stage.
+- **Seed 7: the stage's one move (IS124 F3) traded 1 flexible seat for 1 at-risk
+  seat**, as the tiered order allows (at-risk ranks first).
+  - B's later passes then seated 2 flexible students: B ends with 6 unseated, A
+    with 4.
+  - When the stage received it, B's board already had 7 flexible students
+    unseated, against A's final 4. The arms had split at the search here too
+    (different digests, and 3,052,800 against 3,182,400 units of work).
+
+**A against the baseline** (PR-A's run of master `50ee12a`, §7.1).
+- A ends on the baseline's exact key in all 36 runs of 663, 665 and 666.
+- Its board digest is the same in all 24 runs of 665 and 666, and in 11 of 12 on
+  663.
+- 663 seed 2 is the exception.
+  - Both tries matched stage by stage up to the second try's secondary recovery.
+  - That recovery stopped on its work limit in both runs, but left a different
+    board. The board has the same exact counts (0 at-risk, 0 required, 1
+    flexible) and 25 more gap minutes (1,110 against 1,085).
+  - So 663's secondary recovery does not always end on the same board from the
+    same input, even when it stops on its work limit. A and B agree on all 12 of
+    663's seeds, so the bar is not affected.
+- On 669, A matches the baseline's digest on 1 of 12 seeds and its key on 10.
+  669's wall-clock stops predict that.
+
+**What it means.**
+- The bar is met, so the switch is eligible. Switching it on in production is
+  still the owner's decision (O9), asked as a plain yes or no.
+- On these boards, the stage seats at-risk students in 18 of 48 runs (27 in all)
+  and required requests on 669 in 5 of 12 runs (17 in all). It never leaves more
+  of either unseated. 663 has nothing to gain.
+- The cost here is time: a median of 4.2 s a run, at most 39.7 s.
+  - Student gap is mixed.
+  - Unroomed meetings are no worse by item 4's test: 1–4 more in 6 pairs, fewer
+    in 9.
+- O8 stays as decided: no later pass eroded a seat the stage gained.
+
 ## 8. PR plan
 
 Each PR is cut from `origin/master`, merged with a merge commit after green CI and
@@ -902,7 +1135,7 @@ one Sonnet reviewer. Auto-merge is armed only on the owner's word.
 |---|---|---|
 | **PR-A: measure first** (bench only) | In `timetable_benchmark.py`: `exact_t1`, `exact_t2_over`, `exact_flexible` and unroomed-meeting fields. Per-stage exact counts in `stage_trace` behind `--stage-exact`, which proves each stage's output board and so measures how often today's stages keep a board the exact count calls worse. For the in-memory stages (search, chain, polish) the probe proves the stage's output sections: the `sections_by_id` the stage changed in place, or the polisher's `improved_sections` overlaid on it. PR-A pins which, per stage, with a test. `bench_timetable --compare`, with this DoR's pass bar in code: it pairs runs by (scenario, seed) from any number of JSON files and reads every row. A read-only check that `render.yaml`'s `TIMETABLE_*` values (the bench's "production flags") match the OVH runtime env. Today's optimiser measured on master (scratch/tools folder: student ids never enter the repo), and this DoR updated with the baseline table. | None (measurement only) |
 | **PR-B: the stage** (switch off) | (1) The vetoes split out of `evaluation_is_better`, `DayOffPolicy.step`, `DayOffPolicy.core` and `stage_is_better`, byte-identical (oracle test). (2) The local search's structural gates call the one shared helper, `move_breaks_structural_rule` (`timetable_constraints.py`, which the English access repair and the five-day repair already call), byte-identical. (3) `best_single_moves(..., max_checked=None, groups=None)`, and `Move`'s docstring. (4) New `core/services/timetable_exact_optimise.py` (the stage: its iterations, acceptance, backstop, error and cancel handling of §4.6, `result["exact_stage"]` and the search-stop record), and Step 5b in `_optimise_current_timetable` (its snapshots, state overlay, `search_persisted` and the week-closure handling of §4.4); the flags. (5) The guards of §6 and the bench's stage list. Work caps calibrated on the bench boards. Tests on small boards with a brute-force oracle (the stage's descent equals enumeration), covering every veto, every unknown reason, errors, cancel, repeatability and flag-off parity. Mutation-tested by the author; the full suite in 10 shards locally, then CI. | None with the switch off (proven by digests) |
-| **PR-C: measured** (docs only) | Both arms (§7); the `--compare` verdict and table folded into this DoR, with at-risk and required gains in separate columns and a verdict line on required seats (§7). | None |
+| **PR-C: measured** (bench report + docs) | Both arms (§7), run on 2026-12-10, and the `--compare` verdict and tables folded into this DoR (§7.2). `--compare` gains a gains table (at-risk, required (T1 + T2 over) and flexible seats apart, per scenario), the verdict line on required seats, and a price line that labels boards with no teachers instead of printing 0 idle minutes a seat. Bench code only: tested and mutation-tested. | None |
 | **Release** (owner's yes for each step) | Deploy PR-B with the switch off: no behaviour change. The read-only smoke runs the stage alone in a rolled-back transaction on prod boards 71, 61 and 70, and records its time there (§4.5). Only after PR-C, and only on the owner's go: set `TIMETABLE_EXACT_OPTIMISE=true` in the OVH runtime env and restart. Rollback: unset the switch and restart. | Only with the owner's go |
 
 ## 9. Decisions (settled by the owner, 2026-12-08; O5's reading and O8, 2026-12-09)
@@ -922,8 +1155,8 @@ read O5 and O8, and were resolved on 2026-12-09 as their rows say. Resolved 2026
 | **O5** | Bench set: local 663/665/666/669 only, or also a copy of live 71 (the largest gap: 59 vs 22)? No prod → local scenario copy exists today. | The local four for the bar. If PR-A finds fewer than 2 of them with any exact required miss, the bar cannot be met on them (§7). Then a one-scenario read-only export of 71 comes first, as its own small task. **How to read "any exact required miss" (2026-12-09):** any exact key miss counts (at-risk, T1 or T2 over), so PR-B starts on 663/665/666/669. PR-C's table shows at-risk gains and required gains (T1 + T2 over) in separate columns, and its verdict line says whether any required seats were gained, before O9. Resolved 2026-12-09 by the lead session under the owner's standing instruction to make technical choices; the owner was told and may override. |
 | **O6** | Add the stage to Generate too | Not in step 3; decide after PR-C |
 | **O7** | Show the stage's line ("exact seats: 3 moves, required 22 → 6") in the Optimise summary | Not in step 3. A follow-up UI PR (both languages, `?v` bumps) if wanted. |
-| **O8** | Also stop the greedy stages keeping boards the exact count proves worse (a check at the stage boundaries) | Decide after PR-A measures how often it happens. **Decided 2026-12-09: no stage-boundary check in step 3.** By the exact key it would have stopped 0 of the 180 greedy-judged calls of §7.1; by the exact total, 5 chain calls of 1–2 flexible seats each. Revisit only if PR-C shows erosion. Resolved 2026-12-09 by the lead session under the owner's standing instruction to make technical choices; the owner was told and may override. |
-| **O9** | Switch it on in production | Only after PR-C meets the bar, on the owner's go |
+| **O8** | Also stop the greedy stages keeping boards the exact count proves worse (a check at the stage boundaries) | Decide after PR-A measures how often it happens. **Decided 2026-12-09: no stage-boundary check in step 3.** By the exact key it would have stopped 0 of the 180 greedy-judged calls of §7.1; by the exact total, 5 chain calls of 1–2 flexible seats each. Revisit only if PR-C shows erosion. **PR-C (§7.2): no later pass undid an at-risk or required seat the stage took (0 of its 18 runs with moves), so the trigger is not met.** Resolved 2026-12-09 by the lead session under the owner's standing instruction to make technical choices; the owner was told and may override. |
+| **O9** | Switch it on in production | Only after PR-C meets the bar, on the owner's go. **PR-C met the bar on 2026-12-10 (§7.2): the switch is eligible, and stays off until the owner's go.** |
 | **O10** | Should the bar cap what a seat may cost (student gap, flexible seats, teacher idle)? | No cap in the bar. The tiered order ranks a required seat above gap and flexible seats (§3 items 3 > 4 > 5), and teacher days and idle are held per move by today's day-off rules (R2–R4). The table prints the price per seat, and the owner can still refuse O9 on it. §3's worst example (+10,005 idle minutes) had no proven gain, so the stage would never take it. |
 
 ## 10. Risks, and what is not verified at design time
@@ -934,9 +1167,17 @@ read O5 and O8, and were resolved on 2026-12-09 as their rows say. Resolved 2026
   stage later are follow-up decisions.
   - Measured (§7.1): the stored-board passes after the in-memory stages ended on
     a worse key in 1 of 48 runs (a clash repair on 669).
-  - O8 (no boundary check) is revisited only if PR-C shows erosion (§9).
+  - Measured in PR-C (§7.2): in the 18 B runs where the stage took moves, no
+    later pass undid an at-risk or required seat it took, and 2 lost 1 flexible
+    seat each. The only required erosion in the 48 B runs is 669 seed 12, where
+    the stage took no move and A's run eroded the same.
+  - O8 (no boundary check) is revisited only if PR-C shows erosion (§9). It
+    shows none of the stage's gains eroded.
 - **The "both no worse" rule may refuse many real gains.** The stage counts them
   (O1 evidence).
+  - Measured in PR-C (§7.2): over the 48 B runs, the stage refused 109 candidate
+    moves because the panel's greedy block would get worse (665: 5, 666: 32,
+    669: 72), and still gained in 18 runs.
 - **The budgets are calibrated on this machine, and the server is slower.**
   - PR-B sized the work caps by 669's greedy evaluation, 0.7 s here (§4.5).
   - On the server, step 2's search took 8.6 s on 71 (M1208). The greedy
@@ -966,6 +1207,8 @@ read O5 and O8, and were resolved on 2026-12-09 as their rows say. Resolved 2026
   - The 698 above is 669's stored board, before the required-section guarantee
     reinstates 31 of its 32 short courses. After it, every run starts the search
     at (7, 6, 11), 17 required, and ends at 2–14 required.
+  - PR-C (§7.2): the stage gained on 665, 666 and 669, and required seats on 669
+    only (5 of 12 runs, 17 seats).
 - **The exact and greedy rules could drift.**
   - Any change to the greedy seating's rules must change the exact model too.
   - `test_never_worse_than_the_panels_greedy_seating...` (exact ≤ greedy on
