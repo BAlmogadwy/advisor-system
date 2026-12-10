@@ -626,6 +626,42 @@ def test_m_the_price_counts_every_seat_and_no_idle_minutes_where_no_teacher_work
     ) in bar.render(report).splitlines()
 
 
+def test_n_the_idle_price_reads_either_arms_teachers_and_an_unread_gap_is_named():
+    """O10's edges. A pair joins the idle price when either arm has a teacher at work (a bool
+    is no day count), and a gap that no pair measures is named, never priced. Mutations:
+    ``or`` -> ``and``; read only A's teachers, or only B's; ``> 0`` -> ``>= 0``; count True as
+    a working day; price an unread gap; drop the unread-gap label."""
+    key = (669, "optimise_current", 1)
+
+    def pair(days_a, days_b):
+        a, b = _run(669, 1, "A"), _run(669, 1, "B")  # B gains one T1 seat: +100 gap, +10 idle
+        a["after"]["teacher_working_days"] = days_a
+        b["after"]["teacher_working_days"] = days_b
+        return key, a, b
+
+    assert bar.price_per_seat([pair(8, 0), pair(0, 8), pair(0, 0), pair(True, True)]) == {
+        "pairs": 4,
+        "seats": 4,
+        "gap_seats": 4,
+        "gap_minutes_per_seat_median": 100,
+        "gap_minutes_per_seat_pooled": 100,
+        "idle_seats": 2,
+        "idle_minutes_per_seat_median": 10,
+        "idle_minutes_per_seat_pooled": 10,
+    }
+    a, b = _arms()  # B gains one T1 seat on seeds 1-10 of each scenario
+    unread = [{**r, "after": {**r["after"], "student_gap_minutes": None}} for r in b]
+    report = _verdict(a, unread)
+    price = report["price_per_seat"]
+    assert (price["seats"], price["gap_seats"], price["idle_seats"]) == (40, 0, 40)
+    assert price["gap_minutes_per_seat_median"] is None
+    assert price["gap_minutes_per_seat_pooled"] is None
+    assert (
+        "price per exact required seat (40 seats in 40 pairs): student gap unread; teacher idle"
+        " 10.0 min (median; pooled 10.0)"
+    ) in bar.render(report).splitlines()
+
+
 def test_k_the_command_reads_files_and_globs_and_needs_no_database(tmp_path):
     """Mutations: read one file per arm only; drop the glob; accept a pattern matching nothing;
     read a file named twice; glob an existing name; exit 0 on a FAIL verdict."""

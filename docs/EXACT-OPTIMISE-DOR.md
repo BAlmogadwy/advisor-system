@@ -905,7 +905,7 @@ switching it on in production is the owner's decision (O9).
 - **Required seats (T1 + T2 over): gained, 17 net.** B leaves fewer required
   requests unseated in 5 pairs, all on 669, and more in none. 16 of the 17 are the
   stage's own moves. The 17th comes from 669's wall-clock noise (seed 10, below).
-- **At-risk seats: 27 net, in 18 pairs** (665: 3, 666: 5, 669: 10), and none
+- **At-risk seats: 27 net** (665: 3, 666: 5, 669: 19), in 18 pairs, and none
   lost. All 27 are the stage's own moves.
 - **The price per required seat (O10):** student gap +335 minutes a seat (the
   median of the 5 pairs; pooled over the 17 seats, −250). Per pair it runs from
@@ -1021,6 +1021,9 @@ means the two arms are equal.
   reach the stage on the same board there. Student gap B − A was mixed: median
   −1,425 minutes on 665's 3 runs and −535 on 666's 5 (sums +1,760 and +295).
 - Stops: 45 converged, and 3 hit the work limit (on 669).
+- On 663 every run keeps its second try, and the report and the times below are
+  that try's. The first try's stage took no move either (0.6–0.8 s by the stage
+  trace): B's first try saved the same board as A's in all 12 runs.
 
   | | 663 | 665 | 666 | 669 |
   |---|---|---|---|---|
@@ -1056,9 +1059,10 @@ means the two arms are equal.
   (665 seed 3, 666 seed 5), later passes lost 1 flexible seat each. After 11,
   they seated more.
 - **Did the stage start from A's board?** In 41 of the 48 pairs it did.
-  - In those pairs, both arms reached the stage with the same greedy scores after
-    every earlier stage of every try (reinstate, search, chain, polish). That
-    covers all of 663, 665 and 666, and 669 seeds 1, 2, 4, 5 and 12.
+  - In those pairs, both arms reached the stage with equal stage-trace digests
+    after every earlier stage of every try: the stored board after reinstate, and
+    the greedy score after the search, the chain and the polish. That covers all
+    of 663, 665 and 666, and 669 seeds 1, 2, 4, 5 and 12.
   - There, the stage's starting board is A's board at that point. All 29 of those
     pairs where the stage took no move end on A's board digest.
   - In the other 7 (669 seeds 3 and 6–11), the arms had already split at the
@@ -1073,6 +1077,8 @@ means the two arms are equal.
 | Required | −17 | −16 | +2 | +2 | −1 |
 | Flexible | −11 | −84 | −187 | −164 | +96 |
 
+  - Each row adds up as B − A = the stage + B's later passes − A's later
+    passes + the split pairs. For flexible: −84 − 187 − (−164) + 96 = −11.
   - The at-risk and required seats are the stage's own and all survive to the
     end. Required's +2 and +2 are 669 seed 12 in both arms, and its −1 is 669
     seed 10.
