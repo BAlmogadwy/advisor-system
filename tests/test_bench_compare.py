@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 from fractions import Fraction
 
 import pytest
@@ -153,9 +154,11 @@ def test_b_a_clear_gain_on_a_clean_set_passes_every_item():
     assert report["price_per_seat"] == {
         "pairs": 40,
         "seats": 40,
+        "gap_seats": 40,
         "gap_minutes_per_seat_median": 100,
-        "idle_minutes_per_seat_median": 10,
         "gap_minutes_per_seat_pooled": 100,
+        "idle_seats": 40,
+        "idle_minutes_per_seat_median": 10,
         "idle_minutes_per_seat_pooled": 10,
     }
     assert _item(report, 5)["wall_b_minus_a"] == {"median": 20.0, "max": 20.0}
@@ -482,6 +485,181 @@ def test_j_one_arm_reports_the_headroom_and_the_stage_verdicts():
     assert "headroom: 2 scenario(s)" in text and "enough for item 1" in text and "phantom" in text
     assert "missing from the bar's set 43" in text
     assert "frozen sections moved (or unread): scenario 663 seed 2 rep 1: ['LOCKED_S1']" in text
+
+
+def _cells(text, first):
+    """The cells of the gains-table line that starts with ``first``."""
+    (line,) = [ln for ln in text.splitlines() if ln.split("  ")[0] == first]
+    return re.split(r"\s{2,}", line.strip())
+
+
+def test_l_the_gains_table_keeps_at_risk_and_required_seats_apart():
+    """§7: per scenario and in all, the seats B gains over A by the exact count, at-risk and
+    required (T1 + T2 over) in separate columns, flexible beside them, and a verdict line on
+    whether B gained required seats. Mutations: read at-risk as required (or the reverse);
+    subtract the wrong way; count a tie as fewer or more; let an unread pair add seats; leave a
+    scenario out of all; call no change, or a net loss, a gain."""
+    a = [
+        _run(s, k, "A", key=(1, 2, 10) if s in (665, 666) else A_KEY)
+        for s in SCENARIOS
+        for k in SEEDS
+    ]
+
+    def arm_b(keys, over=None):
+        """B: A's key except where ``keys`` names another; ``over`` replaces whole runs."""
+        over = over or {}
+        rows = [
+            _run(s, k, "B", **over[s, k])
+            if (s, k) in over
+            else _run(s, k, "B", key=keys.get((s, k), (1, 2, 10) if s in (665, 666) else A_KEY))
+            for s in SCENARIOS
+            for k in SEEDS
+        ]
+        return [*rows, _run(663, 1, "B", key=A_KEY, repeat=2)]
+
+    at_risk = {(665, k): (0, 2, 10) for k in (1, 2, 3)}  # one at-risk seat each, no required one
+    trade = {(666, 1): (0, 2, 12)}  # one at-risk seat bought with two required seats
+    keys = {**at_risk, **trade, **{(669, k): (0, 1, 8) for k in (1, 2, 3, 4)}}  # 3 required each
+    keys[669, 5] = (0, 2, 11)  # one required seat lost
+    over = {
+        (663, 2): dict(after={**_measure(A_KEY), "exact_flexible": 1, "exact_total": 13}),
+        (669, 12): dict(after={**_measure(A_KEY), "exact_required": None}),
+    }
+    b = arm_b(keys, over)
+    report = _verdict(a, b)
+    gain = report["gains"]
+
+    def cell(seats=0, fewer=0, more=0, unread=0):
+        return {"seats": seats, "fewer": fewer, "more": more, "unread": unread}
+
+    assert gain["per_scenario"] == {
+        663: {"pairs": 12, "at-risk": cell(), "required": cell(), "flexible": cell(2, 1)},
+        665: {"pairs": 12, "at-risk": cell(3, 3), "required": cell(), "flexible": cell()},
+        666: {"pairs": 12, "at-risk": cell(1, 1), "required": cell(-2, 0, 1), "flexible": cell()},
+        669: {"pairs": 12, "at-risk": cell(), "required": cell(11, 4, 1, 1), "flexible": cell()},
+    }
+    assert gain["all"] == {
+        "pairs": 48,
+        "at-risk": cell(4, 4),
+        "required": cell(9, 4, 2, 1),
+        "flexible": cell(2, 1),
+    }
+    text = bar.render(report)
+    assert (
+        "required seats (T1 + T2 over): GAINED, 9 net: B leaves fewer unseated in 4 pair(s)"
+        " (scenario(s) [669]) and more in 2; 1 pair(s) unread"
+    ) in text.splitlines()
+    assert _cells(text, "669") == ["669", "12", "4/1/7", "0 [0/0]", "+11 [4/1] 1 unread", "0 [0/0]"]
+    assert _cells(text, "666") == ["666", "12", "1/0/11", "+1 [1/0]", "-2 [0/1]", "0 [0/0]"]
+    assert _cells(text, "all") == [
+        "all",
+        "48",
+        "8/1/39",
+        "+4 [4/0]",
+        "+9 [4/2] 1 unread",
+        "+2 [1/0]",
+    ]
+    # at-risk seats alone are no required seat, and neither is a net loss
+    text = bar.render(_verdict(a, arm_b(at_risk)))
+    assert (
+        "required seats (T1 + T2 over): NONE GAINED: B leaves fewer unseated in 0 pair(s) and"
+        " more in 0"
+    ) in text.splitlines()
+    assert "price per exact required seat: no required seat gained" in text.splitlines()
+    assert (
+        "required seats (T1 + T2 over): NONE GAINED, net -2: B leaves fewer unseated in 0 pair(s)"
+        " and more in 1"
+    ) in bar.render(_verdict(a, arm_b({**at_risk, **trade}))).splitlines()
+
+
+def test_m_the_price_counts_every_seat_and_no_idle_minutes_where_no_teacher_works():
+    """O10 on boards with no teacher assigned (665, 666 and 669 locally): their 0 idle minutes
+    measure nothing, so their pairs count in the seats and the gap price but never in the idle
+    price. Mutations: read those 0 minutes as a price; leave such a pair out of the seats; divide
+    by every seat, not the measured ones; price a pair where B lost required seats."""
+    a, b = _arms()  # B gains one T1 seat on seeds 1-10 of each scenario: +100 gap, +10 idle
+
+    def no_teachers(rows):
+        quiet = {"teacher_working_days": 0, "teacher_idle_minutes": 0}
+        return [
+            r if r["scenario_id"] == 663 else {**r, "after": {**r["after"], **quiet}} for r in rows
+        ]
+
+    report = _verdict(no_teachers(a), no_teachers(b))
+    assert report["price_per_seat"] == {
+        "pairs": 40,
+        "seats": 40,
+        "gap_seats": 40,
+        "gap_minutes_per_seat_median": 100,
+        "gap_minutes_per_seat_pooled": 100,
+        "idle_seats": 10,
+        "idle_minutes_per_seat_median": 10,
+        "idle_minutes_per_seat_pooled": 10,
+    }
+    assert (
+        "price per exact required seat (40 seats in 40 pairs): student gap 100.0 min (median;"
+        " pooled 100.0); teacher idle 10.0 min (median; pooled 10.0) over 10 of the 40 seats"
+    ) in bar.render(report).splitlines()
+    # only 669 gains, where no teacher works: 1 seat on seeds 1-4 and 2 on seeds 5-11, each for
+    # 100 more gap minutes (100 or 50 a seat); seed 12 loses a seat, which has no price
+    only_669 = [
+        _run(s, k, "B", key=(B_KEY if k <= 4 else (0, 0, 10)) if s == 669 else A_KEY)
+        for s in SCENARIOS
+        for k in SEEDS
+    ]
+    only_669 = _swap(only_669, 669, 12, "B", after=_measure((0, 3, 10), gap=5000))
+    report = _verdict(no_teachers(a), no_teachers(only_669))
+    assert report["price_per_seat"] == {
+        "pairs": 11,
+        "seats": 18,
+        "gap_seats": 18,
+        "gap_minutes_per_seat_median": 50,
+        "gap_minutes_per_seat_pooled": pytest.approx(1100 / 18),
+        "idle_seats": 0,
+        "idle_minutes_per_seat_median": None,
+        "idle_minutes_per_seat_pooled": None,
+    }
+    assert (
+        "price per exact required seat (18 seats in 11 pairs): student gap 50.0 min (median;"
+        " pooled 61.1); teacher idle not measured: no teacher assigned on those boards (or"
+        " unread)"
+    ) in bar.render(report).splitlines()
+
+
+def test_n_the_idle_price_reads_either_arms_teachers_and_an_unread_gap_is_named():
+    """O10's edges. A pair joins the idle price when either arm has a teacher at work (a bool
+    is no day count), and a gap that no pair measures is named, never priced. Mutations:
+    ``or`` -> ``and``; read only A's teachers, or only B's; ``> 0`` -> ``>= 0``; count True as
+    a working day; price an unread gap; drop the unread-gap label."""
+    key = (669, "optimise_current", 1)
+
+    def pair(days_a, days_b):
+        a, b = _run(669, 1, "A"), _run(669, 1, "B")  # B gains one T1 seat: +100 gap, +10 idle
+        a["after"]["teacher_working_days"] = days_a
+        b["after"]["teacher_working_days"] = days_b
+        return key, a, b
+
+    assert bar.price_per_seat([pair(8, 0), pair(0, 8), pair(0, 0), pair(True, True)]) == {
+        "pairs": 4,
+        "seats": 4,
+        "gap_seats": 4,
+        "gap_minutes_per_seat_median": 100,
+        "gap_minutes_per_seat_pooled": 100,
+        "idle_seats": 2,
+        "idle_minutes_per_seat_median": 10,
+        "idle_minutes_per_seat_pooled": 10,
+    }
+    a, b = _arms()  # B gains one T1 seat on seeds 1-10 of each scenario
+    unread = [{**r, "after": {**r["after"], "student_gap_minutes": None}} for r in b]
+    report = _verdict(a, unread)
+    price = report["price_per_seat"]
+    assert (price["seats"], price["gap_seats"], price["idle_seats"]) == (40, 0, 40)
+    assert price["gap_minutes_per_seat_median"] is None
+    assert price["gap_minutes_per_seat_pooled"] is None
+    assert (
+        "price per exact required seat (40 seats in 40 pairs): student gap unread; teacher idle"
+        " 10.0 min (median; pooled 10.0)"
+    ) in bar.render(report).splitlines()
 
 
 def test_k_the_command_reads_files_and_globs_and_needs_no_database(tmp_path):
