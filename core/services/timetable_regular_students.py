@@ -1,0 +1,89 @@
+"""Who is a REGULAR student of a timetable scenario (owner, 2026-12-15).
+
+A student is regular when they take every course of their own plan term that is
+timetabled in the scenario and that they have not already passed:
+
+* their own term is the scenario's ``primary_term`` for them (the plan term most
+  of their requested courses belong to, a chosen elective counting at the term of
+  the slot it fills);
+* a plan course counts only when the scenario has a section of it, so elective
+  placeholders and courses with no section (the graduation project) never do;
+* a course they have passed (an exempt grade or a transfer is stored as passed)
+  is not asked of them, so a student ahead of their plan stays regular;
+* an extra course from another term does not make anyone irregular.
+
+Courses are compared by their bare code, as the agreed counts were (live
+scenario 61: Term 8 31 of 101, Term 10 65 of 74). A programme's plan names each
+code once and a student's requests come from their own plan, so a code that two
+programmes use for different courses (CS112) cannot mix their plans up here.
+
+This is NOT the cross-term "visitor" of ``TIMETABLE_GAP_REGULAR_STUDENTS_ONLY``
+(``StudentProfile.is_visitor``): a student whose chosen elective sits in another
+term's slot is cross-term there and regular here. Read only by the regular-first
+re-seating (``timetable_regular_first``), and only under its switch.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from collections.abc import Iterable, Mapping
+
+from core.models import ProgrammeRequirement, StudentCourse, TermSection
+from core.services.student_helpers import normalize_code
+from core.services.timetable_demand import StudentCourseDemand
+
+
+def _code(value: object) -> str:
+    """The bare course code, normalised: ``"cs 114::Name"`` -> ``"CS114"``."""
+    return normalize_code(str(value or "").split("::", 1)[0])
+
+
+def regular_student_ids(
+    scenario_id: int,
+    demand_rows: Iterable[StudentCourseDemand],
+    programs: Mapping[int, str],
+) -> set[int]:
+    """The ids of the scenario's regular students (see the module docstring).
+
+    ``demand_rows`` are the scenario's demand rows (``load_scenario_course_demands``);
+    ``programs`` maps each student id to their programme (``Student.program``). A
+    student with no own term, or whose programme has no plan courses at that term,
+    cannot be shown to take their term and is not regular.
+    """
+    own_term: dict[int, int] = {}
+    requested: dict[int, set[str]] = defaultdict(set)
+    for row in demand_rows:
+        student_id = int(row.student_id)
+        requested[student_id].add(_code(row.course_code or row.course_key))
+        if row.primary_term is not None:
+            own_term.setdefault(student_id, int(row.primary_term))
+    if not own_term:
+        return set()
+
+    student_programs = {sid: str(programs.get(sid) or "") for sid in own_term}
+    plan: dict[tuple[str, int], set[str]] = defaultdict(set)
+    for program, code, term in ProgrammeRequirement.objects.filter(
+        program__in={p for p in student_programs.values() if p},
+        programme_term__isnull=False,
+    ).values_list("program", "course_code", "programme_term"):
+        plan[(program, int(term))].add(_code(code))
+    offered = {
+        _code(code)
+        for code in TermSection.objects.filter(scenario_id=scenario_id).values_list(
+            "course_code", flat=True
+        )
+    }
+    passed: dict[int, set[str]] = defaultdict(set)
+    for student_id, code in StudentCourse.objects.filter(
+        student_id__in=list(own_term), status=StudentCourse.Status.PASSED
+    ).values_list("student_id", "course__course_code"):
+        passed[int(student_id)].add(_code(code))
+
+    regular: set[int] = set()
+    for student_id, term in own_term.items():
+        own = plan.get((student_programs[student_id], term))
+        if not own:
+            continue
+        if (own & offered) - passed[student_id] <= requested[student_id]:
+            regular.add(student_id)
+    return regular

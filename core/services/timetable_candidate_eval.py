@@ -61,7 +61,16 @@ def evaluate_generated_timetable_candidate(
     course_rigidity: dict[str, float],
     section_instructor_ids: dict[str, frozenset[int]] | None = None,
     course_tiers: dict[str, str] | None = None,
+    regular_first: bool = False,
 ) -> TimetableEvaluationResult:
+    """Seat the students on ``generated_sections`` and score the result.
+
+    ``regular_first`` (default off): end the seating with the regular-first
+    re-seating (``timetable_regular_first``) and report it in
+    ``quality_score["regular_first_seating"]``. Only the reads that show the
+    seating pass it (under ``TIMETABLE_REGULAR_FIRST_SEATING``); the optimiser's
+    trial evaluations never do.
+    """
     working_sections = _working_copy(generated_sections)
     sections_by_id = ssa.build_sections_by_id(working_sections)
     sections_by_course = ssa.build_sections_by_course(sections_by_id)
@@ -69,6 +78,7 @@ def evaluate_generated_timetable_candidate(
     # Fresh per evaluation, like the working copy: the grouping pass's change
     # to each section's reserve use, which the reserve readers below subtract.
     reserve_shift: dict[str, int] = {}
+    regular_first_report: dict[str, Any] = {}
     states, unresolved_ids = ssa.assign_students_to_sections(
         student_profiles,
         sections_by_id,
@@ -77,6 +87,8 @@ def evaluate_generated_timetable_candidate(
         course_tiers=course_tiers if is_tiered_objective_enabled() else None,
         grouping_report=grouping,
         reserve_shift=reserve_shift,
+        regular_first=regular_first,
+        regular_first_report=regular_first_report,
     )
     score = ssa.evaluate_assignability_lexicographic(
         states,
@@ -92,6 +104,10 @@ def evaluate_generated_timetable_candidate(
         # programme": what the grouping did and what it cost in student gap.
         # Never part of ``score``; without marks the dict is exactly as before.
         quality_score["programme_grouping"] = grouping
+    if regular_first:
+        # Side-band only, present only when asked for: what the regular-first
+        # re-seating did. Never part of ``score``.
+        quality_score["regular_first_seating"] = regular_first_report
     if is_gap_regular_students_only_enabled():
         # Side-band, ON only: both numbers, so visitors' gap stays visible even
         # though the objective no longer counts it. Absent when the flag is off.

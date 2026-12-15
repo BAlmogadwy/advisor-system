@@ -1262,6 +1262,21 @@ TIMETABLE_GAP_REGULAR_STUDENTS_ONLY = os.getenv(
     "TIMETABLE_GAP_REGULAR_STUDENTS_ONLY", "false"
 ).lower() in ("1", "true", "yes", "on")
 
+# TIMETABLE_REGULAR_FIRST_SEATING: once everyone is seated, move seated students between
+# the sections of the courses they already hold so that REGULAR students wait least between
+# classes, then everyone else (owner, 2026-12-15; core/services/timetable_regular_first.py).
+# Regular = takes every timetabled course of their own plan term not yet passed
+# (core/services/timetable_regular_students.py); it is NOT the cross-term "visitor" above.
+# Nobody loses a seat or gains a clash, so every count stays the same. Read by the quality
+# panel and the plan lens only, never by Optimise's trial seatings. Default OFF: off, every
+# page is byte-identical to before. Switching it on is the owner's decision.
+TIMETABLE_REGULAR_FIRST_SEATING = os.getenv("TIMETABLE_REGULAR_FIRST_SEATING", "false").lower() in (
+    "1",
+    "true",
+    "yes",
+    "on",
+)
+
 TIMETABLE_LAB_HEURISTIC_UNIFIED = os.getenv("TIMETABLE_LAB_HEURISTIC_UNIFIED", "true").lower() in (
     "1",
     "true",

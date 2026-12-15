@@ -66,6 +66,7 @@ from core.services.timetable_flags import (
     is_exact_optimise_enabled,
     is_gap_regular_students_only_enabled,
     is_online_gap_exclusion_enabled,
+    is_regular_first_seating_enabled,
     is_section_programme_preference_enabled,
     is_tiered_objective_enabled,
 )
@@ -155,6 +156,18 @@ def build_student_profiles_for_scenario(
     )
     student_meta: dict[int, dict] = {s["student_id"]: s for s in students_qs}
 
+    # Regular students (owner, 2026-12-15), read only by the regular-first
+    # re-seating: with its switch off nobody is marked and nothing more is read.
+    regular_sids: set[int] = set()
+    if is_regular_first_seating_enabled():
+        from core.services.timetable_regular_students import regular_student_ids
+
+        regular_sids = regular_student_ids(
+            scenario_id,
+            demand_rows,
+            {sid: meta.get("program") or "" for sid, meta in student_meta.items()},
+        )
+
     # A failed status is authoritative. A currently studied course with a
     # failing historical symbol is a retake; D/D+ and W are deliberately absent
     # because they are pass/withdrawal outcomes, not failed attempts.
@@ -196,6 +209,7 @@ def build_student_profiles_for_scenario(
             risk_tier=tier,
             intra_tier_score=round(intra_score, 3),
             is_visitor=mark_visitors and sid in visitor_sids,
+            is_regular=sid in regular_sids,
         )
 
     logger.info(

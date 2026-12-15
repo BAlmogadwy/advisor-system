@@ -27,7 +27,10 @@ from core.services.timetable_assignment_models import (
 )
 from core.services.timetable_candidate_eval import evaluate_generated_timetable_candidate
 from core.services.timetable_demand import StudentCourseDemand, load_scenario_course_demands
-from core.services.timetable_flags import is_tiered_objective_enabled
+from core.services.timetable_flags import (
+    is_regular_first_seating_enabled,
+    is_tiered_objective_enabled,
+)
 from core.services.timetable_optimisation_policy import instructor_schedule_metrics
 from core.services.timetable_optimizer_v2 import (
     IncompletePolicyPattern,
@@ -693,6 +696,7 @@ def _build_scenario_quality(
             if is_tiered_objective_enabled()
             else None
         )
+        regular_first = is_regular_first_seating_enabled()
         evaluation = evaluate_generated_timetable_candidate(
             candidate_id=f"quality:{scenario_id}",
             generated_sections=sections,
@@ -700,6 +704,7 @@ def _build_scenario_quality(
             course_rigidity=build_course_rigidity_for_scenario(scenario_id),
             section_instructor_ids=instructor_ids,
             course_tiers=tiers,
+            regular_first=regular_first,
         )
         # Everything is read off the one evaluation before any of it is stored,
         # so a failure leaves all three parts unknown together.
@@ -721,6 +726,10 @@ def _build_scenario_quality(
         english_access = evaluation.quality_score.get("english_access")
         if english_access is not None:
             result["english_access"] = english_access
+        # What the regular-first re-seating did (TIMETABLE_REGULAR_FIRST_SEATING):
+        # present only with the switch on, so off the payload is as it was.
+        if regular_first:
+            result["regular_first_seating"] = evaluation.quality_score.get("regular_first_seating")
     except Exception:
         logger.exception("Could not assess saved student seating for scenario %s", scenario_id)
         result["soft_seats"]["reason"] = "assessment_failed"

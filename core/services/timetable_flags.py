@@ -23,6 +23,7 @@ ONLINE_GAP_EXCLUSION_SETTING = "TIMETABLE_ONLINE_GAP_EXCLUSION_ENABLED"
 TIERED_T2_TOLERANCE_SETTING = "TIMETABLE_TIERED_T2_TOLERANCE"
 TIERED_SOFT_GAP_BUDGET_SETTING = "TIMETABLE_TIERED_SOFT_GAP_BUDGET"
 GAP_REGULAR_STUDENTS_ONLY_SETTING = "TIMETABLE_GAP_REGULAR_STUDENTS_ONLY"
+REGULAR_FIRST_SEATING_SETTING = "TIMETABLE_REGULAR_FIRST_SEATING"
 REQUIRED_SECTION_GUARANTEE_SETTING = "TIMETABLE_REQUIRED_SECTION_GUARANTEE_ENABLED"
 SECTION_DAY_SPREAD_SETTING = "TIMETABLE_SECTION_DAY_SPREAD"
 SECTION_DAY_SPREAD_WEIGHT_SETTING = "TIMETABLE_SECTION_DAY_SPREAD_WEIGHT"
@@ -97,6 +98,14 @@ def is_gap_regular_students_only_enabled() -> bool:
     every student's gap counts and all output is byte-identical to before.
     """
     return bool(getattr(settings, GAP_REGULAR_STUDENTS_ONLY_SETTING, False))
+
+
+def is_regular_first_seating_enabled() -> bool:
+    """Gate the regular-first re-seating (``core.services.timetable_regular_first``),
+    default OFF. A regular student is ``StudentProfile.is_regular``, never the
+    cross-term "visitor" above. Off, profiles carry no regular flag and every
+    seating is byte-identical to before."""
+    return bool(getattr(settings, REGULAR_FIRST_SEATING_SETTING, False))
 
 
 def is_required_section_guarantee_enabled() -> bool:
