@@ -12,6 +12,11 @@ timetabled in the scenario and that they have not already passed:
   is not asked of them, so a student ahead of their plan stays regular;
 * an extra course from another term does not make anyone irregular.
 
+Courses are compared by their bare code, as the agreed counts were (live
+scenario 61: Term 8 31 of 101, Term 10 65 of 74). A programme's plan names each
+code once and a student's requests come from their own plan, so a code that two
+programmes use for different courses (CS112) cannot mix their plans up here.
+
 This is NOT the cross-term "visitor" of ``TIMETABLE_GAP_REGULAR_STUDENTS_ONLY``
 (``StudentProfile.is_visitor``): a student whose chosen elective sits in another
 term's slot is cross-term there and regular here. Read only by the regular-first

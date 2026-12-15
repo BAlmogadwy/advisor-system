@@ -21,11 +21,12 @@ seating exactly as it was):
 * a regular student's waiting time: it never rises;
 * a student's "mainly for programme" grouping cost: it never rises;
 * seats: no section passes its capacity and no section's reserve use rises (a
-  section holds at most today's count or its regular limit, whichever is more).
+  section holds at most today's count or its regular limit, whichever is more);
+  reserve use may fall, when a student leaves a section over its regular limit.
 
 So every count the panel shows (seated, unseated, clashes, the course tiers) is
 the same with or without it; only who sits in which section, and so the waiting
-time, changes.
+time (and possibly the objective's reserve figure, downwards), changes.
 
 The answer is exact. Students with the same seated courses, programme, regular
 flag and current sections are interchangeable, so the model has one integer per
@@ -452,6 +453,9 @@ def _apply_moves(
                 )
             for _course, section_id in changed:
                 ssa._apply(state, seat, sections_by_id[section_id], board.infos.seated(section_id))
+            # Keep the student's courses in their seated order (``_apply`` appends).
+            original = saved_states[sid][0]
+            state.assigned_sections = {c: state.assigned_sections[c] for c in original}
         failures = _guard(board, moves, before, gap_before, saved_sections)
     except Exception:
         revert()

@@ -124,6 +124,7 @@ def test_rf1_a_regular_student_trades_the_leftover_section_with_a_student_seated
     states, by_id, report, _shift = _seat(sections, profiles)
 
     assert states["reg"].assigned_sections == {"A": "A1", "B": "B1"}
+    assert list(states["reg"].assigned_sections) == list(before["reg"].assigned_sections)
     assert states["reg"].total_gap_minutes == 0
     assert states["irr"].assigned_sections == {"A": "A2"}  # still seated, no clash
     assert (by_id["A1"].current_enrollment, by_id["A2"].current_enrollment) == (1, 1)
