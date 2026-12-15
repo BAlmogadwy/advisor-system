@@ -47,9 +47,12 @@ each section's reserve use to `reserve_shift`, which every reserve reader
 subtracts. Each section reads exactly as it did without the step, and never
 below zero.
 
-So every figure the panel shows is identical with the step on or off: seated,
+So every count the panel shows is identical with the step on or off: seated,
 unseated, clashes, the course tiers, reserve use and the reserve-heavy
-sections. Only who sits in which section changes, and with it the waiting time.
+sections. What changes is who sits in which section: each section's head count
+and the moved students' weeks (waiting time and day load). The soft quality
+penalty reads those, but it is only a tie-break in Optimise's ranking, which
+never runs the step.
 
 The answer is exact. The step groups interchangeable students (same courses,
 programme, regular flag and current sections) and gives each pair of (group,
@@ -89,6 +92,17 @@ week, before → after.
 
 On live scenario 61, the regular averages by term are: Term 2 333 → 333, Term 4
 358 → 300, Term 6 188 → 188, Term 8 300 → 201, Term 10 72 → 71.
+
+**Optimise is unchanged with the switch on.** Measured with `bench_timetable` on
+board 663: Optimise Current, production flags as on the server, switch off and
+on, run on the same day with nothing else running.
+
+- Seed 1: identical at all 36 stages.
+- Seed 2: identical at every stage before the second try's secondary recovery,
+  in all six runs. That stage stops on a wall-clock backstop, so it ends on one
+  of two boards whatever the switch is set to: of three runs each, the switch-off
+  runs and the switch-on runs alike gave board X once and board Y twice. The
+  hard positions are equal in all six.
 
 ## Switching it on
 

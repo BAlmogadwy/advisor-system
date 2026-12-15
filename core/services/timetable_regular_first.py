@@ -28,9 +28,12 @@ Moving students between sections of one course never changes the course's free
 seats, so, like the programme grouping pass, this pass adds its change to each
 section's reserve use to ``reserve_shift`` and every reserve reader subtracts it:
 each section reads exactly as it did without the pass (never below zero). So
-every figure the panel and the objective show (seated, unseated, clashes, the
-course tiers, reserve, reserve-heavy sections) is the same with or without it;
-only who sits in which section, and so the waiting time, changes.
+every count the panel shows and every position of the objective but the waiting
+time (seated, unseated, clashes, the course tiers, reserve, reserve-heavy
+sections) is the same with or without it. What changes is who sits in which
+section: each section's head count and the moved students' weeks (waiting time,
+day load), and so the soft quality penalty that reads them, which is only a
+tie-break of Optimise's ranking (and Optimise's ranking never runs the pass).
 
 The answer is exact. Students with the same seated courses, programme, regular
 flag and current sections are interchangeable, so the model has one integer per
