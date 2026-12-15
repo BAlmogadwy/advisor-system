@@ -166,7 +166,10 @@ def _section_assignment_evidence(scenario_id: int) -> SeatingEvidence:
         # Thread the tier map so this reconstruction seats students the SAME way
         # the optimiser did. Seating is tier-aware under the flag, so a
         # tier-blind rerun here would model a board that was never built.
-        from core.services.timetable_flags import is_tiered_objective_enabled
+        from core.services.timetable_flags import (
+            is_regular_first_seating_enabled,
+            is_tiered_objective_enabled,
+        )
         from core.services.timetable_optimizer_v2 import build_course_tier_map_for_scenario
 
         course_tiers = (
@@ -182,6 +185,9 @@ def _section_assignment_evidence(scenario_id: int) -> SeatingEvidence:
             rigidity,
             course_tiers=course_tiers,
             grouping_report=grouping,
+            # The same last step as the quality read's seating (under its switch),
+            # so the lens counts the seating the panel shows.
+            regular_first=is_regular_first_seating_enabled(),
         )
         return seating_evidence(states, grouping=grouping)
     except Exception:

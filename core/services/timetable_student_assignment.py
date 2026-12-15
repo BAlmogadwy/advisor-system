@@ -1191,6 +1191,8 @@ def assign_students_to_sections(
     course_tiers: dict[str, str] | None = None,
     grouping_report: dict | None = None,
     reserve_shift: dict[str, int] | None = None,
+    regular_first: bool = False,
+    regular_first_report: dict | None = None,
 ) -> tuple[dict[str, StudentAssignmentState], list[str]]:
     """Seat every student, then group marked sections by programme.
 
@@ -1205,6 +1207,14 @@ def assign_students_to_sections(
     (``evaluate_assignability_lexicographic``) and the reserve-heavy listing
     (``timetable_candidate_eval.extract_reserve_heavy_sections``) — so each
     section reads as it did before grouping. Sections keep their physical counts.
+
+    ``regular_first`` (default off) adds the regular-first re-seating
+    (``timetable_regular_first``) as the last step: seated students change
+    sections within their courses so regular students wait least between
+    classes. It never changes who is seated where by course, a clash or a
+    section's reserve use; ``regular_first_report`` (optional) is filled by it.
+    Only the quality panel and the plan lens ask for it, under
+    ``TIMETABLE_REGULAR_FIRST_SEATING``; Optimise's trial seatings never do.
     """
     states = {sid: StudentAssignmentState(student_id=sid) for sid in profiles}
     pairs_by_course = _CoursePairs(sections_by_course, _InfoMap(sections_by_id))
@@ -1249,6 +1259,11 @@ def assign_students_to_sections(
         _group_by_programme(
             states, profiles, pairs_by_course, seats, grouping_report, reserve_shift
         )
+
+    if regular_first:
+        from core.services.timetable_regular_first import reseat_regular_first
+
+        reseat_regular_first(states, profiles, pairs_by_course, seats, regular_first_report)
 
     unresolved_ids = [sid for sid, st in states.items() if st.unresolved_courses]
     return states, unresolved_ids

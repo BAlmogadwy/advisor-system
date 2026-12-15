@@ -22,6 +22,11 @@ class StudentProfile:
     # Populated only under TIMETABLE_GAP_REGULAR_STUDENTS_ONLY (else always False),
     # and read only by the gap aggregation; it never influences seating.
     is_visitor: bool = False
+    # Regular student (owner, 2026-12-15): takes every timetabled course of their own
+    # plan term not yet passed (``timetable_regular_students``). Populated only under
+    # TIMETABLE_REGULAR_FIRST_SEATING (else always False) and read only by the
+    # regular-first re-seating (``timetable_regular_first``). Not ``is_visitor``.
+    is_regular: bool = False
 
 
 @dataclass(frozen=True)
