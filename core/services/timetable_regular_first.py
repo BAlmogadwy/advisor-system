@@ -21,12 +21,16 @@ seating exactly as it was):
 * a regular student's waiting time: it never rises;
 * a student's "mainly for programme" grouping cost: it never rises;
 * seats: no section passes its capacity and no section's reserve use rises (a
-  section holds at most today's count or its regular limit, whichever is more);
-  reserve use may fall, when a student leaves a section over its regular limit.
+  section holds at most today's count or its regular limit, whichever is more).
 
-So every count the panel shows (seated, unseated, clashes, the course tiers) is
-the same with or without it; only who sits in which section, and so the waiting
-time (and possibly the objective's reserve figure, downwards), changes.
+Reserve use can fall, when a student leaves a section over its regular limit.
+Moving students between sections of one course never changes the course's free
+seats, so, like the programme grouping pass, this pass adds its change to each
+section's reserve use to ``reserve_shift`` and every reserve reader subtracts it:
+each section reads exactly as it did without the pass (never below zero). So
+every figure the panel and the objective show (seated, unseated, clashes, the
+course tiers, reserve, reserve-heavy sections) is the same with or without it;
+only who sits in which section, and so the waiting time, changes.
 
 The answer is exact. Students with the same seated courses, programme, regular
 flag and current sections are interchangeable, so the model has one integer per
@@ -200,6 +204,7 @@ def reseat_regular_first(
     pairs_by_course: ssa._CoursePairs,
     seats: dict[str, ssa._Seat],
     report: dict | None = None,
+    reserve_shift: dict[str, int] | None = None,
 ) -> None:
     """Re-section the seated students regular-first, in place (module docstring).
 
@@ -207,11 +212,13 @@ def reseat_regular_first(
     (``assign_students_to_sections``). ``report`` (optional) receives what the
     pass did; ``outcome`` is ``moved``, ``unchanged``, ``reverted`` (the guard
     restored the seating; logged as an error) or ``failed`` (an error left the
-    seating as it was; logged).
+    seating as it was; logged). ``reserve_shift`` (optional) is the seating's own
+    dict: the pass adds its change to each section's reserve use to it, so the
+    reserve readers that subtract it read every section as without the pass.
     """
     out = _empty_report()
     try:
-        _run(states, profiles, pairs_by_course, seats, out)
+        _run(states, profiles, pairs_by_course, seats, out, reserve_shift)
     except Exception:
         logger.exception("regular-first re-seating failed; the seating is left as it was")
         out["outcome"] = "failed"
@@ -225,6 +232,7 @@ def _run(
     pairs_by_course: ssa._CoursePairs,
     seats: dict[str, ssa._Seat],
     out: dict,
+    reserve_shift: dict[str, int] | None = None,
 ) -> None:
     board = _Board(states, profiles, pairs_by_course)
     seated = sorted(sid for sid, state in states.items() if state.assigned_sections)
@@ -279,7 +287,7 @@ def _run(
     moves = _moves(groups, movable, solution)
     if not moves:
         return
-    _apply_moves(board, seats, moves, gap_before, out)
+    _apply_moves(board, seats, moves, gap_before, out, reserve_shift)
 
 
 def _solve(
@@ -384,6 +392,7 @@ def _apply_moves(
     moves: list[tuple[str, tuple[str, ...], Week]],
     gap_before: dict[str, int],
     out: dict,
+    reserve_shift: dict[str, int] | None = None,
 ) -> None:
     states = board.states
     sections_by_id = board.sections_by_id
@@ -466,6 +475,19 @@ def _apply_moves(
         revert()
         out["outcome"] = "reverted"
         return
+
+    if reserve_shift is not None:
+        # Re-sectioning within a course is not capacity pressure: hand the change
+        # in each section's reserve use to the readers that subtract it.
+        for section_id, (enrolled, _ids) in saved_sections.items():
+            section = sections_by_id[section_id]
+            change = section.reserve_used() - max(0, enrolled - section.regular_limit())
+            if change:
+                shift = reserve_shift.get(section_id, 0) + change
+                if shift:
+                    reserve_shift[section_id] = shift
+                else:
+                    reserve_shift.pop(section_id, None)
 
     moved = {sid for sid, _courses, _week in moves}
     out["students_moved"] = len(moved)

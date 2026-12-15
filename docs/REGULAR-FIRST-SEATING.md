@@ -38,11 +38,18 @@ courses they already hold. It never changes:
 - a student's "mainly for programme" grouping cost: it never rises;
 - seats: no section goes past its capacity, and no section's reserve use rises.
   A section holds at most today's count or its regular limit, whichever is higher.
-  Reserve use may fall, when a student leaves a section that is over its limit.
 
-So every count the panel shows is identical with the step on or off: seated,
-unseated, clashes and the course tiers. Only who sits in which section changes,
-and with it the waiting time. The objective's reserve figure can only fall.
+Reserve use can fall, when a student leaves a section that is over its regular
+limit. Moving students between the sections of one course never changes that
+course's free seats, so it is not capacity pressure. The step therefore treats
+reserve the way the programme grouping pass already does: it adds its change in
+each section's reserve use to `reserve_shift`, which every reserve reader
+subtracts. Each section reads exactly as it did without the step, and never
+below zero.
+
+So every figure the panel shows is identical with the step on or off: seated,
+unseated, clashes, the course tiers, reserve use and the reserve-heavy
+sections. Only who sits in which section changes, and with it the waiting time.
 
 The answer is exact. The step groups interchangeable students (same courses,
 programme, regular flag and current sections) and gives each pair of (group,

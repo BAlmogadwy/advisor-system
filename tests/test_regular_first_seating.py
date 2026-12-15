@@ -7,13 +7,15 @@ hold so that REGULAR students wait least between classes, then everyone else.
   seated first; the other student keeps every seat, with no clash;
 * RF2 — regular students come first even when that costs someone else more;
 * RF3 — never a reserve seat, never a raised grouping cost, never a student
-  whose week already clashes, never past the listing budget;
+  whose week already clashes, never past the listing budget; a reserve seat it
+  frees is handed to ``reserve_shift``, so every section reads as without it;
 * RF4 — on every board (random synthetic and perturbed real ones, marks and
   regular flags at random) every student keeps the same courses and unresolved
   reasons, nobody gains a clash, no regular student waits longer, no grouping
   cost rises, no section takes more than today or its regular limit, every
-  course keeps its enrolment, every hard objective position is EQUAL, reserve
-  never rises, and the same board gives the same seating twice;
+  course keeps its enrolment, every objective position but the gap is EQUAL
+  (reserve included), every section's reserve reads as without the pass, the
+  reserve-heavy list is the same, and the same board gives the same seating twice;
 * RF5 — the guard restores the seating exactly, and an error leaves it as it was;
 * RF6 — off (the default), nothing changes: the regular flag alone moves nobody,
   the profiles carry no flag, the reads carry no report, and Optimise's trial
@@ -37,8 +39,10 @@ from core.services.timetable_assignment_models import (
     RiskTier,
     SectionMeeting,
     SectionState,
+    StudentAssignmentState,
     StudentProfile,
 )
+from core.services.timetable_candidate_eval import extract_reserve_heavy_sections
 from tests.test_section_programme_grouping import _marked_case
 from tests.test_student_assignment_parity import (
     FLAG_COMBOS,
@@ -205,6 +209,56 @@ def test_rf3_a_reserve_seat_is_never_taken():
     assert report["students_moved"] == 0
 
 
+def _seated_by_hand(sections, placement):
+    """A seating built seat by seat (no greedy): ``placement`` is sid -> section ids."""
+    by_id = ssa.build_sections_by_id(deepcopy(sections))
+    infos = ssa._InfoMap(by_id)
+    pairs = ssa._CoursePairs(ssa.build_sections_by_course(by_id), infos)
+    states, seats = {}, {}
+    for sid, section_ids in placement.items():
+        states[sid], seats[sid] = StudentAssignmentState(student_id=sid), ssa._Seat()
+        for section_id in section_ids:
+            ssa._apply(states[sid], seats[sid], by_id[section_id], infos.seated(section_id))
+    return states, seats, pairs, by_id
+
+
+@pytest.mark.parametrize("shift_before", [{}, {"A1": 1}])
+def test_rf3f_a_reserve_seat_it_frees_reads_as_before(shift_before):
+    # A1 has one regular seat and one reserve seat, both taken: w, then x. x waits
+    # 6 hours between A1 and E1; A2 + E2 is a week with no wait, so x moves and
+    # A1's reserve seat empties. {"A1": 1} is the grouping pass having filled it.
+    sections = [
+        _section("A1", "A", [(0, 480, 540)], 2, reserve=1),
+        _section("A2", "A", [(0, 780, 840)], 2),
+        _section("E1", "E", [(0, 900, 960)], 5),
+        _section("E2", "E", [(0, 840, 900)], 5),
+    ]
+    profiles = {"w": _student("w", ["A"]), "x": _student("x", ["A", "E"])}
+    states, seats, pairs, by_id = _seated_by_hand(sections, {"w": ["A1"], "x": ["A1", "E1"]})
+    assert (by_id["A1"].reserve_used(), states["x"].total_gap_minutes) == (1, 360)
+    shift = dict(shift_before)
+    reads_before = {k: s.reserve_used() - shift.get(k, 0) for k, s in by_id.items()}
+    score_before = ssa.evaluate_assignability_lexicographic(
+        states, profiles, by_id, {}, None, reserve_shift=shift
+    )
+    heavy_before = extract_reserve_heavy_sections(by_id, reserve_shift=shift)
+
+    report: dict = {}
+    rf.reseat_regular_first(states, profiles, pairs, seats, report, shift)
+
+    assert report["outcome"] == "moved"
+    assert states["x"].assigned_sections == {"A": "A2", "E": "E2"}
+    assert states["w"].assigned_sections == {"A": "A1"}
+    assert by_id["A1"].reserve_used() == 0  # the seat is really free
+    assert {k: s.reserve_used() - shift.get(k, 0) for k, s in by_id.items()} == reads_before
+    score = ssa.evaluate_assignability_lexicographic(
+        states, profiles, by_id, {}, None, reserve_shift=shift
+    )
+    assert ssa.reserve_used_of(score) == ssa.reserve_used_of(score_before) >= 0
+    assert extract_reserve_heavy_sections(by_id, reserve_shift=shift) == heavy_before
+    assert all(shift.values())  # no zero entry left behind
+
+
 def test_rf3b_a_students_grouping_cost_never_rises():
     # A2 is marked for DS: the DS regular student sits there (grouping cost 0)
     # although A1 would spare them 180 minutes, since A1 costs 1.
@@ -284,10 +338,10 @@ def _pairs(states, by_id, sid):
     )
 
 
-def _hard_positions(score):
-    if ssa.is_tiered_score(score):
-        return score[:4] + score[5:6] + score[7:]
-    return score[:4] + score[6:]
+def _all_but_gap(score):
+    # Position 4 is the students' waiting time in both layouts (the tiered one
+    # adds the soft-seat budget, whose count the pass never changes).
+    return score[:4] + score[5:]
 
 
 def _assert_rules_hold(sections, profiles, tiers, instructors):
@@ -312,6 +366,9 @@ def _assert_rules_hold(sections, profiles, tiers, instructors):
         before = off_by_id[k].current_enrollment
         assert section.current_enrollment <= max(before, section.regular_limit()), k
         assert section.reserve_used() <= off_by_id[k].reserve_used(), k
+        assert section.reserve_used() - shift.get(k, 0) == (
+            off_by_id[k].reserve_used() - off_shift.get(k, 0)
+        ), k
         assert section.current_enrollment - len(section.enrolled_student_ids) == (
             off_by_id[k].current_enrollment - len(off_by_id[k].enrolled_student_ids)
         ), k
@@ -326,8 +383,10 @@ def _assert_rules_hold(sections, profiles, tiers, instructors):
     score_on = ssa.evaluate_assignability_lexicographic(
         states, profiles, by_id, instructors, tiers, reserve_shift=shift
     )
-    assert _hard_positions(score_on) == _hard_positions(score_off)
-    assert ssa.reserve_used_of(score_on) <= ssa.reserve_used_of(score_off)
+    assert _all_but_gap(score_on) == _all_but_gap(score_off)
+    assert extract_reserve_heavy_sections(by_id, reserve_shift=shift) == (
+        extract_reserve_heavy_sections(off_by_id, reserve_shift=off_shift)
+    )
 
     regular_before = sum(
         st.total_gap_minutes for k, st in off_states.items() if profiles[k].is_regular
@@ -518,8 +577,9 @@ def test_rf6a_an_evaluation_runs_the_pass_only_when_asked():
     )
     assert asked.assignment_states["reg"].assigned_sections["A"] == "A1"
     assert asked.quality_score["regular_first_seating"]["outcome"] == "moved"
-    # Who is seated and every clash are the same: the score's hard positions agree.
-    assert _hard_positions(asked.lexicographic_score) == _hard_positions(plain.lexicographic_score)
+    # Who is seated, every clash and the reserve figure are the same: only the
+    # waiting time differs.
+    assert _all_but_gap(asked.lexicographic_score) == _all_but_gap(plain.lexicographic_score)
 
 
 def test_rf6b_the_switch_is_off_unless_asked_for_and_no_deploy_file_asks():
