@@ -148,7 +148,7 @@ The tiered objective is **on by default**. The legacy path stays reachable with
 
 ## Stack
 
-- Django 5.2.16, Bootstrap 5, vanilla JS (no framework)
+- Django 5.2.20, Bootstrap 5, vanilla JS (no framework)
 - OR-Tools (CP-SAT) for the V2 timetable polisher
 - openpyxl for styled multi-sheet XLSX exports (with rich-text colouring)
 - PostgreSQL on Render via `dj-database-url`
