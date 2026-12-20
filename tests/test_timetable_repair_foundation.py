@@ -4080,3 +4080,111 @@ def test_repair_apply_endpoints_require_approval_then_rollback(client: Client) -
     )
     assert rollback_response.status_code == 200
     assert rollback_response.json()["summary"]["rollback"]["status"] == "rolled_back"
+
+
+# ── Step 1 (2026-12-20): a repair run that actually tests its candidates ──────
+# On a production board every repair run since 2026-12-03 tested nothing: the
+# candidate checks rebuilt the one-teacher map ~110 times (68 s), the 45 s budget
+# clock had started before them, and the skipped candidates read "Not feasible".
+
+
+def test_repair_analysis_builds_the_teacher_map_once(monkeypatch, settings) -> None:
+    """Every candidate check builds workspaces that read the one-teacher map;
+    the entry point's request scope builds it once per layout, not per read."""
+    from core.services import section_teacher_assignment as teacher_assignment
+
+    settings.TIMETABLE_ONE_TEACHER_PER_SECTION = True
+    settings.TIMETABLE_INSTRUCTOR_LINKS_ENABLED = True
+    _scenario, placement = _fixture()
+    calls = {"read": 0, "collect": 0}
+    real_read = teacher_assignment._read_assignment
+    real_collect = teacher_assignment._collect
+
+    def counted_read(*args, **kwargs):
+        calls["read"] += 1
+        return real_read(*args, **kwargs)
+
+    def counted_collect(*args, **kwargs):
+        calls["collect"] += 1
+        return real_collect(*args, **kwargs)
+
+    monkeypatch.setattr(teacher_assignment, "_read_assignment", counted_read)
+    monkeypatch.setattr(teacher_assignment, "_collect", counted_collect)
+
+    analyse_timetable_repair(
+        placement_id=placement.id,
+        blocked_student_ids=[1002],
+        limits={"max_candidates": 3},
+    )
+
+    assert calls["read"] >= 4  # many candidate checks read the map...
+    assert calls["collect"] == 1  # ...and the memo built it once
+
+
+def test_repair_budget_clock_starts_after_candidate_preparation(monkeypatch) -> None:
+    """Slow preparation must not spend the solving budget: the clock times the
+    solving only, while the run's total runtime still reports the preparation."""
+    _scenario, placement = _fixture()
+    real_clock = repair_service.perf_counter
+    offset = [0.0]
+    monkeypatch.setattr(repair_service, "perf_counter", lambda: real_clock() + offset[0])
+    real_prepare = repair_service._prepare_repair_candidate_rows
+
+    def slow_prepare(*args, **kwargs):
+        rows = real_prepare(*args, **kwargs)
+        offset[0] += 1000.0  # "took" 1000 s, far past the 45 s budget
+        return rows
+
+    monkeypatch.setattr(repair_service, "_prepare_repair_candidate_rows", slow_prepare)
+
+    detail = analyse_timetable_repair(
+        placement_id=placement.id,
+        blocked_student_ids=[1002],
+        limits={"max_candidates": 3},
+    )
+
+    run = TimetableRepairRun.objects.get(id=detail["run"]["id"])
+    evaluation = run.summary_json["candidate_evaluation"]
+    assert evaluation["total_evaluation_runtime_ms"] >= 1_000_000
+    assert evaluation["budget"]["clock"] == "candidate_solving_only"
+    assert evaluation["budget"]["budget_skipped_solver_count"] == 0
+    assert evaluation["solver_invoked_count"] >= 1
+    assert not run.candidates.filter(solver_status="budget_exhausted").exists()
+    assert run.candidates.filter(solver_status__in=["optimal", "feasible"]).exists()
+
+
+def test_repair_candidate_skipped_by_budget_reads_not_tested(monkeypatch) -> None:
+    """A candidate the budget skipped was never tested: its gate, the strategy
+    counts and the audit timeline say "not tested", never "not feasible"."""
+    _scenario, placement = _fixture()
+    real_state = repair_service._repair_evaluation_budget_state
+
+    def exhausted_state(*args, **kwargs):
+        return {**real_state(*args, **kwargs), "exhausted": True}
+
+    monkeypatch.setattr(repair_service, "_repair_evaluation_budget_state", exhausted_state)
+
+    detail = analyse_timetable_repair(
+        placement_id=placement.id,
+        blocked_student_ids=[1002],
+        limits={"max_candidates": 3},
+    )
+
+    run = TimetableRepairRun.objects.get(id=detail["run"]["id"])
+    skipped = run.candidates.filter(solver_status="budget_exhausted")
+    assert skipped.exists()
+    assert skipped.count() == run.candidates.exclude(status="rejected_before_solver").count()
+    strategies = run.summary_json["student_solver"]["solver_strategy_counts"]
+    assert strategies.get("not_tested") == skipped.count()
+    assert "unknown" not in strategies
+    rows = [row for row in detail["candidates"] if row["solver_status"] == "budget_exhausted"]
+    assert len(rows) == skipped.count()
+    for row in rows:
+        codes = [reason["code"] for reason in row["decision"]["blocked_reasons"]]
+        assert "REPAIR_CANDIDATE_NOT_TESTED" in codes
+        assert "REPAIR_CANDIDATE_NOT_FEASIBLE" not in codes
+        assert "REPAIR_CANDIDATE_NOT_SOLVED" not in codes
+        assert row["decision"]["approve_allowed"] is False
+    summaries = [row["summary"] for row in detail["audit_timeline"]]
+    assert f"{skipped.count()} not tested (time ran out)" in " ".join(summaries)
+    assert "Not tested: the time budget ran out first" in summaries
