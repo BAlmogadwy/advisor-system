@@ -1,7 +1,8 @@
 'use strict';
 /* The split page's repair panel names a candidate the run's time budget skipped
    "Not tested", never "Not feasible" (2026-12-20: on a production board every
-   such candidate read as infeasible, and the headline said 0 feasible). */
+   such candidate read as infeasible, and the headline said 0 feasible), and a
+   candidate that moves two or more meetings names each one's new time. */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -55,4 +56,19 @@ test('the run summary counts the candidates the budget left untested', () => {
   const none = { ...run, summary: { ...run.summary, candidate_evaluation: { ...evaluation, budget: { limit_seconds: 45, budget_skipped_solver_count: 0 } } } };
   assert.doesNotMatch(w.repairRunSummaryHtml(none), /Not tested/);
   assert.doesNotMatch(w.repairCandidateEvaluationSummaryHtml(none.summary), /not tested/);
+});
+
+test('a day-pattern candidate names every meeting it moves', () => {
+  const w = load();
+  const moves = [
+    { placement_id: 2, day: 'MON', start: '16:00', end: '17:15' },
+    { placement_id: 1, day: 'SUN', start: '16:00', end: '17:15' },
+  ];
+  const pattern = { candidate_id: 'cand_001', day: 'SUN', start_time: '16:00', end_time: '17:15', status: 'feasible', metrics: { move_scope: { moves } } };
+  assert.equal(w.repairCandidateWhen(pattern), 'SUN 16:00-17:15 · MON 16:00-17:15');
+  assert.match(w.repairCandidateCardHtml(pattern, { run: { mode: 'simulation' } }, false), /SUN 16:00-17:15 · MON 16:00-17:15/);
+  w.repairCandidateDetailModal(pattern, { run: { mode: 'simulation' }, student_changes: [] });
+  assert.equal(w.document.getElementById('twsModalSub').textContent, 'SUN 16:00-17:15 · MON 16:00-17:15');
+  const single = { ...pattern, metrics: { move_scope: { moves: moves.slice(1) } } };
+  assert.equal(w.repairCandidateWhen(single), 'SUN 16:00-17:15');
 });

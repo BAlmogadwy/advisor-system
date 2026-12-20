@@ -2236,6 +2236,9 @@ def test_move_scope_all_sessions_includes_lab_meeting(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _scenario, placement = _fixture()
+    # The shift rows' own scope rule; day patterns (moves of two or more
+    # meetings) are tests/test_timetable_repair_day_patterns.py's.
+    monkeypatch.setattr(repair_service, "_repair_pattern_source_rows", lambda *_args: None)
     lab = SectionPlacement.objects.create(
         board=placement.board,
         term_section=placement.term_section,
@@ -2294,6 +2297,9 @@ def test_move_scope_lectures_only_excludes_lab_meeting(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _scenario, placement = _fixture()
+    # The shift rows' own scope rule; day patterns (moves of two or more
+    # meetings) are tests/test_timetable_repair_day_patterns.py's.
+    monkeypatch.setattr(repair_service, "_repair_pattern_source_rows", lambda *_args: None)
     lecture = SectionPlacement.objects.create(
         board=placement.board,
         term_section=placement.term_section,
@@ -2457,32 +2463,36 @@ def test_repair_candidate_selection_prefers_actual_unresolved_student_improvemen
         ),
     )
     monkeypatch.setattr(repair_service, "hard_feasibility_rejections", lambda *_args, **_kwargs: [])
+    outcomes = {
+        ("SUN", "09:00"): {
+            "student_outcome": {
+                "blocked_students_delta": 0,
+                "unresolved_course_delta": 0,
+                "newly_unblocked_student_count": 0,
+                "improved_student_count": 0,
+                "newly_blocked_student_count": 0,
+                "worsened_student_count": 0,
+                "actual_clash_delta": 0,
+            },
+        },
+        ("TUE", "09:00"): {
+            "student_outcome": {
+                "blocked_students_delta": -2,
+                "unresolved_course_delta": -2,
+                "newly_unblocked_student_count": 2,
+                "improved_student_count": 2,
+                "newly_blocked_student_count": 0,
+                "worsened_student_count": 0,
+                "actual_clash_delta": 0,
+            },
+        },
+    }
     monkeypatch.setattr(
         repair_service,
         "_student_outcome_rows",
-        lambda *_args, **_kwargs: {
-            ("SUN", "09:00"): {
-                "student_outcome": {
-                    "blocked_students_delta": 0,
-                    "unresolved_course_delta": 0,
-                    "newly_unblocked_student_count": 0,
-                    "improved_student_count": 0,
-                    "newly_blocked_student_count": 0,
-                    "worsened_student_count": 0,
-                    "actual_clash_delta": 0,
-                },
-            },
-            ("TUE", "09:00"): {
-                "student_outcome": {
-                    "blocked_students_delta": -2,
-                    "unresolved_course_delta": -2,
-                    "newly_unblocked_student_count": 2,
-                    "improved_student_count": 2,
-                    "newly_blocked_student_count": 0,
-                    "worsened_student_count": 0,
-                    "actual_clash_delta": 0,
-                },
-            },
+        lambda _placement_id, quick_rows: {
+            repair_service._repair_outcome_key(row): outcomes[(row["day"], row["start"])]
+            for row in quick_rows
         },
     )
 

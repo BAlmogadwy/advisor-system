@@ -553,7 +553,8 @@ def test_the_repair_scope_payload_counts_x_meetings_as_lectures_from_one_budget_
 
     _scenario, board = _repair_scenario()
     x = _anchor(board, X_KEY)
-    # SUN -> MON / TUE: the TUE companion follows to WED / THU, inside the week.
+    # SUN -> MON / TUE: the TUE companion follows to WED / THU, inside the week;
+    # the day patterns of the two lectures join them (2026-12-20).
     rows = [
         {"rank": 1, "kind": "lab", "day": "MON", "start": "13:00", "end": "14:40"},
         {"rank": 2, "kind": "lab", "day": "TUE", "start": "10:45", "end": "12:25"},
@@ -575,10 +576,17 @@ def test_the_repair_scope_payload_counts_x_meetings_as_lectures_from_one_budget_
 
     budget_reads = [q for q in queries.captured_queries if "scenario_section_budgets" in q["sql"]]
     assert len(budget_reads) == 1, budget_reads
-    assert len(prepared) == 2
+    assert len(prepared) > 2  # the shifts and day patterns, one budget read for all
     for row in prepared:
         payload = row["move_scope_payload"]
         assert len(payload["moves"]) == 2 and payload["excluded_placement_ids"] == []
+        lengths = {
+            int(move["end"][:2]) * 60
+            + int(move["end"][3:])
+            - (int(move["start"][:2]) * 60 + int(move["start"][3:]))
+            for move in payload["moves"]
+        }
+        assert lengths == {100}  # each lecture keeps its 100 minutes
         assert {move["kind"] for move in payload["moves"]} == {"lect"}
         assert payload["summary"] == {"lecture_sessions": 2, "lab_sessions": 0}
 
