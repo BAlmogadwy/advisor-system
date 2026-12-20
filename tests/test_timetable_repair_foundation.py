@@ -4188,3 +4188,32 @@ def test_repair_candidate_skipped_by_budget_reads_not_tested(monkeypatch) -> Non
     summaries = [row["summary"] for row in detail["audit_timeline"]]
     assert f"{skipped.count()} not tested (time ran out)" in " ".join(summaries)
     assert "Not tested: the time budget ran out first" in summaries
+
+
+def test_repair_approve_refuses_an_untested_candidate_as_not_tested(monkeypatch) -> None:
+    """Approve and apply refuse a budget-skipped candidate with the code the panel
+    shows (NOT_TESTED), not as "not feasible"."""
+    _scenario, placement = _fixture()
+    real_state = repair_service._repair_evaluation_budget_state
+    monkeypatch.setattr(
+        repair_service,
+        "_repair_evaluation_budget_state",
+        lambda *args, **kwargs: {**real_state(*args, **kwargs), "exhausted": True},
+    )
+    detail = analyse_timetable_repair(
+        placement_id=placement.id,
+        blocked_student_ids=[1002],
+        limits={"max_candidates": 3},
+    )
+    skipped = TimetableRepairCandidate.objects.filter(
+        run_id=detail["run"]["id"], solver_status="budget_exhausted"
+    ).first()
+    assert skipped is not None
+
+    with pytest.raises(TimetableRepairOperationError) as caught:
+        approve_repair_candidate(detail["run"]["id"], skipped.candidate_id)
+
+    assert caught.value.code == "REPAIR_CANDIDATE_NOT_TESTED"
+    assert not TimetableRepairApproval.objects.filter(
+        candidate=skipped, status=TimetableRepairApproval.STATUS_APPROVED
+    ).exists()

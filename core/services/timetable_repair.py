@@ -158,7 +158,11 @@ EVALUATOR_BASELINE_SOURCE = "repair_evaluator_baseline"
 # sections / assignments / requests only — no scoring config) and remain
 # approvable, letting a registrar apply a student-move computed for a seating the
 # evaluator no longer produces.
-REPAIR_CACHE_VERSION = "repair-cache-evaluator-baseline-v11-online-gap-exclusion"
+# v12 (2026-12-20): the candidate budget now times the solving only and the
+# one-teacher map is memoised, so candidates are actually solved. A v11 run
+# (every production run since 2026-12-03 skipped all its candidates untested)
+# must not be served again for an unchanged board.
+REPAIR_CACHE_VERSION = "repair-cache-evaluator-baseline-v12-solve-only-budget"
 REPAIR_SOLVER_VERSION = "repair-solver-cpsat-flow-adaptive-lns-v3"
 REPAIR_CONSTRAINT_VERSION = "repair-constraints-eligibility-capacity-conflict-v2"
 REPAIR_OBJECTIVE_VERSION = "repair-objective-requested-quality-v3"
@@ -5783,6 +5787,16 @@ def _ensure_candidate_applicable(candidate: TimetableRepairCandidate) -> None:
             code="REPAIR_SIMULATION_ONLY",
             status=409,
             details={"mode": candidate.run.mode},
+        )
+    if candidate.solver_status == SOLVER_STATUS_BUDGET_EXHAUSTED:
+        raise TimetableRepairOperationError(
+            "The run's time budget ran out before this candidate was tested",
+            code="REPAIR_CANDIDATE_NOT_TESTED",
+            status=409,
+            details={
+                "candidate_status": candidate.status,
+                "solver_status": candidate.solver_status,
+            },
         )
     if candidate.status != TimetableRepairCandidate.STATUS_FEASIBLE:
         raise TimetableRepairOperationError(
