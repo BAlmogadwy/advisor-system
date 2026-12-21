@@ -1158,7 +1158,7 @@ const ca = {
     resultsDiv.innerHTML = '<div class="ca-pop-loading">' + T.loading + '</div>';
 
     try {
-      const params = new URLSearchParams({ q: query.trim() });
+      const params = new URLSearchParams({ q: query.trim(), picker: '1' });
       const data = await imApiCall(`/ops/instructors/list/?${params}`);
 
       if (seq !== this.searchSeq) return;   // a newer search superseded this one

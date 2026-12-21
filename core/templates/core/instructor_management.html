@@ -33,18 +33,18 @@
       <label class="fb-lbl" for="caProgram">{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Programme{% endif %}</label>
       <select id="caProgram">
         <option value="">{% if LANGUAGE_CODE == 'ar' %}اختر برنامجاً…{% else %}Choose a programme…{% endif %}</option>
-        <option value="AI">AI</option>
-        <option value="AI2">AI2</option>
-        <option value="COE">COE</option>
-        <option value="COE2">COE2</option>
-        <option value="CS">CS</option>
-        <option value="CS2">CS2</option>
-        <option value="CYP">CYP</option>
-        <option value="CYP2">CYP2</option>
-        <option value="DS">DS</option>
-        <option value="DS2">DS2</option>
-        <option value="IS">IS</option>
-        <option value="IS2">IS2</option>
+        {% if "AI" in programs %}<option value="AI">AI</option>{% endif %}
+        {% if "AI2" in programs %}<option value="AI2">AI2</option>{% endif %}
+        {% if "COE" in programs %}<option value="COE">COE</option>{% endif %}
+        {% if "COE2" in programs %}<option value="COE2">COE2</option>{% endif %}
+        {% if "CS" in programs %}<option value="CS">CS</option>{% endif %}
+        {% if "CS2" in programs %}<option value="CS2">CS2</option>{% endif %}
+        {% if "CYP" in programs %}<option value="CYP">CYP</option>{% endif %}
+        {% if "CYP2" in programs %}<option value="CYP2">CYP2</option>{% endif %}
+        {% if "DS" in programs %}<option value="DS">DS</option>{% endif %}
+        {% if "DS2" in programs %}<option value="DS2">DS2</option>{% endif %}
+        {% if "IS" in programs %}<option value="IS">IS</option>{% endif %}
+        {% if "IS2" in programs %}<option value="IS2">IS2</option>{% endif %}
       </select>
     </div>
     <div class="ux-seg" role="radiogroup" id="caSection" aria-label="{% if LANGUAGE_CODE == 'ar' %}الشعبة{% else %}Section{% endif %}">
@@ -312,5 +312,5 @@
   const djCsrfToken = "{{ csrf_token }}";
 </script>
 <script src="{% static 'js/instructor-time-rules.js' %}?v=1"></script>
-<script src="{% static 'js/page-instructor-management.js' %}?v=19"></script>
+<script src="{% static 'js/page-instructor-management.js' %}?v=20"></script>
 {% endblock %}
