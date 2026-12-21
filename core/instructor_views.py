@@ -10,6 +10,7 @@ to ``(program, course_code, section M/F)``. RBAC mirrors section planning
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from django.contrib.auth.decorators import login_required
@@ -43,6 +44,7 @@ from core.services.instructor_availability import (
     wire_day_index,
     wire_minutes,
 )
+from core.services.policy import allowed_programs_for_request
 from core.services.rbac import ROLE_GENERAL_ADVISOR, ROLE_SUPER_ADMIN, get_user_role
 from core.services.timetable_online import normalise_course_code
 from core.services.timetable_pr4_instructor import normalise_instructor
@@ -70,6 +72,83 @@ def _require_general_advisor(request: HttpRequest) -> JsonResponse | None:
     if get_user_role(request.user) not in {ROLE_GENERAL_ADVISOR, ROLE_SUPER_ADMIN}:
         return _err("General Advisor access required", code="ROLE_REQUIRED", status=403)
     return None
+
+
+# ── Department scope ─────────────────────────────────────────────
+#
+# A General Advisor is the head of their own department(s): the programmes on
+# their account (``UserScope.departments``), the same scope that limits which
+# students they may open (``core.services.policy``). Here it limits which
+# instructors they may see in full and change, and which programmes' course
+# assignments they may read and write. Super Admin is not limited (scope None).
+# An instructor belongs to a department when their ``department`` names at
+# least one of its programmes; an instructor with no department belongs to no
+# head, so only a Super Admin can change them until one is set.
+
+
+def _manage_scope(request: HttpRequest) -> frozenset[str] | None:
+    """The programmes this user manages; None means every one (Super Admin)."""
+    if get_user_role(request.user) == ROLE_SUPER_ADMIN:
+        return None
+    allowed = allowed_programs_for_request(request)
+    return None if allowed is None else frozenset(allowed)
+
+
+_PROGRAMME_SEPARATORS = re.compile(r"[\s,;/\u060c]+")
+
+
+def _programmes(text: object) -> frozenset[str]:
+    """The programmes a department text names, e.g. ``"IS, is2"`` → IS, IS2.
+
+    Commas, semicolons, the Arabic comma, slashes and spaces all separate.
+    """
+    return frozenset(p.upper() for p in _PROGRAMME_SEPARATORS.split(str(text or "")) if p)
+
+
+def _can_manage(instructor: Instructor, scope: frozenset[str] | None) -> bool:
+    return scope is None or bool(_programmes(instructor.department) & scope)
+
+
+def _outside_department() -> JsonResponse:
+    return _err(
+        "This instructor is outside your department",
+        code="OUTSIDE_DEPARTMENT",
+        status=403,
+    )
+
+
+def _department_change_error(
+    before: object, after: object, scope: frozenset[str] | None
+) -> JsonResponse | None:
+    """Refuse a department a General Advisor may not write.
+
+    They may add or remove only their own programmes: every other programme
+    the instructor already carries stays exactly as it was (a teacher shared
+    with another department keeps that tag), and at least one of their own
+    must remain, or the instructor would leave their care.
+    """
+    if scope is None:
+        return None
+    old, new = _programmes(before), _programmes(after)
+    if new - scope != old - scope or not new & scope:
+        return _err(
+            "The department must include one of your programmes and keep the others unchanged",
+            code="OUTSIDE_DEPARTMENT",
+            status=403,
+            details={"allowed_programs": sorted(scope)},
+        )
+    return None
+
+
+def _program_outside_scope(program: str, scope: frozenset[str] | None) -> JsonResponse | None:
+    if scope is None or program in scope:
+        return None
+    return _err(
+        "This programme is outside your department",
+        code="OUTSIDE_DEPARTMENT",
+        status=403,
+        details={"allowed_programs": sorted(scope)},
+    )
 
 
 def _safe_json(request: HttpRequest) -> tuple[dict[str, object], JsonResponse | None]:
@@ -123,8 +202,11 @@ def instructor_management_page(request: HttpRequest) -> HttpResponse:
     if deny:
         return deny
     defaults = load_defaults()
+    scope = _manage_scope(request)
     ctx = {
         **get_sidebar_context(request),
+        # Only the programmes this user may assign teachers for.
+        "programs": [p for p in KNOWN_PROGRAMS if scope is None or p in scope],
         "default_year": defaults["academic_year"],
         "default_term": defaults["term"],
         "time_rules_enforced": _time_rules_enforced(),
@@ -151,7 +233,15 @@ def _time_rules_enforced() -> bool:
 @role_required(ROLE_GENERAL_ADVISOR)
 @require_GET
 def instructors_list_view(request: HttpRequest) -> JsonResponse:
-    """Roster + typeahead. ``?q=`` substring filter, ``?include_inactive=1``."""
+    """Roster + typeahead. ``?q=`` substring filter, ``?include_inactive=1``.
+
+    A General Advisor's roster holds only their department's instructors. The
+    course-assignment picker (``?picker=1``) also lists everyone else — a
+    service course may be taught from another department — but only by name
+    (``can_manage: false``): no contact details and no teaching times.
+    """
+    scope = _manage_scope(request)
+    picker = request.GET.get("picker") in ("1", "true", "yes")
     qs = Instructor.objects.all()
     if request.GET.get("include_inactive") not in ("1", "true", "yes"):
         qs = qs.filter(is_active=True)
@@ -160,15 +250,35 @@ def instructors_list_view(request: HttpRequest) -> JsonResponse:
         qs = qs.filter(
             Q(full_name__icontains=q) | Q(full_name_ar__icontains=q) | Q(email__icontains=q)
         )
-    instructors = list(qs.order_by("full_name")[:500])
-    summaries = _time_rule_summaries([i.pk for i in instructors])
-    return _ok(
-        {
-            "instructors": [
-                {**_instructor_to_dict(i), "time_rules": summaries[i.pk]} for i in instructors
-            ]
-        }
-    )
+    ordered = qs.order_by("full_name")
+    if scope is not None and picker and q:
+        # Others are found by name only: an e-mail search must not tell a head
+        # which other department's instructor has that address.
+        needle = q.casefold()
+        ordered = [
+            i
+            for i in ordered
+            if _can_manage(i, scope)
+            or needle in i.full_name.casefold()
+            or needle in i.full_name_ar.casefold()
+        ]
+    if scope is None or picker:
+        instructors = list(ordered[:500])
+    else:
+        # The department is free text, so the match is made here, before the cap.
+        instructors = [i for i in ordered if _can_manage(i, scope)][:500]
+    managed = {i.pk for i in instructors if _can_manage(i, scope)}
+    summaries = _time_rule_summaries(sorted(managed))
+    rows: list[dict[str, object]] = []
+    for i in instructors:
+        if i.pk in managed:
+            rows.append(
+                {**_instructor_to_dict(i), "time_rules": summaries[i.pk], "can_manage": True}
+            )
+        else:
+            brief = {**_instructor_brief(i), "department": i.department}
+            rows.append({**brief, "can_manage": False})
+    return _ok({"instructors": rows})
 
 
 @role_required(ROLE_GENERAL_ADVISOR)
@@ -181,6 +291,9 @@ def instructors_create_view(request: HttpRequest) -> JsonResponse:
     norm = normalise_instructor(full_name)
     if not norm:
         return _err("full_name is required", code="VALIDATION", status=400)
+    refused = _department_change_error("", payload.get("department"), _manage_scope(request))
+    if refused:
+        return refused
     try:
         with transaction.atomic():
             instructor = Instructor.objects.create(
@@ -209,32 +322,43 @@ def instructors_update_view(request: HttpRequest) -> JsonResponse:
     payload, err = _safe_json(request)
     if err:
         return err
-    instructor = Instructor.objects.filter(pk=payload.get("id")).first()
-    if instructor is None:
-        return _err("Instructor not found", code="NOT_FOUND", status=404)
-    fields: list[str] = []
-    if "full_name" in payload:
-        full_name = str(payload.get("full_name", "")).strip()
-        norm = normalise_instructor(full_name)
-        if not norm:
-            return _err("full_name cannot be empty", code="VALIDATION", status=400)
-        instructor.full_name = full_name
-        instructor.normalised_name = norm
-        fields += ["full_name", "normalised_name"]
-    for key in ("full_name_ar", "email", "employee_no", "department"):
-        if key in payload:
-            setattr(instructor, key, _text(payload.get(key)))
-            fields.append(key)
-    if "max_weekly_hours" in payload:
-        instructor.max_weekly_hours = _parse_int_or_none(payload.get("max_weekly_hours"))
-        fields.append("max_weekly_hours")
-    if "is_active" in payload:
-        instructor.is_active = bool(payload.get("is_active"))
-        fields.append("is_active")
-    if not fields:
-        return _ok({"instructor": _instructor_to_dict(instructor)})
+    scope = _manage_scope(request)
     try:
         with transaction.atomic():
+            # The row lock makes the department checked here the one this save
+            # replaces, even if someone else is moving the instructor right now.
+            instructor = Instructor.objects.select_for_update().filter(pk=payload.get("id")).first()
+            if instructor is None:
+                return _err("Instructor not found", code="NOT_FOUND", status=404)
+            if not _can_manage(instructor, scope):
+                return _outside_department()
+            if "department" in payload:
+                refused = _department_change_error(
+                    instructor.department, payload.get("department"), scope
+                )
+                if refused:
+                    return refused
+            fields: list[str] = []
+            if "full_name" in payload:
+                full_name = str(payload.get("full_name", "")).strip()
+                norm = normalise_instructor(full_name)
+                if not norm:
+                    return _err("full_name cannot be empty", code="VALIDATION", status=400)
+                instructor.full_name = full_name
+                instructor.normalised_name = norm
+                fields += ["full_name", "normalised_name"]
+            for key in ("full_name_ar", "email", "employee_no", "department"):
+                if key in payload:
+                    setattr(instructor, key, _text(payload.get(key)))
+                    fields.append(key)
+            if "max_weekly_hours" in payload:
+                instructor.max_weekly_hours = _parse_int_or_none(payload.get("max_weekly_hours"))
+                fields.append("max_weekly_hours")
+            if "is_active" in payload:
+                instructor.is_active = bool(payload.get("is_active"))
+                fields.append("is_active")
+            if not fields:
+                return _ok({"instructor": _instructor_to_dict(instructor)})
             instructor.save(update_fields=[*fields, "updated_at"])
     except IntegrityError:
         return _err(
@@ -253,11 +377,14 @@ def instructors_set_active_view(request: HttpRequest) -> JsonResponse:
     payload, err = _safe_json(request)
     if err:
         return err
-    instructor = Instructor.objects.filter(pk=payload.get("id")).first()
-    if instructor is None:
-        return _err("Instructor not found", code="NOT_FOUND", status=404)
-    instructor.is_active = bool(payload.get("is_active", True))
-    instructor.save(update_fields=["is_active", "updated_at"])
+    with transaction.atomic():
+        instructor = Instructor.objects.select_for_update().filter(pk=payload.get("id")).first()
+        if instructor is None:
+            return _err("Instructor not found", code="NOT_FOUND", status=404)
+        if not _can_manage(instructor, _manage_scope(request)):
+            return _outside_department()
+        instructor.is_active = bool(payload.get("is_active", True))
+        instructor.save(update_fields=["is_active", "updated_at"])
     log_audit_event(
         request,
         action="instructor_set_active",
@@ -277,7 +404,12 @@ def instructor_advisors_view(request: HttpRequest) -> JsonResponse:
     q = (request.GET.get("q") or "").strip()
     if q:
         qs = qs.filter(Q(full_name__icontains=q) | Q(email__icontains=q))
-    advisors = list(qs.order_by("full_name")[:500])
+    scope = _manage_scope(request)
+    if scope is None:
+        advisors = list(qs.order_by("full_name")[:500])
+    else:
+        # A head seeds instructors from their own department's advisors only.
+        advisors = [a for a in qs.order_by("full_name") if _programmes(a.department) & scope][:500]
     existing = set(Instructor.objects.values_list("normalised_name", flat=True))
     return _ok(
         {
@@ -319,7 +451,9 @@ def course_assignments_view(request: HttpRequest) -> JsonResponse:
     """
     program = (request.GET.get("program") or "").strip()
     section = (request.GET.get("section") or "").strip().upper()
-    bad = _validate_program_section(program, section)
+    bad = _validate_program_section(program, section) or _program_outside_scope(
+        program, _manage_scope(request)
+    )
     if bad:
         return bad
 
@@ -440,7 +574,9 @@ def course_assignment_set_view(request: HttpRequest) -> JsonResponse:
     program = str(payload.get("program", "")).strip()
     section = str(payload.get("section", "")).strip().upper()
     course_code = str(payload.get("course_code", "")).strip()
-    bad = _validate_program_section(program, section)
+    bad = _validate_program_section(program, section) or _program_outside_scope(
+        program, _manage_scope(request)
+    )
     if bad:
         return bad
     if not course_code:
@@ -493,7 +629,9 @@ def course_assignment_clear_view(request: HttpRequest) -> JsonResponse:
     program = str(payload.get("program", "")).strip()
     section = str(payload.get("section", "")).strip().upper()
     course_code = str(payload.get("course_code", "")).strip()
-    bad = _validate_program_section(program, section)
+    bad = _validate_program_section(program, section) or _program_outside_scope(
+        program, _manage_scope(request)
+    )
     if bad:
         return bad
     set_course_instructors(program, course_code, section, [])
@@ -515,7 +653,9 @@ def course_assignment_bulk_view(request: HttpRequest) -> JsonResponse:
         return err
     program = str(payload.get("program", "")).strip()
     section = str(payload.get("section", "")).strip().upper()
-    bad = _validate_program_section(program, section)
+    bad = _validate_program_section(program, section) or _program_outside_scope(
+        program, _manage_scope(request)
+    )
     if bad:
         return bad
     instructor_id = payload.get("instructor_id")
@@ -540,7 +680,9 @@ def course_assignment_bulk_view(request: HttpRequest) -> JsonResponse:
     return _ok({"program": program, "section": section, "updated": updated})
 
 
-@role_required(ROLE_GENERAL_ADVISOR)
+# Scenario-wide: it rewrites the names of every programme's sections, so it
+# belongs to the one role that is not limited to a department.
+@role_required(ROLE_SUPER_ADMIN)
 @require_POST
 def course_assignment_reconcile_view(request: HttpRequest) -> JsonResponse:
     """Re-fan current course-assignment names into an existing scenario's
@@ -770,6 +912,8 @@ def instructor_time_rules_view(request: HttpRequest) -> JsonResponse:
     instructor = Instructor.objects.filter(pk=instructor_id).first()
     if instructor is None:
         return _err("Instructor not found", code="NOT_FOUND", status=404)
+    if not _can_manage(instructor, _manage_scope(request)):
+        return _outside_department()
     payload = _rules_payload(instructor, _stored_rules(instructor))
     return _ok({**payload, "grid": default_period_grid()})
 
@@ -811,6 +955,8 @@ def instructor_time_rules_set_view(request: HttpRequest) -> JsonResponse:
         instructor = Instructor.objects.select_for_update().filter(pk=instructor_id).first()
         if instructor is None:
             return _err("Instructor not found", code="NOT_FOUND", status=404)
+        if not _can_manage(instructor, _manage_scope(request)):
+            return _outside_department()
         before = _stored_rules(instructor)
         revision = rules_revision(before)
         if expected != revision:
@@ -871,6 +1017,11 @@ def instructor_load_report_view(request: HttpRequest) -> JsonResponse:
     """
     program = (request.GET.get("program") or "").strip()
     section = (request.GET.get("section") or "").strip().upper()
+    scope = _manage_scope(request)
+    if program:
+        refused = _program_outside_scope(program, scope)
+        if refused:
+            return refused
 
     links = CourseInstructor.objects.select_related("instructor")
     if program:
@@ -910,6 +1061,15 @@ def instructor_load_report_view(request: HttpRequest) -> JsonResponse:
         acc["course_keys"].add(normalise_course_code(link.course_code))
         acc["programs"].add(link.program)
         acc["credit"] += credit.get((link.program, normalise_course_code(link.course_code)), 0)
+
+    if scope is not None:
+        # A head sees the teachers of their department and of their programmes,
+        # each with their whole load, so a shared teacher is not over-booked.
+        per = {
+            pk: acc
+            for pk, acc in per.items()
+            if _can_manage(acc["instructor"], scope) or acc["programs"] & scope
+        }
 
     rows: list[dict[str, object]] = []
     tot_courses = tot_credit = 0

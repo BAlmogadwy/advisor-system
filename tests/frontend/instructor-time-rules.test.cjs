@@ -67,10 +67,12 @@ const INSTRUCTORS = [
     time_rules: { count: 1, open: { lecture: { open: 0, total: 35 }, lab: { open: 0, total: 25 }, state: 'none' } } },
 ];
 
-/* The template in one language: each {% if LANGUAGE_CODE == 'ar' %} branch
-   chosen, every other tag removed. */
+/* The template in one language, as a Super Admin sees it: each
+   {% if LANGUAGE_CODE == 'ar' %} branch chosen, every programme option kept,
+   every other tag removed. */
 function renderTemplate(arabic) {
   let html = template.replace(/<script[\s\S]*?<\/script>/g, '');
+  html = html.replace(/{% if "[A-Z0-9]+" in programs %}([\s\S]*?){% endif %}/g, '$1');
   html = html.replace(/{% if LANGUAGE_CODE == 'ar' %}([\s\S]*?){% else %}([\s\S]*?){% endif %}/g, (_, ar, en) => (arabic ? ar : en));
   assert.doesNotMatch(html, /{% (if|else|endif)/, 'every language branch is chosen');
   return html.replace(/{%[\s\S]*?%}/g, '').replace(/{{[\s\S]*?}}/g, '');
