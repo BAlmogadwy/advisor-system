@@ -33,6 +33,7 @@ from core.models import (
     TimetableRepairRejectedCandidate,
     TimetableRepairRun,
     TimetableRepairSnapshot,
+    TimetableRepairSolverLog,
     TimetableRepairStudentChange,
     TimetableScenario,
 )
@@ -3213,6 +3214,284 @@ def test_repair_approve_apply_and_rollback_restore_state() -> None:
         candidate=candidate,
         status=TimetableRepairApproval.STATUS_ROLLED_BACK,
     ).exists()
+
+
+def _apply_on_a_board_without_seat_rows() -> tuple[TimetableScenario, SectionPlacement, str, int]:
+    """The fixture's board with its seat rows removed, as a generated board has none:
+    one repair analysed, approved and applied, so its Apply first saved the evaluator's
+    seating. Returns the scenario, the target placement, the run and how many rows the
+    Apply saved."""
+    scenario, placement = _fixture()
+    StudentTermSection.objects.filter(term_section__scenario=scenario).delete()
+    created = analyse_timetable_repair(
+        placement_id=placement.id,
+        blocked_student_ids=[1002],
+        limits={"max_candidates": 1},
+    )
+    run_id = created["run"]["id"]
+    candidate_id = created["candidates"][0]["candidate_id"]
+    approve_repair_candidate(run_id, candidate_id)
+    apply_approved_repair_candidate(run_id, candidate_id)
+    saved_log = TimetableRepairSolverLog.objects.get(
+        run_id=run_id,
+        message="repair_evaluator_baseline_materialized",
+    )
+    saved = int(saved_log.payload_json["created_assignment_count"])
+    assert saved > 0
+    assert (
+        StudentTermSection.objects.filter(
+            term_section__scenario=scenario,
+            source=repair_service.EVALUATOR_BASELINE_SOURCE,
+        ).count()
+        > 0
+    )
+    return scenario, placement, run_id, saved
+
+
+def test_rollback_of_the_last_repair_removes_the_seating_its_apply_saved() -> None:
+    """Saved seating left on the board after a rollback made every later repair check
+    read it instead of working the seating out afresh, and nothing else keeps it up to
+    date. Rolling back the last applied repair removes it: the board is exactly as it
+    was before the Apply, and the next check works the seating out afresh again."""
+    scenario, placement, run_id, saved = _apply_on_a_board_without_seat_rows()
+    before_slot = TimetableRepairRun.objects.get(id=run_id).summary_json["application"][
+        "placement"
+    ]["from"]
+
+    rolled_back = rollback_repair_run(run_id)
+
+    assert not StudentTermSection.objects.filter(term_section__scenario=scenario).exists()
+    assert rolled_back["summary"]["rollback"]["saved_seating"] == {
+        "status": "removed",
+        "rows": saved,
+    }
+    placement.refresh_from_db()
+    assert (placement.day, placement.start_time, placement.end_time) == (
+        before_slot["day"],
+        before_slot["start_time"],
+        before_slot["end_time"],
+    )
+    again = analyse_timetable_repair(
+        placement_id=placement.id,
+        blocked_student_ids=[1002],
+        limits={"max_candidates": 1},
+    )
+    candidate = TimetableRepairCandidate.objects.get(
+        run_id=again["run"]["id"],
+        candidate_id=again["candidates"][0]["candidate_id"],
+    )
+    solver_domain = candidate.metrics_json["exact_repair"]["solver_domain"]
+    assert solver_domain["assignment_source"] == "current_evaluator_assignment"
+
+
+def test_rollback_keeps_saved_seating_while_another_repair_stays_applied() -> None:
+    """Another applied repair on the board has its changes recorded against the saved
+    seating, and its own rollback needs them: the seating stays. The rollback that
+    leaves no repair applied removes it, seating an earlier rollback kept included."""
+    scenario, placement, run_id, saved = _apply_on_a_board_without_seat_rows()
+    other = analyse_timetable_repair(
+        placement_id=placement.id,
+        blocked_student_ids=[1002],
+        limits={"max_candidates": 1},
+    )
+    assert other["run"]["id"] != run_id
+    still_applied = TimetableRepairApproval.objects.create(
+        run_id=other["run"]["id"],
+        status=TimetableRepairApproval.STATUS_APPLIED,
+    )
+
+    kept = rollback_repair_run(run_id)
+
+    assert kept["summary"]["rollback"]["saved_seating"] == {
+        "status": "kept",
+        "reason": "another_repair_applied",
+        "rows": saved,
+    }
+    assert (
+        StudentTermSection.objects.filter(
+            term_section__scenario=scenario,
+            source=repair_service.EVALUATOR_BASELINE_SOURCE,
+        ).count()
+        == saved
+    )
+    assert (
+        not StudentTermSection.objects.filter(term_section__scenario=scenario)
+        .exclude(source=repair_service.EVALUATOR_BASELINE_SOURCE)
+        .exists()
+    )
+
+    still_applied.status = TimetableRepairApproval.STATUS_ROLLED_BACK
+    still_applied.save(update_fields=["status"])
+    later = analyse_timetable_repair(
+        placement_id=placement.id,
+        blocked_student_ids=[1002],
+        limits={"max_candidates": 1},
+    )
+    later_run = later["run"]["id"]
+    later_candidate = later["candidates"][0]["candidate_id"]
+    approve_repair_candidate(later_run, later_candidate)
+    apply_approved_repair_candidate(later_run, later_candidate)
+
+    removed = rollback_repair_run(later_run)
+
+    assert removed["summary"]["rollback"]["saved_seating"] == {
+        "status": "removed",
+        "rows": saved,
+    }
+    assert not StudentTermSection.objects.filter(term_section__scenario=scenario).exists()
+
+
+def test_rollback_keeps_saved_seating_beside_seat_rows_from_another_source() -> None:
+    """A seat row on the board from any other source means the board is not purely
+    repair-saved seating any more: nothing is removed, that row least of all."""
+    scenario, _placement, run_id, saved = _apply_on_a_board_without_seat_rows()
+    other_section = TermSection.objects.get(scenario=scenario, course_key="DS201")
+    StudentTermSection.objects.create(
+        student_id=1003,
+        academic_year="1448",
+        term="1",
+        term_section=other_section,
+        source="manual",
+    )
+
+    kept = rollback_repair_run(run_id)
+
+    assert kept["summary"]["rollback"]["saved_seating"] == {
+        "status": "kept",
+        "reason": "other_seat_rows",
+        "rows": saved,
+        "other_rows": 1,
+    }
+    assert (
+        StudentTermSection.objects.filter(
+            term_section__scenario=scenario,
+            source=repair_service.EVALUATOR_BASELINE_SOURCE,
+        ).count()
+        == saved
+    )
+    assert StudentTermSection.objects.filter(
+        student_id=1003, term_section=other_section, source="manual"
+    ).exists()
+
+
+def test_rollback_on_a_board_with_its_own_seat_rows_has_no_saved_seating() -> None:
+    """A board that already had seat rows never had seating saved by an Apply, so its
+    rollback has none to remove and leaves the board's own rows alone."""
+    scenario, placement = _fixture()
+    own_rows = sorted(
+        StudentTermSection.objects.filter(term_section__scenario=scenario).values_list(
+            "student_id", "term_section_id", "source"
+        )
+    )
+    created = analyse_timetable_repair(
+        placement_id=placement.id,
+        blocked_student_ids=[1002],
+        limits={"max_candidates": 1},
+    )
+    run_id = created["run"]["id"]
+    candidate_id = created["candidates"][0]["candidate_id"]
+    approve_repair_candidate(run_id, candidate_id)
+    apply_approved_repair_candidate(run_id, candidate_id)
+
+    rolled_back = rollback_repair_run(run_id)
+
+    assert rolled_back["summary"]["rollback"]["saved_seating"] == {"status": "none"}
+    assert (
+        sorted(
+            StudentTermSection.objects.filter(term_section__scenario=scenario).values_list(
+                "student_id", "term_section_id", "source"
+            )
+        )
+        == own_rows
+    )
+
+
+def test_apply_refuses_a_repair_worked_out_from_seat_rows_the_board_no_longer_holds() -> None:
+    """A repair approved while the board held seat rows, then applied after they went
+    (as when another repair's rollback removed the seating an Apply saved): its few
+    registrations must not become the board's whole seating."""
+    scenario, placement = _fixture()
+    StudentTermSection.objects.filter(term_section__scenario=scenario).delete()
+    # One seat row on the board, in a course no student of this repair takes, so the
+    # analysis reads the board's seat rows yet records no change that relies on one.
+    elsewhere = TermSection.objects.create(
+        scenario=scenario,
+        course_code="ZZ900",
+        course_number="ZZ900",
+        course_key="ZZ900",
+        course_name="Elsewhere",
+        section="S1",
+        available_capacity=30,
+        registered_count=1,
+        source_tag="test",
+    )
+    StudentTermSection.objects.create(
+        student_id=1003,
+        academic_year="1448",
+        term="1",
+        term_section=elsewhere,
+        source="test",
+    )
+    created = analyse_timetable_repair(
+        placement_id=placement.id,
+        blocked_student_ids=[1002],
+        limits={"max_candidates": 1},
+    )
+    run_id = created["run"]["id"]
+    candidate_id = created["candidates"][0]["candidate_id"]
+    candidate = TimetableRepairCandidate.objects.get(run_id=run_id, candidate_id=candidate_id)
+    assert (
+        candidate.metrics_json["exact_repair"]["solver_domain"]["assignment_source"]
+        == "student_term_section"
+    )
+    # The premise: nothing the per-change checks would catch once the rows are gone.
+    change_types = set(candidate.student_changes.values_list("change_type", flat=True))
+    assert TimetableRepairStudentChange.CHANGE_NEWLY_REGISTERED in change_types
+    assert not change_types & {
+        TimetableRepairStudentChange.CHANGE_UNCHANGED,
+        TimetableRepairStudentChange.CHANGE_MOVED,
+    }
+    approve_repair_candidate(run_id, candidate_id)
+    StudentTermSection.objects.filter(term_section__scenario=scenario).delete()
+
+    with pytest.raises(TimetableRepairOperationError) as refused:
+        apply_approved_repair_candidate(run_id, candidate_id)
+
+    assert refused.value.code == "REPAIR_STALE_STUDENT_ASSIGNMENT"
+    assert not StudentTermSection.objects.filter(term_section__scenario=scenario).exists()
+
+
+def test_global_plan_rollback_removes_the_seating_its_apply_saved() -> None:
+    """The split page's whole-board plan applies and rolls back through the same
+    per-repair Apply and Rollback, so a plan on a board without seat rows leaves none."""
+    scenario, _placement = _fixture()
+    _make_actual_unresolved_scope(scenario, unresolved_courses=["AI101"])
+    StudentTermSection.objects.filter(term_section__scenario=scenario).delete()
+    plan = create_global_repair_plan(
+        scenario_id=scenario.id,
+        program="AI",
+        nominal_term=1,
+        max_placements=1,
+        limits={"max_candidates": 1},
+    )
+    assert (
+        plan["items"] and plan["items"][0]["status"] == TimetableRepairGlobalPlanItem.STATUS_READY
+    )
+    plan_id = plan["plan"]["id"]
+    approve_global_repair_plan(plan_id)
+    apply_global_repair_plan(plan_id)
+    saved = StudentTermSection.objects.filter(
+        term_section__scenario=scenario,
+        source=repair_service.EVALUATOR_BASELINE_SOURCE,
+    ).count()
+    assert saved > 0
+
+    rolled_back = rollback_global_repair_plan(plan_id)
+
+    assert rolled_back["plan"]["status"] == TimetableRepairGlobalPlan.STATUS_ROLLED_BACK
+    assert not StudentTermSection.objects.filter(term_section__scenario=scenario).exists()
+    item_run = TimetableRepairGlobalPlanItem.objects.get(plan_id=plan_id).repair_run
+    assert item_run.summary_json["rollback"]["saved_seating"]["status"] == "removed"
 
 
 def test_repair_apply_rejects_an_approved_run_without_a_target() -> None:
