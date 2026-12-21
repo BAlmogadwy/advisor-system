@@ -6515,7 +6515,7 @@ function repairDecisionLabel(code) {
     REPAIR_CANDIDATE_NOT_FEASIBLE: 'Not feasible',
     REPAIR_CANDIDATE_NOT_SOLVED: 'Not solved',
     REPAIR_CANDIDATE_NOT_TESTED: 'Not tested (time ran out)',
-    REPAIR_PARTNER_MOVE_REVIEW_ONLY: 'Moves another section (planning only)',
+    REPAIR_MOVES_ANOTHER_SECTION: 'Moves another section too',
     REPAIR_EXISTING_LOSS_BLOCKED: 'Existing loss',
     REPAIR_NO_STUDENT_CHANGES: 'No audit rows',
     REPAIR_ALREADY_APPLIED: 'Already applied',
@@ -7045,6 +7045,14 @@ function repairCandidateWhen(candidate) {
   }).join(' | ');
 }
 
+/* A two-section candidate moves another course's section too: approve and apply
+   say so first, naming both sections' new times. '' for one section. */
+function repairPairNote(candidate) {
+  const moves = candidate?.metrics?.move_scope?.moves || [];
+  if (new Set(moves.map(move => String(move.term_section_id ?? ''))).size < 2) return '';
+  return `Both sections move together, and Rollback restores both. ${repairCandidateWhen(candidate)}`;
+}
+
 function repairCandidateCardHtml(candidate, run, isBest) {
   const exact = candidate.metrics?.exact_repair || {};
   const approvalStatus = approvalStatusForCandidate(run, candidate.candidate_id);
@@ -7268,6 +7276,7 @@ async function approveRepairCandidateFromPanel(candidateId) {
         <div class="tws-repair-section-title">Approval gate</div>
         <div class="tws-repair-explain-row"><b>Preflight</b><span>Placement, room feasibility, and student assignment state will be rechecked now.</span></div>
         <div class="tws-repair-explain-row"><b>Apply</b><span>No timetable or registration write happens during approval.</span></div>
+        ${repairPairNote(candidate) ? `<div class="tws-repair-explain-row"><b>Two sections</b><span>${esc(repairPairNote(candidate))}</span></div>` : ''}
       </div>
       <div class="tws-repair-form">
         <textarea id="twsRepairApprovalNotes" placeholder="Approval notes">Approved from split workspace repair panel</textarea>
@@ -7307,6 +7316,7 @@ async function applyRepairCandidateFromPanel(candidateId) {
         <div class="tws-repair-section-title">Controlled write</div>
         <div class="tws-repair-explain-row"><b>Transaction</b><span>Timetable and student assignment changes are applied together.</span></div>
         <div class="tws-repair-explain-row"><b>Rollback</b><span>Rollback stays available as long as repair-owned assignments are not manually changed.</span></div>
+        ${repairPairNote(candidate) ? `<div class="tws-repair-explain-row"><b>Two sections</b><span>${esc(repairPairNote(candidate))}</span></div>` : ''}
       </div>
     </div>`,
     confirmLabel: 'Apply optimisation',

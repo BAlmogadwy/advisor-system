@@ -36,6 +36,7 @@ from core.models import (
     TimetableRepairStudentChange,
     TimetableScenario,
 )
+from core.services import board_ownership
 from core.services import timetable_repair as repair_service
 from core.services.rbac import (
     ROLE_GENERAL_ADVISOR,
@@ -4230,14 +4231,18 @@ def test_repair_approve_refuses_an_untested_candidate_as_not_tested(monkeypatch)
 
 
 @pytest.mark.parametrize(
-    ("mode", "searched"),
-    [(TimetableRepairRun.MODE_SIMULATION, True), (TimetableRepairRun.MODE_CONSERVATIVE, False)],
+    ("mode", "kwargs", "searched"),
+    [
+        (TimetableRepairRun.MODE_SIMULATION, {}, True),
+        (TimetableRepairRun.MODE_CONSERVATIVE, {}, True),
+        (TimetableRepairRun.MODE_CONSERVATIVE, {"partner_moves": False}, False),
+    ],
 )
-def test_repair_searches_two_section_moves_in_simulation_runs_only(
-    monkeypatch, mode: str, searched: bool
+def test_repair_searches_two_section_moves_unless_its_request_says_not_to(
+    monkeypatch, mode: str, kwargs: dict, searched: bool
 ) -> None:
-    """Two-section candidates are for planning: a run that can approve never
-    gives them its candidate places or its solving time."""
+    """Every run the panel starts searches two-section moves (step 4); the global
+    plan's runs say not to, and the run's request records which."""
     _scenario, placement = _fixture()
     seen = []
     real_prepare = repair_service._prepare_repair_candidate_rows
@@ -4247,45 +4252,216 @@ def test_repair_searches_two_section_moves_in_simulation_runs_only(
         return real_prepare(*args, **kwargs)
 
     monkeypatch.setattr(repair_service, "_prepare_repair_candidate_rows", prepare)
-    analyse_timetable_repair(
+    detail = analyse_timetable_repair(
         placement_id=placement.id,
         blocked_student_ids=[1002],
         mode=mode,
         limits={"max_candidates": 3},
+        **kwargs,
     )
 
     assert seen == [searched]
+    run = TimetableRepairRun.objects.get(id=detail["run"]["id"])
+    assert run.request_payload["partner_moves"] is searched
 
 
-def test_repair_approve_refuses_a_two_section_candidate_as_planning_only(monkeypatch) -> None:
-    """A candidate that also moves another section (step 3) is for planning only:
-    the gate says so, and approve refuses it with that code."""
-    _scenario, placement = _fixture()
+def test_the_global_plan_never_searches_two_section_moves(monkeypatch) -> None:
+    """Its scan and its own runs feed a plan that applies single-section moves only."""
+    scenario, _placement = _fixture()
+    _make_actual_unresolved_scope(scenario, unresolved_courses=["AI101"])
+    seen = []
     real_prepare = repair_service._prepare_repair_candidate_rows
 
     def prepare(*args, **kwargs):
-        rows = real_prepare(*args, **kwargs)
-        for row in rows:
-            row["generation"]["partner"] = {
-                "term_section_id": placement.term_section_id,
-                "label": "AI999 S1",
+        seen.append(kwargs.get("partner_moves"))
+        return real_prepare(*args, **kwargs)
+
+    monkeypatch.setattr(repair_service, "_prepare_repair_candidate_rows", prepare)
+    plan = create_global_repair_plan(
+        scenario_id=scenario.id,
+        program="AI",
+        nominal_term=1,
+        max_placements=1,
+        limits={"max_candidates": 1},
+    )
+
+    assert len(plan["items"]) == 1
+    assert len(seen) >= 2 and set(seen) == {False}  # the scan's run and the plan's run
+
+
+def test_the_global_plan_never_takes_a_two_section_move() -> None:
+    def payload(candidate_id: str, recovered: int, partner: dict | None = None) -> dict:
+        metrics = {"exact_repair": {"blocked_recovered": recovered, "existing_lost": 0}}
+        if partner:
+            metrics["generation"] = {"partner": partner}
+        return {
+            "candidate_id": candidate_id,
+            "decision": {"approve_allowed": True},
+            "preflight": {"approve_ready": True},
+            "metrics": metrics,
+        }
+
+    detail = {
+        "candidates": [
+            payload("pair", 5, {"term_section_id": 9, "label": "DS201 S1"}),
+            payload("single", 1),
+        ]
+    }
+
+    assert repair_service._global_plan_best_candidate_payload(detail)["candidate_id"] == "single"
+
+
+def _partner_pairs(monkeypatch, partner: SectionPlacement, target: tuple[str, str, str]) -> None:
+    """Turn each passing candidate into a two-section one built as the partner search
+    builds a pair: one move set hard-checked whole, the partner's meeting labelled."""
+    real_prepare = repair_service._prepare_repair_candidate_rows
+
+    def prepare(anchor, **kwargs):
+        rows = []
+        move_scope = repair_service._normalise_move_scope(kwargs.get("move_scope"))
+        for row in real_prepare(anchor, **kwargs):
+            anchor_targets = {
+                int(move["placement_id"]): (str(move["day"]), str(move["start"]), str(move["end"]))
+                for move in row["move_scope_payload"]["moves"]
             }
+            if row["rejections"] or repair_service._targets_overlap(
+                anchor_targets, {partner.id: target}
+            ):
+                continue
+            payload, rejections, room_payload = repair_service._build_move_scope_payload(
+                anchor=anchor,
+                scoped_placements=[anchor, partner],
+                excluded_placements=[],
+                move_scope=move_scope,
+                day=row["day"],
+                start=row["start"],
+                end=row["end"],
+                planning_scope=kwargs.get("planning_scope"),
+                read_shape=repair_service._meeting_shape_reader(anchor),
+                targets={**anchor_targets, partner.id: target},
+                h15=None,
+                kinds={partner.id: "lecture"},
+            )
+            assert rejections == []
+            for move in payload["moves"]:
+                move["section_label"] = (
+                    "DS201 S1" if move["placement_id"] == partner.id else "AI101 S1"
+                )
+            pair = repair_service._prepared_candidate(
+                anchor,
+                {
+                    "day": row["day"],
+                    "start": row["start"],
+                    "end": row["end"],
+                    "rank": row["generation"].get("source_rank"),
+                    "candidate_source": repair_service.PARTNER_CANDIDATE_SOURCE,
+                },
+                source_index=row["source_index"],
+                move_scope=move_scope,
+                move_scope_payload=payload,
+                rejections=[],
+                room_payload=room_payload,
+                source_count=1,
+                scan_limit=1,
+                planning_scope=kwargs.get("planning_scope"),
+            )
+            pair["generation"]["partner"] = {
+                "term_section_id": partner.term_section_id,
+                "course_key": "DS201",
+                "label": "DS201 S1",
+                "placement_ids": [partner.id],
+                "blocked_source_index": row["source_index"],
+            }
+            rows.append(pair)
         return rows
 
     monkeypatch.setattr(repair_service, "_prepare_repair_candidate_rows", prepare)
-    detail = analyse_timetable_repair(
+
+
+def _slot(row: SectionPlacement) -> tuple[str, str, str, str]:
+    row.refresh_from_db()
+    return (row.day, row.start_time, row.end_time, row.room or "")
+
+
+def test_repair_approves_applies_and_rolls_back_a_two_section_move(monkeypatch) -> None:
+    """Both sections move together on apply, and rollback restores both (step 4)."""
+    _scenario, placement = _fixture()
+    partner = SectionPlacement.objects.get(board=placement.board, term_section__course_key="DS201")
+    before = {placement.id: _slot(placement), partner.id: _slot(partner)}
+    _partner_pairs(monkeypatch, partner, ("THU", "09:00", "10:15"))
+
+    created = analyse_timetable_repair(
         placement_id=placement.id,
         blocked_student_ids=[1002],
-        limits={"max_candidates": 3},
+        limits={"max_candidates": 1},
     )
-    candidate = TimetableRepairCandidate.objects.filter(run_id=detail["run"]["id"]).first()
-    assert candidate is not None
+    run_id = created["run"]["id"]
+    candidate_id = created["candidates"][0]["candidate_id"]
+    candidate = TimetableRepairCandidate.objects.get(run_id=run_id, candidate_id=candidate_id)
+    assert repair_service._candidate_partner(candidate)["label"] == "DS201 S1"
     gate = repair_service._candidate_decision_gate(candidate)
-    assert "REPAIR_PARTNER_MOVE_REVIEW_ONLY" in {
-        reason["code"] for reason in gate["blocked_reasons"]
+    assert gate["blocked_reasons"] == []
+    assert "REPAIR_MOVES_ANOTHER_SECTION" in {row["code"] for row in gate["cautions"]}
+
+    approved = approve_repair_candidate(run_id, candidate_id)
+    assert approved["apply_enabled"] is True
+    applied = apply_approved_repair_candidate(run_id, candidate_id)
+
+    moves = {
+        move["placement_id"]: (move["day"], move["start"], move["end"], move["room"])
+        for move in repair_service._candidate_move_set(candidate)
     }
+    assert set(moves) == {placement.id, partner.id}
+    assert _slot(placement) == moves[placement.id]
+    assert _slot(partner) == moves[partner.id]
+    assert _slot(partner)[:3] == ("THU", "09:00", "10:15")
+    assert len(applied["summary"]["application"]["placements"]["to"]) == 2
+    assert applied["rollback_preflight"]["rollback_ready"] is True
+
+    rollback_repair_run(run_id)
+
+    assert {placement.id: _slot(placement), partner.id: _slot(partner)} == before
+
+
+@pytest.mark.parametrize("change", ["shared", "second_board"])
+def test_approve_refuses_a_two_section_move_whose_partner_can_no_longer_move(
+    monkeypatch, change: str
+) -> None:
+    """The partner was shared with no other scenario and placed on this board alone
+    at analysis; either can change before approval, and then the pair is stale."""
+    scenario, placement = _fixture()
+    partner = SectionPlacement.objects.get(board=placement.board, term_section__course_key="DS201")
+    _partner_pairs(monkeypatch, partner, ("THU", "09:00", "10:15"))
+    created = analyse_timetable_repair(
+        placement_id=placement.id,
+        blocked_student_ids=[1002],
+        limits={"max_candidates": 1},
+    )
+    run_id = created["run"]["id"]
+    candidate_id = created["candidates"][0]["candidate_id"]
+    if change == "shared":
+        monkeypatch.setattr(
+            board_ownership, "external_shared_section_ids", lambda _id: {partner.term_section_id}
+        )
+        code = "PARTNER_SECTION_EXTERNAL"
+    else:
+        other = DeliveryBoard.objects.create(
+            scenario=scenario, label="AI F T1", nominal_term=1, program="AI", target_size=30
+        )
+        SectionPlacement.objects.create(
+            board=other,
+            term_section=partner.term_section,
+            day="SUN",
+            start_time="13:00",
+            end_time="14:15",
+        )
+        code = "PARTNER_SECTION_ON_ANOTHER_BOARD"
+    candidate = TimetableRepairCandidate.objects.get(run_id=run_id, candidate_id=candidate_id)
+    preflight = repair_service._candidate_current_state_preflight(candidate.run, candidate)
 
     with pytest.raises(TimetableRepairOperationError) as caught:
-        approve_repair_candidate(detail["run"]["id"], candidate.candidate_id)
+        approve_repair_candidate(run_id, candidate_id)
 
-    assert caught.value.code == "REPAIR_PARTNER_MOVE_REVIEW_ONLY"
+    assert caught.value.code == "REPAIR_CANDIDATE_STALE"
+    assert code in {row["code"] for row in caught.value.details["rejections"]}
+    assert preflight["approve_ready"] is False
