@@ -3406,6 +3406,94 @@ def test_rollback_on_a_board_with_its_own_seat_rows_has_no_saved_seating() -> No
     )
 
 
+def test_apply_refuses_a_repair_worked_out_from_seat_rows_the_board_no_longer_holds() -> None:
+    """A repair approved while the board held seat rows, then applied after they went
+    (as when another repair's rollback removed the seating an Apply saved): its few
+    registrations must not become the board's whole seating."""
+    scenario, placement = _fixture()
+    StudentTermSection.objects.filter(term_section__scenario=scenario).delete()
+    # One seat row on the board, in a course no student of this repair takes, so the
+    # analysis reads the board's seat rows yet records no change that relies on one.
+    elsewhere = TermSection.objects.create(
+        scenario=scenario,
+        course_code="ZZ900",
+        course_number="ZZ900",
+        course_key="ZZ900",
+        course_name="Elsewhere",
+        section="S1",
+        available_capacity=30,
+        registered_count=1,
+        source_tag="test",
+    )
+    StudentTermSection.objects.create(
+        student_id=1003,
+        academic_year="1448",
+        term="1",
+        term_section=elsewhere,
+        source="test",
+    )
+    created = analyse_timetable_repair(
+        placement_id=placement.id,
+        blocked_student_ids=[1002],
+        limits={"max_candidates": 1},
+    )
+    run_id = created["run"]["id"]
+    candidate_id = created["candidates"][0]["candidate_id"]
+    candidate = TimetableRepairCandidate.objects.get(run_id=run_id, candidate_id=candidate_id)
+    assert (
+        candidate.metrics_json["exact_repair"]["solver_domain"]["assignment_source"]
+        == "student_term_section"
+    )
+    # The premise: nothing the per-change checks would catch once the rows are gone.
+    change_types = set(candidate.student_changes.values_list("change_type", flat=True))
+    assert TimetableRepairStudentChange.CHANGE_NEWLY_REGISTERED in change_types
+    assert not change_types & {
+        TimetableRepairStudentChange.CHANGE_UNCHANGED,
+        TimetableRepairStudentChange.CHANGE_MOVED,
+    }
+    approve_repair_candidate(run_id, candidate_id)
+    StudentTermSection.objects.filter(term_section__scenario=scenario).delete()
+
+    with pytest.raises(TimetableRepairOperationError) as refused:
+        apply_approved_repair_candidate(run_id, candidate_id)
+
+    assert refused.value.code == "REPAIR_STALE_STUDENT_ASSIGNMENT"
+    assert not StudentTermSection.objects.filter(term_section__scenario=scenario).exists()
+
+
+def test_global_plan_rollback_removes_the_seating_its_apply_saved() -> None:
+    """The split page's whole-board plan applies and rolls back through the same
+    per-repair Apply and Rollback, so a plan on a board without seat rows leaves none."""
+    scenario, _placement = _fixture()
+    _make_actual_unresolved_scope(scenario, unresolved_courses=["AI101"])
+    StudentTermSection.objects.filter(term_section__scenario=scenario).delete()
+    plan = create_global_repair_plan(
+        scenario_id=scenario.id,
+        program="AI",
+        nominal_term=1,
+        max_placements=1,
+        limits={"max_candidates": 1},
+    )
+    assert (
+        plan["items"] and plan["items"][0]["status"] == TimetableRepairGlobalPlanItem.STATUS_READY
+    )
+    plan_id = plan["plan"]["id"]
+    approve_global_repair_plan(plan_id)
+    apply_global_repair_plan(plan_id)
+    saved = StudentTermSection.objects.filter(
+        term_section__scenario=scenario,
+        source=repair_service.EVALUATOR_BASELINE_SOURCE,
+    ).count()
+    assert saved > 0
+
+    rolled_back = rollback_global_repair_plan(plan_id)
+
+    assert rolled_back["plan"]["status"] == TimetableRepairGlobalPlan.STATUS_ROLLED_BACK
+    assert not StudentTermSection.objects.filter(term_section__scenario=scenario).exists()
+    item_run = TimetableRepairGlobalPlanItem.objects.get(plan_id=plan_id).repair_run
+    assert item_run.summary_json["rollback"]["saved_seating"]["status"] == "removed"
+
+
 def test_repair_apply_rejects_an_approved_run_without_a_target() -> None:
     _scenario, placement = _fixture()
     created = analyse_timetable_repair(

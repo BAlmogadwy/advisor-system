@@ -7152,10 +7152,17 @@ def _assert_placement_matches_candidate_move(
         )
 
 
-def _candidate_uses_evaluator_assignment(candidate: TimetableRepairCandidate) -> bool:
+def _candidate_assignment_source(candidate: TimetableRepairCandidate) -> str:
+    """The seating the candidate was worked out from: ``student_term_section`` (the
+    board's seat rows), ``current_evaluator_assignment`` (worked out afresh, the board
+    holding none), ``none``, or blank for a candidate that did not record it."""
     exact = (candidate.metrics_json or {}).get("exact_repair") or {}
     solver_domain = exact.get("solver_domain") or {}
-    return str(solver_domain.get("assignment_source") or "") == "current_evaluator_assignment"
+    return str(solver_domain.get("assignment_source") or "")
+
+
+def _candidate_uses_evaluator_assignment(candidate: TimetableRepairCandidate) -> bool:
+    return _candidate_assignment_source(candidate) == "current_evaluator_assignment"
 
 
 def _persistent_assignment_count(scenario_id: int) -> int:
@@ -7183,13 +7190,15 @@ def _release_saved_seating(
     seating out afresh again. Saved seating an earlier rollback kept is removed the
     same way. Anything else keeps every row as it is: another repair still applied
     (its changes are recorded against those rows, and its rollback needs them), or a
-    seat row from any other source.
+    seat row from any other source. A repair approved against that seating and applied
+    after it is gone is refused as stale (``_assert_student_changes_match_current_state``).
     """
 
     scenario_id = run.scenario_id
-    # Lock the board's seat rows, and only them, before deciding: a repair applied at
-    # the same moment then either commits first (and is seen as applied below) or
-    # finds the rows it would change gone and fails as stale.
+    # Apply and Rollback both begin by locking the repair run together with its
+    # scenario row (``select_for_update().select_related("scenario")``), so two of them
+    # on one board never interleave: the second sees what the first committed. The
+    # board's seat rows are locked as well, and only them (``of``), before deciding.
     rows = list(
         StudentTermSection.objects.select_for_update(of=("self",))
         .filter(term_section__scenario_id=scenario_id)
@@ -7315,10 +7324,21 @@ def _assert_student_changes_match_current_state(
             status=409,
         )
     scenario_id = run.scenario_id
-    if _candidate_uses_evaluator_assignment(candidate) and not _persistent_assignment_count(
-        scenario_id
-    ):
+    source = _candidate_assignment_source(candidate)
+    if source == "current_evaluator_assignment" and not _persistent_assignment_count(scenario_id):
         return
+    if source == "student_term_section" and not _persistent_assignment_count(scenario_id):
+        # Worked out from seat rows the board no longer holds (rolling back the last
+        # applied repair removes the seating an Apply saved: ``_release_saved_seating``).
+        # The per-change checks below would pass a repair that only registers students,
+        # and its few rows would then stand in for the whole board's seating in every
+        # later analysis.
+        raise TimetableRepairOperationError(
+            "The seating this repair was worked out from is no longer on the board; "
+            "run a fresh repair analysis",
+            code="REPAIR_STALE_STUDENT_ASSIGNMENT",
+            status=409,
+        )
     for change in changes:
         if change.change_type in {
             TimetableRepairStudentChange.CHANGE_UNCHANGED,
