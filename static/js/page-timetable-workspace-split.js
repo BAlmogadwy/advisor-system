@@ -6462,6 +6462,7 @@ function repairSolverStrategyLabel(strategy) {
     profile_pattern_cp_sat: 'Profile CP-SAT',
     large_neighbourhood_cp_sat: 'Bounded LNS',
     student_level_cp_sat: 'Student CP-SAT',
+    not_tested: 'Not tested',
   };
   return labels[String(strategy || '')] || (strategy ? String(strategy).replace(/_/g, ' ') : 'Not solved');
 }
@@ -6503,6 +6504,7 @@ function repairStatusBadge(candidate, approvalStatus) {
     if (Number(exact.existing_lost || 0) === 0) return `<span class="badge good">${esc(candidate.solver_status)}</span>`;
     return `<span class="badge bad">Loss blocked</span>`;
   }
+  if (candidate?.solver_status === 'budget_exhausted') return `<span class="badge warn">Not tested</span>`;
   if (candidate?.status === 'rejected_before_solver') return `<span class="badge bad">Rejected</span>`;
   return `<span class="badge warn">${esc(candidate?.solver_status || candidate?.status || 'Not solved')}</span>`;
 }
@@ -6512,6 +6514,7 @@ function repairDecisionLabel(code) {
     REPAIR_SIMULATION_ONLY: 'Simulation only',
     REPAIR_CANDIDATE_NOT_FEASIBLE: 'Not feasible',
     REPAIR_CANDIDATE_NOT_SOLVED: 'Not solved',
+    REPAIR_CANDIDATE_NOT_TESTED: 'Not tested (time ran out)',
     REPAIR_EXISTING_LOSS_BLOCKED: 'Existing loss',
     REPAIR_NO_STUDENT_CHANGES: 'No audit rows',
     REPAIR_ALREADY_APPLIED: 'Already applied',
@@ -6706,7 +6709,7 @@ function repairCandidateEvaluationSummaryHtml(summary) {
     <span class="tws-repair-chip">${Number(evaluation.solver_invoked_count || 0)} solved</span>
     <span class="tws-repair-chip">${Number(evaluation.total_evaluation_runtime_ms || 0)} ms</span>
     ${budget.limit_seconds ? `<span class="tws-repair-chip muted">${Number(budget.limit_seconds)}s budget</span>` : ''}
-    ${budgetSkipped ? `<span class="tws-repair-chip muted">${budgetSkipped} skipped by budget</span>` : ''}
+    ${budgetSkipped ? `<span class="tws-repair-chip muted">${budgetSkipped} not tested (time ran out)</span>` : ''}
     <span class="tws-repair-chip muted">${esc(String(evaluation.mode).replace(/_/g, ' '))}</span>
   </div>${evaluation.best_candidate_reason ? `<span>${esc(evaluation.best_candidate_reason)}</span>` : ''}`;
 }
@@ -7089,9 +7092,11 @@ function repairRunSummaryHtml(run) {
   const rollbackReady = run?.rollback_preflight?.rollback_ready !== false;
   const mode = run?.run?.mode || RP.repair.mode || 'conservative';
   const cacheHit = !!run?.cache?.hit;
+  const notTested = Number(summary.candidate_evaluation?.budget?.budget_skipped_solver_count || 0);
   return `<div class="tws-repair-summary">
     <div class="tws-repair-metrics">
       ${repairMetricHtml('Feasible', summary.feasible_candidate_count ?? 0)}
+      ${notTested ? `<div class="tws-repair-metric"><b>${Number(notTested)}</b><span>Not tested</span></div>` : ''}
       ${repairMetricHtml('Recovered', exact.blocked_recovered ?? 0)}
       ${repairMetricHtml('Moved', exact.students_moved ?? 0)}
       ${repairMetricHtml('Mode', repairModeLabel(mode))}

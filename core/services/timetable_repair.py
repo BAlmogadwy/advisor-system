@@ -71,7 +71,6 @@ from core.services.timetable_demand import load_scenario_course_demands
 from core.services.timetable_flags import is_section_programme_preference_enabled
 from core.services.timetable_instructor_availability import (
     RuleChecker,
-    availability_scope,
     rules_enabled,
     section_rule_checker,
 )
@@ -105,13 +104,24 @@ from core.services.timetable_workspace import (
 
 
 def _rule_scope(fn: Callable[..., Any]) -> Callable[..., Any]:
-    """Run a registration-repair entry point inside one teaching-time rule scope
-    (``TIMETABLE_INSTRUCTOR_AVAILABILITY``): its fingerprint and every candidate's
-    hard feasibility check share one rule read and one rule checker."""
+    """Run a registration-repair entry point inside one request scope
+    (``section_teacher_assignment.request_scope``).
+
+    The scope holds one teaching-time rule read and rule checker
+    (``TIMETABLE_INSTRUCTOR_AVAILABILITY``), shared by the entry point's
+    fingerprint and every candidate's hard feasibility check, and the one-teacher
+    map's memo. Every candidate's checks build workspaces that read that map;
+    without the memo each build recomputed it (about 110 builds, 68 s of a 74 s
+    analysis on a production board, 2026-12-20), which spent the whole candidate
+    budget before any candidate was solved. The memo re-reads the placements on
+    every read, so a write inside the entry point (apply, rollback) is still seen.
+    """
 
     @functools.wraps(fn)
     def inner(*args: Any, **kwargs: Any) -> Any:
-        with availability_scope(None):
+        from core.services.section_teacher_assignment import request_scope
+
+        with request_scope():
             return fn(*args, **kwargs)
 
     return inner
@@ -148,12 +158,19 @@ EVALUATOR_BASELINE_SOURCE = "repair_evaluator_baseline"
 # sections / assignments / requests only — no scoring config) and remain
 # approvable, letting a registrar apply a student-move computed for a seating the
 # evaluator no longer produces.
-REPAIR_CACHE_VERSION = "repair-cache-evaluator-baseline-v11-online-gap-exclusion"
+# v12 (2026-12-20): the candidate budget now times the solving only and the
+# one-teacher map is memoised, so candidates are actually solved. A v11 run
+# (every production run since 2026-12-03 skipped all its candidates untested)
+# must not be served again for an unchanged board.
+REPAIR_CACHE_VERSION = "repair-cache-evaluator-baseline-v12-solve-only-budget"
 REPAIR_SOLVER_VERSION = "repair-solver-cpsat-flow-adaptive-lns-v3"
 REPAIR_CONSTRAINT_VERSION = "repair-constraints-eligibility-capacity-conflict-v2"
 REPAIR_OBJECTIVE_VERSION = "repair-objective-requested-quality-v3"
 REPAIR_API_CONTRACT_VERSION = "repair-api-contract-v1"
 REPAIR_GLOBAL_PLAN_VERSION = "repair-global-plan-v1"
+#: The ``solver_status`` of a candidate the run's budget skipped: never tested,
+#: so neither proven feasible nor proven infeasible.
+SOLVER_STATUS_BUDGET_EXHAUSTED = "budget_exhausted"
 
 MOVE_SCOPE_SINGLE_SESSION = "single_session"
 MOVE_SCOPE_ALL_SESSIONS = "all_sessions"
@@ -3925,6 +3942,12 @@ def evaluate_repair_candidates(
         limits,
         selected_candidate_count=len(selected_rows),
     )
+    # The budget times candidate SOLVING only. Preparation (slot preview, hard
+    # checks, room choice) and the student-outcome preview are bounded by the
+    # candidate count, not by this clock: on a production board they once took
+    # 73 s of a 45 s budget, so every candidate that passed the hard checks was
+    # skipped untested (2026-12-20).
+    budget_started = perf_counter()
     drafts = blueprint.repair_optimiser.solve_candidate_drafts(
         run=run,
         placement=placement,
@@ -3936,7 +3959,7 @@ def evaluate_repair_candidates(
         preparation_runtime_ms=preparation_runtime_ms,
         outcome_runtime_ms=outcome_runtime_ms,
         outcome_rows=outcome_rows,
-        evaluation_started=evaluation_started,
+        budget_started=budget_started,
         worker_plan=worker_plan,
     )
 
@@ -3968,7 +3991,7 @@ def _evaluate_repair_candidate_drafts(
     preparation_runtime_ms: int,
     outcome_runtime_ms: int,
     outcome_rows: dict[tuple[str, str], dict[str, Any]],
-    evaluation_started: float,
+    budget_started: float,
     worker_plan: dict[str, Any],
 ) -> list[dict[str, Any]]:
     if not worker_plan.get("enabled"):
@@ -3985,7 +4008,7 @@ def _evaluate_repair_candidate_drafts(
                 preparation_runtime_ms=preparation_runtime_ms,
                 outcome_runtime_ms=outcome_runtime_ms,
                 outcome=outcome_rows.get((prepared["day"], prepared["start"]), {}),
-                evaluation_started=evaluation_started,
+                budget_started=budget_started,
                 worker_plan=worker_plan,
             )
             for idx, prepared in enumerate(prepared_rows, start=1)
@@ -4012,7 +4035,7 @@ def _evaluate_repair_candidate_drafts(
                     preparation_runtime_ms=preparation_runtime_ms,
                     outcome_runtime_ms=outcome_runtime_ms,
                     outcome=outcome_rows.get((prepared["day"], prepared["start"]), {}),
-                    evaluation_started=evaluation_started,
+                    budget_started=budget_started,
                     worker_plan=worker_plan,
                 )
             ] = idx
@@ -4053,7 +4076,7 @@ def _evaluate_repair_candidate_draft(
     preparation_runtime_ms: int,
     outcome_runtime_ms: int,
     outcome: dict[str, Any],
-    evaluation_started: float,
+    budget_started: float,
     worker_plan: dict[str, Any],
 ) -> dict[str, Any]:
     candidate_started = perf_counter()
@@ -4065,7 +4088,7 @@ def _evaluate_repair_candidate_draft(
         preparation_runtime_ms=preparation_runtime_ms,
         outcome_runtime_ms=outcome_runtime_ms,
         outcome=outcome,
-        evaluation_started=evaluation_started,
+        budget_started=budget_started,
         worker_plan=worker_plan,
     )
     budget_state = (candidate["metrics"]["evaluation"] or {}).get("budget") or {}
@@ -4077,8 +4100,8 @@ def _evaluate_repair_candidate_draft(
             _mark_candidate_not_solved(
                 run,
                 candidate,
-                status="budget_exhausted",
-                reason="Evaluation budget was exhausted before this candidate could be solved",
+                status=SOLVER_STATUS_BUDGET_EXHAUSTED,
+                reason="Not tested: the time budget ran out before this candidate was checked",
                 started=candidate_started,
                 details={"budget": budget_state},
             )
@@ -4116,7 +4139,7 @@ def _initial_repair_candidate_draft(
     preparation_runtime_ms: int,
     outcome_runtime_ms: int,
     outcome: dict[str, Any],
-    evaluation_started: float,
+    budget_started: float,
     worker_plan: dict[str, Any],
 ) -> dict[str, Any]:
     row = prepared["source_row"]
@@ -4126,7 +4149,7 @@ def _initial_repair_candidate_draft(
     selected_room = str(prepared.get("selected_room") or "")
     rejections = prepared.get("rejections") or []
     budget_state = _repair_evaluation_budget_state(
-        evaluation_started,
+        budget_started,
         limits=worker_plan["limits"],
         selected_candidate_count=selected_candidate_count,
     )
@@ -4199,7 +4222,7 @@ def _candidate_worker_failure_draft(
     preparation_runtime_ms: int,
     outcome_runtime_ms: int,
     outcome: dict[str, Any],
-    evaluation_started: float,
+    budget_started: float,
     worker_plan: dict[str, Any],
     **_unused: Any,
 ) -> dict[str, Any]:
@@ -4212,7 +4235,7 @@ def _candidate_worker_failure_draft(
         preparation_runtime_ms=preparation_runtime_ms,
         outcome_runtime_ms=outcome_runtime_ms,
         outcome=outcome,
-        evaluation_started=evaluation_started,
+        budget_started=budget_started,
         worker_plan=worker_plan,
     )
     _mark_candidate_not_solved(
@@ -5249,7 +5272,15 @@ def build_repair_summary(
         if (row.get("metrics") or {}).get("exact_repair")
     ]
     solver_status_counts = Counter(row.get("solver_status", "unknown") for row in exact_rows)
-    solver_strategy_counts = Counter(row.get("solver_strategy", "unknown") for row in exact_rows)
+    solver_strategy_counts = Counter(
+        row.get(
+            "solver_strategy",
+            "not_tested"
+            if row.get("solver_status") == SOLVER_STATUS_BUDGET_EXHAUSTED
+            else "unknown",
+        )
+        for row in exact_rows
+    )
     best_exact = (best.get("metrics") or {}).get("exact_repair") if best else None
     candidate_evaluation = _candidate_evaluation_summary(candidate_payloads, best)
     return {
@@ -5563,14 +5594,17 @@ def _audit_event_summary(message: str, payload: dict[str, Any]) -> str:
             f"moved {payload.get('students_moved', 0)}"
         ).strip()
     if message == "repair_candidate_student_solver_not_solved":
-        if payload.get("solver_status") == "budget_exhausted":
-            return "Skipped after the interactive evaluation budget was exhausted"
+        if payload.get("solver_status") == SOLVER_STATUS_BUDGET_EXHAUSTED:
+            return "Not tested: the time budget ran out first"
         return str(payload.get("reason") or payload.get("status") or "Not solved")
     if message == "repair_analysis_completed":
-        return (
+        counts = (
             f"{payload.get('feasible_candidate_count', 0)} feasible / "
             f"{payload.get('candidate_count', 0)} candidates"
         )
+        budget = (payload.get("candidate_evaluation") or {}).get("budget") or {}
+        not_tested = int(budget.get("budget_skipped_solver_count") or 0)
+        return f"{counts}; {not_tested} not tested (time ran out)" if not_tested else counts
     if message == "repair_candidate_applied":
         return f"Applied {payload.get('candidate_id', '')}; rollback available"
     if message == "repair_candidate_rolled_back":
@@ -5672,6 +5706,7 @@ def _candidate_evaluation_summary(
         "budget": {
             "enabled": True,
             "policy": "bounded_interactive_candidate_evaluation",
+            "clock": "candidate_solving_only",
             "limit_seconds": max(
                 (int(row.get("limit_seconds") or 0) for row in budget_rows),
                 default=0,
@@ -5752,6 +5787,16 @@ def _ensure_candidate_applicable(candidate: TimetableRepairCandidate) -> None:
             code="REPAIR_SIMULATION_ONLY",
             status=409,
             details={"mode": candidate.run.mode},
+        )
+    if candidate.solver_status == SOLVER_STATUS_BUDGET_EXHAUSTED:
+        raise TimetableRepairOperationError(
+            "The run's time budget ran out before this candidate was tested",
+            code="REPAIR_CANDIDATE_NOT_TESTED",
+            status=409,
+            details={
+                "candidate_status": candidate.status,
+                "solver_status": candidate.solver_status,
+            },
         )
     if candidate.status != TimetableRepairCandidate.STATUS_FEASIBLE:
         raise TimetableRepairOperationError(
@@ -5855,13 +5900,20 @@ def _candidate_decision_gate(
 
     if candidate.run.mode == TimetableRepairRun.MODE_SIMULATION:
         block("REPAIR_SIMULATION_ONLY", "Simulation runs are analysis-only.")
-    if candidate.status != TimetableRepairCandidate.STATUS_FEASIBLE:
-        block("REPAIR_CANDIDATE_NOT_FEASIBLE", "Only feasible candidates can be approved.")
-    if candidate.solver_status not in {"optimal", "feasible"}:
+    if candidate.solver_status == SOLVER_STATUS_BUDGET_EXHAUSTED:
+        # Never tested: say so, rather than "not feasible" and "not solved".
         block(
-            "REPAIR_CANDIDATE_NOT_SOLVED",
-            "The student repair solver did not produce an applicable solution.",
+            "REPAIR_CANDIDATE_NOT_TESTED",
+            "The run's time budget ran out before this candidate was tested.",
         )
+    else:
+        if candidate.status != TimetableRepairCandidate.STATUS_FEASIBLE:
+            block("REPAIR_CANDIDATE_NOT_FEASIBLE", "Only feasible candidates can be approved.")
+        if candidate.solver_status not in {"optimal", "feasible"}:
+            block(
+                "REPAIR_CANDIDATE_NOT_SOLVED",
+                "The student repair solver did not produce an applicable solution.",
+            )
     if int(exact.get("existing_lost") or 0):
         block("REPAIR_EXISTING_LOSS_BLOCKED", "The candidate would lose existing registrations.")
     if change_count <= 0:
@@ -10404,6 +10456,7 @@ def _repair_evaluation_budget(
     return {
         "enabled": True,
         "policy": "bounded_interactive_candidate_evaluation",
+        "clock": "candidate_solving_only",
         "limit_seconds": limit_seconds,
         "limit_ms": limit_seconds * 1000,
         "selected_candidate_count": selected_count,
