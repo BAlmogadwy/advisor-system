@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Collection
 from copy import copy
 from typing import Any
 
@@ -264,25 +263,11 @@ def rank_timetable_candidates(
 
 def rank_evaluated_candidates(
     results: list[TimetableEvaluationResult],
-    *,
-    lose_ties: Collection[str] = (),
 ) -> list[TimetableEvaluationResult]:
     """Rank candidates already evaluated, exactly as :func:`rank_timetable_candidates`
-    does: the original order, then the English access rank. Used to merge
-    candidates evaluated at different times (Generate's English choice).
-
-    ``lose_ties``: ids that lose every exact tie of the original key to the
-    others, ahead of the id order (Generate's English-plan builds, so the
-    English arrangement changes only for a better timetable). Empty, the order
-    is the original one.
-    """
-    later = set(lose_ties)
-
-    def key(result: TimetableEvaluationResult) -> tuple:
-        order, penalty, candidate_id = _original_rank_key(result)
-        return (order, penalty, candidate_id in later, candidate_id)
-
-    return _english_access_rank(sorted(results, key=key))
+    does: the original order, then the English access rank (Generate's English
+    survey ranks its builds with it)."""
+    return _english_access_rank(sorted(results, key=_original_rank_key))
 
 
 def _original_rank_key(r: TimetableEvaluationResult) -> tuple:

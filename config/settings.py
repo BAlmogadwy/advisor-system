@@ -1183,11 +1183,13 @@ TIMETABLE_ENGLISH_BUNDLE_BALANCE = os.getenv(
 )
 # TIMETABLE_ENGLISH_BUNDLE_CHOICE (owner decision D19, 2026-12-21): splitting the English
 # sections between AM and PM is not mandatory (each English section has its own teacher).
-# Generate builds its winning strategy again under every other AM/PM split of each English
-# course (all morning, all afternoon, each split) and keeps the best timetable by the
-# candidate rank. At most TIMETABLE_ENGLISH_BUNDLE_CHOICE_MAX_PLANS extra builds: beyond it
-# each English course is varied alone. Off = Generate as before. Default ON; read only
-# with the English access rule on (D4).
+# Generate surveys every other AM/PM split of each English course (all morning, all
+# afternoon, each split; at most TIMETABLE_ENGLISH_BUNDLE_CHOICE_MAX_PLANS builds, beyond
+# it each course varied alone), then finishes the best-ranked
+# TIMETABLE_ENGLISH_BUNDLE_CHOICE_FINALISTS of them as whole runs and keeps the best
+# FINISHED timetable (never worse than its own first run; each finalist costs about one
+# more Generate). Off = Generate as before. Default ON; read only with the English
+# access rule on (D4).
 TIMETABLE_ENGLISH_BUNDLE_CHOICE = os.getenv("TIMETABLE_ENGLISH_BUNDLE_CHOICE", "true").lower() in (
     "1",
     "true",
@@ -1196,6 +1198,9 @@ TIMETABLE_ENGLISH_BUNDLE_CHOICE = os.getenv("TIMETABLE_ENGLISH_BUNDLE_CHOICE", "
 )
 TIMETABLE_ENGLISH_BUNDLE_CHOICE_MAX_PLANS = int(
     os.getenv("TIMETABLE_ENGLISH_BUNDLE_CHOICE_MAX_PLANS", "8")
+)
+TIMETABLE_ENGLISH_BUNDLE_CHOICE_FINALISTS = int(
+    os.getenv("TIMETABLE_ENGLISH_BUNDLE_CHOICE_FINALISTS", "2")
 )
 # Budget of the closing English-access repair pass: full evaluations and seconds.
 TIMETABLE_ENGLISH_ACCESS_REPAIR_MAX_EVALUATIONS = int(

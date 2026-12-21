@@ -1,14 +1,15 @@
 """Owner decision D19 (2026-12-21): Generate chooses the English bundles by score.
 
 Splitting the intensive English sections between the AM and PM bundles is not
-mandatory: each English section has its own teacher, so Generate builds its
-winning strategy again under every other split (all morning, all afternoon,
-each split) and keeps the best timetable by the candidate rank.
+mandatory: each English section has its own teacher. Generate surveys every
+other split (all morning, all afternoon, each split), then the runner finishes
+the best-surveyed ones as whole runs and keeps the best FINISHED timetable.
 
 Covers the plan helpers (``timetable_english_plan``), the plan in both placers
-(the greedy and the per-board solver), the plans Generate tries
-(``_english_plans_to_try``) and Generate end to end
-(``_try_english_bundle_plans`` and the Step 5 re-placement).
+(the greedy and the per-board solver), the plans surveyed
+(``_english_plans_to_try``), Generate's survey
+(``_survey_english_bundle_plans``) and the runner's tries
+(``timetable_v2_runner._english_bundle_tries``).
 """
 
 from __future__ import annotations
@@ -147,23 +148,6 @@ def test_beyond_the_cap_each_course_is_varied_alone() -> None:
     assert _english_plans_to_try({}, 8) == []
 
 
-def test_a_build_is_named_by_its_english_plan() -> None:
-    from core.services.timetable_optimizer_v2 import _plan_label
-
-    assert (
-        _plan_label("compact", {ENG_KEY: 0}, {ENG_KEY: (1, 2)})
-        == "compact + English ENG102 0 AM, 2 PM"
-    )
-    assert (
-        _plan_label(
-            "optimal",
-            {"ENG102::B": 1, "ENG101::A": 3},
-            {"ENG101::A": (1, 3), "ENG102::B": (0, 2)},
-        )
-        == "optimal + English ENG101 3 AM, 0 PM; ENG102 1 AM, 1 PM"
-    )
-
-
 # ── the plan in the placers ──────────────────────────────────────────────
 
 
@@ -232,24 +216,27 @@ def test_the_hinted_solver_places_english_as_planned(av_on, morning, expected) -
     assert bundles == expected, result
 
 
-# ── Generate end to end ──────────────────────────────────────────────────
+# ── Generate's survey ────────────────────────────────────────────────────
 
 
-def _morning_co_course():
+def _morning_co_course(cs_window=("09:00", "12:00"), english_teachers=True):
     """ENG102 2 x 50 seats for 100 students, teachers free all day; CS101 2 x 50
     seats, its one teacher may teach only 09:00-12:00, and every English student
     needs it. CS101 meets on two days and only one of them can be Tuesday, so it
     always touches a morning English day: a morning English seat costs CS101.
     The default split leaves 50 students between the two; all-afternoon English
-    seats everyone."""
+    seats everyone. ``cs_window`` moves the CS101 teacher's hours;
+    ``english_teachers`` False links no English teacher (as in the department's
+    data today)."""
     sc, board = ots.scenario("english choice")
     english = _course(sc, "ENG102", "ENGLISH", planned=2, seats=50, demand=100, credit=4)
     cs = _course(sc, "CS101", "INTRO", planned=2, seats=50, demand=100, credit=3)
     e1, e2, c = ots.instructor("Dr E1"), ots.instructor("Dr E2"), ots.instructor("Dr CS")
-    ots.link("AI", "ENG102", e1)
-    ots.link("AI", "ENG102", e2, role="co")
+    if english_teachers:
+        ots.link("AI", "ENG102", e1)
+        ots.link("AI", "ENG102", e2, role="co")
     ots.link("AI", "CS101", c)
-    rule(c, KIND_AVAILABLE_ONLY, start="09:00", end="12:00")
+    rule(c, KIND_AVAILABLE_ONLY, start=cs_window[0], end=cs_window[1])
     rows = []
     for index in range(100):
         sid = 8_000_000 + index
@@ -268,11 +255,18 @@ def _profiles(english, cs):
     }
 
 
-def _generate(sc, english, cs, monkeypatch, **kwargs) -> dict:
+def _use_profiles(monkeypatch, english, cs) -> None:
     from core.services import timetable_optimizer_v2 as v2
 
     profiles = _profiles(english, cs)
     monkeypatch.setattr(v2, "build_student_profiles_for_scenario", lambda *a, **k: profiles)
+
+
+def _generate(sc, english, cs, monkeypatch, **kwargs) -> dict:
+    """The optimiser's Generate alone, without the runner (no English tries)."""
+    from core.services import timetable_optimizer_v2 as v2
+
+    _use_profiles(monkeypatch, english, cs)
     return v2.optimise_scenario_timetable_v2(
         sc.id,
         strategies=["compact"],
@@ -284,36 +278,65 @@ def _generate(sc, english, cs, monkeypatch, **kwargs) -> dict:
     )
 
 
-def test_generate_keeps_the_english_arrangement_that_seats_everyone(av_on, monkeypatch) -> None:
-    """The default split costs 50 students; Generate tries all morning and all
-    afternoon, keeps all afternoon and saves it. Mutation: skip
-    ``_try_english_bundle_plans`` and the report is missing; drop the plan from
-    the greedy and no tried build is all afternoon."""
+def _board_of(sc) -> list[tuple]:
+    from core.models import SectionPlacement
+
+    return sorted(
+        SectionPlacement.objects.filter(board__scenario_id=sc.id).values_list(
+            "term_section__course_key",
+            "term_section__section",
+            "day",
+            "start_time",
+            "end_time",
+            "room",
+        )
+    )
+
+
+def _start_afresh(sc) -> None:
+    """A Generate leaves its board and the one-teacher map it picked, and the next
+    Generate's teacher pick starts from them (two English sections met apart, so
+    one teacher took both). Without them a second Generate starts as the first did."""
+    from core.models import SectionInstructor, SectionPlacement
+    from core.services.section_teacher_assignment import SOURCE_ENGINE
+
+    SectionPlacement.objects.filter(board__scenario_id=sc.id).delete()
+    SectionInstructor.objects.filter(scenario_id=sc.id, source=SOURCE_ENGINE).delete()
+
+
+def test_generate_surveys_the_other_arrangements_and_changes_nothing(av_on, monkeypatch) -> None:
+    """The survey builds all afternoon and all morning and ranks them (all
+    afternoon seats everyone, so it ranks first). Its builds never join
+    Generate's own rank: the winner and the board are those of the choice off.
+    Mutations: skip the survey and the report is missing; drop the plan from
+    the greedy and no surveyed build is all afternoon."""
     sc, _board, english, cs = _morning_co_course()
 
     result = _generate(sc, english, cs, monkeypatch)
 
-    choice = result["english_bundle_choice"]
-    assert choice["start"]["arrangement"] == {english: {"morning": 1, "afternoon": 1}}
-    tried = {
-        (row["arrangement"][english]["morning"], row["arrangement"][english]["afternoon"])
-        for row in choice["tried"]
-    }
-    assert tried == {(2, 0), (0, 2)}
-    assert choice["kept_arrangement"] == {english: {"morning": 0, "afternoon": 2}}
-    assert result["best_candidate_id"] == choice["kept"]
-    assert choice["kept"] != choice["start"]["id"]
-    # The candidate comparison names the build by its English plan.
-    assert choice["kept"].startswith("compact + English ENG102 0 AM, 2 PM_")
-    assert result["candidates_evaluated"] == 3
-    assert _arrangement(sc, english) == ["PM", "PM"]
+    board_on = _board_of(sc)
+    _start_afresh(sc)
+    av_on.TIMETABLE_ENGLISH_BUNDLE_CHOICE = False
+    off = _generate(sc, english, cs, monkeypatch)
+
+    survey = result["english_bundle_survey"]
+    assert survey["strategy"] == "compact"
+    assert survey["start"]["arrangement"] == {english: {"morning": 1, "afternoon": 1}}
+    assert [row["plan"] for row in survey["tried"]] == [{english: 0}, {english: 2}]
+    assert [row["arrangement"][english] for row in survey["tried"]] == [
+        {"morning": 0, "afternoon": 2},
+        {"morning": 2, "afternoon": 0},
+    ]
+    assert result["candidates_evaluated"] == off["candidates_evaluated"] == 1
+    assert result["best_candidate_id"] == off["best_candidate_id"] == "compact_0"
+    assert result["final_score"] == off["final_score"]
+    assert board_on == _board_of(sc)
 
 
-def test_the_winner_is_placed_again_under_its_own_plan(av_on, monkeypatch) -> None:
-    """Step 5 re-places the winning strategy under the plan the winner was built
-    with. Mutations: drop ``english_bundle_plan`` from Step 5 and the last
-    placement runs without a plan; read the strategy from the id stem again and
-    it is the label, not "compact"."""
+def test_a_run_under_a_plan_places_by_it_and_surveys_nothing(av_on, monkeypatch) -> None:
+    """A run the runner starts under a plan: every placement follows it (Step 5
+    included) and it surveys nothing. Mutation: drop the ``active_plan`` check
+    and the run surveys again."""
     from core.services import timetable_autoplace
 
     sc, _board, english, cs = _morning_co_course()
@@ -321,31 +344,28 @@ def test_the_winner_is_placed_again_under_its_own_plan(av_on, monkeypatch) -> No
     real = timetable_autoplace.auto_place_scenario
 
     def spy(*args, **kwargs):
-        seen.append((active_plan(), kwargs.get("strategy")))
+        seen.append(active_plan())
         return real(*args, **kwargs)
 
     monkeypatch.setattr(timetable_autoplace, "auto_place_scenario", spy)
 
-    result = _generate(sc, english, cs, monkeypatch)
+    with english_bundle_plan({english: 0}):
+        result = _generate(sc, english, cs, monkeypatch)
 
-    plan = next(
-        row["plan"]
-        for row in result["english_bundle_choice"]["tried"]
-        if row["id"] == result["best_candidate_id"]
-    )
-    assert seen[0] == (None, "compact")  # the strategies' own build
-    assert seen[-1] == ({english: 0}, "compact")
-    assert plan == {english: 0}
+    assert "english_bundle_survey" not in result
+    assert len(seen) >= 2  # the strategies' build and Step 5
+    assert set(map(str, seen)) == {str({english: 0})}
+    assert _arrangement(sc, english) == ["PM", "PM"]
 
 
 def test_with_the_choice_off_generate_is_as_before(av_on, monkeypatch) -> None:
-    """Mutation: ignore the flag and the arrangements are tried."""
+    """Mutation: ignore the flag and the arrangements are surveyed."""
     av_on.TIMETABLE_ENGLISH_BUNDLE_CHOICE = False
     sc, _board, english, cs = _morning_co_course()
 
     result = _generate(sc, english, cs, monkeypatch)
 
-    assert "english_bundle_choice" not in result
+    assert "english_bundle_survey" not in result
     assert result["candidates_evaluated"] == 1
     assert result["best_candidate_id"] == "compact_0"
 
@@ -358,7 +378,7 @@ def test_with_the_english_rule_off_nothing_is_tried(av_on, monkeypatch) -> None:
 
     result = _generate(sc, english, cs, monkeypatch)
 
-    assert "english_bundle_choice" not in result
+    assert "english_bundle_survey" not in result
     assert result["candidates_evaluated"] == 1
 
 
@@ -383,79 +403,246 @@ def test_without_english_nothing_is_tried(av_on, monkeypatch) -> None:
         chain_time_limit_seconds=1.0,
     )
 
-    assert "english_bundle_choice" not in result
+    assert "english_bundle_survey" not in result
     assert result["candidates_evaluated"] == 1
 
 
-def _scored(candidate_id: str, score=(0, 0, 0, 0, 100, 0, 0, 0, 0)):
-    from core.services.timetable_assignment_models import TimetableEvaluationResult
-
-    return TimetableEvaluationResult(
-        candidate_id=candidate_id,
-        lexicographic_score=tuple(score),
-        assignment_states={},
-        unresolved_student_ids=[],
-        hotspot_courses=[],
-        capacity_pressure_courses=[],
-        reserve_heavy_sections=[],
-    )
+# ── the runner finishes the best-surveyed arrangements ───────────────────
 
 
-def test_a_plan_build_loses_every_exact_tie() -> None:
-    """An id that sorts first ("compact + ..." < "compact_0") still loses a tie
-    when it is named in ``lose_ties``, and wins on a better score."""
-    from core.services.timetable_candidate_eval import rank_evaluated_candidates
+def _run(sc, english, cs, monkeypatch, *, mode="full", checkpoint=None) -> dict:
+    from core.services.timetable_v2_runner import run_v2_optimisation_guarded
 
-    plan = _scored("compact + English ENG102 2 AM, 0 PM_1")
-    original = _scored("compact_0")
-
-    assert [r.candidate_id for r in rank_evaluated_candidates([original, plan])] == [
-        plan.candidate_id,
-        "compact_0",
-    ]  # the id order alone
-    assert [
-        r.candidate_id
-        for r in rank_evaluated_candidates([original, plan], lose_ties={plan.candidate_id})
-    ] == ["compact_0", plan.candidate_id]
-    better = _scored("compact + English ENG102 0 AM, 2 PM_2", (0, 0, 0, 0, 99, 0, 0, 0, 0))
-    assert (
-        rank_evaluated_candidates([original, better], lose_ties={better.candidate_id})[
-            0
-        ].candidate_id
-        == better.candidate_id
-    )
-
-
-def test_generate_keeps_its_own_arrangement_on_a_tie(av_on, monkeypatch) -> None:
-    """Every arrangement scores the same: the strategies' own build stays the
-    winner. Mutation: drop ``lose_ties`` from the merge in
-    ``_try_english_bundle_plans`` and a plan build wins on its id."""
-    from core.services import timetable_optimizer_v2 as v2
-
-    sc, _board, key = _english_only("ENG102")
-    candidates = v2._generate_candidates_for_scenario(sc.id, ["compact"])
-    monkeypatch.setattr(
-        v2,
-        "evaluate_generated_timetable_candidate",
-        lambda *, candidate_id, **_kwargs: _scored(candidate_id),
-    )
-
-    merged, plans, report = v2._try_english_bundle_plans(
+    _use_profiles(monkeypatch, english, cs)
+    return run_v2_optimisation_guarded(
         sc.id,
-        candidates,
-        [_scored("compact_0")],
-        student_profiles={},
-        course_rigidity={},
-        section_instructor_ids=None,
-        course_tiers=None,
-        locked_section_ids=set(),
-        align_shared_days=False,
+        mode=mode,
+        strategies=["compact"],
+        max_iterations=2,
+        max_chain_iterations=1,
+        cpsat_limit=1.0,
+        checkpoint=checkpoint,
     )
 
-    assert len(report["tried"]) == 2
-    assert merged[0].candidate_id == "compact_0"
-    assert report["kept"] == "compact_0"
-    assert plans and "compact_0" not in plans
+
+def _spy_attempts(monkeypatch, after=None) -> list[dict]:
+    """Record each whole run of the runner: its plan, and its board when it ends.
+    ``after(index)`` runs once each attempt has finished (it may raise)."""
+    from core.services import timetable_v2_runner as runner
+
+    real = runner._run_v2_optimisation_guarded
+    attempts: list[dict] = []
+
+    def spy(scenario_id, **kwargs):
+        result = real(scenario_id, **kwargs)
+        attempts.append({"plan": active_plan(), "board": _board_of_id(scenario_id)})
+        if after is not None:
+            after(len(attempts) - 1)
+        return result
+
+    monkeypatch.setattr(runner, "_run_v2_optimisation_guarded", spy)
+    return attempts
+
+
+def _board_of_id(scenario_id: int) -> list[tuple]:
+    from core.models import TimetableScenario
+
+    return _board_of(TimetableScenario.objects.get(pk=scenario_id))
+
+
+def test_generate_keeps_the_finished_timetable_that_seats_everyone(av_on, monkeypatch) -> None:
+    """The first run's split leaves 50 students without CS101; the runner
+    finishes the two best-surveyed arrangements as whole runs, keeps all
+    afternoon (everyone seated) and leaves its board saved. Mutations: skip
+    ``_english_bundle_tries`` and the split stays; run the tries without the
+    plan and no try is all afternoon."""
+    sc, _board, english, cs = _morning_co_course()
+    attempts = _spy_attempts(monkeypatch)
+
+    result = _run(sc, english, cs, monkeypatch)
+
+    choice = result["english_bundle_choice"]
+    assert choice["first_arrangement"] == {english: {"morning": 1, "afternoon": 1}}
+    assert choice["first_score"][2] == 50  # T1 unresolved: the split's cost
+    assert [(t["plan"], t["outcome"]) for t in choice["tries"]] == [
+        ({english: 0}, "kept"),
+        ({english: 2}, "not_better"),
+    ]
+    assert choice["kept"] == {english: 0}
+    assert [a["plan"] for a in attempts] == [None, {english: 0}, {english: 2}]
+    assert result["final_score"][2] == 0
+    assert result["english_bundle_survey"]["tried"][0]["plan"] == {english: 0}
+    assert _arrangement(sc, english) == ["PM", "PM"]
+    assert _board_of(sc) == attempts[1]["board"]
+
+
+def test_a_try_that_is_not_better_leaves_the_first_board(av_on, monkeypatch) -> None:
+    """Mutation: drop the closing restore and the last try's board stays."""
+    from core.services import timetable_v2_runner as runner
+
+    monkeypatch.setattr(runner, "_second_is_better", lambda *_args: False)
+    sc, _board, english, cs = _morning_co_course()
+    attempts = _spy_attempts(monkeypatch)
+
+    result = _run(sc, english, cs, monkeypatch)
+
+    choice = result["english_bundle_choice"]
+    assert [t["outcome"] for t in choice["tries"]] == ["not_better", "not_better"]
+    assert choice["kept"] == "first"
+    assert attempts[2]["board"] != attempts[0]["board"]
+    assert _board_of(sc) == attempts[0]["board"]
+    assert result["final_score"] == choice["first_score"]
+
+
+def test_without_the_teacher_map_a_board_is_judged_under_the_links(av_on, monkeypatch) -> None:
+    """With one teacher per section off there is no run map: the saved board is
+    judged under the stored links, as the run judged it. Mutation: return None
+    without the map and every try is "not_better" whatever it reaches."""
+    from core.services.timetable_v2_runner import _attempt_evaluation
+
+    av_on.TIMETABLE_ONE_TEACHER_PER_SECTION = False
+    sc, _board, english, cs = _morning_co_course(english_teachers=False)
+
+    result = _run(sc, english, cs, monkeypatch)
+
+    judged = _attempt_evaluation(sc.id, None)
+    assert judged is not None
+    assert list(judged.lexicographic_score) == result["final_score"]
+
+
+def test_after_a_blocked_first_run_any_finished_try_is_kept(av_on, monkeypatch) -> None:
+    """The safety gate blocked the first run (its board was not saved): the first
+    try that the gate lets through is kept, better or not. Mutation: compare it
+    with the blocked run and nothing is kept."""
+    from core.services import timetable_v2_runner as runner
+
+    monkeypatch.setattr(runner, "_second_is_better", lambda *_args: False)
+    real = runner._run_v2_optimisation_guarded
+    calls = []
+
+    def first_blocked(scenario_id, **kwargs):
+        result = real(scenario_id, **kwargs)
+        calls.append(active_plan())
+        if len(calls) == 1:
+            result["candidate_final_score"] = result["final_score"]
+            result["persist_result"] = {"action": "rolled_back_safety_regression"}
+        return result
+
+    monkeypatch.setattr(runner, "_run_v2_optimisation_guarded", first_blocked)
+    sc, _board, english, cs = _morning_co_course()
+
+    result = _run(sc, english, cs, monkeypatch)
+
+    choice = result["english_bundle_choice"]
+    assert [t["outcome"] for t in choice["tries"]] == ["kept", "not_better"]
+    assert choice["kept"] == {english: 0}
+    assert _arrangement(sc, english) == ["PM", "PM"]
+
+
+def test_a_try_that_fails_costs_nothing(av_on, monkeypatch) -> None:
+    """The last try raises after writing its board: the board kept so far (all
+    afternoon) comes back. Mutation: drop the closing restore and the failed
+    try's board stays."""
+
+    def fail_last_try(index):
+        if index == 2:
+            raise RuntimeError("boom")
+
+    sc, _board, english, cs = _morning_co_course()
+    attempts = _spy_attempts(monkeypatch, after=fail_last_try)
+
+    result = _run(sc, english, cs, monkeypatch)
+
+    choice = result["english_bundle_choice"]
+    assert [t["outcome"] for t in choice["tries"]] == ["kept", "error"]
+    assert choice["kept"] == {english: 0}
+    assert attempts[2]["board"] != attempts[1]["board"]
+    assert _board_of(sc) == attempts[1]["board"]
+
+
+def test_a_cancelled_try_propagates(av_on, monkeypatch) -> None:
+    """Cancelled in the last try (no later checkpoint would see it). Mutation:
+    drop the ``checkpoint()`` from the try's ``except`` and the cancellation is
+    swallowed as a failed try."""
+
+    class Cancelled(Exception):
+        pass
+
+    state = {"cancel": False}
+
+    def checkpoint():
+        if state["cancel"]:
+            raise Cancelled
+
+    def cancel_in_last_try(index):
+        if index == 2:
+            state["cancel"] = True
+            raise Cancelled
+
+    sc, _board, english, cs = _morning_co_course()
+    _spy_attempts(monkeypatch, after=cancel_in_last_try)
+
+    with pytest.raises(Cancelled):
+        _run(sc, english, cs, monkeypatch, checkpoint=checkpoint)
+
+
+def test_the_finalist_is_the_best_surveyed_not_the_first_plan(av_on, monkeypatch) -> None:
+    """The CS101 teacher teaches only in the afternoon, so all-morning English
+    ranks first although the plans list all afternoon first. Mutation: survey
+    in plan order and the one finalist is all afternoon."""
+    av_on.TIMETABLE_ENGLISH_BUNDLE_CHOICE_FINALISTS = 1
+    sc, _board, english, cs = _morning_co_course(cs_window=("13:00", "16:00"))
+
+    result = _run(sc, english, cs, monkeypatch)
+
+    survey = result["english_bundle_survey"]
+    assert [row["plan"] for row in survey["tried"]] == [{english: 2}, {english: 0}]
+    assert [t["plan"] for t in result["english_bundle_choice"]["tries"]] == [{english: 2}]
+
+
+def test_the_finalists_are_the_best_surveyed_and_capped(av_on, monkeypatch) -> None:
+    """One finalist: only the best-surveyed arrangement is finished; none: the
+    survey alone. Mutation: ignore the setting and both are finished."""
+    sc, _board, english, cs = _morning_co_course()
+    av_on.TIMETABLE_ENGLISH_BUNDLE_CHOICE_FINALISTS = 1
+    attempts = _spy_attempts(monkeypatch)
+
+    result = _run(sc, english, cs, monkeypatch)
+
+    assert [t["plan"] for t in result["english_bundle_choice"]["tries"]] == [{english: 0}]
+    assert len(attempts) == 2
+
+    av_on.TIMETABLE_ENGLISH_BUNDLE_CHOICE_FINALISTS = 0
+    attempts.clear()
+
+    result = _run(sc, english, cs, monkeypatch)
+
+    assert "english_bundle_choice" not in result
+    assert result["english_bundle_survey"]["tried"]
+    assert len(attempts) == 1
+
+
+def test_optimise_current_tries_nothing(av_on, monkeypatch) -> None:
+    """The choice is Generate's: Optimise Current keeps the board's own
+    arrangement, even with a survey on its result. Mutation: drop the runner's
+    "full" mode check and the survey's arrangements are tried."""
+    from core.services import timetable_v2_runner as runner
+
+    sc, _board, english, cs = _morning_co_course()
+    survey = _run(sc, english, cs, monkeypatch)["english_bundle_survey"]
+    real = runner._run_v2_optimisation_guarded
+    plans = []
+
+    def with_survey(scenario_id, **kwargs):
+        plans.append(active_plan())
+        return {**real(scenario_id, **kwargs), "english_bundle_survey": survey}
+
+    monkeypatch.setattr(runner, "_run_v2_optimisation_guarded", with_survey)
+
+    result = _run(sc, english, cs, monkeypatch, mode="current")
+
+    assert "english_bundle_choice" not in result
+    assert plans == [None]
 
 
 def test_a_locked_english_section_keeps_its_bundle_and_is_not_counted(av_on) -> None:

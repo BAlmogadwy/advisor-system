@@ -1059,7 +1059,12 @@ def _result_fields(result: dict) -> dict[str, Any]:
     return fields
 
 
-RESULT_ENGLISH_KEYS = ("english_access", "english_access_repair", "english_bundle_choice")
+RESULT_ENGLISH_KEYS = (
+    "english_access",
+    "english_access_repair",
+    "english_bundle_survey",
+    "english_bundle_choice",
+)
 RESULT_EXACT_KEYS = ("exact_stage",)
 
 #: The numbers a row reports as after - before. A mapping (per English course) is a mapping

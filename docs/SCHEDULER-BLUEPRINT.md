@@ -1195,7 +1195,7 @@ every ordinary rule.
 
 ---
 
-> **English access (2026-11-29):** each section is AM or PM per the policy; with `TIMETABLE_ENGLISH_BUNDLE_BALANCE` (default true) Generate's strategies start from a course's sections split across AM and PM, otherwise from one bundle. **D19 decided (owner, 2026-12-21):** the split is not mandatory; with `TIMETABLE_ENGLISH_BUNDLE_CHOICE` (default true) Generate tries all morning, all afternoon and every split, and keeps the best timetable by score. See docs/ENGLISH-ACCESS-DOR.md, "D19 decided".
+> **English access (2026-11-29):** each section is AM or PM per the policy; with `TIMETABLE_ENGLISH_BUNDLE_BALANCE` (default true) Generate's strategies start from a course's sections split across AM and PM, otherwise from one bundle. **D19 decided (owner, 2026-12-21):** the split is not mandatory; with `TIMETABLE_ENGLISH_BUNDLE_CHOICE` (default true) Generate surveys all morning, all afternoon and every split, finishes the best-ranked ones as whole runs, and keeps the best finished timetable. See docs/ENGLISH-ACCESS-DOR.md, "D19 decided".
 
 ### D20 — One half-day per curriculum term: the owner's method, and why it backfires
 

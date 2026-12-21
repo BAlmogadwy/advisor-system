@@ -844,6 +844,9 @@ def run_v2_optimisation_guarded(
         result = _run_v2_optimisation_guarded(scenario_id, **options, _capture=capture)
         if mode == "current" and _search_dropped_after_run_start(result, capture):
             result = _second_try(scenario_id, result, capture, options)
+        if mode == "full" and isinstance(result, dict) and result.get("english_bundle_survey"):
+            # D19: finish the best-surveyed English arrangements, keep the best board.
+            result = _english_bundle_tries(scenario_id, result, capture, options)
         if isinstance(result, dict) and "error" not in result:
             # After any restore (the rollback gate's, a second try's): the board that stays.
             _measure_english_access(result, scenario_id)
@@ -881,8 +884,10 @@ def _attempt_score(result: dict) -> list | None:
     return list(score) if score else None
 
 
-def _attempt_evaluation(scenario_id: int, teachers: _RunTeachers):
-    """The persisted board judged under the map the attempt ended with (None: no evidence)."""
+def _attempt_evaluation(scenario_id: int, teachers: _RunTeachers | None):
+    """The persisted board judged under the map the attempt ended with (None: no evidence).
+    Without the one-teacher map (``teachers`` None) every attempt is judged under the
+    stored teacher links, the same for every board compared."""
     from core.services.timetable_candidate_eval import evaluate_generated_timetable_candidate
     from core.services.timetable_flags import is_tiered_objective_enabled
     from core.services.timetable_optimizer_v2 import (
@@ -894,14 +899,20 @@ def _attempt_evaluation(scenario_id: int, teachers: _RunTeachers):
 
     profiles = build_student_profiles_for_scenario(scenario_id)
     sections = build_section_states_for_scenario(scenario_id)
-    if not profiles or not sections or teachers.final is None:
+    if not profiles or not sections or (teachers is not None and teachers.final is None):
         return None
+    if teachers is None:
+        from core.services.timetable_optimizer_v2 import build_section_instructor_map_for_scenario
+
+        section_map = build_section_instructor_map_for_scenario(scenario_id)
+    else:
+        section_map = teachers.final.v2_map()
     return evaluate_generated_timetable_candidate(
         candidate_id="second_try",
         generated_sections=sections,
         student_profiles=profiles,
         course_rigidity=build_course_rigidity_for_scenario(scenario_id),
-        section_instructor_ids=teachers.final.v2_map(),
+        section_instructor_ids=section_map,
         course_tiers=build_course_tier_map_for_scenario(scenario_id)
         if is_tiered_objective_enabled()
         else None,
@@ -981,6 +992,88 @@ def _second_try(scenario_id: int, first: dict, capture: dict, options: dict) -> 
         "second_score": _attempt_score(second),
     }
     return kept
+
+
+def _english_bundle_tries(scenario_id: int, first: dict, capture: dict, options: dict) -> dict:
+    """Owner decision D19 (docs/ENGLISH-ACCESS-DOR.md, "D19 decided"): splitting the
+    English sections between AM and PM is not mandatory, and Generate keeps the
+    arrangement that gives the best FINISHED timetable.
+
+    The first run surveyed the other arrangements (``english_bundle_survey``, ranked
+    on their raw builds). The best-ranked ``TIMETABLE_ENGLISH_BUNDLE_CHOICE_FINALISTS``
+    of them are each run again as a whole Generate of its own, from the board the
+    run began with, under that English plan (``english_bundle_plan``: every
+    placement of the run follows it; the run surveys nothing). Each try has its own
+    snapshot and gates, as the second try does. A try is kept when the board kept so
+    far was blocked, or when ``stage_is_better`` prefers its persisted board
+    (:func:`_second_is_better`); otherwise the board kept so far is restored. So the
+    run never ends worse than its first attempt. A cancellation propagates, as in
+    the second try.
+    """
+    import time
+
+    from core.services.timetable_english_plan import english_bundle_plan
+    from core.services.timetable_flags import get_english_bundle_choice_finalists
+
+    survey = first.get("english_bundle_survey") or {}
+    plans = [row["plan"] for row in survey.get("tried") or []][
+        : get_english_bundle_choice_finalists()
+    ]
+    if not plans:
+        return first
+    checkpoint = options["checkpoint"]
+    started = time.monotonic()
+    best, best_plan = first, None
+    best_kept = _attempt_kept(first)
+    best_eval = _attempt_evaluation(scenario_id, capture["teachers"]) if best_kept else None
+    best_snapshot = snapshot_scenario(scenario_id) if best_kept else None
+    tries: list[dict] = []
+    for plan in plans:
+        if checkpoint:
+            checkpoint()
+        restore_scenario(scenario_id, capture["snapshot"])  # the board the run began with
+        try_capture: dict = {}
+        try_eval = None
+        try:
+            with english_bundle_plan(plan):
+                attempt = _run_v2_optimisation_guarded(scenario_id, **options, _capture=try_capture)
+            if "error" in attempt:
+                outcome = "error"
+            elif not _attempt_kept(attempt):
+                outcome = "blocked"
+            else:
+                try_eval = _attempt_evaluation(scenario_id, try_capture.get("teachers"))
+                better = not best_kept or _second_is_better(try_eval, best_eval, attempt)
+                outcome = "kept" if better else "not_better"
+        except Exception:
+            # A failed try must not cost the board kept so far; a cancellation is the
+            # hook's to raise and propagates (as in the second try).
+            if checkpoint:
+                checkpoint()
+            logger.exception("English arrangement try failed for scenario %d", scenario_id)
+            attempt, outcome = {"error": "English arrangement try raised"}, "error"
+        tries.append({"plan": plan, "outcome": outcome, "score": _attempt_score(attempt)})
+        if outcome == "kept":
+            best, best_plan, best_kept, best_eval = attempt, plan, True, try_eval
+            best_snapshot = snapshot_scenario(scenario_id)
+    if tries[-1]["outcome"] != "kept":  # the last try's board is not the one kept
+        restore_scenario(scenario_id, best_snapshot if best_kept else capture["snapshot"])
+    best["english_bundle_survey"] = survey
+    best["english_bundle_choice"] = {
+        "first_arrangement": survey.get("start", {}).get("arrangement"),
+        "first_score": _attempt_score(first),
+        "tries": tries,
+        "kept": "first" if best_plan is None else best_plan,
+        "seconds": round(time.monotonic() - started, 1),
+    }
+    logger.info(
+        "English bundle choice for scenario %d: %d tr%s, kept %s",
+        scenario_id,
+        len(tries),
+        "y" if len(tries) == 1 else "ies",
+        best["english_bundle_choice"]["kept"],
+    )
+    return best
 
 
 def _run_v2_optimisation_guarded(
