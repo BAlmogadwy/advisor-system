@@ -15,10 +15,11 @@ import os
 from collections import Counter, defaultdict, deque
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime
 from itertools import combinations, product
 from time import perf_counter
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from django.conf import settings
 from django.db import close_old_connections, transaction
@@ -176,7 +177,10 @@ REPAIR_SOLVER_VERSION = "repair-solver-cpsat-flow-adaptive-lns-v3"
 REPAIR_CONSTRAINT_VERSION = "repair-constraints-eligibility-capacity-conflict-v2"
 REPAIR_OBJECTIVE_VERSION = "repair-objective-requested-quality-v3"
 REPAIR_API_CONTRACT_VERSION = "repair-api-contract-v1"
-REPAIR_GLOBAL_PLAN_VERSION = "repair-global-plan-v1"
+# v2 (2026-12-21): the plan is built one search at a time (start, then advance),
+# searches every section it picks two ways with its own budget each, may take
+# two-section moves, and trial-applies its items together before review.
+REPAIR_GLOBAL_PLAN_VERSION = "repair-global-plan-v2"
 #: The ``solver_status`` of a candidate the run's budget skipped: never tested,
 #: so neither proven feasible nor proven infeasible.
 SOLVER_STATUS_BUDGET_EXHAUSTED = "budget_exhausted"
@@ -194,6 +198,25 @@ MOVE_SCOPE_LABELS = {
     MOVE_SCOPE_ALL_SESSIONS: "All sessions including lab",
     MOVE_SCOPE_LECTURES_ONLY: "Lectures only",
 }
+#: How the global plan moves each section it picks (2026-12-21): the picked
+#: meeting alone, and all the section's lectures together. On a production
+#: board each found students the other did not (7 and 14 of 33 unresolved).
+GLOBAL_PLAN_MOVE_SCOPES = (MOVE_SCOPE_SINGLE_SESSION, MOVE_SCOPE_LECTURES_ONLY)
+#: A search claimed by a call that never reported back (a request the server
+#: stopped) is claimed again after this long. gunicorn stops a request at 120 s,
+#: so a live search never loses its claim.
+GLOBAL_PLAN_STEP_LEASE_SECONDS = 180
+#: A search is tried this many times; one that never finishes in time is then
+#: recorded as an error, so the plan still finishes.
+GLOBAL_PLAN_STEP_MAX_ATTEMPTS = 2
+#: The trial apply tries the items one after another until this much time has
+#: passed (always the first); the rest are left out, so a plan's last step stays
+#: well inside one request.
+GLOBAL_PLAN_TRIAL_SECONDS = 60
+#: ``summary_json["status"]`` of a plan whose searches are still running. It
+#: stays a draft, and nothing approves it until it is finished.
+GLOBAL_PLAN_BUILDING = "building"
+GLOBAL_PLAN_BUILD_VERSION = "repair-global-plan-build-v1"
 REPAIR_WEEKDAYS = ["SUN", "MON", "TUE", "WED", "THU"]
 REPAIR_DAY_INDEX = {day: idx for idx, day in enumerate(REPAIR_WEEKDAYS)}
 
@@ -408,9 +431,9 @@ def analyse_timetable_repair(
     """Create and complete a read-only repair analysis run.
 
     ``partner_moves`` searches two-section candidates (:func:`_repair_partner_rows`).
-    The global plan, which applies single-section repairs only, and the scan that
-    feeds it turn it off: their candidate places and solving time go to moves they
-    can use. The run's request records it, so a cached run is reused only alike.
+    The evidence-only scope scan turns it off; the panel and the global plan's
+    searches keep it. The run's request records it, so a cached run is reused
+    only alike.
     """
 
     active_limits = _normalise_limits(limits)
@@ -567,35 +590,26 @@ def analyse_timetable_repair(
     return detail
 
 
-@_rule_scope
-def simulate_timetable_repair_scope(
+def _scope_scan_setup(
     *,
-    scenario_id: int,
-    program: str = "",
-    nominal_term: int | None = None,
-    course_keys: list[str] | None = None,
-    requested_by=None,
-    limits: dict[str, int] | None = None,
-    max_placements: int = 8,
+    scenario: TimetableScenario,
+    program: str,
+    nominal_term: int | None,
+    course_keys: list[str] | None,
+    active_limits: dict[str, int],
+    max_placements: int,
 ) -> dict[str, Any]:
-    """Run analysis-only repair scans across a bounded scenario/programme scope."""
+    """What a scope scan looks at: its boards' unlocked placements, the students
+    the current seating leaves unresolved in their courses, and the placements it
+    picks to search (:func:`_simulation_placement_targets`).
 
-    scenario = TimetableScenario.objects.get(id=int(scenario_id))
-    active_limits = _normalise_limits(
-        {
-            "max_depth": 4,
-            "max_candidates": 8,
-            "max_solver_seconds": 8,
-            "max_total_solver_seconds": 90,
-            **(limits or {}),
-        }
-    )
-    max_placements = max(1, min(int(max_placements or 8), 25))
-    program = str(program or "").strip()
+    Plain JSON, so a global plan built over several requests keeps it in
+    ``simulation_json["build"]``.
+    """
+
     requested_course_filter = {
         str(course).strip() for course in (course_keys or []) if str(course).strip()
     }
-
     boards = DeliveryBoard.objects.filter(scenario=scenario)
     if program:
         boards = boards.filter(program=program)
@@ -625,54 +639,52 @@ def simulate_timetable_repair_scope(
         scenario_id=scenario.id,
         course_keys=placement_course_keys,
     )
-    placement_targets = _simulation_placement_targets(
-        placements=placements,
-        blocked_by_course=blocked_by_course,
-        max_placements=max_placements,
-        max_students=active_limits["max_students"],
-    )
+    return {
+        "program": program,
+        "nominal_term": nominal_term,
+        "requested_course_filter": sorted(requested_course_filter),
+        "board_count": len(board_ids),
+        "placement_count": len(placements),
+        "placement_course_keys": sorted(placement_course_keys),
+        "blocked_by_course": blocked_by_course,
+        "unresolved_scope": unresolved_scope,
+        "placement_targets": _simulation_placement_targets(
+            placements=placements,
+            blocked_by_course=blocked_by_course,
+            max_placements=max_placements,
+            max_students=active_limits["max_students"],
+        ),
+        "max_placements": max_placements,
+        "active_limits": active_limits,
+        "domain": _simulation_domain_payload(
+            scenario_id=scenario.id,
+            placements=placements,
+            blocked_by_course=blocked_by_course,
+            active_limits=active_limits,
+        ),
+    }
 
-    run_rows: list[dict[str, Any]] = []
-    error_rows: list[dict[str, Any]] = []
-    scan_deadline = perf_counter() + max(1, int(active_limits["max_total_solver_seconds"]))
-    for target in placement_targets:
-        remaining_seconds = scan_deadline - perf_counter()
-        if remaining_seconds <= 0:
-            error_rows.append(
-                {
-                    **target,
-                    "error": "global_repair_scan_time_budget_exhausted",
-                    "message": "Skipped because the global unresolved-student scan reached its total time budget.",
-                }
-            )
-            continue
-        target_limits = {
-            **active_limits,
-            "max_total_solver_seconds": max(1, int(remaining_seconds)),
-        }
-        try:
-            detail = analyse_timetable_repair(
-                placement_id=int(target["placement_id"]),
-                blocked_student_ids=list(target["blocked_student_ids"]),
-                mode=TimetableRepairRun.MODE_SIMULATION,
-                requested_by=requested_by,
-                limits=target_limits,
-                partner_moves=False,  # feeds the global plan: single-section moves only
-            )
-        except Exception as exc:  # Keep scope simulation useful when one target is malformed.
-            error_rows.append({**target, "error": str(exc)[:500]})
-            continue
-        run_rows.append(_simulation_run_row(target, detail))
 
+def _scope_scan_result(
+    *,
+    scenario: TimetableScenario,
+    setup: dict[str, Any],
+    run_rows: list[dict[str, Any]],
+    error_rows: list[dict[str, Any]],
+    max_batch_opportunities: int,
+) -> dict[str, Any]:
+    """A scope scan's answer: its searches, their best options, and the batch of
+    harmless, non-overlapping ones (:func:`_simulation_batch_plan`)."""
+
+    active_limits = setup["active_limits"]
+    placement_targets = setup["placement_targets"]
+    blocked_by_course = setup["blocked_by_course"]
+    placement_course_keys = set(setup["placement_course_keys"])
+    unresolved_scope = setup["unresolved_scope"]
+    max_placements = int(setup["max_placements"])
     opportunity_rows = sorted(
         [row for row in run_rows if row.get("best_candidate")],
         key=_simulation_opportunity_rank_key,
-    )
-    domain_payload = _simulation_domain_payload(
-        scenario_id=scenario.id,
-        placements=placements,
-        blocked_by_course=blocked_by_course,
-        active_limits=active_limits,
     )
     aggregate = _simulation_aggregate_summary(
         run_rows=run_rows,
@@ -683,7 +695,7 @@ def simulate_timetable_repair_scope(
     )
     batch_plan = _simulation_batch_plan(
         opportunity_rows=opportunity_rows,
-        max_opportunities=active_limits["max_batch_opportunities"],
+        max_opportunities=max_batch_opportunities,
     )
     return {
         "simulation_version": "repair-scope-simulation-v1",
@@ -697,11 +709,11 @@ def simulate_timetable_repair_scope(
             "status": scenario.status,
         },
         "scope": {
-            "program": program,
-            "nominal_term": nominal_term,
-            "course_keys": sorted(requested_course_filter),
-            "board_count": len(board_ids),
-            "placement_count": len(placements),
+            "program": setup["program"],
+            "nominal_term": setup["nominal_term"],
+            "course_keys": list(setup["requested_course_filter"]),
+            "board_count": setup["board_count"],
+            "placement_count": setup["placement_count"],
             "selected_target_count": len(placement_targets),
             "max_placements": max_placements,
             "limits": active_limits,
@@ -710,7 +722,7 @@ def simulate_timetable_repair_scope(
             max_placements=max_placements,
             limits=active_limits,
         ),
-        "domain": domain_payload,
+        "domain": setup["domain"],
         "aggregate": aggregate,
         "batch_plan": batch_plan,
         "demand": {
@@ -759,6 +771,618 @@ def simulate_timetable_repair_scope(
 
 
 @_rule_scope
+def simulate_timetable_repair_scope(
+    *,
+    scenario_id: int,
+    program: str = "",
+    nominal_term: int | None = None,
+    course_keys: list[str] | None = None,
+    requested_by=None,
+    limits: dict[str, int] | None = None,
+    max_placements: int = 8,
+) -> dict[str, Any]:
+    """Run analysis-only repair scans across a bounded scenario/programme scope.
+
+    Evidence only: its searches share one wall clock, so the sections it picks
+    last may go unsearched. The global plan runs its own searches, each with its
+    own budget (:func:`start_global_repair_plan`).
+    """
+
+    scenario = TimetableScenario.objects.get(id=int(scenario_id))
+    active_limits = _normalise_limits(
+        {
+            "max_depth": 4,
+            "max_candidates": 8,
+            "max_solver_seconds": 8,
+            "max_total_solver_seconds": 90,
+            **(limits or {}),
+        }
+    )
+    max_placements = max(1, min(int(max_placements or 8), 25))
+    setup = _scope_scan_setup(
+        scenario=scenario,
+        program=str(program or "").strip(),
+        nominal_term=nominal_term,
+        course_keys=course_keys,
+        active_limits=active_limits,
+        max_placements=max_placements,
+    )
+
+    run_rows: list[dict[str, Any]] = []
+    error_rows: list[dict[str, Any]] = []
+    scan_deadline = perf_counter() + max(1, int(active_limits["max_total_solver_seconds"]))
+    for target in setup["placement_targets"]:
+        remaining_seconds = scan_deadline - perf_counter()
+        if remaining_seconds <= 0:
+            error_rows.append(
+                {
+                    **target,
+                    "error": "global_repair_scan_time_budget_exhausted",
+                    "message": "Skipped because the global unresolved-student scan reached its total time budget.",
+                }
+            )
+            continue
+        target_limits = {
+            **active_limits,
+            "max_total_solver_seconds": max(1, int(remaining_seconds)),
+        }
+        try:
+            detail = analyse_timetable_repair(
+                placement_id=int(target["placement_id"]),
+                blocked_student_ids=list(target["blocked_student_ids"]),
+                mode=TimetableRepairRun.MODE_SIMULATION,
+                requested_by=requested_by,
+                limits=target_limits,
+                partner_moves=False,  # evidence of one-section moves only
+            )
+        except Exception as exc:  # Keep scope simulation useful when one target is malformed.
+            error_rows.append({**target, "error": str(exc)[:500]})
+            continue
+        run_rows.append(_simulation_run_row(target, detail))
+
+    return _scope_scan_result(
+        scenario=scenario,
+        setup=setup,
+        run_rows=run_rows,
+        error_rows=error_rows,
+        max_batch_opportunities=active_limits["max_batch_opportunities"],
+    )
+
+
+@_rule_scope
+def start_global_repair_plan(
+    *,
+    scenario_id: int,
+    program: str = "",
+    nominal_term: int | None = None,
+    course_keys: list[str] | None = None,
+    mode: str = TimetableRepairRun.MODE_CONSERVATIVE,
+    requested_by=None,
+    limits: dict[str, int] | None = None,
+    max_placements: int = 8,
+    notes: str = "",
+) -> dict[str, Any]:
+    """Start a whole-board repair plan: pick its sections and list its searches.
+
+    Each search is one repair analysis of one picked section, moved one way
+    (:data:`GLOBAL_PLAN_MOVE_SCOPES`), in the plan's mode, two-section moves
+    included, with its own solving budget. No clock is shared, so every picked
+    section is searched (before 2026-12-21 one 45 s clock, preparation included,
+    covered them all, and production plans searched 3 or 4 of 8).
+    :func:`advance_global_repair_plan` runs the searches one per call and then
+    finishes the plan; until then it is a draft nothing can approve.
+    """
+
+    scenario = TimetableScenario.objects.get(id=int(scenario_id))
+    mode = _normalise_mode(mode)
+    if mode == TimetableRepairRun.MODE_SIMULATION:
+        mode = TimetableRepairRun.MODE_CONSERVATIVE
+    active_limits = _normalise_limits(limits)
+    max_placements = max(1, min(int(max_placements or 8), 25))
+    course_filter = [str(course).strip() for course in (course_keys or []) if str(course).strip()]
+    program = str(program or "").strip()
+    nominal = int(nominal_term) if nominal_term not in {None, ""} else None
+
+    request_payload = {
+        "version": REPAIR_GLOBAL_PLAN_VERSION,
+        "scenario_id": scenario.id,
+        "program": program,
+        "nominal_term": nominal,
+        "course_keys": course_filter,
+        "mode": mode,
+        "limits": active_limits,
+        "max_placements": max_placements,
+        "move_scopes": list(GLOBAL_PLAN_MOVE_SCOPES),
+        "partner_moves": True,
+        "objective": "minimize_unresolved_students",
+    }
+    setup = _scope_scan_setup(
+        scenario=scenario,
+        program=program,
+        nominal_term=nominal,
+        course_keys=course_filter,
+        active_limits=active_limits,
+        max_placements=max_placements,
+    )
+    steps, merged = _global_plan_build_steps(setup["placement_targets"])
+    plan = TimetableRepairGlobalPlan.objects.create(
+        scenario=scenario,
+        requested_by=requested_by if getattr(requested_by, "is_authenticated", False) else None,
+        status=TimetableRepairGlobalPlan.STATUS_DRAFT,
+        scope_program=program,
+        scope_nominal_term=nominal,
+        mode=mode,
+        request_signature=_json_payload_signature(request_payload),
+        request_payload=request_payload,
+        simulation_json={
+            "build": {
+                "version": GLOBAL_PLAN_BUILD_VERSION,
+                "started_at": timezone.now().isoformat(),
+                "setup": setup,
+                "steps": steps,
+                "merged_steps": merged,
+            }
+        },
+        summary_json={
+            "version": REPAIR_GLOBAL_PLAN_VERSION,
+            "status": GLOBAL_PLAN_BUILDING,
+            "primary_objective": "minimize_unresolved_students",
+        },
+        notes=notes,
+    )
+    return global_repair_plan_detail(plan.id)
+
+
+def _global_plan_build_steps(
+    targets: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """One search per picked placement and way of moving it.
+
+    All lectures together is searched only from a lecture of a section with two
+    or more; a search that would move the same meetings of the same section as
+    an earlier one (both lectures of one section picked, or a shared section,
+    which always moves whole) is merged into it.
+    """
+
+    placements = {
+        placement.id: placement
+        for placement in SectionPlacement.objects.filter(
+            id__in=[int(target["placement_id"]) for target in targets]
+        ).select_related("board__scenario", "term_section")
+    }
+    steps: list[dict[str, Any]] = []
+    merged: list[dict[str, Any]] = []
+    seen: dict[tuple[int, tuple[int, ...]], int] = {}
+    for target in targets:
+        placement = placements.get(int(target["placement_id"]))
+        if placement is None:
+            continue
+        read_shape = _meeting_shape_reader(placement)
+        for move_scope in GLOBAL_PLAN_MOVE_SCOPES:
+            included, _excluded = _placements_for_move_scope(placement, move_scope, read_shape)
+            meeting_ids = tuple(sorted(int(row.id) for row in included))
+            if move_scope != MOVE_SCOPE_SINGLE_SESSION and (
+                placement.id not in meeting_ids or len(meeting_ids) < 2
+            ):
+                continue
+            key = (int(placement.term_section_id), meeting_ids)
+            if key in seen:
+                merged.append(
+                    {
+                        "placement_id": placement.id,
+                        "course_key": target["course_key"],
+                        "section": target["section"],
+                        "move_scope": move_scope,
+                        "same_as_step": seen[key],
+                    }
+                )
+                continue
+            seen[key] = len(steps)
+            steps.append(
+                {
+                    **target,
+                    "index": len(steps),
+                    "move_scope": move_scope,
+                    "meeting_ids": list(meeting_ids),
+                    "status": "pending",
+                }
+            )
+    return steps, merged
+
+
+@_rule_scope
+def advance_global_repair_plan(plan_id: UUID | str, *, requested_by=None) -> dict[str, Any]:
+    """Run the next search of a plan being built, or finish the plan once all ran.
+
+    A search is claimed first, so two pages never run the same one; one claimed
+    by a call that never reported back is claimed again after
+    :data:`GLOBAL_PLAN_STEP_LEASE_SECONDS`. The search itself runs outside any
+    transaction: its candidate workers read the run on their own connections.
+    ``detail["advance"]["did"]`` says what this call did: ``search``,
+    ``finish``, ``wait`` (another call holds the last open search) or ``none``
+    (the plan is not being built).
+    """
+
+    did, step, token = _claim_global_plan_step(plan_id)
+    if did == "search":
+        _run_global_plan_step(plan_id, step, token, requested_by=requested_by)
+    elif did == "finish":
+        _finish_global_repair_plan(plan_id)
+    detail = global_repair_plan_detail(plan_id)
+    detail["advance"] = {"did": did}
+    return detail
+
+
+def _claim_global_plan_step(plan_id: UUID | str) -> tuple[str, dict[str, Any], str]:
+    with transaction.atomic():
+        plan = TimetableRepairGlobalPlan.objects.select_for_update().get(id=plan_id)
+        build = _global_plan_build(plan)
+        if build is None or not _global_plan_is_building(plan):
+            return "none", {}, ""
+        now = timezone.now()
+        gave_up = False
+        for step in build["steps"]:
+            status = step.get("status")
+            attempts = int(step.get("attempts") or 0)
+            if status == "running" and _global_plan_lease_expired(step, now):
+                if attempts >= GLOBAL_PLAN_STEP_MAX_ATTEMPTS:
+                    step.update(
+                        status="error",
+                        finished_at=now.isoformat(),
+                        error=f"The search did not finish in time ({attempts} tries).",
+                    )
+                    gave_up = True
+                    continue
+            elif status != "pending":
+                continue
+            token = uuid4().hex
+            step.update(
+                status="running",
+                claim=token,
+                claimed_at=now.isoformat(),
+                attempts=attempts + 1,
+            )
+            plan.save(update_fields=["simulation_json"])
+            return "search", dict(step), token
+        if gave_up:
+            plan.save(update_fields=["simulation_json"])
+        if any(step.get("status") == "running" for step in build["steps"]):
+            return "wait", {}, ""
+        return "finish", {}, ""
+
+
+def _global_plan_lease_expired(step: dict[str, Any], now) -> bool:
+    try:
+        claimed_at = datetime.fromisoformat(str(step.get("claimed_at") or ""))
+    except ValueError:
+        return True
+    return (now - claimed_at).total_seconds() > GLOBAL_PLAN_STEP_LEASE_SECONDS
+
+
+def _run_global_plan_step(
+    plan_id: UUID | str,
+    step: dict[str, Any],
+    token: str,
+    *,
+    requested_by=None,
+) -> None:
+    plan = TimetableRepairGlobalPlan.objects.get(id=plan_id)
+    row: dict[str, Any] = {}
+    error = ""
+    try:
+        detail = analyse_timetable_repair(
+            placement_id=int(step["placement_id"]),
+            blocked_student_ids=list(step.get("blocked_student_ids") or []),
+            mode=plan.mode,
+            move_scope=str(step.get("move_scope") or MOVE_SCOPE_SINGLE_SESSION),
+            requested_by=requested_by,
+            limits=(plan.request_payload or {}).get("limits") or None,
+        )
+    except Exception as exc:  # one section that cannot be searched never stops the plan
+        error = str(exc)[:500] or exc.__class__.__name__
+    else:
+        row = _global_plan_step_row(step, detail)
+    with transaction.atomic():
+        plan = TimetableRepairGlobalPlan.objects.select_for_update().get(id=plan_id)
+        build = _global_plan_build(plan)
+        if build is None or not _global_plan_is_building(plan):
+            return
+        current = build["steps"][int(step["index"])]
+        if current.get("claim") != token or current.get("status") != "running":
+            return  # claimed again after its lease ran out: that call records it
+        current.update(
+            status="error" if error else "done",
+            finished_at=timezone.now().isoformat(),
+        )
+        if error:
+            current["error"] = error
+        else:
+            current.update(
+                row=row,
+                run_id=row.get("run_id", ""),
+                candidate_count=row.get("candidate_count", 0),
+                untested_candidate_count=row.get("untested_candidate_count", 0),
+            )
+        plan.save(update_fields=["simulation_json"])
+
+
+def _global_plan_step_row(step: dict[str, Any], detail: dict[str, Any]) -> dict[str, Any]:
+    """The search's best option the plan can take (:func:`_global_plan_best_candidate_payload`),
+    so the batch weighs, and keeps apart, the very candidate the item applies."""
+
+    row = _simulation_run_row(step, detail, pick_best=_global_plan_best_candidate_payload)
+    row.pop("summary", None)
+    budget = (((detail.get("summary") or {}).get("candidate_evaluation") or {}).get("budget")) or {}
+    row["move_scope"] = str(step.get("move_scope") or MOVE_SCOPE_SINGLE_SESSION)
+    row["candidate_count"] = len(detail.get("candidates") or [])
+    row["untested_candidate_count"] = int(budget.get("budget_skipped_solver_count") or 0)
+    return row
+
+
+def _finish_global_repair_plan(plan_id: UUID | str) -> None:
+    """Turn the finished searches into the plan's items, as one transaction.
+
+    The batch takes the harmless, non-overlapping best options; each becomes an
+    item on its own search's run; then :func:`_global_plan_trial_apply` applies
+    them in order and undoes it, and an item that would not apply after the
+    ones before it is skipped with the refusal as its reason.
+    """
+
+    with transaction.atomic():
+        plan = (
+            TimetableRepairGlobalPlan.objects.select_for_update()
+            .select_related("scenario")
+            .get(id=plan_id)
+        )
+        build = _global_plan_build(plan)
+        if build is None or not _global_plan_is_building(plan):
+            return
+        steps = build["steps"]
+        if any(step.get("status") in {"pending", "running"} for step in steps):
+            return
+        setup = build["setup"]
+        run_rows = [
+            step["row"] for step in steps if step.get("status") == "done" and step.get("row")
+        ]
+        error_rows = [
+            {
+                **{key: value for key, value in step.items() if key != "claim"},
+                "error": step.get("error", ""),
+            }
+            for step in steps
+            if step.get("status") == "error"
+        ]
+        simulation = _scope_scan_result(
+            scenario=plan.scenario,
+            setup=setup,
+            run_rows=run_rows,
+            error_rows=error_rows,
+            # Every harmless, non-overlapping option found, not a review queue's five.
+            max_batch_opportunities=max(
+                int(setup["active_limits"]["max_batch_opportunities"]),
+                int(setup["max_placements"]),
+            ),
+        )
+        simulation["analysis_only"] = False
+        simulation["governance"] = {
+            **simulation["governance"],
+            "mode": plan.mode,
+            "analysis_only": False,
+            "search_policy": (
+                "every picked section searched with its own budget, the picked meeting alone "
+                "and all its lectures together, two-section moves included"
+            ),
+        }
+        simulation["batch_plan"] = {
+            **(simulation.get("batch_plan") or {}),
+            "analysis_only": False,
+            "notes": [
+                "An exact opportunity-level batch over the plan's searches.",
+                "Each selected option becomes a plan item on its own search's run.",
+            ],
+        }
+        simulation["notes"] = [
+            "Each search is an applyable repair run in the plan's mode.",
+            "The plan's items are the batch's selected options, trial-applied together in order before review.",
+        ]
+        simulation["build"] = {
+            **{key: value for key, value in build.items() if key not in {"steps", "setup"}},
+            "finished_at": timezone.now().isoformat(),
+            "steps": [
+                {
+                    key: value
+                    for key, value in step.items()
+                    if key not in {"row", "claim", "blocked_student_ids"}
+                }
+                for step in steps
+            ],
+        }
+
+        ready_items: list[TimetableRepairGlobalPlanItem] = []
+        skipped_rows: list[dict[str, Any]] = []
+        for sequence, opportunity in enumerate(
+            (simulation.get("batch_plan") or {}).get("selected") or [], start=1
+        ):
+            try:
+                item = _create_global_plan_item_from_opportunity(
+                    plan=plan,
+                    opportunity=opportunity,
+                    sequence=sequence,
+                    existing_items=ready_items,
+                )
+            except TimetableRepairOperationError as exc:
+                skipped_rows.append(
+                    {
+                        "sequence": sequence,
+                        "course_key": opportunity.get("course_key") or "",
+                        "placement_id": opportunity.get("placement_id"),
+                        "code": exc.code,
+                        "message": exc.message,
+                        "details": exc.details,
+                    }
+                )
+                continue
+            if item.status == TimetableRepairGlobalPlanItem.STATUS_READY:
+                ready_items.append(item)
+            else:
+                skipped_rows.append(_global_plan_skipped_row(item, item.status.upper()))
+
+        refused = _global_plan_trial_apply(ready_items)
+        for item in ready_items:
+            refusal = refused.get(item.id)
+            if refusal is None:
+                continue
+            item.status = TimetableRepairGlobalPlanItem.STATUS_SKIPPED
+            item.notes = (
+                "Not tried with the items before it in time; build a new plan once this one is applied."
+                if refusal["code"] == "REPAIR_GLOBAL_PLAN_TRIAL_TIME"
+                else f"Not applyable after the items before it: {refusal['message']}"
+            )
+            item.metrics_json = {
+                **(item.metrics_json or {}),
+                "skip_reason": {"source": "trial_apply", **refusal},
+            }
+            item.save(update_fields=["status", "notes", "metrics_json"])
+            skipped_rows.append(_global_plan_skipped_row(item, refusal["code"]))
+        ready = [item for item in ready_items if item.id not in refused]
+
+        plan.simulation_json = simulation
+        plan.status = (
+            TimetableRepairGlobalPlan.STATUS_DRAFT
+            if ready
+            else TimetableRepairGlobalPlan.STATUS_EMPTY
+        )
+        plan.summary_json = _global_plan_summary(
+            plan=plan,
+            simulation=simulation,
+            skipped_rows=sorted(skipped_rows, key=lambda row: int(row.get("sequence") or 0)),
+        )
+        plan.save(update_fields=["status", "simulation_json", "summary_json"])
+
+
+def _global_plan_skipped_row(item: TimetableRepairGlobalPlanItem, code: str) -> dict[str, Any]:
+    return {
+        "sequence": item.sequence,
+        "course_key": item.course_key,
+        "placement_id": item.placement_id,
+        "code": code,
+        "message": item.notes,
+        "details": item.metrics_json,
+    }
+
+
+class _GlobalPlanTrialUndo(Exception):
+    """Raised to undo a global plan's trial apply."""
+
+
+def _global_plan_trial_apply(
+    items: list[TimetableRepairGlobalPlanItem],
+) -> dict[int, dict[str, Any]]:
+    """Apply the items in order, as the plan's Apply will, then undo it all.
+
+    Each item was searched on the timetable as it is now; applied after the
+    items before it, it can meet a room, a teacher or a student they took, and
+    Apply would then fail as a whole. The trial finds that before review: an
+    item refused here is undone alone (its savepoint) and left out, and the
+    next is tried after the items that applied. Returns the refusals by item id.
+
+    Each item is approved just before it is applied. The plan's Approve
+    approves them all on the timetable as it is now, and its Apply then applies
+    them in this order; an apply reads only its own run's approval, so each
+    apply here sees what it will see then, and an approval here, checked after
+    the items before it, is the stricter one. Items not reached within
+    :data:`GLOBAL_PLAN_TRIAL_SECONDS` are left out untried.
+    """
+
+    refused: dict[int, dict[str, Any]] = {}
+    deadline = perf_counter() + GLOBAL_PLAN_TRIAL_SECONDS
+    try:
+        with transaction.atomic():
+            for tried, item in enumerate(items):
+                if tried and perf_counter() >= deadline:
+                    refused[item.id] = {
+                        "code": "REPAIR_GLOBAL_PLAN_TRIAL_TIME",
+                        "message": "Not tried with the items before it in time",
+                        "details": {"limit_seconds": GLOBAL_PLAN_TRIAL_SECONDS},
+                    }
+                    continue
+                try:
+                    with transaction.atomic():
+                        approve_repair_candidate(
+                            item.repair_run_id,
+                            item.candidate.candidate_id,
+                            notes="Global repair plan trial apply (undone).",
+                        )
+                        apply_approved_repair_candidate(
+                            item.repair_run_id,
+                            item.candidate.candidate_id,
+                            verify_instructor_clashes=False,
+                        )
+                except TimetableRepairOperationError as exc:
+                    refused[item.id] = {
+                        "code": exc.code,
+                        "message": exc.message,
+                        "details": exc.details,
+                    }
+                # An item the trial cannot apply is left out, never the plan.
+                except Exception as exc:
+                    refused[item.id] = {
+                        "code": "REPAIR_GLOBAL_PLAN_TRIAL_ERROR",
+                        "message": str(exc)[:500] or exc.__class__.__name__,
+                        "details": {},
+                    }
+            raise _GlobalPlanTrialUndo
+    except _GlobalPlanTrialUndo:
+        pass
+    return refused
+
+
+def _global_plan_build(plan: TimetableRepairGlobalPlan) -> dict[str, Any] | None:
+    build = (plan.simulation_json or {}).get("build")
+    if isinstance(build, dict) and isinstance(build.get("steps"), list):
+        return build
+    return None
+
+
+def _global_plan_is_building(plan: TimetableRepairGlobalPlan) -> bool:
+    return (
+        plan.status == TimetableRepairGlobalPlan.STATUS_DRAFT
+        and (plan.summary_json or {}).get("status") == GLOBAL_PLAN_BUILDING
+    )
+
+
+def _global_plan_build_progress(plan: TimetableRepairGlobalPlan) -> dict[str, Any]:
+    """How far the plan's searches have got, for the page's progress line."""
+
+    build = _global_plan_build(plan)
+    steps = build["steps"] if build else []
+    counts = Counter(str(step.get("status") or "") for step in steps)
+    building = build is not None and _global_plan_is_building(plan)
+    current = (
+        next((step for step in steps if step.get("status") == "running"), None)
+        or next((step for step in steps if step.get("status") == "pending"), None)
+        if building
+        else None
+    )
+    return {
+        "building": building,
+        "total": len(steps),
+        "finished": counts["done"] + counts["error"],
+        "errors": counts["error"],
+        "untested_candidates": sum(
+            int(step.get("untested_candidate_count") or 0) for step in steps
+        ),
+        "current": {
+            "course_key": str(current.get("course_key") or ""),
+            "section": str(current.get("section") or ""),
+            "move_scope": str(current.get("move_scope") or ""),
+        }
+        if current
+        else None,
+    }
+
+
+@_rule_scope
 def create_global_repair_plan(
     *,
     scenario_id: int,
@@ -771,110 +1395,31 @@ def create_global_repair_plan(
     max_placements: int = 8,
     notes: str = "",
 ) -> dict[str, Any]:
-    """Create a durable programme/level repair plan from fresh applyable runs."""
+    """Build a whole-board repair plan in one call: start it, run every search, finish it.
 
-    scenario = TimetableScenario.objects.get(id=int(scenario_id))
-    mode = _normalise_mode(mode)
-    if mode == TimetableRepairRun.MODE_SIMULATION:
-        mode = TimetableRepairRun.MODE_CONSERVATIVE
-    active_limits = _normalise_limits(limits)
-    max_placements = max(1, min(int(max_placements or 8), 25))
-    course_filter = [str(course).strip() for course in (course_keys or []) if str(course).strip()]
-    program = str(program or "").strip()
+    The page builds it one search per request instead (start, then advance), so
+    no request runs for minutes; this is the same path in one go.
+    """
 
-    request_payload = {
-        "version": REPAIR_GLOBAL_PLAN_VERSION,
-        "scenario_id": scenario.id,
-        "program": program,
-        "nominal_term": int(nominal_term) if nominal_term not in {None, ""} else None,
-        "course_keys": course_filter,
-        "mode": mode,
-        "limits": active_limits,
-        "max_placements": max_placements,
-        "objective": "minimize_unresolved_students",
-    }
-    request_signature = _json_payload_signature(request_payload)
-
-    simulation = simulate_timetable_repair_scope(
-        scenario_id=scenario.id,
+    detail = start_global_repair_plan(
+        scenario_id=scenario_id,
         program=program,
-        nominal_term=request_payload["nominal_term"],
-        course_keys=course_filter,
-        requested_by=requested_by,
-        limits=active_limits,
-        max_placements=max_placements,
-    )
-    selected = list((simulation.get("batch_plan") or {}).get("selected") or [])
-
-    plan = TimetableRepairGlobalPlan.objects.create(
-        scenario=scenario,
-        requested_by=requested_by if getattr(requested_by, "is_authenticated", False) else None,
-        status=TimetableRepairGlobalPlan.STATUS_DRAFT,
-        scope_program=program,
-        scope_nominal_term=request_payload["nominal_term"],
+        nominal_term=nominal_term,
+        course_keys=course_keys,
         mode=mode,
-        request_signature=request_signature,
-        request_payload=request_payload,
-        simulation_json=simulation,
-        summary_json={
-            "version": REPAIR_GLOBAL_PLAN_VERSION,
-            "status": "building",
-            "primary_objective": "minimize_unresolved_students",
-        },
+        requested_by=requested_by,
+        limits=limits,
+        max_placements=max_placements,
         notes=notes,
     )
-
-    ready_items: list[TimetableRepairGlobalPlanItem] = []
-    skipped_rows: list[dict[str, Any]] = []
-    for sequence, opportunity in enumerate(selected, start=1):
-        try:
-            item = _create_global_plan_item_from_opportunity(
-                plan=plan,
-                opportunity=opportunity,
-                sequence=sequence,
-                mode=mode,
-                requested_by=requested_by,
-                limits=active_limits,
-                existing_items=ready_items,
-            )
-        except TimetableRepairOperationError as exc:
-            skipped_rows.append(
-                {
-                    "sequence": sequence,
-                    "course_key": opportunity.get("course_key") or "",
-                    "placement_id": opportunity.get("placement_id"),
-                    "code": exc.code,
-                    "message": exc.message,
-                    "details": exc.details,
-                }
-            )
-            continue
-        if item.status == TimetableRepairGlobalPlanItem.STATUS_READY:
-            ready_items.append(item)
-        else:
-            skipped_rows.append(
-                {
-                    "sequence": sequence,
-                    "course_key": item.course_key,
-                    "placement_id": item.placement_id,
-                    "code": item.status.upper(),
-                    "message": item.notes,
-                    "details": item.metrics_json,
-                }
-            )
-
-    plan.status = (
-        TimetableRepairGlobalPlan.STATUS_DRAFT
-        if ready_items
-        else TimetableRepairGlobalPlan.STATUS_EMPTY
-    )
-    plan.summary_json = _global_plan_summary(
-        plan=plan,
-        simulation=simulation,
-        skipped_rows=skipped_rows,
-    )
-    plan.save(update_fields=["status", "summary_json"])
-    return global_repair_plan_detail(plan.id)
+    plan_id = detail["plan"]["id"]
+    for _ in range(int(detail["build"]["total"]) + 1):
+        if advance_global_repair_plan(plan_id, requested_by=requested_by)["advance"]["did"] in {
+            "finish",
+            "none",
+        }:
+            break
+    return global_repair_plan_detail(plan_id)
 
 
 def global_repair_plan_detail(plan_id: UUID | str) -> dict[str, Any]:
@@ -901,6 +1446,13 @@ def approve_global_repair_plan(
             .get(id=plan_id)
         )
         _ensure_global_plan_mutable(plan)
+        if _global_plan_is_building(plan):
+            raise TimetableRepairOperationError(
+                "Global repair plan is still being built",
+                code="REPAIR_GLOBAL_PLAN_BUILDING",
+                status=409,
+                details=_global_plan_build_progress(plan),
+            )
         if plan.status not in {
             TimetableRepairGlobalPlan.STATUS_DRAFT,
             TimetableRepairGlobalPlan.STATUS_APPROVED,
@@ -1065,53 +1617,43 @@ def _create_global_plan_item_from_opportunity(
     plan: TimetableRepairGlobalPlan,
     opportunity: dict[str, Any],
     sequence: int,
-    mode: str,
-    requested_by,
-    limits: dict[str, int],
     existing_items: list[TimetableRepairGlobalPlanItem],
 ) -> TimetableRepairGlobalPlanItem:
-    next_action = opportunity.get("next_action") or {}
-    payload = next_action.get("targeted_analysis_payload") or {}
-    placement_id = int(payload.get("placement_id") or opportunity.get("placement_id") or 0)
-    if placement_id <= 0:
+    """An item on the very candidate its search chose: that search was already an
+    applyable run in the plan's mode, and the trial apply that follows re-checks
+    it against the timetable as it is."""
+
+    run_id = str(opportunity.get("run_id") or "")
+    candidate_id = str(opportunity.get("candidate_id") or "")
+    candidate = (
+        TimetableRepairCandidate.objects.select_related(
+            "run",
+            "run__target_section",
+            "run__target_placement",
+        )
+        .filter(run_id=run_id, candidate_id=candidate_id)
+        .first()
+        if run_id and candidate_id
+        else None
+    )
+    if candidate is None:
         raise TimetableRepairOperationError(
-            "Global plan opportunity is missing placement_id",
+            "Global plan opportunity has no repair candidate",
             code="REPAIR_GLOBAL_PLAN_INVALID_OPPORTUNITY",
             status=409,
-            details=opportunity,
-        )
-    blocked_student_ids = (
-        payload.get("blocked_student_ids") or opportunity.get("blocked_student_ids") or []
-    )
-    detail = analyse_timetable_repair(
-        placement_id=placement_id,
-        blocked_student_ids=blocked_student_ids,
-        mode=mode,
-        requested_by=requested_by,
-        limits=limits,
-        # The plan applies single-section repairs only: its conflict check reads
-        # each candidate's one new time, never a partner section's.
-        partner_moves=False,
-    )
-    candidate_payload = _global_plan_best_candidate_payload(detail)
-    if candidate_payload is None:
-        raise TimetableRepairOperationError(
-            "Fresh targeted analysis did not produce an applyable recovery candidate",
-            code="REPAIR_GLOBAL_PLAN_NO_APPLYABLE_CANDIDATE",
-            status=409,
-            details={"run_id": (detail.get("run") or {}).get("id"), "placement_id": placement_id},
+            details={
+                "run_id": run_id,
+                "candidate_id": candidate_id,
+                "placement_id": opportunity.get("placement_id"),
+            },
         )
 
-    run_id = (detail.get("run") or {}).get("id")
-    candidate = TimetableRepairCandidate.objects.select_related(
-        "run",
-        "run__target_section",
-        "run__target_placement",
-    ).get(
-        run_id=run_id,
-        candidate_id=candidate_payload["candidate_id"],
-    )
-    metrics = _global_plan_candidate_metrics(candidate_payload)
+    metrics = {
+        **_global_plan_candidate_metrics(
+            {"candidate_id": candidate.candidate_id, "metrics": candidate.metrics_json or {}}
+        ),
+        **_global_plan_candidate_moves(candidate, opportunity),
+    }
     impact = _global_plan_candidate_impact(candidate)
     conflict = _global_plan_destination_conflict(
         candidate, [item.candidate for item in existing_items]
@@ -1137,6 +1679,47 @@ def _create_global_plan_item_from_opportunity(
     )
 
 
+def _global_plan_candidate_moves(
+    candidate: TimetableRepairCandidate,
+    opportunity: dict[str, Any],
+) -> dict[str, Any]:
+    """What the item moves, for the plan's card: every meeting's new time and
+    room, each named by its section when it moves another section too."""
+
+    labels = {
+        int(move["placement_id"]): str(move.get("section_label") or "")
+        for move in _candidate_move_scope_payload(candidate).get("moves") or []
+        if isinstance(move, dict) and move.get("placement_id")
+    }
+    partner = _candidate_partner(candidate)
+    course_key = str(opportunity.get("course_key") or "")
+    return {
+        "move_scope": str(
+            opportunity.get("move_scope")
+            or (candidate.run.request_payload or {}).get("move_scope")
+            or MOVE_SCOPE_SINGLE_SESSION
+        ),
+        "section_label": f"{course_key} {opportunity.get('section') or ''}".strip(),
+        "destination": {
+            "day": str(candidate.day or ""),
+            "start_time": str(candidate.start_time or ""),
+            "end_time": str(candidate.end_time or ""),
+            "room": str(candidate.room or ""),
+        },
+        "moves": [
+            {**move, "section_label": labels.get(int(move["placement_id"]), "")}
+            for move in _candidate_move_set(candidate)
+        ],
+        "partner": {
+            "term_section_id": partner.get("term_section_id"),
+            "course_key": str(partner.get("course_key") or ""),
+            "label": str(partner.get("label") or ""),
+        }
+        if partner
+        else None,
+    }
+
+
 def _global_plan_best_candidate_payload(detail: dict[str, Any]) -> dict[str, Any] | None:
     candidates = list(detail.get("candidates") or [])
     applyable: list[dict[str, Any]] = []
@@ -1144,8 +1727,8 @@ def _global_plan_best_candidate_payload(detail: dict[str, Any]) -> dict[str, Any
         decision = candidate.get("decision") or {}
         preflight = candidate.get("preflight") or {}
         metrics = (candidate.get("metrics") or {}).get("exact_repair") or {}
-        if _candidate_partner(candidate):
-            continue  # a two-section move is applied from its own run, never the plan
+        # A two-section move counts like any other: approve_allowed is False for
+        # one the solver did not see whole (REPAIR_PARTNER_NOT_FULLY_CHECKED).
         if not decision.get("approve_allowed"):
             continue
         if not preflight.get("approve_ready"):
@@ -1247,42 +1830,41 @@ def _global_plan_destination_conflict(
     candidate: TimetableRepairCandidate,
     selected_candidates: list[TimetableRepairCandidate],
 ) -> dict[str, Any] | None:
-    candidate_slot = _candidate_destination_slot(candidate)
-    if not candidate_slot["room"]:
-        return None
-    for other in selected_candidates:
-        other_slot = _candidate_destination_slot(other)
-        if not other_slot["room"]:
-            continue
-        if (
-            candidate_slot["room"] != other_slot["room"]
-            or candidate_slot["day"] != other_slot["day"]
-        ):
-            continue
-        if _intervals_overlap(
-            candidate_slot["start_minutes"],
-            candidate_slot["end_minutes"],
-            other_slot["start_minutes"],
-            other_slot["end_minutes"],
-        ):
-            return {
-                "code": "DESTINATION_ROOM_OVERLAP",
-                "message": "Candidate destination overlaps another selected global-plan room/time.",
-                "candidate_id": candidate.candidate_id,
-                "other_candidate_id": other.candidate_id,
-                "room": candidate_slot["room"],
-                "day": candidate_slot["day"],
-            }
+    """A room two items would fill at once, over every meeting either moves."""
+
+    for slot in _candidate_destination_slots(candidate):
+        for other in selected_candidates:
+            for other_slot in _candidate_destination_slots(other):
+                if slot["room"] != other_slot["room"] or slot["day"] != other_slot["day"]:
+                    continue
+                if _intervals_overlap(
+                    slot["start_minutes"],
+                    slot["end_minutes"],
+                    other_slot["start_minutes"],
+                    other_slot["end_minutes"],
+                ):
+                    return {
+                        "code": "DESTINATION_ROOM_OVERLAP",
+                        "message": "Candidate destination overlaps another selected global-plan room/time.",
+                        "candidate_id": candidate.candidate_id,
+                        "other_candidate_id": other.candidate_id,
+                        "room": slot["room"],
+                        "day": slot["day"],
+                    }
     return None
 
 
-def _candidate_destination_slot(candidate: TimetableRepairCandidate) -> dict[str, Any]:
-    return {
-        "day": str(candidate.day or ""),
-        "room": str(candidate.room or ""),
-        "start_minutes": _parse_time_minutes(candidate.start_time),
-        "end_minutes": _parse_time_minutes(candidate.end_time),
-    }
+def _candidate_destination_slots(candidate: TimetableRepairCandidate) -> list[dict[str, Any]]:
+    return [
+        {
+            "day": str(move.get("day") or ""),
+            "room": str(move.get("room") or ""),
+            "start_minutes": _parse_time_minutes(move.get("start") or ""),
+            "end_minutes": _parse_time_minutes(move.get("end") or ""),
+        }
+        for move in _candidate_move_set(candidate)
+        if str(move.get("room") or "")
+    ]
 
 
 def _parse_time_minutes(value: str) -> int:
@@ -1325,18 +1907,17 @@ def _global_plan_summary(
         skipped_rows
         if skipped_rows is not None
         else [
-            {
-                "sequence": item.sequence,
-                "course_key": item.course_key,
-                "placement_id": item.placement_id,
-                "code": "SKIPPED",
-                "message": item.notes,
-                "details": item.metrics_json,
-            }
+            _global_plan_skipped_row(
+                item,
+                str(((item.metrics_json or {}).get("skip_reason") or {}).get("code") or "SKIPPED"),
+            )
             for item in items
             if item.status == TimetableRepairGlobalPlanItem.STATUS_SKIPPED
         ]
     )
+    build = simulation_payload.get("build") if isinstance(simulation_payload, dict) else None
+    build_steps = build.get("steps") if isinstance(build, dict) else None
+    build_steps = build_steps if isinstance(build_steps, list) else []
     scenario_unresolved_students = int(
         simulation_demand.get("actual_unresolved_student_count") or 0
     )
@@ -1381,6 +1962,18 @@ def _global_plan_summary(
         },
         "recovered_student_ids": recovered_student_ids[:250],
         "recovered_student_ids_truncated": len(recovered_student_ids) > 250,
+        "searches": {
+            "total": len(build_steps),
+            "finished": sum(1 for step in build_steps if step.get("status") in {"done", "error"}),
+            "errors": sum(1 for step in build_steps if step.get("status") == "error"),
+            "untested_candidates": sum(
+                int(step.get("untested_candidate_count") or 0) for step in build_steps
+            ),
+            "move_scopes": list((plan.request_payload or {}).get("move_scopes") or []),
+            "two_section_items": sum(
+                1 for item in active_items if (item.metrics_json or {}).get("partner")
+            ),
+        },
         "simulation": {
             "selected_count": (simulation_payload.get("batch_plan") or {}).get("selected_count", 0),
             "scanned_run_count": (simulation_payload.get("aggregate") or {}).get(
@@ -1441,6 +2034,7 @@ def serialize_global_repair_plan(
             "notes": plan.notes,
         },
         "summary": plan.summary_json or {},
+        "build": _global_plan_build_progress(plan),
     }
     if include_items:
         payload["items"] = [
@@ -1480,20 +2074,24 @@ def _global_plan_api_contract(plan: TimetableRepairGlobalPlan | None = None) -> 
         "primary_objective": "minimize_unresolved_students",
         "endpoint_templates": {
             "create": "/ops/tw/repair/global-plans/",
+            "advance": "/ops/tw/repair/global-plans/{plan_id}/advance/",
             "detail": "/ops/tw/repair/global-plans/{plan_id}/",
             "approve": "/ops/tw/repair/global-plans/{plan_id}/approve/",
             "apply": "/ops/tw/repair/global-plans/{plan_id}/apply/",
             "rollback": "/ops/tw/repair/global-plans/{plan_id}/rollback/",
         },
         "endpoints": {
+            "advance": f"/ops/tw/repair/global-plans/{plan_id}/advance/" if plan_id else "",
             "detail": f"/ops/tw/repair/global-plans/{plan_id}/" if plan_id else "",
             "approve": f"/ops/tw/repair/global-plans/{plan_id}/approve/" if plan_id else "",
             "apply": f"/ops/tw/repair/global-plans/{plan_id}/apply/" if plan_id else "",
             "rollback": f"/ops/tw/repair/global-plans/{plan_id}/rollback/" if plan_id else "",
         },
         "governance": {
-            "simulation_source_is_analysis_only": True,
+            "simulation_source_is_analysis_only": False,
             "plan_items_are_fresh_applyable_repair_runs": True,
+            "built_one_search_per_advance": True,
+            "items_trial_applied_together_before_review": True,
             "approval_required_before_apply": True,
         },
     }
@@ -1698,9 +2296,7 @@ def _simulation_batch_plan(
                     int(sid) for sid in impact.get("affected_student_ids") or []
                 },
                 "section_ids": {int(section_id) for section_id in impact.get("section_ids") or []},
-                "course_keys": {str(row.get("course_key") or "")}
-                if row.get("course_key")
-                else set(),
+                "course_keys": _simulation_row_course_keys(row),
             }
         )
 
@@ -1910,6 +2506,15 @@ def _simulation_batch_greedy_selection(
     }
 
 
+def _simulation_row_course_keys(row: dict[str, Any]) -> set[str]:
+    """The courses an option's section moves in: its own, and a pair's partner's."""
+
+    partner = (row.get("best_candidate") or {}).get("partner") or {}
+    courses = {str(row.get("course_key") or ""), str(partner.get("course_key") or "")}
+    courses.discard("")
+    return courses
+
+
 def _simulation_batch_nonselection_skip(
     row: dict[str, Any],
     *,
@@ -1920,14 +2525,13 @@ def _simulation_batch_nonselection_skip(
 ) -> dict[str, Any]:
     best = row.get("best_candidate") or {}
     impact = best.get("impact") or {}
-    course = str(row.get("course_key") or "")
     overlap_students = sorted(
         {int(sid) for sid in impact.get("affected_student_ids") or []} & selected_student_ids
     )
     overlap_sections = sorted(
         {int(section_id) for section_id in impact.get("section_ids") or []} & selected_section_ids
     )
-    overlap_courses = sorted({course} & selected_course_keys) if course else []
+    overlap_courses = sorted(_simulation_row_course_keys(row) & selected_course_keys)
     if overlap_courses:
         return _simulation_batch_skip(
             row,
@@ -1968,6 +2572,13 @@ def _simulation_batch_selection(row: dict[str, Any]) -> dict[str, Any]:
     candidate_id = str(best.get("candidate_id") or "")
     placement_id = int(row.get("placement_id") or 0)
     blocked_student_ids = [int(sid) for sid in row.get("blocked_student_ids") or []]
+    targeted_payload: dict[str, Any] = {
+        "placement_id": placement_id,
+        "blocked_student_ids": blocked_student_ids,
+        "mode": TimetableRepairRun.MODE_CONSERVATIVE,
+    }
+    if row.get("move_scope"):
+        targeted_payload["move_scope"] = str(row["move_scope"])
     return {
         "run_id": run_id,
         "placement_id": placement_id,
@@ -1975,6 +2586,8 @@ def _simulation_batch_selection(row: dict[str, Any]) -> dict[str, Any]:
         "course_key": str(row.get("course_key") or ""),
         "section": str(row.get("section") or ""),
         "candidate_id": candidate_id,
+        "move_scope": str(row.get("move_scope") or ""),
+        "partner": best.get("partner"),
         "placement": best.get("placement") or {},
         "metrics": metrics,
         "impact": {
@@ -1986,11 +2599,7 @@ def _simulation_batch_selection(row: dict[str, Any]) -> dict[str, Any]:
         },
         "next_action": {
             "kind": "run_fresh_targeted_analysis_before_approval",
-            "targeted_analysis_payload": {
-                "placement_id": placement_id,
-                "blocked_student_ids": blocked_student_ids,
-                "mode": TimetableRepairRun.MODE_CONSERVATIVE,
-            },
+            "targeted_analysis_payload": targeted_payload,
             "review_payload": {
                 "run_id": run_id,
                 "candidate_id": candidate_id,
@@ -2318,11 +2927,25 @@ def _simulation_placement_targets(
     return selected
 
 
-def _simulation_run_row(target: dict[str, Any], detail: dict[str, Any]) -> dict[str, Any]:
+def _simulation_run_row(
+    target: dict[str, Any],
+    detail: dict[str, Any],
+    *,
+    pick_best: Callable[[dict[str, Any]], dict[str, Any] | None] | None = None,
+) -> dict[str, Any]:
+    """One search's row. Its best option is the top-ranked candidate, or the one
+    ``pick_best`` takes (the global plan: the best it can apply, or none)."""
+
     candidates = detail.get("candidates") or []
-    best = next((candidate for candidate in candidates if candidate.get("score_rank") == 1), None)
-    if best is None and candidates:
-        best = candidates[0]
+    if pick_best is not None:
+        best = pick_best(detail)
+    else:
+        best = next(
+            (candidate for candidate in candidates if candidate.get("score_rank") == 1), None
+        )
+        if best is None and candidates:
+            best = candidates[0]
+    partner = _candidate_partner(best) if best else None
     exact = ((best or {}).get("metrics") or {}).get("exact_repair") or {}
     exact_solved = bool(exact.get("enabled")) and str(exact.get("solver_status") or "") in {
         "optimal",
@@ -2373,6 +2996,13 @@ def _simulation_run_row(target: dict[str, Any], detail: dict[str, Any]) -> dict[
                 "solver_strategy": exact.get("solver_strategy") or "",
                 "exact_solved": exact_solved,
             },
+            "partner": {
+                "term_section_id": partner.get("term_section_id"),
+                "course_key": str(partner.get("course_key") or ""),
+                "label": str(partner.get("label") or ""),
+            }
+            if partner
+            else None,
             "impact": _simulation_best_candidate_impact(
                 target=target,
                 best_candidate=best or {},
@@ -2432,15 +3062,20 @@ def _simulation_best_candidate_impact(
                 continue
             if value:
                 section_ids.add(value)
-    course_keys = sorted(
-        {str(row.get("course_key") or "") for row in changes if row.get("course_key")}
-    )
+    course_keys = {str(row.get("course_key") or "") for row in changes if row.get("course_key")}
+    partner = _candidate_partner(best_candidate)
+    if partner:
+        # The partner section moves too: no other item may count on where it is.
+        if partner.get("term_section_id"):
+            section_ids.add(int(partner["term_section_id"]))
+        if partner.get("course_key"):
+            course_keys.add(str(partner["course_key"]))
     return {
         "affected_student_ids": affected_student_ids,
         "moved_student_ids": moved_student_ids,
         "target_recovered_student_ids": target_recovered_student_ids,
         "section_ids": sorted(section_ids),
-        "course_keys": course_keys,
+        "course_keys": sorted(course_keys),
         "change_count": len(changes),
     }
 

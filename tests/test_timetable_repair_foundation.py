@@ -1733,7 +1733,7 @@ def test_global_repair_plan_converts_simulation_into_applyable_batch() -> None:
         limits={"max_candidates": 1},
     )
 
-    assert plan["global_plan_version"] == "repair-global-plan-v1"
+    assert plan["global_plan_version"] == "repair-global-plan-v2"
     assert plan["summary"]["primary_objective"] == "minimize_unresolved_students"
     assert plan["summary"]["estimated_totals"]["distinct_target_students_recovered"] == 1
     assert plan["summary"]["estimated_totals"]["blocked_recovered"] == 1
@@ -1768,6 +1768,8 @@ def test_global_repair_plan_converts_simulation_into_applyable_batch() -> None:
 
 
 def test_global_repair_plan_api_contract(client: Client) -> None:
+    """Create answers at once with the searches listed; each advance runs one,
+    the last finishes the plan, and nothing approves it before that."""
     scenario, _placement = _fixture()
     _make_actual_unresolved_scope(scenario, unresolved_courses=["AI101"])
     _login_general(client)
@@ -1788,10 +1790,31 @@ def test_global_repair_plan_api_contract(client: Client) -> None:
 
     assert response.status_code == 201
     payload = response.json()
-    assert payload["global_plan_version"] == "repair-global-plan-v1"
+    assert payload["global_plan_version"] == "repair-global-plan-v2"
     assert payload["api_contract"]["primary_objective"] == "minimize_unresolved_students"
-    assert payload["summary"]["estimated_totals"]["blocked_recovered"] == 1
     plan_id = payload["plan"]["id"]
+    advance_url = f"/ops/tw/repair/global-plans/{plan_id}/advance/"
+    assert payload["api_contract"]["endpoints"]["advance"] == advance_url
+    assert payload["build"]["building"] is True
+    assert payload["build"]["total"] == 1
+    assert payload["items"] == []
+    refused = client.post(
+        f"/ops/tw/repair/global-plans/{plan_id}/approve/",
+        data="{}",
+        content_type="application/json",
+    )
+    assert refused.status_code == 409
+    assert refused.json()["error"]["code"] == "REPAIR_GLOBAL_PLAN_BUILDING"
+
+    did = []
+    for _ in range(5):
+        payload = client.post(advance_url, data="{}", content_type="application/json").json()
+        did.append(payload["advance"]["did"])
+        if not payload["build"]["building"]:
+            break
+    assert did == ["search", "finish"]
+    assert payload["summary"]["estimated_totals"]["blocked_recovered"] == 1
+    assert payload["summary"]["searches"]["finished"] == 1
 
     approve_response = client.post(
         f"/ops/tw/repair/global-plans/{plan_id}/approve/",
@@ -4265,8 +4288,9 @@ def test_repair_searches_two_section_moves_unless_its_request_says_not_to(
     assert run.request_payload["partner_moves"] is searched
 
 
-def test_the_global_plan_never_searches_two_section_moves(monkeypatch) -> None:
-    """Its scan and its own runs feed a plan that applies single-section moves only."""
+def test_the_global_plan_searches_two_section_moves_in_its_own_mode(monkeypatch) -> None:
+    """Its searches are applyable runs in the plan's mode, two-section moves on, and
+    its item is its own search's run: no second analysis (2026-12-21)."""
     scenario, _placement = _fixture()
     _make_actual_unresolved_scope(scenario, unresolved_courses=["AI101"])
     seen = []
@@ -4286,29 +4310,36 @@ def test_the_global_plan_never_searches_two_section_moves(monkeypatch) -> None:
     )
 
     assert len(plan["items"]) == 1
-    assert len(seen) >= 2 and set(seen) == {False}  # the scan's run and the plan's run
+    runs = TimetableRepairRun.objects.filter(scenario=scenario)
+    assert set(runs.values_list("mode", flat=True)) == {TimetableRepairRun.MODE_CONSERVATIVE}
+    assert runs.count() == plan["build"]["total"] == 1
+    assert plan["items"][0]["run_id"] == str(runs.get().id)
+    assert seen and set(seen) == {True}
 
 
-def test_the_global_plan_never_takes_a_two_section_move() -> None:
-    def payload(candidate_id: str, recovered: int, partner: dict | None = None) -> dict:
+def test_the_global_plan_takes_the_best_approvable_two_section_move() -> None:
+    def payload(candidate_id: str, recovered: int, *, pair: bool, approvable: bool = True) -> dict:
         metrics = {"exact_repair": {"blocked_recovered": recovered, "existing_lost": 0}}
-        if partner:
-            metrics["generation"] = {"partner": partner}
+        if pair:
+            metrics["generation"] = {"partner": {"term_section_id": 9, "label": "DS201 S1"}}
         return {
             "candidate_id": candidate_id,
-            "decision": {"approve_allowed": True},
+            "decision": {"approve_allowed": approvable},
             "preflight": {"approve_ready": True},
             "metrics": metrics,
         }
 
-    detail = {
-        "candidates": [
-            payload("pair", 5, {"term_section_id": 9, "label": "DS201 S1"}),
-            payload("single", 1),
-        ]
-    }
+    best = repair_service._global_plan_best_candidate_payload
 
-    assert repair_service._global_plan_best_candidate_payload(detail)["candidate_id"] == "single"
+    assert (
+        best({"candidates": [payload("pair", 5, pair=True), payload("one", 1, pair=False)]})[
+            "candidate_id"
+        ]
+        == "pair"
+    )
+    # One the solver did not see whole is not approvable, so the plan never takes it.
+    unseen = [payload("pair", 5, pair=True, approvable=False), payload("one", 1, pair=False)]
+    assert best({"candidates": unseen})["candidate_id"] == "one"
 
 
 def _partner_pairs(monkeypatch, partner: SectionPlacement, target: tuple[str, str, str]) -> None:

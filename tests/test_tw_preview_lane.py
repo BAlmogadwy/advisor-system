@@ -35,6 +35,8 @@ HEAVY_PREVIEW_VIEWS = [
     views.tw_placement_student_outcome_candidates_view,
     views.tw_board_planned_slot_candidates_view,
     views.tw_repair_analyse_view,
+    # One search of a whole-board repair plan: the same analysis.
+    views.tw_repair_global_plan_advance_view,
     # A full seating evaluation (the drawer's seated mix by programme).
     views.tw_scenario_plan_lens_view,
     # The best seating of up to hundreds of boards (the suggested moves).

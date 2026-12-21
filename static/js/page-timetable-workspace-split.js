@@ -264,6 +264,7 @@ const RP = {
   globalRepair: {
     plan: null,
     busy: false,
+    token: 0,
     mode: 'conservative',
     maxPlacements: 8,
     maxSolverSeconds: 5,
@@ -3029,6 +3030,7 @@ async function loadSplitScenario() {
   RP.builder.studentCache = {};
   RP.globalRepair.plan = null;
   RP.globalRepair.busy = false;
+  RP.globalRepair.token += 1;
   SB.budget = [];
   SB.budgetFor = null;
   SB.budgetReads += 1;
@@ -7418,6 +7420,11 @@ function globalRepairPlanSummaryHtml(plan) {
   const skipped = summary.skipped || [];
   const selected = summary.simulation?.selected_count ?? 0;
   const scanned = summary.simulation?.scanned_run_count ?? 0;
+  const searches = summary.searches || {};
+  const searchTotal = Number(searches.total || 0);
+  const untested = Number(searches.untested_candidates || 0);
+  const pairs = Number(searches.two_section_items || 0);
+  const failed = Number(searches.errors || 0);
   const scenarioUnresolved = summary.scenario_unresolved || {};
   const unresolvedBefore = totals.scenario_unresolved_students_before ?? scenarioUnresolved.student_count;
   const unresolvedAfter = totals.scenario_unresolved_students_after_plan ?? unresolvedBefore;
@@ -7433,6 +7440,10 @@ function globalRepairPlanSummaryHtml(plan) {
       <span class="tws-repair-chip good">Objective: unresolved students</span>
       <span class="tws-repair-chip">${esc(globalRepairPlanStatusLabel(status))}</span>
       <span class="tws-repair-chip">${Number(selected)} selected from ${Number(scanned)} scans</span>
+      ${searchTotal ? safeHtml`<span class="tws-repair-chip">${Number(searches.finished || 0)} of ${searchTotal} searches checked</span>` : ''}
+      ${failed ? safeHtml`<span class="tws-repair-chip muted">${failed} search${failed === 1 ? '' : 'es'} could not finish</span>` : ''}
+      ${untested ? safeHtml`<span class="tws-repair-chip muted">${untested} option${untested === 1 ? '' : 's'} not tested (time ran out)</span>` : ''}
+      ${pairs ? safeHtml`<span class="tws-repair-chip">${pairs} item${pairs === 1 ? '' : 's'} move${pairs === 1 ? 's' : ''} two sections</span>` : ''}
       ${governance.approval_required ? '<span class="tws-repair-chip">approval required</span>' : ''}
       ${governance.cross_board_is_not_primary_objective ? '<span class="tws-repair-chip muted">cross-board diagnostic only</span>' : ''}
     </div>
@@ -7445,34 +7456,58 @@ function globalRepairPlanSummaryHtml(plan) {
   </div>`;
 }
 
+/* An item's new times: every meeting it moves, by section for a two-section
+   move (repairCandidateWhen). '' for an item from before 2026-12-21. */
+function globalRepairItemWhen(item) {
+  const metrics = item?.metrics || {};
+  const destination = metrics.destination || {};
+  const moves = metrics.moves || [];
+  if (!moves.length && !destination.day) return '';
+  return repairCandidateWhen({
+    day: destination.day,
+    start_time: destination.start_time,
+    end_time: destination.end_time,
+    metrics: { move_scope: { moves } },
+  });
+}
+
+function globalRepairMetricSafe(label, value) {
+  return safeHtml`<div class="tws-repair-metric"><b>${value ?? 0}</b><span>${label}</span></div>`;
+}
+
+function globalRepairPlanItemHtml(item) {
+  const metrics = item.metrics || {};
+  const impact = item.impact || {};
+  const recovered = impact.target_recovered_student_ids || [];
+  const when = globalRepairItemWhen(item);
+  const where = when ? `${when} · ` : `Placement ${item.placement_id || ''} · `;
+  const partner = metrics.partner;
+  const report = item.links?.run_report;
+  return safeHtml`<div class="tws-repair-candidate ${item.status === 'applied' ? 'best' : ''}">
+    <div class="hd">
+      <div class="when"><b>${metrics.section_label || item.course_key || 'Course'}</b><span>${where}${item.status || ''}</span></div>
+      <span class="tws-repair-chip">${item.candidate_id || ''}</span>
+    </div>
+    ${partner ? safeHtml`<div class="tws-repair-reasons"><span class="tws-repair-chip">Moves ${partner.label || partner.course_key || 'another section'} too</span><span>Both sections move together, and Rollback restores both.</span></div>` : ''}
+    <div class="tws-repair-metrics">
+      ${globalRepairMetricSafe('Recovered', metrics.blocked_recovered)}
+      ${globalRepairMetricSafe('Unresolved', metrics.unresolved_blocked)}
+      ${globalRepairMetricSafe('Moved', metrics.students_moved)}
+      ${globalRepairMetricSafe('Changes', metrics.section_changes)}
+    </div>
+    <span>${Number(recovered.length || 0)} distinct target student sample(s) recovered in this item.</span>
+    <div class="acts">
+      ${report ? safeHtml`<button class="tws-mini-action" data-global-repair-report="${report}" type="button">Report</button>` : ''}
+    </div>
+  </div>`;
+}
+
 function globalRepairPlanItemsHtml(plan) {
   const items = plan?.items || [];
   if (!items.length) {
     return `<div class="tws-fix-empty">No apply-ready repair items were found for the scanned actual unresolved-student hotspots. Try a wider scan or use Optimise current for scenario-level unresolved-student improvement.</div>`;
   }
-  return `<div class="tws-repair-list">
-    ${items.map(item => {
-      const metrics = item.metrics || {};
-      const impact = item.impact || {};
-      const recovered = impact.target_recovered_student_ids || [];
-      return `<div class="tws-repair-candidate ${item.status === 'applied' ? 'best' : ''}">
-        <div class="hd">
-          <div class="when"><b>${esc(item.course_key || 'Course')}</b><span>Placement ${esc(item.placement_id || '')} · ${esc(item.status || '')}</span></div>
-          <span class="tws-repair-chip">${esc(item.candidate_id || '')}</span>
-        </div>
-        <div class="tws-repair-metrics">
-          ${globalRepairMetricHtml('Recovered', metrics.blocked_recovered ?? 0)}
-          ${globalRepairMetricHtml('Unresolved', metrics.unresolved_blocked ?? 0)}
-          ${globalRepairMetricHtml('Moved', metrics.students_moved ?? 0)}
-          ${globalRepairMetricHtml('Changes', metrics.section_changes ?? 0)}
-        </div>
-        <span>${Number(recovered.length || 0)} distinct target student sample(s) recovered in this item.</span>
-        <div class="acts">
-          ${item.links?.run_report ? `<button class="tws-mini-action" data-global-repair-report="${esc(item.links.run_report)}" type="button">Report</button>` : ''}
-        </div>
-      </div>`;
-    }).join('')}
-  </div>`;
+  return safeHtml`<div class="tws-repair-list">${items.map(item => globalRepairPlanItemHtml(item))}</div>`;
 }
 
 function globalRepairPlanFormHtml() {
@@ -7552,35 +7587,151 @@ function readGlobalRepairPlanPayload(modal) {
     mode,
     max_placements: maxPlacements,
     course_keys: courseKeys,
+    // Each section is searched as deeply as the panel's own analysis (2026-12-21):
+    // it has its own request and its own 45 s of solving now.
     limits: {
-      max_candidates: 8,
+      max_candidates: 80,
       max_solver_seconds: maxSolverSeconds,
+      max_total_solver_seconds: 45,
     },
     notes: 'Created from split workspace global unresolved-student repair plan.',
   };
 }
 
-async function createGlobalRepairPlanFromModal(modal) {
-  if (!S.scenarioId || RP.globalRepair.busy) return false;
-  const status = modal.querySelector('#twsGlobalRepairStatus');
-  if (status) {
-    status.style.display = '';
-    status.textContent = 'Building global repair plan...';
-  }
-  RP.globalRepair.busy = true;
-  const data = await api('/ops/tw/repair/global-plans/', {
+/* The plan is built one search per request (2026-12-21): Build plan starts it
+   (its searches listed), then each advance runs one search, about a minute
+   each, and the last one finishes the plan. The modal names the section being
+   checked; a busy solver (503 SERVER_BUSY) is asked again after a pause, and a
+   scenario switch stops the loop (the half-built plan can never be approved). */
+const GLOBAL_REPAIR_WAIT_MS = 3000;
+const GLOBAL_REPAIR_BUSY_MS = 5000;
+const GLOBAL_REPAIR_MAX_FAILURES = 3;
+const GLOBAL_REPAIR_MAX_ADVANCES = 2000;
+const GLOBAL_REPAIR_SCOPE_LABELS = {
+  single_session: 'the meeting alone',
+  lectures_only: 'all lectures together',
+};
+
+function globalRepairWait(ms) {
+  return sleep(ms);
+}
+
+function globalRepairPlanBuilding(plan) {
+  return Boolean(plan?.build?.building);
+}
+
+function globalRepairPlanProgressText(plan) {
+  const build = plan?.build || {};
+  const total = Number(build.total || 0);
+  const finished = Number(build.finished || 0);
+  if (!plan) return 'Choosing the sections to check…';
+  const current = build.current;
+  if (!current) return 'Checking the chosen repairs together…';
+  const how = GLOBAL_REPAIR_SCOPE_LABELS[current.move_scope] || String(current.move_scope || '').replace(/_/g, ' ');
+  return `Checking ${current.course_key} ${current.section}, ${how} (${Math.min(finished + 1, total)} of ${total})…`;
+}
+
+function globalRepairPlanProgressHtml(plan) {
+  const build = plan?.build || {};
+  return safeHtml`<div class="tws-repair-panel" id="twsGlobalRepairProgress">
+    <div class="tws-repair-target">
+      <b>Building the plan</b><br>
+      <span>Every picked section is checked two ways: the meeting alone, and all its lectures together. Repairs that move two sections are included, and the chosen repairs are tried together before you see them.</span>
+    </div>
+    <div class="tws-repair-metrics">
+      <div class="tws-repair-metric"><b>${Number(build.finished || 0)} of ${Number(build.total || 0)}</b><span>Searches checked</span></div>
+    </div>
+    <div class="tws-fix-empty" data-global-repair-progress>${globalRepairPlanProgressText(plan)}</div>
+  </div>`;
+}
+
+/* The open modal is still this build's: not closed, not another dialog. */
+function globalRepairBuildShown(modal) {
+  return Boolean(modal?.classList.contains('open') && modal.querySelector('#twsGlobalRepairProgress'));
+}
+
+function showGlobalRepairProgress(modal, plan) {
+  if (!globalRepairBuildShown(modal)) return;
+  const body = modal.querySelector('#twsModalBody');
+  if (body) body.innerHTML = String(globalRepairPlanProgressHtml(plan));
+}
+
+async function buildGlobalRepairPlan(modal, payload) {
+  const token = RP.globalRepair.token;
+  let refusal = null;
+  const onError = (message, body, status) => { refusal = { message, body, status }; };
+  let plan = await api('/ops/tw/repair/global-plans/', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(readGlobalRepairPlanPayload(modal)),
+    body: JSON.stringify(payload),
+  }, onError);
+  if (token !== RP.globalRepair.token) return { plan: null, error: '', stale: true };
+  if (!plan) return { plan: null, error: refusal?.message || 'failed' };
+  RP.globalRepair.plan = plan;
+  showGlobalRepairProgress(modal, plan);
+  const url = `/ops/tw/repair/global-plans/${encodeURIComponent(plan.plan?.id || '')}/advance/`;
+  let failures = 0;
+  for (let advances = 0; globalRepairPlanBuilding(plan); advances += 1) {
+    if (advances >= GLOBAL_REPAIR_MAX_ADVANCES) return { plan, error: 'The plan took too long to build.' };
+    refusal = null;
+    const next = await api(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    }, onError);
+    if (token !== RP.globalRepair.token) return { plan: null, error: '', stale: true };
+    if (next) {
+      plan = next;
+      failures = 0;
+      RP.globalRepair.plan = plan;
+      showGlobalRepairProgress(modal, plan);
+      // Another call holds the last open search: give it time.
+      if (next.advance?.did === 'wait') await globalRepairWait(GLOBAL_REPAIR_WAIT_MS);
+      continue;
+    }
+    if (serverBusy({ status: refusal?.status }, refusal?.body)) {
+      await globalRepairWait(GLOBAL_REPAIR_BUSY_MS);
+      continue;
+    }
+    if (Number(refusal?.status) >= 400 && Number(refusal?.status) < 500) {
+      return { plan, error: refusal.message || 'failed' };
+    }
+    failures += 1;
+    if (failures >= GLOBAL_REPAIR_MAX_FAILURES) return { plan, error: refusal?.message || 'failed' };
+    await globalRepairWait(GLOBAL_REPAIR_WAIT_MS);
+  }
+  return { plan, error: '' };
+}
+
+async function createGlobalRepairPlanFromModal(modal) {
+  if (!S.scenarioId || RP.globalRepair.busy) return false;
+  const payload = readGlobalRepairPlanPayload(modal);
+  const token = RP.globalRepair.token;
+  RP.globalRepair.busy = true;
+  const body = modal.querySelector('#twsModalBody');
+  if (body) body.innerHTML = String(globalRepairPlanProgressHtml(null));
+  modal.querySelectorAll('#twsModalFooter button').forEach(btn => {
+    if (btn.textContent === 'Build plan') btn.disabled = true;
   });
+  const { plan, error, stale } = await buildGlobalRepairPlan(modal, payload);
+  if (stale || token !== RP.globalRepair.token) return false;
   RP.globalRepair.busy = false;
-  if (!data) {
-    if (status) status.textContent = 'Global repair plan failed. Check the current scenario state and try again.';
+  const shown = globalRepairBuildShown(modal);
+  if (!plan || error) {
+    RP.globalRepair.plan = null;
     notify.error('Global repair plan failed');
+    if (shown) {
+      openGlobalRepairPlanModal();
+      const status = $('twsModal')?.querySelector('#twsGlobalRepairStatus');
+      if (status) {
+        status.style.display = '';
+        status.textContent = `The plan could not be built${error && error !== 'failed' ? `: ${error}` : ''}. Check the current scenario state and try again.`;
+      }
+    }
     return false;
   }
-  RP.globalRepair.plan = data;
-  setGlobalRepairPlanModalResult(modal, data);
+  RP.globalRepair.plan = plan;
+  if (shown) openGlobalRepairPlanModal(plan);
   notify.success('Global repair plan ready');
   return false;
 }
@@ -7614,6 +7765,7 @@ async function applyGlobalRepairPlanFromModal(modal) {
         <div class="tws-repair-section-title">Controlled global write</div>
         <div class="tws-repair-explain-row"><b>Primary target</b><span>Reduce unresolved students using fresh approved repair runs.</span></div>
         <div class="tws-repair-explain-row"><b>Safety</b><span>Each item uses the existing candidate preflight before write.</span></div>
+        ${Number(RP.globalRepair.plan?.summary?.searches?.two_section_items || 0) ? '<div class="tws-repair-explain-row"><b>Two sections</b><span>Some items move two sections together; Rollback restores both.</span></div>' : ''}
       </div>
     </div>`,
     confirmLabel: 'Apply plan',
@@ -7679,6 +7831,17 @@ function openGlobalRepairPlanModal(plan = null) {
     return;
   }
   const existing = plan || RP.globalRepair.plan;
+  if (RP.globalRepair.busy) {
+    openModal({
+      title: 'Global unresolved-student repair',
+      sub: 'Scenario-level plan using actual student repair runs',
+      width: 'wide',
+      body: String(globalRepairPlanProgressHtml(existing)),
+      buttons: [{ label: 'Close' }],
+    });
+    return;
+  }
+  const replaceable = ['draft', 'empty', 'rolled_back', 'failed'].includes(String(existing?.plan?.status || '').toLowerCase());
   openModal({
     title: 'Global unresolved-student repair',
     sub: 'Scenario-level plan using actual student repair runs',
@@ -7687,7 +7850,17 @@ function openGlobalRepairPlanModal(plan = null) {
       ? `<div id="twsGlobalRepairActions" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px"></div>${globalRepairPlanResultHtml(existing)}`
       : globalRepairPlanFormHtml(),
     buttons: existing
-      ? [{ label: 'Close' }]
+      ? [
+          ...(replaceable ? [{
+            label: 'New plan',
+            onClick: () => {
+              RP.globalRepair.plan = null;
+              openGlobalRepairPlanModal();
+              return false;
+            },
+          }] : []),
+          { label: 'Close' },
+        ]
       : [
           { label: 'Cancel' },
           { label: 'Build plan', variant: 'primary', onClick: createGlobalRepairPlanFromModal },
