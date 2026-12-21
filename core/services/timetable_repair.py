@@ -202,10 +202,17 @@ MOVE_SCOPE_LABELS = {
 #: meeting alone, and all the section's lectures together. On a production
 #: board each found students the other did not (7 and 14 of 33 unresolved).
 GLOBAL_PLAN_MOVE_SCOPES = (MOVE_SCOPE_SINGLE_SESSION, MOVE_SCOPE_LECTURES_ONLY)
-#: A plan search claimed by a call that never reported back (a closed page, a
-#: stopped worker) is claimed again after this long; one search takes about a
-#: minute on a production board.
-GLOBAL_PLAN_STEP_LEASE_SECONDS = 300
+#: A search claimed by a call that never reported back (a request the server
+#: stopped) is claimed again after this long. gunicorn stops a request at 120 s,
+#: so a live search never loses its claim.
+GLOBAL_PLAN_STEP_LEASE_SECONDS = 180
+#: A search is tried this many times; one that never finishes in time is then
+#: recorded as an error, so the plan still finishes.
+GLOBAL_PLAN_STEP_MAX_ATTEMPTS = 2
+#: The trial apply tries the items one after another until this much time has
+#: passed (always the first); the rest are left out, so a plan's last step stays
+#: well inside one request.
+GLOBAL_PLAN_TRIAL_SECONDS = 60
 #: ``summary_json["status"]`` of a plan whose searches are still running. It
 #: stays a draft, and nothing approves it until it is finished.
 GLOBAL_PLAN_BUILDING = "building"
@@ -1013,15 +1020,32 @@ def _claim_global_plan_step(plan_id: UUID | str) -> tuple[str, dict[str, Any], s
         if build is None or not _global_plan_is_building(plan):
             return "none", {}, ""
         now = timezone.now()
+        gave_up = False
         for step in build["steps"]:
             status = step.get("status")
-            if status == "pending" or (
-                status == "running" and _global_plan_lease_expired(step, now)
-            ):
-                token = uuid4().hex
-                step.update(status="running", claim=token, claimed_at=now.isoformat())
-                plan.save(update_fields=["simulation_json"])
-                return "search", dict(step), token
+            attempts = int(step.get("attempts") or 0)
+            if status == "running" and _global_plan_lease_expired(step, now):
+                if attempts >= GLOBAL_PLAN_STEP_MAX_ATTEMPTS:
+                    step.update(
+                        status="error",
+                        finished_at=now.isoformat(),
+                        error=f"The search did not finish in time ({attempts} tries).",
+                    )
+                    gave_up = True
+                    continue
+            elif status != "pending":
+                continue
+            token = uuid4().hex
+            step.update(
+                status="running",
+                claim=token,
+                claimed_at=now.isoformat(),
+                attempts=attempts + 1,
+            )
+            plan.save(update_fields=["simulation_json"])
+            return "search", dict(step), token
+        if gave_up:
+            plan.save(update_fields=["simulation_json"])
         if any(step.get("status") == "running" for step in build["steps"]):
             return "wait", {}, ""
         return "finish", {}, ""
@@ -1209,7 +1233,11 @@ def _finish_global_repair_plan(plan_id: UUID | str) -> None:
             if refusal is None:
                 continue
             item.status = TimetableRepairGlobalPlanItem.STATUS_SKIPPED
-            item.notes = f"Not applyable after the items before it: {refusal['message']}"
+            item.notes = (
+                "Not tried with the items before it in time; build a new plan once this one is applied."
+                if refusal["code"] == "REPAIR_GLOBAL_PLAN_TRIAL_TIME"
+                else f"Not applyable after the items before it: {refusal['message']}"
+            )
             item.metrics_json = {
                 **(item.metrics_json or {}),
                 "skip_reason": {"source": "trial_apply", **refusal},
@@ -1250,19 +1278,34 @@ class _GlobalPlanTrialUndo(Exception):
 def _global_plan_trial_apply(
     items: list[TimetableRepairGlobalPlanItem],
 ) -> dict[int, dict[str, Any]]:
-    """Approve and apply the items in order, as the plan's Apply will, then undo it all.
+    """Apply the items in order, as the plan's Apply will, then undo it all.
 
     Each item was searched on the timetable as it is now; applied after the
     items before it, it can meet a room, a teacher or a student they took, and
     Apply would then fail as a whole. The trial finds that before review: an
     item refused here is undone alone (its savepoint) and left out, and the
     next is tried after the items that applied. Returns the refusals by item id.
+
+    Each item is approved just before it is applied. The plan's Approve
+    approves them all on the timetable as it is now, and its Apply then applies
+    them in this order; an apply reads only its own run's approval, so each
+    apply here sees what it will see then, and an approval here, checked after
+    the items before it, is the stricter one. Items not reached within
+    :data:`GLOBAL_PLAN_TRIAL_SECONDS` are left out untried.
     """
 
     refused: dict[int, dict[str, Any]] = {}
+    deadline = perf_counter() + GLOBAL_PLAN_TRIAL_SECONDS
     try:
         with transaction.atomic():
-            for item in items:
+            for tried, item in enumerate(items):
+                if tried and perf_counter() >= deadline:
+                    refused[item.id] = {
+                        "code": "REPAIR_GLOBAL_PLAN_TRIAL_TIME",
+                        "message": "Not tried with the items before it in time",
+                        "details": {"limit_seconds": GLOBAL_PLAN_TRIAL_SECONDS},
+                    }
+                    continue
                 try:
                     with transaction.atomic():
                         approve_repair_candidate(

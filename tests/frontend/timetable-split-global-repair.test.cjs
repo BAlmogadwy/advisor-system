@@ -40,7 +40,7 @@ function building(finished, total, current) {
 const DONE = {
   ok: true,
   plan: { id: 'plan-1', status: 'draft' },
-  summary: { status: 'draft', active_item_count: 1, searches: { total: 2, finished: 2, untested_candidates: 1, two_section_items: 1 } },
+  summary: { status: 'draft', active_item_count: 1, searches: { total: 2, finished: 2, errors: 1, untested_candidates: 1, two_section_items: 1 } },
   items: [],
   build: { building: false, total: 2, finished: 2, errors: 0, untested_candidates: 1, current: null },
   advance: { did: 'finish' },
@@ -175,6 +175,7 @@ test('Build plan shows the progress, then the finished plan', async () => {
   const body = modal.querySelector('#twsModalBody').textContent;
   assert.match(body, /2 of 2 searches checked/);
   assert.match(body, /1 option not tested \(time ran out\)/);
+  assert.match(body, /1 search could not finish/);
   assert.match(body, /1 item moves two sections/);
   const buttons = [...modal.querySelectorAll('#twsModalFooter button')].map(btn => btn.textContent);
   assert.deepEqual(buttons, ['New plan', 'Close']);

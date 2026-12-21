@@ -7424,6 +7424,7 @@ function globalRepairPlanSummaryHtml(plan) {
   const searchTotal = Number(searches.total || 0);
   const untested = Number(searches.untested_candidates || 0);
   const pairs = Number(searches.two_section_items || 0);
+  const failed = Number(searches.errors || 0);
   const scenarioUnresolved = summary.scenario_unresolved || {};
   const unresolvedBefore = totals.scenario_unresolved_students_before ?? scenarioUnresolved.student_count;
   const unresolvedAfter = totals.scenario_unresolved_students_after_plan ?? unresolvedBefore;
@@ -7440,6 +7441,7 @@ function globalRepairPlanSummaryHtml(plan) {
       <span class="tws-repair-chip">${esc(globalRepairPlanStatusLabel(status))}</span>
       <span class="tws-repair-chip">${Number(selected)} selected from ${Number(scanned)} scans</span>
       ${searchTotal ? safeHtml`<span class="tws-repair-chip">${Number(searches.finished || 0)} of ${searchTotal} searches checked</span>` : ''}
+      ${failed ? safeHtml`<span class="tws-repair-chip muted">${failed} search${failed === 1 ? '' : 'es'} could not finish</span>` : ''}
       ${untested ? safeHtml`<span class="tws-repair-chip muted">${untested} option${untested === 1 ? '' : 's'} not tested (time ran out)</span>` : ''}
       ${pairs ? safeHtml`<span class="tws-repair-chip">${pairs} item${pairs === 1 ? '' : 's'} move${pairs === 1 ? 's' : ''} two sections</span>` : ''}
       ${governance.approval_required ? '<span class="tws-repair-chip">approval required</span>' : ''}

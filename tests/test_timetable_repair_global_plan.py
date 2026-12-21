@@ -199,11 +199,43 @@ def test_a_claimed_search_never_runs_twice_and_a_lost_one_is_claimed_again() -> 
     assert again["advance"] == {"did": "search"}
     recorded = _steps(plan_id)[0]
     assert recorded["status"] == "done" and recorded["claim"] != lost_token
+    assert recorded["attempts"] == 2
 
     # The call that lost its claim reports late: its answer is dropped.
     repair_service._run_global_plan_step(plan_id, step, lost_token)
     assert _steps(plan_id)[0] == recorded
     assert advance_global_repair_plan(plan_id)["advance"] == {"did": "finish"}
+
+
+def test_a_search_that_never_reports_back_is_tried_twice_then_given_up() -> None:
+    """A search the server stops (gunicorn's 120 s) leaves its claim; it is tried
+    once more, then recorded as an error so the plan still finishes."""
+    scenario, _placement = _fixture()
+    _make_actual_unresolved_scope(scenario, unresolved_courses=["AI101"])
+    plan_id = start_global_repair_plan(scenario_id=scenario.id, max_placements=1, **PLAN)["plan"][
+        "id"
+    ]
+    assert repair_service.GLOBAL_PLAN_STEP_LEASE_SECONDS > 120  # never taken from a live request
+
+    def lose_the_claim() -> None:
+        plan = TimetableRepairGlobalPlan.objects.get(id=plan_id)
+        plan.simulation_json["build"]["steps"][0]["claimed_at"] = (
+            timezone.now() - timedelta(seconds=repair_service.GLOBAL_PLAN_STEP_LEASE_SECONDS + 1)
+        ).isoformat()
+        plan.save(update_fields=["simulation_json"])
+
+    for attempt in (1, 2):
+        did, step, _token = repair_service._claim_global_plan_step(plan_id)
+        assert (did, step["attempts"]) == ("search", attempt)
+        lose_the_claim()
+
+    finished = advance_global_repair_plan(plan_id)
+
+    assert finished["advance"] == {"did": "finish"}
+    assert finished["build"]["errors"] == 1 and finished["build"]["building"] is False
+    assert finished["plan"]["status"] == TimetableRepairGlobalPlan.STATUS_EMPTY
+    assert _steps(plan_id)[0]["error"] == "The search did not finish in time (2 tries)."
+    assert TimetableRepairRun.objects.filter(scenario=scenario).count() == 0
 
 
 def test_a_search_that_fails_is_recorded_and_the_plan_still_finishes(monkeypatch) -> None:
@@ -412,6 +444,57 @@ def test_each_item_is_tried_after_the_ones_before_it_and_all_is_undone(monkeypat
     }
     assert refused[3]["message"] == "unexpected"
     assert _slot(placement) == original
+
+
+def test_the_trial_stops_trying_items_when_its_time_is_up(monkeypatch) -> None:
+    """The first item is always tried; the rest wait for the time left, so the
+    plan's last step stays inside one request."""
+    scenario, _placement = _fixture()
+    calls = []
+    monkeypatch.setattr(repair_service, "GLOBAL_PLAN_TRIAL_SECONDS", 0)
+    monkeypatch.setattr(
+        repair_service, "approve_repair_candidate", lambda run_id, *_a, **_k: calls.append(run_id)
+    )
+    monkeypatch.setattr(repair_service, "apply_approved_repair_candidate", lambda *_a, **_k: None)
+    items = [
+        SimpleNamespace(
+            id=index, repair_run_id=f"run-{index}", candidate=SimpleNamespace(candidate_id="c")
+        )
+        for index in (1, 2, 3)
+    ]
+
+    refused = repair_service._global_plan_trial_apply(items)
+
+    assert calls == ["run-1"]
+    assert {item_id: row["code"] for item_id, row in refused.items()} == {
+        2: "REPAIR_GLOBAL_PLAN_TRIAL_TIME",
+        3: "REPAIR_GLOBAL_PLAN_TRIAL_TIME",
+    }
+
+
+def test_an_item_left_out_for_time_says_so(monkeypatch) -> None:
+    scenario, _placement = _fixture()
+    _make_actual_unresolved_scope(scenario, unresolved_courses=["AI101"])
+    monkeypatch.setattr(
+        repair_service,
+        "_global_plan_trial_apply",
+        lambda items: {
+            item.id: {
+                "code": "REPAIR_GLOBAL_PLAN_TRIAL_TIME",
+                "message": "Not tried with the items before it in time",
+                "details": {},
+            }
+            for item in items
+        },
+    )
+
+    plan = create_global_repair_plan(scenario_id=scenario.id, max_placements=1, **PLAN)
+
+    assert [item["status"] for item in plan["items"]] == ["skipped"]
+    assert plan["summary"]["skipped"][0]["code"] == "REPAIR_GLOBAL_PLAN_TRIAL_TIME"
+    assert plan["summary"]["skipped"][0]["message"] == (
+        "Not tried with the items before it in time; build a new plan once this one is applied."
+    )
 
 
 def test_a_plan_may_take_one_item_per_picked_section(monkeypatch) -> None:
