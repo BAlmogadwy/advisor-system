@@ -4227,3 +4227,65 @@ def test_repair_approve_refuses_an_untested_candidate_as_not_tested(monkeypatch)
     assert not TimetableRepairApproval.objects.filter(
         candidate=skipped, status=TimetableRepairApproval.STATUS_APPROVED
     ).exists()
+
+
+@pytest.mark.parametrize(
+    ("mode", "searched"),
+    [(TimetableRepairRun.MODE_SIMULATION, True), (TimetableRepairRun.MODE_CONSERVATIVE, False)],
+)
+def test_repair_searches_two_section_moves_in_simulation_runs_only(
+    monkeypatch, mode: str, searched: bool
+) -> None:
+    """Two-section candidates are for planning: a run that can approve never
+    gives them its candidate places or its solving time."""
+    _scenario, placement = _fixture()
+    seen = []
+    real_prepare = repair_service._prepare_repair_candidate_rows
+
+    def prepare(*args, **kwargs):
+        seen.append(kwargs.get("partner_moves"))
+        return real_prepare(*args, **kwargs)
+
+    monkeypatch.setattr(repair_service, "_prepare_repair_candidate_rows", prepare)
+    analyse_timetable_repair(
+        placement_id=placement.id,
+        blocked_student_ids=[1002],
+        mode=mode,
+        limits={"max_candidates": 3},
+    )
+
+    assert seen == [searched]
+
+
+def test_repair_approve_refuses_a_two_section_candidate_as_planning_only(monkeypatch) -> None:
+    """A candidate that also moves another section (step 3) is for planning only:
+    the gate says so, and approve refuses it with that code."""
+    _scenario, placement = _fixture()
+    real_prepare = repair_service._prepare_repair_candidate_rows
+
+    def prepare(*args, **kwargs):
+        rows = real_prepare(*args, **kwargs)
+        for row in rows:
+            row["generation"]["partner"] = {
+                "term_section_id": placement.term_section_id,
+                "label": "AI999 S1",
+            }
+        return rows
+
+    monkeypatch.setattr(repair_service, "_prepare_repair_candidate_rows", prepare)
+    detail = analyse_timetable_repair(
+        placement_id=placement.id,
+        blocked_student_ids=[1002],
+        limits={"max_candidates": 3},
+    )
+    candidate = TimetableRepairCandidate.objects.filter(run_id=detail["run"]["id"]).first()
+    assert candidate is not None
+    gate = repair_service._candidate_decision_gate(candidate)
+    assert "REPAIR_PARTNER_MOVE_REVIEW_ONLY" in {
+        reason["code"] for reason in gate["blocked_reasons"]
+    }
+
+    with pytest.raises(TimetableRepairOperationError) as caught:
+        approve_repair_candidate(detail["run"]["id"], candidate.candidate_id)
+
+    assert caught.value.code == "REPAIR_PARTNER_MOVE_REVIEW_ONLY"

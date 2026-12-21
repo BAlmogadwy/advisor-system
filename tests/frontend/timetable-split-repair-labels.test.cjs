@@ -2,7 +2,8 @@
 /* The split page's repair panel names a candidate the run's time budget skipped
    "Not tested", never "Not feasible" (2026-12-20: on a production board every
    such candidate read as infeasible, and the headline said 0 feasible), and a
-   candidate that moves two or more meetings names each one's new time. */
+   candidate that moves two or more meetings names each one's new time, grouped
+   by section when it moves another section too (planning only). */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -71,4 +72,18 @@ test('a day-pattern candidate names every meeting it moves', () => {
   assert.equal(w.document.getElementById('twsModalSub').textContent, 'SUN 16:00-17:15 · MON 16:00-17:15');
   const single = { ...pattern, metrics: { move_scope: { moves: moves.slice(1) } } };
   assert.equal(w.repairCandidateWhen(single), 'SUN 16:00-17:15');
+});
+
+test('a two-section candidate names each section and its new times', () => {
+  const w = load();
+  const moves = [
+    { placement_id: 1, term_section_id: 10, section_label: 'AI352 S1', day: 'WED', start: '11:00', end: '12:15' },
+    { placement_id: 2, term_section_id: 10, section_label: 'AI352 S1', day: 'MON', start: '11:00', end: '12:15' },
+    { placement_id: 3, term_section_id: 20, section_label: 'AI371 S1', day: 'TUE', start: '09:00', end: '10:15' },
+    { placement_id: 4, term_section_id: 20, section_label: 'AI371 S1', day: 'SUN', start: '09:00', end: '10:15' },
+  ];
+  const pair = { candidate_id: 'cand_002', day: 'MON', start_time: '11:00', end_time: '12:15', status: 'feasible', metrics: { move_scope: { moves } } };
+  assert.equal(w.repairCandidateWhen(pair), 'AI352 S1: MON 11:00-12:15 · WED 11:00-12:15 | AI371 S1: SUN 09:00-10:15 · TUE 09:00-10:15');
+  const gate = w.repairDecisionGateHtml({ decision: { risk_level: 'blocked', blocked_reasons: [{ code: 'REPAIR_PARTNER_MOVE_REVIEW_ONLY' }] } });
+  assert.match(gate, /Moves another section \(planning only\)/);
 });
