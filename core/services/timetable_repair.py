@@ -169,7 +169,9 @@ EVALUATOR_BASELINE_SOURCE = "repair_evaluator_baseline"
 # check's H15 rule, so a v12 run's candidates are not this version's.
 # v14 (2026-12-21): a time blocked by one other section alone is offered again
 # with that section moved too (two-section candidates, planning only).
-REPAIR_CACHE_VERSION = "repair-cache-evaluator-baseline-v14-partner-moves"
+# v15 (2026-12-21): every run the panel starts searches two-section candidates,
+# and they can be approved and applied; the global plan's runs never search them.
+REPAIR_CACHE_VERSION = "repair-cache-evaluator-baseline-v15-partner-apply"
 REPAIR_SOLVER_VERSION = "repair-solver-cpsat-flow-adaptive-lns-v3"
 REPAIR_CONSTRAINT_VERSION = "repair-constraints-eligibility-capacity-conflict-v2"
 REPAIR_OBJECTIVE_VERSION = "repair-objective-requested-quality-v3"
@@ -401,8 +403,15 @@ def analyse_timetable_repair(
     requested_by=None,
     limits: dict[str, int] | None = None,
     active_plan_filter: str | None = None,
+    partner_moves: bool = True,
 ) -> dict[str, Any]:
-    """Create and complete a read-only repair analysis run."""
+    """Create and complete a read-only repair analysis run.
+
+    ``partner_moves`` searches two-section candidates (:func:`_repair_partner_rows`).
+    The global plan, which applies single-section repairs only, and the scan that
+    feeds it turn it off: their candidate places and solving time go to moves they
+    can use. The run's request records it, so a cached run is reused only alike.
+    """
 
     active_limits = _normalise_limits(limits)
     blocked_ids = _normalise_student_ids(blocked_student_ids or [])
@@ -432,6 +441,7 @@ def analyse_timetable_repair(
         "active_plan_filter": planning_scope["active_plan_filter"],
         "planning_scope": planning_scope,
         "limits": active_limits,
+        "partner_moves": bool(partner_moves),
         "cache": {
             "version": REPAIR_CACHE_VERSION,
             "fingerprint": cache_fingerprint,
@@ -647,6 +657,7 @@ def simulate_timetable_repair_scope(
                 mode=TimetableRepairRun.MODE_SIMULATION,
                 requested_by=requested_by,
                 limits=target_limits,
+                partner_moves=False,  # feeds the global plan: single-section moves only
             )
         except Exception as exc:  # Keep scope simulation useful when one target is malformed.
             error_rows.append({**target, "error": str(exc)[:500]})
@@ -1078,6 +1089,9 @@ def _create_global_plan_item_from_opportunity(
         mode=mode,
         requested_by=requested_by,
         limits=limits,
+        # The plan applies single-section repairs only: its conflict check reads
+        # each candidate's one new time, never a partner section's.
+        partner_moves=False,
     )
     candidate_payload = _global_plan_best_candidate_payload(detail)
     if candidate_payload is None:
@@ -1130,6 +1144,8 @@ def _global_plan_best_candidate_payload(detail: dict[str, Any]) -> dict[str, Any
         decision = candidate.get("decision") or {}
         preflight = candidate.get("preflight") or {}
         metrics = (candidate.get("metrics") or {}).get("exact_repair") or {}
+        if _candidate_partner(candidate):
+            continue  # a two-section move is applied from its own run, never the plan
         if not decision.get("approve_allowed"):
             continue
         if not preflight.get("approve_ready"):
@@ -3946,7 +3962,7 @@ def evaluate_repair_candidates(
         limits=limits,
         planning_scope=planning_scope,
         move_scope=move_scope,
-        partner_moves=run.mode == TimetableRepairRun.MODE_SIMULATION,
+        partner_moves=bool((run.request_payload or {}).get("partner_moves", True)),
     )
     preparation_runtime_ms = int((perf_counter() - preparation_started) * 1000)
     outcome_started = perf_counter()
@@ -5822,14 +5838,6 @@ def _ensure_candidate_applicable(candidate: TimetableRepairCandidate) -> None:
             status=409,
             details={"mode": candidate.run.mode},
         )
-    partner = _candidate_partner(candidate)
-    if partner:
-        raise TimetableRepairOperationError(
-            "This candidate also moves another section; two-section moves are for planning only",
-            code=PARTNER_REVIEW_ONLY_CODE,
-            status=409,
-            details={"partner_section": partner.get("label")},
-        )
     if candidate.solver_status == SOLVER_STATUS_BUDGET_EXHAUSTED:
         raise TimetableRepairOperationError(
             "The run's time budget ran out before this candidate was tested",
@@ -5856,6 +5864,14 @@ def _ensure_candidate_applicable(candidate: TimetableRepairCandidate) -> None:
             code="REPAIR_CANDIDATE_NOT_SOLVED",
             status=409,
             details={"solver_status": candidate.solver_status},
+        )
+    gap = _partner_check_gap(candidate)
+    if gap:
+        raise TimetableRepairOperationError(
+            f"This two-section move cannot be approved: {gap}",
+            code=PARTNER_NOT_FULLY_CHECKED_CODE,
+            status=409,
+            details={"partner_section": (_candidate_partner(candidate) or {}).get("label")},
         )
     exact = (candidate.metrics_json or {}).get("exact_repair") or {}
     if int(exact.get("existing_lost") or 0):
@@ -5895,6 +5911,7 @@ def _validate_candidate_write_preconditions(
     rejections.extend(
         _move_scope_self_overlap_rejections(_candidate_move_set(candidate, placement=placement))
     )
+    rejections.extend(_partner_write_rejections(candidate, placement))
     if rejections:
         raise TimetableRepairOperationError(
             "Candidate is no longer feasible; run a fresh analysis",
@@ -5942,11 +5959,15 @@ def _candidate_decision_gate(
 
     if candidate.run.mode == TimetableRepairRun.MODE_SIMULATION:
         block("REPAIR_SIMULATION_ONLY", "Simulation runs are analysis-only.")
-    if _candidate_partner(candidate):
-        block(
-            PARTNER_REVIEW_ONLY_CODE,
-            "It also moves another section: two-section moves are for planning only.",
+    partner = _candidate_partner(candidate)
+    if partner:
+        caution(
+            "REPAIR_MOVES_ANOTHER_SECTION",
+            f"It also moves {partner.get('label') or 'another section'}: both move together.",
         )
+        gap = _partner_check_gap(candidate)
+        if gap:
+            block(PARTNER_NOT_FULLY_CHECKED_CODE, f"Not approvable: {gap}.")
     if candidate.solver_status == SOLVER_STATUS_BUDGET_EXHAUSTED:
         # Never tested: say so, rather than "not feasible" and "not solved".
         block(
@@ -6081,6 +6102,7 @@ def _candidate_current_state_preflight(
             planning_scope=planning_scope,
         )
         rejections.extend(_move_scope_self_overlap_rejections(moves))
+        rejections.extend(_partner_write_rejections(candidate, placement))
         if rejections:
             exc = TimetableRepairOperationError(
                 "Candidate is no longer feasible; run a fresh analysis",
@@ -7485,10 +7507,11 @@ def _move_scope_self_overlap_rejections(moves: list[dict[str, Any]]) -> list[dic
 # that section moved too. The pair is hard-checked as one move set (the check
 # approve and apply run), its student outcome is previewed over the whole
 # scenario, and it is solved with the partner's own students in the component.
-# Planning only: searched in simulation runs alone, and approve and apply
-# refuse it (PARTNER_REVIEW_ONLY_CODE).
+# Approved, applied and rolled back like any candidate, both sections together
+# (step 4); approve and apply re-check that the partner can still move
+# (:func:`_partner_write_rejections`). The global plan never takes one.
 PARTNER_CANDIDATE_SOURCE = "partner_move"
-PARTNER_REVIEW_ONLY_CODE = "REPAIR_PARTNER_MOVE_REVIEW_ONLY"
+PARTNER_NOT_FULLY_CHECKED_CODE = "REPAIR_PARTNER_NOT_FULLY_CHECKED"
 PARTNER_MAX_SECTIONS = 2  # partner sections tried per analysis
 PARTNER_KEPT_PER_TIME = 3  # passing pairs kept per blocked time
 PARTNER_MAX_CHECKS = 30  # pair move sets hard-checked per analysis
@@ -7865,6 +7888,73 @@ def _candidate_partner(
     return partner if isinstance(partner, dict) else None
 
 
+def _partner_check_gap(candidate: TimetableRepairCandidate | dict[str, Any]) -> str:
+    """Why the solver may not have seen every student whose seat hangs on a pair's
+    partner section; '' when it saw them all, and for a one-section candidate.
+
+    The partner course's requesters past the student limit are left out
+    (``requesters_capped``); and a neighbourhood rebuilt for the pair that had to
+    drop students (``extended`` and ``truncated``) may hold fewer of the target's
+    students than the run's own. Production seats students from demand, so either
+    can hide a seat the move costs. A pair whose move the solver could not see
+    at all is dropped at analysis (:func:`_attach_partner_solver_components`).
+    """
+    partner = _candidate_partner(candidate)
+    if not partner:
+        return ""
+    label = partner.get("label") or "the other section"
+    summary = partner.get("solver_component")
+    if not isinstance(summary, dict) or summary.get("covered") is not True:
+        return f"the search has no record that it saw {label}"
+    if summary.get("requesters_capped"):
+        return f"{label} has more students than the search could check"
+    if summary.get("extended") and summary.get("truncated"):
+        return f"the search had to leave students out to check {label} too"
+    return ""
+
+
+def _partner_write_rejections(
+    candidate: TimetableRepairCandidate, anchor: SectionPlacement
+) -> list[dict[str, Any]]:
+    """Why a two-section candidate's partner can no longer move, at approve and apply.
+
+    The analysis took a partner shared with no other scenario and placed on the
+    anchor's board alone (:func:`_repair_partner_rows`); either can change before
+    approval. A lock or a meeting policy is judged per move by the hard checks, and
+    a partner meeting moved since the analysis by the before-snapshot check.
+    """
+    partner = _candidate_partner(candidate)
+    if not partner:
+        return []
+    from core.services.board_ownership import external_shared_section_ids
+
+    section_id = int(partner.get("term_section_id") or 0)
+    scenario_id = anchor.board.scenario_id
+    details = {"partner_section": partner.get("label"), "term_section_id": section_id}
+    rejections: list[dict[str, Any]] = []
+    if section_id in external_shared_section_ids(scenario_id):
+        rejections.append(
+            {
+                "code": "PARTNER_SECTION_EXTERNAL",
+                "message": "The other section is now shared with another scenario",
+                "details": details,
+            }
+        )
+    if (
+        SectionPlacement.objects.filter(term_section_id=section_id, board__scenario_id=scenario_id)
+        .exclude(board_id=anchor.board_id)
+        .exists()
+    ):
+        rejections.append(
+            {
+                "code": "PARTNER_SECTION_ON_ANOTHER_BOARD",
+                "message": "The other section is now placed on another board too",
+                "details": details,
+            }
+        )
+    return rejections
+
+
 def _prepare_repair_candidate_rows(
     placement: SectionPlacement,
     *,
@@ -7875,9 +7965,10 @@ def _prepare_repair_candidate_rows(
 ) -> list[dict[str, Any]]:
     """Scan beyond the visible candidate count and keep administratively useful rows.
 
-    ``partner_moves`` adds the two-section candidates (:func:`_repair_partner_rows`):
-    a simulation run's only. They are for planning, so a run that can approve
-    never gives them its candidate places or its solving time.
+    ``partner_moves`` adds the two-section candidates (:func:`_repair_partner_rows`).
+    The run's request says whether to (:func:`analyse_timetable_repair`): the
+    global plan's runs, which never apply one, keep their candidate places and
+    solving time for single-section moves.
     """
 
     move_scope = _normalise_move_scope(move_scope)
