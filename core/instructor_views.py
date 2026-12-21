@@ -10,6 +10,7 @@ to ``(program, course_code, section M/F)``. RBAC mirrors section planning
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from django.contrib.auth.decorators import login_required
@@ -93,10 +94,15 @@ def _manage_scope(request: HttpRequest) -> frozenset[str] | None:
     return None if allowed is None else frozenset(allowed)
 
 
+_PROGRAMME_SEPARATORS = re.compile(r"[\s,;/\u060c]+")
+
+
 def _programmes(text: object) -> frozenset[str]:
-    """The programmes a department text names, e.g. ``"IS, is2"`` → IS, IS2."""
-    raw = str(text or "").replace(";", ",")
-    return frozenset(p.strip().upper() for p in raw.split(",") if p.strip())
+    """The programmes a department text names, e.g. ``"IS, is2"`` → IS, IS2.
+
+    Commas, semicolons, the Arabic comma, slashes and spaces all separate.
+    """
+    return frozenset(p.upper() for p in _PROGRAMME_SEPARATORS.split(str(text or "")) if p)
 
 
 def _can_manage(instructor: Instructor, scope: frozenset[str] | None) -> bool:
@@ -245,6 +251,17 @@ def instructors_list_view(request: HttpRequest) -> JsonResponse:
             Q(full_name__icontains=q) | Q(full_name_ar__icontains=q) | Q(email__icontains=q)
         )
     ordered = qs.order_by("full_name")
+    if scope is not None and picker and q:
+        # Others are found by name only: an e-mail search must not tell a head
+        # which other department's instructor has that address.
+        needle = q.casefold()
+        ordered = [
+            i
+            for i in ordered
+            if _can_manage(i, scope)
+            or needle in i.full_name.casefold()
+            or needle in i.full_name_ar.casefold()
+        ]
     if scope is None or picker:
         instructors = list(ordered[:500])
     else:
@@ -305,39 +322,43 @@ def instructors_update_view(request: HttpRequest) -> JsonResponse:
     payload, err = _safe_json(request)
     if err:
         return err
-    instructor = Instructor.objects.filter(pk=payload.get("id")).first()
-    if instructor is None:
-        return _err("Instructor not found", code="NOT_FOUND", status=404)
     scope = _manage_scope(request)
-    if not _can_manage(instructor, scope):
-        return _outside_department()
-    if "department" in payload:
-        refused = _department_change_error(instructor.department, payload.get("department"), scope)
-        if refused:
-            return refused
-    fields: list[str] = []
-    if "full_name" in payload:
-        full_name = str(payload.get("full_name", "")).strip()
-        norm = normalise_instructor(full_name)
-        if not norm:
-            return _err("full_name cannot be empty", code="VALIDATION", status=400)
-        instructor.full_name = full_name
-        instructor.normalised_name = norm
-        fields += ["full_name", "normalised_name"]
-    for key in ("full_name_ar", "email", "employee_no", "department"):
-        if key in payload:
-            setattr(instructor, key, _text(payload.get(key)))
-            fields.append(key)
-    if "max_weekly_hours" in payload:
-        instructor.max_weekly_hours = _parse_int_or_none(payload.get("max_weekly_hours"))
-        fields.append("max_weekly_hours")
-    if "is_active" in payload:
-        instructor.is_active = bool(payload.get("is_active"))
-        fields.append("is_active")
-    if not fields:
-        return _ok({"instructor": _instructor_to_dict(instructor)})
     try:
         with transaction.atomic():
+            # The row lock makes the department checked here the one this save
+            # replaces, even if someone else is moving the instructor right now.
+            instructor = Instructor.objects.select_for_update().filter(pk=payload.get("id")).first()
+            if instructor is None:
+                return _err("Instructor not found", code="NOT_FOUND", status=404)
+            if not _can_manage(instructor, scope):
+                return _outside_department()
+            if "department" in payload:
+                refused = _department_change_error(
+                    instructor.department, payload.get("department"), scope
+                )
+                if refused:
+                    return refused
+            fields: list[str] = []
+            if "full_name" in payload:
+                full_name = str(payload.get("full_name", "")).strip()
+                norm = normalise_instructor(full_name)
+                if not norm:
+                    return _err("full_name cannot be empty", code="VALIDATION", status=400)
+                instructor.full_name = full_name
+                instructor.normalised_name = norm
+                fields += ["full_name", "normalised_name"]
+            for key in ("full_name_ar", "email", "employee_no", "department"):
+                if key in payload:
+                    setattr(instructor, key, _text(payload.get(key)))
+                    fields.append(key)
+            if "max_weekly_hours" in payload:
+                instructor.max_weekly_hours = _parse_int_or_none(payload.get("max_weekly_hours"))
+                fields.append("max_weekly_hours")
+            if "is_active" in payload:
+                instructor.is_active = bool(payload.get("is_active"))
+                fields.append("is_active")
+            if not fields:
+                return _ok({"instructor": _instructor_to_dict(instructor)})
             instructor.save(update_fields=[*fields, "updated_at"])
     except IntegrityError:
         return _err(
@@ -356,13 +377,14 @@ def instructors_set_active_view(request: HttpRequest) -> JsonResponse:
     payload, err = _safe_json(request)
     if err:
         return err
-    instructor = Instructor.objects.filter(pk=payload.get("id")).first()
-    if instructor is None:
-        return _err("Instructor not found", code="NOT_FOUND", status=404)
-    if not _can_manage(instructor, _manage_scope(request)):
-        return _outside_department()
-    instructor.is_active = bool(payload.get("is_active", True))
-    instructor.save(update_fields=["is_active", "updated_at"])
+    with transaction.atomic():
+        instructor = Instructor.objects.select_for_update().filter(pk=payload.get("id")).first()
+        if instructor is None:
+            return _err("Instructor not found", code="NOT_FOUND", status=404)
+        if not _can_manage(instructor, _manage_scope(request)):
+            return _outside_department()
+        instructor.is_active = bool(payload.get("is_active", True))
+        instructor.save(update_fields=["is_active", "updated_at"])
     log_audit_event(
         request,
         action="instructor_set_active",

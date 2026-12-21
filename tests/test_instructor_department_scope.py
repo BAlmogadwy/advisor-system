@@ -300,3 +300,43 @@ def _programme_options(response) -> list[str]:
 def test_programme_picker_lists_only_the_heads_programmes() -> None:
     assert _programme_options(_head().get("/instructor-management/")) == ["CS", "CS2"]
     assert len(_programme_options(_admin().get("/instructor-management/"))) == 12
+
+
+# ── Review follow-ups ────────────────────────────────────────────
+
+
+def test_picker_email_search_finds_only_the_heads_own_people(people) -> None:
+    head = _head()
+    assert _names(head.get("/ops/instructors/list/?q=is@example&picker=1")) == []
+    assert _names(head.get("/ops/instructors/list/?q=cs@example&picker=1")) == ["Dr Cs"]
+    assert _names(_admin().get("/ops/instructors/list/?q=is@example&picker=1")) == ["Dr Is"]
+
+
+@pytest.mark.parametrize("department", ["IS CS2", "IS/CS2", "IS\u060cCS2", "is ;\tcs2"])
+def test_every_department_separator_is_understood(department) -> None:
+    _person("Dr Mixed", department)
+    assert _names(_head("CS2").get("/ops/instructors/list/")) == ["Dr Mixed"]
+
+
+def test_a_department_that_is_not_text_is_refused(people) -> None:
+    mine = people["cs"]
+    response = _post(_head(), "/ops/instructors/update/", {"id": mine.pk, "department": ["IS"]})
+    assert response.status_code == 403
+    mine.refresh_from_db()
+    assert mine.department == "CS,CS2"
+
+
+def test_head_seeds_instructors_only_from_their_departments_advisors() -> None:
+    from core.models import AcademicAdvisor
+
+    for pk, dept in (("1", "CS,CS2"), ("2", "IS"), ("3", "AI2,CS")):
+        AcademicAdvisor.objects.create(
+            advisor_id=pk, full_name=f"Advisor {pk}", email=f"a{pk}@example.test", department=dept
+        )
+
+    def names(client: Client) -> list[str]:
+        rows = client.get("/ops/instructors/advisors/").json()["advisors"]
+        return sorted(a["full_name"] for a in rows)
+
+    assert names(_head()) == ["Advisor 1", "Advisor 3"]
+    assert names(_admin()) == ["Advisor 1", "Advisor 2", "Advisor 3"]
