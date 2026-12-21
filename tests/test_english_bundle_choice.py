@@ -387,6 +387,77 @@ def test_without_english_nothing_is_tried(av_on, monkeypatch) -> None:
     assert result["candidates_evaluated"] == 1
 
 
+def _scored(candidate_id: str, score=(0, 0, 0, 0, 100, 0, 0, 0, 0)):
+    from core.services.timetable_assignment_models import TimetableEvaluationResult
+
+    return TimetableEvaluationResult(
+        candidate_id=candidate_id,
+        lexicographic_score=tuple(score),
+        assignment_states={},
+        unresolved_student_ids=[],
+        hotspot_courses=[],
+        capacity_pressure_courses=[],
+        reserve_heavy_sections=[],
+    )
+
+
+def test_a_plan_build_loses_every_exact_tie() -> None:
+    """An id that sorts first ("compact + ..." < "compact_0") still loses a tie
+    when it is named in ``lose_ties``, and wins on a better score."""
+    from core.services.timetable_candidate_eval import rank_evaluated_candidates
+
+    plan = _scored("compact + English ENG102 2 AM, 0 PM_1")
+    original = _scored("compact_0")
+
+    assert [r.candidate_id for r in rank_evaluated_candidates([original, plan])] == [
+        plan.candidate_id,
+        "compact_0",
+    ]  # the id order alone
+    assert [
+        r.candidate_id
+        for r in rank_evaluated_candidates([original, plan], lose_ties={plan.candidate_id})
+    ] == ["compact_0", plan.candidate_id]
+    better = _scored("compact + English ENG102 0 AM, 2 PM_2", (0, 0, 0, 0, 99, 0, 0, 0, 0))
+    assert (
+        rank_evaluated_candidates([original, better], lose_ties={better.candidate_id})[
+            0
+        ].candidate_id
+        == better.candidate_id
+    )
+
+
+def test_generate_keeps_its_own_arrangement_on_a_tie(av_on, monkeypatch) -> None:
+    """Every arrangement scores the same: the strategies' own build stays the
+    winner. Mutation: drop ``lose_ties`` from the merge in
+    ``_try_english_bundle_plans`` and a plan build wins on its id."""
+    from core.services import timetable_optimizer_v2 as v2
+
+    sc, _board, key = _english_only("ENG102")
+    candidates = v2._generate_candidates_for_scenario(sc.id, ["compact"])
+    monkeypatch.setattr(
+        v2,
+        "evaluate_generated_timetable_candidate",
+        lambda *, candidate_id, **_kwargs: _scored(candidate_id),
+    )
+
+    merged, plans, report = v2._try_english_bundle_plans(
+        sc.id,
+        candidates,
+        [_scored("compact_0")],
+        student_profiles={},
+        course_rigidity={},
+        section_instructor_ids=None,
+        course_tiers=None,
+        locked_section_ids=set(),
+        align_shared_days=False,
+    )
+
+    assert len(report["tried"]) == 2
+    assert merged[0].candidate_id == "compact_0"
+    assert report["kept"] == "compact_0"
+    assert plans and "compact_0" not in plans
+
+
 def test_a_locked_english_section_keeps_its_bundle_and_is_not_counted(av_on) -> None:
     """Mutation: count locked sections in the arrangement."""
     from core.services.timetable_optimizer_v2 import (

@@ -1474,7 +1474,11 @@ def _try_english_bundle_plans(
         for candidate in added
     ]
     candidates.extend(added)
-    merged = rank_evaluated_candidates([*ranked, *results])
+    # A plan build loses every exact tie: the arrangement changes only for a
+    # better timetable, never on the id order.
+    merged = rank_evaluated_candidates(
+        [*ranked, *results], lose_ties={result.candidate_id for result in results}
+    )
     by_id = {c["id"]: c for c in candidates}
     report = {
         "strategy": strategy,
