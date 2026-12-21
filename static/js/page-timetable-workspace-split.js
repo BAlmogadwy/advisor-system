@@ -7025,6 +7025,17 @@ function repairConflictPolicyDetailHtml(exact) {
   </div>`;
 }
 
+// A candidate that moves two or more meetings (a day pattern, 2026-12-20) names
+// every meeting's new time: the selected meeting's alone no longer says where
+// the others go (MON+TUE and MON+WED share it).
+function repairCandidateWhen(candidate) {
+  const moves = candidate?.metrics?.move_scope?.moves || [];
+  if (moves.length < 2) return `${candidate.day} ${candidate.start_time}-${candidate.end_time}`;
+  const ordered = [...moves].sort((a, b) => DAYS.indexOf(a.day) - DAYS.indexOf(b.day)
+    || String(a.start).localeCompare(String(b.start)));
+  return [...new Set(ordered.map(move => `${move.day} ${move.start}-${move.end}`))].join(' · ');
+}
+
 function repairCandidateCardHtml(candidate, run, isBest) {
   const exact = candidate.metrics?.exact_repair || {};
   const approvalStatus = approvalStatusForCandidate(run, candidate.candidate_id);
@@ -7054,7 +7065,7 @@ function repairCandidateCardHtml(candidate, run, isBest) {
   const reasonsHtml = repairCandidateReasonHtml(candidate);
   return `<div class="tws-repair-candidate ${isBest ? 'best' : ''} ${rejected ? 'rejected' : ''}">
     <div class="hd">
-      <div class="when"><b>${esc(candidate.candidate_id)}</b><span>${esc(candidate.day)} ${esc(candidate.start_time)}-${esc(candidate.end_time)}</span></div>
+      <div class="when"><b>${esc(candidate.candidate_id)}</b><span>${esc(repairCandidateWhen(candidate))}</span></div>
       ${repairStatusBadge(candidate, approvalStatus)}
     </div>
     <div class="tws-repair-metrics">
@@ -7123,7 +7134,7 @@ function repairCandidateDetailModal(candidate, run) {
   </div>`).join('');
   openModal({
     title: `Repair ${candidate.candidate_id}`,
-    sub: `${candidate.day} ${candidate.start_time}-${candidate.end_time}${candidate.room ? ` · ${candidate.room}` : ''}`,
+    sub: `${repairCandidateWhen(candidate)}${candidate.room ? ` · ${candidate.room}` : ''}`,
     width: 'wide',
     body: `<div class="tws-repair-panel">
       <div class="tws-repair-metrics">

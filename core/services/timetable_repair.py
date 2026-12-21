@@ -89,6 +89,7 @@ from core.services.timetable_repair_eligibility import (
     repair_eligibility_summary,
     repair_section_id_ineligibility_reasons,
 )
+from core.services.timetable_repair_h15 import RepairH15Judge, move_masks
 from core.services.timetable_section_policy import (
     placement_snapshot,
     policy_move_rejections,
@@ -162,7 +163,10 @@ EVALUATOR_BASELINE_SOURCE = "repair_evaluator_baseline"
 # one-teacher map is memoised, so candidates are actually solved. A v11 run
 # (every production run since 2026-12-03 skipped all its candidates untested)
 # must not be served again for an unchanged board.
-REPAIR_CACHE_VERSION = "repair-cache-evaluator-baseline-v12-solve-only-budget"
+# v13 (2026-12-20): a move of two or more meetings is offered every day
+# pattern (consecutive days included), and overlaps are judged by the publish
+# check's H15 rule, so a v12 run's candidates are not this version's.
+REPAIR_CACHE_VERSION = "repair-cache-evaluator-baseline-v13-day-patterns-h15"
 REPAIR_SOLVER_VERSION = "repair-solver-cpsat-flow-adaptive-lns-v3"
 REPAIR_CONSTRAINT_VERSION = "repair-constraints-eligibility-capacity-conflict-v2"
 REPAIR_OBJECTIVE_VERSION = "repair-objective-requested-quality-v3"
@@ -3990,7 +3994,7 @@ def _evaluate_repair_candidate_drafts(
     selected_candidate_count: int,
     preparation_runtime_ms: int,
     outcome_runtime_ms: int,
-    outcome_rows: dict[tuple[str, str], dict[str, Any]],
+    outcome_rows: dict[tuple, dict[str, Any]],
     budget_started: float,
     worker_plan: dict[str, Any],
 ) -> list[dict[str, Any]]:
@@ -4007,7 +4011,7 @@ def _evaluate_repair_candidate_drafts(
                 selected_candidate_count=selected_candidate_count,
                 preparation_runtime_ms=preparation_runtime_ms,
                 outcome_runtime_ms=outcome_runtime_ms,
-                outcome=outcome_rows.get((prepared["day"], prepared["start"]), {}),
+                outcome=outcome_rows.get(_repair_outcome_key(prepared["source_row"]), {}),
                 budget_started=budget_started,
                 worker_plan=worker_plan,
             )
@@ -4034,7 +4038,7 @@ def _evaluate_repair_candidate_drafts(
                     selected_candidate_count=selected_candidate_count,
                     preparation_runtime_ms=preparation_runtime_ms,
                     outcome_runtime_ms=outcome_runtime_ms,
-                    outcome=outcome_rows.get((prepared["day"], prepared["start"]), {}),
+                    outcome=outcome_rows.get(_repair_outcome_key(prepared["source_row"]), {}),
                     budget_started=budget_started,
                     worker_plan=worker_plan,
                 )
@@ -6760,7 +6764,7 @@ def _parse_section_id(value: str) -> int | None:
 
 def _student_outcome_rows(
     placement_id: int, quick_rows: list[dict[str, Any]]
-) -> dict[tuple[str, str], dict[str, Any]]:
+) -> dict[tuple, dict[str, Any]]:
     try:
         preview = preview_placement_student_outcome_candidates(
             placement_id,
@@ -6770,8 +6774,30 @@ def _student_outcome_rows(
         return {}
     rows = {}
     for row in preview.get("candidates", []):
-        rows[(str(row.get("day") or ""), str(row.get("start") or ""))] = row
+        rows[_repair_outcome_key(row)] = row
     return rows
+
+
+def _repair_outcome_key(row: dict[str, Any]) -> tuple:
+    """The key of a candidate's student outcome: its whole move set.
+
+    Two day patterns can share the selected meeting's day and start (MON+TUE
+    and MON+WED at 10:00), so a ``(day, start)`` key would give both one
+    outcome. A row without moves keeps that key.
+    """
+    moves = tuple(
+        sorted(
+            (
+                int(move.get("placement_id") or 0),
+                str(move.get("day") or ""),
+                str(move.get("start") or ""),
+                str(move.get("end") or ""),
+            )
+            for move in row.get("moves") or []
+            if isinstance(move, dict) and move.get("placement_id")
+        )
+    )
+    return moves or (str(row.get("day") or ""), str(row.get("start") or ""))
 
 
 def _format_time_minutes(minutes: int) -> str:
@@ -6913,7 +6939,17 @@ def _build_move_scope_payload(
     end: str,
     planning_scope: dict[str, Any] | None,
     read_shape: Callable[[], MeetingShape | None],
+    targets: dict[int, tuple[str, str, str]] | None = None,
+    h15: RepairH15Judge | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], dict[str, Any]]:
+    """The move set, its rejections and the selected meeting's room payload.
+
+    ``day``/``start``/``end`` are the selected meeting's new time. Without
+    ``targets`` every scoped meeting moves by its day and time shift
+    (:func:`_shift_move_targets`); ``targets`` gives each scoped placement its
+    own ``(day, start, end)`` instead (a day pattern). ``h15`` is the
+    analysis's shared judge (:func:`_hard_feasibility_rejections_for_move_set`).
+    """
     day = str(day or "").upper()
     anchor_day_index = REPAIR_DAY_INDEX.get(str(anchor.day or "").upper())
     target_day_index = REPAIR_DAY_INDEX.get(day)
@@ -6936,9 +6972,95 @@ def _build_move_scope_payload(
     time_delta = target_start - anchor_start
     moves: list[dict[str, Any]] = []
     room_payloads: list[dict[str, Any]] = []
-    rejections: list[dict[str, Any]] = []
+    if targets is None:
+        targets, rejections = _shift_move_targets(scoped_placements, day_delta, time_delta)
+    else:
+        rejections = []
     by_id = {row.id: row for row in scoped_placements}
 
+    for row in scoped_placements:
+        if row.id not in targets:
+            continue
+        move_day, move_start, move_end = targets[row.id]
+        room, room_reasons, room_payload = _select_room_for_candidate(
+            row,
+            move_day,
+            move_start,
+            move_end,
+            planning_scope=planning_scope,
+        )
+        room_payloads.append(
+            {
+                "placement_id": row.id,
+                "room": room,
+                "room_payload": room_payload,
+                "room_reasons": room_reasons,
+            }
+        )
+        moves.append(
+            {
+                "placement_id": row.id,
+                "term_section_id": row.term_section_id,
+                "day": move_day,
+                "start": move_start,
+                "end": move_end,
+                "room": room,
+                "kind": _placement_meeting_kind(row, read_shape),
+                "is_anchor": row.id == anchor.id,
+                "before": {
+                    "day": row.day,
+                    "start": row.start_time,
+                    "end": row.end_time,
+                    "room": row.room or "",
+                },
+                "room_reasons": room_reasons,
+            }
+        )
+
+    if moves:
+        rejections.extend(
+            _hard_feasibility_rejections_for_move_set(
+                placements_by_id=by_id,
+                moves=moves,
+                planning_scope=planning_scope,
+                h15=h15,
+            )
+        )
+    rejections.extend(_move_scope_self_overlap_rejections(moves))
+
+    payload = {
+        "scope": _normalise_move_scope(move_scope),
+        "label": MOVE_SCOPE_LABELS[_normalise_move_scope(move_scope)],
+        "anchor_placement_id": anchor.id,
+        "included_placement_ids": [row.id for row in scoped_placements],
+        "excluded_placement_ids": [row.id for row in excluded_placements],
+        "included_count": len(scoped_placements),
+        "excluded_count": len(excluded_placements),
+        "day_delta": day_delta,
+        "time_delta_minutes": time_delta,
+        "moves": moves,
+        "summary": {
+            "lecture_sessions": sum(1 for move in moves if move.get("kind") == "lect"),
+            "lab_sessions": sum(1 for move in moves if move.get("kind") == "lab"),
+        },
+    }
+    primary_room_payload = next(
+        (row["room_payload"] for row in room_payloads if row["placement_id"] == anchor.id),
+        room_payloads[0]["room_payload"] if room_payloads else {},
+    )
+    return payload, rejections, primary_room_payload
+
+
+def _shift_move_targets(
+    scoped_placements: list[SectionPlacement],
+    day_delta: int,
+    time_delta: int,
+) -> tuple[dict[int, tuple[str, str, str]], list[dict[str, Any]]]:
+    """Each scoped placement's ``(day, start, end)`` moved by one day and time
+    shift (the section keeps its day gaps and time offsets), or the rejection of
+    a placement the shift cannot carry."""
+    targets: dict[int, tuple[str, str, str]] = {}
+    rejections: list[dict[str, Any]] = []
     for row in scoped_placements:
         source_day_index = REPAIR_DAY_INDEX.get(str(row.day or "").upper())
         if source_day_index is None:
@@ -6982,75 +7104,158 @@ def _build_move_scope_payload(
                 }
             )
             continue
-        move_day = REPAIR_WEEKDAYS[new_day_index]
-        move_start = _format_time_minutes(new_start)
-        move_end = _format_time_minutes(new_end)
-        room, room_reasons, room_payload = _select_room_for_candidate(
-            row,
-            move_day,
-            move_start,
-            move_end,
-            planning_scope=planning_scope,
+        targets[row.id] = (
+            REPAIR_WEEKDAYS[new_day_index],
+            _format_time_minutes(new_start),
+            _format_time_minutes(new_end),
         )
-        room_payloads.append(
-            {
-                "placement_id": row.id,
-                "room": room,
-                "room_payload": room_payload,
-                "room_reasons": room_reasons,
-            }
-        )
-        moves.append(
-            {
-                "placement_id": row.id,
-                "term_section_id": row.term_section_id,
-                "day": move_day,
-                "start": move_start,
-                "end": move_end,
-                "room": room,
-                "kind": _placement_meeting_kind(row, read_shape),
-                "is_anchor": row.id == anchor.id,
-                "before": {
-                    "day": row.day,
-                    "start": row.start_time,
-                    "end": row.end_time,
-                    "room": row.room or "",
-                },
-                "room_reasons": room_reasons,
-            }
-        )
+    return targets, rejections
 
-    if moves:
-        rejections.extend(
-            _hard_feasibility_rejections_for_move_set(
-                placements_by_id=by_id,
-                moves=moves,
-                planning_scope=planning_scope,
+
+def _placement_week_order(row: SectionPlacement) -> tuple[int, int, int]:
+    return (
+        REPAIR_DAY_INDEX.get(str(row.day or "").upper(), len(REPAIR_WEEKDAYS)),
+        _parse_time_minutes(row.start_time),
+        int(row.id),
+    )
+
+
+_PREVIEW_PRESSURE_KEYS = (
+    "critical_count",
+    "warning_count",
+    "student_affected_count",
+    "impact_score",
+)
+
+
+def _repair_pattern_source_rows(
+    anchor: SectionPlacement,
+    scoped_placements: list[SectionPlacement],
+    excluded_placements: list[SectionPlacement],
+    preview_rows: list[dict[str, Any]],
+) -> list[dict[str, Any]] | None:
+    """Whole-section times for a move of two or more meetings, or None.
+
+    The shift rows move every meeting by the selected one's day and time
+    shift, so a TUE/THU section was only ever offered TUE/THU-shaped days. A
+    repair looks for a time that fixes a problem, and for that any set of days
+    will do, consecutive ones included (owner, 2026-12-20). This offers the
+    builder's own weekly patterns (``generate_meeting_options``: every day
+    combination, one time column, blocked slots left out) and each shift row
+    that is not one of them and stays in the week. No row makes the section
+    newly meet on three consecutive days (the day-run rule, kept for
+    three-meeting sections), and no pattern puts a moved meeting on the day of
+    a meeting that stays. A meeting keeps its length: a pattern whose cell
+    length differs is not offered.
+
+    The rows are ranked by their meetings' slot-preview pressure (summed per
+    meeting, a cell the preview does not score counting nothing), so a scan
+    limit keeps the least crowded. None keeps the shift rows: a single
+    meeting, or a section under a meeting policy (its patterns are its own).
+    """
+    if len(scoped_placements) < 2 or section_policy(anchor.term_section):
+        return None
+    from core.services.timetable_autoplace import generate_meeting_options
+    from core.services.timetable_constraints import days_form_day_run
+
+    scenario = anchor.board.scenario
+    ordered = sorted(scoped_placements, key=_placement_week_order)
+    lengths = [_placement_duration_minutes(row) for row in ordered]
+    current = {
+        row.id: (str(row.day or "").upper(), row.start_time, row.end_time) for row in ordered
+    }
+    staying_days = [str(row.day or "").upper() for row in excluded_placements]
+    run_before = days_form_day_run([*(cell[0] for cell in current.values()), *staying_days])
+    pressure_by_cell = {
+        (str(row.get("day") or ""), str(row.get("start") or "")): tuple(
+            int(row.get(key) or 0) for key in _PREVIEW_PRESSURE_KEYS
+        )
+        for row in preview_rows
+    }
+    no_pressure = (0,) * len(_PREVIEW_PRESSURE_KEYS)
+    ranked: list[tuple[tuple, int, dict[str, Any]]] = []
+    seen: set[tuple] = set()
+
+    def offer(targets: dict[int, tuple[str, str, str]], base: dict[str, Any], source: str) -> None:
+        signature = tuple(sorted((placement_id, *cell) for placement_id, cell in targets.items()))
+        if targets == current or signature in seen:
+            return
+        days = [cell[0] for cell in targets.values()]
+        if not run_before and days_form_day_run([*days, *staying_days]):
+            return
+        seen.add(signature)
+        pressure = tuple(
+            sum(values)
+            for values in zip(
+                *(
+                    pressure_by_cell.get((cell[0], cell[1]), no_pressure)
+                    for cell in targets.values()
+                ),
+                strict=True,
             )
         )
-    rejections.extend(_move_scope_self_overlap_rejections(moves))
+        anchor_day, anchor_start, anchor_end = targets[anchor.id]
+        row = {
+            **base,
+            **dict(zip(_PREVIEW_PRESSURE_KEYS, pressure, strict=True)),
+            "day": anchor_day,
+            "start": anchor_start,
+            "end": anchor_end,
+            "targets": targets,
+            "candidate_source": source,
+        }
+        ranked.append((pressure, len(ranked), row))
 
-    payload = {
-        "scope": _normalise_move_scope(move_scope),
-        "label": MOVE_SCOPE_LABELS[_normalise_move_scope(move_scope)],
-        "anchor_placement_id": anchor.id,
-        "included_placement_ids": [row.id for row in scoped_placements],
-        "excluded_placement_ids": [row.id for row in excluded_placements],
-        "included_count": len(scoped_placements),
-        "excluded_count": len(excluded_placements),
-        "day_delta": day_delta,
-        "time_delta_minutes": time_delta,
-        "moves": moves,
-        "summary": {
-            "lecture_sessions": sum(1 for move in moves if move.get("kind") == "lect"),
-            "lab_sessions": sum(1 for move in moves if move.get("kind") == "lab"),
-        },
-    }
-    primary_room_payload = next(
-        (row["room_payload"] for row in room_payloads if row["placement_id"] == anchor.id),
-        room_payloads[0]["room_payload"] if room_payloads else {},
-    )
-    return payload, rejections, primary_room_payload
+    kind = "lab" if _placement_duration_minutes(anchor) > 80 else "lect"
+    for option in generate_meeting_options(
+        lengths,
+        scenario.slot_config or [],
+        scenario.lab_slot_config,
+        scenario.blocked_slots or [],
+    ):
+        cells = sorted(
+            (
+                (str(meeting["day"]), str(meeting["start"]), str(meeting["end"]))
+                for meeting in option
+            ),
+            key=lambda cell: (REPAIR_DAY_INDEX.get(cell[0], len(REPAIR_WEEKDAYS)), cell[1]),
+        )
+        targets: dict[int, tuple[str, str, str]] = {}
+        for row, length in zip(ordered, lengths, strict=True):
+            cell = next(
+                (
+                    cell
+                    for cell in cells
+                    if cell not in targets.values()
+                    and _parse_time_minutes(cell[2]) - _parse_time_minutes(cell[1]) == length
+                ),
+                None,
+            )
+            if cell is None or cell[0] in staying_days:
+                break
+            targets[row.id] = cell
+        else:
+            offer(targets, {"kind": kind}, "day_pattern")
+
+    anchor_day_index = REPAIR_DAY_INDEX.get(str(anchor.day or "").upper())
+    for preview_row in preview_rows:
+        target_day_index = REPAIR_DAY_INDEX.get(str(preview_row.get("day") or "").upper())
+        if anchor_day_index is None or target_day_index is None:
+            continue
+        targets, rejections = _shift_move_targets(
+            ordered,
+            target_day_index - anchor_day_index,
+            _parse_time_minutes(str(preview_row.get("start") or ""))
+            - _parse_time_minutes(anchor.start_time),
+        )
+        if not rejections:
+            offer(targets, preview_row, "shift")
+
+    ranked.sort(key=lambda item: (item[0], item[1]))
+    rows = [row for _pressure, _index, row in ranked]
+    for rank, row in enumerate(rows, start=1):
+        row["rank"] = rank
+    return rows
 
 
 def _empty_move_scope_payload(
@@ -7077,10 +7282,23 @@ def _hard_feasibility_rejections_for_move_set(
     placements_by_id: dict[int, SectionPlacement],
     moves: list[dict[str, Any]],
     planning_scope: dict[str, Any] | None,
+    h15: RepairH15Judge | None = None,
 ) -> list[dict[str, Any]]:
+    """Why a move set cannot be made, judged as the publish check judges.
+
+    A student overlap is critical by the publish check's H15 rule: only when
+    no clash-free pair of the two courses' sections is left after the whole
+    move, and an overlap the move does not touch counts too once the move takes
+    the last pair away (:class:`RepairH15Judge`). The analysis passes one
+    ``h15`` judge for all its candidates; approve and apply make their own, so
+    all three judge alike.
+    """
     moving_ids = {int(move.get("placement_id") or 0) for move in moves}
     rejections: list[dict[str, Any]] = []
     rule_checker = _move_set_rule_checker(placements_by_id)
+    if h15 is None:
+        h15 = _move_set_h15_judge(placements_by_id, planning_scope)
+    moved = move_masks(moves)
     for move in moves:
         placement_id = int(move.get("placement_id") or 0)
         placement = placements_by_id.get(placement_id)
@@ -7104,6 +7322,12 @@ def _hard_feasibility_rejections_for_move_set(
             **({"rule_checker": rule_checker} if rule_checker is not None else {}),
         )
         for reason in scoped_rejections:
+            if h15 is not None and reason.get("code") == "TIME_OR_INSTRUCTOR_CONFLICT":
+                details = dict(reason.get("details") or {})
+                details["overlaps"] = h15.rejudge_overlaps(
+                    placement_id, list(details.get("overlaps") or []), moved
+                )
+                reason = {**reason, "details": details}
             filtered = _filter_move_set_self_conflict_reason(reason, moving_ids)
             if filtered:
                 filtered = dict(filtered)
@@ -7111,8 +7335,28 @@ def _hard_feasibility_rejections_for_move_set(
                 details.setdefault("placement_id", placement_id)
                 filtered["details"] = details
                 rejections.append(filtered)
+    if h15 is not None:
+        rejections.extend(h15.effect_rejections(moved))
     rejections.extend(policy_move_rejections(placements_by_id, moves))
     return rejections
+
+
+def _move_set_h15_judge(
+    placements_by_id: dict[int, SectionPlacement],
+    planning_scope: dict[str, Any] | None,
+) -> RepairH15Judge | None:
+    """The H15 judge of the move set's scenario, or None for a set across two."""
+    scenario_ids = {row.board.scenario_id for row in placements_by_id.values()}
+    if len(scenario_ids) != 1:
+        return None
+    return _scenario_h15_judge(scenario_ids.pop(), planning_scope)
+
+
+def _scenario_h15_judge(scenario_id: int, planning_scope: dict[str, Any] | None) -> RepairH15Judge:
+    return RepairH15Judge(
+        scenario_id,
+        ignored_section_ids=(planning_scope or {}).get("ignore_overlap_term_section_ids") or [],
+    )
 
 
 def _move_set_rule_checker(
@@ -7147,6 +7391,7 @@ def _filter_move_set_self_conflict_reason(
         return None
     return {
         **reason,
+        "message": f"{len(critical_overlaps) + len(instructors)} critical timetable issue(s)",
         "details": {
             **details,
             "overlaps": overlaps,
@@ -7206,8 +7451,14 @@ def _prepare_repair_candidate_rows(
     )
     quick_preview = preview_placement_slot_candidates(placement.id)
     source_rows = list(quick_preview.get("candidates", []))
+    pattern_rows = _repair_pattern_source_rows(
+        placement, scoped_placements, excluded_placements, source_rows
+    )
+    if pattern_rows is not None:
+        source_rows = pattern_rows
     max_candidates = int(limits.get("max_candidates", DEFAULT_LIMITS["max_candidates"]))
     scan_limit = _repair_candidate_scan_limit(max_candidates, len(source_rows))
+    h15 = _scenario_h15_judge(placement.board.scenario_id, planning_scope)
     prepared: list[dict[str, Any]] = []
 
     for source_index, row in enumerate(source_rows[:scan_limit], start=1):
@@ -7224,6 +7475,8 @@ def _prepare_repair_candidate_rows(
             end=end,
             planning_scope=planning_scope,
             read_shape=read_shape,
+            targets=row.get("targets"),
+            h15=h15,
         )
         anchor_move = next(
             (
@@ -7235,7 +7488,7 @@ def _prepare_repair_candidate_rows(
         )
         selected_room = str(anchor_move.get("room") or "")
         source_row = {
-            **row,
+            **{key: value for key, value in row.items() if key != "targets"},
             "moves": [
                 {
                     "placement_id": move.get("placement_id"),
@@ -7262,6 +7515,7 @@ def _prepare_repair_candidate_rows(
                 "move_scope_payload": move_scope_payload,
                 "generation": {
                     "source_rank": row.get("rank") or source_index,
+                    "candidate_source": row.get("candidate_source") or "slot_preview",
                     "source_candidate_count": len(source_rows),
                     "scan_limit": scan_limit,
                     "hard_rejection_count": len(rejections),
@@ -7301,7 +7555,7 @@ def _repair_candidate_scan_limit(max_candidates: int, available_count: int) -> i
 def _select_repair_candidate_rows(
     prepared_rows: list[dict[str, Any]],
     *,
-    outcome_rows: dict[tuple[str, str], dict[str, Any]],
+    outcome_rows: dict[tuple, dict[str, Any]],
     max_candidates: int,
 ) -> list[dict[str, Any]]:
     """Choose exact-solver candidates by real student outcome first.
@@ -7317,9 +7571,7 @@ def _select_repair_candidate_rows(
         prepared_rows,
         key=lambda prepared: _prepared_candidate_student_outcome_sort_key(
             prepared,
-            outcome_rows.get(
-                (str(prepared.get("day") or ""), str(prepared.get("start") or "")), {}
-            ),
+            outcome_rows.get(_repair_outcome_key(prepared["source_row"]), {}),
         ),
     )[:limit]
     for selection_rank, prepared in enumerate(selected, start=1):
@@ -7330,10 +7582,7 @@ def _select_repair_candidate_rows(
             "candidate_budget": limit,
             "strategy": "actual_unresolved_students_first",
             "outcome_available": bool(
-                outcome_rows.get(
-                    (str(prepared.get("day") or ""), str(prepared.get("start") or "")),
-                    {},
-                )
+                outcome_rows.get(_repair_outcome_key(prepared["source_row"]), {})
             ),
         }
         prepared["generation"] = generation
