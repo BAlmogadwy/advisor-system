@@ -56,6 +56,7 @@ from core.services.timetable_course_policy import (
     get_course_meeting_policy,
     meeting_options_for_policy,
 )
+from core.services.timetable_english_plan import restrict_to_plan
 from core.services.timetable_flags import (
     get_section_day_spread_weight,
     is_section_day_spread_enabled,
@@ -746,7 +747,7 @@ def solve_board(
             .count()
         )
         to_place = max(0, budget.planned_sections - already)
-        for label in free_section_labels(board, code, to_place):
+        for position, label in enumerate(free_section_labels(board, code, to_place)):
             sections.append(
                 {
                     "code": code,
@@ -756,7 +757,11 @@ def solve_board(
                     "label": label,
                     "pattern": pattern,
                     "meeting_policy": policy,
-                    "bundles": bundles,
+                    # English bundle plan (D19): a planned English section's
+                    # bundles narrow to its planned one (timetable_english_plan).
+                    "bundles": (
+                        bundles if bundles is None else restrict_to_plan(code, position, bundles)
+                    ),
                     "is_online": normalise_course_code(display_code) in online_codes,
                     "online_windows": (
                         window_opts
@@ -1383,7 +1388,7 @@ def solve_board_with_hints(
             .count()
         )
         to_place = max(0, budget.planned_sections - already)
-        for label in free_section_labels(board, code, to_place):
+        for position, label in enumerate(free_section_labels(board, code, to_place)):
             sections.append(
                 {
                     "code": code,
@@ -1393,7 +1398,11 @@ def solve_board_with_hints(
                     "label": label,
                     "pattern": pattern,
                     "meeting_policy": policy,
-                    "bundles": bundles,
+                    # English bundle plan (D19): a planned English section's
+                    # bundles narrow to its planned one (timetable_english_plan).
+                    "bundles": (
+                        bundles if bundles is None else restrict_to_plan(code, position, bundles)
+                    ),
                     "is_online": normalise_course_code(display_code) in online_codes,
                     "online_windows": (
                         window_opts

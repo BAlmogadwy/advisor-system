@@ -31,6 +31,9 @@ ONLINE_EVENING_WINDOWS_SETTING = "TIMETABLE_ONLINE_EVENING_WINDOWS"
 INSTRUCTOR_AVAILABILITY_SETTING = "TIMETABLE_INSTRUCTOR_AVAILABILITY"
 ENGLISH_ACCESS_RULE_SETTING = "TIMETABLE_ENGLISH_ACCESS_RULE"
 ENGLISH_BUNDLE_BALANCE_SETTING = "TIMETABLE_ENGLISH_BUNDLE_BALANCE"
+ENGLISH_BUNDLE_CHOICE_SETTING = "TIMETABLE_ENGLISH_BUNDLE_CHOICE"
+ENGLISH_BUNDLE_CHOICE_MAX_PLANS_SETTING = "TIMETABLE_ENGLISH_BUNDLE_CHOICE_MAX_PLANS"
+ENGLISH_BUNDLE_CHOICE_FINALISTS_SETTING = "TIMETABLE_ENGLISH_BUNDLE_CHOICE_FINALISTS"
 ENGLISH_ACCESS_REPAIR_MAX_EVALUATIONS_SETTING = "TIMETABLE_ENGLISH_ACCESS_REPAIR_MAX_EVALUATIONS"
 ENGLISH_ACCESS_REPAIR_SECONDS_SETTING = "TIMETABLE_ENGLISH_ACCESS_REPAIR_SECONDS"
 EXACT_OPTIMISE_SETTING = "TIMETABLE_EXACT_OPTIMISE"
@@ -218,6 +221,39 @@ def is_english_bundle_balance_enabled() -> bool:
     return is_english_access_rule_enabled() and bool(
         getattr(settings, ENGLISH_BUNDLE_BALANCE_SETTING, True)
     )
+
+
+def is_english_bundle_choice_enabled() -> bool:
+    """Generate chooses the English bundles by score (owner decision D19) — default ON.
+
+    Generate surveys every other split of each English course's sections
+    between the AM and PM bundles (``timetable_optimizer_v2.
+    _survey_english_bundle_plans``), then the runner finishes the whole run
+    again under the best-ranked splits and keeps the best FINISHED timetable
+    (``timetable_v2_runner._english_bundle_tries``), so a Generate never ends
+    worse than its own first run. Off, Generate is as before. Read only with
+    the English access rule on, like the bundle balance (D4: rule off changes
+    nothing). Read at call time, never cached.
+    """
+    return is_english_access_rule_enabled() and bool(
+        getattr(settings, ENGLISH_BUNDLE_CHOICE_SETTING, True)
+    )
+
+
+def get_english_bundle_choice_max_plans() -> int:
+    """At most this many English survey builds per Generate (default 8, floored at 0).
+
+    Every arrangement is surveyed while there are no more than this many; beyond
+    it each English course is varied alone, the others kept as the winner had them.
+    """
+    return max(0, int(getattr(settings, ENGLISH_BUNDLE_CHOICE_MAX_PLANS_SETTING, 8)))
+
+
+def get_english_bundle_choice_finalists() -> int:
+    """How many of the best-surveyed English arrangements Generate finishes as
+    whole runs of their own (default 2, floored at 0). Each one costs about one
+    more Generate; 0 runs neither the survey nor a try."""
+    return max(0, int(getattr(settings, ENGLISH_BUNDLE_CHOICE_FINALISTS_SETTING, 2)))
 
 
 def get_english_access_repair_max_evaluations() -> int:

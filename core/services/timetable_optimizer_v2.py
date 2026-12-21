@@ -12,6 +12,7 @@ engine, providing:
 
 from __future__ import annotations
 
+import itertools
 import logging
 from collections import defaultdict
 from collections.abc import Callable
@@ -43,6 +44,7 @@ from core.services.timetable_assignment_models import (
     SectionMeeting,
     SectionState,
     StudentProfile,
+    TimetableEvaluationResult,
 )
 from core.services.timetable_autoplace import WEEKDAYS
 from core.services.timetable_board_persistence import external_shared_section_ids
@@ -1250,12 +1252,15 @@ def _generate_candidates_for_scenario(
     strategies: list[str] | None = None,
     *,
     align_shared_days: bool = False,
+    id_offset: int = 0,
 ) -> list[dict]:
     """Generate multiple timetable candidates using different strategies.
 
     Each candidate is produced by running auto_place_scenario with a
     different strategy, then reading back the resulting SectionPlacement
-    rows and converting them to SectionState lists.
+    rows and converting them to SectionState lists. A candidate's id is
+    ``"<strategy>_<n>"``, ``n`` counting from ``id_offset`` (so a later call
+    can add candidates with ids of their own); ``"strategy"`` names its strategy.
     """
     from core.services.timetable_autoplace import aligning_shared_section_days, auto_place_scenario
 
@@ -1270,7 +1275,7 @@ def _generate_candidates_for_scenario(
 
     candidates: list[dict] = []
 
-    for idx, strategy in enumerate(strategies):
+    for idx, strategy in enumerate(strategies, start=id_offset):
         # Clear existing unlocked placements AND their meetings for a fresh run
         # (see _reset_unlocked_placements — leaving stale meetings causes a
         # placements != meetings drift that makes the persist step skip sections).
@@ -1279,7 +1284,10 @@ def _generate_candidates_for_scenario(
         _reset_unlocked_placements(scenario_id)
 
         logger.info(
-            "Generating candidate %d/%d with strategy=%s", idx + 1, len(strategies), strategy
+            "Generating candidate %d/%d with strategy=%s",
+            idx - id_offset + 1,
+            len(strategies),
+            strategy,
         )
         try:
             with aligning_shared_section_days(align_shared_days):
@@ -1299,11 +1307,215 @@ def _generate_candidates_for_scenario(
             candidates.append(
                 {
                     "id": f"{strategy}_{idx}",
+                    "strategy": strategy,
                     "sections": sections,
                 }
             )
 
     return candidates
+
+
+# ── English bundle choice (owner decision D19) ───────────────────────
+
+
+def _english_arrangement(
+    sections: list[SectionState], locked_section_ids: set[str]
+) -> dict[str, tuple[int, int]]:
+    """``{English course key: (sections in the morning, sections)}`` of a candidate.
+
+    Only the sections a build places count: a locked section keeps its bundle
+    whatever the plan, so it is left out (the plans' positions skip it too).
+    """
+    from core.services.timetable_english_access import is_english_course
+    from core.services.timetable_english_plan import AM, bundle_of
+
+    arrangement: dict[str, tuple[int, int]] = {}
+    for section in sections:
+        if section.section_id in locked_section_ids or not is_english_course(section.course_code):
+            continue
+        morning, total = arrangement.get(section.course_code, (0, 0))
+        arrangement[section.course_code] = (
+            morning + (bundle_of(section.meetings) == AM),
+            total + 1,
+        )
+    return arrangement
+
+
+def _english_plans_to_try(
+    arrangement: dict[str, tuple[int, int]], max_plans: int
+) -> list[dict[str, int]]:
+    """Every other AM/PM split of the English courses, at most ``max_plans``.
+
+    A plan names every English course (``{course: sections in the morning}``);
+    the arrangement the winner already has is not tried again. While the whole
+    product fits in ``max_plans`` every arrangement is tried (each course all
+    morning, all afternoon and every split, jointly); beyond it each course is
+    varied alone, the others kept as the winner had them, in course order.
+    """
+    courses = sorted(arrangement)
+    current = {course: arrangement[course][0] for course in courses}
+    every = [
+        dict(zip(courses, combo, strict=True))
+        for combo in itertools.product(*(range(arrangement[c][1] + 1) for c in courses))
+    ]
+    every = [plan for plan in every if plan != current]
+    if len(every) <= max_plans:
+        return every
+    alone = [
+        {**current, course: morning}
+        for course in courses
+        for morning in range(arrangement[course][1] + 1)
+        if morning != current[course]
+    ]
+    return alone[:max_plans]
+
+
+def _arrangement_label(arrangement: dict[str, tuple[int, int]]) -> dict[str, dict[str, int]]:
+    return {
+        course: {"morning": morning, "afternoon": total - morning}
+        for course, (morning, total) in sorted(arrangement.items())
+    }
+
+
+def _survey_english_bundle_plans(
+    scenario_id: int,
+    candidates: list[dict],
+    ranked: list[TimetableEvaluationResult],
+    *,
+    student_profiles: dict,
+    course_rigidity: dict,
+    section_instructor_ids: dict | None,
+    course_tiers: dict | None,
+    locked_section_ids: set[str],
+    align_shared_days: bool,
+    checkpoint: Callable[[], None] | None = None,
+) -> dict | None:
+    """Owner decision D19: the English arrangements Generate's run may try next.
+
+    Splitting the intensive English sections between AM and PM is not
+    mandatory: each English section has its own teacher, so two may meet at
+    the same time. The winning strategy is built again under every other split
+    of each English course (``_english_plans_to_try``: all morning, all
+    afternoon, each split) and each build is evaluated like a candidate. The
+    builds are a SURVEY only: they never join this run's rank, because a raw
+    build's score does not predict where the later searches end (measured
+    2026-12-21: choosing among raw builds left the final board worse in 8 of
+    12 paired seeds). The runner (``timetable_v2_runner``) runs the whole
+    pipeline again under the best-ranked plans and keeps the best FINISHED
+    timetable. The board and the run's teaching-time releases are put back as
+    the builds found them, so the run goes on exactly as with the choice off.
+
+    Returns the ``english_bundle_survey`` report, ``tried`` in rank order
+    (``rank_evaluated_candidates``), or None: not asked for
+    (``english_bundle_survey``: only the runner asks, when it will finish the
+    survey), the choice off, a plan already in force (a run the runner started
+    under a plan), no English section to place, or ``max_plans`` 0.
+    ``candidates`` and ``ranked`` are never changed.
+    """
+    from core.services.section_teacher_assignment import invalidate_scope
+    from core.services.timetable_board_persistence import restore_scenario, snapshot_scenario
+    from core.services.timetable_candidate_eval import rank_evaluated_candidates
+    from core.services.timetable_english_plan import (
+        active_plan,
+        english_bundle_plan,
+        survey_wanted,
+    )
+    from core.services.timetable_flags import (
+        get_english_bundle_choice_max_plans,
+        is_english_bundle_choice_enabled,
+    )
+    from core.services.timetable_instructor_availability import (
+        released_sections,
+        reset_released,
+    )
+
+    if (
+        not ranked
+        or not survey_wanted()
+        or active_plan() is not None
+        or not is_english_bundle_choice_enabled()
+    ):
+        return None
+    best = ranked[0]
+    winner = next((c for c in candidates if c["id"] == best.candidate_id), None)
+    if winner is None:
+        return None
+    arrangement = _english_arrangement(winner["sections"], locked_section_ids)
+    plans = _english_plans_to_try(arrangement, get_english_bundle_choice_max_plans())
+    if not plans:
+        return None
+    strategy = winner.get("strategy") or best.candidate_id.rsplit("_", 1)[0]
+    next_id = 1 + max(
+        (
+            int(c["id"].rsplit("_", 1)[1])
+            for c in candidates
+            if c["id"].rsplit("_", 1)[-1].isdigit()
+        ),
+        default=-1,
+    )
+    built: list[tuple[dict, dict[str, int]]] = []
+    board = snapshot_scenario(scenario_id)
+    released = released_sections(scenario_id)
+    try:
+        for plan in plans:
+            if checkpoint:
+                checkpoint()
+            with english_bundle_plan(plan):
+                for candidate in _generate_candidates_for_scenario(
+                    scenario_id,
+                    [strategy],
+                    align_shared_days=align_shared_days,
+                    id_offset=next_id,
+                ):
+                    built.append((candidate, plan))
+            next_id += 1
+    finally:
+        # The builds wrote the board and may have released sections: put both back.
+        restore_scenario(scenario_id, board)
+        reset_released(scenario_id, released)
+        invalidate_scope(scenario_id)
+    by_id = {candidate["id"]: (candidate, plan) for candidate, plan in built}
+    results = rank_evaluated_candidates(
+        [
+            evaluate_generated_timetable_candidate(
+                candidate_id=candidate["id"],
+                generated_sections=candidate["sections"],
+                student_profiles=student_profiles,
+                course_rigidity=course_rigidity,
+                section_instructor_ids=section_instructor_ids,
+                course_tiers=course_tiers,
+            )
+            for candidate, _plan in built
+        ]
+    )
+    report = {
+        "strategy": strategy,
+        "start": {
+            "id": best.candidate_id,
+            "arrangement": _arrangement_label(arrangement),
+            "score": list(best.lexicographic_score),
+        },
+        "tried": [
+            {
+                "id": result.candidate_id,
+                "plan": by_id[result.candidate_id][1],
+                "arrangement": _arrangement_label(
+                    _english_arrangement(
+                        by_id[result.candidate_id][0]["sections"], locked_section_ids
+                    )
+                ),
+                "score": list(result.lexicographic_score),
+            }
+            for result in results
+        ],
+    }
+    logger.info(
+        "English bundle survey: %d arrangement(s) built on %s; best %s",
+        len(results),
+        strategy,
+        report["tried"][0]["arrangement"] if report["tried"] else None,
+    )
+    return report
 
 
 def _kernel_rules(availability: InstructorAvailability) -> dict:
@@ -1838,6 +2050,21 @@ def _optimise_scenario_timetable_v2(
         section_instructor_ids=section_instructor_ids,
         course_tiers=course_tiers,
     )
+    # Owner decision D19: the English bundles are chosen by the finished score,
+    # never forced. The other AM/PM splits are surveyed here (they never join
+    # this rank); the runner finishes the best-ranked ones and keeps the best.
+    english_survey = _survey_english_bundle_plans(
+        scenario_id,
+        candidates,
+        ranked,
+        student_profiles=student_profiles,
+        course_rigidity=course_rigidity,
+        section_instructor_ids=section_instructor_ids,
+        course_tiers=course_tiers,
+        locked_section_ids=locked_section_ids,
+        align_shared_days=teachers is not None and is_day_off_policy_active(),
+        checkpoint=checkpoint,
+    )
     best = ranked[0]
     if teachers is not None:
         # G2: choose the teachers for the winning layout, then judge the winner
@@ -1919,6 +2146,9 @@ def _optimise_scenario_timetable_v2(
         # Other stages' keys are wired in later PR6 commits.
         "stage_telemetry": empty_stage_telemetry(),
     }
+    if english_survey is not None:
+        # D19: the English arrangements the runner may finish next.
+        result["english_bundle_survey"] = english_survey
 
     # Day-off policy (R1-R5): from here on every optional stage is judged against
     # the winning candidate under its own teachers — Generate's run start. The

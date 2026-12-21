@@ -216,7 +216,8 @@ Boards without teachers and runs with the policy off are unchanged. The constant
 | `TIMETABLE_ONE_TEACHER_STAGE_DETERMINISTIC_TIME` | **1.0** | deterministic time of each of the assignment's lexicographic stages |
 | `TIMETABLE_INSTRUCTOR_DAY_OFF_POLICY` | **false** | the owner's day-off rulings R1–R5 (§3.1) instead of the strict per-instructor day/idle veto; needs `TIMETABLE_INSTRUCTOR_PRIORITY_ENABLED` |
 | `TIMETABLE_ENGLISH_ACCESS_RULE` | **true** | H-EA English access (off = byte-identical to before) |
-| `TIMETABLE_ENGLISH_BUNDLE_BALANCE` | **true** | Generate splits English sections across AM and PM (only with the rule on; D19, decided by the bench) |
+| `TIMETABLE_ENGLISH_BUNDLE_BALANCE` | **true** | The arrangement Generate's strategies start from: English sections split across AM and PM (only with the rule on) |
+| `TIMETABLE_ENGLISH_BUNDLE_CHOICE` | **true** | Owner decision D19 (2026-12-21): the split is not mandatory. Generate surveys every other AM/PM arrangement of each English course (at most `TIMETABLE_ENGLISH_BUNDLE_CHOICE_MAX_PLANS`, default 8), runs the best-ranked `TIMETABLE_ENGLISH_BUNDLE_CHOICE_FINALISTS` (default 2) again as whole Generates and keeps the best finished timetable (only with the rule on; each finalist costs about one more Generate) |
 | `TIMETABLE_ENGLISH_ACCESS_REPAIR_MAX_EVALUATIONS` | **60** | closing English pass: full evaluations |
 | `TIMETABLE_ENGLISH_ACCESS_REPAIR_SECONDS` | **30** | closing English pass: wall budget |
 

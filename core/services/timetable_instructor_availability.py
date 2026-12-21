@@ -262,6 +262,14 @@ def released_sections(scenario_id: int) -> dict[str, tuple[tuple[int, ...], Any]
     return dict(holder.released) if holder is not None else {}
 
 
+def reset_released(scenario_id: int, released: Mapping[str, tuple[tuple[int, ...], Any]]) -> None:
+    """The scope's run releases exactly ``released`` (a :func:`released_sections`
+    read): after the board was put back, the releases are the ones it had then."""
+    clear_released(scenario_id)
+    for section_id, (instructor_ids, pin) in released.items():
+        record_release(scenario_id, section_id, instructor_ids, pin)
+
+
 def clear_released(scenario_id: int) -> None:
     """A map closure-complete on the real layout was stored: every release of the
     scope's run is resolved (its section has the teacher the layout allows, or

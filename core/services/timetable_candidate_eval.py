@@ -258,8 +258,16 @@ def rank_timetable_candidates(
                 course_tiers=course_tiers,
             )
         )
-    results.sort(key=_original_rank_key)
-    return _english_access_rank(results)
+    return rank_evaluated_candidates(results)
+
+
+def rank_evaluated_candidates(
+    results: list[TimetableEvaluationResult],
+) -> list[TimetableEvaluationResult]:
+    """Rank candidates already evaluated, exactly as :func:`rank_timetable_candidates`
+    does: the original order, then the English access rank (Generate's English
+    survey ranks its builds with it)."""
+    return _english_access_rank(sorted(results, key=_original_rank_key))
 
 
 def _original_rank_key(r: TimetableEvaluationResult) -> tuple:

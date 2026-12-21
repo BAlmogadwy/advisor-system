@@ -222,14 +222,17 @@ def test_rule_off_adds_no_key_and_changes_nothing(code, monkeypatch):
 
 
 @english
-def test_full_mode_call_order_and_the_reinstatement_rerun(code, monkeypatch):
+def test_full_mode_call_order_and_the_reinstatement_rerun(code, monkeypatch, settings):
     """Full mode calls the pass once after the instructor repairs and before the schedule
     capture, with the profiles it holds; a reinstatement that places a section runs it again.
+    One run's order: the English bundle choice (D19) would run the whole Generate again
+    under other arrangements, so its tries are off here.
 
     Mutations: drop the call; drop the re-run in the reinstatement branch."""
     from core.services import timetable_english_access_repair as ear
     from core.services import timetable_required_sections as required
 
+    settings.TIMETABLE_ENGLISH_BUNDLE_CHOICE_FINALISTS = 0
     scenario = _incident(code)
     events = []
     real = ear.repair_english_access
