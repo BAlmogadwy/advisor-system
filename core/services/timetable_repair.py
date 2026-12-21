@@ -3735,12 +3735,16 @@ def build_affected_component(
     blocked_student_ids: list[int] | None = None,
     limits: dict[str, int] | None = None,
     extra_student_ids: list[int] | None = None,
+    keep_course_keys: list[str] | None = None,
 ) -> dict[str, Any]:
     """Build a bounded student/course/section neighbourhood for repair.
 
     ``extra_student_ids`` seed the neighbourhood beside the blocked students:
     a two-section candidate's partner students, so the solver sees what the
     partner's move does to them (:func:`_partner_solver_component`).
+    ``keep_course_keys`` join after the size cuts, with all their sections: the
+    alphabetical ``max_courses`` cut must never hide from the solver a section
+    a candidate moves.
     """
 
     active_limits = _normalise_limits(limits)
@@ -3856,6 +3860,14 @@ def build_affected_component(
             }
         )
 
+    kept_courses = {str(key) for key in keep_course_keys or () if key}
+    if kept_courses:
+        course_keys.update(kept_courses)
+        section_ids.update(
+            TermSection.objects.filter(
+                scenario_id=scenario_id, course_key__in=kept_courses
+            ).values_list("id", flat=True)
+        )
     student_rows = _student_component_rows(student_ids, scenario_id, target_course)
     sections = list(
         TermSection.objects.filter(id__in=section_ids)
@@ -3948,7 +3960,9 @@ def evaluate_repair_candidates(
         outcome_rows=outcome_rows,
         max_candidates=max_candidates,
     )
-    _attach_partner_solver_components(run, placement, component, selected_rows, limits)
+    selected_rows = _attach_partner_solver_components(
+        run, placement, component, selected_rows, limits
+    )
     evaluation_budget = _repair_evaluation_budget(
         limits=limits,
         selected_candidate_count=len(selected_rows),
@@ -7509,6 +7523,10 @@ def _blocking_placement_ids(rejections: list[dict[str, Any]]) -> set[int]:
 def _targets_overlap(
     left: dict[int, tuple[str, str, str]], right: dict[int, tuple[str, str, str]]
 ) -> bool:
+    """Whether two sections' new times overlap. The move-set check rejects such a
+    pair anyway (:func:`_move_scope_self_overlap_rejections`), even when the two
+    sections share no student: conservative, so some valid pairs are never
+    offered. Skipping them here saves their checks."""
     return any(
         left_day == right_day
         and _intervals_overlap(
@@ -7563,7 +7581,8 @@ def _repair_partner_rows(
 ) -> list[dict[str, Any]]:
     """Pair candidates: each time blocked by one partner section, the partner moved.
 
-    A partner is another course's section, unlocked, not owned by another
+    A partner is another course's section, placed on the anchor's board alone (a
+    move takes one board's meetings along), unlocked, not owned by another
     scenario and without a meeting policy. It moves the meetings the analysis's
     move scope names, to its own day patterns (least crowded first), never onto
     the anchor's new times. At most PARTNER_KEPT_PER_TIME passing pairs per
@@ -7626,6 +7645,7 @@ def _repair_partner_rows(
         section = partner_placements[0].term_section
         if (
             section_id in external
+            or any(row.board_id != anchor.board_id for row in partner_placements)
             or any(row.is_locked for row in partner_placements)
             or section_policy(section)
             or normalize_code(section.course_key or section.course_code) == anchor_course
@@ -7716,18 +7736,36 @@ def _repair_partner_rows(
     return rows
 
 
-def _section_student_ids(scenario_id: int, partner: dict[str, Any], limit: int) -> set[int]:
+def _section_student_ids(
+    scenario_id: int, partner: dict[str, Any], limit: int
+) -> tuple[set[int], bool]:
     """The partner's students as the solver seats them: registered in the section,
     and its course's requesters (a scenario without registrations - production -
-    seats students from demand, as the run's component does for the target)."""
+    seats students from demand, as the run's component does for the target).
+    Requesters are capped at ``limit``, as the component's students are; the
+    second value says whether the cap cut any."""
     registered = set(
         StudentTermSection.objects.filter(
             term_section_id=int(partner["term_section_id"])
         ).values_list("student_id", flat=True)
     )
     course_key = str(partner.get("course_key") or "")
-    requesters = _students_requesting_course(scenario_id, course_key, limit) if course_key else []
-    return registered | set(requesters)
+    requesters = (
+        _students_requesting_course(scenario_id, course_key, limit + 1) if course_key else []
+    )
+    return registered | set(requesters[:limit]), len(requesters) > limit
+
+
+def _component_covers_partner(component: dict[str, Any], partner: dict[str, Any]) -> bool:
+    """Whether the solver would see the partner's move: it overlays moves on the
+    component's sections alone (:func:`_candidate_section_meetings`)."""
+    sections = {
+        int(row["id"]) for row in component.get("sections") or [] if row.get("id") is not None
+    }
+    course_key = str(partner.get("course_key") or "")
+    return int(partner["term_section_id"]) in sections and (
+        not course_key or course_key in set(component.get("courses") or [])
+    )
 
 
 def _partner_solver_component(
@@ -7737,10 +7775,11 @@ def _partner_solver_component(
     partner: dict[str, Any],
     limits: dict[str, int],
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """The run's component when it already holds every partner student; else the
-    same neighbourhood built again with the missing ones seeded in."""
+    """The run's component when it already holds the partner's section, course and
+    students; else the same neighbourhood built again with the missing students
+    seeded in and the partner's course kept whole."""
     scenario_id = int(component.get("scenario_id") or placement.board.scenario_id)
-    partner_students = _section_student_ids(
+    partner_students, capped = _section_student_ids(
         scenario_id, partner, int(_normalise_limits(limits)["max_students"])
     )
     present = {
@@ -7751,20 +7790,26 @@ def _partner_solver_component(
     missing = sorted(partner_students - present)
     summary = {
         "partner_students": len(partner_students),
+        "requesters_capped": capped,
         "added_students": len(missing),
-        "extended": bool(missing),
+        "extended": False,
+        "covered": True,
         "truncated": bool(component.get("truncated")),
     }
-    if not missing:
+    if not missing and _component_covers_partner(component, partner):
         return component, summary
+    course_key = str(partner.get("course_key") or "")
     extended = build_affected_component(
         scenario_id,
         placement.term_section,
         blocked_student_ids=_blocked_student_ids_for_run(run, component),
         limits=limits,
         extra_student_ids=missing,
+        keep_course_keys=[course_key] if course_key else None,
     )
     extended["blocked_demand"] = component.get("blocked_demand")
+    summary["extended"] = True
+    summary["covered"] = _component_covers_partner(extended, partner)
     summary["truncated"] = bool(extended.get("truncated"))
     return extended, summary
 
@@ -7775,13 +7820,18 @@ def _attach_partner_solver_components(
     component: dict[str, Any],
     rows: list[dict[str, Any]],
     limits: dict[str, int],
-) -> None:
-    """Give each selected pair candidate a component holding its partner's students,
-    built once per partner section."""
+) -> list[dict[str, Any]]:
+    """Give each selected pair candidate a component holding its partner's section,
+    course and students, built once per partner section. Returns the rows to solve:
+    a pair whose component still misses its partner is dropped and logged, as the
+    solver could not see the partner's move."""
     built: dict[int, tuple[dict[str, Any], dict[str, Any]]] = {}
+    kept: list[dict[str, Any]] = []
+    dropped: list[int] = []
     for prepared in rows:
         partner = (prepared.get("generation") or {}).get("partner")
         if not partner:
+            kept.append(prepared)
             continue
         section_id = int(partner["term_section_id"])
         if section_id not in built:
@@ -7790,7 +7840,19 @@ def _attach_partner_solver_components(
             )
         solver_component, summary = built[section_id]
         partner["solver_component"] = dict(summary)
+        if not summary["covered"]:
+            dropped.append(section_id)
+            continue
         prepared["_solver_component"] = solver_component
+        kept.append(prepared)
+    if dropped:
+        _log(
+            run,
+            "warning",
+            "repair_partner_moves_dropped",
+            {"partner_sections": sorted(set(dropped)), "candidates": len(dropped)},
+        )
+    return kept
 
 
 def _candidate_partner(

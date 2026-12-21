@@ -24,6 +24,7 @@ from core.models import (
 from core.services import board_ownership, timetable_overlap
 from core.services import timetable_repair as repair_service
 from core.services.student_helpers import normalize_code
+from core.services.timetable_demand import StudentCourseDemand
 
 pytestmark = pytest.mark.django_db
 
@@ -282,43 +283,99 @@ def test_the_partner_search_is_bounded_and_says_so(
     }
 
 
-def test_a_pair_is_solved_with_its_partner_s_students(
+def test_a_pair_is_solved_with_its_partner_s_section_course_and_students(
     board, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     calls = []
-    monkeypatch.setattr(repair_service, "_section_student_ids", lambda *_args: {1, 2, 3})
-    monkeypatch.setattr(repair_service, "_blocked_student_ids_for_run", lambda *_args: [1])
-    monkeypatch.setattr(
-        repair_service,
-        "build_affected_component",
-        lambda *args, **kwargs: calls.append(kwargs) or {"students": [], "truncated": True},
-    )
-    component = {"scenario_id": 1, "students": [{"student_id": 1}], "blocked_demand": {"seen": 1}}
-    plain = {"generation": {"candidate_source": "day_pattern"}}
-    pair_a = {"generation": {"partner": {"term_section_id": 5}}}
-    pair_b = {"generation": {"partner": {"term_section_id": 5}}}
 
-    repair_service._attach_partner_solver_components(
+    def build(*_args, **kwargs):
+        calls.append(kwargs)
+        return {
+            "students": [],
+            "truncated": True,
+            "courses": list(kwargs["keep_course_keys"]),
+            "sections": [{"id": 5}, {"id": 7}],
+        }
+
+    monkeypatch.setattr(repair_service, "_section_student_ids", lambda *_args: ({1, 2, 3}, False))
+    monkeypatch.setattr(repair_service, "_blocked_student_ids_for_run", lambda *_args: [1])
+    monkeypatch.setattr(repair_service, "build_affected_component", build)
+    component = {
+        "scenario_id": 1,
+        "students": [{"student_id": 1}],
+        "courses": ["AI371", "AI380"],
+        "sections": [{"id": 6}],
+        "blocked_demand": {"seen": 1},
+    }
+    plain = {"generation": {"candidate_source": "day_pattern"}}
+    pair_a = {"generation": {"partner": {"term_section_id": 5, "course_key": "AI371"}}}
+    pair_b = {"generation": {"partner": {"term_section_id": 5, "course_key": "AI371"}}}
+
+    rows = repair_service._attach_partner_solver_components(
         None, board["first"], component, [plain, pair_a, pair_b], {"max_students": 300}
     )
 
+    assert rows == [plain, pair_a, pair_b]
     assert "_solver_component" not in plain
     assert pair_a["_solver_component"] is pair_b["_solver_component"]  # one build per partner
     assert [call["extra_student_ids"] for call in calls] == [[2, 3]]
+    assert calls[0]["keep_course_keys"] == ["AI371"]
     assert calls[0]["blocked_student_ids"] == [1]
     assert pair_a["_solver_component"]["blocked_demand"] == {"seen": 1}
     assert pair_a["generation"]["partner"]["solver_component"] == {
         "partner_students": 3,
+        "requesters_capped": False,
         "added_students": 2,
         "extended": True,
+        "covered": True,
         "truncated": True,
     }
 
-    # Every partner student already in the run's component: that component as it is.
-    monkeypatch.setattr(repair_service, "_section_student_ids", lambda *_args: {1})
-    pair_c = {"generation": {"partner": {"term_section_id": 6}}}
+    # The partner's section, course and students all in the run's component: as it is.
+    monkeypatch.setattr(repair_service, "_section_student_ids", lambda *_args: ({1}, True))
+    pair_c = {"generation": {"partner": {"term_section_id": 6, "course_key": "AI371"}}}
     repair_service._attach_partner_solver_components(None, board["first"], component, [pair_c], {})
     assert pair_c["_solver_component"] is component and len(calls) == 1
+    assert pair_c["generation"]["partner"]["solver_component"]["requesters_capped"] is True
+
+    # Every student there, but the partner's section cut from the component: built
+    # again, its course kept whole.
+    pair_d = {"generation": {"partner": {"term_section_id": 7, "course_key": "AI380"}}}
+    repair_service._attach_partner_solver_components(None, board["first"], component, [pair_d], {})
+    assert pair_d["_solver_component"] is not component
+    assert calls[-1]["extra_student_ids"] == [] and calls[-1]["keep_course_keys"] == ["AI380"]
+
+
+def test_a_pair_the_solver_could_not_see_is_dropped_and_logged(
+    board, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    logged = []
+
+    def log(_run, level, message, payload=None, **_kwargs):
+        logged.append((level, message, payload))
+
+    monkeypatch.setattr(repair_service, "_log", log)
+    monkeypatch.setattr(repair_service, "_section_student_ids", lambda *_args: ({1}, False))
+    monkeypatch.setattr(repair_service, "_blocked_student_ids_for_run", lambda *_args: [])
+    monkeypatch.setattr(
+        repair_service,
+        "build_affected_component",
+        lambda *_args, **_kwargs: {"students": [], "courses": [], "sections": []},
+    )
+    plain = {"generation": {"candidate_source": "day_pattern"}}
+    pair = {"generation": {"partner": {"term_section_id": 5, "course_key": "AI371"}}}
+    component = {"scenario_id": 1, "students": [{"student_id": 1}], "courses": [], "sections": []}
+
+    rows = repair_service._attach_partner_solver_components(
+        None, board["first"], component, [plain, pair], {}
+    )
+
+    assert rows == [plain]
+    assert "_solver_component" not in pair
+    assert pair["generation"]["partner"]["solver_component"]["covered"] is False
+    assert logged == [
+        ("warning", "repair_partner_moves_dropped", {"partner_sections": [5], "candidates": 1})
+    ]
 
 
 def test_the_drafts_solve_a_pair_against_its_own_component(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -392,7 +449,51 @@ def test_the_partner_s_students_are_its_registered_ones_and_its_course_s_request
     )
     partner = {"term_section_id": board["ai371"].id, "course_key": "AI371"}
 
-    students = repair_service._section_student_ids(board["scenario"].id, partner, 300)
+    students, capped = repair_service._section_student_ids(board["scenario"].id, partner, 300)
 
-    assert students == {4243, 7, 8}
-    assert asked == [(board["scenario"].id, "AI371", 300)]
+    assert students == {4243, 7, 8} and capped is False
+    assert asked == [(board["scenario"].id, "AI371", 301)]  # one over: does the cap cut?
+    # More requesters than the cap: the cap holds, and says so.
+    assert repair_service._section_student_ids(board["scenario"].id, partner, 1) == (
+        {4243, 7},
+        True,
+    )
+
+
+def test_a_kept_course_and_its_sections_survive_the_course_cut(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The neighbourhood is cut to ``max_courses`` alphabetically: a pair's partner
+    course must stay, with its sections, or the solver never sees the partner move."""
+    scenario, board = _scenario()
+    target = _section(scenario, "AI352")
+    _place(board, target, "SUN", "09:00", "10:15")
+    partner = _section(scenario, "AI371")
+    _place(board, partner, "MON", *AT_B)
+    demand = [
+        StudentCourseDemand(scenario_id=scenario.id, student_id=1, course_key=key, course_code=key)
+        for key in ("AI352", "AI371")
+    ]
+    monkeypatch.setattr(repair_service, "load_scenario_course_demands", lambda *_a, **_k: demand)
+
+    def built(**kwargs) -> tuple[list[str], set[int]]:
+        component = repair_service.build_affected_component(
+            scenario.id, target, blocked_student_ids=[], limits={"max_courses": 1}, **kwargs
+        )
+        return component["courses"], {int(row["id"]) for row in component["sections"]}
+
+    courses, sections = built()
+    assert "AI371" not in courses and partner.id not in sections  # the cut is real
+    courses, sections = built(keep_course_keys=["AI371"])
+    assert "AI371" in courses and partner.id in sections
+
+
+def test_a_partner_on_another_board_too_is_never_moved(board) -> None:
+    """A move takes one board's meetings along: a partner also placed on another
+    board of the scenario would be left at two times, so it is no partner."""
+    other = DeliveryBoard.objects.create(
+        scenario=board["scenario"], label="AI F T1", nominal_term=1, program="AI", target_size=30
+    )
+    _place(other, board["ai371"], "SUN", *AT_B)
+
+    assert _pairs(_prepared(board["first"])) == []
