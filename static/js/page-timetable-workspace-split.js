@@ -6515,6 +6515,7 @@ function repairDecisionLabel(code) {
     REPAIR_CANDIDATE_NOT_FEASIBLE: 'Not feasible',
     REPAIR_CANDIDATE_NOT_SOLVED: 'Not solved',
     REPAIR_CANDIDATE_NOT_TESTED: 'Not tested (time ran out)',
+    REPAIR_PARTNER_MOVE_REVIEW_ONLY: 'Moves another section (planning only)',
     REPAIR_EXISTING_LOSS_BLOCKED: 'Existing loss',
     REPAIR_NO_STUDENT_CHANGES: 'No audit rows',
     REPAIR_ALREADY_APPLIED: 'Already applied',
@@ -7027,13 +7028,21 @@ function repairConflictPolicyDetailHtml(exact) {
 
 // A candidate that moves two or more meetings (a day pattern, 2026-12-20) names
 // every meeting's new time: the selected meeting's alone no longer says where
-// the others go (MON+TUE and MON+WED share it).
+// the others go (MON+TUE and MON+WED share it). One that also moves another
+// section (2026-12-21) names each section's new times under its label.
 function repairCandidateWhen(candidate) {
   const moves = candidate?.metrics?.move_scope?.moves || [];
   if (moves.length < 2) return `${candidate.day} ${candidate.start_time}-${candidate.end_time}`;
-  const ordered = [...moves].sort((a, b) => DAYS.indexOf(a.day) - DAYS.indexOf(b.day)
-    || String(a.start).localeCompare(String(b.start)));
-  return [...new Set(ordered.map(move => `${move.day} ${move.start}-${move.end}`))].join(' · ');
+  const times = list => [...new Set([...list]
+    .sort((a, b) => DAYS.indexOf(a.day) - DAYS.indexOf(b.day) || String(a.start).localeCompare(String(b.start)))
+    .map(move => `${move.day} ${move.start}-${move.end}`))].join(' · ');
+  const sections = [...new Set(moves.map(move => String(move.term_section_id ?? '')))];
+  if (sections.length < 2) return times(moves);
+  return sections.map(id => {
+    const own = moves.filter(move => String(move.term_section_id ?? '') === id);
+    const label = own.find(move => move.section_label)?.section_label;
+    return label ? `${label}: ${times(own)}` : times(own);
+  }).join(' | ');
 }
 
 function repairCandidateCardHtml(candidate, run, isBest) {

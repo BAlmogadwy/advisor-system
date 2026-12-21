@@ -67,6 +67,7 @@ from core.services.section_move_optimisation_components import (
     SectionMoveOptimisationComponents,
     StudentProfileCompressor,
 )
+from core.services.student_helpers import normalize_code
 from core.services.timetable_demand import load_scenario_course_demands
 from core.services.timetable_flags import is_section_programme_preference_enabled
 from core.services.timetable_instructor_availability import (
@@ -166,7 +167,9 @@ EVALUATOR_BASELINE_SOURCE = "repair_evaluator_baseline"
 # v13 (2026-12-20): a move of two or more meetings is offered every day
 # pattern (consecutive days included), and overlaps are judged by the publish
 # check's H15 rule, so a v12 run's candidates are not this version's.
-REPAIR_CACHE_VERSION = "repair-cache-evaluator-baseline-v13-day-patterns-h15"
+# v14 (2026-12-21): a time blocked by one other section alone is offered again
+# with that section moved too (two-section candidates, planning only).
+REPAIR_CACHE_VERSION = "repair-cache-evaluator-baseline-v14-partner-moves"
 REPAIR_SOLVER_VERSION = "repair-solver-cpsat-flow-adaptive-lns-v3"
 REPAIR_CONSTRAINT_VERSION = "repair-constraints-eligibility-capacity-conflict-v2"
 REPAIR_OBJECTIVE_VERSION = "repair-objective-requested-quality-v3"
@@ -3731,8 +3734,14 @@ def build_affected_component(
     *,
     blocked_student_ids: list[int] | None = None,
     limits: dict[str, int] | None = None,
+    extra_student_ids: list[int] | None = None,
 ) -> dict[str, Any]:
-    """Build a bounded student/course/section neighbourhood for repair."""
+    """Build a bounded student/course/section neighbourhood for repair.
+
+    ``extra_student_ids`` seed the neighbourhood beside the blocked students:
+    a two-section candidate's partner students, so the solver sees what the
+    partner's move does to them (:func:`_partner_solver_component`).
+    """
 
     active_limits = _normalise_limits(limits)
     target_course = target_section.course_key or target_section.course_code
@@ -3742,7 +3751,7 @@ def build_affected_component(
     max_sections = active_limits["max_sections"]
 
     blocked_seed_ids: set[int] = set(blocked_student_ids or [])
-    student_ids: set[int] = set(blocked_seed_ids)
+    student_ids: set[int] = blocked_seed_ids | {int(sid) for sid in extra_student_ids or ()}
     course_keys: set[str] = {target_course}
     section_ids: set[int] = set()
     truncated_reasons: list[str] = []
@@ -3925,6 +3934,7 @@ def evaluate_repair_candidates(
         limits=limits,
         planning_scope=planning_scope,
         move_scope=move_scope,
+        partner_moves=run.mode == TimetableRepairRun.MODE_SIMULATION,
     )
     preparation_runtime_ms = int((perf_counter() - preparation_started) * 1000)
     outcome_started = perf_counter()
@@ -3938,6 +3948,7 @@ def evaluate_repair_candidates(
         outcome_rows=outcome_rows,
         max_candidates=max_candidates,
     )
+    _attach_partner_solver_components(run, placement, component, selected_rows, limits)
     evaluation_budget = _repair_evaluation_budget(
         limits=limits,
         selected_candidate_count=len(selected_rows),
@@ -3998,12 +4009,17 @@ def _evaluate_repair_candidate_drafts(
     budget_started: float,
     worker_plan: dict[str, Any],
 ) -> list[dict[str, Any]]:
+    # A two-section candidate is solved with its partner's students
+    # (_attach_partner_solver_components); popped, so it is never persisted.
+    components = [
+        prepared.pop("_solver_component", None) or component for prepared in prepared_rows
+    ]
     if not worker_plan.get("enabled"):
         return [
             _evaluate_repair_candidate_draft(
                 run=run,
                 placement=placement,
-                component=component,
+                component=components[idx - 1],
                 limits=limits,
                 prepared=prepared,
                 candidate_index=idx,
@@ -4030,7 +4046,7 @@ def _evaluate_repair_candidate_drafts(
                     _evaluate_repair_candidate_draft_worker,
                     run_id=str(run.id),
                     placement_id=int(placement.id),
-                    component=component,
+                    component=components[idx - 1],
                     limits=limits,
                     prepared=prepared,
                     candidate_index=idx,
@@ -5792,6 +5808,14 @@ def _ensure_candidate_applicable(candidate: TimetableRepairCandidate) -> None:
             status=409,
             details={"mode": candidate.run.mode},
         )
+    partner = _candidate_partner(candidate)
+    if partner:
+        raise TimetableRepairOperationError(
+            "This candidate also moves another section; two-section moves are for planning only",
+            code=PARTNER_REVIEW_ONLY_CODE,
+            status=409,
+            details={"partner_section": partner.get("label")},
+        )
     if candidate.solver_status == SOLVER_STATUS_BUDGET_EXHAUSTED:
         raise TimetableRepairOperationError(
             "The run's time budget ran out before this candidate was tested",
@@ -5904,6 +5928,11 @@ def _candidate_decision_gate(
 
     if candidate.run.mode == TimetableRepairRun.MODE_SIMULATION:
         block("REPAIR_SIMULATION_ONLY", "Simulation runs are analysis-only.")
+    if _candidate_partner(candidate):
+        block(
+            PARTNER_REVIEW_ONLY_CODE,
+            "It also moves another section: two-section moves are for planning only.",
+        )
     if candidate.solver_status == SOLVER_STATUS_BUDGET_EXHAUSTED:
         # Never tested: say so, rather than "not feasible" and "not solved".
         block(
@@ -6941,6 +6970,7 @@ def _build_move_scope_payload(
     read_shape: Callable[[], MeetingShape | None],
     targets: dict[int, tuple[str, str, str]] | None = None,
     h15: RepairH15Judge | None = None,
+    kinds: dict[int, str] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], dict[str, Any]]:
     """The move set, its rejections and the selected meeting's room payload.
 
@@ -6949,6 +6979,8 @@ def _build_move_scope_payload(
     (:func:`_shift_move_targets`); ``targets`` gives each scoped placement its
     own ``(day, start, end)`` instead (a day pattern). ``h15`` is the
     analysis's shared judge (:func:`_hard_feasibility_rejections_for_move_set`).
+    ``kinds`` names the lecture/lab kind of placements of another section (a
+    two-section candidate's partner), read from that section's own shape.
     """
     day = str(day or "").upper()
     anchor_day_index = REPAIR_DAY_INDEX.get(str(anchor.day or "").upper())
@@ -7005,7 +7037,7 @@ def _build_move_scope_payload(
                 "start": move_start,
                 "end": move_end,
                 "room": room,
-                "kind": _placement_meeting_kind(row, read_shape),
+                "kind": (kinds or {}).get(row.id) or _placement_meeting_kind(row, read_shape),
                 "is_anchor": row.id == anchor.id,
                 "before": {
                     "day": row.day,
@@ -7433,14 +7465,358 @@ def _move_scope_self_overlap_rejections(moves: list[dict[str, Any]]) -> list[dic
     return rejections
 
 
+# Two-section repair moves (step 3, 2026-12-21). A time the hard checks reject
+# only because of one other section's meetings - on a production board AI371 S1,
+# its course's only section, blocked 7 of AI352 S1's times - is tried again with
+# that section moved too. The pair is hard-checked as one move set (the check
+# approve and apply run), its student outcome is previewed over the whole
+# scenario, and it is solved with the partner's own students in the component.
+# Planning only: searched in simulation runs alone, and approve and apply
+# refuse it (PARTNER_REVIEW_ONLY_CODE).
+PARTNER_CANDIDATE_SOURCE = "partner_move"
+PARTNER_REVIEW_ONLY_CODE = "REPAIR_PARTNER_MOVE_REVIEW_ONLY"
+PARTNER_MAX_SECTIONS = 2  # partner sections tried per analysis
+PARTNER_KEPT_PER_TIME = 3  # passing pairs kept per blocked time
+PARTNER_MAX_CHECKS = 30  # pair move sets hard-checked per analysis
+
+
+def _section_label(section: TermSection) -> str:
+    return f"{section.course_code or section.course_key} {section.section}".strip()
+
+
+def _blocking_placement_ids(rejections: list[dict[str, Any]]) -> set[int]:
+    """The placements whose critical overlaps alone reject a time.
+
+    Empty when anything else rejects it too (a teacher clash, a room, a teacher's
+    unavailable time, an H15 effect): moving another section does not solve that.
+    """
+    ids: set[int] = set()
+    for reason in rejections:
+        details = reason.get("details") or {}
+        if reason.get("code") != "TIME_OR_INSTRUCTOR_CONFLICT" or details.get("instructor_clashes"):
+            return set()
+        for row in details.get("overlaps") or []:
+            if row.get("severity") != "critical":
+                continue
+            try:
+                ids.add(int(row.get("id") or 0))
+            except (TypeError, ValueError):
+                return set()
+    ids.discard(0)
+    return ids
+
+
+def _targets_overlap(
+    left: dict[int, tuple[str, str, str]], right: dict[int, tuple[str, str, str]]
+) -> bool:
+    return any(
+        left_day == right_day
+        and _intervals_overlap(
+            _parse_time_minutes(left_start),
+            _parse_time_minutes(left_end),
+            _parse_time_minutes(right_start),
+            _parse_time_minutes(right_end),
+        )
+        for left_day, left_start, left_end in left.values()
+        for right_day, right_start, right_end in right.values()
+    )
+
+
+def _partner_target_rows(
+    partner: SectionPlacement,
+    scoped: list[SectionPlacement],
+    excluded: list[SectionPlacement],
+) -> list[dict[int, tuple[str, str, str]]]:
+    """The partner's own new times, least crowded first: its day patterns when two
+    or more of its meetings move, else its slot preview's times."""
+    preview_rows = list(preview_placement_slot_candidates(partner.id).get("candidates", []))
+    pattern_rows = _repair_pattern_source_rows(partner, scoped, excluded, preview_rows)
+    if pattern_rows is not None:
+        return [row["targets"] for row in pattern_rows]
+    if len(scoped) != 1:
+        return []
+    current = (str(partner.day).upper(), str(partner.start_time), str(partner.end_time))
+    targets = []
+    for row in preview_rows:
+        cell = (
+            str(row.get("day") or "").upper(),
+            str(row.get("start") or ""),
+            str(row.get("end") or ""),
+        )
+        if all(cell) and cell != current:
+            targets.append({partner.id: cell})
+    return targets
+
+
+def _repair_partner_rows(
+    anchor: SectionPlacement,
+    prepared: list[dict[str, Any]],
+    *,
+    scoped_placements: list[SectionPlacement],
+    excluded_placements: list[SectionPlacement],
+    move_scope: str,
+    planning_scope: dict[str, Any] | None,
+    read_shape: Callable[[], MeetingShape | None],
+    h15: RepairH15Judge | None,
+    source_count: int,
+    scan_limit: int,
+) -> list[dict[str, Any]]:
+    """Pair candidates: each time blocked by one partner section, the partner moved.
+
+    A partner is another course's section, unlocked, not owned by another
+    scenario and without a meeting policy. It moves the meetings the analysis's
+    move scope names, to its own day patterns (least crowded first), never onto
+    the anchor's new times. At most PARTNER_KEPT_PER_TIME passing pairs per
+    blocked time and PARTNER_MAX_CHECKS checked pairs per analysis; every pair
+    row carries the search's counts, so a cap that cut it short is visible.
+    """
+    if section_policy(anchor.term_section):
+        return []
+    blocking = {
+        index: ids
+        for index, row in enumerate(prepared)
+        if (ids := _blocking_placement_ids(row.get("rejections") or []))
+    }
+    if not blocking:
+        return []
+    section_of = dict(
+        SectionPlacement.objects.filter(id__in=set().union(*blocking.values())).values_list(
+            "id", "term_section_id"
+        )
+    )
+    blocked_by: dict[int, list[int]] = defaultdict(list)
+    clashing: dict[int, set[int]] = defaultdict(set)
+    for index, ids in blocking.items():
+        sections = {section_of.get(placement_id) for placement_id in ids}
+        if len(sections) != 1 or None in sections:
+            continue
+        (section_id,) = sections
+        if section_id == anchor.term_section_id:
+            continue
+        blocked_by[section_id].append(index)
+        clashing[section_id].update(ids)
+    if not blocked_by:
+        return []
+
+    from core.services.board_ownership import external_shared_section_ids
+
+    scenario_id = anchor.board.scenario_id
+    external = external_shared_section_ids(scenario_id)
+    anchor_course = normalize_code(
+        anchor.term_section.course_key or anchor.term_section.course_code
+    )
+    anchor_label = _section_label(anchor.term_section)
+    rows: list[dict[str, Any]] = []
+    checks = 0
+    tried = 0
+    for section_id in sorted(blocked_by, key=lambda sid: (-len(blocked_by[sid]), sid))[
+        :PARTNER_MAX_SECTIONS
+    ]:
+        if checks >= PARTNER_MAX_CHECKS:
+            break
+        partner_placements = list(
+            SectionPlacement.objects.filter(
+                term_section_id=section_id, board__scenario_id=scenario_id
+            )
+            .select_related("board__scenario", "term_section")
+            .order_by("id")
+        )
+        if not partner_placements:
+            continue
+        section = partner_placements[0].term_section
+        if (
+            section_id in external
+            or any(row.is_locked for row in partner_placements)
+            or section_policy(section)
+            or normalize_code(section.course_key or section.course_code) == anchor_course
+        ):
+            continue
+        tried += 1
+        partner = min(
+            (row for row in partner_placements if row.id in clashing[section_id]),
+            key=lambda row: row.id,
+        )
+        partner_shape = _meeting_shape_reader(partner)
+        partner_scoped, partner_excluded = _placements_for_move_scope(
+            partner, move_scope, partner_shape
+        )
+        kinds = {row.id: _placement_meeting_kind(row, partner_shape) for row in partner_scoped}
+        label = _section_label(section)
+        target_rows = _partner_target_rows(partner, partner_scoped, partner_excluded)
+        for index in blocked_by[section_id]:
+            blocked = prepared[index]
+            anchor_targets = {
+                int(move["placement_id"]): (str(move["day"]), str(move["start"]), str(move["end"]))
+                for move in blocked["move_scope_payload"].get("moves", [])
+            }
+            kept = 0
+            for partner_targets in target_rows:
+                if checks >= PARTNER_MAX_CHECKS or kept >= PARTNER_KEPT_PER_TIME:
+                    break
+                if _targets_overlap(anchor_targets, partner_targets):
+                    continue
+                checks += 1
+                payload, rejections, room_payload = _build_move_scope_payload(
+                    anchor=anchor,
+                    scoped_placements=[*scoped_placements, *partner_scoped],
+                    excluded_placements=excluded_placements,
+                    move_scope=move_scope,
+                    day=blocked["day"],
+                    start=blocked["start"],
+                    end=blocked["end"],
+                    planning_scope=planning_scope,
+                    read_shape=read_shape,
+                    targets={**anchor_targets, **partner_targets},
+                    h15=h15,
+                    kinds=kinds,
+                )
+                if rejections:
+                    continue
+                kept += 1
+                for move in payload["moves"]:
+                    move["section_label"] = (
+                        label if int(move["placement_id"]) in kinds else anchor_label
+                    )
+                candidate = _prepared_candidate(
+                    anchor,
+                    {
+                        "day": blocked["day"],
+                        "start": blocked["start"],
+                        "end": blocked["end"],
+                        "rank": blocked["generation"].get("source_rank"),
+                        "candidate_source": PARTNER_CANDIDATE_SOURCE,
+                    },
+                    source_index=len(prepared) + len(rows) + 1,
+                    move_scope=move_scope,
+                    move_scope_payload=payload,
+                    rejections=[],
+                    room_payload=room_payload,
+                    source_count=source_count,
+                    scan_limit=scan_limit,
+                    planning_scope=planning_scope,
+                )
+                candidate["generation"]["partner"] = {
+                    "term_section_id": section_id,
+                    "course_key": section.course_key or section.course_code,
+                    "label": label,
+                    "placement_ids": sorted(kinds),
+                    "blocked_source_index": blocked["source_index"],
+                }
+                rows.append(candidate)
+    search = {
+        "blocked_times": sum(len(indices) for indices in blocked_by.values()),
+        "partner_sections": tried,
+        "checked": checks,
+        "kept": len(rows),
+        "cap": PARTNER_MAX_CHECKS,
+        "cap_reached": checks >= PARTNER_MAX_CHECKS,
+    }
+    for row in rows:
+        row["generation"]["partner"]["search"] = dict(search)
+    return rows
+
+
+def _section_student_ids(scenario_id: int, partner: dict[str, Any], limit: int) -> set[int]:
+    """The partner's students as the solver seats them: registered in the section,
+    and its course's requesters (a scenario without registrations - production -
+    seats students from demand, as the run's component does for the target)."""
+    registered = set(
+        StudentTermSection.objects.filter(
+            term_section_id=int(partner["term_section_id"])
+        ).values_list("student_id", flat=True)
+    )
+    course_key = str(partner.get("course_key") or "")
+    requesters = _students_requesting_course(scenario_id, course_key, limit) if course_key else []
+    return registered | set(requesters)
+
+
+def _partner_solver_component(
+    run: TimetableRepairRun,
+    placement: SectionPlacement,
+    component: dict[str, Any],
+    partner: dict[str, Any],
+    limits: dict[str, int],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The run's component when it already holds every partner student; else the
+    same neighbourhood built again with the missing ones seeded in."""
+    scenario_id = int(component.get("scenario_id") or placement.board.scenario_id)
+    partner_students = _section_student_ids(
+        scenario_id, partner, int(_normalise_limits(limits)["max_students"])
+    )
+    present = {
+        int(row["student_id"])
+        for row in component.get("students", [])
+        if row.get("student_id") is not None
+    }
+    missing = sorted(partner_students - present)
+    summary = {
+        "partner_students": len(partner_students),
+        "added_students": len(missing),
+        "extended": bool(missing),
+        "truncated": bool(component.get("truncated")),
+    }
+    if not missing:
+        return component, summary
+    extended = build_affected_component(
+        scenario_id,
+        placement.term_section,
+        blocked_student_ids=_blocked_student_ids_for_run(run, component),
+        limits=limits,
+        extra_student_ids=missing,
+    )
+    extended["blocked_demand"] = component.get("blocked_demand")
+    summary["truncated"] = bool(extended.get("truncated"))
+    return extended, summary
+
+
+def _attach_partner_solver_components(
+    run: TimetableRepairRun,
+    placement: SectionPlacement,
+    component: dict[str, Any],
+    rows: list[dict[str, Any]],
+    limits: dict[str, int],
+) -> None:
+    """Give each selected pair candidate a component holding its partner's students,
+    built once per partner section."""
+    built: dict[int, tuple[dict[str, Any], dict[str, Any]]] = {}
+    for prepared in rows:
+        partner = (prepared.get("generation") or {}).get("partner")
+        if not partner:
+            continue
+        section_id = int(partner["term_section_id"])
+        if section_id not in built:
+            built[section_id] = _partner_solver_component(
+                run, placement, component, partner, limits
+            )
+        solver_component, summary = built[section_id]
+        partner["solver_component"] = dict(summary)
+        prepared["_solver_component"] = solver_component
+
+
+def _candidate_partner(
+    candidate: TimetableRepairCandidate | dict[str, Any],
+) -> dict[str, Any] | None:
+    """The partner section a two-section candidate also moves, if any."""
+    metrics = _candidate_field(candidate, "metrics_json", {}) or {}
+    generation = metrics.get("generation") if isinstance(metrics, dict) else None
+    partner = generation.get("partner") if isinstance(generation, dict) else None
+    return partner if isinstance(partner, dict) else None
+
+
 def _prepare_repair_candidate_rows(
     placement: SectionPlacement,
     *,
     limits: dict[str, int],
     planning_scope: dict[str, Any] | None = None,
     move_scope: str | None = None,
+    partner_moves: bool = False,
 ) -> list[dict[str, Any]]:
-    """Scan beyond the visible candidate count and keep administratively useful rows."""
+    """Scan beyond the visible candidate count and keep administratively useful rows.
+
+    ``partner_moves`` adds the two-section candidates (:func:`_repair_partner_rows`):
+    a simulation run's only. They are for planning, so a run that can approve
+    never gives them its candidate places or its solving time.
+    """
 
     move_scope = _normalise_move_scope(move_scope)
     # At most one budget read for the whole scope, the move set and every
@@ -7462,87 +7838,124 @@ def _prepare_repair_candidate_rows(
     prepared: list[dict[str, Any]] = []
 
     for source_index, row in enumerate(source_rows[:scan_limit], start=1):
-        day = str(row.get("day") or "")
-        start = str(row.get("start") or "")
-        end = str(row.get("end") or "")
         move_scope_payload, rejections, room_payload = _build_move_scope_payload(
             anchor=placement,
             scoped_placements=scoped_placements,
             excluded_placements=excluded_placements,
             move_scope=move_scope,
-            day=day,
-            start=start,
-            end=end,
+            day=str(row.get("day") or ""),
+            start=str(row.get("start") or ""),
+            end=str(row.get("end") or ""),
             planning_scope=planning_scope,
             read_shape=read_shape,
             targets=row.get("targets"),
             h15=h15,
         )
-        anchor_move = next(
-            (
-                move
-                for move in move_scope_payload.get("moves", [])
-                if int(move.get("placement_id") or 0) == int(placement.id)
-            ),
-            {},
-        )
-        selected_room = str(anchor_move.get("room") or "")
-        source_row = {
-            **{key: value for key, value in row.items() if key != "targets"},
-            "moves": [
-                {
-                    "placement_id": move.get("placement_id"),
-                    "day": move.get("day"),
-                    "start": move.get("start"),
-                    "end": move.get("end"),
-                    "room": move.get("room"),
-                    "kind": move.get("kind"),
-                }
-                for move in move_scope_payload.get("moves", [])
-            ],
-            "move_scope": move_scope,
-        }
         prepared.append(
-            {
-                "source_row": source_row,
-                "source_index": source_index,
-                "day": day,
-                "start": start,
-                "end": end,
-                "selected_room": selected_room,
-                "room_payload": room_payload,
-                "rejections": rejections,
-                "move_scope_payload": move_scope_payload,
-                "generation": {
-                    "source_rank": row.get("rank") or source_index,
-                    "candidate_source": row.get("candidate_source") or "slot_preview",
-                    "source_candidate_count": len(source_rows),
-                    "scan_limit": scan_limit,
-                    "hard_rejection_count": len(rejections),
-                    "room_policy_clean": bool(
-                        room_payload.get("policy_clean") or room_payload.get("is_online")
-                    ),
-                    "move_scope": {
-                        "scope": move_scope,
-                        "label": MOVE_SCOPE_LABELS[move_scope],
-                        "included_count": int(move_scope_payload.get("included_count") or 0),
-                        "excluded_count": int(move_scope_payload.get("excluded_count") or 0),
-                    },
-                    "planning_scope": {
-                        "active_plan_filter": (planning_scope or {}).get(
-                            "active_plan_filter", "ALL"
-                        ),
-                        "filter_applied": bool((planning_scope or {}).get("filter_applied")),
-                        "ignored_overlap_count": int(
-                            (planning_scope or {}).get("ignored_overlap_count") or 0
-                        ),
-                    },
-                },
-            }
+            _prepared_candidate(
+                placement,
+                row,
+                source_index=source_index,
+                move_scope=move_scope,
+                move_scope_payload=move_scope_payload,
+                rejections=rejections,
+                room_payload=room_payload,
+                source_count=len(source_rows),
+                scan_limit=scan_limit,
+                planning_scope=planning_scope,
+            )
         )
 
+    if partner_moves:
+        prepared.extend(
+            _repair_partner_rows(
+                placement,
+                prepared,
+                scoped_placements=scoped_placements,
+                excluded_placements=excluded_placements,
+                move_scope=move_scope,
+                planning_scope=planning_scope,
+                read_shape=read_shape,
+                h15=h15,
+                source_count=len(source_rows),
+                scan_limit=scan_limit,
+            )
+        )
     prepared.sort(key=_prepared_candidate_sort_key)
     return prepared
+
+
+def _prepared_candidate(
+    placement: SectionPlacement,
+    row: dict[str, Any],
+    *,
+    source_index: int,
+    move_scope: str,
+    move_scope_payload: dict[str, Any],
+    rejections: list[dict[str, Any]],
+    room_payload: dict[str, Any],
+    source_count: int,
+    scan_limit: int,
+    planning_scope: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """One candidate as the analysis keeps it: its source row, move set and checks."""
+    anchor_move = next(
+        (
+            move
+            for move in move_scope_payload.get("moves", [])
+            if int(move.get("placement_id") or 0) == int(placement.id)
+        ),
+        {},
+    )
+    source_row = {
+        **{key: value for key, value in row.items() if key != "targets"},
+        "moves": [
+            {
+                "placement_id": move.get("placement_id"),
+                "day": move.get("day"),
+                "start": move.get("start"),
+                "end": move.get("end"),
+                "room": move.get("room"),
+                "kind": move.get("kind"),
+            }
+            for move in move_scope_payload.get("moves", [])
+        ],
+        "move_scope": move_scope,
+    }
+    return {
+        "source_row": source_row,
+        "source_index": source_index,
+        "day": str(row.get("day") or ""),
+        "start": str(row.get("start") or ""),
+        "end": str(row.get("end") or ""),
+        "selected_room": str(anchor_move.get("room") or ""),
+        "room_payload": room_payload,
+        "rejections": rejections,
+        "move_scope_payload": move_scope_payload,
+        "generation": {
+            "source_rank": row.get("rank") or source_index,
+            "candidate_source": row.get("candidate_source") or "slot_preview",
+            "source_candidate_count": source_count,
+            "scan_limit": scan_limit,
+            "hard_rejection_count": len(rejections),
+            "room_policy_clean": bool(
+                room_payload.get("policy_clean") or room_payload.get("is_online")
+            ),
+            "move_scope": {
+                "scope": move_scope,
+                "label": MOVE_SCOPE_LABELS[move_scope],
+                "included_count": int(move_scope_payload.get("included_count") or 0),
+                "excluded_count": int(move_scope_payload.get("excluded_count") or 0),
+            },
+            "planning_scope": {
+                "active_plan_filter": (planning_scope or {}).get("active_plan_filter", "ALL"),
+                "filter_applied": bool((planning_scope or {}).get("filter_applied")),
+                "ignored_overlap_count": int(
+                    (planning_scope or {}).get("ignored_overlap_count") or 0
+                ),
+            },
+        },
+    }
 
 
 def _repair_candidate_scan_limit(max_candidates: int, available_count: int) -> int:

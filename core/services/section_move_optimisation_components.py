@@ -28,12 +28,14 @@ class CandidateMoveGenerator:
         limits: dict[str, int],
         planning_scope: dict[str, Any] | None = None,
         move_scope: str | None = None,
+        partner_moves: bool = False,
     ) -> list[dict[str, Any]]:
         return self.prepare_rows(
             placement,
             limits=limits,
             planning_scope=planning_scope,
             move_scope=move_scope,
+            partner_moves=partner_moves,
         )
 
 
