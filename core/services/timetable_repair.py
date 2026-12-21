@@ -4090,6 +4090,7 @@ def rollback_repair_run(
             )
 
         sync_policy_meeting_changes(placements_by_id, before_restore)
+        saved_seating = _release_saved_seating(run, approval)
         after_snapshot = build_assignment_snapshot(run.scenario_id)
         TimetableRepairSnapshot.objects.create(
             run=run,
@@ -4115,6 +4116,7 @@ def rollback_repair_run(
             "student_changes": rolled_back_counts,
             "placement_restored": restored_placements[0] if restored_placements else {},
             "placements_restored": restored_placements,
+            "saved_seating": saved_seating,
         }
         run.summary_json = summary
         run.save(update_fields=["summary_json"])
@@ -7160,6 +7162,65 @@ def _persistent_assignment_count(scenario_id: int) -> int:
     return StudentTermSection.objects.filter(term_section__scenario_id=scenario_id).count()
 
 
+def _release_saved_seating(
+    run: TimetableRepairRun,
+    approval: TimetableRepairApproval,
+) -> dict[str, Any]:
+    """Remove the seating an Apply saved once no repair on the board needs it.
+
+    ``_materialize_evaluator_baseline_for_apply`` saves the evaluator's seating as
+    ``EVALUATOR_BASELINE_SOURCE`` rows the first time a repair is applied to a board
+    with no seat rows, and nothing else writes that source. While a board holds any
+    seat row, every later repair check on it reads the stored rows instead of working
+    the seating out afresh (``exact_assignment_source_available``), and no other
+    change to the board (a manual move, a suggested move, Optimise) keeps them up to
+    date: one suggested move left 17 students' saved seats out of date on live board
+    72 (2026-12-21).
+
+    So when the rollback being made leaves no repair applied on the board, and the
+    board's own sections hold nothing but that saved seating, it is removed: the
+    board is back exactly as it was before the first Apply, and later checks work the
+    seating out afresh again. Saved seating an earlier rollback kept is removed the
+    same way. Anything else keeps every row as it is: another repair still applied
+    (its changes are recorded against those rows, and its rollback needs them), or a
+    seat row from any other source.
+    """
+
+    scenario_id = run.scenario_id
+    # Lock the board's seat rows, and only them, before deciding: a repair applied at
+    # the same moment then either commits first (and is seen as applied below) or
+    # finds the rows it would change gone and fails as stale.
+    rows = list(
+        StudentTermSection.objects.select_for_update(of=("self",))
+        .filter(term_section__scenario_id=scenario_id)
+        .values_list("id", "source")
+    )
+    saved = sum(1 for _row_id, source in rows if source == EVALUATOR_BASELINE_SOURCE)
+    if not saved:
+        return {"status": "none"}
+    if (
+        TimetableRepairApproval.objects.filter(
+            run__scenario_id=scenario_id,
+            status=TimetableRepairApproval.STATUS_APPLIED,
+        )
+        .exclude(pk=approval.pk)
+        .exists()
+    ):
+        return {"status": "kept", "reason": "another_repair_applied", "rows": saved}
+    if len(rows) != saved:
+        return {
+            "status": "kept",
+            "reason": "other_seat_rows",
+            "rows": saved,
+            "other_rows": len(rows) - saved,
+        }
+    removed, _per_model = StudentTermSection.objects.filter(
+        term_section__scenario_id=scenario_id,
+        source=EVALUATOR_BASELINE_SOURCE,
+    ).delete()
+    return {"status": "removed", "rows": removed}
+
+
 def _materialize_evaluator_baseline_for_apply(
     run: TimetableRepairRun,
     candidate: TimetableRepairCandidate,
@@ -7170,7 +7231,8 @@ def _materialize_evaluator_baseline_for_apply(
     The solver still has a real whole-scenario assignment baseline from the
     timetable evaluator.  Before an apply write, materialize that baseline so
     the audited move/new-registration changes update durable rows and rollback
-    has something concrete to restore.
+    has something concrete to restore. Rolling back the last applied repair on
+    the board removes it again (``_release_saved_seating``).
     """
 
     if not _candidate_uses_evaluator_assignment(candidate):
