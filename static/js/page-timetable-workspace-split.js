@@ -7107,7 +7107,7 @@ function repairRunSummaryHtml(run) {
   return `<div class="tws-repair-summary">
     <div class="tws-repair-metrics">
       ${repairMetricHtml('Feasible', summary.feasible_candidate_count ?? 0)}
-      ${notTested ? repairMetricHtml('Not tested', notTested) : ''}
+      ${notTested ? `<div class="tws-repair-metric"><b>${Number(notTested)}</b><span>Not tested</span></div>` : ''}
       ${repairMetricHtml('Recovered', exact.blocked_recovered ?? 0)}
       ${repairMetricHtml('Moved', exact.students_moved ?? 0)}
       ${repairMetricHtml('Mode', repairModeLabel(mode))}
