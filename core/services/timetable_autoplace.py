@@ -124,6 +124,7 @@ from core.services.timetable_english_access_db import (
     record_unplaced,
     seed_greedy_english_access,
 )
+from core.services.timetable_english_plan import restrict_to_plan
 from core.services.timetable_flags import (
     get_section_day_spread_weight,
     is_english_access_rule_enabled,
@@ -2548,6 +2549,11 @@ def _auto_place_board(
                     ]
                 elif legal:
                     all_options = legal
+            # English bundle plan (owner decision D19, Generate's English choice):
+            # a planned English section keeps only its planned bundle's options
+            # (``timetable_english_plan``). No plan, no change.
+            if cd["meeting_policy"] is not None:
+                all_options = restrict_to_plan(code, sec_round - 1, all_options)
 
             # Per-course gap weight based on real overlap load
             overlap_load = _col(overlap_matrix, code)

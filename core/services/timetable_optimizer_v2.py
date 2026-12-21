@@ -12,6 +12,7 @@ engine, providing:
 
 from __future__ import annotations
 
+import itertools
 import logging
 from collections import defaultdict
 from collections.abc import Callable
@@ -43,6 +44,7 @@ from core.services.timetable_assignment_models import (
     SectionMeeting,
     SectionState,
     StudentProfile,
+    TimetableEvaluationResult,
 )
 from core.services.timetable_autoplace import WEEKDAYS
 from core.services.timetable_board_persistence import external_shared_section_ids
@@ -1250,12 +1252,17 @@ def _generate_candidates_for_scenario(
     strategies: list[str] | None = None,
     *,
     align_shared_days: bool = False,
+    id_offset: int = 0,
+    id_label: str | None = None,
 ) -> list[dict]:
     """Generate multiple timetable candidates using different strategies.
 
     Each candidate is produced by running auto_place_scenario with a
     different strategy, then reading back the resulting SectionPlacement
-    rows and converting them to SectionState lists.
+    rows and converting them to SectionState lists. A candidate's id is
+    ``"<id_label or strategy>_<n>"``, ``n`` counting from ``id_offset`` (so a
+    later call can add candidates with ids of their own); ``"strategy"`` names
+    its strategy.
     """
     from core.services.timetable_autoplace import aligning_shared_section_days, auto_place_scenario
 
@@ -1270,7 +1277,7 @@ def _generate_candidates_for_scenario(
 
     candidates: list[dict] = []
 
-    for idx, strategy in enumerate(strategies):
+    for idx, strategy in enumerate(strategies, start=id_offset):
         # Clear existing unlocked placements AND their meetings for a fresh run
         # (see _reset_unlocked_placements — leaving stale meetings causes a
         # placements != meetings drift that makes the persist step skip sections).
@@ -1279,7 +1286,10 @@ def _generate_candidates_for_scenario(
         _reset_unlocked_placements(scenario_id)
 
         logger.info(
-            "Generating candidate %d/%d with strategy=%s", idx + 1, len(strategies), strategy
+            "Generating candidate %d/%d with strategy=%s",
+            idx - id_offset + 1,
+            len(strategies),
+            strategy,
         )
         try:
             with aligning_shared_section_days(align_shared_days):
@@ -1298,12 +1308,205 @@ def _generate_candidates_for_scenario(
         if sections:
             candidates.append(
                 {
-                    "id": f"{strategy}_{idx}",
+                    "id": f"{id_label or strategy}_{idx}",
+                    "strategy": strategy,
                     "sections": sections,
                 }
             )
 
     return candidates
+
+
+# ── English bundle choice (owner decision D19) ───────────────────────
+
+
+def _english_arrangement(
+    sections: list[SectionState], locked_section_ids: set[str]
+) -> dict[str, tuple[int, int]]:
+    """``{English course key: (sections in the morning, sections)}`` of a candidate.
+
+    Only the sections a build places count: a locked section keeps its bundle
+    whatever the plan, so it is left out (the plans' positions skip it too).
+    """
+    from core.services.timetable_english_access import is_english_course
+    from core.services.timetable_english_plan import AM, bundle_of
+
+    arrangement: dict[str, tuple[int, int]] = {}
+    for section in sections:
+        if section.section_id in locked_section_ids or not is_english_course(section.course_code):
+            continue
+        morning, total = arrangement.get(section.course_code, (0, 0))
+        arrangement[section.course_code] = (
+            morning + (bundle_of(section.meetings) == AM),
+            total + 1,
+        )
+    return arrangement
+
+
+def _english_plans_to_try(
+    arrangement: dict[str, tuple[int, int]], max_plans: int
+) -> list[dict[str, int]]:
+    """Every other AM/PM split of the English courses, at most ``max_plans``.
+
+    A plan names every English course (``{course: sections in the morning}``);
+    the arrangement the winner already has is not tried again. While the whole
+    product fits in ``max_plans`` every arrangement is tried (each course all
+    morning, all afternoon and every split, jointly); beyond it each course is
+    varied alone, the others kept as the winner had them, in course order.
+    """
+    courses = sorted(arrangement)
+    current = {course: arrangement[course][0] for course in courses}
+    every = [
+        dict(zip(courses, combo, strict=True))
+        for combo in itertools.product(*(range(arrangement[c][1] + 1) for c in courses))
+    ]
+    every = [plan for plan in every if plan != current]
+    if len(every) <= max_plans:
+        return every
+    alone = [
+        {**current, course: morning}
+        for course in courses
+        for morning in range(arrangement[course][1] + 1)
+        if morning != current[course]
+    ]
+    return alone[:max_plans]
+
+
+def _plan_label(strategy: str, plan: dict[str, int], arrangement: dict) -> str:
+    """The id stem of a build under ``plan``, as the candidate comparison shows it:
+    ``"compact + English ENG102 0 AM, 2 PM"`` (plain ASCII: the classic page
+    draws ids unescaped)."""
+    parts = [
+        f"{course.split('::', 1)[0]} {morning} AM, {arrangement[course][1] - morning} PM"
+        for course, morning in sorted(plan.items())
+    ]
+    return f"{strategy} + English " + "; ".join(parts)
+
+
+def _arrangement_label(arrangement: dict[str, tuple[int, int]]) -> dict[str, dict[str, int]]:
+    return {
+        course: {"morning": morning, "afternoon": total - morning}
+        for course, (morning, total) in sorted(arrangement.items())
+    }
+
+
+def _try_english_bundle_plans(
+    scenario_id: int,
+    candidates: list[dict],
+    ranked: list[TimetableEvaluationResult],
+    *,
+    student_profiles: dict,
+    course_rigidity: dict,
+    section_instructor_ids: dict | None,
+    course_tiers: dict | None,
+    locked_section_ids: set[str],
+    align_shared_days: bool,
+    checkpoint: Callable[[], None] | None = None,
+) -> tuple[list[TimetableEvaluationResult], dict[str, dict[str, int]], dict | None]:
+    """Owner decision D19: Generate chooses the English bundles by score.
+
+    Splitting the intensive English sections between AM and PM is not
+    mandatory: each English section has its own teacher, so two may meet at
+    the same time. The winning strategy is built again under every other split
+    of each English course (``_english_plans_to_try``: all morning, all
+    afternoon, each split) and each build is evaluated like any candidate; all
+    are ranked together (``rank_evaluated_candidates``, the same rank as the
+    strategies'), so the best timetable wins whatever its English arrangement.
+
+    Returns ``(ranked, plans, report)``: the merged rank, the plan each added
+    candidate was built under (by id; Step 5 re-places the winner under it) and
+    the ``english_bundle_choice`` report (None when nothing was tried). With
+    ``TIMETABLE_ENGLISH_BUNDLE_CHOICE`` off, without an English section to
+    place, or with ``max_plans`` 0, ``ranked`` comes back unchanged.
+    """
+    from core.services.timetable_candidate_eval import rank_evaluated_candidates
+    from core.services.timetable_english_plan import english_bundle_plan
+    from core.services.timetable_flags import (
+        get_english_bundle_choice_max_plans,
+        is_english_bundle_choice_enabled,
+    )
+
+    if not ranked or not is_english_bundle_choice_enabled():
+        return ranked, {}, None
+    best = ranked[0]
+    winner = next((c for c in candidates if c["id"] == best.candidate_id), None)
+    if winner is None:
+        return ranked, {}, None
+    arrangement = _english_arrangement(winner["sections"], locked_section_ids)
+    plans = _english_plans_to_try(arrangement, get_english_bundle_choice_max_plans())
+    if not plans:
+        return ranked, {}, None
+    strategy = winner.get("strategy") or best.candidate_id.rsplit("_", 1)[0]
+    next_id = 1 + max(
+        (
+            int(c["id"].rsplit("_", 1)[1])
+            for c in candidates
+            if c["id"].rsplit("_", 1)[-1].isdigit()
+        ),
+        default=-1,
+    )
+    added: list[dict] = []
+    plan_by_id: dict[str, dict[str, int]] = {}
+    for plan in plans:
+        if checkpoint:
+            checkpoint()
+        with english_bundle_plan(plan):
+            built = _generate_candidates_for_scenario(
+                scenario_id,
+                [strategy],
+                align_shared_days=align_shared_days,
+                id_offset=next_id,
+                id_label=_plan_label(strategy, plan, arrangement),
+            )
+        next_id += 1
+        for candidate in built:
+            plan_by_id[candidate["id"]] = plan
+            added.append(candidate)
+    results = [
+        evaluate_generated_timetable_candidate(
+            candidate_id=candidate["id"],
+            generated_sections=candidate["sections"],
+            student_profiles=student_profiles,
+            course_rigidity=course_rigidity,
+            section_instructor_ids=section_instructor_ids,
+            course_tiers=course_tiers,
+        )
+        for candidate in added
+    ]
+    candidates.extend(added)
+    merged = rank_evaluated_candidates([*ranked, *results])
+    by_id = {c["id"]: c for c in candidates}
+    report = {
+        "strategy": strategy,
+        "start": {
+            "id": best.candidate_id,
+            "arrangement": _arrangement_label(arrangement),
+            "score": list(best.lexicographic_score),
+        },
+        "tried": [
+            {
+                "id": result.candidate_id,
+                "plan": plan_by_id[result.candidate_id],
+                "arrangement": _arrangement_label(
+                    _english_arrangement(by_id[result.candidate_id]["sections"], locked_section_ids)
+                ),
+                "score": list(result.lexicographic_score),
+            }
+            for result in results
+        ],
+        "kept": merged[0].candidate_id,
+        "kept_arrangement": _arrangement_label(
+            _english_arrangement(by_id[merged[0].candidate_id]["sections"], locked_section_ids)
+        ),
+    }
+    logger.info(
+        "English bundle choice: %d arrangement(s) tried on %s; kept %s %s",
+        len(results),
+        strategy,
+        report["kept"],
+        report["kept_arrangement"],
+    )
+    return merged, plan_by_id, report
 
 
 def _kernel_rules(availability: InstructorAvailability) -> dict:
@@ -1838,6 +2041,22 @@ def _optimise_scenario_timetable_v2(
         section_instructor_ids=section_instructor_ids,
         course_tiers=course_tiers,
     )
+    # Owner decision D19: the English bundles are chosen by score, never forced.
+    # The winning strategy is built again under the other AM/PM splits and every
+    # build joins the rank (``_try_english_bundle_plans``); Step 5 re-places the
+    # winner under the plan it was built with.
+    ranked, english_plans, english_choice = _try_english_bundle_plans(
+        scenario_id,
+        candidates,
+        ranked,
+        student_profiles=student_profiles,
+        course_rigidity=course_rigidity,
+        section_instructor_ids=section_instructor_ids,
+        course_tiers=course_tiers,
+        locked_section_ids=locked_section_ids,
+        align_shared_days=teachers is not None and is_day_off_policy_active(),
+        checkpoint=checkpoint,
+    )
     best = ranked[0]
     if teachers is not None:
         # G2: choose the teachers for the winning layout, then judge the winner
@@ -1919,6 +2138,9 @@ def _optimise_scenario_timetable_v2(
         # Other stages' keys are wired in later PR6 commits.
         "stage_telemetry": empty_stage_telemetry(),
     }
+    if english_choice is not None:
+        # D19: the English arrangements tried and the one the rank kept.
+        result["english_bundle_choice"] = english_choice
 
     # Day-off policy (R1-R5): from here on every optional stage is judged against
     # the winning candidate under its own teachers — Generate's run start. The
@@ -2215,20 +2437,28 @@ def _optimise_scenario_timetable_v2(
     # below otherwise inherits meeting rows accumulated across the candidate
     # strategies, so persist_section_states_to_scenario would skip the drifted
     # sections instead of saving the evaluated winner's improvements.
-    winning_strategy = best.candidate_id.rsplit("_", 1)[0]
+    # The strategy the winner was built with: its record names it (an English
+    # plan build's id is a label, D19); the id stem otherwise, as before.
+    winning_strategy = (
+        next((c.get("strategy") for c in candidates if c["id"] == best.candidate_id), None)
+        or best.candidate_id.rsplit("_", 1)[0]
+    )
     _reset_unlocked_placements(scenario_id)
     from core.services.timetable_autoplace import (
         aligning_shared_section_days,
         auto_place_scenario,
     )
+    from core.services.timetable_english_plan import english_bundle_plan
 
     # One teacher per section: the skeleton is rebuilt under the map it was
     # generated with, so it is the same skeleton (G3). The placer (and the SA
-    # it may run) keeps its own rules: the day-off scope is suspended.
+    # it may run) keeps its own rules: the day-off scope is suspended. A winner
+    # built under an English plan (D19) is re-placed under the same plan.
     with (
         teachers.building() if teachers is not None else nullcontext(),
         day_off_scope(None) if day_off is not None else nullcontext(),
         aligning_shared_section_days(teachers is not None and is_day_off_policy_active()),
+        english_bundle_plan(english_plans.get(best.candidate_id)),
     ):
         scenario_place_result = auto_place_scenario(
             scenario_id,

@@ -445,7 +445,7 @@ Everything runs on local SQLite copies only. bench_timetable refuses the repo DB
 - Showing the V delta in the Move-dialog slot verdict and on the English AM/PM chooser, and a decision-trace sentinel ENGLISH_ACCESS (test_pr3_decision_trace.py known set).
 - Making english_access_blocked a publish blocker, and making H15 capacity-aware. Owner decisions; H15 and its tests stay pinned.
 - Letting the pass spend teacher idle or a spare day in Generate, and any relaxation of Optimise Current's saved week for English. v1 is week-neutral in both modes; owner decision.
-- The D19 choice between balanced and same-bundle English sections. The BALANCE flag defaults to true; the bench arm gives the evidence and the owner decides.
+- The D19 choice between balanced and same-bundle English sections. Decided by the owner on 2026-12-21: see "D19 decided" at the end (Generate chooses by score).
 - Human-approved writers (apply_global_repair_plan, manual import, board Copy): not gated, but the board shows the result.
 - Turning the flag on in production. A merge deploys nothing, and deploying needs the owner's yes. The MRI page and its assets, and online saved exam timetables, are never touched.
 
@@ -498,3 +498,15 @@ As built:
 - Runner backstop optimiser_english_access_regression: in current mode, a final V above the baseline at equal placed sections blocks the save, allowing what the mandatory repairs raised.
 - Deferred: the LS v2 / chain / CP-SAT steering of F.25-26 (the V gates and the closing pass cover acceptance); E_time as a veto everywhere; the capacity-aware H15; making the publish warning a blocker.
 - Report shape: pairs carry co_course; report['unmeasured'] lists off-pattern English; the band adds placed_sections; E_time (b) counts mixed_blockers.
+
+## D19 decided (owner, 2026-12-21): Generate chooses the English bundles by score
+
+The owner decided D19: splitting the English sections between the AM and PM bundles is not mandatory. Each English section has its own teacher, so two sections may meet at the same time, and the timetable should take all morning, all afternoon or a split, whichever gives the best timetable.
+
+As built (`TIMETABLE_ENGLISH_BUNDLE_CHOICE`, default on, read only with the rule on; off = Generate as before):
+- A plan (`core/services/timetable_english_plan.py`) maps an English course to the number of its sections a build places in the morning. Inside a plan the greedy and the per-board solver give a planned section only its planned bundle's options: the section at position i among the course's sections still to place (`free_section_labels` order) is AM when i is below the plan's count. A course the plan does not name, and every other course, keep every option. A section with no option left in its bundle keeps all of its options, so a plan never leaves a section unplaced.
+- Generate ranks its strategies as before, then builds the winning strategy again under every other split of each English course (`_english_plans_to_try`). While there are at most `TIMETABLE_ENGLISH_BUNDLE_CHOICE_MAX_PLANS` (default 8) such arrangements, every joint one is tried; beyond that, each course is varied alone and the others stay as the winner had them. Each build is evaluated like any candidate, and all are ranked together by the same rank (`rank_evaluated_candidates`), so D1-D3 hold unchanged: a build that places fewer sections or is worse on the hard positions never wins on English.
+- Step 5 re-places the winner under the plan it was built with, so the saved skeleton is the evaluated one; the winner's strategy comes from its record, not its id. Locked sections keep their bundle and are not counted.
+- The result carries `english_bundle_choice`: the starting arrangement and score, every arrangement tried with its score, and the one kept. The extra builds show in the candidate comparison as "<strategy> + English <course> <n> AM, <m> PM".
+- The BALANCE flag stays. It now sets only the arrangement the strategies start from.
+- Not covered: Optimise Current keeps the board's bundles. Its searches and the closing English pass may still switch single sections.

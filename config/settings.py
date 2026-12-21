@@ -1169,8 +1169,10 @@ TIMETABLE_ENGLISH_ACCESS_RULE = os.getenv("TIMETABLE_ENGLISH_ACCESS_RULE", "true
     "on",
 )
 # Sub-flag of the rule (design D19): the greedy balances English sections across the
-# AM and PM bundles; off, English-first places every section in the morning. Decided
-# by the bench arm, not assumed. Default ON; read only with the rule on.
+# AM and PM bundles; off, English-first places every section in the morning. Since D19
+# was decided (2026-12-21) this is only the arrangement Generate's strategies start
+# from: Generate then tries the others (TIMETABLE_ENGLISH_BUNDLE_CHOICE). Default ON;
+# read only with the rule on.
 TIMETABLE_ENGLISH_BUNDLE_BALANCE = os.getenv(
     "TIMETABLE_ENGLISH_BUNDLE_BALANCE", "true"
 ).lower() in (
@@ -1178,6 +1180,22 @@ TIMETABLE_ENGLISH_BUNDLE_BALANCE = os.getenv(
     "true",
     "yes",
     "on",
+)
+# TIMETABLE_ENGLISH_BUNDLE_CHOICE (owner decision D19, 2026-12-21): splitting the English
+# sections between AM and PM is not mandatory (each English section has its own teacher).
+# Generate builds its winning strategy again under every other AM/PM split of each English
+# course (all morning, all afternoon, each split) and keeps the best timetable by the
+# candidate rank. At most TIMETABLE_ENGLISH_BUNDLE_CHOICE_MAX_PLANS extra builds: beyond it
+# each English course is varied alone. Off = Generate as before. Default ON; read only
+# with the English access rule on (D4).
+TIMETABLE_ENGLISH_BUNDLE_CHOICE = os.getenv("TIMETABLE_ENGLISH_BUNDLE_CHOICE", "true").lower() in (
+    "1",
+    "true",
+    "yes",
+    "on",
+)
+TIMETABLE_ENGLISH_BUNDLE_CHOICE_MAX_PLANS = int(
+    os.getenv("TIMETABLE_ENGLISH_BUNDLE_CHOICE_MAX_PLANS", "8")
 )
 # Budget of the closing English-access repair pass: full evaluations and seconds.
 TIMETABLE_ENGLISH_ACCESS_REPAIR_MAX_EVALUATIONS = int(
