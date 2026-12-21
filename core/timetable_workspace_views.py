@@ -134,12 +134,13 @@ from core.services.timetable_overlap import HARD_OVERLAP_THRESHOLD
 from core.services.timetable_plan_lens import build_scenario_plan_lens
 from core.services.timetable_repair import (
     TimetableRepairOperationError,
+    advance_global_repair_plan,
     apply_global_repair_plan,
     approve_global_repair_plan,
-    create_global_repair_plan,
     global_repair_plan_detail,
     rollback_global_repair_plan,
     simulate_timetable_repair_scope,
+    start_global_repair_plan,
 )
 from core.services.timetable_repair_jobs import (
     cancel_repair_job,
@@ -3080,7 +3081,12 @@ def tw_repair_simulate_view(request: HttpRequest) -> JsonResponse:
 @login_required(login_url="login")
 @require_POST
 def tw_repair_global_plan_create_view(request: HttpRequest) -> JsonResponse:
-    """Create a durable programme/level repair plan targeting unresolved students."""
+    """Start a durable programme/level repair plan targeting unresolved students.
+
+    It answers at once with the plan's searches listed; the page then runs them
+    one per request (``tw_repair_global_plan_advance_view``), so no request
+    searches every section for minutes.
+    """
     deny = _require_general_advisor(request)
     if deny:
         return deny
@@ -3099,7 +3105,7 @@ def tw_repair_global_plan_create_view(request: HttpRequest) -> JsonResponse:
         return _err("limits must be an object", code="VALIDATION_LIMITS", status=400)
     nominal_term = payload.get("nominal_term")
     try:
-        plan = create_global_repair_plan(
+        plan = start_global_repair_plan(
             scenario_id=int(scenario_id),
             program=str(payload.get("program") or ""),
             nominal_term=int(nominal_term) if nominal_term not in {None, ""} else None,
@@ -3125,6 +3131,38 @@ def tw_repair_global_plan_create_view(request: HttpRequest) -> JsonResponse:
         details={"plan_id": plan["plan"]["id"], "scenario_id": int(scenario_id)},
     )
     return _ok(plan, status=201)
+
+
+@login_required(login_url="login")
+@require_POST
+@preview_lane
+def tw_repair_global_plan_advance_view(request: HttpRequest, plan_id) -> JsonResponse:
+    """Run the next search of a global repair plan being built, or finish it.
+
+    A search is the same CP-SAT analysis as ``tw_repair_analyse_view``: it takes
+    the process's one solver slot without waiting, and a busy slot answers 503
+    SERVER_BUSY for the page to ask again.
+    """
+    deny = _require_general_advisor(request)
+    if deny:
+        return deny
+    try:
+        with solver_slot(holder=HOLDER_REPAIR_ANALYSIS, wait=False):
+            plan = advance_global_repair_plan(plan_id, requested_by=request.user)
+    except SolverBusy as busy:
+        return _solver_busy_response(busy)
+    except TimetableRepairGlobalPlan.DoesNotExist:
+        return _err("Global repair plan not found", code="NOT_FOUND", status=404)
+    except TimetableRepairOperationError as exc:
+        return _err(exc.message, code=exc.code, status=exc.status, details=exc.details)
+    if plan["advance"]["did"] == "finish":
+        log_audit_event(
+            request,
+            action="tw.repair.global_plan.build",
+            status="success",
+            details={"plan_id": str(plan_id), "status": plan["plan"]["status"]},
+        )
+    return _ok(plan)
 
 
 @login_required(login_url="login")

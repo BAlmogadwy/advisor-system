@@ -248,6 +248,7 @@ from .timetable_workspace_views import (
     tw_repair_candidate_apply_view,
     tw_repair_candidate_approve_view,
     tw_repair_candidate_detail_view,
+    tw_repair_global_plan_advance_view,
     tw_repair_global_plan_apply_view,
     tw_repair_global_plan_approve_view,
     tw_repair_global_plan_create_view,
@@ -1232,6 +1233,11 @@ urlpatterns = [
         "ops/tw/repair/global-plans/<uuid:plan_id>/",
         tw_repair_global_plan_detail_view,
         name="tw_repair_global_plan_detail",
+    ),
+    path(
+        "ops/tw/repair/global-plans/<uuid:plan_id>/advance/",
+        tw_repair_global_plan_advance_view,
+        name="tw_repair_global_plan_advance",
     ),
     path(
         "ops/tw/repair/global-plans/<uuid:plan_id>/approve/",
