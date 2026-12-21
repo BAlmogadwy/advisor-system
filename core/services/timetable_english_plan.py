@@ -4,7 +4,9 @@ Owner decision D19 (2026-12-21, ``docs/ENGLISH-ACCESS-DOR.md``): splitting the
 intensive English sections between the AM and PM bundles is NOT mandatory. Each
 English section has its own teacher, so two sections may meet at the same time,
 and Generate chooses all-morning, all-afternoon or a split by the score of the
-finished timetable (``timetable_optimizer_v2``), not by a rule.
+finished timetable (``timetable_optimizer_v2`` surveys the arrangements inside
+:func:`english_bundle_survey`; ``timetable_v2_runner`` finishes the best ones),
+not by a rule.
 
 A plan maps an English course key to the number of its sections a build places
 in the morning. Inside :func:`english_bundle_plan` the placers (the greedy and
@@ -36,6 +38,23 @@ AM = "AM"
 PM = "PM"
 
 _PLAN: ContextVar[Mapping[str, int] | None] = ContextVar("english_bundle_plan", default=None)
+_SURVEY: ContextVar[bool] = ContextVar("english_bundle_survey", default=False)
+
+
+@contextmanager
+def english_bundle_survey(wanted: bool = True) -> Iterator[None]:
+    """Inside (``wanted``), Generate surveys the other English arrangements. The
+    runner asks for it on the run whose survey it will finish; no other caller of
+    Generate pays for the survey's builds."""
+    token = _SURVEY.set(bool(wanted))
+    try:
+        yield
+    finally:
+        _SURVEY.reset(token)
+
+
+def survey_wanted() -> bool:
+    return _SURVEY.get()
 
 
 @contextmanager

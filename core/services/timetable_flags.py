@@ -252,7 +252,7 @@ def get_english_bundle_choice_max_plans() -> int:
 def get_english_bundle_choice_finalists() -> int:
     """How many of the best-surveyed English arrangements Generate finishes as
     whole runs of their own (default 2, floored at 0). Each one costs about one
-    more Generate; 0 surveys only."""
+    more Generate; 0 runs neither the survey nor a try."""
     return max(0, int(getattr(settings, ENGLISH_BUNDLE_CHOICE_FINALISTS_SETTING, 2)))
 
 

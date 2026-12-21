@@ -22,6 +22,7 @@ from core.services.timetable_english_plan import (
     active_plan,
     bundle_of,
     english_bundle_plan,
+    english_bundle_survey,
     planned_bundle,
     restrict_to_plan,
 )
@@ -262,20 +263,22 @@ def _use_profiles(monkeypatch, english, cs) -> None:
     monkeypatch.setattr(v2, "build_student_profiles_for_scenario", lambda *a, **k: profiles)
 
 
-def _generate(sc, english, cs, monkeypatch, **kwargs) -> dict:
-    """The optimiser's Generate alone, without the runner (no English tries)."""
+def _generate(sc, english, cs, monkeypatch, *, surveyed=True, **kwargs) -> dict:
+    """The optimiser's Generate alone, without the runner (no English tries),
+    asked for the survey as the runner asks (``surveyed``)."""
     from core.services import timetable_optimizer_v2 as v2
 
     _use_profiles(monkeypatch, english, cs)
-    return v2.optimise_scenario_timetable_v2(
-        sc.id,
-        strategies=["compact"],
-        max_search_iterations=2,
-        max_chain_iterations=1,
-        cpsat_time_limit=1.0,
-        chain_time_limit_seconds=1.0,
-        **kwargs,
-    )
+    with english_bundle_survey(surveyed):
+        return v2.optimise_scenario_timetable_v2(
+            sc.id,
+            strategies=["compact"],
+            max_search_iterations=2,
+            max_chain_iterations=1,
+            cpsat_time_limit=1.0,
+            chain_time_limit_seconds=1.0,
+            **kwargs,
+        )
 
 
 def _board_of(sc) -> list[tuple]:
@@ -333,6 +336,78 @@ def test_generate_surveys_the_other_arrangements_and_changes_nothing(av_on, monk
     assert board_on == _board_of(sc)
 
 
+def test_generate_surveys_only_when_the_runner_asks(av_on, monkeypatch) -> None:
+    """Any other caller of Generate pays nothing for the survey. Mutation: drop
+    the ``survey_wanted`` check and the survey runs."""
+    sc, _board, english, cs = _morning_co_course()
+
+    result = _generate(sc, english, cs, monkeypatch, surveyed=False)
+
+    assert "english_bundle_survey" not in result
+
+
+def _scored(candidate_id: str, score=(0, 0, 0, 0, 100, 0, 0, 0, 0)):
+    from core.services.timetable_assignment_models import TimetableEvaluationResult
+
+    return TimetableEvaluationResult(
+        candidate_id=candidate_id,
+        lexicographic_score=tuple(score),
+        assignment_states={},
+        unresolved_student_ids=[],
+        hotspot_courses=[],
+        capacity_pressure_courses=[],
+        reserve_heavy_sections=[],
+    )
+
+
+def test_the_survey_puts_the_board_and_the_releases_back(av_on, monkeypatch) -> None:
+    """The survey's builds write the board (the last one is all morning) and may
+    release sections from their teacher: both are put back. Mutations: drop the
+    board restore and the board is the last build's; drop the release reset and
+    a build's release stays."""
+    from core.services import timetable_optimizer_v2 as v2
+    from core.services.timetable_instructor_availability import (
+        availability_scope,
+        record_release,
+        released_sections,
+    )
+
+    sc, _board, key = _english_only("ENG102")
+    candidates = v2._generate_candidates_for_scenario(sc.id, ["compact"])
+    real_build = v2._generate_candidates_for_scenario
+
+    def build_and_release(scenario_id, *args, **kwargs):
+        record_release(scenario_id, "SURVEY_S9", [99])
+        return real_build(scenario_id, *args, **kwargs)
+
+    monkeypatch.setattr(v2, "_generate_candidates_for_scenario", build_and_release)
+    monkeypatch.setattr(
+        v2,
+        "evaluate_generated_timetable_candidate",
+        lambda *, candidate_id, **_kwargs: _scored(candidate_id),
+    )
+    with availability_scope(sc.id), english_bundle_survey():
+        record_release(sc.id, "RUN_S1", [7])
+        board, released = _board_of(sc), released_sections(sc.id)
+
+        report = v2._survey_english_bundle_plans(
+            sc.id,
+            candidates,
+            [_scored("compact_0")],
+            student_profiles={},
+            course_rigidity={},
+            section_instructor_ids=None,
+            course_tiers=None,
+            locked_section_ids=set(),
+            align_shared_days=False,
+        )
+
+        assert [row["arrangement"][key]["morning"] for row in report["tried"]] == [0, 2]
+        assert _board_of(sc) == board
+        assert sorted(_arrangement(sc, key)) == ["AM", "PM"]
+        assert released_sections(sc.id) == released == {"RUN_S1": ((7,), None)}
+
+
 def test_a_run_under_a_plan_places_by_it_and_surveys_nothing(av_on, monkeypatch) -> None:
     """A run the runner starts under a plan: every placement follows it (Step 5
     included) and it surveys nothing. Mutation: drop the ``active_plan`` check
@@ -350,7 +425,7 @@ def test_a_run_under_a_plan_places_by_it_and_surveys_nothing(av_on, monkeypatch)
     monkeypatch.setattr(timetable_autoplace, "auto_place_scenario", spy)
 
     with english_bundle_plan({english: 0}):
-        result = _generate(sc, english, cs, monkeypatch)
+        result = _generate(sc, english, cs, monkeypatch)  # asked for, yet none
 
     assert "english_bundle_survey" not in result
     assert len(seen) >= 2  # the strategies' build and Step 5
@@ -474,6 +549,50 @@ def test_generate_keeps_the_finished_timetable_that_seats_everyone(av_on, monkey
     assert result["english_bundle_survey"]["tried"][0]["plan"] == {english: 0}
     assert _arrangement(sc, english) == ["PM", "PM"]
     assert _board_of(sc) == attempts[1]["board"]
+
+
+def test_each_try_starts_with_the_releases_the_run_began_with(av_on, monkeypatch) -> None:
+    """The run-wide teaching-time scope spans every try: a release the first run
+    (or a try) leaves behind must not reach the next try. Mutation: drop the
+    release reset before a try and the first run's release reaches it."""
+    from core.services import timetable_v2_runner as runner
+    from core.services.timetable_instructor_availability import (
+        record_release,
+        released_sections,
+    )
+
+    real = runner._run_v2_optimisation_guarded
+    seen = []
+
+    def leaves_a_release(scenario_id, **kwargs):
+        seen.append(released_sections(scenario_id))
+        result = real(scenario_id, **kwargs)
+        record_release(scenario_id, f"LEFT_{len(seen)}", [99])
+        return result
+
+    monkeypatch.setattr(runner, "_run_v2_optimisation_guarded", leaves_a_release)
+    sc, _board, english, cs = _morning_co_course()
+
+    result = _run(sc, english, cs, monkeypatch)
+
+    assert len(result["english_bundle_choice"]["tries"]) == 2
+    assert seen == [{}, {}, {}]
+
+
+def test_no_try_runs_when_the_first_board_cannot_be_judged(av_on, monkeypatch) -> None:
+    """No try could be kept against a board that cannot be judged, so none is run.
+    Mutation: drop the early return and two whole runs are spent for nothing."""
+    from core.services import timetable_v2_runner as runner
+
+    monkeypatch.setattr(runner, "_attempt_evaluation", lambda *_args: None)
+    sc, _board, english, cs = _morning_co_course()
+    attempts = _spy_attempts(monkeypatch)
+
+    result = _run(sc, english, cs, monkeypatch)
+
+    assert len(attempts) == 1
+    assert "english_bundle_choice" not in result
+    assert result["english_bundle_survey"]["tried"]
 
 
 def test_a_try_that_is_not_better_leaves_the_first_board(av_on, monkeypatch) -> None:
@@ -601,8 +720,9 @@ def test_the_finalist_is_the_best_surveyed_not_the_first_plan(av_on, monkeypatch
 
 
 def test_the_finalists_are_the_best_surveyed_and_capped(av_on, monkeypatch) -> None:
-    """One finalist: only the best-surveyed arrangement is finished; none: the
-    survey alone. Mutation: ignore the setting and both are finished."""
+    """One finalist: only the best-surveyed arrangement is finished; none: not
+    even the survey runs. Mutations: ignore the setting in the tries and both are
+    finished; ask for the survey whatever the setting and it runs for nothing."""
     sc, _board, english, cs = _morning_co_course()
     av_on.TIMETABLE_ENGLISH_BUNDLE_CHOICE_FINALISTS = 1
     attempts = _spy_attempts(monkeypatch)
@@ -618,7 +738,7 @@ def test_the_finalists_are_the_best_surveyed_and_capped(av_on, monkeypatch) -> N
     result = _run(sc, english, cs, monkeypatch)
 
     assert "english_bundle_choice" not in result
-    assert result["english_bundle_survey"]["tried"]
+    assert "english_bundle_survey" not in result
     assert len(attempts) == 1
 
 

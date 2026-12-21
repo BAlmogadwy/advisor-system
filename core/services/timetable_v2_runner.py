@@ -841,7 +841,12 @@ def run_v2_optimisation_guarded(
         capture_search_stops() as stops,
     ):
         capture: dict = {}
-        result = _run_v2_optimisation_guarded(scenario_id, **options, _capture=capture)
+        from core.services.timetable_english_plan import english_bundle_survey
+        from core.services.timetable_flags import get_english_bundle_choice_finalists
+
+        # D19: Generate surveys the English arrangements only when tries will follow.
+        with english_bundle_survey(mode == "full" and get_english_bundle_choice_finalists() > 0):
+            result = _run_v2_optimisation_guarded(scenario_id, **options, _capture=capture)
         if mode == "current" and _search_dropped_after_run_start(result, capture):
             result = _second_try(scenario_id, result, capture, options)
         if mode == "full" and isinstance(result, dict) and result.get("english_bundle_survey"):
@@ -1004,16 +1009,28 @@ def _english_bundle_tries(scenario_id: int, first: dict, capture: dict, options:
     of them are each run again as a whole Generate of its own, from the board the
     run began with, under that English plan (``english_bundle_plan``: every
     placement of the run follows it; the run surveys nothing). Each try has its own
-    snapshot and gates, as the second try does. A try is kept when the board kept so
-    far was blocked, or when ``stage_is_better`` prefers its persisted board
-    (:func:`_second_is_better`); otherwise the board kept so far is restored. So the
-    run never ends worse than its first attempt. A cancellation propagates, as in
-    the second try.
+    snapshot and gates, as the second try does, and starts with the teaching-time
+    releases the run began with. A try is kept when the board kept so far was
+    blocked, or when ``stage_is_better`` prefers its persisted board
+    (:func:`_second_is_better`); otherwise the board kept so far (and its releases)
+    is restored. So the run never ends worse than its first attempt. Nothing is tried
+    when the first attempt's board cannot be judged (no try could be kept). A
+    cancellation propagates, as in the second try.
     """
     import time
 
+    from core.services.section_teacher_assignment import invalidate_scope
     from core.services.timetable_english_plan import english_bundle_plan
     from core.services.timetable_flags import get_english_bundle_choice_finalists
+    from core.services.timetable_instructor_availability import (
+        released_sections,
+        reset_released,
+    )
+
+    def put_back(snapshot, released) -> None:
+        restore_scenario(scenario_id, snapshot)
+        reset_released(scenario_id, released)
+        invalidate_scope(scenario_id)
 
     survey = first.get("english_bundle_survey") or {}
     plans = [row["plan"] for row in survey.get("tried") or []][
@@ -1026,12 +1043,20 @@ def _english_bundle_tries(scenario_id: int, first: dict, capture: dict, options:
     best, best_plan = first, None
     best_kept = _attempt_kept(first)
     best_eval = _attempt_evaluation(scenario_id, capture["teachers"]) if best_kept else None
+    if best_kept and best_eval is None:
+        logger.warning(
+            "English arrangement tries skipped for scenario %d: the first board cannot be judged",
+            scenario_id,
+        )
+        return first
     best_snapshot = snapshot_scenario(scenario_id) if best_kept else None
+    best_released = released_sections(scenario_id)
+    start_released = capture.get("released") or {}
     tries: list[dict] = []
     for plan in plans:
         if checkpoint:
             checkpoint()
-        restore_scenario(scenario_id, capture["snapshot"])  # the board the run began with
+        put_back(capture["snapshot"], start_released)  # the board the run began with
         try_capture: dict = {}
         try_eval = None
         try:
@@ -1056,8 +1081,12 @@ def _english_bundle_tries(scenario_id: int, first: dict, capture: dict, options:
         if outcome == "kept":
             best, best_plan, best_kept, best_eval = attempt, plan, True, try_eval
             best_snapshot = snapshot_scenario(scenario_id)
+            best_released = released_sections(scenario_id)
     if tries[-1]["outcome"] != "kept":  # the last try's board is not the one kept
-        restore_scenario(scenario_id, best_snapshot if best_kept else capture["snapshot"])
+        if best_kept:
+            put_back(best_snapshot, best_released)
+        else:
+            put_back(capture["snapshot"], start_released)
     best["english_bundle_survey"] = survey
     best["english_bundle_choice"] = {
         "first_arrangement": survey.get("start", {}).get("arrangement"),
@@ -1181,7 +1210,13 @@ def _run_v2_optimisation_guarded(
 
     board_snapshot = snapshot_scenario(scenario_id)
     if _capture is not None:
-        _capture.update(snapshot=board_snapshot, teachers=teachers)
+        from core.services.timetable_instructor_availability import released_sections
+
+        _capture.update(
+            snapshot=board_snapshot,
+            teachers=teachers,
+            released=released_sections(scenario_id),
+        )
     from core.services.timetable_optimisation_policy import (
         instructor_schedule_metrics,
         is_day_off_policy_active,

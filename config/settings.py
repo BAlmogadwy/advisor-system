@@ -1188,8 +1188,8 @@ TIMETABLE_ENGLISH_BUNDLE_BALANCE = os.getenv(
 # it each course varied alone), then finishes the best-ranked
 # TIMETABLE_ENGLISH_BUNDLE_CHOICE_FINALISTS of them as whole runs and keeps the best
 # FINISHED timetable (never worse than its own first run; each finalist costs about one
-# more Generate). Off = Generate as before. Default ON; read only with the English
-# access rule on (D4).
+# more Generate; 0 = no survey and no tries). Off = Generate as before. Default ON; read
+# only with the English access rule on (D4).
 TIMETABLE_ENGLISH_BUNDLE_CHOICE = os.getenv("TIMETABLE_ENGLISH_BUNDLE_CHOICE", "true").lower() in (
     "1",
     "true",

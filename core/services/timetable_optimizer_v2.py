@@ -1402,21 +1402,39 @@ def _survey_english_bundle_plans(
     2026-12-21: choosing among raw builds left the final board worse in 8 of
     12 paired seeds). The runner (``timetable_v2_runner``) runs the whole
     pipeline again under the best-ranked plans and keeps the best FINISHED
-    timetable.
+    timetable. The board and the run's teaching-time releases are put back as
+    the builds found them, so the run goes on exactly as with the choice off.
 
     Returns the ``english_bundle_survey`` report, ``tried`` in rank order
-    (``rank_evaluated_candidates``), or None: the choice off, a plan already in
-    force (a run the runner started under a plan), no English section to
-    place, or ``max_plans`` 0. ``candidates`` and ``ranked`` are never changed.
+    (``rank_evaluated_candidates``), or None: not asked for
+    (``english_bundle_survey``: only the runner asks, when it will finish the
+    survey), the choice off, a plan already in force (a run the runner started
+    under a plan), no English section to place, or ``max_plans`` 0.
+    ``candidates`` and ``ranked`` are never changed.
     """
+    from core.services.section_teacher_assignment import invalidate_scope
+    from core.services.timetable_board_persistence import restore_scenario, snapshot_scenario
     from core.services.timetable_candidate_eval import rank_evaluated_candidates
-    from core.services.timetable_english_plan import active_plan, english_bundle_plan
+    from core.services.timetable_english_plan import (
+        active_plan,
+        english_bundle_plan,
+        survey_wanted,
+    )
     from core.services.timetable_flags import (
         get_english_bundle_choice_max_plans,
         is_english_bundle_choice_enabled,
     )
+    from core.services.timetable_instructor_availability import (
+        released_sections,
+        reset_released,
+    )
 
-    if not ranked or active_plan() is not None or not is_english_bundle_choice_enabled():
+    if (
+        not ranked
+        or not survey_wanted()
+        or active_plan() is not None
+        or not is_english_bundle_choice_enabled()
+    ):
         return None
     best = ranked[0]
     winner = next((c for c in candidates if c["id"] == best.candidate_id), None)
@@ -1436,18 +1454,26 @@ def _survey_english_bundle_plans(
         default=-1,
     )
     built: list[tuple[dict, dict[str, int]]] = []
-    for plan in plans:
-        if checkpoint:
-            checkpoint()
-        with english_bundle_plan(plan):
-            for candidate in _generate_candidates_for_scenario(
-                scenario_id,
-                [strategy],
-                align_shared_days=align_shared_days,
-                id_offset=next_id,
-            ):
-                built.append((candidate, plan))
-        next_id += 1
+    board = snapshot_scenario(scenario_id)
+    released = released_sections(scenario_id)
+    try:
+        for plan in plans:
+            if checkpoint:
+                checkpoint()
+            with english_bundle_plan(plan):
+                for candidate in _generate_candidates_for_scenario(
+                    scenario_id,
+                    [strategy],
+                    align_shared_days=align_shared_days,
+                    id_offset=next_id,
+                ):
+                    built.append((candidate, plan))
+            next_id += 1
+    finally:
+        # The builds wrote the board and may have released sections: put both back.
+        restore_scenario(scenario_id, board)
+        reset_released(scenario_id, released)
+        invalidate_scope(scenario_id)
     by_id = {candidate["id"]: (candidate, plan) for candidate, plan in built}
     results = rank_evaluated_candidates(
         [
