@@ -6516,6 +6516,7 @@ function repairDecisionLabel(code) {
     REPAIR_CANDIDATE_NOT_SOLVED: 'Not solved',
     REPAIR_CANDIDATE_NOT_TESTED: 'Not tested (time ran out)',
     REPAIR_MOVES_ANOTHER_SECTION: 'Moves another section too',
+    REPAIR_PARTNER_NOT_FULLY_CHECKED: 'Other section not fully checked',
     REPAIR_EXISTING_LOSS_BLOCKED: 'Existing loss',
     REPAIR_NO_STUDENT_CHANGES: 'No audit rows',
     REPAIR_ALREADY_APPLIED: 'Already applied',

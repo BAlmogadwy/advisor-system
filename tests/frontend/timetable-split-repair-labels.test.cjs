@@ -87,6 +87,8 @@ test('a two-section candidate names each section and its new times', () => {
   assert.equal(w.repairCandidateWhen(pair), 'AI352 S1: MON 11:00-12:15 · WED 11:00-12:15 | AI371 S1: SUN 09:00-10:15 · TUE 09:00-10:15');
   const gate = w.repairDecisionGateHtml({ decision: { risk_level: 'review', cautions: [{ code: 'REPAIR_MOVES_ANOTHER_SECTION' }] } });
   assert.match(gate, /Moves another section too/);
+  const unchecked = w.repairDecisionGateHtml({ decision: { risk_level: 'blocked', blocked_reasons: [{ code: 'REPAIR_PARTNER_NOT_FULLY_CHECKED' }] } });
+  assert.match(unchecked, /Other section not fully checked/);
   assert.equal(
     w.repairPairNote(pair),
     'Both sections move together, and Rollback restores both. AI352 S1: MON 11:00-12:15 · WED 11:00-12:15 | AI371 S1: SUN 09:00-10:15 · TUE 09:00-10:15',

@@ -4415,6 +4415,9 @@ def test_repair_approves_applies_and_rolls_back_a_two_section_move(monkeypatch) 
     assert _slot(placement) == moves[placement.id]
     assert _slot(partner) == moves[partner.id]
     assert _slot(partner)[:3] == ("THU", "09:00", "10:15")
+    # The solver saw the partner whole: its record says so.
+    seen = repair_service._candidate_partner(candidate)["solver_component"]
+    assert (seen["covered"], seen["requesters_capped"]) == (True, False)
     assert len(applied["summary"]["application"]["placements"]["to"]) == 2
     assert applied["rollback_preflight"]["rollback_ready"] is True
 
@@ -4465,3 +4468,100 @@ def test_approve_refuses_a_two_section_move_whose_partner_can_no_longer_move(
     assert caught.value.code == "REPAIR_CANDIDATE_STALE"
     assert code in {row["code"] for row in caught.value.details["rejections"]}
     assert preflight["approve_ready"] is False
+
+
+@pytest.mark.parametrize(
+    "seen",
+    [
+        {"covered": True, "requesters_capped": True, "extended": False, "truncated": False},
+        {"covered": True, "requesters_capped": False, "extended": True, "truncated": True},
+        {"covered": False, "requesters_capped": False, "extended": True, "truncated": False},
+        None,
+    ],
+)
+def test_a_two_section_move_the_solver_did_not_see_whole_is_never_approved(
+    monkeypatch, seen: dict | None
+) -> None:
+    """Production seats from demand: a partner student the solver never saw can lose
+    a seat it did not count, so such a pair is blocked and approve refuses it."""
+    _scenario, placement = _fixture()
+    partner = SectionPlacement.objects.get(board=placement.board, term_section__course_key="DS201")
+    _partner_pairs(monkeypatch, partner, ("THU", "09:00", "10:15"))
+    created = analyse_timetable_repair(
+        placement_id=placement.id,
+        blocked_student_ids=[1002],
+        limits={"max_candidates": 1},
+    )
+    run_id = created["run"]["id"]
+    candidate_id = created["candidates"][0]["candidate_id"]
+    candidate = TimetableRepairCandidate.objects.get(run_id=run_id, candidate_id=candidate_id)
+    metrics = dict(candidate.metrics_json)
+    if seen is None:
+        metrics["generation"]["partner"].pop("solver_component")
+    else:
+        metrics["generation"]["partner"]["solver_component"] = seen
+    candidate.metrics_json = metrics
+    candidate.save(update_fields=["metrics_json"])
+
+    gate = repair_service._candidate_decision_gate(candidate)
+    assert "REPAIR_PARTNER_NOT_FULLY_CHECKED" in {row["code"] for row in gate["blocked_reasons"]}
+    assert gate["approve_allowed"] is False
+    with pytest.raises(TimetableRepairOperationError) as caught:
+        approve_repair_candidate(run_id, candidate_id)
+    assert caught.value.code == "REPAIR_PARTNER_NOT_FULLY_CHECKED"
+
+
+def test_a_pair_seen_in_the_run_s_own_neighbourhood_is_approvable_even_if_it_was_cut(
+    monkeypatch,
+) -> None:
+    """Not rebuilt, not capped: the pair saw what the run's one-section moves see."""
+    _scenario, placement = _fixture()
+    partner = SectionPlacement.objects.get(board=placement.board, term_section__course_key="DS201")
+    _partner_pairs(monkeypatch, partner, ("THU", "09:00", "10:15"))
+    created = analyse_timetable_repair(
+        placement_id=placement.id,
+        blocked_student_ids=[1002],
+        limits={"max_candidates": 1},
+    )
+    run_id = created["run"]["id"]
+    candidate_id = created["candidates"][0]["candidate_id"]
+    candidate = TimetableRepairCandidate.objects.get(run_id=run_id, candidate_id=candidate_id)
+    metrics = dict(candidate.metrics_json)
+    metrics["generation"]["partner"]["solver_component"] = {
+        "covered": True,
+        "requesters_capped": False,
+        "extended": False,
+        "truncated": True,
+    }
+    candidate.metrics_json = metrics
+    candidate.save(update_fields=["metrics_json"])
+
+    assert repair_service._candidate_decision_gate(candidate)["blocked_reasons"] == []
+    assert approve_repair_candidate(run_id, candidate_id)["apply_enabled"] is True
+
+
+def test_rollback_refuses_a_two_section_move_whose_partner_was_changed_by_hand(
+    monkeypatch,
+) -> None:
+    """Rollback restores both sections only while both still hold the repair's times."""
+    _scenario, placement = _fixture()
+    partner = SectionPlacement.objects.get(board=placement.board, term_section__course_key="DS201")
+    _partner_pairs(monkeypatch, partner, ("THU", "09:00", "10:15"))
+    created = analyse_timetable_repair(
+        placement_id=placement.id,
+        blocked_student_ids=[1002],
+        limits={"max_candidates": 1},
+    )
+    run_id = created["run"]["id"]
+    candidate_id = created["candidates"][0]["candidate_id"]
+    approve_repair_candidate(run_id, candidate_id)
+    apply_approved_repair_candidate(run_id, candidate_id)
+    moved = _slot(placement)
+    SectionPlacement.objects.filter(id=partner.id).update(start_time="10:30", end_time="11:45")
+
+    with pytest.raises(TimetableRepairOperationError) as caught:
+        rollback_repair_run(run_id)
+
+    assert caught.value.code == "REPAIR_ROLLBACK_STALE_PLACEMENT"
+    assert _slot(placement) == moved  # nothing restored
+    assert _slot(partner)[:3] == ("THU", "10:30", "11:45")

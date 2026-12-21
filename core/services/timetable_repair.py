@@ -5865,6 +5865,14 @@ def _ensure_candidate_applicable(candidate: TimetableRepairCandidate) -> None:
             status=409,
             details={"solver_status": candidate.solver_status},
         )
+    gap = _partner_check_gap(candidate)
+    if gap:
+        raise TimetableRepairOperationError(
+            f"This two-section move cannot be approved: {gap}",
+            code=PARTNER_NOT_FULLY_CHECKED_CODE,
+            status=409,
+            details={"partner_section": (_candidate_partner(candidate) or {}).get("label")},
+        )
     exact = (candidate.metrics_json or {}).get("exact_repair") or {}
     if int(exact.get("existing_lost") or 0):
         raise TimetableRepairOperationError(
@@ -5957,6 +5965,9 @@ def _candidate_decision_gate(
             "REPAIR_MOVES_ANOTHER_SECTION",
             f"It also moves {partner.get('label') or 'another section'}: both move together.",
         )
+        gap = _partner_check_gap(candidate)
+        if gap:
+            block(PARTNER_NOT_FULLY_CHECKED_CODE, f"Not approvable: {gap}.")
     if candidate.solver_status == SOLVER_STATUS_BUDGET_EXHAUSTED:
         # Never tested: say so, rather than "not feasible" and "not solved".
         block(
@@ -7500,6 +7511,7 @@ def _move_scope_self_overlap_rejections(moves: list[dict[str, Any]]) -> list[dic
 # (step 4); approve and apply re-check that the partner can still move
 # (:func:`_partner_write_rejections`). The global plan never takes one.
 PARTNER_CANDIDATE_SOURCE = "partner_move"
+PARTNER_NOT_FULLY_CHECKED_CODE = "REPAIR_PARTNER_NOT_FULLY_CHECKED"
 PARTNER_MAX_SECTIONS = 2  # partner sections tried per analysis
 PARTNER_KEPT_PER_TIME = 3  # passing pairs kept per blocked time
 PARTNER_MAX_CHECKS = 30  # pair move sets hard-checked per analysis
@@ -7874,6 +7886,31 @@ def _candidate_partner(
     generation = metrics.get("generation") if isinstance(metrics, dict) else None
     partner = generation.get("partner") if isinstance(generation, dict) else None
     return partner if isinstance(partner, dict) else None
+
+
+def _partner_check_gap(candidate: TimetableRepairCandidate | dict[str, Any]) -> str:
+    """Why the solver may not have seen every student whose seat hangs on a pair's
+    partner section; '' when it saw them all, and for a one-section candidate.
+
+    The partner course's requesters past the student limit are left out
+    (``requesters_capped``); and a neighbourhood rebuilt for the pair that had to
+    drop students (``extended`` and ``truncated``) may hold fewer of the target's
+    students than the run's own. Production seats students from demand, so either
+    can hide a seat the move costs. A pair whose move the solver could not see
+    at all is dropped at analysis (:func:`_attach_partner_solver_components`).
+    """
+    partner = _candidate_partner(candidate)
+    if not partner:
+        return ""
+    label = partner.get("label") or "the other section"
+    summary = partner.get("solver_component")
+    if not isinstance(summary, dict) or summary.get("covered") is not True:
+        return f"the search has no record that it saw {label}"
+    if summary.get("requesters_capped"):
+        return f"{label} has more students than the search could check"
+    if summary.get("extended") and summary.get("truncated"):
+        return f"the search had to leave students out to check {label} too"
+    return ""
 
 
 def _partner_write_rejections(
