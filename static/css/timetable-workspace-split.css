@@ -2279,3 +2279,78 @@ html[data-theme="dark"] .tws-pane {
 .tws-pane .pane-hd .gtab.on .tws-lane-chip { color: inherit; }
 .tws-pane .pane-hd .gtab.on .tws-lane-dot { box-shadow: 0 0 0 1.5px var(--btn-primary-ink); }
 .tws-sync-toggle button.tg { border: 0; background: transparent; }
+
+/* ── Student groups (owner 2026-12-22; display only) ──────────────────
+   docs/STUDENT-GROUPS.md. A tab is one group of regular students, and the
+   pane its whole week. The tabs are in sight: they take up to three lines,
+   and scroll only beyond that. */
+.tws-pane .pane-hd .week-tabs {
+  flex-wrap: wrap; max-height: 84px; overflow: hidden auto; scrollbar-width: thin;
+}
+.tws-pane .pane-hd .week-tabs .gtab { min-height: 22px; border: 0; background: transparent; }
+.tws-pane .pane-hd .week-tabs .gtab.on { background: var(--btn-primary-bg); }
+/* The page's focus ring, inside the tab: the strip cuts what is outside it. */
+.tws-pane .pane-hd .week-tabs .gtab:focus-visible { outline-offset: -2px !important; box-shadow: none !important; }
+.tws-pane .pane-hd .week-tabs .gtab.on:focus-visible { outline-color: var(--btn-primary-ink) !important; outline-offset: -3px !important; }
+html[dir="rtl"] .tws-pane .pane-hd .week-tabs .gtab { direction: rtl; }
+/* What the week does not show by itself: a clash, a course without a time. */
+.tws-pane .pane-note {
+  display: flex; align-items: flex-start; gap: 6px; flex-shrink: 0; margin: 0; padding: 4px 10px;
+  border-bottom: 1px solid var(--line); background: var(--tws-wash-1);
+  color: var(--t2); font-size: var(--text-xs); line-height: 1.4;
+}
+.tws-pane .pane-note[data-tone="warning"] { color: var(--tws-warn-ink); font-weight: 600; }
+.tws-pane .pane-note > .ux-tone-icon { flex: none; width: 12px; height: 12px; margin-block-start: 3px; color: inherit; }
+.tws-pane .pane-note bdi { white-space: nowrap; }
+.tws-pane .pane-status .pane-groups { text-transform: none; }
+.tws-pane .pane-status .pane-groups:empty { display: none; }
+.tws-pane .pane-status .pane-refresh {
+  padding: 1px 8px; border: 1px solid var(--line-strong); border-radius: 4px; background: transparent;
+  color: var(--text-brand); font: inherit; font-weight: 700; cursor: pointer;
+}
+.tws-pane .pane-status .pane-refresh:hover { background: var(--tws-wash-3); }
+/* The week: one grid under the day names, so an English class can cover
+   several rows. A row grows with what it holds. */
+.tws-pane .week-grid .week-rows {
+  flex: 1 1 auto; display: grid; grid-template-columns: 28px repeat(5, minmax(0, 1fr));
+  grid-auto-rows: minmax(28px, auto); gap: 2px;
+}
+.tws-pane .week-grid .slot-row { display: contents; }
+.tws-pane .week-grid .week-slot { position: relative; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tws-pane .week-grid .week-slot > .cell { flex: 1 0 auto; min-height: 22px; }
+.tws-pane .week-grid .cell.filled { flex-wrap: wrap; align-content: center; gap: 1px 4px; }
+.tws-pane .week-grid .cell .tw-pattern-label { flex: 1 0 100%; margin: 0; }
+/* In a narrow pane the words of a class take a second line rather than being
+   cut, and its name keeps clear of the marks in the corner (in Arabic too,
+   where the name reads from the left: the marks are at its start). A class's
+   own time is under its name. */
+.tws-pane .week-grid .cell .cid { white-space: normal; }
+.tws-pane .week-grid .cell:is(.locked, :has(> .ctime)) > .cid { flex: 1 0 100%; }
+.tws-pane .week-grid .cell:is(.clash, .locked) { padding-inline-end: 12px; }
+.tws-pane .week-grid .cell.locked > .cid { padding-inline-end: 18px; }
+html[dir="rtl"] .tws-pane .week-grid .cell:is(.locked, :has(> .ctime)) > .cid { text-align: right; }
+html[dir="rtl"] .tws-pane .week-grid .cell.locked > .cid { padding-inline: 18px 0; }
+.tws-pane .week-grid .cell :is(.ctime, .cboard) {
+  min-width: 0; font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro); line-height: 1.2;
+}
+/* A class of the group taught on another board: seen here, changed there. */
+.tws-pane .week-grid .cell.away { border: 1px dashed; background: transparent; color: var(--ink); cursor: pointer; }
+.tws-pane .week-grid .cell.away:hover { background: var(--tws-wash-2); }
+.tws-pane .week-grid .cell.away .cid { color: inherit; text-shadow: none; }
+.tws-pane .week-grid .cell.away .cboard { color: var(--t2); }
+/* The class selected stays bright among the times without a suggestion. */
+.tws-pane.assist-active .week-grid .cell.selected:not(.assist-clean):not(.assist-risky):not(.assist-avoid):not(.assist-loading) { opacity: 1; }
+/* Two classes of the group at the same time. */
+.tws-pane .week-grid .cell.week-clash { box-shadow: inset 0 0 0 2px var(--tws-warn); }
+.tws-pane .week-grid .cell.away.week-clash { box-shadow: inset 0 0 0 2px var(--tws-warn-ink); }
+/* The lab times stay beside the week for placing and blocking them. */
+.tws-pane .lab-block.week-labs.collapsed { min-height: 0; max-height: none; }
+.tws-pane .week-labs .lab-tag { white-space: nowrap; }
+@media (hover: hover) and (pointer: fine) {
+  .tws-pane .week-grid .week-slot:hover > .tws-block-toggle { opacity: 1; }
+}
+@media (max-height: 760px) {
+  .tws-pane .pane-hd .week-tabs { max-height: 56px; }
+  .tws-pane .week-grid .week-rows { grid-auto-rows: minmax(20px, auto); gap: 1px; }
+  .tws-pane .pane-status:has(.pane-refresh) { display: flex; }
+}

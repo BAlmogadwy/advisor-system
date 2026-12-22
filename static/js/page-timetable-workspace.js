@@ -3145,9 +3145,9 @@ const UNSORTED_LANE = 'UNSORTED';
 function readWithShared() {
   try { return localStorage.getItem('tw.withShared') === '1'; } catch (_) { return false; }
 }
-/* Student groups until the user chooses another view. `tw.groupBy` is the
-   choice from before there were student groups (split view still keeps it):
-   someone who grouped by section number still does. */
+/* Student groups until the user chooses another view, here or in split view
+   (one choice for both pages). `tw.groupBy` is the choice from before there were
+   student groups: someone who grouped by section number still does. */
 function readGroupBy() {
   try {
     const chosen = localStorage.getItem('tw.boardGrouping');
@@ -3438,14 +3438,11 @@ function readLanesShown() {
   TW.lanesFailed = false;
   refreshWorkspaceQuality(true, { lens: true });
 }
-/* The view chosen (split view keeps its own two under `tw.groupBy`); the
-   board drawn again. Choosing one again asks again for what could not be read. */
+/* The view chosen; the board drawn again. Choosing one again asks again for
+   what could not be read. */
 function setGroupBy(value) {
   TW.groupBy = ['groups', 'section'].includes(value) ? value : 'programme';
-  try {
-    localStorage.setItem('tw.boardGrouping', TW.groupBy);
-    if (TW.groupBy !== 'groups') localStorage.setItem('tw.groupBy', TW.groupBy);
-  } catch (_) { /* this browser keeps nothing */ }
+  try { localStorage.setItem('tw.boardGrouping', TW.groupBy); } catch (_) { /* this browser keeps nothing */ }
   if (TW.groupBy === 'groups') {
     if (TW.studentGroups.failed) TW.studentGroups.version = -1;
     renewStudentGroups();
@@ -3580,7 +3577,6 @@ function syncLaneTools(keep = false) {
    when the user asks (Refresh), or when the sections, limits or students
    changed, which the old groups could not hold. `latest` is the newest answer:
    how many groups would change, and what other boards hold now. */
-const OTHER_SECTIONS = 'other';
 const GROUP_WORDS = IS_AR ? {
   title: 'مجموعات الطلاب',
   all: 'كل المجموعات',
@@ -3768,33 +3764,11 @@ function studentGroupsLine(gridEl, instead) {
   if (said && said !== groupsLineSaid) announceBoard(instead);
   groupsLineSaid = said;
 }
-/* The board's weeks, by key: each group's classes as they are now, with the
-   pairs that meet at the same time; then the board's sections in none of
-   them (no one's week, so no clash to show). */
+/* The board's weeks, by key (TimetableGroupWeek.weeks): the groups', then the
+   other sections'. */
 function studentGroupWeeks({ levels, elsewhere }) {
-  const week = window.TimetableGroupWeek;
-  const bySection = new Map();
-  // An edit since that answer may have placed one of its meetings here too.
-  const meeting = p => [p.term_section_id, dayKey(p.day), hhmm(p.start_time), hhmm(p.end_time)].join('|');
-  const here = new Set(TW.placements.map(meeting));
-  [...TW.placements, ...elsewhere.filter(p => !here.has(meeting(p)))].forEach(p => {
-    if (!bySection.has(p.term_section_id)) bySection.set(p.term_section_id, []);
-    bySection.get(p.term_section_id).push(p);
-  });
-  const weeks = new Map();
-  const used = new Set();
-  levels.forEach(level => level.groups.forEach(group => {
-    const ids = week.sectionsOf(group);
-    ids.forEach(id => used.add(id));
-    const meetings = ids.flatMap(id => bySection.get(id) || []);
-    weeks.set(week.key(level.program, level.term, group.number), {
-      name: week.name(level.program, level.term, group.number), level, group, meetings,
-      clashes: week.clashes(meetings.map(p => ({ section: p.term_section_id, day: p.day, start: p.start_time, end: p.end_time, p }))),
-    });
-  }));
-  const others = TW.placements.filter(p => !used.has(p.term_section_id));
-  if (others.length) weeks.set(OTHER_SECTIONS, { name: GROUP_WORDS.other, meetings: others, clashes: [] });
-  return weeks;
+  return new Map(window.TimetableGroupWeek.weeks(levels, TW.placements, elsewhere)
+    .map(week => [week.key, week.group ? week : { ...week, name: GROUP_WORDS.other }]));
 }
 /* The bar's chips: every group, each one alone, the other sections. */
 function studentGroupChips(student) {
@@ -5794,11 +5768,14 @@ async function onDrop(e) {
   }
   const onWeek = cell.closest('[role="grid"]')?.dataset.kind === 'week';
   if (onWeek && source && payload.type !== 'create_planned') {
+    // Let go in the column it is drawn in, or on its own time: nothing to move.
+    const here = payload.type === 'move' && dayKey(source.day) === day;
+    const slots = scenarioLectureSlots();
+    const drawn = here ? slots[window.TimetableGroupWeek.column(slots, source.start_time, source.end_time)] : null;
+    if (drawn && drawn.start === startTime && drawn.end === endTime) return;
     const times = weekDropTimes({ start: startTime, end: endTime }, source.start_time || source.default_start, source.end_time || source.default_end);
     if (!times.length) { notify.warning(GROUP_WORDS.eveningOnly); return; }
-    // Where it is already: nothing to move.
-    if (payload.type === 'move' && dayKey(source.day) === day
-      && times.some(time => hhmm(time.start) === hhmm(source.start_time) && hhmm(time.end) === hhmm(source.end_time))) return;
+    if (here && times.some(time => hhmm(time.start) === hhmm(source.start_time) && hhmm(time.end) === hhmm(source.end_time))) return;
     if (payload.type === 'move' && times.length > 1) {
       openMoveDialog(source, { origin: cardStop(source.id), prefer: times.map(time => `${day}|${time.start}`) });
       return;

@@ -1,4 +1,4 @@
-# Student groups in the programme Excel and on the workspace's boards
+# Student groups in the programme Excel, on the workspace's boards and in split view
 
 Owner request, 2026-12-22: the groups in the exported timetable must be the groups
 the department itself works with ("AI Level 9-1", "AI Level 9-2", ...), not
@@ -99,9 +99,9 @@ it.
 ## What the workspace shows
 
 The Timetable Workspace opens a board as its student groups (Group by: Student
-groups, Programme or Section number; the browser keeps the choice). Each group is
-one table, with lectures, English and labs together and the list of its courses
-beside it: the Excel's sheet, live.
+groups, Programme or Section number; the browser keeps the choice, one for this page
+and split view). Each group is one table, with lectures, English and labs together and
+the list of its courses beside it: the Excel's sheet, live.
 
 - **Which board shows a level.** The board of its term for its programme. A class
   the group takes from another board is drawn dashed ("on Term 8") and is changed on
@@ -129,12 +129,29 @@ change neither a time nor a student, and the next read takes milliseconds.
 and clashes are the Excel's, and `test_timetable_group_week.py` runs both on the same
 random cases.
 
-The split page still groups by programme lane.
+## What split view shows
+
+A pane shows its board's groups one at a time: a tab for each, with its students and
+a dot when two of its classes meet at the same time. When the groups are chosen, how
+they stay while the user works, and what a board without any shows are as on the
+workspace.
+
+- **The week lies the other way.** Its rows are the lecture times and its columns the
+  days, as in the page's other views. An English class covers every row it meets in.
+- **Above the week** are the classes at the same time, the courses not placed yet, and
+  a class at a time the table has no row for.
+- **Pointing at a class** in a panel (an issue, a fix, a course) opens a group that has
+  it.
+- **A drop** takes the time of the row under the pointer, and a lab the lab time drawn
+  in that row, the suggested one first. The table of lab times stays under the week,
+  folded until it is needed (block mode, or a suggestion only it can show).
+- **A planned section** dropped on a week shows its possible places to choose from: a
+  row does not say how long its class is.
 
 ## What does not use the groups
 
-The programme Excel and the workspace's boards only show them. Generate, Optimise,
-Repair, the seating and the lens do not read them, and
+The programme Excel, the workspace's boards and split view only show them. Generate,
+Optimise, Repair, the seating and the lens do not read them, and
 `test_only_the_excel_and_the_boards_read_the_groups` keeps it so. The programme lanes
 and the Excel with all boards in one file still pack by time, and a group or lane set
 by hand is the lanes' own.
@@ -148,6 +165,8 @@ by hand is the lanes' own.
   other boards, the endpoint and the plans kept in memory.
 - `tests/test_timetable_group_week.py`: the page's drawing rules against the Excel's.
 - `tests/frontend/timetable-student-groups.test.cjs`: the workspace with its groups.
-- `tests/test_timetable_workspace_groups_browser.py`: the same in a real browser.
+- `tests/frontend/timetable-split-groups.test.cjs`: split view with its groups.
+- `tests/test_timetable_workspace_groups_browser.py`,
+  `tests/test_timetable_split_groups_browser.py`: the two pages in a real browser.
 - `tests/fixtures/per_plan_export_digests.json` still holds the time packing, which
   did not change.
