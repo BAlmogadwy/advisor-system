@@ -34,7 +34,12 @@ from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 from django.test import Client
 from django.urls import reverse
 
-from core.services.rbac import ROLE_SUPER_ADMIN, ensure_role_groups, set_user_scope
+from core.services.rbac import (
+    ROLE_GENERAL_ADVISOR,
+    ROLE_SUPER_ADMIN,
+    ensure_role_groups,
+    set_user_scope,
+)
 from tests.test_exam_rosters_browser import WIDE_FONT
 
 playwright = pytest.importorskip("playwright.sync_api")
@@ -733,3 +738,69 @@ class PortfolioPremiumBrowserTests(StaticLiveServerTestCase):
             page.wait_for_selector(f"#apTable .empty-title:has-text('{words}')")
             assert page.input_value("#apAdvisorPicker") == named
             page.context.close()
+
+    def test_a_filter_never_speaks_for_a_list_that_has_not_come(self):
+        """Typing in a search box, or pressing a chip, painted "nobody assigned"
+        over the loading and the error message: a claim about a list the page
+        did not have."""
+        page = self._directory()
+        # One roster arrives first: the next one starts from nothing all the same.
+        page.click(f'#apAdvisorTable tr[data-advisor="{ADVISER_ID}"] a')
+        self._loaded(page)
+        page.click("#apAllAdvisors")
+        page.unroute(re.compile(r".*/report/students-by-advisor/.*"))
+        page.route(
+            re.compile(r".*/report/students-by-advisor/.*"),
+            lambda route: route.fulfill(
+                status=403, content_type="application/json", body='{"error": "not yours"}'
+            ),
+        )
+        page.click('#apAdvisorTable tr[data-advisor="A1"] a')
+        page.wait_for_selector("#apTable .empty-hint:has-text('not yours')")
+        page.click('#apFilters [data-focus="risk"]')
+        page.fill("#apSearch", "somebody")
+        page.wait_for_timeout(600)  # past the search box's own delay
+        page.click('#apTable th[data-sort-key="gpa"]')
+        assert "not yours" in page.inner_text("#apTable tbody")
+
+        # The directory likewise, while its answer is still on the way.
+        page.evaluate("() => { advisorsLoaded = false; advisors = []; }")
+        page.evaluate("() => showTableState('apAdvisorTable', 'busy', T.loadingAdvisors)")
+        page.click("#apAllAdvisors")
+        page.fill("#apDirectorySearch", "x")
+        assert page.inner_text("#apAdvisorTable tbody").strip() == "Loading advisors…"
+
+    def test_a_search_typed_while_the_roster_loads_is_kept_for_it(self):
+        held = []
+        page = self._directory()
+        page.unroute(re.compile(r".*/report/students-by-advisor/.*"))
+        page.route(
+            re.compile(r".*/report/students-by-advisor/.*"), lambda route: held.append(route)
+        )
+        page.click('#apAdvisorTable tr[data-advisor="A1"] a')
+        page.wait_for_selector("#apTable .empty-title:has-text('Loading')")
+        page.fill("#apSearch", "LOW")
+        page.wait_for_timeout(600)
+        assert "Loading" in page.inner_text("#apTable tbody")
+        held[0].fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps(_roster(STUDENTS, [1, 0, 1, 0])),
+        )
+        self._loaded(page)
+        assert self._row_ids(page) == [990002]
+
+    def test_a_department_head_is_told_whose_students_are_missing(self):
+        """The server sends them their own departments' students only: "no
+        students are assigned" would be false for an adviser of other ones."""
+        empty = {**_roster([], [0, 0, 0, 0]), "advisor": {"advisor_id": "A1", "full_name": "X"}}
+        page = self._page(super_admin=True, advisors=self.THREE[:1], roster=empty)
+        boss = User.objects.get(username="boss")
+        boss.groups.set([Group.objects.get(name=ROLE_GENERAL_ADVISOR)])
+        set_user_scope(boss.id, departments="AI")
+        page.goto(f"{self.live_server_url}{reverse('advisor_portfolio_page')}?advisor_id=A1")
+        assert page.evaluate("() => USER_ROLE") == ROLE_GENERAL_ADVISOR
+        page.wait_for_selector("#apTable .empty-title:has-text('No students')")
+        assert page.inner_text("#apTable .empty-title") == (
+            "No students of your departments are assigned to this advisor"
+        )

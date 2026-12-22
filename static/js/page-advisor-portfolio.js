@@ -10,6 +10,10 @@ let currentFocus = 'all';
 let currentSort = null;
 //: Every advisor this person may open, as /report/advisors/ lists them.
 let advisors = [];
+//: Whether each list has ARRIVED. Until then "empty" says nothing about it, and a
+//: search or a filter must not paint over the loading or error message.
+let advisorsLoaded = false;
+let rosterLoaded = false;
 let currentPage = 1;
 const PAGE_SIZE = 50;
 //: How many rows to ASK the server for. Distinct from PAGE_SIZE, which is how
@@ -40,6 +44,9 @@ const T = {
   noAdvisors:         IS_AR ? 'لا يوجد مرشدون لعرضهم'               : 'No advisors to show',
   noAdvisorsHint:     IS_AR ? 'قد لا يكون لحسابك أقسام مسندة. راجع مدير النظام.' : 'Your account may have no departments assigned. Ask a system administrator.',
   advisorNotFound:    IS_AR ? 'لم يُعثر على هذا المرشد'              : 'Advisor not found',
+  /* A department head is sent only their departments' students, so an empty
+     answer says nothing about the others. */
+  noStudentsOfYours:  IS_AR ? 'لا يوجد طلاب من أقسامك مسندون إلى هذا المرشد' : 'No students of your departments are assigned to this advisor',
   noStudentsAssigned: IS_AR ? 'لا يوجد طلاب مسندون إلى هذا المرشد'  : 'No students are assigned to this advisor',
   noAdvisorMatches:   IS_AR ? 'لا يوجد مرشد مطابق'                  : 'No advisor matches',
   noAdvisorHint:      IS_AR ? 'جرّب جزءًا من الاسم أو رمز البرنامج.' : 'Try part of the name, or a program code.',
@@ -327,6 +334,7 @@ async function loadAdvisors() {
     advisors = data.items
       .map(a => ({ ...a, searchText: foldSearch(`${a.full_name || ''} ${advisorPrograms(a)} ${a.advisor_id}`) }))
       .sort((a, b) => collator.compare(foldSearch(a.full_name) || '\uffff', foldSearch(b.full_name) || '\uffff'));
+    advisorsLoaded = true;
     renderDirectory();
     openFromAddress();
   } catch {
@@ -353,6 +361,7 @@ function renderDirectory() {
 
 /* Rows are hidden, not redrawn, so a search keeps the order they are sorted in. */
 function filterDirectory() {
+  if (!advisorsLoaded) return;
   const tbody = q('apAdvisorTable').querySelector('tbody');
   const shown = findAdvisors(q('apDirectorySearch').value);
   const ids = new Set(shown.map(a => String(a.advisor_id)));
@@ -397,6 +406,7 @@ function goToAdvisor(id) {
    ═══════════════════════════════════════════════════════════════ */
 async function loadStudents(advisorId) {
   const loadGeneration = ++advisorLoadGeneration;
+  rosterLoaded = false;
   currentAdvisorId = advisorId;
   currentPage = 1;
   batchSelected.clear();
@@ -453,6 +463,7 @@ async function loadStudents(advisorId) {
     }
 
     allStudents = data.items;
+    rosterLoaded = true;
     summaryCache = data.summary || {};
     /* The server's count, NOT allStudents.length. The chips used to report the
        size of the slice, so a 60-student adviser read "50 students" beside an
@@ -492,6 +503,7 @@ function showAdvisorInPicker(loaded = null) {
 function clearPortfolio() {
   advisorLoadGeneration++;
   currentAdvisorId = '';
+  rosterLoaded = false;
   allStudents = [];
   summaryCache = {};
   filteredStudents = [];
@@ -702,6 +714,7 @@ function compareStudents(a, b) {
 }
 
 function apFilter() {
+  if (!rosterLoaded) return;
   const search = (q('apSearch')?.value || '').trim().toLowerCase();
   const progFilter = selectedProgram();
 
@@ -852,7 +865,7 @@ function renderTable(rows) {
   if (!rows.length) {
     /* Nobody assigned is not nobody matching. */
     if (allStudents.length) showTableState('apTable', 'search', T.noStudentsMatch);
-    else showTableState('apTable', 'person', T.noStudentsAssigned);
+    else showTableState('apTable', 'person', USER_ROLE === 'GENERAL_ACADEMIC_ADVISOR' ? T.noStudentsOfYours : T.noStudentsAssigned);
     return;
   }
   const tbody = q('apTable').querySelector('tbody');
@@ -1716,7 +1729,7 @@ q('apProgramFilter').addEventListener('change', () => {
    ═══════════════════════════════════════════════════════════════ */
 /* The roster is paged, so its headers sort the roster, not the fifty rows drawn. */
 wireSortableTable('apTable', {
-  onSort: sort => { currentSort = sort; currentPage = 1; if (allStudents.length) apFilter(); },
+  onSort: sort => { currentSort = sort; currentPage = 1; apFilter(); },
 });
 
 /* Mobile card layout for ≤768px */
