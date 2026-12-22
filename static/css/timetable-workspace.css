@@ -1036,7 +1036,9 @@ html[data-theme="dark"] .tw-card-overlay { color: var(--t1); }
 .tw-week-courses { flex: 1 1 260px; min-width: 0; max-width: 480px; margin-bottom: 12px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--card); overflow: clip; }
 .tw-week-courses table { table-layout: fixed; width: 100%; margin: 0; border-collapse: collapse; color: var(--t1); font-size: var(--text-xs); line-height: 1.35; }
 .tw-week-courses thead th:first-child { width: 36%; }
-.tw-week-courses thead th:last-child { width: 25%; }
+/* Not a share as the first: Safari does not add the padding to one, and its
+   heading did not fit in the narrowest list. */
+.tw-week-courses thead th:last-child { width: 66px; }
 .tw-week-courses :is(th, td) { padding: 5px 8px; overflow-wrap: anywhere; border-bottom: 1px solid var(--line); text-align: start; vertical-align: baseline; font-weight: 500; }
 .tw-week-courses tr:last-child > * { border-bottom: 0; }
 .tw-week-courses thead th { background: var(--surface); color: var(--t2); font-weight: 600; white-space: nowrap; }
