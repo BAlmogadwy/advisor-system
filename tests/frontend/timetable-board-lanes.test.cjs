@@ -179,14 +179,14 @@ test('Group by Section number brings the section groups back and is kept; Progra
   programme.dispatchEvent(new h.w.Event('change', { bubbles: true }));
   await wait(() => !h.w.TW.qualityLoading && h.w.TW.lanes);
   await settle();
-  assert.equal(h.w.localStorage.getItem('tw.groupBy'), 'programme');
+  assert.equal(h.w.localStorage.getItem('tw.boardGrouping'), 'programme');
   assert.deepEqual(heads(h), ['AI', 'AI2', 'SHARED']);
   assert.equal(qualityReads(h).filter(url => url.includes('lanes=1')).length, 1);
   const section = h.d.querySelector('input[name="twGroupBy"][value="section"]');
   section.checked = true;
   section.dispatchEvent(new h.w.Event('change', { bubbles: true }));
   await settle();
-  assert.equal(h.w.localStorage.getItem('tw.groupBy'), 'section');
+  assert.equal(h.w.localStorage.getItem('tw.boardGrouping'), 'section');
   assert.deepEqual(heads(h), ['Section S1', 'Section S2']);
   assert.equal(h.d.querySelector('#twGrid .tw-card[data-placement-id="12"] .tw-card-section'), null, 'under a section heading a card names its course only, as before');
 });
@@ -676,7 +676,9 @@ async function split(t, { lanes = () => LANES(), groupBy = null, arabic = false,
   const w = dom.window, d = w.document, requests = [], errors = [];
   w.addEventListener('error', event => errors.push(event.error));
   t.after(() => { w.close(); assert.deepEqual(errors, []); });
+  // Student groups are the panes' default view too: the lanes are chosen here.
   if (groupBy) w.localStorage.setItem('tw.groupBy', groupBy);
+  else w.localStorage.setItem('tw.boardGrouping', 'programme');
   Object.assign(w, { LANGUAGE_CODE: arabic ? 'ar' : 'en', djCsrfToken: 'audit', INITIAL_SCENARIO: '', INITIAL_BOARD: '', DEFAULT_YEAR: '1448', DEFAULT_TERM: '2' });
   w.esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   w.notify = Object.fromEntries(['success', 'warning', 'error', 'info'].map(kind => [kind, () => {}]));
@@ -742,7 +744,7 @@ test('split: a later lens read keeps the tabs; a changed mark moves its section;
   assert.deepEqual(tabs(h), ['AI2 3', 'Shared 2'], 'CS289 S1 marked for AI2 moves; AI236 S2 stays until a re-sort');
   const section = h.d.querySelector('#twsGroupByToggle [data-group-by="section"]');
   section.click();
-  assert.equal(h.w.localStorage.getItem('tw.groupBy'), 'section');
+  assert.equal(h.w.localStorage.getItem('tw.boardGrouping'), 'section');
   assert.equal(section.getAttribute('aria-pressed'), 'true');
   assert.deepEqual(tabs(h), ['G1 4c · 30 st', 'G2 1c · 30 st']);
 });

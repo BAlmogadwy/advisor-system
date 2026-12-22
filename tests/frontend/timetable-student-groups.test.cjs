@@ -5,65 +5,10 @@
  * script and template, and the pure module; controlled HTTP; no server.
  * tests/test_timetable_group_week.py runs the module against the Excel. */
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const { test } = require('node:test');
 const { JSDOM } = require('jsdom');
-const root = path.join(__dirname, '../..');
-const read = file => fs.readFileSync(path.join(root, file), 'utf8');
-const settle = async () => { for (let i = 0; i < 6; i++) await new Promise(resolve => setImmediate(resolve)); };
-const wait = async condition => { for (let i = 0; i < 200; i++) { if (condition()) return; await settle(); } assert.fail('UI did not settle'); };
-const W = require(path.join(root, 'static/js/timetable-group-week.js'));
+const { read, settle, wait, plain, W, LECTURES, LABS, scenario, BOARDS, at, PLACEMENTS, course, level, GROUPS, LANES } = require('./student-groups-harness.cjs');
 
-const plus = (start, minutes) => {
-  const total = Number(start.slice(0, 2)) * 60 + Number(start.slice(3)) + minutes;
-  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
-};
-const columns = (starts, minutes) => starts.map(start => ({ label: start, start, end: plus(start, minutes) }));
-// The owner's own columns: two pairs overlap.
-const LECTURES = columns(['09:00', '10:30', '10:50', '13:00', '14:30', '14:45', '16:00'], 75);
-// The three evening windows are for online classes only.
-const LABS = [...columns(['09:00', '10:45', '13:00', '14:45', '16:30'], 100), ...columns(['15:50', '17:40', '19:30'], 100).map(slot => ({ ...slot, online_only: true }))];
-const scenario = { id: 1, name: 'Groups', status: 'draft', slot_config: LECTURES, lab_slot_config: LABS };
-const BOARDS = [{ id: 2, label: 'Term 2', nominal_term: 2, primary_count: 30 }, { id: 8, label: 'Term 8', nominal_term: 8, primary_count: 20 }];
-const at = (id, section, code, label, day, start, minutes, extra = {}) => ({
-  id, board_id: 2, term_section_id: section, course_code: code, course_key: code, course_name: `${code} NAME`, section: label,
-  day, start_time: start, end_time: plus(start, minutes), room: 'R1', meetings: [], available_capacity: 30, ...extra,
-});
-const PLACEMENTS = () => ({
-  2: [
-    at(10, 110, 'CS112', 'S1', 'SUN', '09:00', 75),
-    at(11, 110, 'CS112', 'S1', 'TUE', '09:00', 75),
-    at(12, 112, 'CS112', 'S2', 'MON', '10:30', 75),
-    at(14, 114, 'GS104', 'S1', 'WED', '14:45', 100),
-    at(15, 115, 'ENG102', 'S1', 'MON', '13:00', 180),
-    at(16, 116, 'STAT103', 'S3', 'THU', '09:00', 75),
-  ],
-  8: [at(80, 180, 'AI201', 'S1', 'WED', '16:00', 75, { board_id: 8 }), at(81, 181, 'AI201', 'S2', 'SUN', '13:00', 75, { board_id: 8 })],
-});
-const course = (code, section, label, students) => ({ key: code, code, name: `${code} NAME`, section_id: section, section: label, students });
-const level = (program, regular, groups, extra = {}) => ({ program, term: 2, regular, limit_course: 'CS112', limit: 20, counted_with: [], groups, ...extra });
-/* `swap`: the first two groups take each other's section of CS112. */
-const GROUPS = ({ swap = false, placed = [110, 112, 114, 115, 116, 180, 181], boards = PLACEMENTS() } = {}) => ({
-  known: true, programmes: ['AI2', 'DS2'], placed,
-  boards: { 2: {
-    levels: [
-      level('AI2', 27, [
-        { number: 1, students: 14, courses: [swap ? course('CS112', 112, 'S2', 14) : course('CS112', 110, 'S1', 14), course('GS104', 114, 'S1', 14),
-          course('ENG102', 115, 'S1', 14), course('AI201', 180, 'S1', 14), course('STAT101', null, null, 14)] },
-        { number: 2, students: 13, courses: [swap ? course('CS112', 110, 'S1', 13) : course('CS112', 112, 'S2', 13), course('GS104', 114, 'S1', 13),
-          course('ENG102', 115, 'S1', 13)] },
-      ]),
-      level('DS2', 1, [{ number: 1, students: 1, courses: [course('CS112', 112, 'S2', 1)] }], { counted_with: [['AI2', 2]] }),
-    ],
-    elsewhere: boards[8],
-  } },
-});
-const row = (lane, reason, mix) => ({ lane, reason, mark: '', mix, total: Object.values(mix).reduce((a, b) => a + b, 0) });
-const LANES = () => ({
-  2: { programmes: ['AI2', 'DS2'], students: { AI2: 27 }, board_scoped: true, sections: Object.fromEntries([110, 112, 114, 115, 116].map(id => [id, row('AI2', 'share', { AI2: 20 })])) },
-  8: { programmes: ['AI2'], students: { AI2: 20 }, board_scoped: true, sections: Object.fromEntries([180, 181].map(id => [id, row('AI2', 'share', { AI2: 20 })])) },
-});
 const quality = { ok: true, scenario_id: 1, instructor: { assessed: true }, soft_seats: { assessed: true, unresolved: 0 }, rooms: { assessed: true, shortages: 0, details: [] }, assigned_student_clashes: { assessed: true, count: 0 } };
 
 const VERDICT = { severity: 'ok', findings: [] };
@@ -122,7 +67,8 @@ async function workspace(t, { groups = () => GROUPS(), lanes = () => LANES(), ti
         candidates: times.map(time => time.split(' ')).map(([day, start, end], i) => ({ day, start, end, score: 90 - i, verdict: VERDICT })) };
     }
     else answer = { ok: true };
-    return { ok: true, status: 200, headers: { get: () => null }, json: async () => answer };
+    const sent = JSON.stringify(answer);
+    return { ok: true, status: 200, headers: { get: () => null }, json: async () => JSON.parse(sent) };
   };
   d.getElementById('twYear').value = '1448'; d.getElementById('twTerm').value = '2';
   for (const file of ['timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark', 'timetable-room-choice', 'timetable-hotspots', 'ux-controls', 'timetable-lane-groups', 'timetable-group-week', 'page-timetable-workspace']) {
@@ -140,7 +86,6 @@ async function workspace(t, { groups = () => GROUPS(), lanes = () => LANES(), ti
 }
 const idle = async h => { await wait(() => !h.TW.qualityLoading && h.TW.loadedBoardId != null); await settle(); };
 
-const plain = text => String(text ?? '').replace(/[\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim();
 const grid = (h, week) => h.d.querySelector(`#twGrid [role="grid"][data-group="week:${week}"]`);
 const weeks = h => [...h.d.querySelectorAll('#twGrid .tw-week [role="grid"]')].map(table => table.dataset.group.replace('week:', ''));
 const heads = h => [...h.d.querySelectorAll('#twGrid .tw-group-head')].map(head => `${head.tagName} ${plain(head.querySelector('.tw-lane-chip, .tw-group-name').textContent)} · ${plain(head.querySelector('.tw-group-meta').textContent)}`);
@@ -332,9 +277,14 @@ test('a drop on a week gives a class the time drawn there: a lecture its column,
   const h = await workspace(t);
   const on = (day, start) => cellOf(h, 'AI2|2|1', day, start);
   assert.deepEqual(await drop(h, 10, on('SUN', '09:00')), [], 'where it is already');
+  const odd = h.TW.placements.find(p => p.id === 11);
+  Object.assign(odd, { start_time: '09:10', end_time: '10:25' });
+  assert.deepEqual(await drop(h, 11, on('TUE', '09:00')), [], 'nor where a class at a time of its own is drawn');
+  Object.assign(odd, { start_time: '09:00', end_time: '10:15' });
   assert.deepEqual(await drop(h, 10, on('WED', '10:50')), ['placements/10/move/ WED 10:50 12:05']);
   assert.deepEqual(await drop(h, 14, on('SUN', '10:30')), ['placements/14/move/ SUN 10:45 12:25']);
   assert.deepEqual(await drop(h, 14, on('SUN', '10:50')), [], 'the same lab time is drawn there');
+  assert.deepEqual(await drop(h, 14, on('SUN', '10:30')), [], 'and is the nearest one to that column');
   // Four lab times are drawn in the last column; three are evening windows.
   assert.deepEqual(await drop(h, 14, on('TUE', '16:00')), ['placements/14/move/ TUE 16:30 18:10']);
   // The English cell of Monday covers three columns: the one under the pointer.
@@ -582,14 +532,13 @@ test('the view is the user’s choice, kept in this browser; the lanes and the s
   const h = await workspace(t);
   await view(h, 'programme');
   assert.deepEqual([...h.d.querySelectorAll('#twGrid .tw-lane-head')].map(head => head.dataset.lane), ['AI2']);
-  assert.deepEqual([h.w.localStorage.getItem('tw.boardGrouping'), h.w.localStorage.getItem('tw.groupBy')], ['programme', 'programme']);
+  assert.equal(h.w.localStorage.getItem('tw.boardGrouping'), 'programme');
   assert.equal(h.d.querySelectorAll('#twGrid .is-week-clash, #twGrid [data-overlay="away"]').length, 0);
   await view(h, 'section');
   assert.equal(h.d.querySelector('#twGrid .tw-group-name').textContent.trim(), 'Section S1');
   await view(h, 'groups');
   assert.equal(weeks(h).length, 4);
-  // Split view keeps its own two under the older name.
-  assert.deepEqual([h.w.localStorage.getItem('tw.boardGrouping'), h.w.localStorage.getItem('tw.groupBy')], ['groups', 'section']);
+  assert.equal(h.w.localStorage.getItem('tw.boardGrouping'), 'groups');
   assert.equal(reads(h), 1, 'nothing changed, nothing read again');
   // L and G are the lanes’ own: here they say so.
   card(h, 'AI2|2|1', 10).focus();
@@ -678,6 +627,24 @@ test('module: classes clash when they meet at one time, not when one follows the
   assert.deepEqual(found([at(1, 'MON', '09:00', '10:15'), at(2, 'mon', '10:00', '11:30'), at(4, 'SUN', '13:00', '16:00'), at(5, 'SUN', '14:45', '16:25')]),
     ['4 5 SUN 14:45 16:00', '1 2 MON 10:00 10:15']);
   assert.deepEqual(found([at(1, 'MON', '09:00', '10:15'), at(1, 'MON', '09:30', '10:45'), at(2, 'MON', '', '')]), [], 'a section never clashes with itself');
+});
+
+test('module: a board’s weeks are its groups’, then its sections in none; an away class now on this board is drawn once', () => {
+  const [board, away] = [PLACEMENTS()[2], PLACEMENTS()[8]];
+  const { levels } = GROUPS().boards[2];
+  const weeks = W.weeks(levels, board, away);
+  assert.deepEqual(weeks.map(week => [week.key, week.name, week.meetings.map(p => p.id).join(' ')]), [
+    ['AI2|2|1', 'AI2 2-1', '10 11 14 15 80'], ['AI2|2|2', 'AI2 2-2', '12 14 15'], ['DS2|2|1', 'DS2 2-1', '12'], ['other', '', '16'],
+  ]);
+  assert.deepEqual(weeks.map(week => week.clashes.map(({ a, b, day, start, end }) => `${a.p.id} ${b.p.id} ${day} ${start} ${end}`).join()), ['14 80 WED 16:00 16:25', '', '', '']);
+  assert.deepEqual([weeks[0].level, weeks[0].group], [levels[0], levels[0].groups[0]]);
+  assert.deepEqual([weeks[3].level, weeks[3].group], [null, null]);
+  // An edit put AI201’s class on this board: the answer still brings it from the other one.
+  const both = W.weeks(levels, [...board, { ...away[0], id: 90, board_id: 2 }], away);
+  assert.deepEqual(both[0].meetings.map(p => p.id), [10, 11, 14, 15, 90]);
+  // Without a section in no group there is no last one, and a board of no classes has its groups empty.
+  assert.deepEqual(W.weeks(levels, board.filter(p => p.id !== 16), away).map(week => week.key), ['AI2|2|1', 'AI2|2|2', 'DS2|2|1']);
+  assert.deepEqual(W.weeks(levels, [], []).map(week => week.meetings.length), [0, 0, 0]);
 });
 
 test('module: who shares a section, and what two answers differ by', () => {

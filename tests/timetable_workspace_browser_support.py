@@ -72,9 +72,11 @@ class WorkspaceBrowserMixin:
         *,
         font: str = WIDE_FONT,
         forced_colors: str = "none",
+        ready: str = "",
     ):
         """`font`: the init script that sets the page's font (CI's wide font
-        by default); `forced_colors`: "active" for Windows High Contrast."""
+        by default); `forced_colors`: "active" for Windows High Contrast;
+        `ready`: when another page of the workspace is loaded, in JavaScript."""
         context = self.browser.new_context(
             locale="ar" if language == "ar" else "en-US",
             extra_http_headers={"Accept-Language": language},
@@ -123,7 +125,8 @@ class WorkspaceBrowserMixin:
         self.assertEqual(page.evaluate("document.documentElement.lang"), language)
         # Loaded: the board's cards are drawn and the readiness answer is in.
         page.wait_for_function(
-            f"document.querySelectorAll('.tw-card').length === {cards}"
+            ready
+            or f"document.querySelectorAll('.tw-card').length === {cards}"
             " && !document.getElementById('twOptimiseMenu').disabled"
             " && /\\d/.test(document.getElementById('twPublishLabel').textContent)"
         )

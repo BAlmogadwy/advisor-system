@@ -97,6 +97,35 @@
 
   const levelsOf = answer => Object.values(answer?.boards || {}).flatMap(board => board.levels || []);
   const sectionsOf = group => group.courses.map(course => course.section_id).filter(id => id != null);
+
+  /* A board's weeks: each group's classes as they are now, with the pairs that
+     meet at the same time; then the board's sections in none of them (key
+     "other", no group: no one's week, so no clash to show). `placements` are the
+     board's own classes, `elsewhere` those the answer brings from other boards,
+     without one that an edit since then has put on this board too. */
+  function weeks(levels, placements, elsewhere) {
+    const meeting = p => [p.term_section_id, dayOf(p.day), minutes(p.start_time), minutes(p.end_time)].join('|');
+    const here = new Set(placements.map(meeting));
+    const bySection = new Map();
+    [...placements, ...elsewhere.filter(p => !here.has(meeting(p)))].forEach(p => {
+      if (!bySection.has(p.term_section_id)) bySection.set(p.term_section_id, []);
+      bySection.get(p.term_section_id).push(p);
+    });
+    const used = new Set();
+    const out = levels.flatMap(level => level.groups.map(group => {
+      const ids = sectionsOf(group);
+      ids.forEach(id => used.add(id));
+      const meetings = ids.flatMap(id => bySection.get(id) || []);
+      return {
+        key: key(level.program, level.term, group.number), name: name(level.program, level.term, group.number), level, group, meetings,
+        clashes: clashes(meetings.map(p => ({ section: p.term_section_id, day: p.day, start: p.start_time, end: p.end_time, p }))),
+      };
+    }));
+    const others = placements.filter(p => !used.has(p.term_section_id));
+    if (others.length) out.push({ key: 'other', name: '', level: null, group: null, meetings: others, clashes: [] });
+    return out;
+  }
+
   /* Section id → the groups that use it ({ key, name }), in the answer's order. */
   function sharers(answer) {
     const by = new Map();
@@ -129,5 +158,5 @@
     }).length;
   }
 
-  return { column, englishColumns, joined, labTimes, clashes, key, name, sectionsOf, sharers, shape, changes };
+  return { column, englishColumns, joined, labTimes, clashes, key, name, sectionsOf, weeks, sharers, shape, changes };
 }));

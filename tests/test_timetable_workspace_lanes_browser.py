@@ -355,7 +355,7 @@ class WorkspaceLanesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase
         self._lanes_drawn(page)
         page.locator("#twLaneBar label.ux-seg-item", has_text="Section number").click()
         page.wait_for_function("document.querySelectorAll('#twGrid .tw-lane-head').length === 0")
-        self.assertEqual(page.evaluate("localStorage.getItem('tw.groupBy')"), "section")
+        self.assertEqual(page.evaluate("localStorage.getItem('tw.boardGrouping')"), "section")
         page.reload()
         page.wait_for_function("document.querySelectorAll('#twGrid .tw-card').length === 10")
         self.assertEqual(page.evaluate(LANES)["heads"], [], "kept by the browser")

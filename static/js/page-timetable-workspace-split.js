@@ -184,9 +184,18 @@ const S = {
   // never moves while the user edits (takeSplitLanes).
   groupBy: splitGroupBy(),
   lanes: null,
+  // The student groups read (readSplitGroups).
+  studentGroups: noSplitGroups(),
 };
+/* Student groups until the user chooses another view, on this page or on the
+   main workspace (its readGroupBy: `tw.groupBy` is the choice from before there
+   were student groups). */
 function splitGroupBy() {
-  try { return localStorage.getItem('tw.groupBy') === 'section' ? 'section' : 'programme'; } catch (_) { return 'programme'; }
+  try {
+    const chosen = localStorage.getItem('tw.boardGrouping');
+    if (['groups', 'programme', 'section'].includes(chosen)) return chosen;
+    return localStorage.getItem('tw.groupBy') === 'section' ? 'section' : 'groups';
+  } catch (_) { return 'groups'; }
 }
 
 // 16 pane labels (A..P) so every visible pane has a stable, readable name
@@ -752,7 +761,7 @@ function planLensBadgesHtml(placement) {
   if (!label) return '';
   const cls = lens.shared ? ' shared' : '';
   const title = `${labels.length ? labels.join(', ') : label}${lens.role ? ` | ${lens.role}` : ''}`;
-  return `<span class="plan-badges${cls}" title="${esc(title)}"><span>${esc(label)}</span></span>`;
+  return safeHtml`<span class="plan-badges${cls}" title="${title}"><span>${label}</span></span>`;
 }
 
 function renderPlanLensControls() {
@@ -791,8 +800,9 @@ const PLAN_LENS_LOAD = { token: 0 };
 function resetPlanLens() {
   PLAN_LENS_LOAD.token++;
   S.planLens = { plans: [], courses: {}, sections: {}, active: 'ALL', loaded: false, loading: false };
-  // The lanes describe the same data: the next lens read sorts them anew.
+  // The lanes and the student groups describe the same data: read anew.
   S.lanes = null;
+  S.studentGroups = noSplitGroups();
   renderPlanLensControls();
 }
 
@@ -805,8 +815,9 @@ async function loadPlanLens({ rerender = false, resort = false } = {}) {
   const token = ++PLAN_LENS_LOAD.token;
   S.planLens.loading = true;
   planLensChanged();
-  // Grouped by programme, the lens brings the boards' lanes from its seating.
-  const lanes = S.groupBy === 'programme';
+  // The lens brings the boards' lanes from its seating (a board without student
+  // groups shows them too: splitGrouping).
+  const lanes = S.groupBy !== 'section';
   const data = await api(`/ops/tw/scenarios/${scenarioId}/plan-lens/${lanes ? '?lanes=1' : ''}`, { _preview: 'plan-lens' });
   if (token !== PLAN_LENS_LOAD.token || S.scenarioId !== scenarioId) return;
   S.planLens.loading = false;
@@ -823,7 +834,7 @@ async function loadPlanLens({ rerender = false, resort = false } = {}) {
   const lanesMoved = lanes ? takeSplitLanes(data.board_lanes, resort) : false;
   renderPlanLensControls();
   if (rerender || lanesMoved) {
-    for (let i = 0; i < paneCount(); i++) renderPane(i);
+    drawSplitPanes();
     if (SB.open) renderSidebar();
   }
   planLensChanged();
@@ -895,7 +906,7 @@ function takeSplitLanes(answer, resort = false) {
   return changed;
 }
 function splitLaneProgrammes() {
-  const codes = new Set();
+  const codes = new Set(S.studentGroups.held?.programmes || []);
   Object.values(S.lanes?.boards || {}).forEach(board => (board.programmes || []).forEach(code => codes.add(code)));
   return [...codes].sort(splitCompareProgrammes);
 }
@@ -914,7 +925,7 @@ function splitLaneName(lane) {
    registered in a course of the board (counts only; the latest answer first,
    a warning follows the newest read). 0 for none. */
 function splitLaneHealth(boardId, lane) {
-  if (S.groupBy !== 'programme' || boardId == null || lane === SPLIT_SHARED || lane === SPLIT_UNSORTED) return 0;
+  if (splitGrouping(boardId) !== 'programme' || boardId == null || lane === SPLIT_SHARED || lane === SPLIT_UNSORTED) return 0;
   const id = String(boardId);
   const health = S.lanes?.latest?.[id]?.health || S.lanes?.boards?.[id]?.health;
   return Number(health?.[lane]?.students) || 0;
@@ -930,7 +941,7 @@ function splitSeatLimit(pl) {
 }
 /* A board's lanes, when the panes group by programme and they are sorted. */
 function splitBoardLanes(boardId) {
-  if (S.groupBy !== 'programme' || !S.lanes || boardId == null) return null;
+  if (splitGrouping(boardId) !== 'programme' || !S.lanes || boardId == null) return null;
   return S.lanes.boards[String(boardId)] || null;
 }
 /* A pane opening a board (a scenario loaded or cleared, another board, a
@@ -976,17 +987,391 @@ function splitPackLane(placements, boardId) {
   const pinned = list.flatMap(course => course.sections.filter(section => section.pin).map(section => section.id));
   return { groups, clashes, of, pinned };
 }
-/* Programme mode or section mode, kept with the main workspace's choice. */
+/* The view chosen, one choice with the main workspace; the panes drawn again.
+   Choosing the groups again asks again for ones that could not be read. */
 function setSplitGroupBy(value) {
-  S.groupBy = value === 'section' ? 'section' : 'programme';
-  try { localStorage.setItem('tw.groupBy', S.groupBy); } catch (_) { /* this browser keeps nothing */ }
+  S.groupBy = ['groups', 'section'].includes(value) ? value : 'programme';
+  try { localStorage.setItem('tw.boardGrouping', S.groupBy); } catch (_) { /* this browser keeps nothing */ }
+  syncSplitGroupBy();
+  if (S.groupBy !== 'section' && !S.lanes && S.scenarioId) loadPlanLens({ rerender: true });
+  if (S.groupBy === 'groups') {
+    // Nobody is working on the groups drawn before: the newest ones.
+    const groups = S.studentGroups;
+    if (groups.failed) groups.version = -1;
+    groups.held = groups.latest;
+    groups.renew = groups.version !== groups.data;
+    readSplitGroups();
+  }
+  for (let i = 0; i < paneCount(); i++) renderPane(i);
+}
+function syncSplitGroupBy() {
   document.querySelectorAll('#twsGroupByToggle [data-group-by]').forEach(button => {
     const on = button.dataset.groupBy === S.groupBy;
     button.classList.toggle('on', on);
     button.setAttribute('aria-pressed', on ? 'true' : 'false');
   });
-  if (S.groupBy === 'programme' && !S.lanes && S.scenarioId) loadPlanLens({ rerender: true });
+}
+
+/* ── Student groups (owner, 2026-12-22; display only; docs/STUDENT-GROUPS.md) ──
+   As on the main workspace (page-timetable-workspace.js, readStudentGroups): a
+   group of regular students is one whole week, and a pane shows one at a time.
+   The server chooses the groups: what the students need, never who is seated.
+   Nothing here writes. `held` is the answer the panes are drawn by and keeps its
+   groups while the user moves classes; `latest` is the newest one: how many
+   groups would change, and what other boards hold now. `data` counts the edits
+   since the scenario opened, `version` the last one that was asked about.
+   The words both pages say are one text (timetable-split-groups.test.cjs). */
+const SPLIT_GROUP_WORDS = IS_AR ? {
+  title: 'مجموعات الطلاب',
+  term: (program, term) => `${ltrIsolate(program)} · المستوى ${term}`,
+  regular: n => pluralAr(n, { one: 'طالب منتظم واحد', two: 'طالبان منتظمان', few: '{n} طلاب منتظمين', many: '{n} طالباً منتظماً', other: '{n} طالب منتظم' }),
+  made: (groups, regular) => `${pluralAr(groups, { one: 'مجموعة واحدة', two: 'مجموعتان', few: '{n} مجموعات', many: '{n} مجموعة', other: '{n} مجموعة' })} · ${regular}`,
+  countedOn: (course, limit) => `محسوبة على ${ltrIsolate(course)}: ${limit} في الشعبة`,
+  countedOnElectives: 'محسوبة على مقرراتها الاختيارية معاً',
+  countedWith: list => `، مع ${list.join('، ')}`,
+  clash: pairs => safeHtml`لقاءان في الوقت نفسه: ${pairs}`,
+  clashPair: (a, b, when) => safeHtml`${a} و${b}، ${when}`,
+  clashNext: '؛ ',
+  sameTime: 'يتعارض مع لقاء آخر في هذه المجموعة',
+  clashes: n => pluralAr(n, { one: 'تعارض واحد', two: 'تعارضان', few: '{n} تعارضات', many: '{n} تعارضاً', other: '{n} تعارض' }),
+  comma: '، ',
+  other: 'شعب أخرى',
+  otherNote: 'ليست في أي من مجموعات هذه اللوحة',
+  inNone: 'ليست في أي مجموعة',
+  onBoard: board => `على ${board}`,
+  labTimes: 'أوقات المعامل',
+  choosing: 'جارٍ اختيار المجموعات…',
+  failed: 'تعذّر اختيار مجموعات الطلاب.',
+  notAgain: 'تعذّر اختيار المجموعات من جديد؛ تبقى المجموعات السابقة.',
+  unknown: 'لا أعداد طلاب محفوظة لهذا الجدول، فلا مجموعات طلاب له.',
+  none: 'لا مجموعات لطلاب منتظمين في هذه اللوحة.',
+  byLanes: 'تُعرض مسارات البرامج بدلاً منها.',
+  wouldChange: n => pluralAr(n, { one: 'مجموعة واحدة ستتغيّر', two: 'مجموعتان ستتغيّران', few: '{n} مجموعات ستتغيّر', many: '{n} مجموعة ستتغيّر', other: '{n} مجموعة ستتغيّر' }),
+  refresh: 'تحديث المجموعات',
+} : {
+  title: 'Student groups',
+  term: (program, term) => `${program} · Term ${term}`,
+  regular: n => `${n} regular ${n === 1 ? 'student' : 'students'}`,
+  made: (groups, regular) => `${groups} ${groups === 1 ? 'group' : 'groups'} for ${regular}`,
+  countedOn: (course, limit) => `Counted on ${course}: ${limit} students a section`,
+  countedOnElectives: 'Counted on its electives together',
+  countedWith: list => `, together with ${list.join(', ')}`,
+  clash: pairs => safeHtml`Two classes at the same time: ${pairs}`,
+  clashPair: (a, b, when) => safeHtml`${a} and ${b}, ${when}`,
+  clashNext: '; ',
+  sameTime: 'At the same time as another class of this group',
+  clashes: n => `${n} ${n === 1 ? 'clash' : 'clashes'}`,
+  comma: ', ',
+  other: 'Other sections',
+  otherNote: 'In none of this board’s groups',
+  inNone: 'In no group',
+  onBoard: board => `on ${board}`,
+  labTimes: 'Lab times',
+  choosing: 'Choosing the student groups…',
+  failed: 'The student groups could not be chosen.',
+  notAgain: 'The groups could not be chosen again; the last ones stay.',
+  unknown: 'This timetable holds no student numbers, so it has no student groups.',
+  none: 'No groups of regular students on this board.',
+  byLanes: 'Showing the programme lanes instead.',
+  wouldChange: n => `${n} ${n === 1 ? 'group' : 'groups'} would change`,
+  refresh: 'Refresh groups',
+};
+/* This page's own. */
+const SPLIT_WEEK_WORDS = IS_AR ? {
+  notPlaced: list => `غير موضوعة بعد: ${list}`,
+  notDrawn: list => `لا خانة لها في هذا الجدول: ${list}`,
+  changeThere: board => `هذا اللقاء على ${board}؛ عدّله في تلك اللوحة.`,
+  eveningOnly: 'الأوقات المسائية في هذا الصف للمقررات عن بُعد فقط. أفلت اللقاء في صف آخر.',
+} : {
+  notPlaced: list => `Not placed yet: ${list}`,
+  notDrawn: list => `No cell in this table: ${list}`,
+  changeThere: board => `This class is on ${board}; change it on that board.`,
+  eveningOnly: 'The evening times in this row are for online classes only. Drop the class on another row.',
+};
+function noSplitGroups() {
+  return { held: null, latest: null, failed: false, renew: false, data: 0, version: -1 };
+}
+/* The groups a board's pane is drawn by, or null: another view, no answer yet,
+   or a board without any. */
+function splitStudentGroups(boardId) {
+  const { held, latest } = S.studentGroups;
+  const levels = S.groupBy === 'groups' ? held?.boards?.[String(boardId)]?.levels : null;
+  return levels?.length ? { levels, elsewhere: latest?.boards?.[String(boardId)]?.elsewhere || [] } : null;
+}
+/* What a board's pane is grouped by now: a board without student groups shows
+   its programme lanes (splitGroupsInstead says why), and until the first answer
+   the section numbers. */
+function splitGrouping(boardId) {
+  if (S.groupBy !== 'groups' || splitStudentGroups(boardId)) return S.groupBy;
+  return S.studentGroups.held || S.studentGroups.failed ? 'programme' : 'section';
+}
+// The read in flight: {groups, promise, soon}; another scenario has its own `groups`.
+let splitGroupsRead = null;
+/* Read the groups, once for each state of the data (one that failed too, until
+   an edit or the user asks). One read at a time, as choosing them is solver
+   work on the server: one that an edit overtook ends first, is taken only when
+   there are no groups yet, and the data as they are by then are read next.
+   Never drawn under a card being dragged. */
+function readSplitGroups({ renew = false } = {}) {
+  const { scenarioId, studentGroups: groups } = S;
+  if (!scenarioId || S.groupBy !== 'groups') return null;
+  if (renew) groups.renew = true;
+  if (splitGroupsRead?.groups === groups) return splitGroupsRead.promise;
+  const version = groups.data;
+  if (!renew && groups.version === version) return null;
+  const read = { groups };
+  splitGroupsRead = read;
+  read.promise = (async () => {
+    const data = await api(`/ops/tw/scenarios/${scenarioId}/student-groups/`, { _preview: true });
+    if (S.dragSource) {
+      await Promise.race([new Promise(resolve => document.addEventListener('dragend', resolve, { once: true })), sleep(10000)]);
+      S.dragSource = null;
+    }
+    if (splitGroupsRead !== read) return undefined;
+    splitGroupsRead = null;
+    if (S.studentGroups !== groups) return undefined;
+    const overtaken = version !== groups.data;
+    if (overtaken && groups.held) return readSplitGroups();
+    if (takeSplitGroups(data?.student_groups || null, version)) drawSplitPanes();
+    else syncSplitGroupsStatus();
+    return overtaken ? readSplitGroups() : undefined;
+  })();
+  // The first draw waits for the groups, but not long: a large timetable's take
+  // some seconds to choose, and the section numbers show until then.
+  read.soon = Promise.race([read.promise, sleep(1500)]);
+  syncSplitGroupsStatus();
+  return read.promise;
+}
+/* Take an answer (null: the groups could not be chosen). Whether the panes must
+   be drawn again. */
+function takeSplitGroups(answer, version) {
+  const groups = S.studentGroups;
+  const before = groups.latest;
+  const renew = groups.renew || !groups.held;
+  Object.assign(groups, { version, failed: !answer, renew: false });
+  if (!answer) return !groups.held;
+  groups.latest = answer;
+  const { shape } = window.TimetableGroupWeek;
+  if (renew || shape(answer) !== shape(groups.held)) {
+    groups.held = answer;
+    return true;
+  }
+  const elsewhere = from => S.panes.slice(0, paneCount()).map(pane => from?.boards?.[String(pane.boardId)]?.elsewhere);
+  return JSON.stringify(elsewhere(before)) !== JSON.stringify(elsewhere(answer));
+}
+/* Mark a class selected in its pane (a week draws a lab at its lab time too). */
+function selectCells(paneIdx, placementId) {
+  paneEl(paneIdx)?.querySelectorAll(`.cell[data-placement-id="${placementId}"]`).forEach(cell => cell.classList.add('selected'));
+}
+/* Every pane again: the class selected keeps its suggestions, a new section its
+   targets, and the keyboard its pane (on the open tab). Suggestions an edit's own
+   reload took off the screen were worked out before it, and stay off. */
+function drawSplitPanes() {
+  const focused = document.activeElement;
+  const idx = focused?.closest?.('.tws-pane')?.dataset.idx;
+  const suggested = document.querySelector('.tws-pane .tws-assist-summary');
   for (let i = 0; i < paneCount(); i++) renderPane(i);
+  const { active, paneIdx, placementId, candidates } = S.slotAssist;
+  const selected = suggested && active ? findPlacement(placementId)?.placement : null;
+  if (selected) {
+    paintSlotAssistCandidates(paneIdx, selected, [...candidates.values()].sort(compareOutcomeCandidates), { sticky: !S.dragSource });
+    if (!S.dragSource) selectCells(paneIdx, placementId);
+  }
+  if (S.createAssist.active) paintCreateSectionTargets();
+  if (idx != null && !focused.isConnected) focusPane(idx);
+}
+/* The keyboard stays in its pane when what it was on is gone: on the open
+   group's tab, else on the pane's first button. */
+function focusPane(idx) {
+  const pane = paneEl(idx);
+  (pane?.querySelector('button.gtab.on') || pane?.querySelector('.icons button'))?.focus();
+}
+/* Why a pane shows no student groups, '' when it does (or before the first
+   answer): the line above what it shows instead. */
+function splitGroupsInstead(boardId) {
+  const { held, failed } = S.studentGroups;
+  if (S.groupBy !== 'groups' || splitStudentGroups(boardId)) return '';
+  const why = held ? (held.known ? SPLIT_GROUP_WORDS.none : SPLIT_GROUP_WORDS.unknown) : failed ? SPLIT_GROUP_WORDS.failed : '';
+  return why && splitBoardLanes(boardId) ? `${why} ${SPLIT_GROUP_WORDS.byLanes}` : why;
+}
+/* The end of a pane's status line: the groups are being chosen, or how many of
+   its board's the edits since would change (or that they could not be chosen
+   again), with the button that takes the new ones. */
+function splitGroupsStatusHtml(boardId) {
+  const { held, latest, failed, renew } = S.studentGroups;
+  if ((splitGroupsRead?.groups === S.studentGroups && (renew || !held)) || (!held && !failed)) return SPLIT_GROUP_WORDS.choosing;
+  const id = String(boardId);
+  const moved = held && !failed ? window.TimetableGroupWeek.changes(held.boards[id], latest.boards[id]) : 0;
+  if (!failed && !moved) return '';
+  const words = moved ? SPLIT_GROUP_WORDS.wouldChange(moved) : held ? SPLIT_GROUP_WORDS.notAgain : '';
+  return safeHtml`${words} <button type="button" class="pane-refresh" data-action="refresh-groups">${SPLIT_GROUP_WORDS.refresh}</button>`;
+}
+function syncSplitGroupsStatus() {
+  for (let i = 0; i < paneCount(); i++) {
+    const at = paneEl(i)?.querySelector('.pane-groups');
+    if (!at) continue;
+    const focused = at.contains(document.activeElement);
+    at.innerHTML = safeHtml`${splitGroupsStatusHtml(S.panes[i].boardId)}`;
+    if (!focused) continue;
+    if (at.querySelector('button')) at.querySelector('button').focus();
+    else focusPane(i);
+  }
+}
+/* A pane's groups from its board's weeks (TimetableGroupWeek.weeks), each with
+   the classes the lens and the search leave; while one of them is on, the weeks
+   that have one. `away`: the classes taught on another board. */
+function splitWeekGroups({ levels, elsewhere }, placements) {
+  const filtered = activePlanFilter() !== 'ALL' || Boolean(activeSplitSearch());
+  const away = new Set(elsewhere);
+  return window.TimetableGroupWeek.weeks(levels, placements, elsewhere).map(week => {
+    const shown = week.meetings.filter(p => itemMatchesPlanLens(p) && itemMatchesSplitSearch(p));
+    return { id: week.key, lane: false, week, away, placements: shown, ids: new Set(shown.map(p => p.term_section_id)) };
+  }).filter(group => !filtered || group.placements.length);
+}
+/* A week's tab: the group with its programme's colour and its students (how the
+   groups were counted is its title), and a dot when two of its classes meet at
+   the same time; or the other sections. */
+function splitWeekTab({ week }, index, on) {
+  const { level, group, clashes } = week;
+  const sections = new Set(week.meetings.map(p => p.term_section_id)).size;
+  const counted = group && (level.limit_course ? SPLIT_GROUP_WORDS.countedOn(level.limit_course, level.limit) : SPLIT_GROUP_WORDS.countedOnElectives)
+    + (level.counted_with.length ? SPLIT_GROUP_WORDS.countedWith(level.counted_with.map(pair => SPLIT_GROUP_WORDS.term(...pair))) : '');
+  const label = group
+    ? [ltrIsolate(week.name), SPLIT_GROUP_WORDS.regular(group.students), clashes.length ? SPLIT_GROUP_WORDS.clashes(clashes.length) : ''].filter(Boolean).join(' · ')
+    : `${SPLIT_GROUP_WORDS.other} · ${sections}`;
+  const title = group
+    ? `${SPLIT_GROUP_WORDS.term(level.program, level.term)} · ${SPLIT_GROUP_WORDS.made(level.groups.length, SPLIT_GROUP_WORDS.regular(level.regular))} · ${counted}`
+    : SPLIT_GROUP_WORDS.otherNote;
+  return safeHtml`<button type="button" class="gtab${on ? ' on' : ''}" data-group="${index}" aria-pressed="${on ? 'true' : 'false'}" aria-label="${label}" title="${title}">${group
+    ? safeHtml`<span class="tws-lane-chip" data-lane-tone="${splitLaneTone(level.program)}"><span class="tws-lane-dot" aria-hidden="true"></span><bdi>${week.name}</bdi></span><span class="cx">${group.students}</span>`
+    : safeHtml`${SPLIT_GROUP_WORDS.other}<span class="cx">${sections}</span>`}${clashes.length ? safeHtml`<span class="clash-dot" aria-hidden="true"></span>` : ''}</button>`;
+}
+/* The lines between a pane's tabs and its table: the week's classes that meet
+   at the same time, its courses without a time and its classes the table has no
+   cell for; or why there are no groups. */
+function splitPaneNotes(boardId, week, slots) {
+  const note = (tone, words) => safeHtml`<p class="pane-note" data-tone="${tone}">${tone === 'warning' ? safeHtml`<span class="ux-tone-icon" data-tone="warning" aria-hidden="true"></span>` : ''}<span>${words}</span></p>`;
+  if (!week) {
+    const instead = splitGroupsInstead(boardId);
+    return instead ? [note('info', instead)] : [];
+  }
+  const notes = [];
+  const what = p => safeHtml`<bdi>${placementShortLabel(p)}</bdi>`;
+  if (week.clashes.length) {
+    notes.push(note('warning', SPLIT_GROUP_WORDS.clash(week.clashes.map(({ a, b, day, start, end }, i) => {
+      const when = safeHtml`${DAY_LABELS[DAYS.indexOf(day)] || day} <bdi dir="ltr">${start}–${end}</bdi>`;
+      return safeHtml`${i ? SPLIT_GROUP_WORDS.clashNext : ''}${SPLIT_GROUP_WORDS.clashPair(what(a.p), what(b.p), when)}`;
+    }))));
+  }
+  const placed = new Set(week.meetings.map(p => p.term_section_id));
+  const missing = (week.group?.courses || []).filter(course => !placed.has(course.section_id)).map(course => ltrIsolate(course.code));
+  if (missing.length) notes.push(note('info', SPLIT_WEEK_WORDS.notPlaced(missing.join(SPLIT_GROUP_WORDS.comma))));
+  const lost = week.meetings.filter(p => !DAYS.includes(p.day) || window.TimetableGroupWeek.column(slots, p.start_time, p.end_time) < 0);
+  if (lost.length) notes.push(note('info', SPLIT_WEEK_WORDS.notDrawn(lost.map(p => ltrIsolate(`${placementShortLabel(p)} ${p.day} ${p.start_time}–${p.end_time}`)).join(SPLIT_GROUP_WORDS.comma))));
+  return notes;
+}
+const splitBoardLabel = id => S.boards.find(board => String(board.id) === String(id))?.label || '';
+/* The rows of a week a class is drawn in, the first and the last: the one it
+   shares most minutes with, for an English class every one it meets in (the
+   Excel's rules, TimetableGroupWeek). */
+function weekRowsOf(slots, p) {
+  const rule = window.TimetableGroupWeek;
+  const row = rule.column(slots, p.start_time, p.end_time);
+  return (globalThis.TimetableMeetingPolicy?.isEnglish(p) && rule.englishColumns(slots, p.start_time, p.end_time)) || [row, row];
+}
+/* One week as a table: lectures, English and labs together, its rows the lecture
+   times. A class at a time of its own says it. Classes of one cell stand one
+   under the other. */
+function renderWeekHTML(slots, { week, away, placements }, issueMap, blockCtx = splitBlockContext(splitScenarioColumns(slots))) {
+  const clashing = new Set(week.clashes.flatMap(({ a, b }) => [a.p, b.p]));
+  const columns = DAYS.map(day => {
+    const rows = new Map();
+    const spans = [];
+    placements.filter(p => p.day === day).forEach(p => {
+      const [first, last] = weekRowsOf(slots, p);
+      if (last > first) spans.push([first, last]);
+      rows.set(first, [...(rows.get(first) || []), p]);
+    });
+    return { rows, merged: window.TimetableGroupWeek.joined(spans) };
+  });
+  const cellHtml = (day, column, index) => {
+    const { rows, merged } = columns[column];
+    const [from, to] = merged.find(([first, last]) => first <= index && index <= last) || [index, index];
+    if (index > from) return '';
+    const slot = slots[index];
+    const parts = slots.slice(from, to + 1);
+    const held = parts.flatMap((_part, i) => rows.get(from + i) || []);
+    const area = `grid-area:${index + 1}/${column + 2}/span ${parts.length}/auto;`;
+    const isBlocked = part => blockCtx.blocked.has(`${day}|${part.start}`);
+    // A cell over several rows has each one's toggle, at that row.
+    const toggles = parts.map((part, i) => splitBlockToggleHtml('cell', day, part.start, part.end, isBlocked(part), i ? `inset-block-start:calc(100% * ${i} / ${parts.length} + 1px)` : ''));
+    // (An English class says its hours itself.)
+    const card = (p, style, toggle) => splitCardHtml(p, day, slot, issueMap, toggle, {
+      style, sameTime: clashing.has(p), board: away.has(p) ? splitBoardLabel(p.board_id) || '—' : '',
+      ownTime: !globalThis.TimetableMeetingPolicy?.isEnglish(p) && (parts.length > 1 || p.start_time !== slot.start || p.end_time !== slot.end),
+    });
+    if (!held.length) return splitFreeCellHtml(day, slot, isBlocked(slot), toggles, area);
+    if (held.length === 1 && parts.length === 1) return card(held[0], area, toggles);
+    return safeHtml`<div class="week-slot" style="${area}" data-day="${day}" data-covers="${parts.map(part => part.start).join(' ')}">${held.map(one => card(one, '', ''))}${toggles}</div>`;
+  };
+  return safeHtml`<div class="block-grid lect-grid week-grid">${splitRulerHtml('SLOT', blockCtx)}<div class="week-rows">${slots.map((slot, index) => safeHtml`<div class="slot-row" title="${slot.start}–${slot.end}">${splitPeriodHtml(index + 1, slot, blockCtx, `grid-area:${index + 1}/1`)}${DAYS.map((day, column) => cellHtml(day, column, index))}</div>`)}</div></div>`;
+}
+/* The lab times a lab can take in a row of a week: those drawn in it, else the
+   nearest one (TimetableGroupWeek.labTimes); none when only online classes may
+   take them (slotPoolForPlacement). */
+function weekLabTimes(paneIdx, { start, end }, placement) {
+  const data = S.panes[paneIdx]?.boardData;
+  const slots = boardLectureSlots(data);
+  const offered = slotPoolForPlacement(data, placement);
+  return window.TimetableGroupWeek.labTimes(slots, boardLabSlots(data).filter(slot => !slot.policy_only), slots.findIndex(slot => slot.start === start && slot.end === end))
+    .filter(slot => offered.some(one => one.start === slot.start && one.end === slot.end));
+}
+/* The row of a week under the pointer (an English class covers several). Asked
+   while the suggestions show: the table moves up when their line goes. */
+function weekRowAt(cell, event) {
+  const off = label => { const box = label.getBoundingClientRect(); return Math.max(box.top - event.clientY, event.clientY - box.bottom, 0); };
+  const near = [...cell.closest('.week-rows').querySelectorAll('.slbl')].filter(label => label.getBoundingClientRect().height)
+    .sort((a, b) => off(a) - off(b))[0];
+  return near ? { start: near.dataset.blockStart, end: near.dataset.blockEnd } : { start: cell.dataset.start, end: cell.dataset.end };
+}
+/* The time a drop on a row of a week means: the row's, and for a lab a lab time
+   of that row, the one suggested there first. Null: nothing to move, as when
+   the class is let go over a row it is drawn in. */
+function weekDropTime(paneIdx, day, row, placement, suggested) {
+  if (!placement) return row;
+  const is = one => slot => slot.start === one?.start && slot.end === one?.end;
+  const slots = boardLectureSlots(S.panes[paneIdx].boardData);
+  const [from, to] = weekRowsOf(slots, placement);
+  if (day === placement.day && slots.slice(from, to + 1).some(is(row))) return null;
+  if (!isLabPlacement(placement) || !boardLabSlots(S.panes[paneIdx].boardData).length) return row;
+  const times = weekLabTimes(paneIdx, row, placement);
+  if (!times.length) { notify.warning(SPLIT_WEEK_WORDS.eveningOnly); return null; }
+  return times.find(is(suggested)) || times[0];
+}
+/* A pane shows one group at a time: before some classes are pointed at, a pane
+   whose open group has none of them opens the first that has. */
+function openWeeksOf(wanted) {
+  for (let i = 0; i < paneCount(); i++) {
+    const pane = S.panes[i];
+    const board = pane.boardData?.placements || [];
+    const student = board.length ? splitStudentGroups(pane.boardId) : null;
+    const found = new Set(student ? board.filter(wanted) : []);
+    if (!found.size) continue;
+    const has = group => group?.placements.some(p => found.has(p));
+    const weeks = splitWeekGroups(student, board);
+    const week = has(weeks.find(group => group.id === pane.groupKey)) ? null : weeks.find(has);
+    if (week) {
+      pane.groupKey = week.id;
+      renderPane(i);
+    }
+  }
+}
+/* Selection's line: the groups that use the section, on any board. */
+function splitGroupsFieldHtml(p) {
+  const { held } = S.studentGroups;
+  if (S.groupBy !== 'groups' || !held?.known) return '';
+  const names = (window.TimetableGroupWeek.sharers(held).get(p.term_section_id) || []).map(group => group.name);
+  return safeHtml`<div class="tws-sel-field"><span class="label">${SPLIT_GROUP_WORDS.title}</span><span class="value">${names.length ? names.map((name, i) => safeHtml`${i ? ' · ' : ''}<bdi>${name}</bdi>`) : SPLIT_GROUP_WORDS.inNone}</span></div>`;
 }
 
 // 20 distinct mid-dark course colours — tuned for a dark workspace so
@@ -2144,6 +2529,7 @@ function paintCreateSectionTargets() {
       if (!pane) return;
       const cell = slotCellForCandidate(candidate.paneIdx, candidate, candidate.kind || 'lect');
       if (!cell || !createAssistCandidateIsVisibleAndEmpty(candidate)) return;
+      cell.closest('.week-labs')?.classList.remove('collapsed');
       highlighted += 1;
       const tone = createAssistTone(candidate);
       const key = createAssistCandidateKey(candidate);
@@ -2454,8 +2840,19 @@ function slotCellForCandidate(paneIdx, candidate, kind = null) {
     const english = pane.querySelector(`.english-grid .cell[data-day="${candidate.day}"][data-start="${candidate.start}"][data-end="${candidate.end}"]`);
     if (english) return english;
   }
-  return pane.querySelector(`${grid} .cell[data-day="${candidate.day}"][data-start="${candidate.start}"]`)
+  // In a student group's week an English class covers several rows.
+  const over = slotKind === 'lab' ? null : pane.querySelector(`.week-slot[data-day="${candidate.day}"][data-covers~="${candidate.start}"] .cell`);
+  return over || pane.querySelector(`${grid} .cell[data-day="${candidate.day}"][data-start="${candidate.start}"]`)
     || pane.querySelector(`.block-grid .cell[data-day="${candidate.day}"][data-start="${candidate.start}"]`);
+}
+
+/* The cell a suggestion of the class selected is shown in. In a week a lab's is
+   the row painted with it; one that only the lab times hold unfolds them. */
+function shownCandidateCell(paneIdx, candidate, kind) {
+  const key = slotAssistKey(kind, candidate.day, candidate.start);
+  const cell = paneEl(paneIdx)?.querySelector(`.week-grid .cell[data-slot-assist-key="${key}"]`) || slotCellForCandidate(paneIdx, candidate, kind);
+  cell?.closest('.week-labs')?.classList.remove('collapsed');
+  return cell;
 }
 
 function createAssistCandidateCells(candidate) {
@@ -2480,6 +2877,20 @@ function slotKindForCell(cell) {
   return cell?.closest('.lab-grid') ? 'lab' : 'lect';
 }
 
+/* The candidate a cell stands for, by its key ('' for none). A week's rows are
+   the lecture times: for a lab, the best of the lab times drawn in the row. */
+function slotAssistCellKey(paneIdx, cell, placement) {
+  const { day, start, end } = cell.dataset;
+  if (S.slotAssist.kind !== 'lab' || !cell.closest('.week-grid')) return slotAssistKey(slotKindForCell(cell), day, start);
+  const slots = boardLectureSlots(S.panes[paneIdx]?.boardData);
+  const candidates = weekLabTimes(paneIdx, { start, end }, placement)
+    .filter(slot => slots[window.TimetableGroupWeek.column(slots, slot.start, slot.end)]?.start === start)
+    .map(slot => S.slotAssist.candidates.get(slotAssistKey('lab', day, slot.start)))
+    .filter(Boolean);
+  const best = candidates.sort(compareOutcomeCandidates)[0];
+  return best ? slotAssistKey('lab', day, best.start) : '';
+}
+
 function paneHasPlacementAtSlot(paneIdx, kind, day, start) {
   const placements = S.panes[paneIdx]?.boardData?.placements || [];
   const slotKind = normaliseSlotKind(kind || 'lect');
@@ -2493,10 +2904,10 @@ function paneHasPlacementAtSlot(paneIdx, kind, day, start) {
 function restorePendingMovePreview() {
   const pending = S.slotAssist.pendingMove;
   if (!pending || String(pending.placementId) !== String(S.slotAssist.placementId)) return;
-  const cell = slotCellForCandidate(pending.paneIdx, pending, S.slotAssist.kind);
+  const key = slotAssistKey(S.slotAssist.kind, pending.day, pending.start);
+  const cell = shownCandidateCell(pending.paneIdx, pending, S.slotAssist.kind);
   if (cell && !cell.classList.contains('filled')) {
     cell.classList.add('assist-preview');
-    const key = slotAssistKey(S.slotAssist.kind, pending.day, pending.start);
     const candidate = S.slotAssist.candidates.get(key);
     const located = findPlacement(pending.placementId);
     const label = located ? placementShortLabel(located.placement) : 'Selection';
@@ -2525,8 +2936,7 @@ function paintSlotAssistCandidates(paneIdx, placement, candidates, opts = {}) {
   });
   let emptyHighlighted = 0;
   pane?.querySelectorAll('.block-grid .cell').forEach(cell => {
-    const kind = slotKindForCell(cell);
-    const key = slotAssistKey(kind, cell.dataset.day, cell.dataset.start);
+    const key = slotAssistCellKey(paneIdx, cell, placement);
     const candidate = S.slotAssist.candidates.get(key);
     if (!candidate) return;
     cell.dataset.slotAssistKey = key;
@@ -3064,6 +3474,7 @@ async function loadSplitScenario() {
   // The lens is a heavy preview: the boards never wait for it, and the panes
   // repaint with its plan badges when it arrives.
   loadPlanLens({ rerender: true });
+  readSplitGroups();
   S.boards = bdata.boards;
   S.scenarioSummary = bdata.scenario_summary || null;
   S.crossBoardClashCount = Number(bdata.cross_board_clashes || 0);
@@ -3248,6 +3659,7 @@ async function loadSplitPane(idx) {
   const [bdata, cdata] = await Promise.all([
     api(`/ops/tw/boards/${boardId}/`),
     api(`/ops/tw/boards/${boardId}/conflicts/`),
+    splitGroupsRead?.groups === S.studentGroups && !S.studentGroups.held ? splitGroupsRead.soon : null,
   ]);
   if (p.loadRevision !== revision || p.boardId !== boardId
       || S.scenarioId !== scenarioId || splitScenarioRevision !== scenarioRevision) return false;
@@ -3310,7 +3722,8 @@ function renderPane(idx) {
   // Split into lecture vs lab by duration
   const lectP = placements.filter(pl => !isLabPlacement(pl));
   const labP = placements.filter(pl => isLabPlacement(pl));
-  const groups = groupPlacements(placements, p.boardId);
+  const student = allPlacements.length ? splitStudentGroups(p.boardId) : null;
+  const groups = student ? splitWeekGroups(student, allPlacements) : groupPlacements(placements, p.boardId);
   // The group the pane shows: the one chosen by name (a lane keeps its pane
   // through a redraw or a re-sort), else by place, else the first.
   const named = p.groupKey == null ? -1 : groups.findIndex(g => g.id === p.groupKey);
@@ -3318,8 +3731,9 @@ function renderPane(idx) {
   else if (p.group >= groups.length) p.group = 0;
   const activeGroup = groups[p.group];
   p.groupKey = activeGroup ? activeGroup.id : null;
+  const week = activeGroup?.week || null;
   const laneMode = Boolean(activeGroup?.lane);
-  const groupWord = activeGroup?.lane ? splitLaneName(activeGroup.id) : `G${p.group + 1}`;
+  const groupWord = week ? week.name || SPLIT_GROUP_WORDS.other : activeGroup?.lane ? splitLaneName(activeGroup.id) : `G${p.group + 1}`;
 
   // Groups inside a lane (display only): the lane's packing, over every section
   // of the lane on the board (a search or lens does not change the groups).
@@ -3340,9 +3754,9 @@ function renderPane(idx) {
   const issueMap = placementIssueMap(data.conflicts || {}, p.boardId);
 
   // Group-level clash detection: does any placement in each group collide?
-  const groupHasClash = groups.map(g =>
-    g.placements.some(pl => placementIssuesFromMap(issueMap, pl.id).length)
-  );
+  // (A student group's: do two of its own classes meet at the same time?)
+  const groupHasClash = groups.map(g => (g.week ? g.week.clashes.length > 0
+    : g.placements.some(pl => placementIssuesFromMap(issueMap, pl.id).length)));
 
   // Group tab label = "Gn  Xc · Yst" — mockup format with student counts.
   // Students per group = peak (max) registered/available_capacity across
@@ -3350,6 +3764,7 @@ function renderPane(idx) {
   // course in their group, the group's size equals the biggest single
   // placement, not the total seats.
   const gtabsHtml = groups.map((g, gi) => {
+    if (g.week) return splitWeekTab(g, gi, gi === p.group);
     if (g.lane) {
       // A lane's tab: its programme (its colour on every board) and its sections.
       return safeHtml`<span class="gtab gtab-lane${gi === p.group ? ' on' : ''}" data-group="${gi}"><span class="tws-lane-chip" data-lane-tone="${splitLaneTone(g.id)}"><span class="tws-lane-dot" aria-hidden="true"></span>${splitLaneName(g.id)}</span> <span class="cx">${g.ids.size}</span>${groupHasClash[gi] ? safeHtml`<span class="clash-dot"></span>` : ''}${splitLaneHealth(p.boardId, g.id) ? safeHtml`<span class="tws-lane-health" aria-hidden="true"></span><span class="visually-hidden">${LANE_WORDS.cantRegister(splitLaneHealth(p.boardId, g.id))}</span>` : ''}</span>`;
@@ -3369,17 +3784,20 @@ function renderPane(idx) {
   const placedCount = activeGroup ? activeGroup.placements.filter(inShown).length : 0;
   const hasGroupClash = groupHasClash[p.group];
 
+  const scrolled = el.querySelector('.pane-body')?.scrollTop || 0;
   el.innerHTML = `
     <div class="pane-hd">
       <span class="term-pick" title="${esc(board.label)}">
         ${esc(board.label)}<span class="caret">▾</span>
       </span>
-      <div class="gtabs">${gtabsHtml || '<span class="gtab on">—</span>'}</div>
+      <div class="gtabs${week ? ' week-tabs' : ''}">${gtabsHtml || '<span class="gtab on">—</span>'}</div>
       <span class="kpis">
         ${lensActive !== 'ALL' ? `<span class="kpi lens">${esc(lensActive === 'SHARED' ? 'Shared' : lensActive)} <b>${placements.length}/${allPlacements.length}</b></span>` : ''}
         ${searchActive ? `<span class="kpi lens">Search <b>${placements.length}/${lensPlacements.length}</b></span>` : ''}
         <span class="kpi">${T.placed} <b>${placedCount}</b></span>
-        <span class="kpi ${hasGroupClash ? '' : 'clean'}">${hasGroupClash ? `<b class="warn">${T.clashShort}</b>` : `<b>${T.noClash}</b>`}</span>
+        ${week
+          ? safeHtml`${week.clashes.length ? safeHtml`<span class="kpi"><b class="warn">${SPLIT_GROUP_WORDS.clashes(week.clashes.length)}</b></span>` : ''}`
+          : `<span class="kpi ${hasGroupClash ? '' : 'clean'}">${hasGroupClash ? `<b class="warn">${T.clashShort}</b>` : `<b>${T.noClash}</b>`}</span>`}
       </span>
       <span class="icons">
         <button data-action="reload" title="Reload pane" aria-label="Reload pane">↻</button>
@@ -3388,37 +3806,44 @@ function renderPane(idx) {
     </div>
       <div class="pane-body">
       <div class="lect-block">
-        ${renderGridHTML(slots, groupLect, issueMap, 'lect')}
+        ${safeHtml`${week ? renderWeekHTML(slots, activeGroup, issueMap) : renderGridHTML(slots, groupLect, issueMap, 'lect')}`}
       </div>
-      <div class="lab-block${groupLab.length ? '' : ' collapsed'}">
+      <div class="lab-block${week ? ' week-labs' : ''}${(week ? p.labsOpen || S.blockMode : groupLab.length) ? '' : ' collapsed'}">
         <div class="block-head" data-action="toggle-lab">
           <span class="caret">▾</span>
-          <span class="lab-tag">▣ ${T.labs}</span>
+          <span class="lab-tag">▣ ${week ? SPLIT_GROUP_WORDS.labTimes : T.labs}</span>
           <span class="spacer"></span>
-          <span class="note">${
-            groupLab.length
-              ? `${groupLab.length} ${T.placed.toLowerCase()} · ` + labSlots.map(s => `${s.start}–${s.end}`).join(' · ')
-              : T.noLab
-          }</span>
+          <span class="note">${safeHtml`${week || groupLab.length
+            ? [...(week ? [] : [`${groupLab.length} ${T.placed.toLowerCase()}`]), ...labSlots.map(s => `${s.start}–${s.end}`)].join(' · ')
+            : T.noLab}`}</span>
         </div>
-        ${renderGridHTML(labSlots, groupLab, issueMap, 'lab')}
+        ${safeHtml`${renderGridHTML(labSlots, groupLab, issueMap, 'lab')}`}
       </div>
     </div>
     <div class="pane-status">
       <span class="dot${hasGroupClash ? ' warn' : ''}"></span>
       <span>${esc(board.label)} · ${esc(groupWord)}${p.laneGroup ? ` · ${esc(LANE_WORDS.group(p.laneGroup))}` : ''}</span>
+      ${safeHtml`${week?.group ? safeHtml`<span>${SPLIT_GROUP_WORDS.regular(week.group.students)}</span>` : ''}${S.groupBy === 'groups' ? safeHtml`<span class="pane-groups">${splitGroupsStatusHtml(p.boardId)}</span>` : ''}`}
       ${laneMode && splitLaneHealth(p.boardId, activeGroup.id) ? `<span class="pane-health">${esc(LANE_WORDS.cantRegister(splitLaneHealth(p.boardId, activeGroup.id)))}</span>` : ''}
       <span>${(board.primary_count || 0)}${(board.visitor_count || 0) ? '+' + board.visitor_count : ''} st</span>
       ${lensHidden ? `<span>${lensHidden} hidden by lens</span>` : ''}
       ${searchHidden ? `<span>${searchHidden} hidden by search</span>` : ''}
       <span class="sp"></span>
-      ${groups.length > 1
+      ${week ? '' : groups.length > 1
         ? `<span>${groups.length - 1} ${laneMode ? LANE_WORDS.moreLanes : IS_AR ? 'مجموعات أخرى' : 'more groups'} ↓</span>`
         : `<span>${(board.placement_count || placements.length)} ${T.placed.toLowerCase()}</span>`
       }
     </div>
   `;
   if (lanePack) el.querySelector('.pane-hd')?.after(splitGroupSubtabs(activeGroup.id, lanePack, p.laneGroup));
+  if (allPlacements.length) el.querySelector('.pane-hd')?.insertAdjacentHTML('afterend', safeHtml`${splitPaneNotes(p.boardId, week, slots)}`);
+  if (week) {
+    // The week stays where the user scrolled it, and its tab in sight.
+    el.querySelector('.pane-body').scrollTop = scrolled;
+    const on = el.querySelector('.week-tabs .gtab.on');
+    const tabs = on.parentElement;
+    if (on.offsetTop + on.offsetHeight > tabs.offsetTop + tabs.offsetHeight) tabs.scrollTop = on.offsetTop - tabs.offsetTop;
+  }
   bindPaneControls(idx);
   updateMaximiseButtons();
 }
@@ -3456,81 +3881,66 @@ function splitGroupSubtabs(lane, pack, chosen) {
 function renderGridHTML(slots, placements, issueMap, kind, blockCtx = splitBlockContext(splitScenarioColumns(slots))) {
   if (kind === 'lect' && globalThis.TimetableMeetingPolicy) {
     const english = placements.filter(TimetableMeetingPolicy.isEnglish);
-    if (english.length) return renderGridHTML(slots, placements.filter(row => !TimetableMeetingPolicy.isEnglish(row)), issueMap, 'ordinary-lect', blockCtx)
-      + `<div class="tw-english-heading">${IS_AR ? 'الإنجليزية · ثلاث ساعات متصلة' : 'English · three continuous hours'}</div>`
-      + renderGridHTML(TimetableMeetingPolicy.gridSlots(english), english, issueMap, 'english', blockCtx);
+    if (english.length) {
+      return safeHtml`${renderGridHTML(slots, placements.filter(row => !TimetableMeetingPolicy.isEnglish(row)), issueMap, 'ordinary-lect', blockCtx)}<div class="tw-english-heading">${IS_AR ? 'الإنجليزية · ثلاث ساعات متصلة' : 'English · three continuous hours'}</div>${renderGridHTML(TimetableMeetingPolicy.gridSlots(english), english, issueMap, 'english', blockCtx)}`;
+    }
   }
   // Mockup layout: slots on Y-axis (rows), days on X-axis (columns).
   // pane-ruler: one header row — "SLOT"/"LAB" corner + day labels.
   // slot-row × N: one per slot — slot number + cells for each day.
   const isLab = kind === 'lab';
-  const blockedSet = blockCtx.blocked;
-  // In block mode a day name blocks its whole day and a period number its
-  // whole period (syncBlockHeads). The English table's rows come from its
-  // meetings, not from the columns, so they are no period of their own.
-  const periodHeads = kind !== 'english';
-  let h = `<div class="block-grid ${isLab ? 'lab-grid' : 'lect-grid'}${kind === 'english' ? ' english-grid' : ''}">`;
-  h += `<div class="pane-ruler"><div class="cor">${isLab ? 'LAB' : 'SLOT'}</div>`;
-  DAYS.forEach((day, di) => {
-    h += `<div class="dh${blockCtx.dayFull.has(day) ? ' blocked-all' : ''}" data-block-day="${esc(day)}">${esc(DAY_LABELS[di])}`;
-    h += splitBlockToggleHtml('day', day, '', '', blockCtx.dayFull.has(day));
-    h += '</div>';
-  });
-  h += `</div>`;
-  slots.forEach((slot, si) => {
+  const rows = slots.map((slot, si) => safeHtml`<div class="slot-row" title="${slot.start}–${slot.end}">${kind === 'english'
+    // The English table's rows come from its meetings, not from the columns,
+    // so they are no period of their own to block (syncBlockHeads).
+    ? safeHtml`<div class="slbl">${slot.start}–${slot.end}</div>`
     // Always label with a compact number/prefix — full time lives in the
     // title tooltip and (for labs) in the lab-head ruler meta line.
-    const label = kind === 'english' ? `${slot.start}–${slot.end}` : isLab ? `L${si + 1}` : String(si + 1);
-    h += `<div class="slot-row" title="${esc(slot.start)}–${esc(slot.end)}">`;
-    h += `<div class="slbl${periodHeads && blockCtx.periodFull.has(slot.start) ? ' blocked-all' : ''}"${periodHeads ? ` data-block-start="${esc(slot.start)}" data-block-end="${esc(slot.end)}"` : ''}>${label}`;
-    if (periodHeads) h += splitBlockToggleHtml('period', '', slot.start, slot.end, blockCtx.periodFull.has(slot.start));
-    h += '</div>';
-    DAYS.forEach((day) => {
-      const isBlocked = blockedSet.has(`${day}|${slot.start}`);
-      const toggle = splitBlockToggleHtml('cell', day, slot.start, slot.end, isBlocked);
-      const placement = placements.find(pl => pl.day === day && pl.start_time === slot.start);
-      const issues = placement ? placementIssuesFromMap(issueMap, placement.id) : [];
-      const hasClash = issues.length > 0;
-      const clashTone = issues.some(i => i.tone === 'critical') ? 'critical'
-        : issues.some(i => i.tone === 'warn') ? 'warn'
-        : 'cross';
-      const issueTitle = hasClash
-        ? ` title="${esc((IS_AR ? 'افتح دليل التعارض: ' : 'Open clash evidence: ') + [...new Set(issues.map(i => i.kind))].join(' | '))}"`
-        : '';
-      const cellAttrs = `data-day="${day}" data-start="${slot.start}" data-end="${slot.end}"`;
-      if (placement) {
-        const room = globalThis.TimetableMeetingPolicy?.isEnglish(placement)
-          ? esc(TimetableMeetingPolicy.roomLabel(placement, IS_AR)) : placement.room ? esc(placement.room) : '';
-        const stu = splitSeatLimit(placement) || '';
-        const placementTitle = [
-          `${placement.course_code || ''} ${placement.section || ''}`.trim(),
-          room ? `${IS_AR ? 'قاعة' : 'Room'} ${room}` : '',
-          stu ? `${stu} ${IS_AR ? 'مقاعد' : 'seats'}` : '',
-        ].filter(Boolean).join(' · ');
-        // Per-course pastel palette (user request) — matches XLSX export.
-        const bg = courseColor(placement.course_code);
-        const accent = courseColorBorder(placement.course_code);
-        const style = `background:${bg};border-inline-start-color:${accent}`;
-        const cls = `cell filled${hasClash ? ' clash clash-' + clashTone : ''}${placement.is_locked ? ' locked' : ''}`;
-        const title = issueTitle || ` title="${esc(placementTitle)}"`;
-        h += `<div class="${cls}" ${cellAttrs}${title} data-placement-id="${placement.id}" draggable="${placement.is_locked ? 'false' : 'true'}" style="${style}">`;
-        h += `<span class="cid">${esc(placement.course_code)} ${esc(placement.section || '')}</span>`;
-        if (globalThis.TimetableMeetingPolicy?.isEnglish(placement)) h += `<span class="tw-pattern-label">${esc(TimetableMeetingPolicy.label(placement, IS_AR))}</span>`;
-        h += `<span class="cmeta">${room}${stu ? '·' + stu : ''}</span>`;
-        h += planLensBadgesHtml(placement);
-        h += toggle;
-        h += `</div>`;
-      } else {
-        const blockTitle = isBlocked ? ` title="${esc(IS_AR ? 'خانة محجوبة' : 'Blocked slot')}"` : '';
-        h += `<div class="cell${isBlocked ? ' blocked' : ''}" ${cellAttrs}${blockTitle}>`;
-        h += toggle;
-        h += '</div>';
-      }
-    });
-    h += `</div>`;
-  });
-  h += '</div>';
-  return h;
+    : splitPeriodHtml(isLab ? `L${si + 1}` : si + 1, slot, blockCtx)}${DAYS.map(day => {
+    const isBlocked = blockCtx.blocked.has(`${day}|${slot.start}`);
+    const toggle = splitBlockToggleHtml('cell', day, slot.start, slot.end, isBlocked);
+    const placement = placements.find(pl => pl.day === day && pl.start_time === slot.start);
+    return placement ? splitCardHtml(placement, day, slot, issueMap, toggle) : splitFreeCellHtml(day, slot, isBlocked, toggle);
+  })}</div>`);
+  return safeHtml`<div class="block-grid ${isLab ? 'lab-grid' : 'lect-grid'}${kind === 'english' ? ' english-grid' : ''}">${splitRulerHtml(isLab ? 'LAB' : 'SLOT', blockCtx)}${rows}</div>`;
+}
+/* The parts of a pane's tables. In block mode a day name blocks its whole day
+   and a period number its whole period (syncBlockHeads). */
+function splitRulerHtml(corner, blockCtx) {
+  return safeHtml`<div class="pane-ruler"><div class="cor">${corner}</div>${DAYS.map((day, di) => safeHtml`<div class="dh${blockCtx.dayFull.has(day) ? ' blocked-all' : ''}" data-block-day="${day}">${DAY_LABELS[di]}${splitBlockToggleHtml('day', day, '', '', blockCtx.dayFull.has(day))}</div>`)}</div>`;
+}
+function splitPeriodHtml(label, slot, blockCtx, style = '') {
+  const full = blockCtx.periodFull.has(slot.start);
+  return safeHtml`<div class="slbl${full ? ' blocked-all' : ''}" style="${style}" data-block-start="${slot.start}" data-block-end="${slot.end}">${label}${splitBlockToggleHtml('period', '', slot.start, slot.end, full)}</div>`;
+}
+function splitFreeCellHtml(day, slot, isBlocked, toggle, style = '') {
+  return safeHtml`<div class="cell${isBlocked ? ' blocked' : ''}" style="${style}" data-day="${day}" data-start="${slot.start}" data-end="${slot.end}" title="${isBlocked ? BLOCK_WORDS.cellBlocked : `${slot.start}–${slot.end}`}">${toggle}</div>`;
+}
+/* A class's cell, in its course's colour (the XLSX export's). `inWeek`: what a
+   student group's week adds: its place in the table (`style`), `ownTime` when
+   its time is not the row's, `sameTime` when another class of the week meets at
+   that time, and the other `board` it is taught on. */
+function splitCardHtml(placement, day, slot, issueMap, toggle, inWeek = null) {
+  const issues = inWeek?.board ? [] : placementIssuesFromMap(issueMap, placement.id);
+  const tone = issues.some(i => i.tone === 'critical') ? 'critical' : issues.some(i => i.tone === 'warn') ? 'warn' : 'cross';
+  const english = globalThis.TimetableMeetingPolicy?.isEnglish(placement);
+  const room = english ? TimetableMeetingPolicy.roomLabel(placement, IS_AR) : placement.room || '';
+  const seats = splitSeatLimit(placement) || '';
+  const board = inWeek?.board ? SPLIT_GROUP_WORDS.onBoard(inWeek.board) : '';
+  const time = `${placement.start_time}–${placement.end_time}`;
+  const what = [
+    placementShortLabel(placement),
+    room ? `${IS_AR ? 'قاعة' : 'Room'} ${room}` : '',
+    seats ? `${seats} ${IS_AR ? 'مقاعد' : 'seats'}` : '',
+    ...(inWeek ? [ltrIsolate(time), board, inWeek.sameTime ? SPLIT_GROUP_WORDS.sameTime : ''] : []),
+  ].filter(Boolean).join(' · ');
+  const evidence = issues.length ? `${IS_AR ? 'افتح دليل التعارض: ' : 'Open clash evidence: '}${[...new Set(issues.map(i => i.kind))].join(' | ')}` : '';
+  const title = inWeek ? [what, evidence].filter(Boolean).join(' · ') : evidence || what;
+  const accent = courseColorBorder(placement.course_code);
+  const colour = board ? `border-color:${accent}` : `background:${courseColor(placement.course_code)};border-inline-start-color:${accent}`;
+  return safeHtml`<div class="cell filled${issues.length ? ` clash clash-${tone}` : ''}${placement.is_locked ? ' locked' : ''}${board ? ' away' : ''}${inWeek?.sameTime ? ' week-clash' : ''}" data-day="${day}" data-start="${slot.start}" data-end="${slot.end}" title="${title}" data-placement-id="${placement.id}" draggable="${placement.is_locked || board ? 'false' : 'true'}" style="${inWeek?.style || ''}${colour}"><span class="cid">${placement.course_code} ${placement.section || ''}</span>${
+    inWeek?.ownTime ? safeHtml`<bdi class="ctime" dir="ltr">${time}</bdi>` : ''}${
+    english ? safeHtml`<span class="tw-pattern-label">${TimetableMeetingPolicy.label(placement, IS_AR)}</span>` : ''}<span class="cmeta">${room}${seats ? `·${seats}` : ''}</span>${
+    board ? safeHtml`<span class="cboard">${board}</span>` : planLensBadgesHtml(placement)}${toggle}</div>`;
 }
 
 /* The scenario's columns, lecture and lab (online windows included): the
@@ -3565,7 +3975,7 @@ function splitBlockTogglesDrawn() {
   return Boolean(S.scenarioId && S.scenarioMeta && S.scenarioMeta.status !== 'published');
 }
 
-function splitBlockToggleHtml(kind, day, start, end, pressed) {
+function splitBlockToggleHtml(kind, day, start, end, pressed, style = '') {
   if (!splitBlockTogglesDrawn()) return '';
   const dayName = day ? DAY_LABELS[DAYS.indexOf(day)] || day : '';
   const range = start ? `${start}–${end}` : '';
@@ -3574,7 +3984,7 @@ function splitBlockToggleHtml(kind, day, start, end, pressed) {
   const title = kind === 'cell' ? (pressed ? BLOCK_WORDS.unblockCell : BLOCK_WORDS.blockCell)
     : kind === 'day' ? (pressed ? BLOCK_WORDS.unblockDay(dayName) : BLOCK_WORDS.blockDay(dayName))
       : (pressed ? BLOCK_WORDS.unblockPeriod(range) : BLOCK_WORDS.blockPeriod(range));
-  return `<button type="button" class="tws-block-toggle" tabindex="-1" data-block-toggle="${esc(kind)}" data-day="${esc(day)}" data-start="${esc(start)}" aria-pressed="${pressed ? 'true' : 'false'}" aria-label="${esc(label)}" title="${esc(title)}"><svg class="tws-block-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.25"/><path d="M4.75 8h6.5"/></svg></button>`;
+  return safeHtml`<button type="button" class="tws-block-toggle" tabindex="-1" style="${style}" data-block-toggle="${kind}" data-day="${day}" data-start="${start}" aria-pressed="${pressed ? 'true' : 'false'}" aria-label="${label}" title="${title}"><svg class="tws-block-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.25"/><path d="M4.75 8h6.5"/></svg></button>`;
 }
 
 /* A click (or double-click) that a hover block toggle has handled already. */
@@ -3594,6 +4004,7 @@ function bindPaneControls(idx) {
       S.panes[idx].groupKey = null;
       S.panes[idx].laneGroup = null;
       renderPane(idx);
+      el.querySelector('button.gtab.on')?.focus();
     });
   });
   // Groups inside a lane
@@ -3610,7 +4021,7 @@ function bindPaneControls(idx) {
   el.querySelectorAll('.pane-hd .icons button, .pane-hd .ri button').forEach(btn => {
     const action = btn.dataset.action;
     btn.addEventListener('click', () => {
-      if (action === 'reload') loadAndRenderPane(idx);
+      if (action === 'reload') reloadPane(idx);
       else if (action === 'maximise') maximisePane(idx);
     });
   });
@@ -3620,10 +4031,11 @@ function bindPaneControls(idx) {
     const block = labHead.closest('.lab-block');
     if (!block) return;
     const compactHeight = window.matchMedia && window.matchMedia('(max-height: 760px)').matches;
-    if (compactHeight && !block.classList.contains('collapsed')) {
+    if (compactHeight && !block.classList.contains('collapsed') && !block.classList.contains('week-labs')) {
       block.classList.toggle('compact-open');
     } else {
       block.classList.toggle('collapsed');
+      S.panes[idx].labsOpen = !block.classList.contains('collapsed');
     }
   });
   // Cell interactions — click to select, drag/drop, sync-hover
@@ -3684,20 +4096,32 @@ function bindPaneControls(idx) {
         e.stopPropagation();
       }
     });
-    if (cell.classList.contains('filled')) {
+    if (cell.classList.contains('away')) {
+      // A class of the group taught on another board: seen here, changed there.
+      const id = Number(cell.dataset.placementId);
+      const row = splitStudentGroups(S.panes[idx].boardId)?.elsewhere.find(p => p.id === id);
+      cell.addEventListener('click', event => {
+        if (fromBlockToggle(event)) return;
+        notify.info(SPLIT_WEEK_WORDS.changeThere(splitBoardLabel(row?.board_id)));
+        highlightPlacements([id]);
+      });
+    } else if (cell.classList.contains('filled')) {
       cell.addEventListener('dragstart', (e) => {
         if (cell.classList.contains('locked')) { e.preventDefault(); return; }
         const pid = cell.dataset.placementId;
-        S.dragSource = { paneIdx: idx, placementId: pid ? parseInt(pid) : null };
-        beginSlotAssist(idx, S.dragSource.placementId);
+        const source = { paneIdx: idx, placementId: pid ? parseInt(pid) : null };
+        S.dragSource = source;
+        // The suggestions once the drag is on: their line moves the table, and
+        // Safari gives up a drag whose class is no longer under the pointer.
+        setTimeout(() => { if (S.dragSource === source) beginSlotAssist(idx, source.placementId); });
         e.dataTransfer.setData('text/plain', JSON.stringify({ type: 'move', placement_id: S.dragSource.placementId, source_pane: idx }));
         e.dataTransfer.effectAllowed = 'move';
       });
-      cell.addEventListener('dragend', () => clearSlotAssist());
+      cell.addEventListener('dragend', () => { S.dragSource = null; clearSlotAssist(); });
       cell.addEventListener('click', (e) => {
         if (fromBlockToggle(e)) return;
         document.querySelectorAll('.tws-pane .cell.selected').forEach(c => c.classList.remove('selected'));
-        cell.classList.add('selected');
+        selectCells(idx, cell.dataset.placementId);
         S.selectedPaneIdx = idx;
         S.selectedPlacementId = parseInt(cell.dataset.placementId);
         $('twsStatusHover').textContent = `Selected ${cell.querySelector('.cid')?.textContent}`;
@@ -3760,15 +4184,22 @@ function initPaneHeaderActionDelegation() {
     const btn = e.target?.closest?.('button[data-action]');
     if (!btn || !quad.contains(btn)) return;
     const action = btn.dataset.action;
+    if (action === 'refresh-groups') { readSplitGroups({ renew: true }); return; }
     if (action !== 'reload' && action !== 'maximise') return;
     const pane = btn.closest('.tws-pane');
     const paneIdx = Number(pane?.dataset.idx);
     if (!Number.isFinite(paneIdx)) return;
     e.preventDefault();
     e.stopPropagation();
-    if (action === 'reload') loadAndRenderPane(paneIdx);
+    if (action === 'reload') reloadPane(paneIdx);
     else maximisePane(paneIdx);
   }, true);
+}
+
+/* The pane's board as it is now, and the newest student groups. */
+function reloadPane(idx) {
+  readSplitGroups({ renew: true });
+  return loadAndRenderPane(idx);
 }
 
 function findPlacement(placementId) {
@@ -4125,8 +4556,8 @@ function previewSelectedMoveToSlot(paneIdx, cell) {
   const candidate = S.slotAssist.candidates.get(key);
   if (!candidate) return false;
   const day = cell.dataset.day;
-  const start = cell.dataset.start;
-  const end = cell.dataset.end;
+  // A week's rows are the lecture times: a lab takes the lab time offered there.
+  const { start, end } = S.slotAssist.kind === 'lab' && cell.closest('.week-grid') ? candidate : cell.dataset;
   const pending = S.slotAssist.pendingMove;
   // An apply-ready repair applies its audited reassignment; any other slot is
   // a plain manual move, allowed with its clashes (owner ruling 2026-10-20).
@@ -4297,8 +4728,10 @@ async function applyCreateAssistToCell(paneIdx, cell) {
 
 async function onCellDrop(paneIdx, cell, e) {
   e.preventDefault();
-  const dropCandidate = S.slotAssist.active && cell?.dataset.slotAssistKey
-    ? S.slotAssist.candidates.get(cell.dataset.slotAssistKey)
+  const assist = { ...S.slotAssist };
+  const row = cell.closest('.week-grid') ? weekRowAt(cell, e) : null;
+  let dropCandidate = assist.active && cell?.dataset.slotAssistKey
+    ? assist.candidates.get(cell.dataset.slotAssistKey)
     : null;
   clearSlotAssist();
   cell.classList.remove('drop-valid', 'drop-warning', 'drop-critical');
@@ -4306,15 +4739,29 @@ async function onCellDrop(paneIdx, cell, e) {
   try { payload = JSON.parse(e.dataTransfer.getData('text/plain')); } catch { return; }
 
   if (payload.type === 'create_planned') {
+    // A week's rows do not say how long the section's class is: its own
+    // targets are shown to choose from.
+    if (row && !globalThis.TimetableMeetingPolicy?.isEnglish(payload)) {
+      beginCreateSectionAssist(payload);
+      return;
+    }
     await createPlannedPlacementFromCell(paneIdx, cell, payload);
     clearCreateSectionAssist();
     return;
   }
   if (payload.type !== 'move' || !payload.placement_id) return;
+  // Before the drag's own suggestions begin, those of the class selected show.
+  if (String(assist.placementId) !== String(payload.placement_id)) {
+    assist.active = false;
+    dropCandidate = null;
+  }
 
   const day = cell.dataset.day;
-  const start = cell.dataset.start;
-  const end = cell.dataset.end;
+  const time = row ? weekDropTime(paneIdx, day, row, findPlacement(payload.placement_id)?.placement, dropCandidate) : cell.dataset;
+  if (!time) return;
+  const { start, end } = time;
+  // The suggestion for that time, not for the first row of the class dropped on.
+  if (row) dropCandidate = (assist.active && assist.paneIdx === paneIdx && assist.candidates.get(slotAssistKey(assist.kind, day, start))) || null;
   await applyCandidateMove({
     placementId: payload.placement_id,
     targetPaneIdx: paneIdx,
@@ -4345,6 +4792,9 @@ async function refreshBoardsSummary() {
   // A heavy preview on the server's lane: a write never waits for it, and the
   // panes repaint when it arrives (a burst of writes asks once).
   loadPlanLens({ rerender: true });
+  // So are the student groups; the ones drawn stay (readSplitGroups).
+  S.studentGroups.data += 1;
+  readSplitGroups();
   // Invalidate capacity cache and refresh the panels if open — mutations
   // may have changed conflict counts and capacity deltas.
   RP.capacity = {};
@@ -4874,6 +5324,7 @@ async function ensureActionBoardVisible(action) {
 }
 
 function selectPlacementForGuidance(placementId, paneIdx, opts = {}) {
+  openWeeksOf(p => String(p.id) === String(placementId));
   document.querySelectorAll('.tws-pane .cell.selected').forEach(c => c.classList.remove('selected'));
   const sourceCell = document.querySelector(`.tws-pane .cell[data-placement-id="${placementId}"]`);
   if (sourceCell) {
@@ -5060,7 +5511,7 @@ function paintGuidedResolverTarget(resolver) {
   const key = slotAssistKey(kind, candidate.day, candidate.start);
   const existing = S.slotAssist.candidates.get(key) || {};
   S.slotAssist.candidates.set(key, { ...existing, ...candidate });
-  const targetCell = slotCellForCandidate(located.paneIdx, candidate, kind);
+  const targetCell = shownCandidateCell(located.paneIdx, candidate, kind);
   if (!targetCell || targetCell.classList.contains('filled')) return;
   targetCell.dataset.slotAssistKey = key;
   targetCell.dataset.slotAssistTitle = splitSlotDetail(candidate);
@@ -5488,6 +5939,7 @@ async function refreshFixQueue(boards) {
 function previewFixQueueItem(idx) {
   const item = RP.fixQueue.items[idx];
   if (!item) return;
+  openWeeksOf(p => String(p.id) === String(item.placementId));
   document.querySelectorAll('.tws-pane .cell.selected').forEach(c => c.classList.remove('selected'));
   const sourceCell = document.querySelector(`.tws-pane .cell[data-placement-id="${item.placementId}"]`);
   if (sourceCell) sourceCell.classList.add('selected');
@@ -5497,7 +5949,7 @@ function previewFixQueueItem(idx) {
   const key = slotAssistKey(item.candidate.kind || slotKindForPlacement(item.placement), item.candidate.day, item.candidate.start);
   const existing = S.slotAssist.candidates.get(key) || {};
   S.slotAssist.candidates.set(key, { ...existing, ...item.candidate });
-  const targetCell = slotCellForCandidate(item.paneIdx, item.candidate, item.candidate.kind || slotKindForPlacement(item.placement));
+  const targetCell = shownCandidateCell(item.paneIdx, item.candidate, item.candidate.kind || slotKindForPlacement(item.placement));
   if (targetCell) {
     targetCell.dataset.slotAssistKey = key;
     targetCell.dataset.slotAssistTitle = splitSlotDetail(item.candidate);
@@ -6094,6 +6546,7 @@ function renderRpanelIssues(body) {
   });
 }
 function highlightPlacements(ids) {
+  openWeeksOf(p => ids.some(id => String(id) === String(p.id)));
   document.querySelectorAll('.tws-pane .cell.highlight').forEach(c => c.classList.remove('highlight'));
   let firstCell = null;
   ids.forEach(id => {
@@ -6288,6 +6741,7 @@ function studentBlockerCourseHtml(row) {
 
 function highlightCoursePlacements(courseKey, placementIds = []) {
   const ids = Array.isArray(placementIds) ? placementIds.filter(id => id != null) : [];
+  openWeeksOf(p => ids.some(id => String(id) === String(p.id)));
   document.querySelectorAll('.tws-pane .cell.highlight').forEach(c => c.classList.remove('highlight'));
   let firstCell = null;
   let count = 0;
@@ -6301,11 +6755,11 @@ function highlightCoursePlacements(courseKey, placementIds = []) {
   if (!count && courseKey) {
     const wanted = normaliseCourseCode(courseKey);
     const wantedCode = normaliseCourseCode(String(courseKey).split('::', 1)[0]);
+    const isWanted = placement => normaliseCourseCode(courseKeyOf(placement)) === wanted
+      || normaliseCourseCode(placement.course_code) === wantedCode;
+    openWeeksOf(isWanted);
     S.panes.slice(0, paneCount()).forEach(pane => {
-      (pane.boardData?.placements || []).forEach(placement => {
-        const key = normaliseCourseCode(courseKeyOf(placement));
-        const code = normaliseCourseCode(placement.course_code);
-        if (key !== wanted && code !== wantedCode) return;
+      (pane.boardData?.placements || []).filter(isWanted).forEach(placement => {
         document.querySelectorAll(`.tws-pane .cell[data-placement-id="${placement.id}"]`).forEach(cell => {
           cell.classList.add('highlight');
           count += 1;
@@ -8203,6 +8657,7 @@ function renderRpanelSelection(body) {
     <div id="twsSelLens" class="tws-sel-group" data-placement-id="${esc(p.id)}">${planLensDetailsFieldsHtml(p)}</div>
     ${programmeMarkHostHtml(p, PM_VIEWS.selection)}
     <div class="tws-sel-field"><span class="label">${IS_AR ? 'اللوحة' : 'Board'}</span><span class="value">${esc(board.label)}</span></div>
+    ${safeHtml`${splitGroupsFieldHtml(p)}`}
     <div class="tws-sel-field"><span class="label">${IS_AR ? 'اليوم' : 'Day'}</span><span class="value">${esc(p.day)}</span></div>
     <div class="tws-sel-field"><span class="label">${IS_AR ? 'الوقت' : 'Time'}</span><span class="value">${esc(p.start_time)} – ${esc(p.end_time)}</span></div>
     <div class="tws-sel-field"><span class="label">${IS_AR ? 'القاعة' : 'Room'}</span><span class="value">${esc(globalThis.TimetableMeetingPolicy?.roomLabel(p, IS_AR) || p.room || '—')}</span></div>
@@ -9655,6 +10110,10 @@ function setBlockMode(on) {
     btn.setAttribute('aria-pressed', S.blockMode ? 'true' : 'false');
   }
   document.body.classList.toggle('tws-block-mode', S.blockMode);
+  // A week's rows are the lecture times: the lab times open beside them.
+  document.querySelectorAll('.tws-pane .week-labs').forEach(block => {
+    block.classList.toggle('collapsed', !S.blockMode && !S.panes[Number(block.closest('.tws-pane').dataset.idx)]?.labsOpen);
+  });
   syncBlockHeads(document);
 }
 
@@ -9672,6 +10131,7 @@ function toggleBlockMode() {
 
 const BLOCK_WORDS = IS_AR ? {
   modeOn: 'وضع الحجب مُفعّل — انقر خانة فارغة أو اسم يوم أو رقم فترة لحجبها',
+  cellBlocked: 'خانة محجوبة',
   cellDone: blocked => (blocked ? 'تم حجب الخانة.' : 'تم رفع الحجب عن الخانة.'),
   toggleCell: (day, range) => `احجب ${day} ⁦${range}⁩`,
   toggleDay: day => `احجب يوم ${day} كاملاً`,
@@ -9690,6 +10150,7 @@ const BLOCK_WORDS = IS_AR ? {
   occupied: n => ` اللقاءات الموجودة في الخانات المحجوبة: ${n}، وتظهر «في وقت محجوب» حتى تُنقل.`,
 } : {
   modeOn: 'Block mode on — click an empty cell, a day name or a period number to block it',
+  cellBlocked: 'Blocked slot',
   cellDone: blocked => (blocked ? 'Slot blocked.' : 'Slot unblocked.'),
   toggleCell: (day, range) => `Block ${day} ${range}`,
   toggleDay: day => `Block all of ${day}`,
@@ -10673,13 +11134,11 @@ function initDismissibleDetailsMenus() {
   document.querySelectorAll('#twsSyncToggle .tg').forEach(tg => {
     tg.addEventListener('click', () => tg.classList.toggle('on'));
   });
-  // Group by programme lanes or section number (display only).
+  // Group by student groups, programme lanes or section number (display only).
   document.querySelectorAll('#twsGroupByToggle [data-group-by]').forEach(button => {
-    const on = button.dataset.groupBy === S.groupBy;
-    button.classList.toggle('on', on);
-    button.setAttribute('aria-pressed', on ? 'true' : 'false');
     button.addEventListener('click', () => setSplitGroupBy(button.dataset.groupBy));
   });
+  syncSplitGroupBy();
   // Show labs / Lecture-only — hides lab-block in each pane when
   // "Lecture only" is selected.
   document.querySelectorAll('#twsLabToggle .tg').forEach(tg => {

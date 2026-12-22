@@ -4,6 +4,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { test } = require('node:test');
 const { JSDOM } = require('jsdom');
+const { loadSharedUtils } = require('./shared-utils-harness.cjs');
 const read = name => fs.readFileSync(path.join(__dirname, '../../static/js', name), 'utf8');
 const main = read('page-timetable-workspace.js'), split = read('page-timetable-workspace-split.js');
 const slice = (source, begin, end) => source.slice(source.indexOf(begin), source.indexOf(end, source.indexOf(begin)));
@@ -70,15 +71,16 @@ test('split pattern chooser preserves board choice and disables a backend-unavai
 test('split renders all English meetings in continuous three-hour lecture cells', () => {
   const h = harness();
   const context = vm.createContext({ TimetableMeetingPolicy: h.policy, S: { scenarioMeta: {} }, IS_AR: false,
-    DAYS: ['SUN', 'MON', 'TUE', 'WED', 'THU'], DAY_LABELS: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu'], esc,
+    DAYS: ['SUN', 'MON', 'TUE', 'WED', 'THU'], DAY_LABELS: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu'], esc, safeHtml: loadSharedUtils().safeHtml,
     placementIssuesFromMap: () => [], courseColor: () => '#eee', courseColorBorder: () => '#bbb', planLensBadgesHtml: () => '',
     // The scenario's columns are unknown here: the grids' own stand in (splitScenarioColumns).
     boardLectureSlots: () => [], boardLabSlots: () => [],
+    placementShortLabel: p => `${p.course_code} ${p.section}`,
   });
   vm.runInContext(slice(split, 'function splitSeatLimit(', 'function splitBoardLanes('), context);
   vm.runInContext(slice(split, 'function renderGridHTML(', 'function bindPaneControls('), context);
   const placements = h.policy.patterns[0].meetings.map((row, index) => ({ ...row, id: index + 1, course_code: 'ENG101', section: 'S1' }));
-  const html = context.renderGridHTML([{ start: '09:00', end: '10:15' }], placements, new Map(), 'lect');
+  const html = String(context.renderGridHTML([{ start: '09:00', end: '10:15' }], placements, new Map(), 'lect'));
   const doc = new JSDOM(html).window.document;
   assert.equal(doc.querySelectorAll('.english-grid .filled').length, 4);
   assert.equal(doc.querySelectorAll('.english-grid .filled[data-start="09:00"][data-end="12:00"]').length, 4);
