@@ -99,6 +99,12 @@
   flex: 1 1 280px;
 }
 
+/* A select is as wide as its longest option: a long scenario name took it out
+   of its field, over the button beside it and off a phone's panel. */
+.tg-console .tg-scenario-field {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .tg-btn {
   display: inline-flex;
   align-items: center;

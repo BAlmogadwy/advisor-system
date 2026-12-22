@@ -512,7 +512,7 @@ function secondaryRecoveryImproved(result) {
 function renderSecondaryRecoveryOutcome(result) {
   if (!secondaryRecoveryImproved(result)) return '';
   const recovery = result.secondary_recovery;
-  const number = value => Number.isFinite(value) ? value.toLocaleString() : '—';
+  const number = value => Number.isFinite(value) ? value.toLocaleString('en-US') : '—';
   return `<div style="padding:10px 12px;margin-bottom:12px;border:1px solid var(--line);border-radius:8px">
     <b>${IS_AR ? 'تحسين المقاعد والقاعات' : 'Seat and room recovery'}</b>
     <div>${IS_AR ? 'مقاعد المقررات المرنة غير المعينة' : 'Soft-course unresolved seats'}: ${number(recovery.soft_unresolved_before)} → ${number(recovery.soft_unresolved_after)}</div>
@@ -529,7 +529,7 @@ function teacherCoverageOf(result) {
 }
 
 function teacherCoverageText(coverage) {
-  const number = value => Number.isFinite(value) ? value.toLocaleString() : '—';
+  const number = value => Number.isFinite(value) ? value.toLocaleString('en-US') : '—';
   const assigned = number(coverage.assigned);
   const needing = number((coverage.assigned || 0) + (coverage.tbd || 0));
   return IS_AR
@@ -544,7 +544,7 @@ function renderInstructorOutcome(result) {
   const priority = result.optimisation_policy === 'instructor_first';
   const coverage = teacherCoverageOf(result);
   if (!after && !priority && !coverage) return '';
-  const number = value => Number.isFinite(value) ? value.toLocaleString() : '—';
+  const number = value => Number.isFinite(value) ? value.toLocaleString('en-US') : '—';
   const row = (label, key) => `<div>${label}: <b>${before ? `${number(before[key])} → ` : ''}${number(after?.[key])}</b></div>`;
   return `<div style="padding:10px 12px;margin-bottom:12px;border:1px solid var(--line);border-radius:8px">
     <div style="font-weight:700;color:var(--text-brand)">${IS_AR ? 'جدول المدرسين' : 'Instructor schedule'}</div>
@@ -561,7 +561,7 @@ function schedulerSeatingText(result) {
     return IS_AR ? 'تعيين الطلاب الفعلي لم يُؤكد؛ المقاعد الناقصة والتعارضات غير معروفة.'
       : 'Actual student seating not confirmed; missing seats and clashes are unknown.';
   }
-  const number = value => Number.isFinite(value) ? value.toLocaleString() : (IS_AR ? 'غير معروف' : 'unknown');
+  const number = value => Number.isFinite(value) ? value.toLocaleString('en-US') : (IS_AR ? 'غير معروف' : 'unknown');
   const proof = seating.proven_optimal
     ? (IS_AR ? 'الحل الأمثل مثبت' : 'optimum proven')
     : (IS_AR ? 'حل ممكن؛ المثالية غير مثبتة' : 'feasible solution; optimality not proven');
@@ -2731,7 +2731,7 @@ function moveBestLine(best) {
   // An arrow that points from the count now to the count after, in either direction of text.
   const arrow = IS_AR ? '←' : '→';
   const shown = rows.filter(([key]) => Number(before[key]) > 0 || Number(after[key]) > 0)
-    .map(([key, label]) => `${label ? `${label} ` : ''}${Number(before[key]).toLocaleString()} ${arrow} ${Number(after[key]).toLocaleString()}`);
+    .map(([key, label]) => `${label ? `${label} ` : ''}${Number(before[key]).toLocaleString('en-US')} ${arrow} ${Number(after[key]).toLocaleString('en-US')}`);
   if (!shown.length) {
     return { text: `${lead}: ${IS_AR ? 'كل الطلبات لها مقاعد، الآن وبعد هذا النقل' : 'every request seated, now and after this move'}`, title };
   }
@@ -10328,8 +10328,8 @@ function showOptimiseResults(o, mode) {
             <td style="text-align:right;padding:4px 6px">${d.highrisk}</td>
             <td style="text-align:right;padding:4px 6px">${d.unresolved}</td>
             <td style="text-align:right;padding:4px 6px;color:${clashClr}">${d.clashes}</td>
-            <td style="text-align:right;padding:4px 6px">${(d.gap || 0).toLocaleString()}</td>
-            <td style="text-align:right;padding:4px 6px">${Number(s.quality_penalty || 0).toLocaleString()}</td>
+            <td style="text-align:right;padding:4px 6px">${esc((d.gap || 0).toLocaleString('en-US'))}</td>
+            <td style="text-align:right;padding:4px 6px">${esc(Number(s.quality_penalty || 0).toLocaleString('en-US'))}</td>
           </tr>`;
         }).join('')}
       </tbody>
@@ -10361,11 +10361,11 @@ function showOptimiseResults(o, mode) {
     ];
     scoreRows = tieredRows.map(([label, v, danger]) => {
       const clr = danger && v > 0 ? 'var(--tws-bad)' : (danger ? 'var(--text-brand)' : 'var(--ink)');
-      return `<tr style="border-bottom:1px solid var(--line)"><td style="padding:4px 0;color:var(--t3)">${label}</td><td style="text-align:end;font-family:'JetBrains Mono',monospace;color:${clr};font-weight:700">${Number(v).toLocaleString()}</td></tr>`;
+      return `<tr style="border-bottom:1px solid var(--line)"><td style="padding:4px 0;color:var(--t3)">${label}</td><td style="text-align:end;font-family:'JetBrains Mono',monospace;color:${clr};font-weight:700">${esc(Number(v).toLocaleString('en-US'))}</td></tr>`;
     }).join('');
   } else {
     scoreRows = score.slice(0, 6).map((v, i) => {
-      const display = i === 4 ? Number(v).toLocaleString() : v;
+      const display = i === 4 ? Number(v).toLocaleString('en-US') : v;
       const clr = (i === 3 && v > 0) ? 'var(--tws-bad)' : (i === 3 ? 'var(--text-brand)' : 'var(--ink)');
       return `<tr style="border-bottom:1px solid var(--line)"><td style="padding:4px 0;color:var(--t3)">${scoreLabels[i]}</td><td style="text-align:end;font-family:'JetBrains Mono',monospace;color:${clr};font-weight:700">${display}</td></tr>`;
     }).join('');
@@ -10375,13 +10375,13 @@ function showOptimiseResults(o, mode) {
   const qualityRows = Object.entries(qualityComponents)
     .filter(([, value]) => Number(value || 0) > 0)
     .sort((a, b) => Number(b[1] || 0) - Number(a[1] || 0))
-    .map(([name, value]) => `<span class="tws-repair-chip">${esc(String(name).replace(/_/g, ' '))}: ${Number(value || 0).toLocaleString()}</span>`)
+    .map(([name, value]) => `<span class="tws-repair-chip">${esc(String(name).replace(/_/g, ' '))}: ${esc(Number(value || 0).toLocaleString('en-US'))}</span>`)
     .join('');
   const qualityBlock = quality.penalty != null ? `
     <div style="margin-bottom:10px">
       <span class="section-title">${IS_AR ? 'جودة الجدول' : 'Timetable quality'}</span>
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
-        <span class="tws-repair-chip good">${IS_AR ? 'العقوبة' : 'Penalty'}: ${Number(quality.penalty || 0).toLocaleString()}</span>
+        <span class="tws-repair-chip good">${IS_AR ? 'العقوبة' : 'Penalty'}: ${esc(Number(quality.penalty || 0).toLocaleString('en-US'))}</span>
         ${qualityRows || `<span class="tws-repair-chip">${IS_AR ? 'لا ضغط ناعم' : 'No soft pressure'}</span>`}
       </div>
     </div>` : '';
@@ -10395,7 +10395,7 @@ function showOptimiseResults(o, mode) {
         const courses = labels.length
           ? ` (${esc(labels.slice(0, 3).join(', '))}${labels.length > 3 ? ` +${labels.length - 3}` : ''})`
           : '';
-        return `<span class="tws-repair-chip" style="border-color:rgba(240,96,96,0.35);color:var(--tws-bad)">${esc(r.label || r.metric)}: ${Number(r.before || 0).toLocaleString()} -> ${Number(r.after || 0).toLocaleString()}${courses}</span>`;
+        return `<span class="tws-repair-chip" style="border-color:rgba(240,96,96,0.35);color:var(--tws-bad)">${esc(r.label || r.metric)}: ${esc(Number(r.before || 0).toLocaleString('en-US'))} -> ${esc(Number(r.after || 0).toLocaleString('en-US'))}${courses}</span>`;
       }).join('')}</div>` : ''}
     </div>` : '';
   const crossTradeoffBlock = (!safetyBlocked && hasCrossMetric && crossPrimaryDelta < 0) ? `
@@ -10410,7 +10410,7 @@ function showOptimiseResults(o, mode) {
     const improved = !safetyBlocked && (
       instructorScheduleImproved(o) || secondaryRecoveryImproved(o) || fs.unresolved < bs.unresolved || fs.clashes < bs.clashes || fs.gap < bs.gap || crossPrimaryDelta > 0
     );
-    const safeToLocale = v => (typeof v === 'number' ? v.toLocaleString() : String(v ?? '—'));
+    const safeToLocale = v => (typeof v === 'number' ? v.toLocaleString('en-US') : String(v ?? '—'));
     diffBlock = safetyBlocked
       ? `<div style="padding:8px 12px;border-radius:6px;background:rgba(240,96,96,0.08);border:1px solid rgba(240,96,96,.24);margin-top:10px;color:var(--tws-bad);font-weight:700">
           No timetable changes were applied.

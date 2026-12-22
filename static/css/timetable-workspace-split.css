@@ -399,7 +399,7 @@ html body.tws-root .tws-topbar .metric:nth-child(3) { color: var(--t3) !importan
 }
 .tws-layout-caption .warn { color: var(--tws-bad); }
 .tws-sync-toggle { display: inline-flex; gap: 4px; background: var(--tws-wash-2); padding: 2px; border-radius: 8px; border: 1px solid var(--control-edge); }
-.tws-sync-toggle .tg { padding: 4px 8px; font-size: var(--text-xs); color: var(--t3); border-radius: 6px; cursor: pointer; font-family: var(--font-mono, 'JetBrains Mono'), monospace; letter-spacing: 0.01em; user-select: none; }
+.tws-sync-toggle .tg { padding: 4px 8px; font-size: var(--text-xs); color: var(--t3); border-radius: 6px; cursor: pointer; font-family: var(--font-mono, 'JetBrains Mono'), monospace; letter-spacing: 0.01em; -webkit-user-select: none; user-select: none; }
 .tws-sync-toggle .tg.on { background: var(--btn-primary-bg); color: var(--btn-primary-ink); font-weight: 700; }
 .tws-sync-toggle .tg:hover { color: var(--ink); }
 .tws-plan-lens {
@@ -588,7 +588,7 @@ html body.tws-root .tws-topbar .metric:nth-child(3) { color: var(--t3) !importan
 .tws-pane .block-head {
   display: flex; align-items: center; gap: 6px; font-family: var(--font-mono, 'JetBrains Mono'), monospace;
   font-size: var(--text-micro); color: var(--t4); text-transform: uppercase; letter-spacing: 0.04em;
-  font-weight: 700; margin-bottom: 2px; padding-inline-start: 2px; cursor: pointer; user-select: none;
+  font-weight: 700; margin-bottom: 2px; padding-inline-start: 2px; cursor: pointer; -webkit-user-select: none; user-select: none;
 }
 .tws-pane .block-head .lab-tag { color: var(--tws-lab-edge); }
 .tws-pane .block-head .caret { font-size: var(--text-micro); transition: transform 0.15s; }
@@ -1803,7 +1803,7 @@ body.tws-block-mode .tws-pane .block-grid [data-block-start]:focus-visible {
 .tws-bpanel.collapsed { max-height: 30px; }
 .tws-bpanel-handle {
   display: flex; align-items: center; gap: 10px; padding: 4px 14px; cursor: pointer;
-  background: var(--tws-wash-1); border-bottom: 1px solid var(--line); user-select: none;
+  background: var(--tws-wash-1); border-bottom: 1px solid var(--line); -webkit-user-select: none; user-select: none;
   flex-shrink: 0;
 }
 .tws-bpanel-handle .caret { font-size: var(--text-micro); color: var(--t4); transition: transform 0.15s; }

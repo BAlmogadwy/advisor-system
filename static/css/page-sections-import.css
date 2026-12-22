@@ -612,6 +612,7 @@
 
 .sections-import-page .si-filterable {
   cursor: pointer;
+  -webkit-user-select: none;
   user-select: none;
 }
 

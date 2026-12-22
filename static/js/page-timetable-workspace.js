@@ -851,7 +851,7 @@ function secondaryRecoveryImproved(result) {
 function renderSecondaryRecoveryOutcome(result) {
   if (!secondaryRecoveryImproved(result)) return '';
   const recovery = result.secondary_recovery;
-  const number = value => Number.isFinite(value) ? value.toLocaleString() : '—';
+  const number = value => Number.isFinite(value) ? value.toLocaleString('en-US') : '—';
   return `<div style="padding:10px 12px;margin-bottom:12px;border:1px solid var(--line);border-radius:8px">
     <b>${IS_AR ? 'تحسين المقاعد والقاعات' : 'Seat and room recovery'}</b>
     <div>${IS_AR ? 'مقاعد المقررات المرنة غير المعينة' : 'Soft-course unresolved seats'}: ${number(recovery.soft_unresolved_before)} → ${number(recovery.soft_unresolved_after)}</div>
@@ -868,7 +868,7 @@ function teacherCoverageOf(result) {
 }
 
 function teacherCoverageText(coverage) {
-  const number = value => Number.isFinite(value) ? value.toLocaleString() : '—';
+  const number = value => Number.isFinite(value) ? value.toLocaleString('en-US') : '—';
   const assigned = number(coverage.assigned);
   const needing = number((coverage.assigned || 0) + (coverage.tbd || 0));
   return IS_AR
@@ -883,7 +883,7 @@ function renderInstructorOutcome(result) {
   const priority = result.optimisation_policy === 'instructor_first';
   const coverage = teacherCoverageOf(result);
   if (!after && !priority && !coverage) return '';
-  const number = value => Number.isFinite(value) ? value.toLocaleString() : '—';
+  const number = value => Number.isFinite(value) ? value.toLocaleString('en-US') : '—';
   const row = (label, key) => `<div>${label}: <b>${before ? `${number(before[key])} → ` : ''}${number(after?.[key])}</b></div>`;
   return `<div style="padding:10px 12px;margin-bottom:12px;border:1px solid var(--line);border-radius:8px">
     <div style="font-weight:700;color:var(--teal)">${IS_AR ? 'جدول المدرسين' : 'Instructor schedule'}</div>
@@ -900,7 +900,7 @@ function schedulerSeatingText(result) {
     return IS_AR ? 'تعيين الطلاب الفعلي لم يُؤكد؛ المقاعد الناقصة والتعارضات غير معروفة.'
       : 'Actual student seating not confirmed; missing seats and clashes are unknown.';
   }
-  const number = value => Number.isFinite(value) ? value.toLocaleString() : (IS_AR ? 'غير معروف' : 'unknown');
+  const number = value => Number.isFinite(value) ? value.toLocaleString('en-US') : (IS_AR ? 'غير معروف' : 'unknown');
   const proof = seating.proven_optimal
     ? (IS_AR ? 'الحل الأمثل مثبت' : 'optimum proven')
     : (IS_AR ? 'حل ممكن؛ المثالية غير مثبتة' : 'feasible solution; optimality not proven');
@@ -5536,7 +5536,7 @@ function renderUnplacedList() {
 /* The left pane's count: what is still to be placed. Shown in its header and
    on its collapsed rail, so a hidden list never hides unfinished work. */
 function setLeftCount(count) {
-  const text = Number.isFinite(count) && count > 0 ? count.toLocaleString() : '';
+  const text = Number.isFinite(count) && count > 0 ? count.toLocaleString('en-US') : '';
   if ($('twLeftCount')) $('twLeftCount').textContent = text;
   if ($('twLeftRailCount')) $('twLeftRailCount').textContent = text;
 }
@@ -7613,7 +7613,7 @@ const SUGGEST = { token: 0, scenarioId: null, version: null, state: 'loading', a
 function suggestDialogOpen() {
   return Boolean(window.UXControls?.dialog?.isOpen($('twSuggestDialog')));
 }
-const suggestCount = value => (Number.isFinite(value) ? value.toLocaleString() : '—');
+const suggestCount = value => (Number.isFinite(value) ? value.toLocaleString('en-US') : '—');
 const suggestArrow = () => (IS_AR ? '←' : '→');
 // What a redraw follows on its own; the dialog's own changes draw it at once.
 const suggestDataKey = () => [TW.scenarioId, TW.dataVersion];
@@ -8736,7 +8736,7 @@ function renderRightPanel(tab) {
     const field = (label, value) => `<div class="tw-sel-field"><dt>${label}</dt><dd>${value}</dd></div>`;
     // A count of 0 is a count; only a missing one is unknown.
     const count = value => (value === null || value === undefined || value === '' || !Number.isFinite(Number(value)))
-      ? '—' : esc(Number(value).toLocaleString());
+      ? '—' : esc(Number(value).toLocaleString('en-US'));
     // The section's teacher by the one-teacher rule (a meeting row can carry a
     // stale name, so the meetings list below names no one).
     const teacher = window.TimetableSectionTeacher.teacherOf(p);
@@ -8763,7 +8763,7 @@ function renderRightPanel(tab) {
     const roomAction = roomActionHtml(p);
     const moveAction = moveActionHtml(p);
     const registrarLabel = hasCapacity(p) ? CAP_WORDS.registrarCapacity : (IS_AR ? 'السعة' : 'Capacity');
-    const registrarValue = Number.isFinite(Number(p.available_capacity)) && p.available_capacity !== null && p.available_capacity !== '' ? Number(p.available_capacity).toLocaleString() : '—';
+    const registrarValue = Number.isFinite(Number(p.available_capacity)) && p.available_capacity !== null && p.available_capacity !== '' ? Number(p.available_capacity).toLocaleString('en-US') : '—';
     draw(`
       <div class="tw-sel-head">
         <div class="tw-sel-title"><bdi>${esc(p.course_code)}</bdi> <bdi>${esc(p.section)}</bdi></div>
@@ -8801,9 +8801,9 @@ function renderRightPanel(tab) {
     }
     const t = (TW.capacityData && TW.capacityData.totals) || {};
     let html = `<dl class="tw-cap-totals">
-      <div><dt>${IS_AR ? 'الطلب' : 'Demand'}</dt><dd class="tnum">${(t.demand || 0).toLocaleString()}</dd></div>
-      <div><dt>${IS_AR ? 'السعة' : 'Seats'}</dt><dd class="tnum">${(t.raw_capacity || 0).toLocaleString()}</dd></div>
-      <div${(t.deficit || 0) > 0 ? ' data-tone="critical"' : ''}><dt>${IS_AR ? 'العجز' : 'Short'}</dt><dd class="tnum">${(t.deficit || 0).toLocaleString()}</dd></div>
+      <div><dt>${IS_AR ? 'الطلب' : 'Demand'}</dt><dd class="tnum">${esc((t.demand || 0).toLocaleString('en-US'))}</dd></div>
+      <div><dt>${IS_AR ? 'السعة' : 'Seats'}</dt><dd class="tnum">${esc((t.raw_capacity || 0).toLocaleString('en-US'))}</dd></div>
+      <div${(t.deficit || 0) > 0 ? ' data-tone="critical"' : ''}><dt>${IS_AR ? 'العجز' : 'Short'}</dt><dd class="tnum">${esc((t.deficit || 0).toLocaleString('en-US'))}</dd></div>
     </dl>`;
     // Most constrained first: the courses short of seats lead.
     const ordered = [...courses].sort((a, b) => (b.deficit || 0) - (a.deficit || 0) || (b.demand || 0) - (a.demand || 0));
@@ -9266,7 +9266,7 @@ function renderWorkspaceQuality() {
   // and clashes stand in for the quick seating's, and the notes beside the
   // counts go (each count is the best).
   const applied = appliedBestSeating();
-  const number = value => Number.isFinite(value) ? value.toLocaleString() : '—';
+  const number = value => Number.isFinite(value) ? value.toLocaleString('en-US') : '—';
   const put = (id, value, { tone = null, title = '', danger = false } = {}) => {
     const el = $(id);
     if (!el) return;
@@ -9362,7 +9362,7 @@ function renderWorkspaceQuality() {
   const instructor = quality?.instructor;
   const counted = instructor?.assessed ? instructor.instructors : null;
   if ($('twStatInstructorCount')) $('twStatInstructorCount').textContent = Number.isFinite(counted)
-    ? (IS_AR ? `· ${counted.toLocaleString()} محسوب` : `· ${counted.toLocaleString()} counted`) : '';
+    ? (IS_AR ? `· ${counted.toLocaleString('en-US')} محسوب` : `· ${counted.toLocaleString('en-US')} counted`) : '';
   const noData = instructor?.assessed && counted === 0;
   const noDataTitle = IS_AR ? 'لا توجد بيانات مدرسين لهذا السيناريو.' : 'No instructor data for this scenario.';
   put('twQualityInstructorDays', instructor?.assessed && !noData ? instructor.working_days : null,
@@ -9377,7 +9377,7 @@ function renderWorkspaceQuality() {
   const coverageCell = $('twQualityTeacherCoverage');
   if (coverage && coverageCell) {
     const over = (coverage.tbd || 0) > (coverage.tbd_d10_floor || 0);
-    coverageCell.textContent = `${(coverage.assigned || 0).toLocaleString()} / ${((coverage.assigned || 0) + (coverage.tbd || 0)).toLocaleString()}`;
+    coverageCell.textContent = `${(coverage.assigned || 0).toLocaleString('en-US')} / ${((coverage.assigned || 0) + (coverage.tbd || 0)).toLocaleString('en-US')}`;
     coverageCell.title = teacherCoverageText(coverage);
     coverageCell.classList.toggle('danger', over);
     if (coverageRow?.dataset) coverageRow.dataset.tone = over ? 'warning' : 'ok';
@@ -9871,7 +9871,7 @@ function renderBoardIssueViews() {
 /* The Issues tab's count, and the inspector rail's, so a collapsed inspector
    still says how much is wrong. */
 function setIssuesCount(total, critical) {
-  const text = total > 0 ? total.toLocaleString() : '';
+  const text = total > 0 ? total.toLocaleString('en-US') : '';
   const badge = $('twIssuesCount');
   if (badge) {
     badge.textContent = text;
@@ -10634,8 +10634,8 @@ async function runOptimiseV2(mode = 'current') {
         body += `<td class="font-mono" style="text-align:end; padding:3px 4px">${d.highrisk}</td>`;
         body += `<td class="font-mono" style="text-align:end; padding:3px 4px">${d.unresolved}</td>`;
         body += `<td class="font-mono" style="text-align:end; padding:3px 4px; color:${d.clashes>0?'var(--danger)':'var(--teal)'}">${d.clashes}</td>`;
-        body += `<td class="font-mono" style="text-align:end; padding:3px 4px">${d.gap.toLocaleString()}</td>`;
-        body += `<td class="font-mono" style="text-align:end; padding:3px 4px">${Number(s.quality_penalty || 0).toLocaleString()}</td>`;
+        body += `<td class="font-mono" style="text-align:end; padding:3px 4px">${esc(d.gap.toLocaleString('en-US'))}</td>`;
+        body += `<td class="font-mono" style="text-align:end; padding:3px 4px">${esc(Number(s.quality_penalty || 0).toLocaleString('en-US'))}</td>`;
         body += `</tr>`;
       });
       body += `</table></div>`;
@@ -10651,7 +10651,7 @@ async function runOptimiseV2(mode = 'current') {
       // Tiered objective breakdown (course-tier-aware).
       const trow = (label, val, danger) => {
         const clr = danger && val > 0 ? 'color:var(--danger)' : (danger ? 'color:var(--teal)' : '');
-        body += `<tr style="border-bottom:1px solid var(--line)"><td class="text-t3" style="padding:3px 0">${label}</td><td class="fw-semibold font-mono" style="text-align:end; ${clr}">${val.toLocaleString()}</td></tr>`;
+        body += `<tr style="border-bottom:1px solid var(--line)"><td class="text-t3" style="padding:3px 0">${label}</td><td class="fw-semibold font-mono" style="text-align:end; ${clr}">${esc(val.toLocaleString('en-US'))}</td></tr>`;
       };
       trow(IS_AR ? 'طلاب الخطر (Tier-1/2)' : 'High-risk unresolved (T1/T2)', score[0], true);
       trow(IS_AR ? 'تعارضات زمنية' : 'Time clashes', score[1], true);
@@ -10671,7 +10671,7 @@ async function runOptimiseV2(mode = 'current') {
         IS_AR ? 'احتياط مستخدم' : 'Reserve used',
       ];
       for (let i = 0; i < 6; i++) {
-        const val = i === 4 ? score[i].toLocaleString() : score[i];
+        const val = i === 4 ? score[i].toLocaleString('en-US') : score[i];
         const clr = (i === 3 && score[i] > 0) ? 'color:var(--danger)' : (i === 3 ? 'color:var(--teal)' : '');
         body += `<tr style="border-bottom:1px solid var(--line)"><td class="text-t3" style="padding:3px 0">${labels[i]}</td><td class="fw-semibold font-mono" style="text-align:end; ${clr}">${val}</td></tr>`;
       }
@@ -10684,10 +10684,10 @@ async function runOptimiseV2(mode = 'current') {
       const rows = Object.entries(quality.components || {})
         .filter(([, value]) => Number(value || 0) > 0)
         .sort((a, b) => Number(b[1] || 0) - Number(a[1] || 0))
-        .map(([name, value]) => `<span style="padding:2px 8px;border-radius:999px;background:rgba(80,104,240,.08);color:var(--royal);font-size:11px">${name.replace(/_/g, ' ')}: ${Number(value || 0).toLocaleString()}</span>`)
+        .map(([name, value]) => `<span style="padding:2px 8px;border-radius:999px;background:rgba(80,104,240,.08);color:var(--royal);font-size:11px">${name.replace(/_/g, ' ')}: ${esc(Number(value || 0).toLocaleString('en-US'))}</span>`)
         .join('');
       body += `<div style="margin-bottom:10px"><span class="fs-sm fw-bold text-caps" style="color:var(--royal)">${IS_AR ? 'جودة الجدول' : 'Timetable quality'}</span>`;
-      body += `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px"><span style="padding:2px 8px;border-radius:999px;background:rgba(10,142,110,.08);color:var(--teal);font-size:11px">Penalty: ${Number(quality.penalty || 0).toLocaleString()}</span>${rows}</div></div>`;
+      body += `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px"><span style="padding:2px 8px;border-radius:999px;background:rgba(10,142,110,.08);color:var(--teal);font-size:11px">Penalty: ${esc(Number(quality.penalty || 0).toLocaleString('en-US'))}</span>${rows}</div></div>`;
     }
 
     if (o.mode === 'current' && o.baseline_score) {
@@ -10699,7 +10699,7 @@ async function runOptimiseV2(mode = 'current') {
         body += `<div class="fw-bold text-teal" style="margin-bottom:4px">&#x2714; ${IS_AR ? 'تم التحسين' : 'Board Improved'}</div>`;
         body += `<div>Unresolved: <b>${bs.unresolved}</b> &rarr; <b class="text-teal">${fs.unresolved}</b></div>`;
         if (bs.clashes !== fs.clashes) body += `<div>Clashes: <b>${bs.clashes}</b> &rarr; <b class="text-teal">${fs.clashes}</b></div>`;
-        body += `<div>Gap minutes: <b>${bs.gap.toLocaleString()}</b> &rarr; <b>${fs.gap.toLocaleString()}</b></div>`;
+        body += `<div>Gap minutes: <b>${esc(bs.gap.toLocaleString('en-US'))}</b> &rarr; <b>${esc(fs.gap.toLocaleString('en-US'))}</b></div>`;
         body += `</div>`;
       } else {
         body += `<div class="fs-md mb-2" style="padding:8px 10px; border-radius:var(--radius-sm); background:rgba(99,102,241,.06)">`;
@@ -10716,7 +10716,7 @@ async function runOptimiseV2(mode = 'current') {
       if (improved) {
         body += `<div class="fs-12 mb-2" style="padding:6px 10px; border-radius:var(--radius-sm); background:rgba(10,142,110,.08)">`;
         body += `<span class="text-teal fw-semibold">${IS_AR ? 'مؤشرات الطلاب أثناء التحسين' : 'Student metrics during optimisation'}:</span> `;
-        body += `unresolved ${before.unresolved} → ${after.unresolved}, gaps ${before.gap.toLocaleString()} → ${after.gap.toLocaleString()}`;
+        body += `unresolved ${before.unresolved} → ${after.unresolved}, gaps ${before.gap.toLocaleString('en-US')} → ${after.gap.toLocaleString('en-US')}`;
         body += `</div>`;
       } else {
         body += `<div class="fs-12 mb-2" style="padding:6px 10px; border-radius:var(--radius-sm); background:rgba(99,102,241,.06)">`;
