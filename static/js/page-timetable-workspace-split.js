@@ -1164,13 +1164,15 @@ function selectCells(paneIdx, placementId) {
   paneEl(paneIdx)?.querySelectorAll(`.cell[data-placement-id="${placementId}"]`).forEach(cell => cell.classList.add('selected'));
 }
 /* Every pane again: the class selected keeps its suggestions, a new section its
-   targets, and the keyboard its pane (on the open tab). */
+   targets, and the keyboard its pane (on the open tab). Suggestions an edit's own
+   reload took off the screen were worked out before it, and stay off. */
 function drawSplitPanes() {
   const focused = document.activeElement;
   const idx = focused?.closest?.('.tws-pane')?.dataset.idx;
+  const suggested = document.querySelector('.tws-pane .tws-assist-summary');
   for (let i = 0; i < paneCount(); i++) renderPane(i);
   const { active, paneIdx, placementId, candidates } = S.slotAssist;
-  const selected = active ? findPlacement(placementId)?.placement : null;
+  const selected = suggested && active ? findPlacement(placementId)?.placement : null;
   if (selected) {
     paintSlotAssistCandidates(paneIdx, selected, [...candidates.values()].sort(compareOutcomeCandidates), { sticky: !S.dragSource });
     if (!S.dragSource) selectCells(paneIdx, placementId);

@@ -646,6 +646,23 @@ test('the lens, read again after an edit, draws the panes anew and keeps the cla
   }
 });
 
+test('suggestions from before an Undo stay off the screen when the lens draws the panes anew', async t => {
+  const h = await splitView(t);
+  const lectures = () => pane(h).querySelector('.lect-grid');
+  const drawn = () => h.d.querySelectorAll('.tws-assist-summary, .slot-assist-badge, .cell.selected').length;
+  for (const view of ['groups', 'programme']) {
+    click(h, viewButton(h, view));
+    await dropped(h, 11, lectures().querySelector('.cell:not(.filled)[data-day="THU"][data-start="10:50"]'));
+    click(h, lectures().querySelector('[data-placement-id="10"]'));
+    await idle(h);
+    assert.ok(drawn() > 5, view);
+    const before = lectures();
+    await h.w.doUndo();
+    await idle(h);
+    assert.deepEqual([lectures() === before, drawn(), h.state.undoStack.length], [false, 0, 0], view);
+  }
+});
+
 test('a selected lecture’s suggestions skip the rows an English class covers', async t => {
   const h = await splitView(t);
   click(h, card(h, 11));
