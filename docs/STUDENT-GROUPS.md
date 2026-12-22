@@ -71,7 +71,7 @@ the sections that clash most; the largest measured has under 5,000.
 
 `timetable_per_plan_export` writes one file per programme and
 `timetable_group_sheet` draws its term sheets, in the layout of the hand-made
-ones. A term has a sheet when at least one of its sections is placed:
+ones (a term has a sheet only when it has a placed section to draw):
 
 - the first line says how many groups there are and for how many regular students;
   the second names the course that set the number, or says that the electives did
