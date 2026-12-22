@@ -39,6 +39,8 @@ HEAVY_PREVIEW_VIEWS = [
     views.tw_repair_global_plan_advance_view,
     # A full seating evaluation (the drawer's seated mix by programme).
     views.tw_scenario_plan_lens_view,
+    # Choosing the student groups' weeks (kept in memory once proven).
+    views.tw_scenario_student_groups_view,
     # The best seating of up to hundreds of boards (the suggested moves).
     views.tw_scenario_move_suggestions_view,
     # The best seating itself, up to 20 s (the strip's Best seating toggle).

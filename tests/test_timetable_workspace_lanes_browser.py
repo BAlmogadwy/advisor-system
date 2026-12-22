@@ -105,6 +105,7 @@ def drag(page, source, target) -> dict:
 
 class WorkspaceLanesBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
     maxDiff = None
+    grouping = "programme"
 
     def setUp(self) -> None:
         super().setUp()

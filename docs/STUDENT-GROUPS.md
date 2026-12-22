@@ -1,8 +1,10 @@
-# Student groups in the programme Excel
+# Student groups in the programme Excel and on the workspace's boards
 
 Owner request, 2026-12-22: the groups in the exported timetable must be the groups
 the department itself works with ("AI Level 9-1", "AI Level 9-2", ...), not
-sections packed together by time.
+sections packed together by time. The same day, once the Excel had them: the
+workspace should show the same groups, so that each one's full week is easy to see
+while the timetable is being built.
 
 ## The rule
 
@@ -94,17 +96,58 @@ the sections by time, as before 2026-12-22. So do the sheets of a timetable whos
 groups cannot be planned (an error in the log); the export itself never fails for
 it.
 
+## What the workspace shows
+
+The Timetable Workspace opens a board as its student groups (Group by: Student
+groups, Programme or Section number; the browser keeps the choice). Each group is
+one table, with lectures, English and labs together and the list of its courses
+beside it: the Excel's sheet, live.
+
+- **Which board shows a level.** The board of its term for its programme. A class
+  the group takes from another board is drawn dashed ("on Term 8") and is changed on
+  its own board; Selection has a button that opens it there.
+- **The same class in several groups** is one class: selecting, moving or locking it
+  in one group does so in all of them.
+- **A drop means what the column shows.** A lecture takes the column's time, a lab
+  the lab time drawn in that column. The evening windows are for online classes, so
+  only a class already in one is given them, and the Move dialog asks which. English
+  opens its patterns, as everywhere.
+- **The groups stay while the user works.** After an edit the page reads them again
+  and only says how many would change; Refresh takes them. They change at once when
+  the shown ones cannot hold the sections any more (one gained or lost its times).
+  One read runs at a time: edits made during it are read together when it ends.
+- **Other sections** follow the groups: those of the board that are in none.
+- **No groups** (no student demand stored, no regular students on the board, or an
+  error, which is logged): the board shows its programme lanes and says why.
+
+`/ops/tw/scenarios/<id>/student-groups/` answers for every board at once
+(`timetable_board_groups`). Choosing the weeks is nearly all the work, up to five
+seconds on the largest timetable, so proven plans are kept in memory: most edits
+change neither a time nor a student, and the next read takes milliseconds.
+
+`static/js/timetable-group-week.js` places the classes. Its column rule, English spans
+and clashes are the Excel's, and `test_timetable_group_week.py` runs both on the same
+random cases.
+
+The split page still groups by programme lane.
+
 ## What does not use the groups
 
-The groups are for this Excel only. Generate, Optimise, Repair, the seating and the
-lens do not read them, and `test_only_the_excel_reads_the_groups` keeps it so. The
-workspace's programme lanes and the Excel with all boards in one file still pack by
-time.
+The programme Excel and the workspace's boards only show them. Generate, Optimise,
+Repair, the seating and the lens do not read them, and
+`test_only_the_excel_and_the_boards_read_the_groups` keeps it so. The programme lanes
+and the Excel with all boards in one file still pack by time, and a group or lane set
+by hand is the lanes' own.
 
 ## Tests
 
 - `tests/test_timetable_student_groups.py`: the count, what a group holds, the order
   of the goals, and what is read of a scenario.
 - `tests/test_per_plan_export_student_groups.py`: the exported sheets.
+- `tests/test_timetable_board_groups.py`: which board shows a level, the meetings of
+  other boards, the endpoint and the plans kept in memory.
+- `tests/test_timetable_group_week.py`: the page's drawing rules against the Excel's.
+- `tests/frontend/timetable-student-groups.test.cjs`: the workspace with its groups.
+- `tests/test_timetable_workspace_groups_browser.py`: the same in a real browser.
 - `tests/fixtures/per_plan_export_digests.json` still holds the time packing, which
   did not change.

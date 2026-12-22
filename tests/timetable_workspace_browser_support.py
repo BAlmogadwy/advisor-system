@@ -26,6 +26,10 @@ class WorkspaceBrowserMixin:
     """Mixed into a StaticLiveServerTestCase. `_load` returns the page, the
     non-GET requests it sent, and its page errors."""
 
+    #: The view a board opens in before the user chooses one: "programme" or
+    #: "section"; empty for the page's own default, the student groups.
+    grouping = ""
+
     @classmethod
     def setUpClass(cls) -> None:
         super().setUpClass()
@@ -96,6 +100,11 @@ class WorkspaceBrowserMixin:
         context.add_init_script(
             f"try {{ localStorage.setItem('theme', '{theme}'); }} catch (e) {{}}"
         )
+        if self.grouping:
+            context.add_init_script(
+                "try { localStorage.getItem('tw.boardGrouping') || "
+                f"localStorage.setItem('tw.boardGrouping', '{self.grouping}'); }} catch (e) {{}}"
+            )
         context.add_init_script(font)
         page = context.new_page()
         sent: list[str] = []

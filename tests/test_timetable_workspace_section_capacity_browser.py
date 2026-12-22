@@ -61,6 +61,7 @@ LANE_SAY = (
 
 class WorkspaceSectionCapacityBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
     maxDiff = None
+    grouping = "programme"
 
     def setUp(self) -> None:
         super().setUp()

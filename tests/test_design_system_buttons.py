@@ -130,6 +130,8 @@ NEUTRAL_TEMPLATE_SITES = {
     # Groups inside lanes (PR 3): Selection's "Move to group…" and the lane bar's Reset groups.
     ("static/js/page-timetable-workspace.js", "sel-group"),
     ("static/js/page-timetable-workspace.js", "group-reset"),
+    # Student groups: Selection's "Open Term 8" for a class of another board.
+    ("static/js/page-timetable-workspace.js", "open-board"),
     # Max students for one section: Selection's Change….
     ("static/js/page-timetable-workspace.js", "capacity"),
     # Change room: Selection's Change…/Choose…, and the dialog's Check again and

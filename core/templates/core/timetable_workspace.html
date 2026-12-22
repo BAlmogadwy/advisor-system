@@ -12,7 +12,7 @@
 {% block extra_css %}
   {# Timetable MRI is loaded as a versioned additive extension stylesheet. #}
   <link href="{% static 'css/timetable-mri.css' %}?v=1" rel="stylesheet">
-  <link href="{% static 'css/timetable-workspace.css' %}?v=34" rel="stylesheet">
+  <link href="{% static 'css/timetable-workspace.css' %}?v=35" rel="stylesheet">
   <link href="{% static 'css/timetable-meeting-policy.css' %}?v=4" rel="stylesheet">
 {% endblock %}
 
@@ -262,14 +262,16 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
   </aside>
 
   <div class="tw-centre" id="twCentre">
-    {# Programme lanes (owner 2026-12-01; display only): how the board groups its sections, a lane shown alone, and how fresh the sort is. Drawn by the page once a board is open; outside the board's scroller, so it never scrolls away. #}
+    {# How the board groups its sections (display only): the student groups (owner 2026-12-22), the programme lanes (owner 2026-12-01) or the section numbers; a group or a lane shown alone; and how fresh they are. Drawn by the page once a board is open; outside the board's scroller, so it never scrolls away. #}
     <div class="tw-lane-bar" id="twLaneBar" hidden>
       <span class="tw-lane-bar-label" id="twGroupByLabel">{% if LANGUAGE_CODE == 'ar' %}التجميع حسب{% else %}Group by{% endif %}</span>
+      {# On a laptop the first and the last show their short words, so the bar keeps one row; assistive technology always reads the full ones. #}
       <div class="ux-seg tw-group-by" role="radiogroup" aria-labelledby="twGroupByLabel">
-        <label class="ux-seg-item"><input type="radio" name="twGroupBy" value="programme" checked>{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Programme{% endif %}</label>
-        <label class="ux-seg-item"><input type="radio" name="twGroupBy" value="section">{% if LANGUAGE_CODE == 'ar' %}رقم الشعبة{% else %}Section number{% endif %}</label>
+        <label class="ux-seg-item"><input type="radio" name="twGroupBy" value="groups" checked><span class="tw-seg-full">{% if LANGUAGE_CODE == 'ar' %}مجموعات الطلاب{% else %}Student groups{% endif %}</span><span class="tw-seg-short" aria-hidden="true">{% if LANGUAGE_CODE == 'ar' %}المجموعات{% else %}Groups{% endif %}</span></label>
+        <label class="ux-seg-item"><input type="radio" name="twGroupBy" value="programme">{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Programme{% endif %}</label>
+        <label class="ux-seg-item"><input type="radio" name="twGroupBy" value="section"><span class="tw-seg-full">{% if LANGUAGE_CODE == 'ar' %}رقم الشعبة{% else %}Section number{% endif %}</span><span class="tw-seg-short" aria-hidden="true">{% if LANGUAGE_CODE == 'ar' %}الشعبة{% else %}Section{% endif %}</span></label>
       </div>
-      {# The lanes and Re-sort: one Tab stop, arrows between them (a toolbar). #}
+      {# The groups or lanes, and Refresh or Re-sort: one Tab stop, arrows between them (a toolbar). #}
       <div class="tw-lane-tools" id="twLaneTools" role="toolbar" aria-label="{% if LANGUAGE_CODE == 'ar' %}المسارات{% else %}Lanes{% endif %}">
         <div class="tw-lane-chips" id="twLaneChips" hidden></div>
         <span class="tw-lane-status" id="twLaneStatus" role="status" aria-live="polite"></span>
@@ -644,6 +646,7 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
 <script src="{% static 'js/timetable-hotspots.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-course-editor.js' %}?v=3"></script>
 <script src="{% static 'js/timetable-lane-groups.js' %}?v=1"></script>
-<script src="{% static 'js/page-timetable-workspace.js' %}?v=89"></script>
+<script src="{% static 'js/timetable-group-week.js' %}?v=1"></script>
+<script src="{% static 'js/page-timetable-workspace.js' %}?v=90"></script>
 <script src="{% static 'js/timetable-workspace-panes.js' %}?v=2"></script>
 {% endblock %}
