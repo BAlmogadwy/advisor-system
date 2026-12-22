@@ -8,8 +8,8 @@ stops at the first legal week. Listing them all made every display read of a
 scenario with ruled teachers about a second slower, and a board opens with several.
 
 Pinned here: the question has the very answer the complete list gives, the slots are
-those the list gives, and a display read of a placed board lists nothing (counted in
-calls, never in seconds).
+those the lists give, and a display read of a placed board lists nothing and stops at
+the first week it finds (counted in calls and weeks, never in seconds).
 """
 
 from __future__ import annotations
@@ -107,7 +107,7 @@ def test_the_question_has_the_answer_the_complete_list_gives(course) -> None:
         answers.add(found)
     # The rules above really leave some teachers a week and some none.
     assert answers == {True, False}
-    # No rule at all: every course of these grids has a week.
+    # No rule at all: every course has a week on the default grids.
     assert _ask(EMPTY_AVAILABILITY, course, GRIDS[0])[0] is True
 
 
@@ -172,21 +172,25 @@ def test_the_question_is_asked_with_the_scenarios_own_grids_and_shapes(av_on) ->
     assert all(seen == {True, False} for seen in answers.values()), answers
 
 
-def _teacher_rules_by_listing(static, slot, availability) -> tuple:
-    """What a slot's ``teacher_options`` are, worked out from the complete lists."""
-    budget = static.budgets.get(slot.course_key)
-    if budget is None:
-        return ()
+def _written_by_listing(static, slot, availability) -> dict:
+    """All the rules write into a slot, worked out from the complete lists."""
+    budget = static.budgets[slot.course_key]
     every = static.daytime_cells(slot.course_key, budget)
-    out = []
-    for teacher in helper.rule_ids(availability, (*slot.eligible, slot.fixed)):
-        legal = static.teacher_options(slot.course_key, budget, teacher, availability)
-        if slot.placed:
-            if not legal:
-                out.append((teacher, ()))
-        elif legal != every:
-            out.append((teacher, legal))
-    return tuple(out)
+    ruled = helper.rule_ids(availability, (*slot.eligible, slot.fixed))
+    legal = {t: static.teacher_options(slot.course_key, budget, t, availability) for t in ruled}
+    if not slot.placed:
+        return {
+            "options": static.options(slot.course_key, budget),
+            "teacher_options": tuple((t, legal[t]) for t in ruled if legal[t] != every),
+            "blocked_teachers": (),
+        }
+    return {
+        "options": (),
+        "teacher_options": tuple((t, ()) for t in ruled if not legal[t]),
+        "blocked_teachers": tuple(
+            t for t in ruled if helper.meetings_blocked(availability, (t,), slot.meetings)
+        ),
+    }
 
 
 @pytest.mark.django_db
@@ -219,7 +223,8 @@ def test_the_slots_are_those_the_complete_lists_give(av_on) -> None:
 
     assert {(s.placed, bool(s.teacher_options)) for s in slots} == {(True, True), (False, True)}
     for slot in slots:
-        assert slot.teacher_options == _teacher_rules_by_listing(static, slot, availability)
+        expected = _written_by_listing(static, slot, availability)
+        assert {name: getattr(slot, name) for name in expected} == expected
     placed = next(s for s in slots if s.placed and s.display_code == "CS101")
     # Dr C's one day leaves no week of two meetings; Dr B is only blocked where it sits.
     assert placed.teacher_options == ((c.pk, ()),)
@@ -262,9 +267,25 @@ def listings(monkeypatch) -> list[str]:
     return asked
 
 
+@pytest.fixture
+def searches(monkeypatch) -> list[int]:
+    """How many weeks each search of every legal week gave (the generator's ``complete``)."""
+    found: list[int] = []
+    real = autoplace._generate_meeting_options
+
+    def spy(*args, **kwargs):
+        weeks = real(*args, **kwargs)
+        if kwargs.get("complete"):
+            found.append(len(weeks))
+        return weeks
+
+    monkeypatch.setattr(autoplace, "_generate_meeting_options", spy)
+    return found
+
+
 @pytest.mark.django_db
 @pytest.mark.parametrize("placed", [True, False], ids=["placed", "missing-control"])
-def test_a_display_read_of_a_placed_board_lists_no_week(av_on, listings, placed) -> None:
+def test_a_display_read_of_a_placed_board_lists_no_week(av_on, listings, searches, placed) -> None:
     sc, _board, key, _ts, (a, b) = _ruled_board(placed=placed)
     rule(a, KIND_UNAVAILABLE, end="13:00")
 
@@ -275,8 +296,10 @@ def test_a_display_read_of_a_placed_board_lists_no_week(av_on, listings, placed)
         assert shown.teacher[f"{key}_S1"] == b.pk
         assert shown.slot(f"{key}_S1").blocked_teachers == (a.pk,)
         assert listings == []
+        assert searches == [1]  # one ruled teacher, one search, stopped at its first week
     else:
         assert listings and set(listings) == {key}  # a missing section needs them all
+        assert searches and min(searches) > 1
 
 
 @pytest.mark.django_db

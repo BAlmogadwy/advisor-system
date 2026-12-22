@@ -647,7 +647,8 @@ class _Static:
         as :meth:`options`), so the placer guard and the exact solve never miss a
         legal week the greedy may take. ``()``: no legal week.
 
-        Only a section the rules bind asks (``_with_availability``). The evening
+        Only a section not placed yet that the rules bind asks (a placed one asks
+        :meth:`has_teacher_option`; both in ``_with_availability``). The evening
         online-window options are every teacher's only for a section online on
         every board it sits on and would be placed on (fix plan D-A), and such a
         section never asks; a bound section meets on campus somewhere, so its

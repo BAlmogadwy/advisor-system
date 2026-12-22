@@ -361,7 +361,8 @@ def availability_complete_options(
     14:30); this set cannot. ``instructor_ids`` may be empty: then every week of
     the course. A meeting-policy course's legal bundles are already complete.
     The greedy asks it only when the per-teacher options leave nothing
-    placeable; the one-teacher assignment (``_Static.teacher_options``) always."""
+    placeable; the one-teacher assignment (``_Static.teacher_options``) for every
+    section not placed yet (:func:`availability_has_option` for a placed one)."""
     from core.services.timetable_instructor_availability import cell_predicate
 
     feed = availability_section_options(
@@ -570,8 +571,8 @@ def _generate_meeting_options(
         meeting's slot index, else the FIRST open cell of its day), every open
         cell of each meeting's grid on its day: for each day combination the
         product over the meetings, de-duplicated (fix plan D-C). Only the
-        teaching-time rules ask for it (:func:`availability_complete_options`);
-        it never changes the default list.
+        teaching-time rules ask for it (:func:`availability_complete_options`,
+        :func:`availability_has_option`); it never changes the default list.
     first_only : bool
         With ``complete``: stop at the first week, so the list holds one option
         when any exists and none otherwise (:func:`availability_has_option`).
