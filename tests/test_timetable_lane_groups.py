@@ -3,8 +3,8 @@
 A section is pinned to a group of its lane by hand (G1 = 1), or given back to
 the lane's own packing: a guarded, audited write of the arrangement table
 only. The lanes payload carries the pin. The board packs its groups in the
-browser (``static/js/timetable-lane-groups.js``) by the programme Excel's own
-rule; the parity test runs both on the same random cases.
+browser (``static/js/timetable-lane-groups.js``) by the programme Excel's time
+packing; the parity test runs both on the same random cases.
 """
 
 from __future__ import annotations

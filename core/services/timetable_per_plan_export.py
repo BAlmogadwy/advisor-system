@@ -18,14 +18,25 @@ The two outputs are complementary: the planner-facing combined export keeps
 the board-as-sitting view, and this per-plan export gives each cohort an
 auditable view of their own term-by-term week.
 
-A term sheet's groups follow who actually sits in each section (owner
-2026-10-21). The seating is the plan lens's, the evaluator with the "mainly
-for programme" marks, read once per export. A programme's MAIN groups hold the
-sections mostly for it (:func:`classify_course_sections`), one of every course
-per group so each group is a complete cohort timetable; the sections mostly
-for other programmes that still seat some of its students follow in their own
-"Other sections with ..." block, each cell counting them. A section seating
-none of its students is not in its file.
+A term sheet shows the level's STUDENT GROUPS, counted the department's way
+(owner 2026-12-22, :mod:`timetable_student_groups`): the regular students over
+the smallest section limit, each group one week with a section of every course
+(drawn by :mod:`timetable_group_sheet`). The groups are the regular students'
+demand, never who is seated, so a group may use a section that seats none of
+the programme's students.
+
+Who actually sits in each section (owner 2026-10-21) decides the rest of the
+file. The seating is the plan lens's, the evaluator with the "mainly for
+programme" marks, read once per export (:func:`classify_course_sections`). A
+section seating some of the programme's students that none of its groups uses
+follows the groups, each cell counting them; one seating none of them, and in
+no group, is not in its file.
+
+A timetable that stores no student demand has no groups to count. Its sheets
+pack the sections by time (:func:`_time_fit_groups`): a programme's MAIN groups
+hold the sections mostly for it, one of every course each, and the sections
+mostly for other programmes that still seat some of its students follow in
+their own "Other sections with ..." block.
 
 Returns a path to a ``.zip`` archive when the scenario spans multiple
 programs, or a single ``.xlsx`` when it spans only one.
@@ -37,6 +48,7 @@ Public API
 
 from __future__ import annotations
 
+import logging
 import re
 import tempfile
 import zipfile
@@ -107,6 +119,9 @@ from core.services.timetable_programme_view import (
     get_plan_elective_terms as get_plan_elective_terms,
 )
 from core.services.timetable_programme_view import get_plan_term_map as get_plan_term_map
+from core.services.timetable_student_groups import GroupPlan, scenario_groups
+
+logger = logging.getLogger(__name__)
 
 DAY_LABELS = ["SUN", "MON", "TUE", "WED", "THU"]
 DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday"]
@@ -371,6 +386,30 @@ def _section_cell_label(section, duplicate_course_codes: set[str]) -> str:
     return text
 
 
+def _student_groups(scenario: TimetableScenario) -> GroupPlan | None:
+    """The timetable's student groups; ``None`` when it stores no student
+    demand, or when they cannot be planned (logged): an export never fails for
+    its groups, its sheets pack by time instead."""
+    try:
+        plan = scenario_groups(scenario)
+    except Exception:
+        logger.exception("The student groups of scenario %s could not be planned", scenario.id)
+        return None
+    return plan if plan.known else None
+
+
+def _each_meeting_once(
+    placements: list[SectionPlacement], term_num: int, board_terms: dict[int, int]
+) -> list[SectionPlacement]:
+    """A section placed on two boards meets once: the row of this term's board
+    when it has one there. The order given is kept."""
+    kept: dict[tuple, int] = {}
+    for p in sorted(placements, key=lambda p: board_terms.get(p.board_id) != term_num):
+        kept.setdefault((p.term_section_id, _upper(p.day)[:3], p.start_time, p.end_time), p.id)
+    ids = set(kept.values())
+    return [p for p in placements if p.id in ids]
+
+
 def export_scenario_per_plan(
     scenario_id: int,
     *,
@@ -425,6 +464,7 @@ def export_scenario_per_plan(
         )
 
     plan_lens = build_scenario_plan_lens(scenario_id)
+    student_groups = _student_groups(scenario)
     from core.services.timetable_export import export_section_teachers
 
     # One read for every program; the sections it could not name go on each
@@ -451,6 +491,7 @@ def export_scenario_per_plan(
             elective_terms=elective_terms,
             teachers=teachers,
             unknown_teachers=unknown_teachers,
+            student_groups=student_groups,
         )
         filename = f"{_slugify(prog)}.xlsx"
         workbook_paths.append((filename, wb_path))
@@ -492,6 +533,7 @@ def _build_program_workbook(
     elective_terms: dict[str, set[int]] | None = None,
     teachers: dict[int, str] | None = None,
     unknown_teachers: list[dict] | None = None,
+    student_groups: GroupPlan | None = None,
 ) -> Path:
     """Produce one XLSX file for a single program's plan view.
 
@@ -502,7 +544,9 @@ def _build_program_workbook(
     ``teachers`` (``timetable_export.section_teacher_texts``, one teacher per
     section only) names each section's teacher in the grid and the Instructors
     sheet; ``unknown_teachers`` (``export_section_teachers``) are the sections
-    it prints a dash for, named on a notice sheet put first.
+    it prints a dash for, named on a notice sheet put first. ``student_groups``
+    are the whole timetable's groups, drawn on this program's term sheets;
+    ``None`` packs each sheet's sections by time.
     """
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
@@ -619,6 +663,7 @@ def _build_program_workbook(
     for slot_key, filling_keys in elective_fills.items():
         if slot_key in text_matched_keys:
             text_matched_keys.update(filling_keys)
+    searched_keys = frozenset(text_matched_keys)
 
     # Who sits where decides what the file shows (owner 2026-10-21): each
     # course's sections on each plan-term sheet are classified once, from the
@@ -683,6 +728,45 @@ def _build_program_workbook(
         prev = statuses.get(key)
         if prev is None or ranking.get(status, 0) > ranking.get(prev, 0):
             statuses[key] = status
+    # The groups' sections, whoever sits in them. A search hides sections, it
+    # never moves a group. A course only the groups bring into the file (none
+    # of the program's students sit in it) is placed where they use it.
+    levels = student_groups.programme(program) if student_groups else {}
+    in_a_group = {
+        section_id
+        for level in levels.values()
+        for group in level.groups
+        for section_id in group.section_ids
+    }
+    group_rows: dict[int, list[SectionPlacement]] = defaultdict(list)
+    for p in placements:
+        if p.term_section_id in in_a_group and _section_passes_search(
+            p.term_section_id, plan_lens, export_filter.shared_only
+        ):
+            group_rows[p.term_section_id].append(p)
+    group_status: dict[str, str] = {}
+    group_board_terms: dict[str, set[int]] = defaultdict(set)
+    for section_id, rows in list(group_rows.items()):
+        key = _term_section_course_key(rows[0].term_section)
+        if key not in searched_keys and not any(
+            _matches_text_tokens(
+                export_filter.text_tokens, _placement_search_text(p, key, course_names)
+            )
+            for p in rows
+        ):
+            del group_rows[section_id]
+            continue
+        text_matched_keys.add(key)
+        for p in rows:
+            board_term = board_term_by_id.get(p.board_id)
+            _term, status = _placement_plan_term(key, board_term, plan_map, elective_terms)
+            group_board_terms[key].add(board_term or 0)
+            if ranking.get(status, 0) >= ranking.get(group_status.get(key, ""), 0):
+                group_status[key] = status
+    for key, status in group_status.items():
+        if key not in course_status:
+            course_status[key] = status
+            course_board_terms[key].update(group_board_terms[key])
     # Still placed, so never "missing": the course's only shown sections are
     # other ones (the text search kept them and dropped its main sections).
     for key, status in other_status.items():
@@ -747,53 +831,109 @@ def _build_program_workbook(
         apply_outer_border=_apply_outer_border,
     )
 
-    # One sheet per plan term (only terms that have *any* plan course, even
-    # if the course is missing — so the registrar can see empty term sheets
-    # as a visual gap)
-    plan_terms_present = sorted(
-        term_num for term_num, term_placements in by_plan_term.items() if term_placements
+    # What each term sheet draws: its groups' sections, then the program's
+    # other ones. A section one of its groups uses is drawn with that group
+    # only (DS484 on the T8 board with the T10 groups that take it).
+    group_sections = {
+        term_num: frozenset(
+            section_id
+            for group in level.groups
+            for section_id in group.section_ids
+            if section_id in group_rows
+        )
+        for term_num, level in levels.items()
+    }
+    drawn: dict[int, list[SectionPlacement]] = dict(by_plan_term)
+    if student_groups is not None:
+        for term_num in set(by_plan_term) | set(levels):
+            shown = group_sections.get(term_num, frozenset())
+            drawn[term_num] = _each_meeting_once(
+                [p for p in placements if p.term_section_id in shown]
+                + [p for p in by_plan_term[term_num] if p.term_section_id not in in_a_group],
+                term_num,
+                board_term_by_id,
+            )
+
+    # One sheet per plan term with something to draw.
+    from core.services.timetable_group_sheet import GroupSheet
+
+    sheet_styles = dict(
+        hdr_fill=hdr_fill,
+        hdr_font=hdr_font,
+        hdr_align=hdr_align,
+        thin_border=thin_border,
+        bold_font=bold_font,
+        normal_font=normal_font,
+        center_align=center_align,
+        conflict_fill=conflict_fill,
+        board_hdr_fill=board_hdr_fill,
+        board_hdr_font=board_hdr_font,
+        slot_fill=slot_fill,
+        info_hdr_fill=info_hdr_fill,
+        info_hdr_font=info_hdr_font,
+        misplaced_fill=misplaced_fill,
+        missing_fill=missing_fill,
     )
-    for term_num in plan_terms_present:
+    for term_num in sorted(term for term, rows in drawn.items() if rows):
         ws = wb.create_sheet(title=f"Term {term_num}")
-        term_placements = by_plan_term.get(term_num, [])
-        _render_plan_term_sheet(
+        if student_groups is not None:
+            sidebar_col = GroupSheet(
+                ws=ws,
+                program=program,
+                term_num=term_num,
+                slots=slot_config,
+                plan=student_groups,
+                level=levels.get(term_num),
+                shown=group_sections.get(term_num, frozenset()),
+                placements=drawn[term_num],
+                course_keys=frozenset(visible_plan_map),
+                seats=section_seats.get(term_num, {}),
+                board_terms=board_term_by_id,
+                course_names=course_names,
+                duplicate_course_codes=duplicate_course_codes,
+                teachers=teachers,
+                styles=sheet_styles,
+                course_fill=_course_fill,
+                apply_outer_border=_apply_outer_border,
+            ).draw()
+        else:
+            sidebar_col = _render_plan_term_grids(
+                ws=ws,
+                program=program,
+                term_num=term_num,
+                plan_map=visible_plan_map,
+                elective_terms=elective_terms,
+                placements=drawn[term_num],
+                slot_config=slot_config,
+                course_status=course_status,
+                course_board_terms=course_board_terms,
+                board_term_by_id=board_term_by_id,
+                duplicate_course_codes=duplicate_course_codes,
+                styles=sheet_styles,
+                course_fill=_course_fill,
+                apply_outer_border=_apply_outer_border,
+                teachers=teachers,
+                section_seats=section_seats.get(term_num, {}),
+            )
+        _render_term_sidebar(
             ws=ws,
+            start_col=sidebar_col,
             scenario=scenario,
             program=program,
             term_num=term_num,
             plan_map=visible_plan_map,
             elective_terms=elective_terms,
-            placements=term_placements,
-            slot_config=slot_config,
+            placements=drawn[term_num],
             plan_lens=plan_lens,
             budget_by_key=budget_by_key,
             course_names=course_names,
             course_status=course_status,
             course_board_terms=course_board_terms,
-            board_term_by_id=board_term_by_id,
             duplicate_course_codes=duplicate_course_codes,
             export_filter=export_filter,
-            styles=dict(
-                hdr_fill=hdr_fill,
-                hdr_font=hdr_font,
-                hdr_align=hdr_align,
-                thin_border=thin_border,
-                bold_font=bold_font,
-                normal_font=normal_font,
-                center_align=center_align,
-                conflict_fill=conflict_fill,
-                board_hdr_fill=board_hdr_fill,
-                board_hdr_font=board_hdr_font,
-                slot_fill=slot_fill,
-                info_hdr_fill=info_hdr_fill,
-                info_hdr_font=info_hdr_font,
-                misplaced_fill=misplaced_fill,
-                missing_fill=missing_fill,
-            ),
+            styles=sheet_styles,
             course_fill=_course_fill,
             apply_outer_border=_apply_outer_border,
-            teachers=teachers,
-            section_seats=section_seats.get(term_num, {}),
         )
 
     _render_plan_rooms_sheet(
@@ -1031,31 +1171,27 @@ def _render_plan_rooms_sheet(
         ws.column_dimensions[get_column_letter(2 + idx)].width = 15
 
 
-def _render_plan_term_sheet(
+def _render_plan_term_grids(
     *,
     ws,
-    scenario: TimetableScenario,
     program: str,
     term_num: int,
     plan_map: dict[str, int],
     elective_terms: dict[str, set[int]] | None = None,
     placements: list[SectionPlacement],
     slot_config: list[dict],
-    plan_lens: dict[str, Any],
-    budget_by_key: dict[str, ScenarioSectionBudget],
-    course_names: dict[str, str],
     course_status: dict[str, str],
     course_board_terms: dict[str, set[int]],
     board_term_by_id: dict[int, int],
     duplicate_course_codes: set[str],
-    export_filter: ExportFilter,
     styles: dict,
     course_fill,
     apply_outer_border,
     teachers: dict[int, str] | None = None,
     section_seats: dict[int, SectionSeat] | None = None,
-) -> None:
-    """Render the day×slot grid + course info sidebar for one plan term.
+) -> int:
+    """One plan term's day×slot grids, its sections packed by time (a timetable
+    with no student demand, so no groups to count). Returns the sidebar's column.
 
     ``section_seats`` is each shown section's role in ``program``'s file (see
     :func:`classify_course_sections`): the main groups come first, one section
@@ -1085,12 +1221,9 @@ def _render_plan_term_sheet(
     board_hdr_fill = styles["board_hdr_fill"]
     board_hdr_font = styles["board_hdr_font"]
     slot_fill = styles["slot_fill"]
-    info_hdr_fill = styles["info_hdr_fill"]
-    info_hdr_font = styles["info_hdr_font"]
     misplaced_fill = styles["misplaced_fill"]
 
     num_slots = len(slot_config)
-    INFO_START_COL = 2 + num_slots + 1  # after slots + 1 gap
 
     # ── Header row ────────────────────────────────────────────────────────
     row = 1
@@ -1461,7 +1594,49 @@ def _render_plan_term_sheet(
                     )
                 row = _draw_grid(row, group_placements)
 
-    # ── Course info sidebar (right side) ─────────────────────────────────
+    from openpyxl.utils import get_column_letter
+
+    ws.column_dimensions["A"].width = 13
+    for s_idx in range(num_slots):
+        ws.column_dimensions[get_column_letter(2 + s_idx)].width = 18
+    return 2 + num_slots + 1  # after slots + 1 gap
+
+
+def _render_term_sidebar(
+    *,
+    ws,
+    start_col: int,
+    scenario: TimetableScenario,
+    program: str,
+    term_num: int,
+    plan_map: dict[str, int],
+    elective_terms: dict[str, set[int]] | None = None,
+    placements: list[SectionPlacement],
+    plan_lens: dict[str, Any],
+    budget_by_key: dict[str, ScenarioSectionBudget],
+    course_names: dict[str, str],
+    course_status: dict[str, str],
+    course_board_terms: dict[str, set[int]],
+    duplicate_course_codes: set[str],
+    export_filter: ExportFilter,
+    styles: dict,
+    course_fill,
+    apply_outer_border,
+) -> None:
+    """The term's course list from ``start_col``, then its conflict matrix.
+    ``placements`` are the ones drawn on the sheet."""
+    from openpyxl.styles import Alignment, Font
+    from openpyxl.utils import get_column_letter
+
+    hdr_fill = styles["hdr_fill"]
+    hdr_align = styles["hdr_align"]
+    thin_border = styles["thin_border"]
+    normal_font = styles["normal_font"]
+    center_align = styles["center_align"]
+    info_hdr_fill = styles["info_hdr_fill"]
+    info_hdr_font = styles["info_hdr_font"]
+    INFO_START_COL = start_col
+
     # An elective is listed where it has a section; its slots' rows carry the
     # plan view (DS1 at T8 "On T10" when DS482 sits only on the T10 board).
     elective_terms = elective_terms or {}
@@ -1514,6 +1689,7 @@ def _render_plan_term_sheet(
             c_cell = ws.cell(row=info_row, column=INFO_START_COL, value=_course_code_from_key(code))
             c_cell.font = Font(bold=True, size=9)
             c_cell.border = thin_border
+            c_cell.alignment = Alignment(vertical="center")  # its row may be a tall day
             if status == "missing":
                 c_cell.fill = styles["missing_fill"]
             elif status == "misplaced":
@@ -1528,6 +1704,7 @@ def _render_plan_term_sheet(
             )
             name_cell.font = normal_font
             name_cell.border = thin_border
+            name_cell.alignment = Alignment(vertical="center")
 
             cr_cell = ws.cell(row=info_row, column=INFO_START_COL + 2, value=cr)
             cr_cell.font = normal_font
@@ -1565,6 +1742,7 @@ def _render_plan_term_sheet(
         total_cell = ws.cell(row=info_row, column=INFO_START_COL, value="TOTAL")
         total_cell.font = Font(bold=True, size=9)
         total_cell.border = thin_border
+        total_cell.alignment = Alignment(vertical="center")
         for ci in range(1, len(info_headers)):
             ws.cell(row=info_row, column=INFO_START_COL + ci).border = thin_border
         ws.cell(row=info_row, column=INFO_START_COL + 3, value=total_sections).font = Font(
@@ -1596,12 +1774,6 @@ def _render_plan_term_sheet(
             center_align=center_align,
         )
 
-    # ── Column widths ────────────────────────────────────────────────────
-    from openpyxl.utils import get_column_letter
-
-    ws.column_dimensions["A"].width = 13
-    for s_idx in range(num_slots):
-        ws.column_dimensions[get_column_letter(2 + s_idx)].width = 18
     # Sidebar: gap, course, name, cr, sections, students, plan, status
     for ci, w in enumerate([3, 12, 30, 6, 6, 10, 6, 12]):
         ws.column_dimensions[get_column_letter(INFO_START_COL + ci - 1)].width = w
