@@ -854,6 +854,28 @@ class PortfolioPremiumBrowserTests(StaticLiveServerTestCase):
         assert page.input_value("#apAdvisorPicker") == "Dr Seventy Seven"
         assert page.inner_text("#apTable tbody").strip() == "Loading students…"
 
+    def test_an_adviser_nobody_names_is_shown_by_id_whichever_answer_is_first(self):
+        """Students can carry an adviser id that no adviser record has."""
+        unnamed = {**_roster(STUDENTS, [1, 0, 1, 0]), "advisor": None}
+        for first in ("roster", "list"):
+            held = []
+            page = self._page(super_admin=True, advisors=self.THREE[:1], roster=unnamed)
+            page.wait_for_selector("#apAdvisorTable a")
+            late = "advisors/$" if first == "roster" else "students-by-advisor/.*"
+            self._open_link(page, held, hold=rf".*/report/{late}")
+            if first == "roster":
+                self._loaded(page)
+                shown, body = ADVISER_ID, {"count": 1, "items": self.THREE[:1]}
+            else:
+                page.wait_for_selector("#apAdvisorPicker:enabled")
+                shown, body = "", unnamed  # the roster may still name them
+            assert page.input_value("#apAdvisorPicker") == shown, f"{first} alone"
+            held[0].fulfill(status=200, content_type="application/json", body=json.dumps(body))
+            self._loaded(page)
+            page.wait_for_selector("#apAdvisorPicker:enabled")
+            assert page.input_value("#apAdvisorPicker") == ADVISER_ID, first
+            page.context.close()
+
     def test_one_adviser_opens_even_when_the_list_fails(self):
         held = []
         page = self._directory()

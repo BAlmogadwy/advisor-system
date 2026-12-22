@@ -499,8 +499,9 @@ async function loadStudents(advisorId) {
 let pickerText = '';
 function showAdvisorInPicker(loaded = null) {
   const advisor = currentAdvisor() || loaded;
-  /* An id alone is shown only once the list is known not to name it. */
-  pickerText = advisor ? advisorName(advisor) : advisorsLoaded ? String(currentAdvisorId) : '';
+  /* An id alone is shown only once the roster has come without a name for it;
+     before that the name may still be on its way. */
+  pickerText = advisor ? advisorName(advisor) : rosterLoaded ? String(currentAdvisorId) : '';
   const input = q('apAdvisorPicker');
   if (document.activeElement !== input) input.value = pickerText;
 }
