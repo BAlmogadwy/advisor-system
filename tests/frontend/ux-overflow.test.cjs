@@ -308,3 +308,13 @@ test('O10 a pointer press that focuses an item half under the cue moves nothing 
   assert.equal(h.strip.scrollLeft, 300 - (VIEW - CUE));
   h.dom.window.close();
 });
+
+test('the strip is no Tab stop of its own, and a page that gave it a tabindex keeps it', async () => {
+  // Firefox makes a scroller with no tabindex one, before its items.
+  const { strip } = harness();
+  assert.equal(strip.getAttribute('tabindex'), '-1');
+  const dom = new JSDOM('<!doctype html><html lang="en"><body><div class="ux-overflow"><nav class="ux-seg" id="s" tabindex="0"><button type="button">A</button></nav></div></body></html>',
+    { runScripts: 'outside-only', pretendToBeVisual: true });
+  dom.window.eval(source);
+  assert.equal(dom.window.document.getElementById('s').getAttribute('tabindex'), '0');
+});

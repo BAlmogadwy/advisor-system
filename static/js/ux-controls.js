@@ -39,6 +39,8 @@
           to wherever `returnFocus()` says THEN, and a `ux-dialog-close`
           event ({reason}). It acts only on dialogs it opened, so a page's
           own dialogs keep their own handlers.
+   PRESS  In Safari a control a pointer presses takes the focus, as it does in
+          every other browser (see "Press" below). On every page but the MRI.
    CHOICE LIST  `.ux-choice-list[data-ux-submit]` of `label.ux-choice` rows,
           each a native radio: Home, End, PageUp and PageDown (10 rows) on top
           of the native arrows; Enter submits the form once, only while its
@@ -406,6 +408,8 @@
     if (!scroller) return;
     const state = { frame: 0, reveal: false };
     overflows.set(wrapper, state);
+    // Firefox makes a scroller a Tab stop of its own; its items are the stops.
+    if (!scroller.hasAttribute('tabindex')) scroller.tabIndex = -1;
     wrapper.prepend(overflowButton(wrapper, 'start'));
     wrapper.append(overflowButton(wrapper, 'end'));
     const frame = window.requestAnimationFrame || (callback => setTimeout(callback, 16));
@@ -1138,6 +1142,42 @@
     scope.querySelectorAll('button[aria-haspopup="menu"][aria-controls]').forEach(wireMenu);
     scope.querySelectorAll('.ux-tabs[role="tablist"]').forEach(wireTabs);
     scope.querySelectorAll('.ux-overflow').forEach(wireOverflow);
+  }
+
+  // ── Press: Safari gives a pressed control the focus ──────────────────
+  /* Every other browser focuses a button, a tick box, a radio or a <summary>
+     when a pointer presses it. Safari (and every browser on an iPhone) leaves
+     the focus on the page, so what is tied to the focus never ran there: Escape
+     did not close the menu just opened, and a closed panel had no button to
+     give the keyboard back to. The focus is moved before the page's own click
+     handlers run, so they find it where the other browsers put it.
+     Left alone: a press whose mousedown a page cancelled (it keeps the focus
+     where it is on purpose), a focus the page has already moved elsewhere, and
+     the MRI page (out of scope). */
+  const PRESSED = 'button, summary, input[type="button"], input[type="submit"], input[type="reset"], input[type="checkbox"], input[type="radio"]';
+  const pressedControl = target => {
+    if (!target || !target.closest) return null;
+    const control = target.closest(PRESSED);
+    if (control) return control;
+    if (target.closest('a[href]')) return null;
+    const label = target.closest('label');
+    return label && label.control && label.control.matches(PRESSED) ? label.control : null;
+  };
+  if (navigator.vendor === 'Apple Computer, Inc.' && !document.body.classList.contains('twm-root')) {
+    let press = null;
+    window.addEventListener('mousedown', event => { press = event; }, true);
+    window.addEventListener('click', event => {
+      const down = press;
+      press = null;
+      // No press before it: the keyboard's click, a script's, or the second
+      // one a label sends its control.
+      if (!down || down.defaultPrevented) return;
+      const control = pressedControl(event.target);
+      const active = document.activeElement;
+      if (!control || active === control) return;
+      if (active && active !== document.body && !active.contains(control)) return;
+      control.focus({ preventScroll: true, focusVisible: false });
+    }, true);
   }
 
   // One outside-click closer for every menu.

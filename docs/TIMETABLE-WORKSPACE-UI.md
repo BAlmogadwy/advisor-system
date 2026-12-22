@@ -98,6 +98,10 @@ padding-aware for `p-0`.
   the preferred edge, phone sheet — and the roving tabindex for `.ux-tabs`.
   Inline `style="display:none"` remains a menu's open/closed state. It
   replaces `static/js/timetable-workspace-accessibility.js`.
+  In Safari it also gives a control a pointer presses the focus, as every
+  other browser does, on every page but the MRI: without it Esc did not close
+  a menu opened with the mouse, and a closed panel had no button to give the
+  keyboard back to.
 - `.ux-seg` / `.ux-seg-item` (+ `-count`) — segmented buttons with
   `aria-current`, not a tablist.
 - `.ux-tabs` / `.ux-tab` (+ `.ux-tab-count`).
