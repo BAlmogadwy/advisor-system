@@ -26,17 +26,41 @@
   if (main) obs.observe(main, { attributes: true, attributeFilter: ['disabled'], subtree: true, childList: true });
 })();
 
-/* ── Sortable table wiring ── */
-function wireSortableTable(tableId) {
+/* ── Sortable table wiring ──
+ * The rows in the table are reordered, unless the page passes `onSort`: a table
+ * that shows one page of a longer list has to sort the list, not the page.
+ * `onSort({ key, dir })` gets the header's `data-sort-key` and 'asc' | 'desc'. */
+function clearTableSort(table) {
+  table.querySelectorAll('thead th[data-sort]').forEach(h => {
+    h.removeAttribute('data-dir');
+    h.setAttribute('aria-sort', 'none');
+  });
+}
+
+function wireSortableTable(tableId, { onSort = null } = {}) {
   const table = document.getElementById(tableId);
   if (!table) return;
   const headers = table.querySelectorAll('thead th[data-sort]');
-  headers.forEach((th, idx) => {
-    let dir = 'asc';
+  headers.forEach((th) => {
+    /* The header's place in its ROW, not among the sortable headers: with a
+       checkbox column first the two differ by one, and every header sorted by
+       the column before its own. */
+    const idx = th.cellIndex;
     th.style.cursor = 'pointer';
     th.setAttribute('tabindex', '0');
     th.setAttribute('aria-sort', 'none');
     function doSort() {
+      const asc = th.getAttribute('data-dir') !== 'asc';
+      const mark = () => {
+        clearTableSort(table);
+        th.setAttribute('data-dir', asc ? 'asc' : 'desc');
+        th.setAttribute('aria-sort', asc ? 'ascending' : 'descending');
+      };
+      if (onSort) {
+        mark();
+        onSort({ key: th.dataset.sortKey, dir: asc ? 'asc' : 'desc' });
+        return;
+      }
       const tbody = table.querySelector('tbody');
       if (!tbody) return;
       const rows = Array.from(tbody.querySelectorAll('tr'));
@@ -63,17 +87,19 @@ function wireSortableTable(tableId) {
       });
       sections.push(section);
       const isNum = th.dataset.sort === 'num';
-      const asc = dir === 'asc';
       const compare = (a, b) => {
         const av = a.children[idx]?.textContent?.trim() || '';
         const bv = b.children[idx]?.textContent?.trim() || '';
-        if (isNum) return asc ? parseFloat(av || 0) - parseFloat(bv || 0) : parseFloat(bv || 0) - parseFloat(av || 0);
+        if (isNum) {
+          /* "—" is no value, not a small one: it stays last both ways. (As NaN
+             it made the comparison meaningless and the order arbitrary.) */
+          const an = parseFloat(av), bn = parseFloat(bv);
+          if (Number.isNaN(an) || Number.isNaN(bn)) return Number(Number.isNaN(an)) - Number(Number.isNaN(bn));
+          return asc ? an - bn : bn - an;
+        }
         return asc ? av.localeCompare(bv, undefined, { numeric: true }) : bv.localeCompare(av, undefined, { numeric: true });
       };
-      headers.forEach(h => { h.removeAttribute('data-dir'); h.setAttribute('aria-sort', 'none'); });
-      th.setAttribute('data-dir', asc ? 'asc' : 'desc');
-      th.setAttribute('aria-sort', asc ? 'ascending' : 'descending');
-      dir = asc ? 'desc' : 'asc';
+      mark();
       /* Re-append section by section; handle detail/companion rows */
       const detailRows = rows.filter(r => r.classList.contains('ap-detail-row') || r.querySelector('td[colspan], th[colspan]'));
       /* A Set, not `validRows.includes`: this runs per click on every sorted
@@ -130,6 +156,9 @@ function wireMobileCards(tableId, opts) {
   function tagRow(tr) {
     const cells = tr.querySelectorAll('td');
     cells.forEach((td, i) => {
+      /* A spanning cell is a message ("Loading…", "No match"), not column i. As
+         column 0, usually the hidden checkbox, it was hidden on every phone. */
+      if (td.colSpan > 1) return;
       if (labels[i]) td.setAttribute('data-label', labels[i]);
       td.classList.toggle('mc-primary', primaryCols.has(i));
       td.classList.toggle('mc-hide',    hideCols.has(i));
@@ -152,4 +181,98 @@ function wireMobileCards(tableId, opts) {
       }));
     }).observe(tbody, { childList: true });
   }
+}
+
+/* ── Searchable picker ──
+ * A combobox over the system's typeahead list (`.im-ac` > field + `.im-ac-panel`,
+ * styles in global.css). The field shows the current choice; a click opens the
+ * whole list, typing narrows it, and leaving without a choice puts the text back.
+ *
+ * @param {HTMLInputElement} input  - role="combobox", aria-controls = the panel.
+ * @param {HTMLElement}      panel  - `.im-ac-panel`, role="listbox", hidden.
+ * @param {Object}   opts
+ * @param {Function} opts.find      - (query) => items; '' asks for all of them.
+ * @param {Function} opts.render    - (item) => safeHtml for one option.
+ * @param {Function} opts.pick      - (item) => void, on a choice.
+ * @param {Function} opts.current   - () => the text of the current choice.
+ * @param {Function} opts.isCurrent - (item) => bool: where the whole list opens.
+ * @param {string}   opts.empty     - said when nothing matches.
+ */
+function wireSearchPicker(input, panel, { find, render, pick, current, isCurrent, empty }) {
+  let items = [];
+  let active = -1;
+
+  function close() {
+    panel.hidden = true;
+    active = -1;
+    input.setAttribute('aria-expanded', 'false');
+    input.removeAttribute('aria-activedescendant');
+  }
+
+  function open(query) {
+    items = find(query);
+    active = -1;
+    input.removeAttribute('aria-activedescendant');
+    panel.innerHTML = String(items.length
+      ? safeHtml`${items.map((item, i) => safeHtml`<div class="im-ac-opt" role="option" id="${panel.id}-${i}" data-index="${i}" aria-selected="false">${render(item)}</div>`)}`
+      : safeHtml`<div class="im-ac-empty">${empty}</div>`);
+    panel.scrollTop = 0;
+    panel.hidden = false;
+    input.setAttribute('aria-expanded', 'true');
+  }
+
+  function activate(index) {
+    const options = panel.querySelectorAll('[role="option"]');
+    if (!options.length) return;
+    active = (index + options.length) % options.length;
+    options.forEach((o, i) => {
+      o.classList.toggle('is-active', i === active);
+      o.setAttribute('aria-selected', String(i === active));
+    });
+    input.setAttribute('aria-activedescendant', options[active].id);
+    options[active].scrollIntoView({ block: 'nearest' });
+  }
+
+  function choose(item) {
+    close();
+    pick(item);
+    input.value = current();
+  }
+
+  /* The whole list, opened where the current choice stands. */
+  function openAll() {
+    open('');
+    const at = items.findIndex(isCurrent);
+    if (at !== -1) activate(at);
+  }
+
+  input.addEventListener('focus', () => input.select());
+  input.addEventListener('click', () => { if (panel.hidden) openAll(); });
+  input.addEventListener('input', () => open(input.value));
+  input.addEventListener('blur', () => { close(); input.value = current(); });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const step = e.key === 'ArrowDown' ? 1 : -1;
+      if (panel.hidden) openAll();
+      else activate(active === -1 && step === -1 ? -1 : active + step);
+    } else if (e.key === 'Enter' && !panel.hidden) {
+      e.preventDefault();
+      /* With nothing marked, Enter takes the first match of what was typed. */
+      const item = items[active === -1 ? 0 : active];
+      if (item) choose(item);
+    } else if (e.key === 'Escape' && !panel.hidden) {
+      e.preventDefault();
+      close();
+      input.value = current();
+      input.select();
+    }
+  });
+  /* The field keeps the focus while the list is used, or its blur would close
+     the list before the click lands. */
+  panel.addEventListener('mousedown', e => e.preventDefault());
+  panel.addEventListener('click', (e) => {
+    const option = e.target.closest('[role="option"]');
+    if (option) choose(items[Number(option.dataset.index)]);
+  });
 }

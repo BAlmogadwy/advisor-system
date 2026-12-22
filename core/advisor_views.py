@@ -11,6 +11,8 @@ from core.authz import role_required
 from core.management.commands.seed_advisors import Command as SeedAdvisorsCommand
 from core.management.commands.seed_advisors import StalePreviewError
 from core.services.advisors import (
+    EMPTY_CASELOAD,
+    advisor_caseloads,
     assign_students_to_advisors,
     ensure_students_advisor_column,
     list_academic_advisors,
@@ -32,18 +34,19 @@ def advisors_list_view(request: HttpRequest) -> JsonResponse:
     role = str(scope.get("role", ""))
 
     items = list(payload.get("items", []))
-    if role == ROLE_SUPER_ADMIN:
-        return JsonResponse(payload)
-
+    departments: list[str] | None = None
     if role == ROLE_GENERAL_ADVISOR:
-        allowed = {str(x).upper() for x in scope.get("departments", [])}
+        departments = [str(x).upper() for x in scope.get("departments", [])]
+        allowed = set(departments)
         items = [
             a for a in items if any(str(d).upper() in allowed for d in a.get("departments", []))
         ]
-    else:
+    elif role != ROLE_SUPER_ADMIN:
         own = str(scope.get("advisor_id", "")).strip()
         items = [a for a in items if str(a.get("advisor_id", "")).strip() == own]
 
+    caseloads = advisor_caseloads(departments)
+    items = [{**a, **caseloads.get(str(a.get("advisor_id", "")), EMPTY_CASELOAD)} for a in items]
     return JsonResponse({"count": len(items), "items": items})
 
 

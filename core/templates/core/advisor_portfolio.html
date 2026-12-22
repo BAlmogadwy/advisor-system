@@ -1,16 +1,21 @@
 {% extends "core/base.html" %}
 {% load i18n static %}{% get_current_language as LANGUAGE_CODE %}
 
-{% block title %}{% if LANGUAGE_CODE == 'ar' %}محفظة المرشد{% else %}Advisor Portfolio{% endif %}{% endblock %}
+{% block title %}{% if LANGUAGE_CODE == 'ar' %}ملف المرشد الأكاديمي{% else %}Advisor Portfolio{% endif %}{% endblock %}
 
 {% block extra_css %}{# All advisor-portfolio styles live in static/css/global.css (ADVISOR PORTFOLIO section). #}{% endblock %}
 
 {% block main_padding %}p-3{% endblock %}
 
-{% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}محفظة المرشد{% else %}Advisor Portfolio{% endif %}{% endblock %}
+{% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}ملف المرشد الأكاديمي{% else %}Advisor Portfolio{% endif %}{% endblock %}
 
 {% comment %}
-  The top of the page is three zones, each opened once and each named
+  Two views, one at a time. #apDirectory is the way in for whoever oversees
+  several advisors: every advisor as a link (?advisor_id=…), with the caseload
+  in four numbers. #apPortfolio is one advisor's students; an advisor lands
+  on their own and never sees the directory.
+
+  The portfolio is three zones, each opened once and each named
   (global.css, "ADVISOR PORTFOLIO — top section"):
   (a) the masthead: the title, the page's one sentence under it, and the
       scope (advisor and program) level with the title. There is no picker
@@ -22,7 +27,7 @@
   (c) the roster: its heading with the exports, the toolbar, the table.
 {% endcomment %}
 {% block page_chips %}
-          <p class="panel-sub ap-intro">{% if LANGUAGE_CODE == 'ar' %}عرض وإدارة الطلاب المشرف عليهم ومتابعة التقدم الأكاديمي.{% else %}View and manage student advisees, track academic progress and insights.{% endif %}</p>
+          <p class="panel-sub ap-intro">{% if hide_advisor_picker %}{% if LANGUAGE_CODE == 'ar' %}طلابك، ومن يحتاج منهم إلى متابعة.{% else %}Your students, and who needs attention.{% endif %}{% else %}{% if LANGUAGE_CODE == 'ar' %}طلاب كل مرشد، ومن يحتاج منهم إلى متابعة.{% else %}Each advisor's students, and who needs attention.{% endif %}{% endif %}</p>
 {% endblock %}
 
 {% block page_header_right %}
@@ -38,12 +43,17 @@
           The program filter is NOT inside the hidden capsule: an adviser whose
           own portfolio loads still filters it by program.
         {% endcomment %}
-        <div class="ap-scope fb-fit" id="apScope" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}نطاق المحفظة{% else %}Portfolio scope{% endif %}">
-          <div class="fb-search ap-scope-field{% if hide_advisor_picker %} d-none{% endif %}" id="apAdvisorBar">
-            <label class="fb-lbl" for="apAdvisorSelect">{% if LANGUAGE_CODE == 'ar' %}المرشد{% else %}Advisor{% endif %}</label>
-            <select id="apAdvisorSelect" autofocus>
-              <option value="">{% if LANGUAGE_CODE == 'ar' %}اختر مرشدًا…{% else %}Select advisor…{% endif %}</option>
-            </select>
+        <div class="ap-scope fb-fit{% if not hide_advisor_picker %} d-none{% endif %}" id="apScope" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}نطاق الملف{% else %}Portfolio scope{% endif %}">
+          {% if not hide_advisor_picker %}
+          <a class="btn btn-outline-secondary" id="apAllAdvisors" href="{% url 'advisor_portfolio_page' %}">{% if LANGUAGE_CODE == 'ar' %}كل المرشدين{% else %}All advisors{% endif %}</a>
+          {% endif %}
+          <div class="im-ac{% if hide_advisor_picker %} d-none{% endif %}" id="apAdvisorBar">
+            <div class="fb-search fb-grow">
+              <label class="fb-lbl" for="apAdvisorPicker">{% if LANGUAGE_CODE == 'ar' %}المرشد{% else %}Advisor{% endif %}</label>
+              <input type="text" id="apAdvisorPicker" class="fb-w-34ch" role="combobox" aria-expanded="false" aria-controls="apAdvisorResults" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="{% if LANGUAGE_CODE == 'ar' %}الاسم أو البرنامج…{% else %}Name or program…{% endif %}">
+              <span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg></span>
+            </div>
+            <div class="im-ac-panel" id="apAdvisorResults" role="listbox" aria-label="{% if LANGUAGE_CODE == 'ar' %}المرشدون{% else %}Advisors{% endif %}" hidden></div>
           </div>
           <div class="fb-search ap-scope-field" id="apRosterTools">
             <label class="fb-lbl" for="apProgramFilter">{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Program{% endif %}</label>
@@ -55,6 +65,37 @@
 {% endblock %}
 
 {% block content %}
+{% if not hide_advisor_picker %}
+<!-- ═══ Directory: choose an advisor ═══ -->
+<section id="apDirectory" aria-labelledby="apDirectoryTitle">
+      <div class="ap-roster-head fb-fit">
+        <h2 class="ap-zone-title" id="apDirectoryTitle">{% if LANGUAGE_CODE == 'ar' %}المرشدون{% else %}Advisors{% endif %}</h2>
+        <div class="pg-info fb-actions" id="apDirectoryCount" role="status" aria-live="polite"></div>
+      </div>
+      <div class="filter-bar fb-fit">
+        <div class="fb-search fb-grow">
+          <span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></span>
+          <input id="apDirectorySearch" class="fb-w-20ch" type="search" autocomplete="off" spellcheck="false" aria-label="{% if LANGUAGE_CODE == 'ar' %}البحث عن مرشد{% else %}Search advisors{% endif %}" placeholder="{% if LANGUAGE_CODE == 'ar' %}ابحث بالاسم أو البرنامج…{% else %}Search by name or program…{% endif %}">
+        </div>
+      </div>
+      <table class="tbl-card tbl-dense" id="apAdvisorTable" aria-labelledby="apDirectoryTitle">
+        <thead>
+          <tr>
+            <th scope="col" data-sort="text">{% if LANGUAGE_CODE == 'ar' %}المرشد{% else %}Advisor{% endif %}</th>
+            <th scope="col" data-sort="text">{% if LANGUAGE_CODE == 'ar' %}البرامج{% else %}Programs{% endif %}</th>
+            <th scope="col" data-sort="num">{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}</th>
+            <th scope="col" data-sort="num">{% if LANGUAGE_CODE == 'ar' %}متوسط المعدل{% else %}Avg GPA{% endif %}</th>
+            <th scope="col" data-sort="num">{% if LANGUAGE_CODE == 'ar' %}معدل أقل من 2.0{% else %}GPA below 2.0{% endif %}</th>
+            <th scope="col" data-sort="num">{% if LANGUAGE_CODE == 'ar' %}إنذار أكاديمي{% else %}Academic warning{% endif %}</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+</section>
+{% endif %}
+
+<!-- ═══ One advisor's students ═══ -->
+<div id="apPortfolio"{% if not hide_advisor_picker %} class="d-none"{% endif %}>
       <!-- ═══ Overview band (hidden until loaded) ═══ -->
       <div id="apMetricsWrap" class="d-none">
         <div class="ap-metrics" id="apMetrics">
@@ -67,16 +108,16 @@
             </div>
             <div class="ap-ov-cells">
               <button type="button" class="mc mc-warn mc-drill ap-cell" data-focus="attention" aria-controls="apTable" aria-pressed="false">
-                <span class="mc-head"><span class="mc-icon"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></span></span><span class="mc-lbl">{% if LANGUAGE_CODE == 'ar' %}تنبيه{% else %}Attention{% endif %}</span></span>
+                <span class="mc-head"><span class="mc-icon"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></span></span><span class="mc-lbl">{% if LANGUAGE_CODE == 'ar' %}يحتاج متابعة{% else %}Attention{% endif %}</span></span>
                 <span class="mc-val" id="mAttention">0</span>
               </button>
               <button type="button" class="mc mc-err mc-drill ap-cell" data-focus="highrisk" aria-controls="apTable" aria-pressed="false">
-                <span class="mc-head"><span class="mc-icon"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></span></span><span class="mc-lbl">{% if LANGUAGE_CODE == 'ar' %}مخاطر عالية{% else %}High Risk{% endif %}</span></span>
+                <span class="mc-head"><span class="mc-icon"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></span></span><span class="mc-lbl">{% if LANGUAGE_CODE == 'ar' %}مخاطر عالية{% else %}High risk{% endif %}</span></span>
                 <span class="mc-val" id="mHighRisk">0</span>
               </button>
               {# The tile says what its filter chip says, so the two read as one list. #}
               <button type="button" class="mc mc-warn mc-drill ap-cell" data-focus="missing" aria-controls="apTable" aria-pressed="false">
-                <span class="mc-head"><span class="mc-icon"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span></span><span class="mc-lbl">{% if LANGUAGE_CODE == 'ar' %}أولوية مفقودة{% else %}HP Missing{% endif %}</span></span>
+                <span class="mc-head"><span class="mc-icon"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span></span><span class="mc-lbl">{% if LANGUAGE_CODE == 'ar' %}مقررات ناقصة{% else %}Missing courses{% endif %}</span></span>
                 <span class="mc-val" id="mHpMissing">0</span>
               </button>
             </div>
@@ -91,7 +132,7 @@
                 <span class="mc-val" id="mStudents">0</span>
               </div>
               <div class="mc mc-royal ap-cell ap-cell-gpa">
-                <span class="mc-head"><span class="mc-icon"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M18 20V10"/><path d="M12 20V4"/><path d="M6 20v-6"/></svg></span></span><span class="mc-lbl">{% if LANGUAGE_CODE == 'ar' %}معدل GPA{% else %}Avg GPA{% endif %}</span></span>
+                <span class="mc-head"><span class="mc-icon"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M18 20V10"/><path d="M12 20V4"/><path d="M6 20v-6"/></svg></span></span><span class="mc-lbl">{% if LANGUAGE_CODE == 'ar' %}متوسط المعدل{% else %}Avg GPA{% endif %}</span></span>
                 <div class="ap-gpa-row">
                   <span class="mc-val" id="mAvgGpa">—</span>
                   <div class="ap-gpa">
@@ -115,7 +156,7 @@
         <div class="fb-actions">
           <a id="apCsvLink" class="btn btn-sm btn-export" href="#"><span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></span> CSV</a>
           <button class="btn btn-sm btn-export" type="button" onclick="copyFilteredIds(this)" title="{% if LANGUAGE_CODE == 'ar' %}نسخ معرفات الطلاب المصفّين إلى الحافظة{% else %}Copy filtered student IDs to clipboard{% endif %}"><span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></span>{% if LANGUAGE_CODE == 'ar' %}نسخ المعرفات{% else %}Copy IDs{% endif %}</button>
-          <button class="btn btn-sm btn-export" type="button" onclick="copyHighRiskIds(this)" title="{% if LANGUAGE_CODE == 'ar' %}نسخ معرفات الطلاب ذوي الخطورة العالية إلى الحافظة{% else %}Copy high-risk student IDs to clipboard{% endif %}"><span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></span>{% if LANGUAGE_CODE == 'ar' %}نسخ معرفات المخاطر{% else %}Copy High-Risk IDs{% endif %}</button>
+          <button class="btn btn-sm btn-export d-none" id="apCopyHighRisk" type="button" onclick="copyHighRiskIds(this)" title="{% if LANGUAGE_CODE == 'ar' %}نسخ معرفات الطلاب ذوي الخطورة العالية إلى الحافظة{% else %}Copy high-risk student IDs to clipboard{% endif %}"><span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></span>{% if LANGUAGE_CODE == 'ar' %}نسخ معرفات المخاطر{% else %}Copy High-Risk IDs{% endif %}</button>
         </div>
       </div>
 
@@ -130,11 +171,11 @@
           <button class="fb-dd active" data-focus="all" aria-pressed="true" onclick="setFocus(this)">{% if LANGUAGE_CODE == 'ar' %}الكل{% else %}All{% endif %}</button>
           {% comment %} "risk" is LOW GPA (below 2.0) — the server's published focus — so it is
              labelled that. "highrisk" is the risk score, the High Risk tile's rule. {% endcomment %}
-          <button class="fb-dd text-warning" data-focus="attention" aria-pressed="false" onclick="setFocus(this)">{% if LANGUAGE_CODE == 'ar' %}تنبيه{% else %}Attention{% endif %}</button>
-          <button class="fb-dd text-danger" data-focus="highrisk" aria-pressed="false" onclick="setFocus(this)" title="{% if LANGUAGE_CODE == 'ar' %}درجة الخطورة 8 أو أكثر{% else %}Risk score 8 or more{% endif %}">{% if LANGUAGE_CODE == 'ar' %}مخاطر عالية{% else %}High Risk{% endif %}</button>
-          <button class="fb-dd text-danger" data-focus="risk" aria-pressed="false" onclick="setFocus(this)" title="{% if LANGUAGE_CODE == 'ar' %}معدل أقل من 2.0{% else %}GPA below 2.0{% endif %}">{% if LANGUAGE_CODE == 'ar' %}معدل منخفض{% else %}Low GPA{% endif %}</button>
-          <button class="fb-dd text-warning" data-focus="missing" aria-pressed="false" onclick="setFocus(this)">{% if LANGUAGE_CODE == 'ar' %}أولوية مفقودة{% else %}HP Missing{% endif %}</button>
-          <button class="fb-dd text-warning" data-focus="zerohours" aria-pressed="false" onclick="setFocus(this)">{% if LANGUAGE_CODE == 'ar' %}بدون ساعات{% else %}Zero Hours{% endif %}</button>
+          <button class="fb-dd" data-focus="attention" aria-pressed="false" onclick="setFocus(this)">{% if LANGUAGE_CODE == 'ar' %}يحتاج متابعة{% else %}Attention{% endif %}</button>
+          <button class="fb-dd" data-focus="highrisk" aria-pressed="false" onclick="setFocus(this)" title="{% if LANGUAGE_CODE == 'ar' %}درجة الخطورة 8 أو أكثر{% else %}Risk score 8 or more{% endif %}">{% if LANGUAGE_CODE == 'ar' %}مخاطر عالية{% else %}High risk{% endif %}</button>
+          <button class="fb-dd" data-focus="risk" aria-pressed="false" onclick="setFocus(this)" title="{% if LANGUAGE_CODE == 'ar' %}معدل أقل من 2.0{% else %}GPA below 2.0{% endif %}">{% if LANGUAGE_CODE == 'ar' %}معدل منخفض{% else %}Low GPA{% endif %}</button>
+          <button class="fb-dd" data-focus="missing" aria-pressed="false" onclick="setFocus(this)" title="{% if LANGUAGE_CODE == 'ar' %}مقررات ذات أولوية عالية لم يجتزها الطالب ولم يسجلها{% else %}High-priority courses not passed and not registered{% endif %}">{% if LANGUAGE_CODE == 'ar' %}مقررات ناقصة{% else %}Missing courses{% endif %}</button>
+          <button class="fb-dd" data-focus="zerohours" aria-pressed="false" onclick="setFocus(this)">{% if LANGUAGE_CODE == 'ar' %}بدون ساعات{% else %}Zero hours{% endif %}</button>
         </div>
         <span id="apTruncatedNote" class="small text-warning d-none"></span>
       </div>
@@ -148,39 +189,30 @@
       </div>
 
       <!-- ═══ Table ═══ -->
-      <div style="margin-bottom:6px;">
-        <table class="tbl-card" id="apTable" aria-labelledby="apRosterTitle">
+        <table class="tbl-card tbl-dense" id="apTable" aria-labelledby="apRosterTitle">
           <thead>
             <tr>
-              <th scope="col" style="width:28px;padding-inline-start:14px;"><input type="checkbox" class="ap-check" id="apCheckAll" onclick="toggleAllChecks(this)" style="accent-color:var(--teal);" aria-label="{% if LANGUAGE_CODE == 'ar' %}تحديد كل الطلاب في هذه الصفحة{% else %}Select all students on this page{% endif %}"></th>
-              <th scope="col" data-sort="num">{% if LANGUAGE_CODE == 'ar' %}المعرف{% else %}ID{% endif %}</th>
-              <th scope="col" data-sort="text">{% if LANGUAGE_CODE == 'ar' %}الاسم{% else %}Name{% endif %}</th>
-              <th scope="col" data-sort="text">{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Program{% endif %}</th>
-              <th scope="col" data-sort="text">{% if LANGUAGE_CODE == 'ar' %}الحالة{% else %}Status{% endif %}</th>
-              <th scope="col" data-sort="num">{% if LANGUAGE_CODE == 'ar' %}المعدل{% else %}GPA{% endif %}</th>
-              <th scope="col" data-sort="num">{% if LANGUAGE_CODE == 'ar' %}المخاطر{% else %}Risk{% endif %}</th>
-              <th scope="col" data-sort="num">{% if LANGUAGE_CODE == 'ar' %}س.م. مسجلة{% else %}Reg. Cr.{% endif %}</th>
-              <th scope="col" data-sort="num">{% if LANGUAGE_CODE == 'ar' %}أولوية مفقودة{% else %}HP Missing{% endif %}</th>
-              <th scope="col" style="width:36px;"></th>
+              <th scope="col"><input type="checkbox" class="ap-check" id="apCheckAll" onclick="toggleAllChecks(this)" aria-label="{% if LANGUAGE_CODE == 'ar' %}تحديد كل الطلاب في هذه الصفحة{% else %}Select all students on this page{% endif %}"></th>
+              <th scope="col" data-sort="num" data-sort-key="id">{% if LANGUAGE_CODE == 'ar' %}المعرف{% else %}ID{% endif %}</th>
+              <th scope="col" data-sort="text" data-sort-key="name">{% if LANGUAGE_CODE == 'ar' %}الاسم{% else %}Name{% endif %}</th>
+              <th scope="col" data-sort="text" data-sort-key="program">{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Program{% endif %}</th>
+              <th scope="col" data-sort="num" data-sort-key="status">{% if LANGUAGE_CODE == 'ar' %}الحالة{% else %}Status{% endif %}</th>
+              <th scope="col" data-sort="num" data-sort-key="gpa">{% if LANGUAGE_CODE == 'ar' %}المعدل{% else %}GPA{% endif %}</th>
+              <th scope="col" data-sort="num" data-sort-key="risk">{% if LANGUAGE_CODE == 'ar' %}المخاطر{% else %}Risk{% endif %}</th>
+              <th scope="col" data-sort="num" data-sort-key="hours">{% if LANGUAGE_CODE == 'ar' %}ساعات الفصل{% else %}Term hours{% endif %}</th>
+              <th scope="col" data-sort="num" data-sort-key="missing" title="{% if LANGUAGE_CODE == 'ar' %}مقررات ذات أولوية عالية لم يجتزها الطالب ولم يسجلها{% else %}High-priority courses not passed and not registered{% endif %}">{% if LANGUAGE_CODE == 'ar' %}مقررات ناقصة{% else %}Missing courses{% endif %}</th>
             </tr>
           </thead>
-          <tbody>
-            <tr><td colspan="10">
-              <div class="ap-empty">
-                <span class="ap-empty-icon"><span class="i i-xl" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span></span>
-                <div class="ap-empty-title">{% if LANGUAGE_CODE == 'ar' %}لم يتم اختيار مرشد{% else %}No advisor selected{% endif %}</div>
-                <div class="ap-empty-hint">{% if LANGUAGE_CODE == 'ar' %}اختر مرشدًا أعلاه لتحميل قائمة الطلاب{% else %}Choose an advisor above to load their student roster{% endif %}</div>
-              </div>
-            </td></tr>
-          </tbody>
+          <tbody></tbody>
         </table>
-      </div>
 
       <!-- Pagination bar -->
       <div class="pg-bar" id="apRowCount">
-        <div class="pg-info" id="apShowing" role="status" aria-live="polite">—</div>
+        <div class="pg-info" id="apShowing" role="status" aria-live="polite"></div>
         <div class="pg-nav" id="apPagination"></div>
       </div>
+
+</div>
 
 <!-- Student drawer (injected dynamically) -->
 <div id="apDrawerWrap"></div>
@@ -193,5 +225,5 @@
   /* Computed once, server-side, so the template and the JS cannot disagree. */
   const hideAdvisorPicker = {{ hide_advisor_picker|yesno:"true,false" }};
 </script>
-<script src="{% static 'js/page-advisor-portfolio.js' %}?v=12"></script>
+<script src="{% static 'js/page-advisor-portfolio.js' %}?v=13"></script>
 {% endblock %}

@@ -6,8 +6,8 @@ import time
 import unicodedata
 from typing import Any
 
-from django.db.models import Q, Sum
-from django.db.models.functions import Coalesce
+from django.db.models import Avg, Count, Q, Sum
+from django.db.models.functions import Coalesce, Upper
 
 from core.models import AcademicAdvisor, Student
 from core.services.academic_settings import load_defaults
@@ -315,6 +315,50 @@ def list_academic_advisors() -> dict:
             }
         )
     return {"count": len(items), "items": items}
+
+
+def advisor_caseloads(allowed_departments: list[str] | None = None) -> dict[str, dict[str, Any]]:
+    """Each adviser's caseload in four numbers, keyed by adviser id, in one query.
+
+    ``allowed_departments`` means what it means in ``list_students_by_advisor``:
+    ``None`` is a caller who is not department scoped, a list counts only the
+    students of those programmes. A count must never include a student whose row
+    the same caller would not be given.
+    """
+    students = Student.objects.exclude(advisor_id="")
+    if allowed_departments is not None:
+        allow = {x.strip().upper() for x in allowed_departments if x and str(x).strip()}
+        students = students.annotate(program_key=Upper("program")).filter(program_key__in=allow)
+    rows = (
+        students.values("advisor_id")
+        .annotate(
+            student_count=Count("pk"),
+            avg_gpa=Avg("gpa"),
+            low_gpa_count=Count("pk", filter=Q(gpa__lt=2.0)),
+            # The registrar's own words: "ACTIVE WITH ACADEMIC WARNING 1",
+            # "ACTIVE-LAST WARNING EXCEPTION".
+            academic_warning_count=Count("pk", filter=Q(status__icontains="WARNING")),
+        )
+        .order_by()
+    )
+    return {
+        str(row["advisor_id"]): {
+            "student_count": row["student_count"],
+            "avg_gpa": round(row["avg_gpa"], 2) if row["avg_gpa"] is not None else None,
+            "low_gpa_count": row["low_gpa_count"],
+            "academic_warning_count": row["academic_warning_count"],
+        }
+        for row in rows
+    }
+
+
+#: An adviser with no students yet.
+EMPTY_CASELOAD: dict[str, Any] = {
+    "student_count": 0,
+    "avg_gpa": None,
+    "low_gpa_count": 0,
+    "academic_warning_count": 0,
+}
 
 
 def assign_students_to_advisors(mappings: list[dict[str, Any]]) -> dict[str, Any]:

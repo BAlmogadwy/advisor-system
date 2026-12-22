@@ -4055,12 +4055,7 @@ html[dir="rtl"] .tbl-card thead th { letter-spacing: 0; text-transform: none; fo
    that carry their own max-height and overflow. The fill must stay OPAQUE or
    rows travel visibly underneath it, and it composites over --bg so no white
    band appears on the sheet. */
-/* Both selectors, because `.tbl-card thead th[data-sort]` below sets
-   `position:relative` for the arrow and ties with the bare selector on
-   specificity -- and it comes later, so it would win. The [data-sort] form here
-   outranks it, and sticky anchors the arrow just as well as relative. */
-.cp-scroll .tbl-card thead th,
-.cp-scroll .tbl-card thead th[data-sort] {
+.cp-scroll .tbl-card thead th {
   position:sticky; top:0; z-index:2;
   background: linear-gradient(var(--glass-bg-header), var(--glass-bg-header)),
               var(--bg);
@@ -4073,14 +4068,21 @@ html[dir="rtl"] .tbl-card thead th { letter-spacing: 0; text-transform: none; fo
    markup never moved off "up". Opacity is the measured 0.75 from the rule this
    replaces -- the --t3 glyph is 3.4:1 (light) to 4.1:1 (dark) there, where the
    0.28 resting arrow this mirrors measured about 1.5:1. */
-.tbl-card thead th[data-sort] { padding-inline-end:1.5rem; position:relative; }
+/* The arrow follows its label. Pinned to the cell's far edge it stood nearer
+   the NEXT label in every wide column. The no-break space keeps it on the
+   label's last line where headers wrap (Section Planning). */
 .tbl-card thead th[data-sort]::after {
-  content:'↕'; position:absolute; inset-inline-end:0.4rem; top:calc(50% - 2px);
-  transform:translateY(-50%); opacity:0.75; font-size:0.7rem; transition:opacity .12s;
+  content:' ↕'; opacity:0.75; font-size:0.7rem; transition:opacity .12s;
 }
 .tbl-card thead th[data-sort]:hover::after { opacity:1; }
-.tbl-card thead th[data-sort][data-dir="asc"]::after  { content:'↑'; opacity:1; color:var(--text-brand); }
-.tbl-card thead th[data-sort][data-dir="desc"]::after { content:'↓'; opacity:1; color:var(--text-brand); }
+.tbl-card thead th[data-sort][data-dir="asc"]::after  { content:' ↑'; opacity:1; color:var(--text-brand); }
+.tbl-card thead th[data-sort][data-dir="desc"]::after { content:' ↓'; opacity:1; color:var(--text-brand); }
+
+/* Dense: one-line rows for a list that is worked down, not read (the advisor
+   portfolio's two lists). Its cells start-align, so its headers do. */
+.tbl-card.tbl-dense tbody tr.cr-row td { padding-block:9px; }
+.tbl-dense .pill-status { white-space:nowrap; }
+.tbl-card.tbl-dense thead th { text-align:start; }
 
 /* ── Card rows — glassmorphic table rows ── */
 .tbl-card tbody tr.cr-row {
@@ -5203,7 +5205,7 @@ html[dir="rtl"] .sp-page .sp-mc .k,
 html[dir="rtl"] .sp-page .sp-caps-lbl,
 html[dir="rtl"] .sp-page .sp-adv-table th,
 html[dir="rtl"] .sp-page .sp-prog-count,
-html[dir="rtl"] .sp-page .mobile-cards tbody td::before,
+html[dir="rtl"] .mobile-cards tbody tr td::before,
 html[dir="rtl"] .sp-limit-review th {
   font-family: var(--font-body);
   letter-spacing: 0;
@@ -5561,9 +5563,11 @@ pre, .pre-output {
   .et-matrix td { width: 20px; height: 20px; min-width: 20px; font-size: var(--text-micro); }
   .et-matrix thead th > span { font-size: var(--text-xs); } /* a11y: min 12px for headers */
 
-  /* Hide non-essential table columns on mobile */
-  .tbl-card thead th:nth-child(n+5),
-  .tbl-card tbody td:nth-child(n+5) {
+  /* Hide non-essential table columns on mobile. Not in a card table: there
+     every column has a line of its own, and the page names the ones to leave
+     out (wireMobileCards). */
+  .tbl-card:not(.mobile-cards) thead th:nth-child(n+5),
+  .tbl-card:not(.mobile-cards) tbody td:nth-child(n+5) {
     display: none;
   }
 
@@ -5696,6 +5700,15 @@ pre, .pre-output {
     margin-top: 0.25rem;
   }
   .mobile-cards tbody tr td.mc-hide { display: none; }
+  /* a value that names itself, and a message across the table */
+  .mobile-cards tbody tr td:not([data-label])::before { content: none; }
+  .mobile-cards tbody tr td[colspan] { grid-column: 1 / -1; }
+  /* .tbl-card draws its .cr-row flat, ruled above and below every cell, with
+     more specific rules than the card's: here the row is the card. */
+  .tbl-card.mobile-cards tbody tr.cr-row { background: var(--glass-bg-data); box-shadow: var(--shadow-neu-sm); }
+  .tbl-card.mobile-cards tbody tr.cr-row td { padding: 0.2rem 0; border: none; align-items: flex-start; }
+  /* whose card it is comes first, wherever the column stands */
+  .tbl-card.mobile-cards tbody tr.cr-row td.mc-primary { order: -1; }
 }
 
 /* ── RTL mobile: sidebar slides from the RIGHT ─────────────── */
@@ -11379,10 +11392,6 @@ html[data-theme="dark"] .btn-export {
        make the table wider than the pane at 1440px in Arabic, in a wider font
        and with every programme's tags. */
     .sp-page .sp-plan-table thead th { white-space: normal; padding-inline: 8px; vertical-align: bottom; }
-    /* The line above sets padding-inline wholesale and ties with
-       `.tbl-card thead th[data-sort]`, winning on order -- so the sort arrow's
-       gutter has to be restated at a specificity that beats it. */
-    .sp-page .sp-plan-table thead th[data-sort] { padding-inline-end: 1.5rem; }
     /* When it does scroll sideways (769px and up), the course code stays in
        view. It is opaque only while the box is scrolled (the page script
        sets .sp-scrolled), so at rest it looks like every other column. */
@@ -11583,16 +11592,7 @@ html[data-theme="dark"] .btn-export {
   cursor: pointer;
 }
 html[dir="rtl"] #apScope .fb-lbl { letter-spacing: 0; }
-#apScope select { color: var(--t1); font-weight: 600; cursor: pointer; }
-/* The advisor field is as wide as the advisor shown. A browser without
-   field-sizing keeps the longest option's width, so the cap holds it to a
-   header's worth and a long name ends in an ellipsis. */
-#apScope #apAdvisorSelect {
-  field-sizing: content;
-  min-width: 12ch;
-  max-width: min(100%, 26rem);
-  text-overflow: ellipsis;
-}
+#apScope :is(select, input) { color: var(--t1); font-weight: 600; }
 
 /* A narrow sheet: title, sentence, then the scope fields, in reading order. */
 @container ap-page (max-width: 820px) {
@@ -11904,12 +11904,9 @@ html[data-theme="dark"] #apMetricsWrap .ap-gpa-bar-ok {
     clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
   }
   #apScope { flex: 1 1 100%; }
-  #apScope .fb-search { flex: 1 1 100%; }
+  #apScope > * { flex: 1 1 100%; }
   #apScope .fb-search > select { flex: 1 1 auto; max-width: none; }
 }
-
-/* 72px rows showed three students above the fold. */
-#apTable tbody tr.cr-row td { padding-block: 9px; }
 
 /* Filter chips layout */
 .ap-filters { display:flex; gap:0.25rem; flex-wrap:wrap; }
@@ -11927,29 +11924,11 @@ html[data-theme="dark"] #apMetricsWrap .ap-gpa-bar-ok {
 
 /* ── Table — using global .tbl-card + .cr-row ─── */
 #apTable .ap-check { width:15px; height:15px; cursor:pointer; }
-/* The cells are start-aligned and the headers were centred, so each title sat
-   20-130px off its column. */
-#apTable thead th { text-align: start; }
 /* "<2" and "2–3" are LTR runs: in an Arabic page "<" mirrored to ">" and the
    range ran backwards ("3–2"). */
 .ap-gpa-labels > span { direction: ltr; unicode-bidi: isolate; }
 /* the CSV pill is a link; it is a pill, not underlined text */
 a.fb-dd, a.fb-dd:hover { text-decoration: none; }
-.ap-expand[aria-expanded="true"] { transform:rotate(90deg); }
-.ap-expand[aria-expanded="true"] .i { color:var(--text-brand); }
-
-/* Detail row */
-.ap-detail-row td { background: rgba(255,255,255,0.7) !important; border-top: 1px dashed var(--pl-overlay-4) !important; }
-.ap-detail-grid {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 0.5rem; padding: 0.65rem 0.5rem; font-size: var(--text-sm); color: var(--ink);
-}
-.ap-detail-full { grid-column: 1 / -1; }
-.ap-detail-label {
-  display: block; font-size: var(--text-micro); font-weight: 700;
-  text-transform: uppercase; letter-spacing: 0.06em;
-  color: var(--muted); margin-bottom: 0.1rem;
-}
 
 /* ── Student drawer (slide-out) — neumorphic ─── */
 .ap-drawer-backdrop {
@@ -12007,7 +11986,8 @@ a.fb-dd, a.fb-dd:hover { text-decoration: none; }
 }
 .ap-drawer-close:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 
-.ap-drawer-name { font-size: var(--text-xl); font-weight: 700; color: var(--navy); margin-bottom: 0.15rem; }
+/* the end padding is the close button's: a long name wraps before it */
+.ap-drawer-name { font-size: var(--text-xl); font-weight: 700; color: var(--navy); margin-bottom: 0.15rem; padding-inline-end: var(--space-16); }
 .ap-drawer-id {
   font-family: var(--font-mono); font-size: var(--text-sm); color: var(--muted);
   margin-bottom: 0.75rem;
@@ -13200,12 +13180,6 @@ html[dir="rtl"] .admin-grad-lookup-submit:hover svg { transform: scaleX(-1) tran
    DARK MODE — Deep Navy overrides
    Selector: html[data-theme="dark"]
    ═══════════════════════════════════════════════════════════ */
-/* Detail row */
-html[data-theme="dark"] .ap-detail-row td {
-  background: rgba(255,255,255,0.04) !important;
-  border-top-color: rgba(255,255,255,0.06) !important;
-}
-
 /* Drawer — neumorphic overrides */
 html[data-theme="dark"] .ap-drawer {
   background: #151826;
@@ -15405,10 +15379,16 @@ html[data-theme="dark"] .im-assignment-notice {
   border-color: rgba(255,255,255,0.08);
 }
 
-/* ── Advisor-seed typeahead (custom dropdown, replaces native datalist) ── */
+/* ── Typeahead list under a field (replaces the native datalist and long native
+   selects): the instructor form's advisor search, and wireSearchPicker
+   (shared-ux.js) on the advisor portfolio ── */
 .im-ac {
   position: relative;
 }
+/* in a filter row: the list is as wide as this box, so the capsule fills it,
+   and both give way on a phone */
+.fb-fit .im-ac { min-width: 0; }
+.fb-fit .im-ac > .fb-search { width: 100%; max-width: none; }
 
 .im-ac-panel {
   position: absolute;
@@ -18555,8 +18535,6 @@ html[dir="rtl"] :is(#apTable .pill-status, #apShowing, .pg-mode, .pg-info,
   font-size: var(--text-xs);
 }
 
-/* Small hit areas: the portfolio's "View (n)" pill was 23px high and the section
-   planner's two disclosure toggles 20px; 28px is a comfortable pointer target
-   and does not move the row they sit in. */
-.ap-hp-btn { min-height: 28px; }
+/* Small hit areas: the section planner's disclosure toggles were 20px high;
+   28px is a comfortable pointer target and does not move the row they sit in. */
 #spToggleCaps, #spToggleAdv, #spToggleMeet { min-height: 28px; display: inline-flex; align-items: center; }

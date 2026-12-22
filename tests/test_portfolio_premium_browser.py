@@ -7,6 +7,9 @@ Each test is one defect the live screen showed:
 * the picker printed "40 — null (CS2,IS2)", and wrote advisor names into
   ``innerHTML`` unescaped;
 * "View (3)" and "3:13:55 AM" inside the Arabic page;
+* (2026-12-22) every header sorting by the column before its own, and only the
+  fifty rows drawn; status, GPA and risk missing on a phone; the drawer's close
+  button standing on a long name; an academic warning said nowhere in the list;
 * a GPA chart of four stub bars titled "0 students" for a roster with no GPA;
 * (the top-section redesign the owner approved as a mock-up, 2026-11-28) the
   advisor and the count said three times, a "Loaded" time and a Term Hrs tile
@@ -101,12 +104,12 @@ TOP = r"""() => {
     const z = el && el.closest(ZONES.map(c => '.' + c).join(', '));
     return z ? ZONES.find(c => z.classList.contains(c)) : null; };
   return {
-    titles: [...document.querySelectorAll('.ap-zone-title')].map(e => e.textContent.trim()),
+    titles: [...document.querySelectorAll('#apPortfolio .ap-zone-title')].map(e => e.textContent.trim()),
     alerts: [...document.querySelectorAll('.ap-ov-alerts .mc-drill')].map(e => e.dataset.focus),
-    zones: Object.fromEntries(['#apScope', '#apAdvisorSelect', '#apProgramFilter', '#mStudents', '#mAvgGpa',
+    zones: Object.fromEntries(['#apScope', '#apAdvisorPicker', '#apProgramFilter', '#mStudents', '#mAvgGpa',
       '#apGpaChart', '#apPrograms', '#apInsights', '#apCsvLink'].map(s => [s, zoneOf(s)])),
     h1: box('.page-header h1'), scope: box('#apScope'), alertsBox: box('.ap-ov-alerts'),
-    profileBox: box('.ap-ov-profile'), band: box('#apMetricsWrap'), rosterHead: box('.ap-roster-head'),
+    profileBox: box('.ap-ov-profile'), band: box('#apMetricsWrap'), rosterHead: box('#apPortfolio .ap-roster-head'),
     table: box('#apTable'),
   };
 }"""
@@ -214,6 +217,7 @@ class PortfolioPremiumBrowserTests(StaticLiveServerTestCase):
     def test_the_picker_escapes_names_and_never_prints_a_placeholder(self):
         page = self._page(
             super_admin=True,
+            roster=_roster(STUDENTS, [1, 0, 1, 0]),
             advisors=[
                 {
                     "advisor_id": "A1",
@@ -223,21 +227,27 @@ class PortfolioPremiumBrowserTests(StaticLiveServerTestCase):
                 {"advisor_id": "40", "full_name": "", "department": "CS2,IS2"},
             ],
         )
-        page.wait_for_function(
-            "() => document.querySelectorAll('#apAdvisorSelect option').length === 3",
-            timeout=15_000,
-        )
-        labels = page.eval_on_selector_all("#apAdvisorSelect option", "os => os.map(o => o.text)")
-        assert labels[1] == "A1 — <img src=x onerror=window.__xss=1> (AI)", labels
-        assert labels[2] == "40 — No name on record (CS2,IS2)", labels
-        assert page.evaluate("() => document.querySelectorAll('#apAdvisorSelect img').length") == 0
+        names = "els => els.map(e => e.textContent.trim())"
+        page.wait_for_selector("#apAdvisorTable a", timeout=15_000)
+        expected = ["<img src=x onerror=window.__xss=1>", "No name on record"]
+        assert page.eval_on_selector_all("#apAdvisorTable a", names) == expected
+
+        page.locator("#apAdvisorTable a").first.click()
+        self._loaded(page)
+        assert page.input_value("#apAdvisorPicker") == expected[0]
+        page.click("#apAdvisorPicker")
+        assert page.eval_on_selector_all("#apAdvisorResults strong", names) == expected
+        assert "CS2, IS2" in page.inner_text("#apAdvisorResults")
+        images = "#apAdvisorTable img, #apAdvisorBar img"
+        assert page.locator(images).count() == 0
         assert page.evaluate("() => window.__xss") is None
 
     def test_the_arabic_page_carries_no_english_view_or_am_pm(self):
         page = self._page(lang="ar", roster=_roster(STUDENTS, [1, 0, 1, 0]))
         self._loaded(page)
-        hp_button = page.inner_text(".ap-hp-btn").strip()
-        assert hp_button == "عرض (1)", hp_button
+        # The missing course is named in the row; there is no "View (1)" to open.
+        assert "CS101" in page.inner_text('#apTable tr[data-sid="990003"]')
+        assert "View" not in page.inner_text("main")
         # The "Loaded 3:13:55 AM" label that printed English inside the Arabic
         # page is gone with the redesign (the owner: "loaded time can be deleted").
         assert page.locator("#apLoadedTime, #apLoadedLabel").count() == 0
@@ -286,7 +296,7 @@ class PortfolioPremiumBrowserTests(StaticLiveServerTestCase):
     # ── The top section as the owner approved it (2026-11-28 mock-up) ──────
 
     def _chosen(self, *, lang="en", width=1440, wide_font=False):
-        """A super admin's page with the adviser chosen in the picker."""
+        """A super admin's page with the adviser chosen from the directory."""
         page = self._page(
             super_admin=True,
             lang=lang,
@@ -295,11 +305,7 @@ class PortfolioPremiumBrowserTests(StaticLiveServerTestCase):
             advisors=ADVISERS,
             roster=_roster(STUDENTS, [1, 0, 1, 0]),
         )
-        page.wait_for_function(
-            "() => document.querySelectorAll('#apAdvisorSelect option').length === 2",
-            timeout=15_000,
-        )
-        page.select_option("#apAdvisorSelect", ADVISER_ID)
+        page.click("#apAdvisorTable a")
         self._loaded(page)
         return page
 
@@ -314,8 +320,7 @@ class PortfolioPremiumBrowserTests(StaticLiveServerTestCase):
         assert page.locator(gone).count() == 0
         assert "Term Hrs" not in page.inner_text("main")
         assert page.inner_text("#mStudents").strip() == "3"
-        selected = page.eval_on_selector("#apAdvisorSelect", "s => s.selectedOptions[0].text")
-        assert "Dr Seventy Seven" in selected, selected
+        assert page.input_value("#apAdvisorPicker") == "Dr Seventy Seven"
         assert "Dr Seventy Seven" not in page.inner_text(".page-header-left")
 
     def test_the_top_is_three_named_zones(self):
@@ -325,7 +330,7 @@ class PortfolioPremiumBrowserTests(StaticLiveServerTestCase):
         assert top["alerts"] == ["attention", "highrisk", "missing"], top["alerts"]
         assert top["zones"] == {
             "#apScope": "page-header",
-            "#apAdvisorSelect": "page-header",
+            "#apAdvisorPicker": "page-header",
             "#apProgramFilter": "page-header",
             "#mStudents": "ap-ov-profile",
             "#mAvgGpa": "ap-ov-profile",
@@ -353,6 +358,7 @@ class PortfolioPremiumBrowserTests(StaticLiveServerTestCase):
         widths = page.eval_on_selector_all(
             "#apScope .fb-search", "els => els.map(e => e.getBoundingClientRect().width)"
         )
+        assert len(widths) == 2, widths
         assert all(abs(w - scope_width) < 1 for w in widths), (widths, scope_width)
         assert page.evaluate("() => document.documentElement.scrollWidth") <= 390
 
@@ -363,9 +369,10 @@ class PortfolioPremiumBrowserTests(StaticLiveServerTestCase):
             """() => { const c = document.querySelector('#apFilters [data-focus="missing"]').cloneNode(true);
               c.querySelectorAll('.fb-dd-count').forEach(n => n.remove()); return c.textContent.trim(); }"""
         )
-        assert tile == chip == "أولوية مفقودة", (tile, chip)
+        column = page.inner_text('#apTable th[data-sort-key="missing"]').strip()
+        assert tile == chip == column == "مقررات ناقصة", (tile, chip, column)
         titles = page.eval_on_selector_all(
-            ".ap-zone-title", "els => els.map(e => e.textContent.trim())"
+            "#apPortfolio .ap-zone-title", "els => els.map(e => e.textContent.trim())"
         )
         assert titles == ["بحاجة إلى إجراء", "نظرة عامة على الطلاب", "قائمة الطلاب"], titles
 
@@ -386,3 +393,287 @@ class PortfolioPremiumBrowserTests(StaticLiveServerTestCase):
             assert not any(b["cut"] for b in boxes), (lang, boxes)
             assert all(b["left"] >= 0 and b["right"] <= 390 for b in boxes), (lang, boxes)
             page.context.close()
+
+    # ── The directory, the picker, the roster (2026-12-22) ─────────────────
+
+    def _many(self, n=120):
+        """More than two pages, every GPA different, in no order."""
+        return [
+            {
+                "student_id": 970000 + i,
+                "name": f"STUDENT {i:03d}",
+                "gpa": round(1 + ((i * 37) % n) * 0.03, 2),
+                "risk_score": float((i * 7) % 10),
+            }
+            for i in range(n)
+        ]
+
+    def _column(self, page, index):
+        return page.eval_on_selector_all(
+            f"#apTable tbody tr.cr-row td:nth-child({index})",
+            "cells => cells.map(c => c.textContent.trim())",
+        )
+
+    def test_a_header_sorts_the_whole_roster_by_its_own_column(self):
+        """Every header sorted by the column before its own (the checkbox column
+        has no sorter), and only the fifty rows on the page."""
+        students = self._many()
+        page = self._page(roster=_roster(students, [1, 1, 1, 1]))
+        self._loaded(page)
+        gpas = sorted(s["gpa"] for s in students)
+        header = '#apTable th[data-sort-key="gpa"]'
+
+        page.click(header)
+        assert page.get_attribute(header, "aria-sort") == "ascending"
+        assert [float(g) for g in self._column(page, 6)] == gpas[:50]
+        page.click("#apPagination .pg-btn:has-text('2')")
+        assert [float(g) for g in self._column(page, 6)] == gpas[50:100]
+
+        page.click(header)
+        assert page.get_attribute(header, "aria-sort") == "descending"
+        assert [float(g) for g in self._column(page, 6)] == gpas[::-1][:50]
+
+        page.click('#apTable th[data-sort-key="name"]')
+        assert self._column(page, 3) == [f"STUDENT {i:03d}" for i in range(50)]
+        assert page.get_attribute(header, "aria-sort") == "none"
+
+    def test_the_sort_arrow_stays_true_under_a_filter(self):
+        """A filter put the rows back in the opening order and left the arrow
+        pointing at the column they were no longer sorted by."""
+        students = self._many()
+        page = self._page(roster=_roster(students, [1, 1, 1, 1]))
+        self._loaded(page)
+        header = '#apTable th[data-sort-key="gpa"]'
+        page.click(header)
+        page.click(header)
+        page.click('#apFilters [data-focus="highrisk"]')
+        risky = sorted((s["gpa"] for s in students if s["risk_score"] >= 8), reverse=True)
+        assert [float(g) for g in self._column(page, 6)] == risky
+        assert page.get_attribute(header, "aria-sort") == "descending"
+
+    def test_a_student_without_a_gpa_sorts_last_both_ways(self):
+        page = self._page(roster=_roster(STUDENTS, [1, 0, 1, 0]))
+        self._loaded(page)
+        header = '#apTable th[data-sort-key="gpa"]'
+        page.click(header)
+        assert self._row_ids(page) == [990002, 990001, 990003]
+        page.click(header)
+        assert self._row_ids(page) == [990001, 990002, 990003]
+
+    def test_the_registrars_warning_is_said_in_the_list(self):
+        """An academic warning was in the drawer only: the row said "Attention"."""
+        students = [
+            {**STUDENTS[0], "status": "ACTIVE WITH  ACADEMIC WARNING 1", "needs_attention": True},
+            {**STUDENTS[1], "status": "GRADUATION EXPECTED", "needs_attention": True},
+            {**STUDENTS[2], "status": "EXCUSED WITHDRAWN"},
+        ]
+        for lang, words in (
+            ("en", ["Academic warning 1", "Attention", "EXCUSED WITHDRAWN"]),
+            ("ar", ["إنذار أكاديمي 1", "يحتاج متابعة", "EXCUSED WITHDRAWN"]),
+        ):
+            page = self._page(lang=lang, roster=_roster(students, [1, 0, 1, 0]))
+            self._loaded(page)
+            page.click('#apTable th[data-sort-key="status"]')
+            assert self._column(page, 5) == words
+            tones = page.eval_on_selector_all(
+                "#apTable tbody .cr-row td:nth-child(5) .pill-status",
+                "els => els.map(e => e.classList[1])",
+            )
+            assert tones == ["pill-r", "pill-a", "pill-muted"], tones
+            page.context.close()
+
+    def test_a_phone_card_carries_every_column(self):
+        """Status, GPA and risk were display:none under 769px, and so was the
+        message of an empty table."""
+        page = self._chosen(width=390)
+        shown = page.eval_on_selector_all(
+            '#apTable tr[data-sid="990002"] td',
+            """cells => cells.filter(c => c.getClientRects().length)
+                .map(c => [c.dataset.label || '', c.innerText.trim()])""",
+        )
+        assert shown == [
+            ["ID", "990002"],
+            ["", "LOW GPA"],
+            ["Program", "AI"],
+            ["Status", "Active"],
+            ["GPA", "1.40"],
+            ["Risk", "2.0"],
+            ["Term hours", "12"],
+            ["Missing courses", "—"],
+        ], shown
+        page.fill("#apSearch", "nobody by this name")
+        page.wait_for_selector("#apTable .empty-title", timeout=10_000)
+        assert page.is_visible("#apTable .empty-title")
+
+    def test_a_long_name_never_runs_under_the_close_button(self):
+        long_name = "ABDULRAHMAN MOHAMMED ABDULAZIZ ALMOTAIRI ALHARBI"
+        roster = _roster([{**STUDENTS[0], "name": long_name}], [0, 0, 1, 0])
+        for lang, width in (("en", 1366), ("en", 390), ("ar", 390)):
+            page = self._page(lang=lang, width=width, roster=roster, wide_font=True)
+            self._loaded(page)
+            page.click("#apTable tr[data-sid] .cr-nm")
+            page.wait_for_selector(".ap-drawer-name")
+            page.evaluate(
+                "() => Promise.all(document.querySelector('.ap-drawer').getAnimations().map(a => a.finished))"
+            )
+            overlap = page.evaluate(
+                """() => { const g = document.createRange();
+                  g.selectNodeContents(document.querySelector('.ap-drawer-name'));
+                  const c = document.querySelector('.ap-drawer-close').getBoundingClientRect();
+                  return [...g.getClientRects()].some(t => t.right > c.left && t.left < c.right
+                    && t.bottom > c.top && t.top < c.bottom); }"""
+            )
+            assert not overlap, (lang, width)
+            page.context.close()
+
+    def test_a_student_row_opens_from_the_keyboard(self):
+        page = self._page(roster=_roster(STUDENTS, [1, 0, 1, 0]))
+        self._loaded(page)
+        page.focus('#apTable tr[data-sid="990002"]')
+        page.keyboard.press("Enter")
+        assert "LOW GPA" in page.inner_text(".ap-drawer-name")
+        page.keyboard.press("Escape")
+        page.wait_for_selector(".ap-drawer", state="detached")
+        # Ticking a row selects it; it does not open the drawer.
+        page.click('#apTable tr[data-sid="990002"] .ap-check')
+        assert page.locator(".ap-drawer").count() == 0
+        assert page.evaluate("() => [...batchSelected]") == ["990002"]
+
+    def test_copy_high_risk_is_offered_only_when_there_is_somebody_to_copy(self):
+        page = self._page(roster=_roster(STUDENTS, [1, 0, 1, 0]))
+        self._loaded(page)
+        assert page.is_visible("#apCopyHighRisk")
+        page.context.close()
+        page = self._page(roster=_roster(STUDENTS[1:], [1, 0, 0, 0]))
+        self._loaded(page)
+        assert not page.is_visible("#apCopyHighRisk")
+
+    THREE = [
+        {
+            "advisor_id": "A1",
+            "full_name": "أحمد رضا",
+            "department": "AI",
+            "student_count": 30,
+            "avg_gpa": 3.5,
+            "low_gpa_count": 2,
+            "academic_warning_count": 0,
+        },
+        {
+            "advisor_id": "A2",
+            "full_name": "سارة خالد",
+            "department": "CS,CS2",
+            "student_count": 9,
+            "avg_gpa": None,
+            "low_gpa_count": 0,
+            "academic_warning_count": 0,
+        },
+        {
+            "advisor_id": ADVISER_ID,
+            "full_name": "Dr Seventy Seven",
+            "department": "IS",
+            "student_count": 100,
+            "avg_gpa": 2.75,
+            "low_gpa_count": 11,
+            "academic_warning_count": 4,
+        },
+    ]
+
+    def _directory(self):
+        page = self._page(
+            super_admin=True, advisors=self.THREE, roster=_roster(STUDENTS, [1, 0, 1, 0])
+        )
+        page.wait_for_selector("#apAdvisorTable a", timeout=15_000)
+        return page
+
+    def _listed(self, page):
+        return page.eval_on_selector_all(
+            "#apAdvisorTable tr[data-advisor]:not(.d-none)",
+            "rows => rows.map(r => r.dataset.advisor)",
+        )
+
+    def test_the_directory_sorts_and_searches_the_advisers(self):
+        page = self._directory()
+        assert page.inner_text("#apDirectoryCount") == "3 advisors · 139 students"
+        page.click("#apAdvisorTable th:nth-child(3)")
+        assert self._listed(page) == ["A2", "A1", ADVISER_ID]
+        page.click("#apAdvisorTable th:nth-child(4)")
+        assert self._listed(page) == [ADVISER_ID, "A1", "A2"], "no average is not a low one"
+
+        # Typed without the hamza; the order the list was sorted in survives.
+        page.fill("#apDirectorySearch", "احمد")
+        assert self._listed(page) == ["A1"]
+        page.fill("#apDirectorySearch", "cs2")
+        assert self._listed(page) == ["A2"]
+        assert page.inner_text("#apDirectoryCount") == "1 advisor · 9 students"
+        page.fill("#apDirectorySearch", "zzz")
+        assert self._listed(page) == []
+        assert page.is_visible("#apAdvisorTable .empty-title")
+        page.fill("#apDirectorySearch", "")
+        assert self._listed(page) == [ADVISER_ID, "A1", "A2"]
+
+    def test_an_adviser_has_an_address_and_back_returns_to_the_directory(self):
+        page = self._directory()
+        page.click(f'#apAdvisorTable tr[data-advisor="{ADVISER_ID}"] a')
+        self._loaded(page)
+        assert page.url.endswith(f"?advisor_id={ADVISER_ID}")
+        assert not page.is_visible("#apDirectory")
+
+        page.go_back()
+        page.wait_for_selector("#apDirectory", state="visible")
+        assert not page.is_visible("#apScope") and not page.is_visible("#apTable")
+        page.go_forward()
+        self._loaded(page)
+        assert page.input_value("#apAdvisorPicker") == "Dr Seventy Seven"
+
+        page.reload()
+        self._loaded(page)
+        page.click("#apAllAdvisors")
+        assert page.is_visible("#apDirectory") and "advisor_id" not in page.url
+
+    def test_the_picker_is_searched_and_driven_from_the_keyboard(self):
+        page = self._directory()
+        page.click(f'#apAdvisorTable tr[data-advisor="{ADVISER_ID}"] a')
+        self._loaded(page)
+        picker = "#apAdvisorPicker"
+        page.click(picker)
+        assert page.get_attribute(picker, "aria-expanded") == "true"
+        # It opens on whoever is on the screen.
+        assert "Dr Seventy Seven" in page.inner_text("#apAdvisorResults .is-active")
+
+        page.fill(picker, "احمد")
+        assert page.locator("#apAdvisorResults [role=option]").count() == 1
+        page.keyboard.press("Escape")
+        assert page.input_value(picker) == "Dr Seventy Seven"
+        assert not page.is_visible("#apAdvisorResults")
+
+        page.fill(picker, "zzz")
+        assert page.inner_text("#apAdvisorResults").strip() == "No advisor matches"
+        page.keyboard.press("Enter")
+        assert page.url.endswith(f"?advisor_id={ADVISER_ID}")
+
+        page.fill(picker, "a")
+        page.keyboard.press("ArrowDown")
+        active = page.get_attribute(picker, "aria-activedescendant")
+        assert page.get_attribute(f"#{active}", "aria-selected") == "true"
+        page.fill(picker, "خالد")
+        page.keyboard.press("Enter")
+        page.wait_for_url("**/?advisor_id=A2")
+        self._loaded(page)
+        assert page.input_value(picker) == "سارة خالد"
+
+    def test_the_next_adviser_opens_whole(self):
+        """Not under the search, the filter or the sort of the one before."""
+        page = self._directory()
+        page.click(f'#apAdvisorTable tr[data-advisor="{ADVISER_ID}"] a')
+        self._loaded(page)
+        page.click('#apTable th[data-sort-key="gpa"]')
+        page.click('#apTable th[data-sort-key="gpa"]')
+        page.click('#apFilters [data-focus="highrisk"]')
+        page.fill("#apSearch", "HIGH")
+        page.click("#apAllAdvisors")
+        page.click('#apAdvisorTable tr[data-advisor="A1"] a')
+        self._loaded(page)
+        assert self._row_ids(page) == [990002, 990001, 990003], "still highest GPA first"
+        assert page.input_value("#apSearch") == ""
+        assert page.get_attribute('#apTable th[data-sort-key="gpa"]', "aria-sort") == "none"
+        assert page.get_attribute('#apFilters [data-focus="all"]', "aria-pressed") == "true"

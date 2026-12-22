@@ -6,6 +6,10 @@ let summaryCache = {};
 let filteredStudents = [];
 let currentAdvisorId = '';
 let currentFocus = 'all';
+//: The column the person sorted by ({ key, dir }), or null: attention first, then GPA.
+let currentSort = null;
+//: Every advisor this person may open, as /report/advisors/ lists them.
+let advisors = [];
 let currentPage = 1;
 const PAGE_SIZE = 50;
 //: How many rows to ASK the server for. Distinct from PAGE_SIZE, which is how
@@ -32,8 +36,15 @@ const T = {
   copyFailed:         IS_AR ? 'فشل النسخ — استخدم Ctrl+C'           : 'Copy failed — use Ctrl+C',
 
   // ── Advisors dropdown ──
-  selectAdvisor:      IS_AR ? 'اختر مرشدًا…'                        : 'Select advisor…',
-  failedLoadAdvisors: IS_AR ? 'تعذّر تحميل قائمة المرشدين'          : 'Failed to load advisors list',
+  loadingAdvisors:    IS_AR ? 'جارٍ تحميل المرشدين…'                : 'Loading advisors…',
+  noAdvisorMatches:   IS_AR ? 'لا يوجد مرشد مطابق'                  : 'No advisor matches',
+  noAdvisorHint:      IS_AR ? 'جرّب جزءًا من الاسم أو رمز البرنامج.' : 'Try part of the name, or a program code.',
+  advisorCount:    (n, total) => IS_AR
+    ? pluralAr(n, { zero: 'لا مرشدين', one: 'مرشد واحد', two: 'مرشدان', few: '{n} مرشدين', many: '{n} مرشدًا', other: '{n} مرشد' }) + ' · ' + pluralAr(total, { zero: 'لا طلاب', one: 'طالب واحد', two: 'طالبان', few: '{n} طلاب', many: '{n} طالبًا', other: '{n} طالب' })
+    : `${n} advisor${n === 1 ? '' : 's'} · ${total.toLocaleString('en-US')} student${total === 1 ? '' : 's'}`,
+  studentCount:    (n) => IS_AR
+    ? pluralAr(n, { zero: 'لا طلاب', one: 'طالب واحد', two: 'طالبان', few: '{n} طلاب', many: '{n} طالبًا', other: '{n} طالب' })
+    : `${n} student${n === 1 ? '' : 's'}`,
 
   // ── Load students ──
   loadingStudents:    IS_AR ? 'جارٍ تحميل الطلاب…'                  : 'Loading students…',
@@ -44,7 +55,6 @@ const T = {
     : `This table holds the first ${n} of ${total} students. The CSV export covers the full list.`,
   mappingNotReady:    IS_AR ? 'ربط الطلاب بالمرشدين غير جاهز بعد.'  : 'Student-advisor mapping is not ready yet.',
   mappingNotReadyShort: IS_AR ? 'الربط غير جاهز'                    : 'Mapping not ready',
-  loadedStudents:  (n) => IS_AR ? `تم تحميل ${n} طالب`              : `Loaded ${n} students`,
   networkFailure:     IS_AR ? 'خطأ في الاتصال'                       : 'Network failure',
 
   // ── Clear state ──
@@ -52,13 +62,12 @@ const T = {
   chooseAdvisorHint:  IS_AR ? 'اختر مرشدًا أعلاه لتحميل قائمة طلابه' : 'Choose an advisor above to load their roster',
 
   // ── Insights ── (only what no tile or filter count already says)
-  hpMissing2Plus:  (n) => IS_AR ? `${n} بنقص ≥2 مقررات ذات أولوية`  : `${n} with 2+ HP missing`,
+  hpMissing2Plus:  (n) => IS_AR ? `${n} ينقصهم مقرران أو أكثر`       : `${n} missing 2 or more courses`,
   noGpaData:          IS_AR ? 'لا توجد معدلات بعد'                  : 'No GPA data yet',
   gpaChartLabel:   (b) => IS_AR
     ? `توزيع المعدل: أقل من 2: ${b[0]}، 2–3: ${b[1]}، 3–3.5: ${b[2]}، 3.5 فأكثر: ${b[3]}`
     : `GPA distribution: below 2: ${b[0]}, 2–3: ${b[1]}, 3–3.5: ${b[2]}, 3.5+: ${b[3]}`,
   unnamedAdvisor:     IS_AR ? 'بدون اسم'                            : 'No name on record',
-  viewN:           (n) => IS_AR ? `عرض (${n})`                       : `View (${n})`,
   selectStudent:   (id) => IS_AR ? `تحديد الطالب ${id}`              : `Select student ${id}`,
   allPrograms:        IS_AR ? 'كل البرامج'                          : 'All programs',
 
@@ -66,21 +75,15 @@ const T = {
   noStudentsMatch:    IS_AR ? 'لم يُعثر على طلاب مطابقين'           : 'No students match filters',
   showingRange:   (s,e,t) => IS_AR ? `عرض <strong>${s}–${e}</strong> من <strong>${t}</strong> طالب` : `Showing <strong>${s}–${e}</strong> of <strong>${t}</strong> students`,
   attention:          IS_AR ? 'يحتاج متابعة'                         : 'Attention',
-  ok:                 IS_AR ? 'جيد'                                   : 'OK',
-  expandDetails:      IS_AR ? 'عرض التفاصيل'                        : 'Expand details',
 
   // ── Reason map ──
   lowGpa:             IS_AR ? 'معدل منخفض'                          : 'Low GPA',
-  hpMissing:          IS_AR ? 'نقص أولوية عالية'                     : 'HP missing',
+  hpMissing:          IS_AR ? 'مقررات ناقصة'                         : 'Missing courses',
   zeroHours:          IS_AR ? 'بدون ساعات'                           : 'Zero hours',
 
-  // ── Detail row labels ──
-  section:            IS_AR ? 'الشعبة'                               : 'Section',
+  // ── Student facts ──
   status:             IS_AR ? 'الحالة'                               : 'Status',
   termHours:          IS_AR ? 'ساعات الفصل'                          : 'Term Hours',
-  earnedReg:          IS_AR ? 'مكتسبة / مسجلة'                      : 'Earned / Reg',
-  regNo:              IS_AR ? 'رقم القيد'                            : 'Reg No',
-  reasons:            IS_AR ? 'الأسباب'                              : 'Reasons',
 
   // ── Drawer ──
   close:              IS_AR ? 'إغلاق'                                : 'Close',
@@ -95,10 +98,10 @@ const T = {
   credits:            IS_AR ? 'الساعات'                              : 'Credits',
   earned:             IS_AR ? 'المكتسبة'                             : 'Earned',
   registered:         IS_AR ? 'المسجلة'                              : 'Registered',
-  highPriorityMissing:IS_AR ? 'مقررات ذات أولوية عالية ناقصة'        : 'High Priority Missing',
+  highPriorityMissing:IS_AR ? 'مقررات ذات أولوية عالية ناقصة'        : 'High-priority courses missing',
   openPlanner:        IS_AR ? 'فتح مخطط الجدول'                      : 'Open Timetable Builder',
   copyId:             IS_AR ? 'نسخ المعرّف'                          : 'Copy ID',
-  copyHpCourses:      IS_AR ? 'نسخ المقررات ذات الأولوية'            : 'Copy HP courses',
+  copyHpCourses:      IS_AR ? 'نسخ المقررات الناقصة'                 : 'Copy missing courses',
 
   // ── Graduation plan panel ──
   graduationPlan:     IS_AR ? 'خطة إكمال التخرج'                    : 'Graduation Plan',
@@ -178,7 +181,40 @@ const T = {
   noHighRisk:         IS_AR ? 'لا يوجد طلاب بخطورة عالية'            : 'No high-risk students',
 };
 
-/* q, esc, getCookie, csrfToken, csrfHeaders — provided by shared-utils.js */
+/* q, esc, safeHtml, foldSearch, pluralAr, csrfHeaders — provided by shared-utils.js */
+
+/* ── The registrar's standing, in words ──
+   `tone` decides how loudly the Status column says it, `rank` where it sorts:
+   what needs a person first. A status that is not listed is shown as recorded. */
+const STANDINGS = {
+  'ACTIVE':                           IS_AR ? 'منتظم'                : 'Active',
+  'GRADUATION EXPECTED':              IS_AR ? 'متوقع تخرجه'          : 'Graduation expected',
+  'ACTIVE WITH ACADEMIC WARNING 1':   IS_AR ? 'إنذار أكاديمي 1'      : 'Academic warning 1',
+  'ACTIVE WITH ACADEMIC WARNING 2':   IS_AR ? 'إنذار أكاديمي 2'      : 'Academic warning 2',
+  'ACTIVE WITH LAST ACADEMIC WARNING': IS_AR ? 'إنذار أكاديمي أخير'  : 'Final academic warning',
+  'ACTIVE-LAST WARNING EXCEPTION':    IS_AR ? 'إنذار أخير (استثناء)' : 'Final warning (exception)',
+};
+function standing(student) {
+  const recorded = String(student.status || '').split(/\s+/).filter(Boolean).join(' ');
+  const key = recorded.toUpperCase();
+  const text = STANDINGS[key] || recorded || '—';
+  if (key.includes('WARNING')) return { text, tone: 'warning', rank: 0 };
+  if (!recorded || key === 'ACTIVE' || key === 'GRADUATION EXPECTED') return { text, tone: 'plain', rank: 3 };
+  return { text, tone: 'other', rank: 2 };
+}
+
+/* ── Empty, loading and failed states: the system's .empty-state ── */
+const STATE_ICONS = {
+  person: safeHtml`<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>`,
+  search: safeHtml`<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>`,
+  busy: safeHtml`<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/>`,
+  alert: safeHtml`<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>`,
+};
+function showTableState(tableId, icon, title, hint = '') {
+  const table = q(tableId);
+  const columns = table.querySelectorAll('thead th').length;
+  table.querySelector('tbody').innerHTML = String(safeHtml`<tr><td colspan="${columns}"><div class="empty-state"><span class="empty-icon"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24">${STATE_ICONS[icon]}</svg></span></span><div class="empty-title">${title}</div>${hint ? safeHtml`<div class="empty-hint">${hint}</div>` : ''}</div></td></tr>`);
+}
 
 function normalizeProgram(value) {
   return String(value || '').trim().toUpperCase();
@@ -257,53 +293,103 @@ async function copyText(text, triggerBtn) {
 /* notify — provided by notify.js */
 
 /* ═══════════════════════════════════════════════════════════════
-   LOAD ADVISORS DROPDOWN
+   ADVISORS — the directory, the picker, and which one is open
    ═══════════════════════════════════════════════════════════════ */
-/* "40 — null (CS2,IS2)": an import stored a missing name as the text "null".
-   The server now sends "" for placeholders; this says so in words. */
-function advisorLabel(a) {
-  const name = String(a.full_name || '').trim() || T.unnamedAdvisor;
-  const dept = String(a.department || '').trim();
-  return `${a.advisor_id} — ${name}${dept ? ` (${dept})` : ''}`;
+/* A name can be missing: an import once stored it as the text "null", and the
+   server sends "" for such placeholders. */
+const advisorName = a => String(a?.full_name || '').trim() || T.unnamedAdvisor;
+const advisorPrograms = a => String(a?.department || '').split(',').map(p => p.trim()).filter(Boolean).join(', ');
+const currentAdvisor = () => advisors.find(a => String(a.advisor_id) === String(currentAdvisorId));
+
+function findAdvisors(query) {
+  const words = foldSearch(query).split(' ').filter(Boolean);
+  return words.length ? advisors.filter(a => words.every(w => a.searchText.includes(w))) : advisors;
 }
 
 async function loadAdvisors() {
+  showTableState('apAdvisorTable', 'busy', T.loadingAdvisors);
   try {
     const res = await fetch('/report/advisors/');
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !Array.isArray(data.items)) {
-      /* A bare `return` here is what made the dead end silent: no toast, no
-         console error, and a tbody still reading "choose an advisor above".
-         `loadStudents` below already surfaces its failures, and
-         page-dashboard.js surfaces this exact endpoint's. */
-      const msg = data?.error || data?.message || `HTTP ${res.status}`;
-      const sel = q('apAdvisorSelect');
-      if (sel) sel.innerHTML = `<option value="">${T.selectAdvisor}</option>`;
-      q('apTable').querySelector('tbody').innerHTML =
-        `<tr><td colspan="10" class="text-danger small">${esc(msg)}</td></tr>`;
+      /* Said in the table, not only in a toast: a bare `return` here once left
+         an empty page that explained nothing. */
+      const msg = String(data?.error || data?.message || `HTTP ${res.status}`);
+      showTableState('apAdvisorTable', 'alert', T.failedLoadAdvisors, msg);
       notify.error(T.failedLoadAdvisors, msg.slice(0, 120));
       return;
     }
-    const sel = q('apAdvisorSelect');
-    sel.innerHTML = `<option value="">${T.selectAdvisor}</option>` +
-      data.items.map(a => `<option value="${esc(a.advisor_id)}">${esc(advisorLabel(a))}</option>`).join('');
+    const collator = new Intl.Collator('ar', { numeric: true });
+    advisors = data.items
+      .map(a => ({ ...a, searchText: foldSearch(`${a.full_name || ''} ${advisorPrograms(a)} ${a.advisor_id}`) }))
+      .sort((a, b) => collator.compare(foldSearch(a.full_name) || '\uffff', foldSearch(b.full_name) || '\uffff'));
+    renderDirectory();
+    openFromAddress();
+  } catch {
+    showTableState('apAdvisorTable', 'alert', T.failedLoadAdvisors, T.networkFailure);
+    notify.error(T.failedLoadAdvisors);
+  }
+}
 
-    // Auto-select if advisor_id is in URL
-    const params = new URLSearchParams(location.search);
-    const urlAdvisor = params.get('advisor_id') || params.get('advisor');
-    if (urlAdvisor) { sel.value = urlAdvisor; loadStudents(urlAdvisor); }
-  } catch { notify.error(T.failedLoadAdvisors); }
+const advisorHref = id => `${location.pathname}?advisor_id=${encodeURIComponent(id)}`;
+
+function renderDirectory() {
+  /* A count of nobody is not news: it is drawn quietly, the rest in red. */
+  const count = n => safeHtml`<span class="tnum ${n ? 'cr-gpa-lo fw-semibold' : 'text-t3'}">${n}</span>`;
+  q('apAdvisorTable').querySelector('tbody').innerHTML = String(safeHtml`${advisors.map(a => safeHtml`<tr class="cr-row" data-advisor="${a.advisor_id}">
+      <td><a class="cr-nm text-decoration-none" href="${advisorHref(a.advisor_id)}"><bdi>${advisorName(a)}</bdi></a></td>
+      <td class="cr-prog">${advisorPrograms(a) || '—'}</td>
+      <td class="tnum">${Number(a.student_count) || 0}</td>
+      <td class="tnum">${a.avg_gpa == null ? '—' : Number(a.avg_gpa).toFixed(2)}</td>
+      <td>${count(Number(a.low_gpa_count) || 0)}</td>
+      <td>${count(Number(a.academic_warning_count) || 0)}</td>
+    </tr>`)}`);
+  filterDirectory();
+}
+
+/* Rows are hidden, not redrawn, so a search keeps the order they are sorted in. */
+function filterDirectory() {
+  const tbody = q('apAdvisorTable').querySelector('tbody');
+  const shown = findAdvisors(q('apDirectorySearch').value);
+  const ids = new Set(shown.map(a => String(a.advisor_id)));
+  tbody.querySelectorAll('tr[data-advisor]').forEach(tr => tr.classList.toggle('d-none', !ids.has(tr.dataset.advisor)));
+  tbody.querySelector('.ap-directory-none')?.remove();
+  if (!shown.length) {
+    const row = tbody.insertRow();
+    row.className = 'ap-directory-none';
+    const cell = row.insertCell();
+    cell.colSpan = 6;
+    cell.innerHTML = String(safeHtml`<div class="empty-state"><div class="empty-title">${T.noAdvisorMatches}</div><div class="empty-hint">${T.noAdvisorHint}</div></div>`);
+  }
+  q('apDirectoryCount').textContent = T.advisorCount(shown.length, shown.reduce((sum, a) => sum + (Number(a.student_count) || 0), 0));
+}
+
+/* One view at a time: the directory, or one advisor's students. */
+function showView(portfolio) {
+  q('apDirectory')?.classList.toggle('d-none', portfolio);
+  q('apPortfolio').classList.toggle('d-none', !portfolio);
+  q('apScope').classList.toggle('d-none', !portfolio);
+}
+
+/* The address says which advisor is open, so Back, a bookmark and a link work. */
+function openFromAddress() {
+  const params = new URLSearchParams(location.search);
+  const id = (params.get('advisor_id') || params.get('advisor') || '').trim();
+  closeDrawerNow();
+  clearPortfolio();
+  showView(Boolean(id));
+  if (id) loadStudents(id);
+}
+
+function goToAdvisor(id) {
+  history.pushState(null, '', id ? advisorHref(id) : location.pathname);
+  openFromAddress();
+  document.querySelector('.page-header')?.scrollIntoView({ block: 'start' });
 }
 
 /* ═══════════════════════════════════════════════════════════════
-   LOAD STUDENTS (auto-load on advisor selection) — Fix #3
+   LOAD STUDENTS
    ═══════════════════════════════════════════════════════════════ */
-q('apAdvisorSelect').addEventListener('change', () => {
-  const id = q('apAdvisorSelect').value.trim();
-  if (id) loadStudents(id);
-  else clearPortfolio();
-});
-
 async function loadStudents(advisorId) {
   const loadGeneration = ++advisorLoadGeneration;
   currentAdvisorId = advisorId;
@@ -313,8 +399,8 @@ async function loadStudents(advisorId) {
   resetProgramFilterControl();
   q('apPrograms').innerHTML = '';
 
-  const tbody = q('apTable').querySelector('tbody');
-  tbody.innerHTML = `<tr><td colspan="10"><div class="ap-empty"><span class="ap-empty-icon"><span class="i i-xl" aria-hidden="true"><svg viewBox="0 0 24 24"><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="7.76" y2="7.76"/><line x1="16.24" y1="16.24" x2="19.07" y2="19.07"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/><line x1="4.93" y1="19.07" x2="7.76" y2="16.24"/><line x1="16.24" y1="7.76" x2="19.07" y2="4.93"/></svg></span></span><div class="ap-empty-title">${T.loadingStudents}</div></div></td></tr>`;
+  showTableState('apTable', 'busy', T.loadingStudents);
+  showAdvisorInPicker();
 
   try {
     /* `page_size` explicitly. Omitting it took the server default of 50, and
@@ -344,13 +430,13 @@ async function loadStudents(advisorId) {
     const data = await res.json();
     if (loadGeneration !== advisorLoadGeneration) return;
     if (!res.ok || !Array.isArray(data?.items)) {
-      const msg = data?.error || data?.message || `HTTP ${res.status}`;
-      tbody.innerHTML = `<tr><td colspan="10" class="text-danger small"><span class="i i-xs" aria-hidden="true" style="vertical-align:-2px"><svg viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></span> ${esc(msg)}</td></tr>`;
+      const msg = String(data?.error || data?.message || `HTTP ${res.status}`);
+      showTableState('apTable', 'alert', T.failedLoadStudents, msg);
       notify.error(T.failedLoadStudents, msg.slice(0,80));
       return;
     }
     if (data.mapping_ready === false) {
-      tbody.innerHTML = `<tr><td colspan="10" class="empty-note">${T.mappingNotReady}</td></tr>`;
+      showTableState('apTable', 'alert', T.mappingNotReady);
       notify.warning(T.mappingNotReadyShort);
       return;
     }
@@ -374,12 +460,22 @@ async function loadStudents(advisorId) {
     renderProgramControls(summaryCache.program_breakdown);
     updateCsvLink();
     apFilter();
-    notify.success(T.loadedStudents(allStudents.length), advisorId);
+    showAdvisorInPicker(data.advisor);
   } catch (err) {
     if (loadGeneration !== advisorLoadGeneration) return;
-    tbody.innerHTML = `<tr><td colspan="10" class="text-danger small"><span class="i i-xs" aria-hidden="true" style="vertical-align:-2px"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></span> Network failure — ${esc(String(err))}</td></tr>`;
+    showTableState('apTable', 'alert', T.failedLoadStudents, T.networkFailure);
     notify.error(T.networkFailure);
   }
+}
+
+/* The picker shows who is open; the roster's own answer names an advisor the
+   directory does not list. */
+let pickerText = '';
+function showAdvisorInPicker(loaded = null) {
+  const advisor = currentAdvisor() || loaded;
+  pickerText = advisor ? advisorName(advisor) : String(currentAdvisorId);
+  const input = q('apAdvisorPicker');
+  if (document.activeElement !== input) input.value = pickerText;
 }
 
 function clearPortfolio() {
@@ -388,10 +484,19 @@ function clearPortfolio() {
   allStudents = [];
   summaryCache = {};
   filteredStudents = [];
+  /* The next roster opens whole: not under the last one's search, filter or sort. */
+  currentSort = null;
+  clearTableSort(q('apTable'));
+  q('apSearch').value = '';
+  markFocus('all');
+  batchSelected.clear();
+  updateBatchBar();
+  pickerText = '';
+  q('apAdvisorPicker').value = '';
   q('apMetricsWrap').classList.add('d-none');
-  const tbody = q('apTable').querySelector('tbody');
-  tbody.innerHTML = `<tr><td colspan="10"><div class="ap-empty"><span class="ap-empty-icon"><span class="i i-xl" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span></span><div class="ap-empty-title">${T.noAdvisorSelected}</div><div class="ap-empty-hint">${T.chooseAdvisorHint}</div></div></td></tr>`;
-  q('apShowing').innerHTML = '—';
+  showTableState('apTable', 'person', T.noAdvisorSelected, T.chooseAdvisorHint);
+  q('apRowCount').classList.add('d-none');
+  q('apShowing').innerHTML = '';
   q('apPagination').innerHTML = '';
   q('apInsights').innerHTML = '';
   q('apPrograms').innerHTML = '';
@@ -424,7 +529,7 @@ function updateMetrics() {
   q('mAttention').textContent = s.needs_attention_count || 0;
   q('mHighRisk').textContent = s.very_high_risk_count || 0;
   q('mStudents').textContent = scopedTotal;
-  q('mAvgGpa').textContent = s.avg_gpa != null ? String(s.avg_gpa) : '—';
+  q('mAvgGpa').textContent = s.avg_gpa != null ? Number(s.avg_gpa).toFixed(2) : '—';
   q('mHpMissing').textContent = s.high_priority_missing_count || 0;
   /* Three red tiles all reading 0 is alarm without cause: an alert tile is
      coloured only while it counts somebody. */
@@ -519,20 +624,18 @@ function buildGpaChart(students = allStudents, serverBuckets = null) {
 const HIGH_RISK_SCORE = 8;
 const isHighRisk = s => Number(s.risk_score || 0) >= HIGH_RISK_SCORE;
 
+function markFocus(focus) {
+  currentFocus = focus;
+  document.querySelectorAll('#apFilters .fb-dd, #apMetrics .mc-drill').forEach(control => {
+    const on = control.dataset.focus === focus;
+    control.classList.toggle('active', on);
+    control.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+}
+
 function setFocus(btn) {
-  currentFocus = btn.dataset.focus;
+  markFocus(btn.dataset.focus);
   currentPage = 1;
-  document.querySelectorAll('#apFilters .fb-dd').forEach(p => {
-    p.classList.remove('active');
-    p.setAttribute('aria-pressed', 'false');
-  });
-  btn.classList.add('active');
-  btn.setAttribute('aria-pressed', 'true');
-  document.querySelectorAll('#apMetrics .mc-drill').forEach(tile => {
-    const on = tile.dataset.focus === currentFocus;
-    tile.classList.toggle('active', on);
-    tile.setAttribute('aria-pressed', on ? 'true' : 'false');
-  });
   apFilter();
 }
 
@@ -546,6 +649,42 @@ q('apMetrics')?.addEventListener('click', event => {
   if (chip) setFocus(chip);
   if (focus !== 'all') q('apTable').scrollIntoView({ behavior: 'smooth', block: 'start' });
 });
+
+/* What each header sorts by. `null` is no value: last, whichever way. */
+const missingCourses = s => (Array.isArray(s.high_priority_missing_courses) ? s.high_priority_missing_courses : []);
+const statusRank = s => {
+  const { rank } = standing(s);
+  return rank !== 0 && s.needs_attention ? 1 : rank;
+};
+const SORT_VALUES = {
+  id:      s => Number(s.student_id) || 0,
+  name:    s => String(s.name || '') || null,
+  program: s => String(s.program || '') || null,
+  status:  statusRank,
+  gpa:     s => (s.gpa == null ? null : Number(s.gpa)),
+  risk:    s => Number(s.risk_score || 0),
+  hours:   s => Number(s.current_term_registered_hours || 0),
+  missing: s => missingCourses(s).length,
+};
+
+function compareStudents(a, b) {
+  if (currentSort) {
+    const value = SORT_VALUES[currentSort.key];
+    const av = value(a), bv = value(b);
+    if (av === null || bv === null) {
+      if (av !== bv) return av === null ? 1 : -1;
+    } else {
+      const order = typeof av === 'string' ? av.localeCompare(bv, undefined, { numeric: true }) : av - bv;
+      if (order) return currentSort.dir === 'desc' ? -order : order;
+    }
+  }
+  // The order a roster opens in, and the tie-break of every sort: attention first, then lowest GPA.
+  const attA = a.needs_attention ? 1 : 0, attB = b.needs_attention ? 1 : 0;
+  if (attA !== attB) return attB - attA;
+  const gA = a.gpa == null ? 99 : Number(a.gpa), gB = b.gpa == null ? 99 : Number(b.gpa);
+  if (gA !== gB) return gA - gB;
+  return Number(a.student_id || 0) - Number(b.student_id || 0);
+}
 
 function apFilter() {
   const search = (q('apSearch')?.value || '').trim().toLowerCase();
@@ -565,14 +704,7 @@ function apFilter() {
   else if (currentFocus === 'missing') rows = rows.filter(s => s.has_high_priority_missing);
   else if (currentFocus === 'zerohours') rows = rows.filter(s => Number(s.current_term_registered_hours || 0) === 0);
 
-  // Sort: attention first, then lowest GPA
-  rows.sort((a, b) => {
-    const attA = a.needs_attention ? 1 : 0, attB = b.needs_attention ? 1 : 0;
-    if (attA !== attB) return attB - attA;
-    const gA = a.gpa == null ? 99 : Number(a.gpa), gB = b.gpa == null ? 99 : Number(b.gpa);
-    if (gA !== gB) return gA - gB;
-    return Number(a.student_id || 0) - Number(b.student_id || 0);
-  });
+  rows.sort(compareStudents);
 
   filteredStudents = rows;
   syncProgramPills();
@@ -597,6 +729,8 @@ function updatePillCounts() {
     missing:   base.filter(s => s.has_high_priority_missing).length,
     zerohours: base.filter(s => Number(s.current_term_registered_hours || 0) === 0).length,
   };
+  /* An action on nobody is not offered. */
+  q('apCopyHighRisk').classList.toggle('d-none', !allStudents.some(isHighRisk));
   document.querySelectorAll('#apFilters .fb-dd').forEach(btn => {
     const key = btn.dataset.focus;
     let badge = btn.querySelector('.fb-dd-count');
@@ -617,8 +751,10 @@ function renderPage() {
     ? T.noStudentsMatch
     : T.showingRange(start + 1, Math.min(start + PAGE_SIZE, total), total);
 
+  q('apRowCount').classList.toggle('d-none', total === 0);
   renderPagination(pages);
   renderTable(pageRows);
+  syncCheckAll();
 }
 
 function renderPagination(pages) {
@@ -638,92 +774,91 @@ function renderPagination(pages) {
 
 function goPage(p) { currentPage = p; renderPage(); q('apTable').scrollIntoView({ behavior:'smooth', block:'start' }); }
 
-function renderTable(rows) {
-  const tbody = q('apTable').querySelector('tbody');
-  if (!rows.length) {
-    tbody.innerHTML = `<tr><td colspan="10"><div class="ap-empty"><span class="ap-empty-icon"><span class="i i-xl" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></span></span><div class="ap-empty-title">${T.noStudentsMatch}</div></div></td></tr>`;
-    return;
-  }
+/* Long names, first, second and last: the drawer has the whole name. */
+function shortName(n) {
+  const parts = String(n || '').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return '—';
+  return parts.length > 3 ? `${parts[0]} ${parts[1]} ${parts[parts.length - 1]}` : parts.join(' ');
+}
 
-  /* Shorten long names → 1st 2nd Last (drop middle parts) */
-  function shortName(n) {
-    if (!n) return '—';
-    const parts = n.trim().split(/\s+/);
-    if (parts.length > 3) return `${parts[0]} ${parts[1]} ${parts[parts.length - 1]}`;
-    return n;
-  }
+function attentionReasons(s) {
+  const words = { low_gpa: T.lowGpa, high_priority_missing: T.hpMissing, zero_current_term_hours: T.zeroHours };
+  return (Array.isArray(s.attention_reasons) ? s.attention_reasons : [])
+    .map(r => words[r] || r).join(IS_AR ? '، ' : ', ');
+}
 
-  tbody.innerHTML = rows.map(s => {
-    const sid = s.student_id;
-    const gpaVal = s.gpa == null ? '—' : Number(s.gpa).toFixed(2);
-    const gpaNum = s.gpa != null ? Number(s.gpa) : null;
-    const gpaCls = gpaNum == null ? '' : gpaNum < 2.0 ? 'cr-gpa-lo' : gpaNum < 3.0 ? 'cr-gpa-md' : 'cr-gpa-hi';
-    const rs = Number(s.risk_score || 0);
+const pill = (tone, text, title = '') =>
+  safeHtml`<span class="pill-status ${tone}" title="${title}"><span class="pill-dot"></span>${text}</span>`;
 
-    const riskPill = rs >= HIGH_RISK_SCORE
-      ? `<span class="pill-status pill-r"><span class="pill-dot"></span>${rs.toFixed(1)}</span>`
-      : rs >= 4
-      ? `<span class="pill-status pill-a"><span class="pill-dot"></span>${rs.toFixed(1)}</span>`
-      : `<span class="pill-status pill-g"><span class="pill-dot"></span>${rs.toFixed(1)}</span>`;
+/* The registrar's warning outranks everything the page works out for itself. */
+function statusCell(s) {
+  const { text, tone } = standing(s);
+  const reasons = attentionReasons(s);
+  if (tone === 'warning') return pill('pill-r', text, reasons);
+  if (tone === 'other') return pill('pill-muted', text, reasons);
+  if (s.needs_attention) return pill('pill-a', T.attention, reasons);
+  return safeHtml`<span class="text-t3">${text}</span>`;
+}
 
-    const hpList = Array.isArray(s.high_priority_missing_courses) ? s.high_priority_missing_courses : [];
-    const hpCell = s.has_high_priority_missing
-      ? `<button type="button" class="fb-dd ap-hp-btn fs-11 text-warning" data-sid="${sid}" data-courses='${esc(JSON.stringify(hpList))}' style="padding:4px 10px">${esc(T.viewN(hpList.length))}</button>`
-      : '<span class="text-t3 fs-11">—</span>';
+/* A score is coloured only when it says something: seventy green zeros do not. */
+function riskCell(s) {
+  const score = Number(s.risk_score || 0);
+  if (score >= HIGH_RISK_SCORE) return pill('pill-r', score.toFixed(1));
+  if (score >= 4) return pill('pill-a', score.toFixed(1));
+  return safeHtml`<span class="tnum text-t3">${score.toFixed(1)}</span>`;
+}
 
-    const attCell = s.needs_attention
-      ? `<span class="pill-status pill-r"><span class="pill-dot"></span>${T.attention}</span>`
-      : `<span class="text-t3 fs-11">${T.ok}</span>`;
+const gpaTone = g => (g < 2.0 ? 'cr-gpa-lo' : g < 3.0 ? 'cr-gpa-md' : 'cr-gpa-hi');
+const MISSING_SHOWN = 2;
 
-    const trCls = [
-      'cr-row',
-      sid == selectedSid ? 'selected' : '',
-    ].filter(Boolean).join(' ');
-
-    const checked = batchSelected.has(String(sid)) ? 'checked' : '';
-    const detailId = `apd-${sid}`;
-    const plannerHref = `/planner/?student=${encodeURIComponent(sid)}`;
-
-    const reasonMap = { low_gpa: T.lowGpa, high_priority_missing: T.hpMissing, zero_current_term_hours: T.zeroHours };
-    const reasons = (Array.isArray(s.attention_reasons) ? s.attention_reasons : [])
-      .map(r => `<span class="pill-status pill-a fs-10" style="padding:2px 7px"><span class="pill-dot"></span>${esc(reasonMap[r]||r)}</span>`).join(' ') || '<span class="text-t3">—</span>';
-
-    return `<tr class="${trCls}" data-sid="${sid}" onclick="onRowClick(event, '${sid}')">
-      <td onclick="event.stopPropagation()" style="padding-inline-start:14px;"><input type="checkbox" class="ap-check" ${checked} onchange="toggleBatch('${sid}',this.checked)" style="accent-color:var(--teal);" aria-label="${esc(T.selectStudent(sid))}"></td>
+function studentRow(s) {
+  const sid = String(s.student_id);
+  const gpa = s.gpa == null ? null : Number(s.gpa);
+  const hours = Number(s.current_term_registered_hours || 0);
+  const codes = missingCourses(s).map(c => String(c.course_code || '—'));
+  const more = codes.length - MISSING_SHOWN;
+  const missing = codes.length
+    ? safeHtml`<bdi class="font-mono" dir="ltr" title="${codes.join(', ')}">${codes.slice(0, MISSING_SHOWN).join(', ')}${more > 0 ? ` +${more}` : ''}</bdi>`
+    : safeHtml`<span class="text-t3">—</span>`;
+  return safeHtml`<tr class="cr-row ${sid === String(selectedSid) ? 'selected' : ''}" data-sid="${sid}" tabindex="0">
+      <td><input type="checkbox" class="ap-check" aria-label="${T.selectStudent(sid)}"></td>
       <td><span class="cr-id">${sid}</span></td>
-      <td><div class="cr-nm">${esc(shortName(s.name))}</div><div class="cr-sub">${esc(T.section)} ${esc(s.section||'—')}</div></td>
-      <td class="cr-prog">${esc(s.program||'—')}</td>
-      <td>${attCell}</td>
-      <td><span class="cr-gpa ${gpaCls}">${gpaVal}</span></td>
-      <td>${riskPill}</td>
-      <td><span class="fw-semibold" style="font-size:12px">${s.current_term_registered_hours||0}</span></td>
-      <td>${hpCell}</td>
-      <td class="cr-actions" onclick="event.stopPropagation()">
-        <button class="btn-circle ap-expand" data-detail="${detailId}" aria-expanded="false" onclick="toggleDetail(this)" title="${T.expandDetails}"><span class="i i-sm" aria-hidden="true"><svg viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg></span></button>
-      </td>
-    </tr>
-    <tr id="${detailId}" class="ap-detail-row d-none">
-      <td colspan="10">
-        <div class="ap-detail-grid">
-          <div><span class="ap-detail-label">${T.section}</span>${esc(s.section||'—')}</div>
-          <div><span class="ap-detail-label">${T.status}</span>${esc(s.status||'—')}</div>
-          <div><span class="ap-detail-label">${T.termHours}</span>${s.current_term_registered_hours||0}</div>
-          <div><span class="ap-detail-label">${T.earnedReg}</span>${s.total_earned_credits||0} / ${s.total_registered_credits||0}</div>
-          <div><span class="ap-detail-label">${T.regNo}</span>${esc(s.registration_no||'—')}</div>
-          <div class="ap-detail-full"><span class="ap-detail-label">${T.reasons}</span>${reasons}</div>
-        </div>
-      </td>
+      <td><span class="cr-nm">${shortName(s.name)}</span></td>
+      <td class="cr-prog">${s.program || '—'}</td>
+      <td>${statusCell(s)}</td>
+      <td>${gpa === null ? safeHtml`<span class="text-t3">—</span>` : safeHtml`<span class="cr-gpa ${gpaTone(gpa)}">${gpa.toFixed(2)}</span>`}</td>
+      <td>${riskCell(s)}</td>
+      <td><span class="tnum ${hours ? '' : 'cr-gpa-lo fw-semibold'}">${hours}</span></td>
+      <td>${missing}</td>
     </tr>`;
-  }).join('');
+}
+
+function renderTable(rows) {
+  if (!rows.length) { showTableState('apTable', 'search', T.noStudentsMatch); return; }
+  const tbody = q('apTable').querySelector('tbody');
+  tbody.innerHTML = String(safeHtml`${rows.map(studentRow)}`);
+  tbody.querySelectorAll('tr[data-sid]').forEach(tr => {
+    tr.querySelector('.ap-check').checked = batchSelected.has(tr.dataset.sid);
+  });
 }
 
 /* ═══════════════════════════════════════════════════════════════
-   ROW CLICK → DRAWER — Fix #2
+   ROW → DRAWER
    ═══════════════════════════════════════════════════════════════ */
-function onRowClick(e, sid) {
-  if (e.target.closest('button, a, input')) return;
-  openDrawer(sid);
-}
+q('apTable').addEventListener('click', event => {
+  const row = event.target.closest('tbody tr[data-sid]');
+  if (!row || event.target.closest('button, a, input, label')) return;
+  openDrawer(row.dataset.sid);
+});
+q('apTable').addEventListener('keydown', event => {
+  if (!event.target.matches('tbody tr[data-sid]') || (event.key !== 'Enter' && event.key !== ' ')) return;
+  event.preventDefault();
+  openDrawer(event.target.dataset.sid);
+});
+q('apTable').addEventListener('change', event => {
+  const row = event.target.closest('.ap-check') && event.target.closest('tbody tr[data-sid]');
+  if (row) toggleBatch(row.dataset.sid, event.target.checked);
+});
 
 function openDrawer(sid) {
   const s = allStudents.find(x => String(x.student_id) === String(sid));
@@ -739,48 +874,49 @@ function openDrawer(sid) {
   document.querySelectorAll('#apTable tbody tr.cr-row').forEach(r => r.classList.toggle('selected', r.dataset.sid == sid));
 
   const gpa = s.gpa == null ? '—' : Number(s.gpa).toFixed(2);
-  const rs = Number(s.risk_score || 0);
-  const riskCls = rs >= HIGH_RISK_SCORE ? 'ap-risk-high' : rs >= 4 ? 'ap-risk-mid' : 'ap-risk-low';
-  const reasonMap = { low_gpa: T.lowGpa, high_priority_missing: T.hpMissing, zero_current_term_hours: T.zeroHours };
-  const reasons = (Array.isArray(s.attention_reasons) ? s.attention_reasons : []).map(r => esc(reasonMap[r]||r)).join(', ') || T.none;
-  const hpList = Array.isArray(s.high_priority_missing_courses) ? s.high_priority_missing_courses : [];
+  const reasons = attentionReasons(s) || T.none;
+  const hpList = missingCourses(s);
   const termPatternLabel = c => c.term_pattern === 'odd'
     ? T.oddPlanTerms
     : c.term_pattern === 'even'
       ? T.evenPlanTerms
       : T.currentTermPattern;
   const hpHtml = hpList.length
-    ? `<div class="table-wrap" style="max-height:200px;margin-top:0.4rem;"><table class="table table-sm mb-0"><thead><tr><th scope="col">${T.course}</th><th scope="col">${T.score}</th><th scope="col">${T.planTermPattern}</th></tr></thead><tbody>${hpList.map(c=>`<tr><td>${esc(c.course_code||'—')}</td><td>${Number(c.score||0).toFixed(2)}</td><td>${termPatternLabel(c)}</td></tr>`).join('')}</tbody></table></div>`
-    : `<span style="color:var(--muted-light);font-size:0.82rem;">${T.noHpMissing}</span>`;
+    ? safeHtml`<div class="table-wrap"><table class="table table-sm mb-0"><thead><tr><th scope="col">${T.course}</th><th scope="col">${T.score}</th><th scope="col">${T.planTermPattern}</th></tr></thead><tbody>${hpList.map(c => safeHtml`<tr><td>${c.course_code || '—'}</td><td>${Number(c.score || 0).toFixed(2)}</td><td>${termPatternLabel(c)}</td></tr>`)}</tbody></table></div>`
+    : safeHtml`<span class="empty-note">${T.noHpMissing}</span>`;
+  const icon = shape => safeHtml`<span class="i i-xs" aria-hidden="true"><svg viewBox="0 0 24 24">${shape}</svg></span>`;
+  const fact = (label, value) => safeHtml`<div class="ap-drawer-kv-item"><div class="ap-drawer-kv-label">${label}</div>${value}</div>`;
 
+  /* Most registration numbers ARE the student ID, which the header already says. */
+  const sameNumber = String(s.registration_no || '') === String(sid);
   const plannerHref = `/planner/?student=${encodeURIComponent(sid)}`;
   const graduationHref = `/advisor-portfolio/students/${encodeURIComponent(sid)}/graduation/`;
 
-  q('apDrawerWrap').innerHTML = `
+  q('apDrawerWrap').innerHTML = String(safeHtml`
     <div class="ap-drawer-backdrop" onclick="closeDrawer()"></div>
     <div class="ap-drawer" role="dialog" aria-modal="true" aria-label="${T.studentDetails}">
-      <button class="ap-drawer-close" onclick="closeDrawer()" aria-label="${T.close}"><span class="i i-xs" aria-hidden="true"><svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></span></button>
-      <div class="ap-drawer-name">${esc(s.name || '—')}</div>
-      <div class="ap-drawer-id"><span class="ap-drawer-id-pill">ID: ${sid}</span> · ${esc(s.program||'—')} · ${esc(s.section||'—')}</div>
+      <button type="button" class="ap-drawer-close" onclick="closeDrawer()" aria-label="${T.close}">${icon(safeHtml`<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>`)}</button>
+      <div class="ap-drawer-name">${s.name || '—'}</div>
+      <div class="ap-drawer-id"><span class="ap-drawer-id-pill">ID: ${sid}</span> · ${s.program || '—'} · ${s.section || '—'}</div>
 
-      ${s.needs_attention ? '<div class="meta-banner meta-warn mb-3" style="font-size:0.82rem;"><span class="i i-xs" aria-hidden="true" style="vertical-align:-2px"><svg viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></span> ' + T.needsAttention + esc(reasons) + '</div>' : ''}
+      ${s.needs_attention ? safeHtml`<div class="meta-banner meta-warn mb-3 d-flex align-items-center gap-2">${icon(STATE_ICONS.alert)}<span>${T.needsAttention}${reasons}</span></div>` : ''}
 
       <div class="ap-drawer-section">
         <div class="ap-drawer-section-title">${T.academicInfo}</div>
         <div class="ap-drawer-kv">
-          <div class="ap-drawer-kv-item"><div class="ap-drawer-kv-label">${T.gpa}</div><strong>${gpa}</strong></div>
-          <div class="ap-drawer-kv-item"><div class="ap-drawer-kv-label">${T.riskScore}</div><span class="risk-pill ${riskCls}">${rs.toFixed(2)}</span></div>
-          <div class="ap-drawer-kv-item"><div class="ap-drawer-kv-label">${T.status}</div>${esc(s.status||'—')}</div>
-          <div class="ap-drawer-kv-item"><div class="ap-drawer-kv-label">${T.registrationNo}</div>${esc(s.registration_no||'—')}</div>
+          ${fact(T.gpa, safeHtml`<strong>${gpa}</strong>`)}
+          ${fact(T.riskScore, riskCell(s))}
+          ${fact(T.status, standing(s).text)}
+          ${sameNumber ? '' : fact(T.registrationNo, s.registration_no || '—')}
         </div>
       </div>
 
       <div class="ap-drawer-section">
         <div class="ap-drawer-section-title">${T.credits}</div>
         <div class="ap-drawer-kv">
-          <div class="ap-drawer-kv-item"><div class="ap-drawer-kv-label">${T.termHours}</div><strong>${s.current_term_registered_hours||0}</strong></div>
-          <div class="ap-drawer-kv-item"><div class="ap-drawer-kv-label">${T.earned}</div>${s.total_earned_credits||0}</div>
-          <div class="ap-drawer-kv-item"><div class="ap-drawer-kv-label">${T.registered}</div>${s.total_registered_credits||0}</div>
+          ${fact(T.termHours, safeHtml`<strong>${s.current_term_registered_hours || 0}</strong>`)}
+          ${fact(T.earned, s.total_earned_credits || 0)}
+          ${fact(T.registered, s.total_registered_credits || 0)}
         </div>
       </div>
 
@@ -790,17 +926,12 @@ function openDrawer(sid) {
       </div>
 
       <div class="ap-drawer-actions">
-        <a href="${plannerHref}" target="_blank" class="btn btn-sm btn-outline-primary"><span class="i i-xs" aria-hidden="true" style="vertical-align:-2px"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></span> ${T.openPlanner}</a>
-        <a class="btn btn-sm btn-outline-primary" id="apGraduationAction"
-           href="${graduationHref}" target="_blank" rel="noopener">
-          <span class="i i-xs" aria-hidden="true" style="vertical-align:-2px"><svg viewBox="0 0 24 24"><path d="M3 3h18v18H3z"/><path d="M7 15l3-3 2 2 5-6"/></svg></span>
-          ${T.graduationPlan}
-        </a>
-        <button class="btn btn-sm btn-export" onclick="copyText('${sid}', this)" title="${IS_AR ? 'نسخ معرّف الطالب إلى الحافظة' : 'Copy student ID to clipboard'}">${T.copyId}</button>
-        ${hpList.length ? `<button class="btn btn-sm btn-export" onclick="copyHpCourses('${sid}', this)" title="${IS_AR ? 'نسخ المقررات ذات الأولوية إلى الحافظة' : 'Copy high-priority missing courses to clipboard'}">${T.copyHpCourses}</button>` : ''}
+        <a href="${plannerHref}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-primary">${icon(safeHtml`<rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>`)} ${T.openPlanner}</a>
+        <a class="btn btn-sm btn-outline-primary" id="apGraduationAction" href="${graduationHref}" target="_blank" rel="noopener">${icon(safeHtml`<path d="M3 3h18v18H3z"/><path d="M7 15l3-3 2 2 5-6"/>`)} ${T.graduationPlan}</a>
+        <button type="button" class="btn btn-sm btn-export" onclick="copyText(selectedSid, this)" title="${IS_AR ? 'نسخ معرّف الطالب إلى الحافظة' : 'Copy student ID to clipboard'}">${T.copyId}</button>
+        ${hpList.length ? safeHtml`<button type="button" class="btn btn-sm btn-export" onclick="copyHpCourses(selectedSid, this)" title="${IS_AR ? 'نسخ المقررات الناقصة إلى الحافظة' : 'Copy the missing courses to clipboard'}">${T.copyHpCourses}</button>` : ''}
       </div>
-
-    </div>`;
+    </div>`);
 
   // Focus trap + Escape key
   drawerPreviousFocus = document.activeElement;
@@ -813,6 +944,16 @@ function openDrawer(sid) {
 }
 
 let drawerPreviousFocus = null;
+
+/* Leaving the view takes its drawer along, with no closing animation to wait for. */
+function closeDrawerNow() {
+  if (!q('apDrawerWrap').firstChild) return;
+  cancelGraduationRequest();
+  document.removeEventListener('keydown', drawerKeyHandler);
+  drawerPreviousFocus = null;
+  selectedSid = null;
+  q('apDrawerWrap').replaceChildren();
+}
 
 function closeDrawer() {
   const wrap = q('apDrawerWrap');
@@ -1429,35 +1570,21 @@ function copyHpCourses(sid, triggerBtn) {
 }
 
 /* ═══════════════════════════════════════════════════════════════
-   EXPAND DETAIL ROW — Fix #9
-   ═══════════════════════════════════════════════════════════════ */
-function toggleDetail(btn) {
-  const id = btn.dataset.detail;
-  const row = document.getElementById(id);
-  if (!row) return;
-  const open = btn.getAttribute('aria-expanded') === 'true';
-  btn.setAttribute('aria-expanded', open ? 'false' : 'true');
-  row.classList.toggle('d-none', open);
-}
-
-/* ═══════════════════════════════════════════════════════════════
-   HP BUTTON CLICK (in table) — shows drawer
-   ═══════════════════════════════════════════════════════════════ */
-document.addEventListener('click', e => {
-  const hpBtn = e.target.closest('.ap-hp-btn');
-  if (!hpBtn) return;
-  e.stopPropagation();
-  const sid = hpBtn.dataset.sid;
-  if (sid) openDrawer(sid);
-});
-
-/* ═══════════════════════════════════════════════════════════════
    BATCH SELECTION — Fix #15
    ═══════════════════════════════════════════════════════════════ */
 function toggleBatch(sid, checked) {
   if (checked) batchSelected.add(String(sid));
   else batchSelected.delete(String(sid));
   updateBatchBar();
+  syncCheckAll();
+}
+
+/* The header box speaks for the rows on this page, whichever page it is. */
+function syncCheckAll() {
+  const boxes = Array.from(document.querySelectorAll('#apTable tbody .ap-check'));
+  const ticked = boxes.filter(cb => cb.checked).length;
+  q('apCheckAll').checked = boxes.length > 0 && ticked === boxes.length;
+  q('apCheckAll').indeterminate = ticked > 0 && ticked < boxes.length;
 }
 
 function toggleAllChecks(master) {
@@ -1473,7 +1600,7 @@ function toggleAllChecks(master) {
 function clearBatch() {
   batchSelected.clear();
   document.querySelectorAll('#apTable tbody .ap-check').forEach(cb => cb.checked = false);
-  q('apCheckAll').checked = false;
+  syncCheckAll();
   updateBatchBar();
 }
 
@@ -1534,7 +1661,7 @@ document.addEventListener('keydown', e => {
   // Ignore if typing in input
   if (['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)) return;
 
-  const rows = Array.from(document.querySelectorAll('#apTable tbody tr[data-sid]:not(.ap-detail-row)'));
+  const rows = Array.from(document.querySelectorAll('#apTable tbody tr[data-sid]'));
   if (!rows.length) return;
 
   const currentIdx = rows.findIndex(r => r.dataset.sid == selectedSid);
@@ -1551,9 +1678,6 @@ document.addEventListener('keydown', e => {
     rows[prev].scrollIntoView({ block: 'nearest' });
   } else if (e.key === 'Escape') {
     closeDrawer();
-  } else if (e.key === 'Enter' && currentIdx >= 0) {
-    const btn = rows[currentIdx].querySelector('.ap-expand');
-    if (btn) toggleDetail(btn);
   }
 });
 
@@ -1570,16 +1694,18 @@ q('apProgramFilter').addEventListener('change', () => {
 /* ═══════════════════════════════════════════════════════════════
    INIT
    ═══════════════════════════════════════════════════════════════ */
-wireSortableTable('apTable');
+/* The roster is paged, so its headers sort the roster, not the fifty rows drawn. */
+wireSortableTable('apTable', {
+  onSort: sort => { currentSort = sort; currentPage = 1; if (allStudents.length) apFilter(); },
+});
 
 /* Mobile card layout for ≤768px */
 wireMobileCards('apTable', {
   labels: IS_AR
-    ? ['', 'المعرف', 'الاسم', 'البرنامج', 'الحالة', 'المعدل', 'المخاطر', 'س.م. مسجلة', 'أولوية مفقودة', '']
-    : ['', 'ID', 'Name', 'Program', 'Status', 'GPA', 'Risk', 'Reg. Cr.', 'HP Missing', ''],
-  primaryCols: [1, 2],
-  hideCols: [0, 7, 8],
-  actionCol: 9,
+    ? ['', 'المعرف', '', 'البرنامج', 'الحالة', 'المعدل', 'المخاطر', 'ساعات الفصل', 'مقررات ناقصة']
+    : ['', 'ID', '', 'Program', 'Status', 'GPA', 'Risk', 'Term hours', 'Missing courses'],
+  primaryCols: [2],
+  hideCols: [0],
 });
 
 /* The values the template writes, NOT their names.
@@ -1605,10 +1731,41 @@ const HIDE_ADVISOR_PICKER =
   typeof hideAdvisorPicker === 'boolean' ? hideAdvisorPicker : false;
 
 if (HIDE_ADVISOR_PICKER) {
-  // Advisor role: skip dropdown, load own students immediately
+  // Advisor role: their own students, immediately
   loadStudents(USER_ADVISOR_ID);
-} else {
-  // Super admin / general advisor: show dropdown
+} else if (q('apDirectory')) {
+  // Super admin / general advisor: the directory, or the advisor the address names
+  wireSortableTable('apAdvisorTable');
+  wireMobileCards('apAdvisorTable', {
+    labels: IS_AR
+      ? ['', 'البرامج', 'الطلاب', 'متوسط المعدل', 'معدل أقل من 2.0', 'إنذار أكاديمي']
+      : ['', 'Programs', 'Students', 'Avg GPA', 'GPA below 2.0', 'Academic warning'],
+    primaryCols: [0],
+  });
+  wireSearchPicker(q('apAdvisorPicker'), q('apAdvisorResults'), {
+    find: findAdvisors,
+    render: a => safeHtml`<div class="im-ac-main"><strong><bdi>${advisorName(a)}</bdi></strong></div><div class="im-ac-sub"><bdi>${advisorPrograms(a) || '—'}</bdi> · ${T.studentCount(Number(a.student_count) || 0)}</div>`,
+    pick: a => { if (a !== currentAdvisor()) goToAdvisor(a.advisor_id); },
+    current: () => pickerText,
+    isCurrent: a => a === currentAdvisor(),
+    empty: T.noAdvisorMatches,
+  });
+  q('apDirectorySearch').addEventListener('input', filterDirectory);
+  /* The name is a real link: a plain click stays in the page, any other click
+     (a new tab, a copy of the address) is the browser's. */
+  const plainClick = e => e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
+  q('apAdvisorTable').addEventListener('click', e => {
+    const row = e.target.closest('tr[data-advisor]');
+    if (!row || !plainClick(e)) return;
+    e.preventDefault();
+    goToAdvisor(row.dataset.advisor);
+  });
+  q('apAllAdvisors').addEventListener('click', e => {
+    if (!plainClick(e)) return;
+    e.preventDefault();
+    goToAdvisor('');
+  });
+  window.addEventListener('popstate', openFromAddress);
   loadAdvisors();
 }
 
