@@ -1577,7 +1577,7 @@ const IS_AR = document.documentElement.lang === 'ar';
       statusMeta.className = 'meta-banner meta-info meta-mono mb-10';
       statusMeta.textContent = T.scrapeStatusLine(T.scrapeAction(data.last_action ?? '-'), data.log_path ?? '-');
     }
-    q('scrapeUpdatedAt').textContent = `${T.lastUpdate}: ${new Date().toLocaleTimeString()}`;
+    q('scrapeUpdatedAt').textContent = `${T.lastUpdate}: ${new Date().toLocaleTimeString(IS_AR ? 'ar-SA' : 'en-US')}`;
     const logEl = q('scrapeOut');
     const rawLog = data.log_tail || '';
     if (!rawLog) {

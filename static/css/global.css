@@ -3982,6 +3982,7 @@ html body .ux-dialog-body:focus-visible { outline-offset: -2px !important; box-s
   padding:       0.55rem 0.75rem;
   text-align:    start;
   white-space:   nowrap;
+  -webkit-user-select: none;
   user-select:   none;
 }
 
@@ -4036,6 +4037,7 @@ html body .ux-dialog-body:focus-visible { outline-offset: -2px !important; box-s
   font-size:var(--text-sm); font-weight:700; text-transform:uppercase;
   letter-spacing:0.08em; color:var(--t3); padding:0 14px 4px;
   font-family:var(--font-mono); cursor:pointer;
+  -webkit-user-select:none;
   user-select:none; transition:color .12s var(--ease); border:none;
   white-space:nowrap;
 }
@@ -7129,6 +7131,7 @@ html[data-theme="dark"] .kpi-click.active {
   font-size:     var(--text-sm);
   font-weight:   600;
   cursor:        pointer;
+  -webkit-user-select: none;
   user-select:   none;
   transition:    background-color 0.15s, border-color 0.15s, color 0.15s;
 }
@@ -8956,6 +8959,7 @@ html[data-theme="dark"] .plb-req[aria-pressed="true"] { background: rgba(46,201,
   font-weight: 600;
   color: var(--muted);
   padding: 0.3rem 0;
+  -webkit-user-select: none;
   user-select: none;
 }
 
@@ -10094,6 +10098,7 @@ html[data-theme="dark"] .trace-btn-copy { color: var(--t3) !important; }
       backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
       border-color:   var(--pl-overlay-3);
       box-shadow:     0 1px 2px rgba(13,21,38,.04);
+      -webkit-user-select: none;
       user-select:    none;
       text-decoration: none;
       color:          inherit;
@@ -10253,7 +10258,7 @@ html[data-theme="dark"] .trace-btn-copy { color: var(--t3) !important; }
     .dba-output-wrap summary {
       cursor: pointer; font-size: var(--text-micro); font-weight: 700;
       text-transform: uppercase; letter-spacing: 0.04em;
-      color: var(--t3); padding: 4px 0; user-select: none;
+      color: var(--t3); padding: 4px 0; -webkit-user-select: none; user-select: none;
       display: inline-flex; align-items: center; gap: 4px;
     }
     .dba-output-wrap summary::marker { content: ''; }
@@ -10916,6 +10921,7 @@ html[data-theme="dark"] .trace-btn-copy { color: var(--t3) !important; }
       font-family: var(--font-mono); font-size: var(--text-micro);
       text-transform: uppercase; letter-spacing: 0.06em;
       color: var(--t3); font-weight: 700; white-space: nowrap;
+      -webkit-user-select: none;
       user-select: none; text-align: start;
       /* the label sits in the middle of its band, not on its top edge */
       vertical-align: middle;
@@ -11255,7 +11261,7 @@ html[data-theme="dark"] .btn-export {
        beside .fb-search capsules now at 7px in the same bar. */
     .sp-page .sp-seg-group { display: inline-flex; align-items: center; flex: 0 0 auto; gap: 3px; padding-block: 3px; padding-inline: 1rem 3px; border-radius: var(--radius-sm); box-shadow: inset 0 0 0 1px var(--control-edge); }
     .sp-page .sp-seg-group .fb-lbl { flex: none; white-space: nowrap; margin-inline-end: 3px; }
-    .sp-page .sp-seg { position: relative; display: inline-flex; align-items: center; gap: 5px; padding: .38rem .55rem; border-radius: var(--radius); color: var(--t3); font-size: var(--text-base); font-weight: 600; white-space: nowrap; cursor: pointer; user-select: none; transition: box-shadow .18s var(--ease), color .18s var(--ease), background-color .18s var(--ease); }
+    .sp-page .sp-seg { position: relative; display: inline-flex; align-items: center; gap: 5px; padding: .38rem .55rem; border-radius: var(--radius); color: var(--t3); font-size: var(--text-base); font-weight: 600; white-space: nowrap; cursor: pointer; -webkit-user-select: none; user-select: none; transition: box-shadow .18s var(--ease), color .18s var(--ease), background-color .18s var(--ease); }
     .sp-page .sp-seg:hover { color: var(--t1); }
     /* The radio covers its chip, unseen: a click anywhere on the chip is the radio's own. */
     .sp-page .sp-seg input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
@@ -11380,7 +11386,7 @@ html[data-theme="dark"] .btn-export {
     .sp-prog-heading { font-size: var(--text-md); font-weight: 700; color: var(--navy); padding: 10px 0 6px; margin-top: 18px; border-bottom: 2px solid var(--teal); display: flex; align-items: baseline; gap: 8px; }
     .sp-prog-heading:first-child { margin-top: 0; }
     .sp-prog-heading .sp-prog-count { font-size: var(--text-xs); font-weight: 600; color: var(--t3); font-family: var(--font-mono); }
-    .sp-prog-toggle { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; width: 100%; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: start; cursor: pointer; user-select: none; }
+    .sp-prog-toggle { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; width: 100%; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: start; cursor: pointer; -webkit-user-select: none; user-select: none; }
     .sp-prog-toggle:hover { opacity: .85; }
     /* Disclosure chevron: along the reading direction when closed (right in
        English, left in Arabic), down when open. */
@@ -14191,7 +14197,7 @@ html[data-theme="dark"] .pf-card.pf-saved {
   transition: all 0.12s; line-height: 1.4; white-space: nowrap;
 }
 .um-active-badge:hover { filter: brightness(0.95); }
-.um-active-badge[role="button"] { user-select: none; }
+.um-active-badge[role="button"] { -webkit-user-select: none; user-select: none; }
 .um-active-badge:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
 .um-active-on { background: #dcfce7; color: #15803d; }
 .um-active-off { background: #fee2e2; color: var(--pl-danger-text); }
