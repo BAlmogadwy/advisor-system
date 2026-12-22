@@ -575,6 +575,8 @@ class _Static:
     # teacher) for the availability object they were computed with.
     daytime_options: dict[str, list] = field(default_factory=dict)
     teacher_placer_options: dict[tuple[str, int], tuple] = field(default_factory=dict)
+    # Whether such a teacher has any legal option at all, where only that is asked.
+    teacher_has_option: dict[tuple[str, int], bool] = field(default_factory=dict)
     teacher_av: Any = None
     daytime_option_cells: dict[str, tuple] = field(default_factory=dict)
     # Whether a course is online on each board of its term (the one online
@@ -651,9 +653,7 @@ class _Static:
         section never asks; a bound section meets on campus somewhere, so its
         teacher's legality is judged on the daytime options alone (a teacher who
         may teach only the evening windows has no legal week, foundation:F1)."""
-        if availability is not self.teacher_av:
-            self.teacher_av = availability
-            self.teacher_placer_options = {}
+        self._rules_read(availability)
         cache_key = (course_key, teacher)
         if cache_key not in self.teacher_placer_options:
             from core.services.timetable_autoplace import (
@@ -677,6 +677,46 @@ class _Static:
             )
             self.teacher_placer_options[cache_key] = _option_cells(daytime)
         return self.teacher_placer_options[cache_key]
+
+    def has_teacher_option(self, course_key: str, budget, teacher: int, availability) -> bool:
+        """``bool(self.teacher_options(...))`` without listing the weeks: the search
+        stops at the first legal one (``availability_has_option``).
+
+        All a PLACED section asks (``_with_availability``). Listing every week for
+        it cost about a second on each display read of a scenario whose teachers
+        have rules (a board opens with several such reads)."""
+        self._rules_read(availability)
+        cache_key = (course_key, teacher)
+        if cache_key in self.teacher_placer_options:
+            return bool(self.teacher_placer_options[cache_key])
+        if cache_key not in self.teacher_has_option:
+            from core.services.timetable_autoplace import (
+                DEFAULT_LAB_SLOTS,
+                DEFAULT_SLOTS,
+                availability_has_option,
+            )
+
+            slot_config, lab_slot_config, blocked = self.grids
+            self.teacher_has_option[cache_key] = availability_has_option(
+                availability,
+                (teacher,),
+                budget.course_code,
+                budget.credit_hours or 3,
+                slot_config or DEFAULT_SLOTS,
+                lab_slot_config or DEFAULT_LAB_SLOTS,
+                blocked or [],
+                course_key=course_key,
+                meeting_pattern=budget.meeting_pattern,
+            )
+        return self.teacher_has_option[cache_key]
+
+    def _rules_read(self, availability) -> None:
+        """The per-teacher answers belong to one availability object: forget them
+        when another one is asked with."""
+        if availability is not self.teacher_av:
+            self.teacher_av = availability
+            self.teacher_placer_options = {}
+            self.teacher_has_option = {}
 
     def daytime_cells(self, course_key: str, budget) -> tuple:
         """Every daytime week of the course as :func:`_option_cells`, complete
@@ -1207,16 +1247,20 @@ def _with_availability(static: _Static, slots: list[Slot], availability, scenari
             )
         per_teacher: list[tuple[int, tuple]] = []
         options = slot.options
-        if budget is not None:
+        if budget is not None and slot.placed:
+            # Only "no legal week at all" is written into a placed slot.
+            per_teacher = [
+                (teacher, ())
+                for teacher in candidates
+                if not static.has_teacher_option(slot.course_key, budget, teacher, availability)
+            ]
+        elif budget is not None:
             unrestricted = static.daytime_cells(slot.course_key, budget)
             for teacher in candidates:
                 legal = static.teacher_options(slot.course_key, budget, teacher, availability)
-                if slot.placed:
-                    if not legal:
-                        per_teacher.append((teacher, ()))
-                elif legal != unrestricted:
+                if legal != unrestricted:
                     per_teacher.append((teacher, legal))
-            if not slot.placed and per_teacher:
+            if per_teacher:
                 options = static.options(slot.course_key, budget)
         if not blocked and not per_teacher:
             out.append(slot)
