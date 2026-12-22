@@ -509,8 +509,7 @@ test('the board does not wait long for its first groups: section numbers until t
 test('the first groups are drawn even when an edit overtook them, and read once more', async t => {
   const waiting = [];
   const h = await workspace(t, { groups: () => new Promise(resolve => waiting.push(resolve)), fast: true, open: false });
-  await h.opening;
-  await idle(h);
+  await wait(() => h.d.querySelector('#twGrid .tw-card'));
   assert.equal(weeks(h).length, 0);
   h.TW.dataVersion++; // as a write does
   waiting[0](GROUPS());
