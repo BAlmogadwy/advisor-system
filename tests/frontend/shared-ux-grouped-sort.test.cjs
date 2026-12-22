@@ -154,3 +154,71 @@ test('an empty-state row is not sorted as data', (t) => {
   document.querySelectorAll('#empty thead th')[0].click();
   assert.deepEqual(shape(document, 'empty'), ['Nothing loaded']);
 });
+
+const OFFSET = `
+  <table id="offset">
+    <thead><tr>
+      <th><input type="checkbox"></th>
+      <th data-sort="text" data-sort-key="code">Course</th>
+      <th></th>
+      <th data-sort="num" data-sort-key="credits">Credits</th>
+    </tr></thead>
+    <tbody>
+      <tr><td></td><td>MATH101</td><td>z</td><td>4</td></tr>
+      <tr><td></td><td>BIOL101</td><td>y</td><td>—</td></tr>
+      <tr><td></td><td>CHEM101</td><td>x</td><td>12</td></tr>
+      <tr><td></td><td>ARAB101</td><td>w</td><td>2</td></tr>
+    </tbody>
+  </table>
+`;
+const courses = (document) => [...document.querySelectorAll('#offset tbody tr')].map((tr) => tr.children[1].textContent);
+
+test('a header sorts by its own column when other columns have no sorter', (t) => {
+  /* The place among the SORTABLE headers was taken for the column: behind a
+     checkbox column every header sorted by the one before it. */
+  const { window, document, errors, dom } = boot(OFFSET);
+  t.after(() => { dom.window.close(); assert.deepEqual(errors, []); });
+  window.wireSortableTable('offset');
+  const [code, credits] = document.querySelectorAll('#offset th[data-sort]');
+  code.click();
+  assert.deepEqual(courses(document), ['ARAB101', 'BIOL101', 'CHEM101', 'MATH101']);
+  credits.click();
+  assert.deepEqual(courses(document), ['ARAB101', 'MATH101', 'CHEM101', 'BIOL101']);
+  assert.equal(credits.getAttribute('aria-sort'), 'ascending');
+  assert.equal(code.getAttribute('aria-sort'), 'none');
+  /* "—" is no value: last in this direction as well. */
+  credits.click();
+  assert.deepEqual(courses(document), ['CHEM101', 'MATH101', 'ARAB101', 'BIOL101']);
+  assert.equal(credits.getAttribute('aria-sort'), 'descending');
+});
+
+test('a paged table is handed the sort and its rows are left alone', (t) => {
+  const { window, document, errors, dom } = boot(OFFSET);
+  t.after(() => { dom.window.close(); assert.deepEqual(errors, []); });
+  const asked = [];
+  window.wireSortableTable('offset', { onSort: (sort) => asked.push({ ...sort }) });
+  const before = courses(document);
+  const credits = document.querySelectorAll('#offset th[data-sort]')[1];
+  credits.click();
+  credits.click();
+  window.clearTableSort(document.getElementById('offset'));
+  assert.equal(credits.getAttribute('aria-sort'), 'none');
+  credits.click();
+  assert.deepEqual(asked, [
+    { key: 'credits', dir: 'asc' }, { key: 'credits', dir: 'desc' }, { key: 'credits', dir: 'asc' },
+  ]);
+  assert.deepEqual(courses(document), before);
+});
+
+test('a message across a phone card table is neither labelled nor hidden', async (t) => {
+  const { window, document, errors, dom } = boot(OFFSET);
+  t.after(() => { dom.window.close(); assert.deepEqual(errors, []); });
+  window.wireMobileCards('offset', { labels: ['', 'Course', '', 'Credits'], primaryCols: [1], hideCols: [0] });
+  document.querySelector('#offset tbody').innerHTML = '<tr><td colspan="4">No match</td></tr><tr><td></td><td>ARAB101</td></tr>';
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const [message, box, course] = document.querySelectorAll('#offset tbody td');
+  assert.equal(message.className, '');
+  assert.equal(message.hasAttribute('data-label'), false);
+  assert.ok(box.classList.contains('mc-hide'));
+  assert.equal(course.dataset.label, 'Course');
+});

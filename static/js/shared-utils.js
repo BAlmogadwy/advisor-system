@@ -55,6 +55,27 @@ function safeHtml(strings, ...values) {
 safeHtml.raw = s => new SafeHtml(s === null || s === undefined ? '' : String(s));
 safeHtml.isSafe = v => v instanceof SafeHtml;
 
+/* ── Search folding ─────────────────────────────────────────────
+   What a person types against what the record holds: case, spacing, the hamza
+   on an alef, ta marbuta, alef maqsura, vowel marks, tatweel and Arabic-Indic
+   digits never decide a match. The same rule as the exam lists' own fold
+   (exam-roster.js, which also runs without this file) and the server's. */
+const SEARCH_FOLD = new Map([
+  [0x0623, 0x0627], [0x0625, 0x0627], [0x0622, 0x0627], [0x0671, 0x0627],
+  [0x0649, 0x064A], [0x0629, 0x0647],
+  ...Array.from({ length: 10 }, (_, d) => [0x0660 + d, 0x30 + d]),
+  ...Array.from({ length: 10 }, (_, d) => [0x06F0 + d, 0x30 + d]),
+]);
+function foldSearch(text) {
+  let out = '';
+  for (const char of String(text ?? '').normalize('NFKC')) {
+    const code = char.codePointAt(0);
+    if ((code >= 0x064B && code <= 0x065F) || code === 0x0670 || code === 0x0640) continue;
+    out += SEARCH_FOLD.has(code) ? String.fromCodePoint(SEARCH_FOLD.get(code)) : char;
+  }
+  return out.toLowerCase().split(/\s+/).filter(Boolean).join(' ');
+}
+
 /* ── CSRF helpers ───────────────────────────────────────────── */
 function getCookie(name) {
   const v = `; ${document.cookie}`;

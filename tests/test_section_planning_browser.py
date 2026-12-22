@@ -508,9 +508,18 @@ class SectionPlanningBrowserTests(StaticLiveServerTestCase):
     def _assert_phone(self, language: str, wide_font: bool) -> None:
         page = self._page(language, 390, wide_font=wide_font)
         self._generate(page)
-        for width in WIDTHS:
+        for width in (*WIDTHS, 600, 768):
             page.set_viewport_size({"width": width, "height": 900})
             where = f"{language} {width}px{' wide font' if wide_font else ''}"
+            # Cards or a table, never the cells of one under the headers of the
+            # other: between 481 and 768px it was both.
+            layout = page.evaluate(
+                """() => { const t = document.querySelector('.sp-plan-table');
+                  const row = [...t.tBodies[0].rows].find(r => r.getClientRects().length);
+                  return [t.tHead.getClientRects().length > 0, getComputedStyle(row).display]; }"""
+            )
+            expected = [False, "grid"] if width <= 768 else [True, "table-row"]
+            self.assertEqual(layout, expected, where)
             facts = page.evaluate(self.PHONE, width <= 768)
             self.assertEqual(len(facts["rows"]), len(PLAN), where)
             self.assertEqual([r for r in facts["rows"] if r["hidden"]], [], where)

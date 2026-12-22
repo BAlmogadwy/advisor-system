@@ -139,11 +139,11 @@ class PortfolioBrowserTests(StaticLiveServerTestCase):
         The first version of this asserted only that no rows appeared, and a
         reviewer killed it: stubbing `loadAdvisors` to a no-op left both
         assertions holding. Absence of rows is the weaker half — the branch's
-        actual job is to OFFER the picker, so the option has to be there.
+        actual job is to OFFER the advisers, so this one has to be listed.
 
         That needs a real `AcademicAdvisor` row. `_students()` writes
         `Student.advisor_id` strings only, and `/report/advisors/` lists
-        `AcademicAdvisor`, so without one the select is empty by construction and
+        `AcademicAdvisor`, so without one the list is empty by construction and
         the assertion would pass for the wrong reason again.
         """
         from django.contrib.auth.models import Group
@@ -183,15 +183,14 @@ class PortfolioBrowserTests(StaticLiveServerTestCase):
         assert page.evaluate("() => USER_ROLE") == ROLE_SUPER_ADMIN
         assert self._rows(page) == [], "a super admin auto-loaded somebody's portfolio"
 
-        page.wait_for_function(
-            "() => document.querySelectorAll('#apAdvisorSelect option').length > 1",
-            timeout=15_000,
-        )
-        options = page.eval_on_selector_all("#apAdvisorSelect option", "os => os.map(o => o.value)")
-        assert ADVISER_ID in options, options
-        assert "d-none" not in (page.get_attribute("#apAdvisorBar", "class") or ""), (
-            "the picker a super admin depends on is hidden"
-        )
+        link = page.locator("#apAdvisorTable a", has_text="ADVISER SEVENTY SEVEN")
+        link.wait_for(timeout=15_000)
+        assert not page.is_visible("#apTable"), "an empty roster beside the list of advisers"
+
+        link.click()
+        page.wait_for_selector("#apTable tbody tr[data-sid]", timeout=15_000)
+        assert set(self._rows(page)) == {"990001", "990002", "990003"}
+        assert page.is_visible("#apAdvisorPicker"), "the picker a super admin depends on is hidden"
 
     def test_a_missing_template_block_degrades_to_english_defaults_not_a_dead_page(self):
         """The `typeof` guard, tested where it can be: at the wire.
@@ -299,12 +298,8 @@ class PortfolioDeadEndTests(PortfolioBrowserTests):
         page.on("pageerror", lambda e: errors.append(str(e)))
         self._open(page)
 
-        bar_hidden = "d-none" in (page.get_attribute("#apAdvisorBar", "class") or "")
-        body = page.inner_text("#apTable tbody")
-
-        assert not bar_hidden or body.strip(), "hidden picker AND an empty explanation"
-        if bar_hidden:
-            raise AssertionError("the picker is hidden for a user who has no portfolio")
+        assert page.is_visible("#apAdvisorTable"), "nothing on the screen for this user"
+        assert page.inner_text("#apAdvisorTable tbody").strip(), "an empty table, unexplained"
         assert errors == [], errors
 
     def test_the_403_from_the_advisor_list_is_surfaced(self):
@@ -316,9 +311,9 @@ class PortfolioDeadEndTests(PortfolioBrowserTests):
         self._students()
         page = self._blank_page()
         self._open(page)
-        page.wait_for_selector("#apTable tbody", timeout=15_000)
-        body = page.inner_text("#apTable tbody")
-        assert body.strip(), "the table is blank and nothing said why"
+        page.wait_for_selector("#apAdvisorTable .empty-title", timeout=15_000)
+        body = page.inner_text("#apAdvisorTable tbody")
+        assert "Failed to load the advisor list" in body, body
         assert "choose an advisor" not in body.lower(), (
             "still inviting the user to use a control they cannot see or use"
         )

@@ -53,9 +53,11 @@ WIDTHS = (390, 1440)
 # Each screen's top bar, reached the way a user reaches it (a dashboard panel
 # by its tab, i.e. its URL hash).
 SCREENS = {
-    "advisor portfolio": ("/advisor-portfolio/", "main .filter-bar"),
-    # its scope (advisor, program) sits beside the page title, not in the toolbar
-    "advisor portfolio: scope": ("/advisor-portfolio/", "#apScope"),
+    "advisor portfolio": ("/advisor-portfolio/", "#apDirectory .filter-bar"),
+    # one advisor's students: the scope (advisor, program) sits beside the page
+    # title, not in the toolbar
+    "advisor portfolio: scope": ("/advisor-portfolio/?advisor_id=1", "#apScope"),
+    "advisor portfolio: roster": ("/advisor-portfolio/?advisor_id=1", "#apPortfolio .filter-bar"),
     "instructor management": ("/instructor-management/", "main .filter-bar"),
     "planner": ("/planner/", "#plbLoad"),
     "timetable workspace": ("/timetable-workspace/", "#twGenBar"),
