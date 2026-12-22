@@ -525,6 +525,9 @@ function clearPortfolio() {
   q('apPrograms').innerHTML = '';
   q('apGpaChart').innerHTML = '';
   q('apTruncatedNote').classList.add('d-none');
+  /* The chips' counts were the last roster's; updatePillCounts adds the next. */
+  document.querySelectorAll('#apFilters .fb-dd-count').forEach(badge => badge.remove());
+  q('apCopyHighRisk').classList.add('d-none');
   resetProgramFilterControl();
   /* No roster, no file: until the next one is loaded the link would still
      download the last advisor's students. */

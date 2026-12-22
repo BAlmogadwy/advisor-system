@@ -716,6 +716,9 @@ class PortfolioPremiumBrowserTests(StaticLiveServerTestCase):
         assert page.input_value("#apAdvisorPicker") == "سارة خالد"
         assert page.get_attribute("#apCsvLink", "href") == "#"
         assert not page.is_visible("#apTruncatedNote")
+        # Nor are the last roster's counts left on the chips.
+        assert page.locator("#apFilters .fb-dd-count").count() == 0
+        assert not page.is_visible("#apCopyHighRisk")
 
     def test_an_empty_list_says_why_it_is_empty(self):
         """Nobody to list is not a search that found nobody."""
