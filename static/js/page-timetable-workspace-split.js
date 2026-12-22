@@ -834,7 +834,7 @@ async function loadPlanLens({ rerender = false, resort = false } = {}) {
   const lanesMoved = lanes ? takeSplitLanes(data.board_lanes, resort) : false;
   renderPlanLensControls();
   if (rerender || lanesMoved) {
-    for (let i = 0; i < paneCount(); i++) renderPane(i);
+    drawSplitPanes();
     if (SB.open) renderSidebar();
   }
   planLensChanged();
@@ -1172,8 +1172,8 @@ function drawSplitPanes() {
   const { active, paneIdx, placementId, candidates } = S.slotAssist;
   const selected = active ? findPlacement(placementId)?.placement : null;
   if (selected) {
-    paintSlotAssistCandidates(paneIdx, selected, [...candidates.values()].sort(compareOutcomeCandidates), { sticky: true });
-    selectCells(paneIdx, placementId);
+    paintSlotAssistCandidates(paneIdx, selected, [...candidates.values()].sort(compareOutcomeCandidates), { sticky: !S.dragSource });
+    if (!S.dragSource) selectCells(paneIdx, placementId);
   }
   if (S.createAssist.active) paintCreateSectionTargets();
   if (idx != null && !focused.isConnected) focusPane(idx);
@@ -4748,6 +4748,11 @@ async function onCellDrop(paneIdx, cell, e) {
     return;
   }
   if (payload.type !== 'move' || !payload.placement_id) return;
+  // Before the drag's own suggestions begin, those of the class selected show.
+  if (String(assist.placementId) !== String(payload.placement_id)) {
+    assist.active = false;
+    dropCandidate = null;
+  }
 
   const day = cell.dataset.day;
   const time = row ? weekDropTime(paneIdx, day, row, findPlacement(payload.placement_id)?.placement, dropCandidate) : cell.dataset;

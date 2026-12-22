@@ -12,7 +12,9 @@ const { JSDOM } = require('jsdom');
 const { read, settle, plain, LECTURES, LABS, scenario, BOARDS, at, PLACEMENTS, GROUPS, LANES } = require('./student-groups-harness.cjs');
 const { loadSharedUtils } = require('./shared-utils-harness.cjs');
 
-const split = read('static/js/page-timetable-workspace-split.js');
+// (The pause between two reads of one kind is shortened.)
+const split = read('static/js/page-timetable-workspace-split.js').replace('PREVIEW_DEBOUNCE_MS = 280', 'PREVIEW_DEBOUNCE_MS = 10');
+assert.match(split, /PREVIEW_DEBOUNCE_MS = 10;/);
 const main = read('static/js/page-timetable-workspace.js');
 // Waits on a timer too: a second lens read, or a selection's analysis, waits out the page's debounce.
 const wait = async condition => { for (let i = 0; i < 1500; i++) { if (condition()) return; await settle(); await new Promise(resolve => setTimeout(resolve, 2)); } assert.fail('Split UI did not settle'); };
@@ -69,7 +71,7 @@ async function splitView(t, { groups = null, lanes = () => LANES(), lens = null,
         const id = Number(/(\d+)\/$/.exec(url)[1]);
         answer = { board: BOARDS.find(board => board.id === id), placements: boards[id].map(p => ({ ...p })), slot_config: LECTURES, lab_slot_config: LABS };
       } else if (url.endsWith('/conflicts/')) answer = conflicts || { overlaps: [], instructor_clashes: [], room_clashes: [] };
-      else if (url.includes('/plan-lens/')) answer = { plan_lens: lens || { plans: ['AI2', 'DS2'], courses: {}, sections: {} }, ...(url.includes('lanes=1') ? { board_lanes: lanes() } : {}) };
+      else if (url.includes('/plan-lens/')) answer = { plan_lens: lens || { plans: ['AI2', 'DS2'], courses: {}, sections: {} }, ...(url.includes('lanes=1') ? { board_lanes: await lanes() } : {}) };
       else if (url.includes('/planned-slot-candidates/')) answer = { ok: true, status: 'ready', board: { label: 'Term 2' }, candidates: url.includes('/boards/2/') ? planned : [] };
       else answer = { ok: true, candidates: [], instructors: [], budget: [], summary: {} };
       busy -= 1;
@@ -87,7 +89,7 @@ async function splitView(t, { groups = null, lanes = () => LANES(), lens = null,
   }
   return h;
 }
-const idle = async h => { await settle(); await wait(() => !h.busy() && !h.state.slotAssist.deepRepairLoading); await settle(); };
+const idle = async h => { await settle(); await wait(() => !h.busy() && !h.state.slotAssist.deepRepairLoading && !h.state.planLens.loading); await settle(); };
 
 const pane = (h, idx = 0) => h.d.querySelector(`.tws-pane[data-idx="${idx}"]`);
 const tabs = (h, idx = 0) => [...pane(h, idx).querySelectorAll('.gtabs .gtab')].map(tab => plain(tab.getAttribute('aria-label') || tab.textContent));
@@ -113,10 +115,11 @@ const wrote = async (h, act) => {
 };
 const move = (h, id, day, start, end) => h.w.movePlacementToSlot({ placementId: id, targetPaneIdx: 0, sourcePaneIdx: 0, day, start, end });
 const tick = h => new Promise(done => h.w.setTimeout(done));
+const dragEvent = (h, type) => Object.assign(new h.w.MouseEvent(type, { bubbles: true }), { dataTransfer: { setData() {} } });
 /* The class dragged from its cell to another, let go over the row of `start`.
    jsdom draws nothing: every row is 30 pixels here, and the line of the
    suggestions, which show once the drag is on, moves them all down. */
-async function drag(h, payload, target, start = target.dataset.start) {
+async function drag(h, payload, target, start = target.dataset.start, { atOnce = false } = {}) {
   const rows = [...target.closest('.week-rows, .block-grid').querySelectorAll('.slbl')];
   const suggested = () => Boolean(target.closest('.tws-pane').querySelector('.tws-assist-summary'));
   const top = i => i * 30 + (suggested() ? 34 : 0);
@@ -127,10 +130,10 @@ async function drag(h, payload, target, start = target.dataset.start) {
     e.dataTransfer = { setData: (_type, value) => { data.value = value; }, getData: () => data.value || JSON.stringify(payload), effectAllowed: '' };
     on.dispatchEvent(e);
   };
-  const source = typeof payload === 'number' ? card(h, payload) : null;
+  const source = typeof payload === 'number' ? pane(h).querySelector(`.lect-grid .cell[data-placement-id="${payload}"]`) : null;
   if (source) {
     event('dragstart', source);
-    await tick(h);
+    if (!atOnce) await tick(h);
     assert.ok(suggested());
   }
   event('drop', target);
@@ -346,39 +349,34 @@ test('an answer never redraws the panes under a card being dragged', async t => 
   held = deferred();
   h.w.readSplitGroups({ renew: true });
   const dragged = card(h, 10);
-  const start = new h.w.MouseEvent('dragstart', { bubbles: true });
-  start.dataTransfer = { setData() {} };
-  dragged.dispatchEvent(start);
+  dragged.dispatchEvent(dragEvent(h, 'dragstart'));
   held.resolve(GROUPS({ swap: true }));
   await idle(h);
   assert.ok(dragged.isConnected);
-  dragged.dispatchEvent(new h.w.MouseEvent('dragend', { bubbles: true }));
+  dragged.dispatchEvent(dragEvent(h, 'dragend'));
   await wait(() => card(h, 12));
   assert.equal(h.state.dragSource, null);
   // A drag given up leaves nothing to wait for either.
-  const given = new h.w.MouseEvent('dragstart', { bubbles: true });
-  given.dataTransfer = { setData() {} };
-  card(h, 12).dispatchEvent(given);
+  card(h, 12).dispatchEvent(dragEvent(h, 'dragstart'));
   assert.ok(h.state.dragSource);
-  card(h, 12).dispatchEvent(new h.w.MouseEvent('dragend', { bubbles: true }));
+  card(h, 12).dispatchEvent(dragEvent(h, 'dragend'));
   assert.equal(h.state.dragSource, null);
 });
 
 test('the suggestions of a drag begin once it is on: Safari gives up one whose class moves from under the pointer', async t => {
   const h = await splitView(t);
-  const event = type => Object.assign(new h.w.MouseEvent(type, { bubbles: true }), { dataTransfer: { setData() {} } });
   for (const view of ['groups', 'programme']) {
     click(h, viewButton(h, view));
     const dragged = pane(h).querySelector('.lect-grid .cell[data-placement-id="12"]') || (choose(h, 1), card(h, 12));
-    dragged.dispatchEvent(event('dragstart'));
+    dragged.dispatchEvent(dragEvent(h, 'dragstart'));
     assert.deepEqual([h.state.slotAssist.active, pane(h).querySelector('.tws-assist-summary')], [false, null], view);
     await tick(h);
     assert.deepEqual([h.state.slotAssist.active, h.state.slotAssist.placementId, Boolean(pane(h).querySelector('.tws-assist-summary'))], [true, 12, true], view);
-    dragged.dispatchEvent(event('dragend'));
+    dragged.dispatchEvent(dragEvent(h, 'dragend'));
     assert.equal(h.state.slotAssist.active, false);
     // One given up at once has none.
-    dragged.dispatchEvent(event('dragstart'));
-    dragged.dispatchEvent(event('dragend'));
+    dragged.dispatchEvent(dragEvent(h, 'dragstart'));
+    dragged.dispatchEvent(dragEvent(h, 'dragend'));
     await tick(h);
     assert.equal(h.state.slotAssist.active, false, view);
   }
@@ -498,11 +496,13 @@ for (const [name, stored, expected] of [
 
 test('chosen later, the view takes the newest groups and asks again for ones that failed', async t => {
   let answer = null;
-  const h = await splitView(t, { groups: () => answer, stored: { 'tw.boardGrouping': 'section' } });
+  const late = deferred();
+  const h = await splitView(t, { groups: () => answer, lanes: () => late.promise, stored: { 'tw.boardGrouping': 'section' } });
   assert.equal(reads(h), 0);
   click(h, viewButton(h, 'groups'));
   await wait(() => notes(h).length > 0);
-  assert.deepEqual(notes(h), ['The student groups could not be chosen.'], 'the section numbers until the lanes are in');
+  assert.deepEqual([notes(h), h.state.lanes], [['The student groups could not be chosen.'], null], 'the section numbers until the lanes are in');
+  late.resolve(LANES());
   await wait(() => h.state.lanes);
   await idle(h);
   assert.deepEqual([reads(h), tabs(h), notes(h)], [1, ['AI2 5'], ['The student groups could not be chosen. Showing the programme lanes instead.']]);
@@ -581,6 +581,26 @@ test('a drop uses the suggestion of the time it means, never the first row’s',
   assert.deepEqual(taken, [['MON', '14:45', '16:00', '14:45'], ['MON', '13:00', '14:15', '13:00'], ['TUE', '16:30', '18:10', '16:30']]);
 });
 
+test('a drop before the drag’s own suggestions takes none of the class selected before', async t => {
+  const h = await splitView(t);
+  const taken = [];
+  const apply = h.w.applyCandidateMove;
+  h.w.applyCandidateMove = args => { taken.push([args.placementId, args.day, args.start, args.candidate?.start ?? null]); };
+  for (const view of ['groups', 'programme']) {
+    click(h, viewButton(h, view));
+    const lectures = pane(h).querySelector('.lect-grid');
+    for (const atOnce of [true, false]) {
+      click(h, lectures.querySelector('[data-placement-id="11"]'));
+      await idle(h);
+      const target = lectures.querySelector('.cell:not(.filled)[data-day="THU"][data-start="10:50"]');
+      assert.deepEqual([h.state.slotAssist.placementId, Boolean(target.dataset.slotAssistKey)], [11, true], view);
+      await drag(h, 10, target, '10:50', { atOnce });
+    }
+  }
+  h.w.applyCandidateMove = apply;
+  assert.deepEqual(taken, [[10, 'THU', '10:50', null], [10, 'THU', '10:50', '10:50'], [10, 'THU', '10:50', null], [10, 'THU', '10:50', '10:50']]);
+});
+
 test('a selected lab’s suggestions stand in the rows of the week; the second click moves it to the lab’s own time', async t => {
   const h = await splitView(t);
   click(h, card(h, 14));
@@ -599,6 +619,31 @@ test('a selected lab’s suggestions stand in the rows of the week; the second c
   const again = free(h, 'TUE', '16:00');
   assert.ok(again !== row && again.classList.contains('assist-preview') && again.querySelector('.slot-assist-badge') && card(h, 14).classList.contains('selected'));
   assert.deepEqual(await wrote(h, () => click(h, again)), ['placements/14/move/ TUE 16:30 18:10']);
+});
+
+test('the lens, read again after an edit, draws the panes anew and keeps the class selected, its suggestions and the keyboard', async t => {
+  const h = await splitView(t);
+  const drawn = () => pane(h).querySelector('.lect-grid [data-placement-id="11"]');
+  for (const [view, button] of [['groups', '.gtab.on'], ['programme', '.icons button']]) {
+    click(h, viewButton(h, view));
+    click(h, drawn());
+    await idle(h);
+    pane(h).querySelector(button).focus();
+    const before = drawn();
+    await h.w.loadPlanLens({ rerender: true });
+    assert.notEqual(drawn(), before);
+    assert.deepEqual([drawn().classList.contains('selected'), Boolean(pane(h).querySelector('.tws-assist-summary')), pane(h).querySelectorAll('.lect-grid .slot-assist-badge').length > 5], [true, true, true], view);
+    assert.ok(h.d.activeElement.isConnected && h.d.activeElement.matches(`.tws-pane[data-idx="0"] ${button}`), view);
+    // A drag goes on: its own suggestions, and nothing selected.
+    h.w.clearSlotAssist();
+    const dragged = drawn();
+    dragged.dispatchEvent(dragEvent(h, 'dragstart'));
+    await tick(h);
+    await h.w.loadPlanLens({ rerender: true });
+    assert.deepEqual([drawn() === dragged, drawn().classList.contains('selected'), Boolean(pane(h).querySelector('.tws-assist-summary'))], [false, false, true], view);
+    assert.match(h.d.getElementById('twsStatusHover').textContent, /^Dragging CS112 S1/);
+    dragged.dispatchEvent(dragEvent(h, 'dragend'));
+  }
 });
 
 test('a selected lecture’s suggestions skip the rows an English class covers', async t => {
