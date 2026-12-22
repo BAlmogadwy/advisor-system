@@ -318,6 +318,9 @@ function findAdvisors(query) {
 }
 
 async function loadAdvisors() {
+  /* No list, nothing to pick from: the field waits for it rather than say
+     "no advisor matches" of names it does not have. */
+  q('apAdvisorPicker').disabled = true;
   showTableState('apAdvisorTable', 'busy', T.loadingAdvisors);
   try {
     const res = await fetch('/report/advisors/');
@@ -336,7 +339,8 @@ async function loadAdvisors() {
       .sort((a, b) => collator.compare(foldSearch(a.full_name) || '\uffff', foldSearch(b.full_name) || '\uffff'));
     advisorsLoaded = true;
     renderDirectory();
-    openFromAddress();
+    q('apAdvisorPicker').disabled = false;
+    if (currentAdvisor()) showAdvisorInPicker();
   } catch {
     showTableState('apAdvisorTable', 'alert', T.failedLoadAdvisors, T.networkFailure);
     notify.error(T.failedLoadAdvisors);
@@ -495,7 +499,8 @@ async function loadStudents(advisorId) {
 let pickerText = '';
 function showAdvisorInPicker(loaded = null) {
   const advisor = currentAdvisor() || loaded;
-  pickerText = advisor ? advisorName(advisor) : String(currentAdvisorId);
+  /* An id alone is shown only once the list is known not to name it. */
+  pickerText = advisor ? advisorName(advisor) : advisorsLoaded ? String(currentAdvisorId) : '';
   const input = q('apAdvisorPicker');
   if (document.activeElement !== input) input.value = pickerText;
 }
@@ -1802,6 +1807,9 @@ if (HIDE_ADVISOR_PICKER) {
     goToAdvisor('');
   });
   window.addEventListener('popstate', openFromAddress);
+  /* The address decides the view, so it does not wait for the list: a link to
+     one advisor used to show the directory until every advisor had loaded. */
+  openFromAddress();
   loadAdvisors();
 }
 

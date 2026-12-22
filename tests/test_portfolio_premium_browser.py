@@ -793,6 +793,78 @@ class PortfolioPremiumBrowserTests(StaticLiveServerTestCase):
         self._loaded(page)
         assert self._row_ids(page) == [990002]
 
+    def _open_link(self, page, held, *, hold):
+        """A link straight to one adviser, with one of its two answers held back."""
+        page.unroute(re.compile(hold))
+        page.route(re.compile(hold), lambda route: held.append(route))
+        page.goto(
+            f"{self.live_server_url}{reverse('advisor_portfolio_page')}?advisor_id={ADVISER_ID}"
+        )
+        for _ in range(500):
+            if held:
+                return
+            page.wait_for_timeout(20)
+        raise AssertionError(f"never asked for {hold}")
+
+    def test_a_link_to_an_adviser_does_not_wait_for_the_list_of_advisers(self):
+        """The directory was drawn until every adviser had loaded; on a slow
+        line the link opened the wrong screen first."""
+        held = []
+        page = self._directory()
+        self._open_link(page, held, hold=r".*/report/advisors/$")
+        # Right from the start, with no answer in: one adviser, not the list.
+        assert page.is_visible("#apScope") and page.is_visible("#apPortfolio .filter-bar")
+        assert not page.is_visible("#apDirectory")
+
+        self._loaded(page)
+        assert page.input_value("#apAdvisorPicker") == "Dr Seventy Seven"
+        # Nothing to pick from yet: the field cannot be asked, so it cannot
+        # answer "no advisor matches".
+        assert page.is_disabled("#apAdvisorPicker")
+        page.fill("#apSearch", "LOW")
+        page.wait_for_function("() => document.querySelectorAll('#apTable tr.cr-row').length === 1")
+
+        held[0].fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps({"count": len(self.THREE), "items": self.THREE}),
+        )
+        page.wait_for_selector("#apAdvisorPicker:enabled")
+        # The list's arrival touches nothing already on the screen.
+        assert self._row_ids(page) == [990002] and page.input_value("#apSearch") == "LOW"
+        page.click("#apAdvisorPicker")
+        assert page.locator("#apAdvisorResults [role=option]").count() == 3
+        page.click("#apAllAdvisors")
+        assert len(self._listed(page)) == 3
+
+    def test_the_list_names_the_adviser_whose_students_are_still_loading(self):
+        held, lists = [], []
+        page = self._directory()
+        page.unroute(re.compile(r".*/report/advisors/$"))
+        page.route(re.compile(r".*/report/advisors/$"), lambda route: lists.append(route))
+        self._open_link(page, held, hold=r".*/report/students-by-advisor/.*")
+        # Nobody has named the adviser yet: no bare id stands in for the name.
+        assert page.input_value("#apAdvisorPicker") == ""
+        lists[0].fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps({"count": len(self.THREE), "items": self.THREE}),
+        )
+        page.wait_for_selector("#apAdvisorPicker:enabled")
+        assert page.input_value("#apAdvisorPicker") == "Dr Seventy Seven"
+        assert page.inner_text("#apTable tbody").strip() == "Loading students…"
+
+    def test_one_adviser_opens_even_when_the_list_fails(self):
+        held = []
+        page = self._directory()
+        self._open_link(page, held, hold=r".*/report/advisors/$")
+        held[0].fulfill(status=500, content_type="application/json", body='{"error": "no list"}')
+        self._loaded(page)
+        assert page.input_value("#apAdvisorPicker") == "Dr Seventy Seven"
+        assert page.is_disabled("#apAdvisorPicker")
+        page.click("#apAllAdvisors")
+        assert "no list" in page.inner_text("#apAdvisorTable .empty-hint")
+
     def test_a_department_head_is_told_whose_students_are_missing(self):
         """The server sends them their own departments' students only: "no
         students are assigned" would be false for an adviser of other ones."""
