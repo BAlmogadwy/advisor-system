@@ -37,6 +37,10 @@ const T = {
 
   // ── Advisors dropdown ──
   loadingAdvisors:    IS_AR ? 'جارٍ تحميل المرشدين…'                : 'Loading advisors…',
+  noAdvisors:         IS_AR ? 'لا يوجد مرشدون لعرضهم'               : 'No advisors to show',
+  noAdvisorsHint:     IS_AR ? 'قد لا يكون لحسابك أقسام مسندة. راجع مدير النظام.' : 'Your account may have no departments assigned. Ask a system administrator.',
+  advisorNotFound:    IS_AR ? 'لم يُعثر على هذا المرشد'              : 'Advisor not found',
+  noStudentsAssigned: IS_AR ? 'لا يوجد طلاب مسندون إلى هذا المرشد'  : 'No students are assigned to this advisor',
   noAdvisorMatches:   IS_AR ? 'لا يوجد مرشد مطابق'                  : 'No advisor matches',
   noAdvisorHint:      IS_AR ? 'جرّب جزءًا من الاسم أو رمز البرنامج.' : 'Try part of the name, or a program code.',
   advisorCount:    (n, total) => IS_AR
@@ -359,7 +363,8 @@ function filterDirectory() {
     row.className = 'ap-directory-none';
     const cell = row.insertCell();
     cell.colSpan = 6;
-    cell.innerHTML = String(safeHtml`<div class="empty-state"><div class="empty-title">${T.noAdvisorMatches}</div><div class="empty-hint">${T.noAdvisorHint}</div></div>`);
+    const [title, hint] = advisors.length ? [T.noAdvisorMatches, T.noAdvisorHint] : [T.noAdvisors, T.noAdvisorsHint];
+    cell.innerHTML = String(safeHtml`<div class="empty-state"><div class="empty-title">${title}</div><div class="empty-hint">${hint}</div></div>`);
   }
   q('apDirectoryCount').textContent = T.advisorCount(shown.length, shown.reduce((sum, a) => sum + (Number(a.student_count) || 0), 0));
 }
@@ -435,6 +440,12 @@ async function loadStudents(advisorId) {
       notify.error(T.failedLoadStudents, msg.slice(0,80));
       return;
     }
+    if (!data.items.length && !data.advisor && !HIDE_ADVISOR_PICKER) {
+      pickerText = '';
+      q('apAdvisorPicker').value = '';
+      showTableState('apTable', 'search', T.advisorNotFound, T.chooseAdvisorHint);
+      return;
+    }
     if (data.mapping_ready === false) {
       showTableState('apTable', 'alert', T.mappingNotReady);
       notify.warning(T.mappingNotReadyShort);
@@ -501,7 +512,11 @@ function clearPortfolio() {
   q('apInsights').innerHTML = '';
   q('apPrograms').innerHTML = '';
   q('apGpaChart').innerHTML = '';
+  q('apTruncatedNote').classList.add('d-none');
   resetProgramFilterControl();
+  /* No roster, no file: until the next one is loaded the link would still
+     download the last advisor's students. */
+  updateCsvLink();
 }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -834,7 +849,12 @@ function studentRow(s) {
 }
 
 function renderTable(rows) {
-  if (!rows.length) { showTableState('apTable', 'search', T.noStudentsMatch); return; }
+  if (!rows.length) {
+    /* Nobody assigned is not nobody matching. */
+    if (allStudents.length) showTableState('apTable', 'search', T.noStudentsMatch);
+    else showTableState('apTable', 'person', T.noStudentsAssigned);
+    return;
+  }
   const tbody = q('apTable').querySelector('tbody');
   tbody.innerHTML = String(safeHtml`${rows.map(studentRow)}`);
   tbody.querySelectorAll('tr[data-sid]').forEach(tr => {

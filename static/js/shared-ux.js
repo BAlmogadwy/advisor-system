@@ -237,6 +237,7 @@ function wireSearchPicker(input, panel, { find, render, pick, current, isCurrent
     close();
     pick(item);
     input.value = current();
+    input.select();
   }
 
   /* The whole list, opened where the current choice stands. */
@@ -273,6 +274,8 @@ function wireSearchPicker(input, panel, { find, render, pick, current, isCurrent
   panel.addEventListener('mousedown', e => e.preventDefault());
   panel.addEventListener('click', (e) => {
     const option = e.target.closest('[role="option"]');
-    if (option) choose(items[Number(option.dataset.index)]);
+    if (!option) return;
+    choose(items[Number(option.dataset.index)]);
+    input.blur();  // a tap is done with the field, and with the phone's keyboard
   });
 }

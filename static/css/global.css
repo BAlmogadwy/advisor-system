@@ -5652,8 +5652,14 @@ pre, .pre-output {
   .form-label { margin-bottom: 0.15rem; }
   .page-intro h2 { margin-bottom: 2px; }
   .panel-sub, .page-intro .panel-sub { margin-bottom: 0.5rem; }
+}
 
-  /* ── Mobile Cards — table-to-card transform ──────────────── */
+/* ── 768px — Mobile Cards: table-to-card transform ───────────
+   At the width where a plain .tbl-card drops its fifth column and on, not at
+   480px: between the two a card table was neither, all its columns side by
+   side (the advisor portfolio) or its cells under the wrong headers (Section
+   Planning, whose own card rules start at 768px). */
+@media (max-width: 768px) {
   .mobile-cards thead { display: none; }
   .mobile-cards tbody { display: flex; flex-direction: column; gap: 0.75rem; }
   .mobile-cards tbody tr {

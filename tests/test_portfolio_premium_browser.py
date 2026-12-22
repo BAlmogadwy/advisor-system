@@ -484,23 +484,28 @@ class PortfolioPremiumBrowserTests(StaticLiveServerTestCase):
 
     def test_a_phone_card_carries_every_column(self):
         """Status, GPA and risk were display:none under 769px, and so was the
-        message of an empty table."""
+        message of an empty table. A small tablet gets the same card: between
+        481 and 768px the whole table was wider than the screen."""
         page = self._chosen(width=390)
-        shown = page.eval_on_selector_all(
-            '#apTable tr[data-sid="990002"] td',
-            """cells => cells.filter(c => c.getClientRects().length)
-                .map(c => [c.dataset.label || '', c.innerText.trim()])""",
-        )
-        assert shown == [
-            ["ID", "990002"],
-            ["", "LOW GPA"],
-            ["Program", "AI"],
-            ["Status", "Active"],
-            ["GPA", "1.40"],
-            ["Risk", "2.0"],
-            ["Term hours", "12"],
-            ["Missing courses", "—"],
-        ], shown
+        for width in (390, 600, 768):
+            page.set_viewport_size({"width": width, "height": 900})
+            shown = page.eval_on_selector_all(
+                '#apTable tr[data-sid="990002"] td',
+                """cells => cells.filter(c => c.getClientRects().length)
+                    .map(c => [c.dataset.label || '', c.innerText.trim()])""",
+            )
+            assert shown == [
+                ["ID", "990002"],
+                ["", "LOW GPA"],
+                ["Program", "AI"],
+                ["Status", "Active"],
+                ["GPA", "1.40"],
+                ["Risk", "2.0"],
+                ["Term hours", "12"],
+                ["Missing courses", "—"],
+            ], (width, shown)
+            assert not page.is_visible("#apTable thead"), width
+            assert page.evaluate("() => document.documentElement.scrollWidth") <= width
         page.fill("#apSearch", "nobody by this name")
         page.wait_for_selector("#apTable .empty-title", timeout=10_000)
         assert page.is_visible("#apTable .empty-title")
@@ -660,6 +665,12 @@ class PortfolioPremiumBrowserTests(StaticLiveServerTestCase):
         page.wait_for_url("**/?advisor_id=A2")
         self._loaded(page)
         assert page.input_value(picker) == "سارة خالد"
+        # Typing on starts a new search; it does not add to the name just chosen.
+        page.keyboard.type("seventy")
+        assert page.input_value(picker) == "seventy"
+        page.click("#apAdvisorResults [role=option]")
+        page.wait_for_url(f"**/?advisor_id={ADVISER_ID}")
+        assert page.evaluate("() => document.activeElement.id") != "apAdvisorPicker"
 
     def test_the_next_adviser_opens_whole(self):
         """Not under the search, the filter or the sort of the one before."""
@@ -677,3 +688,48 @@ class PortfolioPremiumBrowserTests(StaticLiveServerTestCase):
         assert page.input_value("#apSearch") == ""
         assert page.get_attribute('#apTable th[data-sort-key="gpa"]', "aria-sort") == "none"
         assert page.get_attribute('#apFilters [data-focus="all"]', "aria-pressed") == "true"
+
+    def test_a_roster_that_fails_leaves_no_way_to_export_the_last_one(self):
+        """The CSV link kept the previous adviser's address, under the name of
+        the one whose roster had not come."""
+        page = self._directory()
+        page.click(f'#apAdvisorTable tr[data-advisor="{ADVISER_ID}"] a')
+        self._loaded(page)
+        assert f"advisor_id={ADVISER_ID}" in page.get_attribute("#apCsvLink", "href")
+        page.evaluate("() => document.querySelector('#apTruncatedNote').classList.remove('d-none')")
+
+        page.unroute(re.compile(r".*/report/students-by-advisor/.*"))
+        page.route(
+            re.compile(r".*/report/students-by-advisor/.*"),
+            lambda route: route.fulfill(
+                status=403, content_type="application/json", body='{"error": "not yours"}'
+            ),
+        )
+        page.fill("#apAdvisorPicker", "خالد")
+        page.keyboard.press("Enter")
+        page.wait_for_selector("#apTable .empty-hint:has-text('not yours')")
+        assert page.input_value("#apAdvisorPicker") == "سارة خالد"
+        assert page.get_attribute("#apCsvLink", "href") == "#"
+        assert not page.is_visible("#apTruncatedNote")
+
+    def test_an_empty_list_says_why_it_is_empty(self):
+        """Nobody to list is not a search that found nobody."""
+        page = self._page(super_admin=True, advisors=[])
+        page.wait_for_selector("#apAdvisorTable .empty-title")
+        assert page.inner_text("#apAdvisorTable .empty-title") == "No advisors to show"
+        page.context.close()
+
+        for advisor, words, named in (
+            (
+                {"advisor_id": "A2", "full_name": "سارة خالد"},
+                "No students are assigned to this advisor",
+                "سارة خالد",
+            ),
+            (None, "Advisor not found", ""),
+        ):
+            empty = {**_roster([], [0, 0, 0, 0]), "advisor": advisor}
+            page = self._page(super_admin=True, advisors=self.THREE[:1], roster=empty)
+            page.goto(f"{self.live_server_url}{reverse('advisor_portfolio_page')}?advisor_id=A2")
+            page.wait_for_selector(f"#apTable .empty-title:has-text('{words}')")
+            assert page.input_value("#apAdvisorPicker") == named
+            page.context.close()
