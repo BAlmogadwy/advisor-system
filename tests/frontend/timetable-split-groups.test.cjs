@@ -112,19 +112,27 @@ const wrote = async (h, act) => {
   return h.writes.slice(before).map(([url, body]) => [url.replace('/ops/tw/', ''), ...Object.values(body).map(value => (typeof value === 'object' ? JSON.stringify(value) : value))].join(' '));
 };
 const move = (h, id, day, start, end) => h.w.movePlacementToSlot({ placementId: id, targetPaneIdx: 0, sourcePaneIdx: 0, day, start, end });
-/* The class dragged from its cell to another, let go over the row of `start`
-   (jsdom draws nothing: every row is 30 pixels here). */
-function drag(h, payload, target, start = target.dataset.start) {
+const tick = h => new Promise(done => h.w.setTimeout(done));
+/* The class dragged from its cell to another, let go over the row of `start`.
+   jsdom draws nothing: every row is 30 pixels here, and the line of the
+   suggestions, which show once the drag is on, moves them all down. */
+async function drag(h, payload, target, start = target.dataset.start) {
   const rows = [...target.closest('.week-rows, .block-grid').querySelectorAll('.slbl')];
-  rows.forEach((label, i) => { label.getBoundingClientRect = () => ({ top: i * 30, bottom: i * 30 + 30, height: 30 }); });
+  const suggested = () => Boolean(target.closest('.tws-pane').querySelector('.tws-assist-summary'));
+  const top = i => i * 30 + (suggested() ? 34 : 0);
+  rows.forEach((label, i) => { label.getBoundingClientRect = () => ({ top: top(i), bottom: top(i) + 30, height: 30 }); });
   const data = {};
   const event = (type, on) => {
-    const e = new h.w.MouseEvent(type, { bubbles: true, cancelable: true, clientY: rows.findIndex(label => label.dataset.blockStart === start) * 30 + 15 });
+    const e = new h.w.MouseEvent(type, { bubbles: true, cancelable: true, clientY: top(rows.findIndex(label => label.dataset.blockStart === start)) + 15 });
     e.dataTransfer = { setData: (_type, value) => { data.value = value; }, getData: () => data.value || JSON.stringify(payload), effectAllowed: '' };
     on.dispatchEvent(e);
   };
   const source = typeof payload === 'number' ? card(h, payload) : null;
-  if (source) event('dragstart', source);
+  if (source) {
+    event('dragstart', source);
+    await tick(h);
+    assert.ok(suggested());
+  }
   event('drop', target);
   if (source?.isConnected) event('dragend', source);
 }
@@ -269,10 +277,17 @@ test('the groups stay while the user edits; the pane says how many would change,
   assert.ok(card(h, 10) && !card(h, 12), 'the groups drawn are the same');
   choose(h, 1);
   assert.equal(card(h, 12).dataset.day, 'TUE', 'each class is where it is now');
-  // Another tab, another view and back: the old ones never come back by themselves.
-  click(h, pane(h).querySelector('[data-action="refresh-groups"]'));
+  // From the keyboard: it stays on the button while its line is written again,
+  // and in its pane, on the open group, when the button goes.
+  const refresh = () => pane(h).querySelector('[data-action="refresh-groups"]');
+  refresh().focus();
+  h.w.syncSplitGroupsStatus();
+  assert.equal(h.d.activeElement, refresh());
+  click(h, refresh());
   assert.equal(choosing(h), 'Choosing the student groups…');
+  assert.ok(h.d.activeElement.matches('.tws-pane[data-idx="0"] .gtab.on'));
   await wait(() => choosing(h) === '');
+  assert.ok(h.d.activeElement.matches('.tws-pane[data-idx="0"] .gtab.on'));
   assert.deepEqual([reads(h), openTab(h), Boolean(card(h, 10)), card(h, 12)], [3, 'AI2 2-2', true, null]);
 });
 
@@ -349,6 +364,26 @@ test('an answer never redraws the panes under a card being dragged', async t => 
   assert.equal(h.state.dragSource, null);
 });
 
+test('the suggestions of a drag begin once it is on: Safari gives up one whose class moves from under the pointer', async t => {
+  const h = await splitView(t);
+  const event = type => Object.assign(new h.w.MouseEvent(type, { bubbles: true }), { dataTransfer: { setData() {} } });
+  for (const view of ['groups', 'programme']) {
+    click(h, viewButton(h, view));
+    const dragged = pane(h).querySelector('.lect-grid .cell[data-placement-id="12"]') || (choose(h, 1), card(h, 12));
+    dragged.dispatchEvent(event('dragstart'));
+    assert.deepEqual([h.state.slotAssist.active, pane(h).querySelector('.tws-assist-summary')], [false, null], view);
+    await tick(h);
+    assert.deepEqual([h.state.slotAssist.active, h.state.slotAssist.placementId, Boolean(pane(h).querySelector('.tws-assist-summary'))], [true, 12, true], view);
+    dragged.dispatchEvent(event('dragend'));
+    assert.equal(h.state.slotAssist.active, false);
+    // One given up at once has none.
+    dragged.dispatchEvent(event('dragstart'));
+    dragged.dispatchEvent(event('dragend'));
+    await tick(h);
+    assert.equal(h.state.slotAssist.active, false, view);
+  }
+});
+
 test('the panes wait a moment for their first groups, then show the section numbers until they come', async t => {
   const answer = deferred();
   const h = await splitView(t, { groups: () => answer.promise, open: false });
@@ -390,9 +425,12 @@ test('groups that cannot be shown say why and leave the programme lanes', async 
   assert.deepEqual([notes(failed), tabs(failed), choosing(failed)], [[`The student groups could not be chosen. ${LANE}`], ['AI2 5'], 'Refresh groups']);
   assert.equal(reads(failed), 1, 'it does not ask again by itself');
   answer = GROUPS();
-  click(failed, pane(failed).querySelector('[data-action="refresh-groups"]'));
+  pane(failed).querySelector('[data-action="refresh-groups"]').focus();
+  click(failed, failed.d.activeElement);
+  assert.ok(failed.d.activeElement.matches('.tws-pane[data-idx="0"] .icons button'), 'a pane without a group’s tab has its buttons');
   await wait(() => choosing(failed) === '');
   assert.deepEqual([openTab(failed), reads(failed)], ['AI2 2-1', 2]);
+  assert.ok(failed.d.activeElement.matches('.tws-pane[data-idx="0"] .gtab.on'));
   // Failed later, the groups drawn stay.
   answer = null;
   await wrote(failed, () => move(failed, 11, 'TUE', '10:30', '11:45'));
@@ -536,9 +574,9 @@ test('a drop uses the suggestion of the time it means, never the first row’s',
   const taken = [];
   const apply = h.w.applyCandidateMove;
   h.w.applyCandidateMove = args => { taken.push([args.day, args.start, args.end, args.candidate?.start ?? null]); };
-  drag(h, 11, card(h, 15), '14:45');
-  drag(h, 11, card(h, 15), '13:00');
-  drag(h, 14, free(h, 'TUE', '16:00'));
+  await drag(h, 11, card(h, 15), '14:45');
+  await drag(h, 11, card(h, 15), '13:00');
+  await drag(h, 14, free(h, 'TUE', '16:00'));
   h.w.applyCandidateMove = apply;
   assert.deepEqual(taken, [['MON', '14:45', '16:00', '14:45'], ['MON', '13:00', '14:15', '13:00'], ['TUE', '16:30', '18:10', '16:30']]);
 });

@@ -1176,7 +1176,13 @@ function drawSplitPanes() {
     selectCells(paneIdx, placementId);
   }
   if (S.createAssist.active) paintCreateSectionTargets();
-  if (idx != null && !focused.isConnected) paneEl(idx)?.querySelector('button.gtab.on')?.focus();
+  if (idx != null && !focused.isConnected) focusPane(idx);
+}
+/* The keyboard stays in its pane when what it was on is gone: on the open
+   group's tab, else on the pane's first button. */
+function focusPane(idx) {
+  const pane = paneEl(idx);
+  (pane?.querySelector('button.gtab.on') || pane?.querySelector('.icons button'))?.focus();
 }
 /* Why a pane shows no student groups, '' when it does (or before the first
    answer): the line above what it shows instead. */
@@ -1201,7 +1207,12 @@ function splitGroupsStatusHtml(boardId) {
 function syncSplitGroupsStatus() {
   for (let i = 0; i < paneCount(); i++) {
     const at = paneEl(i)?.querySelector('.pane-groups');
-    if (at) at.innerHTML = safeHtml`${splitGroupsStatusHtml(S.panes[i].boardId)}`;
+    if (!at) continue;
+    const focused = at.contains(document.activeElement);
+    at.innerHTML = safeHtml`${splitGroupsStatusHtml(S.panes[i].boardId)}`;
+    if (!focused) continue;
+    if (at.querySelector('button')) at.querySelector('button').focus();
+    else focusPane(i);
   }
 }
 /* A pane's groups from its board's weeks (TimetableGroupWeek.weeks), each with
@@ -1313,20 +1324,23 @@ function weekLabTimes(paneIdx, { start, end }, placement) {
   return window.TimetableGroupWeek.labTimes(slots, boardLabSlots(data).filter(slot => !slot.policy_only), slots.findIndex(slot => slot.start === start && slot.end === end))
     .filter(slot => offered.some(one => one.start === slot.start && one.end === slot.end));
 }
-/* The time a drop on a week means: the row's under the pointer (an English
-   class covers several), and for a lab a lab time of that row, the one
-   suggested there first. Null: nothing to move, as when the class is let go
-   over a row it is drawn in. */
-function weekDropTime(paneIdx, cell, event, placement, suggested) {
+/* The row of a week under the pointer (an English class covers several). Asked
+   while the suggestions show: the table moves up when their line goes. */
+function weekRowAt(cell, event) {
   const off = label => { const box = label.getBoundingClientRect(); return Math.max(box.top - event.clientY, event.clientY - box.bottom, 0); };
   const near = [...cell.closest('.week-rows').querySelectorAll('.slbl')].filter(label => label.getBoundingClientRect().height)
     .sort((a, b) => off(a) - off(b))[0];
-  const row = near ? { start: near.dataset.blockStart, end: near.dataset.blockEnd } : { start: cell.dataset.start, end: cell.dataset.end };
+  return near ? { start: near.dataset.blockStart, end: near.dataset.blockEnd } : { start: cell.dataset.start, end: cell.dataset.end };
+}
+/* The time a drop on a row of a week means: the row's, and for a lab a lab time
+   of that row, the one suggested there first. Null: nothing to move, as when
+   the class is let go over a row it is drawn in. */
+function weekDropTime(paneIdx, day, row, placement, suggested) {
   if (!placement) return row;
   const is = one => slot => slot.start === one?.start && slot.end === one?.end;
   const slots = boardLectureSlots(S.panes[paneIdx].boardData);
   const [from, to] = weekRowsOf(slots, placement);
-  if (cell.dataset.day === placement.day && slots.slice(from, to + 1).some(is(row))) return null;
+  if (day === placement.day && slots.slice(from, to + 1).some(is(row))) return null;
   if (!isLabPlacement(placement) || !boardLabSlots(S.panes[paneIdx].boardData).length) return row;
   const times = weekLabTimes(paneIdx, row, placement);
   if (!times.length) { notify.warning(SPLIT_WEEK_WORDS.eveningOnly); return null; }
@@ -4093,8 +4107,11 @@ function bindPaneControls(idx) {
       cell.addEventListener('dragstart', (e) => {
         if (cell.classList.contains('locked')) { e.preventDefault(); return; }
         const pid = cell.dataset.placementId;
-        S.dragSource = { paneIdx: idx, placementId: pid ? parseInt(pid) : null };
-        beginSlotAssist(idx, S.dragSource.placementId);
+        const source = { paneIdx: idx, placementId: pid ? parseInt(pid) : null };
+        S.dragSource = source;
+        // The suggestions once the drag is on: their line moves the table, and
+        // Safari gives up a drag whose class is no longer under the pointer.
+        setTimeout(() => { if (S.dragSource === source) beginSlotAssist(idx, source.placementId); });
         e.dataTransfer.setData('text/plain', JSON.stringify({ type: 'move', placement_id: S.dragSource.placementId, source_pane: idx }));
         e.dataTransfer.effectAllowed = 'move';
       });
@@ -4710,7 +4727,7 @@ async function applyCreateAssistToCell(paneIdx, cell) {
 async function onCellDrop(paneIdx, cell, e) {
   e.preventDefault();
   const assist = { ...S.slotAssist };
-  const onWeek = Boolean(cell.closest('.week-grid'));
+  const row = cell.closest('.week-grid') ? weekRowAt(cell, e) : null;
   let dropCandidate = assist.active && cell?.dataset.slotAssistKey
     ? assist.candidates.get(cell.dataset.slotAssistKey)
     : null;
@@ -4722,7 +4739,7 @@ async function onCellDrop(paneIdx, cell, e) {
   if (payload.type === 'create_planned') {
     // A week's rows do not say how long the section's class is: its own
     // targets are shown to choose from.
-    if (onWeek && !globalThis.TimetableMeetingPolicy?.isEnglish(payload)) {
+    if (row && !globalThis.TimetableMeetingPolicy?.isEnglish(payload)) {
       beginCreateSectionAssist(payload);
       return;
     }
@@ -4733,11 +4750,11 @@ async function onCellDrop(paneIdx, cell, e) {
   if (payload.type !== 'move' || !payload.placement_id) return;
 
   const day = cell.dataset.day;
-  const time = onWeek ? weekDropTime(paneIdx, cell, e, findPlacement(payload.placement_id)?.placement, dropCandidate) : cell.dataset;
+  const time = row ? weekDropTime(paneIdx, day, row, findPlacement(payload.placement_id)?.placement, dropCandidate) : cell.dataset;
   if (!time) return;
   const { start, end } = time;
   // The suggestion for that time, not for the first row of the class dropped on.
-  if (onWeek) dropCandidate = (assist.active && assist.paneIdx === paneIdx && assist.candidates.get(slotAssistKey(assist.kind, day, start))) || null;
+  if (row) dropCandidate = (assist.active && assist.paneIdx === paneIdx && assist.candidates.get(slotAssistKey(assist.kind, day, start))) || null;
   await applyCandidateMove({
     placementId: payload.placement_id,
     targetPaneIdx: paneIdx,

@@ -195,15 +195,21 @@ AT = r"""() => {
 }"""
 
 
-def _drop(page, source, cell, down: float) -> None:
-    """Chromium's own drag of ``source`` onto ``cell``, ``down`` it (0 its top
-    edge, 1 its bottom). Both must be in view: a drag never scrolls."""
+def _drop(page, source, cell, row: str) -> None:
+    """A drag as a person's: pick ``source`` up, see where ``cell`` is now (the
+    line of the suggestions has moved the table) and let go on it at the lower
+    edge of ``row``. Both must be in view: a drag never scrolls."""
     source.hover()
     page.mouse.down()
+    box = source.bounding_box()
+    page.mouse.move(box["x"] + box["width"] / 2 + 8, box["y"] + box["height"] / 2, steps=2)
+    page.wait_for_selector(".tws-assist-summary")
     box = cell.bounding_box()
-    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] * down
+    label = page.locator(f'.tws-pane[data-idx="0"] .week-grid .slbl[data-block-start="{row}"]')
+    edge = label.bounding_box()
+    x, y = box["x"] + box["width"] / 2, edge["y"] + edge["height"] - 3
     page.mouse.move(x, y, steps=8)
-    # The first move starts the drag; Chromium sends dragover on the next one.
+    # Chromium sends dragover for a place on the next move there.
     page.mouse.move(x, y)
     page.mouse.up()
 
@@ -267,10 +273,11 @@ class SplitGroupsBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
             page.context.close()
 
     def test_a_class_dropped_on_a_week_takes_the_time_under_the_pointer(self) -> None:
+        english = '.week-slot[data-day="{}"] .cell'
         moves = (
             # The last of the English class's three rows, and in Arabic its first.
-            ("en", 0, self.cs112["S1"], "SUN", "THU", '.week-slot[data-day="THU"] .cell', 5 / 6),
-            ("ar", 1, self.cs112["S2"], "WED", "SUN", '.week-slot[data-day="SUN"] .cell', 1 / 6),
+            ("en", 0, self.cs112["S1"], "SUN", "THU", english.format("THU"), "14:45", "16:00"),
+            ("ar", 1, self.cs112["S2"], "WED", "SUN", english.format("SUN"), "13:00", "14:15"),
             # The lab in the row of 16:00: the lab time drawn there.
             (
                 "en",
@@ -279,19 +286,18 @@ class SplitGroupsBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
                 "TUE",
                 "THU",
                 '.cell[data-day="THU"][data-start="16:00"]',
-                0.5,
+                "16:30",
+                "18:10",
             ),
         )
-        times = (("14:45", "16:00"), ("13:00", "14:15"), ("16:30", "18:10"))
-        for (language, tab, section, day, to, target, down), (start, end) in zip(
-            moves, times, strict=True
-        ):
+        for language, tab, section, day, to, target, start, end in moves:
             page, sent, errors = self._open(language, height=1300)
             pane = page.locator('.tws-pane[data-idx="0"]')
             pane.locator(".gtab").nth(tab).click()
             placement = SectionPlacement.objects.get(term_section=section, day=day)
             card = pane.locator(f'.week-grid .cell[data-placement-id="{placement.id}"]')
-            _drop(page, card, pane.locator(f".week-grid {target}"), down)
+            row = "16:00" if start == "16:30" else start
+            _drop(page, card, pane.locator(f".week-grid {target}"), row)
             page.wait_for_function(
                 "([id, day]) => document.querySelector("
                 '`.tws-pane[data-idx="0"] .week-grid .cell[data-placement-id="${id}"]`)?.dataset.day === day',
