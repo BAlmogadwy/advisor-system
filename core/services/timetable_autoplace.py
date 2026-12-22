@@ -361,7 +361,8 @@ def availability_complete_options(
     14:30); this set cannot. ``instructor_ids`` may be empty: then every week of
     the course. A meeting-policy course's legal bundles are already complete.
     The greedy asks it only when the per-teacher options leave nothing
-    placeable; the one-teacher assignment (``_Static.teacher_options``) always."""
+    placeable; the one-teacher assignment (``_Static.teacher_options``) for every
+    section not placed yet (:func:`availability_has_option` for a placed one)."""
     from core.services.timetable_instructor_availability import cell_predicate
 
     feed = availability_section_options(
@@ -392,6 +393,48 @@ def availability_complete_options(
         if _meeting_signature(option) not in seen
     ]
     return [*feed, *extra]
+
+
+def availability_has_option(
+    availability,
+    instructor_ids,
+    display_code: str,
+    credit_hours: int,
+    slot_config: list[dict] | None,
+    lab_slot_config: list[dict] | None,
+    blocked_slots: list[dict] | None,
+    *,
+    course_key: str,
+    meeting_pattern: str,
+) -> bool:
+    """Whether :func:`availability_complete_options` has any option for these
+    arguments: the same grids and rules, but the search stops at the first legal
+    week instead of listing them all (thousands for a 4-credit course). For a
+    reader that only asks IF a teacher can teach the course at all."""
+    from core.services.timetable_instructor_availability import cell_predicate, option_blocked
+
+    if get_course_meeting_policy(display_code, course_key):
+        bundles = generate_course_meeting_options(
+            display_code,
+            credit_hours,
+            slot_config,
+            lab_slot_config,
+            blocked_slots,
+            course_key=course_key,
+            meeting_pattern=meeting_pattern,
+        )
+        return any(not option_blocked(availability, instructor_ids, option) for option in bundles)
+    return bool(
+        _generate_meeting_options(
+            get_meeting_pattern(credit_hours, meeting_pattern=meeting_pattern),
+            slot_config or [],
+            lab_slot_config,
+            blocked_slots,
+            cell_blocked=cell_predicate(availability, instructor_ids),
+            complete=True,
+            first_only=True,
+        )
+    )
 
 
 # ── Default Slots ────────────────────────────────────────────────
@@ -501,6 +544,7 @@ def _generate_meeting_options(
     *,
     cell_blocked: Callable[[str, str, str], bool] | None = None,
     complete: bool = False,
+    first_only: bool = False,
 ) -> list[list[dict]]:
     """Generate every valid way to schedule a course's weekly meetings.
 
@@ -527,8 +571,11 @@ def _generate_meeting_options(
         meeting's slot index, else the FIRST open cell of its day), every open
         cell of each meeting's grid on its day: for each day combination the
         product over the meetings, de-duplicated (fix plan D-C). Only the
-        teaching-time rules ask for it (:func:`availability_complete_options`);
-        it never changes the default list.
+        teaching-time rules ask for it (:func:`availability_complete_options`,
+        :func:`availability_has_option`); it never changes the default list.
+    first_only : bool
+        With ``complete``: stop at the first week, so the list holds one option
+        when any exists and none otherwise (:func:`availability_has_option`).
 
     Returns
     -------
@@ -633,6 +680,8 @@ def _generate_meeting_options(
                             for m_idx, pos in enumerate(cells)
                         ]
                     )
+                    if first_only:
+                        return all_options
         return all_options
 
     for current_pattern in pattern_variants:

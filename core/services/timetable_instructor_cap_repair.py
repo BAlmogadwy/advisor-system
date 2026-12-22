@@ -1573,7 +1573,7 @@ def repair_instructor_availability(scenario_id: int) -> dict:
 
     def _no_legal_week(p) -> bool:
         """Some blocked teacher of the section has no legal week for its course at
-        all: the rule cannot be met by any move (``_Static.teacher_options``)."""
+        all: the rule cannot be met by any move (``_Static.has_teacher_option``)."""
         if static is None:
             return False
         key = p.term_section.course_key or p.term_section.course_code
@@ -1581,7 +1581,7 @@ def repair_instructor_availability(scenario_id: int) -> dict:
         if budget is None:
             return False
         return any(
-            not static.teacher_options(key, budget, teacher, availability)
+            not static.has_teacher_option(key, budget, teacher, availability)
             for teacher in rule_ids(availability, _instr_ids(p))
         )
 
