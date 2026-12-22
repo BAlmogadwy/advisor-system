@@ -2122,7 +2122,8 @@ def tw_scenario_export_per_plan_view(request: HttpRequest, scenario_id: int) -> 
       ``ProgrammeRequirement`` rows.  Courses are placed under their plan
       term, even when the scenario placed them on a different board's
       nominal term.  Misplaced courses are tinted amber and labelled with
-      the actual board term ("AI113 S1 (on T3)").
+      the actual board term ("AI113 S1 (on T3)").  Each sheet draws the
+      level's student groups, one week each (docs/STUDENT-GROUPS.md).
     """
     deny = _require_general_advisor(request)
     if deny:

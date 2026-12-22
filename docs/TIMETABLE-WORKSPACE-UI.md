@@ -407,7 +407,9 @@ Stage 3 (to evaluate): a time-proportional week grid.
   P's file" from "not seen by this read"; `seating_assessed: false` means the
   roles follow the allocation and the marks. A view that cannot be built is
   `null` (logged), never at the cost of the lens or the quality keys.
-  `/plan-lens/` does not carry it.
+  `/plan-lens/` does not carry it. Since 2026-12-22 the file's term sheets also
+  draw the level's student groups (`STUDENT-GROUPS.md`), whose sections may seat
+  none of P's students; the lens still answers by who is seated.
 - The workspace (not split view) reads the plan lens only with the quality
   (`quality/?lens=1`, 6d), while it is wanted: the first quality read of an
   opened or reset scenario, while the filter holds a programme or SHARED, on

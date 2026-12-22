@@ -1,9 +1,11 @@
 /* Groups inside a programme lane (programme lanes, PR 3; display only).
 
    A group is one cohort's week: one section of every course in the lane.
-   The packing is the programme Excel's own (`_time_fit_groups(..., repeat=True)`
-   in core/services/timetable_per_plan_export.py, over `_time_mask`'s
-   five-minute slots): one group per section of the course with the most;
+   The packing is by time, the programme Excel's for a timetable that stores no
+   student demand (`_time_fit_groups(..., repeat=True)` in
+   core/services/timetable_per_plan_export.py, over `_time_mask`'s five-minute
+   slots; with demand the Excel draws the student groups of
+   docs/STUDENT-GROUPS.md): one group per section of the course with the most;
    courses with most sections first, each taking its unused section that
    overlaps the group so far least (the first on a tie); a course whose
    sections are all used repeats its least overlapping one, so every group

@@ -564,8 +564,17 @@ def apply_flags(settings) -> None:
 
 
 def build(name: str, monkeypatch, settings) -> int:
-    """Build one scenario with the oracle's flags; its id."""
+    """Build one scenario with the oracle's flags; its id.
+
+    The oracle holds the sheets that pack sections by time, so every scenario is
+    exported as one with no student groups (``test_per_plan_export_student_groups``
+    covers the sheets that draw them). ``raising=False``: the recorder also runs
+    on a base from before the groups.
+    """
+    from core.services import timetable_per_plan_export as per_plan
+
     apply_flags(settings)
+    monkeypatch.setattr(per_plan, "_student_groups", lambda scenario: None, raising=False)
     return SCENARIOS[name](monkeypatch, settings).id
 
 

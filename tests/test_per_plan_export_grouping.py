@@ -1,4 +1,7 @@
-"""Per-plan export groups follow who sits in each section (owner 2026-10-21).
+"""Per-plan export: the time packing follows who sits in each section (owner 2026-10-21).
+
+These are the sheets of a timetable that stores no student demand; one that
+does shows its student groups (``test_per_plan_export_student_groups.py``).
 
 A programme's term sheet packed sections into groups by time fit alone, so the
 AI2 file of scenario 38 paired AI236 S1 (eleven DS2 students and one AI2) with
@@ -649,7 +652,9 @@ def _two_programme_marked_scenario(mark: str):
 
 @pytest.mark.django_db
 @override_settings(TIMETABLE_SECTION_PROGRAMME_PREFERENCE=True)
-def test_with_the_flag_on_marks_and_seating_come_from_the_evaluator() -> None:
+def test_with_the_flag_on_marks_and_seating_come_from_the_evaluator(monkeypatch) -> None:
+    # Seated by the real evaluator, from stored demand, and packed by time.
+    monkeypatch.setattr(per_plan, "_student_groups", lambda scenario: None)
     scenario, _placements = _two_programme_marked_scenario(mark="AI2")
 
     workbooks = _export(scenario)
