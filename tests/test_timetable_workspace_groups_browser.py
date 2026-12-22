@@ -91,6 +91,17 @@ WEEKS = r"""() => {
       if (line.left < edge.left - 1 || line.right > edge.right + 1 || line.bottom > edge.bottom + 1) bad.push(`outside its card: "${el.textContent.trim()}"`);
     });
   });
+  // However narrow, a clash's names and times are never broken over two lines.
+  document.querySelectorAll('#twGrid .tw-week-clash').forEach(note => {
+    const names = [...note.querySelectorAll('bdi')];
+    if (names.length < 3) bad.push('a clash without its names and time');
+    for (let width = 160; width <= 480; width += 8) {
+      note.style.width = `${width}px`;
+      const broken = names.find(el => el.getClientRects().length > 1);
+      if (broken) { bad.push(`broken over two lines: "${broken.textContent}"`); break; }
+    }
+    note.style.width = '';
+  });
   // The English class covers its three columns.
   const over = box(document.querySelector('#twGrid .tw-cell[data-parts]')).width / box(document.querySelector('#twGrid .tw-cell:not([data-parts])')).width;
   if (Math.abs(over - 3) > 0.1) bad.push(`English over ${over.toFixed(2)} columns`);

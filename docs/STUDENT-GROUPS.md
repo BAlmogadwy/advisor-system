@@ -109,11 +109,13 @@ beside it: the Excel's sheet, live.
 - **The same class in several groups** is one class: selecting, moving or locking it
   in one group does so in all of them.
 - **A drop means what the column shows.** A lecture takes the column's time, a lab
-  the lab time drawn in that column. When a column stands for several lab times, the
-  Move dialog asks. English opens its patterns, as everywhere.
+  the lab time drawn in that column. The evening windows are for online classes, so
+  only a class already in one is given them, and the Move dialog asks which. English
+  opens its patterns, as everywhere.
 - **The groups stay while the user works.** After an edit the page reads them again
   and only says how many would change; Refresh takes them. They change at once when
   the shown ones cannot hold the sections any more (one gained or lost its times).
+  One read runs at a time: edits made during it are read together when it ends.
 - **Other sections** follow the groups: those of the board that are in none.
 - **No groups** (no student demand stored, no regular students on the board, or an
   error, which is logged): the board shows its programme lanes and says why.

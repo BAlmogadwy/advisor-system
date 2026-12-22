@@ -3591,8 +3591,9 @@ const GROUP_WORDS = IS_AR ? {
   countedOn: (course, limit) => `محسوبة على ${isolatedText(course)}: ${limit} في الشعبة`,
   countedOnElectives: 'محسوبة على مقرراتها الاختيارية معاً',
   countedWith: list => `، مع ${list.join('، ')}`,
-  clash: list => `لقاءان في الوقت نفسه: ${list.join('؛ ')}`,
-  clashPair: (a, b, when) => `${a} و${b}، ${when}`,
+  clash: pairs => safeHtml`لقاءان في الوقت نفسه: ${pairs}`,
+  clashPair: (a, b, when) => safeHtml`${a} و${b}، ${when}`,
+  clashNext: '؛ ',
   sameTime: 'يتعارض مع لقاء آخر في هذه المجموعة',
   clashes: n => pluralAr(n, { one: 'تعارض واحد', two: 'تعارضان', few: '{n} تعارضات', many: '{n} تعارضاً', other: '{n} تعارض' }),
   courses: name => `مقررات ${name}`,
@@ -3606,6 +3607,7 @@ const GROUP_WORDS = IS_AR ? {
   board: 'اللوحة',
   openBoard: board => `افتح ${board}`,
   labTimes: 'أوقات المعامل',
+  eveningOnly: 'الأوقات المسائية في هذا العمود للمقررات عن بُعد فقط. أفلت اللقاء في عمود آخر.',
   choosing: 'جارٍ اختيار المجموعات…',
   failed: 'تعذّر اختيار مجموعات الطلاب.',
   notAgain: 'تعذّر اختيار المجموعات من جديد؛ تبقى المجموعات السابقة.',
@@ -3625,8 +3627,9 @@ const GROUP_WORDS = IS_AR ? {
   countedOn: (course, limit) => `Counted on ${course}: ${limit} students a section`,
   countedOnElectives: 'Counted on its electives together',
   countedWith: list => `, together with ${list.join(', ')}`,
-  clash: list => `Two classes at the same time: ${list.join('; ')}`,
-  clashPair: (a, b, when) => `${a} and ${b}, ${when}`,
+  clash: pairs => safeHtml`Two classes at the same time: ${pairs}`,
+  clashPair: (a, b, when) => safeHtml`${a} and ${b}, ${when}`,
+  clashNext: '; ',
   sameTime: 'At the same time as another class of this group',
   clashes: n => `${n} ${n === 1 ? 'clash' : 'clashes'}`,
   courses: name => `Courses of ${name}`,
@@ -3640,6 +3643,7 @@ const GROUP_WORDS = IS_AR ? {
   board: 'Board',
   openBoard: board => `Open ${board}`,
   labTimes: 'Lab times',
+  eveningOnly: 'The evening times in this column are for online classes only. Drop the class on another column.',
   choosing: 'Choosing the student groups…',
   failed: 'The student groups could not be chosen.',
   notAgain: 'The groups could not be chosen again; the last ones stay.',
@@ -3650,7 +3654,7 @@ const GROUP_WORDS = IS_AR ? {
   refresh: 'Refresh groups',
   chosenAt: time => `Chosen ${time}`,
 };
-// The read in flight: {scenarioId, version, promise}.
+// The read in flight: {scenarioId, promise}.
 let studentGroupsRead = null;
 function noStudentGroups() {
   return { held: null, latest: null, version: -1, failed: false, renew: false };
@@ -3673,23 +3677,28 @@ function renewStudentGroups() {
   TW.groupFocus = null;
 }
 /* Read the groups, once for each state of the data (one that failed too,
-   until the user asks). Never drawn under a card being dragged. */
+   until the user asks). One read at a time, as choosing them is solver work on
+   the server: one that an edit overtook ends first, is taken only when there
+   are no groups yet, and the data as they are by then are read next. Never
+   drawn under a card being dragged. */
 function readStudentGroups({ renew = false } = {}) {
   const scenarioId = TW.scenarioId;
   const version = TW.dataVersion;
   if (!scenarioId || TW.groupBy !== 'groups') return null;
   if (renew) TW.studentGroups.renew = true;
-  if (studentGroupsRead?.scenarioId === scenarioId && studentGroupsRead.version === version) return studentGroupsRead.promise;
+  if (studentGroupsRead?.scenarioId === scenarioId) return studentGroupsRead.promise;
   if (!renew && TW.studentGroups.version === version) return null;
-  const read = { scenarioId, version, promise: null };
+  const read = { scenarioId, promise: null };
   studentGroupsRead = read;
   read.promise = (async () => {
     const data = await twFetch(`/ops/tw/scenarios/${scenarioId}/student-groups/`, { _quiet: true });
     if (TW.dragPlacementId != null) {
       await Promise.race([new Promise(resolve => document.addEventListener('dragend', resolve, { once: true })), _sleep(10000)]);
     }
-    if (studentGroupsRead !== read) return;
+    if (studentGroupsRead !== read) return undefined;
     studentGroupsRead = null;
+    const overtaken = version !== TW.dataVersion;
+    if (overtaken && TW.studentGroups.held) return readStudentGroups();
     const redraw = takeStudentGroups(data?.student_groups || null, version);
     // None for this board: its lanes, unless the server could not sort them.
     if (!TW.lanesFailed) readLanesShown();
@@ -3697,6 +3706,7 @@ function readStudentGroups({ renew = false } = {}) {
       renderGrid();
       redrawSelection();
     } else renderLaneBar();
+    return overtaken ? readStudentGroups() : undefined;
   })();
   renderLaneBar();
   return read.promise;
@@ -3764,7 +3774,10 @@ function studentGroupsLine(gridEl, instead) {
 function studentGroupWeeks({ levels, elsewhere }) {
   const week = window.TimetableGroupWeek;
   const bySection = new Map();
-  [...TW.placements, ...elsewhere].forEach(p => {
+  // An edit since that answer may have placed one of its meetings here too.
+  const meeting = p => [p.term_section_id, dayKey(p.day), hhmm(p.start_time), hhmm(p.end_time)].join('|');
+  const here = new Set(TW.placements.map(meeting));
+  [...TW.placements, ...elsewhere.filter(p => !here.has(meeting(p)))].forEach(p => {
     if (!bySection.has(p.term_section_id)) bySection.set(p.term_section_id, []);
     bySection.get(p.term_section_id).push(p);
   });
@@ -3836,17 +3849,14 @@ function drawStudentWeek(gridEl, slots, key, week, sharers) {
   head.innerHTML = safeHtml`${title}<span class="tw-group-meta">${head.dataset.what}</span>${toneCountsHtml()}`;
   gridEl.append(head);
   if (clashes.length) {
-    const what = p => isolatedText(`${p.course_code} ${p.section}`);
+    const what = p => safeHtml`<bdi>${p.course_code} ${p.section}</bdi>`;
+    const pairs = clashes.map(({ a, b, day, start, end }, i) => {
+      const when = safeHtml`${dayText(day, { long: true })} <bdi dir="ltr">${start}–${end}</bdi>`;
+      return safeHtml`${i ? GROUP_WORDS.clashNext : ''}${GROUP_WORDS.clashPair(what(a.p), what(b.p), when)}`;
+    });
     const note = document.createElement('p');
     note.className = 'tw-week-clash';
-    const icon = document.createElement('span');
-    icon.className = 'ux-tone-icon';
-    icon.dataset.tone = 'warning';
-    icon.setAttribute('aria-hidden', 'true');
-    const say = document.createElement('span');
-    say.textContent = GROUP_WORDS.clash(clashes.map(({ a, b, day, start, end }) =>
-      GROUP_WORDS.clashPair(what(a.p), what(b.p), `${dayText(day, { long: true })} ${isolatedText(`${start}–${end}`)}`)));
-    note.append(icon, say);
+    note.innerHTML = safeHtml`<span class="ux-tone-icon" data-tone="warning" aria-hidden="true"></span><span>${GROUP_WORDS.clash(pairs)}</span>`;
     gridEl.append(note);
   }
   const body = document.createElement('div');
@@ -5751,13 +5761,18 @@ function droppedColumn(e, cell) {
 }
 /* What a drop on a student group's week means for a class of this length: its
    columns are the lectures', so a lab goes to the lab time drawn there. Several
-   when more than one is (the late labs), best first. */
+   when more than one is: its own time first, then the nearest. An evening window
+   is for online classes: only one already in a window may take it
+   (offeredColumns), so there is none when the column holds nothing else. */
 function weekDropTimes(column, start, end) {
   const [from, to] = [timeMinutes(start), timeMinutes(end)];
   if (from == null || to == null || to - from <= 80) return [column];
   const slots = scenarioLectureSlots();
-  const times = window.TimetableGroupWeek.labTimes(slots, scenarioLabSlots(), slots.findIndex(slot => slot.start === column.start && slot.end === column.end));
-  return times.length ? times : [column];
+  const labs = scenarioLabSlots().filter(slot => !slot.policy_only);
+  const drawn = window.TimetableGroupWeek.labTimes(slots, labs, slots.findIndex(slot => slot.start === column.start && slot.end === column.end));
+  const offered = window.TimetableSlotConfig.offeredColumns(labs, start);
+  const own = slot => Number(timeMinutes(slot.start) === from);
+  return drawn.length ? drawn.filter(slot => offered.includes(slot)).sort((a, b) => own(b) - own(a)) : [column];
 }
 async function onDrop(e) {
   e.preventDefault();
@@ -5780,6 +5795,7 @@ async function onDrop(e) {
   const onWeek = cell.closest('[role="grid"]')?.dataset.kind === 'week';
   if (onWeek && source && payload.type !== 'create_planned') {
     const times = weekDropTimes({ start: startTime, end: endTime }, source.start_time || source.default_start, source.end_time || source.default_end);
+    if (!times.length) { notify.warning(GROUP_WORDS.eveningOnly); return; }
     // Where it is already: nothing to move.
     if (payload.type === 'move' && dayKey(source.day) === day
       && times.some(time => hhmm(time.start) === hhmm(source.start_time) && hhmm(time.end) === hhmm(source.end_time))) return;

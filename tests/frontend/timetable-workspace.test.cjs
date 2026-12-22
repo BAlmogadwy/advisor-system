@@ -21,6 +21,8 @@ async function harness(t, intercept = () => undefined, extra = {}, arabic = fals
   t.after(() => dom.window.close());
   const w = dom.window, d = w.document, requests = [], notices = [], errors = [];
   w.addEventListener('error', e => errors.push(e.error));
+  // The board by programme lanes; as student groups it is timetable-student-groups.test.cjs.
+  w.localStorage.setItem('tw.boardGrouping', 'programme');
   // A const in an indirect eval stays local to that eval; the page reads a global.
   // base.html loads shared-utils (esc, pluralAr) on every page.
   w.eval(fs.readFileSync(path.join(root, 'static/js/shared-utils.js'), 'utf8'));

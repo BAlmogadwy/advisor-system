@@ -22,7 +22,8 @@ const plus = (start, minutes) => {
 const columns = (starts, minutes) => starts.map(start => ({ label: start, start, end: plus(start, minutes) }));
 // The owner's own columns: two pairs overlap.
 const LECTURES = columns(['09:00', '10:30', '10:50', '13:00', '14:30', '14:45', '16:00'], 75);
-const LABS = columns(['09:00', '10:45', '13:00', '14:45', '15:50', '16:30', '17:40', '19:30'], 100);
+// The three evening windows are for online classes only.
+const LABS = [...columns(['09:00', '10:45', '13:00', '14:45', '16:30'], 100), ...columns(['15:50', '17:40', '19:30'], 100).map(slot => ({ ...slot, online_only: true }))];
 const scenario = { id: 1, name: 'Groups', status: 'draft', slot_config: LECTURES, lab_slot_config: LABS };
 const BOARDS = [{ id: 2, label: 'Term 2', nominal_term: 2, primary_count: 30 }, { id: 8, label: 'Term 8', nominal_term: 8, primary_count: 20 }];
 const at = (id, section, code, label, day, start, minutes, extra = {}) => ({
@@ -222,7 +223,12 @@ test('two classes of a group at the same time are said in words and marked, in t
   assert.equal(card(h, 'AI2|2|2', 14).querySelector('[data-icon="week-clash"]'), null);
   assert.deepEqual(chips(h), ['', 'AI2 2-1 · 14 regular students · 1 clash', 'AI2 2-2 · 13 regular students', 'DS2 2-1 · 1 regular student', 'Other sections · 1 section'].map(label => label || 'All groups'));
   assert.ok(h.d.getElementById('twLegendWeekClash') && h.d.getElementById('twLegendAway'));
+  // Two of them in one group are said one after the other.
+  await drop(h, 11, cellOf(h, 'AI2|2|1', 'MON', '13:00'), 0.2);
+  assert.deepEqual([...h.d.querySelectorAll('#twGrid .tw-week-clash')].map(note => plain(note.textContent)),
+    ['Two classes at the same time: CS112 S1 and ENG102 S1, Monday 13:00–14:15; GS104 S1 and AI201 S1, Wednesday 16:00–16:25']);
   // Moved apart, the words and the marks go at once.
+  await drop(h, 11, cellOf(h, 'AI2|2|1', 'TUE', '09:00'));
   await drop(h, 14, cellOf(h, 'AI2|2|1', 'TUE', '10:30'));
   assert.equal(h.d.querySelector('#twGrid .tw-week-clash, #twGrid .is-week-clash, #twLegendWeekClash'), null);
 });
@@ -288,6 +294,21 @@ test('a class moved on its own board since is drawn where it is now, and the gro
   assert.equal(status(h), '');
 });
 
+test('a meeting another board held is drawn once when this board holds it too', async t => {
+  let answer = GROUPS();
+  const h = await workspace(t, { groups: () => answer });
+  answer = new Promise(() => {}); // the read after the edits is still out
+  const place = async placement => {
+    h.boards[2].push(placement);
+    h.TW.dataVersion++;
+    await h.w.selectBoard(2);
+    await idle(h);
+    return [...grid(h, 'AI2|2|1').querySelectorAll('.tw-card')].map(c => c.dataset.placementId).filter(id => ['17', '18', '80'].includes(id)).sort();
+  };
+  assert.deepEqual(await place(at(17, 180, 'AI201', 'S1', 'THU', '16:00', 75)), ['17', '80'], 'a section can be on two boards');
+  assert.deepEqual(await place(at(18, 180, 'AI201', 'S1', 'WED', '16:00', 75)), ['17', '18']);
+});
+
 test('the filter counts each class once, the one from another board with them, and folds the weeks without a match', async t => {
   const h = await workspace(t);
   const search = text => {
@@ -314,6 +335,8 @@ test('a drop on a week gives a class the time drawn there: a lecture its column,
   assert.deepEqual(await drop(h, 10, on('WED', '10:50')), ['placements/10/move/ WED 10:50 12:05']);
   assert.deepEqual(await drop(h, 14, on('SUN', '10:30')), ['placements/14/move/ SUN 10:45 12:25']);
   assert.deepEqual(await drop(h, 14, on('SUN', '10:50')), [], 'the same lab time is drawn there');
+  // Four lab times are drawn in the last column; three are evening windows.
+  assert.deepEqual(await drop(h, 14, on('TUE', '16:00')), ['placements/14/move/ TUE 16:30 18:10']);
   // The English cell of Monday covers three columns: the one under the pointer.
   const english = across => drop(h, 11, on('MON', '13:00'), across);
   assert.deepEqual(await english(0.2), ['placements/11/move/ MON 13:00 14:15']);
@@ -322,22 +345,43 @@ test('a drop on a week gives a class the time drawn there: a lecture its column,
   on('MON', '13:00').style.direction = 'rtl';
   assert.deepEqual(await english(0.9), ['placements/11/move/ MON 13:00 14:15'], 'from the right in Arabic');
   // An unplaced section has its default times: the same rule.
-  const created = await drop(h, 0, on('THU', '09:00'), 0.5, { type: 'create', term_section_id: 190, course_code: 'CS163', section_label: 'S1', default_start: '13:00', default_end: '14:40' });
-  assert.deepEqual(created.map(text => text.split(' ').slice(0, 1)), [['placements/create/']]);
-  assert.deepEqual(Object.values(h.writes.at(-1)[1]).filter(value => /^(THU|\d\d:\d\d)$/.test(value)), ['THU', '09:00', '10:40']);
+  const create = (start, extra = {}) => drop(h, 0, on('THU', start), 0.5, { type: 'create', term_section_id: 190, course_code: 'CS163', section_label: 'S1', default_start: '13:00', default_end: '14:40', ...extra });
+  const sent = () => Object.values(h.writes.at(-1)[1]).filter(value => /^(THU|\d\d:\d\d)$/.test(value));
+  assert.deepEqual((await create('09:00')).map(text => text.split(' ').slice(0, 1)), [['placements/create/']]);
+  assert.deepEqual(sent(), ['THU', '09:00', '10:40']);
+  await create('16:00');
+  assert.deepEqual(sent(), ['THU', '16:30', '18:10'], 'never an evening window');
+  await create('16:00', { default_start: '17:40', default_end: '19:20' });
+  assert.deepEqual(sent(), ['THU', '17:40', '19:20'], 'an online section takes its own');
+  // A column with nothing but evening windows takes no lab on campus, moved or new.
+  h.TW.scenario.lab_slot_config = LABS.filter(slot => slot.start !== '16:30');
+  assert.deepEqual([await drop(h, 14, on('MON', '16:00')), await create('16:00')], [[], []]);
+  assert.deepEqual(h.notes.slice(-2), Array(2).fill(['warning', 'The evening times in this column are for online classes only. Drop the class on another column.']));
+  // A policy column is no lab time: the nearest one that is.
+  h.TW.scenario.lab_slot_config = LABS.slice(0, 5).map(slot => (slot.start === '16:30' ? { ...slot, policy_only: true } : slot));
+  await create('16:00');
+  assert.deepEqual(sent(), ['THU', '14:45', '16:25']);
 });
 
-test('a late lab time is asked for, English opens its patterns and a planned section opens Place', async t => {
-  const h = await workspace(t, { times: ['SUN 09:00 10:40', 'TUE 17:40 19:20', 'TUE 16:30 18:10'] });
-  // Four lab times are drawn in the last column: Move opens on the nearest of
-  // them that it offers (15:50 is not).
-  assert.deepEqual(await drop(h, 14, cellOf(h, 'AI2|2|1', 'TUE', '16:00')), []);
-  const move = h.d.getElementById('twMoveDialog');
-  assert.ok(h.w.UXControls.dialog.isOpen(move));
-  await wait(() => move.querySelector('input[name="twMoveChoice"]:checked'));
-  assert.equal(move.querySelector('input[name="twMoveChoice"]:checked').value, 'TUE|16:30');
-  h.w.UXControls.dialog.close(move, 'close');
-  await settle();
+for (const [offered, expected] of [['17:40 19:20', 'TUE|17:40'], ['19:30 21:10', 'TUE|16:30']]) {
+  test(`an online class dropped on the evening column is asked which time: ${expected}`, async t => {
+    const h = await workspace(t, { times: ['SUN 09:00 10:40', `TUE ${offered}`, 'TUE 16:30 18:10'] });
+    // GS104 is online, in the evening window that starts 17:40. All four lab
+    // times of the last column are open to it, so Move opens: on the time it
+    // has now, and when that is not offered on the nearest that is.
+    Object.assign(h.boards[2].find(p => p.id === 14), { start_time: '17:40', end_time: '19:20', is_online: true });
+    await h.w.selectBoard(2);
+    await idle(h);
+    assert.deepEqual(await drop(h, 14, cellOf(h, 'AI2|2|1', 'TUE', '16:00')), []);
+    const move = h.d.getElementById('twMoveDialog');
+    assert.ok(h.w.UXControls.dialog.isOpen(move));
+    await wait(() => move.querySelector('input[name="twMoveChoice"]:checked'));
+    assert.equal(move.querySelector('input[name="twMoveChoice"]:checked').value, expected);
+  });
+}
+
+test('English opens its patterns and a planned section opens Place', async t => {
+  const h = await workspace(t);
   assert.deepEqual(await drop(h, 0, cellOf(h, 'AI2|2|1', 'TUE', '10:30'), 0.5, { type: 'create_planned', course_key: 'CS163', course_code: 'CS163', section_label: 'S1', required_meetings: 1 }), []);
   assert.ok(h.w.UXControls.dialog.isOpen(h.d.getElementById('twPlaceDialog')), 'its columns do not say how long the class is');
   h.w.UXControls.dialog.close(h.d.getElementById('twPlaceDialog'), 'close');
@@ -366,6 +410,23 @@ test('the groups stay while the user edits; the bar counts those that would chan
   // The board read again with nothing changed: the groups are not.
   await h.w.selectBoard(2);
   await idle(h);
+  assert.equal(reads(h), 3);
+});
+
+test('one read at a time: what the user edits during it is read once, when it ends', async t => {
+  const waiting = [];
+  let answer = () => GROUPS();
+  const h = await workspace(t, { groups: () => answer() });
+  answer = () => new Promise(resolve => waiting.push(resolve));
+  for (const day of ['WED', 'THU', 'MON']) await drop(h, 10, cellOf(h, 'AI2|2|1', day, '09:00'));
+  assert.deepEqual([reads(h), waiting.length, status(h)], [2, 1, '']);
+  // The answer the edits overtook says nothing about the board as it is now.
+  waiting[0](GROUPS({ swap: true, placed: [110] }));
+  await wait(() => waiting.length === 2);
+  await settle();
+  assert.deepEqual([status(h), cards(h, 'AI2|2|1').includes('CS112S1 MON 09:00')], ['', true]);
+  waiting[1](GROUPS({ swap: true }));
+  await wait(() => status(h) === '2 groups would change');
   assert.equal(reads(h), 3);
 });
 
@@ -443,6 +504,21 @@ test('the board does not wait long for its first groups: section numbers until t
   await h.opening;
   await idle(h);
   assert.equal(status(h), '');
+});
+
+test('the first groups are drawn even when an edit overtook them, and read once more', async t => {
+  const waiting = [];
+  const h = await workspace(t, { groups: () => new Promise(resolve => waiting.push(resolve)), fast: true, open: false });
+  await h.opening;
+  await idle(h);
+  assert.equal(weeks(h).length, 0);
+  h.TW.dataVersion++; // as a write does
+  waiting[0](GROUPS());
+  await wait(() => weeks(h).length === 4);
+  await wait(() => waiting.length === 2);
+  waiting[1](GROUPS({ swap: true }));
+  await wait(() => status(h) === '2 groups would change');
+  assert.equal(reads(h), 2);
 });
 
 test('groups that cannot be shown say why and leave the programme lanes', async t => {
