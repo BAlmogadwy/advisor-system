@@ -40,7 +40,7 @@
           event ({reason}). It acts only on dialogs it opened, so a page's
           own dialogs keep their own handlers.
    PRESS  In Safari a control a pointer presses takes the focus, as it does in
-          every other browser (see "Press" below). On every page but the MRI.
+          every other browser (see "Press" below). Not on the MRI page or tab.
    CHOICE LIST  `.ux-choice-list[data-ux-submit]` of `label.ux-choice` rows,
           each a native radio: Home, End, PageUp and PageDown (10 rows) on top
           of the native arrows; Enter submits the form once, only while its
@@ -1153,7 +1153,8 @@
      handlers run, so they find it where the other browsers put it.
      Left alone: a press whose mousedown a page cancelled (it keeps the focus
      where it is on purpose), a focus the page has already moved elsewhere, and
-     the MRI page (out of scope). */
+     the MRI page and the workspace's MRI tab (out of scope): asked at each
+     press, as the MRI page's script marks its <body> after this one has run. */
   const PRESSED = 'button, summary, input[type="button"], input[type="submit"], input[type="reset"], input[type="checkbox"], input[type="radio"]';
   const pressedControl = target => {
     if (!target || !target.closest) return null;
@@ -1163,18 +1164,18 @@
     const label = target.closest('label');
     return label && label.control && label.control.matches(PRESSED) ? label.control : null;
   };
-  if (navigator.vendor === 'Apple Computer, Inc.' && !document.body.classList.contains('twm-root')) {
+  if (navigator.vendor === 'Apple Computer, Inc.') {
     let press = null;
     window.addEventListener('mousedown', event => { press = event; }, true);
     window.addEventListener('click', event => {
       const down = press;
       press = null;
-      // No press before it: the keyboard's click, a script's, or the second
-      // one a label sends its control.
-      if (!down || down.defaultPrevented) return;
+      // Not a press: the keyboard's click or a script's (detail 0, even after
+      // a press that ended in a drag), or the second one a label sends.
+      if (!down || down.defaultPrevented || event.detail === 0) return;
       const control = pressedControl(event.target);
       const active = document.activeElement;
-      if (!control || active === control) return;
+      if (!control || active === control || control.closest('.twm-root, .tw-mri')) return;
       if (active && active !== document.body && !active.contains(control)) return;
       control.focus({ preventScroll: true, focusVisible: false });
     }, true);

@@ -99,7 +99,7 @@ padding-aware for `p-0`.
   Inline `style="display:none"` remains a menu's open/closed state. It
   replaces `static/js/timetable-workspace-accessibility.js`.
   In Safari it also gives a control a pointer presses the focus, as every
-  other browser does, on every page but the MRI: without it Esc did not close
+  other browser does (not on the MRI page or tab): without it Esc did not close
   a menu opened with the mouse, and a closed panel had no button to give the
   keyboard back to.
 - `.ux-seg` / `.ux-seg-item` (+ `-count`) — segmented buttons with

@@ -20,6 +20,7 @@ const BODY = `
   <label id="textLabel">Name <input id="text" type="text"></label>
   <label id="linkLabel"><input id="linked" type="checkbox"> <a id="link" href="#x">Terms</a></label>
   <details><summary id="summary">More</summary></details>
+  <div class="tw-mri"><button id="mriTab" type="button">Hot spot</button></div>
   <div id="panel" tabindex="-1"><button id="inPanel" type="button">In a panel</button></div>
   <p id="words">Words</p>
   <div class="ux-menu-anchor">
@@ -27,8 +28,8 @@ const BODY = `
     <div id="menu" class="ux-menu" role="menu" style="display:none"><button id="item" type="button" role="menuitem">Excel</button></div>
   </div>`;
 
-function harness({ vendor = APPLE, bodyClass = '' } = {}) {
-  const dom = new JSDOM(`<!doctype html><html lang="en"><body class="${bodyClass}">${BODY}</body></html>`,
+function harness({ vendor = APPLE } = {}) {
+  const dom = new JSDOM(`<!doctype html><html lang="en"><body>${BODY}</body></html>`,
     { runScripts: 'outside-only', pretendToBeVisual: true });
   const { window } = dom;
   Object.defineProperty(window.navigator, 'vendor', { get: () => vendor });
@@ -104,14 +105,32 @@ test('left alone: a click with no press before it, each time', () => {
   assert.equal(h.active(), 'BODY');
   h.press('tick');
   h.$('tick').blur();
-  h.$('plain').click();
+  // The second click a label sends its control: detail 1, no press of its own.
+  h.$('tick').dispatchEvent(new h.window.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
   assert.equal(h.active(), 'BODY', 'an earlier press is not remembered');
+  // A press that ended in a drag or a selection: a mousedown and no click.
+  h.$('words').dispatchEvent(new h.window.MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, detail: 1 }));
+  h.$('plain').click();
+  assert.equal(h.active(), 'BODY', 'nor is one that never clicked');
 });
 
-test('the other browsers and the MRI page keep their own behaviour', () => {
-  for (const options of [{ vendor: 'Google Inc.' }, { vendor: '' }, { bodyClass: 'twm-root' }]) {
-    const h = harness(options);
+test('the other browsers keep their own behaviour', () => {
+  for (const vendor of ['Google Inc.', '']) {
+    const h = harness({ vendor });
     h.press('plain');
-    assert.equal(h.active(), 'BODY', JSON.stringify(options));
+    assert.equal(h.active(), 'BODY', vendor);
   }
+});
+
+test('the MRI page and the workspace\'s MRI tab keep theirs', () => {
+  // The MRI page's own script marks its <body>, after ux-controls.js has run.
+  const page = harness();
+  page.doc.body.classList.add('twm-root');
+  page.press('plain');
+  assert.equal(page.active(), 'BODY');
+  const tab = harness();
+  tab.press('mriTab');
+  assert.equal(tab.active(), 'BODY');
+  tab.press('plain');
+  assert.equal(tab.active(), 'plain', 'the rest of the workspace');
 });
