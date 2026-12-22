@@ -44,7 +44,12 @@ from core.services.timetable_per_plan_export import (
     _time_fit_groups,
 )
 from core.services.timetable_programme_view import SectionSeat
-from core.services.timetable_student_groups import GroupPlan, LevelGroups, StudentGroup
+from core.services.timetable_student_groups import (
+    GroupCourse,
+    GroupPlan,
+    LevelGroups,
+    StudentGroup,
+)
 from core.services.timetable_workspace import _time_mask
 
 #: The box beside each week.
@@ -140,7 +145,7 @@ class GroupSheet:
         groups = [
             group
             for group in (self.level.groups if self.level else ())
-            if group.section_ids & self.shown
+            if any(map(self._shows, group.courses))
         ]
         row = self._title(1)
         for index, group in enumerate(groups):
@@ -149,7 +154,7 @@ class GroupSheet:
             name = f"{self.program} Level {self.term_num}-{group.number}"
             row = self._heading(row, f"{name} — {_count(group.students, 'regular student')}")
             after_box = self._box(row, name, group)
-            row = self._week(row, [course.section_id for course in group.courses])
+            row = self._week(row, [c.section_id for c in group.courses if c.section_id is not None])
             clashes = self._clash_note(group)
             if clashes:
                 row = self._line(row, clashes, italic=True, color="C03030")
@@ -170,10 +175,12 @@ class GroupSheet:
             made = f"{_count(len(level.groups), 'group')} for " + _count(
                 level.regular, "regular student"
             )
-            note = (
-                f"Counted on {_course_code_from_key(level.limit_course)}, "
-                f"{level.limit} students a section"
-            )
+            note = "Counted on its electives together"
+            if level.limit_course:
+                note = (
+                    f"Counted on {_course_code_from_key(level.limit_course)}, "
+                    f"{level.limit} students a section"
+                )
             if level.counted_with:
                 note += ", together with " + ", ".join(
                     f"{program} Level {term}" for program, term in level.counted_with
@@ -184,7 +191,7 @@ class GroupSheet:
             )
         else:
             made = "no groups"
-            note = "No regular student of this term takes a course placed here."
+            note = "No regular students in this term, or no course that most of them take."
         row = self._bar(row, f"{self.program} — Term {self.term_num}: {made}")
         return self._line(row, note, italic=True, color="666666")
 
@@ -219,6 +226,12 @@ class GroupSheet:
             row = self._week(row, sections, counted=True)
 
     # ── one group ────────────────────────────────────────────────────────────
+
+    def _shows(self, course: GroupCourse) -> bool:
+        """The search shows this course of a group."""
+        if course.section_id is None:
+            return course.course_key in self.course_keys
+        return course.section_id in self.shown
 
     def _week(self, row: int, sections: Iterable[int], *, counted: bool = False) -> int:
         """One day×slot week from ``row``; the row after it."""
@@ -354,27 +367,24 @@ class GroupSheet:
         row += 2
 
         own = (self.level.program, self.level.term, group.number) if self.level else None
-        for course in group.courses:
-            if course.section_id not in self.shown:
-                continue
-            sharing = [
-                f"{program} {term}-{number}"
-                for program, term, number in self.plan.sharers(course.section_id)
-                if (program, term, number) != own
-            ]
-            rows = self.by_section[course.section_id]
-            label = rows[0].term_section.section or "?"
-            fill = (
-                self.styles["misplaced_fill"]
-                if all(self._moved(placement) for placement in rows)
-                else self.course_fill(course.course_key)
-            )
+        for course in filter(self._shows, group.courses):
+            if course.section_id is None:
+                label, sharing, fill = NOT_PLACED, [], self.styles["missing_fill"]
+            else:
+                rows = self.by_section[course.section_id]
+                label = rows[0].term_section.section or "?"
+                sharing = [
+                    f"{program} {term}-{number}"
+                    for program, term, number in self.plan.sharers(course.section_id)
+                    if (program, term, number) != own
+                ]
+                fill = (
+                    self.styles["misplaced_fill"]
+                    if all(self._moved(placement) for placement in rows)
+                    else self.course_fill(course.course_key)
+                )
             self._box_row(row, course.course_key, label, course.students, ", ".join(sharing), fill)
             row += 1
-        for course_key in self.level.unplaced if self.level else ():
-            if course_key in self.course_keys:
-                self._box_row(row, course_key, NOT_PLACED, None, "", self.styles["missing_fill"])
-                row += 1
         self.apply_outer_border(self.ws, top, self.box_col, row - 1, last)
         return row
 
@@ -383,7 +393,7 @@ class GroupSheet:
         row: int,
         course_key: str,
         section: str,
-        students: int | None,
+        students: int,
         sharing: str,
         fill: Any,
     ) -> None:

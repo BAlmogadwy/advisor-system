@@ -131,12 +131,35 @@ def test_a_course_with_no_placed_section_is_in_every_box() -> None:
     fx.ask("AI2", "CS163")
     sheet = export(fx.scenario)["AI2"]["Term 2"]
     for name in ("AI2 Level 2-1", "AI2 Level 2-2"):
-        assert box(sheet, name)[-1] == ("CS163", "not placed", None, None)
-    [title] = [c for row in sheet.iter_rows() for c in row if c.value == "AI2 Level 2-1"]
-    assert _fill(sheet.cell(row=title.row + 5, column=title.column)) == RED
+        assert [row[0] for row in box(sheet, name)] == ["CS112", "CS163", "GS104", "STAT103"]
+        assert box(sheet, name)[1] == ("CS163", "not placed", 4, None)
+    assert _box_fills(sheet, "CS163") == {RED}
     # A search for another course hides it with the rest.
     searched = export(fx.scenario, "AI2 CS112")["AI2"]["Term 2"]
     assert box(searched, "AI2 Level 2-1") == [("CS112", "S1", 4, None)]
+
+
+def test_a_group_whose_only_course_is_not_placed_is_still_drawn() -> None:
+    """Term 10 has electives alone here: half takes DS482, half DS484, which has
+    no section yet. The two together set the number of groups."""
+    fx = GroupScenario(10, programs=("DS",))
+    fx.course(10, "DS482", {"S1": "TUE 09:00-10:15"}, limit=5)
+    fx.course(10, "DS484", {"S1": ""}, limit=5)
+    fx.plan("DS", 10, "DS1", "DS2")
+    fx.elective("DS", "DS1", "DS482")
+    fx.elective("DS", "DS2", "DS484")
+    for code in ("DS482", "DS484"):
+        fx.students("DS", 10, 5, code)
+    sheet = export(fx.scenario)["DS"]["Term 10"]
+    assert lines(sheet)[:2] == [
+        "DS — Term 10: 2 groups for 10 regular students",
+        "Counted on its electives together. Each group is one full week. Its numbers are "
+        "what the regular students need, not who is seated.",
+    ]
+    boxes = [box(sheet, f"DS Level 10-{n}") for n in (1, 2)]
+    assert sorted(boxes) == [[("DS482", "S1", 5, None)], [("DS484", "not placed", 5, None)]]
+    drawn = {rows[0][0]: len(week.cells) for rows, week in zip(boxes, weeks(sheet), strict=True)}
+    assert drawn == {"DS482": 1, "DS484": 0}
 
 
 def test_a_term_with_no_regular_student_says_so() -> None:
@@ -148,7 +171,7 @@ def test_a_term_with_no_regular_student_says_so() -> None:
     sheet = export(fx.scenario)["AI2"]["Term 2"]
     assert lines(sheet) == [
         "AI2 — Term 2: no groups",
-        "No regular student of this term takes a course placed here.",
+        "No regular students in this term, or no course that most of them take.",
         "Other sections for AI2",
         "In no AI2 group. Each cell counts the AI2 students seated there, of all seated.",
     ]

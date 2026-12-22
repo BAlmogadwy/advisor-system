@@ -24,7 +24,7 @@ from django.db import connection
 from django.test import override_settings
 from django.test.utils import CaptureQueriesContext
 
-from core.models import ScenarioSectionCapacity, TermSection
+from core.models import ScenarioSectionBudget, ScenarioSectionCapacity, TermSection
 from core.services import timetable_student_groups as groups_module
 from core.services.timetable_student_groups import (
     GroupSection,
@@ -59,7 +59,7 @@ def _hour(number: int) -> str:
 
 
 class Table:
-    """Placed sections; their ids follow the order they are added in."""
+    """The sections; their ids follow the order they are added in."""
 
     def __init__(self) -> None:
         self.sections: list[GroupSection] = []
@@ -70,17 +70,21 @@ class Table:
             GroupSection(len(self.sections) + 1, course, label, limit, mark, meetings)
         )
 
-    def groups(self, plan, program: str, term: int) -> list[dict[str, str]]:
-        """The section each group has of each course, in group order."""
-        labels = {section.id: section.label for section in self.sections}
+    def not_placed(self, course, *, limit=40) -> None:
+        self.sections.append(GroupSection(-len(self.sections) - 1, course, "", limit))
+
+    def groups(self, plan, program: str, term: int) -> list[dict[str, str | None]]:
+        """The section each group has of each course, in group order; ``None`` for
+        a course that is not placed."""
+        labels = {section.id: section.label for section in self.sections} | {None: None}
         return [
             {course.course_key: labels[course.section_id] for course in group.courses}
             for group in plan.levels[program, term].groups
         ]
 
 
-def _level(program, term, regular, electives=None, unplaced=(), **courses) -> LevelDemand:
-    return LevelDemand(program, term, regular, courses, electives or {}, unplaced)
+def _level(program, term, regular, electives=None, **courses) -> LevelDemand:
+    return LevelDemand(program, term, regular, courses, electives or {})
 
 
 # ── SG1: how many groups ─────────────────────────────────────────────────────
@@ -118,16 +122,23 @@ def test_the_owners_example_is_five_groups() -> None:
 def test_a_programme_alone_has_its_students_over_the_limit_rounded_up(
     regular, limit, groups
 ) -> None:
+    limits = {"CS222": limit, "AI481": 50}
     level = _level("AI", 9, regular, CS222=regular, AI481=regular)
-    assert group_counts([level], {"CS222": limit, "AI481": 50}) == {("AI", 9): groups}
+    assert group_counts([level], limits) == {("AI", 9): (groups, "CS222")}
+    # The same when the smallest course is an elective they all take.
+    level = _level("AI", 9, regular, {"CS222": regular}, AI481=regular)
+    assert group_counts([level], limits)["AI", 9][0] == groups
 
 
 def test_programmes_sharing_the_smallest_course_are_counted_on_it_together() -> None:
     """The department's Term 2 sheets: 57 AI2 and 43 DS2 students on 27 seats a
     section are two groups each, not three AI2 groups and two DS2 ones."""
     levels = [_level("AI2", 2, 57, CS112=57), _level("DS2", 2, 43, CS112=43)]
-    assert group_counts(levels, {"CS112": 27}) == {("AI2", 2): 2, ("DS2", 2): 2}
-    assert group_counts(levels[:1], {"CS112": 27}) == {("AI2", 2): 3}
+    assert group_counts(levels, {"CS112": 27}) == {
+        ("AI2", 2): (2, "CS112"),
+        ("DS2", 2): (2, "CS112"),
+    }
+    assert group_counts(levels[:1], {"CS112": 27}) == {("AI2", 2): (3, "CS112")}
 
     table = Table()
     for n in range(4):
@@ -142,7 +153,26 @@ def test_programmes_sharing_the_smallest_course_are_counted_on_it_together() -> 
 def test_a_shared_course_short_of_groups_gives_one_more_to_the_fullest_level() -> None:
     # 43 students on 20 a section need three groups; alone, each level has one.
     levels = [_level("AI2", 2, 21, CS112=21), _level("DS2", 2, 22, CS112=22)]
-    assert group_counts(levels, {"CS112": 20}) == {("AI2", 2): 1, ("DS2", 2): 2}
+    counts = group_counts(levels, {"CS112": 20})
+    assert {key: groups for key, (groups, _by) in counts.items()} == {("AI2", 2): 1, ("DS2", 2): 2}
+
+
+def test_the_course_that_sets_the_number_is_the_one_named() -> None:
+    """X and Y are as full for AI. Its second group is for Y, which it shares with
+    DS and which needs three; X, shared with CS, needs two and has them."""
+    levels = [_level("AI", 2, 43, X=43, Y=43), _level("CS", 2, 10, X=10), _level("DS", 2, 43, Y=43)]
+    table = Table()
+    for n in range(3):
+        table.add("X", f"S{n + 1}", _hour(n))
+        table.add("Y", f"S{n + 1}", _hour(10 + n))
+    ai = plan_groups(levels, table.sections).levels["AI", 2]
+    assert (len(ai.groups), ai.limit_course, ai.counted_with) == (2, "Y", (("DS", 2),))
+
+
+def test_the_tightest_of_two_shared_courses_is_counted_first() -> None:
+    # Both need three groups for the 58 students, and each level starts with one.
+    levels = [_level("AI2", 2, 29, AA=29, ZZ=29), _level("DS2", 2, 29, AA=29, ZZ=29)]
+    assert group_counts(levels, {"AA": 28, "ZZ": 27})["AI2", 2] == (2, "ZZ")
 
 
 def test_a_courses_limit_is_the_one_most_of_its_sections_have() -> None:
@@ -159,10 +189,13 @@ def test_electives_can_set_the_number_of_groups() -> None:
     40 students: they need two groups each, so four."""
     level = _level("DS", 10, 80, {"DS482": 40, "DS484": 40}, IS482=80)
     limits = {"IS482": 50, "DS482": 20, "DS484": 20}
-    assert group_counts([level], limits) == {("DS", 10): 4}
+    assert group_counts([level], limits) == {("DS", 10): (4, "")}  # the two together
     # Every student takes both: the one of 20 a section alone needs four.
     both = _level("DS", 10, 80, {"DS482": 80, "DS484": 80})
-    assert group_counts([both], {"DS482": 20, "DS484": 80}) == {("DS", 10): 4}
+    assert group_counts([both], {"DS482": 20, "DS484": 80}) == {("DS", 10): (4, "DS482")}
+    # The electives need no more groups than IS482 does: it is counted on that.
+    limits = {"IS482": 50, "DS482": 50, "DS484": 50}
+    assert group_counts([level], limits) == {("DS", 10): (2, "IS482")}
 
 
 def test_a_count_set_by_an_elective_names_no_other_level() -> None:
@@ -179,12 +212,25 @@ def test_a_count_set_by_an_elective_names_no_other_level() -> None:
     assert ten.counted_with == ()
 
 
-def test_a_level_with_nothing_placed_or_no_regular_student_has_no_groups() -> None:
+def test_a_course_not_placed_yet_still_counts() -> None:
+    """The groups are what the students need: 54 on CS112's 20 a section are three
+    groups before any section of it is placed."""
+    table = Table()
+    table.not_placed("CS112", limit=20)
+    table.add("STAT103", "S1", _hour(0), limit=60)
+    plan = plan_groups([_level("IS2", 2, 54, CS112=54, STAT103=54)], table.sections)
+    level = plan.levels["IS2", 2]
+    assert (level.limit_course, level.limit) == ("CS112", 20)
+    assert table.groups(plan, "IS2", 2) == [{"CS112": None, "STAT103": "S1"}] * 3
+    assert [c.students for group in level.groups for c in group.courses] == [18] * 6
+    assert level.groups[0].section_ids == {2}
+
+
+def test_a_level_with_no_regular_student_or_no_usual_course_has_no_groups() -> None:
     table = Table()
     table.add("CS112", "S1", _hour(0))
     plan = plan_groups(
         [
-            _level("AI", 2, 5, unplaced=("CS163",)),
             _level("DS", 2, 0, CS112=0),
             # One in ten takes an elective: a group of the level holds none.
             _level("IS", 2, 10, {"CS112": 1}),
@@ -230,6 +276,24 @@ def test_half_the_groups_hold_each_elective_when_half_the_level_takes_it() -> No
         [{"IS482", "DS484"}, {"IS482", "DS482"}],
     )
     assert all(c.students == 40 for g in plan.levels["DS", 10].groups for c in g.courses)
+
+
+def test_an_elective_not_placed_yet_keeps_the_groups_that_take_it() -> None:
+    table = Table()
+    for n in range(2):
+        table.add("IS482", f"S{n + 1}", _hour(n), limit=20)
+    table.add("DS482", "S1", _hour(10), limit=50)
+    table.not_placed("DS484", limit=50)
+
+    plan = plan_groups([_level("DS", 10, 40, {"DS482": 20, "DS484": 20}, IS482=40)], table.sections)
+
+    groups = table.groups(plan, "DS", 10)
+    assert sorted(tuple(sorted(set(group) - {"IS482"})) for group in groups) == [
+        ("DS482",),
+        ("DS484",),
+    ]
+    assert {group["DS484"] for group in groups if "DS484" in group} == {None}
+    assert all(c.students == 20 for g in plan.levels["DS", 10].groups for c in g.courses)
 
 
 def test_the_shares_of_the_electives_hold_whatever_the_waiting() -> None:
@@ -503,16 +567,25 @@ def test_a_timetable_that_stores_no_demand_is_unknown() -> None:
 
 
 @pytest.mark.django_db
-def test_a_course_not_placed_yet_is_named_on_the_level() -> None:
+def test_a_course_not_placed_yet_is_in_its_groups_with_its_own_limit() -> None:
     fx = GroupScenario(2, programs=("AI2",))
-    fx.course(2, "CS112", {"S1": "SUN 09:00-10:15"})
-    fx.course(2, "CS163", {"S1": ""})
+    made = fx.course(2, "CS112", {"S1": "SUN 09:00-10:15"}, limit=60)
+    fx.course(2, "CS163", {"S1": ""}, limit=25)
     fx.course(2, "STAT103", {"S1": "SUN 11:45-10:30"})  # ends before it starts
     fx.plan("AI2", 2, "CS112", "CS163", "STAT103")
-    fx.students("AI2", 2, 10, "CS112", "CS163", "STAT103")
+    fx.students("AI2", 2, 50, "CS112", "CS163", "STAT103")
     level = scenario_groups(fx.scenario).levels["AI2", 2]
-    assert level.unplaced == ("CS163", "STAT103")
-    assert [[c.course_key for c in group.courses] for group in level.groups] == [["CS112"]]
+    assert (len(level.groups), level.limit_course, level.limit) == (2, "CS163", 25)
+    for group in level.groups:
+        assert {c.course_key: c.section_id for c in group.courses} == {
+            "CS112": made["S1"].id,
+            "CS163": None,
+            "STAT103": None,
+        }
+    # A course with no number of its own is one of 40 a section.
+    ScenarioSectionBudget.objects.filter(course_key="CS163").delete()
+    level = scenario_groups(fx.scenario).levels["AI2", 2]
+    assert (len(level.groups), level.limit_course, level.limit) == (2, "CS163", 40)
 
 
 @pytest.mark.django_db

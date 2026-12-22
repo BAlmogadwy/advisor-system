@@ -28,16 +28,20 @@ Settled while matching the rule to the department's own 1448 Term 2 sheets:
 - **Programmes that share the smallest course are counted on it together.** 57 AI2
   and 43 DS2 students on CS112's 27 seats a section are 100 / 27 = 4 groups, two
   each. Counted alone they would be 3 and 2.
-- **A tenth over a limit is accepted** (`SPREAD`): 57 students in two groups are 28
-  and 29 on a limit of 27.
+- **A tenth over a limit is accepted** (`SPREAD`) in a section, and in the groups of a
+  programme on a course it shares: those 57 AI2 students are groups of 28 and 29 on a
+  limit of 27. A programme alone on a course has its students / limit rounded up.
 - **A course's limit** is the one most of its sections have, from the per-section
   cap, then the course's number, then 40. One section in a small room does not make
   the course small.
+- **A course not placed yet counts too**, with its own limit. The groups are what the
+  students need, so their number does not change while the sections are being placed.
 - **Electives stand for each other.** When half of a level takes DS482 and half
   DS484, half of its groups hold each. A level with an elective slot can hold any of
-  the programme's electives, whichever slot the mapping gave the course.
-- **A level with a few regular students** still has one group. A level with none, or
-  whose courses are not placed, has no groups.
+  the programme's electives, whichever slot the mapping gave the course. An elective
+  few of them take may be in no group. Electives are counted programme by programme.
+- **A level with a few regular students** still has one group. A level with none has
+  no groups.
 
 On live scenario 71 (the women's Term 2 timetable, read only) this gives the 20
 groups of the registrar's list, level by level, and one group for each of five
@@ -59,7 +63,8 @@ goals, each kept while the next is solved:
 
 One worker, a fixed seed and a work budget: the same timetable gives the same
 groups. On 17 live timetables every goal was proven best, and the planning took
-0.05 to 1.4 seconds.
+0.05 to 1.4 seconds. A level with more than 10,000 possible weeks would first drop
+the sections that clash most; the largest measured has under 5,000.
 
 ## What the Excel shows
 
@@ -68,14 +73,15 @@ groups. On 17 live timetables every goal was proven best, and the planning took
 ones:
 
 - the first line says how many groups there are and for how many regular students;
-  the second names the course that set the number;
+  the second names the course that set the number, or says that the electives did
+  together;
 - each group is a week, with a box beside it: course, section, number of students
   and the other groups that share the section. A course with no placed section is a
-  red "not placed" row;
+  red "not placed" row, with the students who need it;
 - a class is in the column it shares most minutes with. An evening online class is
   in the last column. A class whose time is not the column's prints its own;
 - two classes at the same time are pink and named in red under the week. If one
-  appears, no choice of sections avoids it at the current times;
+  appears, no choice of sections avoids it without overfilling one;
 - "(on T8)" marks a section that sits on another term's board;
 - sections that seat some of the programme's students but are in none of its
   groups follow under "Other sections", each cell counting those students.

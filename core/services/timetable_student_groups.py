@@ -12,8 +12,9 @@ NOT the seated students. They show what the level's REGULAR students
   students on CS112's 27 seats a section are 4 groups, two each. This gives the
   20 groups of the registrar's 1448 Term 2 list, level by level.
 * **What a group holds.** One section of every plan course of the level that its
-  regular students take. Electives stand for each other: when half the level
-  takes DS482 and half DS484, half the groups hold each.
+  regular students take; a course not placed yet is named and still counts.
+  Electives stand for each other: when half the level takes DS482 and half DS484,
+  half the groups hold each.
 * **Which sections go together.** All the groups of the timetable are chosen at
   once (:func:`choose_weeks`), because programmes share sections. In order: no
   section gets more students than it holds; no group has two classes at one
@@ -31,7 +32,7 @@ from __future__ import annotations
 import logging
 import math
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import combinations, product
 
@@ -41,9 +42,9 @@ from core.services.section_programme_preference import normalise_programme
 
 logger = logging.getLogger(__name__)
 
-#: A group or a section may run this share over a limit before it counts: 57
-#: students in two groups are 28 or 29 on a limit of 27, which the department
-#: accepts rather than open a third group for three students.
+#: A section may run this share over its limit, and so may a level's groups on a
+#: course it shares: 57 of 100 students in two groups are 28 and 29 on a limit of
+#: 27, which the department accepts rather than open a third group for three.
 SPREAD = 0.10
 #: Weeks listed per level. The largest level measured has under 5,000.
 MAX_WEEKS = 10_000
@@ -61,7 +62,11 @@ Meeting = tuple[int, int, int, bool]  # day, start minute, end minute, on campus
 
 @dataclass(frozen=True)
 class GroupSection:
-    """One placed section, as the groups read it."""
+    """One section, as the groups read it.
+
+    A course with no placed section has one with a negative id and no meetings:
+    its groups count on it all the same, and say that it is not placed.
+    """
 
     id: int
     course_key: str
@@ -75,9 +80,8 @@ class GroupSection:
 class LevelDemand:
     """What one programme's regular students of one plan term take.
 
-    ``courses`` and ``electives`` map a course key to how many of them take it;
-    only courses with a placed section are here. ``unplaced`` are the plan
-    courses they take that the timetable has not placed yet.
+    ``courses`` and ``electives`` map a course key to how many of them take it,
+    whether the timetable has placed it yet or not.
     """
 
     program: str
@@ -85,7 +89,6 @@ class LevelDemand:
     regular: int
     courses: Mapping[str, int]
     electives: Mapping[str, int] = field(default_factory=dict)
-    unplaced: tuple[str, ...] = ()
 
     @property
     def key(self) -> LevelKey:
@@ -95,7 +98,7 @@ class LevelDemand:
 @dataclass(frozen=True)
 class GroupCourse:
     course_key: str
-    section_id: int
+    section_id: int | None  # None: the course has no placed section yet
     students: int  # the regular students planned for it from this group
 
 
@@ -119,12 +122,13 @@ class StudentGroup:
 
     @property
     def section_ids(self) -> frozenset[int]:
-        return frozenset(course.section_id for course in self.courses)
+        return frozenset(c.section_id for c in self.courses if c.section_id is not None)
 
 
 @dataclass(frozen=True)
 class LevelGroups:
-    """One level's groups, and the course whose limit sets how many there are.
+    """One level's groups, and the course whose limit sets how many there are
+    ("" when it is the level's electives together).
 
     ``counted_with`` are the other levels with that course in their plan term:
     the groups of all of them are counted on it together.
@@ -137,7 +141,6 @@ class LevelGroups:
     limit: int
     groups: tuple[StudentGroup, ...]
     counted_with: tuple[LevelKey, ...] = ()
-    unplaced: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -185,60 +188,61 @@ def electives_per_group(level: LevelDemand) -> int:
     )
 
 
-def _tightest(level: LevelDemand, limits: Mapping[str, int]) -> tuple[str, float]:
-    """The course that asks for the most groups, and how many (a fraction)."""
-    asks = [
-        (students / limits[course], course)
-        for course, students in level.courses.items()
-        if limits.get(course)
-    ]
-    picks = electives_per_group(level)
-    electives = [
-        (students / limits[course], course)
-        for course, students in level.electives.items()
-        if limits.get(course)
-    ]
-    if picks and electives:
-        # Each elective needs its own groups, and a group holds only ``picks`` of
-        # them, so together they need the sum of their groups over ``picks``.
-        most, course = min(electives, key=lambda item: (-item[0], item[1]))
-        asks.append((max(most, sum(ask for ask, _course in electives) / picks), course))
-    if not asks:
-        return "", 0.0
-    ask, course = min(asks, key=lambda item: (-item[0], item[1]))
-    return course, ask
-
-
 def _round_up(value: float) -> int:
     return math.ceil(value - 1e-9)
 
 
-def group_counts(levels: Sequence[LevelDemand], limits: Mapping[str, int]) -> dict[LevelKey, int]:
-    """How many groups each level has.
+def _own_need(
+    level: LevelDemand, limits: Mapping[str, int], shared: Container[str]
+) -> tuple[int, str]:
+    """The groups a level needs by itself, and the course that needs them ("" for
+    its electives together). On a ``shared`` course its groups may run ``SPREAD``
+    over the limit, as :func:`group_counts` counts that course again."""
+    needs = []  # (-groups, plan course before electives, -how full, course)
+    for course, students in level.courses.items():
+        ask = students / limits[course]
+        groups = _round_up(ask / (1 + SPREAD) if course in shared else ask)
+        needs.append((-groups, 0, -ask, course))
+    picks = electives_per_group(level)
+    if picks:
+        asks = {course: students / limits[course] for course, students in level.electives.items()}
+        needs += [(-_round_up(ask), 1, -ask, course) for course, ask in asks.items()]
+        # Each elective needs its own groups, and a group holds only ``picks`` of
+        # them, so together they need the sum of their groups over ``picks``.
+        together = sum(asks.values()) / picks
+        needs.append((-_round_up(together), 2, -together, ""))
+    most = min(needs)
+    return -most[0], most[3]
 
-    Every course needs as many groups as sections: its regular students, all
-    programmes together, over its section limit, rounded up. A level starts with
-    what its own tightest course needs, ``SPREAD`` over the limit accepted; then,
-    while some course has fewer groups than it needs, the level whose groups are
-    fullest there gets one more. A programme alone on its smallest course has
-    exactly students / limit rounded up.
+
+def group_counts(
+    levels: Sequence[LevelDemand], limits: Mapping[str, int]
+) -> dict[LevelKey, tuple[int, str]]:
+    """How many groups each level has, and the course that sets the number.
+
+    A course needs as many groups as sections: the regular students who take it
+    over its section limit, rounded up. One that several levels have in their plan
+    term is counted on all their students together: while it has fewer groups than
+    it needs, the level whose groups are fullest there gets one more.
     """
-    counts = {
-        level.key: max(1, _round_up(_tightest(level, limits)[1] / (1 + SPREAD))) for level in levels
-    }
     takers: dict[str, list[LevelDemand]] = defaultdict(list)
     for level in levels:
         for course in level.courses:
-            if limits.get(course):
-                takers[course].append(level)
-    for course in sorted(takers):
+            takers[course].append(level)
+    shared = {
+        course: sum(level.courses[course] for level in sharing) / limits[course]
+        for course, sharing in takers.items()
+        if len(sharing) > 1
+    }
+    counts = {level.key: _own_need(level, limits, shared) for level in levels}
+    for course in sorted(shared, key=lambda course: (-shared[course], course)):
         sharing = takers[course]
-        needed = _round_up(sum(level.courses[course] for level in sharing) / limits[course])
-        while sum(counts[level.key] for level in sharing) < needed:
+        while sum(counts[level.key][0] for level in sharing) < _round_up(shared[course]):
             fullest = min(
-                sharing, key=lambda level: (-level.courses[course] / counts[level.key], level.key)
+                sharing,
+                key=lambda level: (-level.courses[course] / counts[level.key][0], level.key),
             )
-            counts[fullest.key] += 1
+            counts[fullest.key] = (counts[fullest.key][0] + 1, course)
     return counts
 
 
@@ -483,14 +487,14 @@ def _clashes(sections: Sequence[GroupSection]) -> tuple[GroupClash, ...]:
 
 
 def plan_groups(levels: Sequence[LevelDemand], sections: Iterable[GroupSection]) -> GroupPlan:
-    """Every level's groups (pure: demand and placed sections in, groups out)."""
+    """Every level's groups (pure: demand and sections in, groups out)."""
     by_course: dict[str, list[GroupSection]] = defaultdict(list)
     by_id: dict[int, GroupSection] = {}
     for section in sorted(sections, key=lambda s: (s.course_key, natural_key(s.label), s.id)):
         by_course[section.course_key].append(section)
         by_id[section.id] = section
     limits = {course: usual_limit(options) for course, options in by_course.items()}
-    # A level whose regular students take nothing that is placed has no week.
+    # A level with no plan course and no usual elective has no week.
     levels = sorted(
         (
             level
@@ -500,11 +504,11 @@ def plan_groups(levels: Sequence[LevelDemand], sections: Iterable[GroupSection])
         key=lambda level: level.key,
     )
     counts = group_counts(levels, limits)
-    weeks = choose_weeks(levels, counts, by_course)
+    weeks = choose_weeks(levels, {key: groups for key, (groups, _by) in counts.items()}, by_course)
 
     plan: dict[LevelKey, LevelGroups] = {}
     for level in levels:
-        limit_course, _ask = _tightest(level, limits)
+        _groups, limit_course = counts[level.key]
         # Group 1 has the first section of the course that sets the count.
         lead = [limit_course, *sorted(c for c in level.courses if c != limit_course)]
 
@@ -526,7 +530,7 @@ def plan_groups(levels: Sequence[LevelDemand], sections: Iterable[GroupSection])
                 # An elective may have more takers than its groups have students.
                 GroupCourse(
                     by_id[s].course_key,
-                    s,
+                    s if s > 0 else None,
                     min(students[number - 1], shares[by_id[s].course_key].pop(0)),
                 )
                 for s in sorted(week, key=lambda s: by_id[s].course_key)
@@ -550,7 +554,6 @@ def plan_groups(levels: Sequence[LevelDemand], sections: Iterable[GroupSection])
                 and limit_course in level.courses
                 and limit_course in other.courses
             ),
-            unplaced=level.unplaced,
         )
     return GroupPlan(plan)
 
@@ -620,6 +623,7 @@ def scenario_groups(scenario) -> GroupPlan:
         scenario_course_keys,
     )
     from core.services.timetable_regular_students import regular_student_ids
+    from core.services.timetable_section_capacity import DEFAULT_COURSE_MAX, course_max_students
 
     demand = load_scenario_course_demands(scenario.id)
     if not demand:
@@ -647,8 +651,6 @@ def scenario_groups(scenario) -> GroupPlan:
     for student_id in sorted(regular):
         members[normalise_programme(programs[student_id]), own_term[student_id]].append(student_id)
 
-    sections = _placed_sections(scenario.id)
-    placed = {section.course_key for section in sections}
     course_keys = scenario_course_keys(scenario)
     levels = []
     seen: set[str] = set()
@@ -666,23 +668,30 @@ def scenario_groups(scenario) -> GroupPlan:
             if member_program != program:
                 continue
             wanted = Counter(key for student_id in ids for key in takes[student_id] & course_keys)
-            own = {
-                key: n
-                for key, n in sorted(wanted.items())
-                if key not in elective_terms and plan_terms.get(key) == term
-            }
             levels.append(
                 LevelDemand(
                     program=program,
                     term=term,
                     regular=len(ids),
-                    courses={key: n for key, n in own.items() if key in placed},
+                    courses={
+                        key: n
+                        for key, n in sorted(wanted.items())
+                        if key not in elective_terms and plan_terms.get(key) == term
+                    },
                     electives={
                         key: n
                         for key, n in sorted(wanted.items())
-                        if key in elective_terms and key in placed and term in slot_terms
+                        if key in elective_terms and term in slot_terms
                     },
-                    unplaced=tuple(key for key in own if key not in placed),
                 )
             )
+
+    sections = _placed_sections(scenario.id)
+    needed = {course for level in levels for course in (*level.courses, *level.electives)}
+    missing = sorted(needed - {section.course_key for section in sections})
+    limits = course_max_students(scenario.id)
+    sections += [
+        GroupSection(-number, course, "", limits.get(course) or DEFAULT_COURSE_MAX)
+        for number, course in enumerate(missing, start=1)
+    ]
     return plan_groups(levels, sections)
