@@ -61,9 +61,11 @@ const TW = {
     sections: {},
     loaded: false,
   },
-  // Programme lanes (owner 2026-12-01; display only): how the board groups
-  // its sections, 'programme' or 'section' (the user's choice, kept in this
-  // browser); the lanes it is sorted by (a snapshot that never moves while
+  // How the board groups its sections: 'groups' (student groups), 'programme'
+  // or 'section' (the user's choice, kept in this browser; boardGrouping says
+  // what is drawn).
+  // Programme lanes (owner 2026-12-01; display only): the lanes the board is
+  // sorted by (a snapshot that never moves while
   // the user edits: see takeLanes); whether the next answer re-sorts; whether
   // the last read could not bring lanes, or a Re-sort could not (the last
   // sort stays); the lane shown alone (null: all); and which control of
@@ -84,6 +86,16 @@ const TW = {
   laneGroup: null,
   // Each lane's groups, packed as the board is drawn (packLane).
   cohorts: new Map(),
+  // Student groups (owner 2026-12-22; display only): what the server chose
+  // (readStudentGroups); the group shown alone (its key; null: all); the
+  // classes the last draw took from other boards, by placement id; how many
+  // cards it gave each meeting (a section several groups use has one in
+  // each); and the board it drew.
+  studentGroups: noStudentGroups(),
+  groupFocus: null,
+  away: new Map(),
+  cardCopies: new Map(),
+  drawnBoardId: null,
   // The programmes (and SHARED) the board's cards were last dimmed by from
   // roles that described the data (lensView's 'updating').
   lensKeyShown: '',
@@ -204,7 +216,7 @@ function announceBoard(text) {
 /* Enter on a card: selected, as a click does; the keyboard stays on the card. */
 function selectCardFromKeyboard(card) {
   card.click();
-  const p = TW.placements.find(row => String(row.id) === card.dataset.placementId);
+  const p = drawnPlacement(card.dataset.placementId);
   if (!p) return;
   const what = `\u2066${p.course_code} ${p.section}\u2069`;
   announceBoard(IS_AR ? `حُدِّدت الشعبة ${what}؛ تفاصيلها في تبويب «التحديد».` : `${what} selected; its details are in Selection.`);
@@ -272,6 +284,8 @@ const REFUSAL = {
   noRoom: IS_AR ? 'هذه الشعبة لا تحتاج إلى قاعة.' : 'This section needs no room.',
   overlay: IS_AR ? 'هذه الشعبة المشتركة معروضة للاطلاع. اعرض مسار المشتركة لتعديلها.' : 'This Shared section is shown for reference. Show the Shared lane to change it.',
   noLanes: IS_AR ? 'جمّع اللوحة حسب البرنامج لوضع الشعب في المسارات.' : 'Group the board by programme to put sections in lanes.',
+  studentGroups: IS_AR ? 'مجموعات الطلاب تتبع حاجة الطلاب. جمّع اللوحة حسب البرنامج لوضع الشعب في المسارات أو المجموعات يدوياً.' : 'Student groups follow what the students need. Group the board by programme to put sections in lanes or groups by hand.',
+  away: IS_AR ? 'هذا اللقاء على لوحة أخرى؛ افتح تلك اللوحة لتعديله.' : 'This class is on another board; open that board to change it.',
 };
 // Not this section's action at all: Selection draws no button for it.
 const NOT_APPLICABLE = new Set(['online', 'noRoom']);
@@ -311,6 +325,13 @@ function serverRefusalWords(error) {
 function isOverlayPlacement(p) {
   return Boolean(p && TW.overlayIds?.has(p.term_section_id));
 }
+/* A meeting drawn on the board: its own, or one a student group takes from
+   another board (TW.away). */
+function drawnPlacement(id) {
+  return TW.placements.find(row => String(row.id) === String(id)) || TW.away.get(Number(id)) || null;
+}
+/* Every meeting drawn, each once: what the filter dims and counts. */
+const drawnMeetings = () => [...TW.placements, ...TW.away.values()];
 function cardActionRefusal(kind, p) {
   let code = '';
   if (TW.scenario?.status === 'published') code = 'published';
@@ -319,8 +340,9 @@ function cardActionRefusal(kind, p) {
   // A Shared section drawn in a programme lane for reference (With Shared):
   // only its lane can change here.
   else if (kind !== 'lane' && kind !== 'place' && p && TW.overlayIds?.has(p.term_section_id)) code = 'overlay';
+  else if (p && TW.away.has(p.id)) code = 'away';
   // A lane is display only: it changes nothing another scenario owns.
-  else if ((kind === 'lane' || kind === 'group') && !boardLanes()) code = 'noLanes';
+  else if ((kind === 'lane' || kind === 'group') && !boardLanes()) code = boardStudentGroups() ? 'studentGroups' : 'noLanes';
   else if (kind !== 'lane' && kind !== 'group' && p?.shared_with_other_scenario) code = 'external';
   else if (kind === 'move' && p?.is_locked) code = 'locked';
   else if (kind === 'room' && p?.is_online) code = 'online';
@@ -339,7 +361,7 @@ function anyDialogOpen() {
    is a toast — no dialog is open to say it in. */
 function runCardKey(kind, card) {
   if (anyDialogOpen()) return false;
-  const p = TW.placements.find(row => String(row.id) === card.dataset.placementId);
+  const p = drawnPlacement(card.dataset.placementId);
   const action = TW.keyActions?.[kind];
   if (!p || typeof action !== 'function') return false;
   const refusal = cardActionRefusal(kind, p);
@@ -347,8 +369,14 @@ function runCardKey(kind, card) {
     notify.warning(refusal.text);
     return true;
   }
-  action(p, { origin: `placement:${p.id}` });
+  action(p, { origin: card.dataset.focusKey });
   return true;
+}
+/* The board's stop on a meeting: the card the keyboard is on, when it is one
+   of the meeting's (a student group each), else the meeting's first. */
+function cardStop(id) {
+  const now = boardNav?.active() || '';
+  return now.startsWith(`placement:${id}@`) ? now : `placement:${id}`;
 }
 TW.keyActions = {
   move: (p, options) => openMoveDialog(p, options),
@@ -1683,6 +1711,8 @@ async function onScenarioChange(requestedBoardId = null) {
     $('twExportMenu').disabled = false;
     syncWorkspaceControls();
 
+    // The student groups are read beside the boards: the first draw needs them.
+    readStudentGroups();
     // The lens comes with the board's first quality read (lensWanted: none
     // is held since the reset above).
     const boardsLoaded = await loadBoards(preferredBoard);
@@ -1830,6 +1860,7 @@ async function selectBoard(boardId) {
     if (TW.loadedBoardId !== boardId) {
       TW.laneGroup = null;
       TW.selectedPlacementId = null;
+      renewStudentGroups();
       // Another board: the keyboard starts at its first stop.
       boardNav?.reset();
     }
@@ -1850,6 +1881,7 @@ async function selectBoard(boardId) {
 
     renderBoardTabs();
     await loadConflicts();   // load conflicts BEFORE rendering grid so colors are correct
+    await firstStudentGroups();
     if (revision !== boardLoadRevision || TW.scenarioId !== scenarioId) return;
     renderGrid();
     await loadCapacity();
@@ -1859,6 +1891,8 @@ async function selectBoard(boardId) {
     await refreshWorkspaceQuality(false, { lens: lensWanted() });
     renderWorkspaceQuality();
     syncWorkspaceControls();
+    // After an edit: which groups the students would need now.
+    if (revision === boardLoadRevision && TW.scenarioId === scenarioId) readStudentGroups();
   } finally {
     if (TW_ACTIVITY.boardLoading === revision) TW_ACTIVITY.boardLoading = 0;
     syncWorkspaceControls();
@@ -2960,6 +2994,11 @@ function resetPlanLens() {
   // the user chose).
   TW.laneFocus = null;
   TW.laneGroup = null;
+  // The student groups too, and whatever read of them is in flight.
+  TW.studentGroups = noStudentGroups();
+  studentGroupsRead = null;
+  TW.groupFocus = null;
+  TW.drawnBoardId = null;
 }
 
 /* The lens answers for the data now, or could not, and is not asked again
@@ -3076,7 +3115,8 @@ async function refreshPlanLens() {
    when a programme is in its search, and the board is drawn again only when
    the codes two courses share changed (a card names its course then, E19). */
 function afterLensAnswer(lanesMoved = false) {
-  if (TW.loadedBoardId != null && (lanesMoved || duplicatedCodesKey() !== TW.drawnDupKey)) renderGrid();
+  const lanes = lanesMoved && boardGrouping() === 'programme';
+  if (TW.loadedBoardId != null && (lanes || duplicatedCodesKey() !== TW.drawnDupKey)) renderGrid();
   else renderLaneBar();
   const tokens = [...workspaceSearchTokens(), ...sectionBudgetSearch().split(/\s+/)];
   if (tokens.some(token => planTokenFromSearch(token))) renderBudgetSidebar();
@@ -3105,14 +3145,30 @@ const UNSORTED_LANE = 'UNSORTED';
 function readWithShared() {
   try { return localStorage.getItem('tw.withShared') === '1'; } catch (_) { return false; }
 }
+/* Student groups until the user chooses another view. `tw.groupBy` is the
+   choice from before there were student groups (split view still keeps it):
+   someone who grouped by section number still does. */
 function readGroupBy() {
-  try { return localStorage.getItem('tw.groupBy') === 'section' ? 'section' : 'programme'; } catch (_) { return 'programme'; }
+  try {
+    const chosen = localStorage.getItem('tw.boardGrouping');
+    if (['groups', 'programme', 'section'].includes(chosen)) return chosen;
+    return localStorage.getItem('tw.groupBy') === 'section' ? 'section' : 'groups';
+  } catch (_) { return 'groups'; }
 }
-/* A lens read should bring lanes: grouping by programme with none held, or a
-   Re-sort asked for. One the server could not build is not asked again until
-   the user does (Re-sort, or choosing Programme again). */
+/* What the open board is drawn by now. Student groups shows the programme
+   lanes on a board that has none (studentGroupsInstead says why), and the
+   section numbers until its first answer. */
+function boardGrouping() {
+  if (TW.groupBy !== 'groups' || !TW.placements.length || boardStudentGroups()) return TW.groupBy;
+  return TW.studentGroups.held || TW.studentGroups.failed ? 'programme' : 'section';
+}
+/* A lens read should bring lanes: none held, or a Re-sort asked for (they come
+   with the same seating, so the student groups view has them ready for a board
+   without groups; grouping by section number needs none). One the server could
+   not build is not asked again until the user does (Re-sort, or choosing
+   Programme again). */
 function lanesWanted() {
-  return TW.groupBy === 'programme' && (TW.lanesResort || (!TW.lanes && !TW.lanesFailed));
+  return TW.groupBy !== 'section' && (TW.lanesResort || (!TW.lanes && !TW.lanesFailed));
 }
 /* Family, then generation (AI, AI2, CS, DS, DS2): the server's own order. */
 function programmeOrderKey(code) {
@@ -3170,7 +3226,7 @@ function takeLanes(answer, version) {
 }
 /* The lanes the open board is drawn by, or null (grouped by section). */
 function boardLanes() {
-  if (TW.groupBy !== 'programme' || !TW.lanes || TW.loadedBoardId == null) return null;
+  if (boardGrouping() !== 'programme' || !TW.lanes || TW.loadedBoardId == null) return null;
   return TW.lanes.boards[String(TW.loadedBoardId)] || null;
 }
 /* A placement's lane row on the open board: the sort's, else the latest
@@ -3183,7 +3239,7 @@ function laneRowOf(p, lanes = boardLanes()) {
 /* Every programme of the scenario's lanes, in order: a programme has one
    colour on every board. */
 function laneProgrammes() {
-  const codes = new Set();
+  const codes = new Set(TW.studentGroups.held?.programmes || []);
   Object.values(TW.lanes?.boards || {}).forEach(board => (board.programmes || []).forEach(code => codes.add(code)));
   return [...codes].sort(compareProgrammes);
 }
@@ -3375,14 +3431,27 @@ function setWithShared(on) {
   try { localStorage.setItem('tw.withShared', TW.withShared ? '1' : '0'); } catch (_) { /* this browser keeps nothing */ }
   renderGrid();
 }
-/* Programme mode or section mode; the board drawn again. */
+/* The lanes the board shows now (by programme, or for want of student groups),
+   when no read has brought them. */
+function readLanesShown() {
+  if (boardGrouping() !== 'programme' || TW.lanes || !TW.scenarioId) return;
+  TW.lanesFailed = false;
+  refreshWorkspaceQuality(true, { lens: true });
+}
+/* The view chosen (split view keeps its own two under `tw.groupBy`); the
+   board drawn again. Choosing one again asks again for what could not be read. */
 function setGroupBy(value) {
-  TW.groupBy = value === 'section' ? 'section' : 'programme';
-  try { localStorage.setItem('tw.groupBy', TW.groupBy); } catch (_) { /* this browser keeps nothing */ }
-  if (TW.groupBy === 'programme' && !TW.lanes && TW.scenarioId) {
-    TW.lanesFailed = false;
-    refreshWorkspaceQuality(true, { lens: true });
+  TW.groupBy = ['groups', 'section'].includes(value) ? value : 'programme';
+  try {
+    localStorage.setItem('tw.boardGrouping', TW.groupBy);
+    if (TW.groupBy !== 'groups') localStorage.setItem('tw.groupBy', TW.groupBy);
+  } catch (_) { /* this browser keeps nothing */ }
+  if (TW.groupBy === 'groups') {
+    if (TW.studentGroups.failed) TW.studentGroups.version = -1;
+    renewStudentGroups();
+    readStudentGroups();
   }
+  readLanesShown();
   TW.laneFocus = null;
   if (TW.loadedBoardId != null) renderGrid();
   else renderLaneBar();
@@ -3410,8 +3479,13 @@ function renderLaneBar() {
   const toolsHeldKeyboard = Boolean($('twLaneTools')?.contains(document.activeElement));
   bar.querySelectorAll('input[name="twGroupBy"]').forEach(input => { input.checked = input.value === TW.groupBy; });
   const lanes = boardLanes();
+  const student = boardStudentGroups();
+  const byGroups = TW.groupBy === 'groups';
+  // The groups' chips have a row of their own, so a message moves nothing.
+  bar.dataset.view = byGroups && !lanes ? 'groups' : 'lanes';
   const chips = $('twLaneChips');
-  let chipsHtml = '';
+  setAttr($('twLaneTools'), 'aria-label', student ? GROUP_WORDS.title : LANE_WORDS.lanes);
+  let chipsHtml = student ? studentGroupChips(student) : '';
   if (lanes) {
     const groups = laneGroups(TW.placements, lanes);
     const sections = group => new Set(group.placements.map(p => p.term_section_id)).size;
@@ -3432,15 +3506,16 @@ function renderLaneBar() {
   }
   if (window.UXControls?.redraw) window.UXControls.redraw(chips, String(chipsHtml));
   else chips.innerHTML = chipsHtml;
-  chips.hidden = !lanes;
-  const sorting = TW.groupBy === 'programme' && Boolean(qualityRead?.lanes);
+  chips.hidden = !lanes && !student;
+  const sorting = byGroups ? studentGroupsAwaited() : TW.groupBy === 'programme' && Boolean(qualityRead?.lanes);
   // Said only when there is something to say: sorting, could not sort (or
   // sort again), or sections the last lens read would put in another lane
   // (that read is not one per edit: see the lanes block). When the lanes
   // were sorted is on Re-sort itself.
   let status = '';
   let moved = 0;
-  if (TW.groupBy === 'programme') {
+  if (byGroups) ({ status, moved } = studentGroupsStatus());
+  else if (TW.groupBy === 'programme') {
     if (sorting && (!TW.lanes || TW.lanesResort)) status = LANE_WORDS.sorting;
     else if (!lanes && TW.lanesFailed) status = LANE_WORDS.failed;
     else if (!lanes) status = LANE_WORDS.sorting;
@@ -3452,16 +3527,20 @@ function renderLaneBar() {
   }
   bar.dataset.stale = moved ? 'true' : 'false';
   setText($('twLaneStatus'), status);
+  // Re-sort, or for the student groups Refresh.
   const resort = $('twLaneResort');
-  resort.hidden = TW.groupBy !== 'programme' || !TW.scenarioId || (!lanes && !TW.lanesFailed);
+  const { held, failed } = TW.studentGroups;
+  resort.hidden = !TW.scenarioId || (byGroups ? !TW.placements.length || !(held || failed)
+    : TW.groupBy !== 'programme' || (!lanes && !TW.lanesFailed));
   // Not `disabled`: a toolbar's control keeps its place while it cannot
   // act (a disabled button would drop the keyboard to the page).
   if (sorting) resort.setAttribute('aria-disabled', 'true');
   else resort.removeAttribute('aria-disabled');
-  const at = TW.lanes?.at;
+  const at = byGroups ? held?.at : TW.lanes?.at;
+  const [action, doneAt] = byGroups ? [GROUP_WORDS.refresh, GROUP_WORDS.chosenAt] : [LANE_WORDS.resort, LANE_WORDS.sortedAt];
   const label = at
-    ? `${LANE_WORDS.resort} · ${LANE_WORDS.sortedAt(`${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`)}`
-    : LANE_WORDS.resort;
+    ? `${action} · ${doneAt(`${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`)}`
+    : action;
   setAttr(resort, 'title', label);
   setAttr(resort, 'aria-label', label);
   syncLaneTools(toolsHeldKeyboard);
@@ -3487,6 +3566,344 @@ function syncLaneTools(keep = false) {
     || stops[0];
   stops.forEach(control => { control.tabIndex = control === stop ? 0 : -1; });
   if (keep && stop && !$('twLaneTools').contains(document.activeElement)) stop.focus({ preventScroll: true });
+}
+/* ── Student groups (owner 2026-12-22; display only) ──
+   The board as the department's own weekly sheets (docs/STUDENT-GROUPS.md):
+   each group of regular students is one whole week, its lectures, English and
+   labs in one table beside the list of its courses, as the programme Excel
+   draws it. The server chooses the groups for the whole scenario
+   (core/services/timetable_board_groups.py). They are what the students need,
+   never who is seated, and nothing here writes.
+   `held` is the answer the board is drawn by. It keeps its groups while the
+   user moves classes (the weeks and their clashes are always the classes as
+   they are now); a newer answer takes its place when another board opens,
+   when the user asks (Refresh), or when the sections, limits or students
+   changed, which the old groups could not hold. `latest` is the newest answer:
+   how many groups would change, and what other boards hold now. */
+const OTHER_SECTIONS = 'other';
+const GROUP_WORDS = IS_AR ? {
+  title: 'مجموعات الطلاب',
+  all: 'كل المجموعات',
+  intro: 'كل مجموعة أسبوع كامل: شعبة واحدة من كل مقرر يأخذه طلابها المنتظمون في الخطة. الأعداد هي ما يحتاجه الطلاب، لا من وُزِّع في الشعب.',
+  term: (program, term) => `${isolatedText(program)} · المستوى ${term}`,
+  regular: n => pluralAr(n, { one: 'طالب منتظم واحد', two: 'طالبان منتظمان', few: '{n} طلاب منتظمين', many: '{n} طالباً منتظماً', other: '{n} طالب منتظم' }),
+  made: (groups, regular) => `${pluralAr(groups, { one: 'مجموعة واحدة', two: 'مجموعتان', few: '{n} مجموعات', many: '{n} مجموعة', other: '{n} مجموعة' })} · ${regular}`,
+  countedOn: (course, limit) => `محسوبة على ${isolatedText(course)}: ${limit} في الشعبة`,
+  countedOnElectives: 'محسوبة على مقرراتها الاختيارية معاً',
+  countedWith: list => `، مع ${list.join('، ')}`,
+  clash: list => `لقاءان في الوقت نفسه: ${list.join('؛ ')}`,
+  clashPair: (a, b, when) => `${a} و${b}، ${when}`,
+  sameTime: 'يتعارض مع لقاء آخر في هذه المجموعة',
+  clashes: n => pluralAr(n, { one: 'تعارض واحد', two: 'تعارضان', few: '{n} تعارضات', many: '{n} تعارضاً', other: '{n} تعارض' }),
+  courses: name => `مقررات ${name}`,
+  course: 'المقرر', section: 'الشعبة', students: 'الطلاب', sharedWith: 'مع', comma: '، ',
+  notPlaced: 'غير موضوعة',
+  other: 'شعب أخرى',
+  otherNote: 'ليست في أي من مجموعات هذه اللوحة',
+  inNone: 'ليست في أي مجموعة',
+  awayLegend: 'مُتقطّعة: لقاء على لوحة أخرى',
+  onBoard: board => `على ${board}`,
+  board: 'اللوحة',
+  openBoard: board => `افتح ${board}`,
+  labTimes: 'أوقات المعامل',
+  choosing: 'جارٍ اختيار المجموعات…',
+  failed: 'تعذّر اختيار مجموعات الطلاب.',
+  notAgain: 'تعذّر اختيار المجموعات من جديد؛ تبقى المجموعات السابقة.',
+  unknown: 'لا أعداد طلاب محفوظة لهذا الجدول، فلا مجموعات طلاب له.',
+  none: 'لا مجموعات لطلاب منتظمين في هذه اللوحة.',
+  byLanes: 'تُعرض مسارات البرامج بدلاً منها.',
+  wouldChange: n => pluralAr(n, { one: 'مجموعة واحدة ستتغيّر', two: 'مجموعتان ستتغيّران', few: '{n} مجموعات ستتغيّر', many: '{n} مجموعة ستتغيّر', other: '{n} مجموعة ستتغيّر' }),
+  refresh: 'تحديث المجموعات',
+  chosenAt: time => `اختيرت ${time}`,
+} : {
+  title: 'Student groups',
+  all: 'All groups',
+  intro: 'Each group is one full week: one section of every course its regular students take. The numbers are what the students need, not who is seated.',
+  term: (program, term) => `${program} · Term ${term}`,
+  regular: n => `${n} regular ${n === 1 ? 'student' : 'students'}`,
+  made: (groups, regular) => `${groups} ${groups === 1 ? 'group' : 'groups'} for ${regular}`,
+  countedOn: (course, limit) => `Counted on ${course}: ${limit} students a section`,
+  countedOnElectives: 'Counted on its electives together',
+  countedWith: list => `, together with ${list.join(', ')}`,
+  clash: list => `Two classes at the same time: ${list.join('; ')}`,
+  clashPair: (a, b, when) => `${a} and ${b}, ${when}`,
+  sameTime: 'At the same time as another class of this group',
+  clashes: n => `${n} ${n === 1 ? 'clash' : 'clashes'}`,
+  courses: name => `Courses of ${name}`,
+  course: 'Course', section: 'Section', students: 'Students', sharedWith: 'with', comma: ', ',
+  notPlaced: 'not placed',
+  other: 'Other sections',
+  otherNote: 'In none of this board’s groups',
+  inNone: 'In no group',
+  awayLegend: 'Dashed: a class on another board',
+  onBoard: board => `on ${board}`,
+  board: 'Board',
+  openBoard: board => `Open ${board}`,
+  labTimes: 'Lab times',
+  choosing: 'Choosing the student groups…',
+  failed: 'The student groups could not be chosen.',
+  notAgain: 'The groups could not be chosen again; the last ones stay.',
+  unknown: 'This timetable holds no student numbers, so it has no student groups.',
+  none: 'No groups of regular students on this board.',
+  byLanes: 'Showing the programme lanes instead.',
+  wouldChange: n => `${n} ${n === 1 ? 'group' : 'groups'} would change`,
+  refresh: 'Refresh groups',
+  chosenAt: time => `Chosen ${time}`,
+};
+// The read in flight: {scenarioId, version, promise}.
+let studentGroupsRead = null;
+function noStudentGroups() {
+  return { held: null, latest: null, version: -1, failed: false, renew: false };
+}
+/* What other boards hold of the open board's courses, by an answer. */
+const awayRows = answer => answer?.boards?.[String(TW.loadedBoardId)]?.elsewhere || [];
+/* The groups the open board is drawn by, or null (another view, not read yet,
+   an empty board, or a board without any). */
+function boardStudentGroups() {
+  const { held, latest } = TW.studentGroups;
+  const levels = TW.groupBy === 'groups' && TW.placements.length ? held?.boards?.[String(TW.loadedBoardId)]?.levels : null;
+  return levels?.length ? { levels, elsewhere: awayRows(latest) } : null;
+}
+/* Nobody is working on the groups drawn (another board opens, or the view was
+   just chosen): the newest ones, and the ones a read still brings. */
+function renewStudentGroups() {
+  const groups = TW.studentGroups;
+  groups.held = groups.latest;
+  groups.renew = groups.version !== TW.dataVersion;
+  TW.groupFocus = null;
+}
+/* Read the groups, once for each state of the data (one that failed too,
+   until the user asks). Never drawn under a card being dragged. */
+function readStudentGroups({ renew = false } = {}) {
+  const scenarioId = TW.scenarioId;
+  const version = TW.dataVersion;
+  if (!scenarioId || TW.groupBy !== 'groups') return null;
+  if (renew) TW.studentGroups.renew = true;
+  if (studentGroupsRead?.scenarioId === scenarioId && studentGroupsRead.version === version) return studentGroupsRead.promise;
+  if (!renew && TW.studentGroups.version === version) return null;
+  const read = { scenarioId, version, promise: null };
+  studentGroupsRead = read;
+  read.promise = (async () => {
+    const data = await twFetch(`/ops/tw/scenarios/${scenarioId}/student-groups/`, { _quiet: true });
+    if (TW.dragPlacementId != null) {
+      await Promise.race([new Promise(resolve => document.addEventListener('dragend', resolve, { once: true })), _sleep(10000)]);
+    }
+    if (studentGroupsRead !== read) return;
+    studentGroupsRead = null;
+    const redraw = takeStudentGroups(data?.student_groups || null, version);
+    // None for this board: its lanes, unless the server could not sort them.
+    if (!TW.lanesFailed) readLanesShown();
+    if (redraw && TW.loadedBoardId != null && TW.drawnBoardId === TW.loadedBoardId) {
+      renderGrid();
+      redrawSelection();
+    } else renderLaneBar();
+  })();
+  renderLaneBar();
+  return read.promise;
+}
+/* The first draw waits for the groups, but not long: a large timetable's take
+   some seconds to choose, and the section numbers show until then. */
+function firstStudentGroups() {
+  const read = TW.studentGroups.latest ? null : readStudentGroups();
+  return read && Promise.race([read, _sleep(1500)]);
+}
+/* Take an answer (null: the groups could not be chosen). Whether the board
+   must be drawn again. */
+function takeStudentGroups(answer, version) {
+  const groups = TW.studentGroups;
+  const week = window.TimetableGroupWeek;
+  const before = groups.latest;
+  const renew = groups.renew || !groups.held;
+  Object.assign(groups, { version, failed: !answer, renew: false });
+  if (!answer) return !groups.held;
+  groups.latest = Object.assign(answer, { at: new Date() });
+  if (renew || week.shape(answer) !== week.shape(groups.held)) {
+    groups.held = answer;
+    return true;
+  }
+  return JSON.stringify(awayRows(before)) !== JSON.stringify(awayRows(answer));
+}
+/* The groups to draw are being read (never a check after an edit). */
+const studentGroupsAwaited = () => Boolean(studentGroupsRead) && (TW.studentGroups.renew || !TW.studentGroups.held);
+/* What the bar says: the groups are being chosen, they could not be chosen
+   again, or how many (`moved`) the edits since would change. */
+function studentGroupsStatus() {
+  const { held, latest, failed } = TW.studentGroups;
+  const say = (status, moved = 0) => ({ status, moved });
+  if (!TW.placements.length) return say('');
+  if (studentGroupsAwaited() || (!held && !failed)) return say(GROUP_WORDS.choosing);
+  if (!boardStudentGroups()) return say('');
+  if (failed) return say(GROUP_WORDS.notAgain);
+  const board = String(TW.loadedBoardId);
+  const moved = window.TimetableGroupWeek.changes(held.boards[board], latest.boards[board]);
+  return say(moved ? GROUP_WORDS.wouldChange(moved) : '', moved);
+}
+/* Why the board has no groups to show, '' when it has (or before the first
+   answer): the board's own first line, above what it shows instead. */
+function studentGroupsInstead() {
+  const { held, failed } = TW.studentGroups;
+  if (TW.groupBy !== 'groups' || !TW.placements.length || boardStudentGroups()) return '';
+  const why = held ? (held.known ? GROUP_WORDS.none : GROUP_WORDS.unknown) : failed ? GROUP_WORDS.failed : '';
+  return why && boardLanes() ? `${why} ${GROUP_WORDS.byLanes}` : why;
+}
+/* The student groups view's first line: what a group is, or why there is
+   none (told to assistive technology once, not at every redraw). */
+let groupsLineSaid = '';
+function studentGroupsLine(gridEl, instead) {
+  const line = document.createElement('p');
+  line.className = 'tw-groups-intro';
+  line.textContent = instead || GROUP_WORDS.intro;
+  gridEl.append(line);
+  const said = instead && `${TW.loadedBoardId}|${instead}`;
+  if (said && said !== groupsLineSaid) announceBoard(instead);
+  groupsLineSaid = said;
+}
+/* The board's weeks, by key: each group's classes as they are now, with the
+   pairs that meet at the same time; then the board's sections in none of
+   them (no one's week, so no clash to show). */
+function studentGroupWeeks({ levels, elsewhere }) {
+  const week = window.TimetableGroupWeek;
+  const bySection = new Map();
+  [...TW.placements, ...elsewhere].forEach(p => {
+    if (!bySection.has(p.term_section_id)) bySection.set(p.term_section_id, []);
+    bySection.get(p.term_section_id).push(p);
+  });
+  const weeks = new Map();
+  const used = new Set();
+  levels.forEach(level => level.groups.forEach(group => {
+    const ids = week.sectionsOf(group);
+    ids.forEach(id => used.add(id));
+    const meetings = ids.flatMap(id => bySection.get(id) || []);
+    weeks.set(week.key(level.program, level.term, group.number), {
+      name: week.name(level.program, level.term, group.number), level, group, meetings,
+      clashes: week.clashes(meetings.map(p => ({ section: p.term_section_id, day: p.day, start: p.start_time, end: p.end_time, p }))),
+    });
+  }));
+  const others = TW.placements.filter(p => !used.has(p.term_section_id));
+  if (others.length) weeks.set(OTHER_SECTIONS, { name: GROUP_WORDS.other, meetings: others, clashes: [] });
+  return weeks;
+}
+/* The bar's chips: every group, each one alone, the other sections. */
+function studentGroupChips(student) {
+  const chip = (key, label, inner) => safeHtml`<button type="button" class="tw-lane-pick" data-week-focus="${key}" data-focus-key="week-focus:${key}" aria-pressed="${(TW.groupFocus || '') === key ? 'true' : 'false'}" aria-label="${label}">${inner}</button>`;
+  const picks = [...studentGroupWeeks(student)].map(([key, { name, level, group, meetings, clashes }]) => {
+    if (!group) {
+      const sections = new Set(meetings.map(p => p.term_section_id)).size;
+      return chip(key, `${name} · ${LANE_WORDS.sections(sections)}`, safeHtml`${name} <span class="tw-lane-pick-n">${sections}</span>`);
+    }
+    const label = [isolatedText(name), GROUP_WORDS.regular(group.students), clashes.length ? GROUP_WORDS.clashes(clashes.length) : ''].filter(Boolean).join(' · ');
+    return chip(key, label, safeHtml`<span class="tw-lane-chip" data-lane-tone="${laneTone(level.program)}"><span class="tw-lane-dot" aria-hidden="true"></span><bdi>${name}</bdi></span>${clashes.length ? safeHtml` <span class="ux-tone-icon tw-week-pick-clash" data-tone="warning" aria-hidden="true"></span>` : ''}`);
+  });
+  return safeHtml`${chip('', GROUP_WORDS.all, GROUP_WORDS.all)}${picks}`;
+}
+/* A level's heading: how many groups its regular students make, and why. */
+function studentLevelNode(level) {
+  const counted = (level.limit_course ? GROUP_WORDS.countedOn(level.limit_course, level.limit) : GROUP_WORDS.countedOnElectives)
+    + (level.counted_with.length ? GROUP_WORDS.countedWith(level.counted_with.map(pair => GROUP_WORDS.term(...pair))) : '');
+  const head = document.createElement('h3');
+  head.className = 'tw-group-head tw-level-head';
+  head.innerHTML = safeHtml`<span class="tw-group-name">${GROUP_WORDS.term(level.program, level.term)}</span><span class="tw-group-meta">${GROUP_WORDS.made(level.groups.length, GROUP_WORDS.regular(level.regular))}</span><span class="tw-lane-note">${counted}</span>`;
+  return head;
+}
+/* A group's courses beside its week: the section it takes of each, how many of
+   its students need it, and the groups that share the section. */
+function studentCoursesNode(key, { name, group, meetings }, sharers) {
+  const rows = group.courses.map(course => {
+    const own = meetings.filter(p => p.term_section_id === course.section_id);
+    const board = own.length && own.every(p => TW.away.has(p.id)) ? GROUP_WORDS.onBoard(boardLabel(own[0].board_id)) : '';
+    const shared = own.length ? (sharers.get(course.section_id) || []).filter(other => other.key !== key).map(other => other.name) : [];
+    const title = compactCourseName(course.name);
+    const line = words => safeHtml` <span class="tw-week-line">${words}</span>`;
+    return safeHtml`<tr data-missing="${own.length ? 'false' : 'true'}"><th scope="row" title="${title}"><span class="tw-week-code"><span class="tw-week-hue" style="--tw-card-hue:${courseColor(course.key)}" aria-hidden="true"></span><bdi>${course.code}</bdi></span>${hasDuplicateCourseCode(course.code) ? line(safeHtml`<bdi>${title}</bdi>`) : ''}</th><td>${own.length ? safeHtml`<bdi>${own[0].section}</bdi>` : GROUP_WORDS.notPlaced}${board ? line(board) : ''}${shared.length ? line(safeHtml`${GROUP_WORDS.sharedWith} ${shared.map((other, i) => safeHtml`${i ? GROUP_WORDS.comma : ''}<bdi class="tw-week-name">${other}</bdi>`)}`) : ''}</td><td class="tnum">${course.students}</td></tr>`;
+  });
+  const box = document.createElement('div');
+  box.className = 'tw-week-courses';
+  box.innerHTML = safeHtml`<table><caption class="visually-hidden">${GROUP_WORDS.courses(isolatedText(name))}</caption><thead><tr><th scope="col">${GROUP_WORDS.course}</th><th scope="col">${GROUP_WORDS.section}</th><th scope="col">${GROUP_WORDS.students}</th></tr></thead><tbody>${rows}</tbody></table>`;
+  return box;
+}
+const boardLabel = id => TW.boards.find(board => String(board.id) === String(id))?.label || '';
+/* One week of the board, a group's or the other sections': its heading, its
+   clashes in words, then the table with the group's courses beside it. */
+function drawStudentWeek(gridEl, slots, key, week, sharers) {
+  const { name, level, group, meetings, clashes } = week;
+  // Under its level's heading; the other sections are no level's.
+  const head = document.createElement(group ? 'h4' : 'h3');
+  head.className = `tw-group-head tw-week-head${group ? '' : ' tw-level-head'}`;
+  head.dataset.group = `week:${key}`;
+  head.dataset.what = group ? GROUP_WORDS.regular(group.students) : GROUP_WORDS.otherNote;
+  const title = group ? safeHtml`<span class="tw-lane-chip" data-lane-tone="${laneTone(level.program)}"><span class="tw-lane-dot" aria-hidden="true"></span><bdi>${name}</bdi></span>`
+    : safeHtml`<span class="tw-group-name">${name}</span>`;
+  head.innerHTML = safeHtml`${title}<span class="tw-group-meta">${head.dataset.what}</span>${toneCountsHtml()}`;
+  gridEl.append(head);
+  if (clashes.length) {
+    const what = p => isolatedText(`${p.course_code} ${p.section}`);
+    const note = document.createElement('p');
+    note.className = 'tw-week-clash';
+    const icon = document.createElement('span');
+    icon.className = 'ux-tone-icon';
+    icon.dataset.tone = 'warning';
+    icon.setAttribute('aria-hidden', 'true');
+    const say = document.createElement('span');
+    say.textContent = GROUP_WORDS.clash(clashes.map(({ a, b, day, start, end }) =>
+      GROUP_WORDS.clashPair(what(a.p), what(b.p), `${dayText(day, { long: true })} ${isolatedText(`${start}–${end}`)}`)));
+    note.append(icon, say);
+    gridEl.append(note);
+  }
+  const body = document.createElement('div');
+  body.className = 'tw-week';
+  const table = document.createElement('div');
+  table.className = 'tw-grid-inner';
+  _renderSingleGrid(table, slots, meetings, 'tw-grid-table tw-week-grid', `week:${key}`, 'week', {
+    label: `${name} · ${TABLE_WORDS.week}`, clashing: new Set(clashes.flatMap(({ a, b }) => [a.p.id, b.p.id])),
+  });
+  body.append(table);
+  if (group) body.append(studentCoursesNode(key, week, sharers));
+  gridEl.append(body);
+}
+/* The board as student groups. Its weeks have the lecture columns, so block
+   mode adds the lab times in a table of their own. */
+function drawStudentGroups(gridEl, slots, labSlots, student) {
+  const weeks = studentGroupWeeks(student);
+  const here = new Set(TW.placements);
+  TW.away = new Map([...weeks.values()].flatMap(week => week.meetings).filter(p => !here.has(p)).map(p => [p.id, p]));
+  if (!weeks.has(TW.groupFocus)) TW.groupFocus = null;
+  const sharers = window.TimetableGroupWeek.sharers(TW.studentGroups.held);
+  studentGroupsLine(gridEl, '');
+  let level = null;
+  weeks.forEach((week, key) => {
+    if (TW.groupFocus && key !== TW.groupFocus) return;
+    if (week.level && week.level !== level) gridEl.append(studentLevelNode(week.level));
+    level = week.level;
+    drawStudentWeek(gridEl, slots, key, week, sharers);
+  });
+  if (TW.blockMode && labSlots.length) {
+    gridEl.append(gridSubheading(GROUP_WORDS.labTimes, 'lab'));
+    _renderSingleGrid(gridEl, labSlots, [], 'tw-grid-table tw-lab-grid', null, 'lab');
+  }
+}
+/* Selection's line: the groups that use the section, on any board. */
+function studentGroupsFieldHtml(p) {
+  const names = (window.TimetableGroupWeek.sharers(TW.studentGroups.held).get(p.term_section_id) || []).map(group => group.name);
+  return safeHtml`<dl class="tw-sel-fields tw-sel-lane"><div class="tw-sel-field tw-sel-field-stack"><dt>${GROUP_WORDS.title}</dt><dd>${names.length ? names.map((name, i) => safeHtml`${i ? ' · ' : ''}<bdi class="tw-sel-groups">${name}</bdi>`) : GROUP_WORDS.inNone}</dd></div></dl>`;
+}
+/* Selection for a class on another board: what it is, and the way there. */
+function awaySelectionHtml(p) {
+  const board = boardLabel(p.board_id);
+  const field = (label, value) => safeHtml`<div class="tw-sel-field"><dt>${label}</dt><dd>${value}</dd></div>`;
+  return safeHtml`<div class="tw-sel-head"><div class="tw-sel-title"><bdi>${p.course_code}</bdi> <bdi>${p.section}</bdi></div>${p.course_name ? safeHtml`<div class="tw-sel-sub">${compactCourseName(p.course_name)}</div>` : ''}</div>
+    <dl class="tw-sel-fields">${field(IS_AR ? 'اليوم' : 'Day', dayText(p.day))}${field(IS_AR ? 'الوقت' : 'Time', safeHtml`<bdi>${p.start_time}–${p.end_time}</bdi>`)}${field(IS_AR ? 'القاعة' : 'Room', safeHtml`<bdi>${placementRoomText(p) || (IS_AR ? 'لم تُحدَّد' : 'Not set')}</bdi>`)}${field(GROUP_WORDS.board, board)}</dl>
+    ${studentGroupsFieldHtml(p)}
+    <p class="tw-sel-help">${REFUSAL.away}</p>
+    <div class="tw-sel-actions"><button type="button" class="btn btn-sm btn-neutral" data-focus-key="open-board" data-tw-open-board>${GROUP_WORDS.openBoard(board)}</button></div>`;
+}
+/* Its board, with the class selected there. */
+async function openAwayBoard(p) {
+  const scenarioId = TW.scenarioId;
+  await selectBoard(p.board_id);
+  if (TW.scenarioId !== scenarioId || String(TW.loadedBoardId) !== String(p.board_id)) return;
+  const card = highlightWorkspacePlacements([p.id]);
+  card?.click();
+  card?.focus({ preventScroll: true });
 }
 /* ── Lanes by hand (PR 2; display only) ──
    A section goes in a lane of this board by L on its card, Selection's
@@ -3781,6 +4198,9 @@ function laneMixNode(row) {
 /* A lane's heading: its programme, its sections (the filter adds its
    matches in place, as for a section group), its students on this board or
    why it is Shared, and its tone counts (written by applyGridView). */
+/* A heading's counts of the cards under it that block publishing or warn,
+   written in place by applyGridView. */
+const toneCountsHtml = () => safeHtml`<span class="tw-lane-tones">${['critical', 'warning'].map(tone => safeHtml`<span class="tw-lane-tone" data-tone="${tone}" hidden><span class="ux-tone-icon" data-tone="${tone}" aria-hidden="true"></span><span class="tw-lane-n">0</span><span class="visually-hidden"> ${TONE_LEAD[tone]}</span></span>`)}</span>`;
 function laneHeadNode(group, index, lanes, overlaySections = 0) {
   const head = document.createElement('h3');
   head.className = 'tw-group-head tw-lane-head';
@@ -3796,7 +4216,7 @@ function laneHeadNode(group, index, lanes, overlaySections = 0) {
   const note = group.lane === SHARED_LANE ? LANE_WORDS.sharedNote
     : group.lane === UNSORTED_LANE ? LANE_WORDS.unsortedNote
       : students ? LANE_WORDS.students(students, group.lane) : '';
-  head.innerHTML = safeHtml`<span class="tw-lane-chip" data-lane-tone="${laneTone(group.lane)}"><span class="tw-lane-dot" aria-hidden="true"></span><bdi>${laneName(group.lane)}</bdi></span><span class="tw-group-meta">${what}</span>${note ? safeHtml`<span class="tw-lane-note">${note}</span>` : ''}<span class="tw-lane-tones">${['critical', 'warning'].map(tone => safeHtml`<span class="tw-lane-tone" data-tone="${tone}" hidden><span class="ux-tone-icon" data-tone="${tone}" aria-hidden="true"></span><span class="tw-lane-n">0</span><span class="visually-hidden"> ${TONE_LEAD[tone]}</span></span>`)}</span>`;
+  head.innerHTML = safeHtml`<span class="tw-lane-chip" data-lane-tone="${laneTone(group.lane)}"><span class="tw-lane-dot" aria-hidden="true"></span><bdi>${laneName(group.lane)}</bdi></span><span class="tw-group-meta">${what}</span>${note ? safeHtml`<span class="tw-lane-note">${note}</span>` : ''}${toneCountsHtml()}`;
   const health = laneHealthNode(group.lane);
   if (health) head.insertBefore(health, head.querySelector('.tw-lane-tones'));
   return head;
@@ -4115,8 +4535,9 @@ function lensCountWords(query, lv) {
       ? `تعذّرت قراءة عرض البرامج؛ لم يُبهَت شيء للبرنامج ${subject}.`
       : `تعذّرت قراءة عرض البرامج؛ لم يُبهَت شيء لتصفية البرامج: ${subject}.`;
   }
-  const total = TW.placements.length;
-  const counted = programmes => TW.placements
+  const meetings = drawnMeetings();
+  const total = meetings.length;
+  const counted = programmes => meetings
     .filter(p => lensRoles(p, { programmes, shared: query.shared, text: [] }, lv.view)?.length).length;
   const onlyShared = IS_AR ? ' (الشعب المشتركة فقط)' : ' (shared sections only)';
   const clauses = query.programmes.length
@@ -4179,8 +4600,9 @@ function updateSearchStatus(lv = null) {
     return;
   }
   const lens = lv || lensView(query);
-  const total = TW.placements.length;
-  const shown = TW.placements.filter(p => !placementDims(p, query, lens.view).length).length;
+  const meetings = drawnMeetings();
+  const total = meetings.length;
+  const shown = meetings.filter(p => !placementDims(p, query, lens.view).length).length;
   // Folded now: a table with no match the user has not opened.
   const folded = document.querySelectorAll('#twGrid .tw-fold-row:not([hidden]) .tw-fold-toggle[aria-expanded="false"]').length;
   const sentence = [searchCountWords(shown, total, folded), lensCountWords(query, lens)].filter(Boolean).join(' ');
@@ -4194,6 +4616,7 @@ const TABLE_WORDS = {
   lecture: IS_AR ? 'المحاضرات' : 'Lectures',
   english: IS_AR ? 'الإنجليزية' : 'English',
   lab: IS_AR ? 'المعامل' : 'Labs',
+  week: IS_AR ? 'الأسبوع' : 'Week',
 };
 /* "{n} meetings", nominative. */
 const meetingsCount = n => (IS_AR
@@ -4256,7 +4679,7 @@ function applyGridView(byPlacement = buildBoardIssues().byPlacement) {
     TW.foldScope = scope;
     TW.foldOpen.clear();
   }
-  const byId = new Map(TW.placements.map(p => [String(p.id), p]));
+  const byId = new Map(drawnMeetings().map(p => [String(p.id), p]));
   const notes = dimNotes(query);
   setText($('twDimNoteFilter'), notes.filter);
   setText($('twDimNoteLens'), notes.lens);
@@ -4372,9 +4795,13 @@ function renderGridWithSlots(slots, labSlots) {
   // that changes them draws the board again, afterLensAnswer).
   TW.drawnDupKey = duplicatedCodesKey();
 
-  // ── The board's groups: its programme lanes (grouped by programme, once
-  //    the lanes are sorted), else one group per section label ──
+  // ── The board's groups: its student groups, its programme lanes (grouped by
+  //    programme, once the lanes are sorted), else one group per section label ──
+  const student = boardStudentGroups();
   const lanes = boardLanes();
+  TW.drawnBoardId = TW.loadedBoardId;
+  TW.away = new Map();
+  TW.cardCopies = new Map();
   let groups;
   if (lanes) {
     groups = laneGroups(placements, lanes);
@@ -4395,9 +4822,10 @@ function renderGridWithSlots(slots, labSlots) {
   const numGroups = groups.length;
   // Under a "Section S2" heading every card is S2: the card names its course
   // only. A board with a single group has no heading, so its cards keep it.
-  // A lane holds several section numbers, so its cards keep theirs.
+  // A lane or a student group holds several section numbers, so its cards keep
+  // theirs.
   if (!lanes) TW.cohorts = new Map();
-  TW.cardsShowSection = Boolean(lanes) || numGroups <= 1;
+  TW.cardsShowSection = Boolean(lanes || student) || numGroups <= 1;
   TW.gridLanes = Boolean(lanes);
 
   // Only the board's first table points at the keys line.
@@ -4418,7 +4846,10 @@ function renderGridWithSlots(slots, labSlots) {
     return;
   }
 
-  groups.forEach((group, gi) => {
+  const instead = studentGroupsInstead();
+  if (instead) studentGroupsLine(gridEl, instead);
+  if (student) drawStudentGroups(gridEl, slots, labSlots, student);
+  else groups.forEach((group, gi) => {
     // One lane shown alone (the lane bar): the others are not drawn.
     if (lanes && TW.laneFocus && group.lane !== TW.laneFocus) return;
     const secKey = group.key;
@@ -4589,8 +5020,13 @@ function gridSubheading(text, kind) {
    filter's text matches nothing in the table; the header, the day rows and,
    when any of its meetings has no cell, the parking strip (6e) follow in a
    `display: contents` rowgroup the fold hides. Every meeting is drawn once:
-   in its cell, or in the strip. */
-function _renderSingleGrid(container, slots, placements, className, secKey, kind = 'lecture') {
+   in its cell, or in the strip.
+   `week` ({label, clashing}): the table is a student group's whole week. Each
+   class is in the lecture column it shares most time with and says its own
+   time when it is not the column's; a three-hour English class spans the
+   columns it covers, one cell with whatever else meets there; the cards in
+   `clashing` (placement ids) wear the clash mark. */
+function _renderSingleGrid(container, slots, placements, className, secKey, kind = 'lecture', week = null) {
   // Transposed: columns = time slots, rows = days. The column count is the one
   // layout fact the stylesheet cannot know; everything else is in its classes
   // (a table with no column, drawn only for its strip, still lays out one).
@@ -4600,7 +5036,7 @@ function _renderSingleGrid(container, slots, placements, className, secKey, kind
   table.className = className;
   table.style.setProperty('--tw-slots', String(Math.max(numSlots, 1)));
   table.setAttribute('role', 'grid');
-  table.setAttribute('aria-label', gridLabel(secKey, kind));
+  table.setAttribute('aria-label', week?.label || gridLabel(secKey, kind));
   if (!TW.gridKeysDescribed) {
     table.setAttribute('aria-describedby', 'twGridKeys');
     TW.gridKeysDescribed = true;
@@ -4679,9 +5115,24 @@ function _renderSingleGrid(container, slots, placements, className, secKey, kind
   }));
   const inCell = new Map();
   const parked = [];
+  // A week: the columns each day's English classes cover (cells drawn as
+  // one), and what a class says beyond its cell.
+  const covers = new Map(DAYS.map(day => [day, []]));
+  const cardOptions = p => {
+    if (!week) return {};
+    const column = slots[TimetableGroupWeek.column(slots, p.start_time, p.end_time)];
+    const spans = globalThis.TimetableMeetingPolicy?.isEnglish(p) && TimetableGroupWeek.englishColumns(slots, p.start_time, p.end_time);
+    return { ownTime: !spans && (hhmm(p.start_time) !== hhmm(column?.start) || hhmm(p.end_time) !== hhmm(column?.end)), clash: week.clashing.has(p.id) };
+  };
   placements.forEach(p => {
-    const key = cellKey(p.day, p.start_time);
-    if (!firstColumn.has(key)) { parked.push(p); return; }
+    let key = cellKey(p.day, p.start_time);
+    if (week) {
+      const spans = globalThis.TimetableMeetingPolicy?.isEnglish(p) ? TimetableGroupWeek.englishColumns(slots, p.start_time, p.end_time) : null;
+      const at = spans ? spans[0] : TimetableGroupWeek.column(slots, p.start_time, p.end_time);
+      key = at < 0 ? null : `${dayKey(p.day)}|${at}`;
+      if (key && spans) covers.get(dayKey(p.day))?.push(spans);
+    }
+    if (week ? !key || !covers.has(dayKey(p.day)) : !firstColumn.has(key)) { parked.push(p); return; }
     if (!inCell.has(key)) inCell.set(key, []);
     inCell.get(key).push(p);
   });
@@ -4689,6 +5140,7 @@ function _renderSingleGrid(container, slots, placements, className, secKey, kind
   // Day rows
   DAYS.forEach((day, di) => {
     const line = row();
+    const merged = week ? TimetableGroupWeek.joined(covers.get(day)) : [];
     // Day label
     const lbl = document.createElement('div');
     lbl.className = 'tw-grid-slot-label';
@@ -4700,9 +5152,18 @@ function _renderSingleGrid(container, slots, placements, className, secKey, kind
 
     // Slot cells
     slots.forEach((slot, index) => {
+      // A column an earlier one's cell covers (a week's English class).
+      const range = merged.find(([from, to]) => from <= index && index <= to) || [index, index];
+      if (index > range[0]) return;
+      const parts = slots.slice(range[0], range[1] + 1);
       const cell = document.createElement('div');
       cell.className = 'tw-cell';
       cell.setAttribute('role', 'gridcell');
+      if (parts.length > 1) {
+        cell.setAttribute('aria-colspan', String(parts.length));
+        cell.style.setProperty('--tw-span', String(parts.length));
+        cell.dataset.parts = JSON.stringify(parts.map(part => [part.start, part.end]));
+      }
       cell.dataset.day = day;
       cell.dataset.start = slot.start;
       cell.dataset.end = slot.end;
@@ -4715,18 +5176,19 @@ function _renderSingleGrid(container, slots, placements, className, secKey, kind
 
       // The meetings this cell holds.
       const key = cellKey(day, slot.start);
-      const cellPlacements = key && firstColumn.get(key) === index ? (inCell.get(key) || []) : [];
+      const cellPlacements = week ? parts.flatMap((_part, i) => inCell.get(`${day}|${index + i}`) || []).sort(parkOrder)
+        : key && firstColumn.get(key) === index ? (inCell.get(key) || []) : [];
 
       if (cellPlacements.length === 1) {
         const p = cellPlacements[0];
-        const card = createPlacementCard(p);
+        const card = createPlacementCard(p, cardOptions(p));
         cell.appendChild(card);
       } else if (cellPlacements.length > 1) {
         // Sections sharing a time are not a clash by themselves (parallel
         // sections for other cohorts): the model tones what the server calls one.
         // Each says where it is in the stack (the keyboard walks it with ↑/↓).
         cellPlacements.forEach((p, i) => {
-          const card = createPlacementCard(p);
+          const card = createPlacementCard(p, cardOptions(p));
           card.insertAdjacentHTML('beforeend', `<span class="visually-hidden">${IS_AR
             ? `(${i + 1} من ${cellPlacements.length} في هذا الوقت)`
             : `(${i + 1} of ${cellPlacements.length} at this time)`}</span>`);
@@ -4738,12 +5200,16 @@ function _renderSingleGrid(container, slots, placements, className, secKey, kind
       // start, as the engines key it) is hatched. In block mode a click on an
       // empty cell blocks or unblocks it (Enter: the board's activate); its
       // hover toggle does so in any mode, a cell with meetings included.
-      const blocked = blockCtx.blocked.has(`${day}|${slot.start}`);
-      if (blocked) {
+      const blockedPart = part => blockCtx.blocked.has(`${day}|${part.start}`);
+      if (parts.some(blockedPart)) {
         cell.classList.add('tw-cell-blocked');
         if (!cellPlacements.length) cell.title = BLOCK_WORDS.cellBlocked;
       }
-      addBlockToggle(cell, { kind: 'cell', day, start: slot.start, end: slot.end }, blocked);
+      // A cell over several columns has each one's toggle, at that column.
+      parts.forEach((part, i) => {
+        const toggle = addBlockToggle(cell, { kind: 'cell', day, start: part.start, end: part.end }, blockedPart(part));
+        toggle?.style.setProperty('--tw-after', String(parts.length - 1 - i));
+      });
       if (!cellPlacements.length) {
         cell.addEventListener('click', event => {
           // The toggle's own click has blocked it already.
@@ -4779,7 +5245,7 @@ function _renderSingleGrid(container, slots, placements, className, secKey, kind
       cell.setAttribute('role', 'gridcell');
       cell.dataset.uxCol = String(timeMinutes(p.start_time) ?? PARK_NO_TIME);
       cell.dataset.focusKey = `park:${secKey || '-'}:${kind}|${p.id}`;
-      cell.appendChild(createPlacementCard(p, { parked: true }));
+      cell.appendChild(createPlacementCard(p, { ...cardOptions(p), parked: true }));
       park.appendChild(cell);
     });
     strip.appendChild(park);
@@ -4808,17 +5274,25 @@ function meetingRoomText(room, p = null) {
 
 /* A card. A parked one (6e) shows its day and time, since no row or column
    says them: `{parked: true}` puts them on a line of their own, which the
-   card's words for assistive technology then need not repeat. */
-function createPlacementCard(p, { parked = false } = {}) {
+   card's words for assistive technology then need not repeat. `ownTime` does
+   the same for the time alone (a student group's week, whose column has
+   another), and `clash` marks a class that meets at the same time as another
+   of its group. A class TW.away holds is another board's: it is drawn for the
+   whole week's sake and changed on its own board. */
+function createPlacementCard(p, { parked = false, ownTime = false, clash = false } = {}) {
   const card = document.createElement('div');
   card.className = 'tw-card';
   card.setAttribute('role', 'button');
-  card.dataset.focusKey = `placement:${p.id}`;
+  // One stop each for the meeting's cards (a student group each).
+  const copy = (TW.cardCopies.get(p.id) || 0) + 1;
+  TW.cardCopies.set(p.id, copy);
+  card.dataset.focusKey = `placement:${p.id}${copy > 1 ? `@${copy}` : ''}`;
   // Another scenario owns a shared section's time and room: the server refuses
   // its move, so it does not drag (Remove still works).
   // A Shared section drawn in a programme lane (With Shared) is for reference.
   const overlay = Boolean(TW.overlayIds?.has(p.term_section_id));
-  const movable = !overlay && !p.is_locked && !p.shared_with_other_scenario;
+  const away = TW.away.has(p.id);
+  const movable = !overlay && !away && !p.is_locked && !p.shared_with_other_scenario;
   card.draggable = workspaceCanEdit() && movable;
   card.dataset.twDraggable = 'true';
   card.dataset.twMovable = String(movable);
@@ -4828,10 +5302,11 @@ function createPlacementCard(p, { parked = false } = {}) {
   card.style.setProperty('--tw-card-hue', courseColor(p.course_key || p.course_code));
   card.dataset.courseKey = courseColorKey(p.course_key || p.course_code);
   if (p.is_locked) card.classList.add('locked');
-  if (overlay) {
+  if (overlay || away) {
     card.classList.add('is-overlay');
-    card.dataset.overlay = 'shared';
+    card.dataset.overlay = away ? 'away' : 'shared';
   }
+  if (clash) card.classList.add('is-week-clash');
 
   // One teacher per section, by the shared rule (a section still to be
   // decided shows none: its meeting row may carry a stale name).
@@ -4852,14 +5327,15 @@ function createPlacementCard(p, { parked = false } = {}) {
   const lockWords = IS_AR ? 'الوقت مقفل؛ القاعة قابلة للتغيير' : 'Time locked; its room can change';
   const sharedWords = IS_AR ? 'يملكها سيناريو آخر' : 'Another scenario owns it';
   const marks = `<span class="tw-card-tone ux-tone-icon" role="img" hidden></span>`
+    + (clash ? `<span class="ux-icon" data-icon="week-clash" role="img" aria-label="${esc(GROUP_WORDS.sameTime)}" title="${esc(GROUP_WORDS.sameTime)}"></span>` : '')
     + (p.is_locked ? `<span class="ux-icon" data-icon="lock" role="img" aria-label="${lockWords}" title="${lockWords}"></span>` : '')
     + (p.shared_with_other_scenario ? `<span class="ux-icon" data-icon="shared" role="img" aria-label="${sharedWords}" title="${sharedWords}"></span>` : '');
   const roomState = p.room_state === 'unassigned' && p.needs_room !== false ? 'unassigned' : '';
   const when = `${dayText(p.day, { long: true })} \u2066${p.start_time}–${p.end_time}\u2069`;
   // Parked: the day in the line's own direction and the time left to right,
   // as Selection, Issues and Move write a meeting's time.
-  const whenLine = parked
-    ? `<div class="tw-card-when">${dayHtml(p.day)} <bdi dir="ltr">${esc(p.start_time)}–${esc(p.end_time)}</bdi></div>` : '';
+  const whenLine = parked || ownTime
+    ? `<div class="tw-card-when">${parked ? `${dayHtml(p.day)} ` : ''}<bdi dir="ltr">${esc(p.start_time)}–${esc(p.end_time)}</bdi></div>` : '';
   card.innerHTML = `
     <div class="cc"><span class="tw-card-code">${esc(p.course_code)}</span>${TW.cardsShowSection === false ? '' : `<bdi class="tw-card-section">${esc(p.section)}</bdi>`}</div>
     ${whenLine}${english ? `<div class="tw-pattern-label">${esc(TimetableMeetingPolicy.label(p, IS_AR))}</div>` : ''}
@@ -4882,11 +5358,11 @@ function createPlacementCard(p, { parked = false } = {}) {
     hand.title = LANE_WORDS.reasons.placed();
     card.querySelector('.tw-card-marks')?.append(hand);
   }
-  if (overlay) {
+  if (overlay || away) {
     // Said in words, never by the dashed border alone.
     const tag = document.createElement('span');
     tag.className = 'tw-card-overlay';
-    tag.textContent = LANE_WORDS.shared;
+    tag.textContent = away ? GROUP_WORDS.onBoard(boardLabel(p.board_id)) : LANE_WORDS.shared;
     card.querySelector('.cc')?.after(tag);
   }
   const cohorts = laneRow && !overlay ? TW.cohorts.get(laneRow.lane) : null;
@@ -4924,13 +5400,15 @@ function createPlacementCard(p, { parked = false } = {}) {
   return card;
 }
 
-/* The selected card (and its name for assistive technology), and an echo on
-   the other meetings of the same course: where else this course sits. */
+/* The selected card (and its name for assistive technology), in every student
+   group that has it, and an echo on the other meetings of the same course:
+   where else this course sits. */
 function markSelection() {
-  const selected = document.querySelector(`#twGrid .tw-card[data-placement-id="${TW.selectedPlacementId}"]`);
+  const id = String(TW.selectedPlacementId);
+  const selected = document.querySelector(`#twGrid .tw-card[data-placement-id="${id}"]`);
   const course = selected?.dataset.courseKey || null;
   document.querySelectorAll('#twGrid .tw-card').forEach(card => {
-    const isSelected = card === selected;
+    const isSelected = card.dataset.placementId === id;
     card.classList.toggle('is-selected', isSelected);
     if (isSelected) card.setAttribute('aria-current', 'true'); else card.removeAttribute('aria-current');
     card.classList.toggle('is-same-course', Boolean(course) && !isSelected && card.dataset.courseKey === course);
@@ -4957,6 +5435,9 @@ function boardLegendHtml({ parked = false } = {}) {
     + `<span class="ux-legend-item" id="twLegendDim" hidden>${swatch('dim')}<span>${IS_AR ? 'باهتة: خارج التصفية' : 'Dimmed: outside the filter'}</span></span>`
     + `<span class="ux-legend-item" id="twLegendDimLens" hidden>${swatch('dim')}<span class="tw-legend-words">${esc(lensLegendWords(lensNote(filterQuery())))}</span></span>`
     + `<span class="ux-legend-item">${IS_AR ? 'اللون يساعد على إيجاد المقرر' : 'Colour helps find a course'}</span>`
+    // Student groups: the mark on two classes at once, and another board's class.
+    + (document.querySelector('#twGrid .is-week-clash') ? String(safeHtml`<span class="ux-legend-item" id="twLegendWeekClash"><span class="ux-icon" data-icon="week-clash" aria-hidden="true"></span><span>${GROUP_WORDS.sameTime}</span></span>`) : '')
+    + (TW.away.size ? String(safeHtml`<span class="ux-legend-item" id="twLegendAway"><span class="ux-legend-swatch tw-overlay-swatch" aria-hidden="true"></span><span>${GROUP_WORDS.awayLegend}</span></span>`) : '')
     // Programme lanes: what the line under a card's room says.
     + (TW.overlayIds?.size ? String(safeHtml`<span class="ux-legend-item" id="twLegendOverlay"><span class="ux-legend-swatch tw-overlay-swatch" aria-hidden="true"></span><span>${LANE_WORDS.overlayLegend}</span></span>`) : '')
     + (TW.gridLanes ? String(safeHtml`<span class="ux-legend-item" id="twLegendMix"><span class="tw-mix-dot" data-lane-tone="1" aria-hidden="true"></span><span>${LANE_WORDS.mixLegend}</span></span>`) : '')
@@ -5256,6 +5737,28 @@ async function commitPlannedCreate(body, { dialog = null } = {}) {
   return { ...result, rows };
 }
 
+/* The column of a cell under the pointer: its own, or in a cell over several
+   (a student group's English class) the one the card was dropped on. */
+function droppedColumn(e, cell) {
+  const own = { start: cell.dataset.start, end: cell.dataset.end };
+  if (!cell.dataset.parts) return own;
+  const parts = JSON.parse(cell.dataset.parts);
+  const box = cell.getBoundingClientRect();
+  const across = box.width ? (e.clientX - box.left) / box.width : 0;
+  const at = getComputedStyle(cell).direction === 'rtl' ? 1 - across : across;
+  const [start, end] = parts[Math.min(parts.length - 1, Math.max(0, Math.floor(at * parts.length)))];
+  return { start, end };
+}
+/* What a drop on a student group's week means for a class of this length: its
+   columns are the lectures', so a lab goes to the lab time drawn there. Several
+   when more than one is (the late labs), best first. */
+function weekDropTimes(column, start, end) {
+  const [from, to] = [timeMinutes(start), timeMinutes(end)];
+  if (from == null || to == null || to - from <= 80) return [column];
+  const slots = scenarioLectureSlots();
+  const times = window.TimetableGroupWeek.labTimes(slots, scenarioLabSlots(), slots.findIndex(slot => slot.start === column.start && slot.end === column.end));
+  return times.length ? times : [column];
+}
 async function onDrop(e) {
   e.preventDefault();
   if (!workspaceCanEdit()) return;
@@ -5268,12 +5771,23 @@ async function onDrop(e) {
   try { payload = JSON.parse(e.dataTransfer.getData('text/plain')); } catch { return; }
 
   const day = cell.dataset.day;
-  const startTime = cell.dataset.start;
-  const endTime = cell.dataset.end;
+  let { start: startTime, end: endTime } = droppedColumn(e, cell);
   const source = payload.type === 'move' ? TW.placements.find(row => row.id === payload.placement_id) : payload;
   if (globalThis.TimetableMeetingPolicy?.isEnglish(source)) {
     await chooseEnglishWorkspacePattern(payload);
     return;
+  }
+  const onWeek = cell.closest('[role="grid"]')?.dataset.kind === 'week';
+  if (onWeek && source && payload.type !== 'create_planned') {
+    const times = weekDropTimes({ start: startTime, end: endTime }, source.start_time || source.default_start, source.end_time || source.default_end);
+    // Where it is already: nothing to move.
+    if (payload.type === 'move' && dayKey(source.day) === day
+      && times.some(time => hhmm(time.start) === hhmm(source.start_time) && hhmm(time.end) === hhmm(source.end_time))) return;
+    if (payload.type === 'move' && times.length > 1) {
+      openMoveDialog(source, { origin: cardStop(source.id), prefer: times.map(time => `${day}|${time.start}`) });
+      return;
+    }
+    ({ start: startTime, end: endTime } = times[0]);
   }
 
   if (payload.type === 'create_planned') {
@@ -5288,7 +5802,8 @@ async function onDrop(e) {
     const place = () => openPlaceDialog(request, {
       origin: `place:${request.course_key}|${request.section_label}`, includes: { day, start: startTime, end: endTime },
     });
-    if (request.required > 1) {
+    // On a group's week too: its columns do not say how long the class is.
+    if (request.required > 1 || onWeek) {
       place();
       return;
     }
@@ -5779,8 +6294,16 @@ $('twLaneBar')?.addEventListener('click', event => {
     renderGrid();
     return;
   }
+  const week = event.target.closest?.('[data-week-focus]');
+  if (week) {
+    TW.groupFocus = week.dataset.weekFocus || null;
+    renderGrid();
+    return;
+  }
   const resort = event.target.closest?.('#twLaneResort');
-  if (resort && resort.getAttribute('aria-disabled') !== 'true') resortLanes();
+  if (!resort || resort.getAttribute('aria-disabled') === 'true') return;
+  if (TW.groupBy === 'groups') readStudentGroups({ renew: true });
+  else resortLanes();
 });
 $('twLaneTools')?.addEventListener('keydown', event => {
   if (event.altKey || event.ctrlKey || event.metaKey || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
@@ -6436,7 +6959,7 @@ async function commitRoom() {
   TW.undoStack.push({ type: 'room', placement_id: p.id, old_room: oldRoom, new_room: choice });
   TW.redoStack = [];
   if (here) window.UXControls.dialog.close(dialog, 'close');
-  boardNav?.active(`placement:${p.id}`);
+  boardNav?.active(cardStop(p.id));
   if (TW.scenarioId === scenarioAtStart) await selectBoard(TW.boardId);
   updateUndoRedoButtons();
   const said = roomAssignedWords(p, choice, chosenRow, result.data, judgedBy);
@@ -6542,7 +7065,7 @@ Object.assign(MOVE_WORDS, { serverBusy: ROOM_WORDS.serverBusy, retry: ROOM_WORDS
 const MOVE = {
   token: 0, read: 0, placementId: null, scenarioId: null, boardId: null, origin: '', snapshot: null, seen: null,
   state: 'loading', answer: null, failure: null, choice: '', picked: false, version: null, pending: false,
-  blocked: '', held: '', view: '', words: '', drawn: null, prefer: '',
+  blocked: '', held: '', view: '', words: '', drawn: null, prefer: [],
 };
 function moveDialogOpen() {
   return Boolean(window.UXControls?.dialog?.isOpen($('twMoveDialog')));
@@ -6749,7 +7272,7 @@ function drawMoveDialog() {
   MOVE.words = moveViewWords(view);
   if (!MOVE.picked) {
     const keys = view.state === 'ready' ? rankedMoves(MOVE.answer).filter(moveChoosable).map(moveKey) : [];
-    MOVE.choice = keys.includes(MOVE.prefer) ? MOVE.prefer : (keys[0] || '');
+    MOVE.choice = MOVE.prefer.find(key => keys.includes(key)) || keys[0] || '';
   }
   setDialogHead('twMoveTitle', `${esc(MOVE_WORDS.title)} <bdi>${esc(view.p.course_code)}</bdi> <bdi>${esc(view.p.section)}</bdi>`);
   setDialogHead('twMoveSub', moveSubHtml(view.p));
@@ -6811,7 +7334,8 @@ function syncMoveDialog() {
 
 /* Opened from a card (M) or from Selection; `origin` names where the
    keyboard goes back to at close; `prefer` (day|start) the time chosen
-   first, if the dialog offers it. Any open dialog first, then the gate,
+   first, if the dialog offers it, or several, the best first. Any open
+   dialog first, then the gate,
    then an English section's own route (its chooser, after "Finding
    patterns…"), then the dialog and its read. */
 function openMoveDialog(p, { origin = '', prefer = '' } = {}) {
@@ -6836,7 +7360,7 @@ function openMoveDialog(p, { origin = '', prefer = '' } = {}) {
   Object.assign(MOVE, {
     token: MOVE.token + 1, placementId: p.id, scenarioId: TW.scenarioId, boardId: TW.boardId, origin, snapshot: null, seen: p,
     state: 'loading', answer: null, failure: null, choice: '', picked: false, version: null, pending: false,
-    blocked: '', held: '', view: '', words: '', drawn: null, prefer: String(prefer || ''),
+    blocked: '', held: '', view: '', words: '', drawn: null, prefer: [].concat(prefer || []),
   });
   const alert = $('twMoveAlert');
   if (alert) { alert.textContent = ''; alert.hidden = true; }
@@ -6939,7 +7463,7 @@ async function commitMove() {
     return;
   }
   if (session === MOVE.token) window.UXControls.dialog.close(dialog, 'close');
-  boardNav?.active(`placement:${p.id}`);
+  boardNav?.active(cardStop(p.id));
   if (TW.scenarioId === at.scenarioId) await selectBoard(TW.boardId);
   updateUndoRedoButtons();
   reportEdit(movedWords(target.day, target.start_time, target.end_time), [p.id], { dialog, about, hint, data: result.data });
@@ -7985,9 +8509,9 @@ async function placeRefused(result, { dialog, here, session, about, request, lab
 // Section → the mark being saved (the select shows it while it saves).
 const PROGRAMME_MARK_PENDING = new Map();
 function programmeMarkHtml(p) {
-  // Max students, then the section's lane, lead the programme block (the lane
-  // in programme mode, sorted).
-  const lane = String(capacityFieldHtml(p)) + (TW.groupBy === 'programme' ? String(laneFieldHtml(p)) : '');
+  // Max students, then the section's student groups or its lane, lead the
+  // programme block.
+  const lane = String(capacityFieldHtml(p)) + String(boardStudentGroups() ? studentGroupsFieldHtml(p) : laneFieldHtml(p));
   const PM = window.TimetableProgrammeMark;
   if (!PM || !PM.hasMark(p)) return lane;
   // `loading`: a quality read with the lens is out.
@@ -8035,6 +8559,8 @@ window.TimetableProgrammeMark?.saveOnSettle($('twRightBody'), '#twSelProgramme',
   (placementId, value) => saveWorkspaceProgrammeMark(placementId, value),
   select => Number(select.dataset.placementId));
 $('twRightBody').addEventListener('click', event => {
+  const away = event.target.closest?.('[data-tw-open-board]') && TW.away.get(TW.selectedPlacementId);
+  if (away) openAwayBoard(away);
   const button = event.target.closest && event.target.closest('[data-tw-lens-refresh]');
   if (button && !button.disabled) refreshPlanLens();
 });
@@ -8185,7 +8711,11 @@ function renderRightPanel(tab) {
       return;
     }
     const p = TW.placements.find(x => x.id === TW.selectedPlacementId);
-    if (!p) { draw(''); return; }
+    if (!p) {
+      const elsewhere = TW.away.get(TW.selectedPlacementId);
+      draw(elsewhere ? String(awaySelectionHtml(elsewhere)) : '');
+      return;
+    }
     const english = globalThis.TimetableMeetingPolicy?.isEnglish(p);
     const field = (label, value) => `<div class="tw-sel-field"><dt>${label}</dt><dd>${value}</dd></div>`;
     // A count of 0 is a count; only a missing one is unknown.
@@ -8496,6 +9026,11 @@ function activeBoardCrossBoardClashes() {
    for the same time. */
 function highlightWorkspacePlacements(ids) {
   document.querySelectorAll('.tw-card.highlight').forEach(c => c.classList.remove('highlight'));
+  // A student group shown alone may not have the card: all of them do.
+  if (TW.groupFocus && (ids || []).some(id => TW.placements.some(p => String(p.id) === String(id)) && !document.querySelector(`#twGrid .tw-card[data-placement-id="${id}"]`))) {
+    TW.groupFocus = null;
+    renderGrid();
+  }
   let firstCard = null;
   (ids || []).forEach(id => {
     const card = document.querySelector(`.tw-card[data-placement-id="${id}"]`);
@@ -8599,9 +9134,9 @@ async function refreshWorkspaceQuality(force = false, { lens = lensWanted() } = 
   const scenarioId = TW.scenarioId;
   if (!scenarioId) { TW.quality = null; renderWorkspaceQuality(); return; }
   const version = TW.dataVersion;
-  // A lens read also brings the board's programme lanes while the board is
-  // grouped by programme (the same one seating on the server).
-  const lanes = Boolean(lens) && TW.groupBy === 'programme';
+  // A lens read also brings the board's programme lanes, unless the board is
+  // grouped by section number (the same one seating on the server).
+  const lanes = Boolean(lens) && TW.groupBy !== 'section';
   if (!force && TW.quality && TW.qualityVersion === version && (!lens || lensCurrent()) && !lanesWanted()) {
     renderWorkspaceQuality();
     if (!TW.readiness || TW.readinessVersion !== TW.dataVersion) scheduleReadinessRefresh();

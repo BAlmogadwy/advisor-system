@@ -288,6 +288,7 @@ from .timetable_workspace_views import (
     tw_scenario_safe_time_moves_view,
     tw_scenario_slots_update_view,
     tw_scenario_student_blockers_view,
+    tw_scenario_student_groups_view,
     tw_scenarios_list_view,
     tw_section_capacity_view,
     tw_section_group_view,
@@ -1030,6 +1031,11 @@ urlpatterns = [
         "ops/tw/scenarios/<int:scenario_id>/plan-lens/",
         tw_scenario_plan_lens_view,
         name="tw_scenario_plan_lens",
+    ),
+    path(
+        "ops/tw/scenarios/<int:scenario_id>/student-groups/",
+        tw_scenario_student_groups_view,
+        name="tw_scenario_student_groups",
     ),
     path(
         "ops/tw/scenarios/<int:scenario_id>/export.xlsx",

@@ -49,7 +49,9 @@ async function classic(t, { lanes = () => LANES(), arabic = false, groupBy = nul
   t.after(() => dom.window.close());
   const w = dom.window, d = w.document, requests = [], errors = [], posts = [], notes = [], hand = {}, pins = {};
   w.addEventListener('error', e => errors.push(e.error));
+  // Student groups are the board's default view: the lanes are chosen here.
   if (groupBy) w.localStorage.setItem('tw.groupBy', groupBy);
+  else w.localStorage.setItem('tw.boardGrouping', 'programme');
   if (withShared) w.localStorage.setItem('tw.withShared', withShared);
   w.eval(read('static/js/shared-utils.js'));
   w.LANGUAGE_CODE = arabic ? 'ar' : 'en';
@@ -94,7 +96,7 @@ async function classic(t, { lanes = () => LANES(), arabic = false, groupBy = nul
     return { ok: true, status: 200, json: async () => answer };
   };
   d.getElementById('twYear').value = '1448'; d.getElementById('twTerm').value = '1';
-  for (const file of ['timetable-meeting-policy.js', 'timetable-slot-config.js', 'timetable-section-teacher.js', 'timetable-programme-mark.js', 'timetable-room-choice.js', 'timetable-hotspots.js', 'ux-controls.js', 'timetable-lane-groups.js', 'page-timetable-workspace.js']) {
+  for (const file of ['timetable-meeting-policy.js', 'timetable-slot-config.js', 'timetable-section-teacher.js', 'timetable-programme-mark.js', 'timetable-room-choice.js', 'timetable-hotspots.js', 'ux-controls.js', 'timetable-lane-groups.js', 'timetable-group-week.js', 'page-timetable-workspace.js']) {
     w.eval(read(`static/js/${file}`));
   }
   await wait(() => d.getElementById('twScenario').options.length === 2);

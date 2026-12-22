@@ -663,15 +663,24 @@ def test_a_programme_with_no_board_has_no_groups() -> None:
     assert list(scenario_groups(fx.scenario).levels) == [("AI2", 2)]
 
 
-# ── SG5: for the Excel only ──────────────────────────────────────────────────
+# ── SG5: for the Excel and the workspace's boards only ───────────────────────
 
 
-def test_only_the_excel_reads_the_groups() -> None:
+def test_only_the_excel_and_the_boards_read_the_groups() -> None:
     """The groups show the regular students' demand. No optimiser, seating,
     scheduler or planner module may name them."""
+    export, sheet, boards = (
+        f"core/services/{name}.py"
+        for name in (
+            "timetable_per_plan_export",
+            "timetable_group_sheet",
+            "timetable_board_groups",
+        )
+    )
     for module, readers in (
-        ("timetable_student_groups", {"timetable_per_plan_export", "timetable_group_sheet"}),
-        ("timetable_group_sheet", {"timetable_per_plan_export"}),
+        ("timetable_student_groups", {export, sheet, boards}),
+        ("timetable_group_sheet", {export}),
+        ("timetable_board_groups", {"core/timetable_workspace_views.py"}),
     ):
         found = {
             path.relative_to(ROOT).as_posix()
@@ -679,9 +688,12 @@ def test_only_the_excel_reads_the_groups() -> None:
             for path in (ROOT / folder).rglob("*.py")
             if module in path.read_text(encoding="utf-8")
         }
-        assert found - {f"core/services/{module}.py"} == {
-            f"core/services/{name}.py" for name in readers
-        }
+        assert found - {f"core/services/{module}.py"} == readers
+    # In the workspace's views, the endpoint that sends them to the page.
+    views = (ROOT / "core/timetable_workspace_views.py").read_text(encoding="utf-8")
+    endpoint = views[views.index("def tw_scenario_student_groups_view") :]
+    assert views.count("timetable_board_groups") == 1
+    assert "timetable_board_groups" in endpoint[: endpoint.index("\ndef ")]
 
 
 def test_the_groups_never_read_who_is_seated() -> None:

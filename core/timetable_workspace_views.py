@@ -1397,6 +1397,49 @@ def tw_scenario_plan_lens_view(request: HttpRequest, scenario_id: int) -> JsonRe
     )
 
 
+@login_required(login_url="login")
+@require_GET
+@preview_lane
+def tw_scenario_student_groups_view(request: HttpRequest, scenario_id: int) -> JsonResponse:
+    """The student groups each board shows, one whole week per group (display only).
+
+    The same groups as the programme Excel (docs/STUDENT-GROUPS.md): what the
+    regular students need, never who is seated. ``student_groups`` has ``known``
+    (false: no student demand is stored), ``programmes``, ``placed`` (the
+    sections with a time) and ``boards``: by board id its ``levels`` and, in
+    ``elsewhere``, the meetings of their courses that only other boards hold,
+    each like a placement of ``tw_board_detail_view``. It is ``null`` when the
+    groups cannot be planned (logged). Choosing them is solver work, so it takes
+    the preview lane.
+    """
+    deny = _require_general_advisor(request)
+    if deny:
+        return deny
+    try:
+        scenario = TimetableScenario.objects.get(id=scenario_id)
+    except TimetableScenario.DoesNotExist:
+        return _err("Scenario not found", code="NOT_FOUND", status=404)
+
+    from core.services.timetable_board_groups import scenario_board_groups
+
+    try:
+        groups, elsewhere = scenario_board_groups(scenario)
+    except Exception:
+        logger.exception("The student groups of scenario %s could not be planned", scenario_id)
+        return _ok({"student_groups": None})
+    rows = [placement for meetings in elsewhere.values() for placement in meetings]
+    teachers = _section_teachers(scenario_id) if rows else None
+    marks = _programme_marks(scenario_id) if rows else None
+    ctx = PlacementPayloadContext.build(
+        scenario_id, rows, shared=marks["frozen"] if marks else None
+    )
+    for board_id, meetings in elsewhere.items():
+        groups["boards"][str(board_id)]["elsewhere"] = [
+            _placement_to_dict(placement, teachers, marks, ctx) for placement in meetings
+        ]
+    return _ok({"student_groups": groups})
+
+
 # ── Scenario Endpoints ───────────────────────────────────────────
 
 

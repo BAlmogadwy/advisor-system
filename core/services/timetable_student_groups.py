@@ -31,7 +31,8 @@ from __future__ import annotations
 
 import logging
 import math
-from collections import Counter, defaultdict
+import threading
+from collections import Counter, OrderedDict, defaultdict
 from collections.abc import Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import combinations, product
@@ -55,6 +56,10 @@ STAGE_WORK = 2.0
 STAGE_SECONDS = 5.0
 #: Students are counted in tenths, so a group of 28.5 stays whole in the model.
 TENTHS = 10
+#: Plans kept in memory. Choosing the weeks is nearly all the work (up to five
+#: seconds on the largest timetable), and the workspace asks again after every
+#: edit, most of which change neither a time nor a student (:func:`_kept_plan`).
+KEPT_PLANS = 32
 
 LevelKey = tuple[str, int]
 Meeting = tuple[int, int, int, bool]  # day, start minute, end minute, on campus
@@ -148,11 +153,13 @@ class GroupPlan:
     """Every level's groups, by ``(programme, term)``, the programme upper-case.
 
     ``known`` is false when the timetable stores no student demand: how many
-    groups there should be cannot be told.
+    groups there should be cannot be told. ``proven`` is false when a goal ran
+    out of time before it was proven best: asked again, it may answer better.
     """
 
     levels: Mapping[LevelKey, LevelGroups]
     known: bool = True
+    proven: bool = True
 
     def programme(self, program: str) -> dict[int, LevelGroups]:
         """One programme's levels, by plan term."""
@@ -376,8 +383,9 @@ def choose_weeks(
     levels: Sequence[LevelDemand],
     counts: Mapping[LevelKey, int],
     by_course: Mapping[str, Sequence[GroupSection]],
-) -> dict[LevelKey, list[tuple[int, ...]]]:
-    """Each level's groups as section ids, all levels chosen together.
+) -> tuple[dict[LevelKey, list[tuple[int, ...]]], bool]:
+    """Each level's groups as section ids, all levels chosen together, and
+    whether every goal was proven best.
 
     Exact (CP-SAT over the weeks of :func:`_level_weeks`): groups of one level
     are interchangeable, so the model counts how many take each week. The goals
@@ -389,7 +397,7 @@ def choose_weeks(
     from ortools.sat.python import cp_model
 
     if not levels:
-        return {}
+        return {}, True
     model = cp_model.CpModel()
     weeks: dict[LevelKey, list[_Week]] = {}
     taken: dict[tuple[LevelKey, int], cp_model.IntVar] = {}
@@ -446,6 +454,7 @@ def choose_weeks(
     solver.parameters.max_time_in_seconds = STAGE_SECONDS
 
     chosen: dict[tuple[LevelKey, int], int] = {}
+    proven = True
     variables = [*taken.values(), *over, *unused]
     for goal in (over, clashing, foreign, unused, waiting):
         if not goal:
@@ -453,6 +462,7 @@ def choose_weeks(
         objective = sum(goal)
         model.Minimize(objective)
         status = solver.Solve(model)
+        proven = proven and status == cp_model.OPTIMAL
         if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
             break
         chosen = {index: int(solver.Value(var)) for index, var in taken.items()}
@@ -469,7 +479,7 @@ def choose_weeks(
             for _ in range(chosen.get((level.key, index), 0))
         ]
         for level in levels
-    }
+    }, proven
 
 
 # ── the plan ─────────────────────────────────────────────────────────────────
@@ -504,7 +514,9 @@ def plan_groups(levels: Sequence[LevelDemand], sections: Iterable[GroupSection])
         key=lambda level: level.key,
     )
     counts = group_counts(levels, limits)
-    weeks = choose_weeks(levels, {key: groups for key, (groups, _by) in counts.items()}, by_course)
+    weeks, proven = choose_weeks(
+        levels, {key: groups for key, (groups, _by) in counts.items()}, by_course
+    )
 
     plan: dict[LevelKey, LevelGroups] = {}
     for level in levels:
@@ -555,7 +567,39 @@ def plan_groups(levels: Sequence[LevelDemand], sections: Iterable[GroupSection])
                 and limit_course in other.courses
             ),
         )
-    return GroupPlan(plan)
+    return GroupPlan(plan, proven=proven)
+
+
+_kept: OrderedDict[tuple, GroupPlan] = OrderedDict()
+_kept_lock = threading.Lock()
+
+
+def _kept_plan(levels: Sequence[LevelDemand], sections: Sequence[GroupSection]) -> GroupPlan:
+    """:func:`plan_groups`, remembered by everything it reads: the same students
+    and sections are the same groups. Only a proven plan is kept."""
+    key = (
+        tuple(
+            (
+                level.key,
+                level.regular,
+                tuple(sorted(level.courses.items())),
+                tuple(sorted(level.electives.items())),
+            )
+            for level in sorted(levels, key=lambda level: level.key)
+        ),
+        frozenset(sections),
+    )
+    with _kept_lock:
+        if key in _kept:
+            _kept.move_to_end(key)
+            return _kept[key]
+    plan = plan_groups(levels, sections)
+    if plan.proven:
+        with _kept_lock:
+            _kept[key] = plan
+            while len(_kept) > KEPT_PLANS:
+                _kept.popitem(last=False)
+    return plan
 
 
 # ── one scenario's groups ────────────────────────────────────────────────────
@@ -694,4 +738,4 @@ def scenario_groups(scenario) -> GroupPlan:
         GroupSection(-number, course, "", limits.get(course) or DEFAULT_COURSE_MAX)
         for number, course in enumerate(missing, start=1)
     ]
-    return plan_groups(levels, sections)
+    return _kept_plan(levels, sections)

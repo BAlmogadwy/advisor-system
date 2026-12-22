@@ -123,6 +123,7 @@ LENS = r"""() => {
 @override_settings(TIMETABLE_SECTION_PROGRAMME_PREFERENCE=True)
 class LensTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
     maxDiff = None
+    grouping = "programme"
 
     def setUp(self) -> None:
         super().setUp()
