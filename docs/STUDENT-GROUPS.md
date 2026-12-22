@@ -39,7 +39,8 @@ Settled while matching the rule to the department's own 1448 Term 2 sheets:
 - **Electives stand for each other.** When half of a level takes DS482 and half
   DS484, half of its groups hold each. A level with an elective slot can hold any of
   the programme's electives, whichever slot the mapping gave the course. An elective
-  few of them take may be in no group. Electives are counted programme by programme.
+  few of them take may be in no group, and a box never shows more takers of one than
+  its group has students. Electives are counted programme by programme.
 - **A level with a few regular students** still has one group. A level with none has
   no groups.
 
@@ -70,7 +71,7 @@ the sections that clash most; the largest measured has under 5,000.
 
 `timetable_per_plan_export` writes one file per programme and
 `timetable_group_sheet` draws its term sheets, in the layout of the hand-made
-ones:
+ones. A term has a sheet when at least one of its sections is placed:
 
 - the first line says how many groups there are and for how many regular students;
   the second names the course that set the number, or says that the electives did
