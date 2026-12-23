@@ -7,6 +7,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import timedelta
+from itertools import chain
 from threading import Barrier
 from time import sleep
 
@@ -100,6 +101,12 @@ def _saved_rows(board):
     ]
 
 
+def _move(client, placement, **changes):
+    return client.post(
+        f"/ops/tw/placements/{placement.pk}/move/", changes, content_type="application/json"
+    )
+
+
 @contextmanager
 def _worker(job_id, phase):
     ctx = multiprocessing.get_context("spawn")
@@ -121,16 +128,28 @@ def _worker(job_id, phase):
 
 @pytest.mark.parametrize("mode", EVERY_MODE)
 @pytest.mark.parametrize("phase", ["solve", "commit"])
-def test_process_death_preserves_the_committed_board(require_postgres, board, mode, phase):
+def test_process_death_preserves_the_committed_board(
+    require_postgres, board, admin_client, settings, mode, phase
+):
+    # Without the job pages, only the edit itself can find out that the worker died.
+    settings.TIMETABLE_PR7_ASYNC_PLANNER_ENABLED = False
+    placement = SectionPlacement.objects.get(board=board)
     before = _saved_rows(board)
     job_id = submit_planner_job(scenario_id=board.scenario_id, mode=mode)
     with _worker(job_id, phase):
         assert _saved_rows(board) == before
+        assert _move(admin_client, placement, room="TOO EARLY").status_code == 409
     assert _saved_rows(board) == before
-    assert reconcile_stale_planner_jobs() == 1
-    assert reconcile_stale_planner_jobs() == 0
+
+    # The first request after the crash is an ordinary edit. It closes the dead job.
+    moved = _move(admin_client, placement, room="EDITED")
+    assert moved.status_code == 200, moved.content
     assert PlannerJob.objects.get(pk=job_id).status == PlannerJob.STATUS_FAILED
-    assert _saved_rows(board) == before
+    assert reconcile_stale_planner_jobs() == 0
+    placement.refresh_from_db()
+    assert placement.room == "EDITED"
+    for was, now in zip(chain(*before), chain(*_saved_rows(board)), strict=True):
+        assert {key for key in was if was[key] != now[key]} <= {"room", "updated_at"}
 
     retry_id = submit_planner_job(scenario_id=board.scenario_id, mode=mode)
     with _worker(retry_id, "solve") as (proc, pipe):
@@ -356,22 +375,19 @@ def test_real_optimiser_killed_after_its_first_write_changes_nothing(
         }
 
     job_id = submit_planner_job(scenario_id=scenario.pk, mode=mode, params={**options, "seed": 0})
+    placement = SectionPlacement.objects.filter(board=board).earliest("pk")
+    evening = {"start_time": "19:30", "end_time": "20:45"}
     with _worker(job_id, "first_write"):
         assert _saved_rows(board) == before
+        assert _move(admin_client, placement, **evening).status_code == 409
     assert _saved_rows(board) == before
 
-    # The page's next poll releases the dead job, and work goes on at once.
-    poll = admin_client.get(f"/planner-jobs/{job_id}/")
-    assert poll.json()["status"] == PlannerJob.STATUS_FAILED
-    placement = SectionPlacement.objects.filter(board=board).earliest("pk")
-    moved = admin_client.post(
-        f"/ops/tw/placements/{placement.pk}/move/",
-        {"start_time": "19:30", "end_time": "20:45"},
-        content_type="application/json",
-    )
+    # The very next edit is accepted: nothing has to ask about the dead job first.
+    moved = _move(admin_client, placement, **evening)
     assert moved.status_code == 200, moved.content
     placement.refresh_from_db()
     assert placement.start_time == "19:30"
+    assert PlannerJob.objects.get(pk=job_id).status == PlannerJob.STATUS_FAILED
     response = admin_client.post(url, {**options, "seed": 0}, content_type="application/json")
     assert response.status_code in (201, 202), response.content
     retry = PlannerJob.objects.get(pk=response.json()["job_id"])

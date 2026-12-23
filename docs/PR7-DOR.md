@@ -64,7 +64,7 @@ Responsibilities:
 - `get_planner_job(job_id)` — thin getter for the polling view
 - No planner logic moves here. This module only orchestrates job lifecycle around the existing V2 entry points.
 
-Cancellation latency depends on the current phase. Local search defaults to a 180-second budget and CP-SAT to a 60-second budget; chain search is iteration limited and its optional time deadline defaults to disabled. There is no fixed wall-clock cancellation guarantee. The UI remains busy until the job ends. Live executing jobs are excluded from local stale reconciliation; jobs orphaned by restart remain eligible. A worker that has lost `running` ownership cannot publish or rewrite a terminal job.
+Cancellation latency depends on the current phase. Local search defaults to a 180-second budget and CP-SAT to a 60-second budget; chain search is iteration limited and its optional time deadline defaults to disabled. There is no fixed wall-clock cancellation guarantee. The UI remains busy until the job ends. Live executing jobs are excluded from local stale reconciliation; jobs orphaned by restart remain eligible. Polling, starting another job and the next manual edit all run that reconciliation, so on PostgreSQL the first edit after a restart is accepted. A worker that has lost `running` ownership cannot publish or rewrite a terminal job.
 
 ### 3. Queue/executor choice
 
