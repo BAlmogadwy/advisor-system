@@ -216,8 +216,7 @@ def test_registered_unknown_and_failed_sends_get_the_same_page_and_floor(
         if ask != "sign_in":
             StudentLoginOTP.objects.all().delete()
             RateLimitBucket.objects.all().delete()
-            # The work takes the countdown past a whole second.
-            clock.now = started = NOON + 10.9 + floor
+            clock.now = started = NOON + 10.9
             clock.slept.clear()
             with django_capture_on_commit_callbacks(execute=True):
                 response = _resend(client) if ask == "resend" else _wrong_code(client)
@@ -229,6 +228,9 @@ def test_registered_unknown_and_failed_sends_get_the_same_page_and_floor(
             assert response.context["resend_seconds"] == 50
             opens_at = response.context["resend_deadline_ms"] / 1000
             assert opens_at - started == pytest.approx(floor + 50, abs=0.002)
+        else:
+            # 39.1 s are left of the first countdown, and 38.9 after the work.
+            assert response.context["resend_seconds"] == 40
         pages.append(_page(response, student_id))
         pool.run()
 

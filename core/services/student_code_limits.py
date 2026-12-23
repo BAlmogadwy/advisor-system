@@ -5,9 +5,10 @@ not, so nothing a visitor sees can depend on whether a number is registered:
 
     student_code:<network>:<number>:<random>
 
-The network and the number are keyed hashes. A row counts for the day of the whole site,
-because an email was sent, and for its network as long as its code is unused. Typing the
-code correctly renames the row to ``student_code:used:<network>:<number>:<random>``.
+The network and the number are keyed hashes. A row counts for its number and for the day
+of the whole site, because an email was sent, and for its network as long as its code is
+unused. Typing the code correctly renames the row to
+``student_code:used:<network>:<number>:<random>``.
 """
 
 from __future__ import annotations
@@ -63,9 +64,17 @@ def reserve_code(request: HttpRequest, student_id: int, *, resend_delay: int) ->
         return Refusal("paused", 0)
 
     network = client_network_key(request)[:32]
+    number = _number_key(student_id)
     unused = f"student_code:{network}:"
-    this_number = f"{unused}{_number_key(student_id)}:"
+    this_number = f"{unused}{number}:"
+    this_number_used = f"student_code:used:{network}:{number}:"
     key = f"{this_number}{secrets.token_hex(16)}"
+    # A used code was sent as well, so it still counts for its number. ``take`` counts one
+    # prefix and these rows have two, so it gets the one row that fills the limit, which
+    # is full as long as that row counts. The row is read before the lock: of requests
+    # that arrive together, ``too_soon`` lets only one through.
+    most, window = settings.STUDENT_OTP_MAX_SENDS, settings.STUDENT_OTP_SEND_WINDOW_SECONDS
+    sent = _rows_of_the_day(this_number) | _rows_of_the_day(this_number_used)
     day = daily_submission_limit()
     # A campus where many people sign in keeps room for those whose email never comes.
     # A network where nobody signs in stops at a fifth of the day.
@@ -74,11 +83,10 @@ def reserve_code(request: HttpRequest, student_id: int, *, resend_delay: int) ->
         key,
         [
             StrictLimit("too_soon", this_number, 1, resend_delay),
-            StrictLimit(
-                "number",
-                this_number,
-                settings.STUDENT_OTP_MAX_SENDS,
-                settings.STUDENT_OTP_SEND_WINDOW_SECONDS,
+            StrictLimit("too_soon", this_number_used, 1, resend_delay),
+            *(
+                StrictLimit("number", row.key, 1, window)
+                for row in sent.order_by("-window_start")[most - 1 : most]
             ),
             StrictLimit("network", unused, max(1, day // 5, used), _DAY_SECONDS),
             StrictLimit("day", "student_code:", day, _DAY_SECONDS),
@@ -106,8 +114,9 @@ def _warn_once_a_day(network: str) -> None:
 def give_back(student_id: int, keys: Iterable[str]) -> None:
     """Take the rows of one browser off its network: their code was typed correctly.
 
-    They keep their time and still count for the day. ``keys`` are the ones that this
-    browser got from ``reserve_code``, so nobody gets places back for another's sign-in.
+    They keep their time and still count for their number and for the day. ``keys`` are the
+    ones that this browser got from ``reserve_code``, so nobody gets places back for
+    another's sign-in.
     """
     with transaction.atomic():
         # Two sign-ins of one student at the same moment must not both take the last place.

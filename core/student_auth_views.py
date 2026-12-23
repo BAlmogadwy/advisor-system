@@ -271,9 +271,14 @@ def _refused(request: HttpRequest, student_id: int, refusal: Refusal) -> HttpRes
         # the whole site is full, asking again after the usual delay costs nothing.
         this_number = refusal.name in ("too_soon", "number")
         delay = refusal.wait if this_number else _resend_delay_seconds()
-        request.session[_OTP_RESEND_AT_SESSION_KEY] = _answered_at(request) + delay
+        # For this page only. Storing it would save the whole session as it was when this
+        # request began, without the code that another tab may have asked for since.
+        countdown = {
+            "resend_seconds": delay,
+            "resend_deadline_ms": math.ceil((_answered_at(request) + delay) * 1000),
+        }
         too_soon = refusal.name == "too_soon"
-        context = _otp_step_context(request, resend_too_soon=too_soon) or context
+        context = _otp_step_context(request, resend_too_soon=too_soon, **countdown) or context
     context["refused"] = refusal.name
     context["refused_wait"] = wait_text(refusal.wait, arabic=_request_prefers_arabic(request))
     return render(request, "core/student_login.html", context)

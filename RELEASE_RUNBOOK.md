@@ -462,7 +462,7 @@ Every request for a code counts, whether the ID is registered or not. The limits
 are decided before the ID is looked up (`core/services/student_code_limits.py`),
 and the page says that no code was sent and what to do. A day is the last 24 hours.
 
-- One ID on one network: one code in 50 seconds and three in 15 minutes.
+- One ID on one network: one code in 50 seconds and three in 15 minutes, used or not.
 - One network: a fifth of the day's emails as codes that nobody has used, or as
   many as its used codes when that is more. A code that was typed correctly gives
   its place back, at most ten a day for one ID.

@@ -5,6 +5,7 @@ a test moves it, and the email provider is the only thing that is replaced.
 """
 
 import logging
+import math
 import re
 from datetime import timedelta
 from types import SimpleNamespace
@@ -16,6 +17,7 @@ from django.test import Client, RequestFactory
 from django.urls import reverse
 from django.utils import timezone
 
+from core import student_auth_views
 from core.models import RateLimitBucket, Student, StudentLoginOTP
 from core.services import student_otp
 from core.services.client_address import client_network_key
@@ -224,6 +226,35 @@ def test_another_browser_of_the_same_network_waits_as_long(clock, provider):
     assert Browser(ELSEWHERE).ask().context["step"] == "otp"
     clock.advance(30)
     assert other.ask().context["step"] == "otp"
+
+
+def test_a_sign_in_does_not_shorten_the_wait_for_another_code(clock, provider):
+    _sign_in(provider)
+    clock.advance(20)
+
+    refused = Browser().ask()
+
+    assert refused.context.get("refused") == "too_soon"
+    assert Browser(ELSEWHERE).ask().context["step"] == "otp"
+    clock.advance(30)
+    assert Browser().ask().context["step"] == "otp"
+
+
+def test_a_code_that_was_used_is_still_one_of_the_three(clock, provider):
+    _sign_in(provider)
+    browser = Browser()
+    for ask in (browser.ask, browser.resend):
+        clock.advance(100)
+        assert ask().context["step"] == "otp"
+    clock.advance(100)
+
+    refused = browser.resend()
+
+    assert refused.context.get("refused") == "number"
+    # The used one is the first to leave the 15 minutes, 600 seconds from now.
+    assert refused.context["resend_seconds"] == 600
+    clock.advance(600)
+    assert browser.resend().context["resent"] is True
 
 
 def test_a_resend_that_comes_too_soon_for_the_network_waits_for_the_real_time(clock, provider):
@@ -440,7 +471,8 @@ def test_a_code_that_arrives_after_a_second_request_still_works_once(clock, prov
 
     assert not StudentLoginOTP.objects.filter(consumed=False).exists()
     browser.client.logout()
-    browser.ask()
+    clock.advance(RESEND_DELAY)
+    assert browser.ask().context["step"] == "otp"
     for code in (first, second):
         assert not _signed_in(browser.type(code))
 
@@ -561,19 +593,44 @@ def test_a_refused_resend_keeps_the_code_form_only_while_a_code_can_work(
     browser.ask()
     clock.advance(RESEND_DELAY)
     _REFUSALS[refusal](clock, provider, settings, ME)
+    before = dict(browser.client.session.items())
 
     refused = browser.resend()
 
     assert (refused.context["step"], refused.context["refused"]) == ("otp", refusal)
     assert refused.context["resend_seconds"] == RESEND_DELAY
+    # The page counts down to this time.
+    opens_at = math.ceil((clock.now.timestamp() + RESEND_DELAY) * 1000)
+    assert refused.context["resend_deadline_ms"] == opens_at
     clock.advance(CODE_LIFE)
     if refusal == "paused":
         _fail(clock, provider, [SOMEBODY])
-    before = dict(browser.client.session.items())
     refused = browser.resend()
     assert (refused.context["step"], refused.context["refused"]) == ("id", refusal)
     assert f'value="{ME}"' in refused.content.decode()
     assert dict(browser.client.session.items()) == before
+
+
+def test_a_refused_resend_does_not_undo_the_accepted_one_of_another_tab(
+    clock, provider, monkeypatch
+):
+    browser, second_tab = Browser(), Browser()
+    browser.ask()
+    second_tab.client.cookies = browser.client.cookies
+    clock.advance(RESEND_DELAY)
+    reserve_code = student_auth_views.reserve_code
+
+    def reserve_after_the_first_tab(*args, **kwargs):
+        # The second tab has read the session. Now the first one asks and is answered.
+        monkeypatch.setattr(student_auth_views, "reserve_code", reserve_code)
+        assert browser.resend().context["resent"] is True
+        return reserve_code(*args, **kwargs)
+
+    monkeypatch.setattr(student_auth_views, "reserve_code", reserve_after_the_first_tab)
+    assert second_tab.resend().context["refused"] == "too_soon"
+
+    assert _signed_in(browser.type(provider.codes[1]))
+    assert (_unused().count(), _used().count()) == (0, 2)
 
 
 # ── the answer never tells whether a number exists ──
