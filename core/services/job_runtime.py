@@ -7,8 +7,10 @@ one. Two at once split the CPU - and the wall-clock room deadlines with it -
 and three can exhaust the memory, and an OOM kill takes every in-flight
 request with it. So they take turns on one lock.
 
-The lock is per process. It cannot see the Telegram worker (a separate process
-that runs no solver) or an overlapping instance during a deploy; the exam jobs'
+A planner job solves in a child process; the web process holds the lock while it
+waits for it. The lock itself is per process. It cannot see the Telegram worker
+(a separate process that runs no solver) or an overlapping instance during a
+deploy; the exam jobs'
 one-active-job database constraint is what holds across instances.
 """
 

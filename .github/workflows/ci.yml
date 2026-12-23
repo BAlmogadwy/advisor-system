@@ -182,6 +182,7 @@ jobs:
             tests/test_planner_draft_lifecycle.py \
             tests/test_planner_draft_concurrency.py \
             tests/test_planner_rebuild_crash.py \
+            tests/test_planner_job_subprocess_postgres.py \
             tests/test_elective_mapping_concurrency.py \
             tests/test_timetable_delta_import_postgres.py \
             tests/test_student_delta_import_postgres.py \
@@ -206,13 +207,14 @@ jobs:
             tests/test_instructor_time_rules_concurrency.py \
             --maxfail=1
       - name: Fail if the PostgreSQL-only tests did not actually run
-        # Belt and braces alongside REQUIRE_POSTGRES_TESTS: assert all 60
+        # Belt and braces alongside REQUIRE_POSTGRES_TESTS: assert all 63
         # PostgreSQL-only tests reported as PASSED, not merely that the job exited 0.
         run: |
           pytest -q -p no:randomly \
             tests/test_academic_settings.py::test_running_postgres_worker_observes_web_saves \
             tests/test_planner_draft_concurrency.py \
             tests/test_planner_rebuild_crash.py \
+            tests/test_planner_job_subprocess_postgres.py \
             tests/test_elective_mapping_concurrency.py \
             tests/test_timetable_delta_import_postgres.py \
             tests/test_student_delta_import_postgres.py \
@@ -227,7 +229,7 @@ jobs:
             --no-header -rA 2>&1 | tee /tmp/conc.txt
           passed=$(grep -c '^PASSED' /tmp/conc.txt || true)
           echo "concurrency tests passed: $passed"
-          test "$passed" -eq 60 || { echo "expected 60 passing PostgreSQL tests"; exit 1; }
+          test "$passed" -eq 63 || { echo "expected 63 passing PostgreSQL tests"; exit 1; }
 
   production-preflight:
     # This job mirrors the dependency boundary Render actually deploys. The
