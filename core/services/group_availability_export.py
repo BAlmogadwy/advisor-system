@@ -98,6 +98,8 @@ def build_group_availability_xlsx(result: dict[str, Any]) -> bytes:
     term = _safe_excel_text(result.get("term", ""))
     coverage_complete = bool(result.get("coverage_complete", False))
     not_found = {int(value) for value in result.get("not_found", [])}
+    # An advisor's result brings its own wording for these numbers.
+    not_found_label = str(result.get("not_found_label") or "Not found")
     no_schedule = {int(value) for value in result.get("no_schedule", [])}
     partial_ids = {int(value) for value in result.get("partial_schedule", [])}
 
@@ -149,7 +151,7 @@ def build_group_availability_xlsx(result: dict[str, Any]) -> bytes:
 
     banner(summary, 8, "Coverage warnings", 6, title=False)
     warnings = (
-        ("Not found", sorted(not_found)),
+        (not_found_label, sorted(not_found)),
         ("No registered schedule", sorted(no_schedule)),
         ("Partially timed schedules", sorted(partial_ids)),
     )
@@ -169,7 +171,7 @@ def build_group_availability_xlsx(result: dict[str, Any]) -> bytes:
         for column in range(3, 7):
             summary.cell(row=offset, column=column).border = border
 
-    summary.column_dimensions["A"].width = 24
+    summary.column_dimensions["A"].width = max(24, len(not_found_label) + 2)
     summary.column_dimensions["B"].width = 18
     summary.column_dimensions["C"].width = 24
     summary.column_dimensions["D"].width = 18
@@ -214,7 +216,7 @@ def build_group_availability_xlsx(result: dict[str, Any]) -> bytes:
         meeting_count = int(student.get("meeting_count", 0) or 0)
         untimed_count = int(student.get("unscheduled_section_count", 0) or 0)
         if student_id in not_found:
-            status = "Not found"
+            status = not_found_label
             status_fill = most_fill
         elif student_id in no_schedule:
             status = "No registered schedule"
@@ -249,7 +251,8 @@ def build_group_availability_xlsx(result: dict[str, Any]) -> bytes:
             cell.border = border
         students_sheet.cell(row=row, column=4).fill = status_fill
 
-    for column, width in enumerate((15, 34, 16, 25, 18, 18), start=1):
+    status_width = max(25, len(not_found_label) + 2)
+    for column, width in enumerate((15, 34, 16, status_width, 18, 18), start=1):
         students_sheet.column_dimensions[get_column_letter(column)].width = width
     students_sheet.freeze_panes = "A5"
     if students:

@@ -43,7 +43,7 @@ from core.models import (
     TermSectionMeeting,
     TimetableScenario,
 )
-from core.services.rbac import ROLE_SUPER_ADMIN, ensure_role_groups
+from core.services.rbac import ROLE_ADVISOR, ROLE_SUPER_ADMIN, ensure_role_groups
 from core.services.timetable_autoplace import DEFAULT_SLOTS, auto_place_board
 from core.services.timetable_workspace import (
     MeetingShapeMismatch,
@@ -728,7 +728,9 @@ def test_the_endpoint_is_for_advisors_and_answers_post_only(http):
 
     assert _post(Client(), url, body).status_code == 302  # to the login page
     plain = Client()
-    plain.force_login(User.objects.create_user(username="no-role"))
+    adviser = User.objects.create_user(username="plain-adviser")
+    adviser.groups.add(Group.objects.get(name=ROLE_ADVISOR))
+    plain.force_login(adviser)
     refused = _post(plain, url, body)
     assert (refused.status_code, refused.json()["error"]["code"]) == (403, "ROLE_REQUIRED")
     assert http.get(url).status_code == 405

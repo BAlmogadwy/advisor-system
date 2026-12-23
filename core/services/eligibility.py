@@ -3,6 +3,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from core.models import ElectiveCourse, ProgrammeRequirement, Student
+from core.services.policy import students_of_advisor
 from core.services.student_helpers import (
     get_all_programs,
     get_prerequisites,
@@ -232,9 +233,12 @@ def _get_elective_prerequisites(course_code: str, program: str) -> list[str]:
 
 
 def _get_filtered_students(
-    section: str | None, program: str, join_year_prefixes: list[str] | None
+    section: str | None,
+    program: str,
+    join_year_prefixes: list[str] | None,
+    advisor_id: str | None,
 ) -> list[int]:
-    qs = Student.objects.filter(program=program)
+    qs = students_of_advisor(Student.objects.filter(program=program), advisor_id)
     if section:
         qs = qs.filter(section=section)
     if join_year_prefixes:
@@ -258,7 +262,13 @@ def build_course_eligibility_report(
     program: str | None = None,
     join_year_prefixes: list[str] | None = None,
     strict_passed_only: bool = False,
+    advisor_id: str | None = None,
 ) -> dict:
+    """Who may take one course, programme by programme.
+
+    ``advisor_id`` keeps the lists, the samples and the counts to one advisor's
+    students.
+    """
     code = normalize_code(course_code)
     programs = [program] if program else get_all_programs()
 
@@ -273,7 +283,10 @@ def build_course_eligibility_report(
             continue
 
         students = _get_filtered_students(
-            section=section, program=prog, join_year_prefixes=join_year_prefixes
+            section=section,
+            program=prog,
+            join_year_prefixes=join_year_prefixes,
+            advisor_id=advisor_id,
         )
         eligible_ids: list[int] = []
         blocked_samples: list[dict] = []

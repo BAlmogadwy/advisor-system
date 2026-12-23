@@ -31,6 +31,7 @@ from django.test import Client
 
 from core.models import AcademicAdvisor, Student
 from core.services.rbac import (
+    ROLE_ADVISOR,
     ROLE_GENERAL_ADVISOR,
     ROLE_SUPER_ADMIN,
     ensure_role_groups,
@@ -109,11 +110,21 @@ def test_the_same_account_cannot_take_the_csv_either(rosters):
     assert response.status_code == 403, response.content[:200]
 
 
+@pytest.mark.parametrize("url", [JSON_URL, CSV_URL])
+def test_an_adviser_without_a_scope_row_is_refused_by_the_view_itself(rosters, url):
+    """An account without a role is refused before any view runs. With the role
+    given and the scope still missing, it is the view that must refuse."""
+    client = _client("unscoped", group=ROLE_ADVISOR)
+    response = client.get(url, {"advisor_id": THEIRS})
+    assert response.status_code == 403, response.content[:200]
+    assert "advisor id" in json.loads(response.content)["error"].lower()
+
+
 def test_an_adviser_with_a_blank_advisor_id_is_refused_by_name(rosters):
     """Explicitly scoped to nothing, rather than merely unscoped. Same answer, and
     the message has to say what is wrong — this is a provisioning fault, and the
     person hitting it can do nothing about it without being told."""
-    client = _client("blank", advisor_id="")
+    client = _client("blank", group=ROLE_ADVISOR, advisor_id="")
     response = client.get(JSON_URL, {"advisor_id": THEIRS})
     assert response.status_code == 403
     assert "advisor id" in json.loads(response.content)["error"].lower()
@@ -123,14 +134,14 @@ def test_an_adviser_with_a_blank_advisor_id_is_refused_by_name(rosters):
 
 
 def test_an_adviser_reads_their_own_roster(rosters):
-    client = _client("mine", advisor_id=MINE)
+    client = _client("mine", group=ROLE_ADVISOR, advisor_id=MINE)
     response = client.get(JSON_URL, {"advisor_id": MINE})
     assert response.status_code == 200
     assert sorted(_ids(response)) == [770001, 770002]
 
 
 def test_an_adviser_is_refused_someone_elses(rosters):
-    client = _client("mine2", advisor_id=MINE)
+    client = _client("mine2", group=ROLE_ADVISOR, advisor_id=MINE)
     assert client.get(JSON_URL, {"advisor_id": THEIRS}).status_code == 403
 
 

@@ -20,14 +20,14 @@ from typing import Any
 from unittest import mock
 
 import pytest
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Group, User
 from django.http import HttpResponse
 from django.test import Client, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
 from core.models import AdvisorConversation, AdvisorMessage, Course, Student, StudentCourse
-from core.services.rbac import ensure_role_groups
+from core.services.rbac import ROLE_ADVISOR, ensure_role_groups
 from core.services.student_otp import CodeCheck
 from telegram_gateway import bot, linking, messages
 from telegram_gateway.models import TelegramLink, TelegramLinkToken, TelegramUpdateReceipt
@@ -941,6 +941,7 @@ def test_a_staff_session_never_follows_a_students_next(client):
     """The destination was chosen for a student session and may not be theirs."""
     ensure_role_groups()
     staff = User.objects.create_user("staffer", password="x")  # noqa: S106
+    staff.groups.add(Group.objects.get(name=ROLE_ADVISOR))
 
     client.get(f"{reverse('student_login')}?next=/student/advisor/")
     client.force_login(staff)

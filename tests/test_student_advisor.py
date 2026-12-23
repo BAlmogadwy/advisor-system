@@ -3,7 +3,7 @@
 import json
 
 import pytest
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Group, User
 from django.test import Client, override_settings
 
 from core.models import Student
@@ -110,6 +110,7 @@ def test_advisor_page_renders_without_student_id_control(students):
 @override_settings(ALLOWED_HOSTS=["testserver"])
 def test_staff_are_redirected_off_the_student_advisor(students):
     staff = User.objects.create_user(username="adv9", password="x", is_staff=True)
+    staff.groups.add(Group.objects.get_or_create(name=ROLE_ADVISOR)[0])
     set_user_scope(staff.id, advisor_id="A1")
     c = Client()
     c.force_login(staff)

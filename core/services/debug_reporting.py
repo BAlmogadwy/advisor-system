@@ -2,6 +2,7 @@ from collections import defaultdict
 from collections.abc import Iterable
 
 from core.models import Prerequisite, Student, StudentCourse
+from core.services.policy import students_of_advisor
 from core.services.recommender import calculate_real_student_term
 from core.services.recommender_batch import batch_recommend, batch_recommend_multi_program
 from core.services.student_helpers import (
@@ -13,8 +14,9 @@ def _build_students_query(
     section: str | None,
     program: str | None,
     join_prefixes: Iterable[str] | None,
+    advisor_id: str | None,
 ) -> list[int]:
-    qs = Student.objects.all()
+    qs = students_of_advisor(Student.objects.all(), advisor_id)
     if section:
         qs = qs.filter(section=section)
     if program:
@@ -46,6 +48,7 @@ def build_recommendation_debug_report(
     join_year_prefixes: list[str] | None = None,
     limit: int = 150,
     strict_passed_only: bool = False,
+    advisor_id: str | None = None,
 ) -> dict:
     """Per-student recommendation trace for the debug screen.
 
@@ -53,9 +56,10 @@ def build_recommendation_debug_report(
     eligibility screen has: relaxed (default) treats currently-studied courses
     as satisfying prerequisites; strict counts only passes. The mode is echoed
     in ``filters.mode`` so every export names the assumption it was built under.
+    ``advisor_id`` keeps the report to one advisor's students, before any limit.
     """
     mode = "strict" if strict_passed_only else "relaxed"
-    student_ids = _build_students_query(section, program, join_year_prefixes)[:limit]
+    student_ids = _build_students_query(section, program, join_year_prefixes, advisor_id)[:limit]
 
     if not student_ids:
         return {

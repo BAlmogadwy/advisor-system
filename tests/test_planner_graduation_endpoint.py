@@ -9,7 +9,7 @@ from django.test import Client
 from django.urls import reverse
 
 from core.models import Student, StudentTermSection, TermSection, TermSectionMeeting
-from core.services.rbac import ROLE_STUDENT, set_user_scope
+from core.services.rbac import ROLE_ADVISOR, ROLE_STUDENT, set_user_scope
 
 pytestmark = pytest.mark.django_db
 
@@ -25,6 +25,7 @@ def advisor_client(monkeypatch: pytest.MonkeyPatch) -> Client:
         student_id=SID, name="Planner Student", program="CS", advisor_id=ADVISOR_ID, section="M"
     )
     user = User.objects.create_user(username=ADVISOR_ID)
+    user.groups.add(Group.objects.get_or_create(name=ROLE_ADVISOR)[0])
     set_user_scope(user.pk, advisor_id=ADVISOR_ID)
     client = Client(SERVER_NAME="localhost")
     client.force_login(user)
@@ -143,6 +144,7 @@ def test_requires_the_building_advisor_and_current_student_scope(
 
     other_user = User.objects.create_user(username="other-planner-projection-advisor")
     other_client.force_login(other_user)
+    other_user.groups.add(Group.objects.get_or_create(name=ROLE_ADVISOR)[0])
     set_user_scope(other_user.pk, advisor_id=ADVISOR_ID)
     response = _project(other_client, token)
     assert response.status_code == 403

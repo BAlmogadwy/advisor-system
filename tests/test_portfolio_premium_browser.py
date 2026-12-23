@@ -35,6 +35,7 @@ from django.test import Client
 from django.urls import reverse
 
 from core.services.rbac import (
+    ROLE_ADVISOR,
     ROLE_GENERAL_ADVISOR,
     ROLE_SUPER_ADMIN,
     ensure_role_groups,
@@ -151,6 +152,8 @@ class PortfolioPremiumBrowserTests(StaticLiveServerTestCase):
         )
         if super_admin:
             user.groups.add(Group.objects.get(name=ROLE_SUPER_ADMIN))
+        else:
+            user.groups.add(Group.objects.get(name=ROLE_ADVISOR))
         set_user_scope(user.id, advisor_id="" if super_admin else ADVISER_ID)
         client = Client()
         client.force_login(user)

@@ -1,4 +1,4 @@
-from pathlib import Path
+from io import BytesIO
 
 import pytest
 from django.contrib.auth.models import Group, User
@@ -53,19 +53,16 @@ def test_missing_high_priority_report_endpoint(monkeypatch: MonkeyPatch) -> None
     assert payload["items"][0]["student_id"] == 4410001
     assert received["semester"] == 1
     assert received["term_parity"] == 0
+    assert received["advisor_id"] is None
 
 
-def test_export_missing_high_priority_xlsx_endpoint(
-    monkeypatch: MonkeyPatch, tmp_path: Path
-) -> None:
+def test_export_missing_high_priority_xlsx_endpoint(monkeypatch: MonkeyPatch) -> None:
     _login_superadmin()
-    out_file = tmp_path / "flagged_students_missing_high_priority.xlsx"
-    out_file.write_bytes(b"dummy-xlsx")
     received: dict[str, object] = {}
 
-    def _export(**kwargs: object) -> Path:
+    def _export(**kwargs: object) -> BytesIO:
         received.update(kwargs)
-        return out_file
+        return BytesIO(b"dummy-xlsx")
 
     monkeypatch.setattr(
         "core.report_views.export_missing_high_priority_xlsx",
@@ -76,14 +73,16 @@ def test_export_missing_high_priority_xlsx_endpoint(
 
     assert response.status_code == 200
     assert "attachment;" in (response.get("Content-Disposition") or "")
+    assert b"".join(response.streaming_content) == b"dummy-xlsx"
     assert received["semester"] == 2
     assert received["term_parity"] == 1
+    assert received["advisor_id"] is None
 
 
 def test_export_missing_high_priority_xlsx_error(monkeypatch: MonkeyPatch) -> None:
     _login_superadmin()
 
-    def _boom(**kwargs: object) -> Path:
+    def _boom(**kwargs: object) -> BytesIO:
         raise RuntimeError("openpyxl is required for XLSX export")
 
     monkeypatch.setattr("core.report_views.export_missing_high_priority_xlsx", _boom)
