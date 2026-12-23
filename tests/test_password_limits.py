@@ -21,7 +21,7 @@ from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
-from core import auth_views, middleware
+from core import auth_views, profile_views
 from core.models import RateLimitBucket, Student
 from core.services import strict_limit
 from core.services.rbac import (
@@ -397,7 +397,8 @@ def test_a_username_that_nobody_has_looks_like_one_that_somebody_has():
             yield (
                 answer.status_code,
                 re.sub(r'value="\w{64}"', "", answer.content.decode()),  # the CSRF token
-                dict(answer.headers),
+                # "Expires" is only the second in which the page was made, on the real clock.
+                {name: value for name, value in answer.headers.items() if name != "Expires"},
                 sorted(answer.cookies),
                 sorted(re.sub("[0-9a-f]{32}", "#", key) for key in keys),
             )
@@ -460,15 +461,14 @@ def test_a_new_username_in_the_middle_of_a_password_change_leaves_the_password(
     user = _person("someone")
     browser = Client()
     browser.force_login(user)
-    get_user_role = middleware.get_user_role
+    admit = profile_views.admit
 
-    def renamed_just_after(person):
-        role = get_user_role(person)
+    def renamed_just_before(request, username):
         User.objects.filter(pk=user.pk).update(username="new-name")
-        return role
+        return admit(request, username)
 
     with monkeypatch.context() as during:
-        during.setattr(middleware, "get_user_role", renamed_just_after)
+        during.setattr(profile_views, "admit", renamed_just_before)
         answer = _change(browser, RIGHT)
     assert answer.status_code == 400
     assert answer.json() == {"error": "Current password is incorrect"}
