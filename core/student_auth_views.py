@@ -86,10 +86,16 @@ _OTP_RESEND_AT_SESSION_KEY = "otp_resend_available_at"
 
 
 def _otp_response_floor_seconds() -> float:
+    """The floor must outlast the provider only when the request itself sends."""
+
+    if getattr(settings, "STUDENT_OTP_BACKGROUND_DELIVERY", True):
+        name, default = "STUDENT_OTP_BACKGROUND_FLOOR_SECONDS", 0.5
+    else:
+        name, default = "STUDENT_OTP_RESPONSE_FLOOR_SECONDS", 3.5
     try:
-        configured = float(getattr(settings, "STUDENT_OTP_RESPONSE_FLOOR_SECONDS", 3.5))
+        configured = float(getattr(settings, name, default))
     except (TypeError, ValueError):
-        configured = 3.5
+        configured = default
     return max(0.0, configured)
 
 
@@ -111,10 +117,12 @@ def _with_otp_response_floor(
         if request.method != "POST":
             return view(request, *args, **kwargs)
         started_at = _monotonic_now()
+        floor = _otp_response_floor_seconds()
+        request._otp_answered_at = _now_timestamp() + floor  # type: ignore[attr-defined]
         try:
             return view(request, *args, **kwargs)
         finally:
-            remaining = _otp_response_floor_seconds() - max(0.0, _monotonic_now() - started_at)
+            remaining = floor - max(0.0, _monotonic_now() - started_at)
             if remaining > 0:
                 _sleep_seconds(remaining)
 
@@ -137,13 +145,23 @@ def _now_timestamp() -> float:
     return timezone.now().timestamp()
 
 
+def _answered_at(request: HttpRequest) -> float:
+    """When the floor lets this request be answered, fixed before it does any work.
+
+    The page prints the resend time. Read from the clock after the work, it would say
+    how long that took, and so whether the student number exists.
+    """
+
+    return request._otp_answered_at  # type: ignore[attr-defined]
+
+
 def _start_otp_step(request: HttpRequest, *, student_id: int, email: str, exists: bool) -> None:
     """Persist the OTP step without exposing whether the student exists."""
 
     request.session[_OTP_STUDENT_SESSION_KEY] = student_id if exists else 0
     request.session[_OTP_DISPLAY_ID_SESSION_KEY] = str(student_id)
     request.session[_OTP_DISPLAY_EMAIL_SESSION_KEY] = str(email)
-    request.session[_OTP_RESEND_AT_SESSION_KEY] = _now_timestamp() + _resend_delay_seconds()
+    request.session[_OTP_RESEND_AT_SESSION_KEY] = _answered_at(request) + _resend_delay_seconds()
 
 
 def _clear_otp_step(request: HttpRequest) -> None:
@@ -168,10 +186,9 @@ def _otp_step_context(request: HttpRequest, **extra: Any) -> dict[str, Any] | No
     except (TypeError, ValueError):
         # Sessions that began just before this feature was deployed must still
         # wait; a missing deadline must never turn into an immediate resend.
-        available_at = _now_timestamp() + _resend_delay_seconds()
+        available_at = _answered_at(request) + _resend_delay_seconds()
         request.session[_OTP_RESEND_AT_SESSION_KEY] = available_at
-    now = _now_timestamp()
-    remaining = max(0, math.ceil(available_at - now))
+    remaining = max(0, math.ceil(available_at - _answered_at(request)))
     return {
         "step": "otp",
         "student_id": display_id,
@@ -361,7 +378,7 @@ def student_otp_resend_view(request: HttpRequest) -> HttpResponse:
         available_at = float(str(request.session.get(_OTP_RESEND_AT_SESSION_KEY)))
     except (TypeError, ValueError):
         # `_otp_step_context` repairs a missing/invalid deadline.
-        available_at = _now_timestamp() + _resend_delay_seconds()
+        available_at = _answered_at(request) + _resend_delay_seconds()
         request.session[_OTP_RESEND_AT_SESSION_KEY] = available_at
 
     if _now_timestamp() < available_at:
@@ -374,7 +391,9 @@ def student_otp_resend_view(request: HttpRequest) -> HttpResponse:
     # Use the same per-IP budget as the first send.  This check happens only after
     # the cooldown gate, so early POSTs consume neither an email send nor quota.
     if _ip_throttled(request, "send", limit=8, window=900):
-        request.session[_OTP_RESEND_AT_SESSION_KEY] = _now_timestamp() + _resend_delay_seconds()
+        request.session[_OTP_RESEND_AT_SESSION_KEY] = (
+            _answered_at(request) + _resend_delay_seconds()
+        )
         return render(
             request,
             "core/student_login.html",
@@ -400,7 +419,7 @@ def student_otp_resend_view(request: HttpRequest) -> HttpResponse:
             pass
 
     # Every accepted known/unknown request begins a new server-owned cooldown.
-    request.session[_OTP_RESEND_AT_SESSION_KEY] = _now_timestamp() + _resend_delay_seconds()
+    request.session[_OTP_RESEND_AT_SESSION_KEY] = _answered_at(request) + _resend_delay_seconds()
     return render(
         request,
         "core/student_login.html",

@@ -9,7 +9,7 @@ one for a write) in every start command that deploys the app.
 from __future__ import annotations
 
 import json
-import re
+import shlex
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -24,6 +24,7 @@ from core.services import request_lanes
 from core.services.job_runtime import HOLDER_PLANNER, solver_slot
 from core.services.rbac import ROLE_SUPER_ADMIN
 from core.views import health
+from scripts.validate_render_blueprint import EXPECTED_WEB_START_COMMAND
 
 pytestmark = pytest.mark.django_db
 ROOT = Path(__file__).resolve().parents[1]
@@ -278,14 +279,32 @@ def test_the_quality_read_with_the_lens_answers_while_the_lane_is_full(http, pla
     assert lane_free()
 
 
-@pytest.mark.parametrize("source", ["render.yaml", "Procfile"])
-def test_the_lane_leaves_a_thread_for_health_and_one_for_a_write(source) -> None:
+def _start_commands(source: str) -> list[str]:
+    if source == "scripts/validate_render_blueprint.py":
+        return [EXPECTED_WEB_START_COMMAND]
     text = (ROOT / source).read_text(encoding="utf-8")
-    commands = [line for line in text.splitlines() if "gunicorn" in line and "--threads" in line]
+    return [line for line in text.splitlines() if "gunicorn" in line and "--threads" in line]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "render.yaml",
+        "Procfile",
+        ".github/workflows/ci.yml",
+        "scripts/validate_render_blueprint.py",
+    ],
+)
+def test_sixteen_threads_and_the_lane_leaves_one_for_health_and_one_for_a_write(source) -> None:
+    commands = _start_commands(source)
     assert commands, f"no gunicorn start command in {source}"
     for command in commands:
-        threads = int(re.search(r"--threads\s+(\d+)", command).group(1))
-        workers = int(re.search(r"--workers\s+(\d+)", command).group(1))
+        # Whole words, as the shell hands them to gunicorn: "16--timeout" is not 16.
+        words = shlex.split(command)
+        threads, workers, _timeout = (
+            int(words[words.index(flag) + 1]) for flag in ("--threads", "--workers", "--timeout")
+        )
         # The lane is per process: it guards the threads only with one worker.
         assert workers == 1, command
+        assert threads == 16, command
         assert 1 <= request_lanes.PREVIEW_LANE_SIZE <= threads - 2, command

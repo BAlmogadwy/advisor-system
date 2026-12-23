@@ -11,7 +11,8 @@ not a reference manual.
 | Board placement | `core.services.timetable_autoplace.auto_place_board(...)` | Place all sections on a single `DeliveryBoard` |
 | Scenario placement | `core.services.timetable_autoplace.auto_place_scenario(...)` | Fan out across every `DeliveryBoard` in a `TimetableScenario`, merge per-board results |
 | V2 pipeline | `core.services.timetable_optimizer_v2.run_v2_pipeline(...)` | 5-stage pipeline: generate → rank → local search → chain search → CP-SAT polish |
-| Async runner | `core.services.planner_job_runner.run_planner_job(job_id)` | In-process synchronous wrapper that records timing + last_stage_seen on a `PlannerJob` row |
+| Async runner | `core.services.planner_job_runner.run_planner_job(job_id)` | Takes the solver slot, runs the job in a child process and waits; the job records timing + last_stage_seen on its `PlannerJob` row |
+| Job process | `python manage.py run_planner_job <job id>` | The child: lowers its CPU priority and runs that one job |
 | Async dispatcher | `core.services.planner_job_runner.dispatch_planner_job(job_id)` | Submits `_worker(job_id)` to a single-worker `ThreadPoolExecutor`; tests override to sync (see [TEST-INFRA-QUIRKS.md](TEST-INFRA-QUIRKS.md)) |
 | REST submit | `POST /planner-jobs/` | Creates `PlannerJob`, dispatches, returns 201 `{job_id, status: "queued"}` |
 | REST poll | `GET /planner-jobs/<id>/` | Status + metadata; `result_json` not echoed |
@@ -70,6 +71,7 @@ this in).
 | `TIMETABLE_PR6_STAGE_TELEMETRY_ENABLED` | PR6 | `True` | `stage_telemetry` block zeroed; schema preserved |
 | `TIMETABLE_PR7_ASYNC_PLANNER_ENABLED` | PR7 | `True` | All `/planner-jobs/*` endpoints 404; no rows created |
 | `TIMETABLE_PR8_ASYNC_JOB_UI_ENABLED` | PR8 | `True` | PR8 card hides; no polling; sync controls unchanged |
+| `TIMETABLE_PLANNER_JOB_SUBPROCESS` | — | `True` | Jobs run on a thread of the web process instead |
 | `TIMETABLE_PR5_STAGE_TRACE_ENABLED` | PR5 | `True` | `stage_origin` / `stage_context` stripped from trace |
 | `TIMETABLE_PR4_INSTRUCTOR_CLASH_ENABLED` | PR4 | `True` | Instructor-clash emission skipped |
 | `TIMETABLE_LAB_HEURISTIC_UNIFIED` | PR4 | `True` | Reverts to scattered heuristic call sites |
@@ -125,7 +127,6 @@ Used by: acceptance packs, shadow validation, regression tests.
 - No WebSocket / SSE
 - No multi-worker pool
 - No durable job queue across process restarts
-- No cross-process cancellation
 - No multi-job dashboard
 
 These are explicit scope-floor items from PR7 and PR8 DoRs, preserved

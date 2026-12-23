@@ -182,6 +182,7 @@ jobs:
             tests/test_planner_draft_lifecycle.py \
             tests/test_planner_draft_concurrency.py \
             tests/test_planner_rebuild_crash.py \
+            tests/test_planner_job_subprocess_postgres.py \
             tests/test_elective_mapping_concurrency.py \
             tests/test_timetable_delta_import_postgres.py \
             tests/test_student_delta_import_postgres.py \
@@ -205,15 +206,17 @@ jobs:
             tests/test_timetable_feedback_staff_postgres.py \
             tests/test_instructor_time_rules_concurrency.py \
             tests/test_strict_limit_postgres.py \
+            tests/test_student_otp_delivery_postgres.py \
             --maxfail=1
       - name: Fail if the PostgreSQL-only tests did not actually run
-        # Belt and braces alongside REQUIRE_POSTGRES_TESTS: assert all 62
+        # Belt and braces alongside REQUIRE_POSTGRES_TESTS: assert all 66
         # PostgreSQL-only tests reported as PASSED, not merely that the job exited 0.
         run: |
           pytest -q -p no:randomly \
             tests/test_academic_settings.py::test_running_postgres_worker_observes_web_saves \
             tests/test_planner_draft_concurrency.py \
             tests/test_planner_rebuild_crash.py \
+            tests/test_planner_job_subprocess_postgres.py \
             tests/test_elective_mapping_concurrency.py \
             tests/test_timetable_delta_import_postgres.py \
             tests/test_student_delta_import_postgres.py \
@@ -226,10 +229,11 @@ jobs:
             tests/test_timetable_feedback_staff_postgres.py \
             tests/test_instructor_time_rules_concurrency.py \
             tests/test_strict_limit_postgres.py \
+            tests/test_student_otp_delivery_postgres.py \
             --no-header -rA 2>&1 | tee /tmp/conc.txt
           passed=$(grep -c '^PASSED' /tmp/conc.txt || true)
           echo "concurrency tests passed: $passed"
-          test "$passed" -eq 62 || { echo "expected 62 passing PostgreSQL tests"; exit 1; }
+          test "$passed" -eq 66 || { echo "expected 66 passing PostgreSQL tests"; exit 1; }
 
   production-preflight:
     # This job mirrors the dependency boundary Render actually deploys. The
@@ -265,7 +269,6 @@ jobs:
       EMAIL_HOST_PASSWORD: ci-only-not-a-real-smtp-credential
       ALLOW_NO_SMTP_PROCESS: 'false'
       STUDENT_OTP_SENDGRID_ENABLED: 'true'
-      STUDENT_OTP_ASYNC_EMAIL: 'false'
       SENDGRID_API_KEY: ci-only-invalid-sendgrid-api-key-do-not-deploy
       SENDGRID_FROM_EMAIL: ci-sender@example.invalid
       TELEGRAM_ADVISOR_ENABLED: 'false'
@@ -877,7 +880,7 @@ jobs:
       - name: Boot the production web command and probe post-replacement database health
         run: |
           set -euo pipefail
-          PORT=8000 gunicorn config.wsgi --bind 127.0.0.1:8000 --workers 1 --worker-class gthread --threads 4 --timeout 120 --no-control-socket >/tmp/advisor-gunicorn.log 2>&1 &
+          PORT=8000 gunicorn config.wsgi --bind 127.0.0.1:8000 --workers 1 --worker-class gthread --threads 16 --timeout 120 --no-control-socket >/tmp/advisor-gunicorn.log 2>&1 &
           web_pid=$!
           trap 'kill "$web_pid" 2>/dev/null || true' EXIT
           healthy=false

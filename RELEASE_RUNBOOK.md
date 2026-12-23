@@ -231,7 +231,10 @@ IMG=ovh-advisor:master-<sha40>-<TAG>
    functions.
 4. **Dockerfile.** `Dockerfile.production` is not in the repository. The script
    copies it, with `sudo cp`, from the newest earlier release directory
-   (`ls -1dt advisor-master-*`).
+   (`ls -1dt advisor-master-*`). Its start command must carry the same gunicorn
+   flags as the `web:` line of the `Procfile`: the first release with background
+   sign-in delivery must change `--threads 4` to `--threads 16` in its copy
+   before the build.
 5. **Build**, with the commit as the image's revision label:
 
    ```sh
@@ -428,10 +431,15 @@ Student verification email uses SendGrid only. In the Render **web service**:
 2. Set `SENDGRID_API_KEY` and `SENDGRID_FROM_EMAIL` as secret values.
 3. Confirm `SENDGRID_FROM_NAME=بوابة الطالب`, then set
    `STUDENT_OTP_SENDGRID_ENABLED=true` and restart the web service.
-4. Keep `SENDGRID_TIMEOUT_SECONDS=3`, `STUDENT_OTP_ASYNC_EMAIL=false`, and
-   `STUDENT_OTP_RESPONSE_FLOOR_SECONDS=3.5`. Delivery completes synchronously;
-   the common response floor reduces the ordinary timing difference between
-   registered and unregistered ID responses.
+4. Keep `SENDGRID_TIMEOUT_SECONDS=3`. A sign-in hands its email to a pool of
+   eight threads in the web process and is answered without waiting for the
+   provider. When the server stops for a deploy it first sends the codes already
+   handed over, for as long as the container's stop grace period lasts (Docker's
+   default is 10 s). Every sign-in response, for a registered ID or not, lasts at
+   least `STUDENT_OTP_BACKGROUND_FLOOR_SECONDS` (default 0.5).
+   `STUDENT_OTP_BACKGROUND_DELIVERY=false` makes the request send the email
+   itself; the floor is then `STUDENT_OTP_RESPONSE_FLOOR_SECONDS` (default 3.5),
+   which must stay longer than the provider takes.
 5. With Essentials 50K active, keep `SENDGRID_MAX_SUBMISSIONS=4700` and
    `SENDGRID_SUBMISSION_WINDOW_SECONDS=86400`. This covers up to three requests
    for each of the 1,527 current students plus a small operational reserve. The

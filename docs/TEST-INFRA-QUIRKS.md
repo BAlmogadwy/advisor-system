@@ -9,7 +9,10 @@ document is the single place they are explained.
 **Symptom.** When running `tests/test_pr7_async_planner.py`,
 `dispatch_planner_job` does **not** submit to the
 `ThreadPoolExecutor` — it runs the worker synchronously and returns
-an immediate `Future`.
+an immediate `Future`. Under `PYTEST_CURRENT_TEST` a job also stays in the
+test process instead of starting `manage.py run_planner_job`: the test database
+exists only there. `tests/test_planner_job_subprocess*.py` unset the variable to
+exercise the child process.
 
 **Why.** Django's `TransactionTestCase` flushes each in-memory SQLite
 DB between tests. A background thread that still holds a connection
