@@ -1,10 +1,13 @@
 """Regression probes for shared ownership and synchronous planner leases."""
 
 import json
+from datetime import timedelta
 
 import pytest
 from django.contrib.auth.models import Group, User
+from django.db import connection
 from django.test import Client
+from django.utils import timezone
 
 from core.models import (
     DeliveryBoard,
@@ -146,6 +149,53 @@ def test_unrelated_scenario_remains_editable(shared, http):
         http, f"/ops/tw/scenarios/{unrelated.id}/blocked-slots/", {"day": "SUN", "start": "09:00"}
     )
     assert response.status_code == 200
+
+
+def test_next_edit_closes_an_abandoned_job_but_never_passes_a_live_one(shared, http):
+    owner, _, _, _, _, external = shared
+    unrelated = TimetableScenario.objects.create(name="Independent")
+
+    def submitted(scenario):
+        job_id = submit_planner_job(scenario_id=scenario.id, mode=PlannerJob.MODE_OPTIMISE_CURRENT)
+        return PlannerJob.objects.filter(pk=job_id)
+
+    job, unrelated_job = submitted(owner), submitted(unrelated)
+    now = timezone.now()
+    job.update(status=PlannerJob.STATUS_RUNNING, started_at=now)
+    unrelated_job.update(status=PlannerJob.STATUS_RUNNING, started_at=now - timedelta(hours=1))
+    path = f"/ops/tw/placements/{external.id}/move/"
+
+    # Closing another timetable's abandoned job says nothing about this one.
+    response = post(http, path, {"room": "EDIT"})
+    assert response.status_code == 409
+    assert response.json()["error"]["details"]["active_job"]["job_id"] == str(job.get().pk)
+    assert unrelated_job.get().status == PlannerJob.STATUS_FAILED
+    assert job.get().status == PlannerJob.STATUS_RUNNING
+    external.refresh_from_db()
+    assert external.room == "BASELINE"
+
+    job.update(started_at=now - timedelta(hours=1))
+    assert post(http, path, {"room": "EDIT"}).status_code == 200
+    assert job.get().status == PlannerJob.STATUS_FAILED
+    external.refresh_from_db()
+    assert external.room == "EDIT"
+
+
+@pytest.mark.django_db(transaction=True)
+def test_refused_edit_frees_the_scenario_before_looking_for_a_dead_job(shared, http, monkeypatch):
+    owner, _, _, _, _, external = shared
+    submit_planner_job(scenario_id=owner.id, mode=PlannerJob.MODE_OPTIMISE_CURRENT)
+    under_lock = []
+
+    def reconcile():
+        under_lock.append(connection.in_atomic_block)
+        return 0
+
+    monkeypatch.setattr("core.services.planner_job_runner.reconcile_stale_planner_jobs", reconcile)
+    response = post(http, f"/ops/tw/placements/{external.id}/move/", {"room": "EDIT"})
+    assert response.status_code == 409
+    # A finishing worker locks its job, then the timetable. The other order could deadlock.
+    assert under_lock == [False]
 
 
 def test_caller_cannot_override_resource_ownership(shared):

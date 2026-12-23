@@ -210,15 +210,11 @@ def test_a_shutdown_is_named_when_it_stops_the_child_before_the_claim(child, sce
     )
 
 
-@pytest.mark.parametrize(
-    "private_tables, ending",
-    [(True, "nothing was changed"), (False, "check the timetable before running it again")],
-)
-def test_a_child_that_dies_mid_run_fails_the_job_and_says_what_it_may_have_changed(
-    child, scenario, monkeypatch, private_tables, ending
+@pytest.mark.parametrize("mode", [mode for mode, _label in PlannerJob.MODE_CHOICES])
+def test_a_child_that_dies_mid_run_fails_the_job_and_says_that_nothing_was_changed(
+    child, scenario, monkeypatch, mode
 ):
-    monkeypatch.setattr(runner, "_WORKSPACE_MODES", (MODE,) if private_tables else ())
-    job_id = _submit(scenario)
+    job_id = _submit(scenario, mode)
     child.during = lambda: _claim(job_id)
     child.exit_code = -9
     _outside_pytest(monkeypatch)
@@ -228,7 +224,7 @@ def test_a_child_that_dies_mid_run_fails_the_job_and_says_what_it_may_have_chang
     job = _job(job_id)
     assert job.status == PlannerJob.STATUS_FAILED
     assert job.error_message == (
-        f"the planner process stopped unexpectedly before the job finished; {ending}"
+        "the planner process stopped unexpectedly before the job finished; nothing was changed"
     )
     assert job.finished_at is not None
     _assert_released(job_id)

@@ -209,7 +209,7 @@ jobs:
             tests/test_student_otp_delivery_postgres.py \
             --maxfail=1
       - name: Fail if the PostgreSQL-only tests did not actually run
-        # Belt and braces alongside REQUIRE_POSTGRES_TESTS: assert all 66
+        # Belt and braces alongside REQUIRE_POSTGRES_TESTS: assert all 79
         # PostgreSQL-only tests reported as PASSED, not merely that the job exited 0.
         run: |
           pytest -q -p no:randomly \
@@ -233,7 +233,7 @@ jobs:
             --no-header -rA 2>&1 | tee /tmp/conc.txt
           passed=$(grep -c '^PASSED' /tmp/conc.txt || true)
           echo "concurrency tests passed: $passed"
-          test "$passed" -eq 66 || { echo "expected 66 passing PostgreSQL tests"; exit 1; }
+          test "$passed" -eq 79 || { echo "expected 79 passing PostgreSQL tests"; exit 1; }
 
   production-preflight:
     # This job mirrors the dependency boundary Render actually deploys. The

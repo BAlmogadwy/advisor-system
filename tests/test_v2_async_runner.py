@@ -151,10 +151,8 @@ def test_optimise_current_runs_async_not_on_the_request_thread() -> None:
 
     It was assumed fast and left on the request thread; measured ~7 min on a
     400-student scenario against gunicorn's ``--timeout 120``. The worker is
-    SIGKILLed first — and because ``optimise_current_timetable`` persists INSIDE
-    the run, the kill lands after the board is written but before
-    ``run_v2_optimisation_guarded`` can apply its regression gate, leaving a
-    persisted, ungated board. This is the main Optimise button.
+    SIGKILLed first, and the user sees only a dead request and no result. This is
+    the main Optimise button.
     """
     http = _advisor_client("tw-v2-current")
     scenario = TimetableScenario.objects.create(academic_year="1448", term="1", name="v2 cur")
