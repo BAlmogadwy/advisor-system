@@ -17,12 +17,14 @@ import hashlib
 import hmac
 import secrets
 from dataclasses import dataclass
+from datetime import timedelta
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.base_user import AbstractBaseUser
 from django.core import signing
 from django.http import HttpRequest, HttpResponse
+from django.utils import timezone
 
 from core.models import RateLimitBucket
 from core.services.client_address import client_network_key
@@ -41,6 +43,8 @@ class Admission:
 
     wait: int
     known_browser: bool
+    #: No other connection helps, because the limit over all networks is full.
+    networks_full: bool
     #: Whose try it is, "" for a username that nobody has.
     person: str
     #: The counted rows of this account and place start with this and a colon.
@@ -78,10 +82,14 @@ def admit(request: HttpRequest, username: str) -> Admission:
         StrictLimit("minutes", f"{rows}:", 5, 300),
         StrictLimit("day", f"{rows}:", 20, 86_400),
     ]
+    networks = StrictLimit("networks", f"password:{account}:n", 1000, 86_400)
     if not known:
-        limits.append(StrictLimit("networks", f"password:{account}:n", 1000, 86_400))
+        limits.append(networks)
     refusal = take(f"{rows}:{secrets.token_hex(16)}", limits, lock=rows)
-    return Admission(refusal.wait if refusal else 0, known, person, rows)
+    # A refusal names only the full limit that lasts longest, so the one over all
+    # networks can be full without being named.
+    networks_full = refusal is not None and _is_full(networks)
+    return Admission(refusal.wait if refusal else 0, known, networks_full, person, rows)
 
 
 def password_was_right(admission: Admission) -> None:
@@ -124,8 +132,11 @@ def refusal_text(request: HttpRequest, admission: Admission) -> str:
             "If you forgot it, ask the administrator for a new one."
         )
         elsewhere = "If it was not you, use another connection such as mobile data."
-    # A known browser is counted on its own, whatever connection it uses.
-    return text if admission.known_browser else f"{text} {elsewhere}"
+    # A known browser is counted on its own, whatever connection it uses. And while the
+    # limit over all networks is full, every other connection is refused too.
+    if admission.known_browser or admission.networks_full:
+        return text
+    return f"{text} {elsewhere}"
 
 
 def wrong_password_text(request: HttpRequest) -> str:
@@ -137,6 +148,13 @@ def wrong_password_text(request: HttpRequest) -> str:
 
 def _is_arabic(request: HttpRequest) -> bool:
     return str(getattr(request, "LANGUAGE_CODE", "") or "").lower().startswith("ar")
+
+
+def _is_full(limit: StrictLimit) -> bool:
+    """Counted in the same way as in ``take``."""
+    since = timezone.now() - timedelta(seconds=limit.seconds)
+    counted = RateLimitBucket.objects.filter(key__startswith=limit.prefix, window_start__gt=since)
+    return counted.count() >= limit.most
 
 
 def _keyed_hash(label: str, *parts: str) -> str:

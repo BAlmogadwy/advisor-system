@@ -23,7 +23,7 @@ from django.utils import timezone
 
 from core import auth_views, profile_views
 from core.models import RateLimitBucket, Student
-from core.services import strict_limit
+from core.services import password_limits, strict_limit
 from core.services.rbac import (
     ROLE_ADVISOR,
     ROLE_EXAM_COMMITTEE,
@@ -72,7 +72,8 @@ def clock(monkeypatch, settings):
     settings.PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
     settings.IP_FROM_XFF = False  # the tests name the network in REMOTE_ADDR
     clock = _Clock()
-    monkeypatch.setattr(strict_limit, "timezone", clock)
+    for module in (strict_limit, password_limits):
+        monkeypatch.setattr(module, "timezone", clock)
     return clock
 
 
@@ -309,13 +310,44 @@ def test_a_thousand_tries_from_all_networks_stop_only_browsers_that_are_new(cloc
 
     assert _message(_sign_in(Client(), "someone", "wrong", HOME)) == WRONG
     refused = _sign_in(Client(), "someone", RIGHT, HOME)
-    assert _message(refused) == WAIT.format(wait="23 hours") + ELSEWHERE
+    assert _message(refused) == WAIT.format(wait="23 hours")
     assert _sign_in(browser, "someone", RIGHT, HOME).status_code == 302
     assert _sign_in(Client(), "someone-else", RIGHT, HOME).status_code == 302
 
     clock.move(86_400 - 3600 - 1)
     assert _message(_sign_in(Client(), "someone", RIGHT, HOME)).startswith("Too many")
     clock.move(1)
+    assert _sign_in(Client(), "someone", RIGHT, HOME).status_code == 302
+
+
+def test_another_connection_is_named_only_while_it_would_help(clock):
+    _person("someone")
+    _five_wrong("someone")
+    account = _counted().first().key.split(":")[1]
+    RateLimitBucket.objects.bulk_create(
+        RateLimitBucket(
+            key=f"password:{account}:n{n:032x}:{n:032x}",
+            window_start=clock.now() - timedelta(seconds=86_400 - 60),
+        )
+        for n in range(994)
+    )
+    arabic = Client()
+    arabic.cookies["advisor_language"] = "ar"
+    five_minutes = [WAIT.format(wait="5 minutes"), WAIT_AR.format(wait="٥ دقائق")]
+
+    def texts(network):
+        return [_message(_sign_in(b, "someone", RIGHT, network)) for b in (Client(), arabic)]
+
+    # 999 tries in all, so another network still has one.
+    assert texts(CAMPUS) == [five_minutes[0] + ELSEWHERE, five_minutes[1] + ELSEWHERE_AR]
+    assert _message(_sign_in(Client(), "someone", "wrong", HOME)) == WRONG
+
+    # 1,000: for one more minute no network has any, whatever its own limits say.
+    clock.move(59)
+    assert texts(CAMPUS) == five_minutes
+    assert texts(HOME) == [WAIT.format(wait="1 minute"), WAIT_AR.format(wait="دقيقة واحدة")]
+    clock.move(1)
+    assert texts(CAMPUS)[0] == WAIT.format(wait="4 minutes") + ELSEWHERE
     assert _sign_in(Client(), "someone", RIGHT, HOME).status_code == 302
 
 
