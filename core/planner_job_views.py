@@ -9,9 +9,8 @@ GET  /planner-jobs/<id>/         poll (status + lightweight metadata, no result_
 GET  /planner-jobs/<id>/result/  result (404 until succeeded)
 POST /planner-jobs/<id>/cancel/  cancel (idempotent)
 
-Execution is synchronous in-process for commits 3-5. The
-ThreadPoolExecutor dispatcher that runs ``run_planner_job`` off the
-request thread lands alongside the UI toggle in commit 6.
+``dispatch_planner_job`` runs the job off the request thread;
+``core.services.planner_job_runner`` says where it solves.
 """
 
 from __future__ import annotations
