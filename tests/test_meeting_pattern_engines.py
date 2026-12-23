@@ -894,26 +894,26 @@ def test_a_rooms_sheet_lists_the_100_minute_lectures_no_lecture_column_shows(
 ) -> None:
     """A lecture room's table draws the lecture columns only, and no lecture column
     starts at 10:45: X's 2 x 100 lectures there are listed under L1's table rather
-    than dropped (L1 would read as free). X S2, at a lecture column's start, is drawn
-    as before; the twin, which has no shape, is exactly as it was."""
+    than dropped (L1 would read as free), and so are the twin's, which has no shape,
+    under L2's. X S2, at a lecture column's start, is drawn there with its own time."""
     ws = rooms_sheet(_rooms_scenario())
 
-    assert _note_under(ws, "L1") == (
-        ROOM_NOTE + "CS112 S1 Monday 10:45-12:25; CS112 S1 Wednesday 10:45-12:25"
-    )
-    assert sorted(_cells_of(ws, "L1")) == ["CS112 S2", "CS112 S2"]
-    assert _note_under(ws, "L2") is None
-    assert _notes(ws) == [_note_under(ws, "L1")]
+    note = ROOM_NOTE + "CS112 S1 Monday 10:45-12:25; CS112 S1 Wednesday 10:45-12:25"
+    assert (_note_under(ws, "L1"), _note_under(ws, "L2")) == (note, note)
+    assert _notes(ws) == [note, note]
+    assert _cells_of(ws, "L1") == ["CS112 S2\n09:00-10:40"] * 2
+    assert _cells_of(ws, "L2") == []
 
 
 @pytest.mark.parametrize("rooms_sheet", (_scenario_rooms_sheet, _per_plan_rooms_sheet))
-def test_a_rooms_sheet_without_a_shape_is_what_it_was(flags, rooms_sheet) -> None:
-    """The same meetings with X at the credit default: no note (the byte-identical
-    contract; the gap for courses with no shape is an older, recorded one)."""
+def test_a_rooms_sheet_lists_them_without_a_shape_too(flags, rooms_sheet) -> None:
+    """The same meetings with X at the credit default read the same: what the Rooms
+    sheet shows never depends on a course's weekly shape."""
     ws = rooms_sheet(_rooms_scenario(x_pattern=""))
 
-    assert _notes(ws) == []
-    assert _note_under(ws, "L1") is None
+    note = ROOM_NOTE + "CS112 S1 Monday 10:45-12:25; CS112 S1 Wednesday 10:45-12:25"
+    assert _notes(ws) == [note, note]
+    assert _cells_of(ws, "L1") == ["CS112 S2\n09:00-10:40"] * 2
 
 
 def test_a_plain_row_that_ends_a_bare_keys_loan_changes_the_repair_fingerprint(flags) -> None:

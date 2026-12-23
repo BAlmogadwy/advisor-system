@@ -12,7 +12,10 @@ How to read a week:
   Its own time is printed in red when it is not the column's.
 * Classes that meet at the same time are pink wherever they are drawn, and named
   in red under the week. Two classes in one cell at different times stay white.
+* A three-hour English lecture is one cell across every slot it covers; every
+  class in that cell prints its own time.
 * "(on T8)" says the section is on another term's board.
+* A class on a day the week has no row for is listed in red under it.
 
 Sections that seat some of the programme's students but are in none of its
 groups follow, packed by time; each of their cells counts those students.
@@ -34,7 +37,15 @@ from openpyxl.utils import get_column_letter
 from core.models import SectionPlacement, TermSectionMeeting
 from core.services.instructor_availability import day_index, to_hhmm, to_minutes
 from core.services.natural_order import natural_key
-from core.services.timetable_export import TEACHER_TBD, _english_lecture, _merge_english_spans
+from core.services.timetable_export import (
+    OFF_GRID,
+    TEACHER_TBD,
+    _line_count,
+    _merge_english_spans,
+    english_columns,
+    off_grid_text,
+    own_time,
+)
 from core.services.timetable_per_plan_export import (
     DAY_NAMES,
     _course_code_from_key,
@@ -87,13 +98,13 @@ class _Class:
         )
 
 
+def _day_code(row: SectionPlacement | TermSectionMeeting) -> str:
+    """The day as SUN to SAT, also for the days a week has no row for."""
+    return str(row.day).strip().upper()[:3]
+
+
 def _count(number: int, noun: str) -> str:
     return f"{number} {noun}{'' if number == 1 else 's'}"
-
-
-def _line_count(text: str, width: int) -> int:
-    """How many lines ``text`` takes in a wrapped cell of ``width`` characters."""
-    return sum(max(1, -(-len(line) // width)) for line in text.split("\n"))
 
 
 @dataclass
@@ -132,7 +143,7 @@ class GroupSheet:
         self.box_col = self.last_col + 2
         # The first meeting row of each section and day, for its teacher and room.
         self.meetings = {
-            (meeting.term_section_id, day_index(meeting.day)): meeting
+            (meeting.term_section_id, _day_code(meeting)): meeting
             for meeting in TermSectionMeeting.objects.filter(
                 term_section_id__in=list(self.by_section)
             ).order_by("-id")
@@ -243,12 +254,16 @@ class GroupSheet:
             self.ws.cell(row=corner, column=1).border = self.styles["thin_border"]
         row += 2
 
-        classes = [
-            drawn
-            for section_id in sections
-            for placement in self.by_section.get(section_id, ())
-            if (drawn := self._class(placement, counted=counted))
-        ]
+        classes: list[_Class] = []
+        off_grid: list[str] = []
+        for section_id in sections:
+            for placement in self.by_section.get(section_id, ()):
+                drawn = self._class(placement, counted=counted)
+                if drawn:
+                    classes.append(drawn)
+                else:
+                    label = _section_cell_label(placement.term_section, set())
+                    off_grid.append(off_grid_text(label, placement, self._room(placement)))
         # The sections outside the groups are nobody's week: no clash to show.
         pairs = () if counted else combinations(classes, 2)
         clashing = {one for a, b in pairs if a.meets_during(b) for one in (a, b)}
@@ -264,9 +279,11 @@ class GroupSheet:
                 here = [drawn for drawn in today if drawn.column == index]
                 lines = max(lines, self._cell(row, 2 + index, here, clashing))
             self._fit(row, max(MIN_DAY_HEIGHT, LINE_HEIGHT * lines + 6))
-            _merge_english_spans(self.ws, row, self.slots, [drawn.placement for drawn in today])
+            _merge_english_spans(self.ws, row, self.slots, today, self.styles["normal_font"])
             row += 1
         self.apply_outer_border(self.ws, top, 1, row - 1, self.last_col)
+        if off_grid:
+            row = self._line(row, OFF_GRID + "; ".join(off_grid), italic=True, color="C03030")
         return row
 
     def _class(self, placement: SectionPlacement, *, counted: bool) -> _Class | None:
@@ -275,18 +292,13 @@ class GroupSheet:
         start, end = to_minutes(placement.start_time), to_minutes(placement.end_time)
         if day is None or start is None or end is None or end <= start:
             return None
-        covered = [
-            index
-            for index, (opens, closes) in enumerate(self.slot_times)
-            if opens < end and start < closes
-        ]
-        spans = bool(covered) and end - start == 180 and _english_lecture(placement)
-        column = covered[0] if spans else self._column(start, end)
+        spans = english_columns(self.slots, placement)
+        column = spans[0] if spans else self._column(start, end)
 
         section = placement.term_section
         moved = self._moved(placement)
         label = _section_cell_label(section, self.duplicate_course_codes)
-        meeting = self.meetings.get((section.id, day))
+        meeting = self._meeting(placement)
         teacher = meeting.instructor if meeting else ""
         if self.teachers is not None and section.id in self.teachers:
             teacher = self.teachers[section.id] or TEACHER_TBD
@@ -294,10 +306,9 @@ class GroupSheet:
         lines = [
             f"{label} (on T{self.board_terms.get(placement.board_id) or 0})" if moved else label,
             teacher,
-            placement.room or (meeting.room if meeting else ""),
+            self._room(placement),
             f"{self.program}: {seat.programme_count} of {seat.total}" if seat else "",
         ]
-        own_time = spans or (start, end) == self.slot_times[column]
         return _Class(
             placement=placement,
             course_key=_term_section_course_key(section),
@@ -306,9 +317,17 @@ class GroupSheet:
             end=end,
             column=column,
             text="\n".join(line for line in lines if line),
-            time="" if own_time else f"{to_hhmm(start)}-{to_hhmm(end)}",
+            time="" if spans else own_time(placement, self.slots[column]),
             moved=moved,
         )
+
+    def _meeting(self, placement: SectionPlacement) -> TermSectionMeeting | None:
+        return self.meetings.get((placement.term_section_id, _day_code(placement)))
+
+    def _room(self, placement: SectionPlacement) -> str:
+        """Its own room, else the one its meeting row names."""
+        meeting = self._meeting(placement)
+        return placement.room or (meeting.room if meeting else "")
 
     def _moved(self, placement: SectionPlacement) -> bool:
         """On another term's board: drawn amber, in the week and in the box."""

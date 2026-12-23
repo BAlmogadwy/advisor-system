@@ -67,11 +67,8 @@ from core.models import (
     TimetableScenario,
 )
 from core.services.course_identity import display_course_label
-from core.services.natural_order import natural_key
 from core.services.timetable_autoplace import DEFAULT_LAB_SLOTS, DEFAULT_SLOTS
-from core.services.timetable_course_policy import get_course_meeting_policy
 from core.services.timetable_demand import load_scenario_course_demands
-from core.services.timetable_meeting_shape import shape_for
 from core.services.timetable_plan_lens import build_scenario_plan_lens
 
 # The programme roles, their plan terms and the course-key helpers moved to
@@ -125,7 +122,6 @@ logger = logging.getLogger(__name__)
 
 DAY_LABELS = ["SUN", "MON", "TUE", "WED", "THU"]
 DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday"]
-DAY_NAME_BY_CODE = dict(zip(DAY_LABELS, DAY_NAMES, strict=True))
 
 COURSE_COLORS = [
     "D4E6F1",
@@ -942,7 +938,6 @@ def _build_program_workbook(
         lecture_slots=slot_config,
         lab_slots=scenario.lab_slot_config or DEFAULT_LAB_SLOTS,
         course_fill=_course_fill,
-        shaped_course_keys=_shaped_course_keys(budget_by_key),
     )
 
     # Instructor timetables (each assigned instructor's full weekly grid),
@@ -962,21 +957,6 @@ def _build_program_workbook(
 # ── per-term sheet renderer ──────────────────────────────────────────────────
 
 
-def _shaped_course_keys(budget_by_key: dict[str, ScenarioSectionBudget]) -> frozenset[str]:
-    """The courses the scenario teaches in a weekly shape of their own (2 x 100 min).
-
-    Keyed by course identity, as ``budget_by_key`` is; read from the budget rows
-    already loaded. An English bundle's meeting policy wins over any stored
-    shape, as in every engine (``compute_scenario_budget``).
-    """
-    return frozenset(
-        key
-        for key, budget in budget_by_key.items()
-        if not get_course_meeting_policy(budget.course_code, key)
-        and shape_for(budget.meeting_pattern, budget.credit_hours) is not None
-    )
-
-
 def _render_plan_rooms_sheet(
     *,
     wb,
@@ -984,21 +964,24 @@ def _render_plan_rooms_sheet(
     lecture_slots: list[dict],
     lab_slots: list[dict],
     course_fill,
-    shaped_course_keys: frozenset[str] = frozenset(),
 ) -> None:
     """Add a room-centric schedule sheet to a per-plan workbook.
 
-    A lecture room's table draws the lecture columns only. A course taught in
-    a weekly shape of its own (``shaped_course_keys``: two 100-minute meetings)
-    has its lectures in lecture rooms at 100-minute column times, so a meeting
-    of such a course that starts at no lecture column (10:45 or 16:30 on the
-    default grid) is listed in a note under its room's table, never dropped.
-    Every other course's meetings are drawn exactly as before.
+    A lecture room's table draws the lecture columns only, a lab's the lab
+    columns. A meeting that starts at none of them (a 100-minute one in a lecture
+    room at 10:45, say) is listed in a note under its room's table, never dropped.
     """
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
     from openpyxl.utils import get_column_letter
 
     from core.models import Room
+    from core.services.timetable_export import (
+        OFF_ROOM,
+        own_time,
+        week_by_start,
+        write_classes,
+        write_off_grid_note,
+    )
 
     roomed_placements = [p for p in placements if _norm(p.room) and _upper(p.room) != "UNASSIGNED"]
     if not roomed_placements:
@@ -1019,11 +1002,9 @@ def _render_plan_rooms_sheet(
     lecture_room_codes = [code for code in used_room_codes if _room_type(code).lower() != "lab"]
     lab_room_codes = [code for code in used_room_codes if _room_type(code).lower() == "lab"]
 
-    room_grid: dict[str, dict[tuple[str, str], list[str]]] = defaultdict(lambda: defaultdict(list))
+    room_placements: dict[str, list[SectionPlacement]] = defaultdict(list)
     for p in roomed_placements:
-        ts = p.term_section
-        label = _section_cell_label(ts, set()) if ts else "Section"
-        room_grid[_norm(p.room)][(_upper(p.day)[:3], _norm(p.start_time))].append(label)
+        room_placements[_norm(p.room)].append(p)
 
     ws = wb.create_sheet(title="Rooms")
     ws.sheet_properties.tabColor = "2E86C1"
@@ -1061,11 +1042,8 @@ def _render_plan_rooms_sheet(
             ws.cell(row=row, column=col).fill = section_fill
         return row + 2
 
-    def _write_room_table(
-        row_start: int, room_code: str, slots: list[dict], off_columns: list[str] | tuple = ()
-    ) -> int:
-        """One room's table; ``off_columns`` ("CODE SECTION Day HH:MM-HH:MM") are
-        its meetings that start at no column of ``slots``, listed under it."""
+    def _write_room_table(row_start: int, room_code: str, slots: list[dict]) -> int:
+        """One room's table, and under it its meetings no column of ``slots`` shows."""
         room = room_info.get(room_code)
         capacity = getattr(room, "capacity", "?") if room else "?"
         is_lab = _room_type(room_code).lower() == "lab"
@@ -1090,6 +1068,7 @@ def _render_plan_rooms_sheet(
             cell.border = room_border
         row += 1
 
+        week, off_columns = week_by_start(slots, room_placements[room_code])
         for day_code, day_name in zip(DAY_LABELS, DAY_NAMES, strict=False):
             day_cell = ws.cell(row=row, column=1, value=day_name)
             day_cell.font = Font(bold=True, size=9)
@@ -1100,65 +1079,27 @@ def _render_plan_rooms_sheet(
                 cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
                 if "11:35" <= slot["start"] <= "12:59":
                     cell.fill = midday_fill
-                texts = room_grid.get(room_code, {}).get((day_code, slot["start"]), [])
-                if texts:
-                    cell.value = "\n".join(texts)
-                    cell.font = room_cell_font
-                    cell.fill = course_fill(texts[0].split()[0])
-                    if len(texts) > 1:
+                here = [one for one in week[day_code] if one.column == idx]
+                if here:
+                    write_classes(
+                        cell,
+                        [(text, own_time(p, slot)) for p, _column, text in here],
+                        room_cell_font,
+                        listed=True,
+                    )
+                    cell.fill = course_fill(here[0].text.split()[0])
+                    if len(here) > 1:
                         cell.fill = PatternFill(
                             start_color="FADBD8", end_color="FADBD8", fill_type="solid"
                         )
             row += 1
         if off_columns:
-            # As the term sheets' off-grid note: the room is in use then, so the
-            # table alone would read as free.
-            ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=end_col)
-            note = ws.cell(row=row, column=1)
-            note.value = "Also in this room, outside these time slots: " + "; ".join(off_columns)
-            note.data_type = "s"  # a section label is data, never a formula
-            note.font = Font(italic=True, size=8, color="C03030")
-            note.alignment = Alignment(wrap_text=True, vertical="top")
-            ws.row_dimensions[row].height = 13 * max(1, -(-len(note.value) // 120))
-            row += 1
+            row = write_off_grid_note(ws, row, end_col, OFF_ROOM, off_columns)
         return row + 1
-
-    # The cells a lecture room's table reads, and the meetings of a course in a
-    # weekly shape of its own that none of them shows (see the docstring).
-    lecture_cells = {(day, slot["start"]) for day in DAY_LABELS for slot in lecture_slot_list}
-    off_lecture_columns: dict[str, list[str]] = defaultdict(list)
-    shaped_meetings = [
-        p
-        for p in roomed_placements
-        if shaped_course_keys
-        and _term_section_course_key(p.term_section) in shaped_course_keys
-        and (_upper(p.day)[:3], _norm(p.start_time)) not in lecture_cells
-    ]
-    for p in sorted(
-        shaped_meetings,
-        key=lambda p: (
-            DAY_LABELS.index(_upper(p.day)[:3])
-            if _upper(p.day)[:3] in DAY_LABELS
-            else len(DAY_LABELS),
-            _upper(p.day),
-            _norm(p.start_time),
-            _upper(p.term_section.course_code),
-            natural_key(p.term_section.section),
-        ),
-    ):
-        day = _upper(p.day)[:3]
-        text = (
-            f"{_section_cell_label(p.term_section, set())} {DAY_NAME_BY_CODE.get(day, day)} "
-            f"{_norm(p.start_time)}-{_norm(p.end_time)}"
-        )
-        if text not in off_lecture_columns[_norm(p.room)]:
-            off_lecture_columns[_norm(p.room)].append(text)
 
     current_row = _section_header(1, "Lectures", len(lecture_slot_list))
     for room_code in lecture_room_codes:
-        current_row = _write_room_table(
-            current_row, room_code, lecture_slot_list, off_lecture_columns.get(room_code, ())
-        )
+        current_row = _write_room_table(current_row, room_code, lecture_slot_list)
 
     if lab_room_codes:
         current_row += 1
@@ -1200,14 +1141,21 @@ def _render_plan_term_grids(
     A main cell carries its course's status ("(on T3)"); an other cell its own
     board's, as the course's status never counts other sections.
     """
-    from openpyxl.cell.rich_text import CellRichText, TextBlock
-    from openpyxl.cell.text import InlineFont
     from openpyxl.styles import Alignment, Font
 
     from core.services.timetable_export import (
+        OFF_GRID,
         TEACHER_TBD,
+        DrawnClass,
         _english_lecture,
         _merge_english_spans,
+        english_columns,
+        fit_timed_row,
+        off_grid_text,
+        own_time,
+        start_column,
+        write_classes,
+        write_off_grid_note,
     )
 
     hdr_fill = styles["hdr_fill"]
@@ -1293,14 +1241,6 @@ def _render_plan_term_grids(
             return False
         return (_tm(pp.end_time) - _tm(pp.start_time)) > 80
 
-    def _first_covered_slot(pp) -> int | None:
-        """The first column an English lecture covers: where its span starts."""
-        start, end = _tm(pp.start_time), _tm(pp.end_time)
-        for i, slot in enumerate(slot_config):  # noqa: B023
-            if _tm(slot["start"]) < end and start < _tm(slot["end"]):
-                return i
-        return None
-
     def _best_lecture_slot(pp) -> int:
         lab_s, lab_e = _tm(pp.start_time), _tm(pp.end_time)
         best_idx, best_overlap = 0, -1
@@ -1333,8 +1273,8 @@ def _render_plan_term_grids(
     def _draw_grid(row: int, group_placements: list[SectionPlacement]) -> int:
         """Draw one group's day×slot grid from ``row``; return the next row."""
         grid_start_row = row
-        # Lectures no column starts at (the columns were edited after they
-        # were placed): listed under the grid, never dropped and never a 500.
+        # Classes no column or day row can hold (the columns were edited after
+        # they were placed): listed under the grid, never dropped and never a 500.
         off_grid: dict[str, None] = {}
         ws.cell(row=row, column=1).border = thin_border
         for s_idx, _slot in enumerate(slot_config):
@@ -1355,12 +1295,8 @@ def _render_plan_term_grids(
             cell.border = thin_border
         row += 1
 
-        grid: dict[str, dict[str, dict]] = {}
-        for day in DAY_LABELS:
-            grid[day] = {}
-            for slot in slot_config:
-                sk = f"{slot['start']}-{slot['end']}"
-                grid[day][sk] = {"text": "", "courses": [], "lab_time": "", "misplaced": False}
+        grid: dict[str, list[DrawnClass]] = {day: [] for day in DAY_LABELS}
+        misplaced: set[int] = set()  # placement ids
 
         for p in group_placements:
             # Who sits here, last in the cell: line 2 stays the teacher (D3).
@@ -1372,32 +1308,22 @@ def _render_plan_term_grids(
             ts_placements = section_all_placements.get(p.term_section_id, [])
             for pp in ts_placements:
                 day = pp.day.upper()[:3]
-                if day not in grid:
-                    continue
-
-                is_lab = _is_lab_p(pp)
-                english_idx = _first_covered_slot(pp) if _english_span(pp) else None
-                if is_lab:
+                english_span = english_columns(slot_config, pp)
+                if english_span:
+                    idx = english_span[0]
+                elif _is_lab_p(pp):
                     idx = _best_lecture_slot(pp)
-                    slot_key = f"{slot_config[idx]['start']}-{slot_config[idx]['end']}"
-                elif english_idx is not None:
-                    slot = slot_config[english_idx]
-                    slot_key = f"{slot['start']}-{slot['end']}"
                 else:
-                    slot_key = f"{pp.start_time}-{pp.end_time}"
-                    if slot_key not in grid.get(day, {}):
-                        for slot in slot_config:
-                            if slot["start"] == pp.start_time:
-                                slot_key = f"{slot['start']}-{slot['end']}"
-                                break
-                    if slot_key not in grid[day]:
-                        label = _section_cell_label(pp.term_section, duplicate_course_codes)
-                        off_grid[
-                            f"{label} {DAY_NAME_BY_CODE.get(day, day)} {pp.start_time}-{pp.end_time}"
-                        ] = None
-                        continue
+                    idx = start_column(slot_config, pp)
 
                 ts = pp.term_section
+                meeting = _meeting(ts, day)
+                room = pp.room or (meeting.room if meeting else "")
+                if day not in grid or idx is None:
+                    label = _section_cell_label(ts, duplicate_course_codes)
+                    off_grid[off_grid_text(label, pp, room)] = None
+                    continue
+
                 code = _term_section_course_key(ts) or "?"
                 if own_board:
                     board_term = board_term_by_id.get(pp.board_id)
@@ -1409,11 +1335,9 @@ def _render_plan_term_grids(
                 else:
                     is_misplaced = course_status.get(code) == "misplaced"
                     actual = sorted(course_board_terms.get(code, set()))
-                meeting = _meeting(ts, day)
                 instructor = meeting.instructor if meeting else ""
                 if teachers is not None and ts.id in teachers:
                     instructor = teachers[ts.id] or TEACHER_TBD
-                room = pp.room or (meeting.room if meeting else "")
                 text = _section_cell_label(ts, duplicate_course_codes)
                 if is_misplaced:
                     # Show the actual board term beside the course code so
@@ -1428,16 +1352,9 @@ def _render_plan_term_grids(
                 if note:
                     text += f"\n{note}"
 
-                cd = grid[day][slot_key]
-                if cd["text"]:
-                    cd["text"] += f"\n---\n{text}"
-                else:
-                    cd["text"] = text
-                cd["courses"].append(code)
-                if is_lab:
-                    cd["lab_time"] = f"{pp.start_time}-{pp.end_time}"
+                grid[day].append(DrawnClass(pp, idx, text))
                 if is_misplaced:
-                    cd["misplaced"] = True
+                    misplaced.add(pp.id)
 
         for day_code, day_name in zip(DAY_LABELS, DAY_NAMES, strict=False):
             cell = ws.cell(row=row, column=1)
@@ -1448,66 +1365,32 @@ def _render_plan_term_grids(
             cell.alignment = Alignment(horizontal="center", vertical="center")
 
             for s_idx, slot in enumerate(slot_config):
-                sk = f"{slot['start']}-{slot['end']}"
                 cell = ws.cell(row=row, column=2 + s_idx)
-                cd = grid.get(day_code, {}).get(
-                    sk, {"text": "", "courses": [], "lab_time": "", "misplaced": False}
+                here = [one for one in grid[day_code] if one.column == s_idx]
+                write_classes(
+                    cell, [(text, own_time(pp, slot)) for pp, _column, text in here], normal_font
                 )
-
-                if cd["lab_time"]:
-                    normal_if = InlineFont(sz=8.5, rFont="Consolas")
-                    red_if = InlineFont(sz=8, rFont="Consolas", b=True, color="C03030")
-                    cell.value = CellRichText(
-                        TextBlock(normal_if, cd["text"]),
-                        TextBlock(red_if, f"\n{cd['lab_time']}"),
-                    )
-                else:
-                    cell.value = cd["text"]
-                    cell.font = normal_font
-
                 cell.border = thin_border
                 cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
 
-                if len(cd["courses"]) > 1:
+                if len(here) > 1:
                     cell.fill = conflict_fill
-                elif len(cd["courses"]) == 1:
-                    if cd["misplaced"]:
+                elif here:
+                    pp = here[0].placement
+                    if pp.id in misplaced:
                         cell.fill = misplaced_fill
                     else:
-                        cell.fill = course_fill(cd["courses"][0])
+                        cell.fill = course_fill(_term_section_course_key(pp.term_section) or "?")
 
-            has_lab_in_row = any(
-                grid.get(day_code, {}).get(f"{s['start']}-{s['end']}", {}).get("lab_time")
-                for s in slot_config
-            )
-            if has_lab_in_row:
-                ws.row_dimensions[row].height = 42
             # A three-hour English lecture spans every column it covers, and
             # whatever else meets inside it turns the span into a clash.
-            _merge_english_spans(
-                ws,
-                row,
-                slot_config,
-                [
-                    pp
-                    for p in group_placements
-                    for pp in section_all_placements.get(p.term_section_id, [])
-                    if pp.day.upper()[:3] == day_code
-                ],
-            )
+            _merge_english_spans(ws, row, slot_config, grid[day_code], normal_font)
+            fit_timed_row(ws, row, num_slots)
             row += 1
 
         apply_outer_border(ws, grid_start_row, 1, row - 1, 1 + num_slots)
         if off_grid:
-            ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=1 + num_slots)
-            note = ws.cell(row=row, column=1)
-            note.value = "Outside this timetable's time slots: " + "; ".join(off_grid)
-            note.font = Font(italic=True, size=8, color="C03030")
-            note.alignment = Alignment(wrap_text=True, vertical="top")
-            # One line per ~120 characters across the merged width, so the list
-            # is read, not clipped.
-            ws.row_dimensions[row].height = 13 * max(1, -(-len(note.value) // 120))
-            row += 1
+            row = write_off_grid_note(ws, row, 1 + num_slots, OFF_GRID, off_grid)
         return row
 
     # If no placements, we still draw the empty grid header so the sheet
