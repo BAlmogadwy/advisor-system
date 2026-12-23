@@ -11,7 +11,7 @@ import re
 from datetime import timedelta
 
 import pytest
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Group, User
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
@@ -30,7 +30,7 @@ from core.models import (
 from core.services import rate_limit, student_otp
 from core.services import timetable_feedback as feedback
 from core.services import timetable_feedback_copy as copy
-from core.services.rbac import ensure_role_groups
+from core.services.rbac import ROLE_ADVISOR, ensure_role_groups
 from core.services.student_term_timetable import TimetableUnavailable
 from tests.test_timetable_feedback_submission import _section as _submission_section
 
@@ -222,6 +222,7 @@ def test_an_anonymous_visitor_is_sent_to_the_student_login(url):
 @pytest.mark.parametrize("url", PAGES)
 def test_staff_are_sent_to_their_dashboard(world, url):
     staff = User.objects.create_user("advisor-ttf", password="x")
+    staff.groups.add(Group.objects.get_or_create(name=ROLE_ADVISOR)[0])
     client = Client()
     client.force_login(staff)
     response = client.get(url)

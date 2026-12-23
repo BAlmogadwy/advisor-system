@@ -11,13 +11,13 @@ from unittest.mock import patch
 os.environ.setdefault("DJANGO_ALLOW_ASYNC_UNSAFE", "1")
 
 import pytest
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Group, User
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 from django.test import Client
 from django.urls import reverse
 
 from core.models import Student
-from core.services.rbac import set_user_scope
+from core.services.rbac import ROLE_ADVISOR, set_user_scope
 
 playwright = pytest.importorskip("playwright.sync_api")
 sync_playwright = playwright.sync_playwright
@@ -182,6 +182,7 @@ class AdvisorPortfolioGraduationBrowserTests(StaticLiveServerTestCase):
             password="x",
             is_staff=True,
         )
+        user.groups.add(Group.objects.get_or_create(name=ROLE_ADVISOR)[0])
         set_user_scope(user.id, advisor_id=ADVISOR_ID)
         client = Client()
         client.force_login(user)

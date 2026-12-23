@@ -137,7 +137,9 @@ def dashboard(request: HttpRequest) -> HttpResponse:
         "scope_departments": department_scope,
         "scope_advisor_id": advisor_scope,
         "debug_mode": bool(settings.DEBUG),
-        "command_center": build_dashboard_command_center(scope),
+        "command_center": build_dashboard_command_center(
+            scope, username=request.user.get_username()
+        ),
     }
 
     if student_id_raw:

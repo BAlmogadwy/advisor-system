@@ -29,6 +29,7 @@ from collections import defaultdict
 from collections.abc import Iterable
 
 from core.models import Student, StudentTermSection
+from core.services.policy import students_of_advisor
 from core.services.student_sections import (
     OTHER_BRANCH_SECTION_COHORT,
     section_gender,
@@ -359,6 +360,8 @@ def compute_group_availability(
     student_ids: Iterable[object],
     academic_year: str | None = None,
     term: str | None = None,
+    *,
+    advisor_id: str | None = None,
 ) -> dict:
     """Aggregate a group's weekly busy slots and the conflict-free candidates.
 
@@ -371,6 +374,10 @@ def compute_group_availability(
         Optional term override. When omitted, the students' current term is
         auto-detected via :func:`resolve_current_term` — the screen reads
         "their current timetable" without asking the user to pick a term.
+    advisor_id:
+        Keep the group to one advisor's students. Every other number is listed
+        in ``not_found``, the same whether or not such a student exists, and
+        still counts as unresolved: nobody is left out without a word.
 
     Returns a JSON-serialisable dict — see the module docstring and the
     ``group_availability`` view for the consumed shape.
@@ -383,17 +390,22 @@ def compute_group_availability(
 
     meta = {
         row["student_id"]: row
-        for row in Student.objects.filter(student_id__in=ordered_ids).values(
-            "student_id", "name", "program"
-        )
+        for row in students_of_advisor(
+            Student.objects.filter(student_id__in=ordered_ids), advisor_id
+        ).values("student_id", "name", "program")
     }
+    # A timetable alone is enough to be found, so an advisor's group loads
+    # timetables for their own students only.
+    schedule_ids = (
+        ordered_ids if advisor_id is None else [sid for sid in ordered_ids if sid in meta]
+    )
 
     (
         meetings_by_student,
         enrolled,
         snapshot_classes_by_student,
         unscheduled_section_counts,
-    ) = _load_schedule_data(ordered_ids, year, term_s)
+    ) = _load_schedule_data(schedule_ids, year, term_s)
 
     students: list[dict] = []
     not_found: list[int] = []

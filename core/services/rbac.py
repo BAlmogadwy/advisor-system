@@ -42,7 +42,11 @@ def ensure_scope_schema() -> None:
     return
 
 
-def get_user_role(user: Any) -> str:
+def get_assigned_role(user: Any) -> str | None:
+    """The role this account was given, or ``None`` when it is in no role group.
+
+    A superuser has the highest role without a group.
+    """
     if user.is_superuser:
         return ROLE_SUPER_ADMIN
     group_names = set(user.groups.values_list("name", flat=True))
@@ -58,7 +62,16 @@ def get_user_role(user: Any) -> str:
     # default below — that fall-through would hand them advisor-tier access.
     if ROLE_STUDENT in group_names:
         return ROLE_STUDENT
-    return ROLE_ADVISOR
+    return ROLE_ADVISOR if ROLE_ADVISOR in group_names else None
+
+
+def get_user_role(user: Any) -> str:
+    """The assigned role, reading an account without one as ADVISOR.
+
+    Such an account never reaches a view that asks: ``RoleRequiredMiddleware``
+    (core/middleware.py) refuses it first.
+    """
+    return get_assigned_role(user) or ROLE_ADVISOR
 
 
 def get_user_scope(user: Any) -> dict[str, Any]:

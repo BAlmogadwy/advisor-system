@@ -5,11 +5,56 @@ from typing import Any
 
 from django.conf import settings
 from django.http import HttpRequest, HttpResponse, JsonResponse
-from django.shortcuts import redirect
+from django.shortcuts import redirect, render
 from django.utils import translation
 
 from core.services.password_change import SESSION_KEY as PASSWORD_CHANGE_SESSION_KEY
-from core.services.rbac import ROLE_EXAM_COMMITTEE, get_user_role
+from core.services.rbac import ROLE_EXAM_COMMITTEE, get_assigned_role
+
+
+def _assigned_role(request: HttpRequest) -> str | None:
+    """The signed-in account's role, read once for all the middleware below."""
+    if not hasattr(request, "_assigned_role"):
+        request._assigned_role = get_assigned_role(request.user)  # type: ignore[attr-defined]
+    role: str | None = request._assigned_role  # type: ignore[attr-defined]
+    return role
+
+
+class RoleRequiredMiddleware:
+    """Refuse an account without a role until an administrator gives it one.
+
+    ``get_user_role`` reads such an account as ADVISOR, and other code relies on
+    that, so the refusal is made here, before any view runs. A page request gets
+    a short page with a way to sign out; any other request gets a 403 JSON
+    answer. As in ExamCommitteeAccessMiddleware, views are matched by resolved name.
+    """
+
+    allowed_views = frozenset({"login", "logout", "set_language"})
+
+    def __init__(self, get_response: Callable[[HttpRequest], HttpResponse]) -> None:
+        self.get_response = get_response
+
+    def __call__(self, request: HttpRequest) -> HttpResponse:
+        return self.get_response(request)
+
+    def process_view(
+        self,
+        request: HttpRequest,
+        view_func: Callable[..., Any],
+        view_args: tuple[Any, ...],
+        view_kwargs: dict[str, Any],
+    ) -> HttpResponse | None:
+        if not request.user.is_authenticated or _assigned_role(request) is not None:
+            return None
+        view_name = request.resolver_match.view_name if request.resolver_match else None
+        if view_name in self.allowed_views:
+            return None
+        if request.method in {"GET", "HEAD"} and "text/html" in request.headers.get("Accept", ""):
+            return render(request, "core/no_role.html", status=403)
+        return JsonResponse(
+            {"error": "Your account has no role yet. Please contact the administrator."},
+            status=403,
+        )
 
 
 class ExamCommitteeAccessMiddleware:
@@ -69,7 +114,7 @@ class ExamCommitteeAccessMiddleware:
         view_args: tuple[Any, ...],
         view_kwargs: dict[str, Any],
     ) -> HttpResponse | None:
-        if not request.user.is_authenticated or get_user_role(request.user) != ROLE_EXAM_COMMITTEE:
+        if not request.user.is_authenticated or _assigned_role(request) != ROLE_EXAM_COMMITTEE:
             return None
         view_name = request.resolver_match.view_name if request.resolver_match else None
         if view_name == "dashboard" and request.method in {"GET", "HEAD"}:

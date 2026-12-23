@@ -241,8 +241,9 @@
       ) + "</div>";
     }
     if (data.not_found && data.not_found.length) {
+      // An advisor's answer brings its own wording for these numbers.
       flags += '<div class="ga-flag is-warn">' +
-        t("Not found: ", "غير موجود: ") + data.not_found.length +
+        escapeHtml(data.not_found_label || t("Not found", "غير موجود")) + ": " + data.not_found.length +
         " (" + escapeHtml(data.not_found.slice(0, 8).join(", ")) +
         (data.not_found.length > 8 ? "…" : "") + ")</div>";
     }

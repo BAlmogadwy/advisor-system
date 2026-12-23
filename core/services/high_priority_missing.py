@@ -1,10 +1,11 @@
 from collections import defaultdict
-from pathlib import Path
+from io import BytesIO
 from typing import Any
 
 from core.models import Prerequisite, Student, StudentCourse
 from core.services import course_priority
 from core.services.eligibility import evaluate_prerequisites
+from core.services.policy import students_of_advisor
 from core.services.recommender import (
     calculate_real_student_term,
     get_all_department_courses,
@@ -13,14 +14,14 @@ from core.services.student_helpers import (
     normalize_code,
 )
 
-BASE_DIR = Path(__file__).resolve().parents[2]
-RUNTIME_DIR = BASE_DIR / "runtime"
-
 
 def _get_all_filtered_students(
-    section: str | None, program: str | None, join_year_prefixes: list[str] | None
+    section: str | None,
+    program: str | None,
+    join_year_prefixes: list[str] | None,
+    advisor_id: str | None,
 ) -> list[int]:
-    qs = Student.objects.all()
+    qs = students_of_advisor(Student.objects.all(), advisor_id)
     if section:
         qs = qs.filter(section=section)
     if program:
@@ -157,12 +158,19 @@ def run_missing_high_priority_report(
     min_score: float,
     top_k_per_student: int,
     studying_counts_as_passed: bool,
+    advisor_id: str | None = None,
 ) -> dict[str, Any]:
-    students = _get_all_filtered_students(section, program, join_year_prefixes)
+    """Students who miss a high-priority course that is due.
+
+    ``advisor_id`` keeps the report to one advisor's students.
+    """
+    students = _get_all_filtered_students(section, program, join_year_prefixes, advisor_id)
     program_cache: dict[str, dict[str, Any]] = {}
     per_student_grouped: dict[int, dict[str, Any]] = {}
 
-    if not students:
+    # An advisor may well have nobody in the chosen part of a programme: that is an
+    # ordinary answer without rows, which the page shows as such.
+    if not students and advisor_id is None:
         return {"count": 0, "results": [], "filters": {}}
 
     # Batch-load student programs AND credits (1 query instead of N). The
@@ -314,10 +322,12 @@ def run_missing_high_priority_report(
     }
 
 
-def export_missing_high_priority_xlsx(**kwargs: Any) -> Path:
+def export_missing_high_priority_xlsx(**kwargs: Any) -> BytesIO:
+    """The report as an XLSX workbook, in memory.
+
+    Never a file: two people exporting at the same time each get their own.
+    """
     report = run_missing_high_priority_report(**kwargs)
-    out = RUNTIME_DIR / "flagged_students_missing_high_priority.xlsx"
-    RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
 
     try:
         from openpyxl import Workbook  # type: ignore
@@ -343,5 +353,7 @@ def export_missing_high_priority_xlsx(**kwargs: Any) -> Path:
                 item.get("missing_total"),
             ]
         )
-    wb.save(str(out))
+    out = BytesIO()
+    wb.save(out)
+    out.seek(0)
     return out

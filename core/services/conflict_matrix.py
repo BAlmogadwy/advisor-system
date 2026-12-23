@@ -1,12 +1,9 @@
 from __future__ import annotations
 
-from pathlib import Path
+from io import BytesIO
 
 from core.services.debug_reporting import _build_students_query
 from core.services.recommender_batch import batch_recommend, batch_recommend_multi_program
-
-BASE_DIR = Path(__file__).resolve().parents[2]
-RUNTIME_DIR = BASE_DIR / "runtime"
 
 
 def build_conflict_matrix_report(
@@ -16,8 +13,11 @@ def build_conflict_matrix_report(
     program: str | None = None,
     join_year_prefixes: list[str] | None = None,
     limit: int = 150,
+    advisor_id: str | None = None,
 ) -> dict:
     """Build an NxN conflict matrix from recommended courses.
+
+    ``advisor_id`` keeps it to one advisor's students, before any limit.
 
     Returns a dict with:
       - courses: sorted list of course codes
@@ -25,7 +25,7 @@ def build_conflict_matrix_report(
       - student_count: total students processed
       - students: list of {student_id, program, recommended_courses}
     """
-    student_ids = _build_students_query(section, program, join_year_prefixes)[:limit]
+    student_ids = _build_students_query(section, program, join_year_prefixes, advisor_id)[:limit]
 
     # Build course→students mapping using batch recommender when possible
     course_to_students: dict[str, set[int]] = {}
@@ -78,8 +78,12 @@ def export_conflict_matrix_xlsx(
     program: str | None = None,
     join_year_prefixes: list[str] | None = None,
     limit: int = 150,
-) -> Path:
-    """Export the conflict matrix as a styled XLSX workbook."""
+    advisor_id: str | None = None,
+) -> BytesIO:
+    """The conflict matrix as a styled XLSX workbook, in memory.
+
+    Never a file: two people exporting at the same time each get their own.
+    """
     report = build_conflict_matrix_report(
         current_academic_year,
         current_semester,
@@ -87,10 +91,8 @@ def export_conflict_matrix_xlsx(
         program,
         join_year_prefixes,
         limit,
+        advisor_id,
     )
-
-    RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
-    out = RUNTIME_DIR / "conflict_matrix.xlsx"
 
     try:
         from openpyxl import Workbook
@@ -194,5 +196,7 @@ def export_conflict_matrix_xlsx(
     ws2.column_dimensions["A"].width = 16
     ws2.column_dimensions["B"].width = 20
 
-    wb.save(str(out))
+    out = BytesIO()
+    wb.save(out)
+    out.seek(0)
     return out

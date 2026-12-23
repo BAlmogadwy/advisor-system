@@ -1,0 +1,24 @@
+{% extends "core/base.html" %}
+{% load i18n %}{% get_current_language as LANGUAGE_CODE %}
+
+{% comment %}
+  The one page an account sees until an administrator gives it a role
+  (core.middleware.RoleRequiredMiddleware): the sign-in card, no sidebar. Both
+  languages at once, because this reader has had no chance to choose one.
+{% endcomment %}
+
+{% block body %}
+  <main id="main-content" class="login-wrap" tabindex="-1">
+    <div class="login-card">
+      <h1 class="login-title">{% if LANGUAGE_CODE == 'ar' %}لوحة تحكم المرشد{% else %}Advisor Dashboard{% endif %}</h1>
+      <p class="login-sub">
+        <span lang="en" dir="ltr">Your account has no role yet. Please contact the administrator.</span><br>
+        <span lang="ar" dir="rtl">لم يُحدَّد لحسابك دور بعد. يُرجى التواصل مع مدير النظام.</span>
+      </p>
+      <form method="post" action="{% url 'logout' %}">
+        {% csrf_token %}
+        <button type="submit" class="neu-btn">{% if LANGUAGE_CODE == 'ar' %}تسجيل الخروج{% else %}Log out{% endif %}</button>
+      </form>
+    </div>
+  </main>
+{% endblock %}

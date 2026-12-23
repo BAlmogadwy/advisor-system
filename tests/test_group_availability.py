@@ -29,7 +29,12 @@ from core.services.group_availability import (
     compute_group_availability,
     normalise_student_ids,
 )
-from core.services.rbac import ROLE_STUDENT
+from core.services.rbac import (
+    ROLE_ADVISOR,
+    ROLE_GENERAL_ADVISOR,
+    ROLE_STUDENT,
+    set_user_scope,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -493,7 +498,9 @@ def test_empty_group_returns_all_free():
 
 
 def _login_client() -> Client:
+    """A head of department, for whom any student number may be asked."""
     user = get_user_model().objects.create_user(username="ga_tester", password="x")
+    user.groups.add(Group.objects.get_or_create(name=ROLE_GENERAL_ADVISOR)[0])
     client = Client()
     client.force_login(user)
     return client
@@ -650,3 +657,105 @@ def test_export_endpoint_validates_method_ids_and_role():
         content_type="application/json",
     )
     assert denied.status_code == 403
+
+
+# ── An ADVISOR works with their own students ─────────────────
+
+MINE, THEIRS, NOBODYS, ONLY_A_TIMETABLE, NO_SUCH_NUMBER = 9601, 9602, 9603, 9604, 9699
+MIXED = [THEIRS, MINE, NOBODYS, NO_SUCH_NUMBER, ONLY_A_TIMETABLE]
+NOT_MINE = [THEIRS, NOBODYS, NO_SUCH_NUMBER, ONLY_A_TIMETABLE]
+
+
+@pytest.fixture
+def mixed_group() -> None:
+    """Everybody but NO_SUCH_NUMBER is busy at the same time on Monday."""
+    section = _make_global_section("CS960", "S1", [("MON", "09:00", "10:15")])
+    for sid, advisor in ((MINE, "ADV-1"), (THEIRS, "ADV-2"), (NOBODYS, "")):
+        _enrol(sid, section)
+        Student.objects.filter(student_id=sid).update(advisor_id=advisor)
+    # Registered for a section, and missing from the list of students.
+    StudentTermSection.objects.create(
+        student_id=ONLY_A_TIMETABLE,
+        academic_year=YEAR,
+        term=TERM,
+        term_section=section,
+        source="scraper_timetable",
+    )
+
+
+def _advisor_client(advisor_id: str) -> Client:
+    user = get_user_model().objects.create_user(username="ga_advisor", password="x")
+    user.groups.add(Group.objects.get_or_create(name=ROLE_ADVISOR)[0])
+    set_user_scope(user.id, advisor_id=advisor_id)
+    client = Client()
+    client.force_login(user)
+    return client
+
+
+def _ask(client: Client, route: str, ids: list[int], language: str = "en"):
+    response = client.post(
+        reverse(route),
+        data=json.dumps({"student_ids": ids}),
+        content_type="application/json",
+        headers={"accept-language": language},
+    )
+    assert response.status_code == 200
+    return response
+
+
+def test_an_advisors_group_is_their_own_students_and_says_who_was_left_out(mixed_group):
+    body = _ask(_advisor_client("ADV-1"), "group_availability_compute", MIXED).json()
+
+    assert body["not_found"] == NOT_MINE
+    assert (body["requested_count"], body["resolved_count"]) == (5, 1)
+    assert body["unresolved_count"] == 4
+    assert body["coverage_complete"] is False
+    monday = _cell(body, "lecture", "MON", 0)
+    assert monday["busy_count"] == 1
+    assert [occupant["student_id"] for occupant in monday["occupants"]] == [MINE]
+    # The rows of the others differ in the number and in nothing else.
+    rows = {row.pop("student_id"): row for row in body["students"]}
+    assert rows[MINE]["name"] == f"Student {MINE}"
+    assert all(rows[sid] == rows[NO_SUCH_NUMBER] for sid in NOT_MINE)
+
+
+def test_an_advisor_without_an_advisor_id_finds_nobody(mixed_group):
+    body = _ask(_advisor_client(""), "group_availability_compute", MIXED).json()
+
+    assert body["not_found"] == MIXED
+    assert body["resolved_count"] == 0
+
+
+@pytest.mark.parametrize(
+    ("language", "label"), [("en", "Not found among your students"), ("ar", "غير موجود ضمن طلابك")]
+)
+def test_an_advisor_reads_whose_students_were_searched(mixed_group, language, label):
+    client = _advisor_client("ADV-1")
+
+    body = _ask(client, "group_availability_compute", MIXED, language).json()
+    export = _ask(client, "group_availability_export_xlsx", MIXED, language)
+
+    assert body["not_found_label"] == label
+    workbook = load_workbook(BytesIO(export.content))
+    summary, students = workbook["Summary"], workbook["Students"]
+    assert summary["D5"].value == "Incomplete"
+    assert (summary["A9"].value, summary["B9"].value) == (label, "9602, 9603, 9604, 9699")
+    status = {row[0].value: row[3].value for row in students.iter_rows(min_row=5)}
+    assert status == {MINE: "Loaded"} | dict.fromkeys(NOT_MINE, label)
+    # Neither label is cut off by the cell beside it.
+    assert summary.column_dimensions["A"].width > len(label)
+    assert students.column_dimensions["D"].width > len(label)
+
+
+def test_a_head_of_department_still_finds_everyone(mixed_group):
+    client = _login_client()
+
+    body = _ask(client, "group_availability_compute", MIXED).json()
+    export = _ask(client, "group_availability_export_xlsx", MIXED)
+
+    assert body["not_found"] == [NO_SUCH_NUMBER]
+    assert body["resolved_count"] == 4
+    assert "not_found_label" not in body
+    summary = load_workbook(BytesIO(export.content))["Summary"]
+    assert (summary["A9"].value, summary["B9"].value) == ("Not found", str(NO_SUCH_NUMBER))
+    assert summary.column_dimensions["A"].width == 24

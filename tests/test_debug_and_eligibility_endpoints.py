@@ -20,6 +20,7 @@ def _login_superadmin() -> None:
 
 def test_recommendation_debug_endpoint(monkeypatch: MonkeyPatch) -> None:
     _login_superadmin()
+    # `advisor_id` has no default here: a view that forgets it fails.
     monkeypatch.setattr(
         "core.report_views.build_recommendation_debug_report",
         lambda current_academic_year,
@@ -28,9 +29,15 @@ def test_recommendation_debug_endpoint(monkeypatch: MonkeyPatch) -> None:
         program=None,
         join_year_prefixes=None,
         limit=150,
-        strict_passed_only=False: {
+        strict_passed_only=False,
+        *,
+        advisor_id: {
             "count": 1,
-            "filters": {"year": current_academic_year, "semester": current_semester},
+            "filters": {
+                "year": current_academic_year,
+                "semester": current_semester,
+                "advisor_id": advisor_id,
+            },
             "items": [
                 {
                     "student_id": 4410001,
@@ -51,6 +58,7 @@ def test_recommendation_debug_endpoint(monkeypatch: MonkeyPatch) -> None:
     assert response.status_code == 200
     payload = response.json()
     assert payload["count"] == 1
+    assert payload["filters"]["advisor_id"] is None
     assert payload["items"][0]["student_id"] == 4410001
 
 
@@ -62,9 +70,12 @@ def test_course_eligibility_endpoint(monkeypatch: MonkeyPatch) -> None:
         section=None,
         program=None,
         join_year_prefixes=None,
-        strict_passed_only=False: {
+        strict_passed_only=False,
+        *,
+        advisor_id: {
             "course_code": course_code,
             "strict_passed_only": strict_passed_only,
+            "advisor_id": advisor_id,
             "total_students": 20,
             "total_eligible": 7,
             "per_program": [
@@ -86,6 +97,7 @@ def test_course_eligibility_endpoint(monkeypatch: MonkeyPatch) -> None:
     payload = response.json()
     assert payload["course_code"] == "AI201"
     assert payload["strict_passed_only"] is True
+    assert payload["advisor_id"] is None
     assert payload["total_eligible"] == 7
 
 
@@ -102,7 +114,7 @@ def test_course_eligibility_mode_defaults_strict_and_relaxed_is_explicit(
     expected_strict: bool,
 ) -> None:
     _login_superadmin()
-    captured: list[bool] = []
+    captured: list[tuple[bool, str | None]] = []
 
     def fake_report(
         course_code: str,
@@ -110,8 +122,10 @@ def test_course_eligibility_mode_defaults_strict_and_relaxed_is_explicit(
         program: str | None = None,
         join_year_prefixes: list[str] | None = None,
         strict_passed_only: bool = False,
+        *,
+        advisor_id: str | None,
     ) -> dict[str, object]:
-        captured.append(strict_passed_only)
+        captured.append((strict_passed_only, advisor_id))
         return {
             "course_code": course_code,
             "strict_passed_only": strict_passed_only,
@@ -126,7 +140,7 @@ def test_course_eligibility_mode_defaults_strict_and_relaxed_is_explicit(
 
     assert response.status_code == 200
     assert response.json()["strict_passed_only"] is expected_strict
-    assert captured == [expected_strict]
+    assert captured == [(expected_strict, None)]
 
 
 def test_course_eligibility_rejects_invalid_mode() -> None:
@@ -140,6 +154,7 @@ def test_course_eligibility_rejects_invalid_mode() -> None:
 
 def test_export_recommendation_debug_csv(monkeypatch: MonkeyPatch) -> None:
     _login_superadmin()
+    scopes: list[str | None] = []
     monkeypatch.setattr(
         "core.report_views.build_recommendation_debug_report",
         lambda current_academic_year,
@@ -148,7 +163,10 @@ def test_export_recommendation_debug_csv(monkeypatch: MonkeyPatch) -> None:
         program=None,
         join_year_prefixes=None,
         limit=150,
-        strict_passed_only=False: {
+        strict_passed_only=False,
+        *,
+        advisor_id: scopes.append(advisor_id)
+        or {
             "count": 1,
             "items": [
                 {
@@ -171,3 +189,4 @@ def test_export_recommendation_debug_csv(monkeypatch: MonkeyPatch) -> None:
     text = response.content.decode("utf-8")
     assert "student_id,program,real_term,next_term" in text
     assert "4410001,AI,3,4,CS101,CS102,AI201" in text
+    assert scopes == [None]

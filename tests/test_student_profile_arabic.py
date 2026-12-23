@@ -1,12 +1,13 @@
 """Arabic and account-boundary regressions for the shared profile page."""
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
 from django.test import Client
 from django.urls import reverse
 
 from core.models import Student
 from core.services import student_otp
-from core.services.rbac import ensure_role_groups
+from core.services.rbac import ROLE_ADVISOR, ensure_role_groups
 
 
 def test_student_profile_explains_otp_login_without_password_controls(db):
@@ -32,6 +33,7 @@ def test_student_profile_explains_otp_login_without_password_controls(db):
 def test_staff_profile_uses_the_actual_eight_character_password_minimum(db):
     ensure_role_groups()
     user = get_user_model().objects.create_user("profile-advisor", password="OldPass123!")
+    user.groups.add(Group.objects.get(name=ROLE_ADVISOR))
     client = Client()
     client.force_login(user)
 

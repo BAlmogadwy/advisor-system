@@ -120,8 +120,19 @@ def _latest_timetable_snapshot() -> dict[str, Any]:
     }
 
 
-def _recent_audit_activity() -> list[dict[str, str]]:
-    rows = AuditLog.objects.order_by("-id")[:6]
+def _recent_audit_activity(role: str, username: str) -> list[dict[str, str]]:
+    """The last six audit entries this account may read.
+
+    The audit page is for SUPER_ADMIN only, and the same rule holds here: every
+    other role reads its own actions. Entries without a signed-in person have a
+    blank name, and the alerts the system writes itself have the role SYSTEM:
+    neither is anybody's own.
+    """
+    entries = AuditLog.objects.all()
+    if role != ROLE_SUPER_ADMIN:
+        entries = entries.exclude(actor_username="").exclude(actor_role="SYSTEM")
+        entries = entries.filter(actor_username=username)
+    rows = entries.order_by("-id")[:6]
     return [
         {
             "id": str(row.id),
@@ -134,7 +145,7 @@ def _recent_audit_activity() -> list[dict[str, str]]:
     ]
 
 
-def build_dashboard_command_center(scope: dict[str, Any]) -> dict[str, Any]:
+def build_dashboard_command_center(scope: dict[str, Any], *, username: str) -> dict[str, Any]:
     student_scope = _student_scope_q(scope)
     students_qs = Student.objects.filter(student_scope)
     total_students = students_qs.count()
@@ -202,5 +213,5 @@ def build_dashboard_command_center(scope: dict[str, Any]) -> dict[str, Any]:
             "hmac_count": int(audit_chain.get("hmac_count") or 0),
             "invalid_ids": audit_chain.get("invalid_ids") or [],
         },
-        "recent_activity": _recent_audit_activity(),
+        "recent_activity": _recent_audit_activity(str(scope.get("role") or ""), username),
     }
