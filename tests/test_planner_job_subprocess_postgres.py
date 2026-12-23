@@ -44,7 +44,8 @@ def web(monkeypatch):
     state = SimpleNamespace(children=[], refused=[], solved_here=[], threads=[])
 
     def start(*args, **kwargs):
-        # A job gets one process. Refusing here also stops a runaway chain at its source.
+        # A job gets one process. This sees only what this process starts: a child is
+        # kept from starting another by the environment it is given.
         if state.children:
             state.refused.append(args)
             raise AssertionError("a second child was started")

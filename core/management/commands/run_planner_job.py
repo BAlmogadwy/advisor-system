@@ -16,7 +16,7 @@ import uuid
 from django.core.management.base import BaseCommand, CommandError
 
 from core.models import PlannerJob
-from core.services.planner_job_runner import _run_seeded_planner_job
+from core.services.planner_job_runner import JOB_TAKEN_EXIT_CODE, _run_seeded_planner_job
 
 
 class Command(BaseCommand):
@@ -33,4 +33,8 @@ class Command(BaseCommand):
         # Job ids are random, so this also stops a process on the wrong database.
         if not PlannerJob.objects.filter(pk=job_id).exists():
             raise CommandError(f"Planner job {job_id} is not in this database")
-        _run_seeded_planner_job(job_id)
+        if not _run_seeded_planner_job(job_id):
+            raise CommandError(
+                f"Another process already has planner job {job_id}",
+                returncode=JOB_TAKEN_EXIT_CODE,
+            )

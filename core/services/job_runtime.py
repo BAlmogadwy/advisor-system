@@ -9,8 +9,8 @@ request with it. So they take turns on one lock.
 
 A planner job solves in a child process; the web process holds the lock while it
 waits for it. The lock itself is per process. It cannot see the Telegram worker
-(a separate process that runs no solver) or an overlapping instance during a
-deploy; the exam jobs'
+(a separate process that runs no solver), an overlapping instance during a
+deploy, or a planner child that outlived its web process; the exam jobs'
 one-active-job database constraint is what holds across instances.
 """
 

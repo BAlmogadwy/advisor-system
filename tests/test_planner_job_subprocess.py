@@ -10,6 +10,7 @@ import logging
 import os
 import subprocess
 import sys
+from contextlib import nullcontext
 from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -114,6 +115,9 @@ def _expected_command(job_id):
             # The web process's own, except that a child may not start a child.
             "env": dict(os.environ) | {"TIMETABLE_PLANNER_JOB_SUBPROCESS": "false"},
             "stdin": subprocess.DEVNULL,
+            # Out of reach of a Ctrl-C meant for the server.
+            "start_new_session": True,
+            "creationflags": 512 if sys.platform == "win32" else 0,
         },
     )
 
@@ -256,8 +260,9 @@ def test_a_child_that_cannot_start_leaves_a_failed_job_and_a_free_slot(
         (PlannerJob.STATUS_CANCELLED, None),
     ],
 )
+@pytest.mark.parametrize("exit_code", [0, 1])
 def test_what_a_finished_child_wrote_is_left_as_it_was(
-    child, scenario, monkeypatch, status, message
+    child, scenario, monkeypatch, caplog, status, message, exit_code
 ):
     job_id = _submit(scenario)
     written = []
@@ -272,12 +277,50 @@ def test_what_a_finished_child_wrote_is_left_as_it_was(
         written.append(PlannerJob.objects.filter(pk=job_id).values().get())
 
     child.during = finish
-    child.exit_code = 1  # Even a bad exit after finishing changes nothing.
+    child.exit_code = exit_code
     _outside_pytest(monkeypatch)
 
-    runner.run_planner_job(job_id)
+    with caplog.at_level(logging.ERROR, logger=runner.logger.name):
+        runner.run_planner_job(job_id)
 
     assert PlannerJob.objects.filter(pk=job_id).values().get() == written[0]
+    # A bad exit is reported; a job that went well leaves no error in the log.
+    assert len(caplog.records) == exit_code
+
+
+def test_a_job_that_another_process_has_is_left_to_it(child, scenario, monkeypatch, caplog):
+    job_id = _submit(scenario)
+    child.during = lambda: _claim(job_id)  # The other process, started by hand.
+    child.exit_code = runner.JOB_TAKEN_EXIT_CODE
+    _outside_pytest(monkeypatch)
+
+    with caplog.at_level(logging.ERROR, logger=runner.logger.name):
+        runner.run_planner_job(job_id)
+
+    assert _job(job_id).status == PlannerJob.STATUS_RUNNING
+    assert caplog.records == []
+    _assert_released(job_id)
+
+
+@pytest.mark.parametrize(("value", "expected"), [(None, "True"), ("false", "False")])
+def test_the_environment_variable_is_the_switch(value, expected):
+    """Switching it off, and a child that starts no other process, both rest on this."""
+    name = "TIMETABLE_PLANNER_JOB_SUBPROCESS"
+    env = {key: kept for key, kept in os.environ.items() if key != name}
+    env |= {"DJANGO_DEBUG": "true", "DJANGO_SECRET_KEY": "ci-only-planner-switch"}
+    if value is not None:
+        env[name] = value
+
+    shown = subprocess.run(  # noqa: S603 - fixed interpreter and fixed script.
+        [sys.executable, "-c", f"from config import settings; print(settings.{name})"],
+        cwd=django_settings.BASE_DIR,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert shown.stdout.strip() == expected, shown.stderr
 
 
 def test_with_the_setting_off_the_job_runs_in_the_web_process(
@@ -320,6 +363,20 @@ def test_the_command_runs_the_job_here_at_low_priority(
     assert engine_calls == [scenario.pk]
     assert niceness == [10]
     assert _job(job_id).status == PlannerJob.STATUS_SUCCEEDED
+
+
+def test_the_command_leaves_a_job_that_another_process_has(
+    engine_calls, niceness, scenario, monkeypatch
+):
+    job_id = _submit(scenario)
+    monkeypatch.setattr(runner, "_worker_lease", lambda job_id: nullcontext(False))
+
+    with pytest.raises(CommandError) as refused:
+        call_command("run_planner_job", str(job_id))
+
+    assert refused.value.returncode == runner.JOB_TAKEN_EXIT_CODE
+    assert engine_calls == []
+    assert _job(job_id).status == PlannerJob.STATUS_QUEUED
 
 
 @pytest.mark.parametrize("job_id", ["00000000-0000-4000-8000-000000000000", "not-a-job"])

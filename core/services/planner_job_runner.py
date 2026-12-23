@@ -52,6 +52,9 @@ _WORKSPACE_MODES = (
     PlannerJob.MODE_SCHEDULER_BUILD,
 )
 _REBUILD_LEASE = "claimed_with_rebuild_lease"
+# How a job's process says that another process already has the job.
+JOB_TAKEN_EXIT_CODE = 75
+_NEW_PROCESS_GROUP = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)  # Windows only.
 
 # Jobs this process is running, or waiting on in a child. A live solver may exceed
 # the orphan timeout; polling must not relinquish its ownership while it can still
@@ -205,12 +208,17 @@ def _run_in_child_process(job_id: uuid.UUID | str) -> None:
                 # A job's process must never start another, whatever path it takes.
                 env=os.environ | {"TIMETABLE_PLANNER_JOB_SUBPROCESS": "false"},
                 stdin=subprocess.DEVNULL,
+                # Ctrl-C on a local server reaches its whole group. The server waits for
+                # the job, so the job must not be interrupted.
+                start_new_session=True,
+                creationflags=_NEW_PROCESS_GROUP,
             )
         except OSError:
             logger.exception("Could not start the process for planner job %s", job_id)
         else:
             exit_code = child.wait()
-        _fail_unfinished(job_id, exit_code)
+        if exit_code != JOB_TAKEN_EXIT_CODE:
+            _fail_unfinished(job_id, exit_code)
 
 
 def _fail_unfinished(job_id: uuid.UUID | str, exit_code: int | None) -> None:
@@ -469,8 +477,10 @@ def _counted_as_executing(job_id: uuid.UUID | str) -> Iterator[None]:
                 del _EXECUTING_JOBS[key]
 
 
-def _run_seeded_planner_job(job_id: uuid.UUID | str) -> None:
+def _run_seeded_planner_job(job_id: uuid.UUID | str) -> bool:
     """Execute a queued ``PlannerJob`` synchronously in this process.
+
+    False means that another process has the job, and nothing was done here.
 
     Cancellation is cooperative: bounded solver calls finish, then all of this
     job's persisted changes are discarded before its terminal state is saved.
@@ -483,6 +493,7 @@ def _run_seeded_planner_job(job_id: uuid.UUID | str) -> None:
             if acquired and job:
                 with seeded_timetable_run((job.params or {}).get("seed")):
                     _run_planner_job(job_id)
+        return acquired
 
 
 def _report_stage(job_id, stage: str, separate_connection: bool) -> None:
