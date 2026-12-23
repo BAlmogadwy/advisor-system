@@ -1,8 +1,5 @@
 """Student OTP login + role/scope isolation (Phase A + B)."""
 
-import hashlib
-import hmac
-import ipaddress
 import json
 import logging
 import re
@@ -13,13 +10,14 @@ from django.conf import settings
 from django.contrib.auth.models import Group, User
 from django.core import mail
 from django.db import connection
-from django.test import Client, override_settings
+from django.test import Client, RequestFactory, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
 from core.authz import ROLE_ORDER
 from core.models import RateLimitBucket, Student, StudentLoginOTP
 from core.services import rate_limit, student_otp
+from core.services.client_address import client_network_key
 from core.services.rate_limit import STUDENT_OTP_SEND, STUDENT_OTP_VERIFY
 from core.services.rbac import (
     ROLE_ADVISOR,
@@ -361,13 +359,7 @@ def _set_otp_resend_session(
 
 
 def _otp_ip_bucket_key(budget: str, raw_ip: str) -> str:
-    normalized = ipaddress.ip_address(raw_ip).compressed.lower()
-    digest = hmac.new(
-        str(settings.SECRET_KEY).encode("utf-8"),
-        normalized.encode("utf-8"),
-        hashlib.sha256,
-    ).digest()
-    return f"{budget}:{int.from_bytes(digest, 'big', signed=False)}"
+    return f"{budget}:{client_network_key(RequestFactory().get('/', REMOTE_ADDR=raw_ip))}"
 
 
 @override_settings(ALLOWED_HOSTS=["testserver"], STUDENT_OTP_RESEND_DELAY_SECONDS=50)

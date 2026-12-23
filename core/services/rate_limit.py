@@ -147,7 +147,7 @@ class Decision:
     retry_after: int = 0
 
 
-def consume(budget: str, student_id: int, *, now=None) -> Decision:
+def consume(budget: str, student_id: int | str, *, now=None) -> Decision:
     """Spend one unit of `budget` for this student.
 
     Counted BEFORE the work, so an expensive call cannot be started and then found
