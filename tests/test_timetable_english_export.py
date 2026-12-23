@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 from openpyxl import Workbook, load_workbook
+from openpyxl.styles import Font
 
 from core.models import (
     DeliveryBoard,
@@ -15,6 +16,7 @@ from core.models import (
 )
 from core.services.timetable_autoplace import DEFAULT_SLOTS
 from core.services.timetable_export import (
+    DrawnClass,
     _english_lecture,
     _merge_english_spans,
     export_scenario_xlsx,
@@ -31,21 +33,23 @@ def _placement(code="ENG101", start="09:00", end="12:00"):
 
 def test_english_span_keeps_conflicting_cell_text_and_exact_times():
     ws = Workbook().active
-    ws.cell(2, 2, "ENG101 S1")
-    ws.cell(2, 3, "ENG101 S1\nAI301 S1")
-    ws.cell(2, 4, "ENG101 S1")
-    _merge_english_spans(ws, 2, DEFAULT_SLOTS, [_placement()])
+    drawn = [
+        DrawnClass(_placement(), 0, "ENG101 S1"),
+        DrawnClass(_placement("AI301", "10:30", "11:45"), 1, "AI301 S1"),
+    ]
+    _merge_english_spans(ws, 2, DEFAULT_SLOTS, drawn, Font(size=9))
     assert "B2:D2" in {str(span) for span in ws.merged_cells.ranges}
-    assert "AI301 S1" in ws["B2"].value
-    assert "09:00–12:00 · continuous lecture" in ws["B2"].value
+    assert str(ws["B2"].value) == (
+        "ENG101 S1\n09:00–12:00 · continuous lecture · No room required\n---\nAI301 S1\n10:30-11:45"
+    )
     assert ws["B2"].fill.fgColor.rgb.endswith("F4CCCC")
     assert ws.row_dimensions[2].height >= 58
 
 
 def test_ordinary_long_meetings_do_not_become_english_lectures():
     ws = Workbook().active
-    ws.cell(2, 2, "AI301 Lab")
-    _merge_english_spans(ws, 2, DEFAULT_SLOTS, [_placement("AI301")])
+    lab = DrawnClass(_placement("AI301"), 0, "AI301 Lab")
+    _merge_english_spans(ws, 2, DEFAULT_SLOTS, [lab], Font(size=9))
     assert not ws.merged_cells.ranges
     assert not _english_lecture(_placement("ENG103"))
     assert _english_lecture(_placement("ENG102"))

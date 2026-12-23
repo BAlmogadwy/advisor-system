@@ -1,0 +1,456 @@
+"""Every class in an exported timetable shows its own day, time and room.
+
+Each small timetable here is exported whole and per programme, read back by
+``timetable_workbook_reader`` from what is on the paper alone, and compared with
+the database. A programme's term sheet is checked both ways it can be drawn:
+packed by time (no student demand is stored) and as the level's student groups.
+
+* XT1 a class prints its own time whenever its column's heading does not say it:
+  it ends at another time, or its cell is merged across columns;
+* XT2 no class is left out: one that no column or day row can hold is listed,
+  with its room, in the note under its grid;
+* XT3 the side lists start after the timetable's own last column;
+* XT4 a class its column does describe looks as it always did.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import Any
+
+import pytest
+from openpyxl import load_workbook
+
+from core.models import Room, SectionPlacement, TermSection, TermSectionMeeting
+from core.services.timetable_autoplace import DEFAULT_SLOTS
+from core.services.timetable_export import export_scenario_xlsx, export_section_teachers
+from core.services.timetable_per_plan_export import export_scenario_per_plan
+from tests.student_groups_support import GroupScenario, lines
+from tests.timetable_workbook_reader import Report, check_combined, check_per_plan
+
+pytestmark = pytest.mark.django_db
+
+WHOLE, BY_TIME, BY_GROUP = "whole timetable", "programme by time", "programme by group"
+every_export = pytest.mark.parametrize("kind", (WHOLE, BY_TIME, BY_GROUP))
+SHEET = "Term 2"
+RED = "00C03030"
+
+
+def _columns(*times: str) -> list[dict[str, str]]:
+    return [dict(zip(("start", "end"), time.split("-"), strict=True)) for time in times]
+
+
+def _english(meeting: str) -> str:
+    """One complete week of ENG101 or ENG102: four days at one time."""
+    return ", ".join(f"{day} {meeting}" for day in ("SUN", "MON", "WED", "THU"))
+
+
+def _timetable(classes: dict[str, str], *, grouped: bool = False, **fields) -> GroupScenario:
+    """One board of AI2's Term 2 with ``{"CS112 S1": "SUN 09:00-10:15 R1, ..."}``, all
+    taught by one teacher. A room named LAB... is a lab. ``grouped``: 25 students ask
+    for every course, so the programme's sheets show student groups."""
+    made = GroupScenario(2, **fields)
+    for name, meetings in classes.items():
+        code, label = name.split()
+        section = made.course(2, code, {label: ""})[label]
+        for meeting in meetings.split(", "):
+            day, time, room = meeting.split()
+            made.place(2, section, f"{day} {time}", room=room)
+            start, end = time.split("-")
+            TermSectionMeeting.objects.create(
+                term_section=section, day=day, start_time=start, end_time=end, instructor="Dr A"
+            )
+            Room.objects.get_or_create(
+                room_code=room,
+                defaults={"room_type": "lab" if room.startswith("LAB") else "lecture"},
+            )
+        made.plan("AI2", 2, code)
+    if grouped:
+        made.students("AI2", 2, 25, *(name.split()[0] for name in classes))
+    return made
+
+
+def _workbook(made: GroupScenario, kind: str):
+    if kind == WHOLE:
+        path = export_scenario_xlsx(made.scenario.id)
+    else:
+        path, _name, is_zip = export_scenario_per_plan(made.scenario.id)
+        assert not is_zip  # one programme
+    try:
+        workbook = load_workbook(path, rich_text=True)
+    finally:
+        Path(path).unlink()
+    # Drawn the way the test says: a week per student group, or not.
+    assert any("AI2 Level 2-1" in line for line in lines(workbook[SHEET])) == (kind == BY_GROUP)
+    return workbook
+
+
+def _read(workbook, made: GroupScenario, kind: str) -> dict[str, Report]:
+    """What a reader of the finished sheets gets wrong, kind of sheet by kind."""
+    teachers = export_section_teachers(made.scenario.id)[0]
+    if kind == WHOLE:
+        return check_combined(workbook, made.scenario, teachers)
+    placements = SectionPlacement.objects.filter(board__scenario=made.scenario)
+    drawn = {SHEET: list(placements.select_related("term_section"))}
+    return check_per_plan(workbook, made.scenario, drawn, teachers)
+
+
+def _all_right(classes: dict[str, str], kind: str, **fields):
+    """Every sheet of the export reads as the database: each class once in its
+    term's grid, under its room and under its teacher. The workbook."""
+    made = _timetable(classes, grouped=kind == BY_GROUP, **fields)
+    workbook = _workbook(made, kind)
+    reports = _read(workbook, made, kind)
+    assert [fault for report in reports.values() for fault in report.faults()] == []
+
+    meetings = [(name, one) for name, times in classes.items() for one in times.split(", ")]
+    in_rooms = [name for name, _one in meetings if kind != WHOLE or not name.startswith("ENG10")]
+    assert [report.compared for report in reports.values()] == [
+        len(meetings),
+        len(in_rooms),
+        len(meetings),
+    ]
+    return workbook
+
+
+def _merged(cell) -> str:
+    """The cells ``cell`` is merged across, "" for none."""
+    areas = cell.parent.merged_cells.ranges
+    return next((str(area) for area in areas if cell.coordinate in area), "")
+
+
+# ── XT1: its own time ────────────────────────────────────────────────────────
+
+
+@every_export
+def test_classes_that_share_a_cell_each_print_their_own_time(kind) -> None:
+    _all_right(
+        {
+            "CS111 S1": "WED 13:00-14:15 R1",  # exactly the column
+            "CS211 S1": "WED 13:00-14:40 R1",
+            "CS311 S1": "WED 13:00-14:30 R1",
+        },
+        kind,
+    )
+
+
+@every_export
+def test_a_class_that_only_starts_with_its_column_says_when_it_ends(kind) -> None:
+    _all_right({"CS111 S1": "SUN 09:00-10:05 R1, TUE 09:00-09:50 R2"}, kind)
+
+
+@every_export
+def test_classes_inside_a_three_hour_english_lecture_keep_their_times(kind) -> None:
+    _all_right(
+        {
+            "ENG101 S1": _english("09:00-12:00 R1"),
+            "CS111 S1": "SUN 09:00-10:15 R2",  # exactly a column the lecture covers
+            "CS211 S1": "SUN 10:30-11:45 R3",  # and another
+            "CS311 S1": "SUN 10:45-12:25 R4",
+        },
+        kind,
+    )
+
+
+@every_export
+def test_english_lectures_that_share_columns_are_drawn_in_one_cell(kind) -> None:
+    workbook = _all_right(
+        {
+            "ENG101 S1": "SUN 09:00-12:00 R1",
+            "ENG102 S1": "SUN 11:00-14:00 R2",
+            "CS111 S1": "SUN 13:00-14:15 R3",
+        },
+        kind,
+    )
+    [cell] = _day_cells(workbook[SHEET], "Sunday").values()
+    assert _merged(cell) == f"B{cell.row}:E{cell.row}"  # every column either covers
+
+
+@every_export
+def test_an_english_lecture_no_column_starts_with_is_shown_once(kind) -> None:
+    _all_right({"ENG102 S1": "SUN 13:05-16:05 R1, TUE 12:30-15:30 R1"}, kind)
+
+
+@every_export
+def test_two_columns_with_one_start_each_hold_their_own_classes(kind) -> None:
+    _all_right(
+        {"CS111 S1": "SUN 09:00-10:15 R1", "CS211 S1": "MON 09:00-10:40 R1"},
+        kind,
+        slot_config=_columns("09:00-10:15", "09:00-10:40", "11:00-12:15"),
+        lab_slot_config=_columns("09:00-10:40"),
+    )
+
+
+def test_the_time_a_class_prints() -> None:
+    from core.services.timetable_export import own_time, start_column
+
+    [first, second] = slots = _columns("09:00-10:15", "09:00-10:40")
+    lab = SectionPlacement(day="SUN", start_time="09:00", end_time="10:40")
+    odd = SectionPlacement(day="SUN", start_time="9:00", end_time="10:15")
+
+    assert start_column(slots, lab) == 1  # the column that ends with it too
+    assert start_column(slots, odd) == 0  # 9:00 is 09:00
+    assert (own_time(lab, second), own_time(odd, first)) == ("", "")
+    assert own_time(lab, first) == "09:00-10:40"
+    assert own_time(lab, None) == "09:00-10:40"  # a merged cell has no heading
+
+
+# ── XT2: no class is left out ────────────────────────────────────────────────
+
+
+@every_export
+def test_a_class_no_column_or_day_can_hold_is_listed_under_its_grid(kind) -> None:
+    _all_right(
+        {
+            "CS111 S1": "SUN 09:00-10:15 R1, FRI 09:00-10:15 R1",
+            "CS211 S1": "MON 18:30-19:45 R1",
+            "CS311 S1": "TUE 11:15-12:55 LAB1, SAT 11:15-12:55 LAB1",
+        },
+        kind,
+    )
+
+
+def test_a_note_names_each_class_once_in_the_order_of_the_week() -> None:
+    from core.services.timetable_export import week_by_start
+
+    section = TermSection(course_code="CS111", section="S1")
+    late = [
+        SectionPlacement(term_section=section, day=day, start_time="18:30", end_time="19:45")
+        for day in ("FRI", "TUE", "SUN", "TUE")  # Tuesday on two boards
+    ]
+    week, noted = week_by_start(DEFAULT_SLOTS, late)
+    assert not any(week.values())
+    assert noted == [f"CS111 S1 {day} 18:30-19:45" for day in ("Sunday", "Tuesday", "Friday")]
+
+
+@pytest.mark.parametrize("kind", (WHOLE, BY_TIME))
+def test_a_note_under_a_narrow_grid_has_the_lines_it_needs(kind) -> None:
+    late = ", ".join(f"{day} 18:30-19:45 R1" for day in ("SUN", "MON", "TUE", "WED", "THU"))
+    made = _timetable({"CS111 S1": late}, slot_config=MANY[:3], lab_slot_config=MANY[:3])
+    workbook = _workbook(made, kind)
+
+    for sheet in (workbook[name] for name in (SHEET, "Rooms", "Instructors")):
+        [note] = [
+            row[0] for row in sheet.iter_rows(max_col=1) if "time slots: " in str(row[0].value)
+        ]
+        # Four columns, about 60 wide: no line holds more than 80 characters of its small print.
+        assert sheet.row_dimensions[note.row].height >= 13 * len(note.value) / 80
+
+
+@pytest.mark.parametrize("known", (("R1",), ()))
+@every_export
+def test_a_room_the_inventory_does_not_know_has_its_table_too(kind, known) -> None:
+    made = _timetable(
+        {"CS111 S1": "SUN 09:00-10:15 R1, TUE 09:00-10:15 R9"}, grouped=kind == BY_GROUP
+    )
+    Room.objects.exclude(room_code__in=known).delete()
+
+    report = _read(_workbook(made, kind), made, kind)["rooms"]
+    assert (report.faults(), report.compared) == ([], 2)
+
+
+def test_two_courses_with_one_code_are_both_on_the_board() -> None:
+    made = _timetable({"CS112 S1": "SUN 09:00-10:15 R1"})
+    twin = TermSection.objects.create(
+        scenario=made.scenario,
+        course_code="CS112",
+        course_number="CS112",
+        course_key="CS112::PROGRAMMING II",
+        course_name="PROGRAMMING II",
+        section="S1",
+    )
+    made.place(2, twin, "MON 10:30-11:45", room="R1")
+
+    report = _read(_workbook(made, WHOLE), made, WHOLE)["boards"]
+    assert (report.faults(), report.compared) == ([], 2)
+
+
+# ── XT3: the side lists ──────────────────────────────────────────────────────
+
+MANY = _columns(*(f"{hour:02}:00-{hour:02}:50" for hour in range(8, 18)))
+
+
+@pytest.mark.parametrize("slots", (MANY, MANY[:4]), ids=("ten columns", "four columns"))
+def test_the_side_list_starts_after_the_timetables_own_last_column(slots) -> None:
+    last = f"{slots[-1]['start']}-{slots[-1]['end']}"
+    made = _timetable({"CS111 S1": f"SUN 08:00-08:50 R1, THU {last} R1"}, slot_config=slots)
+
+    workbook = _workbook(made, WHOLE)
+    [title] = [cell for cell in workbook[SHEET][1] if cell.value == "Course"]
+    assert title.column == 1 + len(slots) + 2  # the day, the columns, a gap
+    for report in _read(workbook, made, WHOLE).values():
+        assert (report.faults(), report.compared) == ([], 2)
+
+
+# ── XT4: the look ────────────────────────────────────────────────────────────
+
+
+def _day_cells(sheet, day: str) -> dict[int, Any]:
+    """The filled cells of the first grid's ``day``, by the number of their time column."""
+    rows = {row[0].value: row for row in reversed(list(sheet.iter_rows()))}
+    heads = sheet[rows["Sunday"][0].row - 1]
+    return {
+        number: cell
+        for number, (head, cell) in enumerate(zip(heads, rows[day], strict=True))
+        if cell.value and re.match(r"\d\d:\d\d-", str(head.value))
+    }
+
+
+def _runs(cell) -> list[tuple[str, str]]:
+    """A cell's text as ``(text, colour)`` runs; "" for its ordinary colour."""
+    if isinstance(cell.value, str):
+        return [(cell.value.replace("\r\n", "\n"), "")]
+    return [
+        (str(run).replace("\r\n", "\n"), run.font.color.rgb if run.font.color else "")
+        for run in cell.value
+    ]
+
+
+@pytest.mark.parametrize("kind", (WHOLE, BY_TIME))
+def test_a_class_as_its_column_says_prints_no_time(kind) -> None:
+    made = _timetable({"CS111 S1": "SUN 09:00-10:15 R1", "CS211 S1": "MON 10:45-12:25 R1"})
+    workbook = _workbook(made, kind)
+
+    [(column, cell)] = _day_cells(workbook[SHEET], "Sunday").items()
+    assert (column, _runs(cell)) == (1, [("CS111 S1\nDr A\nR1", "")])
+    assert (cell.font.name, cell.font.sz) == ("Consolas", 9)
+    # A lab alone in its cell: its time in red under it, in a row of four lines.
+    [(column, cell)] = _day_cells(workbook[SHEET], "Monday").items()
+    assert (column, _runs(cell)) == (3, [("CS211 S1\nDr A\nR1", ""), ("\n10:45-12:25", RED)])
+    assert workbook[SHEET].row_dimensions[cell.row].height == 42
+    for name in ("Rooms", "Instructors"):
+        [cell] = _day_cells(workbook[name], "Sunday").values()
+        assert (_runs(cell), cell.font.b) == ([("CS111 S1", "")], True)
+
+
+def test_a_shorter_english_lecture_says_its_time_once_on_the_board() -> None:
+    made = _timetable({"ENG102 S1": "SUN 09:00-10:40 R1"})
+    [cell] = _day_cells(_workbook(made, WHOLE)[SHEET], "Sunday").values()
+    assert _runs(cell) == [("ENG102 S1\n09:00–10:40 · lecture\nDr A\nNo room required", "")]
+
+
+@pytest.mark.parametrize("kind", (WHOLE, BY_TIME))
+def test_a_shared_cell_reads_class_by_class_in_a_row_high_enough(kind) -> None:
+    made = _timetable({"CS111 S1": "SUN 13:00-14:15 R1", "CS211 S1": "SUN 13:00-14:40 R1"})
+    workbook = _workbook(made, kind)
+
+    [cell] = _day_cells(workbook[SHEET], "Sunday").values()
+    assert _runs(cell) == [
+        ("CS111 S1\nDr A\nR1", ""),
+        ("\n---\nCS211 S1\nDr A\nR1", ""),
+        ("\n13:00-14:40", RED),
+    ]
+    # Eight lines: the row has no height of its own, and Excel fits it to them.
+    assert workbook[SHEET].row_dimensions[cell.row].height is None
+    for name in ("Rooms", "Instructors"):
+        [cell] = _day_cells(workbook[name], "Sunday").values()
+        assert _runs(cell) == [
+            ("CS111 S1", ""),
+            ("\n---\nCS211 S1", ""),
+            ("\n13:00-14:40", RED),
+        ]
+
+
+@pytest.mark.parametrize("kind", (WHOLE, BY_TIME))
+def test_classes_of_one_time_are_listed_line_by_line_under_a_room(kind) -> None:
+    made = _timetable({"CS111 S1": "SUN 09:00-10:15 R1", "CS211 S1": "SUN 09:00-10:15 R1"})
+    workbook = _workbook(made, kind)
+
+    for name in ("Rooms", "Instructors"):
+        [cell] = _day_cells(workbook[name], "Sunday").values()
+        assert _runs(cell) == [("CS111 S1\nCS211 S1", "")]
+
+
+@every_export
+def test_an_english_lecture_says_its_time_on_a_line_of_its_own(kind) -> None:
+    made = _timetable(
+        {"ENG101 S1": _english("09:00-12:00 R1"), "CS111 S1": "SUN 10:30-11:45 R2"},
+        grouped=kind == BY_GROUP,
+    )
+    sheet = _workbook(made, kind)[SHEET]
+    lecture = "09:00–12:00 · continuous lecture · No room required"
+
+    [alone] = _day_cells(sheet, "Monday").values()
+    assert _runs(alone)[0][0].startswith("ENG101 S1\n")
+    assert _runs(alone)[0][0].endswith(f"\n{lecture}")
+    [shared] = _day_cells(sheet, "Sunday").values()
+    [english, other, time] = _runs(shared)
+    assert english[0].endswith(f"\n{lecture}")
+    assert other == ("\n---\nCS111 S1\nDr A\nR2", "")
+    assert time == ("\n10:30-11:45", RED)
+    assert sheet.row_dimensions[shared.row].height >= 11.25 * str(shared.value).count("\n")
+    for cell in (alone, shared):
+        assert _merged(cell) == f"B{cell.row}:D{cell.row}"
+
+
+@pytest.mark.parametrize("name", (SHEET, "Instructors"))
+def test_an_english_lecture_no_column_starts_with_is_drawn_over_those_it_covers(name) -> None:
+    made = _timetable({"ENG102 S1": _english("13:05-16:05 R1")})
+    sheet = _workbook(made, WHOLE)[name]
+
+    [cell] = _day_cells(sheet, "Sunday").values()
+    [(text, _colour)] = _runs(cell)
+    assert text.startswith("ENG102 S1\n")
+    assert text.endswith("\n13:05–16:05 · continuous lecture · No room required")
+    assert _merged(cell).startswith(f"{cell.coordinate}:")
+
+
+@pytest.mark.parametrize("kind", (WHOLE, BY_TIME))
+def test_an_english_lecture_leaves_its_row_high_enough_for_the_other_cells(kind) -> None:
+    shared = {f"CS{n}11 S1": f"SUN 13:00-14:{n}5 R2" for n in (1, 2, 3)}
+    made = _timetable({"ENG101 S1": _english("09:00-12:00 R1"), **shared})
+    sheet = _workbook(made, kind)[SHEET]
+
+    [_lecture, cell] = _day_cells(sheet, "Sunday").values()
+    lines = str(cell.value).replace("\r\n", "\n").split("\n")
+    assert lines.count("---") == 2
+    assert sheet.row_dimensions[cell.row].height >= 11.25 * len(lines)
+
+
+def test_an_english_lecture_as_long_as_one_column_leaves_the_heading_to_speak() -> None:
+    made = _timetable(
+        {"ENG101 S1": _english("09:00-12:00 R1"), "CS111 S1": "SUN 09:00-12:00 R2"},
+        slot_config=_columns("09:00-12:00", "13:00-14:15"),
+    )
+    [cell] = _day_cells(_workbook(made, WHOLE)[SHEET], "Sunday").values()
+    [(text, _colour)] = _runs(cell)
+    assert text.endswith("\n---\nCS111 S1\nDr A\nR2")
+
+
+# ── the reader itself ────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("fault", "written"),
+    (
+        ("missing", None),
+        ("extra", "CS111 S1\nDr A\nR1\n---\nCS411 S1\nDr A\nR1"),
+        ("wrong_time", "CS111 S1\nDr A\nR1\n09:00-10:05"),
+        ("wrong_room", "CS111 S1\nDr A\nR2"),
+    ),
+    ids=("missing", "extra", "wrong time", "wrong room"),
+)
+def test_the_reader_sees_one_wrong_cell(fault, written) -> None:
+    made = _timetable({"CS111 S1": "SUN 09:00-10:15 R1", "CS211 S1": "MON 09:00-10:15 R2"})
+    workbook = _workbook(made, WHOLE)
+    [cell] = _day_cells(workbook[SHEET], "Sunday").values()
+    assert _runs(cell) == [("CS111 S1\nDr A\nR1", "")]
+    cell.value = written
+
+    counts = check_combined(workbook, made.scenario)["boards"].counts()
+    assert counts == {
+        "compared": 2,
+        **dict.fromkeys(("missing", "extra", "wrong_time", "wrong_room"), 0),
+        fault: 1,
+    }
+
+
+def test_the_reader_takes_no_time_from_the_heading_of_a_merged_cell() -> None:
+    made = _timetable({"ENG101 S1": _english("09:00-12:00 R1"), "CS111 S1": "SUN 09:00-10:15 R2"})
+    workbook = _workbook(made, WHOLE)
+    [cell] = _day_cells(workbook[SHEET], "Sunday").values()
+    cell.value = "".join(text for text, _colour in _runs(cell)).removesuffix("\n09:00-10:15")
+
+    [fault] = check_combined(workbook, made.scenario)["boards"].faults()
+    assert fault == "Term 2: CS111 S1 SUN 09:00-10:15 R2 reads as CS111 S1 SUN ?-? R2"

@@ -17,6 +17,7 @@ from types import SimpleNamespace
 
 import pytest
 from openpyxl import Workbook
+from openpyxl.styles import Font
 
 from core.services.instructor_availability import to_hhmm, to_minutes
 from core.services.timetable_export import _merge_english_spans
@@ -89,8 +90,7 @@ def _excel_columns(slots: list[dict[str, str]], start: str, end: str, code: str)
     )
     drawn = sheet._class(placement, counted=False)
     ws = Workbook().active
-    ws.cell(row=1, column=2 + drawn.column, value=drawn.text)
-    _merge_english_spans(ws, 1, slots, [placement])
+    _merge_english_spans(ws, 1, slots, [drawn], Font(size=9))
     merged = list(ws.merged_cells.ranges)
     if not merged:
         return [drawn.column, drawn.column]

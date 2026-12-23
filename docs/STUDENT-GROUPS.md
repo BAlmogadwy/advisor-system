@@ -83,6 +83,10 @@ ones (a term has a sheet only when it has a placed section to draw):
   red "not placed" row, with the students who need it;
 - a class is in the column it shares most minutes with. An evening online class is
   in the last column. A class whose time is not the column's prints its own;
+- a three-hour English lecture is one cell across the columns it covers, and every
+  class in that cell prints its own time;
+- a class on a day the week has no row for is listed in red under it, with its day,
+  time and room;
 - two classes at the same time are pink and named in red under the week. If one
   appears, no choice of sections avoids it without overfilling one;
 - "(on T8)" marks a section that sits on another term's board;
@@ -90,6 +94,11 @@ ones (a term has a sheet only when it has a placed section to draw):
   groups follow under "Other sections", each cell counting those students.
 
 A search hides courses or sections. It never moves a group.
+
+Every other grid of the two Excel exports (the boards, Rooms, Instructors, and the
+sheets that pack by time) shows a class the same way: with its own time wherever the
+heading of its column does not say it, and in the note under its grid when no column
+or day there can hold it.
 
 A timetable that stores no student demand has no groups to count: its sheets pack
 the sections by time, as before 2026-12-22. So do the sheets of a timetable whose
@@ -161,6 +170,8 @@ by hand is the lanes' own.
 - `tests/test_timetable_student_groups.py`: the count, what a group holds, the order
   of the goals, and what is read of a scenario.
 - `tests/test_per_plan_export_student_groups.py`: the exported sheets.
+- `tests/test_timetable_excel_times.py`: both exports read back from the finished
+  sheets and compared with the database, class by class: day, time and room.
 - `tests/test_timetable_board_groups.py`: which board shows a level, the meetings of
   other boards, the endpoint and the plans kept in memory.
 - `tests/test_timetable_group_week.py`: the page's drawing rules against the Excel's.
