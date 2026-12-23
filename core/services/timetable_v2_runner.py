@@ -1129,9 +1129,9 @@ def _run_v2_optimisation_guarded(
     the existing board). Returns the optimiser result dict augmented with
     ``safety_blocked`` / ``safety_regression`` / cross-board metrics. On an
     internal optimiser error the snapshot is restored and ``{"error": ...}`` is
-    returned. The snapshot/rollback runs wherever this is called — request
-    thread or async worker — so a worker SIGKILL can no longer leave the DB in a
-    half-optimised state without a rollback path.
+    returned. The snapshot/rollback runs wherever this is called, request thread
+    or async worker, but not in a worker that is killed. Against that the planner
+    job runs this on a private copy of the timetable tables.
     """
     # Required-section guarantee — pre-step. ``optimise_current_timetable``
     # reads the board "as is" and never calls the placer (by design: it must
