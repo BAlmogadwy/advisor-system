@@ -6,6 +6,7 @@ import subprocess
 import sys
 from datetime import timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from django.db import transaction
@@ -21,6 +22,7 @@ from core.services import student_otp
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SID = 4901234
 UNKNOWN = 4999999
+NOON = 1_800_000_000.0
 pytestmark = pytest.mark.django_db
 
 
@@ -71,15 +73,26 @@ def background(settings):
 
 
 @pytest.fixture
-def frozen_clocks(monkeypatch):
-    """A request that takes no time, and a record of what it then slept."""
+def clock(monkeypatch):
+    """The views' clock. It moves only by the work that a registered number needs."""
 
-    slept = []
-    monkeypatch.setattr(student_auth_views, "_monotonic_now", lambda: 100.0)
-    monkeypatch.setattr(student_auth_views, "_sleep_seconds", slept.append)
-    monkeypatch.setattr(student_auth_views, "_now_timestamp", lambda: 1000.0)
+    clock = SimpleNamespace(now=NOON, slept=[])
+
+    def takes_time(work):
+        def timed(*args, **kwargs):
+            clock.now += 0.2
+            return work(*args, **kwargs)
+
+        return timed
+
+    monkeypatch.setattr(student_auth_views, "_monotonic_now", lambda: clock.now)
+    monkeypatch.setattr(student_auth_views, "_sleep_seconds", clock.slept.append)
+    monkeypatch.setattr(student_auth_views, "_now_timestamp", lambda: clock.now)
     monkeypatch.setattr(student_auth_views, "_ip_throttled", lambda *args, **kwargs: False)
-    return slept
+    for name in ("issue_otp", "verify_otp"):
+        work = getattr(student_auth_views, name)
+        monkeypatch.setattr(student_auth_views, name, takes_time(work))
+    return clock
 
 
 def _old_code(code: str) -> None:
@@ -105,6 +118,10 @@ def _resend(client):
     return client.post(reverse("student_otp_resend"))
 
 
+def _wrong_code(client):
+    return client.post(reverse("student_otp_verify"), {"code": "000000"})
+
+
 def _page(response, student_id) -> str:
     html = response.content.decode().replace(str(student_id), "ID")
     return re.sub(r'name="csrfmiddlewaretoken" value="[^"]+"', "csrf", html)
@@ -123,7 +140,7 @@ def test_the_request_is_answered_before_the_provider_is_called_and_then_the_code
     pool,
     provider,
     background,
-    frozen_clocks,
+    clock,
     settings,
     django_capture_on_commit_callbacks,
 ):
@@ -154,7 +171,7 @@ def test_the_request_is_answered_before_the_provider_is_called_and_then_the_code
 @pytest.mark.parametrize(
     ("in_background", "floor"), [(True, 0.25), (False, 3.5)], ids=["background", "inline"]
 )
-@pytest.mark.parametrize("ask", ["sign_in", "resend"])
+@pytest.mark.parametrize("ask", ["sign_in", "resend", "wrong_code"])
 def test_registered_unknown_and_failed_sends_get_the_same_page_and_floor(
     ask,
     in_background,
@@ -162,14 +179,14 @@ def test_registered_unknown_and_failed_sends_get_the_same_page_and_floor(
     student,
     pool,
     monkeypatch,
-    frozen_clocks,
+    clock,
     settings,
     django_capture_on_commit_callbacks,
 ):
     settings.STUDENT_OTP_BACKGROUND_DELIVERY = in_background
     settings.STUDENT_OTP_BACKGROUND_FLOOR_SECONDS = 0.25
     settings.STUDENT_OTP_RESPONSE_FLOOR_SECONDS = 3.5
-    settings.STUDENT_OTP_RESEND_DELAY_SECONDS = 1
+    settings.STUDENT_OTP_RESEND_DELAY_SECONDS = 50
     failing = []
 
     def send(*args, **kwargs):
@@ -183,20 +200,43 @@ def test_registered_unknown_and_failed_sends_get_the_same_page_and_floor(
         StudentLoginOTP.objects.all().delete()
         failing[:] = [True] if case == "failed" else []
         client = Client()
+        clock.now = started = NOON
+        clock.slept.clear()
         with django_capture_on_commit_callbacks(execute=True):
             response = _sign_in(client, student_id)
-        if ask == "resend":
+        if ask != "sign_in":
             StudentLoginOTP.objects.all().delete()
-            frozen_clocks.clear()
+            # The work takes the countdown past a whole second.
+            clock.now = started = NOON + 10.9 + floor
+            clock.slept.clear()
             with django_capture_on_commit_callbacks(execute=True):
-                response = _resend(client)
+                response = _resend(client) if ask == "resend" else _wrong_code(client)
         assert response.status_code == 200
-        assert frozen_clocks == [floor], case
-        frozen_clocks.clear()
+        assert clock.now - started + sum(clock.slept) == pytest.approx(floor, abs=0.001), case
+        assert (clock.now > started) is (student_id == SID)
+        if ask != "wrong_code":
+            # From the answer on, so the code just stored is old enough by then.
+            assert response.context["resend_seconds"] == 50
+            opens_at = response.context["resend_deadline_ms"] / 1000
+            assert opens_at - started == pytest.approx(floor + 50, abs=0.002)
         pages.append(_page(response, student_id))
         pool.run()
 
     assert pages[0] == pages[1] == pages[2]
+
+
+def test_a_queued_code_that_a_newer_one_replaced_is_not_sent(
+    student, pool, provider, background, django_capture_on_commit_callbacks
+):
+    for _ in range(2):
+        with django_capture_on_commit_callbacks(execute=True):
+            student_otp.issue_otp(SID, channel=student_otp.CHANNEL_SENDGRID)
+    assert len(pool.handed) == 2
+
+    pool.run()
+
+    [code] = provider
+    assert student_otp.verify_otp(SID, code) is True
 
 
 def test_nothing_is_handed_over_before_commit_or_after_a_rollback(
