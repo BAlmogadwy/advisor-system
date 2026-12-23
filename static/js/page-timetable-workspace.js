@@ -10734,12 +10734,13 @@ async function runOptimiseV2(mode = 'current') {
     label.textContent = origLabel;
     btn.classList.remove('is-working');
 
-    // Refresh unconditionally, not just on the success path. A run publishes its
-    // result in one step at the end, and this page can miss that: the answer
-    // gets lost, or the wait times out. Leaving the stale grid up means the next
-    // drag targets a placement id that no longer exists. The undo/redo stacks
-    // hold those same dead ids, so they are cleared too: an undo across an
-    // optimise boundary was never coherent.
+    // Refresh after every outcome, not just success, unless the job may still be
+    // running (the planner card watches it then). A run publishes its result in
+    // one step at the end, and this page can miss that, for example when the
+    // answer is lost. Leaving the stale grid up means the next drag targets a
+    // placement id that no longer exists. The undo/redo stacks hold those same
+    // dead ids, so they are cleared too: an undo across an optimise boundary was
+    // never coherent.
     if (TW.scenarioId === scenarioAtStart && !ACTIVE_PLANNER_STATUSES.has(TW.plannerJob?.status)) {
       TW.undoStack = [];
       TW.redoStack = [];
