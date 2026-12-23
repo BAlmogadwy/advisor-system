@@ -421,9 +421,10 @@ Student verification email uses SendGrid only. In the Render **web service**:
    `STUDENT_OTP_SENDGRID_ENABLED=true` and restart the web service.
 4. Keep `SENDGRID_TIMEOUT_SECONDS=3`. A sign-in hands its email to a pool of
    eight threads in the web process and is answered without waiting for the
-   provider; a code already handed over is still sent when the server stops for
-   a deploy. Every sign-in response, for a registered ID or not, lasts at least
-   `STUDENT_OTP_BACKGROUND_FLOOR_SECONDS` (default 0.5).
+   provider. When the server stops for a deploy it first sends the codes already
+   handed over, for as long as the container's stop grace period lasts (Docker's
+   default is 10 s). Every sign-in response, for a registered ID or not, lasts at
+   least `STUDENT_OTP_BACKGROUND_FLOOR_SECONDS` (default 0.5).
    `STUDENT_OTP_BACKGROUND_DELIVERY=false` makes the request send the email
    itself; the floor is then `STUDENT_OTP_RESPONSE_FLOOR_SECONDS` (default 3.5),
    which must stay longer than the provider takes.

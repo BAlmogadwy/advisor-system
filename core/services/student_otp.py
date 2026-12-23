@@ -44,7 +44,8 @@ _SUPPORTED_CHANNELS = {CHANNEL_SMTP, CHANNEL_SENDGRID}
 _OTP_SUBJECT = "رمز التحقق لتسجيل الدخول / Student portal verification code"
 # Waiting for the email provider must not hold a request thread. These threads are
 # not daemons: when the web server stops for a deploy or a worker restart, the
-# interpreter sends every code already handed over before it exits.
+# interpreter sends every code already handed over before it exits, unless the
+# container's stop grace period ends first.
 _DELIVERY_POOL = ThreadPoolExecutor(max_workers=8, thread_name_prefix="otp-email")
 
 
