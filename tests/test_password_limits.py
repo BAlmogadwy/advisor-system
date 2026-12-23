@@ -556,12 +556,12 @@ def test_a_cookie_counts_only_for_the_people_who_signed_in_with_it():
 
 
 @pytest.mark.parametrize(("age", "still_known"), [(-5, True), (5, False)])
-def test_a_browser_is_known_for_180_days(age, still_known, monkeypatch):
+def test_a_browser_is_known_for_180_days(age, still_known, clock, monkeypatch):
+    # The signature reads the clock of the test too, so a slow computer makes no cookie older.
+    monkeypatch.setattr(signing, "time", SimpleNamespace(time=lambda: clock.now().timestamp()))
     _person("someone")
-    signed_at = timezone.now().timestamp() - 180 * 86_400 - age
-    with monkeypatch.context() as back_then:
-        back_then.setattr(signing, "time", SimpleNamespace(time=lambda: signed_at))
-        browser = _known_browser("someone")
+    browser = _known_browser("someone")
+    clock.move(180 * 86_400 + age)
 
     _five_wrong("someone")
     answer = _sign_in(browser, "someone", RIGHT)
@@ -584,6 +584,22 @@ def test_a_shared_computer_knows_the_last_ten_people():
         if _message(_sign_in(computer, name, "wrong")) == WRONG:
             known.append(name)
     assert known == names[-10:]
+
+
+def test_a_shared_computer_counts_somebody_who_signs_in_again_only_once():
+    names = [f"person-{n}" for n in range(11)]
+    for name in names:
+        _person(name)
+
+    computer = Client()
+    # Two of the first ten come again, then somebody new. The last ten are all but person-1.
+    for name in (*names[:10], names[0], names[9], names[0], names[10]):
+        assert _sign_in(computer, name, RIGHT).status_code == 302
+        _sign_out(computer)
+
+    for name in (names[0], names[2]):
+        assert _works_while_its_network_has_to_wait(computer, name, RIGHT)
+        _sign_out(computer)
 
 
 def test_somebody_elses_sign_in_gives_no_new_tries_at_a_shared_computer(checked):
