@@ -480,7 +480,8 @@ def _counted_as_executing(job_id: uuid.UUID | str) -> Iterator[None]:
 def _run_seeded_planner_job(job_id: uuid.UUID | str) -> bool:
     """Execute a queued ``PlannerJob`` synchronously in this process.
 
-    False means that another process has the job, and nothing was done here.
+    False means that another process has the job, which only PostgreSQL can tell, and
+    that nothing was done here.
 
     Cancellation is cooperative: bounded solver calls finish, then all of this
     job's persisted changes are discarded before its terminal state is saved.
