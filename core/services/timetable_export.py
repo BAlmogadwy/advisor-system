@@ -188,7 +188,7 @@ def _merge_english_spans(ws, row: int, slots: list[dict], drawn: Iterable[Any], 
 
 
 def fit_timed_row(ws, row: int, columns: int) -> None:
-    """The height of a day row that prints a time: enough for four lines. A fuller
+    """The height of a day row that prints a time: enough for three lines. A fuller
     row keeps none, and Excel makes it as high as its cells need; one with a
     merged cell has its height already."""
     from openpyxl.cell.rich_text import CellRichText
@@ -197,7 +197,7 @@ def fit_timed_row(ws, row: int, columns: int) -> None:
     if (
         ws.row_dimensions[row].height is None
         and any(isinstance(value, CellRichText) for value in values)
-        and max(_line_count(str(value or ""), LINE_WIDTH) for value in values) <= 4
+        and max(_line_count(str(value or ""), LINE_WIDTH) for value in values) <= 3
     ):
         ws.row_dimensions[row].height = 42
 

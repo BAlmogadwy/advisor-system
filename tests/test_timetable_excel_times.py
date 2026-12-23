@@ -211,6 +211,23 @@ def test_a_class_no_column_or_day_can_hold_is_listed_under_its_grid(kind) -> Non
     )
 
 
+@every_export
+def test_a_class_in_a_note_has_its_room_from_its_meeting_as_in_a_cell(kind) -> None:
+    made = _timetable(
+        {"CS111 S1": "SUN 09:00-10:15 R1, FRI 09:00-10:15 R5, SAT 09:00-10:15 R6"},
+        grouped=kind == BY_GROUP,
+    )
+    for placement in SectionPlacement.objects.all():
+        TermSectionMeeting.objects.filter(day=placement.day).update(room=placement.room)
+    SectionPlacement.objects.update(room="")
+    sheet = _workbook(made, kind)[SHEET]
+
+    [cell] = _day_cells(sheet, "Sunday").values()
+    assert "R1" in str(cell.value)
+    [note] = [line for line in lines(sheet) if "time slots: " in line]
+    assert "CS111 S1 Friday 09:00-10:15, R5; CS111 S1 Saturday 09:00-10:15, R6" in note
+
+
 def test_a_note_names_each_class_once_in_the_order_of_the_week() -> None:
     from core.services.timetable_export import week_by_start
 
@@ -315,13 +332,26 @@ def test_a_class_as_its_column_says_prints_no_time(kind) -> None:
     [(column, cell)] = _day_cells(workbook[SHEET], "Sunday").items()
     assert (column, _runs(cell)) == (1, [("CS111 S1\nDr A\nR1", "")])
     assert (cell.font.name, cell.font.sz) == ("Consolas", 9)
-    # A lab alone in its cell: its time in red under it, in a row of four lines.
+    # A lab alone in its cell: its time in red under it.
     [(column, cell)] = _day_cells(workbook[SHEET], "Monday").items()
     assert (column, _runs(cell)) == (3, [("CS211 S1\nDr A\nR1", ""), ("\n10:45-12:25", RED)])
-    assert workbook[SHEET].row_dimensions[cell.row].height == 42
     for name in ("Rooms", "Instructors"):
         [cell] = _day_cells(workbook[name], "Sunday").values()
         assert (_runs(cell), cell.font.b) == ([("CS111 S1", "")], True)
+
+
+@pytest.mark.parametrize(("teacher", "height"), (("", 42), ("Dr A", None)))
+@pytest.mark.parametrize("kind", (WHOLE, BY_TIME))
+def test_a_row_that_prints_a_time_is_high_enough_for_its_lines(kind, teacher, height) -> None:
+    """42 points hold three lines. A row with a fourth has no height of its own,
+    and Excel fits it to its cells."""
+    made = _timetable({"CS211 S1": "MON 10:45-12:25 R1"})
+    TermSectionMeeting.objects.update(instructor=teacher)
+    sheet = _workbook(made, kind)[SHEET]
+
+    [cell] = _day_cells(sheet, "Monday").values()
+    assert str(cell.value).replace("\r\n", "\n").count("\n") == (3 if teacher else 2)
+    assert sheet.row_dimensions[cell.row].height == height
 
 
 def test_a_shorter_english_lecture_says_its_time_once_on_the_board() -> None:

@@ -98,6 +98,11 @@ class _Class:
         )
 
 
+def _day_code(row: SectionPlacement | TermSectionMeeting) -> str:
+    """The day as SUN to SAT, also for the days a week has no row for."""
+    return str(row.day).strip().upper()[:3]
+
+
 def _count(number: int, noun: str) -> str:
     return f"{number} {noun}{'' if number == 1 else 's'}"
 
@@ -138,7 +143,7 @@ class GroupSheet:
         self.box_col = self.last_col + 2
         # The first meeting row of each section and day, for its teacher and room.
         self.meetings = {
-            (meeting.term_section_id, day_index(meeting.day)): meeting
+            (meeting.term_section_id, _day_code(meeting)): meeting
             for meeting in TermSectionMeeting.objects.filter(
                 term_section_id__in=list(self.by_section)
             ).order_by("-id")
@@ -258,7 +263,7 @@ class GroupSheet:
                     classes.append(drawn)
                 else:
                     label = _section_cell_label(placement.term_section, set())
-                    off_grid.append(off_grid_text(label, placement, placement.room))
+                    off_grid.append(off_grid_text(label, placement, self._room(placement)))
         # The sections outside the groups are nobody's week: no clash to show.
         pairs = () if counted else combinations(classes, 2)
         clashing = {one for a, b in pairs if a.meets_during(b) for one in (a, b)}
@@ -293,7 +298,7 @@ class GroupSheet:
         section = placement.term_section
         moved = self._moved(placement)
         label = _section_cell_label(section, self.duplicate_course_codes)
-        meeting = self.meetings.get((section.id, day))
+        meeting = self._meeting(placement)
         teacher = meeting.instructor if meeting else ""
         if self.teachers is not None and section.id in self.teachers:
             teacher = self.teachers[section.id] or TEACHER_TBD
@@ -301,7 +306,7 @@ class GroupSheet:
         lines = [
             f"{label} (on T{self.board_terms.get(placement.board_id) or 0})" if moved else label,
             teacher,
-            placement.room or (meeting.room if meeting else ""),
+            self._room(placement),
             f"{self.program}: {seat.programme_count} of {seat.total}" if seat else "",
         ]
         return _Class(
@@ -315,6 +320,14 @@ class GroupSheet:
             time="" if spans else own_time(placement, self.slots[column]),
             moved=moved,
         )
+
+    def _meeting(self, placement: SectionPlacement) -> TermSectionMeeting | None:
+        return self.meetings.get((placement.term_section_id, _day_code(placement)))
+
+    def _room(self, placement: SectionPlacement) -> str:
+        """Its own room, else the one its meeting row names."""
+        meeting = self._meeting(placement)
+        return placement.room or (meeting.room if meeting else "")
 
     def _moved(self, placement: SectionPlacement) -> bool:
         """On another term's board: drawn amber, in the week and in the box."""
