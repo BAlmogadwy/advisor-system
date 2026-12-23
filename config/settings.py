@@ -396,13 +396,21 @@ AWS_ACCESS_KEY_ID = os.getenv("AWS_ACCESS_KEY_ID", "").strip()
 AWS_SECRET_ACCESS_KEY = os.getenv("AWS_SECRET_ACCESS_KEY", "").strip()
 AWS_SESSION_TOKEN = os.getenv("AWS_SESSION_TOKEN", "").strip()
 STUDENT_OTP_RESEND_DELAY_SECONDS = int(os.getenv("STUDENT_OTP_RESEND_DELAY_SECONDS", "50"))
+# On: a sign-in hands its code to a small thread pool and is answered without
+# waiting for the email provider. Off: the request sends the email itself.
+STUDENT_OTP_BACKGROUND_DELIVERY = (
+    os.getenv("STUDENT_OTP_BACKGROUND_DELIVERY", "true").lower() == "true"
+)
+# Every sign-in POST lasts at least a floor, so that its timing does not say
+# whether the student number exists. With background delivery the floor covers
+# only the database work; a request that sends the email itself must outlast the
+# provider.
+STUDENT_OTP_BACKGROUND_FLOOR_SECONDS = max(
+    0.0, float(os.getenv("STUDENT_OTP_BACKGROUND_FLOOR_SECONDS", "0.5"))
+)
 STUDENT_OTP_RESPONSE_FLOOR_SECONDS = max(
     0.0, float(os.getenv("STUDENT_OTP_RESPONSE_FLOOR_SECONDS", "3.5"))
 )
-# Production delivery must finish its provider/state transition before the
-# request can be lost to a deploy or worker restart.  Keep the setting for
-# explicit local compatibility, but the production guard below rejects it.
-STUDENT_OTP_ASYNC_EMAIL = os.getenv("STUDENT_OTP_ASYNC_EMAIL", "false").lower() == "true"
 
 # Student feedback on the expected timetable. Off by default and rolled out in
 # stages: ENABLED shows the pages; ACCEPTING lets students open cases and add
@@ -454,7 +462,6 @@ def _require_production_sendgrid(
     enabled: bool,
     api_key: str,
     from_email: str,
-    async_email: bool = False,
     max_submissions: int = 4700,
     submission_window_seconds: int = 86_400,
 ) -> None:
@@ -464,8 +471,6 @@ def _require_production_sendgrid(
         return
     if not enabled:
         raise ImproperlyConfigured("STUDENT_OTP_SENDGRID_ENABLED must be true in production.")
-    if async_email:
-        raise ImproperlyConfigured("STUDENT_OTP_ASYNC_EMAIL must be false in production.")
     missing = []
     if not api_key.strip():
         missing.append("SENDGRID_API_KEY")
@@ -488,14 +493,11 @@ if STUDENT_OTP_EMAIL_PROVIDER == "sendgrid":
         enabled=STUDENT_OTP_SENDGRID_ENABLED,
         api_key=SENDGRID_API_KEY,
         from_email=SENDGRID_FROM_EMAIL,
-        async_email=STUDENT_OTP_ASYNC_EMAIL,
         max_submissions=SENDGRID_MAX_SUBMISSIONS,
         submission_window_seconds=SENDGRID_SUBMISSION_WINDOW_SECONDS,
     )
 elif STUDENT_OTP_EMAIL_PROVIDER in {"brevo", "brevo_ses"}:
     if not DEBUG and not ALLOW_NO_SMTP_PROCESS:
-        if STUDENT_OTP_ASYNC_EMAIL:
-            raise ImproperlyConfigured("STUDENT_OTP_ASYNC_EMAIL must be false in production.")
         credentials = {"BREVO_API_KEY": BREVO_API_KEY}
         if STUDENT_OTP_EMAIL_PROVIDER == "brevo_ses":
             credentials.update(

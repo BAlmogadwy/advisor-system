@@ -98,10 +98,16 @@ _OTP_RESEND_AT_SESSION_KEY = "otp_resend_available_at"
 
 
 def _otp_response_floor_seconds() -> float:
+    """The floor must outlast the provider only when the request itself sends."""
+
+    if getattr(settings, "STUDENT_OTP_BACKGROUND_DELIVERY", True):
+        name, default = "STUDENT_OTP_BACKGROUND_FLOOR_SECONDS", 0.5
+    else:
+        name, default = "STUDENT_OTP_RESPONSE_FLOOR_SECONDS", 3.5
     try:
-        configured = float(getattr(settings, "STUDENT_OTP_RESPONSE_FLOOR_SECONDS", 3.5))
+        configured = float(getattr(settings, name, default))
     except (TypeError, ValueError):
-        configured = 3.5
+        configured = default
     return max(0.0, configured)
 
 

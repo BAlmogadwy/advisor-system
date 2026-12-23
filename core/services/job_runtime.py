@@ -78,7 +78,7 @@ def solver_slot(
 
     ``holder`` says what is solving, for whoever is turned away meanwhile.
     ``wait=False`` is for a request thread, which should answer "busy" at once
-    rather than hold one of four request threads for a minute. ``give_up`` is
+    rather than hold a request thread for a minute. ``give_up`` is
     for a background job waiting its turn: asked every half second, it lets a
     cancelled job, or one caught by a shutdown, stop waiting instead of
     starting its work the moment the slot frees.

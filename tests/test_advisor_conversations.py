@@ -1016,9 +1016,9 @@ def test_a_missing_message_id_is_not_found(client):
 def test_a_fourth_concurrent_turn_gets_an_honest_busy_answer(client):
     """Three generation slots; the fourth caller is told, not queued.
 
-    One instance, four gthreads: admitting every caller into generation left
-    zero threads for /health/ during a slow-provider window, converting an
-    incident into a site outage.  The 503 body is Arabic and actionable.
+    One instance: admitting every caller into generation left zero request
+    threads for /health/ during a slow-provider window, converting an incident
+    into a site outage.  The 503 body is Arabic and actionable.
     """
     from core.services import advisor_turn as turn_service
 

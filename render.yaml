@@ -18,7 +18,7 @@ services:
     # Do not add --max-requests: exam timetable jobs run on non-daemon threads in
     # this worker (ADR-007), so a recycled worker lingers until its job ends while
     # the arbiter waits, and no worker serves for up to --timeout.
-    startCommand: gunicorn config.wsgi --bind 0.0.0.0:$PORT --workers 1 --worker-class gthread --threads 4 --timeout 120 --graceful-timeout 150 --no-control-socket
+    startCommand: gunicorn config.wsgi --bind 0.0.0.0:$PORT --workers 1 --worker-class gthread --threads 16 --timeout 120 --graceful-timeout 150 --no-control-socket
     envVars:
       - key: DJANGO_SECRET_KEY
         generateValue: true
@@ -78,12 +78,10 @@ services:
         value: "3"
       - key: STUDENT_OTP_SEND_WINDOW_SECONDS
         value: "900"
-      - key: STUDENT_OTP_ASYNC_EMAIL
-        value: "false"
       - key: IP_FROM_XFF
         value: "true"
       # glibc sizes its malloc arenas by the host's CPU count, not this
-      # service's 0.5-CPU quota. With four request threads and CP-SAT solves
+      # service's 0.5-CPU quota. With sixteen request threads and CP-SAT solves
       # (+120-190 MB each), memory freed by one thread stays fragmented across
       # many arenas and the 512 MB instance creeps towards an OOM kill.
       - key: MALLOC_ARENA_MAX
