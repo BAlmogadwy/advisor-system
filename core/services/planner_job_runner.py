@@ -6,7 +6,11 @@ arrive in commits 4–5.
 
 This is an **async UX shim**, not a distributed job system. See
 ``docs/PR7-DOR.md`` §"What PR7 is NOT" for the scope floor
-(process-local, not durable across restarts, cooperative cancel only).
+(not durable across restarts, cooperative cancel only).
+
+Each job runs in a child process (``manage.py run_planner_job``). The web
+process queues it, holds the solver slot and waits, so that solving and page
+requests do not share an interpreter.
 """
 
 from __future__ import annotations
@@ -14,6 +18,8 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
+import subprocess  # nosec B404
+import sys
 import traceback
 import uuid
 from collections import Counter
@@ -21,12 +27,13 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import timedelta
+from pathlib import Path
 from threading import Lock
 from typing import Any
 
 from django.conf import settings
 from django.db import close_old_connections, connection, transaction
-from django.db.models import Q
+from django.db.models import Case, Q, TextField, Value, When
 from django.utils import timezone
 
 from core.models import PlannerJob
@@ -45,9 +52,13 @@ _WORKSPACE_MODES = (
     PlannerJob.MODE_SCHEDULER_BUILD,
 )
 _REBUILD_LEASE = "claimed_with_rebuild_lease"
+# How a job's process says that another process already has the job.
+JOB_TAKEN_EXIT_CODE = 75
+_NEW_PROCESS_GROUP = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)  # Windows only.
 
-# The planner is process-local. A live solver may exceed the orphan timeout;
-# polling must not relinquish its ownership while its worker can still persist.
+# Jobs this process is running, or waiting on in a child. A live solver may exceed
+# the orphan timeout; polling must not relinquish its ownership while it can still
+# persist.
 # Reference counts also protect against duplicate direct run invocations.
 _EXECUTING_JOBS: Counter[str] = Counter()
 _EXECUTING_JOBS_LOCK = Lock()
@@ -147,7 +158,7 @@ def run_planner_job(job_id: uuid.UUID | str, *, wait: bool = False) -> None:
     """Run a submitted job under the solver limit. Only background workers wait."""
     try:
         with _planner_slot(wait=wait):
-            _run_seeded_planner_job(job_id)
+            _run_job(job_id)
     except SolverBusy:
         _fail_unstarted(job_id)
 
@@ -167,6 +178,71 @@ def _fail_unstarted(job_id: uuid.UUID | str) -> None:
         error_message=f"{reason} before the job could start; nothing was changed",
         finished_at=timezone.now(),
     )
+
+
+def _run_job(job_id: uuid.UUID | str) -> None:
+    """Run a job under the solver slot that the caller holds."""
+    # The tests' database exists only inside the test process (see _dispatch_sync).
+    if settings.TIMETABLE_PLANNER_JOB_SUBPROCESS and not os.environ.get("PYTEST_CURRENT_TEST"):
+        _run_in_child_process(job_id)
+    else:
+        _run_seeded_planner_job(job_id)
+
+
+def _run_in_child_process(job_id: uuid.UUID | str) -> None:
+    """Start ``manage.py run_planner_job`` and wait for it, however long it takes."""
+    command = [
+        sys.executable,
+        str(Path(settings.BASE_DIR) / "manage.py"),
+        "run_planner_job",
+        str(job_id),
+    ]
+    with _counted_as_executing(job_id):
+        connection.close()  # Not held for the length of a solve.
+        exit_code = None
+        try:
+            # Fixed argv and no shell. Output is inherited: it is the server's log.
+            child = subprocess.Popen(  # nosec B603
+                command,
+                cwd=str(settings.BASE_DIR),
+                # A job's process must never start another, whatever path it takes.
+                env=os.environ | {"TIMETABLE_PLANNER_JOB_SUBPROCESS": "false"},
+                stdin=subprocess.DEVNULL,
+                # Ctrl-C on a local server reaches its whole group. The server waits for
+                # the job, so the job must not be interrupted.
+                start_new_session=True,
+                creationflags=_NEW_PROCESS_GROUP,
+            )
+        except OSError:
+            logger.exception("Could not start the process for planner job %s", job_id)
+        else:
+            exit_code = child.wait()
+        if exit_code != JOB_TAKEN_EXIT_CODE:
+            _fail_unfinished(job_id, exit_code)
+
+
+def _fail_unfinished(job_id: uuid.UUID | str, exit_code: int | None) -> None:
+    """Fail a job that its process left queued or running. Never touches a finished one."""
+    unstarted = "the server restarted" if shutting_down() else "the planner process failed"
+    stopped = "the planner process stopped unexpectedly before the job finished"
+    failed = PlannerJob.objects.filter(
+        id=job_id, status__in=(PlannerJob.STATUS_QUEUED, PlannerJob.STATUS_RUNNING)
+    ).update(
+        status=PlannerJob.STATUS_FAILED,
+        error_message=Case(
+            When(
+                status=PlannerJob.STATUS_QUEUED,
+                then=Value(f"{unstarted} before the job could start; nothing was changed"),
+            ),
+            # These work on private tables until they publish.
+            When(mode__in=_WORKSPACE_MODES, then=Value(f"{stopped}; nothing was changed")),
+            default=Value(f"{stopped}; check the timetable before running it again"),
+            output_field=TextField(),
+        ),
+        finished_at=timezone.now(),
+    )
+    if failed or exit_code:
+        logger.error("Planner job %s: its process ended with exit code %s", job_id, exit_code)
 
 
 def _dispatch_sync() -> bool:
@@ -303,7 +379,7 @@ def _submit_and_run_planner_job(
     *, scenario_id: int, mode: str, user: Any | None = None, params: dict | None = None
 ) -> dict[str, Any]:
     job_id = submit_planner_job(scenario_id=scenario_id, mode=mode, user=user, params=params)
-    _run_seeded_planner_job(job_id)
+    _run_job(job_id)
     job = get_planner_job(job_id)
     if job is not None and isinstance(job.result_json, dict):
         return job.result_json
@@ -387,16 +463,30 @@ def _check_planner_cancel(job_id: uuid.UUID | str) -> None:
         raise _PlannerCancelled
 
 
-def _run_seeded_planner_job(job_id: uuid.UUID | str) -> None:
-    """Execute a queued ``PlannerJob`` synchronously in-process.
-
-    Cancellation is cooperative: bounded solver calls finish, then all of this
-    job's persisted changes are discarded before its terminal state is saved.
-    """
+@contextmanager
+def _counted_as_executing(job_id: uuid.UUID | str) -> Iterator[None]:
     key = str(job_id)
     with _EXECUTING_JOBS_LOCK:
         _EXECUTING_JOBS[key] += 1
     try:
+        yield
+    finally:
+        with _EXECUTING_JOBS_LOCK:
+            _EXECUTING_JOBS[key] -= 1
+            if not _EXECUTING_JOBS[key]:
+                del _EXECUTING_JOBS[key]
+
+
+def _run_seeded_planner_job(job_id: uuid.UUID | str) -> bool:
+    """Execute a queued ``PlannerJob`` synchronously in this process.
+
+    False means that another process has the job, which only PostgreSQL can tell, and
+    that nothing was done here.
+
+    Cancellation is cooperative: bounded solver calls finish, then all of this
+    job's persisted changes are discarded before its terminal state is saved.
+    """
+    with _counted_as_executing(job_id):
         job = get_planner_job(job_id)
         # Never draw here: retries and legacy persisted jobs must not acquire a
         # different starting point merely by entering this worker again.
@@ -404,11 +494,7 @@ def _run_seeded_planner_job(job_id: uuid.UUID | str) -> None:
             if acquired and job:
                 with seeded_timetable_run((job.params or {}).get("seed")):
                     _run_planner_job(job_id)
-    finally:
-        with _EXECUTING_JOBS_LOCK:
-            _EXECUTING_JOBS[key] -= 1
-            if not _EXECUTING_JOBS[key]:
-                del _EXECUTING_JOBS[key]
+        return acquired
 
 
 def _report_stage(job_id, stage: str, separate_connection: bool) -> None:
