@@ -10690,12 +10690,11 @@ async function doOptimise(mode = 'current') {
   } finally {
     btn.textContent = origText;
 
-    // Refresh unconditionally, not only on success. An optimise persists BEFORE
-    // its regression gate decides whether to keep the result, so a failed or
-    // rolled-back run can still have rewritten placement rows — and a rollback
-    // restores different primary keys than the ones now in the panes. A stale
-    // grid means the next drag targets a placement id that no longer exists.
-    // The undo/redo stacks hold those same dead ids, so they are cleared too.
+    // Refresh unconditionally, not only on success. A run publishes its result
+    // in one step at the end, and this page can miss that: the answer gets lost,
+    // or the wait times out. A stale grid means the next drag targets a
+    // placement id that no longer exists. The undo/redo stacks hold those same
+    // dead ids, so they are cleared too.
     if (S.scenarioId === scenarioAtStart) {
       S.undoStack = [];
       S.redoStack = [];
