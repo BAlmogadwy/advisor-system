@@ -3,9 +3,13 @@ from typing import Any
 from django.contrib import admin, messages
 from django.contrib.admin.actions import delete_selected
 from django.db.models import QuerySet
-from django.http import HttpRequest
+from django.http import HttpRequest, HttpResponse
+from django.shortcuts import redirect
+from django.urls import reverse
 from django.utils.html import escape
+from django.views.decorators.cache import never_cache
 
+from core.auth_views import _safe_login_destination
 from core.models import (
     AcademicAdvisor,
     AuditLog,
@@ -154,3 +158,24 @@ admin.site.register(TermSectionMeeting)
 admin.site.register(StudentTermSection)
 admin.site.register(UserScope)
 admin.site.register(AuditLog)
+
+
+@never_cache
+def _sign_in_on_the_login_page(request: HttpRequest) -> HttpResponse:
+    """``/admin/login/`` never looks at a password: ``/login/`` does, with its limits."""
+    destination = _safe_login_destination(request) or reverse("admin:index")
+    if admin.site.has_permission(request):
+        return redirect(destination)
+    if request.user.is_authenticated:
+        # Not to /login/: it sends whoever is signed in back to the destination.
+        return redirect("dashboard")
+    return redirect(reverse("login", query={"next": destination}))
+
+
+def _change_password_on_the_profile_page(request: HttpRequest) -> HttpResponse:
+    """The profile page asks for the current password, with the same limits."""
+    return redirect("profile_page")
+
+
+admin.site.login = _sign_in_on_the_login_page  # type: ignore[method-assign, assignment]
+admin.site.password_change = _change_password_on_the_profile_page  # type: ignore[method-assign, assignment]

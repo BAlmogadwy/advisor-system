@@ -269,14 +269,21 @@ def guard_manual_scenario_write(view: Callable[..., HttpResponse]) -> Callable[.
                     section_ids = (section_id,)
         except (ValueError, TypeError, OverflowError, UnicodeDecodeError, json.JSONDecodeError):
             pass  # the endpoint answers bad input itself (1e999 is an OverflowError)
-        with scenario_write_scope(scenario_id, section_ids=section_ids) as (scenarios, related):
-            scenario = next((row for row in scenarios if row.pk == scenario_id), None)
-            # Preserve the endpoint's existing missing/published response.
-            if scenario is not None and scenario.status != "published":
-                resources = scenario_resource_ids(scenario_id, section_ids=section_ids)
-                job = conflicting_planner_job(related, resources[1])
-                if job is not None:
-                    return scenario_busy_response(job)
-            return view(request, *args, **kwargs)
+        from core.services.planner_job_runner import reconcile_stale_planner_jobs
+
+        while True:
+            job = None
+            with scenario_write_scope(scenario_id, section_ids=section_ids) as (scenarios, related):
+                scenario = next((row for row in scenarios if row.pk == scenario_id), None)
+                # Preserve the endpoint's existing missing/published response.
+                if scenario is not None and scenario.status != "published":
+                    resources = scenario_resource_ids(scenario_id, section_ids=section_ids)
+                    job = conflicting_planner_job(related, resources[1])
+                if job is None:
+                    return view(request, *args, **kwargs)
+            # A worker that died cannot close its own job, so the edit does it. Never under
+            # the scenario lock: a finishing worker locks its job first, then the timetable.
+            if not reconcile_stale_planner_jobs():
+                return scenario_busy_response(job)
 
     return guarded

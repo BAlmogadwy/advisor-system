@@ -319,12 +319,12 @@ def test_legacy_job_without_seed_keeps_unseeded_behavior_and_does_not_draw(scena
         run_planner_job(job.id)
         assert current_run_seed() == 99
     job.refresh_from_db()
-    assert job.params == {}
+    assert "seed" not in job.params
     assert job.result_json == {"legacy": True, "seed": None}
     entropy.assert_not_called()
 
 
-def test_cancel_before_start_and_restore_failure_both_reset_seed_context(scenario, monkeypatch):
+def test_cancel_before_start_and_publish_failure_both_reset_seed_context(scenario, monkeypatch):
     job_id = submit_planner_job(
         scenario_id=scenario.id, mode=PlannerJob.MODE_OPTIMISE_CURRENT, params={"seed": 315}
     )
@@ -333,23 +333,22 @@ def test_cancel_before_start_and_restore_failure_both_reset_seed_context(scenari
         run_planner_job(job_id)
         assert current_run_seed() == 99
 
-    def pipeline(*args, **kwargs):
-        cancel_planner_job(second)
-        return {}
-
-    def failed_restore(snapshot):
+    def failed_publish(proposal):
         assert current_run_seed() == 316
-        raise RuntimeError("restore failed")
+        raise RuntimeError("publish failed")
 
-    patch_engines(monkeypatch, pipeline)
-    monkeypatch.setattr("core.services.planner_job_snapshot.restore_planner_job", failed_restore)
+    patch_engines(monkeypatch, lambda *args, **kwargs: {})
+    monkeypatch.setattr(
+        "core.services.planner_rebuild_workspace.RebuildProposal.publish", failed_publish
+    )
     second = submit_planner_job(
         scenario_id=scenario.id, mode=PlannerJob.MODE_OPTIMISE_CURRENT, params={"seed": 316}
     )
     with seeded_timetable_run(99):
         run_planner_job(second)
         assert current_run_seed() == 99
-    assert PlannerJob.objects.get(pk=second).status == "failed"
+    failed = PlannerJob.objects.get(pk=second)
+    assert failed.status == "failed" and "publish failed" in failed.error_message
     assert current_run_seed() is None
 
 

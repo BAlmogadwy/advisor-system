@@ -19,6 +19,7 @@ from core.models import Student
 from core.services.audit import log_audit_event
 from core.services.password_change import SESSION_KEY as PASSWORD_CHANGE_SESSION_KEY
 from core.services.password_change import clear_password_change_required
+from core.services.password_limits import admit, password_was_right, refusal_text
 from core.services.rbac import ROLE_STUDENT, get_user_role, get_user_scope
 from core.sidebar_context import get_sidebar_context
 
@@ -114,8 +115,13 @@ def profile_change_password_view(request: HttpRequest) -> JsonResponse:
 
     user = request.user
     assert isinstance(user, User)
-    if not user.check_password(current_password):
+    admission = admit(request, user.get_username())
+    if admission.wait:
+        return JsonResponse({"error": refusal_text(request, admission)}, status=429)
+    if not (admission.is_for(user) and user.check_password(current_password)):
         return JsonResponse({"error": "Current password is incorrect"}, status=400)
+    # Now, not after the change: a new password that the rules refuse is no wrong try.
+    password_was_right(admission)
     if new_password == current_password:
         # A shared first password "changed" to itself is still shared.
         return JsonResponse(

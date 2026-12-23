@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 import pytest
+from django.db import connection
 from django.utils import timezone
 
 from core.models import (
@@ -166,21 +167,32 @@ def baseline():
     return scenario, board
 
 
+SAVED_MODELS = (
+    TimetableScenario,
+    TermSection,
+    SectionPlacement,
+    TermSectionMeeting,
+    StudentTermSection,
+    TermSectionProgram,
+    BoardSectionVisibility,
+    TimetableRepairRun,
+    TimetableRepairGlobalPlanItem,
+)
+
+
 def rows():
-    return {
-        model.__name__: list(model.objects.order_by("pk").values())
-        for model in (
-            TimetableScenario,
-            TermSection,
-            SectionPlacement,
-            TermSectionMeeting,
-            StudentTermSection,
-            TermSectionProgram,
-            BoardSectionVisibility,
-            TimetableRepairRun,
-            TimetableRepairGlobalPlanItem,
-        )
-    }
+    return {model.__name__: list(model.objects.order_by("pk").values()) for model in SAVED_MODELS}
+
+
+def permanent_rows():
+    """The saved tables themselves, which a running job's private ones shadow."""
+    schema = "public" if connection.vendor == "postgresql" else "main"
+    found = {}
+    with connection.cursor() as cursor:
+        for model in SAVED_MODELS:
+            cursor.execute(f"SELECT * FROM {schema}.{model._meta.db_table} ORDER BY id")
+            found[model.__name__] = cursor.fetchall()
+    return found
 
 
 @pytest.mark.parametrize(
@@ -208,6 +220,8 @@ def test_cancel_or_failure_restores_whole_scenario_for_every_engine(
 ):
     scenario, board = baseline
     before = rows()
+    saved = permanent_rows()
+    untouched_while_running = []
     job_id = submit_planner_job(scenario_id=scenario.id, mode=mode)
 
     def pipeline(*args, **kwargs):
@@ -242,6 +256,7 @@ def test_cancel_or_failure_restores_whole_scenario_for_every_engine(
         TermSectionProgram.objects.create(term_section=fresh, program="DS")
         BoardSectionVisibility.objects.create(board=board, term_section=fresh)
         TimetableScenario.objects.filter(pk=scenario.id).update(slot_config=[], lab_slot_config=[])
+        untouched_while_running.append(permanent_rows() == saved)
         if cancel:
             assert cancel_planner_job(job_id)
         if outcome == "exception":
@@ -268,6 +283,7 @@ def test_cancel_or_failure_restores_whole_scenario_for_every_engine(
             assert job.result_json["seed"] == job.params["seed"]
         else:
             assert job.result_json is None
+    assert untouched_while_running == [True]
     assert rows() == before
     assert not cancel_planner_job(job_id)
 
@@ -399,26 +415,35 @@ def test_unencodable_solver_diagnostic_cannot_prevent_rollback(baseline, monkeyp
     assert rows() == before
 
 
-def test_restore_failure_never_claims_cancelled_or_succeeded(baseline, monkeypatch):
-    scenario, _ = baseline
+@pytest.mark.parametrize("cancel", [True, False])
+def test_failed_terminal_write_never_claims_cancelled_or_succeeded(baseline, monkeypatch, cancel):
+    scenario, board = baseline
     job_id = submit_planner_job(scenario_id=scenario.id, mode=PlannerJob.MODE_OPTIMISE_CURRENT)
+    before = rows()
+    save = PlannerJob.save
+    refused = []
 
     def pipeline(*args, **kwargs):
-        assert cancel_planner_job(job_id)
+        SectionPlacement.objects.filter(board=board).delete()
+        if cancel:
+            assert cancel_planner_job(job_id)
         return {"placements": 1}
 
-    def failing_restore(snapshot):
-        SectionPlacement.objects.filter(board__scenario_id=scenario.id).delete()
-        raise RuntimeError("restore failed")
+    def failing_save(job, *args, **kwargs):
+        save(job, *args, **kwargs)
+        if job.finished_at is not None:
+            refused.append((job.status, rows() == before))
+            raise RuntimeError("terminal write failed")
 
-    before = rows()
     monkeypatch.setattr("core.services.timetable_autoplace.auto_place_scenario", pipeline)
-    monkeypatch.setattr("core.services.planner_job_snapshot.restore_planner_job", failing_restore)
+    monkeypatch.setattr(PlannerJob, "save", failing_save)
     run_planner_job(job_id)
+    # A success had already published when its write failed. A cancel never publishes.
+    assert refused == [("cancelled", True) if cancel else ("succeeded", False)]
     job = PlannerJob.objects.get(pk=job_id)
-    assert job.status == "failed" and "restore failed" in job.error_message
+    assert job.status == "failed" and "terminal write failed" in job.error_message
     assert job.result_json is None
-    assert rows() == before  # failed restoration was rolled back atomically
+    assert rows() == before  # the publication was rolled back with the failed write
 
 
 def test_terminal_success_rejects_late_cancel(baseline, monkeypatch):

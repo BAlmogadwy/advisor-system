@@ -771,12 +771,11 @@ async function pollPlannerJob(jobId, onTick, { intervalMs = 2000, maxMs = 180000
 
    "current" used to run synchronously on the assumption it was fast. It is not:
    measured at ~7 minutes on a 400-student scenario, against gunicorn's
-   `--timeout 120`. The worker is SIGKILLed long before it returns — and because
-   optimise_current_timetable persists INSIDE the run, the kill lands after the
-   board is written but before run_v2_optimisation_guarded can evaluate its
-   regression gate and roll back. So the sync path could leave a persisted,
-   ungated board with the registrar seeing only a dead request. This is the main
-   Optimise button, so that was the most-used path in the workspace.
+   `--timeout 120`. The worker is SIGKILLed long before it returns, and the
+   registrar sees only a dead request and no result. This is the main Optimise
+   button, so that was the most-used path in the workspace. The saved timetable
+   is safe either way: every run works on a private copy and publishes its
+   result in one step at the end.
 
    Returns the same {ok, optimisation} envelope the sync path returns, so the
    results dialog is identical either way. */
@@ -10735,13 +10734,13 @@ async function runOptimiseV2(mode = 'current') {
     label.textContent = origLabel;
     btn.classList.remove('is-working');
 
-    // Refresh unconditionally, not just on the success path. An optimise run
-    // persists BEFORE its regression gate decides whether to keep the result, so
-    // a failed or rolled-back run can still have changed placement rows — and a
-    // rollback restores different primary keys than the ones now in the DOM.
-    // Leaving the stale grid up means the next drag targets a placement id that
-    // no longer exists. The undo/redo stacks hold those same dead ids, so they
-    // are cleared too: an undo across an optimise boundary was never coherent.
+    // Refresh after every outcome, not just success, unless the job may still be
+    // running (the planner card watches it then). A run publishes its result in
+    // one step at the end, and this page can miss that, for example when the
+    // answer is lost. Leaving the stale grid up means the next drag targets a
+    // placement id that no longer exists. The undo/redo stacks hold those same
+    // dead ids, so they are cleared too: an undo across an optimise boundary was
+    // never coherent.
     if (TW.scenarioId === scenarioAtStart && !ACTIVE_PLANNER_STATUSES.has(TW.plannerJob?.status)) {
       TW.undoStack = [];
       TW.redoStack = [];

@@ -164,7 +164,9 @@ def _configure_sqlite_transaction_options(database: Any) -> None:
 
 _configure_sqlite_transaction_options(DATABASES["default"])
 
-# Cache backend for rate limiting and login throttling
+# Django's cache lives in the memory of one process and is gone after a restart. The
+# project stores nothing in it. A limit that has to outlive a restart is counted in the
+# database: core/services/rate_limit.py and core/services/strict_limit.py.
 CACHES = {
     "default": {
         "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
@@ -1357,8 +1359,8 @@ TIMETABLE_PR7_ASYNC_PLANNER_ENABLED = os.getenv(
     "TIMETABLE_PR7_ASYNC_PLANNER_ENABLED", "true"
 ).lower() in ("1", "true", "yes", "on")
 
-# Grace period for queued jobs, in-place optimisation, SQLite and older workers.
-# PostgreSQL rebuilds claimed with a protected lease are eligible as soon as it is lost.
+# Grace period for queued jobs, SQLite and older workers.
+# PostgreSQL jobs claimed with a protected lease are eligible as soon as it is lost.
 TIMETABLE_PLANNER_JOB_STALE_MINUTES = int(os.getenv("TIMETABLE_PLANNER_JOB_STALE_MINUTES", "45"))
 
 # Each timetable job runs in a child process of its own, apart from the interpreter

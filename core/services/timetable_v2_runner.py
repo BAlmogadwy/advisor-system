@@ -4,9 +4,9 @@ Extracted from the timetable workspace view so the V2 pipeline — with its
 snapshot → run → student/operational-regression → rollback safety gate — can run
 either synchronously from a request OR asynchronously via the planner job
 runner, without duplicating the gate. The gate lives here, beside the persist,
-so a regression is always rolled back wherever the optimiser runs (closing the
-audit's P1: a sync run that exceeds gunicorn's timeout is SIGKILLed before the
-view-level rollback can fire).
+so a regression is rolled back wherever the optimiser runs. In a run that is
+killed no gate fires. The planner job covers that: it runs this on private copies
+of the timetable tables and publishes them only at the end.
 """
 
 from __future__ import annotations
@@ -1129,9 +1129,9 @@ def _run_v2_optimisation_guarded(
     the existing board). Returns the optimiser result dict augmented with
     ``safety_blocked`` / ``safety_regression`` / cross-board metrics. On an
     internal optimiser error the snapshot is restored and ``{"error": ...}`` is
-    returned. The snapshot/rollback runs wherever this is called — request
-    thread or async worker — so a worker SIGKILL can no longer leave the DB in a
-    half-optimised state without a rollback path.
+    returned. The snapshot/rollback runs wherever this is called, request thread
+    or async worker, but not in a worker that is killed. Against that the planner
+    job runs this on a private copy of the timetable tables.
     """
     # Required-section guarantee — pre-step. ``optimise_current_timetable``
     # reads the board "as is" and never calls the placer (by design: it must
