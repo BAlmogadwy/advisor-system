@@ -16,10 +16,13 @@ from django.utils import timezone
 
 from core.models import (
     DeliveryBoard,
+    Instructor,
     PlannerJob,
     ScenarioStudentCourseRequest,
     ScenarioStudentMap,
+    SectionInstructor,
     SectionPlacement,
+    StudentTermSection,
     TermSection,
     TermSectionMeeting,
     TimetableRepairGlobalPlan,
@@ -39,6 +42,8 @@ from core.services.timetable_mutation_guard import ScenarioPlannerBusy
 from tests.planner_crash_worker import run_worker
 
 pytestmark = pytest.mark.django_db(transaction=True)
+
+EVERY_MODE = [mode for mode, _label in PlannerJob.MODE_CHOICES]
 
 
 @pytest.fixture
@@ -68,18 +73,31 @@ def board():
             room="SAVED",
             **refs,
         )
+    SectionInstructor.objects.create(
+        scenario=scenario,
+        course_key="AI1",
+        section="S1",
+        instructor=Instructor.objects.create(full_name="Saved teacher"),
+        source="department",
+    )
+    StudentTermSection.objects.create(
+        student_id=1, academic_year="1448", term="1", term_section=section
+    )
     return board
 
 
 def _saved_rows(board):
-    return (
-        list(SectionPlacement.objects.filter(board=board).order_by("pk").values()),
-        list(
-            TermSectionMeeting.objects.filter(term_section__scenario=board.scenario)
-            .order_by("pk")
-            .values()
-        ),
-    )
+    scenario = board.scenario
+    return [
+        list(rows.order_by("pk").values())
+        for rows in (
+            TermSection.objects.filter(scenario=scenario),
+            SectionPlacement.objects.filter(board__scenario=scenario),
+            TermSectionMeeting.objects.filter(term_section__scenario=scenario),
+            SectionInstructor.objects.filter(scenario=scenario),
+            StudentTermSection.objects.filter(term_section__scenario=scenario),
+        )
+    ]
 
 
 @contextmanager
@@ -101,14 +119,7 @@ def _worker(job_id, phase):
         assert not proc.is_alive()
 
 
-@pytest.mark.parametrize(
-    "mode",
-    [
-        PlannerJob.MODE_FULL_REBUILD,
-        PlannerJob.MODE_OPTIMISE_V2_FULL,
-        PlannerJob.MODE_SCHEDULER_BUILD,
-    ],
-)
+@pytest.mark.parametrize("mode", EVERY_MODE)
 @pytest.mark.parametrize("phase", ["solve", "commit"])
 def test_process_death_preserves_the_committed_board(require_postgres, board, mode, phase):
     before = _saved_rows(board)
@@ -129,6 +140,8 @@ def test_process_death_preserves_the_committed_board(require_postgres, board, mo
     assert PlannerJob.objects.get(pk=retry_id).status == PlannerJob.STATUS_SUCCEEDED
     assert SectionPlacement.objects.get(board=board).room == "NEW"
     assert TermSectionMeeting.objects.get(term_section__scenario=board.scenario).room == "NEW"
+    assert SectionInstructor.objects.get(scenario=board.scenario).source == "engine"
+    assert not StudentTermSection.objects.filter(term_section__scenario=board.scenario).exists()
 
 
 def test_live_scheduler_cannot_be_swept_and_accepts_cancellation(
@@ -186,31 +199,30 @@ def test_slow_worker_lease_survives_database_timeouts(require_postgres, board, m
     assert reconcile_stale_planner_jobs() == 1
 
 
-@pytest.mark.parametrize(
-    "mode",
-    [
-        PlannerJob.MODE_FULL_REBUILD,
-        PlannerJob.MODE_OPTIMISE_CURRENT,
-        PlannerJob.MODE_OPTIMISE_V2_CURRENT,
-    ],
-)
-def test_in_place_and_older_workers_keep_the_grace_period(require_postgres, board, mode):
-    job_id = submit_planner_job(
-        scenario_id=board.scenario_id, mode=mode, params={_REBUILD_LEASE: True}
-    )
-    job = PlannerJob.objects.get(pk=job_id)
-    assert _REBUILD_LEASE not in job.params
-    # An older rebuild worker commits RUNNING without the new claim marker.
-    # In-place modes need the grace period even if a marker exists on the row.
-    if mode != PlannerJob.MODE_FULL_REBUILD:
-        job.params[_REBUILD_LEASE] = True
-    job.status = PlannerJob.STATUS_RUNNING
-    job.started_at = timezone.now()
-    job.save(update_fields=["params", "status", "started_at"])
+@pytest.mark.parametrize("mode", EVERY_MODE)
+def test_only_a_marked_claim_skips_the_grace_period(require_postgres, board, mode):
+    def claim_and_die(**marker):
+        job_id = submit_planner_job(
+            scenario_id=board.scenario_id, mode=mode, params={_REBUILD_LEASE: True}
+        )
+        job = PlannerJob.objects.get(pk=job_id)
+        assert _REBUILD_LEASE not in job.params  # only a worker's claim can set it
+        job.params.update(marker)
+        job.status = PlannerJob.STATUS_RUNNING
+        job.started_at = timezone.now()
+        job.save(update_fields=["params", "status", "started_at"])
+        return job_id
+
+    # An older worker commits RUNNING without the claim marker. It may be alive
+    # without its lease, or have written in place, so its job keeps the wait.
+    job_id = claim_and_die()
     assert reconcile_stale_planner_jobs() == 0
     with pytest.raises(ScenarioPlannerBusy):
         submit_planner_job(scenario_id=board.scenario_id, mode=mode)
     PlannerJob.objects.filter(pk=job_id).update(started_at=timezone.now() - timedelta(hours=2))
+    assert reconcile_stale_planner_jobs() == 1
+
+    claim_and_die(**{_REBUILD_LEASE: True})
     assert reconcile_stale_planner_jobs() == 1
 
 
@@ -303,6 +315,92 @@ def test_real_v2_candidate_crash_and_retry_from_workspace(require_postgres, admi
     assert PlannerJob.objects.get(pk=job_id).status == PlannerJob.STATUS_FAILED
     assert SectionPlacement.objects.filter(board=board).exists()
     assert TermSectionMeeting.objects.filter(term_section__scenario=scenario).exists()
+
+
+@pytest.mark.parametrize(
+    "mode", [PlannerJob.MODE_OPTIMISE_CURRENT, PlannerJob.MODE_OPTIMISE_V2_CURRENT]
+)
+def test_real_optimiser_killed_after_its_first_write_changes_nothing(
+    require_postgres, admin_client, settings, monkeypatch, mode
+):
+    from core.services.section_teacher_assignment import run_placer
+    from core.services.timetable_autoplace import auto_place_scenario
+    from tests.test_one_teacher_flag_parity import build_corpus
+
+    settings.TIMETABLE_PR7_ASYNC_PLANNER_ENABLED = True
+    settings.TIMETABLE_ONE_TEACHER_PER_SECTION = True
+    monkeypatch.setenv("TIMETABLE_ONE_TEACHER_PER_SECTION", "true")  # the worker's own settings
+    scenario = build_corpus()
+    run_placer(scenario.pk, lambda: auto_place_scenario(scenario.pk), rebuild=True)
+    sections = TermSection.objects.filter(scenario=scenario).order_by("pk")
+    StudentTermSection.objects.bulk_create(
+        StudentTermSection(student_id=1, academic_year="1448", term="2", term_section=section)
+        for section in sections
+    )
+    # One planned section is off the board, so both modes have something to place.
+    missing = sections.last()
+    missing.delete()
+    board = DeliveryBoard.objects.filter(scenario=scenario).earliest("pk")
+    before = _saved_rows(board)
+    assert all(before)
+    if mode == PlannerJob.MODE_OPTIMISE_CURRENT:
+        url, options = "/planner-jobs/", {"scenario_id": scenario.pk, "mode": mode}
+    else:
+        url = f"/ops/tw/scenarios/{scenario.pk}/optimise-v2/"
+        options = {
+            "mode": "current",
+            "async_run": True,
+            "max_iterations": 1,
+            "run_chain_search": False,
+            "run_cpsat_polish": False,
+        }
+
+    job_id = submit_planner_job(scenario_id=scenario.pk, mode=mode, params={**options, "seed": 0})
+    with _worker(job_id, "first_write"):
+        assert _saved_rows(board) == before
+    assert _saved_rows(board) == before
+
+    # The page's next poll releases the dead job, and work goes on at once.
+    poll = admin_client.get(f"/planner-jobs/{job_id}/")
+    assert poll.json()["status"] == PlannerJob.STATUS_FAILED
+    placement = SectionPlacement.objects.filter(board=board).earliest("pk")
+    moved = admin_client.post(
+        f"/ops/tw/placements/{placement.pk}/move/",
+        {"start_time": "19:30", "end_time": "20:45"},
+        content_type="application/json",
+    )
+    assert moved.status_code == 200, moved.content
+    placement.refresh_from_db()
+    assert placement.start_time == "19:30"
+    response = admin_client.post(url, {**options, "seed": 0}, content_type="application/json")
+    assert response.status_code in (201, 202), response.content
+    retry = PlannerJob.objects.get(pk=response.json()["job_id"])
+    assert retry.status == PlannerJob.STATUS_SUCCEEDED, retry.error_message
+    assert SectionPlacement.objects.filter(
+        board__scenario=scenario,
+        term_section__course_key=missing.course_key,
+        term_section__section=missing.section,
+    ).exists()
+
+
+@pytest.mark.parametrize("mode", EVERY_MODE)
+def test_database_error_in_the_engine_is_reported_and_changes_nothing(board, monkeypatch, mode):
+    before = _saved_rows(board)
+
+    def solve(*args, **kwargs):
+        SectionPlacement.objects.filter(board=board).update(room="PARTIAL")
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT no_such_column FROM section_placements")
+
+    monkeypatch.setattr("core.services.timetable_autoplace.auto_place_scenario", solve)
+    monkeypatch.setattr("core.services.timetable_v2_runner.run_v2_optimisation_guarded", solve)
+    monkeypatch.setattr("scheduler.bridge.build_into_scenario", solve)
+    job_id = submit_planner_job(scenario_id=board.scenario_id, mode=mode)
+    run_planner_job(job_id)
+    job = PlannerJob.objects.get(pk=job_id)
+    assert job.status == PlannerJob.STATUS_FAILED
+    assert "no_such_column" in job.error_message
+    assert _saved_rows(board) == before
 
 
 def test_unrelated_inserts_survive_successful_publication(board, monkeypatch):

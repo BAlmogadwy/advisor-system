@@ -36,14 +36,12 @@ from core.services.timetable_run_seed import parse_run_seed, resolve_run_seed, s
 
 logger = logging.getLogger(__name__)
 
-# Grace period for jobs without a confirmed, privately staged PostgreSQL rebuild.
+# Grace period for jobs without a confirmed PostgreSQL worker lease.
 PLANNER_JOB_STALE_SETTING = "TIMETABLE_PLANNER_JOB_STALE_MINUTES"
 PLANNER_JOB_STALE_DEFAULT_MIN = 45
-_WORKSPACE_MODES = (
-    PlannerJob.MODE_FULL_REBUILD,
-    PlannerJob.MODE_OPTIMISE_V2_FULL,
-    PlannerJob.MODE_SCHEDULER_BUILD,
-)
+# Every mode works on private tables and publishes in one final transaction, so
+# a worker that dies leaves the saved timetable exactly as it was.
+_WORKSPACE_MODES = tuple(mode for mode, _label in PlannerJob.MODE_CHOICES)
 _REBUILD_LEASE = "claimed_with_rebuild_lease"
 
 # The planner is process-local. A live solver may exceed the orphan timeout;
@@ -84,9 +82,10 @@ def _worker_lease(job_id):
 def reconcile_stale_planner_jobs(stale_minutes: int | None = None) -> int:
     """Fail orphaned jobs and return the number newly reconciled.
 
-    A PostgreSQL rebuild claimed with a timeout-protected lease works on
-    private tables and checks ownership at publication. It can be retried as
-    soon as its lease is gone. Other jobs use the configured grace period.
+    A PostgreSQL job claimed with a timeout-protected lease works on private
+    tables and checks ownership at publication. It can be retried as soon as
+    its lease is gone. Other jobs use the configured grace period: queued ones,
+    SQLite, and claims by older workers, which may have written in place.
     """
     if stale_minutes is None:
         stale_minutes = int(
@@ -322,7 +321,7 @@ def cancel_planner_job(
 
     Sets ``cancel_requested=True``. The runner checks before starting, at
     scheduler progress boundaries and after a bounded pipeline finishes. It
-    restores the pre-job schedule before transitioning to ``cancelled``.
+    publishes nothing, so the saved schedule stays as it was before the job.
     Returns ``True`` when the flag was set,
     ``False`` when the job does not exist or is already terminal.
     """
@@ -365,7 +364,7 @@ def _derive_last_stage(result: dict | None) -> str | None:
 
 
 class _PlannerCancelled(Exception):
-    """Cooperative boundary signal; finalisation owns the snapshot restore."""
+    """Cooperative boundary signal; finalisation then publishes nothing."""
 
 
 def _error_message(value: object) -> str:
@@ -390,8 +389,8 @@ def _check_planner_cancel(job_id: uuid.UUID | str) -> None:
 def _run_seeded_planner_job(job_id: uuid.UUID | str) -> None:
     """Execute a queued ``PlannerJob`` synchronously in-process.
 
-    Cancellation is cooperative: bounded solver calls finish, then all of this
-    job's persisted changes are discarded before its terminal state is saved.
+    Cancellation is cooperative: bounded solver calls finish, then this job's
+    private changes are discarded and its terminal state is saved.
     """
     key = str(job_id)
     with _EXECUTING_JOBS_LOCK:
@@ -522,7 +521,6 @@ def _execute_engine(job, progress=None):
 
 
 def _run_planner_job(job_id: uuid.UUID | str) -> None:
-    from core.services.planner_job_snapshot import restore_planner_job, snapshot_planner_job
     from core.services.planner_rebuild_workspace import rebuild_workspace
 
     with transaction.atomic():
@@ -544,44 +542,42 @@ def _run_planner_job(job_id: uuid.UUID | str) -> None:
             claim_fields.append("params")
         job.save(update_fields=claim_fields)
 
-    baseline = None
     proposal = None
     engine_error = None
     result = None
     failure = None
     try:
         _check_planner_cancel(job.id)
-        if job.mode in _WORKSPACE_MODES:
-            separate_progress = connection.vendor == "postgresql" and not connection.in_atomic_block
-            with rebuild_workspace() as proposal:
-                # Keep an in-process cancellation request and last progress visible even
-                # when a solver raises. Only the proposal is discarded on failure.
-                try:
-                    if job.mode == PlannerJob.MODE_FULL_REBUILD:
-                        _clear_scenario_placements(job.scenario_id)
-                    result = _execute_engine(
-                        job, lambda stage: _report_stage(job.id, stage, separate_progress)
-                    )
-                    if not (isinstance(result, dict) and result.get("error")):
-                        proposal.capture()
-                except Exception as exc:
-                    engine_error = exc
-            if engine_error is not None:
-                raise engine_error
-        else:
-            baseline = snapshot_planner_job(job.scenario_id)
-            result = _execute_engine(job)
+        separate_progress = connection.vendor == "postgresql" and not connection.in_atomic_block
+        with rebuild_workspace() as proposal:
+            # Keep an in-process cancellation request and last progress visible even
+            # when a solver raises. Only the proposal is discarded on failure.
+            try:
+                if job.mode == PlannerJob.MODE_FULL_REBUILD:
+                    _clear_scenario_placements(job.scenario_id)
+                result = _execute_engine(
+                    job, lambda stage: _report_stage(job.id, stage, separate_progress)
+                )
+                if not (isinstance(result, dict) and result.get("error")):
+                    proposal.capture()
+            except Exception as exc:
+                engine_error = exc
+        if engine_error is not None:
+            raise engine_error
     except _PlannerCancelled:
         pass
     except Exception as exc:
-        summary = f"{type(exc).__name__}: {_error_message(exc)}"
-        tb_tail = "\n".join(traceback.format_exc().splitlines()[-6:])
+        # On PostgreSQL a database error in the engine also makes the cleanup of
+        # its private tables raise. Report the engine's error: it came first.
+        cause = engine_error or exc
+        summary = f"{type(cause).__name__}: {_error_message(cause)}"
+        tb_tail = "\n".join("".join(traceback.format_exception(cause)).splitlines()[-6:])
         failure = _error_message(f"{summary}\n...\n{tb_tail}")
 
     try:
         with transaction.atomic():
             # Read the authoritative flag while holding the row lock through
-            # both restoration and the terminal write. Never use the stale job
+            # both publication and the terminal write. Never use the stale job
             # instance that was loaded before the solver ran.
             terminal = PlannerJob.objects.select_for_update().get(pk=job.id)
             if terminal.status != PlannerJob.STATUS_RUNNING:
@@ -591,8 +587,6 @@ def _run_planner_job(job_id: uuid.UUID | str) -> None:
             error = result.get("error") if isinstance(result, dict) else None
             if error:
                 failure = _error_message(error)
-            if baseline is not None and (terminal.cancel_requested or failure):
-                restore_planner_job(baseline)
             if terminal.cancel_requested:
                 terminal.status = PlannerJob.STATUS_CANCELLED
                 terminal.result_json = None
@@ -623,28 +617,17 @@ def _run_planner_job(job_id: uuid.UUID | str) -> None:
             )
     except Exception as exc:
         # A failed terminal save (for example, non-JSON solver telemetry) also
-        # rolled back any restoration above. Release ownership and restore in
-        # one transaction, using only fields we know can be persisted.
+        # rolled back any publication above. Release ownership using only
+        # fields we know can be persisted.
         reason = f"Planner finalisation failed: {type(exc).__name__}: {_error_message(exc)}"
         if failure:
             reason += f"\nSolver error: {failure}"
-        running = PlannerJob.objects.filter(pk=job.id, status=PlannerJob.STATUS_RUNNING)
-        failed_fields = {
-            "status": PlannerJob.STATUS_FAILED,
-            "result_json": None,
-            "finished_at": timezone.now(),
-        }
-        try:
-            with transaction.atomic():
-                if (
-                    running.update(**failed_fields, error_message=_error_message(reason))
-                    and baseline is not None
-                ):
-                    restore_planner_job(baseline)
-        except Exception as restore_exc:
-            logger.exception("Could not restore timetable for planner job %s", job.id)
-            reason = f"Timetable restore failed: {type(restore_exc).__name__}: {_error_message(restore_exc)}\n{reason}"
-            running.update(**failed_fields, error_message=_error_message(reason))
+        PlannerJob.objects.filter(pk=job.id, status=PlannerJob.STATUS_RUNNING).update(
+            status=PlannerJob.STATUS_FAILED,
+            result_json=None,
+            error_message=_error_message(reason),
+            finished_at=timezone.now(),
+        )
 
 
 __all__ = [
