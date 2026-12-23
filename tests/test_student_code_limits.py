@@ -317,6 +317,18 @@ def test_signing_in_gives_back_every_code_this_browser_asked_for(clock, provider
     assert "otp_requests" not in browser.client.session
 
 
+def test_signing_in_where_somebody_else_is_signed_in_gives_the_place_back(provider):
+    browser = Browser()
+    browser.ask()
+    # A member of staff signs in from another tab, which keeps the code form. The student's
+    # sign-in then starts a new session, without the list of what this browser asked for.
+    browser.client.force_login(User.objects.create_superuser("staff"))
+
+    assert _signed_in(browser.type(provider.codes[0]))
+
+    assert (_unused().count(), _used().count()) == (0, 1)
+
+
 def test_nobody_gets_places_back_when_somebody_else_signs_in(clock, provider):
     stranger = Browser(ELSEWHERE)
     neighbour = Browser()
