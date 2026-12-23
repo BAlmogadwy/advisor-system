@@ -41,7 +41,6 @@ def test_production_preflight_uses_isolated_sendgrid_contract() -> None:
     assert jobs["test"]["env"]["ALLOW_NO_SMTP_PROCESS"] == "true"
     assert preflight_env["ALLOW_NO_SMTP_PROCESS"] == "false"
     assert preflight_env["STUDENT_OTP_SENDGRID_ENABLED"] == "true"
-    assert preflight_env["STUDENT_OTP_ASYNC_EMAIL"] == "false"
     assert preflight_env["SENDGRID_API_KEY"] == "ci-only-invalid-sendgrid-api-key-do-not-deploy"
     assert preflight_env["SENDGRID_FROM_EMAIL"] == "ci-sender@example.invalid"
 
@@ -69,5 +68,5 @@ def test_procfile_disables_the_gunicorn_control_socket() -> None:
         if line.startswith("web:")
     )
 
-    assert "--workers 1 --worker-class gthread --threads 4" in web_command
+    assert "--workers 1 --worker-class gthread --threads 16" in web_command
     assert "--no-control-socket" in web_command

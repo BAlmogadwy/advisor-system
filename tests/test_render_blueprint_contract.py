@@ -439,7 +439,7 @@ def test_contract_allows_sync_false_only_for_reviewed_secrets(blueprint: Bluepri
     assert any("SENDGRID_API_KEY must not contain" in error for error in errors)
 
 
-def test_contract_requires_web_sendgrid_and_synchronous_otp_without_exposing_it_to_workers(
+def test_contract_requires_web_sendgrid_and_otp_controls_without_exposing_them_to_workers(
     blueprint: Blueprint,
 ) -> None:
     changed = deepcopy(blueprint)
@@ -450,9 +450,7 @@ def test_contract_requires_web_sendgrid_and_synchronous_otp_without_exposing_it_
     assert web_env["SENDGRID_TIMEOUT_SECONDS"]["value"] == "3"
     assert web_env["SENDGRID_MAX_SUBMISSIONS"]["value"] == "4700"
     assert web_env["SENDGRID_SUBMISSION_WINDOW_SECONDS"]["value"] == "86400"
-    assert web_env["STUDENT_OTP_ASYNC_EMAIL"]["value"] == "false"
     assert web_env["STUDENT_OTP_RESPONSE_FLOOR_SECONDS"]["value"] == "3.5"
-    web_env["STUDENT_OTP_ASYNC_EMAIL"]["value"] = "true"
     web_env["STUDENT_OTP_RESPONSE_FLOOR_SECONDS"]["value"] = "0"
     web_env["STUDENT_OTP_SENDGRID_ENABLED"]["value"] = "false"
     web_env["SENDGRID_MAX_SUBMISSIONS"]["value"] = "4701"
@@ -462,7 +460,6 @@ def test_contract_requires_web_sendgrid_and_synchronous_otp_without_exposing_it_
 
     errors = validate_blueprint(changed, project_root=PROJECT_ROOT)
 
-    assert any("STUDENT_OTP_ASYNC_EMAIL" in error for error in errors)
     assert any("STUDENT_OTP_RESPONSE_FLOOR_SECONDS" in error for error in errors)
     assert any("STUDENT_OTP_SENDGRID_ENABLED" in error for error in errors)
     assert any("SENDGRID_MAX_SUBMISSIONS" in error for error in errors)
@@ -518,20 +515,7 @@ def test_public_production_process_accepts_complete_sendgrid_configuration() -> 
         enabled=True,
         api_key="SG.ci-only",
         from_email="verified-sender@example.invalid",
-        async_email=False,
     )
-
-
-def test_public_production_process_rejects_async_sendgrid_delivery() -> None:
-    with pytest.raises(ImproperlyConfigured, match="STUDENT_OTP_ASYNC_EMAIL"):
-        project_settings._require_production_sendgrid(
-            debug=False,
-            allow_no_smtp_process=False,
-            enabled=True,
-            api_key="SG.ci-only",
-            from_email="verified-sender@example.invalid",
-            async_email=True,
-        )
 
 
 @pytest.mark.parametrize(
@@ -586,7 +570,6 @@ def _production_settings_env(
     sendgrid_enabled: bool = False,
     api_key: str = "",
     from_email: str = "",
-    async_email: bool = False,
 ) -> dict[str, str]:
     env = os.environ.copy()
     env.update(
@@ -596,7 +579,6 @@ def _production_settings_env(
             "STUDENT_OTP_SENDGRID_ENABLED": "true" if sendgrid_enabled else "false",
             "SENDGRID_API_KEY": api_key,
             "SENDGRID_FROM_EMAIL": from_email,
-            "STUDENT_OTP_ASYNC_EMAIL": "true" if async_email else "false",
             "ALLOW_NO_SMTP_PROCESS": "true" if allow_no_smtp_process else "false",
         }
     )
@@ -634,24 +616,41 @@ def test_real_web_settings_import_fails_closed_without_sendgrid_credentials() ->
     assert "SENDGRID_API_KEY, SENDGRID_FROM_EMAIL" in completed.stderr
 
 
-def test_real_web_settings_import_fails_closed_when_async_email_is_enabled() -> None:
-    completed = subprocess.run(  # noqa: S603 - fixed interpreter and fixed import.
-        [sys.executable, "-c", "import config.settings"],
-        cwd=PROJECT_ROOT,
-        env=_production_settings_env(
-            allow_no_smtp_process=False,
-            sendgrid_enabled=True,
-            api_key="SG.ci-only",
-            from_email="verified-sender@example.invalid",
-            async_email=True,
+@pytest.mark.parametrize(
+    ("server_values", "expected"),
+    [
+        # What the live server still sets: neither a release nor its rollback may need a change.
+        (
+            {"STUDENT_OTP_ASYNC_EMAIL": "false", "STUDENT_OTP_RESPONSE_FLOOR_SECONDS": "3.5"},
+            "True 0.5 3.5",
         ),
+        ({"STUDENT_OTP_BACKGROUND_DELIVERY": "false"}, "False 0.5 3.5"),
+    ],
+    ids=["values the live server keeps", "switched off"],
+)
+def test_real_web_settings_choose_how_sign_in_codes_are_sent(server_values, expected) -> None:
+    env = _production_settings_env(
+        allow_no_smtp_process=False,
+        sendgrid_enabled=True,
+        api_key="SG.ci-only",
+        from_email="verified-sender@example.invalid",
+    )
+    env.update(server_values)
+    show = (
+        "from config import settings as s; print(s.STUDENT_OTP_BACKGROUND_DELIVERY, "
+        "s.STUDENT_OTP_BACKGROUND_FLOOR_SECONDS, s.STUDENT_OTP_RESPONSE_FLOOR_SECONDS)"
+    )
+    completed = subprocess.run(  # noqa: S603 - fixed interpreter and fixed script.
+        [sys.executable, "-c", show],
+        cwd=PROJECT_ROOT,
+        env=env,
         capture_output=True,
         text=True,
         check=False,
     )
 
-    assert completed.returncode != 0
-    assert "STUDENT_OTP_ASYNC_EMAIL" in completed.stderr
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stdout.strip() == expected
 
 
 def test_real_non_web_settings_import_requires_an_explicit_email_opt_out() -> None:

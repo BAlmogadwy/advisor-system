@@ -191,8 +191,9 @@ def _title_from(question: str) -> str:
     return " ".join(words[:8])[:MAX_TITLE_CHARS]
 
 
-#: gunicorn runs one instance with four gthreads.  Admitting all four into
-#: generation leaves none for /health/ during a slow-provider window.  The
+#: gunicorn runs one instance with sixteen gthreads.  A turn holds its thread for
+#: as long as the provider takes, so unlimited turns could fill them all and leave
+#: none for /health/ or the pages during a slow-provider window.  The
 #: slot is taken HERE - after the idempotency replay, before the budget charge
 #: and the model - so a stored answer is always served, a busy refusal never
 #: costs a question, and both channels (web view, Telegram worker process)

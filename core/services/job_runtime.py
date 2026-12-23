@@ -7,8 +7,10 @@ one. Two at once split the CPU - and the wall-clock room deadlines with it -
 and three can exhaust the memory, and an OOM kill takes every in-flight
 request with it. So they take turns on one lock.
 
-The lock is per process. It cannot see the Telegram worker (a separate process
-that runs no solver) or an overlapping instance during a deploy; the exam jobs'
+A planner job solves in a child process; the web process holds the lock while it
+waits for it. The lock itself is per process. It cannot see the Telegram worker
+(a separate process that runs no solver), an overlapping instance during a
+deploy, or a planner child that outlived its web process; the exam jobs'
 one-active-job database constraint is what holds across instances.
 """
 
@@ -78,7 +80,7 @@ def solver_slot(
 
     ``holder`` says what is solving, for whoever is turned away meanwhile.
     ``wait=False`` is for a request thread, which should answer "busy" at once
-    rather than hold one of four request threads for a minute. ``give_up`` is
+    rather than hold a request thread for a minute. ``give_up`` is
     for a background job waiting its turn: asked every half second, it lets a
     cancelled job, or one caught by a shutdown, stop waiting instead of
     starting its work the moment the slot frees.

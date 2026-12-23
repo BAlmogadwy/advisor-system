@@ -251,8 +251,8 @@ class _SlotSpy:
 def test_a_preflight_never_waits_for_the_export_slot_and_a_download_does(
     run, committee, monkeypatch
 ):
-    # A waiting preflight holds a request thread; four of them are the whole
-    # worker (Procfile: 1 worker x 4 gthreads), so only a download may wait.
+    # A waiting preflight holds a request thread, and enough of them are the whole
+    # worker (Procfile: 1 worker x 16 gthreads), so only a download may wait.
     busy = _SlotSpy(free=False)
     monkeypatch.setattr(views, "_EXPORT_SLOT", busy)
     response = _post(committee, run.pk, PAYLOAD, VIEWS[0])

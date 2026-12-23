@@ -2172,8 +2172,8 @@ def _add_courses_schedule(
 def _check_under_solver_slot(context: dict) -> dict:
     """Run a Check's evaluation; raises SolverBusy if the solver is taken.
 
-    With background jobs on, a Check waits for no one: it holds one of four
-    request threads, and a job can hold the solver for a minute. Off, it runs
+    With background jobs on, a Check waits for no one: it holds a request
+    thread, and a job can hold the solver for a minute. Off, it runs
     as it always has - the page that knows the busy answer ships with the jobs.
     """
     if not exam_jobs.jobs_enabled():

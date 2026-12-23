@@ -56,7 +56,7 @@ EXPECTED_WEB_START_COMMAND = (
     # registrar lost the work rather than merely waiting. Pair it with
     # maxShutdownDelaySeconds in render.yaml, which bounds it from outside.
     "gunicorn config.wsgi --bind 0.0.0.0:$PORT --workers 1 "
-    "--worker-class gthread --threads 4 --timeout 120 --graceful-timeout 150 "
+    "--worker-class gthread --threads 16 --timeout 120 --graceful-timeout 150 "
     "--no-control-socket"
 )
 EXPECTED_PROCFILE_WEB_COMMAND = f"web: {EXPECTED_WEB_START_COMMAND}"
@@ -114,7 +114,6 @@ WEB_FIXED_ENV_VALUES = {
     "STUDENT_OTP_MAX_ATTEMPTS": "5",
     "STUDENT_OTP_MAX_SENDS": "3",
     "STUDENT_OTP_SEND_WINDOW_SECONDS": "900",
-    "STUDENT_OTP_ASYNC_EMAIL": "false",
     "IP_FROM_XFF": "true",
     # Arenas default to eight per host CPU, not per the 0.5-CPU quota; two keep
     # freed solver memory reusable across the gthread workers.
@@ -180,7 +179,6 @@ STUDENT_EMAIL_WEB_ONLY_ENV_KEYS = frozenset(
         "STUDENT_OTP_SENDGRID_ENABLED",
         "STUDENT_OTP_RESEND_DELAY_SECONDS",
         "STUDENT_OTP_RESPONSE_FLOOR_SECONDS",
-        "STUDENT_OTP_ASYNC_EMAIL",
     }
 )
 

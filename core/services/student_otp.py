@@ -12,13 +12,14 @@ import hmac
 import ipaddress
 import logging
 import secrets
-import threading
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 
 from django.conf import settings
 from django.contrib.auth.models import Group, User
 from django.core.mail import send_mail
-from django.db import close_old_connections, transaction
+from django.db import close_old_connections, connections, transaction
 from django.http import HttpRequest
 from django.utils import timezone
 
@@ -41,6 +42,11 @@ _DELIVERY_FAILED = StudentLoginOTP.DeliveryStatus.FAILED
 _DELIVERY_CANCELLED = StudentLoginOTP.DeliveryStatus.CANCELLED
 _SUPPORTED_CHANNELS = {CHANNEL_SMTP, CHANNEL_SENDGRID}
 _OTP_SUBJECT = "رمز التحقق لتسجيل الدخول / Student portal verification code"
+# Waiting for the email provider must not hold a request thread. These threads are
+# not daemons: when the web server stops for a deploy or a worker restart, the
+# interpreter sends every code already handed over before it exits, unless the
+# container's stop grace period ends first.
+_DELIVERY_POOL = ThreadPoolExecutor(max_workers=8, thread_name_prefix="otp-email")
 
 
 def _minutes_ar(value: int) -> str:
@@ -285,6 +291,27 @@ def _dispatch_code(*, student_id: int, otp_id: int, code: str, channel: str) -> 
         close_old_connections()
 
 
+def _deliver_in_pool(task: Callable[[], None]) -> None:
+    """Run one delivery on a pool thread, leaving no database connection behind.
+
+    A pool thread has no request cycle, so a connection kept there would sit idle
+    and could be dead by the next code.
+    """
+
+    try:
+        task()
+    finally:
+        connections.close_all()
+
+
+def _hand_over(task: Callable[[], None]) -> None:
+    try:
+        _DELIVERY_POOL.submit(_deliver_in_pool, task)
+    except RuntimeError:
+        # The interpreter is already shutting down: the pool takes no more work.
+        task()
+
+
 def issue_otp(
     student_id: int | str,
     ip: str = "",
@@ -370,10 +397,10 @@ def issue_otp(
             channel=channel,
         )
 
-    if getattr(settings, "STUDENT_OTP_ASYNC_EMAIL", True):
-        # If a caller wrapped issuance in a wider transaction, do not let a worker
-        # race a row that is not committed yet.
-        transaction.on_commit(lambda: threading.Thread(target=_dispatch, daemon=True).start())
+    if getattr(settings, "STUDENT_OTP_BACKGROUND_DELIVERY", True):
+        # On commit: a pool thread must not look for a row that is not there yet,
+        # and a rolled-back request sends nothing.
+        transaction.on_commit(lambda: _hand_over(_dispatch))
     else:
         _dispatch()
 
