@@ -616,18 +616,32 @@ def test_real_web_settings_import_fails_closed_without_sendgrid_credentials() ->
     assert "SENDGRID_API_KEY, SENDGRID_FROM_EMAIL" in completed.stderr
 
 
-def test_real_web_settings_import_accepts_the_retired_values_the_live_server_keeps() -> None:
-    """A release, or its rollback, must not need a change to the live settings."""
-
+@pytest.mark.parametrize(
+    ("server_values", "expected"),
+    [
+        # What the live server still sets: neither a release nor its rollback may need a change.
+        (
+            {"STUDENT_OTP_ASYNC_EMAIL": "false", "STUDENT_OTP_RESPONSE_FLOOR_SECONDS": "3.5"},
+            "True 0.5 3.5",
+        ),
+        ({"STUDENT_OTP_BACKGROUND_DELIVERY": "false"}, "False 0.5 3.5"),
+    ],
+    ids=["values the live server keeps", "switched off"],
+)
+def test_real_web_settings_choose_how_sign_in_codes_are_sent(server_values, expected) -> None:
     env = _production_settings_env(
         allow_no_smtp_process=False,
         sendgrid_enabled=True,
         api_key="SG.ci-only",
         from_email="verified-sender@example.invalid",
     )
-    env.update({"STUDENT_OTP_ASYNC_EMAIL": "false", "STUDENT_OTP_RESPONSE_FLOOR_SECONDS": "3.5"})
-    completed = subprocess.run(  # noqa: S603 - fixed interpreter and fixed import.
-        [sys.executable, "-c", "import config.settings"],
+    env.update(server_values)
+    show = (
+        "from config import settings as s; print(s.STUDENT_OTP_BACKGROUND_DELIVERY, "
+        "s.STUDENT_OTP_BACKGROUND_FLOOR_SECONDS, s.STUDENT_OTP_RESPONSE_FLOOR_SECONDS)"
+    )
+    completed = subprocess.run(  # noqa: S603 - fixed interpreter and fixed script.
+        [sys.executable, "-c", show],
         cwd=PROJECT_ROOT,
         env=env,
         capture_output=True,
@@ -636,6 +650,7 @@ def test_real_web_settings_import_accepts_the_retired_values_the_live_server_kee
     )
 
     assert completed.returncode == 0, completed.stderr
+    assert completed.stdout.strip() == expected
 
 
 def test_real_non_web_settings_import_requires_an_explicit_email_opt_out() -> None:
