@@ -46,8 +46,6 @@ TELEGRAM_COMMAND = "telegram_command"
 TELEGRAM_INGRESS = "telegram_ingress"
 TELEGRAM_LINK = "telegram_link"
 TELEGRAM_REFUSAL_NOTICE = "telegram_refusal_notice"
-STUDENT_OTP_SEND = "student_otp_send"
-STUDENT_OTP_VERIFY = "student_otp_verify"
 SENDGRID_SUBMISSION = "sendgrid_submission"
 TIMETABLE_FEEDBACK_ATTEMPT = "timetable_feedback_attempt"
 TIMETABLE_FEEDBACK = "timetable_feedback"
@@ -106,17 +104,6 @@ LIMITS: dict[str, tuple[int, int]] = {
     # would turn the limiter into an unlimited Bot API sender. One notice is
     # enough to explain the refusal; subsequent overload is acknowledged silently.
     TELEGRAM_REFUSAL_NOTICE: (1, 600),
-    # Every OTP send entry point spends the same per-client allowance. The view
-    # HMACs the normalized client address before it reaches this durable table, so
-    # the limiter does not create another copy of the raw address merely to count
-    # it.
-    # This is deliberately a coarse shared-NAT backstop, not the abuse limit: the
-    # per-student OTP limit and the global provider budget are the tighter gates.
-    # A university campus can legitimately place many students behind one IP.
-    STUDENT_OTP_SEND: (2000, 900),
-    # Verification is cheap but still needs a durable, cross-thread backstop in
-    # addition to the five-attempt cap on each individual challenge.
-    STUDENT_OTP_VERIFY: (5000, 900),
     # Essentials 50K launch cap: three requests per 1,527 current students plus
     # a small operational reserve. The adapter supplies deployment-configured
     # values at runtime; this default also makes retention aware of the longest

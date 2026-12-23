@@ -76,5 +76,5 @@ def test_a_sign_in_is_answered_while_the_provider_is_blocked(settings, monkeypat
     assert all(name.startswith("otp-email") for name in threads)
     assert left_open == [False, False]
     wrong = f"{(int(code) + 1) % 1_000_000:06d}"
-    assert student_otp.verify_otp(SID, wrong) is False
-    assert student_otp.verify_otp(SID, code) is True
+    assert student_otp.verify_otp(SID, wrong, [pending.pk]) is student_otp.CodeCheck.WRONG
+    assert student_otp.verify_otp(SID, code, [pending.pk]) is student_otp.CodeCheck.RIGHT

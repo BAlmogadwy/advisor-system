@@ -36,6 +36,17 @@ class _BrevoRejected(Exception):
     """Brevo explicitly declined this submission."""
 
 
+def daily_submission_limit() -> int:
+    """How many messages the configured provider accepts in 24 hours, for the whole site.
+
+    With ``brevo`` both budgets below need room. With ``brevo_ses`` SES takes over when
+    Brevo's own is full, so only the shared one limits the site; ``sendgrid`` has no other.
+    """
+    if settings.STUDENT_OTP_EMAIL_PROVIDER == "brevo":
+        return min(settings.BREVO_MAX_SUBMISSIONS, settings.SENDGRID_MAX_SUBMISSIONS)
+    return settings.SENDGRID_MAX_SUBMISSIONS
+
+
 def _charge_shared_budget() -> None:
     # Continue using the existing durable bucket and its configured limit during cutover.
     decision = rate_limit.consume_configured(

@@ -22,18 +22,20 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST
 
 from core.models import Course, Student, StudentTermSection
-from core.services import rate_limit
 from core.services.academic_settings import load_defaults
 from core.services.advisor_presentations import graduation_presentation_from_tool_results
-from core.services.client_address import client_address, client_network_key
+from core.services.client_address import client_address
 from core.services.rbac import ROLE_STUDENT, get_user_scope
 from core.services.recommender import recommend_next_courses
+from core.services.strict_limit import Refusal, wait_text
+from core.services.student_code_limits import give_back, reserve_code
 from core.services.student_graduation import RECOMMENDED_CURRENT_TERM, build_graduation_report
 from core.services.student_helpers import normalize_code
 from core.services.student_home_cards import build_student_home_cards, progress_buckets
 from core.services.student_identity import normalize_student_id, student_email
 from core.services.student_otp import (
     CHANNEL_SENDGRID,
+    CodeCheck,
     OTPError,
     issue_otp,
     mark_student_authentication,
@@ -83,6 +85,10 @@ _OTP_STUDENT_SESSION_KEY = "otp_student_id"
 _OTP_DISPLAY_ID_SESSION_KEY = "otp_display_student_id"
 _OTP_DISPLAY_EMAIL_SESSION_KEY = "otp_display_email"
 _OTP_RESEND_AT_SESSION_KEY = "otp_resend_available_at"
+# The codes this browser asked for, oldest first. A code works only here: a typed one is
+# compared with these and with no others. Opening the page again keeps the list.
+_OTP_REQUESTS_SESSION_KEY = "otp_requests"
+_OTP_REQUESTS_KEPT = 10
 
 
 def _otp_response_floor_seconds() -> float:
@@ -155,13 +161,15 @@ def _answered_at(request: HttpRequest) -> float:
     return request._otp_answered_at  # type: ignore[attr-defined]
 
 
-def _start_otp_step(request: HttpRequest, *, student_id: int, email: str, exists: bool) -> None:
+def _start_otp_step(
+    request: HttpRequest, *, student_id: int, email: str, exists: bool, asked_at: float
+) -> None:
     """Persist the OTP step without exposing whether the student exists."""
 
     request.session[_OTP_STUDENT_SESSION_KEY] = student_id if exists else 0
     request.session[_OTP_DISPLAY_ID_SESSION_KEY] = str(student_id)
     request.session[_OTP_DISPLAY_EMAIL_SESSION_KEY] = str(email)
-    request.session[_OTP_RESEND_AT_SESSION_KEY] = _answered_at(request) + _resend_delay_seconds()
+    request.session[_OTP_RESEND_AT_SESSION_KEY] = asked_at + _resend_delay_seconds()
 
 
 def _clear_otp_step(request: HttpRequest) -> None:
@@ -170,6 +178,7 @@ def _clear_otp_step(request: HttpRequest) -> None:
         _OTP_DISPLAY_ID_SESSION_KEY,
         _OTP_DISPLAY_EMAIL_SESSION_KEY,
         _OTP_RESEND_AT_SESSION_KEY,
+        _OTP_REQUESTS_SESSION_KEY,
     ):
         request.session.pop(key, None)
 
@@ -197,6 +206,77 @@ def _otp_step_context(request: HttpRequest, **extra: Any) -> dict[str, Any] | No
         "resend_deadline_ms": math.ceil(available_at * 1000),
         **extra,
     }
+
+
+def _requests_for(request: HttpRequest, student_id: int) -> list[dict[str, Any]]:
+    """What this browser asked for this number, oldest first."""
+
+    return [
+        asked
+        for asked in request.session.get(_OTP_REQUESTS_SESSION_KEY, [])
+        if asked["student_id"] == student_id
+    ]
+
+
+def _live_request(request: HttpRequest, student_id: int) -> dict[str, Any] | None:
+    """This browser's newest request for this number, while its code can still be valid."""
+
+    asked = _requests_for(request, student_id)
+    if asked and _answered_at(request) - asked[-1]["at"] < settings.STUDENT_OTP_TTL_SECONDS:
+        return asked[-1]
+    return None
+
+
+def _send_code(
+    request: HttpRequest, *, student_id: int, email: str, exists: bool, limit_key: str
+) -> None:
+    """Send the code of an accepted request, and remember it as one of this browser's.
+
+    Only a real id gets a code, while both cases remember the same things.
+    """
+
+    otp_id = 0
+    if exists:
+        try:
+            otp_id = issue_otp(student_id, client_address(request), channel=CHANNEL_SENDGRID)
+        except OTPError:
+            # Swallow silently so the response is identical to the unknown-id path
+            # (no enumeration branch).
+            pass
+    asked_at = _answered_at(request)
+    asked = {
+        "student_id": student_id,
+        "otp_id": otp_id,
+        "limit_key": limit_key,
+        "at": asked_at,
+    }
+    # A new list, because the session does not notice a change inside the old one.
+    request.session[_OTP_REQUESTS_SESSION_KEY] = [
+        *request.session.get(_OTP_REQUESTS_SESSION_KEY, []),
+        asked,
+    ][-_OTP_REQUESTS_KEPT:]
+    _start_otp_step(request, student_id=student_id, email=email, exists=exists, asked_at=asked_at)
+
+
+def _refused(request: HttpRequest, student_id: int, refusal: Refusal) -> HttpResponse:
+    """Say that no code was sent, and why.
+
+    While this browser waits for a code of this number, the code form stays, so that a
+    code that arrived can still be typed.
+    """
+
+    context: dict[str, Any] = {"step": "id", "student_id": str(student_id)}
+    if _live_request(request, student_id):
+        # Another code for this number fits after exactly this time. When the network or
+        # the whole site is full, asking again after the usual delay costs nothing.
+        this_number = refusal.name in ("too_soon", "number")
+        delay = refusal.wait if this_number else _resend_delay_seconds()
+        request.session[_OTP_RESEND_AT_SESSION_KEY] = _answered_at(request) + delay
+        too_soon = refusal.name == "too_soon"
+        context = _otp_step_context(request, resend_too_soon=too_soon) or context
+    context["refused"] = refusal.name
+    context["refused_wait"] = wait_text(refusal.wait, arabic=_request_prefers_arabic(request))
+    return render(request, "core/student_login.html", context)
 
 
 def _remember_next(request: HttpRequest) -> None:
@@ -268,28 +348,6 @@ def _fresh_next_destination(request: HttpRequest, *, consume: bool = False) -> s
     return destination[:500] if destination else ""
 
 
-def _ip_throttled(request: HttpRequest, bucket: str, limit: int, window: int) -> bool:
-    """Spend from a durable OTP budget without persisting the client address.
-
-    ``limit`` and ``window`` remain in the signature while callers/tests migrate,
-    but the authoritative values live beside every other durable budget in
-    ``core.services.rate_limit.LIMITS``. Both student send routes pass ``send`` and
-    therefore share one database row across workers and restarts.
-    """
-
-    del limit, window
-    budgets = {
-        "send": rate_limit.STUDENT_OTP_SEND,
-        "verify": rate_limit.STUDENT_OTP_VERIFY,
-    }
-    try:
-        durable_budget = budgets[bucket]
-    except KeyError as exc:
-        raise ValueError(f"unsupported student OTP rate-limit bucket: {bucket}") from exc
-
-    return not rate_limit.consume(durable_budget, client_network_key(request)).allowed
-
-
 @never_cache
 @_with_otp_response_floor
 @require_http_methods(["GET", "POST"])
@@ -308,7 +366,8 @@ def student_login_view(request: HttpRequest) -> HttpResponse:
         return redirect("dashboard")
 
     if request.method == "GET":
-        _clear_otp_step(request)
+        # The code step stays, so that a code form in another tab keeps working. A new
+        # number replaces it.
         return render(request, "core/student_login.html", {"step": "id"})
 
     raw = str(request.POST.get("student_id", "")).strip()
@@ -325,33 +384,29 @@ def student_login_view(request: HttpRequest) -> HttpResponse:
             },
         )
 
-    if _ip_throttled(request, "send", limit=8, window=900):
-        return render(
+    live = _live_request(request, student_id)
+    if live:
+        # The number was typed again, in a second tab or after a look at the mail: the
+        # code asked for before still works here, and only Resend asks for another.
+        _start_otp_step(
             request,
-            "core/student_login.html",
-            {
-                "step": "id",
-                "error": "تم تجاوز العدد المسموح به من المحاولات. حاول مرة أخرى لاحقًا.",
-            },
+            student_id=student_id,
+            email=email,
+            exists=bool(live["otp_id"]),
+            asked_at=live["at"],
         )
-
-    exists = Student.objects.filter(student_id=student_id).exists()
-
-    if exists:
-        try:
-            issue_otp(
-                student_id,
-                client_address(request),
-                channel=CHANNEL_SENDGRID,
-                min_interval_seconds=_resend_delay_seconds(),
-            )
-        except OTPError:
-            # Rate-limited or send-failed: swallow silently so the response is
-            # identical to the unknown-id / success paths (no enumeration branch).
-            pass
-    # Advance to OTP step regardless (enumeration-resistant). Only a real id got a
-    # code, while both branches remember the same display state and cooldown.
-    _start_otp_step(request, student_id=student_id, email=email, exists=exists)
+    else:
+        reserved = reserve_code(request, student_id, resend_delay=_resend_delay_seconds())
+        if isinstance(reserved, Refusal):
+            return _refused(request, student_id, reserved)
+        # Advance to OTP step regardless (enumeration-resistant).
+        _send_code(
+            request,
+            student_id=student_id,
+            email=email,
+            exists=Student.objects.filter(student_id=student_id).exists(),
+            limit_key=reserved,
+        )
     return render(
         request,
         "core/student_login.html",
@@ -388,38 +443,22 @@ def student_otp_resend_view(request: HttpRequest) -> HttpResponse:
             _otp_step_context(request, resend_too_soon=True),
         )
 
-    # Use the same per-IP budget as the first send.  This check happens only after
-    # the cooldown gate, so early POSTs consume neither an email send nor quota.
-    if _ip_throttled(request, "send", limit=8, window=900):
-        request.session[_OTP_RESEND_AT_SESSION_KEY] = (
-            _answered_at(request) + _resend_delay_seconds()
-        )
-        return render(
-            request,
-            "core/student_login.html",
-            _otp_step_context(request, send_limited=True),
-        )
-
-    try:
-        student_id = int(request.session.get(_OTP_STUDENT_SESSION_KEY, 0) or 0)
-    except (TypeError, ValueError):
-        student_id = 0
-
-    if student_id:
-        try:
-            issue_otp(
-                student_id,
-                client_address(request),
-                channel=CHANNEL_SENDGRID,
-                min_interval_seconds=_resend_delay_seconds(),
-            )
-        except OTPError:
-            # Keep the visible result identical to the unknown-id and successful
-            # branches.  A new request can fail for quota or delivery reasons.
-            pass
+    # The same limits as for the first send. They are asked only after the cooldown gate,
+    # so early POSTs use up nothing, and with the displayed number: the internal id is 0
+    # for one that does not exist, and all of those would share one limit.
+    student_id = int(context["student_id"])
+    reserved = reserve_code(request, student_id, resend_delay=_resend_delay_seconds())
+    if isinstance(reserved, Refusal):
+        return _refused(request, student_id, reserved)
 
     # Every accepted known/unknown request begins a new server-owned cooldown.
-    request.session[_OTP_RESEND_AT_SESSION_KEY] = _answered_at(request) + _resend_delay_seconds()
+    _send_code(
+        request,
+        student_id=student_id,
+        email=context["email"],
+        exists=bool(request.session.get(_OTP_STUDENT_SESSION_KEY)),
+        limit_key=reserved,
+    )
     return render(
         request,
         "core/student_login.html",
@@ -437,17 +476,14 @@ def student_otp_verify_view(request: HttpRequest) -> HttpResponse:
         student_id = 0
     code = str(request.POST.get("code", "")).strip()
 
-    if _ip_throttled(request, "verify", limit=15, window=900):
-        return render(
-            request,
-            "core/student_login.html",
-            {
-                "step": "id",
-                "error": "تم تجاوز العدد المسموح به من المحاولات. حاول مرة أخرى لاحقًا.",
-            },
-        )
+    # Read before login(), which can empty the session.
+    asked = _requests_for(request, student_id)
+    limit_keys = [entry["limit_key"] for entry in asked]
+    checked = CodeCheck.WRONG
+    if student_id:
+        checked = verify_otp(student_id, code, [entry["otp_id"] for entry in asked])
 
-    if student_id and verify_otp(student_id, code):
+    if checked is CodeCheck.RIGHT:
         try:
             user = provision_student_user(student_id)
         except OTPError:
@@ -462,11 +498,15 @@ def student_otp_verify_view(request: HttpRequest) -> HttpResponse:
         login(request, user, backend=_MODEL_BACKEND)
         mark_student_authentication(request)
         _clear_otp_step(request)
+        give_back(student_id, limit_keys)
         return _post_login_redirect(request)
 
+    if checked is CodeCheck.TOO_OLD:
+        give_back(student_id, limit_keys)
     context = _otp_step_context(
         request,
-        error="رمز التحقق غير صحيح أو انتهت صلاحيته.",
+        code_too_old=checked is CodeCheck.TOO_OLD,
+        code_wrong=checked is CodeCheck.WRONG,
     )
     if context is None:
         return redirect("student_login")

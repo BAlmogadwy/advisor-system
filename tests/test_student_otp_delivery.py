@@ -16,8 +16,9 @@ from django.utils import timezone
 
 from config import settings as project_settings
 from core import student_auth_views
-from core.models import Student, StudentLoginOTP
+from core.models import RateLimitBucket, Student, StudentLoginOTP
 from core.services import student_otp
+from core.services.student_otp import CodeCheck
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SID = 4901234
@@ -88,16 +89,15 @@ def clock(monkeypatch):
     monkeypatch.setattr(student_auth_views, "_monotonic_now", lambda: clock.now)
     monkeypatch.setattr(student_auth_views, "_sleep_seconds", clock.slept.append)
     monkeypatch.setattr(student_auth_views, "_now_timestamp", lambda: clock.now)
-    monkeypatch.setattr(student_auth_views, "_ip_throttled", lambda *args, **kwargs: False)
     for name in ("issue_otp", "verify_otp"):
         work = getattr(student_auth_views, name)
         monkeypatch.setattr(student_auth_views, name, takes_time(work))
     return clock
 
 
-def _old_code(code: str) -> None:
+def _old_code(code: str) -> StudentLoginOTP:
     now = timezone.now()
-    StudentLoginOTP.objects.create(
+    old = StudentLoginOTP.objects.create(
         student_id=SID,
         code_hash=student_otp._hash(code),
         expires_at=now + timedelta(minutes=10),
@@ -105,6 +105,7 @@ def _old_code(code: str) -> None:
         delivery_status=StudentLoginOTP.DeliveryStatus.ACCEPTED,
     )
     StudentLoginOTP.objects.update(created_at=now - timedelta(minutes=2))
+    return old
 
 
 def _sign_in(client, student_id=SID):
@@ -151,7 +152,8 @@ def test_the_request_is_answered_before_the_provider_is_called_and_then_the_code
             _sign_in(client)
         pool.handed.clear()
         StudentLoginOTP.objects.all().delete()
-    _old_code("000001")
+        RateLimitBucket.objects.all().delete()
+    old = _old_code("000001")
 
     with django_capture_on_commit_callbacks(execute=True):
         response = _sign_in(client) if ask == "sign_in" else _resend(client)
@@ -163,9 +165,15 @@ def test_the_request_is_answered_before_the_provider_is_called_and_then_the_code
     pool.run()
 
     [code] = provider
-    assert StudentLoginOTP.objects.filter(consumed=False).count() == 1
-    assert student_otp.verify_otp(SID, "000001") is (code == "000001")
-    assert student_otp.verify_otp(SID, code) is True
+    # The new code works in the browser that asked, and an earlier one is left alone.
+    assert set(StudentLoginOTP.objects.filter(consumed=False)) == {
+        old,
+        StudentLoginOTP.objects.latest("created_at"),
+    }
+    signed_in = client.post(reverse("student_otp_verify"), {"code": code})
+    assert signed_in.status_code == 302 and signed_in.headers["Location"] == "/student/"
+    old.refresh_from_db()
+    assert (old.consumed, old.attempts) == (False, 0)
 
 
 @pytest.mark.parametrize(
@@ -198,6 +206,7 @@ def test_registered_unknown_and_failed_sends_get_the_same_page_and_floor(
     pages = []
     for case, student_id in (("registered", SID), ("unknown", UNKNOWN), ("failed", SID)):
         StudentLoginOTP.objects.all().delete()
+        RateLimitBucket.objects.all().delete()
         failing[:] = [True] if case == "failed" else []
         client = Client()
         clock.now = started = NOON
@@ -206,6 +215,7 @@ def test_registered_unknown_and_failed_sends_get_the_same_page_and_floor(
             response = _sign_in(client, student_id)
         if ask != "sign_in":
             StudentLoginOTP.objects.all().delete()
+            RateLimitBucket.objects.all().delete()
             # The work takes the countdown past a whole second.
             clock.now = started = NOON + 10.9 + floor
             clock.slept.clear()
@@ -225,18 +235,57 @@ def test_registered_unknown_and_failed_sends_get_the_same_page_and_floor(
     assert pages[0] == pages[1] == pages[2]
 
 
-def test_a_queued_code_that_a_newer_one_replaced_is_not_sent(
+def test_a_number_typed_again_prints_the_time_of_the_first_request_for_every_number(
+    student, provider, clock, settings
+):
+    settings.STUDENT_OTP_RESPONSE_FLOOR_SECONDS = 3.5
+    pages = []
+    for student_id in (SID, UNKNOWN):
+        client = Client()
+        clock.now = NOON
+        _sign_in(client, student_id)
+        clock.now = NOON + 10.9
+        response = _sign_in(client, student_id)
+        # The work that only a registered number needs took 0.2 s, and the page does not say so.
+        assert response.context["resend_deadline_ms"] / 1000 == NOON + 3.5 + 50
+        pages.append(_page(response, student_id))
+
+    assert pages[0] == pages[1]
+    assert len(provider) == 1
+
+
+def test_a_queued_code_is_sent_after_a_newer_one_was_asked_for_and_still_works(
     student, pool, provider, background, django_capture_on_commit_callbacks
 ):
+    asked_for = []
     for _ in range(2):
         with django_capture_on_commit_callbacks(execute=True):
-            student_otp.issue_otp(SID, channel=student_otp.CHANNEL_SENDGRID)
+            asked_for.append(student_otp.issue_otp(SID, channel=student_otp.CHANNEL_SENDGRID))
     assert len(pool.handed) == 2
 
     pool.run()
 
+    first_code, _ = provider
+    assert student_otp.verify_otp(SID, first_code, asked_for) is CodeCheck.RIGHT
+
+
+def test_a_queued_code_that_a_sign_in_made_useless_is_not_sent(
+    student, pool, provider, background, django_capture_on_commit_callbacks
+):
+    asked_for = []
+    for _ in range(2):
+        with django_capture_on_commit_callbacks(execute=True):
+            asked_for.append(student_otp.issue_otp(SID, channel=student_otp.CHANNEL_SENDGRID))
+    first, second = pool.handed
+    pool.handed = [first]
+    pool.run()
     [code] = provider
-    assert student_otp.verify_otp(SID, code) is True
+
+    assert student_otp.verify_otp(SID, code, asked_for) is CodeCheck.RIGHT
+    pool.handed = [second]
+    pool.run()
+
+    assert provider == [code]
 
 
 def test_nothing_is_handed_over_before_commit_or_after_a_rollback(
@@ -262,10 +311,10 @@ def test_the_code_is_sent_anyway_when_the_pool_refuses_it(
     monkeypatch.setattr(student_otp, "_DELIVERY_POOL", _Stopping())
 
     with django_capture_on_commit_callbacks(execute=True):
-        student_otp.issue_otp(SID, channel=student_otp.CHANNEL_SENDGRID)
+        otp_id = student_otp.issue_otp(SID, channel=student_otp.CHANNEL_SENDGRID)
 
     [code] = provider
-    assert student_otp.verify_otp(SID, code) is True
+    assert student_otp.verify_otp(SID, code, [otp_id]) is CodeCheck.RIGHT
 
 
 def test_with_background_delivery_off_the_request_sends_the_code_itself(student, pool, provider):
@@ -274,7 +323,8 @@ def test_with_background_delivery_off_the_request_sends_the_code_itself(student,
     assert response.status_code == 200
     assert pool.handed == []
     [code] = provider
-    assert student_otp.verify_otp(SID, code) is True
+    otp_id = StudentLoginOTP.objects.get().pk
+    assert student_otp.verify_otp(SID, code, [otp_id]) is CodeCheck.RIGHT
 
 
 _STOPPING_SERVER = """

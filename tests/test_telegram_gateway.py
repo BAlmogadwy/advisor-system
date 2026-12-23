@@ -28,6 +28,7 @@ from django.utils import timezone
 
 from core.models import AdvisorConversation, AdvisorMessage, Course, Student, StudentCourse
 from core.services.rbac import ensure_role_groups
+from core.services.student_otp import CodeCheck
 from telegram_gateway import bot, linking, messages
 from telegram_gateway.models import TelegramLink, TelegramLinkToken, TelegramUpdateReceipt
 from telegram_gateway.rendering import RecordingRenderer
@@ -928,7 +929,7 @@ def test_an_off_site_next_is_never_followed(client, hostile):
     session["otp_student_id"] = MINE
     session.save()
 
-    with mock.patch("core.student_auth_views.verify_otp", return_value=True):
+    with mock.patch("core.student_auth_views.verify_otp", return_value=CodeCheck.RIGHT):
         response = client.post(reverse("student_otp_verify"), data={"code": "123456"})
 
     assert response.status_code == 302
@@ -1875,7 +1876,7 @@ def test_the_web_link_survives_signing_in(client, outbox):
     session["otp_student_id"] = MINE
     session.save()
 
-    with mock.patch("core.student_auth_views.verify_otp", return_value=True):
+    with mock.patch("core.student_auth_views.verify_otp", return_value=CodeCheck.RIGHT):
         response = client.post(_reverse("student_otp_verify"), data={"code": "123456"})
 
     assert response.status_code == 302
@@ -2914,7 +2915,7 @@ def test_a_next_older_than_the_window_is_ignored(client):
     session["otp_student_id"] = MINE
     session.save()
 
-    with mock.patch("core.student_auth_views.verify_otp", return_value=True):
+    with mock.patch("core.student_auth_views.verify_otp", return_value=CodeCheck.RIGHT):
         response = client.post(reverse("student_otp_verify"), data={"code": "123456"})
 
     assert response.status_code == 302
@@ -2932,7 +2933,7 @@ def test_a_fresh_next_still_survives_the_otp_step(client):
     session["otp_student_id"] = MINE
     session.save()
 
-    with mock.patch("core.student_auth_views.verify_otp", return_value=True):
+    with mock.patch("core.student_auth_views.verify_otp", return_value=CodeCheck.RIGHT):
         response = client.post(reverse("student_otp_verify"), data={"code": "123456"})
 
     assert response["Location"] == destination
@@ -2975,7 +2976,7 @@ def test_the_next_destination_survives_the_otp_step(client):
     session["otp_student_id"] = MINE
     session.save()
 
-    with mock.patch("core.student_auth_views.verify_otp", return_value=True):
+    with mock.patch("core.student_auth_views.verify_otp", return_value=CodeCheck.RIGHT):
         response = client.post(reverse("student_otp_verify"), data={"code": "123456"})
 
     assert response.status_code == 302

@@ -67,6 +67,24 @@ def _shared_attempts() -> int:
     return RateLimitBucket.objects.get(key=f"{rate_limit.SENDGRID_SUBMISSION}:global").count
 
 
+@pytest.mark.parametrize(
+    ("provider", "shared", "a_day"),
+    [
+        ("brevo", 4700, 300),
+        ("brevo", 40, 40),  # a message through Brevo needs room in the shared budget too
+        ("brevo_ses", 4700, 4700),
+        ("sendgrid", 4700, 4700),
+    ],
+)
+def test_the_allowance_of_a_day_is_the_one_of_the_configured_provider(
+    provider: str, shared: int, a_day: int, settings: Any
+) -> None:
+    settings.STUDENT_OTP_EMAIL_PROVIDER = provider
+    settings.SENDGRID_MAX_SUBMISSIONS = shared
+
+    assert transactional_email.daily_submission_limit() == a_day
+
+
 def test_primary_accepts_one_message(providers: tuple[Mock, Mock, Mock, Mock]) -> None:
     brevo, _, ses_factory, _ = providers
 

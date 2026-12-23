@@ -533,7 +533,7 @@ else:
 STUDENT_EMAIL_DOMAIN = os.getenv("STUDENT_EMAIL_DOMAIN", "taibahu.edu.sa")
 STUDENT_OTP_TTL_SECONDS = int(os.getenv("STUDENT_OTP_TTL_SECONDS", "600"))  # code lifetime
 STUDENT_OTP_MAX_ATTEMPTS = int(os.getenv("STUDENT_OTP_MAX_ATTEMPTS", "5"))  # verify tries per code
-STUDENT_OTP_MAX_SENDS = int(os.getenv("STUDENT_OTP_MAX_SENDS", "3"))  # codes per window per id
+STUDENT_OTP_MAX_SENDS = int(os.getenv("STUDENT_OTP_MAX_SENDS", "3"))  # per window, id and network
 STUDENT_OTP_SEND_WINDOW_SECONDS = int(os.getenv("STUDENT_OTP_SEND_WINDOW_SECONDS", "900"))
 # Behind a trusted reverse proxy (e.g. Render), derive the client IP from the
 # right-most X-Forwarded-For entry (the one the proxy appended, unspoofable).

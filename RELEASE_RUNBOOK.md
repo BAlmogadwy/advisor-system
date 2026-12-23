@@ -456,6 +456,42 @@ process when SendGrid is disabled or either required value is missing. To stop
 email safely during an incident, disable the Render web service rather than
 enabling Django's console email backend, which could expose OTPs in hosted logs.
 
+## Limits on student sign-in codes
+
+Every request for a code counts, whether the ID is registered or not. The limits
+are decided before the ID is looked up (`core/services/student_code_limits.py`),
+and the page says that no code was sent and what to do. A day is the last 24 hours.
+
+- One ID on one network: one code in 50 seconds and three in 15 minutes.
+- One network: a fifth of the day's emails as codes that nobody has used, or as
+  many as its used codes when that is more. A code that was typed correctly gives
+  its place back, at most ten a day for one ID.
+- The whole site: the daily allowance of the email provider
+  (`BREVO_MAX_SUBMISSIONS`, `SENDGRID_MAX_SUBMISSIONS`).
+- When the last three deliveries failed, for at least two students, nothing is
+  sent for five minutes. Then one delivery tries again.
+
+The warning `Sign-in codes: network <key> is full of unused codes` is logged once a
+day for a network that reached its own limit. The key is a keyed hash, not an
+address. Students there are told to use another connection, such as mobile data.
+When they share a network that many people use, this gives it its places back:
+
+```sh
+python manage.py shell -c "
+from django.db.models import Value
+from django.db.models.functions import Replace
+from core.models import RateLimitBucket
+old, new = 'student_code:<key>:', 'student_code:freed:'
+rows = RateLimitBucket.objects.filter(key__startswith=old)
+print(rows.update(key=Replace('key', Value(old), Value(new))), 'places given back')"
+```
+
+Never delete these rows instead: their emails stay sent, so the count of the day
+has to keep them.
+
+Release a change to these limits on a day on which few sign-in emails were sent:
+the count of the day then starts at zero, while the provider keeps its own.
+
 ## CI required gates
 - lint (ruff)
 - test (pytest + coverage)

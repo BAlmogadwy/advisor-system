@@ -12,14 +12,16 @@ import hmac
 import ipaddress
 import logging
 import secrets
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import datetime, timedelta
+from enum import Enum
 
 from django.conf import settings
 from django.contrib.auth.models import Group, User
 from django.core.mail import send_mail
 from django.db import close_old_connections, connections, transaction
+from django.db.models import F, QuerySet
 from django.http import HttpRequest
 from django.utils import timezone
 
@@ -47,6 +49,9 @@ _OTP_SUBJECT = "رمز التحقق لتسجيل الدخول / Student portal v
 # interpreter sends every code already handed over before it exits, unless the
 # container's stop grace period ends first.
 _DELIVERY_POOL = ThreadPoolExecutor(max_workers=8, thread_name_prefix="otp-email")
+_PAUSE_AFTER_FAILURES = timedelta(minutes=5)
+# A restart can leave a delivery PENDING for good, so only a young one counts as running.
+_DELIVERY_IS_RUNNING = timedelta(minutes=1)
 
 
 def _minutes_ar(value: int) -> str:
@@ -61,7 +66,16 @@ def _minutes_ar(value: int) -> str:
 
 
 class OTPError(Exception):
-    """Raised for rate-limit, send-failure, or account-conflict conditions."""
+    """Raised for an unusable student number or channel, or an account conflict."""
+
+
+class CodeCheck(Enum):
+    """What a typed code is worth. Compare with ``is``: every member is truthy."""
+
+    RIGHT = "right"
+    #: The right code, but its lifetime is over. It signs nobody in.
+    TOO_OLD = "too_old"
+    WRONG = "wrong"
 
 
 def mark_student_authentication(request: HttpRequest) -> None:
@@ -125,9 +139,11 @@ def _otp_body(code: str) -> str:
     minutes = max(1, settings.STUDENT_OTP_TTL_SECONDS // 60)
     return (
         f"رمز التحقق لتسجيل الدخول إلى بوابة الطالب: {code}\n"
-        f"تنتهي صلاحية الرمز خلال {_minutes_ar(minutes)}. لا تشاركه مع أي شخص.\n\n"
+        f"تنتهي صلاحية الرمز خلال {_minutes_ar(minutes)}. لا تشاركه مع أي شخص.\n"
+        "يعمل الرمز فقط في المتصفح الذي طلبته منه.\n\n"
         f"Your login code is: {code}\n"
-        f"It expires in {minutes} minutes. Do not share it with anyone."
+        f"It expires in {minutes} minutes. Do not share it with anyone.\n"
+        "It works only in the browser where you asked for it."
     )
 
 
@@ -192,7 +208,8 @@ def _finish_smtp_delivery(student_id: int, otp_id: int) -> None:
 
 
 def _accept_sendgrid_delivery(student_id: int, otp_id: int, message_id: str) -> None:
-    """Atomically make an accepted provider-backed code the sole active code."""
+    """Make a provider-backed code usable. It ends no other code: an email that is
+    slow, or that another browser asked for, must still sign its reader in."""
 
     now = timezone.now()
     with transaction.atomic():
@@ -212,42 +229,11 @@ def _accept_sendgrid_delivery(student_id: int, otp_id: int, message_id: str) -> 
             .filter(pk=otp_id, student_id=student_id)
             .first()
         )
-        # A successful verification may have cancelled this pending replacement
-        # while its HTTP request was in flight.  Never resurrect it afterwards.
+        # A successful verification may have cancelled this pending code while its
+        # HTTP request was in flight.  Never resurrect it afterwards.
         if candidate is None or candidate.delivery_status != _DELIVERY_PENDING:
             return
 
-        StudentLoginOTP.objects.filter(
-            student_id=student_id,
-            delivery_status=_DELIVERY_PENDING,
-        ).exclude(pk=otp_id).update(
-            consumed=True,
-            delivery_status=_DELIVERY_CANCELLED,
-            delivery_finished_at=now,
-        )
-
-        if candidate.expires_at <= now:
-            # The provider did accept the mail, but an unusually slow response
-            # must not activate a code whose validity window has already ended.
-            candidate.delivery_status = _DELIVERY_ACCEPTED
-            candidate.delivery_finished_at = now
-            candidate.provider_message_id = message_id
-            candidate.consumed = True
-            candidate.save(
-                update_fields=[
-                    "delivery_status",
-                    "delivery_finished_at",
-                    "provider_message_id",
-                    "consumed",
-                ]
-            )
-            return
-
-        # Preserve the old usable code until this exact request has a 202.  Once
-        # it does, replacement and activation happen under the same student lock.
-        StudentLoginOTP.objects.filter(student_id=student_id, consumed=False).exclude(
-            pk=otp_id
-        ).update(consumed=True)
         candidate.delivery_status = _DELIVERY_ACCEPTED
         candidate.delivery_finished_at = now
         candidate.provider_message_id = message_id
@@ -267,8 +253,8 @@ def _dispatch_code(*, student_id: int, otp_id: int, code: str, channel: str) -> 
 
     close_old_connections()
     try:
-        # A newer request or a successful verification can cancel a queued worker
-        # before it opens an external connection.
+        # A successful verification can cancel a queued worker before it opens an
+        # external connection.
         if not StudentLoginOTP.objects.filter(
             pk=otp_id,
             student_id=student_id,
@@ -312,18 +298,50 @@ def _hand_over(task: Callable[[], None]) -> None:
         task()
 
 
+def provider_is_down() -> bool:
+    """Whether sending is paused, because the email provider does not take messages.
+
+    The last three deliveries that ended all failed. They belong to two students or
+    more, so one address that the provider refuses does not pause everybody. The pause
+    ends five minutes after the last failure; then the next delivery tries, and the
+    others wait for its result.
+    """
+
+    now = timezone.now()
+    # Only these two states are the provider's answers. The others have an empty or
+    # another date, and databases do not agree on where an empty one is sorted.
+    last = list(
+        StudentLoginOTP.objects.filter(delivery_status__in=[_DELIVERY_ACCEPTED, _DELIVERY_FAILED])
+        .order_by("-delivery_finished_at")
+        .values_list("delivery_status", "student_id", "delivery_finished_at")[:3]
+    )
+    if [status for status, _, _ in last] != [_DELIVERY_FAILED] * 3:
+        return False
+    if len({student_id for _, student_id, _ in last}) < 2:
+        return False
+    newest_end = last[0][2]
+    if newest_end and now - newest_end < _PAUSE_AFTER_FAILURES:
+        return True
+    return StudentLoginOTP.objects.filter(
+        delivery_status=_DELIVERY_PENDING, created_at__gt=now - _DELIVERY_IS_RUNNING
+    ).exists()
+
+
 def issue_otp(
     student_id: int | str,
     ip: str = "",
     *,
     channel: str = CHANNEL_SMTP,
-    min_interval_seconds: int = 0,
-) -> None:
-    """Create and dispatch a code under a per-student serialization lock.
+) -> int:
+    """Create and dispatch a code, and return the id of its row.
+
+    How many codes may be asked for is decided before this is called, in
+    ``student_code_limits``. Earlier codes are left alone: they belong to the browser
+    that asked for them, which has to remember the id returned here.
 
     SMTP remains an explicit local/test compatibility channel.  Production views
-    select the transactional email provider. Candidates start inactive and replace an existing
-    active code only after the provider accepts the email.
+    select the transactional email provider, whose candidates start inactive and
+    become usable once the provider accepts the email.
     """
 
     try:
@@ -333,58 +351,19 @@ def issue_otp(
     channel = str(channel or "").strip().lower()
     if channel not in _SUPPORTED_CHANNELS:
         raise OTPError("unsupported_channel")
-    try:
-        min_interval_seconds = max(0, int(min_interval_seconds))
-    except (TypeError, ValueError) as exc:
-        raise OTPError("invalid_interval") from exc
 
     now = timezone.now()
-    window_start = now - timedelta(seconds=settings.STUDENT_OTP_SEND_WINDOW_SECONDS)
     code = f"{secrets.randbelow(1_000_000):06d}"
     with transaction.atomic():
         if not _lock_student(student_id):
             raise OTPError("invalid_student_id")
 
-        recent_otps = StudentLoginOTP.objects.filter(
-            student_id=student_id,
-            created_at__gte=window_start,
-        )
-        if recent_otps.count() >= settings.STUDENT_OTP_MAX_SENDS:
-            raise OTPError("too_many_requests")
-        if min_interval_seconds:
-            latest_created_at = (
-                StudentLoginOTP.objects.filter(student_id=student_id)
-                .order_by("-created_at")
-                .values_list("created_at", flat=True)
-                .first()
-            )
-            if latest_created_at is not None:
-                age = (now - latest_created_at).total_seconds()
-                if age < min_interval_seconds:
-                    raise OTPError("too_soon")
-
-        # Only the newest not-yet-finished request is allowed to activate.  This
-        # does not touch a previously accepted active code.
-        StudentLoginOTP.objects.filter(
-            student_id=student_id,
-            delivery_status=_DELIVERY_PENDING,
-        ).update(
-            consumed=True,
-            delivery_status=_DELIVERY_CANCELLED,
-            delivery_finished_at=now,
-        )
-
-        activate_before_delivery = channel == CHANNEL_SMTP
-        if activate_before_delivery:
-            StudentLoginOTP.objects.filter(student_id=student_id, consumed=False).update(
-                consumed=True
-            )
         candidate = StudentLoginOTP.objects.create(
             student_id=student_id,
             code_hash=_hash(code),
             expires_at=now + timedelta(seconds=settings.STUDENT_OTP_TTL_SECONDS),
             request_ip=_request_ip_fingerprint(ip),
-            consumed=not activate_before_delivery,
+            consumed=channel != CHANNEL_SMTP,
             delivery_channel=channel,
             delivery_status=_DELIVERY_PENDING,
         )
@@ -403,50 +382,56 @@ def issue_otp(
         transaction.on_commit(lambda: _hand_over(_dispatch))
     else:
         _dispatch()
+    return candidate.pk
 
 
-def verify_otp(student_id: int | str, code: str) -> bool:
-    """Consume-on-success. Atomic (select_for_update) so concurrent guesses cannot
-    exceed the attempt cap. True only for a matching, unexpired, unconsumed code."""
+def _end_codes(codes: QuerySet[StudentLoginOTP], now: datetime) -> None:
+    # One that is still waiting on the email provider is cancelled too, so that its
+    # late 202 cannot make it usable.
+    codes.filter(delivery_status=_DELIVERY_PENDING).update(
+        delivery_status=_DELIVERY_CANCELLED,
+        delivery_finished_at=now,
+    )
+    codes.update(consumed=True)
+
+
+def verify_otp(student_id: int | str, code: str, otp_ids: Sequence[int]) -> CodeCheck:
+    """Compare a typed code with the codes that one browser asked for (``otp_ids``).
+
+    Other codes of the same student are neither compared nor changed. Atomic under the
+    student's lock, so that concurrent guesses cannot exceed the attempt cap. A right
+    code ends every code in ``otp_ids``; one that is too old ends only the expired ones,
+    because a newer code may be on its way.
+    """
     try:
         student_id = normalize_student_id(student_id)
     except ValueError:
-        return False
+        return CodeCheck.WRONG
 
     now = timezone.now()
     with transaction.atomic():
         if not _lock_student(student_id):
-            return False
-        otp = (
-            StudentLoginOTP.objects.select_for_update()
-            .filter(student_id=student_id, consumed=False, expires_at__gt=now)
-            .order_by("-created_at")
-            .first()
-        )
-        if otp is None:
-            return False
-        if otp.attempts >= settings.STUDENT_OTP_MAX_ATTEMPTS:
-            otp.consumed = True
-            otp.save(update_fields=["consumed"])
-            return False
-        otp.attempts += 1
-        ok = hmac.compare_digest(otp.code_hash, _hash(str(code).strip()))
-        otp.consumed = ok
-        otp.save(update_fields=["attempts", "consumed"])
-        if ok:
-            # A replacement request may already be waiting on the email provider while the
-            # student submits the previous valid code.  Cancel it under the same
-            # stable student lock so its late 202 cannot change the login code.
-            StudentLoginOTP.objects.filter(
-                student_id=student_id,
-                delivery_channel=CHANNEL_SENDGRID,
-                delivery_status=_DELIVERY_PENDING,
-            ).update(
-                consumed=True,
-                delivery_status=_DELIVERY_CANCELLED,
-                delivery_finished_at=now,
+            return CodeCheck.WRONG
+        asked_for = StudentLoginOTP.objects.filter(pk__in=otp_ids, student_id=student_id)
+        open_codes = list(
+            asked_for.select_for_update().filter(
+                delivery_status=_DELIVERY_ACCEPTED,
+                consumed=False,
+                attempts__lt=settings.STUDENT_OTP_MAX_ATTEMPTS,
             )
-        return ok
+        )
+        typed = _hash(str(code).strip())
+        right = [otp for otp in open_codes if hmac.compare_digest(otp.code_hash, typed)]
+        if not right:
+            asked_for.filter(pk__in=[otp.pk for otp in open_codes]).update(
+                attempts=F("attempts") + 1
+            )
+            return CodeCheck.WRONG
+        if all(otp.expires_at <= now for otp in right):
+            _end_codes(asked_for.filter(expires_at__lte=now), now)
+            return CodeCheck.TOO_OLD
+        _end_codes(asked_for, now)
+        return CodeCheck.RIGHT
 
 
 def provision_student_user(student_id: int | str) -> User:
