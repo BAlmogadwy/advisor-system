@@ -408,6 +408,18 @@ deployment-contract validator so a Blueprint sync cannot restore the old
 Render-only configuration. `TELEGRAM_PUBLIC_BASE_URL` intentionally remains the
 direct Render origin until Telegram is cut over separately.
 
+## Limits on password tries
+
+`/login/` and the profile page allow 5 password tries in 5 minutes and 20 in 24
+hours for one account from one place, and 1,000 in 24 hours for one account from
+all networks together. A place is a browser this person has signed in with
+before, otherwise the network. The tries are rows in `rate_limit_buckets`, so a
+restart keeps them. A new password, set by an administrator, starts with fresh
+counts and is the usual help for one person. To clear every count by hand, run
+this in `python manage.py shell`:
+`RateLimitBucket.objects.filter(key__startswith="password:").delete()` (from
+`core.models`).
+
 ## Configure student OTP email with Twilio SendGrid
 
 Student verification email uses SendGrid only. In the Render **web service**:
