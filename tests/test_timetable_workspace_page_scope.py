@@ -13,7 +13,12 @@ from django.test.utils import CaptureQueriesContext
 from django.utils.html import escapejs
 
 from core.models import ProgrammeRequirement, Student, TimetableScenario
-from core.services.rbac import ROLE_GENERAL_ADVISOR, ROLE_SUPER_ADMIN, ensure_role_groups
+from core.services.rbac import (
+    ROLE_ADVISOR,
+    ROLE_GENERAL_ADVISOR,
+    ROLE_SUPER_ADMIN,
+    ensure_role_groups,
+)
 
 pytestmark = pytest.mark.django_db
 PAGES = [
@@ -81,6 +86,7 @@ def test_explicit_scenario_preserves_login_and_role_checks(path, http):
     assert anonymous.status_code == 302
     assert "/login" in anonymous["Location"]
     user = User.objects.create_user(username="workspace-scope-unprivileged")
+    user.groups.add(Group.objects.get(name=ROLE_ADVISOR))
     http.force_login(user)
     denied = http.get(path, {"scenario": scenario.id})
     assert denied.status_code == 403

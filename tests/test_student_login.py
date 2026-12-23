@@ -1032,6 +1032,7 @@ def test_student_cannot_change_username(students):
 
 def test_username_matching_a_student_id_is_reserved(students):
     advisor = User.objects.create_user(username="adv1", password="x", is_staff=True)
+    advisor.groups.add(Group.objects.get_or_create(name=ROLE_ADVISOR)[0])
     c = Client()
     c.force_login(advisor)
     with override_settings(ALLOWED_HOSTS=["testserver"]):

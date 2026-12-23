@@ -130,15 +130,15 @@ updated deliberately.
 | Advisor portfolio triage | "Who needs attention?", "show my risky students" | `list_students_by_advisor(...)`; `GET /report/students-by-advisor/` | Advisor/general/super-admin role rules | GPA risk, zero hours, high-priority missing, risk score, attention reasons | Covered; should be routed before custom SQL |
 | Advisor roster export | "Export my advisees", "download this list" | `GET /export/students-by-advisor.csv` | Role and advisor scope | CSV with advisor/student/risk fields | Covered |
 | Aggregate course demand | "What courses are most needed next term?" | `build_aggregate_counts(...)`; `GET /report/summary/`; aggregate exports | Program scope | Top recommended courses, counts, student count | Covered |
-| Recommendation debugging | "Why did the system recommend these courses?" | `build_recommendation_debug_report(...)`; `GET /report/recommendation-debug/` | Program scope | Per-student passed/studying/recommended/prereq statuses | Covered |
-| Missing high-priority courses | "Who is missing important unlock courses?" | `run_missing_high_priority_report(...)`; `GET /report/missing-high-priority/` | Program scope | Students, missing-this-parity, missing-other, scores | Covered |
-| Course eligibility | "Who can take DS331?", "eligible for AI431" | `build_course_eligibility_report(...)`; `GET /report/course-eligibility/` | Program scope | Eligible IDs, blocked count, top missing prereqs | Covered |
+| Recommendation debugging | "Why did the system recommend these courses?" | `build_recommendation_debug_report(...)`; `GET /report/recommendation-debug/` | Program scope; an `ADVISOR` gets their own students only | Per-student passed/studying/recommended/prereq statuses | Covered |
+| Missing high-priority courses | "Who is missing important unlock courses?" | `run_missing_high_priority_report(...)`; `GET /report/missing-high-priority/` | Program scope; an `ADVISOR` gets their own students only | Students, missing-this-parity, missing-other, scores | Covered |
+| Course eligibility | "Who can take DS331?", "eligible for AI431" | `build_course_eligibility_report(...)`; `GET /report/course-eligibility/` | Program scope; an `ADVISOR` gets their own students only | Eligible IDs, blocked count, top missing prereqs | Covered |
 | Program plan lookup | "Show AI plan", "what is in term 5?" | `GET /report/program-plan/` | Program scope | Course code, course name, term, credit hours | Covered |
 | Planner context | "Build this student's schedule", "show current sections" | `POST /ops/planner/context/` | Staff and student scope | Student summary, baseline sections, recommendations | Covered for staff screen; chat should read, not mutate |
 | Planner build | "Can this set of courses fit?" | `POST /ops/planner/build/` | Staff role | Candidate plan result from existing planner builder | Covered for planner screen; chat needs careful read-only preview policy |
 | Section catalog | "What sections exist for these courses?" | `POST /ops/planner/sections-catalog/` | Staff role | Term sections and meetings | Covered |
 | Section planning demand | "How many sections should we open?" | `ops/section-planning/*`; `core.services.section_planning` | General advisor/super admin | Generated section plan, course demand, capacity overrides | Covered |
-| Timetable conflict risk | "Will these courses conflict?", "what overlaps?" | `build_conflict_matrix_report(...)`; timetable workspace conflict services | Program or timetable role scope | Course-pair conflict matrix, board conflicts, affected student evidence | Covered |
+| Timetable conflict risk | "Will these courses conflict?", "what overlaps?" | `build_conflict_matrix_report(...)`; timetable workspace conflict services | Program or timetable role scope; the matrix counts an `ADVISOR`'s own students only | Course-pair conflict matrix, board conflicts, affected student evidence | Covered |
 | Timetable workspace evidence | "Why is this placement bad?", "who is affected?" | `preview_placement_student_evidence(...)`; `detect_board_conflicts(...)`; `check_publish_readiness(...)` | Timetable workspace role guards | Affected students, conflicts, readiness blockers/warnings | Covered |
 | Exam timetable | "Build exam timetable", "export exam plan" | `ops/exam-timetable/*`; `core.services.exam_timetable` | Super admin | Exam runs, draft impact, room assignment, exports | Covered; not student chat scope |
 | Data import/admin | "Import plan", "check DB integrity" | `ops/db/*` | Super admin | Preview/import/integrity reports | Covered; never expose to student chat |
@@ -150,7 +150,8 @@ updated deliberately.
 |---|---|---|
 | `SUPER_ADMIN` | All students/programs | `get_user_scope`, `role_required`, policy helpers |
 | `GENERAL_ACADEMIC_ADVISOR` | Configured departments | `UserScope.departments`, `require_program_scope`, `require_student_scope` |
-| `ADVISOR` | Assigned `advisor_id` students | `UserScope.advisor_id`, `require_student_scope`, `list_students_by_advisor` |
+| `ADVISOR` | Assigned `advisor_id` students | `UserScope.advisor_id`, `require_student_scope`, `list_students_by_advisor`, `advisor_filter_for_request` for the reports and Group Availability |
+| No role yet | Nothing, until an administrator gives the account a role | `RoleRequiredMiddleware` |
 | WhatsApp student | One linked `student_id` | `WhatsAppUserLink`, direct scope `{"role": "STUDENT", "student_id": ...}` |
 
 Note: Django UI role groups currently center on staff roles. WhatsApp student scope is already enforced through direct service scope, not through a full student dashboard login role.

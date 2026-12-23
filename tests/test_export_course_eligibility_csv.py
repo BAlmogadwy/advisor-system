@@ -20,13 +20,17 @@ def _login_superadmin() -> None:
 
 def test_export_course_eligibility_xlsx(monkeypatch: MonkeyPatch) -> None:
     _login_superadmin()
+    scopes: list[str | None] = []
     monkeypatch.setattr(
         "core.report_views.build_course_eligibility_report",
         lambda course_code,
         section=None,
         program=None,
         join_year_prefixes=None,
-        strict_passed_only=False: {
+        strict_passed_only=False,
+        *,
+        advisor_id: scopes.append(advisor_id)
+        or {
             "course_code": course_code,
             "strict_passed_only": strict_passed_only,
             "filters": {"section": section, "program": program},
@@ -64,6 +68,7 @@ def test_export_course_eligibility_xlsx(monkeypatch: MonkeyPatch) -> None:
         else response.content
     )
     assert content[:2] == b"PK", "Response should be a valid XLSX (ZIP) file"
+    assert scopes == [None]
 
 
 def test_export_course_eligibility_rejects_invalid_mode() -> None:

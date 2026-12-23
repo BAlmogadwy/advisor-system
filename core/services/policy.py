@@ -1,3 +1,4 @@
+from django.db.models import QuerySet
 from django.http import HttpRequest, JsonResponse
 
 from core.models import Student
@@ -83,6 +84,32 @@ def allowed_programs_for_request(request: HttpRequest) -> set[str] | None:
         .distinct()
     )
     return {str(p).strip().upper() for p in programs if p is not None}
+
+
+def advisor_filter_for_request(request: HttpRequest) -> str | None:
+    """Whose students a report may hold: the ``advisor_id`` for ``students_of_advisor``.
+
+    ``None`` is only for the two roles that see whole programmes. An ADVISOR gets
+    their own id. A blank text means no student at all: an advisor without an id,
+    or a role that has no students.
+    """
+    scope = get_user_scope(request.user)
+    role = scope["role"]
+    if role in (ROLE_SUPER_ADMIN, ROLE_GENERAL_ADVISOR):
+        return None
+    return str(scope["advisor_id"]).strip() if role == ROLE_ADVISOR else ""
+
+
+def students_of_advisor(students: QuerySet[Student], advisor_id: str | None) -> QuerySet[Student]:
+    """``students`` narrowed to one advisor's own; ``None`` leaves them as they are.
+
+    A student without an advisor has a blank ``advisor_id``, so a blank id is never
+    compared with it: it selects nobody.
+    """
+    if advisor_id is None:
+        return students
+    own = advisor_id.strip()
+    return students.filter(advisor_id=own) if own else students.none()
 
 
 def require_program_scope(

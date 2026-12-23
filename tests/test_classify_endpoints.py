@@ -1,14 +1,17 @@
 import json
 
 import pytest
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Group, User
 from django.test.client import Client
+
+from core.services.rbac import ROLE_ADVISOR
 
 pytestmark = pytest.mark.django_db
 
 
 def _login(client: Client) -> None:
     user, _ = User.objects.get_or_create(username="test-user")
+    user.groups.add(Group.objects.get_or_create(name=ROLE_ADVISOR)[0])
     client.force_login(user)
 
 

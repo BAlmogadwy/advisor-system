@@ -24,13 +24,13 @@ import os
 os.environ.setdefault("DJANGO_ALLOW_ASYNC_UNSAFE", "1")
 
 import pytest
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Group, User
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 from django.test import Client
 from django.urls import reverse
 
 from core.models import Student
-from core.services.rbac import ensure_role_groups, set_user_scope
+from core.services.rbac import ROLE_ADVISOR, ensure_role_groups, set_user_scope
 
 playwright = pytest.importorskip("playwright.sync_api")
 sync_playwright = playwright.sync_playwright
@@ -79,6 +79,7 @@ class PortfolioBrowserTests(StaticLiveServerTestCase):
         user = User.objects.create_user(
             username=f"adv{role_advisor_id}", password="x", is_staff=True
         )
+        user.groups.add(Group.objects.get_or_create(name=ROLE_ADVISOR)[0])
         set_user_scope(user.id, advisor_id=role_advisor_id)
         client = Client()
         client.force_login(user)
@@ -264,6 +265,7 @@ def _blank_advisor_client(self):
     about. Reachable in production through the user-admin create and demote paths,
     through `rbac_seed --advisor-id ''`, and by simply having no UserScope row."""
     user = User.objects.create_user(username="blankadv", password="x", is_staff=True)
+    user.groups.add(Group.objects.get_or_create(name=ROLE_ADVISOR)[0])
     set_user_scope(user.id, advisor_id="")
     client = Client()
     client.force_login(user)

@@ -27,7 +27,7 @@ from django.urls import reverse
 from openpyxl import load_workbook
 
 from core.models import Student, StudentTermSection, TermSection, TermSectionMeeting
-from core.services.rbac import ROLE_ADVISOR
+from core.services.rbac import ROLE_ADVISOR, ROLE_GENERAL_ADVISOR, set_user_scope
 
 playwright_api = pytest.importorskip("playwright.sync_api")
 expect = playwright_api.expect
@@ -58,13 +58,12 @@ class GroupAvailabilityBrowserTests(StaticLiveServerTestCase):
         super().tearDownClass()
 
     # ── Browser and deterministic timetable fixtures ──────────
-    def _session_cookie(self) -> dict[str, str]:
-        user = get_user_model().objects.create_user(
-            username="group-availability-browser-advisor",
-            password="unused",
-        )
-        advisor_group, _ = Group.objects.get_or_create(name=ROLE_ADVISOR)
-        user.groups.add(advisor_group)
+    def _session_cookie(self, advisor_id: str | None) -> dict[str, str]:
+        """A head of department, who may ask for any student, or an ADVISOR."""
+        role = ROLE_GENERAL_ADVISOR if advisor_id is None else ROLE_ADVISOR
+        user = get_user_model().objects.create_user(username=f"browser-{role}", password="unused")
+        user.groups.add(Group.objects.get_or_create(name=role)[0])
+        set_user_scope(user.id, advisor_id=advisor_id or "")
         client = Client()
         client.force_login(user)
         return {
@@ -73,18 +72,24 @@ class GroupAvailabilityBrowserTests(StaticLiveServerTestCase):
             "url": self.live_server_url,
         }
 
-    def _page(self, *, viewport: dict[str, int] | None = None):
+    def _page(
+        self,
+        *,
+        viewport: dict[str, int] | None = None,
+        advisor_id: str | None = None,
+        language: str = "en",
+    ):
         context = self.browser.new_context(
             locale="en-US",
-            extra_http_headers={"Accept-Language": "en"},
+            extra_http_headers={"Accept-Language": language},
             viewport=viewport or {"width": 1280, "height": 900},
         )
         context.add_cookies(
             [
-                self._session_cookie(),
+                self._session_cookie(advisor_id),
                 {
                     "name": settings.LANGUAGE_COOKIE_NAME,
-                    "value": "en",
+                    "value": language,
                     "url": self.live_server_url,
                 },
             ]
@@ -296,6 +301,28 @@ class GroupAvailabilityBrowserTests(StaticLiveServerTestCase):
         assert "Expected" not in detail
         assert "Working" not in detail
 
+    # ── An ADVISOR sees which numbers are not among their students ──
+    def _advisor_flags(self, language: str) -> str:
+        ids = self._seed_partial_group()
+        Student.objects.filter(student_id=REGISTERED_ID).update(advisor_id="ADV-1")
+        page = self._page(advisor_id="ADV-1", language=language)
+        self._compute(page, ids)
+        assert page.locator("#gaSummaryStats .ga-stat-num").first.inner_text() == "1/4"
+        return page.locator("#gaFlags").inner_text()
+
+    def test_an_advisor_reads_which_numbers_are_not_among_their_students(self):
+        flags = self._advisor_flags("en")
+
+        assert "Coverage is incomplete" in flags
+        left_out = f"3 ({REGISTERED_ID_2}, {NO_SCHEDULE_ID}, {UNKNOWN_ID})"
+        assert f"Not found among your students: {left_out}" in flags
+
+    def test_an_advisor_reads_it_in_arabic(self):
+        flags = self._advisor_flags("ar")
+
+        left_out = f"3 ({REGISTERED_ID_2}, {NO_SCHEDULE_ID}, {UNKNOWN_ID})"
+        assert f"غير موجود ضمن طلابك: {left_out}" in flags
+
     # ── Input changes invalidate every representation of old data ──
     def test_editing_ids_immediately_hides_old_results_and_details(self):
         self._seed_one_registered_student()
@@ -332,12 +359,12 @@ class GroupAvailabilityBrowserTests(StaticLiveServerTestCase):
         release = threading.Event()
         finished = threading.Event()
 
-        def delayed_compute(student_ids):
+        def delayed_compute(student_ids, **scope):
             started.set()
             try:
                 if not release.wait(timeout=8):
                     raise TimeoutError("browser test did not release delayed availability request")
-                return compute_group_availability(student_ids)
+                return compute_group_availability(student_ids, **scope)
             finally:
                 finished.set()
 

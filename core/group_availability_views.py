@@ -22,8 +22,12 @@ from core.services.group_availability import (
     MAX_STUDENTS,
     compute_group_availability,
 )
+from core.services.policy import advisor_filter_for_request
 from core.services.rbac import ROLE_ADVISOR
 from core.sidebar_context import get_sidebar_context
+
+_NOT_FOUND_EN = "Not found among your students"
+_NOT_FOUND_AR = "غير موجود ضمن طلابك"
 
 
 def _parse_student_ids(raw: Any) -> list[int]:
@@ -57,8 +61,24 @@ def _parse_json_payload(request: HttpRequest) -> tuple[dict[str, Any] | None, Js
     return payload, None
 
 
+def _compute_for_request(request: HttpRequest, ids: list[int]) -> dict[str, Any]:
+    """The availability this caller may see: the one source for page and workbook.
+
+    An ADVISOR works with their own students. Every other number comes back in
+    ``not_found``, worded so that it is the same for a number nobody has and for
+    a student of somebody else.
+    """
+    advisor_id = advisor_filter_for_request(request)
+    # Term is auto-detected (the students' current timetable) — no year/term input.
+    result = compute_group_availability(ids, advisor_id=advisor_id)
+    if advisor_id is not None:
+        language = str(getattr(request, "LANGUAGE_CODE", "") or "").lower()
+        result["not_found_label"] = _NOT_FOUND_AR if language.startswith("ar") else _NOT_FOUND_EN
+    return result
+
+
 @login_required(login_url="login")
-@role_required(ROLE_ADVISOR)  # registrar tool: never a student (exposes arbitrary students' grids)
+@role_required(ROLE_ADVISOR)  # registrar tool: never a student (shows other students' grids)
 def group_availability_page(request: HttpRequest) -> HttpResponse:
     context = {
         **get_sidebar_context(request),
@@ -81,13 +101,11 @@ def group_availability_compute_view(request: HttpRequest) -> JsonResponse:
     if not ids:
         return JsonResponse({"error": "Provide at least one numeric student ID."}, status=400)
 
-    # Term is auto-detected (the students' current timetable) — no year/term input.
-    result = compute_group_availability(ids)
-    return JsonResponse(result)
+    return JsonResponse(_compute_for_request(request, ids))
 
 
 @login_required(login_url="login")
-@role_required(ROLE_ADVISOR)  # same arbitrary-student scope as the workspace
+@role_required(ROLE_ADVISOR)  # registrar tool: never a student
 @require_POST
 @throttle(max_calls=10, window_seconds=60)
 def group_availability_export_xlsx_view(request: HttpRequest) -> HttpResponse:
@@ -104,7 +122,7 @@ def group_availability_export_xlsx_view(request: HttpRequest) -> HttpResponse:
     # Recompute from authoritative registrar data. Never accept client-supplied
     # cells: they may be stale or tampered with, while the workbook must match
     # the same rules as a fresh on-screen calculation.
-    result = compute_group_availability(ids)
+    result = _compute_for_request(request, ids)
     try:
         from core.services.group_availability_export import build_group_availability_xlsx
 

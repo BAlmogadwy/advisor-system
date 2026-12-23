@@ -21,7 +21,11 @@ from core.services.high_priority_missing import (
     export_missing_high_priority_xlsx,
     run_missing_high_priority_report,
 )
-from core.services.policy import require_program_scope, require_student_scope
+from core.services.policy import (
+    advisor_filter_for_request,
+    require_program_scope,
+    require_student_scope,
+)
 from core.services.rbac import ROLE_ADVISOR, ROLE_GENERAL_ADVISOR
 from core.services.recommender import recommend_next_courses
 from core.services.reporting import build_aggregate_counts
@@ -1571,6 +1575,7 @@ def recommendation_debug_view(request: HttpRequest) -> JsonResponse:
         join_year_prefixes=join_years,
         limit=limit,
         strict_passed_only=strict_mode,
+        advisor_id=advisor_filter_for_request(request),
     )
     return JsonResponse(payload)
 
@@ -1611,6 +1616,7 @@ def conflict_matrix_view(request: HttpRequest) -> JsonResponse:
         program=program,
         join_year_prefixes=join_years,
         limit=limit,
+        advisor_id=advisor_filter_for_request(request),
     )
     return JsonResponse(payload)
 
@@ -1645,15 +1651,16 @@ def export_conflict_matrix_xlsx_view(request: HttpRequest) -> HttpResponseBase:
         return scope_err
 
     try:
-        path = export_conflict_matrix_xlsx(
+        workbook = export_conflict_matrix_xlsx(
             current_academic_year=year,
             current_semester=semester,
             section=section,
             program=program,
             join_year_prefixes=join_years,
             limit=limit,
+            advisor_id=advisor_filter_for_request(request),
         )
-        return FileResponse(path.open("rb"), as_attachment=True, filename="conflict_matrix.xlsx")
+        return FileResponse(workbook, as_attachment=True, filename="conflict_matrix.xlsx")
     except Exception as exc:
         return JsonResponse({"error": str(exc)}, status=500)
 
@@ -1688,6 +1695,7 @@ def course_eligibility_view(request: HttpRequest) -> JsonResponse:
         program=program,
         join_year_prefixes=join_years,
         strict_passed_only=strict_mode,
+        advisor_id=advisor_filter_for_request(request),
     )
     return JsonResponse(payload)
 
@@ -1722,7 +1730,14 @@ def export_recommendation_debug_csv_view(request: HttpRequest) -> HttpResponse:
         return scope_err
 
     payload = build_recommendation_debug_report(
-        year, semester, section, program, join_years, limit, strict_passed_only=strict_mode
+        year,
+        semester,
+        section,
+        program,
+        join_years,
+        limit,
+        strict_passed_only=strict_mode,
+        advisor_id=advisor_filter_for_request(request),
     )
 
     out = StringIO()
@@ -1788,7 +1803,14 @@ def export_recommendation_debug_xlsx_view(request: HttpRequest) -> HttpResponse:
         return scope_err
 
     payload = build_recommendation_debug_report(
-        year, semester, section, program, join_years, limit, strict_passed_only=strict_mode
+        year,
+        semester,
+        section,
+        program,
+        join_years,
+        limit,
+        strict_passed_only=strict_mode,
+        advisor_id=advisor_filter_for_request(request),
     )
 
     from core.services.debug_export import export_recommendation_debug_xlsx
@@ -1831,7 +1853,12 @@ def export_course_eligibility_csv_view(request: HttpRequest) -> HttpResponseBase
         return scope_err
 
     payload = build_course_eligibility_report(
-        course_code, section, program, join_years, strict_mode
+        course_code,
+        section,
+        program,
+        join_years,
+        strict_mode,
+        advisor_id=advisor_filter_for_request(request),
     )
 
     from core.services.eligibility_export import export_eligibility_xlsx
@@ -1895,6 +1922,7 @@ def missing_high_priority_view(request: HttpRequest) -> JsonResponse:
         min_score=min_score,
         top_k_per_student=top_k,
         studying_counts_as_passed=studying_counts,
+        advisor_id=advisor_filter_for_request(request),
     )
     return JsonResponse(payload)
 
@@ -2028,7 +2056,7 @@ def export_missing_high_priority_xlsx_view(request: HttpRequest) -> HttpResponse
     }
 
     try:
-        path = export_missing_high_priority_xlsx(
+        workbook = export_missing_high_priority_xlsx(
             year=year,
             semester=semester,
             section=section,
@@ -2039,10 +2067,11 @@ def export_missing_high_priority_xlsx_view(request: HttpRequest) -> HttpResponse
             min_score=min_score,
             top_k_per_student=top_k,
             studying_counts_as_passed=studying_counts,
+            advisor_id=advisor_filter_for_request(request),
         )
     except RuntimeError as exc:
         return JsonResponse({"error": str(exc)}, status=500)
 
     return FileResponse(
-        path.open("rb"), as_attachment=True, filename="flagged_students_missing_high_priority.xlsx"
+        workbook, as_attachment=True, filename="flagged_students_missing_high_priority.xlsx"
     )

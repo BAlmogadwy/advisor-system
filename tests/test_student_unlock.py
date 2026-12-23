@@ -3,14 +3,14 @@
 import re
 
 import pytest
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Group, User
 from django.test import Client, override_settings
 from django.urls import reverse
 
 from core.models import Course, Prerequisite, ProgrammeRequirement, Student, StudentCourse
 from core.services import student_otp
 from core.services.eligibility import hour_gate, split_hour_prereqs
-from core.services.rbac import ensure_role_groups, set_user_scope
+from core.services.rbac import ROLE_ADVISOR, ensure_role_groups, set_user_scope
 from core.services.student_unlock import build_unlock_report
 
 SID = 4930001
@@ -282,6 +282,7 @@ def test_next_term_eligible_courses_are_not_mislabelled_as_recommendations(plan,
 @override_settings(ALLOWED_HOSTS=["testserver"])
 def test_staff_are_redirected_off_the_student_screen(plan):
     staff = User.objects.create_user(username="adv77", password="x", is_staff=True)
+    staff.groups.add(Group.objects.get_or_create(name=ROLE_ADVISOR)[0])
     set_user_scope(staff.id, advisor_id="A1")
     c = Client()
     c.force_login(staff)
@@ -329,6 +330,7 @@ def test_plan_map_uses_the_same_session_scoped_unlock_report(plan):
 @override_settings(ALLOWED_HOSTS=["testserver"])
 def test_staff_are_redirected_off_the_student_plan_map(plan):
     staff = User.objects.create_user(username="map-staff", password="x", is_staff=True)
+    staff.groups.add(Group.objects.get_or_create(name=ROLE_ADVISOR)[0])
     set_user_scope(staff.id, advisor_id="A1")
     c = Client()
     c.force_login(staff)

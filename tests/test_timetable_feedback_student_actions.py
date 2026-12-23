@@ -13,7 +13,7 @@ import re
 from datetime import timedelta
 
 import pytest
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Group, User
 from django.db import connection
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
@@ -24,6 +24,7 @@ from core.models import TimetableFeedback, TimetableFeedbackMessage, TimetableFe
 from core.services import rate_limit
 from core.services import timetable_feedback_copy as copy
 from core.services import timetable_feedback_workflow as workflow
+from core.services.rbac import ROLE_ADVISOR
 from core.sidebar_context import get_sidebar_context
 from tests.test_timetable_feedback_student_views import (
     LIST,
@@ -483,6 +484,7 @@ def test_closing_new_feedback_does_not_close_the_conversation(world, settings, s
 def test_staff_are_sent_to_their_dashboard(world):
     _, case = _case_in(world, "NEEDS_INFORMATION")
     staff = User.objects.create_user("advisor-ttf-actions", password="x")
+    staff.groups.add(Group.objects.get_or_create(name=ROLE_ADVISOR)[0])
     client = Client()
     client.force_login(staff)
     response = client.post(_url("reply", case), {"body": "x"})
