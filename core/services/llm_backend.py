@@ -585,12 +585,13 @@ _MAX_HONOURED_RETRY_AFTER = 10.0
 
 # ── circuit breaker ──────────────────────────────────────────────────
 #
-# One instance, four gthreads: during a provider incident every thread parks in
-# urlopen for the full timeout-times-retries worst case, and /health/ goes down
-# with the chat.  The breaker converts an ongoing incident into an immediate
-# LLMUnavailable, which the adviser's existing degradation paths already handle
-# (verified fallback / abstention with escalation hand-off).  Process-local
-# state is sufficient on a single instance; the Telegram worker keeps its own.
+# One instance, sixteen gthreads: during a provider incident each thread that
+# calls out parks in urlopen for the full timeout-times-retries worst case, and
+# enough of them take /health/ down with the chat.  The breaker converts an
+# ongoing incident into an immediate LLMUnavailable, which the adviser's existing
+# degradation paths already handle (verified fallback / abstention with
+# escalation hand-off).  Process-local state is sufficient on a single instance;
+# the Telegram worker keeps its own.
 #: Three incidents in two minutes, not five in one: a timeout-class failure
 #: occupies its thread for up to two clamped attempts, and the semaphore caps
 #: the web process at three concurrent turns - five-in-sixty was arithmetically

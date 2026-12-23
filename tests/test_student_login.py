@@ -41,7 +41,6 @@ def _safe_test_email_backend(settings):
     """OTP tests must never inherit a workstation's live SMTP configuration."""
 
     settings.EMAIL_BACKEND = LOCMEM
-    settings.STUDENT_OTP_ASYNC_EMAIL = False
 
 
 @pytest.fixture
@@ -136,7 +135,7 @@ def test_otp_entry_points_fail_closed_for_malformed_student_ids():
     assert not StudentLoginOTP.objects.exists()
 
 
-@override_settings(EMAIL_BACKEND=LOCMEM, STUDENT_OTP_ASYNC_EMAIL=False)
+@override_settings(EMAIL_BACKEND=LOCMEM)
 def test_issue_hashes_and_emails(students):
     mail.outbox = []
     student_otp.issue_otp(SID, "1.2.3.4")
@@ -161,7 +160,7 @@ def test_otp_request_ip_fingerprint_normalizes_equivalent_ipv6_without_storing_i
     assert expanded not in student_otp._request_ip_fingerprint(expanded)
 
 
-@override_settings(EMAIL_BACKEND=LOCMEM, STUDENT_OTP_ASYNC_EMAIL=False)
+@override_settings(EMAIL_BACKEND=LOCMEM)
 def test_verify_wrong_then_right_then_replay(students):
     mail.outbox = []
     student_otp.issue_otp(SID)
@@ -174,7 +173,6 @@ def test_verify_wrong_then_right_then_replay(students):
 
 @override_settings(
     EMAIL_BACKEND=LOCMEM,
-    STUDENT_OTP_ASYNC_EMAIL=False,
     STUDENT_OTP_MAX_ATTEMPTS=5,
 )
 def test_attempt_cap_locks_code(students):
@@ -189,7 +187,6 @@ def test_attempt_cap_locks_code(students):
 
 @override_settings(
     EMAIL_BACKEND=LOCMEM,
-    STUDENT_OTP_ASYNC_EMAIL=False,
     STUDENT_OTP_MAX_SENDS=3,
 )
 def test_send_rate_limit(students):
@@ -283,7 +280,6 @@ def test_staff_login_keeps_the_existing_language_and_theme_defaults():
 
 @override_settings(
     EMAIL_BACKEND=LOCMEM,
-    STUDENT_OTP_ASYNC_EMAIL=False,
     ALLOWED_HOSTS=["testserver"],
 )
 def test_full_http_login_and_isolation(students, monkeypatch):
@@ -330,7 +326,6 @@ def test_http_login_normalizes_arabic_digits_and_displays_the_canonical_44_email
 
 @override_settings(
     EMAIL_BACKEND=LOCMEM,
-    STUDENT_OTP_ASYNC_EMAIL=False,
     ALLOWED_HOSTS=["testserver"],
 )
 def test_unknown_id_is_enumeration_resistant(students):
@@ -429,7 +424,7 @@ def test_initial_login_uses_sendgrid_and_stores_enumeration_safe_resend_state(
         assert "visibilitychange" in html and "pageshow" in html
 
 
-@override_settings(STUDENT_OTP_ASYNC_EMAIL=False, STUDENT_OTP_MAX_SENDS=3)
+@override_settings(STUDENT_OTP_MAX_SENDS=3)
 def test_failed_sendgrid_resend_preserves_the_prior_active_code(students, monkeypatch):
     previous_code = "123456"
     previous = _create_active_otp(student_id=SID, code=previous_code)
@@ -450,7 +445,7 @@ def test_failed_sendgrid_resend_preserves_the_prior_active_code(students, monkey
     assert student_otp.verify_otp(SID, previous_code) is True
 
 
-@override_settings(STUDENT_OTP_ASYNC_EMAIL=False, STUDENT_OTP_MAX_SENDS=3)
+@override_settings(STUDENT_OTP_MAX_SENDS=3)
 def test_sendgrid_acceptance_activates_only_the_newest_candidate(students, monkeypatch):
     dispatches: list[dict[str, object]] = []
     monkeypatch.setattr(
@@ -490,7 +485,7 @@ def test_sendgrid_acceptance_activates_only_the_newest_candidate(students, monke
     assert newest.provider_message_id == "accepted-newest"
 
 
-@override_settings(STUDENT_OTP_ASYNC_EMAIL=False, STUDENT_OTP_MAX_SENDS=3)
+@override_settings(STUDENT_OTP_MAX_SENDS=3)
 def test_successful_verification_cancels_inflight_replacement_and_late_acceptance(
     students, monkeypatch
 ):
@@ -526,7 +521,6 @@ def test_successful_verification_cancels_inflight_replacement_and_late_acceptanc
 
 @override_settings(
     ALLOWED_HOSTS=["testserver"],
-    STUDENT_OTP_ASYNC_EMAIL=False,
     STUDENT_OTP_RESEND_DELAY_SECONDS=50,
 )
 def test_restarting_same_id_cannot_bypass_resend_cooldown(students, monkeypatch):
@@ -952,7 +946,6 @@ def _start_email_otp_login(client: Client, *, destination: str = "", ip: str) ->
 
 @override_settings(
     EMAIL_BACKEND=LOCMEM,
-    STUDENT_OTP_ASYNC_EMAIL=False,
     STUDENT_OTP_REDIRECT_EMAIL=RETIRED_TEST_INBOX,
     TELEGRAM_LINK_OTP_REDIRECT_EMAIL=RETIRED_TEST_INBOX,
     TELEGRAM_ADVISOR_ENABLED=True,
@@ -975,7 +968,6 @@ def test_retired_redirect_settings_cannot_change_telegram_link_otp_recipient(stu
 
 @override_settings(
     EMAIL_BACKEND=LOCMEM,
-    STUDENT_OTP_ASYNC_EMAIL=False,
     STUDENT_OTP_REDIRECT_EMAIL=RETIRED_TEST_INBOX,
 )
 def test_retired_global_redirect_setting_is_inert_for_direct_otp(students):
@@ -988,7 +980,6 @@ def test_retired_global_redirect_setting_is_inert_for_direct_otp(students):
 
 @override_settings(
     EMAIL_BACKEND=LOCMEM,
-    STUDENT_OTP_ASYNC_EMAIL=False,
 )
 def test_otp_delivery_failure_log_contains_no_student_or_recipient_identifier(
     students, caplog, monkeypatch
@@ -1217,7 +1208,6 @@ def test_admin_cannot_hijack_a_student_account(students):
     STUDENT_OTP_REDIRECT_EMAIL=RETIRED_TEST_INBOX,
     TELEGRAM_LINK_OTP_REDIRECT_EMAIL=RETIRED_TEST_INBOX,
     EMAIL_BACKEND=LOCMEM,
-    STUDENT_OTP_ASYNC_EMAIL=False,
 )
 def test_retired_test_controls_cannot_bypass_otp_or_redirect_delivery(students, monkeypatch):
     _use_locmem_for_http_student_login(monkeypatch)

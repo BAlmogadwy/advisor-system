@@ -52,11 +52,11 @@ EXPORT_FAILED_ACTION = "exam_timetable.export_students_failed"
 #: 120 s, more than 6x that, so every export is synchronous (owner decision 7).
 EXPORT_MODE = "sync"
 
-# One roster rebuild at a time per process: the four gthreads share 512 MB
-# with CP-SAT solves, and a whole-run export holds ~40 MB while it works.
+# One roster rebuild at a time per process: the gthreads share its memory with
+# CP-SAT solves, and a whole-run export holds ~40 MB while it works.
 # Only a download waits for the slot. A preflight never queues: the dialog
-# re-prices on every option change, so waiting preflights could hold every
-# request thread of the single worker (Procfile: 1 worker x 4 gthreads)
+# re-prices on every option change, so waiting preflights could pile up over
+# the request threads of the single worker (Procfile: 1 worker x 16 gthreads)
 # behind one whole-run download. A busy preflight answers 503 at once and
 # the dialog asks again after a short pause.
 _EXPORT_SLOT = threading.BoundedSemaphore(1)

@@ -14,8 +14,14 @@ live_server_idle.install()
 
 @pytest.fixture(autouse=True)
 def _disable_otp_response_floor_in_tests(settings) -> None:  # noqa: PT004
-    """Production deliberately waits 3.5 s; ordinary tests must never sleep."""
+    """Ordinary tests send sign-in codes inside the request and never sleep.
 
+    Production sends from a thread pool, which cannot share the in-memory SQLite
+    database of a test; a test opts in to it.
+    """
+
+    settings.STUDENT_OTP_BACKGROUND_DELIVERY = False
+    settings.STUDENT_OTP_BACKGROUND_FLOOR_SECONDS = 0
     settings.STUDENT_OTP_RESPONSE_FLOOR_SECONDS = 0
 
 

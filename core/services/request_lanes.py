@@ -1,17 +1,19 @@
 """Request lanes: heavy read-only previews never take every request thread.
 
-Production runs one gunicorn worker with four gthread threads behind one FIFO
-queue on half a CPU (``render.yaml``). On 2026-10-20 one user's split-workspace
-clicks filled all four threads with CPU-bound previews (room candidates, slot
-and student-outcome candidates); ``/health/`` queued behind them past Render's
-5 s probe and Render restarted the only instance.
+Production runs one gunicorn worker: one Python process, however many gthread
+threads it has. On 2026-10-20, with four threads on half a CPU, one user's
+split-workspace clicks filled all four with CPU-bound previews (room candidates,
+slot and student-outcome candidates); ``/health/`` queued behind them past
+Render's 5 s probe and Render restarted the only instance.
 
 A heavy preview therefore takes a token from a small process-wide lane, without
 waiting. When the lane is full it is answered at once with 503
 ``SERVER_BUSY`` and ``Retry-After``; the page retries its newest request after
-that pause. ``PREVIEW_LANE_SIZE`` is ``--threads`` minus one for the health
-check minus one for a user-paced write (a move, a create), so neither can be
-starved by previews. Writes and ``/health/`` never take the lane.
+that pause. ``PREVIEW_LANE_SIZE`` stays at two although there are sixteen
+threads: previews are Python computation and take turns on one interpreter, so
+more of them at once would only slow each other and everything else. The other
+threads are left to sign-ins, pages, writes and ``/health/``, which never take
+the lane.
 
 Like ``job_runtime``'s solver slot, the lane is per process: it holds because
 the service runs exactly one worker.
@@ -27,9 +29,9 @@ from django.http import JsonResponse
 
 logger = logging.getLogger(__name__)
 
-#: gunicorn --threads (render.yaml, Procfile) is 4: two for previews, one kept
-#: for /health/, one for a write. tests/test_tw_preview_lane.py pins
-#: ``PREVIEW_LANE_SIZE <= threads - 2`` against both start commands.
+#: Two of gunicorn's sixteen threads (render.yaml, Procfile). More would not make
+#: previews finish sooner: they share one interpreter. tests/test_tw_preview_lane.py
+#: pins ``PREVIEW_LANE_SIZE <= threads - 2``, one for /health/ and one for a write.
 PREVIEW_LANE_SIZE = 2
 PREVIEW_RETRY_AFTER_SECONDS = 2
 SERVER_BUSY = "SERVER_BUSY"
