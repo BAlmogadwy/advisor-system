@@ -41,6 +41,7 @@ from core.models import (
     Student,
 )
 from core.services.rbac import ensure_role_groups
+from tests.live_server_idle import live_server_paused
 
 playwright_api = pytest.importorskip("playwright.sync_api")
 sync_playwright = playwright_api.sync_playwright
@@ -124,14 +125,16 @@ class AdvisorBrowserTests(StaticLiveServerTestCase):
         """Sign in through the production provisioning path, not a hand-built scope."""
         from core.services import student_otp
 
-        ensure_role_groups()
-        Student.objects.get_or_create(
-            student_id=student_id,
-            defaults={"name": f"S{student_id}", "program": "CS", "section": "M"},
-        )
-        user = student_otp.provision_student_user(student_id)
-        client = Client()
-        client.force_login(user)
+        # A page this test opened before may still be asking the server.
+        with live_server_paused(self.server_thread):
+            ensure_role_groups()
+            Student.objects.get_or_create(
+                student_id=student_id,
+                defaults={"name": f"S{student_id}", "program": "CS", "section": "M"},
+            )
+            user = student_otp.provision_student_user(student_id)
+            client = Client()
+            client.force_login(user)
         return {
             "name": "sessionid",
             "value": client.cookies["sessionid"].value,
@@ -1191,6 +1194,70 @@ class AdvisorBrowserTests(StaticLiveServerTestCase):
         assert any(ch.isdigit() for ch in message), message
         assert page.locator("#saSend").is_disabled() is True
         assert page.locator("#saQuestion").input_value() == "سؤال"
+
+    def test_a_spent_day_is_named_and_not_shown_as_a_short_wait(self):
+        from core.services import rate_limit
+
+        conversation = AdvisorConversation.objects.create(student_id=MINE)
+        for _ in range(rate_limit.LIMITS[rate_limit.GENERATION_DAILY][0]):
+            rate_limit.consume(rate_limit.GENERATION_DAILY, MINE)
+
+        page = self._page()
+        self._open(page, f"?c={conversation.id}")
+        page.fill("#saQuestion", "A question")
+        page.click("#saSend")
+        page.wait_for_selector("#saComposerError:visible", timeout=15_000)
+
+        message = page.locator("#saComposerError").inner_text()
+        assert "as many questions as one day allows (40)" in message, message
+        assert "hours" in message, message
+        assert page.locator("#saSend").is_disabled() is True
+        assert page.locator("#saQuestion").input_value() == "A question"
+
+    def test_a_question_still_being_answered_is_said_so_with_and_without_a_thread(self):
+        from core.services import advisor_turn
+
+        conversation = AdvisorConversation.objects.create(student_id=MINE)
+        advisor_turn._take_place(MINE)
+        try:
+            # An opened thread is refused on send; a fresh page on the way to it.
+            for query in (f"?c={conversation.id}", ""):
+                page = self._page()
+                self._open(page, query)
+                page.fill("#saQuestion", "A question")
+                page.click("#saSend")
+                page.wait_for_selector("#saComposerError:visible", timeout=15_000)
+                message = page.locator("#saComposerError").inner_text()
+                assert "previous question is still being answered" in message, message
+                assert page.locator("#saQuestion").input_value() == "A question"
+        finally:
+            advisor_turn._leave_place(MINE)
+        with live_server_paused(self.server_thread):
+            assert AdvisorConversation.objects.count() == 1
+
+    def test_a_busy_service_is_said_in_the_pages_language(self):
+        from core.services import advisor_turn
+
+        conversation = AdvisorConversation.objects.create(student_id=MINE)
+        slots = advisor_turn._GENERATION_SLOTS
+        assert all(slots.acquire(blocking=False) for _ in range(3))
+        try:
+            for language, sentence in (
+                ("en", "The service is busy with many questions right now."),
+                ("ar", "الخدمة مشغولة"),
+            ):
+                # An opened thread, and a fresh page that creates one on the way.
+                for query in (f"?c={conversation.id}", ""):
+                    page = self._page(extra_http_headers={"Accept-Language": language})
+                    self._open(page, query)
+                    page.fill("#saQuestion", "A question")
+                    page.click("#saSend")
+                    page.wait_for_selector("#saComposerError:visible", timeout=15_000)
+                    message = page.locator("#saComposerError").inner_text()
+                    assert sentence in message, ascii(message)
+        finally:
+            for _ in range(3):
+                slots.release()
 
     # ── 14. the page must not leak its own source ──
     def test_no_raw_template_syntax_reaches_the_page(self):
