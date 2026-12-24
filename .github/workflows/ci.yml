@@ -60,9 +60,20 @@ jobs:
         continue-on-error: true
         run: mypy .
 
-  test:
-    name: test (pytest)
+  test-parts:
+    # One process needs 95 to 145 minutes for the suite, so ten machines share it
+    # (scripts/ci_test_parts.py). Each part lists the whole suite and keeps its own
+    # share. Nothing is left out: `test (pytest)` below compares what the parts ran
+    # with the whole suite.
+    name: tests (part ${{ matrix.part }} of ${{ strategy.job-total }})
     runs-on: ubuntu-26.04
+    # A part takes 10 to 20 minutes. Without a limit a hanging test holds it for six hours.
+    timeout-minutes: 60
+    strategy:
+      # A red part must not stop the others: they may have something to say, too.
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     env:
       DATABASE_URL: sqlite:////tmp/advisor-pytest-source.sqlite3
       ADVISOR_DB_PATH: /tmp/nonexistent-legacy-advisor.sqlite3
@@ -98,9 +109,59 @@ jobs:
           test ! -e /tmp/advisor-pytest-source.sqlite3
       - name: Run migrations
         run: python manage.py migrate --noinput
-      - name: Pytest + coverage
+      - name: Pytest + coverage, this part of the suite
+        # --maxfail=0: pyproject.toml stops at the first failure, and here that hid
+        # every other one until the next push. The folder has to stay in one word with
+        # its option: pytest would take a folder on its own for the place of the suite.
+        env:
+          PART: ${{ matrix.part }}/${{ strategy.job-total }}
+          RESULTS: ${{ runner.temp }}/ci-parts
+          COVERAGE_FILE: ${{ runner.temp }}/ci-parts/coverage-${{ matrix.part }}
         run: |
-          coverage run -m pytest
+          mkdir -p "$RESULTS"
+          coverage run -m pytest --maxfail=0 -p scripts.ci_test_parts --ci-part="$PART" --ci-record="$RESULTS"
+      - name: Hand over what this part ran
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: tests-part-${{ matrix.part }}
+          path: ${{ runner.temp }}/ci-parts/
+          if-no-files-found: error
+          # "Re-run failed jobs" hands over the same part again.
+          overwrite: true
+          retention-days: 14
+
+  test:
+    # The check that `master` requires: red unless every part passed and every test
+    # of the suite ran exactly once. `if: always()` belongs to that. GitHub counts a
+    # SKIPPED required check as passed, and without it a red part would skip this job.
+    name: test (pytest)
+    runs-on: ubuntu-26.04
+    needs: [test-parts]
+    if: always()
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install what reads the results
+        run: grep -E '^(coverage|pytest)==' requirements-dev.txt | xargs pip install
+      - name: Fetch what the parts ran
+        uses: actions/download-artifact@v8
+        with:
+          pattern: tests-part-*
+          path: ${{ runner.temp }}/ci-parts
+          merge-multiple: true
+      - name: Every test ran exactly once and none failed
+        run: python scripts/ci_test_parts.py check "$RUNNER_TEMP/ci-parts"
+      - name: Every part ended well
+        if: always()
+        env:
+          PARTS: ${{ needs.test-parts.result }}
+        run: test "$PARTS" = success
+      - name: Coverage of all parts together
+        run: |
+          coverage combine "$RUNNER_TEMP"/ci-parts/coverage-*
           coverage report --fail-under=35
 
   planner-postgres:
