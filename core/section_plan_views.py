@@ -16,7 +16,6 @@ from __future__ import annotations
 import json
 import logging
 import re
-import tempfile
 from pathlib import Path
 
 from django.contrib.auth.decorators import login_required
@@ -53,6 +52,7 @@ from core.services.section_planning import (
 )
 from core.services.section_roster_export import export_course_rosters_xlsx
 from core.services.student_helpers import normalize_code
+from core.services.temp_files import read_and_remove, save_to_temp
 from core.sidebar_context import get_sidebar_context
 
 logger = logging.getLogger(__name__)
@@ -499,7 +499,7 @@ def section_plan_export_view(request: HttpRequest) -> HttpResponseBase:
             filename = f"{stem}{scope}_{section}.xlsx"
 
         return FileResponse(
-            path.open("rb"),
+            read_and_remove(path),
             as_attachment=True,
             filename=filename,
         )
@@ -554,7 +554,7 @@ def section_plan_export_rosters_view(request: HttpRequest) -> HttpResponseBase:
         else:
             scope = f"_{_filename_part(program)}" if isinstance(program, str) else ""
             filename = f"{stem}{scope}_{section}.xlsx"
-        return FileResponse(path.open("rb"), as_attachment=True, filename=filename)
+        return FileResponse(read_and_remove(path), as_attachment=True, filename=filename)
     except Exception:
         logger.exception("section_plan_export_rosters error")
         return JsonResponse(
@@ -944,7 +944,4 @@ def _export_section_plan_xlsx(
             data_rows=len(plan or []),
         )
     # Save to temp file
-    tmp = tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False)
-    wb.save(tmp.name)
-    tmp.close()
-    return Path(tmp.name)
+    return save_to_temp(wb.save)

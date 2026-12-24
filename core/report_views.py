@@ -1,6 +1,9 @@
 import csv
 import re
+from collections.abc import Callable
+from functools import wraps
 from io import StringIO
+from typing import Any
 
 from django.http import FileResponse, HttpRequest, HttpResponse, HttpResponseBase, JsonResponse
 from django.views.decorators.http import require_GET
@@ -35,6 +38,33 @@ from core.services.student_helpers import (
     get_student_program,
     normalize_code,
 )
+from core.services.temp_files import read_and_remove, save_to_temp
+
+#: A workbook, a file name and PostgreSQL each refuse some of them.
+_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def _plain_query(view: Callable[..., HttpResponseBase]) -> Callable[..., HttpResponseBase]:
+    """400 for a query value that holds a control character.
+
+    Tabs and line breaks around a value come with pasting: they are taken off first.
+    """
+
+    @wraps(view)
+    def wrapped(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
+        query = request.GET.copy()
+        for name, values in request.GET.lists():
+            values = [value.strip(" \t\r\n\x0b\x0c") for value in values]
+            if any(_CONTROL_CHARS.search(value) for value in values):
+                return JsonResponse(
+                    {"error": f"Invalid characters in query parameter: {name}"}, status=400
+                )
+            query.setlist(name, values)
+        # The stubs call GET immutable; the views only read the copy.
+        request.GET = query  # type: ignore[assignment]
+        return view(request, *args, **kwargs)
+
+    return wrapped
 
 
 def _safe_int(value: str | None, default: int) -> int:
@@ -381,6 +411,7 @@ def _build_student_plan_payload(
 
 @role_required(ROLE_GENERAL_ADVISOR)
 @require_GET
+@_plain_query
 def report_summary_view(request: HttpRequest) -> JsonResponse:
     year, err = _parse_int(request.GET.get("year"), "year")
     if err:
@@ -429,6 +460,7 @@ def report_summary_view(request: HttpRequest) -> JsonResponse:
 
 @role_required(ROLE_ADVISOR)
 @require_GET
+@_plain_query
 def export_student_csv_view(request: HttpRequest) -> HttpResponse:
     student_id, err = _parse_int(request.GET.get("student_id"), "student_id")
     if err:
@@ -468,6 +500,7 @@ def export_student_csv_view(request: HttpRequest) -> HttpResponse:
 
 @role_required(ROLE_GENERAL_ADVISOR)
 @require_GET
+@_plain_query
 def export_aggregate_csv_view(request: HttpRequest) -> HttpResponse:
     year, err = _parse_int(request.GET.get("year"), "year")
     if err:
@@ -541,6 +574,7 @@ def export_aggregate_csv_view(request: HttpRequest) -> HttpResponse:
 
 @role_required(ROLE_ADVISOR)
 @require_GET
+@_plain_query
 def export_aggregate_xlsx_view(request: HttpRequest) -> HttpResponse:
     """Export batch recommender results as styled XLSX."""
     year, err = _parse_int(request.GET.get("year"), "year")
@@ -587,7 +621,7 @@ def export_aggregate_xlsx_view(request: HttpRequest) -> HttpResponse:
     prog_label = program or "all"
     filename = f"batch_recommender_{prog_label}_{year}_T{semester}_{mode}.xlsx"
     response = FileResponse(
-        open(path, "rb"),
+        read_and_remove(path),
         content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
@@ -597,6 +631,7 @@ def export_aggregate_xlsx_view(request: HttpRequest) -> HttpResponse:
 
 @role_required(ROLE_ADVISOR)
 @require_GET
+@_plain_query
 def student_plan_view(request: HttpRequest) -> JsonResponse:
     student_id, err = _parse_int(request.GET.get("student_id"), "student_id")
     if err:
@@ -627,6 +662,7 @@ def student_plan_view(request: HttpRequest) -> JsonResponse:
 
 @role_required(ROLE_ADVISOR)
 @require_GET
+@_plain_query
 def export_student_plan_csv_view(request: HttpRequest) -> HttpResponse:
     student_id, err = _parse_int(request.GET.get("student_id"), "student_id")
     if err:
@@ -690,6 +726,7 @@ def export_student_plan_csv_view(request: HttpRequest) -> HttpResponse:
 
 @role_required(ROLE_ADVISOR)
 @require_GET
+@_plain_query
 def prerequisites_view(request: HttpRequest) -> JsonResponse:
     program = (request.GET.get("program") or "").strip()
     course_code = (request.GET.get("course_code") or "").strip().upper().replace(" ", "")
@@ -717,11 +754,10 @@ def prerequisites_view(request: HttpRequest) -> JsonResponse:
 
 @role_required(ROLE_ADVISOR)
 @require_GET
+@_plain_query
 def export_prerequisites_xlsx_view(request: HttpRequest) -> HttpResponse:
     """Export course prerequisites as a styled XLSX with dependency graph."""
-    import tempfile
     from collections import defaultdict
-    from pathlib import Path
 
     from openpyxl import Workbook
     from openpyxl.drawing.image import Image as XlImage
@@ -866,14 +902,12 @@ def export_prerequisites_xlsx_view(request: HttpRequest) -> HttpResponse:
     ws3.column_dimensions["B"].width = 20
 
     # ── Save and return ─────────────────────────────────────────
-    tmp = tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False)
-    wb.save(tmp.name)
-    tmp.close()
+    path = save_to_temp(wb.save)
 
     course_label = f"_{course_code}" if course_code else ""
     filename = f"prerequisites_{program}{course_label}.xlsx"
     response = FileResponse(
-        open(Path(tmp.name), "rb"),
+        read_and_remove(path),
         content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
@@ -1502,6 +1536,7 @@ def _render_prereq_graph(
 
 @role_required(ROLE_ADVISOR)
 @require_GET
+@_plain_query
 def program_plan_view(request: HttpRequest) -> JsonResponse:
     program = (request.GET.get("program") or "").strip()
     if not program:
@@ -1538,6 +1573,7 @@ def program_plan_view(request: HttpRequest) -> JsonResponse:
 
 @role_required(ROLE_ADVISOR)
 @require_GET
+@_plain_query
 def recommendation_debug_view(request: HttpRequest) -> JsonResponse:
     _defaults = load_defaults()
     year_raw = request.GET.get("year", "").strip() or str(_defaults["academic_year"])
@@ -1582,6 +1618,7 @@ def recommendation_debug_view(request: HttpRequest) -> JsonResponse:
 
 @role_required(ROLE_ADVISOR)
 @require_GET
+@_plain_query
 def conflict_matrix_view(request: HttpRequest) -> JsonResponse:
     _defaults = load_defaults()
     year_raw = request.GET.get("year", "").strip() or str(_defaults["academic_year"])
@@ -1623,6 +1660,7 @@ def conflict_matrix_view(request: HttpRequest) -> JsonResponse:
 
 @role_required(ROLE_ADVISOR)
 @require_GET
+@_plain_query
 def export_conflict_matrix_xlsx_view(request: HttpRequest) -> HttpResponseBase:
     _defaults = load_defaults()
     year_raw = request.GET.get("year", "").strip() or str(_defaults["academic_year"])
@@ -1667,6 +1705,7 @@ def export_conflict_matrix_xlsx_view(request: HttpRequest) -> HttpResponseBase:
 
 @role_required(ROLE_ADVISOR)
 @require_GET
+@_plain_query
 def course_eligibility_view(request: HttpRequest) -> JsonResponse:
     course_code = (request.GET.get("course_code") or "").strip().upper()
     if not course_code:
@@ -1702,6 +1741,7 @@ def course_eligibility_view(request: HttpRequest) -> JsonResponse:
 
 @role_required(ROLE_ADVISOR)
 @require_GET
+@_plain_query
 def export_recommendation_debug_csv_view(request: HttpRequest) -> HttpResponse:
     _defaults = load_defaults()
     year_raw = request.GET.get("year", "").strip() or str(_defaults["academic_year"])
@@ -1774,6 +1814,7 @@ def export_recommendation_debug_csv_view(request: HttpRequest) -> HttpResponse:
 
 @role_required(ROLE_ADVISOR)
 @require_GET
+@_plain_query
 def export_recommendation_debug_xlsx_view(request: HttpRequest) -> HttpResponse:
     """Export recommendation debug report as styled XLSX workbook."""
     _defaults = load_defaults()
@@ -1820,7 +1861,7 @@ def export_recommendation_debug_xlsx_view(request: HttpRequest) -> HttpResponse:
     mode_suffix = "_strict" if strict_mode else ""
     filename = f"recommendation_debug_{prog_label}_{year}_T{semester}{mode_suffix}.xlsx"
     response = FileResponse(
-        open(path, "rb"),
+        read_and_remove(path),
         content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
@@ -1829,6 +1870,7 @@ def export_recommendation_debug_xlsx_view(request: HttpRequest) -> HttpResponse:
 
 @role_required(ROLE_ADVISOR)
 @require_GET
+@_plain_query
 def export_course_eligibility_csv_view(request: HttpRequest) -> HttpResponseBase:
     """Export course eligibility as a styled XLSX with multiple sheets."""
     course_code = (request.GET.get("course_code") or "").strip().upper()
@@ -1865,13 +1907,14 @@ def export_course_eligibility_csv_view(request: HttpRequest) -> HttpResponseBase
 
     path = export_eligibility_xlsx(payload)
     filename = f"eligibility_{course_code}_{mode}.xlsx"
-    response = FileResponse(path.open("rb"), as_attachment=True, filename=filename)
+    response = FileResponse(read_and_remove(path), as_attachment=True, filename=filename)
     response["X-Recommendation-Mode"] = mode
     return response
 
 
 @role_required(ROLE_ADVISOR)
 @require_GET
+@_plain_query
 def missing_high_priority_view(request: HttpRequest) -> JsonResponse:
     year, err = _parse_int(request.GET.get("year"), "year")
     if err:
@@ -1939,6 +1982,7 @@ def missing_high_priority_view(request: HttpRequest) -> JsonResponse:
 # request with 403 rather than an empty file.
 @role_required(ROLE_ADVISOR)
 @require_GET
+@_plain_query
 def export_students_by_advisor_csv_view(request: HttpRequest) -> HttpResponse:
     advisor_id = (request.GET.get("advisor_id") or "").strip()
     if not advisor_id:
@@ -2021,6 +2065,7 @@ def export_students_by_advisor_csv_view(request: HttpRequest) -> HttpResponse:
 
 @role_required(ROLE_ADVISOR)
 @require_GET
+@_plain_query
 def export_missing_high_priority_xlsx_view(request: HttpRequest) -> HttpResponseBase:
     year, err = _parse_int(request.GET.get("year"), "year")
     if err:

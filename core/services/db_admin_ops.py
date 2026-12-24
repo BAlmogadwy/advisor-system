@@ -30,6 +30,7 @@ from core.services.caretaker_marks import day_and_time, fresh_backup, last_backu
 from core.services.curriculum_integrity import find_orphan_prerequisites
 from core.services.programme_meeting_patterns import ROW_FIELDS, ineligibility, row_identity
 from core.services.section_programmes import reconcile_observed_section_programs
+from core.services.student_scenario_rows import delete_rows_of_students
 from core.services.timetable_meeting_shape import PROGRAMME_NOT_SET
 
 BASE_DIR = Path(__file__).resolve().parents[2]
@@ -456,6 +457,7 @@ def delete_students(program: str | None = None, section: str | None = None) -> d
         student_courses_deleted = StudentCourse.objects.filter(student_id__in=student_ids).delete()[
             0
         ]
+        scenario_rows = delete_rows_of_students(student_ids)
         qs.delete()
         reconcile_observed_section_programs(affected_term_section_ids)
 
@@ -466,6 +468,7 @@ def delete_students(program: str | None = None, section: str | None = None) -> d
         "deleted_students": len(student_ids),
         "deleted_student_courses": student_courses_deleted,
         "deleted_student_term_sections": student_term_sections_deleted,
+        **{f"deleted_{name}": count for name, count in scenario_rows.items()},
     }
 
 

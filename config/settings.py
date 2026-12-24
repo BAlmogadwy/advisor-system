@@ -131,7 +131,11 @@ WSGI_APPLICATION = "config.wsgi.application"
 
 _database_url = os.getenv("DATABASE_URL")
 if _database_url:
-    DATABASES = {"default": dj_database_url.parse(_database_url, conn_max_age=600)}
+    # Checked before each request reuses it, so that a connection the database closed
+    # (a restart) is replaced instead of failing that request.
+    DATABASES = {
+        "default": dj_database_url.parse(_database_url, conn_max_age=600, conn_health_checks=True)
+    }
 else:
     DATABASES = {
         "default": {
@@ -1544,6 +1548,10 @@ EXAM_ROOM_MAX_SEARCH_SECONDS = _float_env("EXAM_ROOM_MAX_SEARCH_SECONDS", "60")
 # and the same action runs inside the request and answers with the same status
 # and body - the rollback, which the page handles without a change.
 EXAM_JOBS_ENABLED = os.getenv("EXAM_JOBS_ENABLED", "true").strip().lower() == "true"
+
+# Set true only where ``manage.py repair_worker`` runs: nothing else runs a queued
+# timetable repair job, so without it the submit addresses refuse.
+TIMETABLE_REPAIR_WORKER = os.getenv("TIMETABLE_REPAIR_WORKER", "false").strip().lower() == "true"
 # "Optimize current timetable" improves the board with a search over small
 # CP-SAT solves (core/services/exam_optimise.py). Set EXAM_OPTIMISE_EXACT=false
 # to go back to the greedy re-colouring and its invigilator pass. The rounds

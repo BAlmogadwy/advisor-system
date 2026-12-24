@@ -614,6 +614,12 @@ below was tried on 2026-12-24; **a whole new server was not**, so expect to stop
    and give the domain the new address.
 5. Install the caretaker again.
 
+## Clean-up of expired rows
+
+`python manage.py nightly_cleanup` deletes expired planner drafts, student sign-in codes, rate-limit
+rows, Telegram tokens and sessions, prints one line for each step and ends with code 1 if one failed
+(the others still run).
+
 ## Production web domains
 
 The Render web service accepts the direct Render hostname plus both custom-domain

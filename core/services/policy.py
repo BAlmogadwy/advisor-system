@@ -176,7 +176,10 @@ def require_student_scope(request: HttpRequest, student_id: int) -> JsonResponse
             status=403,
         )
     row = Student.objects.filter(student_id=student_id).values_list("advisor_id", "program").first()
-    if not row:
+    scope = get_user_scope(request.user)
+    role = str(scope.get("role", ""))
+
+    def _not_found() -> JsonResponse:
         return _policy_deny(
             request,
             action="policy.student_scope",
@@ -186,11 +189,14 @@ def require_student_scope(request: HttpRequest, student_id: int) -> JsonResponse
             details={"student_id": student_id},
         )
 
-    student_advisor_id = "" if row[0] is None else str(row[0]).strip()
-    student_program = "" if row[1] is None else str(row[1]).strip().upper()
-
-    scope = get_user_scope(request.user)
-    role = str(scope.get("role", ""))
+    # A role that sees only some students gets one answer for every other number, so
+    # that the answer does not say which numbers exist. It has no advisor and no
+    # programme here, and so is refused below.
+    if not row and role not in (ROLE_ADVISOR, ROLE_GENERAL_ADVISOR, ROLE_STUDENT):
+        return _not_found()
+    advisor, program = row or (None, None)
+    student_advisor_id = "" if advisor is None else str(advisor).strip()
+    student_program = "" if program is None else str(program).strip().upper()
 
     if role == ROLE_STUDENT:
         # A student may only ever touch their OWN record. Identity comes from the
@@ -205,6 +211,8 @@ def require_student_scope(request: HttpRequest, student_id: int) -> JsonResponse
                 status=403,
                 details={"student_id": student_id},
             )
+        if not row:
+            return _not_found()
         _policy_allow(
             request,
             action="policy.student_scope",

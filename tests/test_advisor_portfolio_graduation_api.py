@@ -234,7 +234,8 @@ def test_export_endpoint_requires_advisor_scope_before_building(portfolio_studen
         "advisor_portfolio_student_graduation_export_xlsx",
         kwargs={"student_id": STUDENT_ID + 1},
     )
-    assert _client("export-missing-student").get(missing_url).status_code == 404
+    # An advisor is told the same for a number nobody has as for another's student.
+    assert _client("export-missing-student").get(missing_url).status_code == 403
     build.assert_not_called()
     export.assert_not_called()
 

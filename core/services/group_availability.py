@@ -128,7 +128,7 @@ def normalise_student_ids(raw_ids: Iterable[object]) -> list[int]:
     for raw in raw_ids:
         try:
             sid = int(raw)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             continue
         if sid in seen:
             continue
@@ -388,17 +388,18 @@ def compute_group_availability(
     else:
         year, term_s = resolve_current_term()
 
+    # The database holds 64-bit numbers. A bigger one is nobody's, so it is not asked
+    # for and is reported as not found like any other unknown number.
+    known_size = [sid for sid in ordered_ids if -(2**63) <= sid < 2**63]
     meta = {
         row["student_id"]: row
         for row in students_of_advisor(
-            Student.objects.filter(student_id__in=ordered_ids), advisor_id
+            Student.objects.filter(student_id__in=known_size), advisor_id
         ).values("student_id", "name", "program")
     }
     # A timetable alone is enough to be found, so an advisor's group loads
     # timetables for their own students only.
-    schedule_ids = (
-        ordered_ids if advisor_id is None else [sid for sid in ordered_ids if sid in meta]
-    )
+    schedule_ids = known_size if advisor_id is None else [sid for sid in known_size if sid in meta]
 
     (
         meetings_by_student,
