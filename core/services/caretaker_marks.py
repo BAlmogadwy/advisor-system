@@ -4,7 +4,8 @@ Every night the caretaker copies the database and proves the copy by restoring i
 five minutes it looks at the server. It leaves two times in ``rate_limit_buckets``, the site's
 table of times: the last look, and the newest proven backup. The site only reads them:
 
-- nothing is deleted or replaced on DB Admin without a fresh backup (``fresh_backup``);
+- DB Admin and the section import delete and import nothing without a fresh backup
+  (``fresh_backup``);
 - ``/health/`` says when the looks have stopped (``looks``), and GitHub, which reads that page
   from outside, sends an email.
 """
@@ -46,14 +47,13 @@ class BackupMissing(Exception):
         if arabic:
             last = f"آخر نسخة بتاريخ {when}" if when else "لم تُنشأ أي نسخة بعد"
             return (
-                f"لا توجد نسخة احتياطية حديثة يمكن الرجوع إليها: {last}. لم يتغيّر شيء، ولا يمكن "
-                "حذف شيء أو استبداله حتى تتوفر نسخة جديدة. ينشئ الخادم نسخة كل ليلة عند الساعة 02:00."
+                f"لا توجد نسخة احتياطية حديثة يمكن الرجوع إليها: {last}. لم يتغيّر شيء. الحذف "
+                "والاستيراد هنا متوقفان حتى تتوفر نسخة جديدة، والخادم ينشئ نسخة كل ليلة عند الساعة 02:00."
             )
         last = f"the last one is from {when}" if when else "none has been made yet"
         return (
-            f"There is no fresh backup to go back to: {last}. Nothing was changed, and nothing "
-            "can be deleted or replaced until there is a new one. The server makes one every "
-            "night at 02:00."
+            f"There is no fresh backup to go back to: {last}. Nothing was changed. Deleting and "
+            "importing here has to wait for a new one; the server makes one every night at 02:00."
         )
 
 
@@ -74,7 +74,7 @@ def last_backup() -> datetime | None:
 
 
 def fresh_backup() -> datetime:
-    """The same, for whoever is about to delete something: ``BackupMissing`` if it is too old."""
+    """The same, for whoever is about to delete or import: ``BackupMissing`` if it is too old."""
     last = last_backup()
     if last is None or timezone.now() - last > FRESH:
         raise BackupMissing(last)
@@ -95,7 +95,7 @@ def looks() -> str:
 def needs_backup(
     action: str,
 ) -> Callable[[Callable[..., HttpResponseBase]], Callable[..., HttpResponseBase]]:
-    """For a view that deletes or replaces data: without a fresh backup it says so (409).
+    """For a view that deletes or imports data: without a fresh backup it says so (409).
 
     ``action`` is the view's own name in the audit log, where the refusal is noted.
     """

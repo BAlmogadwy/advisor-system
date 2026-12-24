@@ -61,7 +61,7 @@ def backups_are_nightly() -> bool:
 
 
 def create_backup_snapshot() -> dict[str, Any]:
-    """The copy to go back to, for whoever is about to delete or replace something.
+    """The copy to go back to, for whoever is about to delete or import something.
 
     A SQLite file is copied now. On the server the newest proven backup of the night counts:
     ``BackupMissing`` when it is too old, and the caller must not have changed anything yet.
@@ -557,9 +557,8 @@ def import_program_plan(
     if not rows:
         raise ValueError("CSV contains no valid rows")
 
-    backup: dict[str, Any] | None = None
-    if replace_existing:
-        backup = create_backup_snapshot()
+    # Without `replace_existing`, too: the rows that are there already are overwritten.
+    backup = create_backup_snapshot()
 
     inserted = 0
     with transaction.atomic():
@@ -623,6 +622,8 @@ def legacy_load_department_files_exact(
         raise ValueError(f"requirements csv not found: {req_path}")
     if not pre_path.exists():
         raise ValueError(f"prerequisites csv not found: {pre_path}")
+
+    backup = create_backup_snapshot()
 
     req_count = 0
     pre_count = 0
@@ -692,6 +693,7 @@ def legacy_load_department_files_exact(
         "prerequisites_csv": str(pre_path),
         "requirements_loaded": req_count,
         "prerequisites_loaded": pre_count,
+        "backup": backup,
     }
     if votes:
         result["meeting_patterns"] = votes
@@ -953,6 +955,7 @@ def import_elective_catalogue(
     Returns a summary dict with counts of created and updated records.
     """
     programme = programme.strip().upper()
+    backup = create_backup_snapshot()
     created = 0
     updated = 0
 
@@ -987,6 +990,7 @@ def import_elective_catalogue(
         "created": created,
         "updated": updated,
         "total": created + updated,
+        "backup": backup,
     }
 
 

@@ -1,4 +1,4 @@
-"""On the server nothing is deleted or replaced without a fresh backup.
+"""On the server DB Admin and the section import do nothing without a fresh backup.
 
 ``core/services/caretaker_marks.py`` reads two times that the caretaker of the server leaves
 (``ops/caretaker.py``): its last look, and the newest backup that it could restore. Here the
@@ -7,6 +7,7 @@ site believes that it runs on the server (``server``), and the marks are left by
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from collections.abc import Callable
@@ -23,9 +24,11 @@ from django.db import DatabaseError, connection
 from django.test import Client
 from django.utils import timezone
 
+from core import urls
 from core.models import (
     AuditLog,
     Course,
+    ElectiveCourse,
     Prerequisite,
     ProgrammeRequirement,
     RateLimitBucket,
@@ -48,6 +51,7 @@ ROOT = Path(__file__).resolve().parents[1]
 NIGHT = datetime.fromisoformat("2026-12-24T23:00:03+00:00")
 DATA: list[Any] = [
     Course,
+    ElectiveCourse,
     Prerequisite,
     ProgrammeRequirement,
     Student,
@@ -99,6 +103,7 @@ def admin(client: Client) -> Client:
 @pytest.fixture
 def world() -> None:
     """A student of AI with a course and a section, AI's plan, and a course from outside."""
+    ElectiveCourse.objects.create(course_code="CS481", course_name="Old name", programme="AI")
     ProgrammeRequirement.objects.create(
         program="AI", course_code="CS112", course_name="Programming II", programme_term=2
     )
@@ -166,8 +171,19 @@ def import_portal_file(client: Client, tmp: Path, patch: pytest.MonkeyPatch) -> 
     return {"token": token, "default_programs": ["AI"], "confirmation": "IMPORT 1"}
 
 
+def import_old_files(_client: Client, tmp: Path, patch: pytest.MonkeyPatch) -> dict[str, Any]:
+    patch.setattr("core.db_admin_views.validate_import_path", lambda raw: (tmp / raw, None))
+    (tmp / "plan.csv").write_text(
+        "program,course_code,type,programme_term,credit_hours\nAI,CS112,Mandatory,3,4\n"
+    )
+    (tmp / "before.csv").write_text("program,course_code,prerequisite_course_code\n")
+    return {"requirements_csv_path": "plan.csv", "prerequisites_csv_path": "before.csv"}
+
+
 PLAN_ROW = {"code": "CS112", "en_name": "Programming II", "credits": 4, "level_number": 2}
-#: The name in the audit log, the address, and what the page sends there.
+PLAN_CSV = "course_code,programme_term,credit_hours\nCS112,3,4\n"
+#: The name in the audit log, the address, and what the page sends there. Every one of them
+#: takes something away or writes over what is there.
 CALLS: dict[str, tuple[str, Any]] = {
     "db.delete_students": (
         "/ops/db/delete-students/",
@@ -180,11 +196,16 @@ CALLS: dict[str, tuple[str, Any]] = {
     "db.delete_external_courses": ("/ops/db/delete-external-courses/", {"confirm": "DELETE"}),
     "db.import_program_plan": (
         "/ops/db/import-program-plan/",
-        {
-            "program": "AI",
-            "csv_text": "course_code,programme_term,credit_hours\nCS113,3,3\n",
-            "replace_existing": True,
-        },
+        {"program": "AI", "csv_text": PLAN_CSV, "replace_existing": False},
+    ),
+    "db.import_program_plan, all of it": (
+        "/ops/db/import-program-plan/",
+        {"program": "AI", "csv_text": PLAN_CSV, "replace_existing": True},
+    ),
+    "db.import_legacy_exact": ("/ops/db/import-legacy-exact/", import_old_files),
+    "elective.catalogue.import": (
+        "/ops/electives/catalogue/import/",
+        {"programme": "AI", "content": "CS481\tNew name"},
     ),
     "db.import_oracle_plan": (
         "/ops/db/import-oracle-plan/",
@@ -228,10 +249,10 @@ def test_without_a_fresh_backup_nothing_changes(
         "ok": False,
         "code": "backup_missing",
         "error": "There is no fresh backup to go back to: the last one is from 25 December, "
-        "02:00. Nothing was changed, and nothing can be deleted or replaced until there is a new "
-        "one. The server makes one every night at 02:00.",
+        "02:00. Nothing was changed. Deleting and importing here has to wait for a new one; the "
+        "server makes one every night at 02:00.",
     }
-    noted = AuditLog.objects.get(action=action)
+    noted = AuditLog.objects.get(action=action.split(",")[0])
     assert (noted.status, noted.actor_username) == ("error", "backup-admin")
     assert json.loads(noted.details_json) == {"code": "backup_missing"}
     assert noted.error_text == answer.json()["error"]
@@ -267,8 +288,8 @@ def test_the_refusal_speaks_arabic_and_the_audit_log_english(
     answer = post(admin, address, payload, HTTP_ACCEPT_LANGUAGE="ar")
     assert answer.status_code == 409 and Student.objects.count() == 1
     assert answer.json()["error"] == (
-        "لا توجد نسخة احتياطية حديثة يمكن الرجوع إليها: لم تُنشأ أي نسخة بعد. لم يتغيّر شيء، ولا يمكن حذف "
-        "شيء أو استبداله حتى تتوفر نسخة جديدة. ينشئ الخادم نسخة كل ليلة عند الساعة 02:00."
+        "لا توجد نسخة احتياطية حديثة يمكن الرجوع إليها: لم تُنشأ أي نسخة بعد. لم يتغيّر شيء. الحذف "
+        "والاستيراد هنا متوقفان حتى تتوفر نسخة جديدة، والخادم ينشئ نسخة كل ليلة عند الساعة 02:00."
     )
     noted = AuditLog.objects.get(action="db.delete_students").error_text
     assert noted.startswith("There is no fresh backup to go back to: none has been made yet.")
@@ -276,11 +297,13 @@ def test_the_refusal_speaks_arabic_and_the_audit_log_english(
     assert "آخر نسخة بتاريخ 25 ديسمبر، 02:00." in said
 
 
-def test_an_import_that_only_adds_needs_no_backup(admin: Client, world: None, server: None) -> None:
-    address, payload = CALLS["db.import_program_plan"]
-    answer = post(admin, address, {**payload, "replace_existing": False})
-    assert answer.status_code == 200
-    assert ProgrammeRequirement.objects.filter(program="AI").count() == 2
+def test_every_call_that_deletes_or_imports_is_here() -> None:
+    """A new one has to ask for the backup, too: then it belongs in ``CALLS``."""
+    paths = {str(one.pattern) for one in urls.urlpatterns}
+    changing = re.compile(
+        r"ops/(db|electives|sections-import)/(?!.*preview).*(clear|delete|import|insert)"
+    )
+    assert {f"/{one}" for one in paths if changing.match(one)} == {to for to, _ in CALLS.values()}
 
 
 def test_the_command_line_is_refused_too(world: None, server: None, tmp_path: Path) -> None:

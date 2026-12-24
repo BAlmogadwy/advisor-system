@@ -758,11 +758,15 @@ q('tImport').onclick = async () => {
     notify.success(IS_AR ? 'تم دمج الشعب الحالية بنجاح.' : 'Current sections were merged successfully.');
   } else {
     invalidateTermPreview({ hide: false });
-    if (data?.code === 'backup_missing') q('tPreviewStatus').textContent = data.error;
-    else q('tPreviewStatus').textContent = IS_AR
-      ? 'انتهت صلاحية المعاينة أو فشل الدمج. شغّل معاينة جديدة.'
-      : 'The preview expired or the merge failed. Run a new preview.';
-    q('tCanImportBadge').textContent = IS_AR ? 'المعاينة منتهية' : 'Preview expired';
+    if (data?.code === 'backup_missing') {
+      q('tPreviewStatus').textContent = data.error;
+      q('tCanImportBadge').textContent = IS_AR ? 'لا توجد نسخة حديثة' : 'No fresh backup';
+    } else {
+      q('tPreviewStatus').textContent = IS_AR
+        ? 'انتهت صلاحية المعاينة أو فشل الدمج. شغّل معاينة جديدة.'
+        : 'The preview expired or the merge failed. Run a new preview.';
+      q('tCanImportBadge').textContent = IS_AR ? 'المعاينة منتهية' : 'Preview expired';
+    }
     q('tCanImportBadge').classList.add('is-blocked');
   }
 };

@@ -362,6 +362,7 @@ def db_import_program_plan_view(request: HttpRequest) -> JsonResponse:
 
 @role_required(ROLE_SUPER_ADMIN)
 @require_POST
+@needs_backup("db.import_legacy_exact")
 def db_import_legacy_exact_view(request: HttpRequest) -> JsonResponse:
     _invalidate_course_catalogue()
     payload, err = _parse_json_body(request)
@@ -903,6 +904,7 @@ def db_save_programme_limits_view(request: HttpRequest) -> JsonResponse:
 
 @role_required(ROLE_SUPER_ADMIN)
 @require_POST
+@needs_backup("elective.catalogue.import")
 def elective_catalogue_import_view(request: HttpRequest) -> JsonResponse:
     """Import elective course catalogue from tab-separated content.
 

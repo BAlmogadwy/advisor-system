@@ -101,13 +101,25 @@ test('a refused merge says why, and not that the preview expired', async t => {
     });
     await ui.press('tPreview');
     await ui.press('tImport');
-    return ui.$('tPreviewStatus').textContent;
+    const badge = ui.$('tCanImportBadge');
+    assert.ok(badge.classList.contains('is-blocked'));
+    return [ui.$('tPreviewStatus').textContent, badge.textContent];
   };
-  assert.equal(await merge(REFUSED), WHY);
-  assert.equal(await merge([{ error: 'Something else.' }, 500]), say(
-    'The preview expired or the merge failed. Run a new preview.',
-    'انتهت صلاحية المعاينة أو فشل الدمج. شغّل معاينة جديدة.',
-  ));
+  assert.deepEqual(await merge(REFUSED), [WHY, say('No fresh backup', 'لا توجد نسخة حديثة')]);
+  assert.deepEqual(await merge([{ error: 'Something else.' }, 500]), [
+    say('The preview expired or the merge failed. Run a new preview.', 'انتهت صلاحية المعاينة أو فشل الدمج. شغّل معاينة جديدة.'),
+    say('Preview expired', 'المعاينة منتهية'),
+  ]);
+});
+
+test('importing the elective courses: the refusal says why', async t => {
+  const ui = await page(t, 'db-admin', 'page-db-admin.js', {
+    'POST /ops/electives/catalogue/import/': REFUSED,
+  });
+  ui.$('elecProgramme').value = 'AI';
+  ui.$('elecContent').value = 'CS481\tNew name';
+  await ui.press('elecImportBtn');
+  assert.ok(ui.$('elecImportResult').textContent.includes(WHY));
 });
 
 test('deleting all external courses: the question promises no copy, the refusal is shown', async t => {

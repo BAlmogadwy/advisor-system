@@ -677,7 +677,7 @@
             <div class="dba-panel-icon icon-system"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span></div>
             <div>
               <div class="dba-panel-title">{% if LANGUAGE_CODE == 'ar' %}النسخ الاحتياطي والتحقق{% else %}Backup & Integrity{% endif %}</div>
-              <div class="dba-panel-subtitle">{% if nightly_backups %}{% if LANGUAGE_CODE == 'ar' %}ينسخ الخادم قاعدة البيانات كل ليلة عند الساعة 02:00 ويتحقق من النسخة باستعادتها. دون نسخة حديثة لا يُحذف شيء ولا يُستبدل.{% else %}The server copies the database every night at 02:00 and proves the copy by restoring it. Without a fresh one, nothing is deleted or replaced.{% endif %}{% elif LANGUAGE_CODE == 'ar' %}إنشاء لقطة احتياطية للقاعدة أو تشغيل تقرير التحقق من التكامل.{% else %}Create a database snapshot backup or run a full integrity verification report.{% endif %}</div>
+              <div class="dba-panel-subtitle">{% if nightly_backups %}{% if LANGUAGE_CODE == 'ar' %}ينسخ الخادم قاعدة البيانات كل ليلة عند الساعة 02:00 ويتحقق من النسخة باستعادتها. ومن دون نسخة حديثة لا يمكن الحذف أو الاستيراد من هذه الصفحة.{% else %}The server copies the database every night at 02:00 and proves the copy by restoring it. Without a fresh one, this page deletes and imports nothing.{% endif %}{% elif LANGUAGE_CODE == 'ar' %}إنشاء لقطة احتياطية للقاعدة أو تشغيل تقرير التحقق من التكامل.{% else %}Create a database snapshot backup or run a full integrity verification report.{% endif %}</div>
             </div>
           </div>
 
