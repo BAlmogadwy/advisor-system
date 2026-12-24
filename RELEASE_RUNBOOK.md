@@ -483,9 +483,11 @@ for kind in (PlannerJob, ExamTimetableJob, TimetableRepairJob):
 An email from GitHub about `website` means that the site does not answer from outside. When the
 server does not answer either, look at its page at the hosting company before "The server is
 gone" below. One about `website warnings` names a certificate, or a caretaker that has stopped
-or cannot write: `systemctl list-timers 'advisor-*'` shows whether it looks, `sudo journalctl
--u advisor-watch -n 50` what went wrong. A stopped timer: `sudo systemctl start
-advisor-watch.timer` \*.
+or cannot write:
+
+- `systemctl list-timers 'advisor-*'` shows whether it looks. A stopped timer starts again with
+  `sudo systemctl start advisor-watch.timer` \*.
+- `sudo journalctl -u advisor-watch -n 50` says what went wrong.
 
 ### Install, update, pause
 
