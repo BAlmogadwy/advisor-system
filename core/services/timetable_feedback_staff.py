@@ -163,7 +163,7 @@ def staff_of(user: Any, scope: Mapping[str, Any] | None = None) -> Staff | None:
 _STRAY_WHITESPACE = (chr(9), chr(10), chr(11), chr(12), chr(13), chr(0xA0))
 
 
-def _bare(field: str) -> Trim:
+def bare(field: str) -> Trim:
     """``field`` as `require_student_scope` reads it: without that whitespace,
     trimmed. The characters go wherever they are, not only at the ends, which
     changes nothing for a value that can match: an advisor id is a number and a
@@ -174,14 +174,12 @@ def _bare(field: str) -> Trim:
     return Trim(value)
 
 
-def _students_advised_by(advisor_id: str) -> QuerySet[Student]:
-    return Student.objects.annotate(live_advisor=_bare("advisor_id")).filter(
-        live_advisor=advisor_id
-    )
+def students_advised_by(advisor_id: str) -> QuerySet[Student]:
+    return Student.objects.annotate(live_advisor=bare("advisor_id")).filter(live_advisor=advisor_id)
 
 
 def students_in(programmes: Sequence[str]) -> QuerySet[Student]:
-    return Student.objects.annotate(live_programme=Upper(_bare("program"))).filter(
+    return Student.objects.annotate(live_programme=Upper(bare("program"))).filter(
         live_programme__in=list(programmes)
     )
 
@@ -200,7 +198,7 @@ def visible_to(staff: Staff | None) -> QuerySet[TimetableFeedback]:
         return cases.filter(student_id__in=students_in(staff.departments).values("student_id"))
     if staff.role == ROLE_ADVISOR and staff.advisor_id:
         return cases.filter(
-            Q(student_id__in=_students_advised_by(staff.advisor_id).values("student_id"))
+            Q(student_id__in=students_advised_by(staff.advisor_id).values("student_id"))
             | Q(assigned_advisor_id=staff.advisor_id)
         )
     return cases.none()
@@ -240,12 +238,15 @@ _NOT_ADVISOR_GROUPS = (ROLE_SUPER_ADMIN, ROLE_GENERAL_ADVISOR, ROLE_EXAM_COMMITT
 
 def _advisor_scopes() -> QuerySet[UserScope]:
     """The scopes of active accounts whose role is ADVISOR, with the advisor id
-    they hold, trimmed, as ``held``: `get_user_role`'s fall-through to ADVISOR,
-    written as a query. Only these see cases by an advisor id."""
+    they hold, trimmed, as ``held``. Only these see cases by an advisor id. An
+    account in no role group is not one of them: `get_user_role` reads it as an
+    advisor, but ``RoleRequiredMiddleware`` opens no page to it."""
     return (
-        UserScope.objects.filter(user__is_active=True, user__is_superuser=False)
+        UserScope.objects.filter(
+            user__is_active=True, user__is_superuser=False, user__groups__name=ROLE_ADVISOR
+        )
         .exclude(user__groups__name__in=_NOT_ADVISOR_GROUPS)
-        .annotate(held=_bare("advisor_id"))
+        .annotate(held=bare("advisor_id"))
         .exclude(held="")
     )
 
@@ -278,7 +279,7 @@ def unrouted_q() -> Q:
     """Cases no advisor account can see: the student's advisor id is held by no
     active account (a raw name, a blank, or no student row at all), and the case
     is not assigned to an id an active account holds. The department's."""
-    routed = Student.objects.annotate(live_advisor=_bare("advisor_id")).filter(
+    routed = Student.objects.annotate(live_advisor=bare("advisor_id")).filter(
         live_advisor__in=active_advisor_ids()
     )
     return ~Q(student_id__in=routed.values("student_id")) & ~Q(
@@ -293,7 +294,7 @@ def handler_gone_q() -> Q:
     as untaken; otherwise it would wait on nobody. Only an advisor's handling is
     tied to an advisor id (`_handled_by`), so the department's never lapses so."""
     still_routes = Exists(
-        Student.objects.annotate(live_advisor=_bare("advisor_id")).filter(
+        Student.objects.annotate(live_advisor=bare("advisor_id")).filter(
             student_id=OuterRef("student_id"), live_advisor=OuterRef("handled_advisor_id")
         )
     )

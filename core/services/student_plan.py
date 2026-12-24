@@ -150,12 +150,21 @@ def current_courses_will_be_done(academic_year: str, term: str) -> bool:
     return (int(academic_year), int(term)) > (defaults["currentYear"], defaults["currentTerm"])
 
 
-def held_rows(student_id: int, academic_year: str, term: str) -> list[dict[str, Any]]:
+def joined_labels(labels: Iterable[object]) -> str:
+    """The sections of ONE course as one label: a lecture and its lab are "M1 + ML1"."""
+    return " + ".join(dict.fromkeys(label for raw in labels if (label := str(raw or "").strip())))
+
+
+def held_rows(
+    student_id: int, academic_year: str, term: str, *, registered_only: bool = False
+) -> list[dict[str, Any]]:
     """The student's timetable for the term, with the registered courses no section is on file for.
 
     Registrar evidence wins; a forecast stands in only when the term has none. A course the
     academic record says is being studied but that no section maps is appended without times, so
     the hours are honest: leaving it out offered room the student does not have.
+
+    With ``registered_only`` a forecast never stands in: only what is registered is returned.
     """
     from core.models import ProgrammeRequirement, Student
     from core.services.student_sections import (
@@ -167,7 +176,10 @@ def held_rows(student_id: int, academic_year: str, term: str) -> list[dict[str, 
     rows = [
         dict(row)
         for row in get_student_term_baseline(
-            student_id, academic_year, term, snapshot=Snapshot.EFFECTIVE
+            student_id,
+            academic_year,
+            term,
+            snapshot=Snapshot.REGISTERED if registered_only else Snapshot.EFFECTIVE,
         )
     ]
     if current_courses_will_be_done(academic_year, term):
@@ -213,12 +225,11 @@ def held_courses(program: str, rows: Iterable[Mapping[str, Any]]) -> dict[str, H
         ids = dict.fromkeys(
             int(row["term_section_id"]) for row in own if row.get("term_section_id") is not None
         )
-        labels = dict.fromkeys(str(row.get("section") or "").strip() for row in own)
         held[code] = HeldCourse(
             code=code,
             name=str(own[0].get("course_name") or ""),
             credits=int(hours[code]),
-            section=" + ".join(label for label in labels if label),
+            section=joined_labels(row.get("section") for row in own),
             section_ids=tuple(ids),
             registered=classify_source(own[0].get("source")) is SnapshotClass.REGISTRAR,
         )
@@ -245,12 +256,16 @@ def missing_prerequisites(
     *,
     academic_year: str,
     term: str,
+    passed_only: bool = False,
 ) -> dict[str, list[str]]:
     """What the student still has to pass before each course. An empty list is nothing.
 
     THE rule of the student planner, read by the list that offers a course and by the build that
     places it. An approved elective is in no programme plan, so its prerequisites come from the
     elective catalogue; reading the plan alone reported every one of them as free to take.
+
+    With ``passed_only`` a course being taken now does not count, whatever the term: what is
+    missing then and not otherwise is what the present term still has to bring.
     """
     from core.models import ElectiveCourse, Student
     from core.services.eligibility import evaluate_prerequisites
@@ -272,7 +287,7 @@ def missing_prerequisites(
     earned, registered = Student.objects.filter(student_id=student_id).values_list(
         "total_earned_credits", "current_registered_credits"
     ).first() or (0, 0)
-    strict = not current_courses_will_be_done(academic_year, term)
+    strict = passed_only or not current_courses_will_be_done(academic_year, term)
     return {
         code: sorted(
             evaluate_prerequisites(
@@ -417,6 +432,7 @@ __all__ = [
     "held_courses",
     "held_rows",
     "held_section_ids",
+    "joined_labels",
     "missing_prerequisites",
     "online_meetings",
     "read_plan",

@@ -27,6 +27,11 @@ from core.models import (
     TimetableFeedbackEvent,
     TimetableFeedbackMessage,
     TimetableFeedbackPoint,
+    TimetableRequest,
+    TimetableRequestChange,
+    TimetableRequestCounter,
+    TimetableRequestEvent,
+    TimetableRequestMessage,
     UserScope,
 )
 from core.services.rbac import ROLE_STUDENT
@@ -49,6 +54,28 @@ FEEDBACK_TABLES = (
     "timetable_feedback_messages",
     "timetable_feedback_events",
 )
+REQUEST_SECRET = "timetable request that must disappear"
+REQUEST_TABLES = {
+    "timetable_requests": TimetableRequest,
+    "timetable_request_changes": TimetableRequestChange,
+    "timetable_request_messages": TimetableRequestMessage,
+    "timetable_request_events": TimetableRequestEvent,
+}
+
+
+def _build_request() -> TimetableRequest:
+    """One test student's timetable request with a change, a message and an event."""
+    case = TimetableRequest.objects.create(
+        student_id=880004, academic_year="1448", term="1", held_kind="REGISTERED"
+    )
+    TimetableRequestChange.objects.create(
+        case=case, position=1, kind="ADD", course_code="AI433", to_section="M1"
+    )
+    TimetableRequestMessage.objects.create(
+        case=case, audience="STUDENT_VISIBLE", author_kind="STUDENT", body=REQUEST_SECRET
+    )
+    TimetableRequestEvent.objects.create(case=case, kind="SUBMITTED")
+    return case
 
 
 def _build_feedback() -> TimetableFeedback:
@@ -390,11 +417,35 @@ def test_cutover_reports_and_removes_timetable_feedback_but_keeps_its_counter() 
     assert FEEDBACK_SECRET not in dry.getvalue() + out.getvalue()
 
 
+def test_cutover_reports_and_removes_timetable_requests_but_keeps_their_counter() -> None:
+    case = _build_request()
+    numbers_issued = TimetableRequestCounter.objects.get().last_number
+
+    dry = StringIO()
+    call_command("deployment_cutover", stdout=dry)
+
+    for table in REQUEST_TABLES:
+        assert f"  {table}=1" in dry.getvalue(), table
+    assert TimetableRequest.objects.filter(pk=case.pk).exists(), "a dry run changes nothing"
+
+    out = StringIO()
+    call_command("deployment_cutover", "--confirm", stdout=out)
+
+    after = out.getvalue().split("AFTER:", 1)[1]
+    for table, model in REQUEST_TABLES.items():
+        assert not model.objects.exists(), table
+        assert f"  {table}=0" in after, table
+    # A number that was quoted to a test student is not given to somebody else.
+    assert TimetableRequestCounter.objects.get().last_number == numbers_issued
+    assert REQUEST_SECRET not in dry.getvalue() + out.getvalue()
+
+
 def test_cutover_mutations_roll_back_together(monkeypatch) -> None:
     from core.management.commands import deployment_cutover
 
     _build_cutover_world()
     _build_feedback()
+    _build_request()
 
     def fail_session_delete(database, session_keys):  # noqa: ARG001
         raise RuntimeError("simulated late failure")
@@ -415,6 +466,8 @@ def test_cutover_mutations_roll_back_together(monkeypatch) -> None:
     assert TimetableFeedbackPoint.objects.count() == 1
     assert TimetableFeedbackMessage.objects.count() == 1
     assert TimetableFeedbackEvent.objects.count() == 1
+    for table, model in REQUEST_TABLES.items():
+        assert model.objects.count() == 1, table
     queued = TelegramUpdateReceipt.objects.get(update_id=101)
     assert queued.status == TelegramUpdateReceipt.STATUS_QUEUED
     assert queued.payload_text == QUESTION_SECRET

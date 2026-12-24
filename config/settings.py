@@ -434,6 +434,21 @@ TIMETABLE_FEEDBACK_ANSWER_REOPEN_DAYS = int(
     os.getenv("TIMETABLE_FEEDBACK_ANSWER_REOPEN_DAYS", "14")
 )
 
+# A student sending a timetable from the planner to their advisor, who registers it
+# in the university portal. Off by default, with the same three steps as feedback:
+# ENABLED shows the pages; ACCEPTING lets students send (off, what was sent is still
+# answered, so it is the stop when registration ends); PROGRAMMES limits sending to a
+# comma-separated pilot list of programme codes.
+TIMETABLE_REQUESTS_ENABLED = os.getenv("TIMETABLE_REQUESTS_ENABLED", "false").lower() == "true"
+TIMETABLE_REQUESTS_ACCEPTING = os.getenv("TIMETABLE_REQUESTS_ACCEPTING", "false").lower() == "true"
+TIMETABLE_REQUESTS_PROGRAMMES = tuple(
+    code.strip().upper()
+    for code in os.getenv("TIMETABLE_REQUESTS_PROGRAMMES", "").split(",")
+    if code.strip()
+)
+# How long after the advisor finishes the student may say something is still wrong.
+TIMETABLE_REQUESTS_REOPEN_DAYS = int(os.getenv("TIMETABLE_REQUESTS_REOPEN_DAYS", "14"))
+
 # Django's email settings remain for harmless local/dev compatibility with
 # management commands and tests. Production OTP delivery does not use them.
 # The non-debug default remains SMTP (pointing at localhost) instead of console,

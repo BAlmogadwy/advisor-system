@@ -52,6 +52,9 @@ TIMETABLE_FEEDBACK_ATTEMPT = "timetable_feedback_attempt"
 TIMETABLE_FEEDBACK = "timetable_feedback"
 TIMETABLE_FEEDBACK_DAILY = "timetable_feedback_daily"
 TIMETABLE_FEEDBACK_REPLY = "timetable_feedback_reply"
+TIMETABLE_REQUEST = "timetable_request"
+TIMETABLE_REQUEST_DAILY = "timetable_request_daily"
+TIMETABLE_REQUEST_REPLY = "timetable_request_reply"
 
 #: (max_calls, window_seconds), justified where they are used.
 LIMITS: dict[str, tuple[int, int]] = {
@@ -132,6 +135,12 @@ LIMITS: dict[str, tuple[int, int]] = {
     # follow-up, withdrawing, confirming or reopening an answer. Generous,
     # because answering an advisor's question is the point of the exercise.
     TIMETABLE_FEEDBACK_REPLY: (10, 3600),
+    # A timetable sent to an advisor. Only one can be open at a time, so what these
+    # bound is sending, withdrawing and sending again: each one is an advisor's work.
+    TIMETABLE_REQUEST: (5, 3600),
+    TIMETABLE_REQUEST_DAILY: (10, 86_400),
+    # A reply, a message, a withdrawal, a confirmation or "still a problem".
+    TIMETABLE_REQUEST_REPLY: (10, 3600),
 }
 
 

@@ -1,0 +1,106 @@
+"""What a timetable request never touches.
+
+A request is words and answers between a student and their advisor. No code that builds,
+improves, seats or publishes a timetable knows that requests exist, and the whole life of one
+writes to its own tables alone: the registration, the sections and the plan stay as they are.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
+
+from core.models import TimetableRequest
+from core.services import timetable_request as requests
+from core.services import timetable_request_staff as staff_service
+from tests import student_planner_support as sp
+from tests import timetable_request_support as tr
+
+ROOT = Path(__file__).resolve().parents[1]
+#: Everything that may name a request: its own modules, the allowances, and the command that
+#: replaces the database for a release.
+READERS = {
+    "core/management/commands/deployment_cutover.py",
+    "core/migrations/0092_timetable_requests.py",
+    "core/models.py",
+    "core/services/rate_limit.py",
+    "core/services/timetable_request.py",
+    "core/services/timetable_request_checks.py",
+    "core/services/timetable_request_copy.py",
+    "core/services/timetable_request_staff.py",
+    "core/services/timetable_request_staff_copy.py",
+}
+#: The tables a request may write to, the student's allowances among them.
+OWN_TABLES = {
+    "rate_limit_buckets",
+    "timetable_request_changes",
+    "timetable_request_counters",
+    "timetable_request_events",
+    "timetable_request_messages",
+    "timetable_requests",
+}
+WRITE = re.compile(r'^\s*(?:INSERT INTO|UPDATE|DELETE FROM)\s+"?(\w+)', re.IGNORECASE)
+
+
+def test_no_code_that_makes_a_timetable_knows_of_requests():
+    """A new reader is added here by hand, after asking whether it may be one."""
+    named = {
+        path.relative_to(ROOT).as_posix()
+        for folder in ("core", "scheduler", "config")
+        for path in (ROOT / folder).rglob("*.py")
+        if re.search(r"TimetableRequest|timetable_request", path.read_text(encoding="utf-8"))
+    }
+    assert named == READERS
+
+
+@pytest.mark.django_db
+def test_the_whole_life_of_a_request_writes_to_its_own_tables_alone(settings):
+    """Sent, asked about, marked, passed on and back, answered, sent back, corrected, confirmed;
+    then another one withdrawn."""
+    tr.switch_on(settings)
+    sp.build_world()
+    people = tr.make_people()
+    page, body = tr.plan("SP211", any_section=["SP202"], drop=["SP203"])
+    option = tr.option_with(body, SP211="")
+    advisor, department = tr.staff(people.advisor), tr.staff(people.department)
+
+    def act(action, who, **more):
+        case.refresh_from_db()
+        action(who, case.reference, version=case.version, **more)
+
+    def say(action, **more):
+        action(student_id=sp.SID, reference=case.reference, **more)
+
+    with CaptureQueriesContext(connection) as seen:
+        case = tr.send(page, body, option, note="Please keep my mornings free.")
+        done = tr.marks(case, **dict.fromkeys(tr.answers_of(case), "DONE"))
+        staff_service.record_view(advisor, case)
+        act(staff_service.ask, advisor, marks={}, message="Is Sunday fine?")
+        say(requests.reply, body="Yes.")
+        act(staff_service.save, advisor, marks=done)
+        act(staff_service.forward, advisor, marks={}, note="Full: may it be opened?")
+        say(requests.follow_up, body="Thank you.")
+        act(staff_service.give_back, department, marks={}, note="Opened.")
+        act(staff_service.finish, advisor, marks=done)
+        say(requests.reopen, body="It is not there.")
+        act(staff_service.finish, advisor, marks=done, message="It is now.")
+        act(staff_service.change_answers, advisor)
+        act(staff_service.finish, advisor, marks=done)
+        case.refresh_from_db()
+        requests.mark_seen(case)
+        say(requests.confirm)
+        case = tr.send(page, body, option)
+        say(requests.withdraw)
+
+    assert list(
+        TimetableRequest.objects.order_by("reference").values_list("status", flat=True)
+    ) == [
+        "CLOSED",
+        "WITHDRAWN",
+    ]
+    written = {found[1] for query in seen.captured_queries if (found := WRITE.match(query["sql"]))}
+    assert written == OWN_TABLES

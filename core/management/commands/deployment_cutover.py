@@ -50,6 +50,10 @@ from core.models import (
     TimetableFeedbackEvent,
     TimetableFeedbackMessage,
     TimetableFeedbackPoint,
+    TimetableRequest,
+    TimetableRequestChange,
+    TimetableRequestEvent,
+    TimetableRequestMessage,
     UserScope,
 )
 from core.services.rbac import (
@@ -138,6 +142,11 @@ def _counts(database: str) -> dict[str, int]:
         "timetable_feedback_points": TimetableFeedbackPoint.objects.using(database).count(),
         "timetable_feedback_messages": TimetableFeedbackMessage.objects.using(database).count(),
         "timetable_feedback_events": TimetableFeedbackEvent.objects.using(database).count(),
+        # Timetable-request rows which must reach zero.
+        "timetable_requests": TimetableRequest.objects.using(database).count(),
+        "timetable_request_changes": TimetableRequestChange.objects.using(database).count(),
+        "timetable_request_messages": TimetableRequestMessage.objects.using(database).count(),
+        "timetable_request_events": TimetableRequestEvent.objects.using(database).count(),
         # Preserved anti-replay rows, with active/body-bearing subsets reported.
         "telegram_update_receipts": TelegramUpdateReceipt.objects.using(database).count(),
         "telegram_active_questions": question_receipts.filter(
@@ -175,6 +184,7 @@ def _lock_cutover_rows(database: str, student_session_keys: Iterable[str]) -> No
         AdvisorConversation.objects.using(database).select_for_update().values_list("pk", flat=True)
     )
     list(TimetableFeedback.objects.using(database).select_for_update().values_list("pk", flat=True))
+    list(TimetableRequest.objects.using(database).select_for_update().values_list("pk", flat=True))
     list(StudentLoginOTP.objects.using(database).select_for_update().values_list("pk", flat=True))
     list(
         WhatsAppOtpChallenge.objects.using(database)
@@ -236,6 +246,8 @@ def _apply_cutover(database: str) -> None:
         AdvisorConversation.objects.using(database).all().delete()
         # Cascades to every point, message and event. The counter is kept.
         TimetableFeedback.objects.using(database).all().delete()
+        # The same: every change, message and event goes with its request.
+        TimetableRequest.objects.using(database).all().delete()
         StudentLoginOTP.objects.using(database).all().delete()
         WhatsAppOtpChallenge.objects.using(database).all().delete()
         WhatsAppConversation.objects.using(database).all().delete()

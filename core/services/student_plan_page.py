@@ -23,9 +23,11 @@ from core.services.student_helpers import (
 )
 from core.services.student_plan import (
     ONLINE_BUILDING,
+    HeldCourse,
     StudentPlan,
     codes_of,
     current_courses_will_be_done,
+    joined_labels,
     missing_prerequisites,
     online_meetings,
 )
@@ -58,7 +60,7 @@ def _in_week_order(meetings: list[dict[str, Any]]) -> list[dict[str, Any]]:
     )
 
 
-def _readable(classes: Iterable[Mapping[str, Any]]) -> bool:
+def readable(classes: Iterable[Mapping[str, Any]]) -> bool:
     """Whether every one of a course's classes has a day and two times that can be read.
 
     A held course with one that cannot is in a build as hours only. Nothing is placed around it,
@@ -241,8 +243,22 @@ def catalogue(plan: StudentPlan, draft: Any) -> list[dict[str, Any]]:
         ((set(permitted) | recommended | unnamed) - passed - closed) | asked | set(plan.held)
     ) - {""}
     sections = _sections(plan, listed)
+    # A forecast is not a registration, so an expected course is asked for like an added one.
+    unregistered = listed - {code for code, course in plan.held.items() if course.registered}
     gaps = missing_prerequisites(
-        plan.student_id, plan.program, listed - set(plan.held), academic_year=year, term=term
+        plan.student_id, plan.program, unregistered, academic_year=year, term=term
+    )
+    unpassed = (
+        missing_prerequisites(
+            plan.student_id,
+            plan.program,
+            unregistered,
+            academic_year=year,
+            term=term,
+            passed_only=True,
+        )
+        if current_courses_will_be_done(year, term)
+        else gaps
     )
     counted = _counted_for(plan, year, term)
     hours = {code: course.credits for code, course in plan.held.items()}
@@ -267,6 +283,8 @@ def catalogue(plan: StudentPlan, draft: Any) -> list[dict[str, Any]]:
                 else ("ready" if sections.get(code) else "offering_unknown")
             ),
             "missing_prerequisites": gaps.get(code, []),
+            # Planning a later term, one being taken now is not missing, and not passed either.
+            "prerequisites_passed": unpassed.get(code) == [],
             "counted_by": counted.get(code, ""),
             "sections": sections.get(code, []),
         }
@@ -279,15 +297,20 @@ def catalogue(plan: StudentPlan, draft: Any) -> list[dict[str, Any]]:
 
 
 def held_meetings(plan: StudentPlan) -> dict[str, list[dict[str, Any]]]:
-    """When each held course meets. A course no section is on file for has no entry, nor has one
-    with a time that cannot be read."""
-    online = online_meetings({sid for course in plan.held.values() for sid in course.section_ids})
+    """When each held course of the plan meets."""
+    return class_times(plan.held, plan.rows)
+
+
+def class_times(
+    held: Mapping[str, HeldCourse], rows: Iterable[Mapping[str, Any]]
+) -> dict[str, list[dict[str, Any]]]:
+    """When each of those courses meets, by course code. A course no section is on file for has
+    no entry, nor has one with a time that cannot be read."""
+    online = online_meetings({sid for course in held.values() for sid in course.section_ids})
     meetings: dict[str, list[dict[str, Any]]] = {}
-    for row in plan.rows:
+    for row in rows:
         day = str(row.get("day") or "").strip().upper()[:3]
         start, end = str(row.get("start_time") or ""), str(row.get("end_time") or "")
-        if not (day and start and end):
-            continue
         code = normalize_code(row.get("course_key") or row.get("course_code") or "")
         meetings.setdefault(code, []).append(
             {
@@ -297,10 +320,10 @@ def held_meetings(plan: StudentPlan) -> dict[str, list[dict[str, Any]]]:
                 "online": (row.get("term_section_id"), day, start) in online,
             }
         )
-    return {code: _in_week_order(rows) for code, rows in meetings.items() if _readable(rows)}
+    return {code: _in_week_order(rows) for code, rows in meetings.items() if readable(rows)}
 
 
-def plan_progress(plan: StudentPlan) -> dict[str, Any] | None:
+def plan_progress(student_id: int, program: str) -> dict[str, Any] | None:
     """The plan's hours passed, out of the plan's hours, with the GPA on record.
 
     Counted in the plan's own hours, as the graduation page counts what is left of it. The
@@ -311,14 +334,14 @@ def plan_progress(plan: StudentPlan) -> dict[str, Any] | None:
     hours = {
         normalize_code(code): int(figure or 0)
         for code, figure in ProgrammeRequirement.objects.filter(
-            program__iexact=plan.program
+            program__iexact=program
         ).values_list("course_code", "credit_hours")
     }
     total = sum(hours.values())
-    if not plan.program or not total:
+    if not program or not total:
         return None
-    passed = {normalize_code(code) for code in get_student_passed_and_studying(plan.student_id)[0]}
-    gpa = Student.objects.filter(student_id=plan.student_id).values_list("gpa", flat=True).first()
+    passed = {normalize_code(code) for code in get_student_passed_and_studying(student_id)[0]}
+    gpa = Student.objects.filter(student_id=student_id).values_list("gpa", flat=True).first()
     return {
         "done": sum(figure for code, figure in hours.items() if code in passed),
         "total": total,
@@ -408,13 +431,23 @@ def _minutes(clock: str) -> int:
     return int(hours) * 60 + int(minutes[:2] or 0)
 
 
-def _clash(one: Iterable[Mapping[str, Any]], other: Iterable[Mapping[str, Any]]) -> bool:
+def clash_days(
+    one: Iterable[Mapping[str, Any]], other: Iterable[Mapping[str, Any]]
+) -> tuple[str, ...]:
+    """The days on which two courses' classes overlap, in the order the first one meets."""
     busy = [(m["day"], _minutes(m["start"]), _minutes(m["end"])) for m in other]
-    return any(
-        day == m["day"] and _minutes(m["start"]) < end and start < _minutes(m["end"])
-        for m in one
-        for day, start, end in busy
+    return tuple(
+        dict.fromkeys(
+            str(m["day"])
+            for m in one
+            for day, start, end in busy
+            if day == m["day"] and _minutes(m["start"]) < end and start < _minutes(m["end"])
+        )
     )
+
+
+def _clash(one: Iterable[Mapping[str, Any]], other: Iterable[Mapping[str, Any]]) -> bool:
+    return bool(clash_days(one, other))
 
 
 def campus_facts(meetings: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
@@ -494,6 +527,41 @@ def why_in_none(code: str, course: Mapping[str, Any], plan: StudentPlan) -> str:
     return LEFT_OUT_TOGETHER
 
 
+def _placed_courses(option: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The courses of one timetable, each once. The builder lists one held in two sections, a
+    lecture and its lab, once for each of them."""
+    placed: dict[str, dict[str, Any]] = {}
+    for course in option.get("courses") or []:
+        code = str(course.get("course_code") or "")
+        own = placed.setdefault(
+            code,
+            {
+                "code": code,
+                "labels": [],
+                "ids": set(),
+                "credits": int(course.get("credits") or 0),
+                "source": "current",
+            },
+        )
+        own["labels"].append(course.get("section"))
+        if course.get("term_section_id") is not None:
+            own["ids"].add(int(course["term_section_id"]))
+        if course.get("source") != "current":
+            own["source"] = "proposed"
+    return list(placed.values())
+
+
+def _change_of(held: HeldCourse | None, ids: Collection[int], section: str) -> str:
+    """What a timetable does to one course: "added", "moved", or "same" in the sections held.
+
+    Two sections with no label are not one section because neither has a name.
+    """
+    if held is None:
+        return "added"
+    same = set(ids) == set(held.section_ids) or bool(section and section == held.section)
+    return "same" if same else "moved"
+
+
 def compare_options(
     plan: StudentPlan,
     alternatives: Iterable[Mapping[str, Any]],
@@ -503,7 +571,8 @@ def compare_options(
     """The timetables to choose between, the suggested one first.
 
     What each one changes is said against what the student holds. One that changes nothing is
-    left out: the page shows the held timetable beside them already.
+    left out when what they hold is registered: the page shows that timetable beside them already,
+    and there is nothing in it to ask for. An expected one can still be asked for as it is.
 
     The order is the staff planner's: fewest courses left out, then the earliest graduation (only
     when every timetable has a forecast, or a missing one would decide the order), then fewest
@@ -520,27 +589,24 @@ def compare_options(
     )
     compared: list[dict[str, Any]] = []
     for option in alternatives:
+        # By course AND section: a lecture held online can have its lab on campus.
         section_of = {
-            str(course.get("course_code") or ""): course.get("term_section_id")
+            (str(course.get("course_code") or ""), str(course.get("section") or "")): course.get(
+                "term_section_id"
+            )
             for course in option.get("courses") or []
         }
         rows = []
-        for course in option.get("courses") or []:
-            code = str(course.get("course_code") or "")
-            held = plan.held.get(code)
-            section, section_id = str(course.get("section") or ""), course.get("term_section_id")
-            if held is None:
-                change = "added"
-            elif section == held.section or section_id in held.section_ids:
-                change = "same"
-            else:
-                change = "moved"
+        for course in _placed_courses(option):
+            held = plan.held.get(course["code"])
+            section = joined_labels(course["labels"])
+            change = _change_of(held, course["ids"], section)
             rows.append(
                 {
-                    "course_code": code,
+                    "course_code": course["code"],
                     "section": section,
-                    "credits": int(course.get("credits") or 0),
-                    "source": "current" if course.get("source") == "current" else "proposed",
+                    "credits": course["credits"],
+                    "source": course["source"],
                     "change": change,
                     "from_section": held.section if held and change == "moved" else "",
                 }
@@ -554,7 +620,7 @@ def compare_options(
                 "end": str(m.get("end") or ""),
                 "source": "current" if m.get("source") == "current" else "proposed",
                 "online": (
-                    section_of.get(str(m.get("course_code") or "")),
+                    section_of.get((str(m.get("course_code") or ""), str(m.get("section") or ""))),
                     str(m.get("day") or ""),
                     str(m.get("start") or ""),
                 )
@@ -566,11 +632,12 @@ def compare_options(
         classes: dict[str, list[dict[str, Any]]] = {}
         for meeting in meetings:
             classes.setdefault(meeting["course_code"], []).append(meeting)
-        unknown = {code for code, own in classes.items() if not _readable(own)}
+        unknown = {code for code, own in classes.items() if not readable(own)}
         meetings = [meeting for meeting in meetings if meeting["course_code"] not in unknown]
         placed = {row["course_code"] for row in rows}
         dropped = [code for code in plan.held if code not in placed]
-        if plan.held and not dropped and all(row["change"] == "same" for row in rows):
+        unchanged = not dropped and all(row["change"] == "same" for row in rows)
+        if unchanged and plan.held_kind == "REGISTERED":
             continue
         compared.append(
             {
@@ -619,10 +686,13 @@ __all__ = [
     "MAX_WAITING_ASKED",
     "campus_facts",
     "catalogue",
+    "clash_days",
+    "class_times",
     "compare_options",
     "graduation",
     "held_meetings",
     "plan_progress",
+    "readable",
     "recommended_codes",
     "why_in_none",
 ]
