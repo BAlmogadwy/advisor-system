@@ -126,3 +126,6 @@ def give_back(student_id: int, keys: Iterable[str]) -> None:
             used = f"student_code:used:{network}:{number}:"
             if _rows_of_the_day(used).count() < _GIVEN_BACK_A_DAY:
                 RateLimitBucket.objects.filter(key=key).update(key=f"{used}{random}")
+
+
+# PROOF ONLY, never merge.
