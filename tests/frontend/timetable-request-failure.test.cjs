@@ -307,6 +307,7 @@ for (const lang of ['en', 'ar']) test(`split (${lang}): after the session ended 
   await settle();
   out = true;
   await h.w.doRemove(20, 0);
+  await h.w.doToggleLock(20, 0); // toasts the words it is given
   await h.w.api('/ops/tw/placements/20/slot-candidates/', { _preview: true });
   await h.w.refreshBoardsSummary();
   assert.equal(h.notices().length, 1);

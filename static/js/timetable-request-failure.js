@@ -68,7 +68,13 @@
   function sayEnded() {
     const dialog = [...document.querySelectorAll('dialog[open]')].pop();
     const place = dialog || document.getElementById('toast-container') || document.body;
-    if (!notice) notice = buildNotice();
+    if (!notice) {
+      notice = buildNotice();
+      // Whoever asked may toast the words it was given: not beside the notice.
+      new MutationObserver(changes => changes.forEach(({ addedNodes }) => addedNodes.forEach(node => {
+        if (node !== notice && node.querySelector?.('.ux-toast-title')?.textContent === words().ended) node.remove();
+      }))).observe(document.getElementById('toast-container') || document.body, { childList: true });
+    }
     if (notice.parentElement === place) return;
     place.prepend(notice);
     dialog?.addEventListener('close', () => { if (notice.parentElement === dialog) sayEnded(); }, { once: true });

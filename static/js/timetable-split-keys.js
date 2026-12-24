@@ -85,6 +85,8 @@ window.TimetableSplitKeys = (() => {
       pane.querySelectorAll('.block-grid').forEach(grid => {
         grid.setAttribute('role', 'grid');
         grid.setAttribute('aria-label', [about, W[kindOf(grid)]].filter(Boolean).join(' · '));
+        // (Chrome makes a Tab stop of a table that scrolls when nothing in it is one.)
+        grid.tabIndex = -1;
       });
       role('.week-rows', 'rowgroup');
       role('.pane-ruler', 'row');
