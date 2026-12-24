@@ -94,8 +94,6 @@ def student_row(student_id: int) -> dict[str, Any] | None:
 
 def covers_student(request: HttpRequest, ability: str, student_id: int) -> bool:
     """Whether this person covers the student now; kept for the save."""
-    if not access(request).has(ability):
-        return False
     row = student_row(student_id)
     if row is None or not access(request).covers_student(ability, row):
         return False

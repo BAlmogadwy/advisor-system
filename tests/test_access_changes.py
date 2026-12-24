@@ -610,6 +610,27 @@ def test_what_has_no_area_is_asked_again_by_its_ability(loses_it):
     assert saves_after(user, reverse("tw_slot_template_create"), meanwhile) is not loses_it
 
 
+@pytest.mark.parametrize(
+    "sql, changes",
+    [
+        ('INSERT INTO "core_student" ("name") VALUES (%s)', True),
+        ('INSERT OR IGNORE INTO "core_student" ("name") VALUES (%s)', True),
+        ('  /* a note */ UPDATE "core_student" SET "name" = %s', True),
+        ('DELETE FROM "core_student"', True),
+        ('TRUNCATE TABLE "core_student"', True),
+        ("COPY core_student FROM STDIN", True),
+        ('WITH old AS (SELECT 1) UPDATE "core_student" SET "name" = %s', True),
+        ('WITH gone AS (DELETE FROM "core_student" RETURNING 1) SELECT * FROM gone', True),
+        ('WITH old AS (SELECT 1) SELECT "updated_at" FROM old', False),
+        ('SELECT "core_student"."name" FROM "core_student" FOR UPDATE', False),
+        ('INSERT INTO "core_audit_log" ("action") VALUES (%s)', False),
+        ('UPDATE "django_session" SET "session_data" = %s', False),
+    ],
+)
+def test_the_write_guard_knows_a_change_when_it_sees_one(sql, changes):
+    assert WriteGuard._is_change(sql) is changes
+
+
 def test_each_later_transaction_of_one_request_asks_again(monkeypatch):
     """Many courses in one request: each is a transaction of the same decorated function."""
     _bulk_with_the_role_ended_after_the_first(monkeypatch)
