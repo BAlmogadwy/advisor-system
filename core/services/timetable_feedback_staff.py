@@ -65,7 +65,12 @@ from core.models import (
 )
 from core.services import timetable_feedback_copy as copy
 from core.services import timetable_feedback_workflow as workflow
-from core.services.access.catalogue import REQUESTS_ANSWER, REQUESTS_VIEW, STUDENTS_VIEW
+from core.services.access.catalogue import (
+    OWN_STUDENTS_ROLES,
+    REQUESTS_ANSWER,
+    REQUESTS_VIEW,
+    STUDENTS_VIEW,
+)
 from core.services.access.resolver import Access, access_of, advisor_accounts, enabled
 from core.services.rbac import (
     ROLE_ADVISOR,
@@ -306,7 +311,10 @@ def why_nothing_is_visible(staff: Staff | None) -> str:
     if staff is None:
         return "NOT_STAFF"
     if staff.access is not None:
-        return "" if staff.sees_department or staff.advisor_id else "NO_ADVISOR_ID"
+        if staff.sees_department or staff.advisor_id:
+            return ""
+        roles = {grant.role for grant in staff.access.with_ability(REQUESTS_VIEW)}
+        return "NO_ADVISOR_ID" if roles & OWN_STUDENTS_ROLES else "NO_DEPARTMENTS"
     if staff.role == ROLE_ADVISOR and not staff.advisor_id:
         return "NO_ADVISOR_ID"
     if staff.role == ROLE_GENERAL_ADVISOR and not staff.departments:

@@ -470,10 +470,12 @@ def test_a_site_without_a_superuser_still_gives_other_people_their_roles():
     from core.services.access.structure import ensure_structure
 
     ensure_structure()
-    user = User.objects.create_user(username="advisor")
-    writer.set_roles(writer.SERVER, user.pk, [role("advisor")], advisor_id="77")
-    assert not writer.permanent_superusers()
-    assert resolve(User.objects.get(pk=user.pk)).has(can.STUDENTS_VIEW)
+    user, until = User.objects.create_user(username="advisor"), role("superuser", ends_on=today())
+    for wanted in ([role("advisor")], [until]):
+        assert writer.review(user.pk, wanted).after
+        writer.set_roles(writer.SERVER, user.pk, wanted, advisor_id="77")
+        assert not writer.permanent_superusers()
+        assert resolve(User.objects.get(pk=user.pk)).has(can.STUDENTS_VIEW)
 
 
 def test_two_superusers_cannot_remove_each_other():

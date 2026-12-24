@@ -20,6 +20,8 @@ from core.models import AuditLog, ExamTimetableJob, ExamTimetableRun
 from core.services import exam_jobs
 from core.services import exam_roster_view as rv
 from core.services.access import writer
+from core.services.access.resolver import pairs_of
+from core.services.access.write_guard import AccessRevoked
 from tests.access_kit import (
     ACTOR,
     college,
@@ -369,6 +371,19 @@ def test_a_job_saves_nothing_once_its_person_lost_the_role(run, monkeypatch):
 
     assert (job.status, job.error_code) == ("failed", "access_changed")
     assert not ExamTimetableRun.objects.filter(label="Too late").exists()
+
+
+@pytest.mark.parametrize(("was", "saves"), [("CS2", True), ("IS", False)])
+def test_a_job_does_not_replace_a_timetable_that_also_was_somebody_elses(was, saves):
+    """What it saves is the person's own, but what it writes over was not."""
+    member = person("cs", role("exam_committee", department("CS")))
+    job, made = _job(member, None, status="running"), exam_run("Newer", ["CS"], ["M"])
+    before = pairs_of(["CS", was], "M")
+    if saves:
+        exam_jobs._confirm_submitter(job.pk, before, made.pk)
+    else:
+        with pytest.raises(AccessRevoked):
+            exam_jobs._confirm_submitter(job.pk, before, made.pk)
 
 
 # ── What is written down ─────────────────────────────────────────

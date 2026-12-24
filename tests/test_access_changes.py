@@ -7,6 +7,7 @@ stands in the database afterwards, not only the answer.
 
 from __future__ import annotations
 
+import html
 import json
 from collections.abc import Callable
 from typing import Any
@@ -27,6 +28,7 @@ from core.models import (
     Course,
     CourseInstructor,
     DeliveryBoard,
+    Department,
     Instructor,
     ProgrammeRequirement,
     RoleAssignment,
@@ -389,6 +391,15 @@ def test_who_may_only_read_a_case_is_told_so_and_gets_no_button(page, made, word
     told, save = words.refusal("VIEWS_ONLY", language), 'name="action"'
     assert (told in pages["vice_dean"], save in pages["vice_dean"]) == (True, False)
     assert (told in pages["head"], save in pages["head"]) == (False, True)
+
+
+@pytest.mark.parametrize("name, why", [("head", "NO_DEPARTMENTS"), ("advisor", "NO_ADVISOR_ID")])
+def test_who_sees_no_request_is_told_what_is_missing(name, why):
+    """A head whose department has no programme left, and an advisor without an id."""
+    empty = Department.objects.create(code="NEW", name="New", name_ar="جديد")
+    spec = role("head", department(empty.code)) if name == "head" else role("advisor")
+    page = client_of(person(name, spec)).get(reverse("staff_timetable_requests"))
+    assert request_copy.strings("en")[f"empty_{why}"] in html.unescape(page.content.decode())
 
 
 @each_change

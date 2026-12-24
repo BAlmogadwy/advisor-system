@@ -429,7 +429,8 @@ def review(user_id: int, specs: Sequence[RoleSpec]) -> Review:
 
 
 def _others_stay(user_id: int) -> None:
-    if not permanent_superusers() - {user_id}:
+    superusers = permanent_superusers()
+    if superusers and not superusers - {user_id}:
         raise _last_superuser()
 
 

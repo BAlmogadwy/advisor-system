@@ -35,8 +35,6 @@ KNOWN: tuple[tuple[str, tuple[str, ...]], ...] = (
             r"test_timetable_workspace_page_scope\.py::test_explicit_scenario_preserves_login",
             r"test_advisor_roster_scope\.py::test_a_general_adviser_with_no_departments",
             r"test_instructor_department_scope\.py::test_head_cannot_change_another_departments",
-            r"test_timetable_feedback_staff(_views)?\.py::test_an_empty_scope_says_why",
-            r"test_timetable_request_staff_list\.py::test_an_account_no_request_can_reach",
             r"test_portfolio_browser\.py::.*test_the_403_from_the_advisor_list_is_surfaced",
             r"test_exam_committee_access\.py::test_policy_guards_deny_stale_advisor_scope",
             r"test_password_limits\.py::test_whoever_may_not_use_the_admin_ends_on_a_normal_page",
@@ -51,8 +49,12 @@ KNOWN: tuple[tuple[str, tuple[str, ...]], ...] = (
             r"|get-settings_defaults)",
             r"test_exam_committee_access\.py::test_committee_password_login_always_lands",
             r"test_exam_committee_access\.py::test_dashboard_redirects_only_get",
-            r"test_every_route_scope\.py::test_an_account_without_a_role_is_refused_on_every",
         ),
+    ),
+    (
+        "the sign-in pages are open to an account without a role too; that nothing else is, "
+        "test_access_routes.py::test_without_a_role_every_address_is_closed proves",
+        (r"test_every_route_scope\.py::test_an_account_without_a_role_is_refused_on_every",),
     ),
     (
         "a role is given on the people page only; the older form and the switch for "
@@ -106,21 +108,25 @@ KNOWN: tuple[tuple[str, tuple[str, ...]], ...] = (
         ),
     ),
     (
-        "the area is read from the contents: up to three reads more, or one less",
+        "the area is read from the contents: up to three reads more",
         (
             r"test_tw_slot_verdict\.py::test_v10_without_verdict_the_json",
             r"test_tw_room_audit\.py::test_s[12]_",
             r"test_tw_scenario_seating\.py::test_(sq1|sq5b)_",
             r"test_tw_teacher_rules_display\.py::test_previews_answer_the_recorded_oracle",
             r"test_exam_jobs_contract\.py::test_a_poll_never_loads_the_board",
-            r"test_staff_scope\.py::test_the_check_costs_an_account_with_a_role_no_query",
         ),
+    ),
+    (
+        "a role is no longer read from the groups: one read less",
+        (r"test_staff_scope\.py::test_the_check_costs_an_account_with_a_role_no_query\[[A-Z]",),
     ),
     (
         "whose students a report holds is a filter, no longer the text of one advisor id",
         (
-            r"test_staff_scope\.py::test_only_the_two_higher_roles_have_no_filter",
-            r"test_staff_scope\.py::test_every_report_is_always_told",
+            r"test_staff_scope\.py::test_only_the_two_higher_roles_have_no_filter\[[^S]",
+            r"test_staff_scope\.py::test_only_the_two_higher_roles_have_no_filter\[STUDENT",
+            r"test_staff_scope\.py::test_every_report_is_always_told\w+\[(ADVISOR|GENERAL)",
         ),
     ),
     (
@@ -157,14 +163,17 @@ KNOWN: tuple[tuple[str, tuple[str, ...]], ...] = (
             r"test_timetable_feedback_student_views\.py::test_a_student_account_not_linked",
             r"test_timetable_request_student_views\.py::test_only_a_signed_in_student",
             r"test_planner_graduation_endpoint\.py::test_requires_the_building_advisor",
-            r"test_telegram_account_lifecycle\.py::test_removing_student_group",
         ),
+    ),
+    (
+        "a student's account is known by its student, not by a group: to close it, switch it off",
+        (r"test_telegram_account_lifecycle\.py::test_removing_student_group",),
     ),
     (
         "an answer in the department's name is a role's, also when the person has an advisor id",
         (
-            r"test_timetable_feedback_staff\.py::test_the_student_reads_their_advisor_only",
-            r"test_timetable_request_staff\.py::test_the_student_reads_your_advisor_only",
+            r"test_the_student_reads_their_advisor_only_\w+\[department_with_id",
+            r"test_the_student_reads_your_advisor_only_\w+\[elsewhere-head_with_id",
         ),
     ),
     (
