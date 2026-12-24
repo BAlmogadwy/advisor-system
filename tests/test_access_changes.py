@@ -45,6 +45,7 @@ from core.services.access import writer
 from core.services.access.gate import AccessMiddleware
 from core.services.access.refusals import CHANGED
 from core.services.access.write_guard import AccessRevoked, WriteGuard
+from core.services.instructor_availability import rules_revision
 from tests.access_kit import (
     ACTOR,
     college,
@@ -171,6 +172,12 @@ def _change_a_teacher(client):
     return post(client, "instructors_update", body)
 
 
+def _set_a_teachers_times(client):
+    rule = {"kind": "unavailable", "days": ["SUN"], "start": "08:00", "end": "10:00", "note": ""}
+    body = {"instructor_id": Instructor.objects.get().pk, "expected_revision": rules_revision([])}
+    return post(client, "instructor_time_rules_set", {**body, "rules": [rule]})
+
+
 def _switch_a_teacher_off(client):
     body = {"id": Instructor.objects.get().pk, "is_active": False}
     return post(client, "instructors_set_active", body)
@@ -273,6 +280,10 @@ CHANGES: dict[str, tuple[Callable[[Client], Any], Callable[[], bool]]] = {
     "change a teacher": (
         _change_a_teacher,
         lambda: _exists(Instructor.objects.filter(max_weekly_hours=9)),
+    ),
+    "a teacher's teaching times": (
+        _set_a_teachers_times,
+        lambda: _exists(Instructor.objects.filter(time_rules__isnull=False)),
     ),
     "switch a teacher off": (
         _switch_a_teacher_off,
@@ -509,6 +520,18 @@ def test_a_teacher_is_not_taken_out_of_another_department():
     post(head, "instructors_update", {"id": teacher.pk, "department": "IS"})
     teacher.refresh_from_db()
     assert {code.strip() for code in teacher.department.split(",")} == {"IS", "CS"}
+
+
+@pytest.mark.parametrize("one_role", [False, True])
+def test_a_teacher_moves_between_departments_that_one_role_covers(one_role):
+    teacher = Instructor.objects.create(full_name="Dr Is", normalised_name="dr is", department="IS")
+    first, second = department("IS"), department("CS")
+    apart = (role("head", first), role("timetable_committee", second))
+    roles = (role("head", first, second),) if one_role else apart
+    client = client_of(person("moves", *roles))
+    answer = post(client, "instructors_update", {"id": teacher.pk, "department": "CS"})
+    teacher.refresh_from_db()
+    assert (answer.status_code, teacher.department) == ((200, "CS") if one_role else (403, "IS"))
 
 
 # ── A role that ends while the change is on its way ──────────────

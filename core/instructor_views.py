@@ -149,13 +149,12 @@ def _refuse_change(request: HttpRequest, instructor: Instructor) -> HttpResponse
 
 
 def _refuse_department(request: HttpRequest, before: object, after: object) -> HttpResponse | None:
-    """Refuse a department text the person may not write."""
+    """Refuse a department text the person may not write. The one it replaces was asked
+    about before (``_refuse_change``)."""
     if not enabled():
         return _department_change_error(before, after, _manage_scope(request))
-    new = _programmes(after)
     # A teacher of no programme is nobody's: only the superuser leaves one so.
-    pairs = pairs_of(new | _programmes(before)) if new else frozenset()
-    return check_pairs(request, TEACHERS_EDIT, pairs, thing="teacher")
+    return check_pairs(request, TEACHERS_EDIT, pairs_of(_programmes(after)), thing="teacher")
 
 
 def _refuse_course(
