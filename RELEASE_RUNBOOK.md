@@ -402,11 +402,13 @@ sudo docker compose exec -T advisor-web python manage.py access plan
 sudo docker compose exec -T advisor-web python manage.py access convert
 ```
 
-- **Each time the roles are switched on**, run `access convert` before the
-  restart, also when they were on before and an older release ran in between. It
-  gives a role to every account that has none yet, leaves the others as they
-  are, and reads again whom each saved exam timetable covers: older code does
-  not keep that. `access exam-areas` does the last part alone.
+- **Each time the roles are switched on**, run `access convert` with the new
+  release already running and the switch still off, then switch on. Do it again
+  when they were on before and an older release ran in between. It gives a role
+  to the accounts that never held one, by their older group, and leaves the
+  others as they are; a line that `asks` needs a role given by hand. It also
+  reads again whom each saved exam timetable covers, which older code does not
+  keep: `access exam-areas` does that part alone.
 - **Each time they are switched off**, or before a rollback to a release without
   them, run `access old-groups`, read the list, then `access old-groups --apply`:
   no account keeps an older group wider than its present roles.

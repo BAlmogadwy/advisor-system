@@ -2104,7 +2104,7 @@ html[dir="rtl"] .tws-drawer.open { transform: translateX(0); visibility: visible
 .tws-drawer .footer button:hover { border-color: var(--teal); color: var(--text-brand); }
 .tws-drawer .footer button.danger { color: var(--tws-bad); border-color: var(--tws-bad); }
 .tws-drawer .footer button.danger:hover { background: rgba(240, 96, 96, 0.12); border-color: var(--tws-bad); }
-.tws-drawer .footer button:disabled { opacity: .5; cursor: not-allowed; pointer-events: none; }
+.tws-drawer .footer button:disabled:not([aria-busy="true"]) { opacity: .5; cursor: not-allowed; pointer-events: none; }
 .tws-drawer .footer button.primary { background: var(--btn-primary-bg); border-color: var(--btn-primary-bg); color: var(--btn-primary-ink); }
 .tws-drawer .footer button.primary:hover { background: var(--btn-primary-hover); border-color: var(--btn-primary-hover); color: var(--btn-primary-ink); }
 .tws-drawer .kbd {

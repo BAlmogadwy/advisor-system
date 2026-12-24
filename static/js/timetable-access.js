@@ -26,7 +26,7 @@
     'يمكنك عرض هذا الجدول، ولا تشمل أدوارك تعديله.');
 
   /* Requests that change one timetable; asking for its export is not one. */
-  const CHANGES = /^\/ops\/tw\/(?:placements|boards|sections|repair|scenarios\/\d+)\/(?!export)/;
+  const CHANGES = /^\/ops\/tw\/(?:placements|boards|sections|section-\w+|repair|scenarios\/\d+)\/(?!export)/;
   /* Why a page does not even send this change, or ''. */
   const holdsBack = (scenario, url) => (viewOnly(scenario) && CHANGES.test(url) ? viewOnlyWords() : '');
 

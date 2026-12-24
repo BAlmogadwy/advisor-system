@@ -181,9 +181,6 @@ class AccessMiddleware:
         if need.who == "student" and access.kind != "student":
             self._turn_away(state, "STUDENTS_ONLY")
             return None
-        if need.who == "staff" and access.kind != "staff":
-            text = refusals.in_language(request, refusals.STAFF_ONLY)
-            return refuse(request, text, code="STAFF_ONLY")
         state.passed = True
         return None
 

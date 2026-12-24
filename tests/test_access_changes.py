@@ -40,6 +40,7 @@ from core.models import (
     TimetableScenario,
 )
 from core.services import timetable_feedback_staff_copy as scopy
+from core.services import timetable_request_staff_copy as request_copy
 from core.services.access import writer
 from core.services.access.gate import AccessMiddleware
 from core.services.access.write_guard import AccessRevoked, WriteGuard
@@ -334,18 +335,40 @@ def test_nobody_else_saves_it(name, roles):
 BOTH_SIDES = {"seat limit", "weekly meetings"}
 
 
-@pytest.mark.parametrize("language", ["en", "ar"])
-def test_who_may_only_read_a_case_is_told_so_and_gets_no_form(language):
-    case = TimetableFeedback.objects.create(
+def _feedback():
+    return TimetableFeedback.objects.create(
         student_id=MAN, academic_year=YEAR, term=TERM, program_at_submission="IS"
     )
-    address = reverse("staff_timetable_feedback_case", args=[case.reference])
+
+
+def _request():
+    case = TimetableRequest.objects.create(
+        student_id=MAN,
+        academic_year=YEAR,
+        term=TERM,
+        program_at_submission="IS",
+        held_kind="REGISTERED",
+        forwarded_at=timezone.now(),
+    )
+    case.changes.create(position=1, kind="ADD", course_code="IS201", to_section="M1")
+    return case
+
+
+@pytest.mark.parametrize("language", ["en", "ar"])
+@pytest.mark.parametrize(
+    "page, made, words",
+    [
+        ("staff_timetable_feedback_case", _feedback, scopy),
+        ("staff_timetable_request", _request, request_copy),
+    ],
+)
+def test_who_may_only_read_a_case_is_told_so_and_gets_no_button(page, made, words, language):
+    address = reverse(page, args=[made().reference])
     pages = {}
     for name in ("vice_dean", "head"):
         client = client_of(person(name, role(name, college())))
         pages[name] = client.get(address, headers={"accept-language": language}).content.decode()
-    told = scopy.refusal("VIEWS_ONLY", language)
-    save = f'action="{reverse("staff_timetable_feedback_action", args=[case.reference])}"'
+    told, save = words.refusal("VIEWS_ONLY", language), 'name="action"'
     assert (told in pages["vice_dean"], save in pages["vice_dean"]) == (True, False)
     assert (told in pages["head"], save in pages["head"]) == (False, True)
 

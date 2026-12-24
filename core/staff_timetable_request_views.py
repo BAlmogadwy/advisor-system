@@ -56,7 +56,7 @@ from core.services.audit import log_audit_event
 from core.services.credit_policy import EXPECTED_GRADUATE_STATUS
 from core.services.planner_drafts import planning_term
 from core.services.student_plan_page import plan_progress
-from core.services.timetable_feedback_staff import may_open_student_record
+from core.services.timetable_feedback_staff import VIEWS_ONLY, may_open_student_record
 from core.sidebar_context import get_sidebar_context
 from core.staff_timetable_feedback_views import _date, _moment, _normalise_newlines, _students
 
@@ -730,7 +730,9 @@ def request_page(
     written = list(case.messages.order_by("created_at", "id"))
     happened = list(case.events.order_by("created_at", "id"))
     first, elsewhere = None, ""
-    if report is not None and service.waits_on(staff, case):
+    if staff.role == VIEWS_ONLY:
+        elsewhere = scopy.refusal("VIEWS_ONLY", language)
+    elif report is not None and service.waits_on(staff, case):
         first = _first(staff, case, written, happened, language)
     elif report is not None:
         with_department = case.pk in service.with_department([case])

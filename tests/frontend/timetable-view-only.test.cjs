@@ -132,13 +132,13 @@ test('workspace: every card action is refused in the same words, and none for wh
 test('workspace: a change is not sent, a new timetable and an export are', async t => {
   const h = await workspace(t, false);
   const heard = [];
-  for (const url of ['/ops/tw/placements/10/move/', '/ops/tw/boards/create/', '/ops/tw/sections/110/capacity/', '/ops/tw/scenarios/1/blocked-slots/', '/ops/tw/repair/analyse/']) {
+  for (const url of ['/ops/tw/placements/10/move/', '/ops/tw/boards/create/', '/ops/tw/section-capacity/', '/ops/tw/section-group/', '/ops/tw/section-lane/', '/ops/tw/scenarios/1/blocked-slots/', '/ops/tw/repair/analyse/']) {
     assert.equal(await h.twFetch(url, { method: 'POST' }), null);
     await h.twFetch(url, { method: 'POST', _onError: body => { heard.push(body.error.message); return true; } });
   }
   assert.deepEqual(h.saves(), []);
   assert.deepEqual([...new Set(h.notices)], [WHY]);
-  assert.deepEqual(heard, Array(5).fill(WHY));
+  assert.deepEqual(heard, Array(7).fill(WHY));
   await h.twFetch('/ops/tw/scenarios/create/', { method: 'POST' });
   await h.twFetch('/ops/tw/scenarios/1/export-per-plan/', { method: 'POST' });
   assert.equal(h.saves().length, 2);

@@ -10,9 +10,12 @@ from __future__ import annotations
 
 import itertools
 import json
+import re
+from pathlib import Path
 
 import pytest
 from django.apps import apps
+from django.conf import settings as project
 from django.contrib.auth.models import AnonymousUser, User
 from django.db import connection, transaction
 from django.http import HttpResponse
@@ -150,6 +153,25 @@ def test_every_changing_address_asks_for_a_changing_ability():
         if route.change and route.change.ability and route.change.ability not in can.CHANGING
     }
     assert posts == computed
+
+
+def test_the_timetable_pages_hold_back_every_change_of_a_timetable_only_viewed():
+    """Their own rule for an address and this table agree, so that a viewer is told why
+    before anything is sent, and is not kept from what they may do."""
+    script = (Path(project.BASE_DIR) / "static/js/timetable-access.js").read_text("utf-8")
+    rule = re.compile(re.search(r"const CHANGES = /(.+)/;", script)[1].replace("\\/", "/"))
+    not_this_one = {"tw_scenario_create", "tw_generate_workspace", "tw_slot_template_create"}
+    wrong, held = [], 0
+    for name, _parameters, route in _patterns():
+        need = ROUTES[name].change if name in ROUTES else None
+        if need is None or not route.startswith("ops/tw/"):
+            continue
+        changes = need.ability in can.CHANGING and name not in not_this_one
+        held += changes
+        if bool(rule.search("/" + re.sub(r"<[^>]+>", "1", route))) != changes:
+            wrong.append(f"{name} {route}")
+    assert not wrong, "\n".join(wrong)
+    assert held > 30
 
 
 # ── Who may use an address ───────────────────────────────────────

@@ -42,8 +42,6 @@ PUBLIC = Need(who="public")
 OWN = Need(who="own")
 #: A student, on their own record; the page reads the number from the account.
 STUDENT = Need(who="student")
-#: Any staff role.
-STAFF = Need(who="staff")
 
 
 def need(
