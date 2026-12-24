@@ -43,6 +43,7 @@ def test_timetable_outcome_frontend_regressions() -> None:
             "tests/frontend/timetable-split-repair-labels.test.cjs",
             "tests/frontend/timetable-split-global-repair.test.cjs",
             "tests/frontend/timetable-request-failure.test.cjs",
+            "tests/frontend/timetable-split-keys.test.cjs",
         ],
         cwd=root,
         capture_output=True,

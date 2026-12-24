@@ -172,6 +172,16 @@ body.tws-root [tabindex]:focus-visible {
   border-radius: 4px;
 }
 
+/* The class or the time that has the keyboard (timetable-split-keys.js): ink
+   on the card's own colour, so it reads over every course colour and beside
+   the teal of the selected class, in both themes. A time without a suggestion
+   is not pale while the keyboard is on it, and the day names never cover it. */
+body.tws-root .tws-pane .block-grid .cell:focus-visible {
+  outline: 2px solid var(--ink) !important; outline-offset: -2px !important;
+  box-shadow: inset 0 0 0 4px var(--card) !important;
+  opacity: 1 !important; scroll-margin-top: 26px;
+}
+
 body.tws-root .sidebar,
 body.tws-root .page-header,
 body.tws-root .page-intro,

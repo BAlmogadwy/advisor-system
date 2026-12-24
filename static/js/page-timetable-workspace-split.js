@@ -1186,6 +1186,7 @@ function takeSplitGroups(answer, version) {
 /* Mark a class selected in its pane (a week draws a lab at its lab time too). */
 function selectCells(paneIdx, placementId) {
   paneEl(paneIdx)?.querySelectorAll(`.cell[data-placement-id="${placementId}"]`).forEach(cell => cell.classList.add('selected'));
+  SPLIT_KEYS?.mark();
 }
 /* Every pane again: the class selected keeps its suggestions, a new section its
    targets, and the keyboard its pane (on the open tab). Suggestions an edit's own
@@ -1202,7 +1203,8 @@ function drawSplitPanes() {
     if (!S.dragSource) selectCells(paneIdx, placementId);
   }
   if (S.createAssist.active) paintCreateSectionTargets();
-  if (idx != null && !focused.isConnected) focusPane(idx);
+  // (A class, a tab or a button that had it may have it back: SPLIT_KEYS.)
+  if (idx != null && !focused.isConnected && document.activeElement === document.body) focusPane(idx);
 }
 /* The keyboard stays in its pane when what it was on is gone: on the open
    group's tab, else on the pane's first button. */
@@ -2836,6 +2838,7 @@ function hasActivePlacementSelection() {
 function clearPlacementSelection({ announce = true } = {}) {
   const hadSelection = hasActivePlacementSelection();
   document.querySelectorAll('.tws-pane .cell.selected').forEach(cell => cell.classList.remove('selected'));
+  SPLIT_KEYS?.letGo();
   S.selectedPlacementId = null;
   S.selectedPaneIdx = null;
   clearSlotAssist();
@@ -4218,6 +4221,7 @@ function bindPaneControls(idx) {
       });
     }
   });
+  SPLIT_KEYS?.dress(idx);
 }
 
 /* ── Double-click on a section card opens its drawer ──
@@ -11102,6 +11106,14 @@ function initDismissibleDetailsMenus() {
   });
 }
 
+/* The timetables from the keyboard (timetable-split-keys.js). `row`: a class
+   drawn in a pane, its board's own or one taught on another board. */
+const SPLIT_KEYS = window.TimetableSplitKeys?.start({
+  state: S, days: DAYS, isolate: ltrIsolate, pane: paneEl, focusPane, describe: showSlotAssistCellStatus, drop: onCellDrop,
+  row: (idx, id) => (S.panes[idx].boardData?.placements || []).find(p => p.id === id)
+    || splitStudentGroups(S.panes[idx].boardId)?.elsewhere.find(p => p.id === id),
+});
+
 /* ── Init ── */
 (function init() {
   $('twsScenario').addEventListener('change', onScenarioChange);
@@ -11242,6 +11254,7 @@ function initDismissibleDetailsMenus() {
       if (hasOpenDetailsMenu()) { closeOpenDetailsMenus(); return; }
       if (_modalOpen) { closeModal(); return; }
       if ($('twsDrawer').classList.contains('open')) { closeDrawer(); return; }
+      if (SPLIT_KEYS?.putDown()) return;
       if (clearPlacementSelection()) return;
       if (RP.open) { closeRpanel(); return; }
       confirmCloseSplitWorkspace();
@@ -11262,15 +11275,25 @@ function initDismissibleDetailsMenus() {
     if (typing) return;
 
     // Placement-level shortcuts — target is the drawer's placement if open,
-    // else the currently selected cell's placement.
-    const pid = DRAWER.placementId != null ? DRAWER.placementId : S.selectedPlacementId;
-    const pidx = DRAWER.placementId != null ? DRAWER.paneIdx : S.selectedPaneIdx;
-    if ((e.key === 'Delete' || e.key === 'Backspace') && pid != null) {
+    // else the class the keyboard is on, else the currently selected cell's
+    // placement.
+    const held = DRAWER.placementId == null ? SPLIT_KEYS?.target(e) : null;
+    const pid = DRAWER.placementId != null ? DRAWER.placementId : held ? held.id : S.selectedPlacementId;
+    const pidx = DRAWER.placementId != null ? DRAWER.paneIdx : held ? held.idx : S.selectedPaneIdx;
+    const removes = e.key === 'Delete' || e.key === 'Backspace';
+    const locks = e.key === 'l' || held?.lock;
+    if (held?.away && (removes || locks)) {
+      // Taught on another board: says where to change it, as a click does.
+      e.preventDefault();
+      held.cell.click();
+      return;
+    }
+    if (removes && pid != null) {
       e.preventDefault();
       doRemove(pid, pidx);
       return;
     }
-    if (e.key === 'l' && pid != null) {
+    if (locks && pid != null) {
       // Lowercase L toggles lock on the targeted placement
       e.preventDefault();
       doToggleLock(pid, pidx, e);

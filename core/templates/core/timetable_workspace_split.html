@@ -7,7 +7,7 @@
 {% block main_padding %}p-0{% endblock %}
 
 {% block extra_css %}
-<link href="{% static 'css/timetable-workspace-split.css' %}?v=17" rel="stylesheet">
+<link href="{% static 'css/timetable-workspace-split.css' %}?v=18" rel="stylesheet">
 <link href="{% static 'css/timetable-meeting-policy.css' %}?v=4" rel="stylesheet">
 {% endblock %}
 
@@ -297,6 +297,8 @@
         <div class="tws-rpanel-body" id="twsRpanelBody" role="tabpanel"></div>
       </aside>
       </div><!-- /.tws-body -->
+      {# The keys of the timetables, shown while the keyboard is in one (timetable-split-keys.js); #twsGridSaid says what it is doing. #}
+      <p id="twsGridKeys" class="ux-keys" hidden><b id="twsGridSaid" role="status"></b> {% if LANGUAGE_CODE == 'ar' %}الأسهم: الأيام والأوقات · <bdi>Page Up/Down</bdi>: الجدول التالي · <bdi>Enter</bdi>: التحديد، ومرة أخرى للنقل · <bdi>Esc</bdi>: إلغاء · <bdi>L</bdi>: القفل · <bdi>Delete</bdi>: الإزالة{% else %}Arrows: days and times · Page Up/Down: next table · Enter: select, again to move · Esc: cancel · L: lock · Delete: remove{% endif %}</p>
 
       <div class="tws-bpanel collapsed" id="twsBpanel">
         <div class="tws-bpanel-handle" id="twsBpanelHandle">
@@ -320,7 +322,10 @@
           <div class="tws-shortcuts-menu">
             <span class="hint"><bdi>ESC</bdi> · {% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}close{% endif %}</span>
             <span class="hint"><bdi>1–4</bdi> · {% if LANGUAGE_CODE == 'ar' %}إظهار اللوحة{% else %}focus pane{% endif %}</span>
-            <span class="hint"><bdi>L</bdi> · {% if LANGUAGE_CODE == 'ar' %}تبديل التخطيط{% else %}cycle layout{% endif %}</span>
+            <span class="hint"><bdi>↑ ↓ ← →</bdi> · {% if LANGUAGE_CODE == 'ar' %}الأيام والأوقات{% else %}days and times{% endif %}</span>
+            <span class="hint"><bdi>Enter</bdi> · {% if LANGUAGE_CODE == 'ar' %}التحديد ثم النقل{% else %}select, then move{% endif %}</span>
+            <span class="hint"><bdi>L</bdi> · {% if LANGUAGE_CODE == 'ar' %}قفل الشعبة{% else %}lock{% endif %}</span>
+            <span class="hint"><bdi>Shift+L</bdi> · {% if LANGUAGE_CODE == 'ar' %}تبديل التخطيط{% else %}cycle layout{% endif %}</span>
             <span class="hint">{% if LANGUAGE_CODE == 'ar' %}نقر مزدوج{% else %}dbl-click{% endif %} · {% if LANGUAGE_CODE == 'ar' %}التفاصيل{% else %}details{% endif %}</span>
             <span class="hint"><bdi>DEL</bdi> · {% if LANGUAGE_CODE == 'ar' %}إزالة{% else %}remove{% endif %}</span>
             <span class="hint"><bdi>I</bdi> · {% if LANGUAGE_CODE == 'ar' %}المفتش{% else %}inspector{% endif %}</span>
@@ -408,5 +413,6 @@
 <script src="{% static 'js/timetable-course-editor.js' %}?v=3"></script>
 <script src="{% static 'js/timetable-lane-groups.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-group-week.js' %}?v=2"></script>
+<script src="{% static 'js/timetable-split-keys.js' %}?v=1"></script>
 <script src="{% static 'js/page-timetable-workspace-split.js' %}?v=165"></script>
 {% endblock %}
