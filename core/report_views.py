@@ -45,15 +45,23 @@ _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 
 
 def _plain_query(view: Callable[..., HttpResponseBase]) -> Callable[..., HttpResponseBase]:
-    """400 for a query value that holds a control character."""
+    """400 for a query value that holds a control character.
+
+    Tabs and line breaks around a value come with pasting: they are taken off first.
+    """
 
     @wraps(view)
     def wrapped(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
+        query = request.GET.copy()
         for name, values in request.GET.lists():
+            values = [value.strip(" \t\r\n\x0b\x0c") for value in values]
             if any(_CONTROL_CHARS.search(value) for value in values):
                 return JsonResponse(
                     {"error": f"Invalid characters in query parameter: {name}"}, status=400
                 )
+            query.setlist(name, values)
+        # The stubs call GET immutable; the views only read the copy.
+        request.GET = query  # type: ignore[assignment]
         return view(request, *args, **kwargs)
 
     return wrapped

@@ -4,6 +4,7 @@ import json
 
 import pytest
 from django.test import Client, override_settings
+from django.utils import timezone
 
 from core.models import AcademicAdvisor, Student
 from core.services.rbac import ROLE_STUDENT
@@ -456,3 +457,82 @@ def test_one_id_gets_five_requests_an_hour_from_any_sender(outbox, university_id
     assert refused["action"] == "otp_error"
     assert "Too many" in refused["reply"]
     assert len(outbox) == (5 if university_id == str(KNOWN) else 0)
+
+
+def _codes(monkeypatch: pytest.MonkeyPatch, *codes: str) -> None:
+    following = iter(codes)
+    monkeypatch.setattr("whatsapp_gateway.services._generate_otp", lambda: next(following))
+
+
+def _statuses() -> list[str]:
+    return list(WhatsAppOtpChallenge.objects.order_by("pk").values_list("status", flat=True))
+
+
+@pytest.mark.parametrize("text", ["thanks", "ok", "12345", "1234567", "123456.", "123 456"])
+def test_an_ordinary_second_message_does_not_take_the_code_away(outbox, text: str) -> None:
+    _say(str(KNOWN))
+    _say(text)
+
+    assert _say("123456")["action"] == "linked"
+    assert WhatsAppUserLink.objects.get().student_id == KNOWN
+
+
+@pytest.mark.parametrize("first", [True, False])
+def test_either_of_two_codes_links_its_id_and_ends_the_other(
+    monkeypatch, outbox, first: bool
+) -> None:
+    Student.objects.create(student_id=KNOWN + 1, name="Other", program="AI")
+    _codes(monkeypatch, "111111", "222222")
+    _say(str(KNOWN))
+    _say(str(KNOWN + 1))
+
+    assert _say("111111" if first else "222222")["action"] == "linked"
+
+    assert WhatsAppUserLink.objects.get().student_id == (KNOWN if first else KNOWN + 1)
+    assert sorted(_statuses()) == ["expired", "verified"]
+    with pytest.raises(OtpChallengeError, match="No pending"):
+        verify_link_otp(wa_id=SENDER, otp="222222" if first else "111111")
+
+
+def test_a_wrong_code_counts_on_every_open_request_and_the_fifth_locks(outbox) -> None:
+    _say(str(KNOWN))
+    _say("000000")
+    _say(str(UNKNOWN))
+    for _ in range(4):
+        assert _say("000000")["reply"] == "Invalid OTP."
+
+    assert _statuses() == ["locked", "pending"]
+    assert list(WhatsAppOtpChallenge.objects.order_by("pk").values_list("attempts", flat=True)) == [
+        5,
+        4,
+    ]
+    _say("000000")
+    assert _statuses() == ["locked", "locked"]
+    with pytest.raises(OtpChallengeError, match="No pending"):
+        verify_link_otp(wa_id=SENDER, otp="123456")
+    assert not WhatsAppUserLink.objects.exists()
+
+
+def test_the_older_request_ends_by_its_own_time(monkeypatch, outbox) -> None:
+    Student.objects.create(student_id=KNOWN + 1, name="Other", program="AI")
+    _codes(monkeypatch, "111111", "222222")
+    _say(str(KNOWN))
+    _say(str(KNOWN + 1))
+    older = WhatsAppOtpChallenge.objects.order_by("pk").first()
+    older.expires_at = timezone.now()
+    older.save(update_fields=["expires_at"])
+
+    assert _say("111111")["reply"] == "Invalid OTP."
+    assert _statuses() == ["expired", "pending"]
+    assert _say("222222")["action"] == "linked"
+
+
+def test_a_second_id_is_followed_alike_whether_it_is_known_or_not(monkeypatch, outbox) -> None:
+    Student.objects.create(student_id=KNOWN + 1, name="Other", program="AI")
+    _codes(monkeypatch, "111111", "222222", "111111", "222222")
+
+    def talk(second: int, wa_id: str) -> list[dict]:
+        texts = [str(KNOWN), str(second), *["000000"] * 5]
+        return [_say(text, wa_id) for text in texts]
+
+    assert talk(KNOWN + 1, SENDER) == talk(UNKNOWN, "966500000021")

@@ -102,6 +102,17 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
         self._fetch(page, "4999999")
         expect(page.locator("#plbStatus")).to_have_text("No student found with that ID.")
         self.assertIn("Sample Student", self._text(page, "#plbStudent"))
+        # A limited role's refusal for a number: not a failed load.
+        fake.context_answer = lambda body: (
+            403,
+            {
+                "error": "Student is outside your advisor scope.",
+                "reason_code": "STUDENT_SCOPE_ADVISOR_MISMATCH",
+                "decision": "deny",
+            },
+        )
+        self._fetch(page, "4999998")
+        expect(page.locator("#plbStatus")).to_have_text("No student of yours has that ID.")
         # Missing inputs never reach the server.
         before = len(fake.context_bodies)
         page.fill("#plbStudentId", "")

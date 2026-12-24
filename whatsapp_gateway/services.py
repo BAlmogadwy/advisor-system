@@ -3,7 +3,7 @@ import hmac
 import re
 import secrets
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from django.conf import settings
@@ -205,16 +205,12 @@ def _asked_for(university_id: str, identity: ResolvedIdentity | None) -> str:
         return uid.lower()
 
 
-def _replace_pending_challenge(wa_id: str, **fields: Any) -> WhatsAppOtpChallenge:
+def _open_challenge(wa_id: str, **fields: Any) -> WhatsAppOtpChallenge:
+    """Add a request; the earlier ones stay open, each until its own time."""
     ttl = int(getattr(settings, "WHATSAPP_OTP_TTL_SECONDS", 300))
-    with transaction.atomic():
-        WhatsAppOtpChallenge.objects.filter(
-            wa_id=wa_id,
-            status=WhatsAppOtpChallenge.STATUS_PENDING,
-        ).update(status=WhatsAppOtpChallenge.STATUS_EXPIRED)
-        return WhatsAppOtpChallenge.objects.create(
-            wa_id=wa_id, expires_at=timezone.now() + timedelta(seconds=ttl), **fields
-        )
+    return WhatsAppOtpChallenge.objects.create(
+        wa_id=wa_id, expires_at=timezone.now() + timedelta(seconds=ttl), **fields
+    )
 
 
 def start_link_challenge(
@@ -237,7 +233,7 @@ def start_link_challenge(
     otp = _generate_otp()
 
     try:
-        challenge = _replace_pending_challenge(
+        challenge = _open_challenge(
             wa_id,
             phone_number=phone_number,
             university_id=identity.university_id,
@@ -270,27 +266,29 @@ def start_link_challenge(
     return challenge
 
 
-def _refuse_code(
-    challenge: WhatsAppOtpChallenge, *, wa_id: str, code: str, now: Any, most: int
-) -> str:
-    """Why this code is refused, after saving what the refusal changes; blank if right."""
-    if challenge.expires_at <= now:
-        challenge.status = WhatsAppOtpChallenge.STATUS_EXPIRED
-        challenge.save(update_fields=["status"])
-        return "OTP expired. Request a new code."
-    if challenge.attempts >= most:
-        challenge.status = WhatsAppOtpChallenge.STATUS_LOCKED
-        challenge.save(update_fields=["status"])
-        return "Too many OTP attempts. Request a new code."
-    if not hmac.compare_digest(challenge.otp_hash, _hash_otp(wa_id=wa_id, otp=code)):
-        challenge.attempts += 1
-        update_fields = ["attempts"]
-        if challenge.attempts >= most:
-            challenge.status = WhatsAppOtpChallenge.STATUS_LOCKED
-            update_fields.append("status")
-        challenge.save(update_fields=update_fields)
-        return "Invalid OTP."
-    return ""
+def _still_open(
+    requests: list[WhatsAppOtpChallenge], *, now: datetime, most: int
+) -> list[WhatsAppOtpChallenge]:
+    """Those of ``requests`` that can still be answered; the others are closed."""
+    live = []
+    for request in requests:
+        if request.expires_at <= now:
+            request.status = WhatsAppOtpChallenge.STATUS_EXPIRED
+        elif request.attempts >= most:
+            request.status = WhatsAppOtpChallenge.STATUS_LOCKED
+        else:
+            live.append(request)
+            continue
+        request.save(update_fields=["status"])
+    return live
+
+
+def _count_wrong_code(requests: list[WhatsAppOtpChallenge], *, most: int) -> None:
+    for request in requests:
+        request.attempts += 1
+        if request.attempts >= most:
+            request.status = WhatsAppOtpChallenge.STATUS_LOCKED
+        request.save(update_fields=["attempts", "status"])
 
 
 def verify_link_otp(*, wa_id: str, otp: str) -> WhatsAppUserLink:
@@ -301,18 +299,34 @@ def verify_link_otp(*, wa_id: str, otp: str) -> WhatsAppUserLink:
 
     max_attempts = int(getattr(settings, "WHATSAPP_OTP_MAX_ATTEMPTS", 5))
     now = timezone.now()
+    expected = _hash_otp(wa_id=wa_id, otp=code)
     with transaction.atomic():
-        challenge = (
+        pending = list(
             WhatsAppOtpChallenge.objects.select_for_update()
             .filter(wa_id=wa_id, status=WhatsAppOtpChallenge.STATUS_PENDING)
-            .order_by("-created_at", "-id")
-            .first()
+            .order_by("pk")
         )
-        if not challenge:
+        if not pending:
             raise OtpChallengeError("No pending OTP challenge was found.")
+        live = _still_open(pending, now=now, most=max_attempts)
+        # The newest one that the code fits.
+        challenge = next(
+            (r for r in reversed(live) if hmac.compare_digest(r.otp_hash, expected)), None
+        )
         # Raised after the block: an exception inside it would take back the count.
-        refusal = _refuse_code(challenge, wa_id=wa_id, code=code, now=now, most=max_attempts)
-        if not refusal:
+        if challenge is None and live:
+            _count_wrong_code(live, most=max_attempts)
+            refusal = "Invalid OTP."
+        elif challenge is None and any(
+            r.status == WhatsAppOtpChallenge.STATUS_EXPIRED for r in pending
+        ):
+            refusal = "OTP expired. Request a new code."
+        elif challenge is None:
+            refusal = "Too many OTP attempts. Request a new code."
+        else:
+            WhatsAppOtpChallenge.objects.filter(
+                pk__in=[r.pk for r in live if r.pk != challenge.pk]
+            ).update(status=WhatsAppOtpChallenge.STATUS_EXPIRED)
             challenge.status = WhatsAppOtpChallenge.STATUS_VERIFIED
             challenge.verified_at = now
             challenge.save(update_fields=["status", "verified_at"])
@@ -566,9 +580,9 @@ def process_inbound_text(
     except LinkRequestLimited as exc:
         return {"ok": False, "action": "otp_error", "reply": str(exc)}
     except (IdentityResolutionError, OtpChallengeError):
-        # No code went out. A request that no code can answer takes its place, so that
-        # what follows is the same as for an ID that was sent one.
-        _replace_pending_challenge(
+        # No code went out. A request that no code can answer is opened, so that what
+        # follows is the same as for an ID that was sent one.
+        _open_challenge(
             wa_id,
             phone_number=phone_number,
             university_id=text,

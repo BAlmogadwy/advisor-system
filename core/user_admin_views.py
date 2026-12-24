@@ -150,27 +150,29 @@ def users_update_role_view(request: HttpRequest) -> JsonResponse:
         if role != ROLE_SUPER_ADMIN:
             # A group change cannot remove Django's superuser override. Refuse
             # instead of presenting an account as restricted when it is not.
-            user = User.objects.select_for_update().get(pk=user.pk)
+            # Everybody locks in this order, so that two administrators who change each
+            # other at once wait for one another instead of deadlocking.
+            active = list(User.objects.select_for_update().filter(is_active=True).order_by("pk"))
+            user = next((u for u in active if u.pk == user.pk), None) or (
+                User.objects.select_for_update().get(pk=user.pk)
+            )
             if user.is_superuser:
                 return JsonResponse(
                     {"error": "Remove Django superuser privileges before changing the role."},
                     status=409,
                 )
             if user.is_active and get_user_role(user) == ROLE_SUPER_ADMIN:
-                active_admins = [
-                    u
-                    for u in User.objects.select_for_update().filter(is_active=True)
-                    if get_user_role(u) == ROLE_SUPER_ADMIN
-                ]
+                active_admins = [u for u in active if get_user_role(u) == ROLE_SUPER_ADMIN]
                 if len(active_admins) <= 1:
                     return JsonResponse(
                         {"error": "Cannot change the role of the last active SUPER_ADMIN user."},
                         status=409,
                     )
-        if role == ROLE_EXAM_COMMITTEE:
-            advisor_id = departments = ""
+            # Only an administrator keeps the mark that opens Django's own admin.
             user.is_staff = False
             user.save(update_fields=["is_staff"])
+        if role == ROLE_EXAM_COMMITTEE:
+            advisor_id = departments = ""
         user.groups.clear()
         user.groups.add(Group.objects.get(name=role))
         set_user_scope(int(user.id), advisor_id=advisor_id, departments=departments)

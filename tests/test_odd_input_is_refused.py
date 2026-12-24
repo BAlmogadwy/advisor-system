@@ -74,3 +74,56 @@ def test_a_huge_number_in_a_list_is_answered(client, value) -> None:
     )
 
     assert response.status_code == 200
+
+
+REPORT_ADDRESSES = [
+    "/report/summary/",
+    "/export/student.csv",
+    "/export/aggregate.csv",
+    "/export/aggregate.xlsx",
+    "/report/student-plan/",
+    "/export/student-plan.csv",
+    "/report/prerequisites/",
+    "/export/prerequisites.xlsx",
+    "/report/program-plan/",
+    "/report/recommendation-debug/",
+    "/report/conflict-matrix/",
+    "/export/conflict-matrix.xlsx",
+    "/report/course-eligibility/",
+    "/export/recommendation-debug.csv",
+    "/export/recommendation-debug.xlsx",
+    "/export/course-eligibility.csv",
+    "/report/missing-high-priority/",
+    "/export/students-by-advisor.csv",
+    "/export/missing-high-priority.xlsx",
+]
+FILTERS = {
+    "student_id": "4450001",
+    "year": "1448",
+    "semester": "1",
+    "program": "AI",
+    "section": "M",
+    "course_code": "CS111",
+    "join_years": "44",
+    "mode": "strict",
+    "eligibility_mode": "strict",
+    "advisor_id": "A1",
+}
+
+
+@pytest.mark.parametrize("path", REPORT_ADDRESSES)
+@pytest.mark.parametrize("end", ["\t", "\r\n", "\x0b"])
+def test_a_pasted_tab_or_line_break_at_the_end_of_a_value_changes_nothing(
+    client, path: str, end: str
+) -> None:
+    Student.objects.create(
+        student_id=4450001, name="One", program="AI", section="M", advisor_id="A1"
+    )
+    plain = client.get(path, FILTERS)
+    assert plain.status_code < 500
+
+    for name, value in FILTERS.items():
+        pasted = client.get(path, {**FILTERS, name: f"{end}{value}{end}"})
+
+        assert pasted.status_code == plain.status_code, name
+        assert pasted.get("Content-Disposition") == plain.get("Content-Disposition"), name

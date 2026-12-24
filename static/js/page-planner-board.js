@@ -20,6 +20,7 @@
     enterYear: IS_AR ? 'أدخل سنة من أربعة أرقام.' : 'Enter a four-digit year.',
     loading: IS_AR ? 'جارٍ تحميل بيانات الطالب…' : 'Loading student…',
     notFound: IS_AR ? 'لا يوجد طالب بهذا الرقم.' : 'No student found with that ID.',
+    notYours: IS_AR ? 'لا يوجد طالب بهذا الرقم ضمن طلابك.' : 'No student of yours has that ID.',
     failed: IS_AR ? 'تعذّر تحميل بيانات الطالب. حاول مرة أخرى.' : 'The student could not be loaded. Try again.',
     planFailed: IS_AR
       ? 'تعذّر تحميل خطة الطالب، لذا لا تُعرض مقررات إضافية.'
@@ -3281,7 +3282,11 @@
     const { response, data } = result;
     if (!response.ok || !data || data.error || !data.student) {
       const code = data && data.error && data.error.code;
-      failed(response.status === 404 || code === 'STUDENT_NOT_FOUND' ? T.notFound : T.failed);
+      // A limited role is refused alike for another's student and for a number nobody has.
+      const notTheirs = response.status === 403
+        && String((data && data.reason_code) || '').startsWith('STUDENT_SCOPE_');
+      if (notTheirs) failed(T.notYours);
+      else failed(response.status === 404 || code === 'STUDENT_NOT_FOUND' ? T.notFound : T.failed);
       return;
     }
     $('plbRoot').removeAttribute('aria-busy');
