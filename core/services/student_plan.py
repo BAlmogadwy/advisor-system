@@ -333,6 +333,9 @@ def read_plan(draft: Any, *, rows: list[dict[str, Any]] | None = None) -> Studen
     if not draft.keep_current_sections:
         # A draft made to rebuild the whole week: every registered course may take any section.
         may_move |= set(held)
+    # One registered with no section on file has nothing to change from, and a build asked to
+    # place it would find no timetable at all. It stays what it is: hours that count.
+    may_move = {code for code in may_move if code in held and held[code].section_ids}
     movable = tuple(
         code
         for code in held

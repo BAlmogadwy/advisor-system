@@ -524,6 +524,9 @@ def draft_edit_view(request: HttpRequest, draft_id: str) -> JsonResponse:
         # Refused, not read as "none": that would undo choices the student made.
         if payload.get(name) is not None and not isinstance(payload[name], list):
             return JsonResponse({"error": f"{name} must be a list."}, status=400)
+    version = payload.get("version")
+    if version is not None and type(version) is not int:
+        return JsonResponse({"error": "version must be a whole number."}, status=400)
     # Its own budget. The page saves as the student chooses, and a few minutes of choosing
     # must not use up the allowance for asking the adviser a question.
     over = _over_budget(PLANNER_EDIT, principal.student_id)
@@ -540,6 +543,7 @@ def draft_edit_view(request: HttpRequest, draft_id: str) -> JsonResponse:
             keep_current_sections=None if keep is None else bool(keep),
             open_courses=payload.get("open_courses"),
             dropped_courses=payload.get("dropped_courses"),
+            version=version,
         )
     except DraftRejected as exc:
         # The student named a course they may not take, or a section not open to
@@ -548,8 +552,8 @@ def draft_edit_view(request: HttpRequest, draft_id: str) -> JsonResponse:
     except DraftExpired as exc:
         return _refused(exc, status=410)
     except DraftConflict as exc:
-        # Another tab moved the draft between our read and our write. 409 with the
-        # reason, so the screen reloads instead of silently overwriting.
+        # Another window, or a course page, changed the plan since this page read it. 409
+        # with the reason, so the screen reads it again instead of silently overwriting.
         return _refused(exc, status=409)
     return JsonResponse(_draft_json(draft, prefer_arabic_names=_request_prefers_arabic(request)))
 

@@ -76,6 +76,8 @@ async function open(t, { first = REPLIES.start, built = REPLIES.built, answers =
     row: (id, code) => document.querySelector(`#${id} [data-code="${code}"]`),
     focused: () => document.activeElement.dataset.key || document.activeElement.id,
     edits: () => page.requests.filter((request) => request.step === 'edit'),
+    /* The choices each save carried, without the version of the plan they were made on. */
+    saves: () => page.edits().map((request) => { const { version, ...choices } = request.body; return choices; }),
     async press(key) { const node = page.key(key); assert.ok(node, `no ${key} on the page`); node.focus(); node.click(); await settle(); },
     async type(key) {
       document.activeElement.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
@@ -99,13 +101,16 @@ async function open(t, { first = REPLIES.start, built = REPLIES.built, answers =
     page.requests.push(request);
     let reply = answers[step] ? await answers[step](request) : null;
     if (reply === 'lost') throw new TypeError('Failed to fetch');
+    if (!reply && step === 'edit' && request.body.version !== undefined && request.body.version !== page.now.draft.version) {
+      reply = { status: 409, body: {} };
+    }
     if (!reply) {
       if (step === 'edit') page.now = saved(page.now, request.body);
       if (step === 'build') page.now = copy(built);
       reply = { status: 200, body: page.now };
     }
     return {
-      ok: reply.status < 400, status: reply.status,
+      ok: reply.status < 400, status: reply.status, redirected: Boolean(reply.redirected),
       headers: { get: (name) => (name === 'Retry-After' ? reply.wait || null : null) },
       json: async () => { if (reply.body === undefined) throw new SyntaxError('no body'); return copy(reply.body); },
     };
@@ -192,7 +197,7 @@ test('a choice shows at once and is saved after the last of them', async (t) => 
   await page.press('drop:SP203');
   assert.equal(page.edits().length, 0);
   assert.equal(await page.wait(), 1500);
-  assert.deepEqual(page.edits().map((request) => request.body), [{
+  assert.deepEqual(page.saves(), [{
     course_codes: ['SP211'], fixed_sections: {}, open_courses: [], dropped_courses: ['SP203'], keep_current_sections: true,
   }]);
   assert.ok(page.edits()[0].headers['X-CSRFToken']);
@@ -319,6 +324,76 @@ for (const [status, words, link] of [
   });
 }
 
+/* What the browser makes of a session that has ended: it follows the redirect to the sign-in page. */
+const SIGN_IN_PAGE = { status: 200, redirected: true };
+
+for (const [step, act] of [
+  ['read', async () => {}],
+  ['edit', async (page) => { await page.press('add:SP211'); await page.wait(); }],
+  ['build', async (page) => { await page.press('add:SP211'); await page.press('show'); }],
+]) {
+  test(`a session that has ended is said at the ${step}, and nothing is tried again`, async (t) => {
+    const page = await open(t, { answers: { [step]: () => SIGN_IN_PAGE } });
+    await act(page);
+    const notice = page.$('stpNotice');
+    assert.equal(notice.hidden, false);
+    assert.match(page.text(notice), AR ? /انتهت جلستك/ : /Your session has ended/);
+    assert.equal(page.requests.at(-1).step, step);
+    assert.equal(page.timers.size, 0);
+  });
+}
+
+test('a course added in another window is not written over', async (t) => {
+  const page = await open(t);
+  const elsewhere = { course_codes: ['SP212'], fixed_sections: {}, open_courses: [], dropped_courses: [] };
+  page.now = saved(page.now, elsewhere);
+  await page.press('add:SP211');
+  await page.wait();
+  assert.equal(page.edits()[0].body.version, REPLIES.start.draft.version, 'the plan this page was showing');
+  assert.deepEqual(page.now.workspace.plan.added.map((row) => row.course_code), ['SP212'], 'nothing was taken out');
+  assert.equal(page.codes('stpPlan')[0], 'SP212');
+  assert.match(page.toasts[0][1], AR ? /نافذة أخرى/ : /another window/);
+  await page.press('add:SP211');
+  await page.wait();
+  assert.deepEqual(page.now.workspace.plan.added.map((row) => row.course_code), ['SP212', 'SP211']);
+});
+
+test('a save whose answer was lost is not taken for another window', async (t) => {
+  let lost = true;
+  const page = await open(t, { answers: { edit: (request) => {
+    if (!lost) return null;
+    lost = false;
+    page.now = saved(page.now, request.body);
+    return 'lost';
+  } } });
+  await page.press('add:SP211');
+  await page.wait();
+  await page.press('add:SP212');
+  await page.wait();
+  assert.equal('version' in page.edits()[1].body, false);
+  assert.deepEqual(page.now.workspace.plan.added.map((row) => row.course_code), ['SP211', 'SP212']);
+  assert.deepEqual(page.toasts.map(([kind]) => kind), ['error', 'success']);
+  await page.press('drop:SP203');
+  await page.wait();
+  assert.equal(page.edits()[2].body.version, REPLIES.start.draft.version + 2, 'known again');
+});
+
+test('leaving during a save sends what came after it, whichever lands first', async (t) => {
+  const first = held();
+  const page = await open(t, { answers: { edit: (request) => (request.keepalive ? null : first.promise) } });
+  await page.press('add:SP211');
+  await page.wait();
+  await page.press('add:SP212');
+  page.window.dispatchEvent(new page.window.Event('pagehide'));
+  await settle();
+  const last = page.edits().at(-1);
+  assert.equal(last.keepalive, true);
+  assert.deepEqual(last.body.course_codes, ['SP211', 'SP212']);
+  assert.equal('version' in last.body, false);
+  first.release({ status: 200, body: page.now });
+  await settle();
+});
+
 test('leaving the page a moment after a choice does not lose the choice', async (t) => {
   const page = await open(t);
   page.window.dispatchEvent(new page.window.Event('pagehide'));
@@ -328,6 +403,7 @@ test('leaving the page a moment after a choice does not lose the choice', async 
   await settle();
   assert.equal(page.edits().length, 1);
   assert.equal(page.edits()[0].keepalive, true, 'the browser finishes it after the page is gone');
+  assert.equal(page.edits()[0].body.version, REPLIES.start.draft.version, 'and takes nothing out that another window added');
   assert.deepEqual(page.edits()[0].body.course_codes, ['SP211']);
 });
 
@@ -365,7 +441,7 @@ test('a choice that is no longer possible is named, and left out of the next sav
   assert.match(page.text(page.row('stpPlan', 'SP211')), AR ? /لم يعد متاحًا ضمن خطتك/ : /no longer offered for your plan/);
   assert.equal(page.edits().length, 0, 'nothing is changed behind the student\'s back');
   await page.press('show');
-  assert.deepEqual(page.edits().map((request) => request.body), [{
+  assert.deepEqual(page.saves(), [{
     course_codes: ['SP212'], fixed_sections: {}, open_courses: [], dropped_courses: [], keep_current_sections: true,
   }]);
   assert.equal(page.requests.at(-1).step, 'build');
@@ -413,6 +489,19 @@ test('no limit is quoted for a summer term', async (t) => {
   assert.match(page.text(page.$('stpFacts')), AR ? /لا حد محدد هنا للفصل الصيفي/ : /no summer limit is set here/);
 });
 
+test('a course left out of a summer timetable for its hours says so without a figure', async (t) => {
+  const words = async (cap) => {
+    const built = copy(REPLIES.built);
+    Object.assign(built.workspace.plan, { limit: cap, cap });
+    built.alternatives[0].left_out = [{ course_code: 'SP212', reason: 'limit' }];
+    const page = await open(t, { built });
+    await build(page, 'add:SP211', 'add:SP212');
+    return page.text(page.document.querySelector('.stp-out li'));
+  };
+  assert.equal(await words(19), say('SP212: it would go over 19 hours', 'SP212: يتجاوز 19 ساعة'));
+  assert.equal(await words(null), say('SP212: it would be more hours than the summer term has room for', 'SP212: تزيد الساعات معه على ما يتسع له الفصل الصيفي'));
+});
+
 test('a dropped course stays in sight and can be kept after all', async (t) => {
   const page = await open(t);
   await page.press('drop:SP202');
@@ -443,7 +532,7 @@ test('starting again puts the plan back to the courses held now', async (t) => {
   assert.equal(page.$('stpReset').hidden, true);
   assert.equal(page.focused(), 'stpCoursesTitle');
   await page.wait();
-  assert.deepEqual(page.edits()[0].body, { course_codes: [], fixed_sections: {}, open_courses: [], dropped_courses: [], keep_current_sections: true });
+  assert.deepEqual(page.saves()[0], { course_codes: [], fixed_sections: {}, open_courses: [], dropped_courses: [], keep_current_sections: true });
 });
 
 test('a course keeps its colour while others come and go', async (t) => {
@@ -559,7 +648,7 @@ test('a held course can keep its section, take any, or take one', async (t) => {
   assert.equal(page.focused(), `choice:SP202:${m2}`);
   await page.press('choice:SP202:any');
   await page.wait();
-  assert.deepEqual(page.edits()[1].body, { course_codes: [], fixed_sections: {}, open_courses: ['SP202'], dropped_courses: [], keep_current_sections: true });
+  assert.deepEqual(page.saves()[1], { course_codes: [], fixed_sections: {}, open_courses: ['SP202'], dropped_courses: [], keep_current_sections: true });
 });
 
 test('an added course takes any section until one is chosen', async (t) => {
@@ -584,7 +673,7 @@ test('a chosen section is forgotten with its course', async (t) => {
   await page.press('add:SP211');
   assert.equal(page.text(page.key('section:SP211')), say('Any section', 'أي شعبة'));
   await page.wait();
-  assert.deepEqual(page.edits()[0].body, { course_codes: ['SP211'], fixed_sections: {}, open_courses: [], dropped_courses: ['SP202'], keep_current_sections: true });
+  assert.deepEqual(page.saves()[0], { course_codes: ['SP211'], fixed_sections: {}, open_courses: [], dropped_courses: ['SP202'], keep_current_sections: true });
   await page.press('keep:SP202');
   assert.equal(page.text(page.key('section:SP202')), say('Keep M1', 'إبقاء M1'));
 });

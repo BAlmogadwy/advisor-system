@@ -268,7 +268,10 @@ def catalogue(plan: StudentPlan, draft: Any) -> list[dict[str, Any]]:
 
 
 def held_meetings(plan: StudentPlan) -> dict[str, list[dict[str, Any]]]:
-    """When each held course meets. A course no section is on file for has no entry."""
+    """When each held course meets. A course no section is on file for has no entry, nor has one
+    with a time that cannot be read: the build places nothing around it either."""
+    from core.services.planner_builder import meetings_complete
+
     online = online_meetings({sid for course in plan.held.values() for sid in course.section_ids})
     meetings: dict[str, list[dict[str, Any]]] = {}
     for row in plan.rows:
@@ -285,7 +288,11 @@ def held_meetings(plan: StudentPlan) -> dict[str, list[dict[str, Any]]]:
                 "online": (row.get("term_section_id"), day, start) in online,
             }
         )
-    return {code: _in_week_order(rows) for code, rows in meetings.items()}
+    return {
+        code: _in_week_order(rows)
+        for code, rows in meetings.items()
+        if meetings_complete([(row["day"], row["start"], row["end"]) for row in rows])
+    }
 
 
 def plan_progress(plan: StudentPlan) -> dict[str, Any] | None:

@@ -214,6 +214,7 @@
     leftOut: 'خارج هذا الجدول',
     because: {
       limit: 'يتجاوز {n} ساعة',
+      limitSummer: 'تزيد الساعات معه على ما يتسع له الفصل الصيفي',
       clash: 'كل شعبه تتعارض مع هذا الأسبوع',
       clashPinned: 'الشعبة المحددة له تتعارض مع هذا الأسبوع',
       no_section: 'لا شعب هذا الفصل',
@@ -378,6 +379,7 @@
     leftOut: 'Not in this timetable',
     because: {
       limit: 'it would go over {n} hours',
+      limitSummer: 'it would be more hours than the summer term has room for',
       clash: 'every section clashes with this week',
       clashPinned: 'the section you chose clashes with this week',
       no_section: 'no section this term',
@@ -508,6 +510,11 @@
     };
   }
 
+  /* The choices with the version of the plan they were made on, so that what another window did
+     since is not written over. Without it while an earlier save of this page may still have
+     landed: the newer version would then be this page's own. */
+  const edits = () => ({ ...choices(), version: S.saving || S.troubled ? undefined : S.data.draft.version });
+
   /* One colour a course, kept while other courses come and go. */
   function hueOf(code) {
     const shown = new Set([...plan().held.map((row) => row.course_code), ...S.added, code]);
@@ -530,6 +537,8 @@
   async function request(path, init) {
     try {
       const response = await fetch(path, { credentials: 'same-origin', ...init });
+      // A session that has ended is answered with the sign-in page, not with a refusal.
+      if (response.redirected) return { ok: false, status: 403, body: {}, wait: 0 };
       const body = await response.json().catch(() => null);
       return {
         ok: response.ok && body !== null,
@@ -624,7 +633,7 @@
     if (S.ended) return { ok: false, status: 410 };
     if (S.saved === S.edits) return { ok: true };
     const upTo = S.edits;
-    S.saving = post('edit/', choices());
+    S.saving = post('edit/', edits());
     const reply = await S.saving;
     S.saving = null;
     if (reply.ok) {
@@ -1189,6 +1198,8 @@
   }
 
   function reasonFor(words, reason, code) {
+    // In summer there is no figure this page may quote.
+    if (reason === 'limit' && !plan().cap && words.limitSummer) return words.limitSummer;
     return reason === 'clash' && pinOf(code) ? words.clashPinned : words[reason];
   }
 
@@ -1491,7 +1502,7 @@
   });
   // Leaving the page a second after a choice must not lose the choice.
   window.addEventListener('pagehide', () => {
-    if (S.data && !S.ended && S.saved !== S.edits) post('edit/', choices(), true);
+    if (S.data && !S.ended && S.saved !== S.edits) post('edit/', edits(), true);
   });
   // Coming back with the browser's Back button shows a kept copy of the page: read the plan again.
   window.addEventListener('pageshow', (event) => { if (event.persisted) load(); });

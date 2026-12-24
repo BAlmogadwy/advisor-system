@@ -193,6 +193,32 @@ def test_a_registered_course_with_no_section_on_file_still_uses_its_hours(world)
     assert body["workspace"]["plan"]["held_hours"] == 8
 
 
+def test_a_registered_course_with_no_section_on_file_never_blocks_a_timetable(world):
+    """There is nothing to change it from, and a build asked to place it finds nothing at all."""
+    StudentTermSection.objects.filter(term_section=world.sections["SP202", "M1"]).delete()
+    TermSection.objects.filter(course_key="SP202").delete()
+    page = open_page()
+    PlannerDraft.objects.update(keep_current_sections=False)
+    choices = {code: row["choice"] for code, row in held_of(page.read()).items()}
+    assert choices == {"SP201": "any", "SP202": "keep", "SP203": "any"}
+
+    body = page.save("SP211", any_section=["SP201", "SP202", "SP203"])
+    assert held_of(body)["SP202"]["choice"] == "keep"
+    assert page.build()["alternatives"]
+
+
+@pytest.mark.parametrize("time", ["TBA", "25:00", "8"])
+def test_a_held_class_whose_time_cannot_be_read_does_not_break_the_page(world, time):
+    """The build places nothing around such a course, so the page shows it without class times."""
+    section = world.sections["SP202", "M1"]
+    TermSectionMeeting.objects.filter(
+        pk=TermSectionMeeting.objects.filter(term_section=section).first().pk
+    ).update(start_time=time)
+    held = held_of(open_page().read())
+    assert held["SP202"]["meetings"] == []
+    assert held["SP201"]["meetings"] and held["SP203"]["meetings"]
+
+
 def test_an_elective_row_beside_its_course_is_not_a_second_registration(world):
     """The registrar marks the plan's row as studied too. It has no hours of its own."""
     ProgrammeRequirement.objects.filter(course_code="SPE1").update(credit_hours=0)
@@ -270,6 +296,41 @@ def test_a_choice_about_a_held_course_ends_the_timetables_shown(page, change):
     body = page.save("SP211", **change)
     assert body["alternatives"] == []
     assert body["draft"]["has_current_generation"] is False
+
+
+def _requested(page: Page) -> list[str]:
+    return page.draft.course_codes
+
+
+def test_a_choice_made_on_an_older_plan_takes_nothing_out(page):
+    """The planner posts its whole selection. Made before a course was added in another window,
+    that selection would take the course out again without a word."""
+    seen = page.read()["draft"]["version"]
+    page.client.post(reverse("student_course_to_planner", args=["SP211"]))
+
+    older = {"course_codes": ["SP212"], "version": seen}
+    assert page.post("planner_draft_edit", older).status_code == 409
+    assert _requested(page) == ["SP211"]
+
+    now = page.read()["draft"]["version"]
+    both = {"course_codes": ["SP211", "SP212"], "version": now}
+    assert page.post("planner_draft_edit", both).status_code == 200
+    assert _requested(page) == ["SP211", "SP212"]
+
+
+def test_the_same_save_sent_twice_is_no_conflict(page):
+    """The answer to the first can be lost on the way back."""
+    save = {"course_codes": ["SP211"], "version": page.read()["draft"]["version"]}
+    first, second = (page.post("planner_draft_edit", save) for _ in range(2))
+    assert (first.status_code, second.status_code) == (200, 200)
+    assert first.json()["draft"]["version"] == second.json()["draft"]["version"]
+
+
+@pytest.mark.parametrize("version", ["1", 1.0, True, [1]])
+def test_a_malformed_version_is_refused(page, version):
+    response = page.post("planner_draft_edit", {"course_codes": ["SP211"], "version": version})
+    assert response.status_code == 400
+    assert _requested(page) == []
 
 
 # ── which courses may be added ───────────────────────────────────
@@ -649,6 +710,35 @@ def test_a_course_added_from_its_page_joins_the_plan_in_progress(world, page):
     assert draft.course_codes == ["SP212", "SP211"]
     assert draft.fixed_sections == {"SP212": world.id_of("SP212", "M1")}
     assert draft.open_courses == ["SP202"]
+
+
+def _save_in_between(monkeypatch, times: int) -> None:
+    """The open planner page saves while a course is being added from the course's own page."""
+    read = planner_drafts.read_plan
+    waiting = [["SP212"], [], ["SP212"], []][:times]
+
+    def read_then_saved_over(draft):
+        plan = read(draft)
+        if waiting:
+            planner_drafts.edit_draft(
+                planner_drafts.latest_draft(sp.SID), course_codes=waiting.pop(0)
+            )
+        return plan
+
+    monkeypatch.setattr(planner_drafts, "read_plan", read_then_saved_over)
+
+
+def test_a_course_added_while_the_planner_saves_joins_what_was_saved(page, monkeypatch):
+    _save_in_between(monkeypatch, 1)
+    page.client.post(reverse("student_course_to_planner", args=["SP211"]))
+    assert page.draft.course_codes == ["SP212", "SP211"]
+
+
+def test_a_plan_that_never_stands_still_is_a_refusal_not_a_loss(page, monkeypatch):
+    _save_in_between(monkeypatch, 4)
+    response = page.client.post(reverse("student_course_to_planner", args=["SP211"]))
+    assert response.status_code == 409
+    assert page.draft.course_codes == ["SP212"], "the last save stands as it was made"
 
 
 def test_a_plan_that_ends_while_a_course_is_being_added_is_a_refusal_on_a_page(page, monkeypatch):

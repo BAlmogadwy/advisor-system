@@ -95,6 +95,10 @@ class DraftConflict(DraftError):
     """Someone else changed this draft between our read and our write."""
 
 
+#: Said by every write that finds the plan has moved on.
+_CHANGED_ELSEWHERE = "تغيّرت مساحة التخطيط في نافذة أخرى. أعد تحميل الصفحة، ثم حاول مرة أخرى."
+
+
 def _lock(draft: PlannerDraft) -> PlannerDraft:
     """Re-read the row under a lock, inside the caller's transaction.
 
@@ -275,18 +279,27 @@ def add_course(student_id: int, course_code: str) -> PlannerDraft:
     A choice in that plan that is no longer possible is left behind. It was made on another
     day, and a refusal about it would answer a question the student is not asking.
     """
-    draft = latest_draft(student_id)
-    if draft is None:
-        return create_draft(student_id=student_id, course_codes=[course_code])
-    plan = read_plan(draft)
-    withdrawn = {item.code for item in plan.refused if item.code in plan.gone}
-    codes = [code for code in codes_of(draft.course_codes) if code not in withdrawn]
-    pins = _stored_pins(draft, codes)
-    return edit_draft(
-        draft,
-        course_codes=[*codes, course_code],
-        fixed_sections={code: pins[code] for code in pins if code not in plan.gone},
-    )
+    for last_try in (False, False, True):
+        draft = latest_draft(student_id)
+        if draft is None:
+            return create_draft(student_id=student_id, course_codes=[course_code])
+        plan = read_plan(draft)
+        withdrawn = {item.code for item in plan.refused if item.code in plan.gone}
+        codes = [code for code in codes_of(draft.course_codes) if code not in withdrawn]
+        pins = _stored_pins(draft, codes)
+        try:
+            return edit_draft(
+                draft,
+                course_codes=[*codes, course_code],
+                fixed_sections={code: pins[code] for code in pins if code not in plan.gone},
+                version=draft.version,
+            )
+        except DraftConflict:
+            # The planner is open in another window and saved a choice in between. The course
+            # joins what the plan says now.
+            if last_try:
+                raise
+    raise AssertionError("unreachable")
 
 
 def _without_generation() -> dict[str, Any]:
@@ -313,6 +326,7 @@ def edit_draft(
     keep_current_sections: bool | None = None,
     open_courses: Any = None,
     dropped_courses: Any = None,
+    version: int | None = None,
 ) -> PlannerDraft:
     """THE only way a draft changes, so invalidation cannot be forgotten.
 
@@ -328,6 +342,11 @@ def edit_draft(
     The student then confirms what is on their screen, the token binds to version 2,
     the version check passes — and the rebuild runs on a course set they were never
     shown. No token rule can catch that, because nothing about the token was wrong.
+
+    ``version`` is the plan the caller was looking at. The planner posts its whole
+    selection, so one made from an older plan would take out whatever was added since,
+    in another window or from a course's own page. It is refused; a selection that
+    changes nothing is not, because the same save sent twice is no conflict.
     """
     with transaction.atomic():
         locked = _lock(draft)
@@ -363,6 +382,8 @@ def edit_draft(
             # bump the version, or the screen's own "save" would kill a confirmation
             # the student had just been given.
             return locked
+        if version is not None and version != locked.version:
+            raise DraftConflict(_CHANGED_ELSEWHERE)
 
         updated = PlannerDraft.objects.filter(pk=locked.pk, version=locked.version).update(
             **selection,
@@ -376,9 +397,7 @@ def edit_draft(
             # `select_for_update` is silently a no-op, this guard is the whole
             # defence. Refuse rather than overwrite: the caller re-reads and the
             # student is shown what the draft actually says.
-            raise DraftConflict(
-                "تغيّرت مساحة التخطيط في نافذة أخرى. أعد تحميل الصفحة، ثم حاول مرة أخرى."
-            )
+            raise DraftConflict(_CHANGED_ELSEWHERE)
         locked.refresh_from_db()
         return locked
 
@@ -413,9 +432,7 @@ def issue_rebuild_token(draft: PlannerDraft) -> str:
             rebuild_token_expires_at=timezone.now() + TOKEN_TTL,
         )
         if not updated:
-            raise DraftConflict(
-                "تغيّرت مساحة التخطيط في نافذة أخرى. أعد تحميل الصفحة، ثم حاول مرة أخرى."
-            )
+            raise DraftConflict(_CHANGED_ELSEWHERE)
         draft.refresh_from_db()
     # Returned once. Only the hash is stored, so a database reader cannot confirm
     # a rebuild on the student's behalf.
