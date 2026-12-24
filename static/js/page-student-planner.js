@@ -1,693 +1,1512 @@
-/* Student timetable proposal workspace.
+/* page-student-planner.js — "Build my timetable".
  *
- * The scheduling engine is the existing planner_builder through the shared
- * student_planner adapter.  This file only manages the signed-in student's
- * temporary draft and renders the answer.  There is deliberately no save,
- * apply, registration, capacity override, or student-id control.
+ * 1 Courses: what the student holds is already in the plan. They add courses, let a held one
+ * take any section, fix a section, or ask to drop one. 2 Timetables: the weeks that fit, each
+ * read against what they hold.
+ *
+ * The server decides, this page shows. Which courses may be added, why one may not, what a
+ * timetable changes and when the student would graduate all arrive with the draft
+ * (core/planner_draft_views.py, _draft_json). Only the student's own unsaved choices live here:
+ * they show at once, are saved a moment after the last change, and are saved before any build.
+ *
+ * Nothing on this page registers a course, and no sentence on it may say so.
  */
 (function () {
   'use strict';
 
-  const root = document.querySelector('.sp-layout');
-  if (!root || !window.StudentTimetable) return;
-
+  const root = document.getElementById('stpRoot');
+  if (!root || !window.PlanWeek) return;
+  const { el, icon, ltr, when } = window.PlanWeek;
   const AR = String(root.dataset.language || '').toLowerCase().startsWith('ar');
-  const draftId = root.dataset.draftId;
-  const base = '/student/planner/drafts/' + encodeURIComponent(draftId) + '/';
-  const q = (id) => document.getElementById(id);
-  const els = {
-    term: q('spTerm'), courseCount: q('spCourseCount'), creditCount: q('spCreditCount'),
-    creditCeiling: q('spCreditCeiling'), currentEmpty: q('spCurrentEmpty'),
-    currentHeading: q('spCurrentHeading'), currentSubtitle: q('spCurrentSubtitle'),
-    currentDetailsSummary: q('spCurrentDetailsSummary'), keepTitle: q('spKeepTitle'),
-    keepHelp: q('spKeepHelp'),
-    currentSummary: q('spCurrentSummary'), currentDetails: q('spCurrentDetails'),
-    currentGrid: q('spCurrentGrid'), search: q('spCourseSearch'), catalog: q('spCatalog'),
-    catalogEmpty: q('spCatalogEmpty'), requested: q('spRequested'),
-    requestedEmpty: q('spRequestedEmpty'), keep: q('spKeep'), rebuild: q('spRebuild'),
-    confirm: q('spConfirm'), confirmText: q('spConfirmText'), confirmBtn: q('spConfirmBtn'),
-    confirmCancel: q('spConfirmCancel'), generate: q('spGenerate'), options: q('spOptions'),
-    optionPreview: q('spOptionPreview'),
-    optionsEmpty: q('spOptionsEmpty'), unplacedBox: q('spUnplacedBox'),
-    unplaced: q('spUnplaced'), status: q('spStatus'),
+  const LANG = AR ? 'ar' : 'en';
+  const DAY = window.PlanWeek.text(LANG);
+  const DRAFT = root.dataset.draft;
+  const START = root.dataset.start;
+  const $ = (id) => document.getElementById(id);
+
+  const SAVE_AFTER = 1500;
+  const RETRY_AFTER = [5000, 15000, 30000, 60000];
+  const HUES = 10;
+  const FIRST_TABS = 3;
+  const HELD = 'held';
+  const SHOW = $('stpShow').textContent;
+
+  // ── words ──────────────────────────────────────────────────────────────
+
+  /* Arabic counts one and two in words, takes the plural for 0 and from 3 to 10, then the singular. */
+  const counted = (one, two, few, many) => (n) => {
+    if (n === 1) return one;
+    if (n === 2) return two;
+    const tail = n % 100;
+    return `${n} ${n === 0 || (tail >= 3 && tail <= 10) ? few : many}`;
+  };
+  const plural = (one, many) => (n) => `${n} ${n === 1 ? one : many}`;
+
+  const N = AR ? {
+    hours: counted('ساعة واحدة', 'ساعتان', 'ساعات', 'ساعة'),
+    courses: counted('مقرر واحد', 'مقرران', 'مقررات', 'مقررًا'),
+    sections: counted('شعبة واحدة', 'شعبتان', 'شعب', 'شعبة'),
+    days: counted('يوم واحد', 'يومان', 'أيام', 'يومًا'),
+    terms: counted('هذا الفصل', 'فصلان مع هذا الفصل', 'فصول مع هذا الفصل', 'فصلًا مع هذا الفصل'),
+    changes: counted('تغيير واحد', 'تغييران', 'تغييرات', 'تغييرًا'),
+    minutes: counted('دقيقة واحدة', 'دقيقتين', 'دقائق', 'دقيقة'),
+    delay: counted('فصلًا', 'فصلين', 'فصول', 'فصلًا'),
+    sooner: counted('أبكر بفصل', 'أبكر بفصلين', 'فصول أبكر', 'فصلًا أبكر'),
+    later: counted('متأخر بفصل', 'متأخر بفصلين', 'فصول تأخير', 'فصلًا تأخيرًا'),
+    toAdd: counted('إضافة مقرر واحد', 'إضافة مقررين', 'مقررات مضافة', 'مقررًا مضافًا'),
+    toMove: counted('تغيير شعبة واحدة', 'تغيير شعبتين', 'شعب تتغيّر', 'شعبة تتغيّر'),
+    toDrop: counted('حذف مقرر واحد', 'حذف مقررين', 'مقررات محذوفة', 'مقررًا محذوفًا'),
+    fit: counted('جدول واحد يناسب مقرراتك.', 'جدولان يناسبان مقرراتك.', 'جداول تناسب مقرراتك.', 'جدولًا يناسب مقرراتك.'),
+    more: counted('جدول آخر', 'جدولان آخران', 'جداول أخرى', 'جدولًا آخر'),
+    blocked: counted('مقرر واحد لا يمكن إضافته الآن', 'مقرران لا يمكن إضافتهما الآن', 'مقررات لا يمكن إضافتها الآن', 'مقررًا لا يمكن إضافتها الآن'),
+    left: (n) => (n === 0 ? 'لا ساعات متبقية' : n === 1 ? 'بقيت ساعة واحدة' : `بقيت ${counted('', 'ساعتان', 'ساعات', 'ساعة')(n)}`),
+    over: (n) => `${counted('ساعة واحدة', 'ساعتان', 'ساعات', 'ساعة')(n)} فوق الحد الأعلى`,
+    all: (n) => (n === 1 ? 'المقرر' : n === 2 ? 'المقرران كلاهما' : n >= 3 && n <= 10
+      ? `المقررات ${['الثلاثة', 'الأربعة', 'الخمسة', 'الستة', 'السبعة', 'الثمانية', 'التسعة', 'العشرة'][n - 3]} كلها` : 'المقررات كلها'),
+  } : {
+    hours: plural('hour', 'hours'),
+    courses: plural('course', 'courses'),
+    sections: plural('section', 'sections'),
+    days: plural('day', 'days'),
+    terms: (n) => (n === 1 ? 'this term' : `${n} terms, this one included`),
+    changes: plural('change', 'changes'),
+    minutes: plural('minute', 'minutes'),
+    delay: plural('term', 'terms'),
+    sooner: plural('term sooner', 'terms sooner'),
+    later: plural('term later', 'terms later'),
+    toAdd: plural('course to add', 'courses to add'),
+    toMove: plural('section change', 'section changes'),
+    toDrop: plural('course to drop', 'courses to drop'),
+    fit: (n) => (n === 1 ? '1 timetable fits your courses.' : `${n} timetables fit your courses.`),
+    more: plural('more timetable', 'more timetables'),
+    blocked: (n) => `${n} can't be added now`,
+    left: (n) => (n === 0 ? 'no hours left' : `${n} ${n === 1 ? 'hour' : 'hours'} left`),
+    over: (n) => `${n} ${n === 1 ? 'hour' : 'hours'} over the limit`,
+    all: (n) => (n === 1 ? 'Your course' : n === 2 ? 'Both courses' : `All ${n} courses`),
   };
 
-  const T = {
-    loading: AR ? 'جارٍ تحميل أداة إنشاء الجداول المقترحة…' : 'Loading your planning workspace…',
-    loadFail: AR ? 'تعذّر تحميل أداة إنشاء الجداول المقترحة.' : 'Could not load the planning workspace.',
-    editFail: AR ? 'تعذّر تحديث مسودة التخطيط.' : 'Could not update the selection.',
-    building: AR ? 'جارٍ إنشاء جداول مقترحة…' : 'Building timetable options…',
-    buildFail: AR ? 'تعذّر إنشاء الجداول المقترحة.' : 'Could not build timetable options.',
-    chooseOne: AR ? 'حدّد مقررًا واحدًا على الأقل قبل إنشاء الجداول المقترحة.' : 'Choose at least one course first.',
-    anySection: AR ? 'اختيار الشعبة تلقائيًا' : 'Any suitable section',
-    remove: AR ? 'إزالة من المسودة' : 'Remove',
-    add: AR ? 'إضافة إلى المسودة' : 'Add',
-    selected: AR ? 'مضاف إلى المسودة' : 'Selected',
-    inCurrent: AR ? 'من الجدول المسجّل فعليًا' : 'In your timetable',
-    fixedCurrent: AR ? 'شعبة محتفَظ بها من الجدول المسجّل فعليًا' : 'Current section fixed',
-    proposed: AR ? 'من الجدول المقترح' : 'Proposed',
-    recommended: AR ? 'موصى به' : 'Recommended',
-    ready: AR ? 'متطلباته السابقة مستوفاة' : 'Ready to plan',
-    blocked: AR ? 'متطلباته السابقة غير مستوفاة' : 'Missing prerequisite',
-    notOffered: AR ? 'لا تتوفر بيانات مواعيد للشُعب' : 'No sections in current data',
-    missing: AR ? 'المتطلبات السابقة غير المستوفاة' : 'Missing',
-    days: AR ? 'أيام الحضور' : 'campus days',
-    earliest: AR ? 'أول محاضرة' : 'Earliest class',
-    latest: AR ? 'آخر محاضرة' : 'Latest class',
-    credits: AR ? 'الساعات المعتمدة' : 'credits',
-    details: AR ? 'تفاصيل المقررات ومواعيدها' : 'Course and time details',
-    copy: AR ? 'نسخ قائمة المقررات والشُعب' : 'Copy portal checklist',
-    copied: AR ? 'نُسخت القائمة فقط، ولم يتغيّر تسجيلك في بوابة الجامعة.' : 'Checklist copied. Nothing was saved or registered.',
-    copyFail: AR ? 'تعذّر نسخ القائمة تلقائيًا. حدّد النص وانسخه يدويًا.' : 'Automatic copy failed. Select and copy the checklist manually.',
-    option: AR ? 'الجدول المقترح' : 'Option',
-    coverage: AR ? 'المقررات المدرجة' : 'Scheduled',
-    unscheduled: AR ? 'المقررات التي تعذّر إدراجها' : 'not scheduled',
-    complete: AR ? 'جميع المقررات مدرجة' : 'Complete',
-    partial: AR ? 'بعض المقررات غير مدرجة' : 'Partial',
-    recordedTimesClear: AR ? 'لا يوجد تعارض زمني في هذا الجدول المقترح' : 'No overlap among recorded times',
-    optionMissing: AR ? 'مقررات لم تُدرج في هذا الجدول المقترح' : 'Not placed in this option',
-    source: AR ? 'نوع الجدول' : 'Type',
-    course: AR ? 'المقرر' : 'Course',
-    section: AR ? 'الشعبة' : 'Section',
-    day: AR ? 'اليوم' : 'Day',
-    from: AR ? 'من' : 'From',
-    to: AR ? 'إلى' : 'To',
-    time: AR ? 'الوقت' : 'Time',
-    generated: AR ? 'أصبحت الجداول المقترحة جاهزة للعرض، ولم يتغيّر تسجيلك في بوابة الجامعة.' : 'Temporary on-screen options are ready.',
-    none: AR ? 'تعذّر إنشاء جدول مقترح يضم جميع المقررات المحدّدة.' : 'The planner could not find a complete timetable for this selection.',
-    stale: AR ? 'تغيّر جدولك المسجّل فعليًا منذ إنشاء هذه الجداول المقترحة. أنشئها من جديد لتحديثها.' : 'Your current timetable changed after these options were built. Build again to refresh them.',
-    expired: AR ? 'انتهت صلاحية جلسة التخطيط. ارجع إلى صفحة إنشاء الجدول لبدء جلسة جديدة.' : 'This planning workspace expired. Open a new planner.',
-    freshWarning: AR
-      ? 'قد تستخدم الجداول المقترحة شُعبًا مختلفة عن شُعب جدولك المسجّل فعليًا. لن يتغيّر تسجيلك في بوابة الجامعة.'
-      : 'The system may propose sections different from your current ones. Your real registration will not change.',
-    confirmReady: AR ? 'تم التأكيد. يمكنك الآن إنشاء الجداول المقترحة.' : 'Confirmed. You can now build the options.',
-    refreshPrompt: AR ? 'تغيّرت اختياراتك. اختر «إنشاء الجداول المقترحة» لعرض جداول محدّثة.' : 'Your selection changed. Build timetable options to see a new proposal.',
-    sun: AR ? 'الأحد' : 'Sun', mon: AR ? 'الاثنين' : 'Mon', tue: AR ? 'الثلاثاء' : 'Tue',
-    wed: AR ? 'الأربعاء' : 'Wed', thu: AR ? 'الخميس' : 'Thu', fri: AR ? 'الجمعة' : 'Fri', sat: AR ? 'السبت' : 'Sat',
+  const T = AR ? {
+    loadFailed: 'تعذّر تحميل خطتك. يُرجى تحديث الصفحة.',
+    notSaved: 'لم تُحفظ تغييراتك الأخيرة بعد. تُعاد المحاولة تلقائيًا.',
+    savedAgain: 'حُفظت تغييراتك.',
+    otherWindow: 'عُدّلت خطتك في نافذة أخرى. هذه أحدث نسخة منها.',
+    reread: 'أحد اختياراتك لم يعد متاحًا. يُرجى مراجعة خطتك.',
+    expired: 'انتهت صلاحية هذه الخطة.',
+    startNew: 'بدء خطة جديدة',
+    signedOut: 'انتهت جلستك. يُرجى تسجيل الدخول من جديد.',
+    signIn: 'تسجيل الدخول',
+    building: 'جارٍ إعداد الجداول…',
+    buildFailed: 'تعذّر إعداد الجداول. يُرجى المحاولة مرة أخرى.',
+    tooMany: 'طُلبت جداول كثيرة في وقت قصير. يمكن المحاولة بعد {n}.',
+    addedToPlan: 'أُضيف {c} إلى خطتك.',
+    removedFromPlan: 'أُزيل {c} من خطتك.',
+    dropAsked: 'أُضيف طلب حذف {c} إلى خطتك.',
+    dropUndone: 'يبقى {c} في خطتك.',
+    sectionSet: 'شعبة {c}: {s}.',
+    planReset: 'عادت خطتك إلى مقرراتك كما هي الآن.',
+
+    progress: 'التقدّم',
+    gpa: 'المعدل التراكمي {v}',
+    noGpa: 'لا معدل تراكمي بعد',
+    ofPlan: ' من ',
+    registeredNow: 'المسجّل الآن',
+    expectedNow: 'المتوقع هذا الفصل',
+    noneHeld: 'لا مقررات مسجّلة بعد',
+    canAdd: 'يمكنك إضافة',
+    limitIs: 'الحد الأعلى {n} ساعة',
+    limitPassed: 'لديك {h}، والحد الأعلى {n} ساعة',
+    summerLimit: 'لا حد محدد هنا للفصل الصيفي',
+    graduateHeld: 'التخرّج حسب المسجّل',
+    graduateExpected: 'التخرّج حسب المتوقع',
+    termYear: 'الفصل {t}، {y}',
+    noForecast: 'لا تقدير لخطتك بعد',
+    forecastLater: 'يظهر مع كل جدول',
+    noPlan: 'خطتك الدراسية غير متوفرة لدينا',
+
+    noteRegistered: 'مقرراتك المسجّلة موجودة في خطتك، ويمكنك إضافة غيرها.',
+    noteExpected: 'المقررات المتوقعة لك هذا الفصل موجودة في خطتك، وهي ليست تسجيلًا.',
+    noteEmpty: 'لا مقررات مسجّلة لك هذا الفصل. يمكن إضافة المقررات المناسبة.',
+    nothingToAdd: 'لا مقررات أخرى يمكن إضافتها هذا الفصل.',
+    add: 'إضافة',
+    addLabel: 'إضافة {c}',
+    online: 'عن بُعد',
+    evening: 'عن بُعد مساءً',
+    waiting: 'تأجيله يؤخّر تخرجك {n}',
+    next: 'التالي في خطتك الدراسية',
+    countedBy: 'قد يُحتسب له {c}',
+    noSection: 'لا شعب هذا الفصل',
+    unnamed: 'لم يحدد القسم المقرر بعد',
+    needs: 'يتطلب اجتياز {list} أولًا',
+    passedHours: (n) => `${n} ساعة`,
+    and: ' و',
+    comma: '، ',
+    studyingNow: 'قيد الدراسة الآن',
+    passedBefore: 'سبق اجتيازه',
+    notOffered: 'لم يعد متاحًا ضمن خطتك',
+
+    ofLimit: '{n} من {limit}',
+    hourWord: 'ساعة',
+    heldHours: { REGISTERED: '{n} مسجّلة', EXPECTED_PLAN: '{n} متوقعة', EMPTY: '{n} مسجّلة' },
+    droppedHours: '− {n} محذوفة',
+    addedHours: '+ {n} مضافة',
+    overAdvice: 'ستترك الجداول أحد المقررات.',
+    fullAlready: 'الحد الأعلى {n} ساعة، ويمكن استبدال مقررات ضمن ساعاتك الحالية.',
+    new: 'جديد',
+    registeredIn: 'مسجّل في {s}',
+    registered: 'مسجّل',
+    expectedIn: 'متوقع في {s}',
+    expected: 'متوقع',
+    dropTag: 'طلب حذف',
+    removeLabel: 'إزالة {c}',
+    dropLabel: 'طلب حذف {c}',
+    undoDrop: 'إبقاء المقرر',
+    undoDropLabel: 'إبقاء {c}',
+    keep: 'إبقاء {s}',
+    keepAsIs: 'إبقاء كما هو',
+    keepMine: 'إبقاء شعبتي {s}',
+    any: 'أي شعبة',
+    anyHelp: 'تُجرَّب الشعب كلها ويُختار الأنسب',
+    only: '{s} فقط',
+    sectionOf: 'شعبة {c}',
+    oneSection: 'شعبة {s}',
+    onlySection: 'الشعبة الوحيدة',
+    planEmpty: 'خطتك بلا مقررات. يمكن إضافة مقرر من القائمة.',
+    drop: 'حذف',
+
+    weekRegistered: 'هذا أسبوعك المسجّل. بعد إضافة مقرر يعرض زر «عرض الجداول» الجداول المناسبة.',
+    weekExpected: 'هذا أسبوعك المتوقع، وهو ليس تسجيلًا. بعد إضافة مقرر يعرض زر «عرض الجداول» الجداول المناسبة.',
+    weekEmpty: 'بعد إضافة مقرر يعرض زر «عرض الجداول» الجداول المناسبة.',
+    weekReady: 'يعرض زر «عرض الجداول» الجداول المناسبة لمقرراتك.',
+    pickOne: 'الضغط على أي جدول يعرض أسبوعه.',
+    stale: 'تغيّر تسجيلك بعد إعداد هذه الجداول. يمكن عرضها من جديد.',
+    without: 'بدون {c}',
+    someOf: '{n} من {all} مقررات',
+    suggested: 'المقترح',
+    expectedWeek: 'الجدول المتوقع',
+    doneBy: 'ينتهي {t}',
+    onlineOnly: 'عن بُعد فقط',
+    noTimes: 'بلا مواعيد',
+    graduate: 'التخرّج: {term}',
+    noChange: 'بلا تغيير',
+    fewer: 'عرض أقل',
+    yourWeek: 'أسبوعك',
+    legendNew: 'مضاف',
+    legendChanged: 'شعبة أخرى',
+    asRegistered: 'كما هو مسجّل',
+    asExpected: 'كما هو متوقع',
+    untimed: 'لا تتوفر في بياناتنا مواعيد لهذه المقررات: {list}.',
+    overlap: 'يتعارض {a} مع {b} في جدولك كما هو الآن.',
+
+    glance: 'في لمحة',
+    hoursLabel: 'الساعات',
+    campus: 'أيام الحضور',
+    noCampus: 'لا حضور',
+    freeDay: 'اليوم الفارغ',
+    noFreeDay: 'لا يوجد',
+    lastClass: 'آخر محاضرة تنتهي',
+    whatChanges: 'ما الذي يتغيّر',
+    kindAdd: 'إضافة',
+    kindMove: 'تغيير الشعبة',
+    kindDrop: 'حذف',
+    same: 'يبقى كما هو: {list}',
+    nothingRegistered: 'لا شيء. هذا تسجيلك الآن.',
+    nothingExpected: 'لا شيء. هذا المتوقع لك، وليس تسجيلًا.',
+    leftOut: 'خارج هذا الجدول',
+    because: {
+      limit: 'يتجاوز {n} ساعة',
+      limitSummer: 'تزيد الساعات معه على ما يتسع له الفصل الصيفي',
+      clash: 'كل شعبه تتعارض مع هذا الأسبوع',
+      clashPinned: 'الشعبة المحددة له تتعارض مع هذا الأسبوع',
+      no_section: 'لا شعب هذا الفصل',
+      choice: 'يمكن إدراجه أيضًا، وهذا جدول أخف',
+    },
+    nothingFits: 'لا يوجد جدول يناسب هذه الاختيارات.',
+    onlyThisFits: 'لا يوجد جدول آخر يناسب هذه الاختيارات. يمكن السماح بأي شعبة لمقرر آخر، أو إضافة مقرر.',
+    inNone: 'لا يدخل {c} في أي جدول:',
+    whyNone: {
+      limit: 'اكتملت ساعاتك. يمكن طلب حذف مقرر لإفساح المجال.',
+      clash: 'كل شعبه تتعارض مع مقرر يحتفظ بشعبته. يمكن السماح بأي شعبة لذلك المقرر.',
+      clashPinned: 'الشعبة المحددة له تتعارض مع مقرر يحتفظ بشعبته. يمكن السماح بأي شعبة.',
+      no_section: 'لا شعب له هذا الفصل.',
+      together: 'لا يمكن جمعه مع بقية المقررات.',
+    },
+
+    graduateWith: 'التخرّج بهذا الجدول',
+    thisTimetable: 'الجدول المقترح',
+    estimate: 'تقدير يفترض اجتياز كل المقررات وتسجيل حتى 18 ساعة في كل فصل لاحق.',
+    hourShort: 'س',
+    waitTerm: 'انتظار',
+    runLabel: '{row}: {hours} ساعة في الفصول المتتالية.',
+
+    fits: '{name} بلا تعارض',
+    fitsSome: '{n} بلا تعارض',
+    holds: 'في هذا الجدول {n}',
+    copy: 'نسخ القائمة',
+    copied: 'نُسخت القائمة. نسخها لا يسجّل أي مقرر.',
+    copyFailed: 'تعذّر النسخ تلقائيًا. يمكن تحديد النص أدناه ونسخه.',
+    copyTitle: 'الجدول المقترح للفصل {t}، {y}',
+    copyAdd: 'إضافة: {c}، الشعبة {s}، {w}',
+    copyMove: 'تغيير الشعبة: {c}، من {o} إلى {s}، {w}',
+    copyDrop: 'حذف: {c}',
+    copySame: 'يبقى كما هو: {list}',
+    copyEnd: 'هذه قائمة للمراجعة فقط، ولا تسجّل أي مقرر.',
+  } : {
+    loadFailed: 'Your plan could not be loaded. Please refresh the page.',
+    notSaved: 'Your last changes are not saved yet. Trying again.',
+    savedAgain: 'Your changes are saved.',
+    otherWindow: 'Your plan was changed in another window. This is the latest one.',
+    reread: 'One of your choices is no longer open. Please check your plan.',
+    expired: 'This plan has expired.',
+    startNew: 'Start a new one',
+    signedOut: 'Your session has ended. Please sign in again.',
+    signIn: 'Sign in',
+    building: 'Making your timetables…',
+    buildFailed: 'The timetables could not be made. Please try again.',
+    tooMany: 'You have asked for many timetables in a short time. Please try again in {n}.',
+    addedToPlan: '{c} is in your plan.',
+    removedFromPlan: '{c} is no longer in your plan.',
+    dropAsked: 'You ask to drop {c}.',
+    dropUndone: '{c} stays in your plan.',
+    sectionSet: 'Section of {c}: {s}.',
+    planReset: 'Your plan is back to the courses you have now.',
+
+    progress: 'Progress',
+    gpa: 'GPA {v}',
+    noGpa: 'no GPA yet',
+    ofPlan: ' / ',
+    registeredNow: 'Registered now',
+    expectedNow: 'Expected this term',
+    noneHeld: 'no registered courses yet',
+    canAdd: 'You can still add',
+    limitIs: 'the limit is {n}',
+    limitPassed: 'you have {h}, the limit is {n}',
+    summerLimit: 'no summer limit is set here',
+    graduateHeld: 'You graduate, as registered',
+    graduateExpected: 'You graduate, as expected',
+    termYear: 'Term {t}, {y}',
+    noForecast: 'no estimate for your plan yet',
+    forecastLater: 'each timetable shows it',
+    noPlan: 'your study plan is not on file',
+
+    noteRegistered: 'Your registered courses are already in your plan. Add what you want beside them.',
+    noteExpected: 'The courses expected for you this term are already in your plan. They are not a registration.',
+    noteEmpty: 'You have no registered courses this term. Add the courses you want.',
+    nothingToAdd: 'There is nothing more to add this term.',
+    add: 'Add',
+    addLabel: 'Add {c}',
+    online: 'online',
+    evening: 'online, evening',
+    waiting: 'Waiting adds {n}',
+    next: 'Next in your plan',
+    countedBy: '{c} may count for this',
+    noSection: 'no section this term',
+    unnamed: 'the department has not named the course yet',
+    needs: 'needs {list} first',
+    passedHours: (n) => `${n} passed hours`,
+    and: ' and ',
+    comma: ', ',
+    studyingNow: 'you are taking it now',
+    passedBefore: 'passed before',
+    notOffered: 'no longer offered for your plan',
+
+    ofLimit: '{n} of {limit}',
+    hourWord: 'hours',
+    heldHours: { REGISTERED: '{n} registered', EXPECTED_PLAN: '{n} expected', EMPTY: '{n} registered' },
+    droppedHours: '− {n} dropped',
+    addedHours: '+ {n} added',
+    overAdvice: 'The timetables will leave a course out.',
+    fullAlready: 'The limit is {n}. You can still exchange courses within the hours you have.',
+    new: 'New',
+    registeredIn: 'Registered in {s}',
+    registered: 'Registered',
+    expectedIn: 'Expected in {s}',
+    expected: 'Expected',
+    dropTag: 'You ask to drop it',
+    removeLabel: 'Remove {c}',
+    dropLabel: 'Ask to drop {c}',
+    undoDrop: 'Keep it',
+    undoDropLabel: 'Keep {c}',
+    keep: 'Keep {s}',
+    keepAsIs: 'Keep as it is',
+    keepMine: 'Keep my section, {s}',
+    any: 'Any section',
+    anyHelp: 'The timetables pick the one that fits best',
+    only: 'Only {s}',
+    sectionOf: 'Section of {c}',
+    oneSection: 'Section {s}',
+    onlySection: 'The only section',
+    planEmpty: 'Your plan has no courses. Add one from the list.',
+    drop: 'drop',
+
+    weekRegistered: 'This is your registered week. Add a course and press Show timetables to see the weeks that fit.',
+    weekExpected: 'This is the week expected for you, not a registration. Add a course and press Show timetables to see the weeks that fit.',
+    weekEmpty: 'Add a course and press Show timetables to see the weeks that fit.',
+    weekReady: 'Press Show timetables to see the weeks that fit your courses.',
+    pickOne: 'Pick one to see its week.',
+    stale: 'Your registration changed after these timetables were made. Show them again.',
+    without: 'Without {c}',
+    someOf: '{n} of {all} courses',
+    suggested: 'Suggested',
+    expectedWeek: 'Expected timetable',
+    doneBy: 'done by {t}',
+    onlineOnly: 'online only',
+    noTimes: 'no class times',
+    graduate: 'Graduate {term}',
+    noChange: 'no change',
+    fewer: 'Show fewer',
+    yourWeek: 'Your week',
+    legendNew: 'added',
+    legendChanged: 'another section',
+    asRegistered: 'as registered now',
+    asExpected: 'as expected now',
+    untimed: 'No class times are on file for {list}.',
+    overlap: '{a} and {b} overlap in the timetable you have now.',
+
+    glance: 'At a glance',
+    hoursLabel: 'Hours',
+    campus: 'On campus',
+    noCampus: 'No days',
+    freeDay: 'Free day',
+    noFreeDay: 'None',
+    lastClass: 'Last class ends',
+    whatChanges: 'What changes',
+    kindAdd: 'Add',
+    kindMove: 'Change section',
+    kindDrop: 'Drop',
+    same: 'Stays the same: {list}',
+    nothingRegistered: 'Nothing. This is what you are registered in now.',
+    nothingExpected: 'Nothing. This is what is expected for you, not a registration.',
+    leftOut: 'Not in this timetable',
+    because: {
+      limit: 'it would go over {n} hours',
+      limitSummer: 'it would be more hours than the summer term has room for',
+      clash: 'every section clashes with this week',
+      clashPinned: 'the section you chose clashes with this week',
+      no_section: 'no section this term',
+      choice: 'it also fits; this is the lighter week',
+    },
+    nothingFits: 'No timetable fits these choices.',
+    onlyThisFits: 'No other timetable fits these choices. Let another course take any section, or add a course.',
+    inNone: '{c} is in no timetable:',
+    whyNone: {
+      limit: 'your hours are used up. Ask to drop a course to make room.',
+      clash: 'every section clashes with a course that keeps its section. Let that course take any section.',
+      clashPinned: 'the section you chose clashes with a course that keeps its section. Choose any section.',
+      no_section: 'it has no section this term.',
+      together: 'it does not fit together with your other courses.',
+    },
+
+    graduateWith: 'With this timetable you graduate',
+    thisTimetable: 'This timetable',
+    estimate: 'An estimate: it assumes you pass every course and take up to 18 hours in each later term.',
+    hourShort: 'h',
+    waitTerm: 'wait',
+    runLabel: '{row}: {hours} hours, term by term.',
+
+    fits: '{name} fit, with no clash',
+    fitsSome: '{n} fit, with no clash',
+    holds: '{n} in this timetable',
+    copy: 'Copy the list',
+    copied: 'The list is copied. Copying it registers nothing.',
+    copyFailed: 'It could not be copied. Select the text below and copy it.',
+    copyTitle: 'Proposed timetable for Term {t}, {y}',
+    copyAdd: 'Add: {c}, section {s}, {w}',
+    copyMove: 'Change section: {c}, from {o} to {s}, {w}',
+    copyDrop: 'Drop: {c}',
+    copySame: 'Stays the same: {list}',
+    copyEnd: 'This list is for checking only. It registers nothing.',
   };
-  const DAY_LABELS = { SUN: T.sun, MON: T.mon, TUE: T.tue, WED: T.wed, THU: T.thu, FRI: T.fri, SAT: T.sat };
-  let data = null;
-  let selectedCodes = [];
-  let fixedSections = {};
-  let filter = 'recommended';
-  let activeOptionIndex = 0;
-  let confirmation = null;
-  let busy = false;
+
+  /* A sentence with "{name}" in it, and what stands there: text or nodes. */
+  function say(sentence, parts) {
+    return sentence.split(/\{(\w+)\}/).map((piece, i) => (i % 2 ? parts[piece] : piece));
+  }
+  const plain = (nodes) => [nodes].flat(Infinity).filter((node) => node !== null && node !== undefined)
+    .map((node) => (typeof node === 'object' ? node.textContent : String(node))).join('');
+  const listed = (nodes) => nodes.flatMap((node, i) => (i ? [' · ', node] : [node]));
+  /* A row of short facts: a line may end between two of them, never inside one. */
+  const facts = (nodes) => listed(nodes.map((node) => el('span', 'stp-nb', node)));
+  function joined(nodes) {
+    return nodes.flatMap((node, i) => {
+      if (!i) return [node];
+      return [i === nodes.length - 1 ? T.and : T.comma, node];
+    });
+  }
+  const termName = (year, term) => say(T.termYear, { t: ltr(term), y: ltr(year) });
+
+  // ── state ──────────────────────────────────────────────────────────────
+
+  const S = {
+    data: null,
+    // What the student chose, which may be ahead of what is saved.
+    added: [],
+    pins: {},
+    choice: {},
+    edits: 0,
+    saved: 0,
+    saving: null,
+    timer: 0,
+    tries: 0,
+    troubled: false,
+    busy: false,
+    ended: false,
+    folded: false,
+    tab: 0,
+    allTabs: false,
+    showBlocked: false,
+    open: '',
+    hues: {},
+  };
+
+  const space = () => S.data.workspace;
+  const plan = () => space().plan;
+  const kind = () => space().timetable_kind;
+  const options = () => S.data.alternatives || [];
+  const courseOf = (code) => space().catalog.find((row) => row.course_code === code)
+    || { course_code: code, course_name: '', credits: 0, sections: [], status: 'offering_unknown', missing_prerequisites: [] };
+  const heldOf = (code) => plan().held.find((row) => row.course_code === code) || null;
+  const nameOf = (code) => (heldOf(code) || courseOf(code)).course_name || courseOf(code).course_name || '';
+  const refusalOf = (code) => plan().refused.find((row) => row.course_code === code) || null;
+  const gone = (code) => (refusalOf(code) || {}).reason === 'NOT_OFFERED';
+  /* A course the student asked for that a timetable can hold. */
+  const canPlace = (code) => !refusalOf(code) && courseOf(code).status === 'ready';
+  const pinOf = (code) => S.pins[code] || null;
+  const choiceOf = (code) => S.choice[code] || 'keep';
+  const sectionLabel = (code, id) => {
+    const found = courseOf(code).sections.find((section) => section.id === id);
+    return found ? found.label : '';
+  };
+  /* The student is asking for something a timetable could answer. */
+  function hasRequest() {
+    const moves = plan().held.some((row) => choiceOf(row.course_code) !== 'keep');
+    const stays = plan().held.some((row) => choiceOf(row.course_code) !== 'drop');
+    const adds = S.added.some(canPlace);
+    return (adds || moves) && (adds || stays);
+  }
+  const untouched = () => !S.added.length && plan().held.every((row) => choiceOf(row.course_code) === 'keep');
+
+  /* The choices as the server read them. */
+  function readChoices() {
+    const { held, added, refused } = plan();
+    const asked = new Set([...added, ...refused].map((row) => row.course_code));
+    S.added = S.data.draft.requested.map((row) => row.course_code).filter((code) => asked.has(code));
+    S.choice = Object.fromEntries(held.map((row) => [row.course_code, row.choice]));
+    S.pins = Object.fromEntries([...held, ...added].filter((row) => row.fixed_section_id)
+      .map((row) => [row.course_code, row.fixed_section_id]));
+  }
+
+  function choices() {
+    const held = plan().held.map((row) => row.course_code);
+    const pins = {};
+    for (const code of [...S.added, ...held]) if (pinOf(code)) pins[code] = pinOf(code);
+    return {
+      // What is no longer offered would only be refused again.
+      course_codes: S.added.filter((code) => !gone(code)),
+      fixed_sections: pins,
+      open_courses: held.filter((code) => choiceOf(code) === 'any'),
+      dropped_courses: held.filter((code) => choiceOf(code) === 'drop'),
+      // Each registered course says for itself whether it may move.
+      keep_current_sections: true,
+    };
+  }
+
+  /* The choices with the version of the plan they were made on, so that what another window did
+     since is not written over. Without it while an earlier save of this page may still have
+     landed: the newer version would then be this page's own. */
+  const edits = () => ({ ...choices(), version: S.saving || S.troubled ? undefined : S.data.draft.version });
+
+  /* One colour a course, kept while other courses come and go. */
+  function hueOf(code) {
+    const shown = new Set([...plan().held.map((row) => row.course_code), ...S.added, code]);
+    for (const known of Object.keys(S.hues)) if (!shown.has(known)) delete S.hues[known];
+    if (!S.hues[code]) {
+      const uses = Array(HUES).fill(0);
+      for (const hue of Object.values(S.hues)) uses[hue - 1] += 1;
+      S.hues[code] = uses.indexOf(Math.min(...uses)) + 1;
+    }
+    return S.hues[code];
+  }
+
+  // ── talking to the server ──────────────────────────────────────────────
 
   function csrf() {
-    const token = document.querySelector('[name=csrfmiddlewaretoken]');
-    if (token) return token.value;
-    const match = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
-    return match ? decodeURIComponent(match[1]) : '';
+    const field = root.querySelector('[name=csrfmiddlewaretoken]');
+    return field ? field.value : '';
   }
 
-  async function api(path, options) {
+  async function request(path, init) {
     try {
-      const response = await fetch(path, Object.assign({ credentials: 'same-origin' }, options || {}));
-      let body = null;
-      try { body = await response.json(); } catch (_) { body = null; }
-      return { ok: response.ok && body !== null, status: response.status, body: body || {} };
-    } catch (_) {
-      return { ok: false, status: 0, body: {} };
+      const response = await fetch(path, { credentials: 'same-origin', ...init });
+      // A session that has ended is answered with the sign-in page, not with a refusal.
+      if (response.redirected) return { ok: false, status: 403, body: {}, wait: 0 };
+      const body = await response.json().catch(() => null);
+      return {
+        ok: response.ok && body !== null,
+        status: response.status,
+        body: body || {},
+        wait: Number(response.headers.get('Retry-After')) || 0,
+      };
+    } catch {
+      return { ok: false, status: 0, body: {}, wait: 0 };
     }
   }
 
-  function post(path, payload) {
-    return api(path, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() },
-      body: JSON.stringify(payload || {}),
-    });
+  const post = (path, payload, keepalive) => request(DRAFT + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() },
+    body: JSON.stringify(payload),
+    keepalive: Boolean(keepalive),
+  });
+
+  /* The line at the top. Seen only when something is wrong; otherwise it is for a screen reader. */
+  function announce(message, problem) {
+    const status = $('stpStatus');
+    status.textContent = plain(message);
+    if (problem) status.dataset.kind = 'error'; else delete status.dataset.kind;
   }
 
-  function say(message) { els.status.textContent = message || ''; }
-  function setBusy(state) {
-    busy = state;
-    root.classList.toggle('is-busy', state);
-    els.generate.disabled = state || effectiveCodes().length === 0;
-    els.generate.setAttribute('aria-busy', state ? 'true' : 'false');
-  }
-  function node(tag, className, text) {
-    const item = document.createElement(tag);
-    if (className) item.className = className;
-    if (text != null) item.textContent = String(text);
-    return item;
-  }
-  function metric(label, value) {
-    return AR ? label + ': ' + value : value + ' ' + label;
-  }
-  function labelledValue(label, value) {
-    return AR ? label + ': ' + value : label + ' ' + value;
-  }
-  function ltr(value) { return '\u2066' + String(value == null ? '' : value) + '\u2069'; }
-  function bdi(value, className) {
-    const item = node('bdi', className, value);
-    item.dir = 'ltr';
-    return item;
-  }
-  function catalogByCode(code) {
-    return ((data && data.workspace && data.workspace.catalog) || [])
-      .find((row) => row.course_code === code);
-  }
-  function currentCourseMap() {
-    const map = new Map();
-    (((data || {}).workspace || {}).current_timetable || []).forEach((row) => {
-      const code = String(row.course_code || '').replace(/\s+/g, '').toUpperCase();
-      if (!code) return;
-      const existing = map.get(code) || { course_code: code, course_name: row.course_name || '', section: row.section || '', credits: Number(row.credits || 0) };
-      if (!existing.section && row.section) existing.section = row.section;
-      if (!existing.credits && row.credits) existing.credits = Number(row.credits || 0);
-      map.set(code, existing);
-    });
-    return map;
-  }
-  function effectiveCodes() {
-    if (!els.keep.checked) return selectedCodes.slice();
-    return Array.from(new Set(selectedCodes.concat(Array.from(currentCourseMap().keys()))));
-  }
-  function selectedCredits() {
-    return effectiveCodes().reduce((sum, code) => {
-      const current = currentCourseMap().get(code);
-      return sum + Number((catalogByCode(code) || current || {}).credits || 0);
-    }, 0);
-  }
-  function renderWeek(host, meetings, emptyMessage) {
-    const blocks = (meetings || []).filter((meeting) => meeting.day && meeting.start && meeting.end);
-    const hasCurrent = blocks.some((meeting) => meeting.source === 'current');
-    const hasProposed = blocks.some((meeting) => meeting.source !== 'current');
-    window.StudentTimetable.render(host, blocks, {
-      lang: AR ? 'ar' : 'en',
-      dir: AR ? 'rtl' : 'ltr',
-      dayLabels: DAY_LABELS,
-      timeLabel: T.time,
-      emptyText: emptyMessage || '',
-      currentLabel: T.fixedCurrent,
-      proposedLabel: T.proposed,
-      showCourseName: true,
-      showSource: hasCurrent && hasProposed,
-    });
+  /* The answer to a press, shown wherever the page is scrolled to. */
+  function tell(message, how) {
+    if (typeof notify === 'undefined') announce(message, how === 'error');
+    else notify[how](plain(message));
   }
 
-  function renderCurrent(workspace) {
-    const timetableKind = String(workspace.timetable_kind || 'REGISTERED').toUpperCase();
-    const expected = timetableKind === 'EXPECTED_PLAN';
-    if (expected) {
-      els.currentHeading.textContent = AR ? 'الجدول المتوقع' : 'Your expected timetable';
-      els.currentSubtitle.textContent = AR
-        ? 'هذا جدول إرشادي مبني على بيانات الخطة المتوقعة، وليس الجدول المسجّل فعليًا في بوابة الجامعة.'
-        : 'A planning-only expected timetable, not actual registration in the university portal.';
-      els.currentEmpty.textContent = AR
-        ? 'لا تتوفر في بياناتنا مواعيد للجدول المتوقع في هذا الفصل.'
-        : 'No meetings are recorded in the expected timetable for this term.';
-      els.currentDetailsSummary.textContent = AR
-        ? 'عرض مواعيد الجدول المتوقع'
-        : 'Show expected weekly timetable';
-      els.keepTitle.textContent = AR
-        ? 'الاحتفاظ بشُعب الجدول المتوقع'
-        : 'Build around my expected sections';
-      els.keepHelp.textContent = AR
-        ? 'تُبقي الأداة شُعب الجدول المتوقع عند إنشاء الجداول المقترحة، وتضيف المقررات الأخرى في مواعيد لا تتعارض معها. لا يسجّل هذا الإجراء أي مقرر.'
-        : 'Fixes the expected-plan sections and fits other choices around them; nothing is registered.';
-      T.inCurrent = AR ? 'من الجدول المتوقع' : 'In your expected timetable';
-      T.fixedCurrent = AR ? 'شعبة محتفَظ بها من الجدول المتوقع' : 'Expected section fixed';
-      T.stale = AR
-        ? 'تغيّر الجدول المتوقع منذ إنشاء هذه الجداول المقترحة. أنشئها من جديد لتحديثها.'
-        : 'Your expected timetable changed after these options were built. Build again to refresh them.';
-      T.freshWarning = AR
-        ? 'قد تستخدم الجداول المقترحة شُعبًا مختلفة عن شُعب الجدول المتوقع. لن يتغيّر تسجيلك في بوابة الجامعة.'
-        : 'The system may propose sections different from your expected timetable. No real registration will change.';
-    } else {
-      els.currentHeading.textContent = AR ? 'الجدول المسجّل فعليًا' : 'Your current timetable';
-      els.currentSubtitle.textContent = AR
-        ? 'تستخدم أداة إنشاء الجداول هذا الجدول مرجعًا فقط، ولا تغيّر تسجيلك في بوابة الجامعة.'
-        : 'Shown only as a reference; the planner never changes your current registration.';
-      els.currentEmpty.textContent = AR
-        ? 'لا تتوفر في بياناتنا مواعيد للجدول المسجّل فعليًا في هذا الفصل.'
-        : 'No current meetings are recorded for this term in our data.';
-      els.currentDetailsSummary.textContent = AR
-        ? 'عرض مواعيد الجدول المسجّل فعليًا'
-        : 'Show current weekly timetable';
-      els.keepTitle.textContent = AR ? 'الاحتفاظ بشُعب الجدول المسجّل فعليًا' : 'Build around my current sections';
-      els.keepHelp.textContent = AR
-        ? 'تُبقي الأداة شُعب الجدول المسجّل فعليًا عند إنشاء الجداول المقترحة، وتضيف المقررات الأخرى في مواعيد لا تتعارض معها.'
-        : 'Fixes your current sections and fits other choices around their recorded times.';
-      T.inCurrent = AR ? 'من الجدول المسجّل فعليًا' : 'In your timetable';
-      T.fixedCurrent = AR ? 'شعبة محتفَظ بها من الجدول المسجّل فعليًا' : 'Current section fixed';
-      T.stale = AR
-        ? 'تغيّر جدولك المسجّل فعليًا منذ إنشاء هذه الجداول المقترحة. أنشئها من جديد لتحديثها.'
-        : 'Your current timetable changed after these options were built. Build again to refresh them.';
-      T.freshWarning = AR
-        ? 'قد تستخدم الجداول المقترحة شُعبًا مختلفة عن شُعب جدولك المسجّل فعليًا. لن يتغيّر تسجيلك في بوابة الجامعة.'
-        : 'The system may propose sections different from your current ones. Your real registration will not change.';
-    }
-    const rows = workspace.current_timetable || [];
-    const meetings = rows.filter((row) => row.day && row.start && row.end)
-      .map((row) => Object.assign({}, row, { source: 'current' }));
-    const courses = Array.from(currentCourseMap().values());
-    els.currentEmpty.hidden = courses.length > 0;
-    els.currentSummary.replaceChildren();
-    courses.forEach((course) => {
-      const chip = node('div', 'sp-current-chip');
-      chip.appendChild(bdi(course.course_code, 'sp-code'));
-      chip.appendChild(bdi(course.section || '—', 'sp-current-section'));
-      els.currentSummary.appendChild(chip);
-    });
-    els.currentDetails.hidden = meetings.length === 0;
-    if (meetings.length) renderWeek(els.currentGrid, meetings, '');
+  /* Nothing more can be done here: say why, and where to go. */
+  function end(message, label, href) {
+    S.ended = true;
+    clearTimeout(S.timer);
+    const link = el('a', 'btn btn-sm btn-outline-secondary', label);
+    link.href = href;
+    const notice = $('stpNotice');
+    fill(notice, icon('info', 18), el('span', '', message), link);
+    notice.hidden = false;
+    announce('');
+    if (S.data) render();
   }
 
-  function statusLabel(course) {
-    if (course.status === 'blocked') return T.blocked;
-    if (course.status === 'offering_unknown') return T.notOffered;
-    return T.ready;
-  }
-
-  function renderCatalog() {
-    const search = String(els.search.value || '').trim().toLowerCase();
-    const catalog = ((data && data.workspace && data.workspace.catalog) || []).filter((course) => {
-      const haystack = (course.course_code + ' ' + course.course_name).toLowerCase();
-      if (search && !haystack.includes(search)) return false;
-      if (!search && filter === 'recommended' && !course.recommended) return false;
-      if (!search && filter === 'ready' && course.status !== 'ready') return false;
-      return true;
-    });
-    els.catalog.replaceChildren();
-    els.catalogEmpty.hidden = catalog.length > 0;
-    catalog.forEach((course) => {
-      const selected = effectiveCodes().includes(course.course_code);
-      const fixedCurrent = els.keep.checked && currentCourseMap().has(course.course_code);
-      const unavailable = course.status !== 'ready' && !selected;
-      const card = node('article', 'sp-course-card' + (selected ? ' is-selected' : '') + (unavailable ? ' is-disabled' : ''));
-      const main = node('div', 'sp-course-main');
-      const title = node('div', 'sp-course-title');
-      title.appendChild(bdi(course.course_code, 'sp-code'));
-      if (course.recommended) title.appendChild(node('span', 'sp-tag sp-tag-rec', T.recommended));
-      if (fixedCurrent) title.appendChild(node('span', 'sp-tag sp-tag-current', T.inCurrent));
-      main.appendChild(title);
-      const courseName = node('span', 'sp-name', course.course_name || '');
-      courseName.dir = 'auto';
-      main.appendChild(courseName);
-      const meta = node('div', 'sp-course-meta');
-      meta.appendChild(node('span', 'sp-tag ' + (course.status === 'ready' ? 'sp-tag-ready' : 'sp-tag-blocked'), statusLabel(course)));
-      meta.appendChild(node('span', 'sp-muted', metric(T.credits, String(course.credits || 0))));
-      if ((course.missing_prerequisites || []).length) {
-        meta.appendChild(node('span', 'sp-muted', T.missing + ': ' + course.missing_prerequisites.join(', ')));
-      }
-      main.appendChild(meta);
-      card.appendChild(main);
-      if (!fixedCurrent) {
-        const button = node('button', selected ? 'btn btn-sm btn-outline-danger' : 'btn btn-sm btn-outline-primary', selected ? T.remove : T.add);
-        button.type = 'button';
-        button.disabled = busy || unavailable;
-        button.addEventListener('click', () => toggleCourse(course.course_code));
-        card.appendChild(button);
-      }
-      els.catalog.appendChild(card);
-    });
-  }
-
-  function renderRequested() {
-    els.requested.replaceChildren();
-    const codes = effectiveCodes();
-    const current = currentCourseMap();
-    els.requestedEmpty.hidden = codes.length > 0;
-    codes.forEach((code) => {
-      const course = catalogByCode(code) || { course_code: code, course_name: '', sections: [] };
-      const fixedCurrent = els.keep.checked && current.has(code);
-      const currentSection = fixedCurrent ? String((current.get(code) || {}).section || '') : '';
-      const item = node('li', 'sp-requested-item');
-      const label = node('div', 'sp-requested-label');
-      const labelLine = node('div', 'sp-requested-title');
-      labelLine.appendChild(bdi(code, 'sp-code'));
-      if (fixedCurrent) labelLine.appendChild(node('span', 'sp-tag sp-tag-current', T.fixedCurrent));
-      label.appendChild(labelLine);
-      if (course.course_name) {
-        const courseName = node('span', 'sp-name', course.course_name);
-        courseName.dir = 'auto';
-        label.appendChild(courseName);
-      }
-      item.appendChild(label);
-
-      const controls = node('div', 'sp-requested-controls');
-
-      const select = document.createElement('select');
-      select.className = 'form-select form-select-sm sp-section-select';
-      select.setAttribute('aria-label', (AR ? 'اختيار شعبة محددة للمقرر ' : 'Preferred section for ') + code);
-      const any = document.createElement('option');
-      any.value = '';
-      any.textContent = T.anySection;
-      select.appendChild(any);
-      (course.sections || []).forEach((section) => {
-        const option = document.createElement('option');
-        option.value = String(section.id);
-        const times = (section.meetings || []).map((meeting) =>
-          (DAY_LABELS[meeting.day] || meeting.day) + ' ' + ltr(meeting.start + '–' + meeting.end)
-        ).join(' · ');
-        option.textContent = ltr(section.label) + (times ? ' — ' + times : '');
-        option.selected = fixedCurrent
-          ? String(section.label || '') === currentSection
-          : Number(fixedSections[code]) === Number(section.id);
-        select.appendChild(option);
-      });
-      select.disabled = busy || fixedCurrent || !(course.sections || []).length;
-      select.addEventListener('change', () => pinSection(code, select.value));
-      controls.appendChild(select);
-
-      if (!fixedCurrent) {
-        const remove = node('button', 'btn btn-sm btn-link text-danger sp-requested-remove', T.remove);
-        remove.type = 'button';
-        remove.setAttribute('aria-label', T.remove + ': ' + code);
-        remove.disabled = busy;
-        remove.addEventListener('click', () => toggleCourse(code));
-        controls.appendChild(remove);
-      }
-      item.appendChild(controls);
-      els.requested.appendChild(item);
-    });
-    els.courseCount.textContent = String(codes.length);
-    els.creditCount.textContent = String(selectedCredits());
-    els.generate.disabled = busy || codes.length === 0;
-  }
-
-  function renderUnplaced(unplaced) {
-    els.unplaced.replaceChildren();
-    els.unplacedBox.hidden = !(unplaced || []).length;
-    (unplaced || []).forEach((row) => {
-      const item = node('li');
-      item.appendChild(bdi(row.course_code, 'sp-code'));
-      item.appendChild(node('span', 'sp-reason', (row.course_name ? ' — ' + row.course_name + ': ' : ': ') + (row.reason || '')));
-      els.unplaced.appendChild(item);
-    });
-  }
-
-  function renderDetails(option, index) {
-    const details = document.createElement('details');
-    details.className = 'sp-option-details';
-    details.appendChild(node('summary', '', T.details));
-    const wrap = node('div', 'sp-grid-wrap');
-    wrap.tabIndex = 0;
-    const table = node('table', 'sp-grid');
-    const caption = node('caption', 'sp-visually-hidden', optionLabel(option, index));
-    table.appendChild(caption);
-    const head = document.createElement('thead');
-    const row = document.createElement('tr');
-    [T.course, T.section, T.day, T.from, T.to, T.source].forEach((label) => {
-      const th = node('th', '', label); th.scope = 'col'; row.appendChild(th);
-    });
-    head.appendChild(row); table.appendChild(head);
-    const body = document.createElement('tbody');
-    (option.meetings || []).forEach((meeting) => {
-      const tr = document.createElement('tr');
-      const courseCell = node('td');
-      courseCell.appendChild(bdi(meeting.course_code, 'sp-code'));
-      if (meeting.course_name) courseCell.appendChild(node('span', '', ' — ' + meeting.course_name));
-      tr.appendChild(courseCell);
-      tr.appendChild(bdiCell(meeting.section));
-      tr.appendChild(node('td', '', DAY_LABELS[meeting.day] || meeting.day));
-      tr.appendChild(bdiCell(meeting.start));
-      tr.appendChild(bdiCell(meeting.end));
-      tr.appendChild(node('td', '', meeting.source === 'current' ? T.inCurrent : T.proposed));
-      body.appendChild(tr);
-    });
-    table.appendChild(body); wrap.appendChild(table); details.appendChild(wrap);
-    return details;
-  }
-
-  function bdiCell(value) {
-    const cell = node('td');
-    cell.appendChild(bdi(value));
-    return cell;
-  }
-
-  function optionLabel(option, index) {
-    const names = (option.planner_options || []).filter(Boolean);
-    return names.length ? T.option + ' ' + names.join(' · ') : T.option + ' ' + (index + 1);
-  }
-
-  function coverage(option) {
-    const scheduled = Number(option.scheduled_courses != null ? option.scheduled_courses : (option.courses || []).length);
-    const target = Number(option.target_courses != null && option.target_courses > 0 ? option.target_courses : effectiveCodes().length);
-    return { scheduled: scheduled, target: target, complete: target > 0 && scheduled >= target };
-  }
-
-  function checklist(option) {
-    const lines = (option.courses || []).map((course) => course.course_code + ' — ' + course.section);
-    const heading = AR
-      ? 'قائمة مرجعية للتحقق منها وإدخالها يدويًا في بوابة الجامعة (نسخها لا يسجّل أي مقرر):'
-      : 'Manual university-portal checklist (not a registration):';
-    return heading + '\n' + lines.join('\n');
-  }
-
-  async function copyChecklist(option, button) {
-    const value = checklist(option);
-    const originalLabel = button.textContent;
-    try {
-      if (navigator.clipboard && window.isSecureContext) {
-        await navigator.clipboard.writeText(value);
-      } else {
-        const area = document.createElement('textarea');
-        area.value = value; area.setAttribute('readonly', ''); area.className = 'sp-copy-buffer';
-        document.body.appendChild(area); area.select();
-        if (!document.execCommand('copy')) throw new Error('copy refused');
-        area.remove();
-      }
-      button.textContent = AR ? 'نُسخت القائمة' : 'Copied';
-      say(T.copied);
-      setTimeout(() => { button.textContent = originalLabel; }, 1800);
-    } catch (_) {
-      say(T.copyFail + '\n' + value);
-    }
-  }
-
-  function appendOptionMissing(card, option) {
-    if (!(option.unplaced || []).length) return;
-    const box = node('div', 'sp-option-missing');
-    box.appendChild(node('strong', '', T.optionMissing));
-    const list = node('ul', 'sp-unplaced');
-    (option.unplaced || []).forEach((row) => {
-      const item = node('li');
-      item.appendChild(bdi(row.course_code, 'sp-code'));
-      item.appendChild(node('span', 'sp-reason', (row.course_name ? ' — ' + row.course_name + ': ' : ': ') + (row.reason || '')));
-      list.appendChild(item);
-    });
-    box.appendChild(list);
-    card.appendChild(box);
-  }
-
-  function renderOptionPreview(option, index) {
-    const card = node('article', 'sp-option sp-option-preview-card');
-    const header = node('header', 'sp-option-head');
-    const title = node('div');
-    const heading = node('h3', 'h6 mb-1', optionLabel(option, index));
-    heading.id = 'spOption' + index;
-    card.setAttribute('aria-labelledby', heading.id);
-    title.appendChild(heading);
-    const resultCoverage = coverage(option);
-    const coverageLine = node('div', 'sp-option-coverage');
-    coverageLine.appendChild(node('span', resultCoverage.complete ? 'sp-tag sp-tag-ready' : 'sp-tag sp-tag-warning', resultCoverage.complete ? T.complete : T.partial));
-    coverageLine.appendChild(node('span', 'sp-muted', labelledValue(T.coverage, resultCoverage.scheduled + '/' + resultCoverage.target) + ' · ' + metric(T.credits, String(option.credit_hours || 0))));
-    title.appendChild(coverageLine);
-    header.appendChild(title);
-    const copy = node('button', 'btn btn-sm btn-outline-primary', T.copy + ' (' + resultCoverage.scheduled + '/' + resultCoverage.target + ')');
-    copy.type = 'button';
-    copy.addEventListener('click', () => copyChecklist(option, copy));
-    header.appendChild(copy);
-    card.appendChild(header);
-
-    const facts = node('div', 'sp-option-facts');
-    [[T.days, option.days_on_campus], [T.earliest, ltr(option.earliest_start || '—')], [T.latest, ltr(option.latest_end || '—')]]
-      .forEach(([label, value]) => {
-        const fact = node('div'); fact.appendChild(node('span', '', label)); fact.appendChild(node('strong', '', value)); facts.appendChild(fact);
-      });
-    card.appendChild(facts);
-    const legend = node('div', 'sp-option-legend');
-    if ((option.meetings || []).some((meeting) => meeting.source === 'current')) {
-      legend.appendChild(node('span', 'sp-legend-current', T.fixedCurrent));
-    }
-    if ((option.meetings || []).some((meeting) => meeting.source !== 'current')) {
-      legend.appendChild(node('span', 'sp-legend-proposed', T.proposed));
-    }
-    legend.appendChild(node('span', 'sp-recorded-clear', T.recordedTimesClear));
-    card.appendChild(legend);
-    appendOptionMissing(card, option);
-    const grid = node('div', 'sp-week sp-option-week');
-    grid.tabIndex = 0;
-    renderWeek(grid, option.meetings || [], AR ? 'لا يحتوي هذا الجدول المقترح على مواعيد دراسية قابلة للعرض.' : 'No meeting times to show.');
-    card.appendChild(grid);
-    card.appendChild(node('p', 'sp-scroll-hint', AR ? 'مرّر أفقيًا لعرض بقية الأيام عند الحاجة.' : 'Scroll horizontally to see the remaining days when needed.'));
-    card.appendChild(renderDetails(option, index));
-    return card;
-  }
-
-  function renderOptionChoice(option, index, options) {
-    const resultCoverage = coverage(option);
-    const button = node('button', 'sp-option-choice' + (index === activeOptionIndex ? ' is-active' : ''));
-    button.type = 'button';
-    button.setAttribute('aria-pressed', index === activeOptionIndex ? 'true' : 'false');
-    button.appendChild(node('strong', 'sp-option-choice-title', optionLabel(option, index)));
-    button.appendChild(node('span', resultCoverage.complete ? 'sp-tag sp-tag-ready' : 'sp-tag sp-tag-warning', resultCoverage.complete ? T.complete : T.partial));
-    button.appendChild(node('span', 'sp-option-choice-coverage', labelledValue(T.coverage, resultCoverage.scheduled + '/' + resultCoverage.target)));
-    button.appendChild(node('span', 'sp-muted', metric(T.credits, String(option.credit_hours || 0)) + ' · ' + metric(T.days, String(option.days_on_campus || 0))));
-    if ((option.unplaced || []).length) button.appendChild(node('span', 'sp-option-choice-missing', labelledValue(T.unscheduled, option.unplaced.length)));
-    button.addEventListener('click', () => {
-      activeOptionIndex = index;
-      renderOptions(options, false);
-    });
-    return button;
-  }
-
-  function renderOptions(options, resetActive) {
-    const rows = options || [];
-    if (resetActive !== false) activeOptionIndex = 0;
-    if (activeOptionIndex >= rows.length) activeOptionIndex = 0;
-    els.options.replaceChildren();
-    els.optionPreview.replaceChildren();
-    els.optionsEmpty.hidden = rows.length > 0;
-    if (!rows.length) {
-      els.optionsEmpty.textContent = data && data.draft && data.draft.has_current_generation
-        ? T.none
-        : (AR ? 'أنشئ الجداول المقترحة لعرضها هنا.' : 'Build options to see possible timetables here.');
-      return;
-    }
-    rows.forEach((option, index) => els.options.appendChild(renderOptionChoice(option, index, rows)));
-    els.optionPreview.appendChild(renderOptionPreview(rows[activeOptionIndex], activeOptionIndex));
-  }
-
-  function render(payload) {
-    data = payload;
-    const draft = payload.draft || {};
-    const workspace = payload.workspace || {};
-    selectedCodes = (draft.requested || []).map((row) => row.course_code);
-    fixedSections = {};
-    (draft.requested || []).forEach((row) => { if (row.fixed_section_id) fixedSections[row.course_code] = row.fixed_section_id; });
-    els.term.textContent = draft.academic_year + '/' + draft.term;
-    els.term.dir = 'ltr';
-    els.creditCeiling.textContent = workspace.credit_ceiling
-      ? (AR ? String(workspace.credit_ceiling) : metric(T.credits, String(workspace.credit_ceiling)))
-      : '—';
-    els.keep.checked = !!draft.keep_current_sections;
-    els.rebuild.checked = !draft.keep_current_sections;
-    renderCurrent(workspace);
-    renderCatalog();
-    renderRequested();
-    renderOptions(payload.alternatives || []);
-    renderUnplaced(payload.unplaced || []);
-    if (!draft.is_live) say(T.expired);
-    else if (draft.is_stale) say(T.stale);
+  /* Whether the reply closes the page for good. */
+  function closes(reply) {
+    if (reply.status === 410 || reply.status === 404) end(T.expired, T.startNew, START);
+    else if (reply.status === 403) end(T.signedOut, T.signIn, START);
+    else return false;
+    return true;
   }
 
   async function load() {
-    say(T.loading);
-    const result = await api(base, { headers: { Accept: 'application/json' } });
-    if (!result.ok) { say(result.body.error || T.loadFail); return; }
-    render(result.body); say('');
+    const reply = await request(DRAFT, { headers: { Accept: 'application/json' } });
+    if (!reply.ok) {
+      if (!closes(reply)) announce(T.loadFailed, true);
+      return false;
+    }
+    S.data = reply.body;
+    readChoices();
+    S.saved = S.edits;
+    S.troubled = false;
+    // Two plans are not what they say on file, so the page saves what it shows before a build.
+    // One made to rebuild the whole week asks for a confirmation this page has no use for: it
+    // shows every registered course as free to move. One with a choice that is no longer
+    // possible shows the plan without it.
+    if (S.data.draft.needs_confirmation || S.data.draft.outdated) S.edits += 1;
+    S.folded = options().length > 0;
+    S.tab = 0;
+    root.dataset.state = 'ready';
+    announce('');
+    render();
+    if (!S.data.draft.is_live) end(T.expired, T.startNew, START);
+    else if (S.data.draft.outdated) tell(T.reread, 'info');
+    return true;
   }
 
-  async function saveSelection(nextCodes, nextPins) {
-    if (busy) return false;
+  /* The server's plan is not the one on screen: show it, and say why once. */
+  async function reread(message) {
+    if (await load() && !S.data.draft.outdated) tell(message, 'info');
+  }
+
+  function saveSoon(wait) {
+    clearTimeout(S.timer);
+    S.timer = setTimeout(save, wait);
+  }
+
+  /* Save what is not saved yet. One request at a time: the server refuses the older of two. */
+  async function save() {
+    clearTimeout(S.timer);
+    while (S.saving) await S.saving;
+    if (S.ended) return { ok: false, status: 410 };
+    if (S.saved === S.edits) return { ok: true };
+    const upTo = S.edits;
+    S.saving = post('edit/', edits());
+    const reply = await S.saving;
+    S.saving = null;
+    if (reply.ok) {
+      S.saved = upTo;
+      S.tries = 0;
+      if (S.troubled) { announce(''); tell(T.savedAgain, 'success'); }
+      S.troubled = false;
+      S.data = reply.body;
+      if (S.saved !== S.edits) return save();
+      readChoices();
+      render();
+      return reply;
+    }
+    if (closes(reply)) return reply;
+    if (reply.status === 409 || reply.status === 400) {
+      await reread(reply.status === 409 ? T.otherWindow : T.reread);
+      return reply;
+    }
+    // Too many saves in a short time is not the student's problem: the choices stay and go later.
+    if (reply.status !== 429) {
+      if (!S.troubled) tell(T.notSaved, 'error');
+      S.troubled = true;
+      announce(T.notSaved, true);
+    }
+    saveSoon(reply.wait ? reply.wait * 1000 : RETRY_AFTER[Math.min(S.tries, RETRY_AFTER.length - 1)]);
+    S.tries += 1;
+    return reply;
+  }
+
+  function setBusy(busy) {
+    S.busy = busy;
+    $('stpPick').inert = busy;
+    renderActions();
+  }
+
+  async function showTimetables() {
+    if (S.busy || S.ended || !hasRequest()) return;
+    S.open = '';
     setBusy(true);
-    confirmation = null;
-    els.confirm.hidden = true;
-    const codes = Array.from(new Set(nextCodes || []));
-    const pins = Object.assign({}, nextPins || {});
-    if (els.keep.checked) {
-      currentCourseMap().forEach((_course, code) => {
-        if (!codes.includes(code)) codes.push(code);
-        delete pins[code];
-      });
+    announce(T.building);
+    const saved = await save();
+    const reply = saved.ok ? await post('generate/', {}) : saved;
+    setBusy(false);
+    if (S.ended) return;
+    if (!reply.ok) {
+      if (closes(reply)) return;
+      announce('');
+      if (reply.status === 429) tell(say(T.tooMany, { n: N.minutes(Math.max(1, Math.ceil((reply.wait || 60) / 60))) }), 'error');
+      else if (reply.status !== 400 && reply.status !== 409) tell(T.buildFailed, 'error');
+      // A refused save has read the plan again already.
+      else if (saved.ok) await reread(T.reread);
+      return;
     }
-    const result = await post(base + 'edit/', {
-      course_codes: codes,
-      fixed_sections: pins,
-      keep_current_sections: els.keep.checked,
+    S.data = reply.body;
+    readChoices();
+    S.saved = S.edits;
+    S.tab = 0;
+    S.allTabs = false;
+    S.folded = options().length > 0;
+    render();
+    announce(options().length ? N.fit(options().length) : outcome());
+    const heading = $('stpTimetablesTitle');
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView({ block: 'start', behavior: calm() ? 'auto' : 'smooth' });
+  }
+
+  const calm = () => Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+  /* The student changed something: the timetables on screen answered another question. */
+  function changed(message) {
+    S.edits += 1;
+    S.open = '';
+    S.folded = false;
+    S.data.alternatives = [];
+    S.data.unplaced = [];
+    S.data.draft.has_current_generation = false;
+    S.data.draft.is_stale = false;
+    render();
+    announce(message);
+    saveSoon(SAVE_AFTER);
+  }
+
+  // ── pieces ─────────────────────────────────────────────────────────────
+
+  function button(className, key, children, onClick, label) {
+    const node = el('button', className, children);
+    node.type = 'button';
+    node.dataset.key = key;
+    if (label) node.setAttribute('aria-label', plain(label));
+    node.addEventListener('click', onClick);
+    return node;
+  }
+
+  /* What a node shows from now on. An empty place stays empty: the browser would write "null". */
+  function fill(node, ...children) {
+    node.replaceChildren(...el('div', '', children).childNodes);
+    return node;
+  }
+
+  function swatch(code) {
+    const mark = el('i', 'plb-sw');
+    mark.dataset.hue = String(hueOf(code));
+    mark.setAttribute('aria-hidden', 'true');
+    return mark;
+  }
+
+  const codeOf = (code, marked) => el('span', 'plb-code stp-code', marked ? swatch(code) : null, ltr(code));
+
+  function tag(kindOf, ...children) {
+    const node = el('span', 'stp-tag', children);
+    if (kindOf) node.dataset.t = kindOf;
+    return node;
+  }
+
+  function needs(missing) {
+    const parts = missing.map((code) => {
+      const hours = /^(\d+)\(HOURS\)$/i.exec(code);
+      return hours ? T.passedHours(hours[1]) : ltr(code);
     });
-    setBusy(false);
-    if (!result.ok) { say(result.body.error || T.editFail); await load(); return false; }
-    render(result.body); say(T.refreshPrompt); return true;
+    return say(T.needs, { list: joined(parts) });
   }
 
-  function toggleCourse(code) {
-    if (els.keep.checked && currentCourseMap().has(code)) return;
-    const next = selectedCodes.includes(code)
-      ? selectedCodes.filter((item) => item !== code)
-      : selectedCodes.concat([code]);
-    const pins = Object.assign({}, fixedSections);
-    if (!next.includes(code)) delete pins[code];
-    saveSelection(next, pins);
+  /* Why a course that was asked for cannot be in a timetable. */
+  const whyRefused = (refused) => ({ ALREADY_PASSED: T.passedBefore, NOT_OFFERED: T.notOffered }[refused.reason] || needs(refused.missing));
+
+  /* Why a course cannot be added, in the words of the list. */
+  function whyNot(course) {
+    if (course.studying) return T.studyingNow;
+    if (course.unnamed_elective) return course.counted_by ? say(T.countedBy, { c: ltr(course.counted_by) }) : T.unnamed;
+    if (course.missing_prerequisites.length) return needs(course.missing_prerequisites);
+    return T.noSection;
   }
 
-  function pinSection(code, rawId) {
-    const pins = Object.assign({}, fixedSections);
-    if (rawId) pins[code] = Number(rawId); else delete pins[code];
-    saveSelection(selectedCodes.slice(), pins);
+  function row(code, marked, name, meta, actions) {
+    const item = el('li', 'stp-row',
+      codeOf(code, marked),
+      el('div', 'stp-what', el('div', 'stp-n', name), el('div', 'stp-m', meta)),
+      actions ? el('div', 'stp-acts', actions) : null);
+    item.dataset.code = code;
+    return item;
   }
 
-  async function changeMode(keep) {
-    if (busy) return;
-    setBusy(true); confirmation = null; els.confirm.hidden = true;
-    const codes = selectedCodes.slice();
-    const pins = Object.assign({}, fixedSections);
-    if (keep) {
-      currentCourseMap().forEach((_course, code) => {
-        if (!codes.includes(code)) codes.push(code);
-        delete pins[code];
-      });
+  const hoursOf = (n) => (plan().limit && plan().cap === plan().limit
+    ? [say(T.ofLimit, { n, limit: plan().limit }), ` ${T.hourWord}`] : N.hours(n));
+
+  // ── the band ───────────────────────────────────────────────────────────
+
+  function fact(label, value, note, bar) {
+    return el('div', 'plb-sf', el('span', 'plb-mic', label), el('div', 'plb-big', value), bar, el('div', 'plb-smeta', note));
+  }
+
+  /* "10 hours", the figure large and the word small. Arabic says one and two in words. */
+  function bigHours(n) {
+    const words = N.hours(n);
+    if (!words.startsWith(`${n} `)) return words;
+    return [String(n), ' ', el('span', 'plb-big-u', words.slice(String(n).length + 1))];
+  }
+
+  function renderBand() {
+    const { progress, graduation } = space();
+    const { held, limit, held_hours: hours } = plan();
+    const band = [];
+    if (progress) {
+      const share = Math.min(100, (progress.done / progress.total) * 100);
+      const bar = el('div', 'plb-bar', el('i', ''));
+      bar.setAttribute('aria-hidden', 'true');
+      bar.firstChild.style.width = `${share.toFixed(1)}%`;
+      const figures = AR ? [`${progress.done}${T.ofPlan}${progress.total}`] : ltr(`${progress.done}${T.ofPlan}${progress.total}`);
+      band.push(fact(T.progress, [figures, ' ', el('span', 'plb-big-u', T.hourWord)],
+        progress.gpa ? say(T.gpa, { v: ltr(progress.gpa.toFixed(2)) }) : T.noGpa, bar));
+    } else band.push(fact(T.progress, '—', T.noPlan));
+    band.push(fact(kind() === 'EXPECTED_PLAN' ? T.expectedNow : T.registeredNow, bigHours(hours),
+      held.length ? N.courses(held.length) : T.noneHeld));
+    if (limit) {
+      band.push(fact(T.canAdd, bigHours(Math.max(0, limit - hours)),
+        hours > limit ? say(T.limitPassed, { h: hours, n: limit }) : say(T.limitIs, { n: limit })));
+    } else band.push(fact(T.canAdd, '—', T.summerLimit));
+    band.push(fact(kind() === 'EXPECTED_PLAN' ? T.graduateExpected : T.graduateHeld,
+      graduation ? termName(graduation.academic_year, graduation.term) : '—',
+      graduation ? N.terms(graduation.terms) : (held.length ? T.noForecast : T.forecastLater)));
+    fill($('stpFacts'), band);
+  }
+
+  // ── 1 courses ──────────────────────────────────────────────────────────
+
+  function sectionsNote(course) {
+    const meetings = course.sections.flatMap((section) => section.meetings);
+    const online = meetings.length > 0 && meetings.every((meeting) => meeting.online);
+    const evening = online && meetings.every((meeting) => meeting.start >= '17:00');
+    return listed([N.hours(course.credits), N.sections(course.sections.length),
+      ...(online ? [evening ? T.evening : T.online] : [])]);
+  }
+
+  function renderAvailable() {
+    const known = new Set([...plan().held.map((course) => course.course_code), ...S.added]);
+    const others = space().catalog.filter((course) => !known.has(course.course_code) && !course.passed);
+    const open = others.filter((course) => course.status === 'ready' && !course.studying);
+    const shut = others.filter((course) => !open.includes(course));
+    $('stpAvailableCount').textContent = open.length ? N.courses(open.length) : '';
+    fill($('stpAvailable'), open.map((course) => {
+      const code = course.course_code;
+      // What waiting costs says more than its place in the plan, so it stands alone.
+      let place = null;
+      if (course.waiting_terms) place = tag('warn', say(T.waiting, { n: N.delay(course.waiting_terms) }));
+      else if (course.recommended) place = tag('ok', T.next);
+      const tags = [place, course.counted_by ? tag('', say(T.countedBy, { c: ltr(course.counted_by) })) : null];
+      return row(code, false, course.course_name, [el('span', '', sectionsNote(course)), tags],
+        button('stp-add', `add:${code}`, [icon('plus', 15, 2.2), T.add], () => add(code),
+          say(T.addLabel, { c: `${code} ${course.course_name}` })));
+    }));
+    if (!open.length) $('stpAvailable').append(el('li', 'stp-none', T.nothingToAdd));
+
+    const fold = $('stpBlockedToggle');
+    fold.hidden = !shut.length;
+    fold.setAttribute('aria-expanded', String(S.showBlocked));
+    fill(fold, icon('next', 14), el('b', '', N.blocked(shut.length)),
+      shut.length === 1 ? el('span', '', ltr(shut[0].course_code), ' · ', whyNot(shut[0])) : null);
+    const list = $('stpBlocked');
+    list.hidden = !shut.length || !S.showBlocked;
+    fill(list, list.hidden ? null : shut.map((course) => row(course.course_code, false, course.course_name, el('span', '', whyNot(course)))));
+  }
+
+  /* What a section chooser offers. A course with a single section has nothing to choose. */
+  function sectionChoices(code) {
+    const course = courseOf(code);
+    const held = heldOf(code);
+    const own = held ? held.section_ids : [];
+    const others = course.sections.filter((section) => !own.includes(section.id));
+    const only = others.map((section) => ({
+      value: section.id, label: say(T.only, { s: ltr(section.label) }), help: when(section.meetings, LANG),
+    }));
+    const any = { value: 'any', label: T.any, help: T.anyHelp };
+    if (!held) return course.sections.length > 1 ? [any, ...only] : [];
+    if (!others.length) return [];
+    return [{
+      value: 'keep',
+      label: held.section ? say(T.keep, { s: ltr(held.section) }) : T.keepAsIs,
+      title: held.section ? say(T.keepMine, { s: ltr(held.section) }) : T.keepAsIs,
+      help: when(held.meetings, LANG),
+    }, any, ...only];
+  }
+
+  function chosenSection(code) {
+    if (heldOf(code) && ['keep', 'any'].includes(choiceOf(code))) return choiceOf(code);
+    return pinOf(code) || 'any';
+  }
+
+  function chooser(code) {
+    const offered = sectionChoices(code);
+    if (!offered.length) {
+      const held = heldOf(code);
+      const single = courseOf(code).sections[0];
+      return el('span', 'stp-one', held || !single ? T.onlySection : say(T.oneSection, { s: ltr(single.label) }));
     }
-    const result = await post(base + 'edit/', {
-      course_codes: codes,
-      fixed_sections: pins,
-      keep_current_sections: keep,
+    const chosen = offered.find((item) => item.value === chosenSection(code)) || offered[0];
+    const key = `section:${code}`;
+    const opened = S.open === key;
+    const opener = button('stp-sec', key, [el('span', '', chosen.label), icon('down', 14)],
+      () => { S.open = opened ? '' : key; renderPlan(); if (!opened) focusChoice(code); },
+      [say(T.sectionOf, { c: code }), ': ', chosen.label]);
+    opener.dataset.any = String(chosen.value !== 'keep' && Boolean(heldOf(code)));
+    opener.setAttribute('aria-haspopup', 'menu');
+    opener.setAttribute('aria-expanded', String(opened));
+    if (!opened) return el('div', 'stp-popw', opener);
+
+    const menu = el('div', 'stp-pop', offered.map((item) => {
+      const option = button('stp-pick-s', `choice:${code}:${item.value}`,
+        [el('i', ''), el('span', '', item.title || item.label, item.help.length ? el('small', '', item.help) : null)],
+        () => pickSection(code, item.value));
+      option.setAttribute('role', 'menuitemradio');
+      option.setAttribute('aria-checked', String(item === chosen));
+      option.tabIndex = item === chosen ? 0 : -1;
+      return option;
+    }));
+    menu.setAttribute('role', 'menu');
+    menu.setAttribute('aria-label', plain(say(T.sectionOf, { c: code })));
+    menu.addEventListener('keydown', (event) => onMenuKey(event, menu));
+    return el('div', 'stp-popw', opener, menu);
+  }
+
+  function focusChoice(code) {
+    const menu = $('stpPlan').querySelector('.stp-pop');
+    const chosen = menu && (menu.querySelector('[aria-checked="true"]') || menu.firstElementChild);
+    if (!chosen) return;
+    chosen.focus({ preventScroll: true });
+    menu.scrollIntoView({ block: 'nearest' });
+  }
+
+  function onMenuKey(event, menu) {
+    const items = [...menu.children];
+    const here = items.indexOf(document.activeElement);
+    const to = { ArrowDown: (here + 1) % items.length, ArrowUp: (here + items.length - 1) % items.length, Home: 0, End: items.length - 1 }[event.key];
+    if (to === undefined) return;
+    event.preventDefault();
+    items[to].focus();
+  }
+
+  function closeMenu(refocus) {
+    if (!S.open) return;
+    const key = S.open;
+    S.open = '';
+    renderPlan();
+    if (refocus) focusKey(key);
+  }
+
+  function heldRow(held) {
+    const code = held.course_code;
+    const words = held.registered ? [T.registeredIn, T.registered] : [T.expectedIn, T.expected];
+    if (choiceOf(code) === 'drop') {
+      const item = row(code, true, el('s', '', nameOf(code)), [el('span', '', N.hours(held.credits)), tag('warn', T.dropTag)],
+        button('stp-add', `keep:${code}`, T.undoDrop, () => undoDrop(code), say(T.undoDropLabel, { c: `${code} ${nameOf(code)}` })));
+      item.dataset.dropped = 'true';
+      return item;
+    }
+    return row(code, true, nameOf(code), [
+      el('span', '', N.hours(held.credits)),
+      tag('', icon('lock', 11, 2.4), el('span', '', held.section ? say(words[0], { s: ltr(held.section) }) : words[1])),
+    ], [
+      chooser(code),
+      button('stp-x', `drop:${code}`, icon('x', 16), () => drop(code), say(T.dropLabel, { c: `${code} ${nameOf(code)}` })),
+    ]);
+  }
+
+  function addedRow(code) {
+    const course = courseOf(code);
+    const refused = refusalOf(code);
+    let problem = null;
+    if (refused) problem = whyRefused(refused);
+    else if (course.status !== 'ready') problem = whyNot(course);
+    return row(code, true, course.course_name, [
+      el('span', '', N.hours(course.credits)),
+      problem ? tag('warn', icon('warn', 12, 2.2), el('span', '', problem)) : tag('new', T.new),
+    ], [
+      problem ? null : chooser(code),
+      button('stp-x', `remove:${code}`, icon('x', 16), () => remove(code), say(T.removeLabel, { c: `${code} ${course.course_name}` })),
+    ]);
+  }
+
+  function totals() {
+    const { held, held_hours: hours } = plan();
+    const dropped = held.filter((row) => choiceOf(row.course_code) === 'drop').reduce((sum, row) => sum + row.credits, 0);
+    const added = S.added.filter(canPlace).reduce((sum, code) => sum + courseOf(code).credits, 0);
+    return { hours, dropped, added, total: hours - dropped + added };
+  }
+
+  const planCourses = () => [...S.added.filter(canPlace),
+    ...plan().held.map((row) => row.course_code).filter((code) => choiceOf(code) !== 'drop')];
+
+  function renderPlan() {
+    keepFocus(() => {
+      const { held, limit, cap } = plan();
+      const sum = totals();
+      $('stpPlanCount').textContent = `· ${N.courses(planCourses().length)}`;
+      const full = limit && sum.hours > limit;
+      fill($('stpHours'), limit && !full
+        ? [say(T.ofLimit, { n: el('b', '', String(sum.total)), limit }), ` ${T.hourWord}`]
+        : el('b', '', N.hours(sum.total)));
+
+      const scale = Math.max(cap || 0, sum.total, 1);
+      const parts = { stpMeterHeld: sum.hours - sum.dropped, stpMeterAdded: Math.min(sum.added, Math.max(0, (cap || Infinity) - sum.hours + sum.dropped)) };
+      parts.stpMeterOver = sum.total - parts.stpMeterHeld - parts.stpMeterAdded;
+      for (const [id, hours] of Object.entries(parts)) $(id).style.width = `${((hours / scale) * 100).toFixed(1)}%`;
+
+      const line = [say(T.heldHours[kind()], { n: sum.hours })];
+      if (sum.dropped) line.push(' ', say(T.droppedHours, { n: sum.dropped }));
+      if (sum.added) line.push(' ', say(T.addedHours, { n: sum.added }));
+      if (cap && sum.total > cap) line.push(' · ', el('strong', '', N.over(sum.total - cap)), '. ', T.overAdvice);
+      else if (full) line.push(' · ', say(T.fullAlready, { n: limit }));
+      else if (limit) line.push(' · ', N.left(limit - sum.total));
+      const note = $('stpLine');
+      fill(note, line);
+      note.dataset.over = String(Boolean(cap && sum.total > cap));
+
+      const rows = [...S.added.map(addedRow), ...held.map(heldRow)];
+      fill($('stpPlan'), rows.length ? rows : el('li', 'stp-none', T.planEmpty));
     });
-    setBusy(false);
-    if (!result.ok) { say(result.body.error || T.editFail); await load(); return; }
-    render(result.body);
-    if (!keep) askConfirmation(); else say(T.refreshPrompt);
+    renderActions();
   }
 
-  function askConfirmation(serverText) {
-    els.confirmText.textContent = serverText || T.freshWarning;
-    els.confirm.hidden = false;
-    say(els.confirmText.textContent);
-    els.confirmBtn.focus();
+  function renderActions() {
+    const show = $('stpShow');
+    show.textContent = S.busy ? T.building : SHOW;
+    // Busy is not `disabled`: that would take the keyboard away from the button just pressed.
+    show.disabled = S.ended || !hasRequest();
+    show.setAttribute('aria-disabled', String(S.busy));
+    show.setAttribute('aria-busy', String(S.busy));
+    $('stpReset').hidden = untouched();
+    $('stpReset').disabled = S.busy || S.ended;
   }
 
-  async function confirmFresh() {
-    const result = await post(base + 'confirm-rebuild/', {});
-    if (!result.ok) { say(result.body.error || T.editFail); return; }
-    confirmation = result.body.confirmation;
-    els.confirm.hidden = true;
-    els.generate.focus();
-    say(T.confirmReady);
+  /* After the timetables are shown the courses take one line. */
+  function renderSummary() {
+    const total = totals().total;
+    const chip = (code, how, locked, gone) => {
+      const node = el('li', 'stp-chip', swatch(code), el('b', '', ltr(code)), locked ? icon('lock', 12, 2.2) : null, el('span', '', how));
+      if (gone) node.dataset.dropped = 'true';
+      return node;
+    };
+    const only = (code) => say(T.only, { s: ltr(sectionLabel(code, pinOf(code)) || '—') });
+    fill($('stpSummary'),
+      S.added.filter(canPlace).map((code) => chip(code, pinOf(code) ? only(code) : T.any)),
+      plan().held.map(({ course_code: code, section }) => {
+        const how = choiceOf(code);
+        if (how === 'drop') return chip(code, T.drop, false, true);
+        if (how === 'any') return chip(code, T.any);
+        if (how === 'pin') return chip(code, only(code));
+        return chip(code, section ? say(T.keep, { s: ltr(section) }) : T.keepAsIs, true);
+      }),
+    );
+    return [N.courses(planCourses().length), ' · ', hoursOf(total)];
   }
 
-  async function generate() {
-    if (busy) return;
-    if (!effectiveCodes().length) { say(T.chooseOne); return; }
-    if (els.rebuild.checked && !confirmation) { askConfirmation(); return; }
-    setBusy(true); say(T.building);
-    const result = await post(base + 'generate/', confirmation ? { confirmation: confirmation } : {});
-    setBusy(false);
-    if (result.status === 428) { confirmation = null; askConfirmation(result.body.error); return; }
-    if (!result.ok) { say(result.body.error || T.buildFail); return; }
-    confirmation = null;
-    render(result.body);
-    say((result.body.alternatives || []).length ? T.generated : T.none);
+  function renderCourses() {
+    $('stpPick').hidden = S.folded;
+    $('stpGo').hidden = S.folded;
+    // Only a course that has a section can be told to take another.
+    $('stpGoHelp').hidden = !plan().held.some((course) => sectionChoices(course.course_code).length);
+    $('stpSummary').hidden = !S.folded;
+    $('stpEdit').hidden = !S.folded;
+    const summary = renderSummary();
+    fill($('stpCoursesNote'), S.folded ? summary
+      : { REGISTERED: T.noteRegistered, EXPECTED_PLAN: T.noteExpected, EMPTY: T.noteEmpty }[kind()]);
+    renderAvailable();
+    renderPlan();
   }
 
-  els.search.addEventListener('input', renderCatalog);
-  document.querySelectorAll('[data-sp-filter]').forEach((button) => {
-    button.addEventListener('click', () => {
-      filter = button.dataset.spFilter || 'all';
-      document.querySelectorAll('[data-sp-filter]').forEach((item) => item.classList.toggle('is-active', item === button));
-      renderCatalog();
+  // ── 2 timetables ───────────────────────────────────────────────────────
+
+  const heldClasses = () => plan().held.flatMap((course) => course.meetings.map((meeting) => ({
+    ...meeting, code: course.course_code, name: course.course_name, section: course.section, kind: 'own', hue: hueOf(course.course_code),
+  })));
+
+  function classesOf(option) {
+    const kinds = Object.fromEntries(option.courses.map((course) => [course.course_code, { added: 'new', moved: 'chg' }[course.change] || 'own']));
+    return option.meetings.map((meeting) => ({
+      ...meeting, code: meeting.course_code, name: meeting.course_name, kind: kinds[meeting.course_code] || 'own', hue: hueOf(meeting.course_code),
+    }));
+  }
+
+  /* What sets each timetable apart from the others: everything, or what it leaves out. */
+  function optionNames() {
+    const all = planCourses().length;
+    const seen = {};
+    return options().map((option) => {
+      const missing = option.left_out;
+      const name = !missing.length ? N.all(option.courses.length)
+        : missing.length === 1 ? say(T.without, { c: ltr(missing[0].course_code) })
+          : say(T.someOf, { n: option.courses.length, all });
+      const words = plain(name);
+      seen[words] = (seen[words] || 0) + 1;
+      return seen[words] > 1 ? [name, ` (${seen[words]})`] : [name];
     });
+  }
+
+  const heldName = () => (kind() === 'EXPECTED_PLAN' ? T.expectedWeek : T.registeredNow);
+  const ownWords = () => (kind() === 'EXPECTED_PLAN' ? T.asExpected : T.asRegistered);
+
+  function delta(option) {
+    const held = space().graduation;
+    return held && option.graduation ? option.graduation.terms - held.terms : null;
+  }
+  function deltaWords(terms) {
+    if (!terms) return T.noChange;
+    return terms < 0 ? N.sooner(-terms) : N.later(terms);
+  }
+
+  function tabOf(value, name, mark, hours, week, graduation, moved) {
+    const chosen = S.tab === value;
+    const meta = [N.hours(hours)];
+    if (week.days_on_campus) meta.push(N.days(week.days_on_campus), say(T.doneBy, { t: ltr(week.latest_end) }));
+    else meta.push(week.classes ? T.onlineOnly : T.noTimes);
+    const forecast = graduation ? facts([say(T.graduate, { term: termName(graduation.academic_year, graduation.term) }),
+      ...(moved === null ? [] : [deltaWords(moved)])]) : null;
+    const node = button('stp-opt', `tab:${value}`, [
+      el('span', 'stp-opt-n', el('span', '', name), mark),
+      el('span', 'stp-opt-x', facts(meta)),
+      forecast ? el('span', 'stp-opt-g', forecast) : null,
+    ], () => selectTab(value));
+    if (forecast) node.lastChild.dataset.r = moved < 0 ? 'sooner' : moved > 0 ? 'later' : 'same';
+    node.id = `stpTab-${value}`;
+    node.setAttribute('role', 'tab');
+    node.setAttribute('aria-selected', String(chosen));
+    node.setAttribute('aria-controls', 'stpPane');
+    node.tabIndex = chosen ? 0 : -1;
+    node.hidden = !S.allTabs && typeof value === 'number' && value >= FIRST_TABS;
+    return node;
+  }
+
+  function renderTabs() {
+    const tabs = $('stpTabs');
+    const more = $('stpMore');
+    const names = optionNames();
+    tabs.hidden = !names.length;
+    const nodes = options().map((option, i) => tabOf(i, names[i],
+      i === 0 && names.length > 1 ? tag('ok', T.suggested) : null,
+      option.credit_hours, { ...option, classes: option.meetings.length }, option.graduation, delta(option)));
+    if (nodes.length && plan().held.length) {
+      // The held week stands after the first three, so it is in sight however many there are.
+      nodes.splice(FIRST_TABS, 0, tabOf(HELD, heldName(), kind() === 'REGISTERED' ? icon('lock', 14, 2.2) : null,
+        plan().held_hours, { ...plan().held_week, classes: heldClasses().length }, space().graduation, null));
+    }
+    keepFocus(() => fill(tabs, nodes));
+    const extra = names.length - FIRST_TABS;
+    more.hidden = extra <= 0;
+    more.setAttribute('aria-expanded', String(S.allTabs));
+    more.textContent = S.allTabs ? T.fewer : N.more(Math.max(extra, 1));
+  }
+
+  function selectTab(value) {
+    S.tab = value;
+    renderTabs();
+    renderPane();
+  }
+
+  function onTabKey(event) {
+    const tabs = [...$('stpTabs').children].filter((node) => !node.hidden);
+    const here = tabs.indexOf(document.activeElement);
+    if (here < 0) return;
+    const forward = AR ? 'ArrowLeft' : 'ArrowRight';
+    const back = AR ? 'ArrowRight' : 'ArrowLeft';
+    const to = { [forward]: (here + 1) % tabs.length, [back]: (here + tabs.length - 1) % tabs.length, Home: 0, End: tabs.length - 1 }[event.key];
+    if (to === undefined) return;
+    event.preventDefault();
+    const key = tabs[to].dataset.key;
+    tabs[to].click();
+    focusKey(key);
+  }
+
+  function legend(option) {
+    const own = el('span', '', icon('lock', 13, 2.2), ownWords());
+    if (!option) return own;
+    const has = (change) => option.courses.some((course) => course.change === change);
+    return [
+      has('added') ? el('span', '', el('span', 'stp-mk', DAY.mark.new), icon('plus', 13, 2.6), T.legendNew) : null,
+      has('moved') ? el('span', '', el('span', 'stp-mk', DAY.mark.chg), icon('swap', 13, 2.4), T.legendChanged) : null,
+      has('same') ? own : null,
+    ];
+  }
+
+  function kindTag(name, sign, words) {
+    const node = el('span', 'stp-kd', icon(sign, 13, 2.4), words);
+    node.dataset.kd = name;
+    return node;
+  }
+
+  function changesOf(option) {
+    const times = (code) => when(option.meetings.filter((meeting) => meeting.course_code === code), LANG);
+    const items = option.courses.filter((course) => course.change !== 'same').map((course) => {
+      const code = course.course_code;
+      const moved = course.change === 'moved';
+      return el('li', '',
+        moved ? kindTag('chg', 'swap', T.kindMove) : kindTag('add', 'plus', T.kindAdd),
+        el('span', 'stp-to', codeOf(code, true),
+          moved ? [el('s', '', ltr(course.from_section || '—')), el('span', 'stp-arrow', icon('next', 13, 2.2))] : null, ltr(course.section)),
+        el('span', '', course.course_name),
+        el('span', '', times(code)));
+    });
+    for (const code of option.dropped) {
+      items.push(el('li', '', kindTag('drop', 'minus', T.kindDrop), el('span', 'stp-to', codeOf(code, true)), el('span', '', nameOf(code))));
+    }
+    return items;
+  }
+
+  function reasonFor(words, reason, code) {
+    // In summer there is no figure this page may quote.
+    if (reason === 'limit' && !plan().cap && words.limitSummer) return words.limitSummer;
+    return reason === 'clash' && pinOf(code) ? words.clashPinned : words[reason];
+  }
+
+  function side(option) {
+    const held = plan();
+    const classes = option ? classesOf(option) : heldClasses();
+    const week = option || held.held_week;
+    const hours = option ? option.credit_hours : held.held_hours;
+    const free = window.PlanWeek.WEEKDAYS.filter((day) => !classes.some((item) => item.day === day)).map((day) => DAY.long[day]);
+    const pair = (label, value) => el('div', '', el('dt', '', label), el('dd', '', value));
+    const glance = el('div', '',
+      el('h3', '', T.glance),
+      el('dl', 'stp-facts',
+        pair(T.hoursLabel, held.limit && held.cap === held.limit ? say(T.ofLimit, { n: hours, limit: held.limit }) : String(hours)),
+        pair(T.campus, week.days_on_campus ? N.days(week.days_on_campus) : T.noCampus),
+        pair(T.freeDay, free.length ? free.join(T.comma) : T.noFreeDay),
+        pair(T.lastClass, week.latest_end ? ltr(week.latest_end) : '—')));
+    if (!option) {
+      return el('aside', 'stp-side', glance, el('div', '', el('h3', '', T.whatChanges), el('p', 'stp-same', icon('lock', 14),
+        el('span', '', kind() === 'EXPECTED_PLAN' ? T.nothingExpected : T.nothingRegistered))));
+    }
+    const changes = changesOf(option);
+    const nodes = [el('h3', '', T.whatChanges, el('span', '', N.changes(changes.length))), el('ul', 'stp-chs', changes)];
+    const same = option.courses.filter((course) => course.change === 'same');
+    if (same.length) {
+      nodes.push(el('p', 'stp-same', icon('lock', 14),
+        el('span', '', say(T.same, { list: listed(same.map((course) => ltr(`${course.course_code} ${course.section}`.trim()))) }))));
+    }
+    if (option.left_out.length) {
+      nodes.push(el('h3', '', T.leftOut), el('ul', 'stp-out', option.left_out.map(({ course_code: code, reason }) =>
+        el('li', '', ltr(code), ': ', say(reasonFor(T.because, reason, code), { n: held.cap })))));
+    }
+    return el('aside', 'stp-side', glance, el('div', '', nodes));
+  }
+
+  /* The courses of a timetable that have no class times on file, so nothing can be said of a clash. */
+  function untimedOf(classes, courses) {
+    const timed = new Set(classes.map((item) => item.code));
+    return courses.map((course) => course.course_code).filter((code) => !timed.has(code));
+  }
+
+  function weekOf(option) {
+    const host = el('div', 'stp-wkw');
+    const classes = option ? classesOf(option) : heldClasses();
+    window.PlanWeek.render(host, classes, { language: LANG, own: ownWords() });
+    const untimed = untimedOf(classes, option ? option.courses : plan().held);
+    const notes = [
+      untimed.length ? el('p', 'stp-wnote', say(T.untimed, { list: joined(untimed.map((code) => ltr(code))) })) : null,
+      ...window.PlanWeek.clashes(classes).map(([a, b]) => el('p', 'stp-wnote', icon('warn', 14), el('span', '', say(T.overlap, { a: ltr(a), b: ltr(b) })))),
+    ];
+    return el('section', 'stp-week', el('div', 'stp-lg', el('h3', '', T.yourWeek), legend(option)), host, notes);
+  }
+
+  function graduationOf(option) {
+    const held = space().graduation;
+    const shown = option ? option.graduation : held;
+    if (!shown) return null;
+    const rows = [];
+    if (option) rows.push([T.thisTimetable, shown, 'new']);
+    if (held) rows.push([ownWords(), held, 'own']);
+    const terms = rows.map(([, forecast]) => forecast.by_term).reduce((longest, list) => (list.length > longest.length ? list : longest), []);
+    const cell = (list, name) => terms.map((_, i) => {
+      if (i >= list.length) return el('span', '');
+      const last = i === list.length - 1;
+      const node = el('span', 'stp-run-c', last ? icon('cap', 15, 1.9) : null, list[i].waiting ? T.waitTerm : `${list[i].credits} ${T.hourShort}`);
+      node.dataset.k = name;
+      node.dataset.end = String(last);
+      return node;
+    });
+    const run = el('div', 'stp-run', el('span', ''), terms.map((term) => el('span', 'stp-run-a', ltr(`${term.academic_year}/${term.term}`))),
+      rows.map(([label, forecast, name]) => [el('span', 'stp-run-l', label), cell(forecast.by_term, name)]));
+    run.style.setProperty('--stp-terms', String(terms.length));
+    const wrap = el('div', 'stp-runw', run);
+    wrap.setAttribute('role', 'img');
+    wrap.setAttribute('aria-label', rows.map(([label, forecast]) =>
+      plain(say(T.runLabel, { row: label, hours: forecast.by_term.map((term) => term.credits).join(T.comma) }))).join(' '));
+    const moved = option ? delta(option) : null;
+    return el('section', 'stp-grad',
+      el('div', '', el('span', 'stp-grad-t', option ? T.graduateWith : (kind() === 'EXPECTED_PLAN' ? T.graduateExpected : T.graduateHeld)),
+        el('span', 'stp-grad-v', termName(shown.academic_year, shown.term)),
+        moved === null ? null : tag(moved < 0 ? 'ok' : moved > 0 ? 'warn' : '', deltaWords(moved))),
+      wrap, el('p', 'stp-grad-n', T.estimate));
+  }
+
+  /* The changes as plain text, for the person who will make them. Codes stay left to right. */
+  function listText(option) {
+    const { academic_year: year, term } = S.data.draft;
+    const fixed = (text) => (AR ? `\u2066${text}\u2069` : String(text));
+    const title = (code) => `${fixed(code)} ${nameOf(code)}`.trim();
+    const line = (sentence, parts) => plain(say(sentence, parts));
+    const times = (code) => plain(when(option.meetings.filter((meeting) => meeting.course_code === code), LANG));
+    const lines = [line(T.copyTitle, { t: fixed(term), y: fixed(year) }), ''];
+    for (const course of option.courses) {
+      const parts = { c: title(course.course_code), s: fixed(course.section), o: fixed(course.from_section || '—'), w: times(course.course_code) };
+      if (course.change === 'added') lines.push(line(T.copyAdd, parts));
+      if (course.change === 'moved') lines.push(line(T.copyMove, parts));
+    }
+    for (const code of option.dropped) lines.push(line(T.copyDrop, { c: title(code) }));
+    const same = option.courses.filter((course) => course.change === 'same');
+    if (same.length) lines.push(line(T.copySame, { list: same.map((course) => fixed(`${course.course_code} ${course.section}`.trim())).join(' · ') }));
+    lines.push('', T.copyEnd);
+    return lines.join('\n');
+  }
+
+  async function copyList(option) {
+    const text = listText(option);
+    try {
+      await navigator.clipboard.writeText(text);
+      tell(T.copied, 'success');
+    } catch {
+      // No clipboard on this browser or page: the text itself, ready to select.
+      const area = el('textarea', 'stp-ta');
+      area.readOnly = true;
+      area.rows = Math.min(12, text.split('\n').length);
+      area.value = text;
+      area.setAttribute('aria-label', T.copy);
+      const bar = $('stpPane').querySelector('.stp-send');
+      bar.querySelectorAll('textarea').forEach((old) => old.remove());
+      bar.append(area);
+      area.focus();
+      area.select();
+      tell(T.copyFailed, 'info');
+    }
+  }
+
+  function barOf(option, name) {
+    const count = (change) => option.courses.filter((course) => course.change === change).length;
+    const parts = [
+      count('added') ? N.toAdd(count('added')) : null,
+      count('moved') ? N.toMove(count('moved')) : null,
+      option.dropped.length ? N.toDrop(option.dropped.length) : null,
+      hoursOf(option.credit_hours),
+    ].filter(Boolean);
+    const classes = classesOf(option);
+    const clear = !window.PlanWeek.clashes(classes).length && !untimedOf(classes, option.courses).length;
+    const number = N.courses(option.courses.length);
+    const claim = !clear ? say(T.holds, { n: number })
+      : option.left_out.length || option.courses.length === 1 ? say(T.fitsSome, { n: number }) : say(T.fits, { name });
+    return el('div', 'stp-send',
+      el('div', 'stp-send-t', el('strong', '', icon(clear ? 'check' : 'info', 18, 2.4), el('span', '', claim)), el('p', '', facts(parts))),
+      button('btn btn-outline-secondary', 'copy', [icon('copy', 16), T.copy], () => copyList(option)));
+  }
+
+  function renderPane() {
+    const option = options()[S.tab] || null;
+    const pane = $('stpPane');
+    const tabbed = options().length > 0;
+    if (tabbed) {
+      pane.setAttribute('role', 'tabpanel');
+      pane.setAttribute('aria-labelledby', `stpTab-${option ? S.tab : HELD}`);
+    } else {
+      pane.removeAttribute('role');
+      pane.removeAttribute('aria-labelledby');
+    }
+    if (!option && !plan().held.length) {
+      fill(pane);
+      return;
+    }
+    keepFocus(() => fill(pane,
+      el('div', 'stp-body', weekOf(option), side(option)),
+      // The held week's forecast is already in the band; beside timetables it is one of them.
+      tabbed ? graduationOf(option) : null,
+      option ? barOf(option, N.all(option.courses.length)) : null));
+  }
+
+  /* Why there is no timetable to show, when one was asked for. */
+  function outcome() {
+    const { draft, unplaced } = S.data;
+    if (draft.is_stale) return T.stale;
+    if (!draft.has_current_generation || options().length) return '';
+    return (unplaced || []).length ? T.nothingFits : T.onlyThisFits;
+  }
+
+  /* What a build could not do, course by course. */
+  function renderOutcome() {
+    const { unplaced } = S.data;
+    const lines = (unplaced || []).map(({ course_code: code, why }) => {
+      const refused = refusalOf(code);
+      const reason = refused ? whyRefused(refused) : reasonFor(T.whyNone, why, code);
+      return el('p', '', say(T.inNone, { c: ltr(code) }), ' ', reason || T.whyNone.together);
+    });
+    const box = $('stpOutcome');
+    const message = outcome();
+    box.hidden = !message && !lines.length;
+    fill(box, box.hidden ? null : [icon('info', 18), el('div', '', message ? el('p', '', el('strong', '', message)) : null, lines)]);
+  }
+
+  function renderTimetables() {
+    const found = options().length;
+    const asIs = { REGISTERED: T.weekRegistered, EXPECTED_PLAN: T.weekExpected, EMPTY: T.weekEmpty }[kind()];
+    $('stpTimetablesNote').textContent = found ? `${N.fit(found)} ${found > 1 ? T.pickOne : ''}`.trim() : (hasRequest() ? T.weekReady : asIs);
+    renderOutcome();
+    renderTabs();
+    renderPane();
+  }
+
+  function render() {
+    if (S.tab !== HELD && S.tab >= options().length) S.tab = 0;
+    keepFocus(() => {
+      renderBand();
+      renderCourses();
+      renderTimetables();
+    });
+  }
+
+  // ── what the student does ──────────────────────────────────────────────
+
+  function focusKey(key) {
+    const node = [...root.querySelectorAll('[data-key]')].find((item) => item.dataset.key === key);
+    if (node) node.focus({ preventScroll: true });
+    return Boolean(node);
+  }
+
+  /* Redrawing a list must not take the keyboard away from what is still on it. */
+  function keepFocus(draw) {
+    const active = document.activeElement;
+    const key = active && root.contains(active) ? active.dataset.key : '';
+    draw();
+    if (key && document.activeElement !== active) focusKey(key);
+  }
+
+  /* A course that leaves a list hands the keyboard to its neighbour there. */
+  function andStayIn(listId, act) {
+    const buttons = () => [...$(listId).querySelectorAll('.stp-add, .stp-x')];
+    const at = buttons().indexOf(document.activeElement);
+    act();
+    if (at < 0) return;
+    const left = buttons();
+    (left[Math.min(at, left.length - 1)] || $('stpCoursesTitle')).focus({ preventScroll: true });
+  }
+
+  function add(code) {
+    andStayIn('stpAvailable', () => {
+      S.added.push(code);
+      changed(say(T.addedToPlan, { c: code }));
+    });
+  }
+
+  function remove(code) {
+    andStayIn('stpPlan', () => {
+      S.added = S.added.filter((item) => item !== code);
+      delete S.pins[code];
+      changed(say(T.removedFromPlan, { c: code }));
+    });
+  }
+
+  function drop(code) {
+    S.choice[code] = 'drop';
+    delete S.pins[code];
+    changed(say(T.dropAsked, { c: code }));
+    focusKey(`keep:${code}`);
+  }
+
+  function undoDrop(code) {
+    S.choice[code] = 'keep';
+    changed(say(T.dropUndone, { c: code }));
+    focusKey(`drop:${code}`);
+  }
+
+  function pickSection(code, value) {
+    const before = chosenSection(code);
+    if (value !== before) {
+      if (typeof value === 'number') S.pins[code] = value; else delete S.pins[code];
+      if (heldOf(code)) S.choice[code] = typeof value === 'number' ? 'pin' : value;
+      const label = sectionChoices(code).find((item) => item.value === value).label;
+      changed(say(T.sectionSet, { c: code, s: plain(label) }));
+    } else closeMenu(false);
+    focusKey(`section:${code}`);
+  }
+
+  function reset() {
+    S.added = [];
+    S.pins = {};
+    S.choice = {};
+    changed(T.planReset);
+    $('stpCoursesTitle').focus({ preventScroll: true });
+  }
+
+  $('stpShow').addEventListener('click', showTimetables);
+  $('stpReset').addEventListener('click', reset);
+  $('stpEdit').addEventListener('click', () => {
+    S.folded = false;
+    renderCourses();
+    $('stpCoursesTitle').focus({ preventScroll: true });
   });
-  els.keep.addEventListener('change', () => { if (els.keep.checked) changeMode(true); });
-  els.rebuild.addEventListener('change', () => { if (els.rebuild.checked) changeMode(false); });
-  els.confirmBtn.addEventListener('click', confirmFresh);
-  els.confirmCancel.addEventListener('click', () => {
-    els.confirm.hidden = true; els.keep.checked = true; els.keep.focus(); changeMode(true);
+  $('stpBlockedToggle').addEventListener('click', () => { S.showBlocked = !S.showBlocked; renderAvailable(); });
+  $('stpMore').addEventListener('click', () => {
+    S.allTabs = !S.allTabs;
+    if (!S.allTabs && typeof S.tab === 'number' && S.tab >= FIRST_TABS) S.tab = 0;
+    renderTabs();
+    renderPane();
   });
-  els.generate.addEventListener('click', generate);
+  $('stpTabs').addEventListener('keydown', onTabKey);
+  document.addEventListener('click', (event) => {
+    if (S.open && !(event.target.closest && event.target.closest('.stp-popw'))) closeMenu(false);
+  });
+  document.addEventListener('keydown', (event) => {
+    if (S.open && event.key === 'Escape') closeMenu(true);
+    if (S.open && event.key === 'Tab') closeMenu(true);
+  });
+  // Leaving the page a second after a choice must not lose the choice.
+  window.addEventListener('pagehide', () => {
+    if (S.data && !S.ended && S.saved !== S.edits) post('edit/', edits(), true);
+  });
+  // Coming back with the browser's Back button shows a kept copy of the page: read the plan again.
+  window.addEventListener('pageshow', (event) => { if (event.persisted) load(); });
+
   load();
 })();

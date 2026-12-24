@@ -1,0 +1,341 @@
+"""The student planner in a real browser, on a computer and on a phone.
+
+What the script tests cannot see: that nothing is cut or runs off the page at any width, in
+English and Arabic and in fonts as wide as CI's; that a finger can hit every control on a phone;
+that every text can be read in light and dark; that the whole way, from adding a course to
+copying the list, can be walked on the keyboard; and that a choice made a moment before leaving
+the page is kept. The student and the plan are made up (tests/student_planner_support.py), the
+replies are the real endpoints', and nothing leaves the machine (tests/browser_isolation.py).
+"""
+
+from __future__ import annotations
+
+import os
+
+# Playwright's synchronous API runs through a greenlet; the fixtures are written synchronously
+# while Django serves the page on its own thread.
+os.environ.setdefault("DJANGO_ALLOW_ASYNC_UNSAFE", "1")
+
+import pytest
+from django.conf import settings
+from django.contrib.staticfiles.testing import StaticLiveServerTestCase
+from django.urls import reverse
+
+from core.models import PlannerDraft
+from tests import student_planner_support as sp
+from tests.live_server_idle import live_server_paused, wait_for_live_server
+from tests.test_design_contrast_browser import MEASURE
+
+playwright_api = pytest.importorskip("playwright.sync_api")
+expect = playwright_api.expect
+
+# A browser that cannot load the site's fonts draws wider ones. Text gets the widest common one;
+# a course code gets a fixed-width one, all of which are as wide as the site's own.
+WIDE_FONTS = """(() => {
+  const add = () => {
+    const style = document.createElement('style');
+    const text = "Verdana, 'DejaVu Sans', sans-serif !important";
+    style.textContent = `:root:not(#_) { --font-body: ${text}; --font-serif: ${text}; `
+      + "--font-mono: 'DejaVu Sans Mono', 'Courier New', monospace !important; }"
+      + `html:not(#_) body:not(#_) { font-family: ${text}; }`;
+    document.head.append(style);
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', add, { once: true });
+  else add();
+})()"""
+
+WIDTHS = (1440, 1152, 768, 390, 360)
+PHONES = (390, 360)
+
+# Every line of text drawn on the page must lie on the page, inside its own box (a button, a tag,
+# a class of the week) and inside whatever clips it. What scrolls by itself may be wider. A course's
+# name needs room for a word.
+LAYOUT = r"""() => {
+  const root = document.getElementById('stpRoot');
+  const limit = document.documentElement.clientWidth;
+  const BOX = 'button, a, .stp-tag, .stp-chip, .stp-b, .stp-kd, .stp-notice, .plb-sf, .stp-row, .stp-side, .stp-send';
+  const problems = [];
+  const outside = (text, box) => text.left < box.left - 1 || text.right > box.right + 1;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let lines = 0;
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    // The status line is for a screen reader alone while nothing is wrong.
+    if (!node.textContent.trim() || node.parentElement.closest('.sr-only, .stp-status:not([data-kind])')) continue;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    for (const text of range.getClientRects()) {
+      if (!text.width) continue;
+      lines += 1;
+      let scrolls = false;
+      for (let up = node.parentElement; up && up !== root.parentElement; up = up.parentElement) {
+        const style = getComputedStyle(up);
+        if (['auto', 'scroll'].includes(style.overflowX)) { scrolls = true; break; }
+        const box = up.getBoundingClientRect();
+        const clips = ['hidden', 'clip'].includes(style.overflowX);
+        if ((clips || up.matches(BOX)) && outside(text, box)) problems.push(`cut in ${up.className || up.id}: "${node.textContent.trim().slice(0, 40)}"`);
+        if (clips && (text.top < box.top - 2 || text.bottom > box.bottom + 2)) problems.push(`cut off in ${up.className || up.id}: "${node.textContent.trim().slice(0, 40)}"`);
+      }
+      if (!scrolls && (text.left < -1 || text.right > limit + 1)) problems.push(`off the page: "${node.textContent.trim().slice(0, 40)}"`);
+    }
+  }
+  for (const name of root.querySelectorAll('.stp-n')) {
+    const room = name.getBoundingClientRect().width;
+    if (room && room < 130) problems.push(`squeezed into ${Math.round(room)}px: "${name.textContent.slice(0, 40)}"`);
+  }
+  const spill = document.documentElement.scrollWidth - limit;
+  if (spill > 0) problems.push(`the page is ${spill}px too wide`);
+  return { problems: [...new Set(problems)], lines };
+}"""
+
+# A new width is drawn a frame or two after it is asked for.
+SETTLED = """(width) => innerWidth === width && new Promise((done) =>
+  requestAnimationFrame(() => requestAnimationFrame(() => done(true))))"""
+
+SMALL_TARGETS = """() => [...document.querySelectorAll('#stpRoot button, #stpRoot a')]
+  .map((node) => [node.dataset.key || node.id, node.getBoundingClientRect()])
+  .filter(([, box]) => box.width && (box.width < 43.5 || box.height < 43.5))
+  .map(([name, box]) => `${name}: ${box.width.toFixed(1)} x ${box.height.toFixed(1)}`)"""
+
+UNREADABLE = (
+    "() => {"
+    + MEASURE
+    + r"""
+  const weak = []; let checked = 0;
+  for (const el of document.querySelectorAll('#stpRoot *')) {
+    if (!ownText(el) || !shown(el) || el.closest('.sr-only, svg, :disabled')) continue;
+    const found = contrastOf(el);
+    if (found === null) { weak.push(`${label(el)}: cannot be measured`); continue; }
+    checked += 1;
+    const style = getComputedStyle(el), size = parseFloat(style.fontSize);
+    const large = size >= 24 || (size >= 18.66 && +style.fontWeight >= 700);
+    if (found < (large ? 3 : 4.5)) weak.push(`${label(el)}: ${found}:1`);
+  }
+  return { weak: [...new Set(weak)], checked };
+}"""
+)
+
+FOCUS = """() => {
+  const node = document.activeElement, style = getComputedStyle(node);
+  return { key: node.dataset.key || node.id,
+    ring: (style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0) || style.boxShadow !== 'none' };
+}"""
+
+
+class StudentPlannerBrowserTests(StaticLiveServerTestCase):
+    maxDiff = None
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        cls._pw = playwright_api.sync_playwright().start()
+        cls.browser = cls._pw.chromium.launch()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.browser.close()
+        cls._pw.stop()
+        super().tearDownClass()
+
+    def setUp(self) -> None:
+        self.contexts: list = []
+        self.addCleanup(self._close)
+        self.world = sp.build_world()
+        # A code as long as the university's longest, and a section with a two-figure number.
+        sp.add_course("STAT201", name="APPLIED STATISTICS")
+        sp.hold(
+            sp.add_section("STAT201", "M28", (("TUE", "08:00", "08:50"), ("THU", "09:00", "10:40")))
+        )
+        sp.record("STAT201", "studying")
+        self.session = sp.student_client().cookies[settings.SESSION_COOKIE_NAME].value
+
+    def _close(self) -> None:
+        try:
+            while self.contexts:
+                self.contexts.pop().close()
+        finally:
+            wait_for_live_server(self.server_thread)
+
+    def _open(self, language: str = "en", *, width: int = 1440, theme: str = "light"):
+        """A new plan of the made-up student, in a browser of their own."""
+        self._close()
+        with live_server_paused(self.server_thread):
+            PlannerDraft.objects.all().delete()
+        context = self.browser.new_context(
+            locale="ar" if language == "ar" else "en-US",
+            extra_http_headers={"Accept-Language": language},
+            viewport={"width": width, "height": 900},
+            color_scheme=theme,
+            reduced_motion="reduce",
+            permissions=["clipboard-read", "clipboard-write"],
+        )
+        self.contexts.append(context)
+        context.add_cookies(
+            [
+                {"name": name, "value": value, "url": self.live_server_url}
+                for name, value in (
+                    (settings.SESSION_COOKIE_NAME, self.session),
+                    (settings.LANGUAGE_COOKIE_NAME, language),
+                )
+            ]
+        )
+        context.add_init_script(
+            f"try {{ localStorage.setItem('student-theme', '{theme}'); }} catch (e) {{}}"
+        )
+        context.add_init_script(WIDE_FONTS)
+        page = context.new_page()
+        errors: list[str] = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        self.addCleanup(lambda: self.assertEqual(errors, []))
+        page.goto(self.live_server_url + reverse("student_planner_start"))
+        self._ready(page)
+        # A size measured halfway through its own animation is no size. The buttons' own rule is
+        # `!important` too: `:not(#_)` outranks it.
+        page.add_style_tag(
+            content="*:not(#_), *:not(#_)::before, *:not(#_)::after"
+            " { transition: none !important; animation: none !important; }"
+        )
+        self.assertEqual(page.evaluate("document.documentElement.dataset.theme"), theme)
+        return page
+
+    def _ready(self, page) -> None:
+        page.wait_for_selector('#stpRoot[data-state="ready"]')
+
+    def _press(self, page, *keys: str) -> None:
+        for key in keys:
+            page.locator(f'#stpRoot [data-key="{key}"]').click()
+
+    def _show(self, page) -> None:
+        self._press(page, "show")
+        expect(page.locator("#stpTabs")).to_be_visible()
+        expect(page.locator("#stpShow")).to_have_attribute("aria-busy", "false")
+
+    def _misfits(self, page, state: str) -> list[str]:
+        """What is cut, runs off the page or is too small for a finger here, at any width."""
+        found = []
+        for width in WIDTHS:
+            page.set_viewport_size({"width": width, "height": 900})
+            page.wait_for_function(SETTLED, arg=width)
+            seen = page.evaluate(LAYOUT)
+            self.assertGreater(seen["lines"], 30, "the page was not there to measure")
+            small = page.evaluate(SMALL_TARGETS) if width in PHONES else []
+            found += [f"{state}, {width}: {problem}" for problem in seen["problems"] + small]
+        return found
+
+    def test_nothing_is_cut_and_every_control_can_be_hit(self) -> None:
+        wrong: list[str] = []
+        for language in ("en", "ar"):
+            page = self._open(language)
+            m2 = self.world.id_of("SP202", "M2")
+            self._press(page, "blocked")
+            wrong += self._misfits(page, f"{language}: the courses that cannot be added")
+            self._press(page, "add:SP211", "add:SP212", "section:SP202")
+            wrong += self._misfits(page, f"{language}: choosing a section")
+            self._press(page, f"choice:SP202:{m2}", "drop:SP203", "section:SP211")
+            wrong += self._misfits(page, f"{language}: a plan with every kind of change")
+            page.keyboard.press("Escape")
+            self._show(page)
+            wrong += self._misfits(page, f"{language}: a timetable")
+            page.locator("#stpEdit").click()
+            wrong += self._misfits(page, f"{language}: the courses beside the timetables")
+            self._press(page, "keep:SP203", "section:SP202", "choice:SP202:any")
+            self._show(page)
+            self._press(page, "more", "tab:2")
+            wrong += self._misfits(page, f"{language}: a course left out, and more timetables")
+            self._press(page, "tab:held")
+            wrong += self._misfits(page, f"{language}: the held week")
+            page.locator("#stpEdit").click()
+            self._press(page, "remove:SP211", "section:SP202", "choice:SP202:keep", "show")
+            expect(page.locator("#stpOutcome")).to_be_visible()
+            wrong += self._misfits(page, f"{language}: no timetable fits")
+        self.assertEqual(wrong, [])
+
+    def test_every_text_can_be_read_in_light_and_dark(self) -> None:
+        for theme in ("light", "dark"):
+            page = self._open(theme=theme)
+            self._press(page, "add:SP211", "add:SP212", "section:SP202", "choice:SP202:any")
+            self._press(page, "blocked")
+            self._show(page)
+            self._press(page, "tab:2")
+            page.locator("#stpEdit").click()
+            for state, act in (
+                ("everything open", None),
+                ("a dropped course and an open menu", ("drop:SP203", "section:SP202")),
+            ):
+                if act:
+                    self._press(page, *act)
+                seen = page.evaluate(UNREADABLE)
+                with self.subTest(theme=theme, state=state):
+                    self.assertGreater(seen["checked"], 60)
+                    self.assertEqual(seen["weak"], [])
+
+    def test_the_whole_way_on_the_keyboard(self) -> None:
+        for language, forward in (("en", "ArrowRight"), ("ar", "ArrowLeft")):
+            with self.subTest(language=language):
+                page = self._open(language)
+                keys = page.keyboard
+
+                def at(page=page) -> str:
+                    here = page.evaluate(FOCUS)
+                    self.assertTrue(here["ring"], f"no sign of the keyboard on {here['key']}")
+                    return here["key"]
+
+                def tab_to(key: str, page=page, at=at) -> None:
+                    for _ in range(40):
+                        page.keyboard.press("Tab")
+                        if page.evaluate(FOCUS)["key"] == key:
+                            at()
+                            return
+                    self.fail(f"{key} cannot be reached with Tab")
+
+                tab_to("add:SP211")
+                keys.press("Enter")
+                self.assertEqual(at(), "add:SP212")
+                keys.press("Enter")
+                expect(page.locator("#stpAvailable .stp-add")).to_have_count(0)
+                tab_to("section:SP202")
+                keys.press("Enter")
+                self.assertEqual(at(), "choice:SP202:keep")
+                keys.press("ArrowDown")
+                self.assertEqual(at(), "choice:SP202:any")
+                keys.press("Enter")
+                self.assertEqual(at(), "section:SP202")
+                tab_to("show")
+                keys.press("Enter")
+                expect(page.locator("#stpTabs")).to_be_visible()
+                expect(page.locator("#stpTimetablesTitle")).to_be_focused()
+                self.assertLess(
+                    abs(page.locator("#stpTimetablesTitle").bounding_box()["y"]),
+                    500,
+                    "the answer is in sight",
+                )
+                tab_to("tab:0")
+                keys.press(forward)
+                self.assertEqual(at(), "tab:1")
+                tab_to("copy")
+                keys.press("Enter")
+                page.wait_for_function(
+                    "navigator.clipboard.readText().then((text) => text.includes('SP212'))"
+                )
+                text = page.evaluate("navigator.clipboard.readText()")
+                self.assertIn("SP211", text)
+                self.assertIn("SP202", text)
+
+    def test_a_choice_made_just_before_leaving_is_kept(self) -> None:
+        page = self._open()
+        plan = page.url
+        self._press(page, "add:SP211")
+        # Within the pause before a save: only the leaving itself can send it.
+        page.goto(self.live_server_url + reverse("student_home"))
+        kept: list[str] = []
+        for _ in range(100):
+            with live_server_paused(self.server_thread):
+                kept = PlannerDraft.objects.get().course_codes
+            if kept:
+                break
+            page.wait_for_timeout(100)
+        self.assertEqual(kept, ["SP211"])
+        page.go_back()
+        self._ready(page)
+        self.assertEqual(page.url, plan)
+        expect(page.locator('#stpPlan [data-code="SP211"]')).to_be_visible()

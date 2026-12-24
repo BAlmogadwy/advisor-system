@@ -11,9 +11,10 @@ the request came through. These views parse, spend a budget, call it, and shape
 the reply.
 
 **What goes on the wire.** Course code and name, section label, day, start and
-end. Not rooms, not instructors, not registered counts, not the solver baseline,
-and not the fingerprint. Section ids cross only for the explicit pin control and
-are re-authorised against the signed-in student's cohort when posted back.
+end, and whether a class is online. Not rooms, not instructors, not registered
+counts, not the solver baseline, and not the fingerprint. Section ids cross only
+for the explicit pin control and are re-authorised against the signed-in
+student's cohort when posted back.
 """
 
 from __future__ import annotations
@@ -38,15 +39,27 @@ from .services.planner_drafts import (
     DraftExpired,
     DraftRejected,
     create_draft,
-    credit_ceiling,
     edit_draft,
     generate,
     generation_is_stale,
     issue_rebuild_token,
+    open_draft,
     owned_draft,
+    planning_term,
 )
-from .services.rate_limit import CONVERSATION, HISTORY, PLANNING
+from .services.rate_limit import CONVERSATION, HISTORY, PLANNER_EDIT, PLANNING
 from .services.rate_limit import release as _refund_budget
+from .services.student_plan import StudentPlan, held_rows, read_plan
+from .services.student_plan_page import (
+    campus_facts,
+    catalogue,
+    compare_options,
+    graduation,
+    held_meetings,
+    plan_progress,
+    recommended_codes,
+    why_in_none,
+)
 from .services.student_planner import PlannerUnavailable
 from .sidebar_context import get_sidebar_context
 
@@ -75,7 +88,83 @@ def _names(codes: set[str], *, prefer_arabic_names: bool = False) -> dict[str, s
     return names
 
 
-def _workspace_json(draft: Any, *, prefer_arabic_names: bool = False) -> dict[str, Any]:
+def _public_timetable(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [
+        {
+            "course_code": str(row.get("course_code") or row.get("course_key") or ""),
+            "course_name": str(row.get("course_name") or ""),
+            "section": str(row.get("section") or ""),
+            "credits": int(row.get("credits") or 0),
+            "day": str(row.get("day") or ""),
+            "start": str(row.get("start_time") or ""),
+            "end": str(row.get("end_time") or ""),
+        }
+        for row in rows
+    ]
+
+
+def _plan_json(plan: StudentPlan, draft: Any, names: dict[str, str]) -> dict[str, Any]:
+    """The plan as it stands: what is held and what is to happen to it, and what is added.
+
+    ``limit`` is absent for a summer term. The bound the build applies then is not a rule this
+    system may quote to a student (see ``credit_policy``).
+    """
+    from core.services.credit_policy import MAIN_TERMS
+
+    counted = int(draft.term) in MAIN_TERMS if str(draft.term).isdigit() else False
+    choice = {
+        **dict.fromkeys(plan.kept, "keep"),
+        **dict.fromkeys(plan.movable, "any"),
+        **dict.fromkeys(plan.dropped, "drop"),
+    }
+    meetings = held_meetings(plan)
+    week = campus_facts(meeting for rows in meetings.values() for meeting in rows)
+    return {
+        "held": [
+            {
+                "course_code": code,
+                "course_name": names.get(code) or course.name,
+                "credits": course.credits,
+                "section": course.section,
+                "section_ids": list(course.section_ids),
+                # A forecast is never called a registration, on this page either.
+                "registered": course.registered,
+                "choice": "pin" if code in plan.pins else choice[code],
+                "fixed_section_id": plan.pins.get(code),
+                "meetings": meetings.get(code, []),
+            }
+            for code, course in plan.held.items()
+        ],
+        "added": [
+            {"course_code": code, "fixed_section_id": plan.pins.get(code)} for code in plan.added
+        ],
+        "refused": [
+            {
+                "course_code": item.code,
+                "reason": item.reason_code,
+                "missing": list(item.missing),
+            }
+            for item in plan.refused
+        ],
+        "limit": plan.limit if counted else None,
+        "cap": plan.cap if counted else None,
+        "held_hours": plan.held_hours,
+        # The week as it is held, described as every timetable beside it is.
+        "held_week": {
+            name: week[name] for name in ("days_on_campus", "days", "earliest_start", "latest_end")
+        },
+    }
+
+
+def _workspace_json(
+    draft: Any,
+    plan: StudentPlan,
+    courses: list[dict[str, Any]],
+    outlook: dict[str, Any],
+    names: dict[str, str],
+    *,
+    prefer_arabic_names: bool = False,
+) -> dict[str, Any]:
     """Student-safe facts needed to build a proposal on screen.
 
     This is deliberately not the staff planner catalogue.  Identity and term come
@@ -83,168 +172,12 @@ def _workspace_json(draft: Any, *, prefer_arabic_names: bool = False) -> dict[st
     instructors, capacity, enrolment counts and internal source fields never cross
     the HTTP boundary.
     """
-    from core.models import Course, Prerequisite, ProgrammeRequirement, Student, TermSection
-    from core.services.eligibility import evaluate_prerequisites
-    from core.services.student_helpers import get_student_passed_and_studying, normalize_code
-    from core.services.student_planner import DEFAULT_CREDITS, permitted_course_codes
     from core.services.student_sections import (
-        gender_section_filter,
         get_student_term_baseline,
         prefer_arabic_timetable_course_names,
-        student_gender_strict,
-        timetable_snapshot_kind,
     )
     from core.services.timetable_snapshots import Snapshot, forecast_rows
     from core.services.timetable_snapshots import select as select_snapshot_rows
-
-    student = (
-        Student.objects.filter(student_id=draft.student_id)
-        .values("program", "total_earned_credits", "current_registered_credits")
-        .first()
-        or {}
-    )
-    program = str(student.get("program") or "").strip()
-    _earned = student.get("total_earned_credits") or 0
-    _registered = student.get("current_registered_credits") or 0
-    permitted = (
-        permitted_course_codes(program, academic_year=draft.academic_year, term=draft.term)
-        if program
-        else set()
-    )
-    passed, studying = get_student_passed_and_studying(draft.student_id)
-    passed = {normalize_code(code) for code in passed}
-    studying = {normalize_code(code) for code in studying}
-
-    requirements = list(
-        ProgrammeRequirement.objects.filter(program__iexact=program).values(
-            "course_code", "course_name", "credit_hours"
-        )
-    )
-    requirement_by_code = {
-        normalize_code(row.get("course_code") or ""): row for row in requirements
-    }
-    course_by_code = {
-        normalize_code(row.course_code): row
-        for row in Course.objects.filter(course_code__in=permitted)
-    }
-
-    prerequisites: dict[str, list[str]] = {}
-    for row in Prerequisite.objects.filter(program__iexact=program).values(
-        "course_code", "prerequisite_course_code"
-    ):
-        code = normalize_code(row.get("course_code") or "")
-        for raw in str(row.get("prerequisite_course_code") or "").split(","):
-            prerequisite = normalize_code(raw)
-            if code and prerequisite:
-                prerequisites.setdefault(code, []).append(prerequisite)
-
-    gender = student_gender_strict(draft.student_id)
-    sections_by_code: dict[str, list[Any]] = {}
-    from .services.section_programmes import filter_sections_for_program
-
-    section_qs = filter_sections_for_program(
-        TermSection.objects.filter(scenario__isnull=True),
-        program,
-    )
-    sections = list(
-        section_qs.filter(gender_section_filter(gender))
-        .prefetch_related("meetings")
-        .order_by("course_key", "section")
-    )
-    for section in sections:
-        code = normalize_code(
-            section.course_key or f"{section.course_code or ''}{section.course_number or ''}"
-        )
-        if code in permitted:
-            sections_by_code.setdefault(code, []).append(section)
-
-    try:
-        recommended = set(_recommended_codes(draft.student_id))
-    except Exception:
-        recommended = set()
-    requested = {normalize_code(code) for code in (draft.course_codes or [])}
-    names = _names(
-        permitted | requested | recommended,
-        prefer_arabic_names=prefer_arabic_names,
-    )
-
-    catalog: list[dict[str, Any]] = []
-    for code in permitted | requested | recommended:
-        code = normalize_code(code)
-        if not code or code in passed:
-            continue
-        requirement = requirement_by_code.get(code) or {}
-        course = course_by_code.get(code)
-        # THE shared prerequisite check. The inline set-difference this replaces
-        # could not tell a course code from the curriculum's "90(HOURS)" gate,
-        # so a student who had earned the hours still saw the course blocked.
-        missing = sorted(
-            evaluate_prerequisites(
-                prerequisites.get(code, []),
-                passed,
-                studying,
-                earned_credits=_earned,
-                registered_credits=_registered,
-            ).missing
-        )
-        safe_sections = []
-        for section in sections_by_code.get(code, []):
-            meetings = [
-                {
-                    "day": str(meeting.day or ""),
-                    "start": str(meeting.start_time or ""),
-                    "end": str(meeting.end_time or ""),
-                }
-                for meeting in sorted(
-                    section.meetings.all(),
-                    key=lambda item: (item.day or "", item.start_time or ""),
-                )
-                if meeting.day and meeting.start_time and meeting.end_time
-            ]
-            # A section with no complete recorded interval cannot support the
-            # screen's only scheduling guarantee: checking time overlap.  It may
-            # still exist in the source catalogue, but it is not a schedulable
-            # option here until its meeting data is complete.
-            if not meetings:
-                continue
-            safe_sections.append(
-                {
-                    "id": int(section.id),
-                    "label": str(section.section or ""),
-                    "meetings": meetings,
-                }
-            )
-        credits = int(
-            requirement.get("credit_hours")
-            or (getattr(course, "credit_hours", 0) if course else 0)
-            or DEFAULT_CREDITS
-        )
-        catalog.append(
-            {
-                "course_code": code,
-                "course_name": str(
-                    names.get(code)
-                    or requirement.get("course_name")
-                    or (getattr(course, "description", "") if course else "")
-                    or ""
-                ),
-                "credits": credits,
-                "recommended": code in recommended,
-                "studying": code in studying,
-                "status": "blocked"
-                if missing
-                else ("offering_unknown" if not safe_sections else "ready"),
-                "missing_prerequisites": missing,
-                "sections": safe_sections,
-            }
-        )
-    catalog.sort(
-        key=lambda row: (
-            not bool(row["recommended"]),
-            row["status"] != "ready",
-            str(row["course_code"]),
-        )
-    )
 
     # Read the term once, then keep its two student-facing snapshots separate.
     # The planner baseline follows the same precedence as every clash/occupancy
@@ -263,36 +196,27 @@ def _workspace_json(draft: Any, *, prefer_arabic_names: bool = False) -> dict[st
     expected_rows = [dict(row) for row in forecast_rows(timetable_rows)]
     baseline = [dict(row) for row in select_snapshot_rows(timetable_rows, Snapshot.EFFECTIVE)]
 
-    def public_timetable(rows: list[dict[str, object]]) -> list[dict[str, object]]:
-        return [
-            {
-                "course_code": str(row.get("course_code") or row.get("course_key") or ""),
-                "course_name": str(row.get("course_name") or ""),
-                "section": str(row.get("section") or ""),
-                "credits": int(row.get("credits") or 0),
-                "day": str(row.get("day") or ""),
-                "start": str(row.get("start_time") or ""),
-                "end": str(row.get("end_time") or ""),
-            }
-            for row in rows
-        ]
-
-    current = public_timetable(baseline)
     return {
-        "program": program,
-        "credit_ceiling": credit_ceiling(int(draft.term)),
-        "catalog": catalog,
-        "current_timetable": current,
+        "program": plan.program,
+        "credit_ceiling": plan.limit,
+        "progress": plan_progress(plan),
+        "plan": _plan_json(plan, draft, names),
+        "graduation": outlook["held"],
+        "catalog": [
+            {
+                **row,
+                "course_name": names.get(row["course_code"], ""),
+                "waiting_terms": outlook["waiting"].get(row["course_code"], 0),
+            }
+            for row in courses
+        ],
+        "current_timetable": _public_timetable(baseline),
         # Explicit siblings make the provenance contract inspectable without
         # asking the browser to infer it from a merged list.  `current_timetable`
         # remains the single build baseline for compatibility with the UI.
-        "registered_timetable": public_timetable(registered_rows),
-        "expected_timetable": public_timetable(expected_rows),
-        "timetable_kind": {
-            "expected": "EXPECTED_PLAN",
-            "registered": "REGISTERED",
-            "empty": "EMPTY",
-        }[timetable_snapshot_kind(baseline)],
+        "registered_timetable": _public_timetable(registered_rows),
+        "expected_timetable": _public_timetable(expected_rows),
+        "timetable_kind": plan.held_kind,
         # `TermSection` is a current recorded catalogue without term columns.
         # Never let a planning-term label turn that into a claim that the section
         # is offered in that term.
@@ -306,16 +230,10 @@ def _workspace_json(draft: Any, *, prefer_arabic_names: bool = False) -> dict[st
 
 
 def _alternative_json(
-    alternative: dict[str, Any], names: dict[str, str], selected: str, requested: set[str]
+    compared: dict[str, Any], names: dict[str, str], requested: set[str]
 ) -> dict[str, Any]:
-    option_unplaced = [
-        {
-            "course_code": str(item.get("course_code") or ""),
-            "course_name": names.get(str(item.get("course_code") or ""), ""),
-            "reason": UNPLACED_AR.get(str(item.get("reason_code") or ""), UNPLACED_AR_DEFAULT),
-        }
-        for item in (alternative.get("unplaced") or [])
-    ]
+    """One timetable, read against what the student holds (`student_plan_page.compare_options`)."""
+    alternative = compared["option"]
     scheduled = int(alternative.get("scheduled_courses") or 0)
     target = int(alternative.get("target_courses") or 0)
     return {
@@ -325,10 +243,11 @@ def _alternative_json(
         "selected": False,
         "credit_hours": alternative.get("credit_hours", 0),
         "course_count": alternative.get("course_count", 0),
-        "days_on_campus": alternative.get("days_on_campus", 0),
-        "days": list(alternative.get("days") or []),
-        "earliest_start": alternative.get("earliest_start"),
-        "latest_end": alternative.get("latest_end"),
+        # Classes held online are not days on campus.
+        "days_on_campus": compared["days_on_campus"],
+        "days": compared["days"],
+        "earliest_start": compared["earliest_start"],
+        "latest_end": compared["latest_end"],
         # The exact planner identities and its coverage statement are part of the
         # answer, not operator trivia.  Dropping them made a 3/5 result look like a
         # complete anonymous timetable in the browser.
@@ -336,53 +255,75 @@ def _alternative_json(
         "scheduled_courses": scheduled,
         "target_courses": target,
         "complete": bool(target and scheduled >= target),
-        "unplaced": option_unplaced,
+        "unplaced": [_unplaced_json(item, names) for item in (alternative.get("unplaced") or [])],
         "courses": [
             {
-                "course_code": c.get("course_code", ""),
-                "course_name": names.get(c.get("course_code", ""), ""),
-                "section": c.get("section", ""),
+                **course,
+                "course_name": names.get(course["course_code"], ""),
                 # The builder fills the term from the student's own plan, so an
                 # alternative routinely contains courses nobody asked for. Marked,
                 # because a course the student never named must not be presented as
                 # though they did.
-                "requested": str(c.get("course_code") or "") in requested,
-                "source": "current" if c.get("source") == "current" else "proposed",
-                # `term_section_id` is deliberately NOT here. It was carried for a
-                # pin affordance this screen does not yet have — so it was a raw
-                # primary key, per course, per alternative, shipped for nothing.
-                # It comes back when something reads it.
+                "requested": course["course_code"] in requested,
+                # `term_section_id` is deliberately NOT here: nothing on the screen
+                # reads it.
             }
-            for c in alternative.get("courses", [])
+            for course in compared["courses"]
         ],
         "meetings": [
-            {
-                "course_code": m.get("course_code", ""),
-                "course_name": names.get(m.get("course_code", ""), ""),
-                "section": m.get("section", ""),
-                "day": m.get("day", ""),
-                "start": m.get("start", ""),
-                "end": m.get("end", ""),
-                "source": "current" if m.get("source") == "current" else "proposed",
-            }
-            for m in alternative.get("meetings", [])
+            {**meeting, "course_name": names.get(meeting["course_code"], "")}
+            for meeting in compared["meetings"]
         ],
+        "dropped": compared["dropped"],
+        "left_out": compared["left_out"],
+        "graduation": compared["graduation"],
+    }
+
+
+def _unplaced_json(item: dict[str, Any], names: dict[str, str]) -> dict[str, Any]:
+    """Why a requested course is missing, in the student's own language.
+
+    From the code rather than from the solver's own sentence. The machine-readable code
+    goes no further than here.
+    """
+    code = str(item.get("course_code") or "")
+    return {
+        "course_code": code,
+        "course_name": names.get(code, ""),
+        "reason": UNPLACED_AR.get(str(item.get("reason_code") or ""), UNPLACED_AR_DEFAULT),
     }
 
 
 def _draft_json(draft: Any, *, prefer_arabic_names: bool = False) -> dict[str, Any]:
     codes = list(draft.course_codes or [])
     pins = dict(draft.fixed_sections or {})
-    inputs = draft.generated_inputs or {}
-    unplaced = list(inputs.get("unplaced") or []) if draft.has_current_generation else []
+    # The held courses are read ONCE. The plan, the staleness check and the comparison all
+    # speak of the same registration, whatever a scrape does while this runs.
+    rows = held_rows(draft.student_id, draft.academic_year, draft.term)
+    plan = read_plan(draft, rows=rows)
+    stale = generation_is_stale(draft, baseline=rows)
+    # Alternatives generated from inputs the student has since changed describe a
+    # different question, and so do ones built around a registration that has moved. They
+    # are withheld rather than shown with a caveat nobody reads.
+    shown = draft.has_current_generation and not stale
+    built = list(draft.alternatives or []) if shown else []
+    unplaced = list((draft.generated_inputs or {}).get("unplaced") or []) if shown else []
+
+    courses = catalogue(plan, draft)
+    by_code = {row["course_code"]: row for row in courses}
+    outlook = graduation(
+        plan,
+        draft,
+        built,
+        [row["course_code"] for row in courses if row["status"] == "ready" and not row["held"]],
+    )
+    compared = compare_options(plan, built, by_code, outlook)
     names = _names(
-        {c for c in codes if c}
-        | {str(u.get("course_code") or "") for u in unplaced}
-        | {
-            str(c.get("course_code") or "")
-            for a in (draft.alternatives or [])
-            for c in a.get("courses", [])
-        },
+        {code for code in codes if code}
+        | set(plan.held)
+        | {row["course_code"] for row in courses}
+        | {str(item.get("course_code") or "") for item in unplaced}
+        | {course["course_code"] for option in compared for course in option["courses"]},
         prefer_arabic_names=prefer_arabic_names,
     )
 
@@ -411,33 +352,31 @@ def _draft_json(draft: Any, *, prefer_arabic_names: bool = False) -> dict[str, A
             # The version catches the student changing their own mind. This catches
             # the other thing that invalidates a timetable — their registrations
             # moving underneath it — which no amount of version bumping can see.
-            "is_stale": generation_is_stale(draft),
+            "is_stale": stale,
+            # A stored choice that is no longer possible (a withdrawn section or elective) is not
+            # in the plan below. The stored one is still refused by a build, so the page saves
+            # what it shows before it asks for one.
+            "outdated": bool(plan.gone),
             "selected_alternative": "",
         },
-        "alternatives": (
-            [
-                _alternative_json(a, names, draft.selected_alternative, set(codes))
-                for a in draft.alternatives
-            ]
-            if draft.has_current_generation
-            # Alternatives generated from inputs the student has since changed
-            # describe a different question. They are withheld rather than shown
-            # with a caveat nobody reads.
-            else []
-        ),
-        # Why a requested course is missing, in the student's own language, from the
-        # code rather than from the solver's own sentence. The machine-readable code
-        # goes no further than here.
+        "alternatives": [_alternative_json(option, names, set(codes)) for option in compared],
         "unplaced": [
             {
-                "course_code": str(u.get("course_code") or ""),
-                "course_name": names.get(str(u.get("course_code") or ""), ""),
-                "reason": UNPLACED_AR.get(str(u.get("reason_code") or ""), UNPLACED_AR_DEFAULT),
+                **_unplaced_json(item, names),
+                # Which of the page's own sentences applies, in either language, and what the
+                # student could do about it. A course refused before the build has its reason in
+                # `workspace.plan.refused`.
+                "why": why_in_none(code, by_code[code], plan) if code in by_code else "",
             }
-            for u in unplaced
+            for item in unplaced
+            for code in [str(item.get("course_code") or "")]
         ],
         "workspace": _workspace_json(
             draft,
+            plan,
+            courses,
+            outlook,
+            names,
             prefer_arabic_names=prefer_arabic_names,
         ),
     }
@@ -464,6 +403,7 @@ UNPLACED_AR: dict[str, str] = {
     ),
     "OMITTED_IN_THIS_VARIANT": ("لا يتضمن هذا الجدول المقترح المقرر؛ قد يتضمنه جدول مقترح آخر."),
     "PREREQUISITES": "لم تُستوفَ متطلبات هذا المقرر السابقة بعد.",
+    "ALREADY_PASSED": "سبق اجتياز هذا المقرر.",
     "DID_NOT_FIT": "لم يتمكّن النظام من إضافته مع بقية المقررات ضمن قيود الجدول المحددة.",
 }
 UNPLACED_AR_DEFAULT = "تعذّرت إضافة هذا المقرر إلى الجدول المقترح."
@@ -523,7 +463,7 @@ def draft_create_view(request: HttpRequest) -> JsonResponse:
 
     codes = payload.get("course_codes")
     if codes is None:
-        codes = _recommended_codes(principal.student_id)
+        codes = recommended_codes(principal.student_id, *planning_term())
     elif not isinstance(codes, list):
         return JsonResponse({"error": "course_codes must be a list."}, status=400)
 
@@ -554,20 +494,6 @@ def draft_create_view(request: HttpRequest) -> JsonResponse:
     )
 
 
-def _recommended_codes(student_id: int) -> list[str]:
-    """What this student's own plan says comes next, recomputed here.
-
-    Asked of the same function the adviser's recommendation capability uses, so
-    the planner and the chat cannot come to different conclusions about the same
-    student in the same minute.
-    """
-    from .services.planner_drafts import planning_term
-    from .services.recommender import recommend_next_courses
-
-    year, term = planning_term()
-    return list(recommend_next_courses(int(student_id), int(year), int(term)) or [])
-
-
 @require_GET
 def draft_detail_view(request: HttpRequest, draft_id: str) -> JsonResponse:
     principal = _principal(request)
@@ -582,14 +508,23 @@ def draft_detail_view(request: HttpRequest, draft_id: str) -> JsonResponse:
 
 @require_POST
 def draft_edit_view(request: HttpRequest, draft_id: str) -> JsonResponse:
-    """Change the selection. THE only writer of course codes, pins and the toggle."""
+    """Change the selection. THE only writer of course codes, pins, held courses and the toggle."""
     principal = _principal(request)
     if principal is None:
         return _forbidden()
     payload, err = _body(request)
     if err:
         return err
-    over = _over_budget(CONVERSATION, principal.student_id)
+    for name in ("open_courses", "dropped_courses"):
+        # Refused, not read as "none": that would undo choices the student made.
+        if payload.get(name) is not None and not isinstance(payload[name], list):
+            return JsonResponse({"error": f"{name} must be a list."}, status=400)
+    version = payload.get("version")
+    if version is not None and type(version) is not int:
+        return JsonResponse({"error": "version must be a whole number."}, status=400)
+    # Its own budget. The page saves as the student chooses, and a few minutes of choosing
+    # must not use up the allowance for asking the adviser a question.
+    over = _over_budget(PLANNER_EDIT, principal.student_id)
     if over:
         return over
 
@@ -601,6 +536,9 @@ def draft_edit_view(request: HttpRequest, draft_id: str) -> JsonResponse:
             course_codes=payload.get("course_codes"),
             fixed_sections=payload.get("fixed_sections"),
             keep_current_sections=None if keep is None else bool(keep),
+            open_courses=payload.get("open_courses"),
+            dropped_courses=payload.get("dropped_courses"),
+            version=version,
         )
     except DraftRejected as exc:
         # The student named a course they may not take, or a section not open to
@@ -609,8 +547,8 @@ def draft_edit_view(request: HttpRequest, draft_id: str) -> JsonResponse:
     except DraftExpired as exc:
         return _refused(exc, status=410)
     except DraftConflict as exc:
-        # Another tab moved the draft between our read and our write. 409 with the
-        # reason, so the screen reloads instead of silently overwriting.
+        # Another window, or a course page, changed the plan since this page read it. 409
+        # with the reason, so the screen reads it again instead of silently overwriting.
         return _refused(exc, status=409)
     return JsonResponse(_draft_json(draft, prefer_arabic_names=_request_prefers_arabic(request)))
 
@@ -730,16 +668,12 @@ def draft_select_view(request: HttpRequest, draft_id: str) -> JsonResponse:
 
 @require_GET
 def student_timetable_start_view(request: HttpRequest):
-    """Open a new, short-lived planning workspace for the signed-in student."""
+    """Open the signed-in student's plan in progress, or a new one."""
     principal = _principal(request)
     if principal is None:
         raise PermissionDenied("هذه الصفحة متاحة للطلاب الذين سجّلوا دخولهم فقط.")
     try:
-        draft = create_draft(
-            student_id=principal.student_id,
-            course_codes=_recommended_codes(principal.student_id),
-            keep_current_sections=True,
-        )
+        draft = open_draft(principal.student_id)
     except (DraftRejected, PlannerUnavailable) as exc:
         return render(
             request,
@@ -772,9 +706,12 @@ def student_planner_page(request: HttpRequest, draft_id: str):
         "core/student_planner.html",
         {
             **get_sidebar_context(request),
-            # The id only. Courses, sections and alternatives are fetched, so the
-            # template cannot become a second, divergent serialiser of the same row.
+            # The id, and the term for the title. Courses, sections and timetables are
+            # fetched, so the template cannot become a second, divergent serialiser of
+            # the same row.
             "draft_id": str(draft.id),
+            "academic_year": draft.academic_year,
+            "term": draft.term,
         },
     )
 

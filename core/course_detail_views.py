@@ -155,11 +155,12 @@ def course_detail_page(request: HttpRequest, course_code: str):
 
 @require_POST
 def course_to_planner_view(request: HttpRequest, course_code: str):
-    """Put ONE course into a planner draft, then redirect to the planner.
+    """Put ONE course into the student's plan, then redirect to the planner.
 
     Post/Redirect/Get, because the page it is posted from has no JavaScript. It
-    calls the same `create_draft` as the JSON endpoint — one service, two doors —
-    so the course is validated against what this student may take either way.
+    goes through the same service as the JSON endpoints — one service, two doors —
+    so the course is validated against what this student may take either way. A plan
+    already in progress gains the course and keeps everything else in it.
 
     It plans; it does not register, and it does not assert eligibility. The button
     is offered only when the prerequisites are already satisfied, and the sentence
@@ -182,11 +183,11 @@ def course_to_planner_view(request: HttpRequest, course_code: str):
 
     from django.shortcuts import redirect
 
-    from .services.planner_drafts import create_draft
+    from .services.planner_drafts import DraftError, add_course
 
     try:
-        draft = create_draft(student_id=principal.student_id, course_codes=[course_code])
-    except (DraftRejected, PlannerUnavailable) as exc:
+        draft = add_course(principal.student_id, course_code)
+    except (DraftError, DraftRejected, PlannerUnavailable) as exc:
         return render(
             request,
             "core/student_course_detail.html",

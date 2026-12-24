@@ -25,7 +25,7 @@ did not ask for is also absent — the ordering here is stable, not a recommenda
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -115,6 +115,17 @@ class PlannerRequest:
     #: Server-only proof mode. When true, a section with missing, partial, or
     #: malformed meeting data is unavailable rather than appearing clash-free.
     require_complete_meetings: bool = False
+    #: Courses the student holds and lets the planner place again (keep-current mode).
+    #: Each is in every alternative: moving a course is not permission to lose it. It
+    #: needs no place in the programme plan, because the registration itself says the
+    #: student takes it, and it is priced as every held course is. Its own rows must NOT
+    #: be in ``baseline_override``: a row there is busy time, and the course would clash
+    #: with the hours it holds today.
+    held_to_place: tuple[str, ...] = ()
+    #: The sections the student holds of those courses. They stay among the course's
+    #: options whatever programme the department put the section down for, so "any
+    #: section" can always answer "the one you have".
+    held_section_ids: tuple[int, ...] = ()
 
 
 def run_solver(
@@ -129,6 +140,7 @@ def run_solver(
     gender: str,
     program: str | None = None,
     require_complete_meetings: bool = False,
+    held_section_ids: tuple[int, ...] = (),
 ) -> dict[str, Any]:
     """THE one place student-facing code reaches the solver.
 
@@ -169,6 +181,9 @@ def run_solver(
         gender=gender,
         program=program,
         require_complete_meetings=require_complete_meetings,
+        # Named only when there is one, so a caller with nothing held asks for exactly
+        # what it always asked for.
+        **({"held_section_ids": set(held_section_ids)} if held_section_ids else {}),
     )
 
 
@@ -416,7 +431,9 @@ def build_student_options(request: PlannerRequest) -> dict[str, Any]:
     # What the student asked for, then whatever their own plan recommends. Ordered so
     # a named course is never dropped in favour of a recommended one.
     wanted = [normalize_code(c) for c in request.must_include if str(c).strip()]
+    held_to_place = [normalize_code(c) for c in request.held_to_place if str(c).strip()]
     required = [normalize_code(c) for c in request.required_courses if str(c).strip()]
+    required = list(dict.fromkeys(required + held_to_place))
     required_set = set(required)
     pinned = {
         normalize_code(code): int(section_id)
@@ -507,7 +524,9 @@ def build_student_options(request: PlannerRequest) -> dict[str, Any]:
     permitted = _permitted_course_credits(
         program, academic_year=str(request.year), term=request.term
     )
-    invalid = [code for code in addition_codes if code not in permitted]
+    invalid = [
+        code for code in addition_codes if code not in permitted and code not in held_to_place
+    ]
     if invalid:
         failures = [
             {
@@ -527,13 +546,13 @@ def build_student_options(request: PlannerRequest) -> dict[str, Any]:
             "generated": 0,
             "reason": "HARD_CONSTRAINTS_UNSATISFIED",
         }
-    credits.update({code: permitted[code] for code in addition_codes})
+    credits.update({code: permitted[code] for code in addition_codes if code in permitted})
     # A held course the plan does not price (a general-studies or free elective taken
     # against an elective row) counts at its real hours: the figure the baseline rows
     # carry and the staff planner totals. It counted DEFAULT_CREDITS here, so the room
     # left under the cap, an exact target and every per-course figure below were wrong
     # by the difference. A figure the plan or the caller already gave stands.
-    for code, hours in kept_course_credits(program, current_codes).items():
+    for code, hours in kept_course_credits(program, {*current_codes, *held_to_place}).items():
         if credits.get(code, 0) <= 0:
             credits[code] = hours
     if not addition_codes and not current_mappings:
@@ -703,6 +722,7 @@ def build_student_options(request: PlannerRequest) -> dict[str, Any]:
             gender=gender,
             program=program,
             require_complete_meetings=request.require_complete_meetings,
+            held_section_ids=request.held_section_ids,
         )
         raw_solver_options = list(result.get("options") or [])
         solver_options = [
@@ -856,7 +876,9 @@ def build_student_options(request: PlannerRequest) -> dict[str, Any]:
                     "variant did. Compare the other options."
                 )
             else:
-                code, explanation = _translate_unplaced(entry.get("reason"))
+                code, explanation = _translate_unplaced(
+                    entry.get("reason"), str(entry.get("reason_code") or "")
+                )
             option_unplaced.append(
                 {
                     "course_code": course_code,
@@ -928,7 +950,9 @@ def build_student_options(request: PlannerRequest) -> dict[str, Any]:
         course_code = normalize_code(entry.get("course_code") or "")
         if course_code in placed_in_any_option:
             continue
-        code, explanation = _translate_unplaced(entry.get("reason"))
+        code, explanation = _translate_unplaced(
+            entry.get("reason"), str(entry.get("reason_code") or "")
+        )
         unplaced.append(
             {
                 "course_code": course_code,
@@ -980,6 +1004,7 @@ def validate_draft_selection(
     *,
     academic_year: str = "",
     term: int | str = "",
+    held_courses: Collection[str] = (),
 ) -> tuple[list[str], dict[str, int]]:
     """Re-derive what the draft is allowed to contain, from the student's own data.
 
@@ -992,6 +1017,10 @@ def validate_draft_selection(
     their leading letter, so a pinned id from the other cohort would otherwise put a
     student in a section they cannot attend — and the planner would schedule around
     it happily, because the id is real.
+
+    ``held_courses`` are the courses the student is already in. They may be fixed to a
+    section without being on the list of courses to add; the section itself is checked
+    exactly as any other.
     """
     from core.models import TermSection
 
@@ -1026,7 +1055,7 @@ def validate_draft_selection(
         (fixed_sections or {}).items() if isinstance(fixed_sections, dict) else []
     ):
         code = normalize_code(str(raw_code))
-        if code not in codes:
+        if code not in codes and code not in held_courses:
             raise DraftRejected(f"حُدّدت شعبة للمقرر {code}، لكنه غير مدرج ضمن مقررات اختيارك.")
         try:
             section_id = int(raw_id)

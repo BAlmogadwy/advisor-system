@@ -38,6 +38,7 @@ from core.models import RateLimitBucket
 #: Logical budgets. Every endpoint that spends the same resource shares one.
 GENERATION = "advisor_generation"
 PLANNING = "planner_generation"
+PLANNER_EDIT = "planner_edit"
 CONVERSATION = "advisor_conversation"
 ESCALATION = "advisor_escalation"
 FEEDBACK = "advisor_feedback"
@@ -77,6 +78,12 @@ LIMITS: dict[str, tuple[int, int]] = {
     # of magnitude slower; this number is sized on measurement and should be
     # re-measured, not assumed, when the catalogue is restored.
     PLANNING: (20, 600),
+    # Saving what the student ticks in the planner. No solver and no model: one row
+    # written, and the page's facts read back in about a tenth of a second. The page
+    # saves by itself a moment after the last change, so a student who spends ten
+    # minutes choosing sends a few dozen. It used to draw on CONVERSATION, where that
+    # stopped them from asking the adviser anything for the rest of the window.
+    PLANNER_EDIT: (120, 600),
     CONVERSATION: (30, 600),
     # The cost here is an adviser's attention, not CPU. Kept above the number of
     # bad turns a single frustrated session produces, because this is the only
