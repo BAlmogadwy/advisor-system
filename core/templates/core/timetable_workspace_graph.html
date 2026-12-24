@@ -2,14 +2,14 @@
 {% load i18n static %}
 {% get_current_language as LANGUAGE_CODE %}
 
-{% block title %}{% if LANGUAGE_CODE == 'ar' %}المخطط الشبكي للجدول{% else %}Timetable Graph Twin{% endif %}{% endblock %}
+{% block title %}{% if LANGUAGE_CODE == 'ar' %}النموذج الرسومي للجدول{% else %}Timetable Graph Twin{% endif %}{% endblock %}
 {% block main_padding %}p-0{% endblock %}
 
 {% block extra_css %}
   <link href="{% static 'css/timetable-graph.css' %}?v=14" rel="stylesheet">
 {% endblock %}
 
-{% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}المخطط الشبكي للجدول{% else %}Timetable Graph Twin{% endif %}{% endblock %}
+{% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}النموذج الرسومي للجدول{% else %}Timetable Graph Twin{% endif %}{% endblock %}
 {% block page_header_right %}{% endblock %}
 
 {% block content %}
@@ -27,7 +27,7 @@
     </div>
   </header>
 
-  <section class="tg-console" aria-label="{% if LANGUAGE_CODE == 'ar' %}أدوات المخطط الشبكي{% else %}Graph twin controls{% endif %}">
+  <section class="tg-console" aria-label="{% if LANGUAGE_CODE == 'ar' %}أدوات المخطط{% else %}Graph twin controls{% endif %}">
     <label>
       <span>{% if LANGUAGE_CODE == 'ar' %}السنة{% else %}Year{% endif %}</span>
       <input id="tgYear" type="text" inputmode="numeric" value="{{ default_year }}">
