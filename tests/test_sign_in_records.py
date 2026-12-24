@@ -14,7 +14,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import AuditLog, RateLimitBucket
-from core.services import audit, password_limits, strict_limit
+from core.services import audit, password_limits, sign_in_records, strict_limit
 from core.services.rbac import (
     ROLE_ADVISOR,
     ROLE_SUPER_ADMIN,
@@ -110,6 +110,57 @@ def test_failed_tries_name_only_accounts_that_exist() -> None:
     assert audit.validate_hash_chain()["ok"]
 
 
+def _made_up(browser: Client, first: int, many: int, network: str):
+    for number in range(first, first + many):
+        form = {"username": f"made-up-{number}", "password": WRONG_PASSWORD}
+        response = browser.post(reverse("login"), form, REMOTE_ADDR=network)
+        assert response.status_code == 200
+        assert WRONG in response.content.decode()
+
+
+def test_rows_for_unknown_names_are_few_per_network_and_hour(monkeypatch) -> None:
+    user = _person("record-person")
+    at = [timezone.now()]
+    monkeypatch.setattr(strict_limit, "timezone", type("T", (), {"now": lambda self: at[0]})())
+    browser = Client()
+
+    _made_up(browser, 0, 13, HOME)
+    assert len(_rows()) == 10
+    _made_up(browser, 13, 1, "203.0.113.9")  # another network has its own ten
+    assert len(_rows()) == 11
+    # A real account is recorded as before: the sign-in limits bound those rows.
+    _sign_in(browser, user.username, WRONG_PASSWORD)
+    assert _rows()[-1][2] == user.username
+
+    at[0] += timedelta(seconds=3601)
+    _made_up(browser, 14, 1, HOME)
+    assert len(_rows()) == 13
+    assert audit.validate_hash_chain()["ok"]
+
+
+def test_rows_for_unknown_names_are_few_over_all_networks(monkeypatch) -> None:
+    monkeypatch.setattr(sign_in_records, "UNKNOWN_IN_ALL", 4)
+    browser = Client()
+    for number in range(7):
+        _made_up(browser, number, 1, f"203.0.113.{number + 1}")
+
+    assert len(_rows()) == 4
+
+
+def test_the_limit_over_all_networks_is_a_hundred() -> None:
+    assert (sign_in_records.UNKNOWN_PER_NETWORK, sign_in_records.UNKNOWN_IN_ALL) == (10, 100)
+
+
+def test_a_count_that_cannot_be_read_writes_no_row(monkeypatch) -> None:
+    def broken(*args, **kwargs):
+        raise RuntimeError("no table")
+
+    monkeypatch.setattr(sign_in_records, "take", broken)
+    _made_up(Client(), 0, 1, HOME)
+
+    assert _rows() == []
+
+
 def test_students_get_no_row() -> None:
     student = provision_student_user(4400001)
     request = RequestFactory().post("/student/login/verify/")
@@ -139,7 +190,8 @@ def test_a_blocked_place_leaves_one_row_however_often_it_is_refused(name, monkey
     assert blocked.status == "deny"
     assert blocked.actor_username == (name if name == "record-person" else "unknown account")
 
-    at[0] += timedelta(seconds=301)  # the place opens again, and the next tries block it
+    # An hour later the place is open and unknown names have room again.
+    at[0] += timedelta(seconds=3601)
     for _ in range(8):
         _sign_in(browser, name, WRONG_PASSWORD)
     assert [row[0] for row in _rows()].count("auth.sign_in_blocked") == 2

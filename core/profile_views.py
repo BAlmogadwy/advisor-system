@@ -46,6 +46,17 @@ def _password_reason(request: HttpRequest, reason: ValidationError) -> str:
     return _text(request, english, f"كلمة المرور قصيرة جدًا: يجب ألا تقل عن {least} خانات.")
 
 
+def _payload(request: HttpRequest) -> dict | None:
+    """The body as an object, or None if it is not one."""
+    if not request.body:
+        return {}
+    try:
+        payload = json.loads(request.body.decode("utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
 @login_required(login_url="login")
 @require_GET
 def profile_page(request: HttpRequest) -> HttpResponse:
@@ -78,9 +89,8 @@ def profile_me_view(request: HttpRequest) -> JsonResponse:
 @require_POST
 def profile_change_username_view(request: HttpRequest) -> JsonResponse:
     """Change own username."""
-    try:
-        payload = json.loads(request.body.decode("utf-8")) if request.body else {}
-    except (json.JSONDecodeError, UnicodeDecodeError):
+    payload = _payload(request)
+    if payload is None:
         return _error(request, "Invalid JSON", "تعذّرت قراءة الطلب.")
 
     new_username = str(payload.get("new_username", "")).strip()
@@ -141,9 +151,8 @@ def profile_change_username_view(request: HttpRequest) -> JsonResponse:
 @require_POST
 def profile_change_password_view(request: HttpRequest) -> JsonResponse:
     """Change own password (requires current password)."""
-    try:
-        payload = json.loads(request.body.decode("utf-8")) if request.body else {}
-    except (json.JSONDecodeError, UnicodeDecodeError):
+    payload = _payload(request)
+    if payload is None:
         return _error(request, "Invalid JSON", "تعذّرت قراءة الطلب.")
 
     current_password = str(payload.get("current_password", ""))
@@ -154,6 +163,16 @@ def profile_change_password_view(request: HttpRequest) -> JsonResponse:
             request,
             "Both current_password and new_password are required",
             "أدخل كلمة المرور الحالية وكلمة المرور الجديدة.",
+        )
+
+    try:
+        # JSON can carry half of a character pair, which no password can be stored with.
+        (current_password + new_password).encode("utf-8")
+    except UnicodeEncodeError:
+        return _error(
+            request,
+            "A password holds a character that cannot be used.",
+            "في كلمة المرور رمز لا يمكن استخدامه.",
         )
 
     user = request.user

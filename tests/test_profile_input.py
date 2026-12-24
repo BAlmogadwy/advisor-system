@@ -112,3 +112,30 @@ def test_every_refusal_of_a_password_change_is_in_arabic_on_the_arabic_page(curr
     # Arabic letters and no English word.
     assert any("؀" <= letter <= "ۿ" for letter in error)
     assert not any(letter.isascii() and letter.isalpha() for letter in error), ascii(error)
+
+
+@pytest.mark.parametrize("body", ["[1]", '"x"', "5", "null", "{not json"])
+@pytest.mark.parametrize("address", ["profile_change_username", "profile_change_password"])
+def test_a_body_that_is_no_object_is_answered_like_unreadable_json(address, body) -> None:
+    browser, _ = _signed_in()
+
+    response = browser.post(reverse(address), body, content_type="application/json")
+
+    assert (response.status_code, response.json()) == (400, {"error": "Invalid JSON"})
+
+
+@pytest.mark.parametrize(
+    ("current", "new"), [("\ud800", "NewOne!90314xy"), (RIGHT, "NewOne!\ud800314xy")]
+)
+def test_half_a_character_pair_in_a_password_is_refused(current, new) -> None:
+    browser, user = _signed_in()
+
+    response = browser.post(
+        reverse("profile_change_password"),
+        {"current_password": current, "new_password": new},
+        content_type="application/json",
+    )
+
+    assert response.status_code == 400
+    assert "cannot be used" in response.json()["error"]
+    assert User.objects.get(pk=user.pk).check_password(RIGHT)

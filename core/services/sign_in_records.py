@@ -4,11 +4,16 @@ Students sign in with an emailed code and get no row (Django keeps ``last_login`
 
 A row never holds a password, or a name that no account has: people type passwords
 into the name field. And writing it never stops a sign-in.
+
+Anybody can make up names, each with fresh tries, so the rows that name no account
+are counted per network and over all networks, in the database that every process
+shares.
 """
 
 from __future__ import annotations
 
 import logging
+import secrets
 from typing import Any
 
 from django.contrib.auth import get_user_model
@@ -16,13 +21,17 @@ from django.contrib.auth.signals import user_logged_in, user_logged_out, user_lo
 from django.http import HttpRequest
 
 from core.services.audit import audit_actor_for_user, record_audit_event
-from core.services.client_address import client_address
+from core.services.client_address import client_address, client_network_key
 from core.services.password_limits import Admission, just_filled
 from core.services.rbac import ROLE_STUDENT, get_assigned_role
+from core.services.strict_limit import StrictLimit, take
 
 logger = logging.getLogger(__name__)
 
 UNKNOWN_ACCOUNT = "unknown account"
+#: Rows naming no account in any hour: from one network, and from everywhere.
+UNKNOWN_PER_NETWORK = 10
+UNKNOWN_IN_ALL = 100
 
 
 def connect() -> None:
@@ -82,6 +91,9 @@ def _record(request: HttpRequest | None, action: str, status: str, user: Any) ->
         return
     if user is not None and get_assigned_role(user) == ROLE_STUDENT:
         return
+    if user is None and not _room_for_unknown(request):
+        logger.warning("%s with an unknown account not recorded: the hour is full", action)
+        return
     details: dict[str, Any] = {"network_address": client_address(request)}
     actor, role = UNKNOWN_ACCOUNT, ""
     if user is not None:
@@ -97,3 +109,15 @@ def _record(request: HttpRequest | None, action: str, status: str, user: Any) ->
         status=status,
         details=details,
     )
+
+
+def _room_for_unknown(request: HttpRequest) -> bool:
+    """Count one more row that names no account, unless the hour is full."""
+    rows = "signin-unknown"
+    network = f"{rows}:{client_network_key(request)[:32]}:"
+    limits = [
+        StrictLimit("network", network, UNKNOWN_PER_NETWORK, 3600),
+        StrictLimit("all", f"{rows}:", UNKNOWN_IN_ALL, 3600),
+    ]
+    # One lock for all, so that the limit over all networks is exact.
+    return take(f"{network}{secrets.token_hex(16)}", limits, lock=rows) is None
