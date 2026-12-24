@@ -352,7 +352,7 @@ def test_a_render_failure_after_the_audit_is_recorded_and_sends_nothing(
     failed = AuditLog.objects.get(action="exam_timetable.export_students_failed")
     reference = "EXR-" + audited.entry_hash[:8].upper()
     details = json.loads(failed.details_json)
-    assert details.pop("user_id") == audited_user_id(failed)
+    assert details.pop("actor_user_id") == audited_user_id(failed)
     assert details == {"run_id": run.pk, "reference": reference}
     assert response.json()["reference"] == reference
 

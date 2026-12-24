@@ -46,15 +46,20 @@ def _password_reason(request: HttpRequest, reason: ValidationError) -> str:
     return _text(request, english, f"كلمة المرور قصيرة جدًا: يجب ألا تقل عن {least} خانات.")
 
 
-def _payload(request: HttpRequest) -> dict | None:
-    """The body as an object, or None if it is not one."""
-    if not request.body:
-        return {}
+def _fields(request: HttpRequest, *names: str) -> list[str] | None:
+    """These texts of the JSON body, "" for one that is not there.
+
+    None if the body is not an object or one of them is not text.
+    """
     try:
-        payload = json.loads(request.body.decode("utf-8"))
-    except (json.JSONDecodeError, UnicodeDecodeError):
+        payload = json.loads(request.body.decode("utf-8")) if request.body else {}
+    except (ValueError, RecursionError):
+        # RecursionError: brackets nested too deeply to read.
         return None
-    return payload if isinstance(payload, dict) else None
+    if not isinstance(payload, dict):
+        return None
+    values = [payload.get(name, "") for name in names]
+    return values if all(isinstance(value, str) for value in values) else None
 
 
 @login_required(login_url="login")
@@ -89,11 +94,11 @@ def profile_me_view(request: HttpRequest) -> JsonResponse:
 @require_POST
 def profile_change_username_view(request: HttpRequest) -> JsonResponse:
     """Change own username."""
-    payload = _payload(request)
-    if payload is None:
+    fields = _fields(request, "new_username")
+    if fields is None:
         return _error(request, "Invalid JSON", "تعذّرت قراءة الطلب.")
 
-    new_username = str(payload.get("new_username", "")).strip()
+    new_username = fields[0].strip()
     if not new_username:
         return _error(request, "Username cannot be empty", "لا يمكن ترك اسم المستخدم فارغًا.")
 
@@ -141,7 +146,8 @@ def profile_change_username_view(request: HttpRequest) -> JsonResponse:
         request,
         action="profile.change_username",
         status="success",
-        details={"old": old_username, "new": new_username},
+        # "user_id" too: the row is about the account itself.
+        details={"user_id": user.pk, "old": old_username, "new": new_username},
     )
 
     return JsonResponse({"ok": True, "username": new_username})
@@ -151,12 +157,10 @@ def profile_change_username_view(request: HttpRequest) -> JsonResponse:
 @require_POST
 def profile_change_password_view(request: HttpRequest) -> JsonResponse:
     """Change own password (requires current password)."""
-    payload = _payload(request)
-    if payload is None:
+    fields = _fields(request, "current_password", "new_password")
+    if fields is None:
         return _error(request, "Invalid JSON", "تعذّرت قراءة الطلب.")
-
-    current_password = str(payload.get("current_password", ""))
-    new_password = str(payload.get("new_password", ""))
+    current_password, new_password = fields
 
     if not current_password or not new_password:
         return _error(

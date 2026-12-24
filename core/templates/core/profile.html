@@ -93,7 +93,7 @@
              placeholder="{% if LANGUAGE_CODE == 'ar' %}أدخل اسم المستخدم الجديد{% else %}Enter new username{% endif %}"
              autocomplete="off" maxlength="150" dir="auto">
       <div class="pf-hint">
-        {% if LANGUAGE_CODE == 'ar' %}الحد الأقصى 150 حرفًا، ويجب ألا يكون الاسم مستخدمًا لحساب آخر.{% else %}Maximum 150 characters; it must not already belong to another account.{% endif %}
+        {% if LANGUAGE_CODE == 'ar' %}حروف وأرقام والرموز <bdi dir="ltr">@ . + - _</bdi> فقط، دون مسافات. الحد الأقصى 150 حرفًا، ويجب ألا يكون الاسم مستخدمًا لحساب آخر.{% else %}Letters, numbers and @ . + - _ only, without spaces. Maximum 150 characters; it must not already belong to another account.{% endif %}
       </div>
     </div>
     <button class="pf-submit pf-submit-primary" id="pfSaveUsername" type="button"

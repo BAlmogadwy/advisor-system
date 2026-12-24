@@ -255,7 +255,7 @@ def test_without_a_fresh_backup_nothing_changes(
     noted = AuditLog.objects.get(action=action.split(",")[0])
     assert (noted.status, noted.actor_username) == ("error", "backup-admin")
     admin = User.objects.get(username="backup-admin")
-    assert json.loads(noted.details_json) == {"user_id": admin.pk, "code": "backup_missing"}
+    assert json.loads(noted.details_json) == {"actor_user_id": admin.pk, "code": "backup_missing"}
     assert noted.error_text == answer.json()["error"]
 
 

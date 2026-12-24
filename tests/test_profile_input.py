@@ -139,3 +139,53 @@ def test_half_a_character_pair_in_a_password_is_refused(current, new) -> None:
     assert response.status_code == 400
     assert "cannot be used" in response.json()["error"]
     assert User.objects.get(pk=user.pk).check_password(RIGHT)
+
+
+DEEP = "[" * 100_000
+
+
+@pytest.mark.parametrize(
+    ("address", "body"),
+    [
+        ("profile_change_username", '{"new_username": null}'),
+        ("profile_change_username", '{"new_username": 12}'),
+        ("profile_change_username", '{"new_username": ["a"]}'),
+        ("profile_change_username", DEEP),
+        ("profile_change_username", '{"new_username": ' + "1" * 5000 + "}"),
+        ("profile_change_password", '{"current_password": null, "new_password": "NewOne!90314xy"}'),
+        ("profile_change_password", f'{{"current_password": "{RIGHT}", "new_password": null}}'),
+        ("profile_change_password", f'{{"current_password": "{RIGHT}", "new_password": 73920184}}'),
+        ("profile_change_password", DEEP),
+    ],
+    # Short names: pytest puts a test's name into an environment variable, which has a limit.
+    ids=[
+        "name-null",
+        "name-number",
+        "name-list",
+        "name-deep",
+        "name-huge-number",
+        "current-null",
+        "new-null",
+        "new-number",
+        "password-deep",
+    ],
+)
+def test_only_texts_are_taken_and_a_body_too_deep_is_unreadable(address, body) -> None:
+    browser, user = _signed_in()
+
+    response = browser.post(reverse(address), body, content_type="application/json")
+
+    assert (response.status_code, response.json()) == (400, {"error": "Invalid JSON"})
+    user.refresh_from_db()
+    assert user.username == "input-person"
+    assert user.check_password(RIGHT)
+
+
+@pytest.mark.parametrize("language", ["en", "ar"])
+def test_the_hint_under_the_name_says_which_characters_are_allowed(language) -> None:
+    browser, _ = _signed_in(language=language)
+
+    page = browser.get(reverse("profile_page")).content.decode()
+
+    hint = page.split('class="pf-hint"', 1)[1].split("</div>", 1)[0]
+    assert "@ . + - _" in hint

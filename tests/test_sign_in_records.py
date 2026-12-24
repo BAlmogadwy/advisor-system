@@ -255,6 +255,7 @@ def test_other_rows_keep_the_id_across_a_rename() -> None:
 
     row = AuditLog.objects.get(action="profile.change_username")
     assert json.loads(row.details_json) == {
+        "actor_user_id": user.pk,
         "user_id": user.pk,
         "old": "record-person",
         "new": "record-renamed",
@@ -273,3 +274,64 @@ def test_the_dashboard_keeps_sign_ins_out_of_recent_activity() -> None:
     # The audit page still lists them, and finds one by its name.
     listed = browser.get(reverse("audit_explorer_api"), {"action": "auth.sign_in"}).json()
     assert [item["action"] for item in listed["items"]] == ["auth.sign_in"]
+
+
+def test_a_row_about_another_account_names_the_actor_as_such() -> None:
+    admin = _person("record-admin", ROLE_SUPER_ADMIN)
+    _person("record-target")
+    browser = Client()
+    browser.force_login(admin)
+
+    answer = browser.post(
+        reverse("users_delete"), {"username": "record-target"}, content_type="application/json"
+    )
+
+    assert answer.status_code == 200
+    row = AuditLog.objects.get(action="user.delete")
+    assert json.loads(row.details_json) == {"actor_user_id": admin.pk, "username": "record-target"}
+
+
+def _admitted(username: str) -> password_limits.Admission:
+    request = RequestFactory().post("/login/", REMOTE_ADDR=HOME)
+    return password_limits.admit(request, username)
+
+
+@pytest.mark.parametrize("together", [True, False])
+def test_the_try_that_fills_a_limit_writes_the_one_blocked_row(together) -> None:
+    """``together``: all five are counted before any of their passwords is looked at."""
+    _person("record-person")
+    request = RequestFactory().post("/login/", REMOTE_ADDR=HOME)
+    if together:
+        for admission in [_admitted("record-person") for _ in range(5)]:
+            sign_in_records.password_was_wrong(request, admission, "record-person")
+    else:
+        for _ in range(5):
+            admission = _admitted("record-person")
+            sign_in_records.password_was_wrong(request, admission, "record-person")
+
+    assert [row[0] for row in _rows()] == ["auth.sign_in_blocked"]
+
+
+def test_a_try_counted_in_between_leaves_the_row_to_itself(monkeypatch) -> None:
+    """The fifth try is counted before the fourth has looked whether a limit is full."""
+    _person("record-person")
+    at = [timezone.now()]
+
+    def tick(_self):
+        at[0] += timedelta(seconds=1)
+        return at[0]
+
+    for module in (strict_limit, password_limits):
+        monkeypatch.setattr(module, "timezone", type("T", (), {"now": tick})())
+    counted = []
+
+    def racing(key, limits, *, lock):
+        answer = strict_limit.take(key, limits, lock=lock)
+        counted.append(key)
+        if len(counted) == 4:
+            strict_limit.take(f"{lock}:the-fifth", limits, lock=lock)
+        return answer
+
+    monkeypatch.setattr(password_limits, "take", racing)
+
+    assert [_admitted("record-person").fills_limit for _ in range(4)] == [False] * 4

@@ -22,7 +22,7 @@ from django.http import HttpRequest
 
 from core.services.audit import audit_actor_for_user, record_audit_event
 from core.services.client_address import client_address, client_network_key
-from core.services.password_limits import Admission, just_filled
+from core.services.password_limits import Admission
 from core.services.rbac import ROLE_STUDENT, get_assigned_role
 from core.services.strict_limit import StrictLimit, take
 
@@ -44,7 +44,7 @@ def connect() -> None:
 def password_was_wrong(request: HttpRequest, admission: Admission, username: str) -> None:
     """One row when this try filled a limit. The refusals that follow write nothing."""
     try:
-        if just_filled(admission):
+        if admission.fills_limit:
             _record(request, "auth.sign_in_blocked", "deny", _account(username))
     except Exception:
         logger.warning("A blocked sign-in was not recorded", exc_info=True)

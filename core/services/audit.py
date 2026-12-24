@@ -344,8 +344,9 @@ def log_audit_event(
     try:
         actor_username, actor_role = audit_actor(request)
         if actor_username:
-            # The id stays when the account is renamed.
-            details = {"user_id": request.user.pk, **(details or {})}
+            # The id stays when the account is renamed. "actor", because a row can be
+            # about another account.
+            details = {"actor_user_id": request.user.pk, **(details or {})}
         _append_audit_row(
             actor_username=actor_username,
             actor_role=actor_role,

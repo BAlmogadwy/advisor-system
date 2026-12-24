@@ -79,7 +79,7 @@ MEETING_PATTERN_URL = "/ops/tw/scenarios/{}/budget/meeting-pattern/"
 def _details(row) -> dict:
     """The row's details without the id of who acted, which every row holds."""
     details = json.loads(row.details_json)
-    del details["user_id"]
+    del details["actor_user_id"]
     return details
 
 
