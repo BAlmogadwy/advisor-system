@@ -517,6 +517,10 @@ def test_a_class_without_a_room_shows_the_room_of_its_own_meeting(kind, classes)
             {"TUE 08:00": "", "SUN 13:00": "SUN 10:00", "SUN 15:00": "SUN 08:00"},
         ),
         (["SUN 08:00"], {"SUN 08:00": "SUN 08:00", "SUN 10:00": "SUN 08:00"}),
+        (
+            ["SUN 08:00", "SUN 10:00"],
+            {"SUN 08:00": "SUN 08:00", "SUN 10:00": "SUN 10:00", "SUN 13:00": "SUN 08:00"},
+        ),
         (["SUN 08:00"], {"SUN 08:00": "SUN 08:00", "TUE 08:00": ""}),
     ),
     ids=(
@@ -531,6 +535,7 @@ def test_a_class_without_a_room_shows_the_room_of_its_own_meeting(kind, classes)
         "one left the day, the other moved within it",
         "one left the day, the other moved within it, a third added since",
         "no row left: the first room of its day",
+        "no row left on a day of two rooms: the first of them",
         "a day without a row: no room",
     ),
 )
