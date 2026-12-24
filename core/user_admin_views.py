@@ -1,3 +1,7 @@
+from collections.abc import Callable
+from functools import wraps
+from typing import Any
+
 from django.contrib.auth.models import Group, User
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
@@ -7,6 +11,8 @@ from django.shortcuts import render
 from django.views.decorators.http import require_GET, require_POST
 
 from core.authz import role_required
+from core.people_views import people_page
+from core.services.access.resolver import enabled
 from core.services.audit import log_audit_event
 from core.services.rbac import (
     ROLE_EXAM_COMMITTEE,
@@ -27,9 +33,26 @@ def _is_student_account(user: User) -> bool:
     return user.groups.filter(name=ROLE_STUDENT).exists()
 
 
+def _older_roles_only(view: Callable[..., JsonResponse]) -> Callable[..., JsonResponse]:
+    """These write the older single role, which nobody reads while the new roles decide."""
+
+    @wraps(view)
+    def wrapper(request: HttpRequest, *args: Any, **kwargs: Any) -> JsonResponse:
+        if enabled():
+            return JsonResponse(
+                {"error": "Accounts are changed on the people page.", "code": "USE_PEOPLE_PAGE"},
+                status=409,
+            )
+        return view(request, *args, **kwargs)
+
+    return wrapper
+
+
 @role_required(ROLE_SUPER_ADMIN)
 @require_GET
 def user_management_page(request: HttpRequest) -> HttpResponse:
+    if enabled():
+        return people_page(request)
     return render(request, "core/user_management.html", get_sidebar_context(request))
 
 
@@ -68,6 +91,7 @@ def users_list_view(request: HttpRequest) -> JsonResponse:
 
 @role_required(ROLE_SUPER_ADMIN)
 @require_POST
+@_older_roles_only
 def users_create_view(request: HttpRequest) -> JsonResponse:
     ensure_role_groups()
     ensure_scope_schema()
@@ -119,6 +143,7 @@ def users_create_view(request: HttpRequest) -> JsonResponse:
 
 @role_required(ROLE_SUPER_ADMIN)
 @require_POST
+@_older_roles_only
 def users_update_role_view(request: HttpRequest) -> JsonResponse:
     ensure_role_groups()
     ensure_scope_schema()
@@ -190,6 +215,7 @@ def users_update_role_view(request: HttpRequest) -> JsonResponse:
 
 @role_required(ROLE_SUPER_ADMIN)
 @require_POST
+@_older_roles_only
 def users_set_password_view(request: HttpRequest) -> JsonResponse:
     payload, err = _parse_json_body(request)
     if err:
@@ -225,6 +251,7 @@ def users_set_password_view(request: HttpRequest) -> JsonResponse:
 
 @role_required(ROLE_SUPER_ADMIN)
 @require_POST
+@_older_roles_only
 def users_set_active_view(request: HttpRequest) -> JsonResponse:
     payload, err = _parse_json_body(request)
     if err:
@@ -264,6 +291,7 @@ def users_set_active_view(request: HttpRequest) -> JsonResponse:
 
 @role_required(ROLE_SUPER_ADMIN)
 @require_POST
+@_older_roles_only
 def users_delete_view(request: HttpRequest) -> JsonResponse:
     payload, err = _parse_json_body(request)
     if err:

@@ -10,10 +10,11 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import urlencode
 
-from django.contrib.auth.views import redirect_to_login
 from django.db import connection
 from django.http import HttpRequest, HttpResponse
+from django.shortcuts import redirect
 from django.urls import reverse
 
 from core.services.access import refusals
@@ -157,7 +158,8 @@ class AccessMiddleware:
     def _sign_in(self, request: HttpRequest, need: Need) -> HttpResponse:
         if refusals.wants_page(request):
             door = "student_login" if need.who == "student" else "login"
-            return redirect_to_login(request.get_full_path(), reverse(door))
+            asked = urlencode({"next": request.get_full_path()}, safe="/")
+            return redirect(f"{reverse(door)}?{asked}")
         text = refusals.in_language(request, refusals.SIGN_IN)
         return refusals.answer(request, text, code="SIGN_IN", status=401)
 

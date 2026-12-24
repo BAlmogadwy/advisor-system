@@ -18,9 +18,10 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, TypeVar
 
+from django.contrib.auth.hashers import make_password
 from django.contrib.auth.models import Group, User
 from django.db import OperationalError
-from django.db.models import Q
+from django.db.models import Q, QuerySet
 from django.utils import timezone
 
 from core.models import (
@@ -45,13 +46,19 @@ _NOTE_LENGTH = 200
 class RoleChangeRefused(Exception):
     """A change that must not happen, with the words for the person who asked."""
 
-    def __init__(self, code: str, text: str, text_ar: str, *, status: int = 409) -> None:
+    def __init__(
+        self, code: str, text: str, text_ar: str, *, status: int = 409, role: str = ""
+    ) -> None:
         super().__init__(text)
         self.code, self.text, self.text_ar, self.status = code, text, text_ar, status
+        #: The role the words are about, "" for the whole change.
+        self.role = role
 
 
-def _refused(code: str, text: str, text_ar: str, *, status: int = 409) -> RoleChangeRefused:
-    return RoleChangeRefused(code, text, text_ar, status=status)
+def _refused(
+    code: str, text: str, text_ar: str, *, status: int = 409, role: str = ""
+) -> RoleChangeRefused:
+    return RoleChangeRefused(code, text, text_ar, status=status, role=role)
 
 
 @dataclass(frozen=True, order=True)
@@ -92,6 +99,16 @@ class Actor:
 
 
 SERVER = Actor(None, "server command", "SYSTEM", "manage.py", "COMMAND")
+
+
+@dataclass(frozen=True)
+class Review:
+    """What a change would do, told before it is made."""
+
+    before: tuple[RoleSpec, ...]
+    after: tuple[RoleSpec, ...]
+    #: It gives, changes or ends the superuser role: the password is asked again.
+    needs_password: bool
 
 
 @dataclass(frozen=True)
@@ -171,13 +188,17 @@ def permanent_superusers() -> set[int]:
     )
 
 
+def _last_superuser() -> RoleChangeRefused:
+    return _refused(
+        "LAST_SUPERUSER",
+        "One active superuser without an end date must remain.",
+        "يجب أن يبقى مدير نظام واحد نشط على الأقل دون تاريخ انتهاء.",
+    )
+
+
 def _one_superuser_stays() -> None:
     if not permanent_superusers():
-        raise _refused(
-            "LAST_SUPERUSER",
-            "One active superuser without an end date must remain.",
-            "يجب أن يبقى مدير نظام واحد نشط على الأقل دون تاريخ انتهاء.",
-        )
+        raise _last_superuser()
 
 
 def specs_of(user_id: int) -> tuple[RoleSpec, ...]:
@@ -188,6 +209,39 @@ def specs_of(user_id: int) -> tuple[RoleSpec, ...]:
         .order_by("role")
     )
     return tuple(_spec(row) for row in rows)
+
+
+def held_by(user: User) -> tuple[RoleSpec, ...]:
+    """``specs_of``, and the superuser role of an account that Django itself lets do
+    everything, whether or not it was given here."""
+    specs = specs_of(user.pk)
+    if user.is_superuser and all(spec.role != Role.SUPERUSER for spec in specs):
+        specs = (*specs, RoleSpec(Role.SUPERUSER.value))
+    return specs
+
+
+def _superuser_part(specs: Iterable[RoleSpec]) -> RoleSpec | None:
+    return next((spec for spec in specs if spec.role == Role.SUPERUSER), None)
+
+
+def _needs_password(actor: Actor, confirmed: bool) -> None:
+    """Whoever touches a superuser shows again that it is them, not an open computer."""
+    if actor.user_id is not None and not confirmed:
+        raise _refused(
+            "PASSWORD_NEEDED",
+            "Enter your own password to change a superuser.",
+            "أدخل كلمة مرورك لتغيير حساب مدير نظام.",
+            status=403,
+        )
+
+
+def _not_oneself(actor: Actor, user_id: int) -> None:
+    if actor.user_id == user_id:
+        raise _refused(
+            "OWN_ACCOUNT",
+            "You cannot do this to your own account.",
+            "لا يمكنك تنفيذ هذا على حسابك أنت.",
+        )
 
 
 def _spec(row: RoleAssignment) -> RoleSpec:
@@ -218,6 +272,7 @@ def _checked(specs: Iterable[RoleSpec], held: dict[str, RoleSpec]) -> dict[str, 
                 f"Choose where the role “{name}” works.",
                 f"اختر نطاق عمل دور «{name_ar}».",
                 status=400,
+                role=spec.role,
             )
         if spec.role not in catalogue.AREA_ROLES:
             areas = ()
@@ -229,6 +284,7 @@ def _checked(specs: Iterable[RoleSpec], held: dict[str, RoleSpec]) -> dict[str, 
                 "The end date is in the past.",
                 "تاريخ الانتهاء في الماضي.",
                 status=400,
+                role=spec.role,
             )
         wanted[spec.role] = clean
     return wanted
@@ -250,6 +306,7 @@ def _places(specs: Iterable[RoleSpec]) -> tuple[dict[str, Department], dict[str,
                     "Unknown department, programme or side.",
                     "قسم أو برنامج أو فئة غير معروفة.",
                     status=400,
+                    role=spec.role,
                 )
     return departments, programmes
 
@@ -317,7 +374,7 @@ def _apply(
     )
     gone = [role for role in held if held[role] != wanted.get(role)]
     new = [spec for role, spec in wanted.items() if held.get(role) != spec]
-    before = [spec.words() for spec in held.values()]
+    before = [spec.words() for spec in held_by(user)]
     link = (scope.advisor_id or "").strip()
     linked = link if advisor_id is None else advisor_id.strip()
     if gone or new or linked != link:
@@ -329,9 +386,9 @@ def _apply(
     scope.staff_account = scope.staff_account or bool(wanted)
     scope.advisor_id = linked
     scope.save(update_fields=["access_version", "staff_account", "advisor_id"])
-    if user.is_staff and Role.SUPERUSER not in wanted and not user.is_superuser:
-        user.is_staff = False
-        user.save(update_fields=["is_staff"])
+    if Role.SUPERUSER not in wanted and (user.is_staff or user.is_superuser):
+        user.is_staff = user.is_superuser = False
+        user.save(update_fields=["is_staff", "is_superuser"])
     mirror_old_group(user)
     after = [spec.words() for spec in wanted.values()]
     return RoleChange(
@@ -352,6 +409,27 @@ def _expect(scope: UserScope, version: int | None) -> None:
         )
 
 
+def review(user_id: int, specs: Sequence[RoleSpec]) -> Review:
+    """Check ``specs`` as ``set_roles`` would, and change nothing."""
+    user = User.objects.filter(pk=user_id).first()
+    if user is None:
+        raise _refused("NOT_FOUND", "Account not found.", "الحساب غير موجود.", status=404)
+    _no_student(user, UserScope.objects.filter(user_id=user_id).first() or UserScope())
+    before = held_by(user)
+    held = {spec.role: spec for spec in before}
+    wanted = _checked(specs, held)
+    _places(spec for role, spec in wanted.items() if held.get(role) != spec)
+    was, will = held.get(Role.SUPERUSER), wanted.get(Role.SUPERUSER)
+    if was != will and not (user.is_active and will and will.ends_on is None):
+        _others_stay(user_id)
+    return Review(before, tuple(wanted.values()), was != will)
+
+
+def _others_stay(user_id: int) -> None:
+    if not permanent_superusers() - {user_id}:
+        raise _last_superuser()
+
+
 def set_roles(
     actor: Actor,
     user_id: int,
@@ -359,13 +437,19 @@ def set_roles(
     *,
     expected_version: int | None = None,
     advisor_id: str | None = None,
+    confirmed: bool = False,
 ) -> RoleChange:
-    """Make this account hold exactly these roles, from its next click on."""
+    """Make this account hold exactly these roles, from its next click on.
+
+    ``confirmed``: the actor has just entered their own password.
+    """
 
     def work() -> RoleChange:
         user, scope = _hold(user_id)
         _no_student(user, scope)
         _expect(scope, expected_version)
+        if _superuser_part(held_by(user)) != _superuser_part(specs):
+            _needs_password(actor, confirmed)
         change = _apply(user, scope, specs, actor, advisor_id=advisor_id)
         _one_superuser_stays()
         if change.changed or change.details:
@@ -384,11 +468,67 @@ def set_roles(
     return _alone(work)
 
 
-def set_active(actor: Actor, user_id: int, active: bool) -> None:
+def link_advisor(actor: Actor, user_id: int, advisor_id: str) -> RoleChange:
+    """The same roles, for the students of this advisor record."""
+    user = User.objects.get(pk=user_id)
+    return set_roles(actor, user_id, held_by(user), advisor_id=advisor_id)
+
+
+def holding(role: str) -> QuerySet[RoleAssignment]:
+    """The ids of the accounts that hold ``role`` today, for an ``__in``."""
+    rows = RoleAssignment.objects.filter(role=role, ended_at__isnull=True)
+    return rows.filter(Q(ends_on__isnull=True) | Q(ends_on__gte=today())).values("user_id")
+
+
+def create_account(actor: Actor, username: str, password: str) -> int:
+    """A staff account without a role. Its owner replaces the password at the first
+    sign-in."""
+    secret = make_password(password)
+
+    def work() -> int:
+        if User.objects.filter(username__iexact=username).exists():
+            raise _refused(
+                "USERNAME_TAKEN",
+                "Another account already has this username.",
+                "اسم المستخدم مستعمل في حساب آخر.",
+            )
+        user = User.objects.create(username=username, password=secret)
+        UserScope.objects.create(user_id=user.pk, staff_account=True, password_change_required=True)
+        _audit(actor, "user.create", {"username": username})
+        return user.pk
+
+    return _alone(work)
+
+
+def set_first_password(
+    actor: Actor, user_id: int, password: str, *, confirmed: bool = False
+) -> None:
+    """A new password for somebody else, who replaces it at the next sign-in."""
+    secret = make_password(password)
+
+    def work() -> None:
+        user, scope = _hold(user_id)
+        _no_student(user, scope)
+        _not_oneself(actor, user_id)
+        if _superuser_part(held_by(user)):
+            _needs_password(actor, confirmed)
+        user.password = secret
+        user.save(update_fields=["password"])
+        scope.password_change_required = True
+        scope.save(update_fields=["password_change_required"])
+        _audit(actor, "user.set_password", {"username": user.username})
+
+    _alone(work)
+
+
+def set_active(actor: Actor, user_id: int, active: bool, *, confirmed: bool = False) -> None:
     """Switch an account on or off."""
 
     def work() -> None:
         user, scope = _hold(user_id)
+        _not_oneself(actor, user_id)
+        if _superuser_part(held_by(user)):
+            _needs_password(actor, confirmed)
         user.is_active = active
         user.save(update_fields=["is_active"])
         scope.access_version += 1
@@ -399,13 +539,14 @@ def set_active(actor: Actor, user_id: int, active: bool) -> None:
     _alone(work)
 
 
-def delete_account(actor: Actor, user_id: int) -> None:
+def delete_account(actor: Actor, user_id: int, *, confirmed: bool = False) -> None:
     def work() -> None:
         user, _scope = _hold(user_id)
-        details = {
-            "username": user.username,
-            "roles": [spec.words() for spec in specs_of(user_id)],
-        }
+        _not_oneself(actor, user_id)
+        roles = held_by(user)
+        if _superuser_part(roles):
+            _needs_password(actor, confirmed)
+        details = {"username": user.username, "roles": [spec.words() for spec in roles]}
         user.delete()
         _one_superuser_stays()
         _audit(actor, "user.delete", details)
@@ -526,17 +667,24 @@ __all__ = [
     "SERVER",
     "Actor",
     "AreaSpec",
+    "Review",
     "RoleChange",
     "RoleChangeRefused",
     "RoleSpec",
+    "create_account",
     "delete_account",
+    "held_by",
+    "holding",
     "is_student",
+    "link_advisor",
     "mirror_old_group",
     "move_programme",
     "old_group_for",
     "permanent_superusers",
     "restore_superuser",
+    "review",
     "set_active",
+    "set_first_password",
     "set_roles",
     "specs_of",
     "whose_access_moves",

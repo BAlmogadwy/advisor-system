@@ -5,6 +5,7 @@ manage.py access convert [--role USERNAME=head]
 manage.py access who [USERNAME]
 manage.py access old-groups [--apply]
 manage.py access restore-superuser USERNAME
+manage.py access move-programme CODE DEPARTMENT [--apply]
 """
 
 from argparse import ArgumentParser
@@ -13,6 +14,7 @@ from typing import Any
 from django.contrib.auth.models import User
 from django.core.management.base import BaseCommand, CommandError
 
+from core.models import Department, Programme
 from core.services.access import convert, writer
 from core.services.access.writer import RoleChangeRefused
 
@@ -28,6 +30,10 @@ class Command(BaseCommand):
         actions.add_parser("who").add_argument("username", nargs="?")
         actions.add_parser("old-groups").add_argument("--apply", action="store_true")
         actions.add_parser("restore-superuser").add_argument("username")
+        move = actions.add_parser("move-programme")
+        move.add_argument("programme")
+        move.add_argument("department")
+        move.add_argument("--apply", action="store_true")
 
     def handle(self, *args: Any, **options: Any) -> None:
         try:
@@ -91,3 +97,22 @@ class Command(BaseCommand):
             raise CommandError(f"No account named {options['username']}")
         writer.restore_superuser(user.pk)
         self.stdout.write(self.style.SUCCESS(f"{user.username} is a superuser again"))
+
+    def _move_programme(self, options: dict[str, Any]) -> None:
+        """Access follows the programme, so say first whose access that is."""
+        programme = Programme.objects.filter(code=options["programme"]).first()
+        department = Department.objects.filter(code=options["department"], is_active=True).first()
+        if programme is None or department is None:
+            raise CommandError("Unknown programme or department.")
+        before = programme.department
+        if before == department:
+            self.stdout.write(f"{programme.code} is already in {department.code}.")
+            return
+        for username in writer.whose_access_moves(before, department):
+            self.stdout.write(f"access changes: {username}")
+        words = f"{programme.code}: {before.code} -> {department.code}"
+        if not options["apply"]:
+            self.stdout.write(f"{words}. Nothing changed; add --apply to move it.")
+            return
+        writer.move_programme(writer.SERVER, programme.code, department.code)
+        self.stdout.write(self.style.SUCCESS(f"{words}. Moved."))

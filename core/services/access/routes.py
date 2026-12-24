@@ -126,7 +126,9 @@ _DATABASE = (
     "db_save_programme_limits tw_repair_job_recover_stale"
 )
 _USERS = (
-    "users_list user_management_page users_create users_update_role users_set_password "
+    "user_management_page person_create person_page person_preview person_save "
+    "person_set_password person_set_active person_delete "
+    "users_list users_create users_update_role users_set_password "
     "users_set_active users_delete advisor_upsert ensure_students_advisor_column "
     "assign_students_advisors seed_advisors seed_advisors_preview dev_role_switch"
 )

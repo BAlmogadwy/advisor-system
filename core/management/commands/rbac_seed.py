@@ -2,8 +2,9 @@ from argparse import ArgumentParser
 from typing import Any
 
 from django.contrib.auth.models import Group, User
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 
+from core.services.access.resolver import enabled
 from core.services.rbac import (
     ROLE_ADVISOR,
     ROLE_GENERAL_ADVISOR,
@@ -26,6 +27,8 @@ class Command(BaseCommand):
         parser.add_argument("--departments", default="")
 
     def handle(self, *args: Any, **opts: Any) -> None:
+        if enabled():
+            raise CommandError("Roles are given on the people page, or see: manage.py access")
         ensure_role_groups()
         ensure_scope_schema()
 

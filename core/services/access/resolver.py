@@ -307,6 +307,16 @@ def resolve(user: Any) -> Access:
     return Access(user.pk, "staff" if grants else "", grants, own, None, version)
 
 
+def access_with(rows: Iterable[tuple], advisor_id: str = "") -> Access:
+    """The access somebody would have. ``rows``: role, end date, ``None``, then the
+    kind, side, programme and department programme of one area, as ``_ACCOUNT`` reads
+    them."""
+    link = advisor_id.strip()
+    grants = _grants_of(rows, link, today())
+    own = next((grant.advisor_id for grant in grants if grant.advisor_id), "")
+    return Access(None, "staff" if grants else "", grants, own)
+
+
 def advisor_accounts() -> QuerySet[UserScope]:
     """The accounts that hold the Advisor role now, with or without an advisor id."""
     held = RoleAssignment.objects.filter(

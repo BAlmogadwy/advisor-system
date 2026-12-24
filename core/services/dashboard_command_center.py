@@ -219,8 +219,9 @@ def build_dashboard_command_center(scope: dict[str, Any], *, username: str) -> d
         },
         "timetable": latest_timetable,
         "operations": {
-            "advisors": AcademicAdvisor.objects.count(),
-            "users": User.objects.count(),
+            # Of the whole college, so for whoever looks after the accounts.
+            "advisors": AcademicAdvisor.objects.count() if own is None else None,
+            "users": User.objects.count() if own is None else None,
             "scenarios": TimetableScenario.objects.count() if own is None else len(own),
             "running_jobs": running_jobs,
             "failed_jobs": failed_jobs,

@@ -216,12 +216,73 @@ ROLE_TEXT: dict[str, RoleText] = {
     ),
 }
 
-#: The things "What this person can do" lists: (key, view ability, edit ability, en, ar).
-#: ``both_sides``: the thing has no side, so changing it needs men and women.
-THINGS: tuple[tuple[str, str, str, str, str, bool], ...] = (
-    ("timetable", TIMETABLE_VIEW, TIMETABLE_EDIT, "Class timetable", "الجدول الدراسي", False),
-    ("exams", EXAMS_VIEW, EXAMS_EDIT, "Exam timetable", "جدول الاختبارات", False),
-    ("students", STUDENTS_VIEW, STUDENTS_ADVISE, "Students", "الطلاب", False),
-    ("teachers", TEACHERS_VIEW, TEACHERS_EDIT, "Teachers", "أعضاء هيئة التدريس", True),
-    ("electives", ELECTIVES_VIEW, ELECTIVES_EDIT, "Electives", "المقررات الاختيارية", True),
+
+@dataclass(frozen=True)
+class Thing:
+    """One line of "What this person can do"."""
+
+    key: str
+    view: str
+    #: "" when nobody changes it, only looks.
+    edit: str
+    name: str
+    name_ar: str
+    #: It has no men's or women's side, so changing it takes a role for both.
+    both_sides: bool = False
+    #: Whoever may look at it sees it for every programme.
+    seen_whole: bool = False
+
+
+THINGS: tuple[Thing, ...] = (
+    Thing("timetable", TIMETABLE_VIEW, TIMETABLE_EDIT, "Class timetables", "الجداول الدراسية"),
+    Thing(
+        "sections",
+        SECTIONS_VIEW,
+        SECTIONS_EDIT,
+        "Section limits and weekly patterns",
+        "حدود الشعب وأنماط الأسبوع",
+        both_sides=True,
+    ),
+    Thing(
+        "assign",
+        TEACHERS_VIEW,
+        TEACHERS_ASSIGN,
+        "Who teaches each course",
+        "توزيع المقررات على أعضاء هيئة التدريس",
+    ),
+    Thing(
+        "teachers",
+        TEACHERS_VIEW,
+        TEACHERS_EDIT,
+        "Teacher records",
+        "بيانات أعضاء هيئة التدريس",
+        both_sides=True,
+    ),
+    Thing(
+        "electives",
+        ELECTIVES_VIEW,
+        ELECTIVES_EDIT,
+        "Elective courses",
+        "المقررات الاختيارية",
+        both_sides=True,
+        seen_whole=True,
+    ),
+    Thing("exams", EXAMS_VIEW, EXAMS_EDIT, "Exam timetables", "جداول الاختبارات"),
+    Thing("rosters", EXAMS_ROSTERS, "", "Exam student lists", "قوائم طلاب الاختبارات"),
+    Thing("students", STUDENTS_VIEW, STUDENTS_ADVISE, "Students", "الطلاب"),
+    Thing(
+        "requests",
+        REQUESTS_VIEW,
+        REQUESTS_ANSWER,
+        "Student questions and requests",
+        "أسئلة الطلاب وطلباتهم",
+    ),
+    Thing("reports", REPORTS_VIEW, "", "Reports", "التقارير"),
+    Thing(
+        "system",
+        USERS_MANAGE,
+        USERS_MANAGE,
+        "People, settings and data imports",
+        "الحسابات والإعدادات واستيراد البيانات",
+    ),
 )

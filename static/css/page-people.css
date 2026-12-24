@@ -1,0 +1,146 @@
+/* The people screens: the list of accounts (people.html) and one person's roles
+   (person.html). Every rule is these pages' own (pp-); colours are the app's tokens. */
+
+.pp-panel {
+  margin-block-end: 20px;
+  padding: 18px 20px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-md);
+  background: var(--card);
+}
+.pp-title { margin: 0; color: var(--t0); font-size: var(--text-md); font-weight: 700; }
+.pp-lead { margin: 4px 0 14px; color: var(--t2); font-size: var(--text-sm); }
+.pp-note,
+.pp-saved { margin: 0 0 16px; padding: 12px 16px; border: 1px solid; border-radius: var(--radius-md); background: var(--card); }
+.pp-note { border-color: var(--rule); color: var(--t1); }
+.pp-saved { border-color: var(--sev-ok); color: var(--sev-ok); font-weight: 600; }
+
+/* ── Lists: the accounts, the history ── */
+.pp-table { width: 100%; border-collapse: collapse; color: var(--t1); font-size: var(--text-sm); }
+.pp-list .pp-table th,
+.pp-list .pp-table td { padding: 12px 16px; border-block: 0 solid var(--rule); border-block-end-width: 1px; text-align: start; vertical-align: top; }
+.pp-list .pp-table thead th { padding-block: 8px; color: var(--t2); font-weight: 600; white-space: nowrap; }
+.pp-list .pp-table tbody th { font-weight: 400; }
+.pp-list .pp-table tbody tr:last-child > * { border-block-end-width: 0; }
+.pp-list .pp-table tbody tr:hover > * { background: var(--teal-dim); }
+.pp-who { min-width: 200px; }
+.pp-open { display: block; color: var(--text-brand); font-weight: 600; overflow-wrap: anywhere; }
+.pp-username { color: var(--t2); font-size: var(--text-xs); overflow-wrap: anywhere; }
+.pp-held { width: 60%; }
+.pp-when,
+.pp-none,
+.pp-by,
+.pp-remark { color: var(--t2); }
+.pp-remark { display: block; margin-block-start: 4px; font-size: var(--text-xs); }
+.pp-chip {
+  display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px;
+  max-width: 100%;
+  margin-block-end: 4px; margin-inline-end: 4px; padding: 3px 10px;
+  border: 1px solid var(--line-strong); border-radius: var(--radius-md);
+  background: var(--card); color: var(--t1); font-size: var(--text-xs);
+}
+.pp-chip strong { color: var(--t0); font-weight: 600; }
+.pp-chip em { color: var(--t2); font-style: normal; }
+.pp-chip.is-ended { border-style: dashed; color: var(--t2); }
+.pp-chip.is-ended strong { color: var(--t2); }
+.pp-pages { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block-start: 16px; color: var(--t2); }
+
+@media (max-width: 760px) {
+  .pp-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .pp-table tbody tr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 12px 16px; border-block-end: 1px solid var(--rule); }
+  .pp-table tbody tr:last-child { border-block-end: 0; }
+  .pp-list .pp-table tbody tr > * { width: auto; min-width: 0; padding: 0; border: 0; }
+  .pp-list .pp-table tbody tr:hover > * { background: none; }
+  .pp-list .pp-table tbody tr > th,
+  .pp-list .pp-table tbody tr > .pp-held { flex: 1 0 100%; }
+}
+
+/* ── One person: the roles, and what they allow beside them ── */
+.pp-person { display: grid; grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr); align-items: start; gap: 20px; }
+.pp-can { position: sticky; inset-block-start: 16px; }
+@media (max-width: 1000px) {
+  .pp-person { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .pp-can { position: static; }
+}
+
+.pp-role { border-block-start: 1px solid var(--rule); }
+.pp-role-head { display: flex; align-items: flex-start; gap: 12px; margin: 0; padding: 14px 0; cursor: pointer; }
+.pp-role-head strong { display: block; color: var(--t0); font-size: var(--text-base); font-weight: 600; }
+.pp-role-about { color: var(--t2); font-size: var(--text-sm); }
+.pp-role-body { display: grid; justify-items: start; gap: 12px; padding: 0 0 18px; padding-inline-start: 52px; }
+.pp-role-body > * { max-width: 100%; }
+@media (max-width: 560px) { .pp-role-body { padding-inline-start: 0; } }
+
+.pp-switch {
+  -webkit-appearance: none; appearance: none;
+  position: relative; flex: none;
+  width: 40px; height: 22px; margin: 1px 0 0;
+  border: 1px solid var(--t3); border-radius: var(--radius-pill);
+  background: transparent; cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+.pp-switch::before {
+  content: ''; position: absolute; inset-block-start: 3px; inset-inline-start: 3px;
+  width: 14px; height: 14px; border-radius: 50%;
+  background: var(--t3);
+  transition: inset-inline-start var(--dur-fast) var(--ease);
+}
+.pp-switch:checked { border-color: var(--btn-primary-bg); background: var(--btn-primary-bg); }
+.pp-switch:checked::before { inset-inline-start: 21px; background: var(--btn-primary-ink); }
+.pp-switch:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+@media (forced-colors: active) {
+  .pp-switch { forced-color-adjust: none; border-color: ButtonText; }
+  .pp-switch::before { background: ButtonText; }
+  .pp-switch:checked { background: Highlight; }
+  .pp-switch:checked::before { background: HighlightText; }
+}
+
+.pp-areas { display: grid; gap: 10px; width: 100%; }
+.pp-area { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.pp-area .ux-field { flex: 1 1 150px; }
+.pp-area .pp-area-place { flex-grow: 2; flex-basis: 220px; }
+.pp-area [data-part="remove"] { flex: none; }
+.pp-link { width: 100%; }
+.pp-until .form-control { width: 180px; }
+.pp-ended { color: var(--sev-warning); }
+.pp-secret { display: flex; flex-wrap: wrap; gap: 8px; }
+.pp-secret > .form-control,
+.pp-secret > .im-ac { flex: 1 1 200px; min-width: 0; }
+
+.pp-can-list { margin: 0; }
+.pp-can-row { padding: 10px 0; border-block-start: 1px solid var(--rule); }
+.pp-can-row dt { color: var(--t0); font-size: var(--text-sm); font-weight: 600; }
+.pp-can-row dd { display: grid; gap: 2px; margin: 2px 0 0; }
+.pp-level { color: var(--t2); font-size: var(--text-sm); }
+.pp-level b { margin-inline-end: 2px; font-weight: 600; }
+.pp-level.is-edit b { color: var(--sev-ok); }
+.pp-level.is-view b { color: var(--sev-info); }
+.pp-can-row.is-none dt { color: var(--t2); font-weight: 500; }
+
+/* Stays in view while a change is not saved. */
+.pp-bar {
+  position: sticky; inset-block-end: 12px; z-index: 5;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  margin-block-end: 20px; padding: 12px 16px;
+  border: 1px solid var(--line-strong); border-radius: var(--radius-md);
+  background: var(--card); box-shadow: var(--shadow-lift);
+}
+.pp-bar[hidden] { display: none; }
+.pp-bar p { margin: 0; color: var(--t0); font-weight: 600; }
+.pp-bar-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.pp-actions { display: grid; margin: 8px 0 0; padding: 0; list-style: none; }
+.pp-actions li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; padding: 12px 0; border-block-start: 1px solid var(--rule); }
+.pp-actions p { flex: 1 1 320px; margin: 0; color: var(--t2); font-size: var(--text-sm); }
+.pp-actions strong { color: var(--t0); }
+
+/* ── The review before a save ── */
+.pp-changes,
+.pp-warnings { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.pp-warnings[hidden] { display: none; }
+.pp-change { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--rule); border-inline-start: 3px solid var(--sev-info); border-radius: var(--radius); font-size: var(--text-sm); }
+.pp-change.is-given { border-inline-start-color: var(--sev-ok); }
+.pp-change.is-ended { border-inline-start-color: var(--sev-critical); }
+.pp-change-kind { color: var(--t2); font-size: var(--text-xs); font-weight: 600; }
+.pp-change-was { color: var(--t2); }
+.pp-warnings li { padding: 10px 12px; border-radius: var(--radius); background: color-mix(in srgb, var(--sev-warning) 8%, var(--card)); color: var(--sev-warning); font-size: var(--text-sm); font-weight: 500; }

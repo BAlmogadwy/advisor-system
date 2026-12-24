@@ -42,6 +42,7 @@ SHEETS = (
     "page-timetable-request.css",
     "timetable-workspace.css",
     "page-read-timetable.css",
+    "page-people.css",
 )
 # Rules for the MRI page, the classic MRI tab and split view, and the sidebar
 # (the owner's own design, sized against measured label fits) are not counted.

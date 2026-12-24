@@ -111,6 +111,15 @@ from .instructor_views import (
     instructors_set_active_view,
     instructors_update_view,
 )
+from .people_views import (
+    person_create,
+    person_delete,
+    person_page,
+    person_preview,
+    person_save,
+    person_set_active,
+    person_set_password,
+)
 from .planner_draft_views import (
     draft_confirm_rebuild_view,
     draft_create_view,
@@ -941,6 +950,15 @@ urlpatterns = [
     path("ops/settings/defaults/", defaults_settings_view, name="settings_defaults"),
     path("ops/users/list/", users_list_view, name="users_list"),
     path("user-management/", user_management_page, name="user_management_page"),
+    path("user-management/new/", person_create, name="person_create"),
+    path("user-management/<int:user_id>/", person_page, name="person_page"),
+    path("user-management/<int:user_id>/preview/", person_preview, name="person_preview"),
+    path("user-management/<int:user_id>/save/", person_save, name="person_save"),
+    path(
+        "user-management/<int:user_id>/password/", person_set_password, name="person_set_password"
+    ),
+    path("user-management/<int:user_id>/active/", person_set_active, name="person_set_active"),
+    path("user-management/<int:user_id>/delete/", person_delete, name="person_delete"),
     path("ops/users/create/", users_create_view, name="users_create"),
     path("ops/users/update-role/", users_update_role_view, name="users_update_role"),
     path("ops/users/set-password/", users_set_password_view, name="users_set_password"),

@@ -1,0 +1,133 @@
+{% extends "core/base.html" %}
+{% load i18n static %}{% get_current_language as LANGUAGE_CODE %}
+
+{% comment %}
+  Every staff account with its roles (core/people_views.py). Used while the roles
+  decide; user_management.html is the older page.
+{% endcomment %}
+
+{% block title %}{% if LANGUAGE_CODE == 'ar' %}الحسابات والأدوار{% else %}People and roles{% endif %}{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-people.css' %}?v=1">{% endblock %}
+{% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}الحسابات والأدوار{% else %}People and roles{% endif %}{% endblock %}
+{% block page_chips %}
+          <span class="ph-chip ph-chip-gray">{% if LANGUAGE_CODE == 'ar' %}عدد الحسابات: {{ page.paginator.count }}{% else %}{{ page.paginator.count }} account{{ page.paginator.count|pluralize }}{% endif %}</span>
+{% endblock %}
+{% block page_header_right %}
+      <button type="button" class="btn btn-primary" id="ppNew">{% if LANGUAGE_CODE == 'ar' %}حساب جديد{% else %}New account{% endif %}</button>
+{% endblock %}
+{% block page_intro %}
+      <p class="panel-sub">{% if LANGUAGE_CODE == 'ar' %}افتح شخصًا لتمنحه دورًا أو أكثر، ولكل دور نطاقه: أقسام أو برامج، للطلاب أو الطالبات أو كليهما.{% else %}Open a person to give them one or more roles, each with its own departments or programmes, for men, women or both.{% endif %}</p>
+{% endblock %}
+
+{% block content %}
+  <form method="get" class="filter-bar fb-fit pp-filters" id="ppFilters" role="search" aria-label="{% if LANGUAGE_CODE == 'ar' %}تصفية الحسابات{% else %}Filter accounts{% endif %}">
+    <div class="fb-search fb-sm fb-grow">
+      <label class="fb-lbl" for="ppText">{% if LANGUAGE_CODE == 'ar' %}البحث{% else %}Search{% endif %}</label>
+      <input id="ppText" name="q" type="search" class="fb-w-20ch" maxlength="100" value="{{ wanted.text }}" placeholder="{% if LANGUAGE_CODE == 'ar' %}الاسم أو اسم المستخدم{% else %}Name or username{% endif %}">
+    </div>
+    <div class="fb-search fb-sm">
+      <label class="fb-lbl" for="ppRole">{% if LANGUAGE_CODE == 'ar' %}الدور{% else %}Role{% endif %}</label>
+      <select id="ppRole" name="role">
+        <option value="">{% if LANGUAGE_CODE == 'ar' %}كل الأدوار{% else %}Any role{% endif %}</option>
+        {% for one in roles %}<option value="{{ one.role }}"{% if one.role == wanted.role %} selected{% endif %}>{{ one.name }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="fb-search fb-sm">
+      <label class="fb-lbl" for="ppDepartment">{% if LANGUAGE_CODE == 'ar' %}القسم{% else %}Department{% endif %}</label>
+      <select id="ppDepartment" name="department">
+        <option value="">{% if LANGUAGE_CODE == 'ar' %}كل الأقسام{% else %}Any department{% endif %}</option>
+        {% for one in departments %}<option value="{{ one.code }}"{% if one.code == wanted.department %} selected{% endif %}>{{ one.name }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="fb-search fb-sm">
+      <label class="fb-lbl" for="ppSide">{% if LANGUAGE_CODE == 'ar' %}الفئة{% else %}Side{% endif %}</label>
+      <select id="ppSide" name="side">
+        <option value="">{% if LANGUAGE_CODE == 'ar' %}الطلاب والطالبات{% else %}Men and women{% endif %}</option>
+        <option value="M"{% if wanted.side == 'M' %} selected{% endif %}>{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Men{% endif %}</option>
+        <option value="F"{% if wanted.side == 'F' %} selected{% endif %}>{% if LANGUAGE_CODE == 'ar' %}الطالبات{% else %}Women{% endif %}</option>
+      </select>
+    </div>
+    <div class="fb-search fb-sm">
+      <label class="fb-lbl" for="ppState">{% if LANGUAGE_CODE == 'ar' %}عرض{% else %}Show{% endif %}</label>
+      <select id="ppState" name="state">
+        {% for value, name in states %}<option value="{{ value }}"{% if value == wanted.state %} selected{% endif %}>{{ name }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="fb-actions">
+      <button type="submit" class="btn btn-sm btn-neutral" id="ppApply">{% if LANGUAGE_CODE == 'ar' %}تطبيق{% else %}Apply{% endif %}</button>
+      {% if wanted.any %}<a class="btn btn-sm btn-neutral" href="{% url 'user_management_page' %}">{% if LANGUAGE_CODE == 'ar' %}مسح التصفية{% else %}Clear filters{% endif %}</a>{% endif %}
+    </div>
+  </form>
+
+  {% if people %}
+  <div class="table-wrap pp-list">
+    <table class="pp-table">
+      <caption class="sr-only">{% if LANGUAGE_CODE == 'ar' %}الحسابات وأدوارها{% else %}Accounts and their roles{% endif %}</caption>
+      <thead>
+        <tr>
+          <th scope="col">{% if LANGUAGE_CODE == 'ar' %}الشخص{% else %}Person{% endif %}</th>
+          <th scope="col">{% if LANGUAGE_CODE == 'ar' %}الأدوار ونطاقها{% else %}Roles and where they work{% endif %}</th>
+          <th scope="col">{% if LANGUAGE_CODE == 'ar' %}الحالة{% else %}Status{% endif %}</th>
+          <th scope="col">{% if LANGUAGE_CODE == 'ar' %}آخر دخول{% else %}Last sign-in{% endif %}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for one in people %}
+        <tr>
+          <th scope="row" class="pp-who">
+            <a class="pp-open" href="{% url 'person_page' one.id %}"><bdi>{{ one.name|default:one.username }}</bdi></a>
+            {% if one.name %}<bdi class="pp-username" dir="ltr">{{ one.username }}</bdi>{% endif %}
+          </th>
+          <td class="pp-held">
+            {% for role in one.roles %}
+            <span class="pp-chip{% if role.ended %} is-ended{% endif %}"><strong>{{ role.name }}</strong>{% for place in role.places %}<span>{{ place }}</span>{% endfor %}{% if role.ended %}<em>{% if LANGUAGE_CODE == 'ar' %}انتهى{% else %}ended{% endif %} <bdi dir="ltr">{{ role.until|date:"Y-m-d" }}</bdi></em>{% elif role.until %}<em>{% if LANGUAGE_CODE == 'ar' %}حتى{% else %}until{% endif %} <bdi dir="ltr">{{ role.until|date:"Y-m-d" }}</bdi></em>{% endif %}</span>
+            {% empty %}
+            <span class="pp-none">{% if wanted.state == 'students' %}{% if LANGUAGE_CODE == 'ar' %}حساب طالب{% else %}Student account{% endif %}{% elif LANGUAGE_CODE == 'ar' %}بلا دور{% else %}No role{% endif %}</span>
+            {% endfor %}
+          </td>
+          <td>{% if one.active %}<span class="pill-status pill-g">{% if LANGUAGE_CODE == 'ar' %}نشط{% else %}Active{% endif %}</span>{% else %}<span class="pill-status pill-muted">{% if LANGUAGE_CODE == 'ar' %}موقوف{% else %}Switched off{% endif %}</span>{% endif %}</td>
+          <td class="pp-when">{% if one.last_login %}<bdi dir="ltr">{{ one.last_login|date:"Y-m-d H:i" }}</bdi>{% elif LANGUAGE_CODE == 'ar' %}لم يدخل بعد{% else %}Never{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if page.paginator.num_pages > 1 %}
+  <nav class="pp-pages" aria-label="{% if LANGUAGE_CODE == 'ar' %}صفحات الحسابات{% else %}Pages of accounts{% endif %}">
+    {% if page.has_previous %}<a class="btn btn-sm btn-neutral" id="ppPrevious" rel="prev" href="?{% if query %}{{ query }}&amp;{% endif %}page={{ page.previous_page_number }}">{% if LANGUAGE_CODE == 'ar' %}السابق{% else %}Previous{% endif %}</a>{% endif %}
+    <span>{% if LANGUAGE_CODE == 'ar' %}صفحة{% else %}Page{% endif %} <bdi dir="ltr">{{ page.number }} / {{ page.paginator.num_pages }}</bdi></span>
+    {% if page.has_next %}<a class="btn btn-sm btn-neutral" id="ppNext" rel="next" href="?{% if query %}{{ query }}&amp;{% endif %}page={{ page.next_page_number }}">{% if LANGUAGE_CODE == 'ar' %}التالي{% else %}Next{% endif %}</a>{% endif %}
+  </nav>
+  {% endif %}
+  {% else %}
+  <div class="empty-state">{% if LANGUAGE_CODE == 'ar' %}لا يوجد حساب يطابق هذه التصفية.{% else %}No account matches these filters.{% endif %}</div>
+  {% endif %}
+
+  <dialog id="ppNewDialog" class="ux-dialog" aria-labelledby="ppNewTitle" data-url="{% url 'person_create' %}">
+    <form method="dialog" id="ppNewForm" novalidate>
+      <div class="ux-dialog-head">
+        <div>
+          <h2 class="ux-dialog-title" id="ppNewTitle">{% if LANGUAGE_CODE == 'ar' %}حساب جديد{% else %}New account{% endif %}</h2>
+          <p class="ux-dialog-sub">{% if LANGUAGE_CODE == 'ar' %}تختار الأدوار في الخطوة التالية.{% else %}You choose the roles in the next step.{% endif %}</p>
+        </div>
+      </div>
+      <div class="ux-dialog-body">
+        <div class="ux-field">
+          <label class="ux-field-label" for="ppUsername">{% if LANGUAGE_CODE == 'ar' %}اسم المستخدم{% else %}Username{% endif %}</label>
+          <input id="ppUsername" class="form-control" type="text" dir="ltr" maxlength="150" autocomplete="off" autocapitalize="none" spellcheck="false">
+        </div>
+        {% include "core/partials/people_first_password.html" %}
+        <p class="ux-field-error" id="ppNewError" role="alert" hidden></p>
+      </div>
+      <div class="ux-dialog-foot">
+        <button type="button" class="btn btn-neutral" data-dialog-close>{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button>
+        <button type="submit" class="btn btn-primary" id="ppCreate">{% if LANGUAGE_CODE == 'ar' %}إنشاء واختيار الأدوار{% else %}Create and choose roles{% endif %}</button>
+      </div>
+    </form>
+  </dialog>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/people-forms.js' %}?v=1"></script>
+<script src="{% static 'js/page-people.js' %}?v=1"></script>
+{% endblock %}

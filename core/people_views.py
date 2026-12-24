@@ -1,0 +1,452 @@
+"""The people screens: the list of accounts, and one person's roles.
+
+They work while the roles decide (``ACCESS_ROLES_ENABLED``); otherwise the older user
+page stays. Every change goes through ``core.services.access.writer``.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import date
+from functools import wraps
+from typing import Any
+
+from django.contrib.auth.models import User
+from django.contrib.auth.password_validation import validate_password
+from django.contrib.auth.validators import UnicodeUsernameValidator
+from django.core.exceptions import ValidationError
+from django.core.paginator import Paginator
+from django.http import Http404, HttpRequest, HttpResponse, HttpResponseBase, JsonResponse
+from django.shortcuts import redirect, render
+from django.urls import reverse
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_GET, require_POST
+
+from core.authz import role_required
+from core.models import AcademicAdvisor, Student, UserScope
+from core.services.access import people, writer
+from core.services.access.display import role_name
+from core.services.access.refusals import in_language, is_arabic
+from core.services.access.resolver import enabled
+from core.services.access.writer import AreaSpec, RoleChangeRefused, RoleSpec
+from core.services.audit import audit_actor
+from core.services.password_limits import admit, password_was_right, refusal_text
+from core.services.rbac import ROLE_SUPER_ADMIN
+from core.sidebar_context import get_sidebar_context
+from core.utils import parse_json_body
+
+PEOPLE_PER_PAGE = 30
+_MOST_ROLES, _MOST_AREAS = 20, 100
+_MOST_ID = 2**63 - 1
+View = Callable[..., HttpResponseBase]
+
+
+class _Bad(Exception):
+    """A request the page never sends: answered with 400."""
+
+
+def _people_only(view: View) -> View:
+    """For the superuser, and only while the roles decide."""
+
+    @wraps(view)
+    def wrapper(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
+        if not enabled():
+            if request.method in {"GET", "HEAD"}:
+                return redirect("user_management_page")
+            return JsonResponse({"error": "The new roles are not in use yet."}, status=409)
+        if not 0 < kwargs.get("user_id", 1) <= _MOST_ID:
+            raise Http404
+        return view(request, *args, **kwargs)
+
+    return role_required(ROLE_SUPER_ADMIN)(never_cache(wrapper))
+
+
+def _refused(request: HttpRequest, exc: RoleChangeRefused) -> JsonResponse:
+    text = in_language(request, (exc.text, exc.text_ar))
+    return JsonResponse({"error": text, "code": exc.code, "role": exc.role}, status=exc.status)
+
+
+def _bad(request: HttpRequest, en: str, ar: str, code: str = "INVALID") -> JsonResponse:
+    return JsonResponse({"error": in_language(request, (en, ar)), "code": code}, status=400)
+
+
+def _answers(view: View) -> View:
+    """A change of the page: refusals of the writer in the reader's language."""
+
+    @wraps(view)
+    def wrapper(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
+        payload, error = parse_json_body(request)
+        if error:
+            return error
+        try:
+            return view(request, payload, *args, **kwargs)
+        except RoleChangeRefused as exc:
+            return _refused(request, exc)
+        except _Bad:
+            return _bad(request, "The request is not complete.", "الطلب غير مكتمل.")
+
+    return _people_only(require_POST(wrapper))
+
+
+def _actor(request: HttpRequest) -> writer.Actor:
+    username, role = audit_actor(request)
+    pk = request.user.pk
+    return writer.Actor(int(pk), username, role, request.path, str(request.method))
+
+
+# ── Reading what the page sends ──────────────────────────────────
+
+
+@dataclass(frozen=True)
+class _Wanted:
+    specs: tuple[RoleSpec, ...]
+    #: None: the link stays as it is.
+    advisor_id: str | None
+
+
+def _text(value: object, most: int) -> str:
+    if value is None:
+        return ""
+    if not isinstance(value, str) or len(value) > most or "\x00" in value:
+        raise _Bad
+    return value.strip()
+
+
+def _day(value: object) -> date | None:
+    text = _text(value, 10)
+    if not text:
+        return None
+    try:
+        return date.fromisoformat(text)
+    except ValueError as exc:
+        raise _Bad from exc
+
+
+def _list(value: object, most: int) -> list[dict[str, Any]]:
+    if not isinstance(value, list) or len(value) > most:
+        raise _Bad
+    if not all(isinstance(one, dict) for one in value):
+        raise _Bad
+    return value
+
+
+def _wanted(payload: dict[str, Any]) -> _Wanted:
+    specs = tuple(
+        RoleSpec(
+            role=_text(one.get("role"), 24),
+            areas=tuple(
+                AreaSpec(
+                    _text(area.get("kind"), 12),
+                    _text(area.get("code"), 32),
+                    _text(area.get("side"), 1),
+                )
+                for area in _list(one.get("areas", []), _MOST_AREAS)
+            ),
+            ends_on=_day(one.get("ends_on")),
+            note=_text(one.get("note"), 200),
+        )
+        for one in _list(payload.get("roles"), _MOST_ROLES)
+    )
+    link = payload.get("advisor_id")
+    return _Wanted(specs, None if link is None else _text(link, 64))
+
+
+def _known_link(request: HttpRequest, user_id: int, link: str | None) -> JsonResponse | None:
+    """An advisor link must name a real advisor, unless it stays what it was."""
+    if not link or UserScope.objects.filter(user_id=user_id, advisor_id=link).exists():
+        return None
+    if AcademicAdvisor.objects.filter(advisor_id=link).exists():
+        return None
+    return _bad(
+        request, "Choose an advisor from the list.", "اختر مرشدًا من القائمة.", "ADVISOR_UNKNOWN"
+    )
+
+
+def _own_password(
+    request: HttpRequest, payload: dict[str, Any]
+) -> tuple[bool, HttpResponse | None]:
+    """Whether the superuser has just entered their own password, or the refusal.
+
+    Asked for only where a superuser's account changes (``PASSWORD_NEEDED``).
+    """
+    password = payload.get("password")
+    if not password:
+        return False, None
+    if not isinstance(password, str) or len(password) > 4096:
+        raise _Bad
+    user = request.user
+    assert isinstance(user, User)
+    admission = admit(request, user.get_username())
+    if admission.wait:
+        text = refusal_text(request, admission)
+        return False, JsonResponse({"error": text, "code": "PASSWORD_WAIT"}, status=429)
+    if not (admission.is_for(user) and user.check_password(password)):
+        wrong = ("This is not your password.", "كلمة المرور هذه ليست كلمة مرورك.")
+        return False, _bad(request, *wrong, code="PASSWORD_WRONG")
+    password_was_right(admission)
+    return True, None
+
+
+# ── The list ─────────────────────────────────────────────────────
+
+
+def people_page(request: HttpRequest) -> HttpResponse:
+    """Every staff account with its roles. ``user_management_page`` answers with it."""
+    arabic = is_arabic(request)
+    wanted = people.Filters.of(request.GET)
+    page = Paginator(people.accounts(wanted), PEOPLE_PER_PAGE).get_page(request.GET.get("page"))
+    query = request.GET.copy()
+    query.pop("page", None)
+    return render(
+        request,
+        "core/people.html",
+        {
+            **get_sidebar_context(request),
+            "people": people.lines(list(page.object_list), arabic=arabic),
+            "page": page,
+            "query": query.urlencode(),
+            "wanted": wanted,
+            "roles": people.role_choices(arabic=arabic),
+            "departments": people.places_to_choose(arabic=arabic)["departments"],
+            "states": [(value, ar if arabic else en) for value, en, ar in people.STATES],
+        },
+    )
+
+
+@_answers
+def person_create(request: HttpRequest, payload: dict[str, Any]) -> HttpResponse:
+    username = _text(payload.get("username"), 150)
+    password = payload.get("first_password")
+    if not username or not isinstance(password, str) or not password:
+        return _bad(
+            request,
+            "Enter a username and a first password.",
+            "أدخل اسم المستخدم وكلمة المرور الأولى.",
+        )
+    try:
+        UnicodeUsernameValidator()(username)
+    except ValidationError:
+        return _bad(
+            request,
+            "A username has letters, digits and the signs @ . + - _ only.",
+            "يتكون اسم المستخدم من أحرف وأرقام والعلامات @ . + - _ فقط.",
+            "USERNAME",
+        )
+    # A student signs in by their number, so no staff account may carry one.
+    if username.isdecimal() and Student.objects.filter(student_id=int(username[:18])).exists():
+        return _bad(
+            request,
+            "This username is a student's number. Choose another one.",
+            "اسم المستخدم هذا رقم طالب. اختر اسمًا آخر.",
+            "USERNAME",
+        )
+    weak = _weak(request, password, User(username=username))
+    if weak:
+        return weak
+    user_id = writer.create_account(_actor(request), username, password)
+    return JsonResponse({"ok": True, "url": reverse("person_page", args=[user_id])})
+
+
+def _weak(request: HttpRequest, password: str, user: User) -> JsonResponse | None:
+    try:
+        validate_password(password, user)
+    except ValidationError as exc:
+        text = " ".join(exc.messages)
+        return JsonResponse({"error": text, "code": "PASSWORD_WEAK"}, status=400)
+    return None
+
+
+# ── One person ───────────────────────────────────────────────────
+
+
+@_people_only
+@require_GET
+def person_page(request: HttpRequest, user_id: int) -> HttpResponse:
+    user = User.objects.filter(pk=user_id).first()
+    if user is None:
+        raise Http404
+    arabic = is_arabic(request)
+    scope = UserScope.objects.filter(user_id=user_id).first() or UserScope(user_id=user_id)
+    student = writer.is_student(user, scope)
+    held = () if student else writer.held_by(user)
+    link = (scope.advisor_id or "").strip()
+    editor = {
+        "version": scope.access_version,
+        "held": people.as_payload(held),
+        "advisor_id": link,
+        "roles": people.role_choices(arabic=arabic),
+        **people.places_to_choose(arabic=arabic),
+        "advisors": [] if student else people.advisor_records(),
+        "username": user.username,
+        "own": user.pk == request.user.pk,
+        "superuser": any(spec.role == writer.Role.SUPERUSER for spec in held),
+        "active": user.is_active,
+        "urls": {
+            name: reverse(f"person_{name}", args=[user_id])
+            for name in ("preview", "save", "set_password", "set_active", "delete")
+        },
+        "list": reverse("user_management_page"),
+    }
+    return render(
+        request,
+        "core/person.html",
+        {
+            **get_sidebar_context(request),
+            "person": user,
+            "person_name": people.advisor_names([link]).get(link, "") or user.get_full_name(),
+            "is_student_account": student,
+            "is_own_account": user.pk == request.user.pk,
+            "waits_for_password": scope.password_change_required,
+            "role_names": [role_name(spec.role, arabic=arabic) for spec in held],
+            "editor": editor,
+            "can": people.what_they_can_do(people.access_of_specs(held, link), arabic=arabic),
+            "history": [] if student else people.history(user_id, arabic=arabic),
+        },
+    )
+
+
+@_answers
+def person_preview(request: HttpRequest, payload: dict[str, Any], user_id: int) -> HttpResponse:
+    """What the roles on the screen would allow, and what a save would change."""
+    wanted = _wanted(payload)
+    bad_link = _known_link(request, user_id, wanted.advisor_id)
+    if bad_link:
+        return bad_link
+    checked = writer.review(user_id, wanted.specs)
+    arabic = is_arabic(request)
+    was = UserScope.objects.filter(user_id=user_id).values_list("advisor_id", flat=True).first()
+    was = (was or "").strip()
+    link = was if wanted.advisor_id is None else wanted.advisor_id
+    access = people.access_of_specs(checked.after, link)
+    names = people.advisor_names([was, link])
+    return JsonResponse(
+        {
+            "ok": True,
+            "can": people.what_they_can_do(access, arabic=arabic),
+            "changes": people.changes(checked, arabic=arabic),
+            "link": {"before": names.get(was, was), "after": names.get(link, link)}
+            if link != was
+            else None,
+            "needs_password": checked.needs_password,
+            "warnings": _warnings(request, user_id, checked.after, link),
+        }
+    )
+
+
+def _warnings(
+    request: HttpRequest, user_id: int, after: tuple[RoleSpec, ...], link: str
+) -> list[str]:
+    roles = {spec.role for spec in after}
+    found = []
+    if not roles:
+        found.append(
+            (
+                "Without a role this person can sign in but open nothing.",
+                "من دون دور يستطيع هذا الشخص الدخول لكنه لا يفتح أي صفحة.",
+            )
+        )
+    if writer.Role.ADVISOR in roles:
+        others = ", ".join(people.also_linked(link, user_id))
+        if not link:
+            found.append(
+                (
+                    "No advisor is chosen, so the Advisor role shows no students.",
+                    "لم يُختر مرشد، لذلك لا يعرض دور المرشد أي طالب.",
+                )
+            )
+        elif others:
+            found.append(
+                (
+                    f"The same advisor is also linked to: {others}.",
+                    f"المرشد نفسه مرتبط أيضًا بالحساب: {others}.",
+                )
+            )
+    if user_id == request.user.pk and writer.Role.SUPERUSER not in roles:
+        found.append(
+            (
+                "You end your own superuser role: you will not be able to open this page again.",
+                "أنت تنهي دور مدير النظام عن نفسك، ولن تستطيع فتح هذه الصفحة بعد ذلك.",
+            )
+        )
+    return [in_language(request, text) for text in found]
+
+
+@_answers
+def person_save(request: HttpRequest, payload: dict[str, Any], user_id: int) -> HttpResponse:
+    version = payload.get("version")
+    if not isinstance(version, int) or isinstance(version, bool):
+        raise _Bad
+    wanted = _wanted(payload)
+    bad_link = _known_link(request, user_id, wanted.advisor_id)
+    if bad_link:
+        return bad_link
+    confirmed, refusal = _own_password(request, payload)
+    if refusal:
+        return refusal
+    writer.set_roles(
+        _actor(request),
+        user_id,
+        wanted.specs,
+        expected_version=version,
+        advisor_id=wanted.advisor_id,
+        confirmed=confirmed,
+    )
+    own = user_id == request.user.pk
+    still = any(spec.role == writer.Role.SUPERUSER for spec in wanted.specs)
+    return JsonResponse(
+        {
+            "ok": True,
+            "url": reverse("profile_page")
+            if own and not still
+            else reverse("person_page", args=[user_id]),
+        }
+    )
+
+
+@_answers
+def person_set_password(
+    request: HttpRequest, payload: dict[str, Any], user_id: int
+) -> HttpResponse:
+    password = payload.get("first_password")
+    if not isinstance(password, str) or not password:
+        return _bad(request, "Enter a first password.", "أدخل كلمة المرور الأولى.")
+    user = User.objects.filter(pk=user_id).first() or User()
+    weak = _weak(request, password, user)
+    if weak:
+        return weak
+    confirmed, refusal = _own_password(request, payload)
+    if refusal:
+        return refusal
+    writer.set_first_password(_actor(request), user_id, password, confirmed=confirmed)
+    return JsonResponse({"ok": True})
+
+
+@_answers
+def person_set_active(request: HttpRequest, payload: dict[str, Any], user_id: int) -> HttpResponse:
+    active = payload.get("active")
+    if not isinstance(active, bool):
+        raise _Bad
+    confirmed, refusal = _own_password(request, payload)
+    if refusal:
+        return refusal
+    writer.set_active(_actor(request), user_id, active, confirmed=confirmed)
+    return JsonResponse({"ok": True})
+
+
+@_answers
+def person_delete(request: HttpRequest, payload: dict[str, Any], user_id: int) -> HttpResponse:
+    username = User.objects.filter(pk=user_id).values_list("username", flat=True).first()
+    # The page asks for the name, so that nobody deletes the wrong account.
+    if username is not None and payload.get("username") != username:
+        return _bad(
+            request,
+            "The username does not match, so nothing was deleted.",
+            "اسم المستخدم غير مطابق، فلم يُحذف شيء.",
+            "NAME_MISMATCH",
+        )
+    confirmed, refusal = _own_password(request, payload)
+    if refusal:
+        return refusal
+    writer.delete_account(_actor(request), user_id, confirmed=confirmed)
+    return JsonResponse({"ok": True, "url": reverse("user_management_page")})

@@ -15,7 +15,7 @@ from core.services.access.display import home_of, roles_in_words
 from core.services.access.refusals import is_arabic
 from core.services.access.resolver import access_of, enabled
 from core.services.dashboard_command_center import build_dashboard_command_center
-from core.services.policy import require_student_scope
+from core.services.policy import allowed_programs_for_request, require_student_scope
 from core.services.rbac import (
     ROLE_ADVISOR,
     ROLE_EXAM_COMMITTEE,
@@ -130,6 +130,9 @@ def dashboard(request: HttpRequest) -> HttpResponse:
     if access is not None:
         role_scope_hint = roles_in_words(access, arabic=is_arabic(request))
         scope = {**scope, "access": access}
+        theirs = allowed_programs_for_request(request)
+        if theirs is not None:
+            programs = [code for code in programs if str(code).strip().upper() in theirs]
     elif role == ROLE_SUPER_ADMIN:
         role_scope_hint = "Full access across all programs and advisors."
     elif role == ROLE_GENERAL_ADVISOR:

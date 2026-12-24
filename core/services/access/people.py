@@ -1,0 +1,405 @@
+"""What the people screens show: the accounts and their roles, and in words what a set
+of roles allows. Nothing here changes anything; ``writer`` does."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from django.contrib.auth.models import User
+from django.db.models import Exists, OuterRef, Prefetch, Q, QuerySet
+
+from core.models import (
+    AcademicAdvisor,
+    Department,
+    Programme,
+    RoleArea,
+    RoleAssignment,
+    UserScope,
+)
+from core.services.access import catalogue, writer
+from core.services.access.display import place_in_words, role_name
+from core.services.access.refusals import describe
+from core.services.access.resolver import (
+    ANY_PROGRAMME,
+    SIDES,
+    Access,
+    Grant,
+    Pair,
+    access_with,
+    today,
+)
+from core.services.access.targets import codes_of
+from core.services.access.writer import AreaSpec, RoleSpec
+from core.services.rbac import ROLE_STUDENT
+
+#: What the list can be narrowed to: (value, English, Arabic).
+STATES = (
+    ("", "All staff accounts", "كل حسابات المنسوبين"),
+    ("on", "Can sign in", "يمكنه الدخول"),
+    ("off", "Switched off", "موقوف"),
+    ("none", "No role", "بلا دور"),
+    ("ended", "A role has ended", "انتهى أحد أدواره"),
+    ("never", "Never signed in", "لم يدخل بعد"),
+    ("students", "Student accounts", "حسابات الطلاب"),
+)
+_ORDER = {str(role): number for number, role in enumerate(catalogue.BUNDLES)}
+_HISTORY_ROWS = 100
+
+
+@dataclass(frozen=True)
+class Filters:
+    text: str = ""
+    role: str = ""
+    department: str = ""
+    side: str = ""
+    state: str = ""
+
+    @classmethod
+    def of(cls, query: Any) -> Filters:
+        """From the page's address; anything unknown is left out."""
+        side = str(query.get("side", ""))
+        role = str(query.get("role", ""))
+        state = str(query.get("state", ""))
+        return cls(
+            text=str(query.get("q", "")).replace("\x00", "").strip()[:100],
+            role=role if role in catalogue.BUNDLES else "",
+            department=str(query.get("department", "")).replace("\x00", "").strip()[:16],
+            side=side if side in SIDES else "",
+            state=state if state in {value for value, _, _ in STATES} else "",
+        )
+
+    @property
+    def any(self) -> bool:
+        return self != Filters()
+
+
+# ── The list ─────────────────────────────────────────────────────
+
+
+def _is_student() -> Q:
+    return Q(userscope__student_id__isnull=False) | Q(
+        pk__in=User.objects.filter(groups__name=ROLE_STUDENT).values("pk")
+    )
+
+
+def _live() -> Q:
+    return Q(ends_on__isnull=True) | Q(ends_on__gte=today())
+
+
+def _place(department: str, side: str) -> Exists:
+    """The roles that work in this department and on this side."""
+    areas = RoleArea.objects.filter(assignment=OuterRef("pk"))
+    if department:
+        areas = areas.filter(
+            Q(kind=RoleArea.Kind.COLLEGE)
+            | Q(department__code=department)
+            | Q(programme__department__code=department)
+        )
+    if side:
+        areas = areas.filter(side__in=(RoleArea.Side.BOTH, side))
+    return Exists(areas)
+
+
+def _advisors_of(department: str) -> list[str]:
+    """The advisor records of this department: an advisor's role has no area."""
+    codes = set(
+        Programme.objects.filter(department__code=department).values_list("code", flat=True)
+    )
+    rows = AcademicAdvisor.objects.values_list("advisor_id", "department")
+    return [advisor_id for advisor_id, text in rows if codes_of(text) & codes]
+
+
+def accounts(wanted: Filters) -> QuerySet[User]:
+    """The accounts the filters leave, by username. Role, department and side are asked
+    of one role together: "exam committee in CS for men"."""
+    users = User.objects.order_by("username")
+    if wanted.state == "students":
+        users = users.filter(_is_student())
+    else:
+        users = users.exclude(_is_student())
+    current = RoleAssignment.objects.filter(user=OuterRef("pk"), ended_at__isnull=True)
+    if wanted.state in {"on", "off"}:
+        users = users.filter(is_active=wanted.state == "on")
+    elif wanted.state == "none":
+        users = users.filter(~Exists(current.filter(_live())), is_superuser=False)
+    elif wanted.state == "ended":
+        users = users.filter(Exists(current.filter(ends_on__lt=today())))
+    elif wanted.state == "never":
+        users = users.filter(last_login__isnull=True)
+    if wanted.text:
+        named = AcademicAdvisor.objects.filter(
+            Q(full_name__icontains=wanted.text) | Q(email__icontains=wanted.text)
+        ).values_list("advisor_id", flat=True)
+        users = users.filter(
+            Q(username__icontains=wanted.text)
+            | Q(first_name__icontains=wanted.text)
+            | Q(last_name__icontains=wanted.text)
+            | Q(email__icontains=wanted.text)
+            | Q(userscope__advisor_id__in=[one for one in named if one])
+        )
+    if wanted.role or wanted.department or wanted.side:
+        users = users.filter(_with_role(wanted, current.filter(_live())))
+    return users
+
+
+def _with_role(wanted: Filters, current: QuerySet[RoleAssignment]) -> Q:
+    if wanted.role:
+        current = current.filter(role=wanted.role)
+    emergency = Q(is_superuser=True) if wanted.role in catalogue.COLLEGE_ROLES else Q(pk__in=[])
+    if not (wanted.department or wanted.side):
+        return Q(Exists(current)) | emergency
+    found = Q(Exists(current.filter(_place(wanted.department, wanted.side))))
+    if wanted.department and not wanted.side:
+        own = current.filter(role__in=catalogue.OWN_STUDENTS_ROLES)
+        found |= Q(Exists(own), userscope__advisor_id__in=_advisors_of(wanted.department))
+    return found
+
+
+def _areas() -> Prefetch:
+    return Prefetch("areas", RoleArea.objects.select_related("department", "programme"))
+
+
+def _role_line(row: RoleAssignment, *, arabic: bool) -> dict[str, Any]:
+    places = [
+        place_in_words(
+            area.kind,
+            (area.department or area.programme).code if area.department or area.programme else "",
+            area.side,
+            arabic=arabic,
+        )
+        for area in row.areas.all()
+    ]
+    return {
+        "role": row.role,
+        "name": role_name(row.role, arabic=arabic),
+        "places": sorted(places),
+        "until": row.ends_on,
+        "ended": row.ends_on is not None and row.ends_on < today(),
+    }
+
+
+def advisor_names(ids: Iterable[str]) -> dict[str, str]:
+    wanted = {one for one in ids if one}
+    rows = AcademicAdvisor.objects.filter(advisor_id__in=wanted)
+    return dict(rows.values_list("advisor_id", "full_name"))
+
+
+def lines(users: Sequence[User], *, arabic: bool) -> list[dict[str, Any]]:
+    """One line of the list for each of ``users``: three queries, however many."""
+    ids = [user.pk for user in users]
+    scopes = {row.user_id: row for row in UserScope.objects.filter(user_id__in=ids)}
+    names = advisor_names(row.advisor_id for row in scopes.values())
+    held: dict[int, list[dict[str, Any]]] = {}
+    rows = RoleAssignment.objects.filter(user_id__in=ids, ended_at__isnull=True)
+    for row in sorted(rows.prefetch_related(_areas()), key=lambda one: _ORDER[one.role]):
+        held.setdefault(row.user_id, []).append(_role_line(row, arabic=arabic))
+    superuser = str(catalogue.Role.SUPERUSER)
+    found = []
+    for user in users:
+        scope = scopes.get(user.pk)
+        roles = held.get(user.pk, [])
+        if user.is_superuser and all(one["role"] != superuser for one in roles):
+            name = role_name(superuser, arabic=arabic)
+            roles = [*roles, {"role": superuser, "name": name, "places": []}]
+        found.append(
+            {
+                "id": user.pk,
+                "username": user.username,
+                "name": names.get(scope.advisor_id if scope else "", "") or user.get_full_name(),
+                "roles": roles,
+                "active": user.is_active,
+                "last_login": user.last_login,
+            }
+        )
+    return found
+
+
+# ── One person ───────────────────────────────────────────────────
+
+
+def places_to_choose(*, arabic: bool) -> dict[str, list[dict[str, str]]]:
+    """The departments and programmes a role can be given for."""
+
+    def shown(row: Department | Programme) -> dict[str, str]:
+        name = row.name_ar if arabic else row.name
+        return {"code": row.code, "name": name if row.code in name else f"{name} ({row.code})"}
+
+    return {
+        "departments": [shown(row) for row in Department.objects.filter(is_active=True)],
+        "programmes": [shown(row) for row in Programme.objects.filter(is_active=True)],
+    }
+
+
+def role_choices(*, arabic: bool) -> list[dict[str, str]]:
+    """The roles in the order of the page, and what else each one asks for."""
+    found = []
+    for role in catalogue.BUNDLES:
+        text = catalogue.ROLE_TEXT[role]
+        if role in catalogue.AREA_ROLES:
+            asks = "areas"
+        else:
+            asks = "advisor" if role in catalogue.OWN_STUDENTS_ROLES else ""
+        found.append(
+            {
+                "role": str(role),
+                "name": text.name_ar if arabic else text.name,
+                "about": text.about_ar if arabic else text.about,
+                "asks": asks,
+            }
+        )
+    return found
+
+
+def advisor_records() -> list[dict[str, str]]:
+    """The people an advisor's account can be linked to."""
+    rows = AcademicAdvisor.objects.order_by("full_name")
+    return [
+        {"id": one.advisor_id, "name": one.full_name, "department": one.department} for one in rows
+    ]
+
+
+def as_payload(specs: Iterable[RoleSpec]) -> list[dict[str, Any]]:
+    """The roles in the shape the page edits and sends back."""
+    return [
+        {
+            "role": str(spec.role),
+            "areas": [
+                {"kind": str(area.kind), "code": area.code, "side": str(area.side)}
+                for area in spec.areas
+            ],
+            "ends_on": spec.ends_on.isoformat() if spec.ends_on else "",
+            "note": spec.note,
+        }
+        for spec in specs
+    ]
+
+
+def access_of_specs(specs: Iterable[RoleSpec], advisor_id: str = "") -> Access:
+    """What an account with exactly these roles may do today."""
+    of_department: dict[str, list[str]] = {}
+    for code, department in Programme.objects.values_list("code", "department__code"):
+        of_department.setdefault(department, []).append(code)
+    rows: list[tuple] = []
+    for spec in specs:
+        rows.append((spec.role, spec.ends_on, None, None, None, None, None))
+        for area in spec.areas:
+            head = (spec.role, spec.ends_on, None, area.kind, area.side)
+            if area.kind == RoleArea.Kind.DEPARTMENT:
+                rows += [(*head, None, code) for code in of_department.get(area.code, [])]
+            else:
+                rows.append((*head, area.code or None, None))
+    return access_with(rows, advisor_id)
+
+
+def _area_of(grant: Grant, *, both_sides: bool = False) -> set[Pair]:
+    sides = SIDES if grant.everything else grant.college_sides
+    if both_sides:
+        codes = {code for code, _ in grant.pairs}
+        whole = {
+            code for code in codes if all((code, s) in grant.pairs or s in sides for s in SIDES)
+        }
+        found = {(code, side) for code in whole for side in SIDES}
+        return found | ({(ANY_PROGRAMME, side) for side in SIDES} if sides == SIDES else set())
+    return {(ANY_PROGRAMME, side) for side in sides} | set(grant.pairs)
+
+
+def _without(pairs: set[Pair], taken: set[Pair]) -> set[Pair]:
+    """``pairs`` that ``taken`` does not say already."""
+    whole = {side for code, side in taken if code == ANY_PROGRAMME}
+    return {pair for pair in pairs if pair not in taken and pair[1] not in whole}
+
+
+def _shorter(pairs: set[Pair]) -> set[Pair]:
+    whole = {pair for pair in pairs if pair[0] == ANY_PROGRAMME}
+    return whole | _without(pairs, whole)
+
+
+def what_they_can_do(access: Access, *, arabic: bool) -> list[dict[str, str]]:
+    """One line for each thing of the system: where the person changes it and where they
+    only look. Made from the same roles and rules the checks use."""
+    own_words = "طلابه" if arabic else "own students"
+    found = []
+    for thing in catalogue.THINGS:
+        areas: dict[str, set[Pair]] = {"edit": set(), "view": set()}
+        own = {"edit": False, "view": False}
+        for level, ability in (("edit", thing.edit), ("view", thing.view)):
+            for grant in access.with_ability(ability) if ability else ():
+                if level == "view" and thing.seen_whole:
+                    areas[level] |= {(ANY_PROGRAMME, side) for side in SIDES}
+                else:
+                    areas[level] |= _area_of(grant, both_sides=thing.both_sides and level == "edit")
+                    own[level] |= str(grant.role) in catalogue.OWN_STUDENTS_ROLES
+        edit = _shorter(areas["edit"])
+        view = _shorter(_without(areas["view"], edit))
+        words = {}
+        for level, pairs in (("edit", edit), ("view", view)):
+            parts = [describe(pairs, arabic=arabic)] if pairs else []
+            if own[level] and not (level == "view" and own["edit"]):
+                parts.insert(0, own_words)
+            words[level] = ("، " if arabic else ", ").join(parts)
+        found.append({"key": thing.key, "name": thing.name_ar if arabic else thing.name, **words})
+    return found
+
+
+def _whole_words(spec: RoleSpec, *, arabic: bool) -> str:
+    places = [_place_words(area, arabic=arabic) for area in spec.areas]
+    text = ("، " if arabic else ", ").join(places)
+    if spec.ends_on:
+        until = f"حتى {spec.ends_on.isoformat()}" if arabic else f"until {spec.ends_on.isoformat()}"
+        text = f"{text}{('، ' if arabic else ', ') if text else ''}{until}"
+    return text
+
+
+def _place_words(area: AreaSpec, *, arabic: bool) -> str:
+    return place_in_words(area.kind, area.code, area.side, arabic=arabic)
+
+
+def changes(checked: writer.Review, *, arabic: bool) -> list[dict[str, str]]:
+    """What a review says for each role: given, ended or changed, before and after."""
+    before = {spec.role: spec for spec in checked.before}
+    after = {spec.role: spec for spec in checked.after}
+    found = []
+    for role in catalogue.BUNDLES:
+        old, new = before.get(role), after.get(role)
+        if old == new:
+            continue
+        kind = "given" if old is None else "ended" if new is None else "changed"
+        found.append(
+            {
+                "kind": kind,
+                "role": role_name(role, arabic=arabic),
+                "before": _whole_words(old, arabic=arabic) if old else "",
+                "after": _whole_words(new, arabic=arabic) if new else "",
+            }
+        )
+    return found
+
+
+def history(user_id: int, *, arabic: bool) -> list[dict[str, Any]]:
+    """Every role this account holds or held, the latest first."""
+    rows = (
+        RoleAssignment.objects.filter(user_id=user_id)
+        .prefetch_related(_areas())
+        .order_by("-granted_at", "-pk")[:_HISTORY_ROWS]
+    )
+    return [
+        {
+            **_role_line(row, arabic=arabic),
+            "given_at": row.granted_at,
+            "given_by": row.granted_by_username,
+            "ended_at": row.ended_at,
+            "ended_by": row.ended_by_username,
+            "note": row.note,
+        }
+        for row in rows
+    ]
+
+
+def also_linked(advisor_id: str, user_id: int) -> list[str]:
+    """The other accounts linked to the same advisor record."""
+    if not advisor_id:
+        return []
+    rows = UserScope.objects.filter(advisor_id=advisor_id).exclude(user_id=user_id)
+    return sorted(rows.values_list("user__username", flat=True))
