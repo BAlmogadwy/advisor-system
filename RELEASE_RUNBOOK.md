@@ -487,13 +487,15 @@ for kind in (PlannerJob, ExamTimetableJob, TimetableRepairJob):
 ```
 
 An email from UptimeRobot about `the site`, or from GitHub about `website`, means that the site
-does not work, seen from outside. The one about `its caretaker` then comes as well, up to half
-an hour earlier or later. Open <https://smartacademicadviser.online/health/>:
+does not work, seen from outside. If it lasts, the one about `its caretaker` comes as well, up
+to half an hour earlier or later. Open <https://smartacademicadviser.online/health/>:
 
-- **Nothing answers:** look whether the server does. If not, look at its page at the hosting
-  company before "The server is gone" below.
-- **`"db": "unreachable"`:** the server answers, but the database does not: "A program is not
-  running" in the table above.
+- **Nothing answers, and the server does not either:** look at its page at the hosting company
+  before "The server is gone" below.
+- **The server answers, but the page shows an error, nothing, or a warning about the
+  certificate:** "The website does not work" in the table above.
+- **`"db": "unreachable"`:** the site's program runs, but the database does not answer:
+  "A program is not running" in the table above.
 - **Everything is well again, and a release was running:** it was the release.
 
 When only `its caretaker` fails and the page says `"status": "ok"`, the site answers.
