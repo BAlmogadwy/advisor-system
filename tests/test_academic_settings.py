@@ -10,10 +10,9 @@ import pytest
 from django.db import connection
 from django.urls import reverse
 
-from core.models import AuditLog
-from core.services.academic_settings import load_defaults
 
-
+# Nothing of `core` is imported up here: the worker below is a process of its own that
+# loads this file before its Django is set up.
 def _start_worker(test_db, defaults_path):
     import django
     from django.conf import settings
@@ -64,6 +63,7 @@ def test_running_postgres_worker_observes_web_saves(admin_client, tmp_path):
 def test_settings_permissions_and_omitted_current_term(client, django_user_model):
     from django.contrib.auth.models import Group
 
+    from core.services.academic_settings import load_defaults
     from core.services.rbac import ROLE_GENERAL_ADVISOR
 
     url = reverse("settings_defaults")
@@ -146,6 +146,8 @@ def test_render_predeploy_requires_active_settings(empty_settings_migration, mon
 
 @pytest.mark.django_db
 def test_a_two_field_save_keeps_the_current_term_and_is_recorded(admin_client):
+    from core.models import AuditLog
+
     url = reverse("settings_defaults")
     start = {"academic_year": 1450, "term": 2, "currentYear": 1449, "currentTerm": 3}
     admin_client.post(url, start, content_type="application/json")
@@ -169,6 +171,8 @@ def test_a_two_field_save_keeps_the_current_term_and_is_recorded(admin_client):
 
 @pytest.mark.django_db
 def test_a_refused_save_of_the_term_leaves_no_row(admin_client):
+    from core.models import AuditLog
+
     answer = admin_client.post(
         reverse("settings_defaults"),
         {"academic_year": 1, "term": 1},
