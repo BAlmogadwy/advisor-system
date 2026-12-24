@@ -149,7 +149,7 @@ class TestGreedyStageEmission(TransactionTestCase):
 
     @override_settings(TIMETABLE_PR6_STAGE_TELEMETRY_ENABLED=True)
     def test_greedy_populates_only_greedy_keys(self) -> None:
-        from pr6_fixture_loader import load_pr6_fixture
+        from tests.pr6_fixture_loader import load_pr6_fixture
 
         _, board, _ = load_pr6_fixture("pr6_greedy_telemetry.json")
         result = _run_greedy(board.id)
@@ -170,7 +170,7 @@ class TestGreedyStageEmission(TransactionTestCase):
 
     @override_settings(TIMETABLE_PR6_STAGE_TELEMETRY_ENABLED=False)
     def test_flag_off_leaves_all_telemetry_zero(self) -> None:
-        from pr6_fixture_loader import load_pr6_fixture
+        from tests.pr6_fixture_loader import load_pr6_fixture
 
         _, board, _ = load_pr6_fixture("pr6_greedy_telemetry.json")
         result = _run_greedy(board.id)
@@ -192,9 +192,8 @@ class TestSAStageEmission(TransactionTestCase):
         TIMETABLE_PR5_STAGE_TRACE_ENABLED=True,
     )
     def test_sa_populates_sa_keys_when_sa_runs(self) -> None:
-        from pr6_fixture_loader import load_pr6_fixture
-
         from core.services.timetable_local_search import optimize_and_persist_board
+        from tests.pr6_fixture_loader import load_pr6_fixture
 
         _, board, _ = load_pr6_fixture("pr6_sa_telemetry.json")
         _run_greedy(board.id)
@@ -218,9 +217,8 @@ class TestSAStageEmission(TransactionTestCase):
 
     @override_settings(TIMETABLE_PR6_STAGE_TELEMETRY_ENABLED=False)
     def test_flag_off_sa_telemetry_zero(self) -> None:
-        from pr6_fixture_loader import load_pr6_fixture
-
         from core.services.timetable_local_search import optimize_and_persist_board
+        from tests.pr6_fixture_loader import load_pr6_fixture
 
         _, board, _ = load_pr6_fixture("pr6_sa_telemetry.json")
         _run_greedy(board.id)
@@ -273,9 +271,8 @@ class TestCPSATStageEmission(TransactionTestCase):
 
     @override_settings(TIMETABLE_PR6_STAGE_TELEMETRY_ENABLED=True)
     def test_cpsat_populates_cpsat_keys_when_cpsat_runs(self) -> None:
-        from pr6_fixture_loader import load_pr6_fixture
-
         from core.services.timetable_optimizer_v2 import optimise_current_timetable
+        from tests.pr6_fixture_loader import load_pr6_fixture
 
         scenario, board, _ = load_pr6_fixture("pr6_cpsat_telemetry.json")
         _seed_cpsat_overlapping_placements(scenario, board)
@@ -307,9 +304,8 @@ class TestCPSATStageEmission(TransactionTestCase):
 
     @override_settings(TIMETABLE_PR6_STAGE_TELEMETRY_ENABLED=False)
     def test_flag_off_leaves_cpsat_telemetry_zero(self) -> None:
-        from pr6_fixture_loader import load_pr6_fixture
-
         from core.services.timetable_optimizer_v2 import optimise_current_timetable
+        from tests.pr6_fixture_loader import load_pr6_fixture
 
         scenario, board, _ = load_pr6_fixture("pr6_cpsat_telemetry.json")
         _seed_cpsat_overlapping_placements(scenario, board)
@@ -366,9 +362,8 @@ class TestChainStageEmission(TransactionTestCase):
 
     @override_settings(TIMETABLE_PR6_STAGE_TELEMETRY_ENABLED=True)
     def test_chain_populates_chain_keys_when_chain_runs(self) -> None:
-        from pr6_fixture_loader import load_pr6_fixture
-
         from core.services.timetable_optimizer_v2 import optimise_current_timetable
+        from tests.pr6_fixture_loader import load_pr6_fixture
 
         scenario, board, _ = load_pr6_fixture("pr6_chain_telemetry.json")
         _seed_chain_triple_clump(scenario, board)
@@ -387,9 +382,8 @@ class TestChainStageEmission(TransactionTestCase):
 
     @override_settings(TIMETABLE_PR6_STAGE_TELEMETRY_ENABLED=False)
     def test_flag_off_leaves_chain_telemetry_zero(self) -> None:
-        from pr6_fixture_loader import load_pr6_fixture
-
         from core.services.timetable_optimizer_v2 import optimise_current_timetable
+        from tests.pr6_fixture_loader import load_pr6_fixture
 
         scenario, board, _ = load_pr6_fixture("pr6_chain_telemetry.json")
         _seed_chain_triple_clump(scenario, board)
@@ -452,9 +446,8 @@ class TestRoomingRepairStageEmission(TransactionTestCase):
 
     @override_settings(TIMETABLE_PR6_STAGE_TELEMETRY_ENABLED=True)
     def test_rooming_repair_populates_keys_when_repair_runs(self) -> None:
-        from pr6_fixture_loader import load_pr6_fixture
-
         from core.services.timetable_rooming import assign_rooms_to_board
+        from tests.pr6_fixture_loader import load_pr6_fixture
 
         scenario, board, _ = load_pr6_fixture("pr6_rooming_repair_telemetry.json")
         _seed_unassigned_for_repair(scenario, board)
@@ -474,9 +467,8 @@ class TestRoomingRepairStageEmission(TransactionTestCase):
 
     @override_settings(TIMETABLE_PR6_STAGE_TELEMETRY_ENABLED=False)
     def test_flag_off_leaves_rooming_repair_telemetry_zero(self) -> None:
-        from pr6_fixture_loader import load_pr6_fixture
-
         from core.services.timetable_rooming import assign_rooms_to_board
+        from tests.pr6_fixture_loader import load_pr6_fixture
 
         scenario, board, _ = load_pr6_fixture("pr6_rooming_repair_telemetry.json")
         _seed_unassigned_for_repair(scenario, board)

@@ -3,7 +3,6 @@
 
 # ── Scraper (requires Playwright browser binary — local dev only) ──
 playwright==1.65.2
-greenlet==3.3.2
 
 # ── Testing & Quality ──
 ruff==0.12.9

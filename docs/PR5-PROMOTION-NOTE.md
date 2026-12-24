@@ -45,7 +45,7 @@ The flag is read on every request via `is_stage_trace_enabled()` (in `core/servi
 
 ## PR5-specific caveat (ChatGPT commit-8 ruling)
 
-- Under **flag-off parity** comparisons, `changes_by_stage` is neutral/stripped — it is **not** part of the pre-PR5 contract. Consumers diffing flag-off output against master `71bf988` must normalise with `strip_pr5_fields_for_parity` before comparing; that comparator removes `perturbation_metric.changes_by_stage` and scrubs `stage_origin` / `stage_context` from trace entries.
+- Under **flag-off parity** comparisons, `changes_by_stage` is neutral/stripped — it is **not** part of the pre-PR5 contract. Consumers diffing flag-off output against master `71bf988` must first remove `perturbation_metric.changes_by_stage` and the `stage_origin` / `stage_context` of the trace entries.
 - **`stage_origin` and `stage_context` are provenance-only fields.** They MUST NOT affect placement decisions or rooming outcomes in any downstream consumer. Any logic that reads them should be read-only (audit, reporting, debugging); routing placements through them is a category error that couples the provenance layer to the decision layer.
 
 ---

@@ -6,8 +6,8 @@ table of times: the last look, and the newest proven backup. The site only reads
 
 - DB Admin and the section import delete and import nothing without a fresh backup
   (``fresh_backup``);
-- ``/health/`` says when the looks have stopped (``looks``), and GitHub, which reads that page
-  from outside, sends an email.
+- ``/health/`` says when the looks have stopped (``looks``), and UptimeRobot, which reads that
+  page from outside, sends an email.
 """
 
 from __future__ import annotations

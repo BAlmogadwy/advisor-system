@@ -175,7 +175,7 @@ class TestGreedyStageOrigin(TransactionTestCase):
 
     @override_settings(TIMETABLE_PR5_STAGE_TRACE_ENABLED=True)
     def test_greedy_placement_has_stage_origin_greedy(self) -> None:
-        from pr5_fixture_loader import load_pr5_fixture
+        from tests.pr5_fixture_loader import load_pr5_fixture
 
         _, board, _ = load_pr5_fixture("pr5_sa_relocate.json")
         result = _run_greedy(board.id)
@@ -218,9 +218,8 @@ class TestSARelocateEmission(TransactionTestCase):
         greedy→SA stage handoff and trace emission, not a particular
         destination day.
         """
-        from pr5_fixture_loader import load_pr5_fixture
-
         from core.services.timetable_local_search import optimize_and_persist_board
+        from tests.pr5_fixture_loader import load_pr5_fixture
 
         _, board, _ = load_pr5_fixture("pr5_sa_relocate.json")
 
@@ -270,10 +269,9 @@ class TestSARelocateEmission(TransactionTestCase):
         set directly via ORM (bypassing greedy) and assert SA's trace
         emission surface works. Retained per ChatGPT amendment ruling #3
         as a secondary, not the main proof of stage handoff."""
-        from pr5_fixture_loader import load_pr5_fixture
-
         from core.models import SectionPlacement, TermSection
         from core.services.timetable_local_search import optimize_and_persist_board
+        from tests.pr5_fixture_loader import load_pr5_fixture
 
         _, board, _ = load_pr5_fixture("pr5_sa_relocate.json")
 
@@ -316,9 +314,8 @@ class TestSARelocateEmission(TransactionTestCase):
         """Flag-off parity: with ``TIMETABLE_PR5_STAGE_TRACE_ENABLED=False``,
         optimize_board must not populate any SA trace entries — even if
         SA moves sections. Required by ChatGPT amendment #4."""
-        from pr5_fixture_loader import load_pr5_fixture
-
         from core.services.timetable_local_search import optimize_and_persist_board
+        from tests.pr5_fixture_loader import load_pr5_fixture
 
         _, board, _ = load_pr5_fixture("pr5_sa_relocate.json")
         _run_greedy(board.id)
@@ -373,9 +370,8 @@ class TestCPSATImprovementEmission(TransactionTestCase):
 
     @override_settings(TIMETABLE_PR5_STAGE_TRACE_ENABLED=True)
     def test_cpsat_swap_appears_in_trace(self) -> None:
-        from pr5_fixture_loader import load_pr5_fixture
-
         from core.services.timetable_optimizer_v2 import optimise_current_timetable
+        from tests.pr5_fixture_loader import load_pr5_fixture
 
         scenario, board, _ = load_pr5_fixture("pr5_cpsat_improve.json")
         _seed_overlapping_placements(scenario, board)
@@ -411,10 +407,9 @@ class TestCPSATImprovementEmission(TransactionTestCase):
     @override_settings(TIMETABLE_PR5_STAGE_TRACE_ENABLED=True)
     def test_cpsat_improvement_persists_to_db(self) -> None:
         """Leak-fix test: the polished section survives to SectionPlacement."""
-        from pr5_fixture_loader import load_pr5_fixture
-
         from core.models import SectionPlacement
         from core.services.timetable_optimizer_v2 import optimise_current_timetable
+        from tests.pr5_fixture_loader import load_pr5_fixture
 
         scenario, board, _ = load_pr5_fixture("pr5_cpsat_improve.json")
         _seed_overlapping_placements(scenario, board)
@@ -462,9 +457,8 @@ class TestCPSATImprovementEmission(TransactionTestCase):
     @override_settings(TIMETABLE_PR5_STAGE_TRACE_ENABLED=False)
     def test_flag_off_emits_no_cpsat_stage_trace(self) -> None:
         """Flag off: CP-SAT must still improve, but trace stays empty (kill-switch)."""
-        from pr5_fixture_loader import load_pr5_fixture
-
         from core.services.timetable_optimizer_v2 import optimise_current_timetable
+        from tests.pr5_fixture_loader import load_pr5_fixture
 
         scenario, board, _ = load_pr5_fixture("pr5_cpsat_improve.json")
         _seed_overlapping_placements(scenario, board)
@@ -520,9 +514,9 @@ class TestChainRotationEmission(TransactionTestCase):
     @override_settings(TIMETABLE_PR5_STAGE_TRACE_ENABLED=True)
     def test_chain_swap_appears_in_trace(self) -> None:
         import pytest
-        from pr5_fixture_loader import load_pr5_fixture
 
         from core.services.timetable_optimizer_v2 import optimise_current_timetable
+        from tests.pr5_fixture_loader import load_pr5_fixture
 
         scenario, board, _ = load_pr5_fixture("pr5_chain_rotation.json")
         _seed_triple_clump(scenario, board)
@@ -559,9 +553,8 @@ class TestChainRotationEmission(TransactionTestCase):
     @override_settings(TIMETABLE_PR5_STAGE_TRACE_ENABLED=False)
     def test_flag_off_emits_no_chain_stage_trace(self) -> None:
         """Flag off: chain-search may still move sections, but trace stays empty."""
-        from pr5_fixture_loader import load_pr5_fixture
-
         from core.services.timetable_optimizer_v2 import optimise_current_timetable
+        from tests.pr5_fixture_loader import load_pr5_fixture
 
         scenario, board, _ = load_pr5_fixture("pr5_chain_rotation.json")
         _seed_triple_clump(scenario, board)
@@ -629,9 +622,8 @@ class TestRoomingRepairEmission(TransactionTestCase):
 
     @override_settings(TIMETABLE_PR5_STAGE_TRACE_ENABLED=True)
     def test_repair_reassigned_appears_in_trace(self) -> None:
-        from pr5_fixture_loader import load_pr5_fixture
-
         from core.services.timetable_rooming import assign_rooms_to_board
+        from tests.pr5_fixture_loader import load_pr5_fixture
 
         scenario, board, _ = load_pr5_fixture("pr5_rooming_repair.json")
         _seed_unassigned_placement(scenario, board)
@@ -653,9 +645,8 @@ class TestRoomingRepairEmission(TransactionTestCase):
     @override_settings(TIMETABLE_PR5_STAGE_TRACE_ENABLED=False)
     def test_flag_off_emits_no_rooming_repair_trace(self) -> None:
         """Flag off: repair still happens, but trace stays empty."""
-        from pr5_fixture_loader import load_pr5_fixture
-
         from core.services.timetable_rooming import assign_rooms_to_board
+        from tests.pr5_fixture_loader import load_pr5_fixture
 
         scenario, board, _ = load_pr5_fixture("pr5_rooming_repair.json")
         _seed_unassigned_placement(scenario, board)
@@ -685,9 +676,9 @@ class TestStageOriginSemantic(TransactionTestCase):
         ``'sa'``. The V2 overlay at step 4c/5 implements last-changer-wins
         by key in ``result['decision_trace']``."""
         import pytest
-        from pr5_fixture_loader import load_pr5_fixture
 
         from core.services.timetable_optimizer_v2 import optimise_current_timetable
+        from tests.pr5_fixture_loader import load_pr5_fixture
 
         scenario, board, _ = load_pr5_fixture("pr5_cpsat_improve.json")
         _seed_overlapping_placements(scenario, board)
@@ -731,9 +722,8 @@ class TestChangesByStageSum(TransactionTestCase):
 
     @override_settings(TIMETABLE_PR5_STAGE_TRACE_ENABLED=True)
     def test_sum_equals_changes_from_baseline(self) -> None:
-        from pr5_fixture_loader import load_pr5_fixture
-
         from core.services.timetable_optimizer_v2 import optimise_scenario_timetable_v2
+        from tests.pr5_fixture_loader import load_pr5_fixture
 
         for fixture in ("pr5_sa_relocate.json", "pr5_cpsat_improve.json"):
             scenario, _, _ = load_pr5_fixture(fixture)
@@ -761,32 +751,29 @@ class TestChangesByStageSum(TransactionTestCase):
 
 
 class TestFlagOffSemanticParity(TransactionTestCase):
-    """Amendment 4: flag-off semantic parity vs master 71bf988 on the
-    pre-PR5 payload subset. Commit 7 provides the normalised comparator."""
+    """Amendment 4: with the flag off the payload names no later stage."""
 
     @override_settings(TIMETABLE_PR5_STAGE_TRACE_ENABLED=False)
-    def test_payload_matches_pr4_master_ignoring_new_fields(self) -> None:
-        from pr5_fixture_loader import load_pr5_fixture
-
+    def test_payload_names_no_later_stage(self) -> None:
         from core.services.timetable_autoplace import auto_place_board
-        from core.services.timetable_pr5_parity import strip_pr5_fields_for_parity
+        from tests.pr5_fixture_loader import load_pr5_fixture
 
         _, board, _ = load_pr5_fixture("pr5_sa_relocate.json")
         result = auto_place_board(board.id)
-        normalised = strip_pr5_fields_for_parity(result)
-        serialised = json.dumps(normalised, sort_keys=True)
-        # The normalised view must NOT contain any PR5-added field.
+        # Every entry keeps the values it starts with.
+        trace = result["decision_trace"].values()
+        assert trace and all(
+            (entry["stage_origin"], entry["stage_context"]) == ("greedy", {}) for entry in trace
+        )
+        serialised = json.dumps(result, sort_keys=True)
         for banned in (
-            "stage_origin",
             "changes_by_stage",
             SA_RELOCATE_ACCEPTED,
             CPSAT_IMPROVED,
             CHAIN_ROTATED,
             ROOMING_REPAIR_REASSIGNED,
         ):
-            assert banned not in serialised, (
-                f"flag-off normalised payload must not leak PR5 field {banned!r}"
-            )
+            assert banned not in serialised, f"flag-off payload must not leak PR5 field {banned!r}"
 
 
 class TestPR5AcceptanceCLI(TransactionTestCase):

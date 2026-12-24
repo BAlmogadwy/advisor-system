@@ -53,7 +53,7 @@ The flag is read on every stage-boundary via `is_stage_telemetry_enabled()` (in 
 
 ## Flag-off parity
 
-When comparing flag-off PR6 output against a pre-PR6 master snapshot (e.g. `31f22dd`), normalise with `core/services/timetable_pr6_parity.strip_pr6_fields_for_parity` first. PR6 adds exactly one top-level key — `stage_telemetry` — and the parity helper drops it. No nested PR6 fields exist, so nothing else needs scrubbing.
+When comparing flag-off PR6 output against a pre-PR6 master snapshot (e.g. `31f22dd`), remove the top-level key `stage_telemetry` first. It is the only key that PR6 adds.
 
 ---
 

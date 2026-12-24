@@ -42,16 +42,13 @@ human-readable summary without reading pytest output — see
 from __future__ import annotations
 
 import json
-import os
-import sys
 from pathlib import Path
 
 import pytest
 from django.conf import settings as django_settings
 from django.test.utils import override_settings
 
-sys.path.insert(0, os.path.dirname(__file__))
-from pr3_fixture_loader import load_pr3_fixture  # noqa: E402
+from tests.pr3_fixture_loader import load_pr3_fixture
 
 FIXTURE_DIR = (
     Path(django_settings.BASE_DIR) / "snapshots" / "planner-refactor-2026-04-20" / "fixtures"
