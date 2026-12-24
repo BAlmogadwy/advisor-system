@@ -1,0 +1,20 @@
+{% extends "core/base.html" %}
+{% load i18n %}{% get_current_language as LANGUAGE_CODE %}
+
+{% comment %}
+  A page the person's roles do not cover (core.services.access.refusals): what it
+  covers, what they hold, and the way back. No sidebar, so it can answer anywhere.
+{% endcomment %}
+
+{% block title %}{% if LANGUAGE_CODE == 'ar' %}لا يمكنك فتح هذه الصفحة{% else %}You cannot open this page{% endif %}{% endblock %}
+
+{% block body %}
+  <main id="main-content" class="login-wrap" tabindex="-1">
+    <div class="login-card">
+      <h1 class="login-title">{% if LANGUAGE_CODE == 'ar' %}لا يمكنك فتح هذه الصفحة{% else %}You cannot open this page{% endif %}</h1>
+      <p class="login-sub" dir="auto">{{ message }}</p>
+      {% if held %}<p class="login-sub"><strong>{% if LANGUAGE_CODE == 'ar' %}أدوارك{% else %}Your roles{% endif %}</strong><br><span dir="auto">{{ held }}</span></p>{% endif %}
+      <a class="neu-btn" href="{% url 'dashboard' %}">{% if LANGUAGE_CODE == 'ar' %}الصفحة الرئيسية{% else %}Home page{% endif %}</a>
+    </div>
+  </main>
+{% endblock %}

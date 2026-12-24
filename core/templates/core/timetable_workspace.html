@@ -41,6 +41,7 @@
       </div>
     </div>
     <span id="twValidationBadge" class="pill-status pill-n" hidden></span>
+    <span id="twViewOnly" class="pill-status pill-n" hidden>{% if LANGUAGE_CODE == 'ar' %}عرض فقط{% else %}View only{% endif %}</span>
     <div class="ux-menu-anchor" id="twNewGroup">
       <button id="twNewMenu" class="btn btn-sm btn-neutral" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="twNewDropdown">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
@@ -638,6 +639,8 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
   const defaultTerm = "{{ default_term|default:''|escapejs }}";
 </script>
 {{ generate_default_slots|json_script:"twGenDefaultSlots" }}
+{% if timetable_access %}{{ timetable_access|json_script:"timetableAccess" }}{% endif %}
+<script src="{% static 'js/timetable-access.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-meeting-policy.js' %}?v=4"></script>
 <script src="{% static 'js/timetable-slot-config.js' %}?v=5"></script>
 <script src="{% static 'js/timetable-section-teacher.js' %}?v=3"></script>
@@ -647,6 +650,6 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
 <script src="{% static 'js/timetable-course-editor.js' %}?v=3"></script>
 <script src="{% static 'js/timetable-lane-groups.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-group-week.js' %}?v=2"></script>
-<script src="{% static 'js/page-timetable-workspace.js' %}?v=91"></script>
+<script src="{% static 'js/page-timetable-workspace.js' %}?v=92"></script>
 <script src="{% static 'js/timetable-workspace-panes.js' %}?v=2"></script>
 {% endblock %}

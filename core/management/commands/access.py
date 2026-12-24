@@ -1,0 +1,93 @@
+"""Roles from the server: convert the old roles, look, go back, get back in.
+
+manage.py access plan [--role USERNAME=head]
+manage.py access convert [--role USERNAME=head]
+manage.py access who [USERNAME]
+manage.py access old-groups [--apply]
+manage.py access restore-superuser USERNAME
+"""
+
+from argparse import ArgumentParser
+from typing import Any
+
+from django.contrib.auth.models import User
+from django.core.management.base import BaseCommand, CommandError
+
+from core.services.access import convert, writer
+from core.services.access.writer import RoleChangeRefused
+
+
+class Command(BaseCommand):
+    help = "Convert, show and repair the roles of staff accounts"
+
+    def add_arguments(self, parser: ArgumentParser) -> None:
+        actions = parser.add_subparsers(dest="action", required=True)
+        for name in ("plan", "convert"):
+            one = actions.add_parser(name)
+            one.add_argument("--role", action="append", default=[], metavar="USERNAME=ROLE")
+        actions.add_parser("who").add_argument("username", nargs="?")
+        actions.add_parser("old-groups").add_argument("--apply", action="store_true")
+        actions.add_parser("restore-superuser").add_argument("username")
+
+    def handle(self, *args: Any, **options: Any) -> None:
+        try:
+            getattr(self, "_" + options["action"].replace("-", "_"))(options)
+        except RoleChangeRefused as exc:
+            raise CommandError(str(exc)) from exc
+
+    def _lines(self, options: dict[str, Any]) -> list[convert.Line]:
+        chosen = {}
+        for text in options["role"]:
+            username, sign, role = text.partition("=")
+            if not sign:
+                raise CommandError(f"--role takes USERNAME=ROLE, not {text}")
+            chosen[username] = role
+        lines = convert.plan(chosen)
+        unused = set(chosen) - {line.username for line in lines if line.old.startswith("GENERAL")}
+        if unused:
+            raise CommandError(f"--role: not a former general advisor: {', '.join(sorted(unused))}")
+        for line in lines:
+            new = line.new.words() if line.new else "-"
+            state = "" if line.active else " (switched off)"
+            self.stdout.write(
+                f"{line.change:<6} {line.username}{state}: {line.old or 'none'} -> {new}"
+                f"{'  # ' + line.note if line.note else ''}"
+            )
+        return lines
+
+    def _plan(self, options: dict[str, Any]) -> None:
+        self._lines(options)
+
+    def _convert(self, options: dict[str, Any]) -> None:
+        lines = self._lines(options)
+        self.stdout.write(self.style.SUCCESS(f"{convert.apply(lines)} accounts converted"))
+
+    def _who(self, options: dict[str, Any]) -> None:
+        users = User.objects.order_by("username")
+        if options["username"]:
+            users = users.filter(username=options["username"])
+        for user in users:
+            specs = writer.specs_of(user.pk)
+            if specs or user.is_superuser or options["username"]:
+                held = "; ".join(spec.words() for spec in specs) or "-"
+                emergency = " (emergency superuser)" if user.is_superuser else ""
+                self.stdout.write(f"{user.username}{emergency}: {held}")
+
+    def _old_groups(self, options: dict[str, Any]) -> None:
+        """Before switching back: no old group wider than the present roles."""
+        for user in User.objects.order_by("username"):
+            if writer.is_student(user):
+                continue
+            wanted = writer.old_group_for(user, writer.specs_of(user.pk))
+            held = sorted(user.groups.values_list("name", flat=True))
+            if held != ([wanted] if wanted else []):
+                self.stdout.write(f"{user.username}: {', '.join(held) or '-'} -> {wanted or '-'}")
+                if options["apply"]:
+                    writer.mirror_old_group(user, using_roles_now=True)
+
+    def _restore_superuser(self, options: dict[str, Any]) -> None:
+        user = User.objects.filter(username=options["username"]).first()
+        if user is None:
+            raise CommandError(f"No account named {options['username']}")
+        writer.restore_superuser(user.pk)
+        self.stdout.write(self.style.SUCCESS(f"{user.username} is a superuser again"))

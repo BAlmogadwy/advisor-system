@@ -311,6 +311,7 @@
   const LANGUAGE_CODE = "{{ LANGUAGE_CODE|default:'en' }}";
   const djCsrfToken = "{{ csrf_token }}";
 </script>
+{{ teacher_access|json_script:"imAccess" }}
 <script src="{% static 'js/instructor-time-rules.js' %}?v=1"></script>
-<script src="{% static 'js/page-instructor-management.js' %}?v=20"></script>
+<script src="{% static 'js/page-instructor-management.js' %}?v=21"></script>
 {% endblock %}

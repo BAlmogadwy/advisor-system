@@ -4,12 +4,17 @@ from typing import Any
 from django.contrib.auth.models import Group
 
 from core.models import UserScope
+from core.services.access.resolver import access_of, enabled
 
 ROLE_SUPER_ADMIN = "SUPER_ADMIN"
 ROLE_GENERAL_ADVISOR = "GENERAL_ACADEMIC_ADVISOR"
 ROLE_ADVISOR = "ADVISOR"
 ROLE_EXAM_COMMITTEE = "EXAM_COMMITTEE"
 ROLE_STUDENT = "STUDENT"
+#: While ``ACCESS_ROLES_ENABLED``: a staff account that is not a superuser. No older
+#: check grants this name anything, so a check that was not moved to
+#: ``core.services.access`` refuses instead of guessing which old role fits.
+ROLE_STAFF = "STAFF"
 
 ROLE_NAMES = [ROLE_SUPER_ADMIN, ROLE_GENERAL_ADVISOR, ROLE_ADVISOR, ROLE_EXAM_COMMITTEE]
 # Every auth Group we seed, including the non-staff STUDENT role. STUDENT is kept
@@ -47,6 +52,11 @@ def get_assigned_role(user: Any) -> str | None:
 
     A superuser has the highest role without a group.
     """
+    if enabled():
+        access = access_of(user)
+        if access.is_superuser:
+            return ROLE_SUPER_ADMIN
+        return {"student": ROLE_STUDENT, "staff": ROLE_STAFF}.get(access.kind)
     if user.is_superuser:
         return ROLE_SUPER_ADMIN
     group_names = set(user.groups.values_list("name", flat=True))
@@ -71,7 +81,7 @@ def get_user_role(user: Any) -> str:
     Such an account never reaches a view that asks: ``RoleRequiredMiddleware``
     (core/middleware.py) refuses it first.
     """
-    return get_assigned_role(user) or ROLE_ADVISOR
+    return get_assigned_role(user) or ("" if enabled() else ROLE_ADVISOR)
 
 
 def get_user_scope(user: Any) -> dict[str, Any]:
@@ -82,6 +92,9 @@ def get_user_scope(user: Any) -> dict[str, Any]:
     departments = [x.strip().upper() for x in deps_text.replace(";", ",").split(",") if x.strip()]
 
     role = get_user_role(user)
+    if enabled():
+        # The roles say where and whose, never this older text.
+        departments, advisor_id = [], access_of(user).advisor_id
     # A student's identity is the IMMUTABLE student_id persisted on UserScope at
     # provisioning time — never the mutable username (which a user can self-change).
     # Read only for STUDENT-role users so an advisor scope never carries a student_id.

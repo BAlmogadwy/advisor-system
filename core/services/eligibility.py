@@ -3,7 +3,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from core.models import ElectiveCourse, ProgrammeRequirement, Student
-from core.services.policy import students_of_advisor
+from core.services.policy import StudentFilter, students_of_advisor
 from core.services.student_helpers import (
     get_all_programs,
     get_prerequisites,
@@ -236,7 +236,7 @@ def _get_filtered_students(
     section: str | None,
     program: str,
     join_year_prefixes: list[str] | None,
-    advisor_id: str | None,
+    advisor_id: StudentFilter,
 ) -> list[int]:
     qs = students_of_advisor(Student.objects.filter(program=program), advisor_id)
     if section:
@@ -262,7 +262,7 @@ def build_course_eligibility_report(
     program: str | None = None,
     join_year_prefixes: list[str] | None = None,
     strict_passed_only: bool = False,
-    advisor_id: str | None = None,
+    advisor_id: StudentFilter = None,
 ) -> dict:
     """Who may take one course, programme by programme.
 

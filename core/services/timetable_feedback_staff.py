@@ -19,6 +19,11 @@ to another advisor takes their cases along, and the previous advisor loses them.
 Reading and acting are one scope: a case a person can open is a case they can act
 on, and one outside it is simply not found.
 
+WITH THE ROLES (``ACCESS_ROLES_ENABLED``) one person can be a student's advisor and in
+charge of a programme. They see and do what either allows. On one case they act in one
+capacity (`Staff.on`): as the advisor of their own student, otherwise for the
+department. A role that only views sees the cases of its area and acts on none.
+
 THE CLAIM. Every action locks the case through that scope, refuses a case that
 changed since the page showed it (the version the page posted), checks its own
 rule, and then moves the case with `workflow.cas_transition` (actor STAFF) through
@@ -40,7 +45,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -60,6 +65,8 @@ from core.models import (
 )
 from core.services import timetable_feedback_copy as copy
 from core.services import timetable_feedback_workflow as workflow
+from core.services.access.catalogue import REQUESTS_ANSWER, REQUESTS_VIEW, STUDENTS_VIEW
+from core.services.access.resolver import Access, access_of, advisor_accounts, enabled
 from core.services.rbac import (
     ROLE_ADVISOR,
     ROLE_EXAM_COMMITTEE,
@@ -78,6 +85,8 @@ WorkflowRefused = workflow.WorkflowRefused
 STAFF_ROLES = frozenset({ROLE_ADVISOR, ROLE_GENERAL_ADVISOR, ROLE_SUPER_ADMIN})
 #: The department: may assign a case to an advisor and remove text from it.
 DEPARTMENT_ROLES = frozenset({ROLE_GENERAL_ADVISOR, ROLE_SUPER_ADMIN})
+#: The capacity of somebody who may open a case and do nothing to it.
+VIEWS_ONLY = "VIEWS_ONLY"
 
 #: The longest message staff may write, to the student or to each other.
 STAFF_TEXT_MAX_CHARS = 2000
@@ -121,14 +130,86 @@ class Staff:
     departments: tuple[str, ...]
     #: How they are named on staff pages and in the trail: never to a student.
     label: str
+    #: What the person's roles allow, while the roles decide; ``role`` is then only the
+    #: capacity they act in here.
+    access: Access | None = None
 
     @property
     def is_department(self) -> bool:
         return self.role in DEPARTMENT_ROLES
 
     @property
+    def sees_department(self) -> bool:
+        """Whether the lists hold more than the person's own students."""
+        if self.access is not None:
+            return self.access.has_area(REQUESTS_VIEW)
+        return self.is_department
+
+    @property
+    def may_act(self) -> bool:
+        """Whether there is any case they could answer."""
+        return self.access is None or self.access.has(REQUESTS_ANSWER)
+
+    def on(self, case: Any) -> Staff:
+        """The same person in the capacity they act in on ``case``."""
+        if self.access is None:
+            return self
+        student = _student_of(case)
+        if self.advisor_id and self.access.advises(REQUESTS_ANSWER, student):
+            return replace(self, role=ROLE_ADVISOR)
+        if self.access.covers_student(REQUESTS_ANSWER, student, in_area=True):
+            return replace(self, role=_department_role(self.access))
+        assigned = str(getattr(case, "assigned_advisor_id", "") or "").strip()
+        if self.advisor_id and self.advisor_id == assigned:
+            return replace(self, role=ROLE_ADVISOR)
+        return replace(self, role=VIEWS_ONLY)
+
+    def has_department_powers(self, case: Any) -> bool:
+        """Whether they may do on ``case`` what only the department may: also a head of
+        department whose own student it is."""
+        if self.access is None:
+            return self.is_department
+        return self.access.covers_student(REQUESTS_ANSWER, _student_of(case), in_area=True)
+
+    @property
     def username(self) -> str:
         return str(self.user.get_username())
+
+
+def _student_of(case: Any) -> Mapping[str, Any]:
+    """The student's programme, side and advisor when ``case`` was read; nothing without
+    a row. Every write reads its case again, under the lock."""
+    held = getattr(case, "_student_now", None)
+    if held is None:
+        rows = Student.objects.filter(student_id=case.student_id)
+        held = rows.values("program", "section", "advisor_id").first() or {}
+        case._student_now = held
+    return held
+
+
+def _department_role(access: Access) -> str:
+    return ROLE_SUPER_ADMIN if access.is_superuser else ROLE_GENERAL_ADVISOR
+
+
+def _staff_by_roles(user: Any) -> Staff | None:
+    access = access_of(user)
+    if not access.has(REQUESTS_VIEW):
+        return None
+    if access.has_area(REQUESTS_ANSWER):
+        role = _department_role(access)
+    elif access.has_area(REQUESTS_VIEW):
+        role = VIEWS_ONLY
+    else:
+        role = ROLE_ADVISOR
+    name = (user.get_full_name() or "").strip()
+    return Staff(
+        user=user,
+        role=role,
+        advisor_id=access.advisor_id,
+        departments=tuple(sorted(access.programmes(REQUESTS_VIEW) or ())),
+        label=name or access.advisor_id or str(user.get_username()),
+        access=access,
+    )
 
 
 def staff_of(user: Any, scope: Mapping[str, Any] | None = None) -> Staff | None:
@@ -136,6 +217,8 @@ def staff_of(user: Any, scope: Mapping[str, Any] | None = None) -> Staff | None:
     `get_user_scope(user)` when the caller has already read it."""
     if not getattr(user, "is_authenticated", False):
         return None
+    if enabled():
+        return _staff_by_roles(user)
     scope = scope if scope is not None else get_user_scope(user)
     role = str(scope.get("role") or "")
     if role not in STAFF_ROLES:
@@ -184,12 +267,25 @@ def students_in(programmes: Sequence[str]) -> QuerySet[Student]:
     )
 
 
+def of_students(students: Q) -> Q:
+    """The cases of these students; a filter that names nobody in particular is every
+    case, also one whose student has no row any more."""
+    if students == Q():
+        return Q()
+    return Q(student_id__in=Student.objects.filter(students).values("student_id"))
+
+
 def visible_to(staff: Staff | None) -> QuerySet[TimetableFeedback]:
     """The cases ``staff`` may open and act on, as a queryset, never a filter
     applied to rows already fetched."""
     cases = TimetableFeedback.objects.all()
     if staff is None:
         return cases.none()
+    if staff.access is not None:
+        mine = of_students(staff.access.students(REQUESTS_VIEW, spelt=bare))
+        if mine != Q() and staff.advisor_id:
+            mine |= Q(assigned_advisor_id=staff.advisor_id)
+        return cases.filter(mine)
     if staff.role == ROLE_SUPER_ADMIN:
         return cases
     if staff.role == ROLE_GENERAL_ADVISOR:
@@ -209,6 +305,8 @@ def why_nothing_is_visible(staff: Staff | None) -> str:
     some. The queue says it rather than showing an empty table."""
     if staff is None:
         return "NOT_STAFF"
+    if staff.access is not None:
+        return "" if staff.sees_department or staff.advisor_id else "NO_ADVISOR_ID"
     if staff.role == ROLE_ADVISOR and not staff.advisor_id:
         return "NO_ADVISOR_ID"
     if staff.role == ROLE_GENERAL_ADVISOR and not staff.departments:
@@ -222,6 +320,8 @@ def may_open_student_record(staff: Staff, student: Mapping[str, Any] | None) -> 
     assigned them without being the student's advisor."""
     if student is None:
         return False
+    if staff.access is not None:
+        return staff.access.covers_student(STUDENTS_VIEW, student)
     if staff.role == ROLE_SUPER_ADMIN:
         return True
     if staff.role == ROLE_GENERAL_ADVISOR:
@@ -241,14 +341,13 @@ def _advisor_scopes() -> QuerySet[UserScope]:
     they hold, trimmed, as ``held``. Only these see cases by an advisor id. An
     account in no role group is not one of them: `get_user_role` reads it as an
     advisor, but ``RoleRequiredMiddleware`` opens no page to it."""
-    return (
-        UserScope.objects.filter(
+    if enabled():
+        scopes = advisor_accounts()
+    else:
+        scopes = UserScope.objects.filter(
             user__is_active=True, user__is_superuser=False, user__groups__name=ROLE_ADVISOR
-        )
-        .exclude(user__groups__name__in=_NOT_ADVISOR_GROUPS)
-        .annotate(held=bare("advisor_id"))
-        .exclude(held="")
-    )
+        ).exclude(user__groups__name__in=_NOT_ADVISOR_GROUPS)
+    return scopes.annotate(held=bare("advisor_id")).exclude(held="")
 
 
 def active_advisor_ids() -> QuerySet[UserScope]:
@@ -339,16 +438,23 @@ def needs_action_q(staff: Staff) -> Q:
     handling them. The department: cases forwarded to it; unanswered cases with no
     advisor to see them, or about a missing timetable, that nobody is handling;
     and unanswered cases they took themselves. A handler who can no longer act
-    (`handler_gone_q`) handles nothing."""
+    (`handler_gone_q`) handles nothing. One person in both places: either."""
     waiting = Q(status__in=WAITING_ON_STAFF)
     free = untaken_q()
-    if staff.is_department:
-        return (
-            Q(status=S.FORWARDED)
-            | (waiting & Q(handled_by=staff.user))
-            | (waiting & free & (unrouted_q() | no_forecast_only_q()))
-        )
-    return waiting & ~no_forecast_only_q() & (free | Q(handled_advisor_id=staff.advisor_id))
+    for_department = (
+        Q(status=S.FORWARDED)
+        | (waiting & Q(handled_by=staff.user))
+        | (waiting & free & (unrouted_q() | no_forecast_only_q()))
+    )
+    for_advisor = waiting & ~no_forecast_only_q() & (free | Q(handled_advisor_id=staff.advisor_id))
+    if staff.access is None:
+        return for_department if staff.is_department else for_advisor
+    in_area = staff.access.students(REQUESTS_ANSWER, in_area=True)
+    found = of_students(in_area) & for_department
+    if staff.advisor_id:
+        own = of_students(Q(advisor_id=staff.advisor_id))
+        found |= (own | Q(assigned_advisor_id=staff.advisor_id)) & for_advisor
+    return found
 
 
 #: The queue's tabs, in order. `needs_action_q` is the first; the rest group by
@@ -402,8 +508,15 @@ def _check_move(to_status: str) -> Callable[[Staff, TimetableFeedback], None]:
 
 
 def _check_department(staff: Staff, case: TimetableFeedback) -> None:
-    if not staff.is_department:
+    if not staff.has_department_powers(case):
         raise WorkflowRefused("DEPARTMENT_ONLY", status=403)
+
+
+def may_have_department_powers(staff: Staff) -> bool:
+    """Whether there is any case they could have them on."""
+    if staff.access is not None:
+        return staff.access.has_area(REQUESTS_ANSWER)
+    return staff.is_department
 
 
 def _check_assign(staff: Staff, case: TimetableFeedback) -> None:
@@ -433,6 +546,7 @@ def staff_action_refusal(
     very check the action makes under its lock; what no page can foresee (the text
     still to be written, a colleague acting first) is left to the action."""
     try:
+        check_may_act(staff, case)
         _CHECKS[action](staff, case)
     except WorkflowRefused as refused:
         return refused
@@ -456,6 +570,12 @@ def clean_staff_text(text: object) -> str:
     return cleaned
 
 
+def check_may_act(staff: Staff, case: Any) -> None:
+    """Refuse whoever may only look at ``case``."""
+    if staff.on(case).role == VIEWS_ONLY:
+        raise WorkflowRefused("VIEWS_ONLY", status=403)
+
+
 def _locked_case(staff: Staff, reference: object) -> TimetableFeedback:
     """The case by its reference, under its row lock, through ``staff``'s scope."""
     wanted = workflow.case_reference(reference)
@@ -466,6 +586,7 @@ def _locked_case(staff: Staff, reference: object) -> TimetableFeedback:
     )
     if case is None:
         raise WorkflowRefused("CASE_NOT_FOUND", status=404)
+    check_may_act(staff, case)
     return case
 
 
@@ -499,14 +620,14 @@ def _touched(case: TimetableFeedback, now: datetime) -> dict[str, Any]:
     }
 
 
-def _handled_by(staff: Staff) -> dict[str, Any]:
+def _handled_by(staff: Staff, case: TimetableFeedback) -> dict[str, Any]:
     """``staff`` as the case's handler. The advisor id is kept only for an advisor,
     whose handling lapses when the student moves to another advisor
     (`handler_gone_q`); the department's handling follows its programmes."""
     return {
         "handled_by": staff.user,
         "handled_by_username": staff.username,
-        "handled_advisor_id": staff.advisor_id if staff.role == ROLE_ADVISOR else "",
+        "handled_advisor_id": staff.advisor_id if staff.on(case).role == ROLE_ADVISOR else "",
     }
 
 
@@ -581,7 +702,7 @@ def take(
         _check_take(staff, case)
         before = case.status
         target = S.IN_REVIEW if before in (S.SUBMITTED, S.FORWARDED) else None
-        _claim(staff, case, now, to_status=target, **_handled_by(staff))
+        _claim(staff, case, now, to_status=target, **_handled_by(staff, case))
         _event(case, staff, Event.TAKEN, from_value=before, to_value=target or before)
     return case
 
@@ -630,7 +751,7 @@ def ask(
             now,
             to_status=S.NEEDS_INFORMATION,
             last_student_visible_at=workflow.student_visible_at(now),
-            **_handled_by(staff),
+            **_handled_by(staff, case),
         )
         message = _message(case, staff, audience=Message.Audience.STUDENT_VISIBLE, body=text)
         _event(
@@ -681,7 +802,7 @@ def answer(
             # A new answer has not been judged yet, whatever the last one was.
             answer_helpful=None,
             last_student_visible_at=workflow.student_visible_at(now),
-            **_handled_by(staff),
+            **_handled_by(staff, case),
         )
         message = _message(case, staff, audience=Message.Audience.STUDENT_VISIBLE, body=text)
         _event(
@@ -712,7 +833,7 @@ def forward(
         _expect_version(case, version)
         _CHECKS["forward"](staff, case)
         before = case.status
-        handler = {} if case.handled_by_id is not None else _handled_by(staff)
+        handler = {} if case.handled_by_id is not None else _handled_by(staff, case)
         _claim(staff, case, now, to_status=S.FORWARDED, forwarded_at=now, **handler)
         message = _message(case, staff, audience=Message.Audience.INTERNAL, body=text)
         _event(
@@ -786,7 +907,7 @@ def assign(
     department assigns it elsewhere. Nobody handles it until they take it, and a
     forwarded case comes back from the department."""
     now = now or timezone.now()
-    if not staff.is_department:
+    if not may_have_department_powers(staff):
         raise WorkflowRefused("DEPARTMENT_ONLY", status=403)
     target = str(advisor_id or "").strip()
     if not advisor_id_exists(target):
@@ -862,7 +983,7 @@ def redact(
     health or family detail, say. Each passage becomes the marker, the rest stays,
     and the original is not kept anywhere."""
     now = now or timezone.now()
-    if not staff.is_department:
+    if not may_have_department_powers(staff):
         raise WorkflowRefused("DEPARTMENT_ONLY", status=403)
     passages = redaction_passages(remove)
     if not passages:

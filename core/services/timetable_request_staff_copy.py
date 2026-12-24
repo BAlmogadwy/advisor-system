@@ -429,6 +429,10 @@ REFUSAL: Mapping[str, tuple[str, str]] = {
         " again before acting.",
         "تغيّر هذا الطلب بعد عرض الصفحة، فلم يُحفظ شيء. يُرجى مراجعته مجددًا قبل اتخاذ أي إجراء.",
     ),
+    "VIEWS_ONLY": (
+        "Your roles let you read this, not answer it.",
+        "أدوارك تتيح لك الاطلاع على هذا الطلب دون الرد عليه.",
+    ),
     "NOT_ALLOWED": (
         "This cannot be done to the request in its current status.",
         "لا يمكن تنفيذ هذا الإجراء على الطلب في وضعه الحالي.",

@@ -1384,6 +1384,9 @@ const JOB_TEXT = {
   timedOut: (mine, lost = '') => IS_AR
     ? `تجاوزت العملية الحد الأقصى لمدة التنفيذ فأوقفها الخادم. لم يُحفظ شيء.${lost}${mine ? ' إن تجاوزت العملية المدة مجدداً فتواصل مع الدعم الفني واذكر المرجع أدناه.' : ''}`
     : `It ran longer than the time limit, so the server stopped it. Nothing was saved.${lost}${mine ? ' If the action runs out of time again, contact support and quote the reference below.' : ''}`,
+  accessChanged: (mine, lost = '') => IS_AR
+    ? `تغيّرت أدوار من بدأ العملية أثناء تنفيذها، فلم يُحفظ شيء.${lost}${mine ? ' تعرض صفحة ملفك الشخصي أدوارك الحالية.' : ''}`
+    : `The roles of the person who started it changed while it ran, so nothing was saved.${lost}${mine ? ' Your profile page shows your roles now.' : ''}`,
   neverStarted: (mine, lost = '') => IS_AR
     ? `انتظرت العملية طويلاً دون أن تبدأ فأُوقفت. لم يُحفظ شيء.${lost}${mine ? ' أعد تنفيذ العملية لاحقاً.' : ''}`
     : `It waited too long to start, so it was stopped. Nothing was saved.${lost}${mine ? ' Try the action again later.' : ''}`,
@@ -2109,6 +2112,7 @@ function jobEndMessage(job, mine, own = false, lost = '') {
   if (job.error_code === 'server_restarted') return JOB_TEXT.restarted(mine, lost);
   if (job.error_code === 'timed_out') return JOB_TEXT.timedOut(mine, lost);
   if (job.error_code === 'never_started') return JOB_TEXT.neverStarted(mine, lost);
+  if (job.error_code === 'access_changed') return JOB_TEXT.accessChanged(mine, lost);
   const stage = JOB_STAGE[job.current?.key] || jobTitles(job.kind).running;
   return JOB_TEXT.failed(stage, mine, lost);
 }
@@ -9762,14 +9766,18 @@ async function loadHistory(page) {
     $('historyList').innerHTML = runs.map(r => {
       // Last saved: Save changes rewrites a timetable in place.
       const dt = fmtDate(r.saved_at || r.created_at);
+      // The server says it per timetable once roles decide; before that, the page does.
+      const canCopy = r.can_edit !== false;
+      const canDelete = r.can_delete ?? CAN_DELETE_EXAM_TIMETABLE;
+      const viewOnly = IS_AR ? 'عرض فقط' : 'View only';
       return `<div class="et-history-item${String(r.id) === String(_currentRunId) ? ' active' : ''}" data-id="${escapeAttr(r.id)}">
         <button type="button" class="et-run-info" aria-label="${escapeAttr(`${IS_AR ? 'تحميل الجدول' : 'Load run'}: ${r.label}`)}">
-          <strong>${escapeAttr(r.label)}</strong> <small class="text-secondary">${escapeAttr(dt)}</small>
+          <strong>${escapeAttr(r.label)}</strong> <small class="text-secondary">${escapeAttr(dt)}${canCopy ? '' : ` · ${escapeAttr(viewOnly)}`}</small>
         </button>
-        <button type="button" class="et-copy-btn" data-id="${escapeAttr(r.id)}" data-label="${escapeAttr(r.label)}" title="${IS_AR ? 'إنشاء نسخة من الجدول المحفوظ' : 'Copy saved timetable'}" aria-label="${escapeAttr(`${IS_AR ? 'نسخ الجدول' : 'Copy run'}: ${r.label}`)}" aria-haspopup="dialog">
+        ${canCopy ? `<button type="button" class="et-copy-btn" data-id="${escapeAttr(r.id)}" data-label="${escapeAttr(r.label)}" title="${IS_AR ? 'إنشاء نسخة من الجدول المحفوظ' : 'Copy saved timetable'}" aria-label="${escapeAttr(`${IS_AR ? 'نسخ الجدول' : 'Copy run'}: ${r.label}`)}" aria-haspopup="dialog">
           <svg aria-hidden="true" focusable="false" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>
-        </button>
-        ${CAN_DELETE_EXAM_TIMETABLE ? `<button type="button" class="et-del-btn" data-id="${escapeAttr(r.id)}" data-label="${escapeAttr(r.label)}" title="${IS_AR ? 'حذف' : 'Delete'}" aria-label="${escapeAttr(`${IS_AR ? 'حذف الجدول' : 'Delete run'}: ${r.label}`)}">
+        </button>` : ''}
+        ${canDelete ? `<button type="button" class="et-del-btn" data-id="${escapeAttr(r.id)}" data-label="${escapeAttr(r.label)}" title="${IS_AR ? 'حذف' : 'Delete'}" aria-label="${escapeAttr(`${IS_AR ? 'حذف الجدول' : 'Delete run'}: ${r.label}`)}">
           <svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
         </button>` : ''}
       </div>`;
@@ -10041,6 +10049,11 @@ async function loadRun(runId, { addReport = false, optimiseReport = false } = {}
     if (!res.ok || !data.ok) throw examResponseError(data);
     clearExamRequestError('load');
     clearExamCourseSourceError();
+    if (data.read_url) {
+      // Not this person's to change: it opens on the page for reading.
+      window.location.assign(data.read_url);
+      return 'elsewhere';
+    }
 
     hydrateHeaderFromRun(data);
     renderResults(data);

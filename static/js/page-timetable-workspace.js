@@ -275,6 +275,7 @@ function activateListRow(cell) {
    whatever answers to that key when it closes. */
 const REFUSAL = {
   published: IS_AR ? 'هذا السيناريو منشور ولا يمكن تعديله.' : 'This scenario is published and read-only.',
+  viewOnly: globalThis.TimetableAccess?.viewOnlyWords() || '',
   loading: IS_AR ? 'اللوحة ما زالت قيد التحميل.' : 'The board is still loading.',
   job: IS_AR ? 'مهمة المخطِّط قيد التشغيل؛ يمكن التعديل بعد انتهائها.' : 'A planner job is running; edits wait until it ends.',
   busy: IS_AR ? 'انتظر انتهاء العملية الحالية.' : 'Wait for the current operation to finish.',
@@ -403,6 +404,7 @@ function resolveOrigin(origin) {
 /* Why the page cannot write now, in the gate's words (a key of REFUSAL), or ''. */
 function writeHold() {
   if (TW.scenario?.status === 'published') return 'published';
+  if (viewOnlyScenario()) return 'viewOnly';
   if (ACTIVE_PLANNER_STATUSES.has(TW.plannerJob?.status)) return 'job';
   return workspaceCanEdit() ? '' : 'busy';
 }
@@ -510,14 +512,18 @@ function workspaceBusy() {
   return Boolean(TW_ACTIVITY.owner || TW_ACTIVITY.writes || TW_ACTIVITY.adapterPending
     || TW_ACTIVITY.refresh || TW_ACTIVITY.loading || TW_ACTIVITY.boardLoading || ACTIVE_PLANNER_STATUSES.has(TW.plannerJob?.status));
 }
+function viewOnlyScenario() {
+  return Boolean(globalThis.TimetableAccess?.viewOnly(TW.scenario));
+}
 function workspaceCanEdit() {
-  return Boolean(TW.scenarioId && TW.scenario?.status !== 'published' && !workspaceBusy());
+  return Boolean(TW.scenarioId && TW.scenario?.status !== 'published' && !viewOnlyScenario() && !workspaceBusy());
 }
 function syncWorkspaceControls() {
   const busy = workspaceBusy();
   TW.busy = busy;
   const editable = workspaceCanEdit();
-  if ($('twCopyScenario')) $('twCopyScenario').disabled = !TW.scenarioId || !TW.scenario || busy;
+  if ($('twCopyScenario')) $('twCopyScenario').disabled = !TW.scenarioId || !TW.scenario || busy || viewOnlyScenario();
+  if ($('twViewOnly')) $('twViewOnly').hidden = !viewOnlyScenario();
   // Suggest moves is a read, so it stays open on a published scenario. Its
   // menu's caret does too; the optimiser runs in that menu (.tw-opt-item,
   // below) and the Optimise button itself still need an editable scenario.
@@ -533,7 +539,7 @@ function syncWorkspaceControls() {
   });
   // Block mode ends with its scenario, or when the scenario is published (a
   // write in flight, its own included, only pauses the button).
-  if (TW.blockMode && (!TW.scenarioId || TW.scenario?.status === 'published')) setBlockMode(false, { redraw: false });
+  if (TW.blockMode && (!TW.scenarioId || TW.scenario?.status === 'published' || viewOnlyScenario())) setBlockMode(false, { redraw: false });
   // Nor are there hover block toggles then: the ones drawn go (addBlockToggle).
   if (!blockTogglesDrawn()) document.querySelectorAll('#twGrid .tw-block-toggle').forEach(toggle => toggle.remove());
   if ($('twUndo')) $('twUndo').disabled = !editable || !TW.undoStack.length;
@@ -1341,6 +1347,11 @@ function openGenerateDialog() {
   const gender = String(TW.scenario?.gender || '').trim().toUpperCase();
   const genderRadio = document.querySelector(`input[name="twGenSection"][value="${gender === 'M' || gender === 'F' ? gender : ''}"]`);
   if (genderRadio) genderRadio.checked = true;
+  // A person who works on one side is offered that side only.
+  if (!document.querySelector('input[name="twGenSection"]:checked')) {
+    const first = document.querySelector('input[name="twGenSection"]');
+    if (first) first.checked = true;
+  }
   // And its time slots: Custom, filled with its columns, when they are its
   // own; otherwise Default, with Custom filled from the defaults.
   const SC = window.TimetableSlotConfig;
@@ -1383,6 +1394,9 @@ function closeGenerateDialog() {
   if (typeof dialog.close === 'function') dialog.close();
   else dialog.removeAttribute('open');
 }
+globalThis.TimetableAccess?.applyTo({
+  make: ['twNewGroup', 'twEmptyGenerate'], electives: ['twMapElectives'], sideRadios: 'twGenSection',
+});
 function wireGenerateDialog() {
   const dialog = $('twGenerateDialog');
   if (!dialog) return;
@@ -1610,6 +1624,10 @@ function persistWorkspaceScenario(scenarioId, boardId = null) {
   else url.searchParams.delete('board');
   window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
 }
+function scenarioOptionText(scenario) {
+  const text = scenario.status === 'published' ? `${scenario.name} · ${T.published}` : scenario.name;
+  return globalThis.TimetableAccess?.optionText(scenario, text) || text;
+}
 async function loadScenarios() {
   if (workspaceBusy()) return;
   const revision = ++scenarioListRevision;
@@ -1622,10 +1640,11 @@ async function loadScenarios() {
 
   const sel = $('twScenario');
   sel.innerHTML = `<option value="">${T.selectScenario}</option>`;
-  (data.scenarios || []).forEach(s => {
+  TW.scenarioChoices = data.scenarios || [];
+  TW.scenarioChoices.forEach(s => {
     const opt = document.createElement('option');
     opt.value = s.id;
-    opt.textContent = s.status === 'published' ? `${s.name} · ${T.published}` : s.name;
+    opt.textContent = scenarioOptionText(s);
     sel.appendChild(opt);
   });
 
@@ -1647,10 +1666,11 @@ async function refreshScenarioOptions(selectedId) {
   if (!data || year !== $('twYear').value.trim() || term !== $('twTerm').value.trim()) return;
   const sel = $('twScenario');
   sel.innerHTML = `<option value="">${T.selectScenario}</option>`;
-  (data.scenarios || []).forEach(s => {
+  TW.scenarioChoices = data.scenarios || [];
+  TW.scenarioChoices.forEach(s => {
     const opt = document.createElement('option');
     opt.value = s.id;
-    opt.textContent = s.status === 'published' ? `${s.name} · ${T.published}` : s.name;
+    opt.textContent = scenarioOptionText(s);
     sel.appendChild(opt);
   });
   if (selectedId != null) sel.value = String(selectedId);
@@ -1660,6 +1680,7 @@ let scenarioLoadRevision = 0;
 async function onScenarioChange(requestedBoardId = null) {
   scenarioListRevision++;
   const sid = $('twScenario').value;
+  if (globalThis.TimetableAccess?.openPart(TW.scenarioChoices, sid)) return;
   const revision = ++scenarioLoadRevision;
   TW_ACTIVITY.loading = revision;
   // Any (re)load, after a planner job too, which changes the boards without
@@ -1797,13 +1818,26 @@ async function copyScenarioPrompt() {
 }
 
 async function createScenarioPrompt() {
-  const name = await dlg.confirm({
+  const access = globalThis.TimetableAccess;
+  const asksForArea = Boolean(access?.asksForArea());
+  let area = {};
+  const asked = dlg.confirm({
     title: T.createScenario,
+    ...(asksForArea ? { body: '<div id="twNewArea"></div>' } : {}),
     inputLabel: T.scenarioName,
     inputPlaceholder: 'Draft A',
     confirmText: IS_AR ? 'إنشاء' : 'Create',
   });
+  if (asksForArea) {
+    // The fields leave with the dialog, so what is chosen is kept as it changes.
+    const box = $('twNewArea');
+    access.drawArea(box, 'twNew');
+    area = access.areaValues('twNew', box);
+    box.addEventListener('change', () => { area = access.areaValues('twNew', box); });
+  }
+  const name = await asked;
   if (!name || name === true) return;
+  if (asksForArea && !area.program) { notify.error(access.chooseProgramme()); return; }
 
   const year = $('twYear').value;
   const term = $('twTerm').value;
@@ -1812,7 +1846,7 @@ async function createScenarioPrompt() {
   const data = await twFetch('/ops/tw/scenarios/create/', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ academic_year: year, term: term, name: name }),
+    body: JSON.stringify({ academic_year: year, term: term, name: name, ...area }),
   });
   if (!data) return;
 
@@ -2481,6 +2515,7 @@ function renderPublishState() {
   if (label) label.textContent = text;
   button.title = published
     ? (IS_AR ? 'هذا السيناريو منشور ولا يمكن تعديله.' : 'This scenario is published and read-only.')
+    : viewOnlyScenario() ? REFUSAL.viewOnly
     : TW.readinessLoading ? T.checking
     : known && blockers > 0 ? (IS_AR ? 'اعرض ما يمنع النشر' : 'See what blocks publishing')
     : (IS_AR ? 'نشر السيناريو: يصبح للقراءة فقط' : 'Publish the scenario: it becomes read-only');

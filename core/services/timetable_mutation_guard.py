@@ -28,6 +28,8 @@ from core.models import (
     TimetableRepairRun,
     TimetableScenario,
 )
+from core.services.access.gate import passed
+from core.services.access.resolver import enabled
 from core.services.rbac import ROLE_GENERAL_ADVISOR, ROLE_SUPER_ADMIN, get_user_role
 
 
@@ -251,10 +253,12 @@ def guard_manual_scenario_write(view: Callable[..., HttpResponse]) -> Callable[.
     @wraps(view)
     def guarded(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
         # Leave authentication, role and method responses to the endpoint.
-        if request.method != "POST" or get_user_role(request.user) not in {
-            ROLE_GENERAL_ADVISOR,
-            ROLE_SUPER_ADMIN,
-        }:
+        allowed = (
+            passed(request)
+            if enabled()
+            else get_user_role(request.user) in {ROLE_GENERAL_ADVISOR, ROLE_SUPER_ADMIN}
+        )
+        if request.method != "POST" or not allowed:
             return view(request, *args, **kwargs)
         arguments = dict(signature.bind_partial(request, *args, **kwargs).arguments)
         scenario_id = _scenario_id(request, arguments, payload_scope=payload_scope)

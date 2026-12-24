@@ -20,12 +20,16 @@ from core.models import (
     TimetableRepairJob,
     TimetableScenario,
 )
+from core.services.access.catalogue import STUDENTS_VIEW, TIMETABLE_VIEW
+from core.services.access.targets import scenario_areas
 from core.services.audit import validate_hash_chain
 from core.services.rbac import ROLE_ADVISOR, ROLE_GENERAL_ADVISOR, ROLE_SUPER_ADMIN
 from core.services.timetable_online import OnlineCourseLookup, exclude_online_courses_for_board
 
 
 def _student_scope_q(scope: dict[str, Any]) -> Q:
+    if scope.get("access") is not None:
+        return scope["access"].students(STUDENTS_VIEW)
     role = str(scope.get("role") or ROLE_ADVISOR)
     advisor_id = str(scope.get("advisor_id") or "").strip()
     departments = [
@@ -52,8 +56,21 @@ def _program_breakdown(students_qs) -> list[dict[str, Any]]:
     return [{"program": str(row["program"]), "count": int(row["count"])} for row in rows]
 
 
-def _latest_timetable_snapshot() -> dict[str, Any]:
-    scenario = TimetableScenario.objects.order_by("-updated_at", "-id").first()
+def _own_timetables(scope: dict[str, Any]) -> list[int] | None:
+    """The timetables the person may open in full; None is every one."""
+    access = scope.get("access")
+    if access is None or access.is_superuser:
+        return None
+    if not access.has(TIMETABLE_VIEW):
+        return []
+    return [pk for pk, area in scenario_areas().items() if access.covers(TIMETABLE_VIEW, area)]
+
+
+def _latest_timetable_snapshot(only: list[int] | None = None) -> dict[str, Any]:
+    scenarios = TimetableScenario.objects.order_by("-updated_at", "-id")
+    if only is not None:
+        scenarios = scenarios.filter(pk__in=only)
+    scenario = scenarios.first()
     if scenario is None:
         return {
             "has_scenario": False,
@@ -157,17 +174,21 @@ def build_dashboard_command_center(scope: dict[str, Any], *, username: str) -> d
     near_graduation_students = students_qs.filter(total_earned_credits__gte=85).count()
 
     audit_chain = validate_hash_chain(limit=2000)
-    latest_timetable = _latest_timetable_snapshot()
-    running_jobs = PlannerJob.objects.filter(
+    own = _own_timetables(scope)
+    latest_timetable = _latest_timetable_snapshot(own)
+    of_own = Q() if own is None else Q(scenario_id__in=own)
+    jobs, repair_jobs = (
+        PlannerJob.objects.filter(of_own),
+        TimetableRepairJob.objects.filter(of_own),
+    )
+    running_jobs = jobs.filter(
         status__in=[PlannerJob.STATUS_QUEUED, PlannerJob.STATUS_RUNNING]
     ).count()
-    failed_jobs = PlannerJob.objects.filter(status=PlannerJob.STATUS_FAILED).count()
-    running_repair_jobs = TimetableRepairJob.objects.filter(
+    failed_jobs = jobs.filter(status=PlannerJob.STATUS_FAILED).count()
+    running_repair_jobs = repair_jobs.filter(
         status__in=[TimetableRepairJob.STATUS_QUEUED, TimetableRepairJob.STATUS_RUNNING]
     ).count()
-    failed_repair_jobs = TimetableRepairJob.objects.filter(
-        status=TimetableRepairJob.STATUS_FAILED
-    ).count()
+    failed_repair_jobs = repair_jobs.filter(status=TimetableRepairJob.STATUS_FAILED).count()
 
     urgent_count = (
         low_gpa_students
@@ -200,7 +221,7 @@ def build_dashboard_command_center(scope: dict[str, Any], *, username: str) -> d
         "operations": {
             "advisors": AcademicAdvisor.objects.count(),
             "users": User.objects.count(),
-            "scenarios": TimetableScenario.objects.count(),
+            "scenarios": TimetableScenario.objects.count() if own is None else len(own),
             "running_jobs": running_jobs,
             "failed_jobs": failed_jobs,
             "running_repair_jobs": running_repair_jobs,

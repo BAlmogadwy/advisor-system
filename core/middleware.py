@@ -8,6 +8,7 @@ from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.utils import translation
 
+from core.services.access.resolver import enabled as roles_decide
 from core.services.password_change import SESSION_KEY as PASSWORD_CHANGE_SESSION_KEY
 from core.services.rbac import ROLE_EXAM_COMMITTEE, get_assigned_role
 
@@ -44,7 +45,9 @@ class RoleRequiredMiddleware:
         view_args: tuple[Any, ...],
         view_kwargs: dict[str, Any],
     ) -> HttpResponse | None:
-        if not request.user.is_authenticated or _assigned_role(request) is not None:
+        if roles_decide() or not request.user.is_authenticated:
+            return None  # core.services.access.gate decides
+        if _assigned_role(request) is not None:
             return None
         view_name = request.resolver_match.view_name if request.resolver_match else None
         if view_name in self.allowed_views:
@@ -114,7 +117,9 @@ class ExamCommitteeAccessMiddleware:
         view_args: tuple[Any, ...],
         view_kwargs: dict[str, Any],
     ) -> HttpResponse | None:
-        if not request.user.is_authenticated or _assigned_role(request) != ROLE_EXAM_COMMITTEE:
+        if roles_decide() or not request.user.is_authenticated:
+            return None  # core.services.access.gate decides
+        if _assigned_role(request) != ROLE_EXAM_COMMITTEE:
             return None
         view_name = request.resolver_match.view_name if request.resolver_match else None
         if view_name == "dashboard" and request.method in {"GET", "HEAD"}:

@@ -281,6 +281,11 @@ def audit_actor_for_user(user: Any) -> tuple[str, str]:
     records the user who asked for the work."""
     if not user or not user.is_authenticated:
         return "", ""
+    from core.services.access.resolver import access_of, enabled
+
+    if enabled():
+        access = access_of(user)
+        return user.username, "+".join(access.roles) or access.kind
     groups = list(user.groups.values_list("name", flat=True))
     return user.username, groups[0] if groups else ("SUPER_ADMIN" if user.is_superuser else "")
 

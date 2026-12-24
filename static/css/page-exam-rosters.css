@@ -1413,3 +1413,14 @@ main.exam-rosters-page .et-refused { margin: 0; }
 /* ── 9. Utilities ──────────────────────────────────────────────────────── */
 /* Utility visibility wins over the layout rules above. */
 main.exam-builder-page [hidden] { display: none !important; }
+
+/* Said above the lists to somebody whose roles cover only some of the programmes. */
+main.exam-rosters-page .et-roster-only {
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  max-width: 80ch;
+  border: 1px solid var(--et-border);
+  border-radius: var(--radius);
+  background: var(--et-subtle);
+  color: var(--et-text);
+}

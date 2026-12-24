@@ -1,0 +1,47 @@
+/* Timetables for reading: a class timetable covered only in part
+   (timetable_part.html) and the exam timetables (exam_read*.html).
+   Every rule is this page's own (rt-); colours are the app's tokens. */
+
+.rt-actions,
+.rt-choices,
+.rt-pages { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rt-actions { margin-block-start: 10px; }
+.rt-pages { margin-block-start: 16px; color: var(--t2); }
+.rt-meta { color: var(--t2); font-size: var(--text-sm); }
+
+.rt-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.rt-card,
+.rt-block,
+.rt-files,
+.rt-figures > div {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-md);
+}
+.rt-card { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; padding: 12px 16px; }
+.rt-open { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+
+.rt-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 0 0 16px; }
+.rt-figures > div { padding: 10px 14px; }
+.rt-figures dt { color: var(--t2); font-size: var(--text-sm); font-weight: 500; }
+.rt-figures dd { margin: 0; color: var(--t0); font-size: var(--text-lg); font-weight: 600; }
+
+.rt-files { margin-block-end: 16px; padding: 10px 16px; }
+.rt-files > summary { cursor: pointer; font-weight: 600; }
+.rt-files form { display: grid; gap: 12px; justify-items: start; margin-block-start: 12px; }
+.rt-files fieldset { margin: 0; padding: 0; border: 0; }
+.rt-files legend { margin-block-end: 6px; color: var(--t2); font-size: var(--text-sm); }
+.rt-files .rt-meta { margin: 0; }
+.rt-files .rt-meta:empty { display: none; }
+
+.rt-show { width: fit-content; margin-block-end: 16px; }
+
+.rt-block { margin-block-end: 16px; overflow: hidden; }
+.rt-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; padding: 12px 16px; font-size: var(--text-md); font-weight: 600; }
+.rt-scroll { overflow-x: auto; }
+.rt-table { width: 100%; border-collapse: collapse; color: var(--t1); }
+.rt-table th,
+.rt-table td { padding: 8px 16px; border-block-start: 1px solid var(--rule); text-align: start; vertical-align: top; }
+.rt-table th { color: var(--t2); font-size: var(--text-sm); font-weight: 600; white-space: nowrap; }
+.rt-table td:first-child { white-space: nowrap; }
+.rt-name { color: var(--t2); }

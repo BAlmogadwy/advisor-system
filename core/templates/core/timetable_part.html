@@ -1,0 +1,58 @@
+{% extends "core/base.html" %}
+{% load i18n static %}{% get_current_language as LANGUAGE_CODE %}
+
+{% comment %}
+  A class timetable the person covers only partly (core/timetable_part_views.py):
+  boards, courses, times, rooms and teachers. Nothing about students, nothing to change.
+{% endcomment %}
+
+{% block title %}{{ timetable.name }}{% endblock %}
+{% block content_width %}wide{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-read-timetable.css' %}?v=1">{% endblock %}
+{% block page_heading %}<bdi>{{ timetable.name }}</bdi>{% endblock %}
+{% block page_chips %}
+          <span class="ph-chip ph-chip-gray"><bdi>{{ timetable.academic_year }} / {{ timetable.term }}</bdi></span>
+          <span class="ph-chip ph-chip-gray">{% if LANGUAGE_CODE == 'ar' %}عرض فقط{% else %}View only{% endif %}</span>
+{% endblock %}
+{% block page_intro %}
+      <p class="panel-sub">{% if LANGUAGE_CODE == 'ar' %}هذا الجدول يشمل {{ covers }}. أدوارك تشمل {{ yours }} فقط، لذلك تظهر هنا المقررات والأوقات والقاعات والأساتذة من غير بيانات الطلاب.{% else %}This timetable covers {{ covers }}. Your roles cover {{ yours }} only, so this page shows courses, times, rooms and teachers, and nothing about students.{% endif %}</p>
+      <p><a class="btn btn-sm btn-outline-secondary" href="{% url 'timetable_workspace_page' %}">{% if LANGUAGE_CODE == 'ar' %}كل الجداول{% else %}All timetables{% endif %}</a></p>
+{% endblock %}
+
+{% block content %}
+  {% for board in boards %}
+  <section class="rt-block" aria-labelledby="tp-board-{{ forloop.counter }}">
+    <h2 class="rt-title" id="tp-board-{{ forloop.counter }}"><bdi>{{ board.label }}</bdi>{% if board.program %} <span class="ph-chip ph-chip-gray"><bdi>{{ board.program }}</bdi></span>{% endif %}</h2>
+    {% if board.classes %}
+    <div class="rt-scroll" tabindex="0" role="region" aria-labelledby="tp-board-{{ forloop.counter }}">
+      <table class="rt-table">
+        <thead><tr>
+          <th scope="col">{% if LANGUAGE_CODE == 'ar' %}اليوم{% else %}Day{% endif %}</th>
+          <th scope="col">{% if LANGUAGE_CODE == 'ar' %}الوقت{% else %}Time{% endif %}</th>
+          <th scope="col">{% if LANGUAGE_CODE == 'ar' %}المقرر{% else %}Course{% endif %}</th>
+          <th scope="col">{% if LANGUAGE_CODE == 'ar' %}الشعبة{% else %}Section{% endif %}</th>
+          <th scope="col">{% if LANGUAGE_CODE == 'ar' %}القاعة{% else %}Room{% endif %}</th>
+          <th scope="col">{% if LANGUAGE_CODE == 'ar' %}عضو هيئة التدريس{% else %}Teacher{% endif %}</th>
+        </tr></thead>
+        <tbody>
+          {% for class in board.classes %}
+          <tr>
+            <td>{{ class.day }}</td>
+            <td><bdi dir="ltr">{{ class.start }}–{{ class.end }}</bdi></td>
+            <td><bdi>{{ class.course }}</bdi>{% if class.name %} <span class="rt-name" dir="auto">{{ class.name }}</span>{% endif %}</td>
+            <td><bdi>{{ class.section }}</bdi></td>
+            <td><bdi>{{ class.room|default:"—" }}</bdi></td>
+            <td dir="auto">{{ class.teacher|default:"—" }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="rt-meta">{% if LANGUAGE_CODE == 'ar' %}لا توجد محاضرات في هذه اللوحة بعد.{% else %}No classes on this board yet.{% endif %}</p>
+    {% endif %}
+  </section>
+  {% empty %}
+  <p class="rt-meta">{% if LANGUAGE_CODE == 'ar' %}لا توجد لوحات في هذا الجدول.{% else %}This timetable has no boards.{% endif %}</p>
+  {% endfor %}
+{% endblock %}

@@ -26,6 +26,12 @@ from django.views.decorators.http import require_GET, require_POST
 
 from core.authz import role_required, throttle
 from core.services.academic_settings import load_defaults
+from core.services.access.catalogue import SECTIONS_EDIT, SECTIONS_VIEW
+from core.services.access.gate import passed, refuse
+from core.services.access.guards import check_programmes
+from core.services.access.refusals import is_arabic, why_not
+from core.services.access.resolver import ANY_PROGRAMME, access_of, enabled, pairs_of
+from core.services.access.targets import Place, codes_of
 from core.services.audit import audit_actor
 from core.services.programme_meeting_pattern_editor import (
     EditorActor,
@@ -82,10 +88,35 @@ def _require_general_advisor(request: HttpRequest) -> JsonResponse | None:
     """Guard: returns a 403 JsonResponse if user is below GENERAL_ADVISOR, else None."""
     from core.services.rbac import ROLE_SUPER_ADMIN
 
+    if enabled():
+        if passed(request):
+            return None
+        return JsonResponse({"error": "Your roles do not include this."}, status=403)
     role = get_user_role(request.user)
     if role not in {ROLE_GENERAL_ADVISOR, ROLE_SUPER_ADMIN}:
         return JsonResponse({"error": "General Advisor access required"}, status=403)
     return None
+
+
+def _codes_named(programs: object) -> list[str]:
+    """The programmes a body names, as text; the save itself judges their form."""
+    return [str(p) for p in programs] if isinstance(programs, list) else []
+
+
+def _refuse_save(request: HttpRequest, body: object) -> HttpResponse | None:
+    """Seat limits and weekly meetings hold for men and women, so each programme takes a
+    role for both; "every programme that teaches it" is the college's."""
+    if not enabled():
+        return None
+    asked = body if isinstance(body, dict) else {}
+    codes = _codes_named(asked.get("programs"))
+    changes = asked.get("changes")
+    for_all = isinstance(changes, list) and any(
+        isinstance(change, dict) and change.get("all_programmes") for change in changes
+    )
+    if for_all or not codes:
+        codes = [ANY_PROGRAMME]
+    return check_programmes(request, SECTIONS_EDIT, codes, thing="section_plan")
 
 
 def _parse_payload(request: HttpRequest) -> tuple[dict | None, JsonResponse | None]:
@@ -210,8 +241,15 @@ def section_plan_page(request: HttpRequest) -> HttpResponse:
     if deny:
         return deny
     defaults = load_defaults()
+    own = access_of(request.user).programmes(SECTIONS_VIEW) if enabled() else None
     ctx = {
         **get_sidebar_context(request),
+        # The programmes the person plans for; None is every one.
+        "plan_access": {
+            "programmes": sorted(own or ()),
+            "can_edit": not enabled() or access_of(request.user).has(SECTIONS_EDIT),
+            "every_programme": not enabled() or access_of(request.user).is_superuser,
+        },
         "default_year": defaults["academic_year"],
         "default_term": defaults["term"],
         "local_departments": sorted(LOCAL_DEPARTMENTS),
@@ -299,7 +337,7 @@ def _plan(params: dict, *, with_rosters: bool = False) -> dict:
 
 @role_required(ROLE_GENERAL_ADVISOR)
 @require_GET
-def section_plan_courses_view(request: HttpRequest) -> JsonResponse:
+def section_plan_courses_view(request: HttpRequest) -> HttpResponse:
     """Return all courses with their computed default capacities.
 
     Query params (optional): max_local_4cr, max_local_other, max_external
@@ -319,6 +357,15 @@ def section_plan_courses_view(request: HttpRequest) -> JsonResponse:
         program: str | list[str] | None = [p.strip() for p in program_raw.split(",") if p.strip()]
     else:
         program = program_raw or None
+    if enabled():
+        own = access_of(request.user).programmes(SECTIONS_VIEW)
+        if own is not None and program is None:
+            program = sorted(own)
+        outside = codes_of(program) - own if own is not None else None
+        if outside:
+            place = Place(pairs_of(outside), thing="section_plan")
+            text = why_not(access_of(request.user), SECTIONS_VIEW, place, arabic=is_arabic(request))
+            return refuse(request, text, code="OUTSIDE_AREA", place=place)
     try:
         year: int | None = int(request.GET.get("year", ""))
         semester: int | None = int(request.GET.get("semester", ""))
@@ -341,7 +388,7 @@ def section_plan_courses_view(request: HttpRequest) -> JsonResponse:
 @role_required(ROLE_GENERAL_ADVISOR)
 @require_POST
 @throttle(max_calls=20, window_seconds=120)
-def section_plan_save_limits_view(request: HttpRequest) -> JsonResponse:
+def section_plan_save_limits_view(request: HttpRequest) -> HttpResponse:
     """Preview, then save, per-course seat limits for the programmes on screen.
 
     The request, its answers and its audit rows are ``section_limits.save_limits``'s;
@@ -353,6 +400,9 @@ def section_plan_save_limits_view(request: HttpRequest) -> JsonResponse:
         return JsonResponse(
             {"ok": False, "code": "invalid_json", "error": "Invalid JSON"}, status=400
         )
+    denied = _refuse_save(request, body)
+    if denied is not None:
+        return denied
     actor, actor_role = audit_actor(request)
     result = save_limits(
         body,
@@ -382,6 +432,9 @@ def section_plan_meeting_patterns_view(request: HttpRequest) -> JsonResponse:
     """
     raw = request.GET.get("program", "")
     programs = [p.strip() for p in raw.split(",") if p.strip()]
+    if enabled():
+        own = access_of(request.user).programmes(SECTIONS_VIEW)
+        programs = [p for p in programs if own is None or p.upper() in own]
     try:
         listing = meeting_pattern_rows(programs)
     except PatternRequestError as exc:
@@ -392,7 +445,7 @@ def section_plan_meeting_patterns_view(request: HttpRequest) -> JsonResponse:
 @role_required(ROLE_GENERAL_ADVISOR)
 @require_POST
 @throttle(max_calls=20, window_seconds=120)
-def section_plan_save_meeting_patterns_view(request: HttpRequest) -> JsonResponse:
+def section_plan_save_meeting_patterns_view(request: HttpRequest) -> HttpResponse:
     """Preview, then save, the weekly-meetings votes of the programmes on screen.
 
     The request, its answers and its audit rows are
@@ -405,6 +458,9 @@ def section_plan_save_meeting_patterns_view(request: HttpRequest) -> JsonRespons
         return JsonResponse(
             {"ok": False, "code": "invalid_json", "error": "Invalid JSON"}, status=400
         )
+    denied = _refuse_save(request, body)
+    if denied is not None:
+        return denied
     actor, actor_role = audit_actor(request)
     result = save_meeting_patterns(
         body,

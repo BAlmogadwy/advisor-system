@@ -60,6 +60,7 @@ from .db_admin_views import (
 )
 from .dev_student_advisor_lab_views import dev_student_advisor_v21_lab_view
 from .exam_department_views import exam_department_export_view, exam_department_options_view
+from .exam_read_views import exam_read_page, exam_read_run
 from .exam_roster_views import (
     exam_roster_detail_view,
     exam_roster_index_view,
@@ -227,6 +228,7 @@ from .student_timetable_request_views import (
     request_view,
     request_withdraw_view,
 )
+from .timetable_part_views import timetable_part_page
 from .timetable_workspace_views import (
     timetable_workspace_graph_page,
     timetable_workspace_mri_page,
@@ -953,6 +955,8 @@ urlpatterns = [
         "ops/profile/change-password/", profile_change_password_view, name="profile_change_password"
     ),
     path("exam-timetable/", login_required(exam_timetable_page), name="exam_timetable_page"),
+    path("exam-timetable/read/", exam_read_page, name="exam_read_page"),
+    path("exam-timetable/read/<int:run_id>/", exam_read_run, name="exam_read_run"),
     # Student lists: routes carry the saved run id only - never a student.
     path(
         "exam-timetable/rosters/",
@@ -1077,6 +1081,11 @@ urlpatterns = [
     ),
     # ── Timetable Workspace ──
     path("timetable-workspace/", timetable_workspace_page, name="timetable_workspace_page"),
+    path(
+        "timetable-workspace/part/<int:scenario_id>/",
+        timetable_part_page,
+        name="timetable_part_page",
+    ),
     path(
         "timetable-workspace/split/",
         timetable_workspace_split_page,

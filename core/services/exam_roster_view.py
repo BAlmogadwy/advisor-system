@@ -55,6 +55,7 @@ from core.services.exam_rosters import (
     RosterModel,
     SectionGroup,
     build_roster_model,
+    limited_to,
     natural_key,
     start_time,
 )
@@ -303,6 +304,22 @@ class RosterView:
 def build_roster_view(run: ExamTimetableRun, *, built: float) -> RosterView:
     """Gates and the live rebuild (phase 1), then the screen's indexes."""
     model = build_roster_model(run)
+    arabic_names = arabic_term_section_course_names(
+        sorted({exam.source_code for exam in model.exams.values()})
+    )
+    return _view_of(model, arabic_names, built)
+
+
+def limited_view(view: RosterView, only: frozenset[tuple[str, str]]) -> RosterView:
+    """What somebody sees who works on ``only`` some (programme, group) pairs.
+
+    Made anew for each answer from the shared view, which always holds the whole run:
+    whoever asked first never decides what the next person is shown.
+    """
+    return _view_of(limited_to(view.model, only), view.arabic_names, view.built)
+
+
+def _view_of(model: RosterModel, arabic_names: dict[str, str], built: float) -> RosterView:
     sittings = all_sittings(model)
     by_exam: dict[str, list[Sitting]] = defaultdict(list)
     by_room: dict[tuple[int, str], list[Sitting]] = defaultdict(list)
@@ -312,9 +329,6 @@ def build_roster_view(run: ExamTimetableRun, *, built: float) -> RosterView:
         by_student[sitting.student_id].append(sitting)
         if sitting.basis in SEATED and sitting.part is not None:
             by_room[(sitting.exam.slot_index, sitting.part.room_code)].append(sitting)
-    arabic_names = arabic_term_section_course_names(
-        sorted({exam.source_code for exam in model.exams.values()})
-    )
     view = RosterView(
         model=model,
         sittings=sittings,

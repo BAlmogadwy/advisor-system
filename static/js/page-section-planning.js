@@ -85,6 +85,13 @@ const CSRF = document.querySelector('[name=csrfmiddlewaretoken]')?.value
   || 'djCsrfToken';
 
 const $ = id => document.getElementById(id);
+/* What the person's roles allow here; the server checks every save again. With no
+   programme typed, the page works on their own programmes. */
+const ACCESS = JSON.parse($('spAccess')?.textContent || '{}');
+const OWN_PROGRAMMES = (ACCESS.programmes || []).join(',');
+const CAN_EDIT = ACCESS.can_edit !== false;
+const EVERY_PROGRAMME = ACCESS.every_programme !== false;
+const askedProgrammes = () => $('spProgram').value.trim().toUpperCase() || OWN_PROGRAMMES;
 
 /* ── Toggle capacity settings ── */
 $('spToggleCaps').onclick = () => {
@@ -220,7 +227,7 @@ $('spToggleAdv').onclick = () => {
   panel.classList.toggle('d-none');
   $('spToggleAdv').setAttribute('aria-expanded', isHidden ? 'true' : 'false');
   if (isHidden) {
-    const prog = $('spProgram').value.trim().toUpperCase();
+    const prog = askedProgrammes();
     if (!_advLoaded || prog !== _advProgram || _advState === 'failed') loadAdvancedCourses();
   }
 };
@@ -258,7 +265,7 @@ async function loadAdvancedCourses() {
   const local4  = parseInt($('spCapLocal4').value, 10) || 25;
   const localO  = parseInt($('spCapLocalOther').value, 10) || 40;
   const ext     = parseInt($('spCapExternal').value, 10) || 50;
-  const prog    = $('spProgram').value.trim().toUpperCase();
+  const prog    = askedProgrammes();
   let url = `/ops/section-planning/courses/?max_local_4cr=${local4}&max_local_other=${localO}&max_external=${ext}`;
   if (prog) url += `&program=${encodeURIComponent(prog)}`;
   const year = parseInt($('spYear').value, 10), term = parseInt($('spSemester').value, 10);
@@ -314,9 +321,9 @@ function renderAdvancedTable(courses) {
         aria-label="${esc(TL.limitAria(c.course_code))}"
         data-code="${code}" data-default="${esc(c.default_max)}">${lowestNote}
       <span class="sp-adv-state" aria-live="polite"></span></td>
-    <td class="text-center"><label class="sp-adv-all"><input type="checkbox" class="adv-all"
+    <td class="text-center"${EVERY_PROGRAMME ? '' : ' hidden'}><label class="sp-adv-all"><input type="checkbox" class="adv-all"
         aria-label="${esc(TL.allAria(c.course_code))}"><span aria-hidden="true">${esc(TL.allProgs)}</span></label></td>
-    <td class="text-center">${saved.any
+    <td class="text-center">${saved.any && CAN_EDIT
       ? `<button type="button" class="sp-adv-reset adv-remove" aria-label="${esc(TL.removeAria(c.course_code))}">${esc(TL.remove)}</button>`
       : ''}</td>
   </tr>${slotElectiveRows(c)}`;
@@ -764,7 +771,7 @@ function meetError(data, status) {
 /* The programmes typed, as one key: upper-case, each once, sorted ("AI2,DS2"),
  * so "AI2, DS2" and "DS2,AI2" are the same programmes on screen. */
 function typedProgrammes() {
-  const codes = $('spProgram').value.split(',').map(p => p.trim().toUpperCase()).filter(Boolean);
+  const codes = askedProgrammes().split(',').map(p => p.trim().toUpperCase()).filter(Boolean);
   return [...new Set(codes)].sort().join(',');
 }
 function meetPrograms() {
@@ -874,7 +881,7 @@ function meetRowHtml(row) {
     <td><bdi class="cr-id">${row.course_code}</bdi>${row.course_name ? safeHtml`<div class="sp-cell-sub"><bdi>${row.course_name}</bdi></div>` : ''}</td>
     <td>${taught.map(p => safeHtml`<div class="sp-meet-prog"><bdi class="fw-semibold">${p.program}</bdi> ${choiceLabel(p.meeting_pattern)}</div>`)}</td>
     <td><select class="form-select form-select-sm meet-select" aria-label="${TM.selectAria(label)}">${mixed ? safeHtml`<option value="${MEET_KEEP}">${partly ? TM.partly : TM.mixed}</option>` : ''}${choices.map(c => safeHtml`<option value="${c.value}">${IS_AR ? (c.label_ar || c.label) : c.label}</option>`)}</select>${row.clear_only ? safeHtml`<div class="fs-sm text-t3 sp-meet-clear-only">${TM.clearOnly(TM.reasons[row.reason] || row.reason || '')}</div>` : ''}${row.credit_hours_differ ? safeHtml`<div class="fs-sm text-t3 sp-meet-credits">${TM.creditsDiffer}</div>` : ''}<span class="sp-adv-state text-t3" aria-live="polite"></span></td>
-    <td>${owners.length ? safeHtml`<label class="sp-adv-all"><input type="checkbox" class="meet-all" aria-label="${TM.allAria(label, programmeValuesText(owners))}"><span aria-hidden="true">${TL.allProgs}</span></label><div class="fs-sm text-t3 sp-meet-owners">${TM.alsoTaught} ${programmeValues(owners)}</div>` : ''}</td>
+    <td class="sp-meet-everywhere">${owners.length ? safeHtml`<label class="sp-adv-all"><input type="checkbox" class="meet-all" aria-label="${TM.allAria(label, programmeValuesText(owners))}"><span aria-hidden="true">${TL.allProgs}</span></label><div class="fs-sm text-t3 sp-meet-owners">${TM.alsoTaught} ${programmeValues(owners)}</div>` : ''}</td>
   </tr>`;
 }
 
@@ -894,6 +901,8 @@ function renderMeetTable(rows) {
     const key = tr.dataset.key;
     const select = tr.querySelector('.meet-select');
     const all = tr.querySelector('.meet-all');
+    if (!CAN_EDIT) select.disabled = true;
+    if (!EVERY_PROGRAMME) tr.querySelector('.sp-meet-everywhere').hidden = true;
     shown.add(key);
     select.value = tr.dataset.mixed === '1' ? MEET_KEEP : tr.dataset.saved;
     const prior = _meetDrafts.get(key);
@@ -1174,7 +1183,7 @@ function getPayload() {
     year:            parseInt($('spYear').value, 10) || 0,
     semester:        parseInt($('spSemester').value, 10) || 0,
     section:         chosenSection(),
-    program:         $('spProgram').value.trim().toUpperCase(),
+    program:         askedProgrammes(),
     max_local_4cr:   parseInt($('spCapLocal4').value, 10) || 25,
     max_local_other: parseInt($('spCapLocalOther').value, 10) || 40,
     max_external:    parseInt($('spCapExternal').value, 10) || 50,
@@ -1691,7 +1700,7 @@ $('spExportRosters').onclick = () => runExport($('spExportRosters'), {
 /* ── Reset click: clears the scope and the result; the chosen section is a
  * preference, not a draft, so it stays chosen. ── */
 $('spReset').onclick = () => {
-  $('spProgram').value = '';
+  $('spProgram').value = OWN_PROGRAMMES;
   $('spResults').classList.add('d-none');
   hideStatus();
   clearSectionMessage();

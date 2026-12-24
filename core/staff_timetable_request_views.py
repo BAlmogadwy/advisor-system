@@ -51,6 +51,7 @@ from core.services import timetable_request_copy as copy
 from core.services import timetable_request_page as drawing
 from core.services import timetable_request_staff as service
 from core.services import timetable_request_staff_copy as scopy
+from core.services.access import guards
 from core.services.audit import log_audit_event
 from core.services.credit_policy import EXPECTED_GRADUATE_STATUS
 from core.services.planner_drafts import planning_term
@@ -298,7 +299,7 @@ def _list_rows(
             .filter(service.unrouted_q())
             .values_list("pk", flat=True)
         )
-        if staff.is_department and cases
+        if staff.sees_department and cases
         else set()
     )
     # Somebody else's request says whose. One whose handler can no longer act on it is nobody's.
@@ -564,6 +565,7 @@ def _thread(written: Sequence[TimetableRequestMessage], language: str) -> list[d
 
 def _first(
     staff: service.Staff,
+    case: TimetableRequest,
     written: Sequence[TimetableRequestMessage],
     events: Sequence[TimetableRequestEvent],
     language: str,
@@ -572,7 +574,10 @@ def _first(
     written since their side last did its part, each of the student's messages by what it was,
     and their own question before the answer to it. A finish without a word closes what came
     before it for both sides. None when nothing was written since."""
-    side = Author.DEPARTMENT if staff.is_department else Author.ADVISOR
+    # A head of department who is also the student's advisor writes as the advisor.
+    side = {Author.DEPARTMENT if staff.is_department else Author.ADVISOR}
+    if staff.access is not None and staff.has_department_powers(case):
+        side.add(Author.DEPARTMENT)
     by_id = {message.pk: message for message in written}
     # What the student wrote with the request has no entry of its own: it came with the first.
     place = dict.fromkeys(by_id, 0)
@@ -582,7 +587,7 @@ def _first(
         message = by_id.get(event.message_id)
         if message is not None:
             place[message.pk], kinds[message.pk] = n, event.kind
-        if event.kind in _HANDING_ON and (message is None or message.author_kind == side):
+        if event.kind in _HANDING_ON and (message is None or message.author_kind in side):
             handed_on = n
     since = [message for message in written if place[message.pk] > handed_on]
     if not since:
@@ -689,6 +694,7 @@ def request_page(
     status: int = 200,
 ) -> HttpResponse:
     """One request as staff see it, with what this person can do to it now."""
+    staff = staff.on(case)
     t = scopy.strings(language)
     changes = list(case.changes.all())
     colours = drawing.hues(case, changes)
@@ -725,7 +731,7 @@ def request_page(
     happened = list(case.events.order_by("created_at", "id"))
     first, elsewhere = None, ""
     if report is not None and service.waits_on(staff, case):
-        first = _first(staff, written, happened, language)
+        first = _first(staff, case, written, happened, language)
     elif report is not None:
         with_department = case.pk in service.with_department([case])
         if with_department and not staff.is_department:
@@ -987,6 +993,7 @@ def action_view(request: HttpRequest, reference: str) -> HttpResponse:
     language, staff = begun
     # The page's own script asks for JSON. A form that posts asks for a page.
     by_script = request.headers.get("Accept", "").startswith("application/json")
+    guards.keep_same(request)
     case = _in_scope(staff, reference)
     if case is None:
         if by_script:

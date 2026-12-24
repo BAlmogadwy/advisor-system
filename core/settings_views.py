@@ -7,6 +7,8 @@ from django.http import HttpRequest, JsonResponse
 from django.views.decorators.http import require_http_methods
 
 from core.services.academic_settings import load_defaults, save_defaults
+from core.services.access.gate import passed
+from core.services.access.resolver import enabled
 from core.services.rbac import ROLE_GENERAL_ADVISOR, ROLE_SUPER_ADMIN, get_user_scope
 
 
@@ -23,7 +25,12 @@ def defaults_settings_view(request: HttpRequest) -> JsonResponse:
     # POST — restrict to admin roles
     scope = get_user_scope(request.user)
     role = str(scope.get("role", "")).upper()
-    if role not in {ROLE_SUPER_ADMIN.upper(), ROLE_GENERAL_ADVISOR.upper()}:
+    allowed = (
+        passed(request)
+        if enabled()
+        else role in {ROLE_SUPER_ADMIN.upper(), ROLE_GENERAL_ADVISOR.upper()}
+    )
+    if not allowed:
         return JsonResponse(
             {"error": "Permission denied. Super admin or general advisor required."}, status=403
         )

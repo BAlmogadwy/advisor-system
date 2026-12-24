@@ -54,6 +54,9 @@ from core.services import timetable_feedback_report_export as report_export
 from core.services import timetable_feedback_staff as service
 from core.services import timetable_feedback_staff_copy as scopy
 from core.services import timetable_feedback_workflow as workflow
+from core.services.access import guards
+from core.services.access.catalogue import REQUESTS_VIEW
+from core.services.access.refusals import describe
 from core.services.audit import log_audit_event
 from core.services.credit_policy import EXPECTED_GRADUATE_STATUS
 from core.services.rbac import ROLE_GENERAL_ADVISOR
@@ -291,7 +294,7 @@ class _Filters:
             new=query.get("new") == "1",
             graduating=query.get("graduating") == "1",
             # The catch-all is the department's; for anyone else it filters nothing.
-            unrouted=query.get("unrouted") == "1" and staff.is_department,
+            unrouted=query.get("unrouted") == "1" and staff.sees_department,
             page=str(query.get("page") or "1"),
             course=course if course and section else "",
             section=section if course and section else "",
@@ -437,7 +440,7 @@ _ORDER = {
 def _programmes(staff: service.Staff) -> list[str]:
     """The programmes a person can filter by: their departments, or those of the
     students whose cases they can see."""
-    if staff.role == ROLE_GENERAL_ADVISOR:
+    if staff.access is None and staff.role == ROLE_GENERAL_ADVISOR:
         return list(staff.departments)
     students = service.visible_to(staff).values("student_id")
     return sorted(
@@ -448,6 +451,8 @@ def _programmes(staff: service.Staff) -> list[str]:
             )
             if str(programme or "").strip()
         }
+        # Every programme of the person's roles, also one without a case yet.
+        | (set(staff.departments) if staff.access is not None else set())
     )
 
 
@@ -478,7 +483,7 @@ def queue_view(request: HttpRequest) -> HttpResponse:
     students = _students({case.student_id for case in rows_on_page})
     routed = (
         set(service.active_advisor_ids().values_list("held", flat=True))
-        if staff.is_department
+        if staff.sees_department
         else set()
     )
     t = scopy.strings(language)
@@ -523,7 +528,7 @@ def queue_view(request: HttpRequest) -> HttpResponse:
                         or case.last_student_activity_at > case.last_staff_action_at
                     )
                 ),
-                "unrouted": staff.is_department
+                "unrouted": staff.sees_department
                 and advisor_now not in routed
                 and case.assigned_advisor_id not in routed,
                 "registered": case.has_registration_at_submission,
@@ -997,6 +1002,7 @@ def action_view(request: HttpRequest, reference: str) -> HttpResponse:
     case = _case(request, language, staff, reference)
     if isinstance(case, HttpResponse):
         return case
+    guards.keep_same(request)
     action = str(request.POST.get("action") or "")
     body = _normalise_newlines(request.POST.get("body"))
     values = {f"{action}_body": body} if action in _ACTIONS else {}
@@ -1072,10 +1078,11 @@ def redact_view(request: HttpRequest, reference: str) -> HttpResponse:
     case = _case(request, language, staff, reference)
     if isinstance(case, HttpResponse):
         return case
-    if not staff.is_department:
+    if not staff.has_department_powers(case):
         return _unavailable(
             request, language, status=403, message=scopy.refusal("DEPARTMENT_ONLY", language)
         )
+    guards.keep_same(request)
     query = request.POST if request.method == "POST" else request.GET
     target = _redaction_target(case, query)
     if target is None:
@@ -1172,6 +1179,7 @@ def bulk_view(request: HttpRequest) -> HttpResponse:
     if isinstance(begun, HttpResponse):
         return begun
     language, staff = begun
+    guards.keep_same(request)
     picks = service.bulk_picks(request.POST.getlist("pick"))
     action = str(request.POST.get("bulk") or "")
     outcomes: list[service.BulkOutcome] = []
@@ -1326,7 +1334,20 @@ def _median_wait(hours: float | None, language: str) -> tuple[str, str]:
     return f"{hours / 24:.1f}", t["kpi_in_days"]
 
 
+def _scope_by_roles(staff: service.Staff, language: str) -> object:
+    assert staff.access is not None  # nosec B101
+    area = staff.access.area(REQUESTS_VIEW)
+    if not area:
+        return scopy.strings(language)["report_scope_advisor"]
+    if staff.access.students(REQUESTS_VIEW) == Q():
+        return scopy.strings(language)["report_scope_admin"]
+    key = "report_scope_both" if staff.advisor_id else "report_scope_department"
+    return scopy.text(key, language, programmes=copy.bdi(describe(area, arabic=language == "ar")))
+
+
 def _scope_line(staff: service.Staff, language: str) -> object:
+    if staff.access is not None:
+        return _scope_by_roles(staff, language)
     if staff.role == ROLE_GENERAL_ADVISOR:
         return scopy.text(
             "report_scope_department",

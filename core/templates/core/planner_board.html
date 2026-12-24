@@ -254,7 +254,7 @@
             <p class="plb-acts-note plb-acts-why" id="plbApplyWhy" hidden></p>
             <p class="plb-acts-note plb-acts-safe">{% if LANGUAGE_CODE == 'ar' %}لا يُحفظ شيء ولا يُحجز أي مقعد حتى تضغط تطبيق.{% else %}Nothing is saved and no seat is held until you apply.{% endif %}</p>
           </div>
-          <button type="button" class="btn btn-neutral" id="plbReview" aria-haspopup="dialog" disabled>{% if LANGUAGE_CODE == 'ar' %}مراجعة وتطبيق{% else %}Review and apply{% endif %}</button>
+          <button type="button" class="btn btn-neutral" id="plbReview" aria-haspopup="dialog" disabled{% if not can_save_sections %} hidden{% endif %}>{% if LANGUAGE_CODE == 'ar' %}مراجعة وتطبيق{% else %}Review and apply{% endif %}</button>
         </div>
       </div>
 

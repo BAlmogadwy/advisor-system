@@ -47,6 +47,16 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import ExamTimetableJob, ExamTimetableRun
+from core.services.access.catalogue import EXAMS_EDIT, EXAMS_VIEW
+from core.services.access.resolver import access_of, enabled
+from core.services.access.targets import (
+    Place,
+    area_rows,
+    exam_action_area,
+    exam_job_area,
+    exam_run_area,
+)
+from core.services.access.write_guard import REVOKED, AccessRevoked, confirm
 from core.services.audit import audit_actor_for_user
 from core.services.exam_locks import settle_job_payload
 from core.services.exam_progress import ExamProgress, JobCancelled, reporting
@@ -90,6 +100,7 @@ _LIGHT_FIELDS = (
     "status",
     "submitted_by",
     "result_run",
+    "area",
     "progress_json",
     "error_code",
     "submitted_at",
@@ -382,6 +393,7 @@ def submit(payload: dict, *, user, is_superadmin: bool = False) -> tuple[int, di
     sweep_stale()
     _purge_finished()
     payload = dict(payload)
+    area = area_rows(exam_action_area(payload).pairs)
     if kind == Job.KIND_BUILD:
         # Locks a Build inherits from its saved run are written down now: a
         # run deleted while the job waits must refuse the Build, never let it
@@ -397,6 +409,7 @@ def submit(payload: dict, *, user, is_superadmin: bool = False) -> tuple[int, di
                 submitted_by=user if getattr(user, "is_authenticated", False) else None,
                 editor_revision=editor_revision if isinstance(editor_revision, int) else 0,
                 request_payload=payload,
+                area=area,
                 progress_json=_initial_progress(kind),
                 heartbeat_at=timezone.now(),
             )
@@ -520,6 +533,8 @@ def run_job(job_id, *, threaded: bool = True) -> None:
             outcome = _end_unstarted(job.id)
     except JobCancelled:
         outcome = _end_safely(job_id, progress, Job.STATUS_CANCELLED, "cancelled", threaded)
+    except AccessRevoked:
+        outcome = _end_safely(job_id, progress, Job.STATUS_FAILED, "access_changed", threaded)
     except Exception:
         logger.exception("exam job %s failed", job_id)
         outcome = _end_safely(job_id, progress, Job.STATUS_FAILED, "server_error", threaded)
@@ -595,10 +610,13 @@ def _commit_run(
     record = None
     with transaction.atomic():
         if replace is None:
+            before = frozenset()
             run_id = ExamTimetableRun.objects.create(label=label, result_json=result_json).id
         else:
+            before = exam_run_area(replace.run_id)
             record = overwrite_run(replace, label=label, result_json=result_json)
             run_id = record.run_id
+        _confirm_submitter(job_id, before, run_id)
         finished = Job.objects.filter(
             pk=job_id, status=Job.STATUS_RUNNING, cancel_requested=False
         ).update(
@@ -616,6 +634,16 @@ def _commit_run(
     if record is not None:
         _audit_overwrite(job_id, record)
     return run_id
+
+
+def _confirm_submitter(job_id, before: frozenset[tuple[str, str]], run_id: int) -> None:
+    """The person who started it may still change this timetable, as it was and as it
+    is now. Raises ``AccessRevoked``, which undoes the save (``write_guard``)."""
+    if not enabled():
+        return
+    user_id, area = Job.objects.values_list("submitted_by_id", "area").get(pk=job_id)
+    covered = exam_job_area(area, run_id)
+    confirm(user_id, EXAMS_EDIT, lambda: Place(covered | before if covered else covered))
 
 
 def _audit_overwrite(job_id, record: Overwrite) -> None:
@@ -749,6 +777,8 @@ def result(job_id, *, user) -> tuple[int, dict]:
     job = Job.objects.filter(pk=job_id).defer("request_payload").first()
     if job is None:
         return 404, {"ok": False, "error_code": "job_not_found", "error": "Job not found"}
+    if job.error_code == "access_changed":
+        return 403, {"ok": False, "error_code": job.error_code, "error": REVOKED}
     if job.status == Job.STATUS_FAILED:
         return job.response_status or 500, job.response_json or {
             "ok": False,
@@ -799,17 +829,31 @@ def active(*, user, is_superadmin: bool = False, owed: str | None = None) -> dic
     is still not returned."""
     sweep_stale()
     running = _light().filter(lane="exam", status__in=Job.ACTIVE_STATUSES).first()
+    if running is not None and not _may_follow(running, user):
+        running = None
     ending = None
     if getattr(user, "is_authenticated", False):
         # Only the latest: an older result the registrar has since built past
         # is not news, even if nobody ever opened it.
         latest = _light().filter(submitted_by=user).order_by("-submitted_at").first()
-        if latest is not None and _unseen_ending(latest, windowed=str(latest.pk) != owed):
+        if (
+            latest is not None
+            and _unseen_ending(latest, windowed=str(latest.pk) != owed)
+            and _may_follow(latest, user)
+        ):
             ending = serialize(latest, user=user, is_superadmin=is_superadmin)
     if running is not None:
         job = serialize(running, user=user, is_superadmin=is_superadmin)
         return {"ok": True, "job": job, "ending": ending}
     return {"ok": True, "job": ending}
+
+
+def _may_follow(job: Job, user) -> bool:
+    """A job is shown to whom its timetable is shown. Somebody else is told only that
+    the lane is taken, when they start an action of their own."""
+    if not enabled():
+        return True
+    return access_of(user).covers(EXAMS_VIEW, exam_job_area(job.area, job.result_run_id))
 
 
 def _unseen_ending(job: Job, *, windowed: bool = True) -> bool:

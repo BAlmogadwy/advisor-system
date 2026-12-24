@@ -20,6 +20,10 @@ from django.db.models import Q
 from django.utils import timezone
 
 from core.models import SectionPlacement, TimetableRepairJob, TimetableScenario
+from core.services.access.catalogue import TIMETABLE_EDIT
+from core.services.access.resolver import enabled
+from core.services.access.targets import timetable
+from core.services.access.write_guard import REVOKED, AccessRevoked, confirm
 from core.services.timetable_repair import (
     REPAIR_CACHE_VERSION,
     analyse_timetable_repair,
@@ -368,6 +372,30 @@ def run_repair_job(job_id: UUID | str, *, worker_id: str = "manual") -> Timetabl
         )
         return job
 
+    if enabled():
+        # Whoever started it may have lost the role meanwhile: then nobody gets a result.
+        try:
+            with transaction.atomic():
+                confirm(job.submitted_by_id, TIMETABLE_EDIT, lambda: timetable(job.scenario_id))
+                return _finish_repair_job(job_id, result)
+        except AccessRevoked:
+            return _refuse_repair_job(job_id)
+    return _finish_repair_job(job_id, result)
+
+
+def _refuse_repair_job(job_id: UUID | str) -> TimetableRepairJob:
+    job = TimetableRepairJob.objects.get(id=job_id)
+    job.status = TimetableRepairJob.STATUS_FAILED
+    job.error_message = REVOKED
+    job.finished_at = job.heartbeat_at = timezone.now()
+    job.progress_json = {**(job.progress_json or {}), "stage": "failed", "percent": 100}
+    job.save(
+        update_fields=["status", "error_message", "finished_at", "heartbeat_at", "progress_json"]
+    )
+    return job
+
+
+def _finish_repair_job(job_id: UUID | str, result: dict[str, Any]) -> TimetableRepairJob:
     job = TimetableRepairJob.objects.get(id=job_id)
     job.status = TimetableRepairJob.STATUS_SUCCEEDED
     job.result_json = result
@@ -684,8 +712,9 @@ def list_repair_jobs(
     status: str = "",
     submitted_by_id: int | None = None,
     limit: int = 50,
+    scenario_ids: list[int] | None = None,
 ) -> tuple[list[TimetableRepairJob], dict[str, Any]]:
-    """Return recent repair jobs for an operations view."""
+    """Return recent repair jobs for an operations view, of ``scenario_ids`` only."""
 
     page_limit = max(1, min(int(limit or 50), 100))
     qs = TimetableRepairJob.objects.select_related(
@@ -693,6 +722,8 @@ def list_repair_jobs(
         "repair_run",
         "submitted_by",
     )
+    if scenario_ids is not None:
+        qs = qs.filter(scenario_id__in=scenario_ids)
     filters: dict[str, Any] = {"limit": page_limit}
     if scenario_id is not None:
         qs = qs.filter(scenario_id=int(scenario_id))

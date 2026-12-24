@@ -122,6 +122,7 @@ STAFF_REFUSALS = (
     _refusals("timetable_request_staff.py")
     + _refusals("timetable_request.py", within="claim")
     + _refusals("timetable_feedback_staff.py", within="clean_staff_text")
+    + _refusals("timetable_feedback_staff.py", within="check_may_act")
 )
 
 

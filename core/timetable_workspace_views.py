@@ -62,12 +62,14 @@ import logging
 import math
 import re
 from dataclasses import dataclass, field
+from typing import Any
 
 from django.contrib.auth.decorators import login_required
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.http import FileResponse, HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import render
+from django.urls import reverse
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from core.models import (
@@ -83,6 +85,10 @@ from core.models import (
     TimetableScenario,
 )
 from core.services.academic_settings import load_defaults
+from core.services.access.catalogue import ELECTIVES_EDIT, TIMETABLE_EDIT, TIMETABLE_VIEW
+from core.services.access.gate import passed
+from core.services.access.resolver import SIDES, access_of, enabled
+from core.services.access.targets import codes_of, scenario_areas
 from core.services.audit import log_audit_event
 from core.services.board_ownership import external_shared_section_ids
 from core.services.job_runtime import (
@@ -279,10 +285,71 @@ def _require_general_advisor(request: HttpRequest) -> JsonResponse | None:
     Returns ``None`` if the user is a General Advisor or Super Admin,
     allowing the caller to proceed.
     """
+    if enabled():
+        # The gate checked the timetable this request names (core.services.access).
+        if passed(request):
+            return None
+        return _err("Your roles do not include this.", code="ROLE_REQUIRED", status=403)
     role = get_user_role(request.user)
     if role not in {ROLE_GENERAL_ADVISOR, ROLE_SUPER_ADMIN}:
         return _err("General Advisor access required", code="ROLE_REQUIRED", status=403)
     return None
+
+
+def _covered_scenarios(request: HttpRequest) -> list[int]:
+    """The timetables the person may open whole."""
+    mine = access_of(request.user)
+    return [pk for pk, area in scenario_areas().items() if mine.covers(TIMETABLE_VIEW, area)]
+
+
+def _with_access(request: HttpRequest, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Each timetable with what the person may do in it. One they cover only partly
+    keeps its name, and opens on its own page (``timetable_part_page``); one they do
+    not cover at all is left out."""
+    if not enabled():
+        return rows
+    mine = access_of(request.user)
+    areas = scenario_areas([row["id"] for row in rows])
+    shown = []
+    for row in rows:
+        area = areas.get(row["id"], frozenset())
+        if mine.covers(TIMETABLE_VIEW, area):
+            shown.append({**row, "can_edit": mine.covers(TIMETABLE_EDIT, area)})
+        elif mine.touches(TIMETABLE_VIEW, area):
+            shown.append(
+                {
+                    **{key: row[key] for key in ("id", "academic_year", "term", "name", "status")},
+                    "can_edit": False,
+                    "part_url": reverse("timetable_part_page", args=[row["id"]]),
+                }
+            )
+    return shown
+
+
+def _programmes_to_make(request: HttpRequest) -> list[str]:
+    """The programmes with a degree plan the person may make a timetable for."""
+    from core.services.section_limits import known_programmes
+
+    mine = access_of(request.user).programmes(TIMETABLE_EDIT) if enabled() else None
+    return sorted(code for code in known_programmes() if mine is None or code.upper() in mine)
+
+
+def _editor_choices(request: HttpRequest) -> dict[str, object]:
+    """What the person may make a timetable for (static/js/timetable-access.js).
+    Nothing for a superuser, and with the roles switched off: the page is as before."""
+    if not enabled() or access_of(request.user).is_superuser:
+        return {}
+    mine = access_of(request.user)
+    codes = _programmes_to_make(request)
+    return {
+        "timetable_access": {
+            "roles_decide": True,
+            "can_make_timetables": bool(codes),
+            "can_map_electives": mine.has(ELECTIVES_EDIT),
+            "programmes": codes,
+            "sides": sorted({side for _, side in mine.area(TIMETABLE_EDIT)}, reverse=True),
+        }
+    }
 
 
 def _safe_json(request: HttpRequest) -> tuple[dict[str, object], JsonResponse | None]:
@@ -601,6 +668,10 @@ def _workspace_page_scope(request: HttpRequest) -> dict[str, str]:
     scenario = (
         TimetableScenario.objects.filter(pk=scenario_id).values("academic_year", "term").first()
     )
+    if scenario and enabled():
+        area = scenario_areas([scenario_id]).get(scenario_id, frozenset())
+        if not access_of(request.user).covers(TIMETABLE_VIEW, area):
+            return scope
     if scenario:
         scope.update(
             default_year=str(scenario["academic_year"] or ""),
@@ -632,7 +703,6 @@ def timetable_workspace_page(request: HttpRequest) -> HttpResponse:
         endpoint_map,
         is_async_job_ui_effective,
     )
-    from core.services.section_limits import known_programmes
 
     pr8_on = is_async_job_ui_effective()
     pr8_config = {
@@ -653,7 +723,8 @@ def timetable_workspace_page(request: HttpRequest) -> HttpResponse:
         **_workspace_page_scope(request),
         # The programmes with a degree plan (ProgrammeRequirement), one
         # DISTINCT query: the Generate dialog's chips, not student data.
-        "programme_choices": sorted(known_programmes()),
+        "programme_choices": _programmes_to_make(request),
+        **_editor_choices(request),
         # The columns a draft is generated with when the dialog sets none:
         # the Generate dialog's time slots start from these.
         "generate_default_slots": _generate_default_slots_payload(),
@@ -682,6 +753,7 @@ def timetable_workspace_split_page(request: HttpRequest) -> HttpResponse:
     context = {
         **get_sidebar_context(request),
         **_workspace_page_scope(request),
+        **_editor_choices(request),
     }
     return render(request, "core/timetable_workspace_split.html", context)
 
@@ -1457,7 +1529,16 @@ def tw_scenarios_list_view(request: HttpRequest) -> JsonResponse:
         qs = qs.filter(academic_year=year)
     if term:
         qs = qs.filter(term=term)
-    return _ok({"scenarios": [_scenario_to_dict(s) for s in qs]})
+    return _ok({"scenarios": _with_access(request, [_scenario_to_dict(s) for s in qs])})
+
+
+def _new_timetable_area(payload: dict[str, object]) -> dict[str, object]:
+    """The programmes and side an empty timetable is for, as the gate read them."""
+    if not enabled():
+        return {}
+    codes = codes_of(payload.get("program") or payload.get("programs"))
+    side = str(payload.get("section") or payload.get("gender") or "").strip().upper()
+    return {"programs": sorted(codes), "gender": side if side in SIDES else None}
 
 
 @login_required(login_url="login")
@@ -1510,6 +1591,7 @@ def tw_scenario_create_view(request: HttpRequest) -> JsonResponse:
             slot_config=slot_config,
             created_by=request.user.username,
             notes=notes,
+            **_new_timetable_area(payload),
         )
     except IntegrityError:
         return _err(
@@ -1589,7 +1671,8 @@ def tw_scenario_detail_view(request: HttpRequest, scenario_id: int) -> JsonRespo
         job = active_planner_job(scenario_id)
         if job is not None:
             active_job = serialize_planner_job(job)
-    return _ok({"scenario": _scenario_to_dict(scenario), "active_job": active_job})
+    shown = _with_access(request, [_scenario_to_dict(scenario)])[0]
+    return _ok({"scenario": shown, "active_job": active_job})
 
 
 @login_required(login_url="login")
@@ -2340,6 +2423,14 @@ def tw_board_create_view(request: HttpRequest) -> JsonResponse:
 
     if scenario.status == "published":
         return _err("Cannot modify published scenario", code="SCENARIO_PUBLISHED", status=400)
+    outside = codes_of(payload.get("program")) - codes_of(scenario.programs)
+    if enabled() and outside and scenario.programs:
+        return _err(
+            f"This timetable is for {', '.join(sorted(codes_of(scenario.programs)))}. "
+            f"A board for {', '.join(sorted(outside))} belongs in a timetable of its own.",
+            code="BOARD_OUTSIDE_TIMETABLE",
+            status=400,
+        )
 
     try:
         board = DeliveryBoard.objects.create(
@@ -3410,6 +3501,7 @@ def tw_repair_job_list_view(request: HttpRequest) -> JsonResponse:
         status=status,
         submitted_by_id=submitted_by_id,
         limit=limit,
+        scenario_ids=_covered_scenarios(request) if enabled() else None,
     )
     return _ok(
         {

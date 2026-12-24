@@ -5,6 +5,8 @@ from typing import Any
 
 from django.http import HttpRequest, HttpResponseBase, JsonResponse
 
+from core.services.access.gate import passed
+from core.services.access.resolver import enabled
 from core.services.rbac import (
     ROLE_ADVISOR,
     ROLE_EXAM_COMMITTEE,
@@ -31,6 +33,11 @@ def role_required(
         def wrapper(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
             if not request.user.is_authenticated:
                 return JsonResponse({"error": "Authentication required"}, status=401)
+            if enabled():
+                # The gate decided by the address's own need; without it, nobody passes.
+                if passed(request):
+                    return fn(request, *args, **kwargs)
+                return JsonResponse({"error": "Your roles do not include this."}, status=403)
             scope = get_user_scope(request.user)
             role = str(scope.get("role", ROLE_ADVISOR))
             if ROLE_ORDER.get(role, 0) < ROLE_ORDER.get(min_role, 0):

@@ -18,9 +18,11 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from django.db.models import QuerySet
+from django.db.models import Q, QuerySet
 
 from core.models import AdvisorEscalation, Student
+from core.services.access.catalogue import REQUESTS_ANSWER, REQUESTS_VIEW
+from core.services.access.resolver import access_of, enabled
 from core.services.rbac import (
     ROLE_GENERAL_ADVISOR,
     ROLE_STUDENT,
@@ -48,6 +50,8 @@ def visible_cases(user: Any, scope: Mapping[str, Any] | None = None) -> QuerySet
     ``scope`` is this user's own `get_user_scope`, when the caller has already
     read it (the sidebar, on every page), so it is not read twice.
     """
+    if enabled():
+        return _cases_by_roles(user, REQUESTS_VIEW)
     scope = get_user_scope(user) if scope is None else scope
     role = str(scope.get("role") or "")
     if not role or role == ROLE_STUDENT:
@@ -60,8 +64,6 @@ def visible_cases(user: Any, scope: Mapping[str, Any] | None = None) -> QuerySet
     departments = [
         str(d).strip().upper() for d in (scope.get("departments") or []) if str(d).strip()
     ]
-
-    from django.db.models import Q
 
     grounds = Q(pk__in=[])  # nothing, until a ground is established
     if advisor_id:
@@ -78,9 +80,28 @@ def visible_cases(user: Any, scope: Mapping[str, Any] | None = None) -> QuerySet
     return AdvisorEscalation.objects.filter(grounds)
 
 
+def _cases_by_roles(user: Any, ability: str) -> QuerySet[AdvisorEscalation]:
+    """The cases of the students this ability covers, and those assigned to the person."""
+    access = access_of(user)
+    if not access.has(ability):
+        return AdvisorEscalation.objects.none()
+    students = access.students(ability)
+    if students == Q():
+        return AdvisorEscalation.objects.all()
+    grounds = Q(student_id__in=Student.objects.filter(students).values("student_id"))
+    if access.advisor_id:
+        grounds |= Q(assigned_adviser_id=access.advisor_id)
+    return AdvisorEscalation.objects.filter(grounds)
+
+
+def answerable_cases(user: Any) -> QuerySet[AdvisorEscalation]:
+    """The cases this user may change. A role that only views may not."""
+    return _cases_by_roles(user, REQUESTS_ANSWER) if enabled() else visible_cases(user)
+
+
 def may_act_on(user: Any, case: AdvisorEscalation) -> bool:
     """Whether this user may CHANGE the case, not merely read it."""
-    return visible_cases(user).filter(pk=case.pk).exists()
+    return answerable_cases(user).filter(pk=case.pk).exists()
 
 
 def adviser_label(user: Any) -> str:

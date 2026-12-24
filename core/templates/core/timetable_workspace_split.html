@@ -36,6 +36,7 @@
           <select id="twsScenario" class="tws-select" aria-label="{% if LANGUAGE_CODE == 'ar' %}السيناريو{% else %}Scenario{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}السيناريو{% else %}Scenario{% endif %}">
             <option value="">{% if LANGUAGE_CODE == 'ar' %}اختر سيناريو{% else %}Select scenario{% endif %}</option>
           </select>
+          <span id="twsViewOnly" class="pill-status pill-n" hidden>{% if LANGUAGE_CODE == 'ar' %}عرض فقط{% else %}View only{% endif %}</span>
           <button class="tws-btn" id="twsCopyScenario" type="button" disabled>{% if LANGUAGE_CODE == 'ar' %}نسخ السيناريو{% else %}Copy scenario{% endif %}</button>
           <button class="tws-btn" id="twsGenerate" type="button" aria-label="{% if LANGUAGE_CODE == 'ar' %}توليد سيناريو جديد{% else %}Generate new scenario{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}توليد سيناريو جديد{% else %}Generate new scenario{% endif %}">▶ {% if LANGUAGE_CODE == 'ar' %}توليد{% else %}Generate{% endif %}</button>
           <button class="tws-btn primary" id="twsPublish" type="button" disabled aria-label="{% if LANGUAGE_CODE == 'ar' %}نشر السيناريو{% else %}Publish scenario{% endif %}">
@@ -399,6 +400,8 @@
   const DEFAULT_YEAR = "{{ default_year|default:''|escapejs }}";
   const DEFAULT_TERM = "{{ default_term|default:''|escapejs }}";
 </script>
+{% if timetable_access %}{{ timetable_access|json_script:"timetableAccess" }}{% endif %}
+<script src="{% static 'js/timetable-access.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-meeting-policy.js' %}?v=4"></script>
 <script src="{% static 'js/timetable-slot-config.js' %}?v=5"></script>
 <script src="{% static 'js/timetable-section-teacher.js' %}?v=3"></script>
@@ -407,5 +410,5 @@
 <script src="{% static 'js/timetable-course-editor.js' %}?v=3"></script>
 <script src="{% static 'js/timetable-lane-groups.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-group-week.js' %}?v=2"></script>
-<script src="{% static 'js/page-timetable-workspace-split.js' %}?v=164"></script>
+<script src="{% static 'js/page-timetable-workspace-split.js' %}?v=165"></script>
 {% endblock %}

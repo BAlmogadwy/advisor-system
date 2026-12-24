@@ -64,7 +64,7 @@
   </section>
 
   {# ── 4. what this adviser can do ── #}
-  <section class="card p-3 mb-3" id="ai-actions" data-action-url="{% url 'advisor_inbox_case_action' reference=case.reference %}">
+  {% if may_act %}<section class="card p-3 mb-3" id="ai-actions" data-action-url="{% url 'advisor_inbox_case_action' reference=case.reference %}">
     <h2 class="ai-case-h">{% if LANGUAGE_CODE == 'ar' %}إجراءات المرشد{% else %}Adviser action{% endif %}</h2>
     {% csrf_token %}
 
@@ -93,7 +93,7 @@
       </div>
     </div>
     <p class="ai-action-error" role="alert" hidden></p>
-  </section>
+  </section>{% endif %}
 
   {# ── the trail ── #}
   <section class="card p-3">

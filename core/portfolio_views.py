@@ -16,6 +16,9 @@ from django.views.decorators.http import require_GET
 from core.authz import role_required
 from core.models import ProgrammeRequirement, Student
 from core.services.academic_settings import load_defaults
+from core.services.access import guards
+from core.services.access.catalogue import STUDENTS_VIEW
+from core.services.access.resolver import enabled
 from core.services.advisor_graduation_optimization import (
     OPTIMIZED_CURRENT_OFFERINGS,
     OptimizedGraduationUnavailable,
@@ -59,8 +62,13 @@ def advisor_portfolio_page(request: HttpRequest) -> HttpResponse:
     # `role == 'ADVISOR'` while the JS decided to skip it on
     # `role === 'ADVISOR' && USER_ADVISOR_ID`. Two conditions, one of them wrong
     # whenever the id was blank, and no way for either to notice.
+    own_list_only = (
+        not guards.access(request).has_area(STUDENTS_VIEW)
+        if enabled()
+        else context.get("role") == ROLE_ADVISOR
+    )
     context["hide_advisor_picker"] = bool(
-        context.get("role") == ROLE_ADVISOR and str(context.get("user_advisor_id") or "").strip()
+        own_list_only and str(context.get("user_advisor_id") or "").strip()
     )
     return render(request, "core/advisor_portfolio.html", context)
 

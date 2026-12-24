@@ -23,6 +23,7 @@ from core.services.high_priority_missing import (
 )
 from core.services.policy import (
     advisor_filter_for_request,
+    require_cohort_scope,
     require_program_scope,
     require_student_scope,
 )
@@ -400,7 +401,7 @@ def report_summary_view(request: HttpRequest) -> JsonResponse:
     if mode is None:
         return JsonResponse({"error": "Invalid mode"}, status=400)
 
-    scope_err = require_program_scope(request, program)
+    scope_err = require_cohort_scope(request, program, section)
     if scope_err:
         return scope_err
 
@@ -487,7 +488,7 @@ def export_aggregate_csv_view(request: HttpRequest) -> HttpResponse:
     if mode is None:
         return JsonResponse({"error": "Invalid mode"}, status=400)
 
-    scope_err = require_program_scope(request, program)
+    scope_err = require_cohort_scope(request, program, section)
     if scope_err:
         return scope_err
 
@@ -560,7 +561,7 @@ def export_aggregate_xlsx_view(request: HttpRequest) -> HttpResponse:
     if mode is None:
         return JsonResponse({"error": "Invalid mode"}, status=400)
 
-    scope_err = require_program_scope(request, program)
+    scope_err = require_cohort_scope(request, program, section)
     if scope_err:
         return scope_err
 

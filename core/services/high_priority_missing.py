@@ -5,7 +5,7 @@ from typing import Any
 from core.models import Prerequisite, Student, StudentCourse
 from core.services import course_priority
 from core.services.eligibility import evaluate_prerequisites
-from core.services.policy import students_of_advisor
+from core.services.policy import StudentFilter, students_of_advisor
 from core.services.recommender import (
     calculate_real_student_term,
     get_all_department_courses,
@@ -19,7 +19,7 @@ def _get_all_filtered_students(
     section: str | None,
     program: str | None,
     join_year_prefixes: list[str] | None,
-    advisor_id: str | None,
+    advisor_id: StudentFilter,
 ) -> list[int]:
     qs = students_of_advisor(Student.objects.all(), advisor_id)
     if section:
@@ -158,7 +158,7 @@ def run_missing_high_priority_report(
     min_score: float,
     top_k_per_student: int,
     studying_counts_as_passed: bool,
-    advisor_id: str | None = None,
+    advisor_id: StudentFilter = None,
 ) -> dict[str, Any]:
     """Students who miss a high-priority course that is due.
 

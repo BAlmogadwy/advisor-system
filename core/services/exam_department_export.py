@@ -11,6 +11,7 @@ import hashlib
 import math
 import re
 from collections import Counter
+from collections.abc import Callable
 from datetime import date, datetime
 from io import BytesIO
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -343,9 +344,21 @@ def _validated_courses(data: dict) -> list[tuple[dict, dict]]:
     return result
 
 
-def department_export_options(data: dict, language: str = "en") -> dict:
-    courses = _validated_courses(data)
-    available = {item["program"] for _, course in courses for item in course["program_counts"]}
+#: Whether the reader may have a programme's students of one group; None is every one.
+Covers = Callable[[str, str], bool]
+
+
+def _counted(course: dict, covers: Covers | None) -> list[dict]:
+    """A course's programme counts, as far as the reader may see them."""
+    counts = course["program_counts"]
+    return [item for item in counts if covers is None or covers(item["program"], item["gender"])]
+
+
+def department_export_options(
+    data: dict, language: str = "en", covers: Covers | None = None
+) -> dict:
+    courses = [(entry, _counted(course, covers)) for entry, course in _validated_courses(data)]
+    available = {item["program"] for _, counts in courses for item in counts}
     profiles = []
     handled = set()
     for key, english, arabic, members in _DEPARTMENTS:
@@ -371,13 +384,12 @@ def department_export_options(data: dict, language: str = "en") -> dict:
     for profile in profiles:
         population = set(profile["programs"])
         profile["course_count"] = sum(
-            any(item["program"] in population for item in course["program_counts"])
-            for _, course in courses
+            any(item["program"] in population for item in counts) for _, counts in courses
         )
         profile["student_sittings"] = sum(
             item["student_count"]
-            for _, course in courses
-            for item in course["program_counts"]
+            for _, counts in courses
+            for item in counts
             if item["program"] in population
         )
     days = list(
@@ -392,15 +404,13 @@ def department_export_options(data: dict, language: str = "en") -> dict:
     genders = [
         gender
         for gender in ("M", "F", "U")
-        if any(
-            item["gender"] == gender for _, course in courses for item in course["program_counts"]
-        )
+        if any(item["gender"] == gender for _, counts in courses for item in counts)
     ]
     return {"departments": profiles, "days": days, "genders": genders}
 
 
 def _request_options(
-    data: dict, payload: dict
+    data: dict, payload: dict, covers: Covers | None = None
 ) -> tuple[list[dict], set[str], str, dict[str, date]]:
     if not isinstance(payload, dict):
         raise ValueError("Export options must be an object.")
@@ -409,7 +419,7 @@ def _request_options(
     language = payload.get("language", "ar")
     if not isinstance(language, str) or language not in {"ar", "en"}:
         raise ValueError("Choose Arabic or English for the workbook.")
-    options = department_export_options(data, language)
+    options = department_export_options(data, language, covers)
     selected = payload.get("departments")
     profiles = {item["id"]: item for item in options["departments"]}
     if (
@@ -696,7 +706,12 @@ def _section_order(label: str) -> tuple:
 
 
 def _department_rows(
-    data: dict, profile: dict, genders: set[str], language: str, dates: dict
+    data: dict,
+    profile: dict,
+    genders: set[str],
+    language: str,
+    dates: dict,
+    covers: Covers | None = None,
 ) -> list[dict]:
     ar = language == "ar"
     records = []
@@ -713,7 +728,9 @@ def _department_rows(
         distributions = _room_distribution(entry, sections, language, occupancy)
         for section in sections:
             count = sum(
-                value for program, value in section["program_counts"].items() if program in programs
+                value
+                for program, value in section["program_counts"].items()
+                if program in programs and (covers is None or covers(program, section["gender"]))
             )
             if not count or section["gender"] not in genders:
                 continue
@@ -1108,10 +1125,16 @@ def _write_print_sheet(
 
 
 def _workbook_bytes(
-    run, data: dict, profile: dict, genders: set[str], language: str, dates: dict
+    run,
+    data: dict,
+    profile: dict,
+    genders: set[str],
+    language: str,
+    dates: dict,
+    covers: Covers | None = None,
 ) -> bytes:
     ar = language == "ar"
-    records = _department_rows(data, profile, genders, language, dates)
+    records = _department_rows(data, profile, genders, language, dates, covers)
     wb = Workbook()
     wb.properties.title = ("تشغيل الاختبارات — " if ar else "Exam operations — ") + profile["name"]
     wb.properties.subject = f"{run.label} · #{run.pk}"
@@ -1229,14 +1252,22 @@ def _workbook_bytes(
     return buffer.getvalue()
 
 
-def export_department_workbooks(run, payload: dict) -> tuple[bytes, str, str]:
-    """Return a complete XLSX or ZIP without shared paths or database writes."""
+def export_department_workbooks(
+    run, payload: dict, covers: Covers | None = None
+) -> tuple[bytes, str, str]:
+    """Return a complete XLSX or ZIP without shared paths or database writes.
+
+    ``covers``: the reader's own programmes and groups. The files then offer and count
+    those alone.
+    """
     data = load_normalised_run(run)
-    profiles, genders, language, dates = _request_options(data, payload)
+    profiles, genders, language, dates = _request_options(data, payload, covers)
     files = []
     for profile in profiles:
         filename = f"exam_department_{profile['id']}_{run.pk}.xlsx"
-        files.append((filename, _workbook_bytes(run, data, profile, genders, language, dates)))
+        files.append(
+            (filename, _workbook_bytes(run, data, profile, genders, language, dates, covers))
+        )
     if len(files) == 1:
         return files[0][1], files[0][0], XLSX_TYPE
     buffer = BytesIO()

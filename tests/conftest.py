@@ -26,6 +26,17 @@ def _disable_otp_response_floor_in_tests(settings) -> None:  # noqa: PT004
 
 
 @pytest.fixture(autouse=True)
+def _roles_decide(request) -> None:  # noqa: PT004
+    """Only with ACCESS_ROLES_SWEEP=1: the whole suite through the new roles."""
+    from tests import access_sweep
+
+    if access_sweep.ON:
+        access_sweep.switch_on(
+            request.getfixturevalue("settings"), request.getfixturevalue("monkeypatch")
+        )
+
+
+@pytest.fixture(autouse=True)
 def _reset_generation_slots() -> None:  # noqa: PT004
     """Fresh generation slots per test.
 

@@ -1,0 +1,39 @@
+{% extends "core/base.html" %}
+{% load i18n static %}{% get_current_language as LANGUAGE_CODE %}
+
+{% comment %}
+  The saved exam timetables a person may open for reading (core/exam_read_views.py).
+{% endcomment %}
+
+{% block title %}{% if LANGUAGE_CODE == 'ar' %}جداول الاختبارات{% else %}Exam timetables{% endif %}{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-read-timetable.css' %}?v=1">{% endblock %}
+{% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}جداول الاختبارات{% else %}Exam timetables{% endif %}{% endblock %}
+{% block page_chips %}
+          <span class="ph-chip ph-chip-gray">{% if LANGUAGE_CODE == 'ar' %}عرض فقط{% else %}View only{% endif %}</span>
+{% endblock %}
+{% block page_intro %}
+      <p class="panel-sub">{% if LANGUAGE_CODE == 'ar' %}افتح جدولاً محفوظاً لمعرفة مواعيد الاختبارات وقاعاتها.{% else %}Open a saved timetable to see when and where the exams are.{% endif %}</p>
+{% endblock %}
+
+{% block content %}
+  {% if runs %}
+  <ul class="rt-list">
+    {% for run in runs %}
+    <li class="rt-card">
+      <a class="rt-open" href="{% url 'exam_read_run' run.id %}"><bdi>{{ run.label }}</bdi></a>
+      <span class="rt-meta">{% if LANGUAGE_CODE == 'ar' %}حُفظ في{% else %}Saved{% endif %} <bdi dir="ltr">{{ run.saved_at|date:"Y-m-d H:i" }}</bdi></span>
+      <span class="rt-meta">{% if LANGUAGE_CODE == 'ar' %}يشمل{% else %}Covers{% endif %} <bdi>{{ run.covers }}</bdi></span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% if page.paginator.num_pages > 1 %}
+  <nav class="rt-pages" aria-label="{% if LANGUAGE_CODE == 'ar' %}صفحات الجداول{% else %}Pages of timetables{% endif %}">
+    {% if page.has_previous %}<a class="btn btn-sm btn-outline-secondary" href="?page={{ page.previous_page_number }}">{% if LANGUAGE_CODE == 'ar' %}الأحدث{% else %}Newer{% endif %}</a>{% endif %}
+    <span>{% if LANGUAGE_CODE == 'ar' %}صفحة{% else %}Page{% endif %} <bdi dir="ltr">{{ page.number }} / {{ page.paginator.num_pages }}</bdi></span>
+    {% if page.has_next %}<a class="btn btn-sm btn-outline-secondary" href="?page={{ page.next_page_number }}">{% if LANGUAGE_CODE == 'ar' %}الأقدم{% else %}Older{% endif %}</a>{% endif %}
+  </nav>
+  {% endif %}
+  {% else %}
+  <div class="empty-state">{% if LANGUAGE_CODE == 'ar' %}لا توجد جداول اختبارات محفوظة ضمن نطاقك.{% else %}No saved exam timetables in your area yet.{% endif %}</div>
+  {% endif %}
+{% endblock %}

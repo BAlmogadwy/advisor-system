@@ -305,8 +305,19 @@ const SB = {
 // source during a save so its completion updates the correct board and undo history.
 const COPY_ACTIVITY = { pending: null, writes: 0, loading: 0, optimising: false,
   copiedScenarioId: window.history.state?.timetableCopiedScenario || null };
+/* Published, or a timetable this person may only view (timetable-access.js). */
+function splitViewOnly() {
+  return Boolean(globalThis.TimetableAccess?.viewOnly(S.scenarioMeta));
+}
+function splitReadOnly() {
+  return S.scenarioMeta?.status === 'published' || splitViewOnly();
+}
+function splitReadOnlyWords() {
+  if (S.scenarioMeta?.status !== 'published' && splitViewOnly()) return globalThis.TimetableAccess.viewOnlyWords();
+  return IS_AR ? 'السيناريو منشور' : 'Published scenarios are read-only';
+}
 function splitCanCopyScenario() {
-  return Boolean(S.scenarioId && S.scenarioMeta && String($('twsScenario')?.value) === String(S.scenarioId)
+  return Boolean(S.scenarioId && S.scenarioMeta && !splitViewOnly() && String($('twsScenario')?.value) === String(S.scenarioId)
     && !COPY_ACTIVITY.pending && !COPY_ACTIVITY.writes && !COPY_ACTIVITY.loading && !COPY_ACTIVITY.optimising
     && !pendingLockPlacements.size && !$('twsGenSubmit')?.disabled);
 }
@@ -3379,12 +3390,13 @@ async function loadSplitScenarios(preferredScenarioId = null) {
   sel.innerHTML = `<option value="">${T.selectScenario}</option>`;
   S.scenarios.forEach(s => {
     const opt = document.createElement('option');
-    opt.value = s.id; opt.textContent = `${s.name} (${s.status})`;
+    const text = `${s.name} (${s.status})`;
+    opt.value = s.id; opt.textContent = globalThis.TimetableAccess?.optionText(s, text) || text;
     sel.appendChild(opt);
   });
   const want = requested
     ? (S.scenarios.some(scenario => String(scenario.id) === String(requested)) ? String(requested) : '')
-    : (S.scenarios.length > 0 ? String(S.scenarios[0].id) : '');
+    : String(S.scenarios.find(scenario => !scenario.part_url)?.id || '');
   if (want) {
     sel.value = want;
     await onScenarioChange();
@@ -3399,6 +3411,7 @@ async function onScenarioChange(copyToken = null) {
     $('twsScenario').value = String(S.scenarioId || '');
     return false;
   }
+  if (globalThis.TimetableAccess?.openPart(S.scenarios, $('twsScenario').value)) return false;
   COPY_ACTIVITY.loading++;
   syncCopyScenarioControl();
   try {
@@ -3510,7 +3523,8 @@ async function loadSplitScenario() {
 
 function syncSplitScenarioActions() {
   const loaded = Boolean(S.scenarioId);
-  const editable = loaded && S.scenarioMeta.status !== 'published';
+  const editable = loaded && !splitReadOnly();
+  if ($('twsViewOnly')) $('twsViewOnly').hidden = !(loaded && splitViewOnly());
   for (const id of ['twsPublish', 'twsGlobalRepairPlan', 'twsNewBoard', 'twsSlots', 'twsBlockMode']) {
     if ($(id)) $(id).disabled = !editable;
   }
@@ -3518,7 +3532,7 @@ function syncSplitScenarioActions() {
     if ($(id)) $(id).disabled = !loaded;
   }
   for (const id of ['twsOptimise', 'twsOptimiseMenu']) {
-    if ($(id)) $(id).disabled = !loaded || COPY_ACTIVITY.optimising;
+    if ($(id)) $(id).disabled = !loaded || COPY_ACTIVITY.optimising || splitViewOnly();
   }
   if (!editable && S.blockMode) setBlockMode(false);
   // Nor are there hover block toggles then: the ones drawn go (splitBlockToggleHtml).
@@ -3972,7 +3986,7 @@ function splitBlockContext(columns) {
    no hover: the stylesheet hides them there, and Block slots mode blocks by
    tapping. A published scenario draws none. */
 function splitBlockTogglesDrawn() {
-  return Boolean(S.scenarioId && S.scenarioMeta && S.scenarioMeta.status !== 'published');
+  return Boolean(S.scenarioId && S.scenarioMeta && !splitReadOnly());
 }
 
 function splitBlockToggleHtml(kind, day, start, end, pressed, style = '') {
@@ -8758,7 +8772,7 @@ function toggleSidebar(force) {
 function openSplitCourseEditor(courseKey = '') {
   const scenarioId = S.scenarioId;
   TimetableCourseEditor.open({
-    scenarioId: S.scenarioId, published: S.scenarioMeta?.status === 'published',
+    scenarioId: S.scenarioId, published: splitReadOnly(),
     budget: SB.budget || [], arabic: IS_AR, courseKey,
     // The line is drawn again when a save changes what it says: the keyboard
     // goes back to the same course there, else to the sidebar's filter.
@@ -8814,7 +8828,7 @@ function renderSplitMeetingSummary() {
   PROGRAMME_DEFAULTS.drawnFor = drawn ? SB.budgetFor : null;
   editor.renderMeetingSummary(box, drawn ? SB.budget || [] : [], {
     arabic: IS_AR, applyClass: 'tws-btn',
-    disabled: PROGRAMME_DEFAULTS.running || COPY_ACTIVITY.optimising || S.scenarioMeta?.status === 'published',
+    disabled: PROGRAMME_DEFAULTS.running || COPY_ACTIVITY.optimising || splitReadOnly(),
     onOpen: courseKey => openSplitCourseEditor(courseKey),
     onApply: rows => applySplitProgrammeDefaults(rows),
     fallback: $('twsSectionSearch'),
@@ -9064,6 +9078,13 @@ function confirmCloseSplitWorkspace() {
 
 /* ── Generate Scenario (inline) ──────────────────────────────────── */
 async function openGenerateModal() {
+  // With roles, only the person's own programmes and sides are accepted: say them.
+  const access = globalThis.TimetableAccess?.asksForArea() ? globalThis.TimetableAccess : null;
+  const codes = access ? access.programmes() : [];
+  const sides = access ? access.sides() : [];
+  const sectionHint = access
+    ? (IS_AR ? `برامجك: ${codes.join('، ')}. الشعبة: ${sides.join(' أو ')}.` : `Your programmes: ${codes.join(', ')}. Section: ${sides.join(' or ')}.`)
+    : (IS_AR ? 'يمكن تحديد عدة برامج بفصلها بفاصلة (مثال: AI,DS)' : 'Multiple programs may be comma-separated (e.g. AI,DS). Leave section blank for all sections.');
   const body = `
     <div class="tws-form-grid">
       <div><label for="twsGenYear">${IS_AR ? 'السنة' : 'Year'}</label>
@@ -9071,9 +9092,9 @@ async function openGenerateModal() {
       <div><label for="twsGenSem">${IS_AR ? 'فصل' : 'Sem'}</label>
         <input id="twsGenSem" type="text" inputmode="numeric" value="${DEFAULT_TERM || '1'}"></div>
       <div style="grid-column:span 2"><label for="twsGenProgram">${IS_AR ? 'البرنامج' : 'Program'} (AI, DS, COE…)</label>
-        <input id="twsGenProgram" type="text" placeholder="AI,DS" autocapitalize="characters"></div>
+        <input id="twsGenProgram" type="text" placeholder="AI,DS" value="${codes.length === 1 ? esc(codes[0]) : ''}" autocapitalize="characters"></div>
       <div><label for="twsGenSection">${IS_AR ? 'شعبة' : 'Section'}</label>
-        <input id="twsGenSection" type="text" placeholder="M" autocapitalize="characters"></div>
+        <input id="twsGenSection" type="text" placeholder="M" value="${sides.length === 1 ? esc(sides[0]) : ''}" autocapitalize="characters"></div>
       <div class="full"><label for="twsGenEngine">${IS_AR ? 'المحرك' : 'Engine'}</label>
         <select id="twsGenEngine">
           <option value="classic">${IS_AR ? 'المولد الحالي · مقارنة 7 استراتيجيات' : 'Classic · portfolio of 7 strategies'}</option>
@@ -9083,7 +9104,7 @@ async function openGenerateModal() {
         <select id="twsGenStrategy">
           <option value="compact">${IS_AR ? 'المولد الحالي: مقارنة 7 استراتيجيات' : 'Classic: compare 7 strategies'}</option>
         </select></div>
-      <div class="hint">${IS_AR ? 'يمكن تحديد عدة برامج بفصلها بفاصلة (مثال: AI,DS)' : 'Multiple programs may be comma-separated (e.g. AI,DS). Leave section blank for all sections.'}</div>
+      <div class="hint">${esc(sectionHint)}</div>
       <div id="twsGenStatus" class="full" style="color:var(--t4);font-size:var(--text-xs);min-height:16px"></div>
     </div>
   `;
@@ -9264,6 +9285,7 @@ async function openNewScenarioModal() {
         <input id="twsSNSem" type="text" inputmode="numeric" value="${DEFAULT_TERM || '1'}"></div>
       <div class="full"><label for="twsSNName">${IS_AR ? 'الاسم' : 'Name'}</label>
         <input id="twsSNName" type="text" placeholder="${IS_AR ? 'مثال: سيناريو أ' : 'e.g. Scenario A'}"></div>
+      <div class="full" id="twsSNArea"></div>
       <div class="hint">${IS_AR ? 'يُنشئ سيناريو فارغ بدون أي لوحات. أضف لوحات بعد الإنشاء.' : 'Creates an empty scenario with no boards. Add boards after creation.'}</div>
     </div>
   `;
@@ -9278,9 +9300,12 @@ async function openNewScenarioModal() {
         const raw = (document.getElementById('twsSNName').value || '').trim();
         const name = raw || `Scenario ${new Date().toISOString().slice(0, 10)}`;
         if (!year || !term) { notify.error(IS_AR ? 'أدخل السنة والفصل' : 'Enter year and semester'); return false; }
+        const access = globalThis.TimetableAccess;
+        const area = access?.asksForArea() ? access.areaValues('twsSN') : {};
+        if (access?.asksForArea() && !area.program) { notify.error(access.chooseProgramme()); return false; }
         const data = await api('/ops/tw/scenarios/create/', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ academic_year: year, term, name }),
+          body: JSON.stringify({ academic_year: year, term, name, ...area }),
         });
         if (!data) return false;
         notify.success(IS_AR ? 'تم الإنشاء' : 'Scenario created');
@@ -9290,8 +9315,13 @@ async function openNewScenarioModal() {
       } },
     ],
   });
+  const access = globalThis.TimetableAccess;
+  if (access?.asksForArea()) access.drawArea(document.getElementById('twsSNArea'), 'twsSN');
 }
 
+globalThis.TimetableAccess?.applyTo({
+  make: ['twsGenerate', 'twsNewScenario'], electives: ['twsElectives'],
+});
 async function openNewBoardModal() {
   if (!S.scenarioId) { notify.error(IS_AR ? 'اختر سيناريو أولاً' : 'Select a scenario first'); return; }
   const body = `
@@ -9339,7 +9369,7 @@ async function openNewBoardModal() {
 /* ── Slot editor ─────────────────────────────────────────────────── */
 function openSlotEditorModal() {
   if (!S.scenarioId || !S.scenarioMeta) { notify.error(IS_AR ? 'اختر سيناريو أولاً' : 'Select a scenario first'); return; }
-  if (S.scenarioMeta.status === 'published') { notify.error(IS_AR ? 'السيناريو منشور' : 'Published scenarios are read-only'); return; }
+  if (splitReadOnly()) { notify.error(splitReadOnlyWords()); return; }
   const SC = window.TimetableSlotConfig;
   const lectureSlots = boardLectureSlots(S.scenarioMeta);
   const labSlots = boardLabSlots(S.scenarioMeta);
@@ -9739,7 +9769,7 @@ function openDrawer(paneIdx, placementId) {
     <div class="field"><span class="label">${IS_AR ? 'الوقت' : 'Time'}</span><span class="value mono">${esc(p.start_time)}–${esc(p.end_time)}</span></div>
     <div class="field"><span class="label">${IS_AR ? 'القاعة' : 'Room'}</span><span class="value mono">${esc(globalThis.TimetableMeetingPolicy?.roomLabel(p, IS_AR) || p.room || '—')}</span></div>
     <div class="field"><span class="label">${IS_AR ? 'المدرسون' : 'Instructors'}</span><span class="value" id="twsDrawerInstrChips"></span></div>
-    ${(S.scenarioMeta && S.scenarioMeta.status === 'published') || hasSectionTeacher(p) ? '' : `
+    ${splitReadOnly() || hasSectionTeacher(p) ? '' : `
     <div class="tws-drawer-instr-edit">
       <input id="twsDrawerInstrInput" list="twsDrawerInstrList" autocomplete="off" placeholder="${IS_AR ? 'أضف مدرساً بالاسم…' : 'Add instructor by name…'}">
       <datalist id="twsDrawerInstrList"></datalist>
@@ -9758,7 +9788,7 @@ function openDrawer(paneIdx, placementId) {
   $('twsDrawerEnglishPattern')?.addEventListener('click', () => switchEnglishSplitPattern(p.id));
   // primary name through to the meeting rows so clash badges recompute on reload.
   drawerRenderInstructorChips(p);
-  if (!(S.scenarioMeta && S.scenarioMeta.status === 'published') && !hasSectionTeacher(p)) {
+  if (!splitReadOnly() && !hasSectionTeacher(p)) {
     drawerLoadInstructorOptions();
     const instrAdd = $('twsDrawerInstrAdd');
     const instrInput = $('twsDrawerInstrInput');
@@ -9830,7 +9860,7 @@ function programmeTradeHtml(grouping) {
 }
 
 function programmeMarkInnerHtml(p, view) {
-  const published = S.scenarioMeta && S.scenarioMeta.status === 'published';
+  const published = splitReadOnly();
   const pending = PROGRAMME_MARK.pending.has(String(p.term_section_id));
   const disabled = published || p.preferred_programme_editable === false || pending;
   const options = PM.optionsHtml(p, S.planLens.plans);
@@ -9972,7 +10002,7 @@ function drawerRenderInstructorChips(p) {
     return;
   }
   const list = p.instructors || [];
-  const published = S.scenarioMeta && S.scenarioMeta.status === 'published';
+  const published = splitReadOnly();
   if (!list.length) {
     host.innerHTML = `<span class="tws-instr-none">${IS_AR ? 'لا يوجد' : 'None'}</span>`;
     return;
@@ -10119,7 +10149,7 @@ function setBlockMode(on) {
 
 function toggleBlockMode() {
   if (!S.scenarioMeta) { notify.error(IS_AR ? 'اختر سيناريو أولاً' : 'Select a scenario first'); return; }
-  if (S.scenarioMeta.status === 'published') { notify.error(IS_AR ? 'السيناريو منشور' : 'Published scenarios are read-only'); return; }
+  if (splitReadOnly()) { notify.error(splitReadOnlyWords()); return; }
   setBlockMode(!S.blockMode);
   const hint = $('twsStatusHover');
   if (hint) {
@@ -10238,7 +10268,7 @@ const BLOCK_SCOPES_PENDING = new Set();
 async function doBlockScope(head) {
   if (!head) return;
   if (!S.scenarioId || !S.scenarioMeta) { notify.error(IS_AR ? 'اختر سيناريو أولاً' : 'Select a scenario first'); return; }
-  if (S.scenarioMeta.status === 'published') { notify.error(IS_AR ? 'السيناريو منشور' : 'Published scenarios are read-only'); return; }
+  if (splitReadOnly()) { notify.error(splitReadOnlyWords()); return; }
   const day = head.dataset.blockDay;
   const start = head.dataset.blockStart;
   if (!day && !start) return;
@@ -10281,7 +10311,7 @@ async function doBlockScope(head) {
    moves one, and the publish check flags each while its cell is blocked. */
 async function doToggleBlockedSlot(day, start) {
   if (!S.scenarioId || !S.scenarioMeta) { notify.error(IS_AR ? 'اختر سيناريو أولاً' : 'Select a scenario first'); return; }
-  if (S.scenarioMeta.status === 'published') { notify.error(IS_AR ? 'السيناريو منشور' : 'Published scenarios are read-only'); return; }
+  if (splitReadOnly()) { notify.error(splitReadOnlyWords()); return; }
   if (!day || !start) return;
   const scenarioId = S.scenarioId;
   const data = await postBlockedSlots({ day, start });
@@ -10317,7 +10347,7 @@ async function switchEnglishSplitPattern(placementId, patternId = null, replay =
   const { room, refresh = true, clearAssist = true, notifyResult = true, recordUndo = true, reportBackstop = true, allowProtected = false } = opts;
   const located = findPlacement(placementId);
   if (!located || !globalThis.TimetableMeetingPolicy?.isEnglish(located.placement) || S.englishPicker) return null;
-  if (S.scenarioMeta?.status === 'published') { notify.warning(IS_AR ? 'السيناريو منشور' : 'Published scenarios are read-only'); return null; }
+  if (splitReadOnly()) { notify.warning(splitReadOnlyWords()); return null; }
   S.englishPicker = true;
   const target = englishPatternTarget(located.paneIdx);
   try {
@@ -10351,7 +10381,7 @@ async function switchEnglishSplitPattern(placementId, patternId = null, replay =
 }
 async function chooseEnglishSplitCreate(payload, paneIdx = null) {
   if (S.englishPicker) return null;
-  if (S.scenarioMeta?.status === 'published') { notify.warning(IS_AR ? 'السيناريو منشور' : 'Published scenarios are read-only'); return null; }
+  if (splitReadOnly()) { notify.warning(splitReadOnlyWords()); return null; }
   const indices = Number.isFinite(paneIdx) ? [paneIdx] : createAssistTargetPanes(payload).map(({ idx }) => idx);
   const targets = indices.map(englishPatternTarget).filter(target => target.isCurrent());
   if (!targets.length) { notify.warning(IS_AR ? 'اختر لوحة أولاً.' : 'Select a board first.'); return null; }

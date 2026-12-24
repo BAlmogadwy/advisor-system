@@ -50,7 +50,7 @@ import hashlib
 import logging
 import re
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, time
 from functools import cached_property
@@ -664,6 +664,8 @@ class RosterModel:
     lists_code_saved: str
     lists_code_now: str
     checked_at: datetime
+    #: Only some programmes' students are in it (``limited_to``).
+    limited: bool = False
 
     @property
     def exams(self) -> dict[str, ExamFacts]:
@@ -689,6 +691,8 @@ class RosterModel:
     @property
     def lists_match(self) -> bool:
         """Every group's students match: the two lists codes are equal."""
+        if self.limited:  # the codes are the whole run's
+            return not self.changed_groups and not self.missing_exams
         return self.lists_code_saved == self.lists_code_now and not self.missing_exams
 
     @property
@@ -703,6 +707,80 @@ class RosterModel:
 
     def basis(self, group: SectionGroup, student_id: int) -> str:
         return sitting_basis(self.saved, group, student_id)
+
+
+def programme_sides(model: RosterModel) -> frozenset[tuple[str, str]]:
+    """Every (programme, group) with a student in this run, saved or live."""
+    found = set()
+    for group in model.groups:
+        found |= {(program, group.gender) for program in group.saved_program_counts}
+        found |= {(program, group.gender) for program in group.live_program_counts}
+        found |= {(model.students[sid].program, group.gender) for sid in group.members}
+    return frozenset(found)
+
+
+def limited_to(model: RosterModel, only: Collection[tuple[str, str]]) -> RosterModel:
+    """The run as somebody sees it who works on ``only`` some (programme, group) pairs.
+
+    Built from what they may see: their students, the exams, sections and rooms those
+    sit in, and counts of them alone. A new model: the whole one stays as it was, for it
+    may be shared. What cannot be said per programme (the seats a room part was saved
+    with, whether a section's list changed) stays a fact of the whole section.
+    """
+    groups = []
+    for group in model.groups:
+        members = tuple(
+            sid for sid in group.members if (model.students[sid].program, group.gender) in only
+        )
+        saved_counts, live_counts = (
+            {program: count for program, count in counts.items() if (program, group.gender) in only}
+            for counts in (group.saved_program_counts, group.live_program_counts)
+        )
+        saved_count = sum(saved_counts.values())
+        if members or saved_count:
+            groups.append(
+                replace(
+                    group,
+                    members=members,
+                    saved_count=saved_count,
+                    saved_program_counts=saved_counts,
+                    live_program_counts=live_counts,
+                    seats={sid: group.seats.get(sid) for sid in members},
+                )
+            )
+    codes = {group.exam for group in groups}
+    mine = {sid for group in groups for sid in group.members}
+    seated = {
+        (part.slot_index, part.room_code)
+        for group in groups
+        for part in group.seats.values()
+        if part is not None and part.assigned
+    }
+    saved = replace(
+        model.saved,
+        exams={code: exam for code, exam in model.exams.items() if code in codes},
+        schedule=[row for row in model.saved.schedule if str(row["course_code"]) in codes],
+        groups={code: held for code, held in model.saved.groups.items() if code in codes},
+        parts={key: parts for key, parts in model.saved.parts.items() if key[0] in codes},
+        rooms={
+            key: {**room, "exams": [code for code in room["exams"] if code in codes]}
+            for key, room in model.saved.rooms.items()
+            if key in seated
+        },
+        students_count=len(mine),
+    )
+    return replace(
+        model,
+        saved=saved,
+        groups=groups,
+        students={sid: facts for sid, facts in model.students.items() if sid in mine},
+        flags=FlagIndex(
+            sittings={key: held for key, held in model.flags.sittings.items() if key[0] in mine},
+            days={sid: days for sid, days in model.flags.days.items() if sid in mine},
+        ),
+        missing_exams=tuple(code for code in model.missing_exams if code in codes),
+        limited=True,
+    )
 
 
 def sitting_basis(saved: SavedRun, group: SectionGroup, student_id: int) -> str:

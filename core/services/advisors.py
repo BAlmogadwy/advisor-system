@@ -11,6 +11,8 @@ from django.db.models.functions import Coalesce, Upper
 
 from core.models import AcademicAdvisor, Student
 from core.services.academic_settings import load_defaults
+from core.services.access.catalogue import STUDENTS_VIEW
+from core.services.access.resolver import access_of, enabled
 from core.services.advisor_names import (
     advisor_display_name,
     clean_advisor_name,
@@ -20,6 +22,10 @@ from core.services.high_priority_missing import run_missing_high_priority_report
 from core.services.rbac import ROLE_GENERAL_ADVISOR, ROLE_SUPER_ADMIN, get_user_scope
 
 logger = logging.getLogger(__name__)
+
+#: Which students of an advisor's list a caller is given: None for all of them, the
+#: programmes of a department, or (while the roles decide) a condition on ``Student``.
+ProgrammeFilter = list[str] | Q | None
 
 
 def normalize_arabic(text: str) -> str:
@@ -317,7 +323,9 @@ def list_academic_advisors() -> dict:
     return {"count": len(items), "items": items}
 
 
-def advisor_caseloads(allowed_departments: list[str] | None = None) -> dict[str, dict[str, Any]]:
+def advisor_caseloads(
+    allowed_departments: ProgrammeFilter = None,
+) -> dict[str, dict[str, Any]]:
     """Each adviser's caseload in four numbers, keyed by adviser id, in one query.
 
     ``allowed_departments`` means what it means in ``list_students_by_advisor``:
@@ -326,7 +334,9 @@ def advisor_caseloads(allowed_departments: list[str] | None = None) -> dict[str,
     the same caller would not be given.
     """
     students = Student.objects.exclude(advisor_id="")
-    if allowed_departments is not None:
+    if isinstance(allowed_departments, Q):
+        students = students.filter(allowed_departments)
+    elif allowed_departments is not None:
         allow = {x.strip().upper() for x in allowed_departments if x and str(x).strip()}
         students = students.annotate(program_key=Upper("program")).filter(program_key__in=allow)
     rows = (
@@ -523,6 +533,13 @@ def _summarize_advisor_items(items: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+_NO_ADVISOR_LINK = (
+    "Your account is not linked to an advisor id, so it has no portfolio. "
+    "Ask an administrator to set one."
+)
+_NOT_YOUR_ROSTER = "You can only access your assigned advisor portfolio."
+
+
 #: Who this caller may read, or a refusal. FAIL CLOSED.
 #:
 #: The two views that read an adviser's roster each computed this inline, and both
@@ -539,13 +556,21 @@ def _summarize_advisor_items(items: list[dict[str, Any]]) -> dict[str, Any]:
 #:
 #: An adviser with no portfolio has no portfolio to read. Absence of scope is a
 #: refusal, not a wildcard.
-def resolve_roster_scope(user: object, advisor_id: str) -> tuple[str, list[str] | None, str]:
+def resolve_roster_scope(user: object, advisor_id: str) -> tuple[str, ProgrammeFilter, str]:
     """Return `(forced_advisor_id, allowed_departments, error)`.
 
     A non-empty `error` means deny with 403 and read nothing else. `allowed_departments`
     is `None` for callers who are not department scoped, and a LIST — possibly empty —
-    for those who are; `list_students_by_advisor` distinguishes the two.
+    for those who are; `list_students_by_advisor` distinguishes the two. While the roles
+    decide it is a condition on ``Student``: the whole of the person's own list, and of
+    another's only the students of their programmes and sides.
     """
+    if enabled():
+        access = access_of(user)
+        if not access.has_area(STUDENTS_VIEW) and advisor_id != access.advisor_id:
+            own = access.advisor_id
+            return own, None, _NOT_YOUR_ROSTER if own else _NO_ADVISOR_LINK
+        return "", access.students(STUDENTS_VIEW), ""
     scope = get_user_scope(user)
     role = str(scope.get("role", ""))
 
@@ -561,16 +586,9 @@ def resolve_roster_scope(user: object, advisor_id: str) -> tuple[str, list[str] 
 
     own = str(scope.get("advisor_id", "")).strip()
     if not own:
-        return (
-            "",
-            None,
-            (
-                "Your account is not linked to an advisor id, so it has no portfolio. "
-                "Ask an administrator to set one."
-            ),
-        )
+        return "", None, _NO_ADVISOR_LINK
     if advisor_id != own:
-        return own, None, "You can only access your assigned advisor portfolio."
+        return own, None, _NOT_YOUR_ROSTER
     return own, None, ""
 
 
@@ -580,7 +598,7 @@ def list_students_by_advisor(
     focus: str | None = None,
     program_filter: str | None = None,
     forced_advisor_id: str | None = None,
-    allowed_departments: list[str] | None = None,
+    allowed_departments: ProgrammeFilter = None,
     page: int = 1,
     page_size: int = 0,
 ) -> dict[str, Any]:
@@ -619,12 +637,15 @@ def list_students_by_advisor(
             },
             "items": [],
             "summary": {},
-            "error": "You can only access your assigned advisor portfolio.",
+            "error": _NOT_YOUR_ROSTER,
         }
 
     # Annotate students with current_term_registered_hours via subquery
     students_qs = (
-        Student.objects.filter(advisor_id=advisor_id)
+        Student.objects.filter(
+            allowed_departments if isinstance(allowed_departments, Q) else Q(),
+            advisor_id=advisor_id,
+        )
         .annotate(
             current_term_registered_hours=Coalesce(
                 Sum(
@@ -659,7 +680,7 @@ def list_students_by_advisor(
     # a general adviser whose scope row lists none. Under `if allowed_departments:`
     # those two collapsed, and the second was served as the first: an empty
     # allow-list disabled the filter instead of matching nothing.
-    if allowed_departments is not None:
+    if allowed_departments is not None and not isinstance(allowed_departments, Q):
         allow = {x.strip().upper() for x in allowed_departments if x and str(x).strip()}
         items = [x for x in items if str(x.get("program", "")).upper() in allow]
 
