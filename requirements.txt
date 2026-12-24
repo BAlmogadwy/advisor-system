@@ -63,3 +63,29 @@ ortools==9.15.6755
 
 # ── Scraper ──
 playwright==1.65.2
+
+# ── What the packages above need themselves ──
+# With versions of their own, so that two builds of the same commit are the same and the
+# next build gets what was tested. scripts/ci_pinned_packages.py names any that is missing
+# here. When an update above asks for a newer one, change it here too.
+absl-py==2.5.1
+asgiref==3.14.0
+cffi==2.1.1
+cryptography==51.0.1
+greenlet==3.3.2
+immutabledict==4.3.1
+jmespath==1.1.0
+MarkupSafe==3.0.4
+numpy==2.4.6
+packaging==26.4
+pandas==3.1.2
+protobuf==6.33.6
+pycparser==3.12
+python-dateutil==2.9.0.post0
+pytz==2026.6
+s3transfer==0.19.5
+six==1.17.0
+sqlparse==0.6.1
+typing_extensions==4.16.0
+urllib3==2.8.1
+Werkzeug==3.1.9
