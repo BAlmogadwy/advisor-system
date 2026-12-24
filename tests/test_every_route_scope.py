@@ -323,6 +323,7 @@ def world(settings, monkeypatch) -> SimpleNamespace:
         "run_id": [exam_run.id, repair_run.id],
         "candidate_id": ["c1"],
         "scenario_id": [scenario.id],
+        "section_id": [section.id],
         "board_id": [board.id],
         "placement_id": [placement.id],
         "token": ["a-token"],

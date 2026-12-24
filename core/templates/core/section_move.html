@@ -1,0 +1,236 @@
+{% extends "core/base.html" %}
+{% load static %}
+
+{% block title %}{{ page.page_title }}{% endblock %}
+
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-feedback.css' %}?v=7">
+<link rel="stylesheet" href="{% static 'css/page-staff-feedback.css' %}?v=6">
+<link rel="stylesheet" href="{% static 'css/page-student-planner.css' %}?v=2">
+<link rel="stylesheet" href="{% static 'css/page-timetable-request.css' %}?v=1">
+<link rel="stylesheet" href="{% static 'css/page-section-moves.css' %}?v=1">{% endblock %}
+
+{% block page_heading %}{{ page.heading }}{% endblock %}
+
+{% block page_chips %}<span class="plb-kicker">{{ page.kicker }}</span>{% endblock %}
+
+{% block page_intro %}<p class="mb-0">{% if page.name %}<bdi>{{ page.name }}</bdi> · {% endif %}{{ page.times }}<br>{{ t.intro }}</p>{% endblock %}
+
+{% block content_width %}wide{% endblock %}
+
+{% block content %}
+{% comment %}
+  One section. Its sister sections side by side, somebody who needs a place in the course, and
+  then either the ways to give it or the students who could leave this section with the week of
+  one of them. Everything is a link or a field of one GET form, so the page works without its
+  script. The script asks for the same addresses and puts the answer in place (#mvRoot).
+{% endcomment %}
+<div class="plb stp ttr mv" id="mvRoot" data-language="{{ language }}">
+<p class="ttr-back ttr-back--top"><a href="{% url 'section_moves' %}#{{ page.row }}">{{ t.back }}</a></p>
+<form method="get" id="mvForm">
+  {% if page.asked.student %}<input type="hidden" name="student" value="{{ page.asked.student }}">{% elif page.asked.group %}<input type="hidden" name="group" value="{{ page.asked.group }}">{% endif %}
+  {% if page.asked.show %}<input type="hidden" name="show" value="{{ page.asked.show }}">{% endif %}
+</form>
+
+{% with strip=page.strip %}
+<section class="stp-zone" aria-labelledby="mvSectionsTitle">
+  <div class="stp-zh">
+    <h2 id="mvSectionsTitle"><span>{{ strip.title }}</span></h2>
+    <p>{{ strip.sum }}</p>
+    <div class="mv-field stp-end">
+      <label for="mvLimit">{{ t.limit_label }}</label>
+      <input class="form-control" id="mvLimit" name="limit" form="mvForm" type="text" inputmode="numeric" maxlength="3" value="{{ page.asked.limit }}" autocomplete="off" data-applies aria-describedby="mvLimitHint"{% if page.limit_wrong %} aria-invalid="true"{% endif %}>
+      <noscript><button class="btn btn-outline-secondary" type="submit" form="mvForm">{{ t.apply }}</button></noscript>
+    </div>
+  </div>
+  <ul class="mv-secs" role="list"{% if strip.many %} data-many{% endif %} style="--mv-columns: {{ strip.columns }}">
+    {% for section in strip.sections %}
+    <li class="mv-sec"{% if section.current %} data-current{% endif %}{% if section.full %} data-full{% endif %}>
+      <span class="mv-sec-h"><a href="{{ section.url }}" id="mvSection-{{ section.id }}"{% if section.current %} aria-current="page"{% endif %}><bdi dir="ltr">{{ section.label }}</bdi></a>{% if section.full %}<span class="stp-tag" data-t="warn">{{ t.full }}</span>{% endif %}</span>
+      <span class="mv-sec-n">{{ section.count }}</span>
+      {% if section.share is not None %}<span class="mv-bar" aria-hidden="true"><i style="inline-size: {{ section.share }}%"></i></span>{% endif %}
+      {% for line in section.times %}<span class="mv-sec-x">{{ line }}</span>{% endfor %}
+      {% if section.programmes %}<span class="mv-sec-x"><span class="visually-hidden">{{ t.open_to }} </span>{{ section.programmes }}</span>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% if page.limit_wrong %}<p class="ttf-field-error" id="mvLimitHint">{{ t.limit_wrong }}</p>
+  {% else %}<p class="ttr-note mv-hint" id="mvLimitHint"{% if page.asked.limit %} hidden{% endif %}>{{ t.limit_hint }}</p>{% endif %}
+</section>
+{% endwith %}
+
+{% if page.problem %}<p class="mv-say" data-kind="info" id="mvProblem">{% include "core/partials/stp_icon.html" with name="info" size=18 %}<span>{{ page.problem }}</span></p>{% endif %}
+
+{% if page.need %}
+{% with need=page.need %}
+<section class="stp-zone" id="mvNeed" aria-labelledby="mvNeedTitle">
+  <div class="stp-zh"><h2 id="mvNeedTitle"><span class="plb-zn" aria-hidden="true">1</span><span>{{ t.need_title }}</span></h2></div>
+  <div class="mv-ask">
+    <label for="mvNeedField">{{ t.need_label }}</label>
+    <div class="mv-ask-f">
+      <input class="form-control" id="mvNeedField" name="need" form="mvForm" type="text" inputmode="numeric" maxlength="20" value="{{ page.asked.need }}" autocomplete="off" aria-describedby="mvNeedHint"{% if need.error %} aria-invalid="true"{% endif %}>
+      {# Another student may have another answer: which part to show is decided afresh. #}
+      <button class="btn btn-outline-secondary" id="mvNeedGo" type="submit" name="show" value="" form="mvForm">{{ t.need_apply }}</button>
+      {% if page.asked.need %}<a class="mv-link" id="mvNeedClear" href="{{ need.clear }}">{{ t.need_clear }}</a>{% endif %}
+    </div>
+    {% if need.error %}<p class="ttf-field-error" id="mvNeedHint">{{ need.error }}</p>
+    {% elif need.who %}<p class="ttr-note" id="mvNeedHint"><a href="{{ need.who.url }}"><bdi>{{ need.who.name|default:page.asked.need }}</bdi></a>{% if need.who.programme %} · <bdi dir="ltr">{{ need.who.programme }}</bdi>{% endif %}</p>
+    {% if need.record %}<p class="mv-record" id="mvRecord">{% include "core/partials/stp_icon.html" with name="warn" size=14 weight=2 %}<span>{{ need.record }}</span></p>{% endif %}
+    {% else %}<p class="ttr-note" id="mvNeedHint">{{ t.need_hint }}</p>{% endif %}
+  </div>
+  {% if need.say %}
+  {% with say=need.say %}
+  <div class="mv-say" id="mvSay" data-kind="{{ say.kind }}">
+    {% include "core/partials/stp_icon.html" with name=say.icon size=18 %}
+    <div>
+      <p><strong>{{ say.lead }}</strong>{% for line in say.body %} {{ line }}{% endfor %}</p>
+      {% if say.blocked %}<ul class="mv-why" role="list">{% for line in say.blocked %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}
+      {% for note in say.notes %}<p>{{ note }}</p>{% endfor %}
+      {% for link in say.links %}<p><a class="mv-link" href="{{ link.url }}">{{ link.label }}</a></p>{% endfor %}
+    </div>
+  </div>
+  {% endwith %}
+  {% endif %}
+</section>
+{% endwith %}
+{% endif %}
+
+{% if page.ways %}
+{% with ways=page.ways %}
+<section class="stp-zone" id="mvWays" aria-labelledby="mvWaysTitle">
+  <div class="stp-zh"><h2 id="mvWaysTitle" tabindex="-1"><span class="plb-zn" aria-hidden="true">2</span><span>{{ t.ways_title }}</span></h2><p>{{ ways.for }}</p></div>
+  <ul class="stp-opts mv-ways" role="list" aria-labelledby="mvWaysTitle">
+    {% for tab in ways.tabs %}
+    <li class="stp-opt"{% if tab.current %} data-current{% endif %}>
+      <span class="stp-opt-n"><a href="{{ tab.url }}" id="mvWay-{{ forloop.counter }}"{% if tab.current %} aria-current="true"{% endif %}>{{ tab.title }}</a>{% if tab.full %}<span class="stp-tag" data-t="warn">{{ t.full }}</span>{% endif %}</span>
+      <span class="stp-opt-x">{{ tab.more }}</span>
+      <span class="stp-opt-g">{{ tab.waiting }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% if ways.more_url %}<p class="mv-more" data-more="[id^='mvWay-']"><a class="mv-link" href="{{ ways.more_url }}">{{ ways.more }}</a></p>{% endif %}
+  <div class="stp-body">
+    <div class="stp-week">
+      <div class="stp-lg">
+        <h3>{{ ways.week_of }}</h3>
+        <span><span class="stp-mk">{{ t.mark_new }}</span>{% include "core/partials/stp_icon.html" with name="plus" size=12 weight=2.6 %}{{ t.key_new }}</span>
+        {% if ways.changed %}<span><span class="stp-mk">{{ t.mark_chg }}</span>{% include "core/partials/stp_icon.html" with name="swap" size=12 weight=2.6 %}{{ t.key_chg }}</span>{% endif %}
+        <span>{% include "core/partials/stp_icon.html" with name="lock" size=12 weight=2.2 %}{{ t.key_own }}</span>
+      </div>
+      {% include "core/partials/mv_week.html" with week=ways.week %}
+    </div>
+    <div class="stp-side">
+      <div>
+        <h3>{{ t.glance }}</h3>
+        <dl class="stp-facts">{% for fact in ways.facts %}<div><dt>{{ fact.label }}</dt><dd>{{ fact.value }}</dd></div>{% endfor %}</dl>
+      </div>
+      <div>
+        <h3>{{ t.what_changes }}</h3>
+        <ul class="stp-chs" role="list">
+          {% for change in ways.changes %}
+          <li>
+            <span class="stp-kd" data-kd="{{ change.kind }}">{% include "core/partials/stp_icon.html" with name=change.icon size=13 weight=2.4 %}{{ change.label }}</span>
+            <span class="stp-code"><i class="plb-sw" data-hue="{{ change.hue }}" aria-hidden="true"></i><bdi dir="ltr" class="plb-cd">{{ change.code }}</bdi>
+              {% if change.old %}<span class="stp-to" aria-hidden="true"><s><bdi dir="ltr">{{ change.old }}</bdi></s><span class="stp-arrow">{% include "core/partials/stp_icon.html" with name="next" size=13 weight=2.2 %}</span><bdi dir="ltr">{{ change.new }}</bdi></span><span class="visually-hidden">{{ change.said }}</span>
+              {% else %}<span class="stp-to"><bdi dir="ltr">{{ change.new }}</bdi></span>{% endif %}</span>
+            <span><bdi>{{ change.name }}</bdi></span>
+            <span>{{ change.times }}</span>
+          </li>
+          {% endfor %}
+        </ul>
+        {% if ways.stays %}<p class="stp-same">{% include "core/partials/stp_icon.html" with name="lock" size=14 %}<span>{{ ways.stays }}</span></p>{% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="stp-send" id="mvBar">
+    <div class="stp-send-t"><strong>{% include "core/partials/stp_icon.html" with name=ways.bar.icon size=18 %}<span>{{ ways.bar.title }}</span></strong><p>{{ ways.bar.note }}</p></div>
+    {% if ways.bar.main %}<a class="btn btn-primary" href="{{ ways.bar.url }}"><span>{{ ways.bar.label }}</span></a>
+    {% else %}<a class="btn btn-outline-secondary" href="{{ ways.bar.url }}"><span>{{ ways.bar.label }}</span></a>{% endif %}
+  </div>
+</section>
+{% endwith %}
+{% endif %}
+
+{% if page.leave %}
+{% with leave=page.leave %}
+<section class="stp-zone" id="mvWho" aria-labelledby="mvWhoTitle">
+  <div class="stp-zh">
+    <h2 id="mvWhoTitle" tabindex="-1"><span class="plb-zn" aria-hidden="true">2</span><span>{{ leave.title }}</span></h2>
+    {% if leave.checked %}<p>{{ leave.checked }}</p>{% endif %}
+    {% if leave.groups and leave.targets %}
+    <div class="mv-field stp-end">
+      <label for="mvTo">{{ t.to_label }}</label>
+      <select class="form-select" id="mvTo" name="to" form="mvForm" autocomplete="off" data-applies>
+        <option value="">{{ t.to_any }}</option>
+        {% for target in leave.targets %}<option value="{{ target.id }}"{% if target.chosen %} selected{% endif %}>{{ target.label }}</option>{% endfor %}
+      </select>
+      <noscript><button class="btn btn-outline-secondary" type="submit" form="mvForm">{{ t.apply }}</button></noscript>
+    </div>
+    {% endif %}
+  </div>
+  {% if leave.problem %}
+  <p class="ttr-quiet mv-quiet" id="mvNobody">{{ leave.problem }}</p>
+  {% else %}
+  <nav class="ttfs-tabs mv-tabs" aria-label="{{ t.groups_label }}">
+    <ul>
+      {% for group in leave.groups %}
+      <li><a href="{{ group.url }}"{% if group.current %} aria-current="page"{% endif %} id="mvGroup-{{ group.key }}">{{ group.label }} <span class="ttfs-count"><bdi dir="ltr">{{ group.count }}</bdi></span></a></li>
+      {% endfor %}
+    </ul>
+  </nav>
+  <div class="mv-cols">
+    <section class="ttr-card ttr-card--list mv-list" aria-labelledby="mvGroup-{{ leave.group }}">
+      <p class="mv-order">{{ leave.order }}</p>
+      {% if leave.rows %}
+      <table class="stp-t ttr-list" role="table" aria-labelledby="mvGroup-{{ leave.group }}" data-group="{{ leave.group }}">
+        <thead role="rowgroup">
+          <tr role="row">
+            <th scope="col" role="columnheader">{{ t.col_student }}</th>
+            {% if leave.group == "cannot" %}
+            <th scope="col" role="columnheader">{{ t.col_why }}</th>
+            {% else %}
+            <th scope="col" role="columnheader">{{ t.col_change }}</th>
+            {% if leave.group == "lose" %}<th scope="col" role="columnheader">{{ t.col_worse }}</th>
+            <th scope="col" role="columnheader">{{ t.col_better }}</th>
+            {% else %}<th scope="col" role="columnheader">{{ t.col_better }}</th>
+            <th scope="col" role="columnheader">{{ t.col_worse }}</th>{% endif %}
+            {% endif %}
+          </tr>
+        </thead>
+        <tbody role="rowgroup">
+          {% for row in leave.rows %}
+          <tr role="row"{% if row.current %} data-current{% endif %}>
+            <th scope="row" role="rowheader">
+              <a href="{{ row.url }}" id="mvStudent-{{ row.id }}"{% if row.current %} aria-current="true"{% endif %}><bdi>{{ row.name|default:row.id }}</bdi></a>
+              <small><bdi dir="ltr">{{ row.id }}</bdi>{% if row.programme %} · <bdi dir="ltr">{{ row.programme }}</bdi>{% endif %}</small>
+              {% if row.standing or row.by_hand %}<span class="ttr-tags">{% if row.standing %}<span class="ttf-tag"><bdi>{{ row.standing }}</bdi></span>{% endif %}{% if row.by_hand %}<span class="ttf-tag">{{ t.by_hand }}</span>{% endif %}</span>{% endif %}
+            </th>
+            {% if leave.group == "cannot" %}
+            <td role="cell" data-label="{{ t.col_why }}"><ul class="mv-why" role="list">{% for line in row.why %}<li>{{ line }}</li>{% endfor %}{% if row.more %}<li>{{ row.more }}</li>{% endif %}</ul></td>
+            {% else %}
+            <td role="cell" data-label="{{ t.col_change }}">{% include "core/partials/mv_changes.html" with changes=row.changes %}</td>
+            {% if leave.group == "lose" %}{% include "core/partials/mv_effect.html" with lines=row.worse label=t.col_worse kind="worse" %}{% include "core/partials/mv_effect.html" with lines=row.better label=t.col_better kind="better" %}
+            {% else %}{% include "core/partials/mv_effect.html" with lines=row.better label=t.col_better kind="better" %}{% include "core/partials/mv_effect.html" with lines=row.worse label=t.col_worse kind="worse" %}{% endif %}
+            {% endif %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% if leave.more_url %}<p class="mv-more" data-more="[id^='mvStudent-']"><span>{{ leave.shown }}</span><a class="mv-link" href="{{ leave.more_url }}">{{ leave.more }}</a></p>{% endif %}
+      {% else %}
+      <p class="ttr-empty" id="mvEmpty">{{ t.group_empty }}</p>
+      {% endif %}
+      {% if leave.others %}<p class="ttr-note mv-others">{{ leave.others }}</p>{% endif %}
+    </section>
+    {% if leave.card %}{% include "core/partials/mv_student.html" with card=leave.card %}{% endif %}
+  </div>
+  {% endif %}
+</section>
+{% endwith %}
+{% endif %}
+</div>
+{# Outside the part that is replaced, so that what is written here is heard. #}
+<p class="visually-hidden" id="mvStatus" role="status"></p>
+{% endblock %}
+
+{% block extra_js %}<script src="{% static 'js/plan-week.js' %}?v=2" defer></script>
+<script src="{% static 'js/page-section-moves.js' %}?v=1" defer></script>{% endblock %}

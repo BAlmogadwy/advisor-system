@@ -1,0 +1,78 @@
+{% extends "core/base.html" %}
+{% load static %}
+
+{% block title %}{{ t.list_title }}{% endblock %}
+
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-feedback.css' %}?v=7">
+<link rel="stylesheet" href="{% static 'css/page-staff-feedback.css' %}?v=6">
+<link rel="stylesheet" href="{% static 'css/page-student-planner.css' %}?v=2">
+<link rel="stylesheet" href="{% static 'css/page-timetable-request.css' %}?v=1">
+<link rel="stylesheet" href="{% static 'css/page-section-moves.css' %}?v=1">{% endblock %}
+
+{% block page_heading %}{{ t.list_title }}{% endblock %}
+
+{% block page_chips %}{% if term %}<span class="plb-kicker">{{ term }}</span>{% endif %}{% endblock %}
+
+{% block page_intro %}<p class="mb-0">{{ t.list_intro }}</p>{% endblock %}
+
+{% block content_width %}wide{% endblock %}
+
+{% block content %}
+{% comment %}
+  Every course with a choice of sections, one row for each side of the college: those the
+  college teaches, then those of other colleges. A section is a link to its own page. The view
+  has already kept to what this person may see. The table is a card for each course where it has
+  no room.
+{% endcomment %}
+<div class="plb stp ttr" id="mvRoot">
+{% if unreachable %}
+<div class="ttf-notice" id="mvUnreachable" role="status">{{ unreachable }}</div>
+{% else %}
+<div class="ttr-bar">
+<nav class="ttfs-tabs" aria-label="{{ t.side_label }}">
+  <ul>
+    {% for tab in sides %}
+    <li><a href="?{{ tab.query }}"{% if tab.current %} aria-current="page"{% endif %} id="mvSide-{{ tab.key }}">{{ tab.label }} <span class="ttfs-count"><bdi dir="ltr">{{ tab.count }}</bdi></span></a></li>
+    {% endfor %}
+  </ul>
+</nav>
+<form method="get" class="ttr-find mv-find" id="mvFind" role="search">
+  {% if side %}<input type="hidden" name="side" value="{{ side }}">{% endif %}
+  <label class="visually-hidden" for="mvSearch">{{ t.filter_search }}</label>
+  <input class="form-control" type="search" id="mvSearch" name="q" value="{{ search }}" placeholder="{{ t.filter_placeholder }}" maxlength="100" dir="auto" autocomplete="off">
+  <button class="btn btn-outline-secondary" type="submit">{{ t.filter_apply }}</button>
+  {% if search %}<a href="?{{ clear_query }}">{{ t.filter_clear }}</a>{% endif %}
+</form>
+</div>
+
+{% for list in lists %}
+<section class="ttr-card ttr-card--list mv-courses" aria-labelledby="mvList-{{ list.key }}">
+  <h2 id="mvList-{{ list.key }}">{{ list.title }}</h2>
+  {% if list.note %}<p class="ttr-note">{{ list.note }}</p>{% endif %}
+  {# The roles are written out: as cards the table is displayed otherwise, and a browser then drops them. #}
+  <table class="stp-t ttr-list" role="table" aria-labelledby="mvList-{{ list.key }}">
+    <thead role="rowgroup">
+      <tr role="row">
+        <th scope="col" role="columnheader">{{ t.col_course }}</th>
+        <th scope="col" role="columnheader">{{ t.col_sections }}</th>
+        <th scope="col" role="columnheader">{{ t.col_students }}</th>
+      </tr>
+    </thead>
+    <tbody role="rowgroup">
+      {% for row in list.rows %}
+      <tr role="row" id="{{ row.anchor }}">
+        <th scope="row" role="rowheader"><strong><bdi dir="ltr" class="plb-cd">{{ row.code }}</bdi></strong>{% if row.side %} <span class="stp-tag">{% if row.side == "F" %}{{ t.side_F }}{% else %}{{ t.side_M }}{% endif %}</span>{% endif %}<small><bdi>{{ row.name }}</bdi></small></th>
+        <td role="cell" data-label="{{ t.col_sections }}"><ul class="mv-links" role="list">{% for link in row.links %}<li><a href="{{ link.url }}"><bdi dir="ltr">{{ link.label }}</bdi> <span>{{ link.students }}</span></a></li>{% endfor %}</ul></td>
+        <td role="cell" data-label="{{ t.col_students }}"><strong>{{ row.students }}</strong></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% empty %}
+<section class="ttr-card ttr-card--list"><p class="ttr-empty" id="mvEmpty">{{ empty }}</p></section>
+{% endfor %}
+{% if lists %}<p class="ttr-note" id="mvFoot">{{ t.not_listed }}</p>{% endif %}
+{% endif %}
+</div>
+{% endblock %}

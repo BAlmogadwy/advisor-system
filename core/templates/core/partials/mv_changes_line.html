@@ -1,0 +1,1 @@
+{# The same changes in one line of text, for a link. Takes: changes. #}{% for change in changes %}{% if not forloop.first %}, {% endif %}<bdi dir="ltr">{{ change.code }} {{ change.old }} › {{ change.new }}</bdi>{% endfor %}
