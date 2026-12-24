@@ -289,6 +289,15 @@ def _refund_question(student_id: int) -> None:
         refund_budget(budget, who)
 
 
+def _arabic_hours(hours: int) -> str:
+    """ "about N hours" as it is said: the noun follows the number."""
+    if hours == 1:
+        return "ساعة"
+    if hours == 2:
+        return "ساعتين"
+    return f"{hours} {'ساعات' if hours <= 10 else 'ساعة'}"
+
+
 def day_limit_texts(code: str, retry_after: int) -> tuple[str, str]:
     """(Arabic, English) for a day limit, the same words on every channel."""
     if code == DAILY_LIMIT_ALL:
@@ -302,7 +311,7 @@ def day_limit_texts(code: str, retry_after: int) -> tuple[str, str]:
     hours = max(1, math.ceil(retry_after / 3600))
     return (
         f"بلغت الحد اليومي لعدد الأسئلة ({questions}). "
-        f"يمكنك السؤال مرة أخرى بعد مدة تقريبية بالساعات: {hours}.",
+        f"يمكنك السؤال مرة أخرى بعد نحو {_arabic_hours(hours)}.",
         f"You have asked as many questions as one day allows ({questions}). "
         f"You can ask again in about {hours} hour{'' if hours == 1 else 's'}.",
     )

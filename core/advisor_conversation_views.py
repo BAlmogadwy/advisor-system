@@ -322,7 +322,11 @@ def _busy_response(request: HttpRequest, busy: advisor_turn.AdviserBusy) -> Json
         # An OPERATOR event, not only a student message: the breaker logs when
         # it opens, and silence here would hide that shedding is happening.
         logger.warning("Adviser generation slots exhausted; shedding a turn.")
-        body["error"] = "الخدمة مشغولة حاليًا بعدد كبير من الأسئلة؛ الرجاء المحاولة بعد لحظات."
+        body["error"] = _in_page_language(
+            request,
+            "الخدمة مشغولة حاليًا بعدد كبير من الأسئلة؛ الرجاء المحاولة بعد لحظات.",
+            "The service is busy with many questions right now. Please try again in a moment.",
+        )
     response = JsonResponse(body, status=503)
     response["Retry-After"] = str(busy.retry_after)
     return response

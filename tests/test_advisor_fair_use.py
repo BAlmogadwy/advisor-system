@@ -316,6 +316,22 @@ def test_the_wait_is_the_real_one_when_yesterdays_questions_are_sliding_out():
     assert "about 1 hour." in advisor_turn.day_limit_texts("DAILY_LIMIT", refused.retry_after)[1]
 
 
+@pytest.mark.parametrize(
+    ("hours", "said"),
+    [
+        (1, "بعد نحو ساعة."),
+        (2, "بعد نحو ساعتين."),
+        (3, "بعد نحو 3 ساعات."),
+        (10, "بعد نحو 10 ساعات."),
+        (11, "بعد نحو 11 ساعة."),
+        (24, "بعد نحو 24 ساعة."),
+    ],
+)
+def test_the_arabic_wait_is_said_as_people_say_it(hours, said):
+    arabic, _english = advisor_turn.day_limit_texts("DAILY_LIMIT", hours * 3600)
+    assert arabic.endswith(said), ascii(arabic)
+
+
 @pytest.mark.parametrize("code", ["DAILY_LIMIT", "DAILY_LIMIT_ALL"])
 def test_telegram_says_the_same_words(code):
     from telegram_gateway.bot import _render_outcome

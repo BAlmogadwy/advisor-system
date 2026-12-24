@@ -1231,6 +1231,30 @@ class AdvisorBrowserTests(StaticLiveServerTestCase):
             advisor_turn._leave_place(MINE)
         assert AdvisorConversation.objects.count() == 1
 
+    def test_a_busy_service_is_said_in_the_pages_language(self):
+        from core.services import advisor_turn
+
+        conversation = AdvisorConversation.objects.create(student_id=MINE)
+        slots = advisor_turn._GENERATION_SLOTS
+        assert all(slots.acquire(blocking=False) for _ in range(3))
+        try:
+            for language, sentence in (
+                ("en", "The service is busy with many questions right now."),
+                ("ar", "الخدمة مشغولة"),
+            ):
+                # An opened thread, and a fresh page that creates one on the way.
+                for query in (f"?c={conversation.id}", ""):
+                    page = self._page(extra_http_headers={"Accept-Language": language})
+                    self._open(page, query)
+                    page.fill("#saQuestion", "A question")
+                    page.click("#saSend")
+                    page.wait_for_selector("#saComposerError:visible", timeout=15_000)
+                    message = page.locator("#saComposerError").inner_text()
+                    assert sentence in message, ascii(message)
+        finally:
+            for _ in range(3):
+                slots.release()
+
     # ── 14. the page must not leak its own source ──
     def test_no_raw_template_syntax_reaches_the_page(self):
         """`{# ... #}` is single-line ONLY.
