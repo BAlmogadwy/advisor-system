@@ -8633,6 +8633,11 @@ main#main-content .page-header-left:has(.plb-kicker) .page-header-chips { order:
 main#main-content .page-header-left:has(.plb-kicker) .page-header-module {
   font-family: var(--font-serif); font-size: var(--text-xl); font-weight: 400; line-height: 1.15; letter-spacing: 0; color: var(--ink);
 }
+/* The phone's bar cuts what does not fit, and Naskh hangs further below the line than the serif
+   this height is meant for: the last letter of «بناء جدولي» lost its dots. */
+@media (max-width: 768px) {
+  main#main-content .page-header-left:has(.plb-kicker) .page-header-module:lang(ar) { padding-block-end: .3em; }
+}
 .plb-ctx {
   position: absolute; inline-size: 1px; block-size: 1px; margin: -1px; padding: 0; overflow: hidden;
   clip-path: inset(50%); white-space: nowrap; border: 0;

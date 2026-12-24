@@ -135,6 +135,21 @@ UNREADABLE = (
 }"""
 )
 
+# How far below its line a letter of the page's title may hang before something cuts it, in parts of
+# the letter size. Measured, not looked at: the font whose letters hang lowest is not loaded here.
+ROOM_BELOW_TITLE = """() => {
+  const title = document.querySelector('.page-header-module');
+  const line = document.createElement('span');
+  line.style.cssText = 'display: inline-block; inline-size: 0; block-size: 0;';
+  title.append(line);
+  const base = line.getBoundingClientRect().bottom;
+  line.remove();
+  const cuts = [];
+  for (let up = title; up !== document.body; up = up.parentElement)
+    if (getComputedStyle(up).overflowY !== 'visible') cuts.push(up.getBoundingClientRect().bottom);
+  return (Math.min(...cuts) - base) / parseFloat(getComputedStyle(title).fontSize);
+}"""
+
 FOCUS = """() => {
   const node = document.activeElement, style = getComputedStyle(node);
   return { key: node.dataset.key || node.id,
@@ -269,6 +284,14 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
             expect(page.locator("#stpOutcome")).to_be_visible()
             wrong += self._misfits(page, f"{language}: no timetable fits")
         self.assertEqual(wrong, [])
+
+    def test_the_arabic_title_keeps_the_dots_below_its_letters_on_a_phone(self) -> None:
+        for width in PHONES:
+            with self.subTest(width=width):
+                page = self._open("ar", width=width)
+                self.assertTrue(page.locator("h1").inner_text().endswith("ي"))
+                # The last letter of the title reaches 0.43 below the line in the site's own font.
+                self.assertGreater(page.evaluate(ROOM_BELOW_TITLE), 0.4)
 
     def _way_of(self, page, length: int) -> None:
         """From here on every timetable of this page leads to graduation in ``length`` terms."""
