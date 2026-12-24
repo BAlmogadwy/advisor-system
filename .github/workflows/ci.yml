@@ -1016,9 +1016,6 @@ jobs:
         # not a second opinion.
         run: bandit -c .bandit -r .
       - name: Dependency audit
-        # Temporary ignore for pytest GHSA-6w46-j5rx-g56g. Test-only
-        # dependency; the fix requires pytest 9.x (major bump).
-        # Upgrading to pytest 9.x is deferred to a dedicated
-        # compatibility PR that will re-run the full 183-test suite
-        # against the new major-release behaviour.
-        run: pip-audit --ignore-vuln GHSA-6w46-j5rx-g56g
+        # pip-audit. The script holds the known problems that are accepted for a time,
+        # each with a reason and a last day. Any other problem turns this check red.
+        run: python scripts/ci_dependency_audit.py
