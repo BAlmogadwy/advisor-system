@@ -58,6 +58,17 @@ def _in_week_order(meetings: list[dict[str, Any]]) -> list[dict[str, Any]]:
     )
 
 
+def _readable(classes: Iterable[Mapping[str, Any]]) -> bool:
+    """Whether every one of a course's classes has a day and two times that can be read.
+
+    A held course with one that cannot is in a build as hours only. Nothing is placed around it,
+    so the page says nothing of its times either.
+    """
+    from core.services.planner_builder import meetings_complete
+
+    return meetings_complete([(row["day"], row["start"], row["end"]) for row in classes])
+
+
 def recommended_codes(student_id: int, academic_year: str, term: str) -> list[str]:
     """What this student's plan says comes next, under the planner's own prerequisite rule."""
     from core.services.recommender import recommend_next_courses
@@ -269,9 +280,7 @@ def catalogue(plan: StudentPlan, draft: Any) -> list[dict[str, Any]]:
 
 def held_meetings(plan: StudentPlan) -> dict[str, list[dict[str, Any]]]:
     """When each held course meets. A course no section is on file for has no entry, nor has one
-    with a time that cannot be read: the build places nothing around it either."""
-    from core.services.planner_builder import meetings_complete
-
+    with a time that cannot be read."""
     online = online_meetings({sid for course in plan.held.values() for sid in course.section_ids})
     meetings: dict[str, list[dict[str, Any]]] = {}
     for row in plan.rows:
@@ -288,11 +297,7 @@ def held_meetings(plan: StudentPlan) -> dict[str, list[dict[str, Any]]]:
                 "online": (row.get("term_section_id"), day, start) in online,
             }
         )
-    return {
-        code: _in_week_order(rows)
-        for code, rows in meetings.items()
-        if meetings_complete([(row["day"], row["start"], row["end"]) for row in rows])
-    }
+    return {code: _in_week_order(rows) for code, rows in meetings.items() if _readable(rows)}
 
 
 def plan_progress(plan: StudentPlan) -> dict[str, Any] | None:
@@ -556,7 +561,13 @@ def compare_options(
                 in online,
             }
             for m in option.get("meetings") or []
+            if m.get("day") and m.get("start") and m.get("end")
         ]
+        classes: dict[str, list[dict[str, Any]]] = {}
+        for meeting in meetings:
+            classes.setdefault(meeting["course_code"], []).append(meeting)
+        unknown = {code for code, own in classes.items() if not _readable(own)}
+        meetings = [meeting for meeting in meetings if meeting["course_code"] not in unknown]
         placed = {row["course_code"] for row in rows}
         dropped = [code for code in plan.held if code not in placed]
         if plan.held and not dropped and all(row["change"] == "same" for row in rows):

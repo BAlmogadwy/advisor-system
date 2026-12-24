@@ -193,8 +193,8 @@ def test_a_registered_course_with_no_section_on_file_still_uses_its_hours(world)
     assert body["workspace"]["plan"]["held_hours"] == 8
 
 
-def test_a_registered_course_with_no_section_on_file_never_blocks_a_timetable(world):
-    """There is nothing to change it from, and a build asked to place it finds nothing at all."""
+def test_rebuilding_the_week_leaves_a_course_with_no_section_on_file_alone(world):
+    """It may have none to take, and a build that has to place it finds nothing at all."""
     StudentTermSection.objects.filter(term_section=world.sections["SP202", "M1"]).delete()
     TermSection.objects.filter(course_key="SP202").delete()
     page = open_page()
@@ -202,9 +202,17 @@ def test_a_registered_course_with_no_section_on_file_never_blocks_a_timetable(wo
     choices = {code: row["choice"] for code, row in held_of(page.read()).items()}
     assert choices == {"SP201": "any", "SP202": "keep", "SP203": "any"}
 
-    body = page.save("SP211", any_section=["SP201", "SP202", "SP203"])
-    assert held_of(body)["SP202"]["choice"] == "keep"
+    page.save("SP211", any_section=["SP201", "SP203"])
     assert page.build()["alternatives"]
+
+
+def test_a_student_may_still_ask_for_a_section_where_none_is_on_file(world):
+    """Undoing the choice without a word would be worse than any answer to it."""
+    StudentTermSection.objects.filter(term_section=world.sections["SP202", "M1"]).delete()
+    page = open_page()
+    assert held_of(page.save(any_section=["SP202"]))["SP202"]["choice"] == "any"
+    built = page.build()["alternatives"]
+    assert built and all("SP202" in courses_of(option) for option in built)
 
 
 @pytest.mark.parametrize("time", ["TBA", "25:00", "8"])
@@ -214,9 +222,17 @@ def test_a_held_class_whose_time_cannot_be_read_does_not_break_the_page(world, t
     TermSectionMeeting.objects.filter(
         pk=TermSectionMeeting.objects.filter(term_section=section).first().pk
     ).update(start_time=time)
-    held = held_of(open_page().read())
+    page = open_page()
+    held = held_of(page.read())
     assert held["SP202"]["meetings"] == []
     assert held["SP201"]["meetings"] and held["SP203"]["meetings"]
+
+    page.save("SP211")
+    page.build()
+    for option in page.read()["alternatives"]:
+        assert "SP202" in courses_of(option), "it still counts"
+        assert "SP202" not in {meeting["course_code"] for meeting in option["meetings"]}
+        assert "SP211" in {meeting["course_code"] for meeting in option["meetings"]}
 
 
 def test_an_elective_row_beside_its_course_is_not_a_second_registration(world):

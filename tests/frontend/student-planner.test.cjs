@@ -378,6 +378,18 @@ test('a save whose answer was lost is not taken for another window', async (t) =
   assert.equal(page.edits()[2].body.version, REPLIES.start.draft.version + 2, 'known again');
 });
 
+test('a plan read again after trouble names its version again', async (t) => {
+  const replies = ['lost', { status: 400, body: {} }];
+  const page = await open(t, { answers: { edit: () => replies.shift() || null } });
+  await page.press('add:SP211');
+  await page.wait();
+  await page.wait();
+  assert.deepEqual(page.requests.map((request) => request.step), ['read', 'edit', 'edit', 'read']);
+  await page.press('add:SP212');
+  await page.wait();
+  assert.equal(page.edits()[2].body.version, REPLIES.start.draft.version);
+});
+
 test('leaving during a save sends what came after it, whichever lands first', async (t) => {
   const first = held();
   const page = await open(t, { answers: { edit: (request) => (request.keepalive ? null : first.promise) } });

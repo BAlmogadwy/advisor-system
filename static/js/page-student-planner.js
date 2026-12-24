@@ -601,6 +601,7 @@
     S.data = reply.body;
     readChoices();
     S.saved = S.edits;
+    S.troubled = false;
     // Two plans are not what they say on file, so the page saves what it shows before a build.
     // One made to rebuild the whole week asks for a confirmation this page has no use for: it
     // shows every registered course as free to move. One with a choice that is no longer
