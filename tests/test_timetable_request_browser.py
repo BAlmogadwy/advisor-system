@@ -432,8 +432,15 @@ class TheWholeRoundTests(_Browsers):
         expect(student.locator("#stpSend")).to_be_hidden()
         expect(student.locator('#stpRoot [data-key="send"]')).to_have_count(0)
 
-        # The advisor finds it, counted beside the link, and opens it.
-        self._go(advisor, LIST_URL)
+        # The advisor's first page says that something waits, the menu where; there it is opened.
+        self._go(advisor, "/")
+        section = advisor.locator("#nav-lbl-advising")
+        expect(section).to_have_accessible_name("Advising (Waiting: 1)")
+        expect(section.locator(".nav-badge")).to_be_in_viewport(ratio=1)
+        section.click()
+        expect(self._sidebar_count(advisor, LIST_URL)).to_have_text("1")
+        advisor.locator(f'.sidebar a[href="{LIST_URL}"]').click()
+        advisor.wait_for_url(f"**{LIST_URL}")
         expect(self._sidebar_count(advisor, LIST_URL)).to_have_text("1")
         advisor.locator("#ttrList").get_by_role("link", name=f"SAMPLE {sp.SID}").click()
         advisor.wait_for_url(f"**{LIST_URL}{reference}/")
@@ -541,6 +548,8 @@ class TheWholeRoundTests(_Browsers):
         expect(advisor.locator("#ttfNotice")).to_contain_text(scopy.NOTICE["FINISHED"][0])
         expect(advisor.locator("#ttfNotice")).to_contain_text(en["none_next"])
         expect(self._sidebar_count(advisor, LIST_URL)).to_have_count(0)
+        self._go(advisor, "/")
+        expect(section).to_have_accessible_name("Advising")
 
         # The student reads the answer, and says there is still a problem.
         self._go(student, reverse("student_home"))

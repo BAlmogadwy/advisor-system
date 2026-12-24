@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import os
 from itertools import pairwise
+from unittest import mock
 
 # Playwright's synchronous API runs through a greenlet; fixture creation is
 # synchronous ORM work while Django serves the page on its own thread.
@@ -37,7 +38,10 @@ import pytest
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
-from django.test import Client
+from django.test import Client, override_settings
+
+from core import sidebar_context
+from tests.test_student_planner_browser import WIDE_FONTS
 
 playwright_api = pytest.importorskip("playwright.sync_api")
 sync_playwright = playwright_api.sync_playwright
@@ -94,6 +98,60 @@ CONTRAST_ON = """({ selector, colour }) => {
   const bg = behind(el);
   const a = lum(over(rgba(colour), bg)), b = lum(bg);
   return +(((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)).toFixed(2));
+}"""
+
+
+REQUESTS = "/ops/timetable-requests/"
+
+#: The "Advising" section's numbers: the one on its closed heading, or, once it is open, those of
+#: its links. For each: its box, the room its digits have inside the border, how far it is from
+#: the middle of its row, and the row along the reading direction: where the words end, where the
+#: number starts and ends, where the arrow starts (a link has none) and where the row ends.
+NUMBERS = """() => {
+  const rtl = document.documentElement.dir === 'rtl';
+  const extent = (box) => rtl ? [-box.right, -box.left] : [box.left, box.right];
+  const inside = (el) => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect(); };
+  return [...document.querySelectorAll('[data-group="advising"] .nav-badge:not(.sidebar-badge)')]
+    .filter((number) => number.getClientRects().length).map((number) => {
+      const row = number.closest('.nav-lbl, .nav-a'), all = row.getBoundingClientRect(), arrow = row.querySelector('.nav-lbl-chev');
+      const box = number.getBoundingClientRect();
+      return {
+        places: [extent(inside(row.querySelector('.nav-lbl-t, .nav-t')))[1], ...extent(box),
+          ...(arrow ? [extent(arrow.getBoundingClientRect())[0]] : []), extent(all)[1]],
+        size: [box.width, box.height], room: box.width - 2 - inside(number).width,
+        off: (box.top + box.bottom - all.top - all.bottom) / 2,
+      };
+    });
+}"""
+
+#: The person at the foot of the menu: the lines of the name, as drawn, and the boxes beside it.
+#: `broken`: the parts (first_ father_ family) that stand on two lines and would fit on one.
+PERSON = """() => {
+  const row = document.querySelector('.s-usr-row'), name = row.querySelector('.u-nm');
+  const rtl = document.documentElement.dir === 'rtl';
+  const extent = (box) => rtl ? [-box.right, -box.left] : [box.left, box.right];
+  const lines = new Map(), broken = []; let start = Infinity, end = -Infinity;
+  const parts = [...name.childNodes].filter((node) => node.nodeType === 3);
+  for (const part of parts) {
+    const own = new Set();
+    for (let i = 0; i < part.length; i += 1) {
+      const letter = document.createRange(); letter.setStart(part, i); letter.setEnd(part, i + 1);
+      const box = letter.getBoundingClientRect(), line = Math.round(box.top);
+      own.add(line); lines.set(line, (lines.get(line) || '') + part.data[i]);
+      start = Math.min(start, extent(box)[0]); end = Math.max(end, extent(box)[1]);
+    }
+    const whole = document.createElement('span'); whole.textContent = part.data;
+    whole.style.cssText = 'position: absolute; visibility: hidden; white-space: nowrap';
+    name.append(whole); const needs = whole.getBoundingClientRect().width; whole.remove();
+    if (own.size > 1 && needs <= name.clientWidth) broken.push(part.data);
+  }
+  const initials = row.querySelector('.avatar').getBoundingClientRect();
+  const out = [...row.querySelectorAll('button')].pop().getBoundingClientRect();
+  return {
+    lines: [...lines.values()], broken, places: [extent(initials)[1], start, end, extent(out)[0]],
+    initials: [initials.width, initials.height],
+    tall: name.getBoundingClientRect().height / parseFloat(getComputedStyle(name).fontSize),
+  };
 }"""
 
 
@@ -919,6 +977,273 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
                 short = page.evaluate(probe)
                 self.assertLessEqual(short["scrolls"][0], 1, short)
                 self.assertGreater(short["scrolls"][1], 0, short)
+                page.context.close()
+
+    # ── What waits behind the closed "Advising" section ──────────────────
+    def _waiting(self, requests: int, feedback: int = 0, cases: int = 0) -> None:
+        """So many wait on this person from now on. The counts themselves are tested with
+        their features; here the page is what matters."""
+        switches = override_settings(
+            TIMETABLE_REQUESTS_ENABLED=True,
+            TIMETABLE_FEEDBACK_ENABLED=True,
+            STUDENT_ADVISOR_V2_ENABLED=True,
+        )
+        switches.enable()
+        self.addCleanup(switches.disable)
+        for name, count in (
+            ("_requests_waiting_on", requests),
+            ("_feedback_waiting_on", feedback),
+            ("_escalations_waiting", cases),
+        ):
+            counted = mock.patch.object(sidebar_context, name, return_value=count)
+            counted.start()
+            self.addCleanup(counted.stop)
+
+    def test_the_closed_advising_heading_shows_how_many_wait_behind_it(self) -> None:
+        """On a computer a page unfolds its own section alone, so the numbers beside the
+        Advising links were hidden on every other page, the first one among them: nobody was
+        told that a student had sent a timetable. The closed heading has their sum, beside its
+        arrow. Unfolded, the links say it themselves."""
+        self._waiting(2, 1)
+        for language, closed, opened in (
+            ("en", "Advising (Waiting: 3)", "Advising"),
+            ("ar", "الإرشاد (بانتظار الإجراء: 3)", "الإرشاد"),
+        ):
+            with self.subTest(language=language):
+                page = self._open(self._context(language=language), path="/", language=language)
+                heading = page.locator("#nav-lbl-advising")
+                number = heading.locator(".nav-badge")
+                expect(heading).to_have_attribute("aria-expanded", "false")
+                expect(number).to_be_visible()
+                expect(number).to_have_text("3")
+                expect(heading).to_have_accessible_name(closed)
+
+                heading.click()
+                expect(number).to_be_hidden()
+                expect(heading).to_have_accessible_name(opened)
+                links = page.locator("#nav-grp-advising .nav-badge:not(.sidebar-badge):visible")
+                expect(links).to_have_text(["2", "1"])
+
+                # The next page folds the section again, and one of its own unfolds it.
+                page.goto(f"{self.live_server_url}/planner/")
+                expect(number).to_be_visible()
+                page.goto(f"{self.live_server_url}{REQUESTS}")
+                expect(links).to_have_text(["2", "1"])
+                expect(number).to_be_hidden()
+                page.context.close()
+
+    def test_every_number_stands_whole_after_its_words_and_the_headings_beside_its_arrow(
+        self,
+    ) -> None:
+        rows = (
+            "[...document.querySelectorAll('#menu .nav-lbl')]"
+            ".map((row) => row.getBoundingClientRect().height)"
+        )
+        for waiting in (3, 128):
+            self._waiting(waiting, waiting, waiting)
+            for language in ("en", "ar"):
+                page = self._open(self._context(language=language), path="/", language=language)
+                for width, wide in ((1440, False), (1100, False), (900, False), (900, True)):
+                    with self.subTest(
+                        waiting=waiting, language=language, width=width, wide_fonts=wide
+                    ):
+                        page.set_viewport_size({"width": width, "height": 820})
+                        if wide:
+                            page.evaluate(WIDE_FONTS)
+                        heading = page.locator("#nav-lbl-advising")
+                        (closed,) = page.evaluate(NUMBERS)
+                        beside = closed["places"][3] - closed["places"][2]
+                        self.assertLessEqual(beside, 12, closed)
+                        # The row is no taller for its number than the others are.
+                        heights = page.evaluate(rows)
+                        self.assertEqual(heights[0], min(heights))
+                        heading.click()
+                        links = page.evaluate(NUMBERS)
+                        self.assertEqual(len(links), 3)
+                        for seen in (closed, *links):
+                            self.assertEqual(seen["places"], sorted(seen["places"]), seen)
+                            across, tall = seen["size"]
+                            self.assertAlmostEqual(tall, 20, delta=0.5, msg=seen)
+                            self.assertAlmostEqual(seen["off"], 0, delta=1, msg=seen)
+                            if waiting == 3:
+                                self.assertAlmostEqual(across, 20, delta=0.5, msg=seen)
+                            # No digit touches the border.
+                            self.assertGreaterEqual(seen["room"], 6, seen)
+                        heading.click()
+                page.context.close()
+
+    def test_the_number_is_drawn_before_the_sidebar_script_and_never_beside_open_links(
+        self,
+    ) -> None:
+        self._waiting(3)
+        # The script is still on its way: the <head> has folded every section but the page's.
+        page = self._before_the_module("")
+        number = page.locator("#nav-lbl-advising .nav-badge")
+        expect(page.locator("#nav-grp-advising")).to_be_hidden()
+        expect(number).to_be_visible()
+
+        # It never comes: every link is shown, with its own number.
+        context = self._context()
+        context.route("**/sidebar-nav.js*", lambda route: route.abort())
+        page = self._open(context, path="/planner/")
+        number = page.locator("#nav-lbl-advising .nav-badge")
+        link = page.locator(f'#nav-grp-advising a[href="{REQUESTS}"] .nav-badge')
+        expect(link).to_be_visible()
+        expect(number).to_be_hidden()
+
+        # The rail draws no headings: there every link has its own mark.
+        page = self._open(self._context(), path="/planner/")
+        number = page.locator("#nav-lbl-advising .nav-badge")
+        link = page.locator(f'#nav-grp-advising a[href="{REQUESTS}"] .nav-badge')
+        expect(number).to_be_visible()
+        page.locator("#sbRailToggle").click()
+        expect(number).to_be_hidden()
+        expect(link).to_be_visible()
+
+    def test_a_phones_menu_button_has_the_number_while_the_menu_is_closed(self) -> None:
+        """On a phone the whole menu is closed, and every number is inside it."""
+        self._waiting(9, 2, 1)
+        for language, closed, opened in (
+            ("en", "Open navigation (Waiting: 12)", "Close navigation"),
+            ("ar", "فتح قائمة التنقل (بانتظار الإجراء: 12)", "إغلاق قائمة التنقل"),
+        ):
+            with self.subTest(language=language):
+                page = self._open(
+                    self._context(language=language, width=390, height=844), language=language
+                )
+                button = page.locator(".sidebar-toggle")
+                number = button.locator(".nav-badge")
+                expect(button).to_have_accessible_name(closed)
+                expect(number).to_have_text("12")
+                expect(number).to_be_in_viewport(ratio=1)
+                # On the corner: it hides none of the three lines that say "menu".
+                lines = button.locator(".sidebar-toggle-icon").bounding_box()
+                mark = number.bounding_box()
+                self.assertLessEqual(mark["y"] + mark["height"], lines["y"] + 1, (mark, lines))
+
+                button.click()
+                expect(button).to_have_accessible_name(opened)
+                expect(number).to_be_hidden()
+                heading = page.locator("#nav-lbl-advising")
+                expect(heading.locator(".nav-badge")).to_be_hidden()
+                expect(
+                    page.locator("#nav-grp-advising .nav-badge:not(.sidebar-badge):visible")
+                ).to_have_text(["9", "2", "1"])
+                # A section folded by hand says it on its heading, as on a computer.
+                heading.click()
+                expect(heading.locator(".nav-badge")).to_be_visible()
+                expect(heading.locator(".nav-badge")).to_have_text("12")
+
+                page.keyboard.press("Escape")
+                expect(button).to_have_accessible_name(closed)
+                expect(number).to_be_visible()
+                page.context.close()
+
+    def test_nothing_waiting_puts_no_number_on_the_heading_or_the_button(self) -> None:
+        self._waiting(0)
+        page = self._open(self._context(), path="/")
+        expect(page.locator("#nav-lbl-advising")).to_have_accessible_name("Advising")
+        expect(page.locator("#nav-lbl-advising .nav-badge")).to_have_count(0)
+        page.set_viewport_size({"width": 390, "height": 844})
+        button = page.locator(".sidebar-toggle")
+        expect(button).to_be_visible()
+        expect(button).to_have_accessible_name("Open navigation")
+        expect(button.locator(".nav-badge")).to_have_count(0)
+
+    def test_the_number_can_be_read_in_light_and_dark(self) -> None:
+        """Also on the tinted heading of the page's own section, and on the phone's button,
+        whose colour is not the menu's."""
+        self._waiting(3)
+        # A figure stands on its own background, an icon on its parent's.
+        contrast = CONTRAST.replace("behind(el.parentElement)", "behind(el)")
+        self.assertNotEqual(contrast, CONTRAST)
+        for theme in ("light", "dark"):
+            page = self._open(self._context(theme=theme), path=REQUESTS)
+            heading = page.locator("#nav-lbl-advising")
+            expect(heading).to_have_attribute("aria-current", "location")
+            heading.click()
+            expect(heading.locator(".nav-badge")).to_be_visible()
+            seen = {"own section": page.evaluate(contrast, "#nav-lbl-advising .nav-badge")}
+            page.set_viewport_size({"width": 390, "height": 844})
+            expect(page.locator(".sidebar-toggle .nav-badge")).to_be_visible()
+            seen["phone"] = page.evaluate(contrast, ".sidebar-toggle .nav-badge")
+            page.set_viewport_size({"width": 1440, "height": 820})
+            page.goto(f"{self.live_server_url}/planner/")
+            expect(heading.locator(".nav-badge")).to_be_visible()
+            seen["another section"] = page.evaluate(contrast, "#nav-lbl-advising .nav-badge")
+            for place, ratio in seen.items():
+                with self.subTest(theme=theme, place=place):
+                    self.assertGreaterEqual(ratio, 4.5, seen)
+            page.context.close()
+
+    # ── The person at the foot of the menu ───────────────────────────────
+    def test_a_long_username_is_whole_and_leaves_its_neighbours_alone(self) -> None:
+        """The advisors sign in as first_father_family: one word of up to 26 letters. It could
+        not wrap, so it squeezed the initials beside it and ran over the way out. Now it goes
+        on to the next line after an underscore."""
+        people = get_user_model().objects.filter(username="sidebar-nav")
+        person = people.get().pk
+        for username, short in (
+            ("ali_omar", True),
+            ("mohammed_abdullah_alharbi", False),
+            # No sign to break after: anywhere is better than over the way out.
+            ("mohammedabdulrahmanalharbi", False),
+        ):
+            get_user_model().objects.filter(pk=person).update(username=username)
+            for language in ("en", "ar"):
+                page = self._open(self._context(language=language), language=language)
+                for width, wide in (
+                    (1440, False),
+                    (1100, False),
+                    (900, False),
+                    (900, True),
+                    (390, True),
+                ):
+                    with self.subTest(
+                        username=username, language=language, width=width, wide_fonts=wide
+                    ):
+                        page.set_viewport_size({"width": width, "height": 820})
+                        if wide:
+                            page.evaluate(WIDE_FONTS)
+                        if width == 390:
+                            page.locator(".sidebar-toggle").click()
+                        seen = page.evaluate(PERSON)
+                        self.assertEqual("".join(seen["lines"]), username, seen)
+                        self.assertEqual(seen["places"], sorted(seen["places"]), seen)
+                        across, tall = seen["initials"]
+                        self.assertAlmostEqual(across, tall, delta=0.5, msg=seen)
+                        self.assertGreaterEqual(across, 28 - 0.5, seen)
+                        self.assertEqual(seen["broken"], [], seen)
+                        if short:
+                            # Who has a short name sees the menu as it was.
+                            self.assertEqual(len(seen["lines"]), 1, seen)
+                            self.assertAlmostEqual(seen["tall"], 1.5, delta=0.05, msg=seen)
+                        elif width == 900:
+                            self.assertGreater(len(seen["lines"]), 1, seen)
+                page.context.close()
+
+    def test_the_foot_of_a_phones_menu_does_not_jump_while_the_menu_slides_open(self) -> None:
+        """The drawer grows from nothing to its width: a name that may wrap would stand letter
+        under letter in the first frames, and push the language and theme buttons about."""
+        get_user_model().objects.filter(username="sidebar-nav").update(
+            username="mohammed_abdullah_alharbi"
+        )
+        tall = "() => document.querySelector('.s-foot').getBoundingClientRect().height"
+        for language in ("en", "ar"):
+            with self.subTest(language=language):
+                page = self._open(
+                    self._context(language=language, width=390, height=844), language=language
+                )
+                closed = page.evaluate(tall)
+                page.locator(".sidebar-toggle").click()
+                expect(page.locator("#appSidebar")).to_be_visible()
+                self.assertAlmostEqual(closed, page.evaluate(tall), delta=0.5)
+                # The wider foot of the closed drawer does not make the page any wider.
+                page.keyboard.press("Escape")
+                spill = (
+                    "document.documentElement.scrollWidth - document.documentElement.clientWidth"
+                )
+                self.assertLessEqual(page.evaluate(spill), 0)
                 page.context.close()
 
     # ── The scroll affordance that was already there ───────────────
