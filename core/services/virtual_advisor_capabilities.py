@@ -2955,10 +2955,11 @@ def _exec_build_my_timetable(
     # of truth is none. Imported at the top of the body rather than beside the call,
     # because DEFAULT_CREDITS is now the one credit fallback for the whole answer and
     # every return path below needs it.
-    from core.services.student_planner import DEFAULT_CREDITS, kept_course_credits, run_solver
+    from core.services.student_planner import DEFAULT_CREDITS, run_solver
     from core.services.student_sections import (
         UnknownStudentGender,
         get_student_term_baseline,
+        programme_course_credits,
         student_gender_strict,
     )
     from core.services.timetable_provenance import (
@@ -3064,8 +3065,15 @@ def _exec_build_my_timetable(
     # recommendations. They belong in `retained_sections`, and that is where they go.
     codes = [c for c in asked if c not in held]
     # The plan does not name every course: a held one, or one asked for, is priced by
-    # the planner's own lookup, so the limit, the solver and the report agree.
-    credits |= kept_course_credits(program, held | {c for c in codes if c not in credits})
+    # the lookup the planner uses, so the limit, the solver and the report agree.
+    # Only hours a source really gave: a course without any is left out, so that
+    # DEFAULT_CREDITS applies and its row says the figure is estimated.
+    found = programme_course_credits(program, held | {c for c in codes if c not in credits})
+    for code, hours in found.items():
+        if hours > 0:
+            credits[code] = hours
+        else:
+            credits.pop(code, None)
     # What is kept comes off the limit; only the rest is left for new courses.
     held_hours = sum(credits.get(c, DEFAULT_CREDITS) for c in held)
     room = max(0, credit_limit - held_hours)

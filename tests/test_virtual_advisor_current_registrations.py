@@ -1463,10 +1463,15 @@ def test_a_full_summer_week_is_said_without_the_figure():
     ("args", "answer", "refused"),
     [
         ({"max_credits": 12}, "The limit you requested is 12 hours.", False),
-        ({"max_credits": 12}, "The limit you requested is 6 hours.", True),
+        ({"max_credits": 12}, "The limit you requested is 19 hours.", True),
+        ({"max_credits": 12}, "Within the limit you requested, I added 6 hours.", False),
+        ({"max_credits": 12}, "ضمن الحد المطلوب أضفت 6 ساعات.", False),
         ({}, "The limit you requested is 19 hours.", True),
-        ({}, "طلبت 19 ساعة.", True),
+        ({}, "الحد الذي طلبته هو 19 ساعة.", True),
         ({}, "أضيفت المقررات بحد أقصى 19 ساعة.", False),
+        ({"max_credits": 30}, "أضيفت المقررات بحد أقصى 30 ساعة.", True),
+        ({"max_credits": 30}, "أضيفت المقررات بحد أقصى 19 ساعة.", False),
+        ({"max_credits": 30}, "The limit you asked for is 30 hours.", False),
     ],
 )
 def test_only_a_limit_the_student_asked_for_is_called_requested(args, answer, refused):
@@ -1476,12 +1481,28 @@ def test_only_a_limit_the_student_asked_for_is_called_requested(args, answer, re
     assert (CREDIT_CAP_CONTRADICTION in check_answer(answer, tool_results=[out])) is refused
 
 
-def _week_with_other_courses(
-    plan_kept: int, other_kept: list[int], offered: list[tuple[int, bool]]
-) -> dict:
+@pytest.mark.parametrize(
+    "answer",
+    ["The courses you requested add 6 hours.", "المقررات التي طلبتها مجموعها 6 ساعات."],
+)
+def test_the_hours_of_requested_courses_are_not_read_as_a_limit(answer):
+    from core.services.answer_consistency import CREDIT_CAP_CONTRADICTION, check_answer
+
+    out = _week(0, 2) | {"tool": "build_my_timetable"}
+    assert out["credit_summary"]["new_credit_hours"] == 6
+    assert CREDIT_CAP_CONTRADICTION not in check_answer(answer, tool_results=[out])
+
+
+def test_a_course_no_table_knows_counts_the_default_and_says_so():
+    out = _week_with_other_courses(0, [None], [(None, False)])
+    for rows in (out["retained_sections"], out["new_sections"]):
+        assert [(r["credit_hours"], r.get("credits_estimated")) for r in rows] == [(3, True)]
+
+
+def _week_with_other_courses(plan_kept: int, other_kept: list, offered: list[tuple]) -> dict:
     """Kept plan courses of 3 hours, plus kept and offered courses with their own
     hours; `offered` is (hours, is in the plan). Courses outside the plan are known
-    to the course table only."""
+    to the course table only, and one with no hours (None) to no table."""
     from core.models import Course, Student, StudentTermSection
     from core.services.rbac import ROLE_SUPER_ADMIN
     from core.services.virtual_advisor_capabilities import get_default_registry
@@ -1490,10 +1511,10 @@ def _week_with_other_courses(
     days = ("SUN", "MON", "TUE", "WED", "THU")
     slots = iter((day, f"{hour:02d}:00", f"{hour:02d}:50") for hour in (8, 9, 10) for day in days)
 
-    def add(code: str, hours: int, in_plan: bool, kept: bool) -> None:
+    def add(code: str, hours: int | None, in_plan: bool, kept: bool) -> None:
         if in_plan:
             _plan_course("AI", code, hours)
-        else:
+        elif hours is not None:
             Course.objects.create(course_code=code, description=code, credit_hours=hours)
         section = _section_with(code, "M1", [next(slots)])
         if kept:

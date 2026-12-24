@@ -341,7 +341,27 @@ _CAP_CLAIMS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "recommended maximum",
         ),
     ),
-    ("requested_cap", ("طلبت", "الحد المطلوب", "requested", "you asked for")),
+    # Only words that name a LIMIT: «طلبت» and "requested" alone mostly speak of
+    # courses, and the hours beside them are not a claim about any limit.
+    (
+        "requested_cap",
+        (
+            "الحد المطلوب",
+            "للحد المطلوب",
+            "الحد الذي طلبت",
+            "للحد الذي طلبت",
+            "السقف المطلوب",
+            "السقف الذي طلبت",
+            "limit you requested",
+            "limit you asked for",
+            "requested limit",
+            "maximum you requested",
+            "maximum you asked for",
+            "requested maximum",
+            "cap you requested",
+            "requested cap",
+        ),
+    ),
     # «بحد أقصى» states a ceiling without saying who set it.
     ("upper_bound", ("بحد اقصي",)),
     (
@@ -583,17 +603,29 @@ def _credit_sources(
     def one(value: Any) -> set[int]:
         return {int(value)} if isinstance(value, int) else set()
 
+    requested = one(summary.get("requested_credit_limit"))
+    # The hours a sentence naming the student's limit may go on to state.
+    loads = (
+        one(summary.get("retained_credit_hours"))
+        | one(summary.get("new_credit_hours"))
+        | one(summary.get("total_plan_credit_hours"))
+    )
+    # The limit in force, and what it leaves. A request above the term's limit is
+    # in neither.
+    bounds = one(summary.get("new_courses_credit_cap")) | one(
+        summary.get("whole_week_credit_limit")
+    )
+
     return {
         "regulatory": regulatory,
         "advisory": one(policy.get("max_recommended_credit_hours"))
         | one(policy.get("min_recommended_credit_hours")),
-        # Only what the student really asked for. -1 matches no figure: with nothing
-        # asked, "the limit you requested" is wrong whatever number follows.
-        "requested_cap": one(summary.get("requested_credit_limit"))
-        or ({-1} if "requested_credit_limit" in summary else set()),
-        "upper_bound": one(summary.get("requested_credit_limit"))
-        | one(summary.get("new_courses_credit_cap"))
-        | one(summary.get("whole_week_credit_limit")),
+        # -1 matches no figure: with nothing asked, "the limit you requested" is
+        # wrong whatever number follows.
+        "requested_cap": requested | loads
+        if requested
+        else ({-1} if "requested_credit_limit" in summary else set()),
+        "upper_bound": bounds or ({-1} if requested else set()),
         "retained": one(summary.get("retained_credit_hours")),
         "new": one(summary.get("new_credit_hours")),
         "total": one(summary.get("total_plan_credit_hours")),
