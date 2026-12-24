@@ -24,13 +24,40 @@
 
       <div aria-live="polite" aria-atomic="true">
         {% if error %}<div class="login-alert" role="alert">{{ error }}</div>{% endif %}
-        {% if send_limited %}
+        {% if code_wrong %}
           <div class="login-alert" role="alert">
-            {% if LANGUAGE_CODE == 'ar' %}تم تجاوز العدد المسموح به من طلبات الإرسال. حاول مرة أخرى لاحقًا.{% else %}Too many code requests. Please try again later.{% endif %}
+            {% if LANGUAGE_CODE == 'ar' %}رمز التحقق غير صحيح، أو انتهت صلاحيته، أو طُلب من متصفح آخر.{% else %}The code is wrong, has expired, or was requested in another browser.{% endif %}
+          </div>
+        {% elif code_too_old %}
+          <div class="login-alert" role="alert">
+            {% if LANGUAGE_CODE == 'ar' %}انتهت صلاحية هذا الرمز. اطلب رمزًا جديدًا.{% else %}This code is too old. Ask for a new one.{% endif %}
+          </div>
+        {% endif %}
+        {% comment %}Every refusal is decided before the ID is looked up, so none of
+        these texts may say whether a particular ID exists.{% endcomment %}
+        {% if refused == "network" %}
+          <div class="login-alert" role="alert">
+            {% if LANGUAGE_CODE == 'ar' %}لم يُرسل رمز. طُلبت رموز كثيرة من هذه الشبكة ولم تُستخدم. استخدم اتصالًا آخر مثل بيانات الجوال، أو حاول لاحقًا.{% else %}No code was sent. Too many codes were requested from this network and not used. Use another connection such as mobile data, or try again later.{% endif %}
+          </div>
+        {% elif refused == "day" %}
+          <div class="login-alert" role="alert">
+            {% if LANGUAGE_CODE == 'ar' %}لم يُرسل رمز. نفدت رسائل تسجيل الدخول المتاحة لهذا اليوم. حاول بعد {{ refused_wait }} تقريبًا.{% else %}No code was sent. Today's sign-in emails have run out. Try again in about {{ refused_wait }}.{% endif %}
+          </div>
+        {% elif refused == "paused" %}
+          <div class="login-alert" role="alert">
+            {% if LANGUAGE_CODE == 'ar' %}لم يُرسل رمز. يتعذّر إرسال رسائل تسجيل الدخول في الوقت الحالي. حاول بعد بضع دقائق.{% else %}No code was sent. Sign-in emails cannot be sent at the moment. Try again in a few minutes.{% endif %}
+          </div>
+        {% elif refused and step == "id" %}
+          <div class="login-alert" role="alert">
+            {% if LANGUAGE_CODE == 'ar' %}لم يُرسل رمز. سبق طلب رموز لهذا الرقم من هذه الشبكة. حاول بعد {{ refused_wait }}، أو استخدم اتصالًا آخر مثل بيانات الجوال.{% else %}No code was sent. Codes were already requested for this number from this network. Try again in {{ refused_wait }}, or use another connection such as mobile data.{% endif %}
+          </div>
+        {% elif refused == "number" %}
+          <div class="login-alert" role="alert">
+            {% if LANGUAGE_CODE == 'ar' %}لم يُرسل رمز جديد. سبق طلب عدة رموز لهذا الرقم من هذه الشبكة. قد يظل الرمز الذي وصلك صالحًا حتى انتهاء صلاحيته. يمكنك طلب رمز آخر بعد {{ refused_wait }}.{% else %}No new code was sent. Several codes were already requested for this number from this network. A code you received may still work until it expires. The next one is possible in {{ refused_wait }}.{% endif %}
           </div>
         {% elif resent %}
           <div class="alert alert-info otp-delivery-notice" role="status">
-            {% if LANGUAGE_CODE == 'ar' %}استلمنا طلبك لإرسال رمز جديد إلى <span dir="ltr">{{ email }}</span>. استخدم الرمز الصادر عن آخر طلب إرسال ناجح. إذا لم تصلك الرسالة الجديدة، فقد يظل الرمز السابق صالحًا حتى انتهاء صلاحيته.{% else %}We received your request for a new code at <span dir="ltr">{{ email }}</span>. Use the code from your most recent successful request. If the new email does not arrive, the previous code may remain valid until it expires.{% endif %}
+            {% if LANGUAGE_CODE == 'ar' %}استلمنا طلبك لإرسال رمز جديد إلى <span dir="ltr">{{ email }}</span>. قد يظل الرمز السابق صالحًا حتى انتهاء صلاحيته.{% else %}We received your request for a new code at <span dir="ltr">{{ email }}</span>. An earlier code may still work until it expires.{% endif %}
           </div>
         {% elif sent %}
           <div class="alert alert-info" role="status">
@@ -101,7 +128,7 @@
         {% comment %}Always shown (never conditioned on the ID), so it states the
         throttle rule without revealing whether a particular ID exists.{% endcomment %}
         <p class="login-sub otp-request-limit">
-          {% if LANGUAGE_CODE == 'ar' %}يمكن طلب ثلاثة رموز كحد أقصى خلال ١٥ دقيقة. استخدم الرمز الصادر عن آخر طلب إرسال ناجح. إذا لم تصلك الرسالة الجديدة، فقد يظل الرمز السابق صالحًا حتى انتهاء صلاحيته.{% else %}Only 3 codes are allowed per 15 minutes. Use the code from your most recent successful request. If the new email does not arrive, the previous code may remain valid until it expires.{% endif %}
+          {% if LANGUAGE_CODE == 'ar' %}يمكن طلب ثلاثة رموز كحد أقصى خلال ١٥ دقيقة. يعمل الرمز فقط في المتصفح الذي طُلب منه، وحتى انتهاء صلاحيته.{% else %}Only 3 codes are allowed per 15 minutes. A code works only in the browser where it was requested, until it expires.{% endif %}
         </p>
         <p class="login-sub">
           <a href="{% url 'student_login' %}">{% if LANGUAGE_CODE == 'ar' %}استخدام رقم آخر{% else %}Use a different ID{% endif %}</a>

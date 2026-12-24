@@ -10,15 +10,15 @@ from django.conf import settings
 from django.contrib.auth.models import Group, User
 from django.core import mail
 from django.db import connection
+from django.db.models import F
 from django.test import Client, RequestFactory, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
 from core.authz import ROLE_ORDER
 from core.models import RateLimitBucket, Student, StudentLoginOTP
-from core.services import rate_limit, student_otp
+from core.services import student_otp
 from core.services.client_address import client_network_key
-from core.services.rate_limit import STUDENT_OTP_SEND, STUDENT_OTP_VERIFY
 from core.services.rbac import (
     ROLE_ADVISOR,
     ROLE_STUDENT,
@@ -74,15 +74,17 @@ def _use_locmem_for_http_student_login(monkeypatch) -> None:
 
     from core import student_auth_views
 
-    def issue_via_locmem(student_id, ip="", **_delivery_options):
-        return student_otp.issue_otp(
-            student_id,
-            ip,
-            channel=student_otp.CHANNEL_SMTP,
-            min_interval_seconds=0,
-        )
+    def issue_via_locmem(student_id, ip="", *, channel):
+        assert channel == student_otp.CHANNEL_SENDGRID
+        return student_otp.issue_otp(student_id, ip, channel=student_otp.CHANNEL_SMTP)
 
     monkeypatch.setattr(student_auth_views, "issue_otp", issue_via_locmem)
+
+
+def _let_the_resend_delay_pass() -> None:
+    """The limits read the real clock, so make every counted request 50 seconds older."""
+
+    RateLimitBucket.objects.update(window_start=F("window_start") - timedelta(seconds=50))
 
 
 @pytest.mark.parametrize(
@@ -128,7 +130,7 @@ def test_otp_entry_points_fail_closed_for_malformed_student_ids():
         student_otp.issue_otp(True)
     with pytest.raises(student_otp.OTPError):
         student_otp.provision_student_user("44-02162")
-    assert student_otp.verify_otp("not-an-id", "123456") is False
+    assert student_otp.verify_otp("not-an-id", "123456", []) is student_otp.CodeCheck.WRONG
     assert mail.outbox == []
     assert not StudentLoginOTP.objects.exists()
 
@@ -161,12 +163,13 @@ def test_otp_request_ip_fingerprint_normalizes_equivalent_ipv6_without_storing_i
 @override_settings(EMAIL_BACKEND=LOCMEM)
 def test_verify_wrong_then_right_then_replay(students):
     mail.outbox = []
-    student_otp.issue_otp(SID)
+    asked_for = [student_otp.issue_otp(SID)]
     code = _code_from_mail()
     wrong = f"{(int(code) + 1) % 1_000_000:06d}"
-    assert student_otp.verify_otp(SID, wrong) is False
-    assert student_otp.verify_otp(SID, code) is True
-    assert student_otp.verify_otp(SID, code) is False  # single-use
+    assert student_otp.verify_otp(SID, wrong, asked_for) is student_otp.CodeCheck.WRONG
+    assert student_otp.verify_otp(SID, code, asked_for) is student_otp.CodeCheck.RIGHT
+    # single-use
+    assert student_otp.verify_otp(SID, code, asked_for) is student_otp.CodeCheck.WRONG
 
 
 @override_settings(
@@ -175,23 +178,39 @@ def test_verify_wrong_then_right_then_replay(students):
 )
 def test_attempt_cap_locks_code(students):
     mail.outbox = []
-    student_otp.issue_otp(SID)
+    asked_for = [student_otp.issue_otp(SID)]
     code = _code_from_mail()
     wrong = f"{(int(code) + 1) % 1_000_000:06d}"
     for _ in range(5):
-        student_otp.verify_otp(SID, wrong)
-    assert student_otp.verify_otp(SID, code) is False  # correct code no longer accepted
+        student_otp.verify_otp(SID, wrong, asked_for)
+    # correct code no longer accepted
+    assert student_otp.verify_otp(SID, code, asked_for) is student_otp.CodeCheck.WRONG
 
 
 @override_settings(
     EMAIL_BACKEND=LOCMEM,
+    ALLOWED_HOSTS=["testserver"],
     STUDENT_OTP_MAX_SENDS=3,
 )
-def test_send_rate_limit(students):
-    for _ in range(3):
-        student_otp.issue_otp(SID)
-    with pytest.raises(student_otp.OTPError):
-        student_otp.issue_otp(SID)
+def test_send_rate_limit_is_per_number_and_network(students, monkeypatch):
+    _use_locmem_for_http_student_login(monkeypatch)
+    mail.outbox = []
+
+    def ask(student_id, ip):
+        response = Client().post(
+            reverse("student_login"), {"student_id": str(student_id)}, REMOTE_ADDR=ip
+        )
+        _let_the_resend_delay_pass()
+        return response.context
+
+    # The browser makes no difference: every request here comes from a new one.
+    assert [ask(SID, "10.20.0.1")["step"] for _ in range(3)] == ["otp"] * 3
+    fourth = ask(SID, "10.20.0.1")
+    assert (fourth["step"], fourth["refused"]) == ("id", "number")
+    assert len(mail.outbox) == StudentLoginOTP.objects.count() == 3
+
+    assert ask(SID, "10.20.0.2")["step"] == "otp"
+    assert ask(OTHER, "10.20.0.1")["step"] == "otp"
 
 
 def test_provision_is_safe_and_idempotent(students):
@@ -353,8 +372,8 @@ def _set_otp_resend_session(
     session.save()
 
 
-def _otp_ip_bucket_key(budget: str, raw_ip: str) -> str:
-    return f"{budget}:{client_network_key(RequestFactory().get('/', REMOTE_ADDR=raw_ip))}"
+def _network(raw_ip: str) -> str:
+    return client_network_key(RequestFactory().get("/", REMOTE_ADDR=raw_ip))[:32]
 
 
 @override_settings(ALLOWED_HOSTS=["testserver"], STUDENT_OTP_RESEND_DELAY_SECONDS=50)
@@ -364,12 +383,13 @@ def test_initial_login_uses_sendgrid_and_stores_enumeration_safe_resend_state(
     from core import student_auth_views
 
     calls = []
+
+    def issue(*args, **kwargs):
+        calls.append((args, kwargs))
+        return 77
+
     monkeypatch.setattr(student_auth_views, "_now_timestamp", lambda: 1000.0)
-    monkeypatch.setattr(
-        student_auth_views,
-        "issue_otp",
-        lambda *args, **kwargs: calls.append((args, kwargs)),
-    )
+    monkeypatch.setattr(student_auth_views, "issue_otp", issue)
 
     known = Client()
     known_response = known.post(
@@ -385,15 +405,7 @@ def test_initial_login_uses_sendgrid_and_stores_enumeration_safe_resend_state(
         REMOTE_ADDR="10.31.0.2",
     )
 
-    assert calls == [
-        (
-            (SID, "10.31.0.1"),
-            {
-                "channel": student_otp.CHANNEL_SENDGRID,
-                "min_interval_seconds": 50,
-            },
-        )
-    ]
+    assert calls == [((SID, "10.31.0.1"), {"channel": student_otp.CHANNEL_SENDGRID})]
     for response, client, display_id, internal_id in (
         (known_response, known, SID, SID),
         (unknown_response, unknown, unknown_id, 0),
@@ -407,6 +419,10 @@ def test_initial_login_uses_sendgrid_and_stores_enumeration_safe_resend_state(
         assert session["otp_display_student_id"] == str(display_id)
         assert session["otp_display_email"] == student_otp.student_email(display_id)
         assert session["otp_resend_available_at"] == 1050.0
+        [asked] = session["otp_requests"]
+        assert asked.pop("limit_key").startswith("student_code:")
+        otp_id = 77 if internal_id else 0
+        assert asked == {"student_id": display_id, "otp_id": otp_id, "at": 1000.0}
         html = response.content.decode()
         assert 'id="otpResendBtn"' in html
         assert 'data-remaining="50"' in html
@@ -426,19 +442,22 @@ def test_failed_sendgrid_resend_preserves_the_prior_active_code(students, monkey
 
     monkeypatch.setattr(student_otp, "send_transactional_email", fail_sendgrid)
 
-    student_otp.issue_otp(SID, channel=student_otp.CHANNEL_SENDGRID)
+    replacement_id = student_otp.issue_otp(SID, channel=student_otp.CHANNEL_SENDGRID)
 
     previous.refresh_from_db()
     replacement = StudentLoginOTP.objects.exclude(pk=previous.pk).get(student_id=SID)
+    assert replacement.pk == replacement_id
     assert previous.consumed is False
     assert previous.delivery_status == StudentLoginOTP.DeliveryStatus.ACCEPTED
     assert replacement.consumed is True
     assert replacement.delivery_status == StudentLoginOTP.DeliveryStatus.FAILED
-    assert student_otp.verify_otp(SID, previous_code) is True
+    asked_for = [previous.pk, replacement_id]
+    checked = student_otp.verify_otp(SID, previous_code, asked_for)
+    assert checked is student_otp.CodeCheck.RIGHT
 
 
 @override_settings(STUDENT_OTP_MAX_SENDS=3)
-def test_sendgrid_acceptance_activates_only_the_newest_candidate(students, monkeypatch):
+def test_sendgrid_acceptance_activates_every_candidate_and_ends_no_other(students, monkeypatch):
     dispatches: list[dict[str, object]] = []
     monkeypatch.setattr(
         student_otp,
@@ -446,32 +465,36 @@ def test_sendgrid_acceptance_activates_only_the_newest_candidate(students, monke
         lambda **kwargs: dispatches.append(kwargs),
     )
 
-    student_otp.issue_otp(SID, channel=student_otp.CHANNEL_SENDGRID)
-    student_otp.issue_otp(SID, channel=student_otp.CHANNEL_SENDGRID)
+    issued = [
+        student_otp.issue_otp(SID, channel=student_otp.CHANNEL_SENDGRID),
+        student_otp.issue_otp(SID, channel=student_otp.CHANNEL_SENDGRID),
+    ]
 
     first_id = int(dispatches[0]["otp_id"])
     newest_id = int(dispatches[1]["otp_id"])
+    assert issued == [first_id, newest_id]
     first = StudentLoginOTP.objects.get(pk=first_id)
     newest = StudentLoginOTP.objects.get(pk=newest_id)
-    assert first.delivery_status == StudentLoginOTP.DeliveryStatus.CANCELLED
+    assert first.delivery_status == StudentLoginOTP.DeliveryStatus.PENDING
     assert first.consumed is True
     assert newest.delivery_status == StudentLoginOTP.DeliveryStatus.PENDING
     assert newest.consumed is True
 
-    # The older provider request acknowledges after the replacement was queued.
+    # The older provider request acknowledges after the newer one was queued.
     student_otp._accept_sendgrid_delivery(SID, first_id, "late-first")
     first.refresh_from_db()
     newest.refresh_from_db()
-    assert first.delivery_status == StudentLoginOTP.DeliveryStatus.CANCELLED
-    assert first.consumed is True
+    assert first.delivery_status == StudentLoginOTP.DeliveryStatus.ACCEPTED
+    assert first.consumed is False
+    assert first.provider_message_id == "late-first"
     assert newest.delivery_status == StudentLoginOTP.DeliveryStatus.PENDING
     assert newest.consumed is True
 
     student_otp._accept_sendgrid_delivery(SID, newest_id, "accepted-newest")
     first.refresh_from_db()
     newest.refresh_from_db()
-    assert first.delivery_status == StudentLoginOTP.DeliveryStatus.CANCELLED
-    assert first.consumed is True
+    assert first.delivery_status == StudentLoginOTP.DeliveryStatus.ACCEPTED
+    assert first.consumed is False
     assert newest.delivery_status == StudentLoginOTP.DeliveryStatus.ACCEPTED
     assert newest.consumed is False
     assert newest.provider_message_id == "accepted-newest"
@@ -493,8 +516,10 @@ def test_successful_verification_cancels_inflight_replacement_and_late_acceptanc
     student_otp.issue_otp(SID, channel=student_otp.CHANNEL_SENDGRID)
     replacement_id = int(dispatches[0]["otp_id"])
     replacement_code = str(dispatches[0]["code"])
+    asked_for = [previous.pk, replacement_id]
 
-    assert student_otp.verify_otp(SID, previous_code) is True
+    checked = student_otp.verify_otp(SID, previous_code, asked_for)
+    assert checked is student_otp.CodeCheck.RIGHT
     previous.refresh_from_db()
     replacement = StudentLoginOTP.objects.get(pk=replacement_id)
     assert previous.consumed is True
@@ -508,7 +533,8 @@ def test_successful_verification_cancels_inflight_replacement_and_late_acceptanc
     assert replacement.consumed is True
     assert replacement.provider_message_id == ""
     assert not StudentLoginOTP.objects.filter(student_id=SID, consumed=False).exists()
-    assert student_otp.verify_otp(SID, replacement_code) is False
+    checked = student_otp.verify_otp(SID, replacement_code, asked_for)
+    assert checked is student_otp.CodeCheck.WRONG
 
 
 @override_settings(
@@ -540,7 +566,9 @@ def test_restarting_same_id_cannot_bypass_resend_cooldown(students, monkeypatch)
     )
 
     assert restarted.status_code == 200
-    assert restarted.context["resend_seconds"] == 50
+    assert restarted.context["step"] == "otp" and restarted.context["sent"] is True
+    # The countdown is the one of the first request: it neither restarts nor ends early.
+    assert restarted.context["resend_deadline_ms"] == first.context["resend_deadline_ms"]
     assert StudentLoginOTP.objects.filter(student_id=SID).count() == 1
 
 
@@ -555,8 +583,7 @@ def test_initial_known_and_unknown_ids_share_monotonic_response_floor(students, 
     sleeps = []
     monkeypatch.setattr(student_auth_views, "_monotonic_now", lambda: next(ticks))
     monkeypatch.setattr(student_auth_views, "_sleep_seconds", sleeps.append)
-    monkeypatch.setattr(student_auth_views, "_ip_throttled", lambda *args, **kwargs: False)
-    monkeypatch.setattr(student_auth_views, "issue_otp", lambda *args, **kwargs: None)
+    monkeypatch.setattr(student_auth_views, "issue_otp", lambda *args, **kwargs: 77)
 
     known = Client().post(
         reverse("student_login"),
@@ -585,8 +612,7 @@ def test_resend_known_and_unknown_ids_share_monotonic_response_floor(students, m
     sleeps = []
     monkeypatch.setattr(student_auth_views, "_monotonic_now", lambda: next(ticks))
     monkeypatch.setattr(student_auth_views, "_sleep_seconds", sleeps.append)
-    monkeypatch.setattr(student_auth_views, "_ip_throttled", lambda *args, **kwargs: False)
-    monkeypatch.setattr(student_auth_views, "issue_otp", lambda *args, **kwargs: None)
+    monkeypatch.setattr(student_auth_views, "issue_otp", lambda *args, **kwargs: 77)
 
     known_client = Client()
     _set_otp_resend_session(known_client, available_at=0)
@@ -618,7 +644,6 @@ def test_failed_verification_known_and_unknown_ids_share_monotonic_response_floo
     sleeps = []
     monkeypatch.setattr(student_auth_views, "_monotonic_now", lambda: next(ticks))
     monkeypatch.setattr(student_auth_views, "_sleep_seconds", sleeps.append)
-    monkeypatch.setattr(student_auth_views, "_ip_throttled", lambda *args, **kwargs: False)
 
     known_client = Client()
     _set_otp_resend_session(known_client)
@@ -642,7 +667,7 @@ def test_failed_verification_known_and_unknown_ids_share_monotonic_response_floo
 
     assert known.status_code == unknown.status_code == 200
     assert known.context["step"] == unknown.context["step"] == "otp"
-    assert known.context["error"] == unknown.context["error"]
+    assert known.context["code_wrong"] is unknown.context["code_wrong"] is True
     assert sleeps == [pytest.approx(0.5), pytest.approx(1.25)]
 
 
@@ -654,17 +679,18 @@ def test_resend_is_blocked_before_and_allowed_at_exact_server_boundary(students,
     _set_otp_resend_session(client)
     calls = []
 
+    def issue(*args, **kwargs):
+        calls.append((args, kwargs))
+        return 77
+
     monkeypatch.setattr(student_auth_views, "_now_timestamp", lambda: 1049.999)
 
     def quota_must_not_be_touched(*args, **kwargs):
-        raise AssertionError("an early resend must not consume the IP budget")
+        raise AssertionError("an early resend must not use up any limit")
 
-    monkeypatch.setattr(student_auth_views, "_ip_throttled", quota_must_not_be_touched)
-    monkeypatch.setattr(
-        student_auth_views,
-        "issue_otp",
-        lambda *args, **kwargs: calls.append((args, kwargs)),
-    )
+    reserve_code = student_auth_views.reserve_code
+    monkeypatch.setattr(student_auth_views, "reserve_code", quota_must_not_be_touched)
+    monkeypatch.setattr(student_auth_views, "issue_otp", issue)
     early = client.post(reverse("student_otp_resend"), REMOTE_ADDR="10.32.0.1")
     assert early.status_code == 200
     assert early.context["resend_too_soon"] is True
@@ -673,21 +699,13 @@ def test_resend_is_blocked_before_and_allowed_at_exact_server_boundary(students,
     assert client.session["otp_resend_available_at"] == 1050.0
 
     monkeypatch.setattr(student_auth_views, "_now_timestamp", lambda: 1050.0)
-    monkeypatch.setattr(student_auth_views, "_ip_throttled", lambda *args, **kwargs: False)
+    monkeypatch.setattr(student_auth_views, "reserve_code", reserve_code)
     boundary = client.post(reverse("student_otp_resend"), REMOTE_ADDR="10.32.0.1")
 
     assert boundary.status_code == 200
     assert boundary.context["resent"] is True
     assert boundary.context["resend_seconds"] == 50
-    assert calls == [
-        (
-            (SID, "10.32.0.1"),
-            {
-                "channel": student_otp.CHANNEL_SENDGRID,
-                "min_interval_seconds": 50,
-            },
-        )
-    ]
+    assert calls == [((SID, "10.32.0.1"), {"channel": student_otp.CHANNEL_SENDGRID})]
     assert client.session["otp_resend_available_at"] == 1100.0
 
 
@@ -698,13 +716,13 @@ def test_resend_ignores_tampered_identity_email_and_provider(students, monkeypat
     client = Client()
     _set_otp_resend_session(client, available_at=2000.0)
     calls = []
+
+    def issue(*args, **kwargs):
+        calls.append((args, kwargs))
+        return 77
+
     monkeypatch.setattr(student_auth_views, "_now_timestamp", lambda: 2000.0)
-    monkeypatch.setattr(student_auth_views, "_ip_throttled", lambda *args, **kwargs: False)
-    monkeypatch.setattr(
-        student_auth_views,
-        "issue_otp",
-        lambda *args, **kwargs: calls.append((args, kwargs)),
-    )
+    monkeypatch.setattr(student_auth_views, "issue_otp", issue)
 
     response = client.post(
         reverse("student_otp_resend"),
@@ -735,7 +753,7 @@ def test_resend_requires_post_session_and_csrf(students, monkeypatch):
     )
 
     csrf_client = Client(enforce_csrf_checks=True)
-    monkeypatch.setattr(student_auth_views, "issue_otp", lambda *args, **kwargs: None)
+    monkeypatch.setattr(student_auth_views, "issue_otp", lambda *args, **kwargs: 77)
     page = csrf_client.get(reverse("student_login"))
     token = page.cookies["csrftoken"].value
     started = csrf_client.post(
@@ -753,7 +771,7 @@ def test_wrong_code_keeps_countdown_error_and_next_destination(students, monkeyp
 
     client = Client()
     monkeypatch.setattr(student_auth_views, "_now_timestamp", lambda: 3000.0)
-    monkeypatch.setattr(student_auth_views, "issue_otp", lambda *args, **kwargs: None)
+    monkeypatch.setattr(student_auth_views, "issue_otp", lambda *args, **kwargs: 77)
     destination = reverse("student_courses")
     assert client.get(f"{reverse('student_login')}?next={destination}").status_code == 200
     assert (
@@ -765,7 +783,7 @@ def test_wrong_code_keeps_countdown_error_and_next_destination(students, monkeyp
         == 200
     )
     monkeypatch.setattr(student_auth_views, "_now_timestamp", lambda: 3050.0)
-    monkeypatch.setattr(student_auth_views, "_ip_throttled", lambda *args, **kwargs: False)
+    _let_the_resend_delay_pass()
     resent = client.post(reverse("student_otp_resend"), REMOTE_ADDR="10.35.0.1")
     assert resent.status_code == 200 and resent.context["resent"] is True
     deadline = client.session["otp_resend_available_at"]
@@ -773,7 +791,13 @@ def test_wrong_code_keeps_countdown_error_and_next_destination(students, monkeyp
     assert client.session["post_login_next"]["url"] == destination
 
     monkeypatch.setattr(student_auth_views, "_now_timestamp", lambda: 3071.25)
-    monkeypatch.setattr(student_auth_views, "verify_otp", lambda *args, **kwargs: False)
+    checked = []
+
+    def verify(*args):
+        checked.append(args)
+        return student_otp.CodeCheck.WRONG
+
+    monkeypatch.setattr(student_auth_views, "verify_otp", verify)
     response = client.post(
         reverse("student_otp_verify"),
         {"code": "000000"},
@@ -781,15 +805,16 @@ def test_wrong_code_keeps_countdown_error_and_next_destination(students, monkeyp
     )
 
     assert response.status_code == 200
-    assert response.context["error"] == "رمز التحقق غير صحيح أو انتهت صلاحيته."
+    # Compared with both codes that this browser asked for.
+    assert checked == [(SID, "000000", [77, 77])]
     assert response.context["resend_seconds"] == 29
     assert client.session["otp_resend_available_at"] == deadline
     assert client.session["post_login_next"]["url"] == destination
     html = response.content.decode()
     assert 'data-remaining="29"' in html
     assert 'id="otpResendBtn"' in html and "disabled" in html
-    assert "استخدم الرمز الصادر عن آخر طلب إرسال ناجح" in html
-    assert "فقد يظل الرمز السابق صالحًا" in html
+    assert "رمز التحقق غير صحيح، أو انتهت صلاحيته، أو طُلب من متصفح آخر." in html
+    assert "يعمل الرمز فقط في المتصفح الذي طُلب منه، وحتى انتهاء صلاحيته." in html
 
 
 @override_settings(ALLOWED_HOSTS=["testserver"], STUDENT_OTP_RESEND_DELAY_SECONDS=50)
@@ -806,7 +831,6 @@ def test_unknown_id_resend_has_same_generic_success_and_resets_timer(monkeypatch
     )
     calls = []
     monkeypatch.setattr(student_auth_views, "_now_timestamp", lambda: 4000.0)
-    monkeypatch.setattr(student_auth_views, "_ip_throttled", lambda *args, **kwargs: False)
     monkeypatch.setattr(
         student_auth_views,
         "issue_otp",
@@ -830,7 +854,6 @@ def test_resend_failure_uses_accurate_generic_copy(students, monkeypatch):
     client = Client()
     _set_otp_resend_session(client, available_at=5000.0)
     monkeypatch.setattr(student_auth_views, "_now_timestamp", lambda: 5000.0)
-    monkeypatch.setattr(student_auth_views, "_ip_throttled", lambda *args, **kwargs: False)
 
     def fail_send(*args, **kwargs):
         raise student_otp.OTPError("delivery_failed")
@@ -846,12 +869,14 @@ def test_resend_failure_uses_accurate_generic_copy(students, monkeypatch):
     assert "الخدمة الاحتياطية" not in html
 
 
-@override_settings(ALLOWED_HOSTS=["testserver"])
-def test_initial_and_resend_share_durable_hmac_ip_budget_without_storing_raw_ip(monkeypatch):
-    monkeypatch.setitem(rate_limit.LIMITS, STUDENT_OTP_SEND, (8, 900))
+@override_settings(
+    ALLOWED_HOSTS=["testserver"],
+    STUDENT_OTP_EMAIL_PROVIDER="brevo",
+    BREVO_MAX_SUBMISSIONS=40,
+)
+def test_initial_and_resend_share_the_limit_of_their_network_without_storing_raw_ip():
     expanded_ip = "2001:0db8:0000:0000:0000:0000:0000:0042"
     compressed_ip = "2001:db8::42"
-    expected_key = _otp_ip_bucket_key(STUDENT_OTP_SEND, compressed_ip)
     client = Client()
 
     # Seven initial requests spend seven units. Unknown ids deliberately exercise
@@ -865,7 +890,8 @@ def test_initial_and_resend_share_durable_hmac_ip_budget_without_storing_raw_ip(
         assert response.status_code == 200 and response.context["step"] == "otp"
 
     # The resend route uses a differently formatted representation of the same
-    # IPv6 address and must consume the eighth unit from that exact shared row.
+    # IPv6 address and must take the eighth and last place of that same network.
+    _let_the_resend_delay_pass()
     session = client.session
     session["otp_resend_available_at"] = 0
     session.save()
@@ -878,48 +904,60 @@ def test_initial_and_resend_share_durable_hmac_ip_budget_without_storing_raw_ip(
         REMOTE_ADDR=compressed_ip,
     )
     assert blocked.status_code == 200 and blocked.context["step"] == "id"
-    assert "تم تجاوز العدد المسموح" in blocked.content.decode()
+    assert "طُلبت رموز كثيرة من هذه الشبكة ولم تُستخدم" in blocked.content.decode()
 
-    bucket = RateLimitBucket.objects.get(key=expected_key)
-    assert bucket.count == 8
-    assert RateLimitBucket.objects.filter(key__startswith=f"{STUDENT_OTP_SEND}:").count() == 1
-    assert expanded_ip not in bucket.key and compressed_ip not in bucket.key
-    assert "." not in bucket.key  # neither an IPv4 address nor an IPv6 textual form
+    keys = list(RateLimitBucket.objects.values_list("key", flat=True))
+    assert sum(key.startswith(f"student_code:{_network(compressed_ip)}:") for key in keys) == 8
+    for key in keys:
+        assert expanded_ip not in key and compressed_ip not in key
+        assert "." not in key  # neither an IPv4 address nor an IPv6 textual form
+        assert not any(str(4980000 + offset) in key for offset in range(7))
 
 
 @override_settings(ALLOWED_HOSTS=["testserver"])
-def test_verify_uses_separate_durable_15_per_15_minute_hmac_ip_budget(students, monkeypatch):
-    monkeypatch.setitem(rate_limit.LIMITS, STUDENT_OTP_VERIFY, (15, 900))
+def test_wrong_codes_are_counted_per_code_and_never_per_network(students):
     raw_ip = "203.0.113.77"
-    expected_key = _otp_ip_bucket_key(STUDENT_OTP_VERIFY, raw_ip)
+    code = "246810"
+    own = _create_active_otp(student_id=SID, code=code)
     client = Client()
     _set_otp_resend_session(client, available_at=9999999999.0)
+    session = client.session
+    session["otp_requests"] = [
+        {"student_id": SID, "otp_id": own.pk, "limit_key": "student_code:n:s:r", "at": 0.0}
+    ]
+    session.save()
+    neighbour = Client()
+    _set_otp_resend_session(neighbour, available_at=9999999999.0)
 
-    for _ in range(15):
-        response = client.post(
+    for _ in range(20):
+        response = neighbour.post(
             reverse("student_otp_verify"),
             {"code": "000000"},
             REMOTE_ADDR=raw_ip,
         )
         assert response.status_code == 200 and response.context["step"] == "otp"
+    assert not RateLimitBucket.objects.exists()
 
-    blocked = client.post(
-        reverse("student_otp_verify"),
-        {"code": "000000"},
-        REMOTE_ADDR=raw_ip,
-    )
-    assert blocked.status_code == 200 and blocked.context["step"] == "id"
-    assert "تم تجاوز العدد المسموح" in blocked.content.decode()
-
-    bucket = RateLimitBucket.objects.get(key=expected_key)
-    assert bucket.count == 15
-    assert raw_ip not in bucket.key
-    assert RateLimitBucket.objects.filter(key__startswith=f"{STUDENT_OTP_VERIFY}:").count() == 1
+    own.refresh_from_db()
+    assert own.attempts == 0
+    signed_in = client.post(reverse("student_otp_verify"), {"code": code}, REMOTE_ADDR=raw_ip)
+    assert signed_in.status_code == 302 and signed_in.headers["Location"] == "/student/"
 
 
-def test_otp_ip_budgets_are_coarse_shared_nat_backstops():
-    assert rate_limit.LIMITS[STUDENT_OTP_SEND] == (2000, 900)
-    assert rate_limit.LIMITS[STUDENT_OTP_VERIFY] == (5000, 900)
+@pytest.mark.parametrize(("a_day", "one_network"), [(300, 60), (4, 1)])
+def test_one_network_gets_a_fifth_of_the_day_and_at_least_one_code(a_day, one_network, settings):
+    settings.STUDENT_OTP_EMAIL_PROVIDER = "brevo"
+    settings.BREVO_MAX_SUBMISSIONS = a_day
+
+    def ask(student_id, ip):
+        return Client().post(
+            reverse("student_login"), {"student_id": str(student_id)}, REMOTE_ADDR=ip
+        )
+
+    for offset in range(one_network):
+        assert ask(4980000 + offset, "10.38.0.1").context["step"] == "otp"
+    assert ask(4980099, "10.38.0.1").context["refused"] == "network"
+    assert ask(4980099, "10.38.0.2").context["step"] == "otp"
 
 
 def _start_email_otp_login(client: Client, *, destination: str = "", ip: str) -> None:
