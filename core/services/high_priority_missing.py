@@ -168,11 +168,6 @@ def run_missing_high_priority_report(
     program_cache: dict[str, dict[str, Any]] = {}
     per_student_grouped: dict[int, dict[str, Any]] = {}
 
-    # An advisor may well have nobody in the chosen part of a programme: that is an
-    # ordinary answer without rows, which the page shows as such.
-    if not students and advisor_id is None:
-        return {"count": 0, "results": [], "filters": {}}
-
     # Batch-load student programs AND credits (1 query instead of N). The
     # credits feed the hour-gate half of the prerequisite check; taking them
     # here keeps that check free of per-course queries.
