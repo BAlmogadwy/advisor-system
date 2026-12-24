@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import html
 import json
+import uuid
 from collections.abc import Callable
 from typing import Any
 
@@ -30,24 +31,33 @@ from core.models import (
     DeliveryBoard,
     Department,
     Instructor,
+    PlannerJob,
     ProgrammeRequirement,
     RoleAssignment,
     ScenarioStudentMap,
     SectionPlacement,
+    Student,
     StudentTermSection,
     TermSection,
     TermSectionMeeting,
     TimetableFeedback,
+    TimetableRepairJob,
     TimetableRequest,
     TimetableScenario,
 )
+from core.services import planner_job_runner
 from core.services import timetable_feedback_staff_copy as scopy
+from core.services import timetable_repair_jobs as repair_jobs
 from core.services import timetable_request_staff_copy as request_copy
+from core.services import virtual_advisor_capabilities as capabilities
 from core.services.access import writer
 from core.services.access.gate import AccessMiddleware
 from core.services.access.refusals import CHANGED
 from core.services.access.write_guard import AccessRevoked, WriteGuard
+from core.services.advisor_principal import AdvisorPrincipal
 from core.services.instructor_availability import rules_revision
+from core.services.timetable_feedback_copy import REPLY_TEMPLATES
+from core.services.timetable_feedback_staff import REDACTION_MARKER as REDACTED
 from tests.access_kit import (
     ACTOR,
     college,
@@ -209,6 +219,20 @@ def _note_on_feedback(client):
     return form(client, "staff_timetable_feedback_action", body, case.reference)
 
 
+def _written_feedback(body: str, student_id: int = MAN) -> TimetableFeedback:
+    case = TimetableFeedback.objects.create(
+        student_id=student_id, academic_year=YEAR, term=TERM, program_at_submission="IS"
+    )
+    case.messages.create(author_kind="STUDENT", audience="STUDENT_VISIBLE", body=body)
+    return case
+
+
+def _take_words_out_of_feedback(client):
+    case = _written_feedback("My clinic is on Monday")
+    body = {"message": case.messages.get().pk, "version": case.version, "remove": "clinic"}
+    return form(client, "staff_timetable_feedback_redact", body, case.reference)
+
+
 def _pass_a_request_on(client):
     case = TimetableRequest.objects.create(
         student_id=MAN,
@@ -303,6 +327,10 @@ CHANGES: dict[str, tuple[Callable[[Client], Any], Callable[[], bool]]] = {
         _note_on_feedback,
         lambda: _exists(TimetableFeedback.objects.filter(messages__body="Seen")),
     ),
+    "words out of feedback": (
+        _take_words_out_of_feedback,
+        lambda: _exists(TimetableFeedback.objects.filter(messages__body__contains=REDACTED)),
+    ),
     "answer in a request": (
         _pass_a_request_on,
         lambda: _exists(TimetableRequest.objects.filter(changes__answer="DONE")),
@@ -343,7 +371,7 @@ def test_a_head_saves_it_in_their_own_department(name):
 def test_nobody_else_saves_it(name, roles):
     change, saved = CHANGES[name]
     answers_students = {"register a student", *(n for n in CHANGES if " a request" in n)}
-    answers_students |= {"note on feedback", "note on a question"}
+    answers_students |= {"note on feedback", "words out of feedback", "note on a question"}
     if roles[0].role == "general_advisor" and name in answers_students:
         pytest.skip("a general advisor's own work")
     answer = change(client_of(person("other", *roles)))
@@ -400,6 +428,40 @@ def test_who_sees_no_request_is_told_what_is_missing(name, why):
     spec = role("head", department(empty.code)) if name == "head" else role("advisor")
     page = client_of(person(name, spec)).get(reverse("staff_timetable_requests"))
     assert request_copy.strings("en")[f"empty_{why}"] in html.unescape(page.content.decode())
+
+
+@pytest.mark.parametrize("place, answered", [("IS", 2), ("CS", 0)])
+def test_many_cases_are_answered_at_once_in_ones_own_department_only(place, answered):
+    cases = [_written_feedback("The hall is full"), _written_feedback("Too early", WOMAN)]
+    picks = [f"{case.reference}@{case.version}" for case in cases]
+    body = {"bulk": "answer", "template": next(iter(REPLY_TEMPLATES)), "pick": picks}
+    head = client_of(person("head", role("head", department(place))))
+    form(head, "staff_timetable_feedback_bulk", body)
+    done = TimetableFeedback.objects.filter(messages__author_username="head")
+    assert done.count() == answered
+
+
+def test_an_advisor_has_not_the_powers_of_the_department_over_their_own_student():
+    """Taking words out of a case is the department's."""
+    Student.objects.filter(student_id=MAN).update(advisor_id="77")
+    case = _written_feedback("My clinic is on Monday")
+    address = reverse("staff_timetable_feedback_redact", args=[case.reference])
+    asks = {"message": case.messages.get().pk}
+    advisor = client_of(person("advisor", role("advisor"), advisor_id="77"))
+    head = client_of(person("head", role("head", department("IS"))))
+    assert (advisor.get(address, asks).status_code, head.get(address, asks).status_code) == (
+        403,
+        200,
+    )
+
+
+@pytest.mark.parametrize("place, found", [("IS", MAN), ("CS", None)])
+def test_the_ai_adviser_answers_about_the_students_of_the_role_only(place, found):
+    request = RequestFactory().get("/")
+    request.user = person("head", role("head", department(place)))
+    scope = AdvisorPrincipal.for_staff(request).as_scope()
+    student_id, why = capabilities._resolve_scoped_student_id({"student_id": MAN}, scope)
+    assert (student_id, bool(why)) == (found, found is None)
 
 
 @each_change
@@ -546,6 +608,44 @@ def test_a_teacher_moves_between_departments_that_one_role_covers(one_role):
 
 
 # ── A role that ends while the change is on its way ──────────────
+
+
+@pytest.mark.parametrize("ended", [False, True])
+def test_a_planner_job_changes_nothing_once_its_person_lost_the_role(ended, monkeypatch):
+    member = person("head.is", role("head", department("IS")))
+    job = PlannerJob.objects.create(
+        id=uuid.uuid4(),
+        scenario=TimetableScenario.objects.get(),
+        submitted_by=member,
+        mode=PlannerJob.MODE_FULL_REBUILD,
+    )
+    monkeypatch.setattr(planner_job_runner, "_execute_engine", lambda job, report: {"ok": True})
+    if ended:
+        writer.set_roles(ACTOR, member.pk, ())
+    planner_job_runner._run_planner_job(job.pk)
+    job.refresh_from_db()
+    # A full rebuild clears the timetable first: the class is gone when it was published.
+    assert (job.status, SectionPlacement.objects.exists()) == (
+        ("failed", True) if ended else ("succeeded", False)
+    )
+
+
+@pytest.mark.parametrize("ended", [False, True])
+def test_a_repair_job_gives_no_result_once_its_person_lost_the_role(ended, monkeypatch):
+    member = person("head.is", role("head", department("IS")))
+    job = TimetableRepairJob.objects.create(
+        kind=TimetableRepairJob.KIND_ANALYSIS,
+        scenario=TimetableScenario.objects.get(),
+        submitted_by=member,
+        request_signature="one",
+    )
+    monkeypatch.setattr(repair_jobs, "_execute_repair_job_payload", lambda job: {"found": 1})
+    if ended:
+        writer.set_roles(ACTOR, member.pk, ())
+    done = repair_jobs.run_repair_job(job.pk)
+    assert (done.status, bool(done.result_json)) == (
+        ("failed", False) if ended else ("succeeded", True)
+    )
 
 
 @each_change
