@@ -12,8 +12,6 @@ from __future__ import annotations
 import os
 import re
 
-from django.contrib.auth.models import User
-
 from core.services.access import catalogue as can
 from core.services.access import exam_area, resolver, targets, write_guard
 from core.services.access.resolver import SIDES, Access, Grant, pairs_of
@@ -100,19 +98,11 @@ def advisor_accounts():
 
 def switch_on(settings, monkeypatch) -> None:
     from core.services import exam_jobs, timetable_feedback_staff
-    from core.services.access import writer
-
-    counted = writer.permanent_superusers
-
-    def superusers() -> set[int]:
-        old = User.objects.filter(is_active=True, groups__name="SUPER_ADMIN")
-        return counted() | set(old.values_list("pk", flat=True))
 
     settings.ACCESS_ROLES_ENABLED = True
     monkeypatch.setattr(resolver, "resolve", resolve)
     monkeypatch.setattr(write_guard, "resolve", resolve)
     monkeypatch.setattr(resolver, "advisor_accounts", advisor_accounts)
-    monkeypatch.setattr(writer, "permanent_superusers", superusers)
     # The old tests' exam timetables and jobs seldom say for whom they are.
     monkeypatch.setattr(exam_area, "area_of", lambda result: _area_of(result) or _COLLEGE)
     for module in (targets, exam_jobs):

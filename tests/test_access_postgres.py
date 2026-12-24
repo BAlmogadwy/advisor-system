@@ -88,10 +88,10 @@ def test_two_superusers_removing_each_other_at_once_leave_one(monkeypatch):
     # far, or has waited its time: without one lock for both, both would count one.
     met, stays = threading.Barrier(2), writer._one_superuser_stays
 
-    def after_both_changed():
+    def after_both_changed(before):
         with contextlib.suppress(threading.BrokenBarrierError):
             met.wait(1.0)
-        stays()
+        stays(before)
 
     monkeypatch.setattr(writer, "_one_superuser_stays", after_both_changed)
     # As from two programs, the site and a server command: in one program the audit

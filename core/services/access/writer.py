@@ -197,8 +197,10 @@ def _last_superuser() -> RoleChangeRefused:
     )
 
 
-def _one_superuser_stays() -> None:
-    if not permanent_superusers():
+def _one_superuser_stays(before: set[int]) -> None:
+    """Refuse the change that took the last one away. Where there was none ``before``
+    (a new site), nothing is lost: other people's roles do not wait for one."""
+    if before and not permanent_superusers():
         raise _last_superuser()
 
 
@@ -447,12 +449,13 @@ def set_roles(
 
     def work() -> RoleChange:
         user, scope = _hold(user_id)
+        superusers = permanent_superusers()
         _no_student(user, scope)
         _expect(scope, expected_version)
         if _superuser_part(held_by(user)) != _superuser_part(specs):
             _needs_password(actor, confirmed)
         change = _apply(user, scope, specs, actor, advisor_id=advisor_id)
-        _one_superuser_stays()
+        _one_superuser_stays(superusers)
         if change.changed or change.details:
             _audit(
                 actor,
@@ -527,6 +530,7 @@ def set_active(actor: Actor, user_id: int, active: bool, *, confirmed: bool = Fa
 
     def work() -> None:
         user, scope = _hold(user_id)
+        superusers = permanent_superusers()
         _not_oneself(actor, user_id)
         if _superuser_part(held_by(user)):
             _needs_password(actor, confirmed)
@@ -534,7 +538,7 @@ def set_active(actor: Actor, user_id: int, active: bool, *, confirmed: bool = Fa
         user.save(update_fields=["is_active"])
         scope.access_version += 1
         scope.save(update_fields=["access_version"])
-        _one_superuser_stays()
+        _one_superuser_stays(superusers)
         _audit(actor, "user.set_active", {"username": user.username, "is_active": active})
 
     _alone(work)
@@ -543,13 +547,14 @@ def set_active(actor: Actor, user_id: int, active: bool, *, confirmed: bool = Fa
 def delete_account(actor: Actor, user_id: int, *, confirmed: bool = False) -> None:
     def work() -> None:
         user, _scope = _hold(user_id)
+        superusers = permanent_superusers()
         _not_oneself(actor, user_id)
         roles = held_by(user)
         if _superuser_part(roles):
             _needs_password(actor, confirmed)
         details = {"username": user.username, "roles": [spec.words() for spec in roles]}
         user.delete()
-        _one_superuser_stays()
+        _one_superuser_stays(superusers)
         _audit(actor, "user.delete", details)
 
     _alone(work)

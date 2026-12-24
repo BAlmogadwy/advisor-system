@@ -6,11 +6,13 @@ catalogue is changed by mistake, these turn red.
 
 from __future__ import annotations
 
+import json
 from datetime import timedelta
 
 import pytest
 from django.contrib.auth.models import User
 from django.db import IntegrityError, transaction
+from django.test import RequestFactory
 
 from core.models import (
     ExamRunArea,
@@ -288,6 +290,7 @@ def test_a_timetable_covers_its_programmes_and_its_side():
         (["CS"], "M", ["CS,IS"]),  # a board names a programme the label does not
         (["CS", "IS"], "M", ["CS,IS"]),  # two departments
         (["CS", "XX"], "M", ["CS"]),  # a programme nobody knows
+        (["XX"], "M", ["XX"]),  # nothing but one
     ],
 )
 def test_a_timetable_that_cannot_say_is_the_superusers(programs, gender, boards):
@@ -297,6 +300,19 @@ def test_a_timetable_that_cannot_say_is_the_superusers(programs, gender, boards)
     assert area == frozenset()
     assert not everywhere.covers(can.TIMETABLE_VIEW, area)
     assert resolve(keep_superuser()).covers(can.TIMETABLE_EDIT, area)
+
+
+def test_two_timetables_at_once_are_nobodys_while_one_of_them_cannot_say():
+    """A request that names both: the clear one does not speak for the unclear one."""
+    clear, unclear = timetable("CS men", ["CS"], "M"), timetable("unclear", ["CS"], "")
+
+    def area_of(**names: int) -> frozenset:
+        body = json.dumps(names)
+        request = RequestFactory().post("/", body, content_type="application/json")
+        return targets.in_body(request, {}).pairs
+
+    assert area_of(scenario_id=clear.pk) == pairs_of(["CS"], "M")
+    assert area_of(scenario_id=clear.pk, board_id=unclear.boards.get().pk) == frozenset()
 
 
 def test_an_exam_run_keeps_its_programmes_and_sides_as_pairs():
@@ -437,6 +453,17 @@ def test_the_last_superuser_cannot_be_lost(change):
     assert refused.value.code == "LAST_SUPERUSER"
     kept = User.objects.get(username="only")
     assert kept.is_active and resolve(kept).is_superuser
+
+
+def test_a_site_without_a_superuser_still_gives_other_people_their_roles():
+    """Nothing is lost there; the way back is the server command."""
+    from core.services.access.structure import ensure_structure
+
+    ensure_structure()
+    user = User.objects.create_user(username="advisor")
+    writer.set_roles(writer.SERVER, user.pk, [role("advisor")], advisor_id="77")
+    assert not writer.permanent_superusers()
+    assert resolve(User.objects.get(pk=user.pk)).has(can.STUDENTS_VIEW)
 
 
 def test_two_superusers_cannot_remove_each_other():
