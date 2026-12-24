@@ -411,9 +411,8 @@ On 2026-12-03, removing 13 old images took the disk from 95% to 73%.
 
 ## Backups and messages
 
-`ops/` holds three small programs that look after production, and a service outside looks at
-the site as well. They are no part of the site's image, so a release changes nothing about
-them.
+`ops/` holds three small programs that look after production. They are no part of the site's
+image, so a release changes nothing about them. A service outside looks at the site as well.
 
 | Where | What it does | When |
 |---|---|---|
@@ -488,10 +487,20 @@ for kind in (PlannerJob, ExamTimetableJob, TimetableRepairJob):
 ```
 
 An email from UptimeRobot about `the site`, or from GitHub about `website`, means that the site
-does not answer from outside. When the server does not answer either, look at its page at the
-hosting company before "The server is gone" below. One from UptimeRobot about `its caretaker`
-alone means that the caretaker has stopped or cannot write, and the site itself works. One from
-GitHub about `website warnings` says the same, or names a certificate. For the caretaker:
+does not work, seen from outside. The one about `its caretaker` then comes as well, up to half
+an hour earlier or later. Open <https://smartacademicadviser.online/health/>:
+
+- **Nothing answers:** look whether the server does. If not, look at its page at the hosting
+  company before "The server is gone" below.
+- **`"db": "unreachable"`:** the server answers, but the database does not: "A program is not
+  running" in the table above.
+- **Everything is well again, and a release was running:** it was the release.
+
+When only `its caretaker` fails and the page says `"status": "ok"`, the site answers.
+`silent` means that the caretaker has stopped or cannot write; `unknown` means that it never
+looked, or that the site cannot read its mark in the database. GitHub's `website warnings`
+tells of a silent caretaker, of an old certificate, and of a health page that shows something
+else. For the caretaker:
 
 - `systemctl list-timers 'advisor-*'` shows whether it looks. A stopped timer starts again with
   `sudo systemctl start advisor-watch.timer` \*.
@@ -528,6 +537,8 @@ sudo journalctl -u advisor-backup -u advisor-watch -n 50 # what they said
 sudo systemctl start advisor-backup.service              # a backup now; it waits for the end
 sudo systemctl stop advisor-watch.timer                  # pause; `start` goes on
 ```
+
+A pause longer than half an hour makes UptimeRobot write about `its caretaker`.
 
 What a database program complained about stays in `private/nightly/last-error.txt`, because it
 can quote a student's row.
