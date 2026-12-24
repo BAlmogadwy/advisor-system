@@ -37,12 +37,16 @@ def test_a_newer_push_stops_only_the_older_run_of_the_same_pull_request() -> Non
 def test_a_slow_font_server_holds_up_no_part_and_makes_none_fail() -> None:
     steps = _workflow()["jobs"]["test-parts"]["steps"]
     run = next(step["run"] for step in steps if "playwright install" in step.get("run", ""))
-    first_try, second_try = run.split("if ! fonts timeout --kill-after=10 120; then")
+    install, second_try = run.split("if ! fonts timeout --kill-after=10 120; then")
 
-    assert "install-deps chromium; }" in first_try
+    # "$@" takes the limit, and it stands behind sudo: only root can stop root's apt-get.
+    assert install.strip() == (
+        'fonts() { sudo env "LD_LIBRARY_PATH=$LD_LIBRARY_PATH" "$@" "$(which python)" '
+        "-m playwright install-deps chromium; }"
+    )
     # The second try asks other servers and has no limit: slow is still better than red.
-    assert "sudo sed -i '/azure/d' /etc/apt/apt-mirrors.txt" in second_try
-    assert "\n  fonts\nfi\n" in second_try
+    assert "\n  sudo sed -i '/azure/d' /etc/apt/apt-mirrors.txt\n" in second_try
+    assert "\n  sudo dpkg --configure -a\n  fonts\nfi\n" in second_try
     assert "timeout" not in second_try
     assert second_try.rstrip().endswith("\npython -m playwright install chromium")
 

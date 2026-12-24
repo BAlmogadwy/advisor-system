@@ -9,6 +9,7 @@ on:
 # A newer push to a pull request stops the run of the older one, which has nothing more
 # to say. GitHub gives us 20 machines at once and one run takes 14, so the new run would
 # wait for the outdated one. On `master` every merge keeps its run: a group of its own.
+# ("Re-run jobs" on an outdated run stops the newest one in the same way.)
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
