@@ -17,6 +17,7 @@ from django.views.decorators.http import require_GET, require_POST
 from core.authz import role_required
 from core.models import ProgrammeRequirement, TermSectionProgram
 from core.services.audit import log_audit_event
+from core.services.caretaker_marks import BackupMissing, needs_backup
 from core.services.oracle_sections_parser import (
     extract_rows_from_oracle_html,
     write_rows_to_csv,
@@ -218,6 +219,7 @@ def sections_import_preview_view(request: HttpRequest) -> JsonResponse:
 
 @role_required(ROLE_SUPER_ADMIN)
 @require_POST
+@needs_backup("sections_import.insert")
 def sections_import_insert_view(request: HttpRequest) -> JsonResponse:
     payload, err = _parse_json_body(request)
     if err:
@@ -389,6 +391,8 @@ def sections_import_insert_view(request: HttpRequest) -> JsonResponse:
         _cleanup_temp_token(token)
 
         return JsonResponse(result)
+    except BackupMissing:
+        raise  # answered by needs_backup; the preview stays for another try
     except Exception as exc:
         log_audit_event(
             request,

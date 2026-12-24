@@ -43,11 +43,11 @@
       : `Effective assignments after merge: ${assignments} · adds: ${adds} · removals: ${removes} · promoted to imported source: ${promotions}`,
     confirmTitle: IS_AR ? 'تأكيد دمج الشعب' : 'Confirm section merge',
     confirmBody: (sections, programs, phrase) => IS_AR
-      ? `سيتم دمج <strong>${sections}</strong> شعبة وربطها بالبرامج <strong>${programs}</strong>. ستُستبدل لقاءات الشعب المطابقة، لذلك ستُنشأ نسخة احتياطية أولاً.<br><br>اكتب <code dir="ltr">${phrase}</code> تمامًا للمتابعة.`
-      : `This will merge <strong>${sections}</strong> sections for <strong>${programs}</strong>. Meetings on matching sections will be replaced, so a backup is created first.<br><br>Type <code>${phrase}</code> exactly to continue.`,
+      ? `سيتم دمج <strong>${sections}</strong> شعبة وربطها بالبرامج <strong>${programs}</strong>. ستُستبدل لقاءات الشعب المطابقة، لذلك لا يُدمج شيء دون نسخة احتياطية حديثة.<br><br>اكتب <code dir="ltr">${phrase}</code> تمامًا للمتابعة.`
+      : `This will merge <strong>${sections}</strong> sections for <strong>${programs}</strong>. Meetings on matching sections will be replaced, so nothing is merged without a fresh backup.<br><br>Type <code>${phrase}</code> exactly to continue.`,
     exactConfirmation: (phrase) => IS_AR ? `اكتب ${phrase} بالحروف والمسافات نفسها.` : `Type ${phrase} with the exact letters and spacing.`,
     insert: IS_AR ? 'إدخال الشعب' : 'Insert sections',
-    inserting: IS_AR ? 'جارٍ إنشاء النسخة الاحتياطية ودمج الشعب…' : 'Creating the backup and merging sections…',
+    inserting: IS_AR ? 'جارٍ دمج الشعب…' : 'Merging sections…',
     insertFailed: IS_AR ? 'تعذر إدخال الشعب.' : 'Could not insert the sections.',
     inserted: (sections, meetings, backup) => IS_AR
       ? `تم الدمج بنجاح: ${sections} شعبة و${meetings} لقاء.${backup ? ` النسخة الاحتياطية: ${backup}.` : ''}`
@@ -387,8 +387,7 @@
 
   function backupLabel(backup) {
     if (!backup || typeof backup !== 'object') return '';
-    if (backup.skipped) return IS_AR ? 'تُدار بواسطة مزود قاعدة البيانات' : 'managed by the database provider';
-    return String(backup.backup_file || '');
+    return String(backup.backup_file || backup.backup_made?.[IS_AR ? 'ar' : 'en'] || '');
   }
 
   async function insertPreview() {

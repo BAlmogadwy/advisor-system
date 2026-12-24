@@ -423,10 +423,19 @@ image, so a release changes nothing about them.
 | GitHub | `site_check.py warnings` looks for what can wait for a day: a certificate that was not renewed, a caretaker that has stopped. | Every hour, `.github/workflows/website-warnings.yml` |
 
 - The server writes one message when something is new, one more after each day that it lasts,
-  and one when it was gone for half an hour. Five messages in a day leave at once; after that the news is gathered and one leaves every hour
-  and a half, because the students' sign-in codes come out of the same 300. The messages go
-  straight to Brevo. **If the site changes its mail service or gets a second one, `mail()` and
-  `MAILS_A_DAY` in `caretaker.py` have to follow.**
+  and one when it was gone for half an hour. Five messages in a day leave at once; after that
+  the news is gathered and one leaves every hour and a half, because the students' sign-in
+  codes come out of the same 300. The messages go straight to Brevo. **If the site changes its
+  mail service or gets a second one, `mail()` and `MAILS_A_DAY` in `caretaker.py` have to
+  follow.**
+- **DB Admin and the section import delete and import nothing without a fresh backup.** The
+  caretaker leaves the time of its newest proven backup, and of its last look, in the site's
+  table `rate_limit_buckets` (`core/services/caretaker_marks.py` reads them). When that backup
+  is older than 26 hours, or there is none, every delete and every import there changes
+  nothing and says why (409, `backup_missing`). What people edit by hand (timetables, exam
+  runs, elective mappings, seat limits, accounts) does not ask. There is no switch for it:
+  make a backup now (below), and the site accepts it at once. So the caretaker has to run
+  **before** a site with this check goes live.
 - A caretaker that cannot look or cannot write leaves no mark in the site's database, the
   site's health page says `silent`, and GitHub writes the email.
 - What it has told lies in the memory of the server. After a restart it tells an open problem
