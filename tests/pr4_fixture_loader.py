@@ -23,10 +23,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from pr3_fixture_loader import FIXTURE_DIR as _PR3_FIXTURE_DIR
-from pr3_fixture_loader import load_pr3_fixture
-
 from core.models import TermSection, TermSectionMeeting
+from tests.pr3_fixture_loader import FIXTURE_DIR as _PR3_FIXTURE_DIR
+from tests.pr3_fixture_loader import load_pr3_fixture
 
 FIXTURE_DIR: Path = _PR3_FIXTURE_DIR
 

@@ -19,9 +19,6 @@ Per the PR3 DoR:
 
 from __future__ import annotations
 
-import os
-import sys
-
 import pytest
 from django.test import SimpleTestCase, TransactionTestCase
 from django.test.utils import override_settings
@@ -38,12 +35,7 @@ from core.services.timetable_warm_start import (
     compute_perturbation_metric,
     is_warm_start_enabled,
 )
-
-# The PR3 fixture loader lives alongside this test module (``tests/``)
-# rather than inside ``core/``. Adding its directory to ``sys.path``
-# keeps the import portable across pytest invocations that cd elsewhere.
-sys.path.insert(0, os.path.dirname(__file__))
-from pr3_fixture_loader import load_pr3_fixture  # noqa: E402
+from tests.pr3_fixture_loader import load_pr3_fixture
 
 # ===========================================================================
 # SECTION A — Flag + config tests.
