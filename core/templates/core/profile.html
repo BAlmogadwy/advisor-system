@@ -93,7 +93,7 @@
              placeholder="{% if LANGUAGE_CODE == 'ar' %}أدخل اسم المستخدم الجديد{% else %}Enter new username{% endif %}"
              autocomplete="off" maxlength="150" dir="auto">
       <div class="pf-hint">
-        {% if LANGUAGE_CODE == 'ar' %}الحد الأقصى 150 حرفًا، ويجب ألا يكون الاسم مستخدمًا لحساب آخر.{% else %}Maximum 150 characters; it must not already belong to another account.{% endif %}
+        {% if LANGUAGE_CODE == 'ar' %}حروف وأرقام والرموز <bdi dir="ltr">@ . + - _</bdi> فقط، دون مسافات. الحد الأقصى 150 حرفًا، ويجب ألا يكون الاسم مستخدمًا لحساب آخر.{% else %}Letters, numbers and @ . + - _ only, without spaces. Maximum 150 characters; it must not already belong to another account.{% endif %}
       </div>
     </div>
     <button class="pf-submit pf-submit-primary" id="pfSaveUsername" type="button"
@@ -182,18 +182,47 @@
   const csrfToken = '{{ csrf_token }}';
 
   /* ── helpers ── */
+  const FAILED = '{% if LANGUAGE_CODE == "ar" %}تعذّر إتمام الطلب. أعد تحميل الصفحة وحاول مرة أخرى.{% else %}The request did not go through. Reload the page and try again.{% endif %}';
+
   async function postJSON(url, body) {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-CSRFToken': csrfToken,
-      },
-      body: JSON.stringify(body),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Request failed');
+    let res, data;
+    try {
+      res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRFToken': csrfToken,
+        },
+        body: JSON.stringify(body),
+      });
+      data = await res.json();
+    } catch (_) {
+      // No connection, or an answer that is a page: the browser's words are English.
+      throw new Error(FAILED);
+    }
+    if (!res.ok) throw new Error(data.error || FAILED);
     return data;
+  }
+
+  /* A message stays in its card until the next save or until it is closed. */
+  function clearMessages() {
+    document.querySelectorAll('.pf-message').forEach((box) => box.remove());
+  }
+
+  function showMessage(card, text, kind = 'danger') {
+    clearMessages();
+    const box = document.createElement('div');
+    box.className = `alert alert-${kind} pf-message d-flex justify-content-between align-items-start gap-2`;
+    box.setAttribute('role', 'alert');
+    const words = document.createElement('span');
+    words.textContent = text;
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'btn-close';
+    close.setAttribute('aria-label', '{% if LANGUAGE_CODE == "ar" %}إغلاق{% else %}Close{% endif %}');
+    close.addEventListener('click', () => box.remove());
+    box.append(words, close);
+    card.insertBefore(box, card.querySelector('.pf-submit'));
   }
 
   function setLoading(btn, loading) {
@@ -215,14 +244,15 @@
   const card1 = document.getElementById('pfUsernameCard');
 
   btnUsername.addEventListener('click', async () => {
+    clearMessages();
     const newVal = inputUsername.value.trim();
     if (!newVal) {
-      notify.error('{% if LANGUAGE_CODE == "ar" %}لا يمكن ترك اسم المستخدم فارغًا.{% else %}Username cannot be empty.{% endif %}');
+      showMessage(card1, '{% if LANGUAGE_CODE == "ar" %}لا يمكن ترك اسم المستخدم فارغًا.{% else %}Username cannot be empty.{% endif %}');
       inputUsername.focus();
       return;
     }
     if (newVal === '{{ user.username|escapejs }}') {
-      notify.info('{% if LANGUAGE_CODE == "ar" %}لم يتغير اسم المستخدم.{% else %}The username has not changed.{% endif %}');
+      showMessage(card1, '{% if LANGUAGE_CODE == "ar" %}لم يتغير اسم المستخدم.{% else %}The username has not changed.{% endif %}', 'info');
       return;
     }
     setLoading(btnUsername, true);
@@ -247,7 +277,7 @@
       btnUsername.querySelector('.pf-btn-text').textContent = '{% if LANGUAGE_CODE == "ar" %}تم الحفظ!{% else %}Saved!{% endif %}';
       setTimeout(() => { btnUsername.querySelector('.pf-btn-text').textContent = origTxt1; }, 2000);
     } catch (err) {
-      notify.error(err.message);
+      showMessage(card1, err.message);
     } finally {
       setLoading(btnUsername, false);
     }
@@ -263,27 +293,28 @@
   const pwLabel = document.getElementById('pfPwLabel');
 
   btnPassword.addEventListener('click', async () => {
+    clearMessages();
     const cur = inputCurrent.value;
     const pwd = inputNew.value;
     const cfm = inputConfirm.value;
 
     if (!cur) {
-      notify.error('{% if LANGUAGE_CODE == "ar" %}أدخل كلمة المرور الحالية{% else %}Enter current password{% endif %}');
+      showMessage(card2, '{% if LANGUAGE_CODE == "ar" %}أدخل كلمة المرور الحالية{% else %}Enter current password{% endif %}');
       inputCurrent.focus();
       return;
     }
     if (!pwd) {
-      notify.error('{% if LANGUAGE_CODE == "ar" %}أدخل كلمة المرور الجديدة{% else %}Enter new password{% endif %}');
+      showMessage(card2, '{% if LANGUAGE_CODE == "ar" %}أدخل كلمة المرور الجديدة{% else %}Enter new password{% endif %}');
       inputNew.focus();
       return;
     }
     if (pwd.length < 8) {
-      notify.error('{% if LANGUAGE_CODE == "ar" %}يجب ألا تقل كلمة المرور عن 8 أحرف.{% else %}Password must be at least 8 characters.{% endif %}');
+      showMessage(card2, '{% if LANGUAGE_CODE == "ar" %}يجب ألا تقل كلمة المرور عن 8 أحرف.{% else %}Password must be at least 8 characters.{% endif %}');
       inputNew.focus();
       return;
     }
     if (pwd !== cfm) {
-      notify.error('{% if LANGUAGE_CODE == "ar" %}كلمات المرور غير متطابقة{% else %}Passwords do not match{% endif %}');
+      showMessage(card2, '{% if LANGUAGE_CODE == "ar" %}كلمات المرور غير متطابقة{% else %}Passwords do not match{% endif %}');
       inputConfirm.focus();
       return;
     }
@@ -307,7 +338,7 @@
       btnPassword.querySelector('.pf-btn-text').textContent = '{% if LANGUAGE_CODE == "ar" %}تم الحفظ!{% else %}Saved!{% endif %}';
       setTimeout(() => { btnPassword.querySelector('.pf-btn-text').textContent = origTxt2; }, 2000);
     } catch (err) {
-      notify.error(err.message);
+      showMessage(card2, err.message);
     } finally {
       setLoading(btnPassword, false);
     }
