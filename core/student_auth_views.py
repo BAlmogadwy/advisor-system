@@ -4,9 +4,6 @@ Separate from the advisor password login. No self-registration, no passwords.
 
 from __future__ import annotations
 
-import hashlib
-import hmac
-import ipaddress
 import logging
 import math
 import time
@@ -28,6 +25,7 @@ from core.models import Course, Student, StudentTermSection
 from core.services import rate_limit
 from core.services.academic_settings import load_defaults
 from core.services.advisor_presentations import graduation_presentation_from_tool_results
+from core.services.client_address import client_address, client_network_key
 from core.services.rbac import ROLE_STUDENT, get_user_scope
 from core.services.recommender import recommend_next_courses
 from core.services.student_graduation import RECOMMENDED_CURRENT_TERM, build_graduation_report
@@ -61,16 +59,6 @@ _MODEL_BACKEND = "django.contrib.auth.backends.ModelBackend"
 
 def _request_prefers_arabic(request: HttpRequest) -> bool:
     return str(getattr(request, "LANGUAGE_CODE", "") or "").lower().startswith("ar")
-
-
-def _client_ip(request: HttpRequest) -> str:
-    # Behind a trusted proxy, the right-most XFF entry is the one the proxy appended
-    # (a client cannot forge it). Otherwise trust only the direct peer (REMOTE_ADDR).
-    if getattr(settings, "IP_FROM_XFF", False):
-        xff = str(request.META.get("HTTP_X_FORWARDED_FOR", "") or "")
-        if xff:
-            return xff.split(",")[-1].strip()[:64]
-    return (request.META.get("REMOTE_ADDR", "") or "")[:64]
 
 
 #: Where to send the student after they sign in, when something sent them here on
@@ -299,21 +287,7 @@ def _ip_throttled(request: HttpRequest, bucket: str, limit: int, window: int) ->
     except KeyError as exc:
         raise ValueError(f"unsupported student OTP rate-limit bucket: {bucket}") from exc
 
-    raw_ip = _client_ip(request).strip()
-    try:
-        normalized_ip = ipaddress.ip_address(raw_ip).compressed.lower()
-    except ValueError:
-        # REMOTE_ADDR is server-owned and XFF is used only behind the configured
-        # trusted proxy. Still canonicalise unexpected values rather than placing
-        # them (or an empty string) directly into the durable table.
-        normalized_ip = raw_ip.casefold() or "unknown"
-    digest = hmac.new(
-        str(settings.SECRET_KEY).encode("utf-8"),
-        normalized_ip.encode("utf-8"),
-        hashlib.sha256,
-    ).digest()
-    subject = int.from_bytes(digest, "big", signed=False)
-    return not rate_limit.consume(durable_budget, subject).allowed
+    return not rate_limit.consume(durable_budget, client_network_key(request)).allowed
 
 
 @never_cache
@@ -367,7 +341,7 @@ def student_login_view(request: HttpRequest) -> HttpResponse:
         try:
             issue_otp(
                 student_id,
-                _client_ip(request),
+                client_address(request),
                 channel=CHANNEL_SENDGRID,
                 min_interval_seconds=_resend_delay_seconds(),
             )
@@ -435,7 +409,7 @@ def student_otp_resend_view(request: HttpRequest) -> HttpResponse:
         try:
             issue_otp(
                 student_id,
-                _client_ip(request),
+                client_address(request),
                 channel=CHANNEL_SENDGRID,
                 min_interval_seconds=_resend_delay_seconds(),
             )

@@ -164,7 +164,9 @@ def _configure_sqlite_transaction_options(database: Any) -> None:
 
 _configure_sqlite_transaction_options(DATABASES["default"])
 
-# Cache backend for rate limiting and login throttling
+# Django's cache lives in the memory of one process and is gone after a restart. The
+# project stores nothing in it. A limit that has to outlive a restart is counted in the
+# database: core/services/rate_limit.py and core/services/strict_limit.py.
 CACHES = {
     "default": {
         "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
