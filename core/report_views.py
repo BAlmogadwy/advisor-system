@@ -3,6 +3,7 @@ import re
 from collections.abc import Callable
 from functools import wraps
 from io import StringIO
+from typing import Any
 
 from django.http import FileResponse, HttpRequest, HttpResponse, HttpResponseBase, JsonResponse
 from django.views.decorators.http import require_GET
@@ -43,11 +44,11 @@ from core.services.temp_files import read_and_remove, save_to_temp
 _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 
 
-def _plain_query(view: Callable) -> Callable:
+def _plain_query(view: Callable[..., HttpResponseBase]) -> Callable[..., HttpResponseBase]:
     """400 for a query value that holds a control character."""
 
     @wraps(view)
-    def wrapped(request: HttpRequest, *args, **kwargs):
+    def wrapped(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
         for name, values in request.GET.lists():
             if any(_CONTROL_CHARS.search(value) for value in values):
                 return JsonResponse(
