@@ -1,0 +1,379 @@
+"""Every address of the site while the roles decide: is it listed, who may use it, and
+does it ever show or change something outside a person's roles?
+
+The world, its questions and the walk are those of ``test_every_route_scope``: every
+address of the URL configuration is asked, a new one too. The students are all men of
+the programme AI, so every role for another department, or for women, must find nothing.
+"""
+
+from __future__ import annotations
+
+import itertools
+import json
+
+import pytest
+from django.apps import apps
+from django.contrib.auth.models import User
+from django.db import connection, transaction
+from django.test import Client
+from django.urls import reverse
+
+from core import authz
+from core.models import (
+    DeliveryBoard,
+    ExamTimetableJob,
+    ExamTimetableRun,
+    TimetableScenario,
+)
+from core.services.access import catalogue as can
+from core.services.access.routes import ROUTES, need_of
+from tests.access_kit import college, department, person, programme, role
+from tests.test_every_route_scope import (
+    ADVISOR,
+    MARK,
+    MARKED,
+    OWN,
+    OWN_MARK,
+    PROGRAM,
+    TERM,
+    YEAR,
+    _ask,
+    _named_routes,
+    _patterns,
+    _questions,
+    _walk,
+    world,  # noqa: F401 - the fixture
+)
+
+pytestmark = pytest.mark.django_db
+
+EVERYONE = {*MARKED, *OWN}
+AREA_ROLES = sorted(can.AREA_ROLES)
+METHODS = ("get", "post", "put", "patch", "delete")
+#: Sums over whole programmes, which an advisor has none of.
+WHOLE_PROGRAMMES = {
+    ("advisor", "report_summary"),
+    ("advisor", "export_aggregate_csv"),
+    ("advisor", "export_aggregate_xlsx"),
+}
+#: They change what is the caller's own: the account's name, password, language, session.
+OWN_THINGS = {"admin:logout", "logout", "profile_change_username", "profile_change_password"}
+
+
+@pytest.fixture(autouse=True)
+def _on(settings):
+    settings.ACCESS_ROLES_ENABLED = True
+
+
+@pytest.fixture
+def ai_world(world):  # noqa: F811
+    """The same world, with the exam timetable and its job saying for whom they are."""
+    scope = {"programs": [PROGRAM], "sections": ["M"]}
+    for run in ExamTimetableRun.objects.all():
+        run.result_json = json.dumps({**json.loads(run.result_json), "enrollment_scope": scope})
+        run.save()
+    for job in ExamTimetableJob.objects.all():
+        job.request_payload = {**job.request_payload, **scope}
+        job.save()
+    return world
+
+
+def _client(user: User) -> Client:
+    client = Client(raise_request_exception=False)
+    client.force_login(user)
+    return client
+
+
+def answer_of(client: Client, method: str, address: str, kwargs: dict) -> int:
+    return getattr(client, method)(reverse(address, kwargs=kwargs)).status_code
+
+
+def _roles_for(*areas) -> User:
+    """Every role that takes an area, all of them for ``areas`` only."""
+    return person("many-roles", *(role(name, *areas) for name in AREA_ROLES))
+
+
+# ── The table is complete ────────────────────────────────────────
+
+
+def test_every_address_is_in_the_table_and_the_table_has_no_other():
+    names = {name for name, _parameters, _route in _patterns() if name}
+    ours = {name for name in names if not name.startswith("admin:")}
+
+    assert ours - set(ROUTES) == set(), "new addresses: say in routes.py who may use them"
+    assert set(ROUTES) - names == set(), "routes.py names addresses that no longer exist"
+
+
+def test_an_address_nobody_listed_is_refused(settings, monkeypatch):
+    head = _client(person("head", role("head", college())))
+    page = reverse("advisor_portfolio_page")
+    assert head.get(page).status_code == 200
+    monkeypatch.delitem(ROUTES, "advisor_portfolio_page")
+    assert head.get(page).status_code == 403
+    superuser = _client(person("boss", role("superuser")))
+    assert superuser.get(page).status_code == 403
+
+
+def test_every_changing_address_asks_for_a_changing_ability():
+    """An address that is only read may take a POST for its long question."""
+    computed = {
+        "section_plan_generate",
+        "section_plan_export",
+        "section_plan_export_rosters",
+        "group_availability_compute",
+        "group_availability_export_xlsx",
+        "classify",
+        "parse_and_classify",
+        "planner_context",
+        "planner_sections_catalog",
+        "planner_build",
+        "planner_graduation_projection",
+        "recommend",
+        "virtual_advisor_tool_preview",
+        "virtual_advisor_chat",
+        "tw_scenario_export_per_plan",
+        "exam_timetable_preview_courses",
+        "exam_department_export",
+        "exam_roster_detail",
+        "exam_roster_lookup",
+        "exam_student_export_preflight",
+        "exam_student_export",
+    }
+    posts = {
+        name
+        for name, route in ROUTES.items()
+        if route.change and route.change.ability and route.change.ability not in can.CHANGING
+    }
+    assert posts == computed
+
+
+# ── Who may use an address ───────────────────────────────────────
+
+
+@pytest.mark.parametrize("name", ["advisor", *AREA_ROLES])
+def test_a_role_opens_exactly_the_addresses_of_its_abilities(ai_world, name):
+    """In its own area: refused where the ability is missing, never where it is there."""
+    if name == "advisor":
+        user = person("someone", role("advisor"), advisor_id=ADVISOR)
+    else:
+        user = person("someone", role(name, department("AIDS")))
+    client, bundle, wrong = _client(user), can.BUNDLES[name], []
+    examples = {key: str(values[0]) for key, values in ai_world.values.items()}
+    question = {**examples, **_questions(ai_world)[1], "student_id": next(iter(OWN))}
+
+    for address, kwargs in _named_routes(ai_world):
+        if name == "advisor" and kwargs.get("student_id") in MARKED:
+            continue  # somebody else's student: asked in test_every_route_scope
+        for method in ("get", "post"):
+            need = need_of(address, method.upper())
+            if need.who == "public" or address in OWN_THINGS:
+                continue
+            if need.who:
+                # A student's page sends staff to their own home page; the reader's own
+                # pages have their own tests.
+                if need.who == "student" and answer_of(client, method, address, kwargs) < 300:
+                    wrong.append(f"{method} {address} is open")
+                continue
+            allowed = need.ability in bundle
+            if method == "get" and (name, address) in WHOLE_PROGRAMMES:
+                allowed = False
+            if allowed and (method == "post" or ROUTES[address].read is None):
+                continue  # what a change does is asked below, and by the pages' own tests
+            authz._rate_buckets.clear()
+            url = reverse(address, kwargs=kwargs)
+            answer = getattr(client, method)(url, question if method == "get" else None)
+            if (answer.status_code == 403) == allowed:
+                wrong.append(f"{method} {address} {kwargs} -> {answer.status_code}")
+
+    assert not wrong, f"{len(wrong)}:\n" + "\n".join(wrong[:60])
+
+
+def test_without_a_role_every_address_is_closed(world):  # noqa: F811
+    client, wrong = _client(person("nobody")), []
+    for address, kwargs in _named_routes(world):
+        need = need_of(address, "GET")
+        if need.who == "public":
+            continue
+        for method in ("get", "post"):
+            answer = getattr(client, method)(reverse(address, kwargs=kwargs))
+            if answer.status_code != 403:
+                wrong.append(f"{method} {address} -> {answer.status_code}")
+    assert not wrong, "\n".join(wrong)
+
+
+# ── What a person meets outside their roles ──────────────────────
+
+
+@pytest.mark.parametrize(
+    "areas",
+    [(department("IS"),), (department("AIDS", "F"), department("IS", "M"))],
+    ids=["another department", "the women's side"],
+)
+def test_no_address_says_a_word_about_a_student_outside_the_roles(ai_world, areas):
+    client = _client(_roles_for(*areas))
+    found = _walk(client, ai_world, hidden=set(EVERYONE), marks=(MARK, OWN_MARK))
+    # Nothing at all is an answer here: the walk's complaint about silence is not.
+    found = [one for one in found if "no question got an answer" not in one]
+    assert not found, f"{len(found)} answers:\n" + "\n".join(found[:40])
+
+
+def test_a_partly_covered_timetable_says_no_word_about_students(ai_world):
+    """Two programmes together: whoever works in the other one sees the reduced view."""
+    scenario = TimetableScenario.objects.get()
+    scenario.programs = [PROGRAM, "DS"]
+    scenario.save()
+    DeliveryBoard.objects.create(scenario=scenario, label="Term 2", nominal_term=2, program="DS")
+    for run in ExamTimetableRun.objects.all():
+        run.label = "Finals"
+        both = {"programs": [PROGRAM, "DS"], "sections": ["M"]}
+        run.result_json = json.dumps({**json.loads(run.result_json), "enrollment_scope": both})
+        run.save()
+    client = _client(_roles_for(programme("DS")))
+    for address, one in (("timetable_part_page", scenario), ("exam_read_run", run)):
+        assert client.get(reverse(address, args=[one.pk])).status_code == 200
+        assert client.get(f"{reverse('timetable_workspace_page')}").status_code == 200
+    assert client.get(reverse("tw_scenario_detail", args=[scenario.pk])).status_code == 403
+
+    found = _walk(client, ai_world, hidden=set(EVERYONE), marks=(MARK, OWN_MARK))
+
+    found = [one for one in found if "no question got an answer" not in one]
+    assert not found, f"{len(found)} answers:\n" + "\n".join(found[:40])
+
+
+# ── What a person changes outside their roles ────────────────────
+
+#: Written by every request, or the reader's own.
+_NOT_COMPARED = {"core.AuditLog", "sessions.Session", "auth.Permission"}
+
+
+def _everything_saved() -> dict[str, list]:
+    return {
+        model._meta.label: sorted(map(repr, model.objects.order_by().values_list()))
+        for model in apps.get_models()
+        if model._meta.label not in _NOT_COMPARED and model._meta.managed
+    }
+
+
+class _Watch:
+    """Whether a statement wrote to a table that is compared."""
+
+    def __init__(self) -> None:
+        self.wrote = False
+        self.ignored = {apps.get_model(label)._meta.db_table for label in _NOT_COMPARED}
+
+    def __call__(self, execute, sql, params, many, context):
+        words = sql.split(None, 3)
+        if words and words[0].upper() in {"INSERT", "UPDATE", "DELETE", "REPLACE"}:
+            self.wrote |= not any(f'"{table}"' in sql for table in self.ignored)
+        return execute(sql, params, many, context)
+
+
+def _change_everything(client: Client, asked) -> list[str]:
+    watch = _Watch()
+    with connection.execute_wrapper(watch):
+        return _change(client, asked, watch)
+
+
+def _change(client: Client, asked, watch: _Watch) -> list[str]:
+    """Send every address every kind of change; the ones after which something differs."""
+    user = User.objects.get(pk=client.session["_auth_user_id"])
+    before, found, number = _everything_saved(), [], itertools.count()
+    for address, kwargs in _named_routes(asked):
+        if need_of(address, "POST").who == "public" or address in OWN_THINGS:
+            continue
+        examples = {
+            key: [value if isinstance(value, int) else str(value) for value in values]
+            for key, values in asked.values.items()
+        }
+        first = {key: values[0] for key, values in examples.items()}
+        last = {key: values[-1] for key, values in examples.items()}
+        for body, method in itertools.product(
+            (
+                {},
+                {**first, **_questions(asked)[1], **BODY},
+                {**last, **_questions(asked)[9], **BODY, "programs": [PROGRAM]},
+            ),
+            METHODS[1:],
+        ):
+            authz._rate_buckets.clear()
+            if body:
+                body = {**body, "name": f"Taken over {next(number)}"}
+            point = transaction.savepoint()
+            answer = getattr(client, method)(
+                reverse(address, kwargs=kwargs), json.dumps(body), content_type="application/json"
+            )
+            if connection.needs_rollback:
+                # A page answered its own database error; outside a test nothing is held.
+                connection.set_rollback(False)
+                transaction.savepoint_rollback(point)
+            if answer.status_code >= 500:
+                found.append(f"{method} {address}: an error page")
+            if answer.status_code == 302 and "_auth_user_id" not in client.session:
+                client.force_login(user)
+        if not watch.wrote:
+            continue
+        watch.wrote = False
+        now = _everything_saved()
+        differs = [label for label in now if now[label] != before[label]]
+        if differs:
+            found.append(f"{address} {kwargs}: changed {', '.join(differs)}")
+            before = now
+    return found
+
+
+#: Values that make many changes complete, so that a missing check would save something.
+BODY = {
+    "label": "Taken over",
+    "gender": "M",
+    "academic_year": YEAR,
+    "term": TERM,
+    "nominal_term": 1,
+    "day": "TUE",
+    "start_time": "13:00",
+    "end_time": "14:15",
+    "room": "R1",
+    "locked": True,
+    "sections": ["M"],
+    "active": False,
+    "is_active": False,
+    "action": "resolve",
+    "text": "words",
+    "body": "words",
+    "course_code": "NX201",
+    "course_codes": ["NX201"],
+    "course_key": "NX201",
+    "max_capacity": 40,
+    "limits": {"NX201": 30},
+}
+
+
+def test_nothing_of_another_department_can_be_changed(ai_world):
+    found = _change_everything(_client(_roles_for(department("IS"))), ai_world)
+    assert not found, "\n".join(found)
+
+
+def test_nothing_of_the_other_side_can_be_changed(ai_world):
+    found = _change_everything(_client(_roles_for(department("AIDS", "F"))), ai_world)
+    assert not found, "\n".join(found)
+
+
+def test_the_vice_dean_changes_nothing_anywhere(ai_world):
+    dean = person("dean", role("vice_dean", college()))
+    found = _change_everything(_client(dean), ai_world)
+    assert not found, "\n".join(found)
+
+
+def test_the_same_changes_do_save_something_for_a_head_of_the_department(ai_world):
+    """So the tests above are not green because every body was useless. The changes that
+    need a longer body have their own cases in ``test_access_changes``."""
+    head = person("head", role("head", department("AIDS")))
+    found = _change_everything(_client(head), ai_world)
+    changed = {one.split()[0] for one in found if "changed" in one}
+    assert len(changed) >= 9, sorted(changed)
+
+
+def test_ask_uses_the_kit(world):  # noqa: F811
+    """The walk's own question reaches a page of somebody with the role."""
+    head = _client(person("head", role("head", department("AIDS"))))
+    answer = _ask(head, "advisor_portfolio_page", {}, {})
+    assert answer.status_code == 200

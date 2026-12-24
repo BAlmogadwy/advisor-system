@@ -1,0 +1,447 @@
+"""Changes with a real form behind them, while the roles decide.
+
+Each case is asked three times: by a head whose department it is (it must be saved), by a
+head of another department and by the Vice Dean (nothing may be saved). What counts is what
+stands in the database afterwards, not only the answer.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from typing import Any
+
+import pytest
+from django.contrib.auth.models import User
+from django.db import connection
+from django.test import Client
+from django.urls import reverse
+
+from core import authz
+from core.models import (
+    AdvisorConversation,
+    AdvisorEscalation,
+    AdvisorMessage,
+    Course,
+    CourseInstructor,
+    DeliveryBoard,
+    Instructor,
+    ProgrammeRequirement,
+    SectionPlacement,
+    StudentTermSection,
+    TermSection,
+    TermSectionMeeting,
+    TimetableFeedback,
+    TimetableRequest,
+    TimetableScenario,
+)
+from core.services.access import writer
+from core.services.access.write_guard import WriteGuard
+from tests.access_kit import (
+    ACTOR,
+    college,
+    department,
+    lesson,
+    person,
+    programme,
+    role,
+    student,
+    timetable,
+)
+
+pytestmark = pytest.mark.django_db
+
+YEAR, TERM = "1448", "1"
+MAN, WOMAN = 4460001, 4460002
+
+
+@pytest.fixture(autouse=True)
+def _on(settings):
+    settings.ACCESS_ROLES_ENABLED = True
+    settings.TIMETABLE_FEEDBACK_ENABLED = True
+    settings.TIMETABLE_REQUESTS_ENABLED = True
+    settings.STUDENT_ADVISOR_V2_ENABLED = True
+    authz._rate_buckets.clear()
+
+
+@pytest.fixture(autouse=True)
+def is_department():
+    """IS: a course, a man and a woman, a teacher and a timetable for the men."""
+    Course.objects.create(course_code="IS201", description="Data", credit_hours=3)
+    for code in ("IS", "CS"):
+        ProgrammeRequirement.objects.create(
+            program=code,
+            course_code="IS201",
+            course_name="Data",
+            programme_term=3,
+            credit_hours=3,
+        )
+    student(MAN, "IS", "M")
+    student(WOMAN, "IS", "F")
+    Instructor.objects.create(full_name="Dr Data", normalised_name="dr data", department="IS")
+    lesson(timetable("IS men", ["IS"]), "IS201")
+
+
+def client_of(user: User) -> Client:
+    client = Client(raise_request_exception=False)
+    client.force_login(user)
+    return client
+
+
+def post(client: Client, address: str, body: dict[str, Any], *args: object) -> Any:
+    return client.post(
+        reverse(address, args=args), json.dumps(body), content_type="application/json"
+    )
+
+
+def form(client: Client, address: str, body: dict[str, Any], *args: object) -> Any:
+    return client.post(reverse(address, args=args), body)
+
+
+# ── The changes ──────────────────────────────────────────────────
+
+
+def _make_a_timetable(client):
+    body = {"academic_year": YEAR, "term": TERM, "name": "New", "programs": ["IS"], "gender": "M"}
+    return post(client, "tw_scenario_create", body)
+
+
+def _copy_a_timetable(client):
+    return post(client, "tw_scenario_copy", {"name": "New"}, TimetableScenario.objects.get().pk)
+
+
+def _add_a_board(client):
+    body = {"scenario_id": TimetableScenario.objects.get().pk, "label": "Term 9", "program": "IS"}
+    return post(client, "tw_board_create", body)
+
+
+def _set_students_per_section(client):
+    section = TermSection.objects.get(scenario__isnull=False)
+    return post(client, "tw_section_capacity", {"term_section_id": section.pk, "max_students": 7})
+
+
+def _delete_a_lesson(client):
+    return post(client, "tw_placement_remove", {}, SectionPlacement.objects.get().pk)
+
+
+def _preview_then_save(client, address: str, body: dict[str, Any]):
+    seen = post(client, address, {**body, "dry_run": True})
+    token = seen.json().get("preview_token", "")
+    return post(client, address, {**body, "dry_run": False, "preview_token": token})
+
+
+def _set_a_seat_limit(client, **change):
+    changes = [{"course_code": "IS201", "max_capacity": 11, **change}]
+    return _preview_then_save(
+        client, "section_plan_save_limits", {"programs": ["IS"], "changes": changes}
+    )
+
+
+def _set_weekly_meetings(client):
+    changes = [{"course_key": "IS201::DATA", "meeting_pattern": "2x100"}]
+    return _preview_then_save(
+        client, "section_plan_save_meeting_patterns", {"programs": ["IS"], "changes": changes}
+    )
+
+
+def _give_a_course_its_teacher(client):
+    body = {"program": "IS", "section": "M", "course_code": "IS201"}
+    return post(
+        client, "course_assignment_set", {**body, "instructor_ids": [Instructor.objects.get().pk]}
+    )
+
+
+def _give_a_teacher_many_courses(client):
+    body = {"program": "IS", "section": "M", "course_codes": ["IS201"]}
+    return post(
+        client, "course_assignment_bulk", {**body, "instructor_id": Instructor.objects.get().pk}
+    )
+
+
+def _change_a_teacher(client):
+    body = {"id": Instructor.objects.get().pk, "max_weekly_hours": 9}
+    return post(client, "instructors_update", body)
+
+
+def _switch_a_teacher_off(client):
+    body = {"id": Instructor.objects.get().pk, "is_active": False}
+    return post(client, "instructors_set_active", body)
+
+
+def _make_a_teacher(client):
+    return post(client, "instructors_create", {"full_name": "Dr New", "department": "IS"})
+
+
+def _register_a_student(client):
+    section = TermSection.objects.create(
+        course_code="IS201", course_number="IS201", course_key="IS201", section="M7"
+    )
+    section.program_links.create(program="IS")
+    TermSectionMeeting.objects.create(
+        term_section=section, day="SUN", start_time="09:00", end_time="09:50"
+    )
+    body = {"student_id": MAN, "academic_year": YEAR, "term": TERM, "confirm_replace": True}
+    return post(client, "planner_save_student_sections", {**body, "term_section_ids": [section.pk]})
+
+
+def _note_on_feedback(client):
+    case = TimetableFeedback.objects.create(
+        student_id=MAN, academic_year=YEAR, term=TERM, program_at_submission="IS"
+    )
+    body = {"action": "note", "version": case.version, "body": "Seen"}
+    return form(client, "staff_timetable_feedback_action", body, case.reference)
+
+
+def _pass_a_request_on(client):
+    case = TimetableRequest.objects.create(
+        student_id=MAN,
+        academic_year=YEAR,
+        term=TERM,
+        program_at_submission="IS",
+        held_kind="REGISTERED",
+    )
+    case.changes.create(position=1, kind="ADD", course_code="IS201", to_section="M1")
+    mark = {f"answer-{case.changes.get().pk}": "DONE"}
+    body = {"action": "save", "version": case.version, **mark}
+    return form(client, "staff_timetable_request_action", body, case.reference)
+
+
+def _note_on_a_question(client):
+    talk = AdvisorConversation.objects.create(student_id=MAN)
+    asked = AdvisorMessage.objects.create(conversation=talk, role="STUDENT", content="?")
+    answer = AdvisorMessage.objects.create(
+        conversation=talk, role="ASSISTANT", in_reply_to=asked, content="!"
+    )
+    case = AdvisorEscalation.objects.create(
+        conversation=talk,
+        source_message=answer,
+        student_id=MAN,
+        reason_code="STUDENT_REQUESTED",
+        generated_summary="?",
+        evidence_snapshot={},
+    )
+    body = {"action": "add_note", "text": "Seen"}
+    return post(client, "advisor_inbox_case_action", body, case.reference)
+
+
+def _exists(rows: Any) -> bool:
+    return bool(rows.exists())
+
+
+#: The change, and what the database says once it is saved.
+CHANGES: dict[str, tuple[Callable[[Client], Any], Callable[[], bool]]] = {
+    "make a timetable": (
+        _make_a_timetable,
+        lambda: _exists(TimetableScenario.objects.filter(name="New")),
+    ),
+    "copy a timetable": (
+        _copy_a_timetable,
+        lambda: _exists(TimetableScenario.objects.filter(name="New")),
+    ),
+    "add a board": (_add_a_board, lambda: _exists(DeliveryBoard.objects.filter(label="Term 9"))),
+    "students per section": (
+        _set_students_per_section,
+        lambda: _exists(TimetableScenario.objects.filter(section_capacities__max_students=7)),
+    ),
+    "delete a lesson": (_delete_a_lesson, lambda: not _exists(SectionPlacement.objects.all())),
+    "seat limit": (
+        _set_a_seat_limit,
+        lambda: _exists(ProgrammeRequirement.objects.filter(program="IS", max_capacity=11)),
+    ),
+    "weekly meetings": (
+        _set_weekly_meetings,
+        lambda: _exists(
+            ProgrammeRequirement.objects.filter(program="IS").exclude(meeting_pattern="")
+        ),
+    ),
+    "a course's teacher": (
+        _give_a_course_its_teacher,
+        lambda: _exists(CourseInstructor.objects.all()),
+    ),
+    "a teacher's courses": (
+        _give_a_teacher_many_courses,
+        lambda: _exists(CourseInstructor.objects.all()),
+    ),
+    "change a teacher": (
+        _change_a_teacher,
+        lambda: _exists(Instructor.objects.filter(max_weekly_hours=9)),
+    ),
+    "switch a teacher off": (
+        _switch_a_teacher_off,
+        lambda: _exists(Instructor.objects.filter(is_active=False)),
+    ),
+    "make a teacher": (
+        _make_a_teacher,
+        lambda: _exists(Instructor.objects.filter(full_name="Dr New")),
+    ),
+    "register a student": (
+        _register_a_student,
+        lambda: _exists(StudentTermSection.objects.filter(student_id=MAN)),
+    ),
+    "note on feedback": (
+        _note_on_feedback,
+        lambda: _exists(TimetableFeedback.objects.filter(messages__body="Seen")),
+    ),
+    "answer in a request": (
+        _pass_a_request_on,
+        lambda: _exists(TimetableRequest.objects.filter(changes__answer="DONE")),
+    ),
+    "note on a question": (
+        _note_on_a_question,
+        lambda: _exists(AdvisorEscalation.objects.filter(adviser_notes="Seen")),
+    ),
+}
+each_change = pytest.mark.parametrize("name", CHANGES)
+
+
+@each_change
+def test_a_head_saves_it_in_their_own_department(name):
+    change, saved = CHANGES[name]
+    assert not saved()
+    answer = change(client_of(person("head.is", role("head", department("IS")))))
+    assert answer.status_code < 400, answer.content[:300]
+    assert saved()
+
+
+@each_change
+@pytest.mark.parametrize(
+    "roles",
+    [
+        [role("head", department("CS"))],
+        [role("vice_dean", college())],
+        [role("general_advisor", department("IS"))],
+    ],
+    ids=["head of CS", "vice dean", "general advisor of IS"],
+)
+def test_nobody_else_saves_it(name, roles):
+    change, saved = CHANGES[name]
+    answers_students = {"register a student", *(n for n in CHANGES if " a request" in n)}
+    answers_students |= {"note on feedback", "note on a question"}
+    if roles[0].role == "general_advisor" and name in answers_students:
+        pytest.skip("a general advisor's own work")
+    answer = change(client_of(person("other", *roles)))
+    assert answer.status_code in {403, 404}, answer.content[:300]
+    assert not saved()
+
+
+#: What holds for men and women together takes a role for both sides.
+BOTH_SIDES = {"seat limit", "weekly meetings"}
+
+
+@each_change
+def test_a_head_of_the_women_changes_nothing_of_the_men(name):
+    change, saved = CHANGES[name]
+    if "teacher" in name and "course" not in name:
+        pytest.skip("a teacher has no side")
+    answer = change(client_of(person("head.is.f", role("head", department("IS", "F")))))
+    assert answer.status_code in {403, 404}, answer.content[:300]
+    assert not saved()
+
+
+@pytest.mark.parametrize("name", sorted(BOTH_SIDES))
+def test_what_has_no_side_takes_a_role_for_men_and_women(name):
+    change, saved = CHANGES[name]
+    answer = change(client_of(person("men.only", role("head", department("IS", "M")))))
+    assert answer.status_code == 403
+    assert not saved()
+
+
+# ── Another department by a side door ────────────────────────────
+
+
+def test_a_seat_limit_for_every_programme_is_the_colleges():
+    head = client_of(person("head.is", role("head", department("IS"))))
+    assert _set_a_seat_limit(head, all_programmes=True).status_code == 403
+    assert not ProgrammeRequirement.objects.filter(max_capacity=11).exists()
+
+
+@pytest.mark.parametrize(
+    "programs, gender",
+    [(["CS"], "M"), (["IS", "CS"], "M"), ([], "M"), (["IS"], ""), (["ZZ"], "M")],
+    ids=["another", "two departments", "none", "no side", "unknown"],
+)
+def test_a_new_timetable_names_programmes_of_the_persons_department(programs, gender):
+    head = client_of(person("head.is", role("head", department("IS"))))
+    body = {"academic_year": YEAR, "term": TERM, "name": "New"}
+    answer = post(head, "tw_scenario_create", {**body, "programs": programs, "gender": gender})
+    assert answer.status_code == 403
+    assert not TimetableScenario.objects.filter(name="New").exists()
+
+
+def test_a_board_of_another_programme_does_not_enter_a_timetable():
+    head = client_of(person("head.two", role("head", department("IS"), department("CS"))))
+    body = {"scenario_id": TimetableScenario.objects.get().pk, "label": "Term 9", "program": "CS"}
+    answer = post(head, "tw_board_create", body)
+    assert answer.status_code == 400
+    assert answer.json()["error"]["code"] == "BOARD_OUTSIDE_TIMETABLE"
+    assert DeliveryBoard.objects.count() == 1
+
+
+def test_a_section_of_another_timetable_is_not_placed_through_an_own_board():
+    """The board is the head's; the section named in the body is not."""
+    theirs = lesson(timetable("CS men", ["CS"]), "CS111").term_section
+    board = DeliveryBoard.objects.get(scenario__name="IS men")
+    body = {"board_id": board.pk, "term_section_id": theirs.pk, "day": "MON"}
+    head = client_of(person("head.is", role("head", department("IS"))))
+    answer = post(head, "tw_placement_create", {**body, "start_time": "10:00", "end_time": "10:50"})
+    assert answer.status_code == 403
+    assert SectionPlacement.objects.count() == 2
+
+
+def test_a_teacher_is_not_taken_out_of_another_department():
+    """A shared teacher stays the other department's too."""
+    teacher = Instructor.objects.create(
+        full_name="Dr Both", normalised_name="dr both", department="IS,CS"
+    )
+    head = client_of(person("head.is", role("head", department("IS"))))
+    post(head, "instructors_update", {"id": teacher.pk, "department": "IS"})
+    teacher.refresh_from_db()
+    assert {code.strip() for code in teacher.department.split(",")} == {"IS", "CS"}
+
+
+# ── A role that ends while the change is on its way ──────────────
+
+
+@each_change
+def test_a_role_taken_away_before_the_save_saves_nothing(name, monkeypatch):
+    """The page has let the person in; their role ends before the first row is written."""
+    change, saved = CHANGES[name]
+    user = person("head.is", role("head", department("IS")))
+    client = client_of(user)
+    decide = WriteGuard._decide
+
+    def ended_first(self, using):
+        monkeypatch.setattr(WriteGuard, "_decide", decide)
+        self._checking = True
+        writer.set_roles(ACTOR, user.pk, [])
+        self._checking = False
+        return decide(self, using)
+
+    monkeypatch.setattr(WriteGuard, "_decide", ended_first)
+    answer = change(client)
+    assert answer.status_code == 403, answer.content[:300]
+    # Refused before the first row, inside the test's own transaction.
+    connection.set_rollback(False)
+    assert not saved()
+
+
+@each_change
+def test_an_area_made_smaller_before_the_save_saves_nothing(name, monkeypatch):
+    change, saved = CHANGES[name]
+    user = person("head", role("head", department("IS"), department("CS")))
+    client = client_of(user)
+    decide = WriteGuard._decide
+
+    def narrowed_first(self, using):
+        monkeypatch.setattr(WriteGuard, "_decide", decide)
+        self._checking = True
+        writer.set_roles(ACTOR, user.pk, [role("head", programme("CS"))])
+        self._checking = False
+        return decide(self, using)
+
+    monkeypatch.setattr(WriteGuard, "_decide", narrowed_first)
+    answer = change(client)
+    assert answer.status_code == 403, answer.content[:300]
+    # Refused before the first row, inside the test's own transaction.
+    connection.set_rollback(False)
+    assert not saved()
