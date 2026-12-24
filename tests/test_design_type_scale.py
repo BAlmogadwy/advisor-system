@@ -169,7 +169,7 @@ def test_raw_font_sizes_only_ever_get_fewer() -> None:
         if p == "font-size" and _raw_size(v)
     ]
     # Display numerals, hero headings and glyph sizes stay fluid on purpose.
-    assert len(raw) <= 19, "a new raw font-size: use a --text-* token\n" + "\n".join(raw)
+    assert len(raw) <= 18, "a new raw font-size: use a --text-* token\n" + "\n".join(raw)
 
 
 def test_no_off_scale_font_weights() -> None:

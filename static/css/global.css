@@ -6388,7 +6388,7 @@ html body .btn-export:hover {
   background: color-mix(in srgb, var(--teal) 4%, transparent);
 }
 
-/* ── Mobile filter bar stacking ────────────────────────────── */
+/* ── Phones: profile grid and audit table ──────────────────── */
 @media (max-width: 768px) {
   /* Profile grid: full-width on mobile */
   .pf-grid { grid-template-columns: 1fr !important; }
