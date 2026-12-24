@@ -6,6 +6,14 @@ on:
   pull_request:
     branches: [master]
 
+# A newer push to a pull request stops the run of the older one, which has nothing more
+# to say. GitHub gives us 20 machines at once and one run takes 14, so the new run would
+# wait for the outdated one. On `master` every merge keeps its run: a group of its own.
+# ("Re-run jobs" on an outdated run stops the newest one in the same way.)
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 env:
   DJANGO_SETTINGS_MODULE: config.settings
   DJANGO_SECRET_KEY: ci-test-secret-key-not-for-production
@@ -102,7 +110,21 @@ jobs:
         # pytest. So every run since those tests were added has failed here, on
         # this branch and on its base, with an error about a missing executable
         # rather than anything about the code.
-        run: python -m playwright install --with-deps chromium
+        #
+        # The fonts that Playwright wants beside the browser come from Ubuntu's server
+        # for GitHub's machines. That takes seconds, but on 2026-12-24 it took 21 minutes
+        # on one machine, and the whole run waited for it. So this server gets two
+        # minutes; after that Ubuntu's public servers are asked, without a limit.
+        # All as root: nobody else can stop the apt-get that Playwright starts.
+        run: |
+          fonts() { sudo env "LD_LIBRARY_PATH=$LD_LIBRARY_PATH" "$@" "$(which python)" -m playwright install-deps chromium; }
+          if ! fonts timeout --kill-after=10 120; then
+            echo "::notice::The fonts came too slowly or not at all: asking Ubuntu's public servers."
+            sudo sed -i '/azure/d' /etc/apt/apt-mirrors.txt
+            sudo dpkg --configure -a
+            fonts
+          fi
+          python -m playwright install chromium
       - name: Keep the repository-local database out of CI
         run: |
           test ! -e db.sqlite3

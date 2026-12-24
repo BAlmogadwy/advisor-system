@@ -26,6 +26,31 @@ def test_ci_runs_once_for_feature_prs_and_again_on_master() -> None:
     }
 
 
+def test_a_newer_push_stops_only_the_older_run_of_the_same_pull_request() -> None:
+    # A merge has no pull request number: on `master` every run is a group of its own.
+    assert _workflow()["concurrency"] == {
+        "group": "ci-${{ github.event.pull_request.number || github.run_id }}",
+        "cancel-in-progress": "true",
+    }
+
+
+def test_a_slow_font_server_holds_up_no_part_and_makes_none_fail() -> None:
+    steps = _workflow()["jobs"]["test-parts"]["steps"]
+    run = next(step["run"] for step in steps if "playwright install" in step.get("run", ""))
+    install, second_try = run.split("if ! fonts timeout --kill-after=10 120; then")
+
+    # "$@" takes the limit, and it stands behind sudo: only root can stop root's apt-get.
+    assert install.strip() == (
+        'fonts() { sudo env "LD_LIBRARY_PATH=$LD_LIBRARY_PATH" "$@" "$(which python)" '
+        "-m playwright install-deps chromium; }"
+    )
+    # The second try asks other servers and has no limit: slow is still better than red.
+    assert "\n  sudo sed -i '/azure/d' /etc/apt/apt-mirrors.txt\n" in second_try
+    assert "\n  sudo dpkg --configure -a\n  fonts\nfi\n" in second_try
+    assert "timeout" not in second_try
+    assert second_try.rstrip().endswith("\npython -m playwright install chromium")
+
+
 def test_mypy_is_advisory_without_making_the_job_or_its_dependencies_fail() -> None:
     typecheck = _workflow()["jobs"]["typecheck"]
     mypy_step = next(step for step in typecheck["steps"] if step.get("run") == "mypy .")
