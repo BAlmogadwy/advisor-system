@@ -34,7 +34,6 @@ Called from ``timetable_workspace_views.tw_scenario_export_view``.
 
 from __future__ import annotations
 
-import tempfile
 from collections import defaultdict
 from collections.abc import Iterable
 from pathlib import Path
@@ -50,6 +49,7 @@ from core.models import (
 )
 from core.services.instructor_availability import to_minutes
 from core.services.natural_order import natural_key
+from core.services.temp_files import save_to_temp
 from core.services.timetable_autoplace import DEFAULT_SLOTS, get_meeting_pattern
 from core.services.timetable_course_policy import get_course_meeting_policy
 from core.services.timetable_demand import load_scenario_course_demands
@@ -1338,10 +1338,7 @@ def export_scenario_xlsx(scenario_id: int) -> Path:
     write_teacher_notice(wb, unknown_teachers)
 
     # ── Save ─────────────────────────────────────────────────────
-    tmp = tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False)
-    wb.save(tmp.name)
-    tmp.close()
-    return Path(tmp.name)
+    return save_to_temp(wb.save)
 
 
 def _render_instructors_sheet(wb, scenario, fill_for, *, teachers=None) -> None:

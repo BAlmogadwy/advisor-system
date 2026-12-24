@@ -21,12 +21,12 @@ to it): the plan counts both seats, the roster names the student once.
 
 from __future__ import annotations
 
-import tempfile
 from pathlib import Path
 from typing import Any
 
 from core.models import Student
 from core.services.student_helpers import normalize_code
+from core.services.temp_files import save_to_temp
 
 __all__ = [
     "COURSE_HEADERS",
@@ -312,7 +312,4 @@ def export_course_rosters_xlsx(
         ws2.column_dimensions[get_column_letter(col)].width = width
     ws2.freeze_panes = "A4"
 
-    tmp = tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False)
-    wb.save(tmp.name)
-    tmp.close()
-    return Path(tmp.name)
+    return save_to_temp(wb.save)

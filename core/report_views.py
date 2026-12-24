@@ -37,6 +37,7 @@ from core.services.student_helpers import (
     get_student_program,
     normalize_code,
 )
+from core.services.temp_files import read_and_remove, save_to_temp
 
 #: A workbook, a file name and PostgreSQL each refuse some of them.
 _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
@@ -611,7 +612,7 @@ def export_aggregate_xlsx_view(request: HttpRequest) -> HttpResponse:
     prog_label = program or "all"
     filename = f"batch_recommender_{prog_label}_{year}_T{semester}_{mode}.xlsx"
     response = FileResponse(
-        open(path, "rb"),
+        read_and_remove(path),
         content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
@@ -747,9 +748,7 @@ def prerequisites_view(request: HttpRequest) -> JsonResponse:
 @_plain_query
 def export_prerequisites_xlsx_view(request: HttpRequest) -> HttpResponse:
     """Export course prerequisites as a styled XLSX with dependency graph."""
-    import tempfile
     from collections import defaultdict
-    from pathlib import Path
 
     from openpyxl import Workbook
     from openpyxl.drawing.image import Image as XlImage
@@ -894,14 +893,12 @@ def export_prerequisites_xlsx_view(request: HttpRequest) -> HttpResponse:
     ws3.column_dimensions["B"].width = 20
 
     # ── Save and return ─────────────────────────────────────────
-    tmp = tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False)
-    wb.save(tmp.name)
-    tmp.close()
+    path = save_to_temp(wb.save)
 
     course_label = f"_{course_code}" if course_code else ""
     filename = f"prerequisites_{program}{course_label}.xlsx"
     response = FileResponse(
-        open(Path(tmp.name), "rb"),
+        read_and_remove(path),
         content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
@@ -1855,7 +1852,7 @@ def export_recommendation_debug_xlsx_view(request: HttpRequest) -> HttpResponse:
     mode_suffix = "_strict" if strict_mode else ""
     filename = f"recommendation_debug_{prog_label}_{year}_T{semester}{mode_suffix}.xlsx"
     response = FileResponse(
-        open(path, "rb"),
+        read_and_remove(path),
         content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
@@ -1901,7 +1898,7 @@ def export_course_eligibility_csv_view(request: HttpRequest) -> HttpResponseBase
 
     path = export_eligibility_xlsx(payload)
     filename = f"eligibility_{course_code}_{mode}.xlsx"
-    response = FileResponse(path.open("rb"), as_attachment=True, filename=filename)
+    response = FileResponse(read_and_remove(path), as_attachment=True, filename=filename)
     response["X-Recommendation-Mode"] = mode
     return response
 

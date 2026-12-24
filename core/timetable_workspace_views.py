@@ -105,6 +105,7 @@ from core.services.section_programmes import (
     filter_sections_for_delivery_board,
     section_is_available_to_delivery_board,
 )
+from core.services.temp_files import read_and_remove
 from core.services.timetable_demand import compute_board_capacity, demand_read_scope
 from core.services.timetable_flags import (
     is_one_teacher_active,
@@ -2141,7 +2142,7 @@ def tw_scenario_export_view(request: HttpRequest, scenario_id: int) -> HttpRespo
         return _export_failed(request, scenario_id, "combined")
     filename = f"timetable_{scenario.name.replace(' ', '_')}_{scenario.academic_year}_T{scenario.term}.xlsx"
     response = FileResponse(
-        open(path, "rb"),
+        read_and_remove(path),
         content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
@@ -2193,7 +2194,7 @@ def tw_scenario_export_per_plan_view(request: HttpRequest, scenario_id: int) -> 
         if is_zip
         else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     )
-    response = FileResponse(open(path, "rb"), content_type=content_type)
+    response = FileResponse(read_and_remove(path), content_type=content_type)
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
     return response
 
