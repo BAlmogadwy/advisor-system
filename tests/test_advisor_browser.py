@@ -228,6 +228,72 @@ class AdvisorBrowserTests(StaticLiveServerTestCase):
         stored = AdvisorMessage.objects.get(role=AdvisorMessage.ROLE_ASSISTANT).content
         assert "[TU.WITHDRAWAL.MAXIMUM]" in stored
 
+    # ── a list that did not arrive says so ─────────────────────
+    def test_a_conversation_list_that_cannot_be_loaded_says_so_and_retries(self):
+        conversation = self._seed()
+        list_url = f"**{reverse('advisor_conversation_list')}"
+        failures = {
+            "500": lambda route: route.fulfill(status=500, body="error"),
+            "403": lambda route: route.fulfill(status=403, json={"error": "refused"}),
+            "offline": lambda route: route.abort(),
+        }
+        words = {
+            "en": (
+                "Could not load your previous conversations.",
+                "Try again",
+                "Your session has ended. Please sign in again.",
+                "Sign in",
+            ),
+            "ar": (
+                "تعذّر تحميل محادثاتك السابقة.",
+                "أعد المحاولة",
+                "انتهت جلستك. سجّل الدخول من جديد.",
+                "تسجيل الدخول",
+            ),
+        }
+        for language, (failed, again, ended, sign_in) in words.items():
+            for name, failure in failures.items():
+                with self.subTest(language=language, failure=name):
+                    page = self._page()
+                    page.context.add_cookies(
+                        [
+                            {
+                                "name": "advisor_language",
+                                "value": language,
+                                "url": self.live_server_url,
+                            }
+                        ]
+                    )
+                    page.route(list_url, failure)
+                    self._open(page, f"?c={conversation.id}")
+                    page.click("#saHistoryToggle")
+                    note = page.locator("#saConvList .sa-error")
+                    note.wait_for()  # the drawer slides in
+                    assert failed in note.inner_text()
+                    assert page.locator("#saConvEmpty:visible").count() == 0
+
+                    page.unroute(list_url)
+                    note.get_by_role("button", name=again).click()
+                    page.wait_for_selector("#saConvList .sa-conv")
+                    page.wait_for_selector(".va-message-assistant")
+                    assert note.count() == 0
+
+            with self.subTest(language=language, failure="session ended"):
+                page = self._page()
+                page.context.add_cookies(
+                    [{"name": "advisor_language", "value": language, "url": self.live_server_url}]
+                )
+                page.route(list_url, failures["500"])
+                self._open(page)
+                page.click("#saHistoryToggle")
+                page.context.clear_cookies(name="sessionid")
+                page.unroute(list_url)
+                page.locator("#saConvList").get_by_role("button", name=again).click()
+                link = page.locator("#saConvList").get_by_role("link", name=sign_in)
+                link.wait_for()
+                assert link.get_attribute("href") == reverse("student_login")
+                assert ended in page.locator("#saConvList .sa-error").inner_text()
+
     # ── 2. a retry resumes the turn, it does not duplicate it ───
     def test_retry_after_failure_does_not_create_a_second_question(self):
         page = self._page()

@@ -57,6 +57,10 @@
     page:      AR ? 'ص' : 'p.',
     untitled:  AR ? 'جلسة إرشاد بلا عنوان' : 'Untitled advising session',
     loadFail:  AR ? 'تعذّر تحميل جلسة الإرشاد.' : 'Could not load the advising session.',
+    listFail:  AR ? 'تعذّر تحميل محادثاتك السابقة.' : 'Could not load your previous conversations.',
+    tryAgain:  AR ? 'أعد المحاولة' : 'Try again',
+    signedOut: AR ? 'انتهت جلستك. سجّل الدخول من جديد.' : 'Your session has ended. Please sign in again.',
+    signIn:    AR ? 'تسجيل الدخول' : 'Sign in',
     me:        AR ? 'أنا' : 'Me',
     sendFail:  AR ? 'تعذّر إرسال السؤال. أعد المحاولة.' : 'Could not send your question. Please try again.',
     offline:   AR ? 'لا يتوفر اتصال بالشبكة. بقي السؤال في خانة الكتابة؛ أعد المحاولة بعد عودة الاتصال.' : 'No connection. Your question is kept — try again.',
@@ -251,7 +255,8 @@
          screen tells the student to try again, which is precisely the one thing
          that cannot work yet. */
       const after = Number(res.headers.get('Retry-After') || (body && body.retry_after) || 0);
-      return { ok: res.ok && body !== null, status: res.status, body: body, retryAfter: after };
+      return { ok: res.ok && body !== null, status: res.status, body: body, retryAfter: after,
+        redirected: res.redirected };
     } catch (e) {
       return { ok: false, status: 0, body: null };
     }
@@ -1705,9 +1710,36 @@
     }
   }
 
+  /* A list that did not arrive is not an empty one: say so, with the way out. */
+  function showListFailure(res) {
+    // A session that has ended is answered with the sign-in page, not with a refusal.
+    const ended = res.redirected || res.status === 401;
+    const item = el('li', 'sa-error', ended ? T.listFail + ' ' + T.signedOut : T.listFail);
+    const action = el(ended ? 'a' : 'button', 'btn btn-neutral btn-sm sa-retry', ended ? T.signIn : T.tryAgain);
+    if (ended) {
+      action.href = cfg.urls.login;
+    } else {
+      action.type = 'button';
+      action.addEventListener('click', function () {
+        if (historyCloseBtn) historyCloseBtn.focus();  // this button is about to go
+        start();
+      });
+    }
+    item.appendChild(action);
+    convListEl.innerHTML = '';
+    convListEl.appendChild(item);
+    announce(T.listFail);
+  }
+
+  /* Whether the list arrived. */
   async function loadConversations() {
     const res = await api(cfg.urls.list, { method: 'GET' });
-    if (res.ok && res.body) renderConversations(res.body.conversations || []);
+    if (!res.ok || !res.body) {
+      showListFailure(res);
+      return false;
+    }
+    renderConversations(res.body.conversations || []);
+    return true;
   }
 
   /* Guards against out-of-order responses: two quick clicks in the sidebar can
@@ -1936,17 +1968,11 @@
      opens only when its id is explicit in the URL (the History drawer writes that
      id when a student selects a thread). This keeps history durable without making
      yesterday's answer look like the starting point of every new visit. */
-  (async function start() {
-    const res = await api(cfg.urls.list, { method: 'GET' });
-    if (!res.ok || !res.body) {
-      /* Not the same as having none. Collapsing the two told a student whose
-         request merely 500'd that their history was gone. */
-      if (convEmptyEl) convEmptyEl.textContent = T.loadFail;
-      return;
-    }
-    const conversations = res.body.conversations || [];
-    renderConversations(conversations);
+  /* The first load, and a retry of it: the list, then the conversation the address names. */
+  async function start() {
+    if (!(await loadConversations())) return;
     const wanted = new URLSearchParams(window.location.search).get('c');
-    if (wanted) await openConversation(wanted);
-  })();
+    if (wanted && !currentId) await openConversation(wanted);
+  }
+  start();
 })();
