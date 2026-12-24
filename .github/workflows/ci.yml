@@ -156,10 +156,13 @@ jobs:
         # on one machine, and the whole run waited for it. So this server gets two
         # minutes; after that Ubuntu's public servers are asked, without a limit.
         # All as root: nobody else can stop the apt-get that Playwright starts.
+        # That stops apt-get, not the dpkg which it may have started just before: that one
+        # goes on for a moment and holds the lock. So the second try waits for it.
         run: |
           fonts() { sudo env "LD_LIBRARY_PATH=$LD_LIBRARY_PATH" "$@" "$(which python)" -m playwright install-deps chromium; }
           if ! fonts timeout --kill-after=10 120; then
             echo "::notice::The fonts came too slowly or not at all: asking Ubuntu's public servers."
+            for _ in $(seq 60); do pgrep -x 'apt-get|dpkg' > /dev/null || break; sleep 1; done
             sudo sed -i '/azure/d' /etc/apt/apt-mirrors.txt
             sudo dpkg --configure -a
             fonts
