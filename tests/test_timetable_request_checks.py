@@ -3,7 +3,8 @@
 `timetable_request_checks.check` / `check_many`, over requests made by the real solver and
 sent through the real service; what happens afterwards is done to the rows themselves, as an
 import or an advisor would. Covers each problem and their order, clashes, a section that was
-withdrawn, moved or given a new id, classes with no readable time, prerequisites, the hour
+withdrawn, closed to the student, moved or given a new id, a course passed since, classes with
+no readable time, prerequisites, the hour
 limit, changes marked not possible or already made, registrations that moved, students with a
 forecast only or nothing, and that the list and the request page agree.
 
@@ -17,6 +18,8 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 
 from core.models import (
     ElectiveCourse,
@@ -27,6 +30,7 @@ from core.models import (
     StudentTermSection,
     TermSection,
     TermSectionMeeting,
+    TermSectionProgram,
     TimetableRequest,
 )
 from core.services import timetable_request_checks as checks
@@ -158,6 +162,16 @@ def _moved(world) -> None:
     set_times(world.sections["SP211", "M1"], ("SUN", "12:00", "13:15"))
 
 
+def _passed_since(world) -> None:
+    sp.record("SP211", "passed")
+
+
+def _closed_to_the_programme(world) -> None:
+    TermSectionProgram.objects.filter(term_section=world.sections["SP211", "M1"]).update(
+        program="ZZZ"
+    )
+
+
 def _clashing(world) -> None:
     set_times(world.sections["SP203", "M1"], ("SUN", "10:30", "11:45"), building=sp.ONLINE)
 
@@ -186,7 +200,12 @@ def _other_section(world) -> None:
 @pytest.mark.parametrize(
     "happens, problem",
     [
+        (_passed_since, checks.Problem(checks.PASSED_SINCE, "SP211")),
         (_withdrawn, checks.Problem(checks.SECTION_GONE, "SP211", "M1")),
+        (
+            _closed_to_the_programme,
+            checks.Problem(checks.SECTION_NOT_OPEN, "SP211", "M1"),
+        ),
         (
             _moved,
             checks.Problem(
@@ -228,7 +247,23 @@ def test_problems_of_different_kinds_are_told_most_telling_first(world):
         checks.HOURS,
         checks.NOT_REGISTERED_NOW,
     ]
-    assert checks.PROBLEMS[: len(codes)] == tuple(codes)
+    assert codes == sorted(codes, key=checks.PROBLEMS.index)
+
+
+def test_a_course_passed_since_is_told_before_anything_else(world):
+    """The list has room for one problem: nothing else about that course matters then."""
+    case = ask({"SP211": "M1", "SP212": "M1", "SP202": "M2"}, any_section=["SP202"])
+    world.sections["SP211", "M1"].delete()
+    TermSectionProgram.objects.filter(term_section=world.sections["SP212", "M1"]).delete()
+    set_times(world.sections["SP202", "M2"], ("SUN", "07:00", "07:50"))
+    sp.record("SP211", "passed")
+    assert found(checks.check(case)) == [
+        (checks.PASSED_SINCE, "SP211"),
+        (checks.SECTION_GONE, "SP211"),
+        (checks.SECTION_NOT_OPEN, "SP212"),
+        (checks.SECTION_MOVED, "SP202"),
+    ]
+    assert checks.check(case).cleared == ("SP212",)
 
 
 def _moved_then_withdrawn(world, case) -> None:
@@ -264,6 +299,41 @@ def test_problems_come_in_their_stated_order(world, happens):
     ranks = [checks.PROBLEMS.index(code) for code, _course in found(report)]
     assert len(ranks) >= 2
     assert ranks == sorted(ranks), found(report)
+
+
+# -- who may be in a section ---------------------------------------------------
+
+
+def test_a_section_closed_to_the_student_does_not_hold(world):
+    case = add_211()
+    assert checks.check(case).sections_hold
+    _closed_to_the_programme(world)
+    assert not checks.check(case).sections_hold
+
+
+def test_a_student_who_changed_programme_is_judged_by_the_one_they_are_in_now(world):
+    case = add_211()
+    Student.objects.filter(student_id=sp.SID).update(program="ZZZ")
+    assert (checks.SECTION_NOT_OPEN, "SP211") in found(checks.check(case))
+
+
+def test_a_section_the_portal_let_the_student_into_is_open_to_them(world):
+    """An advisor can register a student in a section that is not their programme's."""
+    case = add_211()
+    _closed_to_the_programme(world)
+    sp.hold(world.sections["SP211", "M1"])
+    report = checks.check(case)
+    assert (report.problems, report.already) == ((), {"SP211"})
+    assert report.sections_hold
+
+
+@pytest.mark.parametrize("unknown", [{"program": ""}, {"section": ""}], ids=["programme", "side"])
+def test_a_record_that_does_not_say_who_the_student_is_says_nothing_against_a_section(
+    world, unknown
+):
+    case = add_211()
+    Student.objects.filter(student_id=sp.SID).update(**unknown)
+    assert checks.SECTION_NOT_OPEN not in dict(found(checks.check(case)))
 
 
 # -- clashes ------------------------------------------------------------------
@@ -370,6 +440,36 @@ def test_a_section_is_found_again_under_a_new_id(world, old_id, classes, moved):
     report = checks.check(case)
     assert found(report) == ([(checks.SECTION_MOVED, "SP211")] if moved else [])
     assert report.sections_hold is not moved
+
+
+@pytest.mark.parametrize("gone", ["", "M1", "ML1"])
+def test_a_lecture_and_its_lab_are_found_again_under_new_ids(gone):
+    """They are one change of two sections, and both have to be there."""
+    sp.build_world(source=sp.FORECAST)
+    lab = (("THU", "13:00", "14:40"),)
+    sp.hold(sp.add_section("SP201", "ML1", lab), source=sp.FORECAST)
+    case = add_211()
+    assert case.changes.get(course_code="SP201").to_section == "M1 + ML1"
+    TermSection.objects.filter(course_key="SP201").delete()
+    for label, classes in (("M1", sp.SUN_TUE_9), ("ML1", lab)):
+        if label != gone:
+            sp.add_section("SP201", label, classes)
+    report = checks.check(case)
+    assert found(report) == ([(checks.SECTION_GONE, "SP201")] if gone else [])
+    assert report.sections_hold is not bool(gone)
+
+
+@pytest.mark.parametrize("closed", ["M1", "ML1"])
+def test_a_lecture_and_its_lab_both_have_to_be_open_to_the_student(closed):
+    sp.build_world(source=sp.FORECAST)
+    lab = sp.add_section("SP201", "ML1", (("THU", "13:00", "14:40"),))
+    sp.hold(lab, source=sp.FORECAST)
+    case = add_211()
+    own = TermSectionProgram.objects.filter(term_section__course_key="SP201")
+    assert own.filter(term_section__section=closed).update(program="ZZZ") == 1
+    report = checks.check(case)
+    assert found(report) == [(checks.SECTION_NOT_OPEN, "SP201")]
+    assert not report.sections_hold
 
 
 # -- classes with no readable time --------------------------------------------
@@ -700,8 +800,10 @@ def test_check_many_says_of_each_request_what_check_says_of_it(world):
     world.sections["SP212", "M1"].delete()
     set_times(world.sections["SP211", "M2"], ("THU", "07:00", "08:00"))
     # Each is judged by its own programme: this rule is SPT's, and the other student left it.
+    # Its section is open to both.
     needs("SP211", "SP201")
     Student.objects.filter(student_id=sp.OTHER_SID).update(program="ZZZ")
+    TermSectionProgram.objects.create(term_section=world.sections["SP211", "M2"], program="ZZZ")
 
     listed = TimetableRequest.objects.prefetch_related("changes").order_by("reference")
     together = checks.check_many(listed)
@@ -713,6 +815,23 @@ def test_check_many_says_of_each_request_what_check_says_of_it(world):
         [(checks.SECTION_GONE, "SP212")],
         [(checks.SECTION_MOVED, "SP211")],
     ]
+
+
+@pytest.mark.parametrize("planning_a_later_term", [False, True])
+def test_each_further_request_is_checked_with_few_reads(world, planning_a_later_term):
+    """The list checks twenty at once. What they have in common is read once for all of them,
+    and nothing about one student is read to answer one question and read again for the next."""
+    if planning_a_later_term:
+        save_defaults(1448, 1, 1447, 2)
+    cases = [add_212(), ask({"SP211": "M2"}, sid=sp.OTHER_SID)]
+
+    def reads(count: int) -> int:
+        listed = TimetableRequest.objects.filter(pk__in=[c.pk for c in cases[:count]])
+        with CaptureQueriesContext(connection) as asked:
+            assert len(checks.check_many(listed.prefetch_related("changes"))) == count
+        return len(asked)
+
+    assert 0 < reads(2) - reads(1) <= 9
 
 
 def test_check_many_of_nothing_is_nothing():

@@ -305,9 +305,18 @@ def section_is_available_to_student(section: object, *, student_id: int | str) -
     fallback is not a partial failure but a complete one.
     """
     required = student_gender_strict(student_id)
-    label = getattr(section, "section", "") or ""
-    allowed = section_gender(label)
-    if allowed and allowed != required:
+    student_program = (
+        Student.objects.filter(student_id=student_id).values_list("program", flat=True).first()
+    )
+    return section_is_open_to(section, cohort=required, program=student_program)
+
+
+def section_is_open_to(section: object, *, cohort: str, program: object) -> bool:
+    """The rule of `section_is_available_to_student`, for a caller that has read the student
+    already and asks of many sections. The section's programme links are read as prefetched.
+    """
+    allowed = section_gender(getattr(section, "section", "") or "")
+    if allowed and allowed != cohort:
         return False
 
     # Scenario-owned sections belong to the planner scenario. Programme links
@@ -315,19 +324,16 @@ def section_is_available_to_student(section: object, *, student_id: int | str) -
     if getattr(section, "scenario_id", None) is not None:
         return True
 
-    student_program = (
-        Student.objects.filter(student_id=student_id).values_list("program", flat=True).first()
-    )
-    program = normalize_section_program(student_program)
-    if not program:
+    wanted = normalize_section_program(program)
+    if not wanted:
         # A student-scoped request must never degrade to an all-programme
         # catalogue merely because the profile is incomplete.
         return False
 
     # Known-programme students fail closed: an unassigned global section must
     # not leak into their choices merely because its course code is familiar.
-    program_links = getattr(section, "program_links", None)
-    return bool(program_links and program_links.filter(program=program).exists())
+    links = getattr(section, "program_links", None)
+    return bool(links) and any(link.program == wanted for link in links.all())
 
 
 def student_gender_strict(student_id: int | str) -> str:

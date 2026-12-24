@@ -3537,7 +3537,8 @@ class TimetableRequest(models.Model):
     facts = models.JSONField(default=dict, blank=True)
 
     #: Since when it is with the department; empty when it is not. It outlives a question
-    #: the department asks the student, so their reply goes back to the department.
+    #: the department asks the student, so their reply goes back to the department. One the
+    #: advisor asks takes the request back.
     forwarded_at = models.DateTimeField(null=True, blank=True)
     first_staff_action_at = models.DateTimeField(null=True, blank=True)
     last_staff_action_at = models.DateTimeField(null=True, blank=True)

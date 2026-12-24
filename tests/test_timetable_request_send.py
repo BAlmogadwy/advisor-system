@@ -35,6 +35,7 @@ from core.models import (
     TimetableRequestEvent,
     TimetableRequestMessage,
 )
+from core.services import planner_drafts
 from core.services import timetable_request as requests
 from core.services import timetable_request_checks as checks
 from core.services.academic_settings import save_defaults
@@ -534,6 +535,56 @@ def test_a_section_to_move_to_that_is_not_as_shown_is_named(world, event):
     assert refused(page, body, option, code="SECTION_CHANGED").course == "SP202"
 
 
+def _section_moved(world):
+    _moved(world.sections["SP211", "M2"])
+
+
+@pytest.mark.parametrize("event", [_section_moved, _passed_since])
+def test_timetables_that_name_what_is_no_longer_so_are_not_shown_again(world, event):
+    """The student is told to show the timetables again. With no choice changed the server hands
+    back the ones it has, and each of those would only be refused again."""
+    page, body = tr.plan("SP211")
+    code = "SECTION_CHANGED" if event is _section_moved else "COURSE_NOT_OPEN"
+    event(world)
+    refused(page, body, tr.option_with(body, SP211="M2"), code=code)
+    now = page.read()
+    assert (now["alternatives"], now["draft"]["version"]) == ([], body["draft"]["version"] + 1)
+    assert page.draft.course_codes == ["SP211"]
+    again = page.build()
+    if event is _section_moved:
+        case = tr.send(page, again, tr.option_with(again, SP211="M2"))
+        assert change_of(case, "SP211").to_meetings == times(
+            (("MON", "15:00", "16:15"), ("WED", "10:30", "11:45"))
+        )
+    else:
+        shown = {c["course_code"] for o in again["alternatives"] for c in o["courses"]}
+        assert "SP211" not in shown
+
+
+def test_a_refusal_for_any_other_reason_leaves_the_timetables_on_the_page(world, settings):
+    page, body = tr.plan("SP211")
+    before = page.draft
+    refused(page, body, {"key": "made-up"}, code="PLAN_CHANGED")
+    settings.TIMETABLE_REQUESTS_ACCEPTING = False
+    refused(page, body, body["alternatives"][0], code="NOT_ACCEPTING")
+    settings.TIMETABLE_REQUESTS_ACCEPTING = True
+    tr.send(page, body, body["alternatives"][0])
+    refused(page, body, body["alternatives"][0], code="ALREADY_OPEN")
+    assert model_to_dict(page.draft) == model_to_dict(before)
+    assert page.read()["alternatives"] == body["alternatives"]
+
+
+def test_timetables_made_since_are_not_the_ones_forgotten(world):
+    """Another window made new ones between the reading and the refusal."""
+    page, _ = tr.plan("SP211")
+    read = page.draft
+    page.save("SP211", drop=["SP203"])
+    page.build()
+    newer = page.draft
+    planner_drafts.forget_generation(read)
+    assert model_to_dict(page.draft) == model_to_dict(newer)
+
+
 def test_a_change_to_a_section_of_another_timetable_is_no_obstacle(world):
     page, body = tr.plan("SP211")
     option = tr.option_with(body, SP211="M1")
@@ -685,7 +736,8 @@ def test_a_request_already_over_is_not_touched_by_the_next(world, ending):
         requests.withdraw(student_id=sp.SID, reference=old.reference)
     else:
         page, body, old = _finished(world)
-        requests.confirm(student_id=sp.SID, reference=old.reference)
+        old.refresh_from_db()
+        requests.confirm(student_id=sp.SID, reference=old.reference, version=old.version)
     old.refresh_from_db()
     before = model_to_dict(old), old.events.count()
     tr.send(page, body, body["alternatives"][0])

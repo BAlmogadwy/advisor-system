@@ -404,6 +404,15 @@ def edit_draft(
         return locked
 
 
+def forget_generation(draft: PlannerDraft) -> None:
+    """Take away the timetables of ``draft`` as it was read: one of them names a section or a
+    course that is no longer open. The choices stay, and asking for timetables makes new ones;
+    without this `generate` would hand the same ones back, because no choice changed."""
+    PlannerDraft.objects.filter(
+        pk=draft.pk, version=draft.version, generated_version=draft.version
+    ).update(version=draft.version + 1, **_without_generation())
+
+
 # ── confirmation ─────────────────────────────────────────────────
 
 

@@ -4,8 +4,9 @@ Four things are checked. The decks are complete: every code the models and the s
 produce has words on the side that meets it (the codes are read from the source, so one added
 later fails here). The words keep the house rules: both languages, no command that addresses
 only a man, nouns that agree with their number, Latin codes in left-to-right runs, and typed
-text escaped. The sentences that depend on a request say what really happened to it. And the
-staff page's "this is in order" lines never vouch for what was not checked.
+text escaped. The sentences that depend on a request say what really happened to it, name
+whoever answers it, and offer nothing that would be refused. And the staff page's "this is in
+order" lines never vouch for what was not checked.
 """
 
 from __future__ import annotations
@@ -291,6 +292,20 @@ def test_the_student_reads_the_students_glossary(deck, key, pair):
     assert not re.search(r"\b(staff|the advisor|feedback)\b", english, re.IGNORECASE)
 
 
+@pytest.mark.parametrize(
+    ("deck", "key", "pair"), STUDENT_PAIRS, ids=lambda v: v if isinstance(v, str) else "words"
+)
+def test_who_answers_is_named_by_one_table_alone(deck, key, pair):
+    """A student whose advisor has no account here is answered by the department. A sentence that
+    names one of the two by itself would be wrong for the students of the other."""
+    named = re.search(r"advisor|department", pair[0], re.I) or re.search("مرشد|القسم", pair[1])
+    # Only an advisor passes a request on, and then the department has it.
+    by_itself = key.startswith("WHO.") or key in {"STATUS.FORWARDED", "EXPLAINED.FORWARDED"}
+    assert bool(named) == by_itself
+    # The Arabic «ل» would join the name: «لـ{who}» reads «لالقسم».
+    assert not re.search(r"\S\{[wW]ho\}", pair[1])
+
+
 @PAIRS
 def test_no_entry_promises_a_seat(deck, key, pair):
     assert not re.search(r"\b(seats?|reserved?|guarantee[ds]?|held for you)\b", pair[0], re.I)
@@ -335,9 +350,11 @@ def test_plain_text_is_filled_without_markup():
 
 def _refusal_texts(language: str) -> list[tuple[str, str]]:
     student = {"course": TYPED, "reference": TYPED, "retry_after": 300}
-    return [(code, copy.refusal(code, language, **student)) for code in copy.REFUSAL] + [
-        (code, scopy.refusal(code, language, course=TYPED)) for code in scopy.REFUSAL
-    ]
+    return [
+        (code, copy.refusal(code, language, **student, department=yes, can_send=yes))
+        for code in copy.REFUSAL
+        for yes in (False, True)
+    ] + [(code, scopy.refusal(code, language, course=TYPED)) for code in scopy.REFUSAL]
 
 
 def _event_texts(language: str) -> list[tuple[str, str]]:
@@ -394,10 +411,14 @@ def test_a_term_names_its_year_in_its_own_run():
 
 def test_notices_are_filled_and_escaped():
     for language in LANGUAGES:
-        assert '<bdi dir="ltr">&lt;b&gt;&amp;SP</bdi>' in copy.notice(
-            "SENT", language, reference=TYPED
-        )
-        assert all("{" not in copy.notice(c, language, reference="TTR") for c in copy.NOTICE)
+        for yes in (False, True):
+            sent = copy.notice("SENT", language, reference=TYPED, department=yes)
+            assert '<bdi dir="ltr">&lt;b&gt;&amp;SP</bdi>' in sent
+            assert copy.WHO[yes][LANGUAGES.index(language)] in sent
+            assert not any(
+                "{" in copy.notice(c, language, reference="TTR", department=yes)
+                for c in copy.NOTICE
+            )
         assert all("{" not in scopy.notice(c, language) for c in scopy.NOTICE)
 
 
@@ -499,15 +520,37 @@ def _told(*answers: str) -> list[TimetableRequestChange]:
     ]
 
 
+#: How each heading, step and sentence reads when their advisor has it, and the department.
+HEADED = {
+    S.SUBMITTED: (
+        ("Waiting for your advisor", "بانتظار مرشدك"),
+        ("Waiting for the department", "بانتظار القسم"),
+    ),
+    S.IN_REVIEW: (
+        ("Your advisor is on it", "يعمل مرشدك على طلبك"),
+        ("The department is on it", "يعمل القسم على طلبك"),
+    ),
+}
+
+
 @pytest.mark.parametrize("status", [s for s in S.values if s != S.FINISHED])
 def test_an_unfinished_or_closed_request_is_headed_by_its_status(status):
     # Whatever the marks are: they are not the student's to read yet.
-    for language in LANGUAGES:
-        words = shared._pick(copy.STATUS[status], language)
-        for answers in ([], ["DONE"], ["DONE", "NOT_POSSIBLE"]):
-            assert copy.headline(TimetableRequest(status=status), _told(*answers), language) == (
-                words
-            )
+    for n, language in enumerate(LANGUAGES):
+        for department in (False, True):
+            words = HEADED.get(status, (copy.STATUS[status],) * 2)[department][n]
+            for answers in ([], ["DONE"], ["DONE", "NOT_POSSIBLE"]):
+                case, changes = TimetableRequest(status=status), _told(*answers)
+                assert copy.headline(case, changes, language, department=department) == words
+
+
+def test_the_step_a_request_waits_in_names_whoever_has_it():
+    read = [
+        copy.step_label(1, language, department=department)
+        for department in (False, True)
+        for language in LANGUAGES
+    ]
+    assert read == ["With your advisor", "لدى مرشدك", "With the department", "لدى القسم"]
 
 
 @pytest.mark.parametrize(
@@ -550,18 +593,19 @@ def test_an_unfinished_or_closed_request_is_headed_by_its_status(status):
 def test_a_finished_request_is_headed_by_what_came_of_it(answers, outcome, english, arabic):
     case, changes = TimetableRequest(status=S.FINISHED), _told(*answers)
     assert copy.outcome(changes) == outcome
-    assert copy.headline(case, changes, "en") == english
-    assert copy.headline(case, changes, "ar") == arabic
+    for department in (False, True):
+        assert copy.headline(case, changes, "en", department=department) == english
+        assert copy.headline(case, changes, "ar", department=department) == arabic
 
 
 @pytest.mark.parametrize("language", LANGUAGES)
 def test_what_happens_next_fits_the_status_the_outcome_and_the_way_it_closed(language):
     def said(status, close_reason="", answers=("DONE",)):
         case = TimetableRequest(status=status, close_reason=close_reason)
-        return copy.explained(case, _told(*answers), language)
+        return copy.explained(case, _told(*answers), language, department=False, can_send=False)
 
     def words(pair):
-        return shared._pick(pair, language)
+        return shared._pick(pair, language).format(**copy.who(False, language))
 
     for status in set(S.values) - {S.CLOSED}:
         assert said(status) == words(copy.EXPLAINED[status])
@@ -570,6 +614,37 @@ def test_what_happens_next_fits_the_status_the_outcome_and_the_way_it_closed(lan
     assert said(S.FINISHED, answers=("NOT_POSSIBLE",)) == words(copy.EXPLAINED_NONE_DONE)
     for reason in TimetableRequestCloseReason.values:
         assert said(S.CLOSED, reason, ("NOT_POSSIBLE",)) == words(copy.EXPLAINED_CLOSED[reason])
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_another_timetable_is_offered_only_where_this_one_is_over_and_it_can_be_sent(language):
+    another = shared._pick(copy.SEND_ANOTHER, language)
+    offered = {
+        (status, reason, answer)
+        for status in S.values
+        for reason in (TimetableRequestCloseReason.values if status == S.CLOSED else ("",))
+        for answer in ("DONE", "NOT_POSSIBLE")
+        for can_send in (False, True)
+        if another
+        in copy.explained(
+            TimetableRequest(status=status, close_reason=reason),
+            _told(answer),
+            language,
+            department=False,
+            can_send=can_send,
+        )
+        and (can_send or pytest.fail(f"{status} offers what would be refused"))
+    }
+    assert offered == {
+        (S.WITHDRAWN, "", "DONE"),
+        (S.WITHDRAWN, "", "NOT_POSSIBLE"),
+        (S.CLOSED, "CONFIRMED", "DONE"),
+        (S.CLOSED, "CONFIRMED", "NOT_POSSIBLE"),
+        # Nothing was made: there is nothing to look for in the portal.
+        (S.FINISHED, "", "NOT_POSSIBLE"),
+    }
+    late = [copy.refusal("REOPEN_WINDOW_PASSED", language, can_send=x) for x in (False, True)]
+    assert [another in sentence for sentence in late] == [False, True]
 
 
 def test_an_answer_reads_by_the_kind_of_change_and_a_reason_only_when_there_is_one():
@@ -588,7 +663,8 @@ def test_the_students_words_change_only_when_the_advisor_finishes(world):
     def words():
         case.refresh_from_db()
         changes = list(case.changes.all())
-        return [copy.answer_label(c, "en") for c in changes], copy.headline(case, changes, "en")
+        heading = copy.headline(case, changes, "en", department=False)
+        return [copy.answer_label(c, "en") for c in changes], heading
 
     advisor = rs.staff(world.people.advisor)
     case = rs.sent_request("SP211")
@@ -775,6 +851,14 @@ def _take_back_a_passed_course(case, world):
     StudentCourse.objects.filter(student_id=sp.SID, course__course_code="SP101").delete()
 
 
+def _pass_the_course(case, world):
+    sp.record("SP211", "passed")
+
+
+def _close_the_section(case, world):
+    _section_of(case).program_links.update(program="ZZZ")
+
+
 def _register_something_else(case, world):
     sp.hold(world.sections["SP301", "M1"])
 
@@ -782,7 +866,9 @@ def _register_something_else(case, world):
 @pytest.mark.parametrize(
     ("event", "silenced"),
     [
+        (_pass_the_course, "prerequisites"),
         (_withdraw_the_section, "sections"),
+        (_close_the_section, "sections"),
         (_move_the_section, "sections"),
         (_move_a_held_class_onto_it, "clash"),
         (_take_back_a_passed_course, "prerequisites"),

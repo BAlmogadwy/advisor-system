@@ -53,6 +53,8 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "col_student": ("Student", "الطالب"),
     "col_changes": ("Changes they ask for", "التغييرات المطلوبة"),
     "col_hours": ("Hours", "الساعات"),
+    # Between the hours registered and the hours asked for, where an arrow is drawn.
+    "hours_to": ("to", "إلى"),
     "col_checks": ("Checks", "الفحص"),
     "col_answer": ("Answer", "الرد"),
     "col_sent": ("Sent", "تاريخ الإرسال"),
@@ -71,8 +73,8 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "تظهر أولًا الطلبات التي أعادها الطلاب، ثم الأقدم فالأحدث. ويُعاد الفحص عند كل فتح"
         " لهذه الصفحة.",
     ),
-    "empty_action": ("Nothing is waiting on you.", "لا شيء بانتظار إجرائك."),
-    "empty_others": ("Nothing is waiting for others.", "لا شيء بانتظار غيرك."),
+    "empty_action": ("No request is waiting on you.", "لا طلبات بانتظار إجرائك."),
+    "empty_others": ("No request is waiting for others.", "لا طلبات بانتظار غيرك."),
     "empty_finished": ("No request is finished yet.", "لا توجد طلبات منتهية بعد."),
     "empty_all": ("No request has been sent yet.", "لم يُرسل أي طلب بعد."),
     "empty_filtered": ("No request matches this search.", "لا يوجد طلب يطابق هذا البحث."),
@@ -138,9 +140,18 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "The student uses the site in {name}.",
         "لغة الموقع لدى الطالب: {name}.",
     ),
+    # For the department, about a request that is an advisor's.
+    "reply_to_advisor": (
+        "The advisor gets the reply to a question.",
+        "يصل رد الطالب على السؤال إلى المرشد.",
+    ),
     "count_some": (
         "{n} of {all} answered. Answer each change to finish.",
         "سُجّل الرد على {n} من {all}. يلزم الرد على كل تغيير للإنهاء.",
+    ),
+    "count_reason": (
+        "Please choose why {course} is not possible.",
+        "يُرجى اختيار سبب تعذّر {course}.",
     ),
     "count_all": (
         "Every change is answered. The student is told when you finish.",
@@ -187,7 +198,7 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     ),
     "text_hint": ("At most {max} characters.", "الحد الأقصى لعدد الأحرف: {max}."),
     "next": ("Open the next request", "فتح الطلب التالي"),
-    "none_next": ("Nothing else is waiting on you.", "لا شيء آخر بانتظار إجرائك."),
+    "none_next": ("No other request is waiting on you.", "لا طلب آخر بانتظار إجرائك."),
     # The checks
     "checks_title": ("Checked for you just now", "نتيجة الفحص الآن"),
     "check_prerequisites": (
@@ -287,9 +298,17 @@ REASON: Mapping[str, tuple[str, str]] = {
 
 #: What stands in the way, one sentence each.
 PROBLEM: Mapping[str, tuple[str, str]] = {
+    checks.PASSED_SINCE: (
+        "{course} is passed already",
+        "اجتاز الطالب {course} بالفعل",
+    ),
     checks.SECTION_GONE: (
         "Section {section} of {course} is no longer offered",
         "الشعبة {section} من {course} لم تعد مطروحة",
+    ),
+    checks.SECTION_NOT_OPEN: (
+        "Section {section} of {course} is not open to this student's programme now",
+        "الشعبة {section} من {course} لم تعد متاحة لبرنامج الطالب",
     ),
     checks.SECTION_MOVED: (
         "{course} {section} has other times now: {times}",
@@ -386,10 +405,7 @@ REFUSAL: Mapping[str, tuple[str, str]] = {
         "{course} is not answered yet. Answer every change to finish.",
         "لم يُسجَّل الرد على {course} بعد. يلزم الرد على كل تغيير للإنهاء.",
     ),
-    "REASON_REQUIRED": (
-        "Please choose why {course} is not possible.",
-        "يُرجى اختيار سبب تعذّر {course}.",
-    ),
+    "REASON_REQUIRED": STRINGS["count_reason"],
     "MESSAGE_REQUIRED": (
         "Please write the reason for {course} in the message to the student.",
         "يُرجى كتابة سبب تعذّر {course} في الرسالة إلى الطالب.",

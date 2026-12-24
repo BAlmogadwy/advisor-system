@@ -75,6 +75,10 @@ def test_the_whole_life_of_a_request_writes_to_its_own_tables_alone(settings):
     def say(action, **more):
         action(student_id=sp.SID, reference=case.reference, **more)
 
+    def shown():
+        case.refresh_from_db()
+        return case.version
+
     with CaptureQueriesContext(connection) as seen:
         case = tr.send(page, body, option, note="Please keep my mornings free.")
         done = tr.marks(case, **dict.fromkeys(tr.answers_of(case), "DONE"))
@@ -86,13 +90,13 @@ def test_the_whole_life_of_a_request_writes_to_its_own_tables_alone(settings):
         say(requests.follow_up, body="Thank you.")
         act(staff_service.give_back, department, marks={}, note="Opened.")
         act(staff_service.finish, advisor, marks=done)
-        say(requests.reopen, body="It is not there.")
+        say(requests.reopen, version=shown(), body="It is not there.")
         act(staff_service.finish, advisor, marks=done, message="It is now.")
         act(staff_service.change_answers, advisor)
         act(staff_service.finish, advisor, marks=done)
         case.refresh_from_db()
         requests.mark_seen(case)
-        say(requests.confirm)
+        say(requests.confirm, version=shown())
         case = tr.send(page, body, option)
         say(requests.withdraw)
 

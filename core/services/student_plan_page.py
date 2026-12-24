@@ -28,8 +28,8 @@ from core.services.student_plan import (
     codes_of,
     current_courses_will_be_done,
     joined_labels,
-    missing_prerequisites,
     online_meetings,
+    prerequisite_facts,
 )
 
 logger = logging.getLogger(__name__)
@@ -245,20 +245,12 @@ def catalogue(plan: StudentPlan, draft: Any) -> list[dict[str, Any]]:
     sections = _sections(plan, listed)
     # A forecast is not a registration, so an expected course is asked for like an added one.
     unregistered = listed - {code for code, course in plan.held.items() if course.registered}
-    gaps = missing_prerequisites(
-        plan.student_id, plan.program, unregistered, academic_year=year, term=term
-    )
-    unpassed = (
-        missing_prerequisites(
-            plan.student_id,
-            plan.program,
-            unregistered,
-            academic_year=year,
-            term=term,
-            passed_only=True,
-        )
+    needs = prerequisite_facts(plan.student_id, plan.program, unregistered)
+    unpassed = needs.missing(unregistered, passed_only=True)
+    gaps = (
+        needs.missing(unregistered, passed_only=False)
         if current_courses_will_be_done(year, term)
-        else gaps
+        else unpassed
     )
     counted = _counted_for(plan, year, term)
     hours = {code: course.credits for code, course in plan.held.items()}

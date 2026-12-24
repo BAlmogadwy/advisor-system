@@ -1,10 +1,11 @@
 """The student's side of a timetable request, and the state machine both sides share.
 
 Covers `core.services.timetable_request` after sending: which action is taken in which status
-and with which refusal, that a refusal writes nothing, who a reply and a reopening go back to,
-the limits (the window, the five messages, the ten writes an hour, the text), the claim, what
-the student is told and when, what is unread, and the week after the answers. The staff side is
-driven only through `core.services.timetable_request_staff`, to reach the states.
+and with which refusal, that a refusal writes nothing, a button pressed twice, answers that
+changed under an open page, who a reply and a reopening go back to, the limits (the window, the
+five messages, the ten writes an hour, the text), the claim, what the student is told and when,
+what is unread, and the week after the answers. The staff side is driven only through
+`core.services.timetable_request_staff`, to reach the states.
 """
 
 from __future__ import annotations
@@ -30,6 +31,8 @@ S = TimetableRequest.Status
 WORDS = "Something the student writes."
 WITH_WORDS = ("reply", "follow_up", "reopen")
 ACTIONS = ("withdraw", "reply", "follow_up", "confirm", "reopen")
+#: What the student says of the answers names the page that showed them.
+OF_THE_ANSWERS = ("confirm", "reopen")
 
 
 @pytest.fixture(autouse=True)
@@ -47,6 +50,8 @@ def act(action: str, case: TimetableRequest, *, sid: int = sp.SID, **more: Any) 
     """One action by the student, as the page asks for it."""
     if action in WITH_WORDS:
         more.setdefault("body", WORDS)
+    if action in OF_THE_ANSWERS:
+        more.setdefault("version", case.version)
     reference = more.pop("reference", case.reference)
     getattr(requests, action)(student_id=sid, reference=reference, **more)
     case.refresh_from_db()
@@ -135,8 +140,8 @@ def reads(case: TimetableRequest) -> dict[str, Any]:
     return {
         "words": [
             (
-                copy.headline(case, changes, language),
-                copy.explained(case, changes, language),
+                copy.headline(case, changes, language, department=False),
+                copy.explained(case, changes, language, department=False, can_send=True),
                 [copy.answer_label(c, language) for c in changes],
             )
             for language in ("en", "ar")
@@ -174,6 +179,8 @@ def classes_of(*sections: tuple[str, str]) -> set[tuple[str, str, str]]:
 
 # ── every action in every status ─────────────────────────────────
 
+#: Done already: answered as when it was done, and nothing is written.
+AGAIN = "AGAIN"
 #: What each action does in each status: the status it leads to, or the refusal.
 TABLE: dict[str, dict[str, str]] = {
     "withdraw": {
@@ -181,10 +188,11 @@ TABLE: dict[str, dict[str, str]] = {
         S.IN_REVIEW: "ALREADY_STARTED",
         S.NEEDS_INFORMATION: S.WITHDRAWN,
         S.FORWARDED: "ALREADY_STARTED",
+        S.WITHDRAWN: AGAIN,
     },
     "reply": {S.NEEDS_INFORMATION: S.IN_REVIEW},
     "follow_up": {status: status for status in (S.SUBMITTED, S.IN_REVIEW, S.FORWARDED)},
-    "confirm": {S.FINISHED: S.CLOSED},
+    "confirm": {S.FINISHED: S.CLOSED, S.CLOSED: AGAIN},
     "reopen": {S.FINISHED: S.IN_REVIEW},
 }
 EVENTS = {
@@ -201,6 +209,13 @@ EVENTS = {
 def test_each_action_is_taken_or_refused_by_the_status_alone(people, action, status):
     case = case_in(status, people)
     result = TABLE[action].get(status, "NOT_ALLOWED")
+    if result == AGAIN:
+        before = everything()
+        act(action, case)
+        assert everything() == before
+        # It is taken, and still no page offers it.
+        assert requests.student_refusal(case, action) is not None
+        return
     if result not in S.values:
         assert_refused(action, case, result)
         return
@@ -241,6 +256,127 @@ def test_the_moves_are_these_and_no_others():
         "CLOSED": set(),
         "WITHDRAWN": set(),
     }
+
+
+# ── a button pressed twice ───────────────────────────────────────
+
+
+@pytest.mark.parametrize("action", ACTIONS)
+def test_a_second_press_is_answered_like_the_first_and_writes_nothing(people, action):
+    """A double click posts the form twice, and both name the page as it was. Only the second
+    answer is read, so it must not say that nothing was done."""
+    case = case_in(next(iter(TABLE[action])), people)
+    shown = {"version": case.version} if action in OF_THE_ANSWERS else {}
+    act(action, case, **shown)
+    before = everything()
+    act(action, case, **shown)
+    assert everything() == before
+
+
+def test_a_second_press_is_known_by_what_was_written_last(people):
+    """What they wrote before that is an answer to an earlier question."""
+    case = case_in(S.NEEDS_INFORMATION, people)
+    act("reply", case, body="Section M1.")
+    ask(case, people.advisor)
+    act("reply", case, body="Section M2.")
+    before = everything()
+    act("reply", case, body="Section M2.")
+    assert everything() == before
+    assert_refused("reply", case, "NOT_ALLOWED", body="Section M1.")
+
+
+@pytest.mark.parametrize("action", WITH_WORDS)
+def test_other_words_are_not_the_same_press(people, action):
+    case = case_in(next(iter(TABLE[action])), people)
+    act(action, case)
+    if action == "follow_up":
+        act(action, case, body="Something else.")
+        assert case.messages.count() == 2
+    else:
+        assert_refused(action, case, "NOT_ALLOWED", body="Something else.")
+
+
+def test_the_same_words_a_minute_later_are_another_message(people):
+    case, now = case_in(S.SUBMITTED, people), timezone.now()
+    for seconds, messages in ((0, 1), (60, 1), (61, 2)):
+        act("follow_up", case, now=now + timedelta(seconds=seconds))
+        assert case.messages.count() == messages
+
+
+@pytest.mark.parametrize("action", ["reply", "reopen"])
+def test_the_same_words_to_a_new_question_or_answer_are_said_anew(people, action):
+    case = case_in(next(iter(TABLE[action])), people)
+    act(action, case)
+    if action == "reply":
+        ask(case, people.advisor)
+    else:
+        support.finish(case, people.advisor, SP211="DONE")
+    mine = case.messages.filter(author_kind="STUDENT")
+    before = mine.count()
+    assert_taken(action, case)
+    assert mine.count() == before + 1
+
+
+@pytest.mark.parametrize("action", ["reply", "reopen"])
+def test_words_repeated_to_what_staff_said_since_are_not_called_sent(people, action):
+    """The page they were pressed on is out of date, and they were not put down."""
+    case = case_in(next(iter(TABLE[action])), people)
+    act(action, case)
+    if action == "reply":
+        # Asked something else, and finished without waiting for the answer.
+        ask(case, people.advisor)
+    support.finish(case, people.advisor, SP211="DONE")
+    if action == "reopen":
+        staff_does("change_answers", case, people.advisor)
+    assert_refused(action, case, "NOT_ALLOWED")
+
+
+def test_a_problem_said_again_of_a_request_confirmed_since_is_not_being_looked_at(people):
+    """An old page, its words still in the box, after the request came back and was confirmed."""
+    case = case_in(S.FINISHED, people)
+    shown = case.version
+    act("reopen", case)
+    support.finish(case, people.advisor, SP211="DONE")
+    act("confirm", case)
+    assert_refused("reopen", case, "NOT_ALLOWED", version=shown)
+
+
+def test_the_words_of_a_reply_can_be_said_once_more_as_a_message(people):
+    case = case_in(S.NEEDS_INFORMATION, people)
+    act("reply", case)
+    act("follow_up", case)
+    assert case.messages.filter(author_kind="STUDENT").count() == 2
+
+
+def test_a_request_closed_by_a_newer_one_was_not_confirmed(people):
+    case = case_in(S.FINISHED, people)
+    support.sent_request("SP211")
+    assert_refused("confirm", case, "NOT_ALLOWED")
+
+
+# ── the answers the page showed ──────────────────────────────────
+
+
+@pytest.mark.parametrize("action", OF_THE_ANSWERS)
+def test_nothing_is_said_of_answers_that_changed_since_the_page_showed_them(people, action):
+    """The advisor corrects an answer while the page with the old one stands open."""
+    case = case_in(S.FINISHED, people)
+    shown = case.version
+    staff_does("change_answers", case, people.advisor)
+    support.finish(case, people.advisor, SP211="NOT_POSSIBLE:FULL")
+    before = everything()
+    assert refused(lambda: act(action, case, version=shown)) == ("ANSWERS_CHANGED", 409)
+    assert everything() == before
+    assert_taken(action, case)
+
+
+@pytest.mark.parametrize("version", [None, "", "one", "1.0", -1, "9" * 5000])
+@pytest.mark.parametrize("action", OF_THE_ANSWERS)
+def test_a_press_that_does_not_name_the_page_it_was_made_on_is_not_taken(people, action, version):
+    case = case_in(S.FINISHED, people)
+    before = everything()
+    assert refused(lambda: act(action, case, version=version)) == ("ANSWERS_CHANGED", 409)
+    assert everything() == before
 
 
 # ── withdrawing ──────────────────────────────────────────────────
@@ -310,7 +446,7 @@ def test_a_reference_that_cannot_be_one_is_not_found(people):
     assert case.status == S.WITHDRAWN
 
 
-# ── a reply goes back to whoever asked ───────────────────────────
+# ── a reply goes on where the request is ─────────────────────────
 
 
 def test_a_reply_to_the_department_goes_back_to_the_department(people):
@@ -320,6 +456,16 @@ def test_a_reply_to_the_department_goes_back_to_the_department(people):
     assert case.status == S.FORWARDED
     assert case in staff_service.in_tab(support.staff(people.department), "action")
     assert case not in staff_service.in_tab(support.staff(people.advisor), "action")
+
+
+def test_what_the_advisor_asks_of_a_request_they_passed_on_is_answered_to_them(people):
+    """Asking takes it back, or the answer would wait on a department that did not ask."""
+    case = case_in(S.FORWARDED, people)
+    ask(case, people.advisor)
+    act("reply", case)
+    assert (case.status, case.forwarded_at) == (S.IN_REVIEW, None)
+    assert case in staff_service.in_tab(support.staff(people.advisor), "action")
+    assert case not in staff_service.in_tab(support.staff(people.department), "action")
 
 
 def test_a_reply_after_the_department_gave_it_back_goes_to_the_advisor(people):
@@ -418,8 +564,8 @@ def test_five_messages_may_be_added_unasked_and_replies_are_not_among_them(peopl
     case = support.sent_request("SP211", note="A note sent with it is not one of the five.")
     ask(case, people.advisor)
     act("reply", case)
-    for _ in range(5):
-        assert_taken("follow_up", case)
+    for n in range(5):
+        assert_taken("follow_up", case, body=f"Message {n}")
     assert_refused("follow_up", case, "TOO_MANY_FOLLOW_UPS")
     ask(case, people.advisor)
     assert_taken("reply", case)
@@ -588,7 +734,9 @@ def test_the_first_mark_changes_only_where_the_request_stands(people):
     before = told(case)
     staff_does("save", case, people.advisor, SP211="DONE")
     assert told(case) == before
-    assert copy.headline(case, case.changes.all(), "en") == copy.STATUS[S.IN_REVIEW][0]
+    assert copy.headline(case, case.changes.all(), "en", department=False) == (
+        "Your advisor is on it"
+    )
 
 
 @pytest.mark.parametrize("looked", [True, False], ids=["seen", "not seen"])

@@ -15,7 +15,8 @@ answers to where their page reads them (``told_answer``), all at once. Finished 
 opened again and changed until the student has closed the request.
 
 The advisor stays the person the student deals with. Passing a request to the department does
-not change who handles it, and it comes back with the department's words.
+not change who handles it, and it comes back with the department's words, or when the advisor
+asks the student something about it.
 
 NO REQUEST WAITS ON NOBODY. Whoever acts first on a request handles it, and it waits on them. An
 advisor who can no longer open it has let it go: it then stands where a new one would. What the
@@ -100,13 +101,22 @@ def visible_to(staff: Staff | None) -> QuerySet[TimetableRequest]:
     return cases.none()
 
 
+def _routed_students() -> QuerySet[Student]:
+    """Students some active advisor account can see."""
+    return Student.objects.annotate(live_advisor=bare("advisor_id")).filter(
+        live_advisor__in=active_advisor_ids()
+    )
+
+
+def advisor_can_see(student_id: object) -> bool:
+    """Whether what this student sends reaches an advisor. If not, the department answers."""
+    return _routed_students().filter(student_id=student_id).exists()
+
+
 def unrouted_q() -> Q:
     """Requests no advisor account can see: the student's advisor id is held by no active
     account (a raw name, a blank, or no student row at all)."""
-    routed = Student.objects.annotate(live_advisor=bare("advisor_id")).filter(
-        live_advisor__in=active_advisor_ids()
-    )
-    return ~Q(student_id__in=routed.values("student_id"))
+    return ~Q(student_id__in=_routed_students().values("student_id"))
 
 
 def handler_gone_q() -> Q:
@@ -128,6 +138,27 @@ def handler_gone_q() -> Q:
 TAKEN_UP_BY_DEPARTMENT = Q(handled_by__isnull=False, handled_advisor_id="")
 
 
+def _free_q() -> Q:
+    """Requests nobody handles, or nobody who still can."""
+    return Q(handled_by__isnull=True) | handler_gone_q()
+
+
+def _departments_own_q() -> Q:
+    """Requests that are the department's without having been passed to it: those one of its
+    accounts took up, and the free ones no advisor can see."""
+    return (TAKEN_UP_BY_DEPARTMENT & Q(handled_by__is_active=True)) | (_free_q() & unrouted_q())
+
+
+def with_department(cases: Iterable[TimetableRequest]) -> set[Any]:
+    """The ids of those of ``cases`` the department works on, for the words that say who has a
+    request. One that waits on the student counts by where their reply goes."""
+    return set(
+        TimetableRequest.objects.filter(pk__in=[case.pk for case in cases])
+        .filter(Q(forwarded_at__isnull=False) | _departments_own_q())
+        .values_list("pk", flat=True)
+    )
+
+
 def needs_action_q(staff: Staff) -> Q:
     """The requests waiting on ``staff``: the list's first tab and the sidebar's count.
 
@@ -136,14 +167,9 @@ def needs_action_q(staff: Staff) -> Q:
     with no advisor to see them.
     """
     waiting = Q(status__in=WAITING_ON_STAFF)
-    free = Q(handled_by__isnull=True) | handler_gone_q()
     if staff.is_department:
-        return (
-            Q(status=S.FORWARDED)
-            | (waiting & TAKEN_UP_BY_DEPARTMENT & Q(handled_by__is_active=True))
-            | (waiting & free & unrouted_q())
-        )
-    return waiting & (free | Q(handled_advisor_id=staff.advisor_id))
+        return Q(status=S.FORWARDED) | (waiting & _departments_own_q())
+    return waiting & (_free_q() | Q(handled_advisor_id=staff.advisor_id))
 
 
 #: The list's tabs, in order.
@@ -264,11 +290,7 @@ def _locked(staff: Staff, reference: object, version: object, action: str) -> Ti
     )
     if case is None:
         raise RequestRefused("CASE_NOT_FOUND", status=404)
-    try:
-        seen = int(str(version).strip())
-    except (TypeError, ValueError):
-        raise RequestRefused("CASE_CHANGED") from None
-    if seen != case.version:
+    if not requests.as_shown(case, version):
         raise RequestRefused("CASE_CHANGED")
     _CHECKS[action](staff, case)
     return case
@@ -292,6 +314,12 @@ def _has_advisor(case: TimetableRequest) -> bool:
     )
 
 
+def reply_goes_to_advisor(staff: Staff, case: TimetableRequest) -> bool:
+    """Whether a question ``staff`` asks now is answered to the advisor: the department's, about
+    a request an advisor has. They are told, because it will not wait on them."""
+    return staff.is_department and case.forwarded_at is None and _has_advisor(case)
+
+
 def _claim(
     staff: Staff,
     case: TimetableRequest,
@@ -304,8 +332,9 @@ def _claim(
     """Claim the request for a staff write.
 
     Whoever acts on one that is nobody's becomes its handler. An advisor's stays theirs, and one
-    the department took up stays the department's, in the name of the one there who acted last.
-    ``handler`` is for a write that decides this itself.
+    the department took up stays the department's, in the name of the one there who acted last,
+    until the advisor asks the student about it. ``handler`` is for a write that decides this
+    itself.
     """
     if handler is None and not _has_advisor(case):
         taken_up = (
@@ -432,7 +461,10 @@ def ask(
     message: object,
     now: datetime | None = None,
 ) -> TimetableRequest:
-    """Ask the student something. Their reply comes back to whoever has the request now."""
+    """Ask the student something. The reply goes to the department while the request is with
+    them, and otherwise to the advisor. An advisor who asks about one they passed on, or one the
+    department took up, has it from then on: or the answer would go to somebody who did not
+    ask."""
     now = now or timezone.now()
     with transaction.atomic():
         case = _locked(staff, reference, version, "ask")
@@ -444,6 +476,9 @@ def ask(
             now,
             to_status=S.NEEDS_INFORMATION,
             last_student_visible_at=student_visible_at(now),
+            **(
+                {} if staff.is_department else {"forwarded_at": None, "handler": _handled_by(staff)}
+            ),
         )
         _mark(case, staff, case.changes.all(), marks, now)
         sent = _message(case, staff, audience=Message.Audience.STUDENT_VISIBLE, body=text)
@@ -639,6 +674,7 @@ __all__ = [
     "TABS",
     "WAITING_ON_STAFF",
     "action_count",
+    "advisor_can_see",
     "ask",
     "change_answers",
     "finish",
@@ -649,10 +685,12 @@ __all__ = [
     "next_waiting",
     "offered",
     "record_view",
+    "reply_goes_to_advisor",
     "save",
     "staff_of",
     "student_wrote_last",
     "unrouted_q",
     "visible_to",
     "why_nothing_is_visible",
+    "with_department",
 ]

@@ -13,17 +13,20 @@ so every course of their timetable is a course to register, the forecast ones in
 THE STATE MACHINE
 
 A request is SUBMITTED, then IN_REVIEW once its advisor has begun. It may wait on the
-student (NEEDS_INFORMATION) or on the department (FORWARDED); a reply goes back to whichever
-of the two asked. It is FINISHED when every change is answered, and CLOSED when the student
-has found the changes on their timetable or has sent another one. The student may withdraw it
-until the advisor has begun, because after that some of the changes may already be in the
-portal.
+student (NEEDS_INFORMATION) or on the department (FORWARDED); a reply goes to the department
+while the request is with them, and otherwise to the advisor. It is FINISHED when every
+change is answered, and CLOSED when the student has found the changes on their timetable or
+has sent another one. The student may withdraw it until the advisor has begun, because after
+that some of the changes may already be in the portal.
 
 THE CLAIM
 
 As with feedback, every write names the request, the version AND the status it read, through
 a queryset already scoped to the caller, in one UPDATE. Two people acting on one request
-cannot both succeed, and one outside the caller's scope is simply not there.
+cannot both succeed, and one outside the caller's scope is simply not there. The student says
+that the answers are right, or wrong, only of the ones their page showed: that page's version
+comes with the press. A form pressed twice is posted twice, and the second is answered like
+the first, without a second write.
 
 WHAT THE STUDENT READS. An answer is theirs to read once the advisor finishes
 (``told_answer``), never while the marks are still being made. It is unread while
@@ -96,6 +99,21 @@ MAX_FOLLOW_UPS = 5
 #: a REPLY; finished, it wants "it is there" or "still a problem".
 FOLLOW_UP_STATUSES = frozenset({S.SUBMITTED, S.IN_REVIEW, S.FORWARDED})
 
+#: Refusals of a timetable that names what is no longer so. It would be refused each time.
+_OUTDATED = frozenset({"SECTION_CHANGED", "COURSE_NOT_OPEN"})
+#: How soon the same words again are the same press, where another message could follow.
+SAME_PRESS = timedelta(minutes=1)
+#: Lines of the history in which one of the two said something to the other.
+_SAID = (
+    Event.STUDENT_REPLY,
+    Event.STUDENT_FOLLOWUP,
+    Event.REOPENED,
+    Event.STAFF_MESSAGE,
+    Event.FINISHED,
+)
+#: Actions that say something of the answers.
+_OF_THE_ANSWERS = frozenset({"confirm", "reopen"})
+
 #: Any request still being worked on.
 OPEN = ~Q(status__in=TIMETABLE_REQUEST_DONE_STATUSES)
 
@@ -137,6 +155,12 @@ def accepting_for(programme: object) -> bool:
     return not pilot or str(programme or "").strip().upper() in pilot
 
 
+def accepting_from(student_id: int) -> bool:
+    """`accepting_for` the programme this student is in."""
+    own = Student.objects.filter(student_id=student_id)
+    return accepting_for(own.values_list("program", flat=True).first())
+
+
 def request_reference(value: object) -> str:
     """A reference as typed, normalised (TTR-2026-00012), or '' when the text cannot be one."""
     reference = str(value or "").strip().upper()
@@ -150,6 +174,14 @@ def request_reference(value: object) -> str:
 
 def is_open(case: TimetableRequest) -> bool:
     return case.status not in TIMETABLE_REQUEST_DONE_STATUSES
+
+
+def as_shown(case: TimetableRequest, version: object) -> bool:
+    """Whether the page that posted ``version`` showed the request as it is now."""
+    try:
+        return int(str(version).strip()) == case.version
+    except ValueError:
+        return False
 
 
 def may_move(actor: str, from_status: str, to_status: str) -> bool:
@@ -412,7 +444,11 @@ def send(
     advisor is never handed a week the student did not see. Raises Http404 for a draft that is
     not the student's.
     """
-    from core.services.planner_drafts import generation_is_stale, owned_draft
+    from core.services.planner_drafts import (
+        forget_generation,
+        generation_is_stale,
+        owned_draft,
+    )
     from core.services.student_plan import held_rows, read_plan
     from core.services.student_plan_page import compare_options, held_meetings
 
@@ -561,6 +597,11 @@ def send(
                 _student_message(case, text)
             _event(case, Event.SUBMITTED, to_value=S.SUBMITTED)
             return case
+    except RequestRefused as refused:
+        if refused.code in _OUTDATED:
+            # The planner shows a stored result until a choice or the registration changes.
+            forget_generation(draft)
+        raise
     except IntegrityError:
         # Two presses at once: the constraint lets one in. The other is told so.
         already = open_request(student_id, year, term)
@@ -706,6 +747,23 @@ def student_refusal(
     return None
 
 
+def _taken_already(case: TimetableRequest, kind: str, text: str, now: datetime) -> bool:
+    """Whether this press was taken a moment ago. A double click posts a form twice, and the
+    student reads only what the second is answered with: it must not say that nothing was done,
+    or put their words down again."""
+    if kind == Event.WITHDRAWN:
+        return case.status == S.WITHDRAWN
+    if kind == Event.CONFIRMED:
+        return case.close_reason == TimetableRequest.CloseReason.CONFIRMED
+    # The same words are meant anew once staff have asked or answered something since.
+    last = case.events.filter(kind__in=_SAID).order_by("-created_at", "-id").first()
+    if last is None or last.kind != kind:
+        return False
+    if kind == Event.STUDENT_FOLLOWUP and now - last.created_at > SAME_PRESS:
+        return False
+    return case.messages.filter(pk=last.message_id, body=text).exists()
+
+
 def _act(
     student_id: int,
     reference: object,
@@ -715,15 +773,21 @@ def _act(
     kind: str,
     to_status: str | Callable[[TimetableRequest], str] | None = None,
     text: str = "",
+    version: object = None,
     also: Callable[[TimetableRequest], dict[str, Any]] | None = None,
     **changes: Any,
 ) -> TimetableRequest:
-    """One write by the student: spend, lock, check, claim, record. ``also`` gives the changes
-    that depend on the request as it is under its lock."""
+    """One write by the student: spend, lock, check, claim, record. ``version`` is the one the
+    page showed, for what is said of the answers. ``also`` gives the changes that depend on the
+    request as it is under its lock."""
     _spend(rate_limit.TIMETABLE_REQUEST_REPLY, student_id, now)
     with transaction.atomic():
         case = _own_case(student_id, reference)
+        if _taken_already(case, kind, text, now):
+            return case
         _CHECKS[action](case, now)
+        if action in _OF_THE_ANSWERS and not as_shown(case, version):
+            raise RequestRefused("ANSWERS_CHANGED")
         before = case.status
         if callable(to_status):
             to_status = to_status(case)
@@ -768,7 +832,8 @@ def withdraw(
 def reply(
     *, student_id: int, reference: object, body: object, now: datetime | None = None
 ) -> TimetableRequest:
-    """Answer a question. The request goes back to whoever asked it."""
+    """Answer a question. The request goes on where it was: at the department when it is with
+    them, and otherwise with the advisor."""
     text = clean_student_text(body)
     return _act(
         student_id,
@@ -796,14 +861,18 @@ def follow_up(
     )
 
 
-def confirm(*, student_id: int, reference: object, now: datetime | None = None) -> TimetableRequest:
-    """The student looked in the portal and the changes are there."""
+def confirm(
+    *, student_id: int, reference: object, version: object, now: datetime | None = None
+) -> TimetableRequest:
+    """The student looked in the portal and the changes are there: the ones of the page they
+    pressed, which showed the request at ``version``."""
     now = now or timezone.now()
     return _act(
         student_id,
         reference,
         "confirm",
         now,
+        version=version,
         kind=Event.CONFIRMED,
         to_status=S.CLOSED,
         close_reason=TimetableRequest.CloseReason.CONFIRMED,
@@ -812,10 +881,16 @@ def confirm(*, student_id: int, reference: object, now: datetime | None = None) 
 
 
 def reopen(
-    *, student_id: int, reference: object, body: object, now: datetime | None = None
+    *,
+    student_id: int,
+    reference: object,
+    version: object,
+    body: object,
+    now: datetime | None = None,
 ) -> TimetableRequest:
-    """The student looked in the portal and something is not as they were told. The same
-    request, under the same number, goes to the top of the advisor's list."""
+    """The student looked in the portal and something is not as they were told by the page at
+    ``version``. The same request, under the same number, goes to the top of the advisor's
+    list."""
     now = now or timezone.now()
     text = clean_student_text(body)
     return _act(
@@ -823,6 +898,7 @@ def reopen(
         reference,
         "reopen",
         now,
+        version=version,
         kind=Event.REOPENED,
         to_status=S.IN_REVIEW,
         text=text,
@@ -876,11 +952,14 @@ __all__ = [
     "MAX_FOLLOW_UPS",
     "OPEN",
     "RequestRefused",
+    "SAME_PRESS",
     "STAFF",
     "STUDENT",
     "STUDENT_TEXT_MAX_CHARS",
     "WorkflowRefused",
     "accepting_for",
+    "accepting_from",
+    "as_shown",
     "claim",
     "confirm",
     "enabled",

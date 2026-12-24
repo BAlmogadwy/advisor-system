@@ -44,16 +44,23 @@ from core.services.student_plan import (
     held_courses,
     held_rows,
     joined_labels,
-    missing_prerequisites,
+    prerequisite_facts,
+    split_labels,
 )
 from core.services.student_plan_page import clash_days, class_times, readable
-from core.services.student_sections import section_course_key
+from core.services.student_sections import (
+    cohort_of_student_section,
+    section_course_key,
+    section_is_open_to,
+)
 
 Kind = TimetableRequestChange.Kind
 Answer = TimetableRequestChange.Answer
 
 #: Problems, in the order they are told: the first is the one a list has room for.
+PASSED_SINCE = "PASSED_SINCE"
 SECTION_GONE = "SECTION_GONE"
+SECTION_NOT_OPEN = "SECTION_NOT_OPEN"
 SECTION_MOVED = "SECTION_MOVED"
 CLASH = "CLASH"
 PREREQUISITES = "PREREQUISITES"
@@ -62,7 +69,9 @@ NOT_REGISTERED_NOW = "NOT_REGISTERED_NOW"
 REGISTERED_SINCE = "REGISTERED_SINCE"
 OTHER_SECTION_NOW = "OTHER_SECTION_NOW"
 PROBLEMS = (
+    PASSED_SINCE,
     SECTION_GONE,
+    SECTION_NOT_OPEN,
     SECTION_MOVED,
     CLASH,
     PREREQUISITES,
@@ -106,7 +115,8 @@ class Report:
     cleared: tuple[str, ...]
     #: Courses to register in a later term that still rest on this one, and what each needs of it.
     this_term_first: tuple[tuple[str, tuple[str, ...]], ...]
-    #: Sections were asked for, and all are still there at the times the student chose.
+    #: Sections were asked for, and the student may still be in all of them, at the times they
+    #: chose.
     sections_hold: bool
     hours_now: int
     hours_after: int
@@ -116,6 +126,24 @@ class Report:
     unmoved: bool
 
 
+@dataclass(frozen=True)
+class _Student:
+    """Who may be in which section is decided by these two. '' is not on file."""
+
+    programme: str = ""
+    cohort: str = ""
+
+    def may_be_in(self, sections: Iterable[TermSection]) -> bool:
+        """Whether those sections are open to the student. A record that does not say who the
+        student is says nothing against it."""
+        if not (self.programme and self.cohort):
+            return True
+        return all(
+            section_is_open_to(section, cohort=self.cohort, program=self.programme)
+            for section in sections
+        )
+
+
 def check(case: TimetableRequest) -> Report:
     return check_many([case])[case.pk]
 
@@ -123,15 +151,25 @@ def check(case: TimetableRequest) -> Report:
 def check_many(cases: Iterable[TimetableRequest]) -> dict[uuid.UUID, Report]:
     """A report for each request, by its id. Their ``changes`` are read as prefetched."""
     cases = list(cases)
-    programmes = {
-        int(student_id): str(programme or "").strip()
-        for student_id, programme in Student.objects.filter(
+    students = {
+        int(student_id): _Student(str(programme or "").strip(), cohort_of_student_section(side))
+        for student_id, programme, side in Student.objects.filter(
             student_id__in={case.student_id for case in cases}
-        ).values_list("student_id", "program")
+        ).values_list("student_id", "program", "section")
+    }
+    later = {
+        (year, term): current_courses_will_be_done(year, term)
+        for year, term in {(str(case.academic_year), str(case.term)) for case in cases}
     }
     sections = _sections_now([change for case in cases for change in case.changes.all()])
     return {
-        case.pk: _report(case, programmes.get(int(case.student_id), ""), sections) for case in cases
+        case.pk: _report(
+            case,
+            students.get(int(case.student_id), _Student()),
+            sections,
+            later=later[str(case.academic_year), str(case.term)],
+        )
+        for case in cases
     }
 
 
@@ -139,12 +177,12 @@ def _sections_now(changes: Iterable[TimetableRequestChange]) -> dict[Any, list[T
     """The sections each change asks for as the catalogue has them now, by change id.
 
     By id, and by the course and label it must still carry: an import can give the id to
-    another section, or the section another id. A change with no entry asks for a section that
-    is no longer there.
+    another section, or the section another id. A lecture and its lab are two sections, and
+    both have to be there. A change with no entry asks for a section that is not.
     """
     wanted = [change for change in changes if change.kind != Kind.DROP]
     catalogue = TermSection.objects.filter(scenario__isnull=True).prefetch_related(
-        Prefetch("meetings", queryset=TermSectionMeeting.objects.order_by("pk"))
+        Prefetch("meetings", queryset=TermSectionMeeting.objects.order_by("pk")), "program_links"
     )
     by_id = {
         section.pk: section
@@ -168,13 +206,13 @@ def _sections_now(changes: Iterable[TimetableRequestChange]) -> dict[Any, list[T
             (section_course_key(section), str(section.section or "").strip()): section
             for section in catalogue.filter(
                 course_key__in={change.course_code for change in lost},
-                section__in={change.to_section for change in lost},
+                section__in={label for change in lost for label in split_labels(change.to_section)},
             )
         }
         for change in lost:
-            section = by_name.get((change.course_code, change.to_section))
-            if section is not None:
-                found[change.pk] = [section]
+            wanted_names = [(change.course_code, x) for x in split_labels(change.to_section)]
+            if wanted_names and all(name in by_name for name in wanted_names):
+                found[change.pk] = [by_name[name] for name in wanted_names]
     return found
 
 
@@ -206,14 +244,19 @@ def is_there(change: TimetableRequestChange, held: Mapping[str, HeldCourse]) -> 
 
 
 def _report(
-    case: TimetableRequest, programme: str, sections: Mapping[Any, list[TermSection]]
+    case: TimetableRequest,
+    student: _Student,
+    sections: Mapping[Any, list[TermSection]],
+    *,
+    later: bool,
 ) -> Report:
+    """``later`` says that what is being studied now will be over when the term starts."""
     from core.services.planner_drafts import credit_ceiling
 
     year, term = str(case.academic_year), str(case.term)
     changes = list(case.changes.all())
-    rows = held_rows(case.student_id, year, term, registered_only=True)
-    held = held_courses(programme, rows)
+    rows = held_rows(case.student_id, year, term, registered_only=True, later=later)
+    held = held_courses(student.programme, rows)
     already = frozenset(c.course_code for c in changes if is_there(c, held))
     in_play = [change for change in changes if change.answer != Answer.NOT_POSSIBLE]
     placed = [change for change in in_play if change.kind != Kind.DROP]
@@ -232,31 +275,28 @@ def _report(
         own = sections.get(change.pk)
         now: Times = times_of(own) if own else change.to_meetings
         times[code] = now
-        as_chosen.append(bool(own) and slots(now) == slots(change.to_meetings))
+        # The portal let the student into a section they are registered in.
+        may_take = bool(own) and (code in already or student.may_be_in(own or ()))
+        as_chosen.append(may_take and slots(now) == slots(change.to_meetings))
         if as_chosen[-1] or code in already:
             continue
-        if own:
+        if may_take:
             problems.append(Problem(SECTION_MOVED, code, change.to_section, times=tuple(now)))
         else:
-            problems.append(Problem(SECTION_GONE, code, change.to_section))
+            problems.append(
+                Problem(SECTION_NOT_OPEN if own else SECTION_GONE, code, change.to_section)
+            )
 
     problems += _clashes([change.course_code for change in placed], times)
 
-    # A course already registered was let in by the portal, whatever this record says. Without
-    # a programme there is no plan to read a prerequisite from.
-    to_register = [
-        c.course_code
-        for c in placed
-        if programme and c.kind == Kind.ADD and c.course_code not in held
-    ]
-    gaps = missing_prerequisites(
-        case.student_id, programme, to_register, academic_year=year, term=term
-    )
-    unpassed = gaps
-    if current_courses_will_be_done(year, term):
-        unpassed = missing_prerequisites(
-            case.student_id, programme, to_register, academic_year=year, term=term, passed_only=True
-        )
+    # A course already registered was let in by the portal, whatever this record says.
+    to_add = [c.course_code for c in placed if c.kind == Kind.ADD and c.course_code not in held]
+    needs = prerequisite_facts(case.student_id, student.programme, to_add)
+    problems += [Problem(PASSED_SINCE, code) for code in to_add if code in needs.passed]
+    # Without a programme there is no plan to read a prerequisite from.
+    to_register = [c for c in to_add if student.programme and c not in needs.passed]
+    unpassed = needs.missing(to_register, passed_only=True)
+    gaps = needs.missing(to_register, passed_only=False) if later else unpassed
     problems += [
         Problem(PREREQUISITES, code, others=tuple(gaps[code]))
         for code in to_register
@@ -333,6 +373,7 @@ __all__ = [
     "HOURS",
     "NOT_REGISTERED_NOW",
     "OTHER_SECTION_NOW",
+    "PASSED_SINCE",
     "PREREQUISITES",
     "PROBLEMS",
     "Problem",
@@ -340,6 +381,7 @@ __all__ = [
     "Report",
     "SECTION_GONE",
     "SECTION_MOVED",
+    "SECTION_NOT_OPEN",
     "check",
     "check_many",
     "is_there",

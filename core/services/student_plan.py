@@ -150,13 +150,29 @@ def current_courses_will_be_done(academic_year: str, term: str) -> bool:
     return (int(academic_year), int(term)) > (defaults["currentYear"], defaults["currentTerm"])
 
 
+#: Between the sections of ONE course: a lecture and its lab are "M1 + ML1".
+_WITH_ITS_LAB = " + "
+
+
 def joined_labels(labels: Iterable[object]) -> str:
-    """The sections of ONE course as one label: a lecture and its lab are "M1 + ML1"."""
-    return " + ".join(dict.fromkeys(label for raw in labels if (label := str(raw or "").strip())))
+    """The sections of one course as one label."""
+    return _WITH_ITS_LAB.join(
+        dict.fromkeys(label for raw in labels if (label := str(raw or "").strip()))
+    )
+
+
+def split_labels(joined: object) -> tuple[str, ...]:
+    """The labels `joined_labels` put together."""
+    return tuple(part for part in str(joined or "").split(_WITH_ITS_LAB) if part)
 
 
 def held_rows(
-    student_id: int, academic_year: str, term: str, *, registered_only: bool = False
+    student_id: int,
+    academic_year: str,
+    term: str,
+    *,
+    registered_only: bool = False,
+    later: bool | None = None,
 ) -> list[dict[str, Any]]:
     """The student's timetable for the term, with the registered courses no section is on file for.
 
@@ -165,6 +181,7 @@ def held_rows(
     the hours are honest: leaving it out offered room the student does not have.
 
     With ``registered_only`` a forecast never stands in: only what is registered is returned.
+    ``later`` is `current_courses_will_be_done` for the term, when the caller has asked it.
     """
     from core.models import ProgrammeRequirement, Student
     from core.services.student_sections import (
@@ -182,21 +199,31 @@ def held_rows(
             snapshot=Snapshot.REGISTERED if registered_only else Snapshot.EFFECTIVE,
         )
     ]
-    if current_courses_will_be_done(academic_year, term):
+    if later is None:
+        later = current_courses_will_be_done(academic_year, term)
+    if later:
         # What is being studied now belongs to the term before the planned one.
         return rows
 
-    program = (
+    program = str(
         Student.objects.filter(student_id=student_id).values_list("program", flat=True).first()
-    )
-    slots = {
-        normalize_code(code)
-        for code, kind in ProgrammeRequirement.objects.filter(
-            program__iexact=str(program or "").strip()
-        ).values_list("course_code", "type")
-        if is_elective_slot(kind)
-    }
-    known = [dict(row) for row in append_unmapped_studying_courses(student_id, rows)]
+        or ""
+    ).strip()
+    slots: set[str] = set()
+    credits: dict[str, int] = {}
+    for raw_code, kind, hours in ProgrammeRequirement.objects.filter(
+        program__iexact=program
+    ).values_list("course_code", "type", "credit_hours"):
+        if code := normalize_code(raw_code):
+            credits[code] = hours or 0
+            if is_elective_slot(kind):
+                slots.add(code)
+    known = [
+        dict(row)
+        for row in append_unmapped_studying_courses(
+            student_id, rows, student_program=program, credit_map=credits
+        )
+    ]
     return [
         row
         for row in known
@@ -249,30 +276,51 @@ def held_section_ids(student_id: int, academic_year: str, term: str) -> dict[str
     return found
 
 
-def missing_prerequisites(
-    student_id: int,
-    program: str,
-    codes: Collection[str],
-    *,
-    academic_year: str,
-    term: str,
-    passed_only: bool = False,
-) -> dict[str, list[str]]:
-    """What the student still has to pass before each course. An empty list is nothing.
+@dataclass(frozen=True)
+class PrerequisiteFacts:
+    """What some courses need and what a student has done: read once, judged as often as asked."""
 
-    THE rule of the student planner, read by the list that offers a course and by the build that
-    places it. An approved elective is in no programme plan, so its prerequisites come from the
-    elective catalogue; reading the plan alone reported every one of them as free to take.
+    required: Mapping[str, list[str]]
+    passed: set[str]
+    studying: set[str]
+    earned: int
+    registered: int
 
-    With ``passed_only`` a course being taken now does not count, whatever the term: what is
-    missing then and not otherwise is what the present term still has to bring.
+    def missing(self, codes: Collection[str], *, passed_only: bool) -> dict[str, list[str]]:
+        """What the student still has to pass before each course. An empty list is nothing.
+
+        With ``passed_only`` a course being taken now does not count: what is missing then and
+        not otherwise is what the present term still has to bring.
+        """
+        from core.services.eligibility import evaluate_prerequisites
+
+        return {
+            code: sorted(
+                evaluate_prerequisites(
+                    self.required.get(code, []),
+                    self.passed,
+                    self.studying,
+                    strict_passed_only=passed_only,
+                    earned_credits=self.earned,
+                    registered_credits=self.registered,
+                ).missing
+            )
+            for code in {normalize_code(code) for code in codes} - {""}
+        }
+
+
+def prerequisite_facts(student_id: int, program: str, codes: Collection[str]) -> PrerequisiteFacts:
+    """What `missing_prerequisites` judges for these courses, in one go.
+
+    An approved elective is in no programme plan, so its prerequisites come from the elective
+    catalogue; reading the plan alone reported every one of them as free to take. Nothing is
+    read when no course is asked about.
     """
     from core.models import ElectiveCourse, Student
-    from core.services.eligibility import evaluate_prerequisites
 
     wanted = {normalize_code(code) for code in codes} - {""}
     if not wanted:
-        return {}
+        return PrerequisiteFacts({}, set(), set(), 0, 0)
     required = get_program_prerequisites(program) if program else {}
     for raw_code, cell in ElectiveCourse.objects.filter(
         programme__iexact=program, course_code__in=wanted
@@ -282,25 +330,33 @@ def missing_prerequisites(
         required.setdefault(code, parts)
 
     passed, studying = get_student_passed_and_studying(student_id)
-    passed = {normalize_code(code) for code in passed}
-    studying = {normalize_code(code) for code in studying}
     earned, registered = Student.objects.filter(student_id=student_id).values_list(
         "total_earned_credits", "current_registered_credits"
     ).first() or (0, 0)
-    strict = passed_only or not current_courses_will_be_done(academic_year, term)
-    return {
-        code: sorted(
-            evaluate_prerequisites(
-                required.get(code, []),
-                passed,
-                studying,
-                strict_passed_only=strict,
-                earned_credits=int(earned or 0),
-                registered_credits=int(registered or 0),
-            ).missing
-        )
-        for code in wanted
-    }
+    return PrerequisiteFacts(
+        required=required,
+        passed={normalize_code(code) for code in passed},
+        studying={normalize_code(code) for code in studying},
+        earned=int(earned or 0),
+        registered=int(registered or 0),
+    )
+
+
+def missing_prerequisites(
+    student_id: int,
+    program: str,
+    codes: Collection[str],
+    *,
+    academic_year: str,
+    term: str,
+) -> dict[str, list[str]]:
+    """What the student still has to pass before each course. An empty list is nothing.
+
+    THE rule of the student planner, read by the list that offers a course and by the build that
+    places it. Planning a later term, a course being taken now counts as passed by then.
+    """
+    facts = prerequisite_facts(student_id, program, codes)
+    return facts.missing(codes, passed_only=not current_courses_will_be_done(academic_year, term))
 
 
 def _open_pins(student_id: int, pins: Mapping[str, int]) -> dict[str, int]:
@@ -425,6 +481,7 @@ __all__ = [
     "NOT_OFFERED",
     "ONLINE_BUILDING",
     "PREREQUISITES",
+    "PrerequisiteFacts",
     "Refusal",
     "StudentPlan",
     "codes_of",
@@ -435,5 +492,7 @@ __all__ = [
     "joined_labels",
     "missing_prerequisites",
     "online_meetings",
+    "prerequisite_facts",
     "read_plan",
+    "split_labels",
 ]

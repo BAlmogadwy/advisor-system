@@ -10,6 +10,11 @@ verbal noun instead of a command, and a counted noun through `arabic_count`. The
 
 NOTHING IS PROMISED. A request is not a registration and holds no seat. The sentences say who
 does what next, and that the university portal is where a registration is made and seen.
+
+WHO ANSWERS is their advisor, or the department: for a student whose advisor has no account
+here, and for what the department took up or was passed. A sentence about them has «{who}», or
+«{Who}» where it opens with the name, filled by `who`. No page may say that an advisor is on it
+when there is none.
 """
 
 from __future__ import annotations
@@ -37,6 +42,14 @@ date_html = shared.date_html
 author_label = shared.author_label
 _pick = pick = shared._pick
 _render = shared._render
+
+#: Who answers the student: the department, or else their advisor.
+WHO: Mapping[bool, tuple[str, str]] = {
+    True: ("the department", "القسم"),
+    False: ("your advisor", "مرشدك"),
+}
+#: Added where a request is over, for a student who could send another timetable now.
+SEND_ANOTHER = ("You can send another timetable.", "ويمكن إرسال جدول آخر.")
 
 STRINGS: Mapping[str, tuple[str, str]] = {
     "page_title": ("My timetable request", "طلب الجدول"),
@@ -92,8 +105,8 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     # Messages
     "messages_title": ("Messages", "الرسائل"),
     "messages_empty": (
-        "No messages yet. Your advisor can write to you here.",
-        "لا توجد رسائل بعد، ويمكن لمرشدك مراسلتك هنا.",
+        "No messages yet. {Who} can write to you here.",
+        "لا توجد رسائل بعد، وتظهر هنا رسائل {Who} إليك.",
     ),
     "reply_label": ("Your reply", "ردك"),
     "reply_hint": (
@@ -111,34 +124,36 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "check_title": ("Is your timetable right?", "هل ظهرت التغييرات في جدولك؟"),
     "check_body": (
         "Please look at your timetable in the university portal. If something is not right, you"
-        " can say so here until {date}, and your advisor looks at it again.",
+        " can say so here until {date}, and {who} looks at it again.",
         "يُرجى الاطلاع على جدولك في بوابة الجامعة. وإذا وُجد خطأ فيمكنك الإبلاغ عنه هنا حتى"
-        " {date} ليراجعه مرشدك من جديد.",
+        " {date} ليراجعه {who} من جديد.",
     ),
     "check_yes": ("It is right", "ظهرت في جدولي"),
     "check_label": ("What is not right?", "ما الخطأ؟"),
     "check_no": ("Still a problem", "لا تزال هناك مشكلة"),
     "none_title": ("Is the answer clear?", "هل الرد واضح؟"),
     "none_body": (
-        "If something is not right, you can say so here until {date}, and your advisor looks"
-        " at it again.",
-        "إذا وُجد خطأ فيمكنك الإبلاغ عنه هنا حتى {date} ليراجعه مرشدك من جديد.",
+        "If something is not right, you can say so here until {date}, and {who} looks at it again.",
+        "إذا وُجد خطأ فيمكنك الإبلاغ عنه هنا حتى {date} ليراجعه {who} من جديد.",
     ),
     "none_yes": ("Close the request", "إغلاق الطلب"),
     "check_hint": ("At most {max} characters.", "الحد الأقصى لعدد الأحرف: {max}."),
     # Taking it back
     "withdraw_title": ("No longer needed?", "لم يعد الطلب لازمًا؟"),
     "withdraw_body": (
-        "You can withdraw the request until your advisor starts on it. After withdrawing it, you"
-        " can send another timetable.",
-        "يمكنك سحب الطلب قبل أن يبدأ مرشدك العمل عليه، ويمكنك بعد السحب إرسال جدول آخر.",
+        "You can withdraw the request until {who} starts on it.",
+        "يمكنك سحب الطلب قبل أن يبدأ {who} العمل عليه.",
+    ),
+    # Where another one could be sent then.
+    "withdraw_then": (
+        "After withdrawing it, you can send another timetable.",
+        "ويمكن بعد السحب إرسال جدول آخر.",
     ),
     "withdraw_link": ("Withdraw the request", "سحب الطلب"),
     "confirm_title": ("Withdraw this request?", "سحب هذا الطلب؟"),
     "confirm_body": (
-        "Your advisor will not work on it, and this cannot be undone. Your registration stays"
-        " as it is.",
-        "لن يعمل مرشدك على الطلب بعد سحبه، ولا يمكن التراجع عن ذلك. ويبقى تسجيلك كما هو.",
+        "{Who} will not work on it, and this cannot be undone. Your registration stays as it is.",
+        "لن يعمل {Who} على الطلب بعد سحبه، ولا يمكن التراجع عن ذلك. ويبقى تسجيلك كما هو.",
     ),
     "confirm_yes": ("Withdraw the request", "سحب الطلب"),
     "confirm_keep": ("Keep it", "الإبقاء عليه"),
@@ -175,11 +190,11 @@ STRINGS: Mapping[str, tuple[str, str]] = {
 
 #: Where the request stands, as a heading. A finished one says what came of it (`headline`).
 STATUS: Mapping[str, tuple[str, str]] = {
-    S.SUBMITTED: ("Waiting for your advisor", "بانتظار مرشدك"),
-    S.IN_REVIEW: ("Your advisor is on it", "يعمل مرشدك على طلبك"),
+    S.SUBMITTED: ("Waiting for {who}", "بانتظار {who}"),
+    S.IN_REVIEW: ("{Who} is on it", "يعمل {Who} على طلبك"),
     S.NEEDS_INFORMATION: ("There is a question for you", "هناك سؤال بانتظار ردك"),
     S.FORWARDED: ("The department is looking at it", "طلبك لدى القسم"),
-    S.FINISHED: ("Your advisor has answered", "وصل رد مرشدك"),
+    S.FINISHED: ("Your request has an answer", "وصل الرد على طلبك"),
     S.CLOSED: ("Finished", "انتهى الطلب"),
     S.WITHDRAWN: ("You withdrew this request", "سُحب هذا الطلب"),
 }
@@ -203,14 +218,14 @@ OUTCOME: Mapping[str, tuple[tuple[str, str], tuple[str, str]]] = {
 #: What happens next, in one sentence.
 EXPLAINED: Mapping[str, tuple[str, str]] = {
     S.SUBMITTED: (
-        "Your advisor looks at each change, makes the ones that are possible in the university"
-        " portal and answers you here. Your registration has not changed yet.",
-        "ينظر مرشدك في كل تغيير، ويُجري الممكن منها في بوابة الجامعة، ثم يرد عليك هنا. لم"
+        "{Who} looks at each change, makes the ones that are possible in the university portal"
+        " and answers you here. Your registration has not changed yet.",
+        "ينظر {Who} في كل تغيير، ويُجري الممكن منها في بوابة الجامعة، ثم يرد عليك هنا. لم"
         " يتغيّر تسجيلك بعد.",
     ),
     S.IN_REVIEW: (
-        "The answer to each change appears here when your advisor finishes.",
-        "يظهر هنا الرد على كل تغيير عندما ينتهي مرشدك.",
+        "The answer to each change appears here when {who} finishes.",
+        "يظهر هنا الرد على كل تغيير بعد انتهاء {who} من العمل على الطلب.",
     ),
     S.NEEDS_INFORMATION: (
         "Please answer in the messages below, so that work on your request can go on.",
@@ -224,21 +239,12 @@ EXPLAINED: Mapping[str, tuple[str, str]] = {
         "Please check your timetable in the university portal, then say below whether it is right.",
         "يُرجى التحقق من جدولك في بوابة الجامعة، ثم تأكيد النتيجة أدناه.",
     ),
-    S.WITHDRAWN: (
-        "Your registration was not changed. You can send another timetable.",
-        "لم يتغيّر تسجيلك، ويمكن إرسال جدول آخر.",
-    ),
+    S.WITHDRAWN: ("Your registration was not changed.", "لم يتغيّر تسجيلك."),
 }
 #: The same, where the status alone does not decide it.
-EXPLAINED_NONE_DONE = (
-    "The reason is beside each change. You can build another timetable and send it.",
-    "السبب موضح بجانب كل تغيير، ويمكن بناء جدول آخر وإرساله.",
-)
+EXPLAINED_NONE_DONE = ("The reason is beside each change.", "السبب موضح بجانب كل تغيير.")
 EXPLAINED_CLOSED: Mapping[str, tuple[str, str]] = {
-    TimetableRequest.CloseReason.CONFIRMED: (
-        "You confirmed the answer. You can send another timetable at any time.",
-        "تم تأكيد الرد، ويمكن إرسال جدول آخر في أي وقت.",
-    ),
+    TimetableRequest.CloseReason.CONFIRMED: ("You confirmed the answer.", "تم تأكيد الرد."),
     TimetableRequest.CloseReason.REPLACED: (
         "You sent a newer timetable after this one.",
         "أُرسل جدول أحدث بعد هذا الطلب.",
@@ -248,7 +254,7 @@ EXPLAINED_CLOSED: Mapping[str, tuple[str, str]] = {
 #: The way of a request, as the student sees it.
 STEPS: tuple[tuple[str, str], ...] = (
     ("Sent", "أُرسل"),
-    ("With your advisor", "لدى مرشدك"),
+    ("With {who}", "لدى {who}"),
     ("Answered", "تم الرد"),
     ("Checked by you", "تحققك من الجدول"),
 )
@@ -294,17 +300,14 @@ REASON: Mapping[str, tuple[str, str]] = {
 #: What happened after the student acted, shown once.
 NOTICE: Mapping[str, tuple[str, str]] = {
     "SENT": (
-        "Sent to your advisor. The request number is {reference}.",
-        "أُرسل الجدول إلى مرشدك، ورقم الطلب: {reference}.",
+        "Sent to {who}. The request number is {reference}.",
+        "أُرسل الجدول إلى {who}، ورقم الطلب: {reference}.",
     ),
     "REPLY_SENT": ("Your reply was sent.", "أُرسل ردك."),
     "MESSAGE_SENT": ("Your message was added.", "أُضيفت رسالتك."),
     "WITHDRAWN": ("The request was withdrawn.", "سُحب الطلب."),
     "CONFIRMED": ("Thank you. The request is finished.", "شكرًا لك. انتهى الطلب."),
-    "REOPENED": (
-        "Your advisor will look at it again.",
-        "سيراجع مرشدك الطلب من جديد.",
-    ),
+    "REOPENED": ("{Who} will look at it again.", "سيراجع {Who} الطلب من جديد."),
 }
 
 #: Every refusal the service can give a student, by code.
@@ -354,20 +357,22 @@ REFUSAL: Mapping[str, tuple[str, str]] = {
         "This cannot be done for your request at the moment.",
         "لا يمكن تنفيذ هذا الإجراء على طلبك في الوقت الحالي.",
     ),
+    "ANSWERS_CHANGED": (
+        "The answers changed after you opened this page. Please read them again.",
+        "تغيّرت الردود بعد عرض هذه الصفحة. يُرجى الاطلاع عليها من جديد.",
+    ),
     "ALREADY_STARTED": (
-        "Your advisor has started on this request, so it can no longer be withdrawn. You can"
-        " still write to them.",
-        "بدأ مرشدك العمل على هذا الطلب، فلم يعد بالإمكان سحبه. وتبقى مراسلته متاحة.",
+        "{Who} has started on this request, so it can no longer be withdrawn. You can still"
+        " write to them.",
+        "بدأ {Who} العمل على هذا الطلب، فلم يعد بالإمكان سحبه. وتبقى مراسلته متاحة.",
     ),
     "TOO_MANY_FOLLOW_UPS": (
-        "You have added the most messages allowed ({max}). Your advisor answers you here.",
-        "بلغت رسائلك الحد الأقصى المسموح به: {max}. ويصلك رد مرشدك هنا.",
+        "You have added the most messages allowed ({max}). {Who} answers you here.",
+        "بلغت رسائلك الحد الأقصى المسموح به: {max}. ويصلك رد {Who} هنا.",
     ),
     "REOPEN_WINDOW_PASSED": (
-        "More than {days} have passed since the answer, so this request can no longer be"
-        " reopened. You can send another timetable instead.",
-        "مضى على الرد أكثر من {days}، فلم يعد بالإمكان إعادة فتح هذا الطلب. ويمكن إرسال"
-        " جدول آخر بدلًا من ذلك.",
+        "More than {days} have passed since the answer, so this request can no longer be reopened.",
+        "مضى على الرد أكثر من {days}، فلم يعد بالإمكان إعادة فتح هذا الطلب.",
     ),
     "BODY_REQUIRED": shared.REFUSAL["BODY_REQUIRED"],
     "BODY_TOO_LONG": shared.REFUSAL["BODY_TOO_LONG"],
@@ -453,6 +458,16 @@ def plain(key: str, language: str, **params: object) -> str:
     return _pick(STRINGS[key], language).format(**{k: str(v) for k, v in params.items()})
 
 
+def who(department: bool, language: str) -> dict[str, str]:
+    """What fills «{who}», and «{Who}» where the name opens a sentence."""
+    name = _pick(WHO[department], language)
+    return {"who": name, "Who": name[0].upper() + name[1:]}
+
+
+def step_label(position: int, language: str, *, department: bool) -> str:
+    return _pick(STEPS[position], language).format(**who(department, language))
+
+
 def outcome(changes: Sequence[TimetableRequestChange]) -> str:
     """What the student was told: ALL, SOME or NONE of the changes made."""
     done = sum(1 for change in changes if change.told_answer == Answer.DONE)
@@ -460,12 +475,18 @@ def outcome(changes: Sequence[TimetableRequestChange]) -> str:
 
 
 def headline(
-    case: TimetableRequest, changes: Sequence[TimetableRequestChange], language: str
+    case: TimetableRequest,
+    changes: Sequence[TimetableRequestChange],
+    language: str,
+    *,
+    department: bool,
 ) -> str:
     """Where the request stands, in plain words. Plain text: it is a heading, a title and a
-    line of the planner's own page."""
+    line of the planner's own page. ``department`` says that the department has it
+    (`timetable_request_staff.with_department`)."""
     if case.status != S.FINISHED:
-        return _pick(STATUS.get(case.status, (case.status, case.status)), language)
+        words = _pick(STATUS.get(case.status, (case.status, case.status)), language)
+        return words.format(**who(department, language))
     done = sum(1 for change in changes if change.told_answer == Answer.DONE)
     how = outcome(changes)
     one, several = OUTCOME[how]
@@ -474,14 +495,24 @@ def headline(
 
 
 def explained(
-    case: TimetableRequest, changes: Sequence[TimetableRequestChange], language: str
+    case: TimetableRequest,
+    changes: Sequence[TimetableRequestChange],
+    language: str,
+    *,
+    department: bool,
+    can_send: bool,
 ) -> str:
-    """What happens next, in one sentence of plain text."""
+    """What happens next, in plain text. ``can_send`` says that another timetable could be sent
+    now, which is told where nothing more will come of this one."""
+    over = case.status == S.WITHDRAWN
+    pair = EXPLAINED.get(case.status, ("", ""))
     if case.status == S.CLOSED:
-        return _pick(EXPLAINED_CLOSED.get(case.close_reason, ("", "")), language)
-    if case.status == S.FINISHED and outcome(changes) == "NONE":
-        return _pick(EXPLAINED_NONE_DONE, language)
-    return _pick(EXPLAINED.get(case.status, ("", "")), language)
+        over = case.close_reason == TimetableRequest.CloseReason.CONFIRMED
+        pair = EXPLAINED_CLOSED.get(case.close_reason, ("", ""))
+    elif case.status == S.FINISHED and outcome(changes) == "NONE":
+        over, pair = True, EXPLAINED_NONE_DONE
+    said = _pick(pair, language).format(**who(department, language))
+    return f"{said} {_pick(SEND_ANOTHER, language)}" if over and can_send else said
 
 
 def kind_label(kind: str, language: str) -> str:
@@ -529,8 +560,11 @@ def term_text(academic_year: object, term: object, language: str) -> SafeString:
     return text("for_term", language, term=term, year=bdi(academic_year))
 
 
-def notice(code: str, language: str, *, reference: str) -> SafeString:
-    return _render(_pick(NOTICE[code], language), {"reference": bdi(reference)})
+def notice(code: str, language: str, *, reference: str, department: bool) -> SafeString:
+    return _render(
+        _pick(NOTICE[code], language),
+        {"reference": bdi(reference), **who(department, language)},
+    )
 
 
 def refusal(
@@ -540,8 +574,13 @@ def refusal(
     retry_after: int = 0,
     course: str = "",
     reference: str = "",
+    department: bool = False,
+    can_send: bool = False,
 ) -> SafeString:
-    """The sentence for a refusal code, its numbers taken from the service's own limits."""
+    """The sentence for a refusal code, its numbers taken from the service's own limits.
+
+    A request's own page says who has it and whether another timetable could be sent. The
+    refusals of one that was not made name neither."""
     pair = REFUSAL.get(code)
     if pair is None:
         return format_html("{} {}", _pick(UNKNOWN_REFUSAL, language), bdi(f"({code})"))
@@ -563,7 +602,12 @@ def refusal(
             else requests.STUDENT_TEXT_MAX_CHARS
         )
         params["max"] = bdi(limit)
-    return _render(_pick(pair, language), params)
+    if "{Who}" in pair[0]:
+        params |= who(department, language)
+    said = _render(_pick(pair, language), params)
+    if can_send and code == "REOPEN_WINDOW_PASSED":
+        return format_html("{} {}", said, _pick(SEND_ANOTHER, language))
+    return said
 
 
 #: What keeps a code left to right in plain text, where a page has <bdi>.

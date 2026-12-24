@@ -112,6 +112,10 @@ def student(action: Callable[..., Any], case: TimetableRequest, **more: Any) -> 
     return racer(action, student_id=sp.SID, reference=case.reference, **more)
 
 
+def confirming(case: TimetableRequest) -> Callable[[], Any]:
+    return student(requests.confirm, case, version=case.version)
+
+
 def history(case: TimetableRequest) -> list[str]:
     """What happened to the request, looking at it aside."""
     kinds = case.events.exclude(kind=TimetableRequestEvent.Kind.VIEWED).order_by("created_at")
@@ -291,7 +295,7 @@ def test_a_message_from_the_student_is_read_before_the_request_is_finished(peopl
 def test_answers_opened_again_first_cannot_be_confirmed(people):
     case = finished(people)
 
-    first, second = _race(opening_again(case, people.advisor), student(requests.confirm, case))
+    first, second = _race(opening_again(case, people.advisor), confirming(case))
 
     assert first == case.reference
     assert second == ("refused", "NOT_ALLOWED", "")
@@ -302,12 +306,33 @@ def test_answers_opened_again_first_cannot_be_confirmed(people):
 def test_a_confirmed_request_is_not_opened_again(people):
     case = finished(people)
 
-    first, second = _race(student(requests.confirm, case), opening_again(case, people.advisor))
+    first, second = _race(confirming(case), opening_again(case, people.advisor))
 
     assert first == case.reference
     assert second == ("refused", "CASE_CHANGED", "")
     case.refresh_from_db()
     assert (case.status, case.close_reason) == (S.CLOSED, "CONFIRMED")
+
+
+def test_a_message_posted_twice_at_once_is_kept_once_and_both_are_taken(people):
+    """A double click: the second waits for the first, and finds its own words there."""
+    case = tr.sent_request("SP211")
+    pressing = student(requests.follow_up, case, body="Please not in the morning.")
+
+    first, second = _race(pressing, pressing)
+
+    assert first == second == case.reference
+    assert case.messages.count() == 1
+    assert history(case).count("STUDENT_FOLLOWUP") == 1
+
+
+def test_a_confirmation_posted_twice_at_once_is_one_and_both_are_taken(people):
+    case = finished(people)
+
+    first, second = _race(confirming(case), confirming(case))
+
+    assert first == second == case.reference
+    assert history(case).count("CONFIRMED") == 1
 
 
 def test_a_new_timetable_does_not_replace_answers_being_opened_again(people):

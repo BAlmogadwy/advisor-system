@@ -185,6 +185,16 @@ def act(user: User, action: str, one: TimetableRequest, *, version=None, now=Non
     one.refresh_from_db()
 
 
+def send_back(one: TimetableRequest) -> None:
+    """The student says that something is not right."""
+    requests.reopen(
+        student_id=one.student_id,
+        reference=one.reference,
+        version=one.version,
+        body="Not there.",
+    )
+
+
 def test_the_actions_tested_here_are_all_there_are():
     assert set(ACTIONS) == set(staff_service.STAFF_ACTIONS)
 
@@ -359,6 +369,35 @@ def test_every_open_request_waits_on_somebody_or_on_the_student(people, cases):
             assert any(in_action(user, one) for user in everyone), name
 
 
+def test_what_the_department_works_on_is_known_whatever_the_status(cases):
+    """What the student reads names the department exactly there, and their advisor elsewhere:
+    what was passed to it, what it took up, and what no advisor's account can see."""
+    theirs = {
+        "forwarded",
+        "asked_by_department",
+        *DEPARTMENTS_OWN,
+        *NO_ADVISOR,
+        "gone_new",
+        "gone_begun",
+    }
+    found = staff_service.with_department(cases.values())
+    assert {name for name, one in cases.items() if one.pk in found} == theirs
+    assert staff_service.with_department([cases["forwarded"]]) == {cases["forwarded"].pk}
+    # Answered, it is still said who had it.
+    TimetableRequest.objects.update(status="FINISHED", close_reason="")
+    assert staff_service.with_department(cases.values()) == found
+    assert staff_service.with_department([]) == set()
+
+
+def test_a_student_is_answered_by_an_advisor_whose_account_can_see_them(people, students):
+    """What the student reads before there is a request."""
+    seen = {name for name, sid in SIDS.items() if staff_service.advisor_can_see(sid)}
+    assert seen == {*ADVISORS_OWN, "other"}
+    new = {name: row(name) for name in SIDS}
+    with_them = staff_service.with_department(new.values())
+    assert {name for name, one in new.items() if one.pk not in with_them} == seen
+
+
 def test_the_lists_are_in_the_order_they_are_worked_through(people, students):
     now = timezone.now()
 
@@ -432,8 +471,10 @@ def test_an_action_is_taken_or_refused_whole_and_offered_only_where_taken(
     if target is not None:
         act(user, action, one)
         assert (one.status, one.version) == (target, 1)
+        # Marked, or asked about by the department, it stays with them.
+        kept = action == "save" or (action == "ask" and who != "advisor")
         assert (one.forwarded_at is not None) == (
-            target == "FORWARDED" or (status == "FORWARDED" and action in ("save", "ask"))
+            target == "FORWARDED" or (status == "FORWARDED" and kept)
         )
         return
     with pytest.raises(WorkflowRefused) as refused:
@@ -840,17 +881,34 @@ def test_a_student_who_wrote_after_staff_last_acted_shows_as_such(people, case):
     assert staff_service.student_wrote_last(case)
 
 
-def test_a_reply_goes_back_to_whoever_has_the_request(people, students):
-    for passed, waits_on, not_on in (
-        (False, people.advisor, people.department),
-        (True, people.department, people.advisor),
+def test_a_reply_goes_to_whoever_the_page_says_it_will(people, students):
+    """An advisor who asks has the request from then on. The department keeps what was passed to
+    it or it took up; what an advisor has stays the advisor's, and its page says so."""
+    for before, asks, waits_on in (
+        ("save", "advisor", "advisor"),
+        ("forward", "advisor", "advisor"),
+        ("taken up", "advisor", "advisor"),
+        ("taken up", "admin", "department"),
+        ("forward", "department", "department"),
+        ("forward", "admin", "department"),
+        ("", "department", "department"),
+        ("save", "department", "advisor"),
     ):
         one = row()
-        act(people.advisor, "forward" if passed else "save", one)
-        act(waits_on, "ask", one)
-        assert not in_action(waits_on, one)
+        if before == "taken up":
+            act(people.department, "save", one)
+        elif before:
+            act(people.advisor, before, one)
+        asker = tr.staff(getattr(people, asks))
+        warned = staff_service.reply_goes_to_advisor(asker, one)
+        assert warned == (asks != "advisor" and waits_on == "advisor"), (before, asks)
+        act(asker.user, "ask", one)
+        assert not any(in_action(getattr(people, x), one) for x in (asks, waits_on))
+        assert (one.pk in staff_service.with_department([one])) == (waits_on == "department")
         requests.reply(student_id=one.student_id, reference=one.reference, body="M2, please.")
-        assert in_action(waits_on, one) and not in_action(not_on, one)
+        other = "advisor" if waits_on == "department" else "department"
+        assert in_action(getattr(people, waits_on), one), (before, asks)
+        assert not in_action(getattr(people, other), one), (before, asks)
 
 
 def test_a_request_the_student_sent_back_is_first_on_the_advisors_list(people, students):
@@ -858,7 +916,7 @@ def test_a_request_the_student_sent_back_is_first_on_the_advisors_list(people, s
     one = row()
     act(people.advisor, "forward", one)
     act(people.department, "finish", one)
-    requests.reopen(student_id=one.student_id, reference=one.reference, body="Not there.")
+    send_back(one)
     assert list(staff_service.in_tab(tr.staff(people.advisor), "action")) == [one, older]
     assert not in_action(people.department, one)
 
@@ -870,7 +928,7 @@ def test_a_request_the_student_sent_back_is_first_on_the_advisors_list(people, s
 def test_what_the_department_took_up_is_the_advisors_when_it_is_sent_back(people, students, who):
     one = row()
     act(getattr(people, who), "finish", one)
-    requests.reopen(student_id=one.student_id, reference=one.reference, body="Not there.")
+    send_back(one)
     assert in_action(people.advisor, one)
 
 
