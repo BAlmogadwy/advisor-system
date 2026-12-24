@@ -15,6 +15,7 @@ from django.db import IntegrityError, transaction
 from core.models import (
     ExamRunArea,
     ExamTimetableRun,
+    Programme,
     RoleArea,
     RoleAssignment,
     Student,
@@ -382,6 +383,22 @@ def test_the_database_itself_keeps_students_and_staff_apart():
     user = person("staff", role("advisor"))
     with pytest.raises(IntegrityError), transaction.atomic():
         UserScope.objects.filter(user=user).update(student_id=4500001)
+
+
+def test_rows_the_writer_never_makes_open_nothing():
+    """Put into the database by hand: a role on an account that is not marked as staff,
+    and an area on the role that has only a person's own students."""
+    unmarked = person("unmarked", role("head", department("CS")))
+    UserScope.objects.filter(user=unmarked).update(staff_account=False)
+    assert (resolve(unmarked).kind, resolve(unmarked).grants) == ("", ())
+
+    advisor = person("advisor", role("advisor"), advisor_id="77")
+    RoleArea.objects.create(
+        assignment=RoleAssignment.objects.get(user=advisor),
+        kind="programme",
+        programme=Programme.objects.get(code="CS"),
+    )
+    assert resolve(advisor).programmes(can.STUDENTS_VIEW) == frozenset()
 
 
 def test_the_database_refuses_an_area_of_the_wrong_shape():

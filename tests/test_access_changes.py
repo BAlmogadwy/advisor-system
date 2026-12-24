@@ -597,6 +597,12 @@ def test_what_a_request_deleted_is_judged_by_what_it_covered(role_ends):
     assert not TimetableScenario.objects.filter(pk=gone.pk).exists()
 
 
+def test_a_page_that_forgot_to_ask_whose_work_it_is_saves_nothing():
+    """The table leaves the area to the page; one that checks nothing is stopped."""
+    head = person("head", role("head", college()))
+    assert not saves_after(head, reverse("section_plan_save_limits"), lambda: None)
+
+
 @pytest.mark.parametrize("loses_it", [False, True])
 def test_what_has_no_area_is_asked_again_by_its_ability(loses_it):
     """The college's settings: whoever is only a head by now does not save them."""
