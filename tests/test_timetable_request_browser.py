@@ -269,7 +269,7 @@ class _Browsers(StaticLiveServerTestCase):
             f" localStorage.setItem('theme', '{theme}'); }} catch (e) {{}}"
         )
         context.on("request", self._watch_request)
-        context.on("requestfailed", lambda r: self.trouble.append(f"failed: {r.url} {r.failure}"))
+        context.on("requestfailed", self._watch_failure)
         context.on(
             "response",
             lambda r: r.status >= 400
@@ -290,6 +290,13 @@ class _Browsers(StaticLiveServerTestCase):
                 and self.trouble.append(f"console: {m.text}")
             ),
         )
+
+    def _watch_failure(self, request) -> None:
+        # A file still on its way when its page is left is given up by the browser: nothing failed.
+        # A page or a save that is cut off is another matter.
+        files = ("script", "stylesheet", "image", "font")
+        if request.failure != "net::ERR_ABORTED" or request.resource_type not in files:
+            self.trouble.append(f"failed: {request.url} {request.failure}")
 
     def _watch_request(self, request) -> None:
         url = urlsplit(request.url)

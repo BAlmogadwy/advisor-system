@@ -517,6 +517,11 @@ backlog is reduced. The local commit hook may therefore be skipped with
 its report actually has zero errors. Security runs after the lint, advisory
 typecheck, test, and production-preflight jobs complete.
 
+When the step "Dependency audit" of the security job is red, an outside package has a
+problem that nobody has dealt with yet: update that package. If no corrected version
+can be taken yet, accept the problem for a time in `scripts/ci_dependency_audit.py`,
+with a reason and a last day. After that day the check is red again.
+
 ## Production-safe timetable delta sync
 
 Never use `loaddata`, `import_release_seed`, `deployment_cutover`, a raw database
