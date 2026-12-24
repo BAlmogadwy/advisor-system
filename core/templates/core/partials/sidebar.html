@@ -75,6 +75,12 @@
       <button type="button" class="nav-lbl" id="nav-lbl-advising" tabindex="0" aria-expanded="true" aria-controls="nav-grp-advising">
         <span class="i nav-section-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>
         <span class="nav-lbl-t">{% if LANGUAGE_CODE == 'ar' %}الإرشاد{% else %}Advising{% endif %}</span>
+        {% if advising_waiting %}
+        {% comment %}A closed section hides its links and the numbers beside them, so its heading
+        carries their sum: drawn while it is closed only, and said in words for a screen reader.
+        The phone's menu button takes both from here.{% endcomment %}
+        <span class="nav-lbl-wait"><span class="nav-badge" aria-hidden="true">{{ advising_waiting }}</span><span class="visually-hidden"> ({% if LANGUAGE_CODE == 'ar' %}بانتظار الإجراء: {{ advising_waiting }}{% else %}Waiting: {{ advising_waiting }}{% endif %})</span></span>
+        {% endif %}
         <span class="i nav-lbl-chev" aria-hidden="true"><svg viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg></span>
       </button>
       <div class="nav-grp-items" id="nav-grp-advising" role="group" aria-labelledby="nav-lbl-advising">
@@ -338,7 +344,9 @@
         <a class="s-usr text-decoration-none" href="/profile/" title="{% if LANGUAGE_CODE == 'ar' %}الملف الشخصي{% else %}My Profile{% endif %}" tabindex="0">
           <div class="avatar">{{ user.username|slice:":2"|upper }}</div>
           <div class="s-usr-words">
-            <div class="u-nm">{{ user.username }}</div>
+            {% comment %}A long username goes on to a second line after one of its own signs:
+            first_father_ / family. The <wbr> marks the places; a copied name holds nothing of it.{% endcomment %}
+            <div class="u-nm">{% for letter in user.username %}{{ letter }}{% if letter in "_.-@" %}<wbr>{% endif %}{% endfor %}</div>
             {% if role %}
               <div class="u-rl">
                 {% if role == "SUPER_ADMIN" %}{% if LANGUAGE_CODE == 'ar' %}مدير النظام{% else %}Super Admin{% endif %}
@@ -430,15 +438,22 @@
   const backdrop  = document.getElementById('sidebarBackdrop');
   if (!sidebar || !backdrop) return;
 
+  /* The closed menu hides every number inside it. Its button shows what waits
+     for the staff, and says it, with the closed section heading's own words. */
+  const waits = sidebar.querySelector('.nav-lbl-wait');
+  const openLabel = '{% if LANGUAGE_CODE == "ar" %}فتح قائمة التنقل{% else %}Open navigation{% endif %}'
+    + (waits ? waits.querySelector('.visually-hidden').textContent : '');
+
   /* Create hamburger button */
   const toggle = document.createElement('button');
   toggle.className    = 'sidebar-toggle';
-  toggle.setAttribute('aria-label', '{% if LANGUAGE_CODE == "ar" %}فتح قائمة التنقل{% else %}Open navigation{% endif %}');
+  toggle.setAttribute('aria-label', openLabel);
   toggle.setAttribute('aria-controls', 'appSidebar');
   toggle.setAttribute('aria-expanded', 'false');
   toggle.innerHTML = `<span class="sidebar-toggle-icon">
     <span></span><span></span><span></span>
   </span>`;
+  if (waits) toggle.append(waits.querySelector('.nav-badge').cloneNode(true));
   let previouslyFocused = null;
   let inertedBackground = [];
   const mobileSidebar = window.matchMedia('(max-width: 768px)');
@@ -505,7 +520,7 @@
     else sidebar.removeAttribute('aria-hidden');
     backdrop.classList.remove('active');
     toggle.setAttribute('aria-expanded', 'false');
-    toggle.setAttribute('aria-label', '{% if LANGUAGE_CODE == "ar" %}فتح قائمة التنقل{% else %}Open navigation{% endif %}');
+    toggle.setAttribute('aria-label', openLabel);
     document.body.style.overflow = '';
     setBackgroundInert(false);
     if (restoreFocus && wasOpen && previouslyFocused instanceof HTMLElement) previouslyFocused.focus();

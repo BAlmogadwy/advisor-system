@@ -60,6 +60,11 @@ def get_sidebar_context(request: HttpRequest) -> dict[str, object]:
         and bool(getattr(settings, "STUDENT_ADVISOR_V2_ENABLED", False))
         and url_name != MRI_VIEW_NAME
     )
+    # What waits on this person behind each of these links: one COUNT each, behind
+    # the same settings.
+    requests_waiting = _requests_waiting_on(request, scope) if requests_staff else 0
+    feedback_waiting = _feedback_waiting_on(request, scope) if feedback_staff else 0
+    cases_waiting = _escalations_waiting(request, scope) if advisor_inbox else 0
 
     return {
         "role": role,
@@ -77,22 +82,18 @@ def get_sidebar_context(request: HttpRequest) -> dict[str, object]:
             _unread_feedback(scope.get("student_id")) if timetable_feedback else 0
         ),
         "can_timetable_feedback_staff": feedback_staff,
-        # One COUNT of the cases waiting on this person, behind the same setting.
-        "timetable_feedback_staff_count": (
-            _feedback_waiting_on(request, scope) if feedback_staff else 0
-        ),
+        "timetable_feedback_staff_count": feedback_waiting,
         # Requests with something new for this student: one indexed query, for them only.
         "timetable_requests_unread": (
             _unread_requests(scope.get("student_id")) if role == ROLE_STUDENT and requests_on else 0
         ),
         "can_timetable_requests_staff": requests_staff,
-        # One COUNT of the requests waiting on this person.
-        "timetable_requests_staff_count": (
-            _requests_waiting_on(request, scope) if requests_staff else 0
-        ),
+        "timetable_requests_staff_count": requests_waiting,
         "can_advisor_inbox": advisor_inbox,
-        # One COUNT of the cases this person can see that wait for an advisor.
-        "advisor_inbox_waiting": _escalations_waiting(request, scope) if advisor_inbox else 0,
+        "advisor_inbox_waiting": cases_waiting,
+        # The three together, for where their links are hidden: the heading of the
+        # closed "Advising" section and a phone's menu button.
+        "advising_waiting": requests_waiting + feedback_waiting + cases_waiting,
     }
 
 

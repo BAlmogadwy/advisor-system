@@ -16,7 +16,9 @@ from django.db import connection
 from django.test import Client, RequestFactory
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils.html import strip_tags
 
+from core import sidebar_context
 from core.models import AdvisorEscalation, Student
 from core.services import advisor_inbox, student_otp
 from core.services.rbac import (
@@ -51,6 +53,13 @@ def _link(html):
     """The inbox's sidebar link, whole, or None."""
     match = re.search(r'<a [^>]*href="/ops/advisor-cases/"[^>]*>.*?</a>', html, re.S)
     return match.group(0) if match else None
+
+
+def _heading(html):
+    """What a screen reader is told of the "Advising" section's heading."""
+    (heading,) = re.findall(r'<button [^>]*id="nav-lbl-advising"[^>]*>(.*?)</button>', html, re.S)
+    said = re.sub(r'<span class="nav-badge" aria-hidden="true">.*?</span>', "", heading)
+    return " ".join(strip_tags(said).split())
 
 
 def test_an_advisor_finds_the_inbox_with_how_many_wait_for_an_advisor():
@@ -119,8 +128,8 @@ def test_the_link_is_offered_to_the_roles_the_inbox_lets_in(who, offered):
     request.user = user
     context = get_sidebar_context(request)
     assert context["can_advisor_inbox"] is offered
-    if not offered:
-        assert context["advisor_inbox_waiting"] == 0
+    # The case is the only thing that waits, for the link and for the section's heading.
+    assert (context["advisor_inbox_waiting"], context["advising_waiting"]) == (offered, offered)
 
 
 def test_while_students_cannot_escalate_there_is_no_link_and_no_count(settings):
@@ -154,14 +163,42 @@ def test_the_count_is_the_one_query_the_link_adds(settings):
     assert with_link - cost() == 1
 
 
+def test_the_sections_heading_adds_up_everything_that_waits(settings, monkeypatch):
+    """Behind the closed "Advising" section wait the timetable requests, the feedback and the
+    escalated cases: its number is their sum, and a feature that is switched off adds nothing."""
+    settings.TIMETABLE_REQUESTS_ENABLED = settings.TIMETABLE_FEEDBACK_ENABLED = True
+    monkeypatch.setattr(sidebar_context, "_requests_waiting_on", lambda request, scope: 20)
+    monkeypatch.setattr(sidebar_context, "_feedback_waiting_on", lambda request, scope: 300)
+    advisor = _staff("inbox-link-sum", ROLE_ADVISOR, advisor_id="A1")
+    _case(MINE)
+    _case(MINE)
+    request = RequestFactory().get(PAGE)
+    request.user = advisor
+
+    def waiting():
+        return get_sidebar_context(request)["advising_waiting"]
+
+    assert waiting() == 322
+    settings.TIMETABLE_REQUESTS_ENABLED = False
+    assert waiting() == 302
+    settings.TIMETABLE_FEEDBACK_ENABLED = False
+    assert waiting() == 2
+    assert "Advising (Waiting: 2)" in _heading(_html(advisor))
+    settings.STUDENT_ADVISOR_V2_ENABLED = False
+    assert waiting() == 0
+    assert _heading(_html(advisor)) == "Advising"
+
+
 def test_a_failing_count_never_takes_the_page_down(monkeypatch):
     def broken(_user, scope=None):
         raise RuntimeError("count failed")
 
     monkeypatch.setattr(advisor_inbox, "visible_cases", broken)
     advisor = _staff("inbox-link-broken", ROLE_ADVISOR, advisor_id="A1")
-    link = _link(_html(advisor))
+    html = _html(advisor)
+    link = _link(html)
     assert link is not None and "nav-badge" not in link
+    assert _heading(html) == "Advising"
 
 
 def test_the_mri_page_shows_no_inbox_link_and_counts_nothing():
@@ -176,6 +213,9 @@ def test_the_mri_page_shows_no_inbox_link_and_counts_nothing():
     assert response.status_code == 200
     assert "/ops/advisor-cases/" not in response.content.decode()
     assert not [q["sql"] for q in captured if "advisor_escalations" in q["sql"]]
+    assert _heading(response.content.decode()) == "Advising"
     # The same person on any other page does get the link, with the count.
-    link = _link(_html(admin))
+    html = _html(admin)
+    link = _link(html)
     assert link is not None and "(Waiting for an advisor: 1)" in link
+    assert _heading(html) == "Advising (Waiting: 1)"

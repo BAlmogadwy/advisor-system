@@ -20,12 +20,15 @@ from __future__ import annotations
 
 import itertools
 import re
+from html import unescape
 from html.parser import HTMLParser
+from types import SimpleNamespace
 
 import pytest
 from django.template import Context, Template
 from django.test import RequestFactory
 from django.utils import translation
+from django.utils.html import strip_tags
 
 PARTIAL = "core/templates/core/partials/sidebar.html"
 
@@ -160,6 +163,7 @@ def _render(partial: Template, **flags) -> str:
         "timetable_requests_unread": 0,
         "timetable_requests_staff_count": 0,
         "advisor_inbox_waiting": 0,
+        "advising_waiting": 0,
     }
     context.update({flag: False for flag in STAFF_FLAGS})
     context["can_timetable_feedback"] = False
@@ -253,6 +257,74 @@ def test_what_waits_in_the_timetable_requests_is_counted_beside_its_link(
     assert "nav-badge" not in link(_render(partial, role=role, **nothing))
 
 
+def _headings(html: str) -> dict[str, str]:
+    """Each section's heading, by the section's name."""
+    return dict(
+        re.findall(
+            r'<button [^>]*class="nav-lbl" id="nav-lbl-([a-z-]+)"[^>]*>(.*?)</button>', html, re.S
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    ("language", "words"),
+    [("en", "Advising (Waiting: 7)"), ("ar", "الإرشاد (بانتظار الإجراء: 7)")],
+)
+def test_the_advising_heading_says_how_many_wait_behind_it(partial, language, words) -> None:
+    """A closed section hides its links and their numbers: the heading has the sum, for the
+    eye and in words. Drawn or not is the stylesheet's business (test_sidebar_nav_browser)."""
+    flags = {flag: True for flag in STAFF_FLAGS}
+    with translation.override(language):
+        html = _render(partial, role="SUPER_ADMIN", advising_waiting=7, **flags)
+    headings = _headings(html)
+    assert list(headings) == ["advising", "curriculum", "timetabling", "insights", "admin"]
+    assert '<span class="nav-badge" aria-hidden="true">7</span>' in headings["advising"]
+    # What a screen reader is told: the words without the figure that is hidden from it.
+    said = re.sub(
+        r'<span class="nav-badge" aria-hidden="true">.*?</span>', "", headings["advising"]
+    )
+    assert " ".join(strip_tags(said).split()) == words
+    # The other sections hide nothing that waits. The phone's button takes the first it finds.
+    assert html.count('class="nav-lbl-wait"') == 1
+
+
+@pytest.mark.parametrize("role", ["SUPER_ADMIN", "GENERAL_ACADEMIC_ADVISOR", "ADVISOR"])
+def test_a_heading_with_nothing_behind_it_says_only_its_name(partial, role) -> None:
+    flags = {flag: True for flag in STAFF_FLAGS}
+    html = _render(partial, role=role, **flags)
+    assert "nav-lbl-wait" in html, "the phone's button still asks for it"
+    assert 'class="nav-lbl-wait"' not in html
+    assert " ".join(strip_tags(_headings(html)["advising"]).split()) == "Advising"
+
+
+@pytest.mark.parametrize("role", ["STUDENT", "EXAM_COMMITTEE"])
+def test_who_has_no_advising_section_is_told_of_nothing_waiting(partial, role) -> None:
+    html = _render(partial, role=role, advising_waiting=7)
+    assert 'class="nav-lbl-wait"' not in html
+
+
+@pytest.mark.parametrize(
+    ("username", "drawn"),
+    [
+        ("ali", "ali"),
+        ("mohammed_abdullah_alharbi", "mohammed_<wbr>abdullah_<wbr>alharbi"),
+        ("s.al-amri@example", "s.<wbr>al-<wbr>amri@<wbr>example"),
+        # Written letter by letter, and each one as safely as the whole name was.
+        ('a<b>&"c', "a&lt;b&gt;&amp;&quot;c"),
+        ("محمد_الحربي", "محمد_<wbr>الحربي"),
+    ],
+)
+def test_a_username_may_go_on_to_a_second_line_after_its_own_signs(
+    partial, username, drawn
+) -> None:
+    user = SimpleNamespace(is_authenticated=True, username=username)
+    html = _render(partial, role="ADVISOR", user=user)
+    (name,) = re.findall(r'<div class="u-nm">(.*?)</div>', html, re.S)
+    assert name == drawn
+    # Whoever copies the name gets the name: no space, no hidden hyphen.
+    assert unescape(strip_tags(name)) == username
+
+
 @pytest.mark.parametrize(
     "role", ["SUPER_ADMIN", "GENERAL_ACADEMIC_ADVISOR", "ADVISOR", "STUDENT", "EXAM_COMMITTEE"]
 )
@@ -294,6 +366,7 @@ def test_the_partial_leaves_no_template_syntax_in_the_page(partial, language) ->
             timetable_requests_staff_count=3,
             can_advisor_inbox=True,
             advisor_inbox_waiting=3,
+            advising_waiting=6,
             **flags,
         )
     for token in ("{%", "%}", "{{", "}}", "{#", "#}"):

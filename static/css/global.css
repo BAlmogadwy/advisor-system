@@ -1997,6 +1997,30 @@ html[dir="rtl"] .nav-lbl[aria-expanded="false"] .nav-lbl-chev { transform: rotat
   border:              1px solid rgba(192,48,48,0.16);
 }
 
+/* Three digits touched the border: room beside them, and a long label wraps
+   before its number is squeezed. One digit stays round, 20px wide as before.
+   (`.sidebar-badge` is the dashboard's, with its own size.) */
+:where(body:not(.twm-root)) .sidebar .nav-badge:not(.sidebar-badge),
+.sidebar-toggle > .nav-badge {
+  flex:           none;
+  min-width:      10px;
+  padding-inline: 4px;
+}
+
+/* What waits behind a closed section. Its links are hidden, and the numbers
+   beside them, so the heading carries their sum: drawn under the very rules
+   that hide the links ("Collapsed section groups" below), so never beside open
+   ones. Advising is the one section with numbers. The sum takes the row's free
+   space, which puts it beside the chevron. The rail draws no headings: every
+   link has its dot there. */
+.nav-lbl-wait { display: none; flex: 1; position: relative; }
+html[data-sidebar-fold-on-load] .nav-grp:not(:has(.nav-a.active)) > .nav-lbl > .nav-lbl-wait,
+html[data-sidebar-collapsed~="advising"] .nav-grp[data-group="advising"] > .nav-lbl > .nav-lbl-wait { display: flex; }
+/* Opaque where the menu's own colour is not behind it (the tinted heading of the
+   page's section, a phone's menu button): its red stays readable there. */
+.nav-lbl-wait > .nav-badge,
+.sidebar-toggle > .nav-badge { background: color-mix(in srgb, var(--danger) 8%, var(--card)); }
+
 /* ── Sidebar footer ──────────────────────────────────────── */
 .s-foot {
   margin-top:      auto;
@@ -2053,6 +2077,18 @@ html[dir="rtl"] .nav-lbl[aria-expanded="false"] .nav-lbl-chev { transform: rotat
 
 .u-nm { font-size: var(--text-xs); font-weight: 600; color: var(--t1); }
 .u-rl { font-size: var(--text-2xs); color: var(--t4); font-family: var(--font-mono); }
+/* A username is one word (the advisors' are first_father_family, 10 to 26
+   letters). It could not wrap, so it squeezed the initials beside it and ran
+   over the sign-out button. The initials keep their size and the name goes on
+   to a second line, after an underscore where there is one. Not on the MRI page
+   (owner: unchanged). */
+:where(body:not(.twm-root)) .sidebar .avatar { flex: none; }
+:where(body:not(.twm-root)) .sidebar .u-nm {
+  overflow-wrap: anywhere;
+  /* two lines close together; one line is as tall as before, 1.5em */
+  line-height:   1.25;
+  padding-block: 0.125em;
+}
 
 .s-usr-row { display: flex; align-items: center; gap: 4px; }
 .s-usr-row .s-usr { flex: 1; min-width: 0; }
@@ -5269,6 +5305,17 @@ pre, .pre-output {
   transition:     transform 0.2s var(--ease), opacity 0.2s var(--ease), width 0.2s var(--ease);
 }
 
+/* What waits for the staff while the menu is closed (the closed section
+   heading's number, cloned by the sidebar partial), on the button's corner. */
+.sidebar-toggle > .nav-badge {
+  position:         absolute;
+  top:              -4px;
+  inset-inline-end: -4px;
+  margin:           0;
+  border-color:     var(--danger);
+}
+.sidebar-toggle[aria-expanded="true"] > .nav-badge { display: none; }
+
 /* × animation when open */
 .sidebar-open .sidebar-toggle-icon span:nth-child(1) { transform: translateY(6px) rotate(45deg); }
 .sidebar-open .sidebar-toggle-icon span:nth-child(2) { opacity: 0; width: 0; }
@@ -5795,7 +5842,13 @@ pre, .pre-output {
   }
   :where(body:not(.twm-root)) .sidebar .nav-a .i { width: 20px; height: 20px; }
 
-  :where(body:not(.twm-root)) .sidebar .s-foot { padding: 12px 14px 14px; }
+  /* As wide while the drawer slides as when it is open (less a scrollbar): in
+     the narrow first frames a long username would wrap letter by letter. */
+  :where(body:not(.twm-root)) .sidebar .s-foot {
+    box-sizing: border-box;
+    min-width:  min(304px, calc(100vw - 72px));
+    padding:    12px 14px 14px;
+  }
   :where(body:not(.twm-root)) .sidebar .s-usr  { min-height: var(--control-h); gap: 12px; }
   :where(body:not(.twm-root)) .sidebar .avatar { width: 36px; height: 36px; border-radius: 10px; }
   :where(body:not(.twm-root)) .sidebar .u-nm   { font-size: var(--text-base); }

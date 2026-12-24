@@ -233,7 +233,13 @@
       // Also update the sidebar user card
       const sidebarName = document.querySelector('.s-usr .u-nm');
       const sidebarAvatar = document.querySelector('.s-usr .avatar');
-      if (sidebarName) sidebarName.textContent = data.username;
+      if (sidebarName) {
+        // As the menu itself writes it: a long name goes on to the next line after one of its signs.
+        sidebarName.replaceChildren(...Array.from(data.username).flatMap((letter) => (
+          '_.-@'.includes(letter) ? [letter, document.createElement('wbr')] : [letter]
+        )));
+        sidebarName.normalize();
+      }
       if (sidebarAvatar) sidebarAvatar.textContent = data.username.slice(0, 2).toUpperCase();
       flashSaved(card1);
       notify.success('{% if LANGUAGE_CODE == "ar" %}تم تحديث اسم المستخدم.{% else %}Username updated.{% endif %}');
