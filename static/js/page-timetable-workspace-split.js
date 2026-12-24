@@ -10656,9 +10656,8 @@ async function doOptimise(mode = 'current') {
       // BOTH modes run off the request thread. "Current" was assumed fast and
       // kept synchronous; it is not — measured ~7 min on a 400-student scenario
       // against gunicorn's `--timeout 120`. The worker is SIGKILLed first, and
-      // because optimise_current_timetable persists INSIDE the run, the kill
-      // lands after the board is written but before run_v2_optimisation_guarded
-      // can apply its regression gate — leaving a persisted, ungated board.
+      // the user sees only a dead request. The saved timetable is safe either
+      // way: every run works on a private copy and publishes at the end.
       const sub = await api(url, postOpts({ ...payload, async_run: true }), message => { failMsg = message; });
       if (sub && sub.job_id) {
         const job = await pollPlannerJob(sub.job_id, (j, elapsedMs) => {
@@ -10691,12 +10690,11 @@ async function doOptimise(mode = 'current') {
   } finally {
     btn.textContent = origText;
 
-    // Refresh unconditionally, not only on success. An optimise persists BEFORE
-    // its regression gate decides whether to keep the result, so a failed or
-    // rolled-back run can still have rewritten placement rows — and a rollback
-    // restores different primary keys than the ones now in the panes. A stale
-    // grid means the next drag targets a placement id that no longer exists.
-    // The undo/redo stacks hold those same dead ids, so they are cleared too.
+    // Refresh unconditionally, not only on success. A run publishes its result
+    // in one step at the end, and this page can miss that: the answer gets lost,
+    // or the wait times out. A stale grid means the next drag targets a
+    // placement id that no longer exists. The undo/redo stacks hold those same
+    // dead ids, so they are cleared too.
     if (S.scenarioId === scenarioAtStart) {
       S.undoStack = [];
       S.redoStack = [];

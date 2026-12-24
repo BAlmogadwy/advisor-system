@@ -970,7 +970,7 @@ def test_jobs_are_on_unless_turned_off(monkeypatch):
 
 def test_a_planner_job_never_starts_during_a_shutdown(monkeypatch):
     """Behind an exam job, a planner run can get the solver only as the process
-    exits; a full rebuild clears the board first and would be killed half-way."""
+    exits. It would be killed part-way, so it does not start."""
     from core.models import PlannerJob
     from tests.test_planner_job_reconcile import _job, _scenario
 

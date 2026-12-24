@@ -21,6 +21,7 @@ from django.test.utils import CaptureQueriesContext
 
 from core.models import (
     DeliveryBoard,
+    PlannerJob,
     SectionInstructor,
     SectionPlacement,
     TermSectionMeeting,
@@ -718,8 +719,12 @@ def test_i12_coverage_is_reported_and_a_tbd_rise_rolls_back(flags, monkeypatch) 
 
 @pytest.mark.django_db
 def test_i19_a_rollback_and_a_cancel_both_return_the_saved_map(flags, monkeypatch) -> None:
-    from core.services import timetable_v2_runner
-    from core.services.planner_job_snapshot import restore_planner_job, snapshot_planner_job
+    from core.services import timetable_optimizer_v2, timetable_v2_runner
+    from core.services.planner_job_runner import (
+        cancel_planner_job,
+        run_planner_job,
+        submit_planner_job,
+    )
 
     sc = _built()
     # Make the saved names stale, as after a link edit: C2 rewrites them. And
@@ -727,7 +732,6 @@ def test_i19_a_rollback_and_a_cancel_both_return_the_saved_map(flags, monkeypatc
     TermSectionMeeting.objects.filter(term_section__scenario=sc).update(instructor="stale")
     SectionInstructor.objects.filter(scenario=sc, source="engine").order_by("pk").first().delete()
     saved_rows = _rows(sc)
-    job_baseline = snapshot_planner_job(sc.id)
     order: list[str] = []
     real_snapshot = timetable_v2_runner.snapshot_scenario
     real_load, real_names, real_propose = (
@@ -764,9 +768,27 @@ def test_i19_a_rollback_and_a_cancel_both_return_the_saved_map(flags, monkeypatc
     assert _names_follow_the_map(sc)
     rolled_back = sta.load_assignment(sc.id).teacher
 
-    restore_planner_job(job_baseline)  # a cancel restores the job-start state
+    # A cancelled job leaves the job-start state, whatever it had written by then.
+    TermSectionMeeting.objects.filter(term_section__scenario=sc).update(instructor="stale")
+    saved_names = _names(sc)
+    job_id = submit_planner_job(
+        scenario_id=sc.id, mode=PlannerJob.MODE_OPTIMISE_V2_CURRENT, params={"max_iterations": 3}
+    )
+    real_optimise = timetable_optimizer_v2.optimise_current_timetable
+    written: list[tuple[bool, bool]] = []
 
+    def cancel_then_optimise(*args, **kwargs):
+        written.append((_rows(sc) != saved_rows, _names(sc) != saved_names))
+        assert cancel_planner_job(job_id)
+        return real_optimise(*args, **kwargs)
+
+    monkeypatch.setattr(timetable_optimizer_v2, "optimise_current_timetable", cancel_then_optimise)
+    run_planner_job(job_id)
+
+    assert PlannerJob.objects.get(pk=job_id).status == PlannerJob.STATUS_CANCELLED
+    assert written == [(True, True)]  # C2 and C5 had both rewritten their tables
     assert _rows(sc) == saved_rows
+    assert _names(sc) == saved_names
     assert sta.load_assignment(sc.id).teacher == rolled_back
 
 

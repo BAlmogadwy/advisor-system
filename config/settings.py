@@ -1357,8 +1357,8 @@ TIMETABLE_PR7_ASYNC_PLANNER_ENABLED = os.getenv(
     "TIMETABLE_PR7_ASYNC_PLANNER_ENABLED", "true"
 ).lower() in ("1", "true", "yes", "on")
 
-# Grace period for queued jobs, in-place optimisation, SQLite and older workers.
-# PostgreSQL rebuilds claimed with a protected lease are eligible as soon as it is lost.
+# Grace period for queued jobs, SQLite and older workers.
+# PostgreSQL jobs claimed with a protected lease are eligible as soon as it is lost.
 TIMETABLE_PLANNER_JOB_STALE_MINUTES = int(os.getenv("TIMETABLE_PLANNER_JOB_STALE_MINUTES", "45"))
 
 # Each timetable job runs in a child process of its own, apart from the interpreter

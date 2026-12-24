@@ -1,7 +1,7 @@
 """Where a "mainly for programme" mark lives, and that it is never lost.
 
 The mark is ``TermSection.preferred_programme``. A global (registrar) section
-can never carry one; a scenario copy and a cancelled planner job's restore keep
+can never carry one; a scenario copy and a planner job, cancelled or not, keep
 it; the board builder hands it to the seater only under the flag; and the CP-SAT
 polisher, which rebuilds every ``SectionState`` field by field, carries it.
 """
@@ -67,16 +67,36 @@ def test_a_scenario_copy_carries_the_mark() -> None:
     assert copied.preferred_programme == "AI2"
 
 
-def test_a_cancelled_planner_job_restores_the_mark() -> None:
-    from core.services.planner_job_snapshot import restore_planner_job, snapshot_planner_job
+@pytest.mark.parametrize("cancel", [True, False])
+def test_a_planner_job_never_loses_the_mark(monkeypatch, cancel) -> None:
+    from core.models import PlannerJob
+    from core.services.planner_job_runner import (
+        cancel_planner_job,
+        run_planner_job,
+        submit_planner_job,
+    )
 
     scenario, section = _scenario_with_marked_section("AI2")
-    baseline = snapshot_planner_job(scenario.pk)
-    # A job may delete and re-create sections; the cancel puts the start back.
-    TermSection.objects.filter(pk=section.pk).update(preferred_programme="")
-    TermSection.objects.filter(pk=section.pk).delete()
-    restore_planner_job(baseline)
-    assert TermSection.objects.get(pk=section.pk).preferred_programme == "AI2"
+    job_id = submit_planner_job(scenario_id=scenario.pk, mode=PlannerJob.MODE_OPTIMISE_CURRENT)
+
+    def engine(*args, **kwargs):
+        row = TermSection.objects.filter(pk=section.pk)
+        if cancel:
+            # A job may delete and re-create sections; a cancel publishes none of it.
+            row.update(preferred_programme="")
+            row.delete()
+            assert cancel_planner_job(job_id)
+        else:
+            row.update(course_name="Rewritten")  # publishes the whole row
+        return {}
+
+    monkeypatch.setattr("core.services.timetable_autoplace.auto_place_scenario", engine)
+    run_planner_job(job_id)
+    job = PlannerJob.objects.get(pk=job_id)
+    assert job.status == (PlannerJob.STATUS_CANCELLED if cancel else PlannerJob.STATUS_SUCCEEDED)
+    stored = TermSection.objects.get(pk=section.pk)
+    assert stored.preferred_programme == "AI2"
+    assert stored.course_name == ("" if cancel else "Rewritten")
 
 
 @pytest.mark.parametrize("enabled", [False, True])

@@ -1,6 +1,6 @@
 """Reconcile orphaned async planner jobs.
 
-Mark PostgreSQL rebuilds claimed with a protected worker lease as failed once
+Mark PostgreSQL jobs claimed with a protected worker lease as failed once
 that lease is released. Other active jobs are eligible after the stale window.
 
 Usage::
@@ -24,7 +24,7 @@ class Command(BaseCommand):
             "--minutes",
             type=int,
             default=None,
-            help="Grace period for jobs without a protected PostgreSQL rebuild lease "
+            help="Grace period for jobs without a protected PostgreSQL lease "
             "(default: TIMETABLE_PLANNER_JOB_STALE_MINUTES).",
         )
 
