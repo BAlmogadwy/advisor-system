@@ -144,6 +144,11 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "You can withdraw the request until {who} starts on it.",
         "يمكنك سحب الطلب قبل أن يبدأ {who} العمل عليه.",
     ),
+    # While a question waits for them, whoever asked it has started already.
+    "withdraw_instead": (
+        "If you no longer need it, you can withdraw the request instead of answering.",
+        "إذا لم يعد الطلب لازمًا فيمكن سحبه بدلًا من الرد.",
+    ),
     # Where another one could be sent then.
     "withdraw_then": (
         "After withdrawing it, you can send another timetable.",
@@ -180,6 +185,9 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "Request {reference}: the answer to each change is there to read.",
         "الطلب {reference}: يمكن الاطلاع على الرد على كل تغيير.",
     ),
+    # It waits on somebody else. The status is one of `STATUS`.
+    "banner_open_title": ("Your timetable request", "طلب جدولك"),
+    "banner_open_body": ("{status}. Request {reference}.", "{status}. الطلب {reference}."),
     "back_home": shared.STRINGS["back_home"],
     "unavailable_title": ("This request is not available", "هذا الطلب غير متاح"),
     "unavailable_body": (

@@ -17,6 +17,7 @@ from django.urls import reverse
 from core.models import Course, Prerequisite, ProgrammeRequirement, Student, StudentCourse
 from core.services import student_otp
 from core.services.rbac import ensure_role_groups
+from core.services.student_home_cards import gpa_band
 
 pytestmark = pytest.mark.django_db
 
@@ -63,11 +64,11 @@ def student():
     yield
 
 
-def _page(gpa=None, language="ar"):
+def _page(gpa=None, language="ar", sid=SID):
     if gpa is not None:
         Student.objects.filter(student_id=SID).update(gpa=gpa)
     client = Client()
-    client.force_login(student_otp.provision_student_user(SID))
+    client.force_login(student_otp.provision_student_user(sid))
     response = client.get(
         reverse("student_home"), headers={"accept-language": language}, SERVER_NAME="testserver"
     )
@@ -90,6 +91,15 @@ def test_a_classified_gpa_shows_its_approved_band(student):
 )
 def test_boundary_values_render_the_higher_band(student, gpa, band):
     assert band in _page(gpa=gpa)
+
+
+@pytest.mark.parametrize("gpa", [None, 1.62])
+def test_what_is_said_of_a_gpa_is_in_the_language_of_the_page(student, gpa):
+    Student.objects.filter(student_id=SID).update(gpa=gpa)
+    note = gpa_band(gpa)
+    arabic, english = _page(), _page(language="en")
+    assert note["note_ar"] in arabic and note["note_en"] not in arabic
+    assert note["note_en"] in english and note["note_ar"] not in english
 
 
 def test_a_gpa_below_the_table_shows_the_value_and_no_warning(student):
@@ -162,6 +172,32 @@ def test_no_term_is_claimed_for_the_recommendations(student):
     assert "المقررات المقترحة لك" in body
     assert "اقتراحات إرشادية مبنية على المقررات المتبقية في خطتك" in body
     assert "والمتطلبات السابقة المستوفاة" in body
+
+
+@pytest.mark.parametrize(
+    ("language", "said"),
+    [
+        ("ar", "وهي تفترض اجتياز المقررات التي تدرسها الآن، ولا تراعي الشعب المطروحة."),
+        (
+            "en",
+            "They count the courses you are taking now as passed,"
+            " and do not check which sections are open.",
+        ),
+    ],
+)
+def test_the_suggestions_say_why_one_may_not_be_there_to_add(student, language, said):
+    """A course suggested after one that is being studied cannot be added in the planner yet."""
+    sid = 4460001
+    Student.objects.create(student_id=sid, name="Fourth year", program=PROG, section="M")
+    StudentCourse.objects.create(
+        student_id=sid, course=Course.objects.get(course_code="SA101"), status="studying"
+    )
+    # One is due in either half of the year.
+    ProgrammeRequirement.objects.filter(course_code="SC201").update(programme_term=2)
+    page = _page(language=language, sid=sid)
+    listed = page.split('id="student-home-recommendations"', 1)[1].split("</section>", 1)[0]
+    assert "SB201" in listed or "SC201" in listed, "both need SA101, which is being studied"
+    assert said in listed
 
 
 def test_no_adviser_triage_signal_reaches_the_html(student):

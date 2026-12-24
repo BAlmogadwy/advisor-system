@@ -31,6 +31,8 @@
   const RETRY_AFTER = [5000, 15000, 30000, 60000];
   const HUES = 10;
   const FIRST_TABS = 3;
+  /* As many terms as fit beside their row's name where the page is narrow. */
+  const SHORT_RUN = 5;
   const HELD = 'held';
   const SHOW = $('stpShow').textContent;
 
@@ -205,6 +207,7 @@
     campus: 'أيام الحضور',
     noCampus: 'لا حضور',
     freeDay: 'اليوم الفارغ',
+    freeDays: 'الأيام الفارغة',
     noFreeDay: 'لا يوجد',
     lastClass: 'آخر محاضرة تنتهي',
     whatChanges: 'ما الذي يتغيّر',
@@ -237,7 +240,7 @@
     graduateWith: 'التخرّج بهذا الجدول',
     thisTimetable: 'الجدول المقترح',
     estimate: 'تقدير يفترض اجتياز كل المقررات وتسجيل حتى 18 ساعة في كل فصل لاحق.',
-    hourShort: 'س',
+    runHours: 'ساعات كل فصل',
     waitTerm: 'انتظار',
     runLabel: '{row}: {hours} ساعة في الفصول المتتالية.',
 
@@ -272,6 +275,7 @@
     expectedOnly: 'متوقع في {s}، وغير مسجّل',
     expectedOnlyBare: 'متوقع، وغير مسجّل',
     expectedOut: 'متوقعة وليست في هذا الجدول: {list}',
+    expectedToo: 'غير مسجّلة بعد، لذا يشملها الطلب: {list}',
     passedAll: 'اجتزت كل المتطلبات السابقة لهذه المقررات',
     noClash: 'لا تعارض بين المحاضرات',
     within: 'ضمن حدّك الأعلى وهو {n} ساعة',
@@ -395,6 +399,7 @@
     campus: 'On campus',
     noCampus: 'No days',
     freeDay: 'Free day',
+    freeDays: 'Free days',
     noFreeDay: 'None',
     lastClass: 'Last class ends',
     whatChanges: 'What changes',
@@ -427,7 +432,7 @@
     graduateWith: 'With this timetable you graduate',
     thisTimetable: 'This timetable',
     estimate: 'An estimate: it assumes you pass every course and take up to 18 hours in each later term.',
-    hourShort: 'h',
+    runHours: 'Hours each term',
     waitTerm: 'wait',
     runLabel: '{row}: {hours} hours, term by term.',
 
@@ -462,6 +467,7 @@
     expectedOnly: 'Expected in {s}, not registered',
     expectedOnlyBare: 'Expected, not registered',
     expectedOut: 'Expected, and not in this timetable: {list}',
+    expectedToo: 'Not registered yet, so part of the request: {list}',
     passedAll: 'You passed every course these need',
     noClash: 'No two classes clash',
     within: 'Within your {n} hours',
@@ -1281,14 +1287,17 @@
     const classes = option ? classesOf(option) : heldClasses();
     const week = option || held.held_week;
     const hours = option ? option.credit_hours : held.held_hours;
-    const free = window.PlanWeek.WEEKDAYS.filter((day) => !classes.some((item) => item.day === day)).map((day) => DAY.long[day]);
+    const free = window.PlanWeek.WEEKDAYS.filter((day) => !classes.some((item) => item.day === day));
+    // Half a line holds the name of one day. Several are named shortly, as the week above names them.
+    const several = free.length > 1;
+    const freeNames = free.map((day) => (several ? DAY.short : DAY.long)[day]).join(T.comma);
     const pair = (label, value) => el('div', '', el('dt', '', label), el('dd', '', value));
     const glance = el('div', '',
       el('h3', '', T.glance),
       el('dl', 'stp-facts',
         pair(T.hoursLabel, held.limit && held.cap === held.limit ? say(T.ofLimit, { n: hours, limit: held.limit }) : String(hours)),
         pair(T.campus, week.days_on_campus ? N.days(week.days_on_campus) : T.noCampus),
-        pair(T.freeDay, free.length ? free.join(T.comma) : T.noFreeDay),
+        pair(several ? T.freeDays : T.freeDay, freeNames || T.noFreeDay),
         pair(T.lastClass, week.latest_end ? ltr(week.latest_end) : '—')));
     const nothing = [el('h3', '', T.whatChanges), el('p', 'stp-same', icon('lock', 14),
       el('span', '', kind() === 'EXPECTED_PLAN' ? T.nothingExpected : T.nothingRegistered))];
@@ -1338,14 +1347,22 @@
     const cell = (list, name) => terms.map((_, i) => {
       if (i >= list.length) return el('span', '');
       const last = i === list.length - 1;
-      const node = el('span', 'stp-run-c', last ? icon('cap', 15, 1.9) : null, list[i].waiting ? T.waitTerm : `${list[i].credits} ${T.hourShort}`);
+      const node = el('span', 'stp-run-c', last ? icon('cap', 15, 1.9) : null,
+        list[i].waiting ? [el('span', 'stp-run-w', T.waitTerm), el('span', 'stp-run-z', '0')] : String(list[i].credits));
       node.dataset.k = name;
       node.dataset.end = String(last);
       return node;
     });
-    const run = el('div', 'stp-run', el('span', ''), terms.map((term) => el('span', 'stp-run-a', ltr(`${term.academic_year}/${term.term}`))),
+    const heads = terms.map((term, i) => {
+      const node = el('span', 'stp-run-a', el('span', '', ltr(`${term.academic_year}/${term.term}`)));
+      // The two that are named where there is no room for all of them.
+      if (i === 0) node.dataset.edge = 'first'; else if (i === terms.length - 1) node.dataset.edge = 'last';
+      return node;
+    });
+    const run = el('div', 'stp-run', el('span', 'stp-run-k', T.runHours), heads,
       rows.map(([label, forecast, name]) => [el('span', 'stp-run-l', label), cell(forecast.by_term, name)]));
     run.style.setProperty('--stp-terms', String(terms.length));
+    run.dataset.long = String(terms.length > SHORT_RUN);
     const wrap = el('div', 'stp-runw', run);
     wrap.setAttribute('role', 'img');
     wrap.setAttribute('aria-label', rows.map(([label, forecast]) =>
@@ -1417,9 +1434,13 @@
     const claim = !clear ? say(T.holds, { n: number })
       : option.courses.length === 1 ? T.fitsOne
       : option.left_out.length ? say(T.fitsSome, { n: number }) : say(T.fits, { name });
-    const shut = maySend() ? shutLines(askedOf(option).adds.map((course) => course.course_code)) : [];
+    const { adds } = askedOf(option);
+    const shut = maySend() ? shutLines(adds.map((course) => course.course_code)) : [];
+    // The counts are of what changes. A course that stays, and that only a forecast has, is asked for too.
+    const also = maySend() && !shut.length ? adds.filter((course) => course.change === 'same') : [];
     return el('div', 'stp-send',
       el('div', 'stp-send-t', el('strong', '', icon(clear ? 'check' : 'info', 18, 2.4), el('span', '', claim)), el('p', '', facts(parts)),
+        also.length ? el('p', '', say(T.expectedToo, { list: listed(also.map((course) => ltr(`${course.course_code} ${course.section}`.trim()))) })) : null,
         pending() ? el('p', '', T.oneAtATime, ' ', requestLink(pending().url)) : null, shut),
       button('btn btn-outline-secondary', 'copy', [icon('copy', 16), T.copy], () => copyList(option)),
       maySend() && !asksNothing(option) && !shut.length ? button('btn btn-primary', 'send', T.review, () => openSend(option)) : null);

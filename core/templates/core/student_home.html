@@ -34,16 +34,8 @@
   </div>
 {% else %}
 
-{% if request_entry %}
 {# The timetable they sent to their advisor waits on them, or has an answer they have not read. #}
-<section class="ttf-banner mb-3" id="student-home-request-banner" aria-labelledby="student-request-banner-title" data-kind="{{ request_entry.kind }}">
-  <h2 class="ttf-banner-title" id="student-request-banner-title">{{ request_entry.title }}</h2>
-  <p class="mb-2" dir="auto">{{ request_entry.body }}</p>
-  <div class="student-page-actions ttf-actions">
-    <a class="btn btn-primary" href="{{ request_entry.url }}">{{ request_entry.link }}</a>
-  </div>
-</section>
-{% endif %}
+{% if request_entry and request_entry.kind != 'open' %}{% include "core/partials/ttr_home_banner.html" %}{% endif %}
 
 {% if feedback_entry and feedback_entry.banner %}
 {% comment %}What this term's feedback waits on the student for, or has that they have
@@ -53,10 +45,13 @@ feedback, so it shows whatever the flags say about sending more.{% endcomment %}
   <h2 class="ttf-banner-title" id="student-feedback-banner-title">{{ feedback_entry.banner.title }}</h2>
   <p class="mb-2" dir="auto">{{ feedback_entry.banner.body }}</p>
   <div class="student-page-actions ttf-actions">
-    <a class="btn {% if request_entry %} btn-outline-secondary {% else %} btn-primary {% endif %}" href="{{ feedback_entry.banner.url }}">{{ feedback_entry.banner.link }}</a>
+    <a class="btn {% if request_entry and request_entry.kind != 'open' %} btn-outline-secondary {% else %} btn-primary {% endif %}" href="{{ feedback_entry.banner.url }}">{{ feedback_entry.banner.link }}</a>
   </div>
 </section>
 {% endif %}
+
+{# It waits on somebody else: where it stands, after what waits on the student. #}
+{% if request_entry.kind == 'open' %}{% include "core/partials/ttr_home_banner.html" %}{% endif %}
 
 <nav class="student-course-jumps student-home-jumps mb-3" aria-label="{% if LANGUAGE_CODE == 'ar' %}أقسام الصفحة{% else %}Page sections{% endif %}">
   <a href="#student-home-summary">{% if LANGUAGE_CODE == 'ar' %}الملخص الأكاديمي{% else %}Academic summary{% endif %}</a>
@@ -90,7 +85,7 @@ feedback, so it shows whatever the flags say about sending more.{% endcomment %}
           {% if home_cards.gpa.source.page %}<span class="text-secondary" title="{{ home_cards.gpa.source.title_ar }} — {{ home_cards.gpa.source.policy_id }}">· {% if LANGUAGE_CODE == 'ar' %}وفق لائحة التقديرات (ص. {{ home_cards.gpa.source.page }}){% else %}source p. {{ home_cards.gpa.source.page }}{% endif %}</span>{% endif %}
         </div>
       {% elif home_cards and home_cards.gpa.note_ar %}
-        <div class="small text-secondary" dir="auto">{{ home_cards.gpa.note_ar }}</div>
+        <div class="small text-secondary" dir="auto">{% if LANGUAGE_CODE == 'ar' %}{{ home_cards.gpa.note_ar }}{% else %}{{ home_cards.gpa.note_en }}{% endif %}</div>
       {% endif %}
     </div>
 
@@ -341,9 +336,10 @@ who said no timetable was prepared, or one whose expected timetable has gone.{% 
 </section>
 {% endif %}
 
-{% if feedback_entry and feedback_entry.no_forecast %}
+{% if feedback_entry and feedback_entry.no_forecast and not request_entry %}
 {% comment %}Only with neither an expected nor a registered timetable for the
-configured term, and only when that term was read without error.{% endcomment %}
+configured term, and only when that term was read without error. A student who has sent
+a timetable of their own has already told their advisor what they want.{% endcomment %}
 <section class="card p-3 mb-3" id="student-home-feedback-no-forecast" aria-labelledby="student-feedback-no-forecast-title">
   <div class="student-home-section-head mb-2">
     <h2 class="student-section-title mb-0" id="student-feedback-no-forecast-title">{{ feedback_entry.t.no_forecast_title }}</h2>
@@ -361,13 +357,14 @@ configured term, and only when that term was read without error.{% endcomment %}
     NOT «للفصل القادم». The recommender ranks the student's own remaining plan
     against prerequisites and a credit cap. It does not know which courses are
     offered in any particular term, so naming one is a claim the data does not
-    carry.
+    carry. It also counts a course being studied as passed, which the planner does
+    not: a course suggested here may not be there to add yet, so the text says so.
   {% endcomment %}
   <div class="student-home-section-head mb-2">
     <h2 class="student-section-title mb-0" id="student-recommendations-title">{% if LANGUAGE_CODE == 'ar' %}المقررات المقترحة لك{% else %}Suggested for you{% endif %}</h2>
     <span class="badge text-bg-primary">{{ recommendations|length }}</span>
   </div>
-  <p class="small text-secondary mb-2" dir="auto">{% if LANGUAGE_CODE == 'ar' %}اقتراحات إرشادية مبنية على المقررات المتبقية في خطتك والمتطلبات السابقة المستوفاة.{% else %}Suggestions based on the courses and prerequisites in your plan data.{% endif %}</p>
+  <p class="small text-secondary mb-2" dir="auto">{% if LANGUAGE_CODE == 'ar' %}اقتراحات إرشادية مبنية على المقررات المتبقية في خطتك والمتطلبات السابقة المستوفاة. وهي تفترض اجتياز المقررات التي تدرسها الآن، ولا تراعي الشعب المطروحة.{% else %}Suggestions based on the courses and prerequisites in your plan data. They count the courses you are taking now as passed, and do not check which sections are open.{% endif %}</p>
   {% if recommendations %}
     <ul class="student-course-list">
       {% for r in recommendations %}

@@ -320,12 +320,186 @@ def test_the_page_is_whole_in_one_language_with_codes_and_times_isolated(people,
         assert not re.search(r"SP\d|\d\d:\d\d|\d{4}-\d\d|144\d", said), said
 
 
+#: Marks for some of the changes, and for all of them.
+SOME = {"SP211": "DONE", "SP212": "NOT_POSSIBLE:FULL"}
+ALL = {**SOME, "SP202": "DONE", "SP203": "DONE"}
+
+
+# ── what to read first, and whose it is ──────────────────────────
+
+
+NOTE = "I work in the evening."
+#: What the student, their advisor (first) and the department do to a request.
+STEPS = {
+    "mark": lambda case, people: taken(people.advisor, case, "save", **marked(case, SP211="DONE")),
+    "ask": lambda case, people: taken(people.advisor, case, "ask", message="Would M2 do?"),
+    "pass": lambda case, people: taken(people.advisor, case, "forward", note="It is full."),
+    "finish": lambda case, people: tr.finish(case, people.advisor, **ALL),
+    "finish, with words": lambda case, people: tr.finish(
+        case, people.advisor, message="All done.", **ALL
+    ),
+    "department asks": lambda case, people: taken(
+        people.department, case, "ask", message="Which day?"
+    ),
+    "return": lambda case, people: taken(
+        people.department, case, "give_back", note="A seat is open."
+    ),
+    "reply": lambda case, people: requests.reply(
+        student_id=sp.SID, reference=case.reference, body="Either."
+    ),
+    "add": lambda case, people: requests.follow_up(
+        student_id=sp.SID, reference=case.reference, body="One more thing."
+    ),
+    "send back": lambda case, people: requests.reopen(
+        student_id=sp.SID, reference=case.reference, version=case.version, body="Not there."
+    ),
+}
+
+
+def after(case, people, steps) -> None:
+    for step in steps:
+        STEPS[step](case, people)
+        case.refresh_from_db()
+
+
+@LANGUAGES
+@pytest.mark.parametrize(
+    ("steps", "who", "expected", "whole"),
+    [
+        # What came with the request, until the reader has done their part.
+        ([], "advisor", [("STUDENT_FOLLOWUP", NOTE)], True),
+        (
+            ["mark", "add"],
+            "advisor",
+            [("STUDENT_FOLLOWUP", NOTE), ("STUDENT_FOLLOWUP", "One more thing.")],
+            True,
+        ),
+        # An answer, after the question it answers.
+        (
+            ["ask", "reply"],
+            "advisor",
+            [("advisor", "Would M2 do?"), ("STUDENT_REPLY", "Either.")],
+            False,
+        ),
+        (
+            ["pass", "department asks", "reply"],
+            "department",
+            [("department", "Which day?"), ("STUDENT_REPLY", "Either.")],
+            False,
+        ),
+        # An answer to somebody else's question is read with all that came before it.
+        (
+            ["mark", "department asks", "reply"],
+            "advisor",
+            [
+                ("STUDENT_FOLLOWUP", NOTE),
+                ("department", "Which day?"),
+                ("STUDENT_REPLY", "Either."),
+            ],
+            True,
+        ),
+        (["finish", "send back"], "advisor", [("REOPENED", "Not there.")], False),
+        (["finish, with words", "send back"], "advisor", [("REOPENED", "Not there.")], False),
+        # What a colleague wrote as they passed it on.
+        (["pass"], "department", [("STUDENT_FOLLOWUP", NOTE), ("advisor", "It is full.")], True),
+        (["pass", "return"], "advisor", [("department", "A seat is open.")], False),
+        (["pass", "return", "pass"], "department", [("advisor", "It is full.")], False),
+    ],
+)
+def test_what_was_written_since_the_reader_did_their_part_is_read_first(
+    people, case, steps, who, expected, whole, language
+):
+    after(case, people, steps)
+    page = read(getattr(people, who), case, language)
+    card = page.select_one("#ttrFirst")
+    names = {name: getattr(people, name).get_full_name() for name in ("advisor", "department")}
+    assert [
+        (
+            words(line.select_one(".ttf-message-meta [dir=auto]")),
+            words(line.select_one(".ttf-text")),
+        )
+        for line in card.select("li")
+    ] == [
+        (names.get(by) or same_words(scopy.event_text(by, language)), said) for by, said in expected
+    ]
+    # Above the changes, and not twice on one page when it is all there is.
+    assert page.select_one("#ttrFirst ~ #ttrForm")
+    assert bool(page.select("#ttrMessages")) != whole
+    assert bool(card.select('a[href="#ttrMessages"]')) != whole
+    # One that came back still has the marks it was finished with, which the page then says.
+    kept = scopy.strings(language)["first_sent_back"] in words(card)
+    assert kept == ("send back" in steps) == (shown_marks(page) == ALL)
+    assert page.select_one("#ttrElsewhere") is None
+
+
+@LANGUAGES
+@pytest.mark.parametrize(
+    ("steps", "who", "elsewhere"),
+    [
+        ([], "department", "with_advisor"),
+        (["ask"], "department", "with_advisor"),
+        (["pass", "return"], "department", "with_advisor"),
+        (["pass"], "advisor", "with_department"),
+        # It waits on the student, or on nobody.
+        (["ask"], "advisor", ""),
+        (["pass", "department asks"], "department", ""),
+        (["finish"], "advisor", ""),
+        (["finish"], "department", ""),
+    ],
+)
+def test_one_that_somebody_else_has_is_said_to_be_theirs_and_gives_no_instruction(
+    people, case, steps, who, elsewhere, language
+):
+    after(case, people, steps)
+    page = read(getattr(people, who), case, language)
+    assert page.select_one("#ttrFirst") is None and page.select_one("#ttrMessages li")
+    t = scopy.strings(language)
+    said = page.select_one("#ttrElsewhere")
+    assert (words(said) if said else "") == (t[elsewhere] if elsewhere else "")
+    assert (words(page.select_one("#ttrWorkTitle")) == t["col_changes"]) == bool(elsewhere)
+
+
+def test_the_request_of_a_student_without_an_advisor_waits_on_the_department(people, case):
+    Student.objects.filter(student_id=sp.SID).update(advisor_id="")
+    page = read(people.department, case)
+    assert words(page.select_one("#ttrFirst .ttf-text")) == NOTE
+    assert page.select_one("#ttrElsewhere") is None
+
+
+@LANGUAGES
+def test_where_nothing_was_written_there_is_nothing_to_read_first(people, rows, language):
+    page = read(people.advisor, rows(), language)
+    assert page.select_one("#ttrFirst") is None
+    assert scopy.strings(language)["messages_empty"] in words(page.select_one("#ttrMessages"))
+
+
+@LANGUAGES
+@pytest.mark.parametrize("status", STATUSES)
+def test_the_field_says_what_it_is_for_and_when_it_is_needed(rows, people, status, language):
+    page = read(people.advisor, rows(status=status), language)
+    label = page.select_one("label[for=ttrMessage]")
+    assert bool(label) == bool(offers(page) & {"ask", "finish"})
+    if label:
+        t = scopy.strings(language)
+        asks = "ask" in offers(page)
+        only = f"{t['message_only_label']} ({t['optional']})"
+        assert words(label) == (t["message_label"] if asks else only)
+        assert (t["message_needed"] in words(page.select_one("#ttrMessageHint"))) == asks
+
+
+@LANGUAGES
+def test_what_is_not_possible_is_said_to_be_left_out_of_the_checks(people, case, language):
+    assert read(people.advisor, case, language).select_one("#ttrChecksWithout") is None
+    taken(people.advisor, case, "save", **marked(case, **SOME))
+    said = scopy.text("check_without", language, courses=scopy.listed(["SP212"], language))
+    page = read(people.advisor, case, language)
+    assert words(page.select_one("#ttrChecksWithout")) == same_words(said)
+
+
 # ── a refused press ──────────────────────────────────────────────
 
 
 LONG = "x" * (service.STAFF_TEXT_MAX_CHARS + 1)
-SOME = {"SP211": "DONE", "SP212": "NOT_POSSIBLE:FULL"}
-ALL = {**SOME, "SP202": "DONE", "SP203": "DONE"}
 
 
 @LANGUAGES
@@ -370,7 +544,7 @@ def test_a_refusal_says_why_on_top_and_at_its_field_and_keeps_what_was_typed(
     assert everything(case) == before
     page = soup_of(response)
     course = at if at.startswith("SP") else "SP212" if code == "MESSAGE_REQUIRED" else ""
-    sentence = same_words(scopy.refusal(code, language, course=course))
+    sentence = same_words(scopy.refusal(code, language, course=course, action=action))
     (error,) = page.select("#ttfErrors li")
     assert words(error) == sentence
     assert page.select_one("#ttfErrors")["role"] == "alert"
@@ -451,6 +625,33 @@ def test_a_refusal_is_not_drawn_for_someone_who_has_just_lost_the_request(
     response = press(people.advisor, case, "ask")
     assert response.status_code == 404
     assert str(sp.SID) not in response.content.decode()
+
+
+@pytest.mark.parametrize("script", [False, True])
+@pytest.mark.parametrize(
+    ("action", "english", "arabic"),
+    [
+        ("ask", "your question to the student", "السؤال إلى الطالب"),
+        ("forward", "what the department should do", "المطلوب من القسم"),
+        ("give_back", "what was done or decided", "ما تم أو تقرر"),
+    ],
+)
+def test_an_empty_field_is_refused_by_what_belongs_in_it(
+    people, case, action, english, arabic, script
+):
+    user = people.advisor
+    if action == "give_back":
+        taken(user, case, "forward", note="It is full.")
+        user = people.department
+    for language, wanted in (("en", english), ("ar", arabic)):
+        response = press(user, case, action, language, script=script)
+        assert response.status_code == 400
+        found = (
+            response.json()["error"]
+            if script
+            else words(soup_of(response).select_one("#ttfErrors"))
+        )
+        assert wanted in found
 
 
 def test_a_student_who_wrote_meanwhile_is_named_as_the_student(people, case):

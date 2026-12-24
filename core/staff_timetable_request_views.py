@@ -63,6 +63,7 @@ S = TimetableRequest.Status
 Kind = TimetableRequestChange.Kind
 Answer = TimetableRequestChange.Answer
 Event = TimetableRequestEvent.Kind
+Author = TimetableRequestMessage.AuthorKind
 
 #: The marker on this side's one-time notices, apart from the student pages' own.
 NOTICE_TAG = "ttrs"
@@ -90,6 +91,8 @@ _STUDENT_EVENTS = frozenset(
         Event.REPLACED,
     }
 )
+#: History entries by which one side does its part and hands the request on.
+_HANDING_ON = frozenset({Event.STAFF_MESSAGE, Event.FINISHED, Event.FORWARDED, Event.GIVEN_BACK})
 #: Notices after which the request waits on somebody else, so the next one is offered.
 _HANDED_ON = frozenset({"ASKED", "FINISHED", "FORWARDED", "GIVEN_BACK"})
 
@@ -328,6 +331,9 @@ def _list_rows(
                         "icon": drawing.KIND_ICON[change.kind],
                         "label": copy.kind_label(change.kind, language),
                         "text": f"{change.course_code} {_change_text(change, arrow=' › ')}",
+                        # The hours beside it are without this one.
+                        "off": (change.told_answer if report is None else change.answer)
+                        == Answer.NOT_POSSIBLE,
                     }
                     for change in changes
                 ],
@@ -397,7 +403,9 @@ def list_view(request: HttpRequest) -> HttpResponse:
                 for tab in service.TABS
             ],
             rows=_list_rows(staff, list(page.object_list), language, timezone.now()),
-            verdict_label=t["col_answer" if filters.tab == "finished" else "col_checks"],
+            verdict_label=t[
+                {"finished": "col_answer", "all": "col_result"}.get(filters.tab, "col_checks")
+            ],
             foot=t["list_foot"] if filters.tab in ("action", "others") else "",
             term=copy.term_text(year, term, language),
             page=page,
@@ -469,9 +477,12 @@ def _rows(
     return rows
 
 
-def _checks_view(report: checks.Report | None, language: str) -> dict[str, Any] | None:
+def _checks_view(
+    report: checks.Report | None, changes: Sequence[TimetableRequestChange], language: str
+) -> dict[str, Any] | None:
     if report is None:
         return None
+    without = [change.course_code for change in changes if change.answer == Answer.NOT_POSSIBLE]
     untimed = (
         scopy.text("check_untimed", language, courses=scopy.listed(report.untimed, language))
         if report.untimed
@@ -481,6 +492,9 @@ def _checks_view(report: checks.Report | None, language: str) -> dict[str, Any] 
         "problems": [scopy.problem_text(problem, language) for problem in report.problems],
         "untimed": untimed,
         "fine": scopy.fine_lines(report, language),
+        "without": scopy.text("check_without", language, courses=scopy.listed(without, language))
+        if without
+        else "",
     }
 
 
@@ -530,20 +544,59 @@ def _facts(
     return rows
 
 
-def _thread(case: TimetableRequest, language: str) -> list[dict[str, Any]]:
+def _thread(written: Sequence[TimetableRequestMessage], language: str) -> list[dict[str, Any]]:
     t = scopy.strings(language)
     return [
         {
-            "from_student": message.author_kind == TimetableRequestMessage.AuthorKind.STUDENT,
+            "from_student": message.author_kind == Author.STUDENT,
             "internal": message.audience == TimetableRequestMessage.Audience.INTERNAL,
             "author": t["from_student"]
-            if message.author_kind == TimetableRequestMessage.AuthorKind.STUDENT
+            if message.author_kind == Author.STUDENT
             else message.author_label or message.author_username,
             "sent": _moment(message.created_at),
             "body": message.body,
         }
-        for message in case.messages.order_by("created_at", "id")
+        for message in written
     ]
+
+
+def _first(
+    staff: service.Staff,
+    written: Sequence[TimetableRequestMessage],
+    events: Sequence[TimetableRequestEvent],
+    language: str,
+) -> dict[str, Any] | None:
+    """What to read before anything else of a request that waits on ``staff``: all that was
+    written since their side last did its part, each of the student's messages by what it was,
+    and their own question before the answer to it. None when nothing was written since."""
+    side = Author.DEPARTMENT if staff.is_department else Author.ADVISOR
+    by_id = {message.pk: message for message in written}
+    # What the student wrote with the request has no entry of its own: it came with the first.
+    place = dict.fromkeys(by_id, 0)
+    kinds = {}
+    handed_on = -1
+    for n, event in enumerate(events):
+        message = by_id.get(event.message_id)
+        if message is not None:
+            place[message.pk], kinds[message.pk] = n, event.kind
+        if event.kind in _HANDING_ON and (message is None or message.author_kind == side):
+            handed_on = n
+    since = [message for message in written if place[message.pk] > handed_on]
+    if not since:
+        return None
+    if handed_on >= 0 and events[handed_on].kind == Event.STAFF_MESSAGE:
+        since.insert(0, by_id[events[handed_on].message_id])
+    rows = _thread(since, language)
+    for message, row in zip(since, rows, strict=True):
+        if row["from_student"]:
+            row["author"] = scopy.event_text(
+                kinds.get(message.pk, Event.STUDENT_FOLLOWUP), language
+            )
+    return {
+        "messages": rows,
+        "sent_back": any(kinds.get(message.pk) == Event.REOPENED for message in since),
+        "everything": len(since) == len(written),
+    }
 
 
 def _who(event: TimetableRequestEvent, language: str) -> str:
@@ -553,13 +606,15 @@ def _who(event: TimetableRequestEvent, language: str) -> str:
 
 
 def _history(
-    case: TimetableRequest, changes: Sequence[TimetableRequestChange], language: str
+    happened: Sequence[TimetableRequestEvent],
+    changes: Sequence[TimetableRequestChange],
+    language: str,
 ) -> list[dict[str, Any]]:
     """What happened, in order. Marks are saved one by one as they are made, so of several
     in a row by one person only the last one for each course is shown. All are kept."""
     course = {change.pk: change.course_code for change in changes}
     events: list[TimetableRequestEvent] = []
-    for event in case.events.order_by("created_at", "id"):
+    for event in happened:
         if event.kind == Event.ANSWERED:
             for n in range(len(events) - 1, -1, -1):
                 earlier = events[n]
@@ -663,6 +718,15 @@ def request_page(
     this_term = (str(case.academic_year), str(case.term)) == planning_term()
     record = may_open_student_record(staff, student)
     after = service.next_waiting(staff, but=case) if notice in _HANDED_ON else ""
+    written = list(case.messages.order_by("created_at", "id"))
+    happened = list(case.events.order_by("created_at", "id"))
+    first, elsewhere = None, ""
+    if report is not None and service.waits_on(staff, case):
+        first = _first(staff, written, happened, language)
+    elif report is not None:
+        with_department = case.pk in service.with_department([case])
+        if with_department != staff.is_department:
+            elsewhere = t["with_department" if with_department else "with_advisor"]
     left_out = drawing.expected_left_out(case)
     stays = drawing.unchanged(case, changes)
     programme = (student or {}).get("program") or case.program_at_submission
@@ -709,6 +773,8 @@ def request_page(
             error_for=error_for,
             offered=offered,
             can_mark=offered["save"],
+            elsewhere=elsewhere,
+            first=first,
             rows=[{**row, "error": error_for.get(row["id"])} for row in rows],
             reasons=[(code, scopy.reason_label(code, language)) for code in scopy.REASON],
             counted=counted,
@@ -745,7 +811,7 @@ def request_page(
                     )
                 },
             },
-            checked=_checks_view(report, language),
+            checked=_checks_view(report, changes, language),
             week=drawing.week_view(changes, case.asked or {}, colours, language),
             stays=scopy.text("stays", language, courses=drawing.listed_courses(stays))
             if stays
@@ -767,8 +833,9 @@ def request_page(
             if record
             else "",
             facts=_facts(case, student, report, language),
-            thread=_thread(case, language),
-            history=_history(case, changes, language),
+            thread=_thread(written, language),
+            show_thread=first is None or not first["everything"],
+            history=_history(happened, changes, language),
         ),
         status=status,
     )
@@ -885,8 +952,9 @@ _ACTIONS: Mapping[str, tuple[_Act, str, str]] = {
 }
 
 
-def _refusal(refused: requests.WorkflowRefused, language: str) -> object:
-    return scopy.refusal(refused.code, language, course=getattr(refused, "course", ""))
+def _refusal(refused: requests.WorkflowRefused, language: str, action: str) -> object:
+    course = getattr(refused, "course", "")
+    return scopy.refusal(refused.code, language, course=course, action=action)
 
 
 def _field_of(refused: requests.WorkflowRefused, case: TimetableRequest, field: str) -> str:
@@ -935,7 +1003,7 @@ def action_view(request: HttpRequest, reference: str) -> HttpResponse:
             details={"reference": case.reference, "reason_code": refused.code},
         )
         if by_script:
-            sentence = _refusal(refused, language)
+            sentence = _refusal(refused, language, action)
             return JsonResponse(
                 {"error": _as_text(sentence), "code": refused.code}, status=refused.status
             )
@@ -956,7 +1024,7 @@ def action_view(request: HttpRequest, reference: str) -> HttpResponse:
             errors=[
                 {
                     "field": _field_of(refused, fresh, field),
-                    "html": _refusal(refused, language),
+                    "html": _refusal(refused, language, action),
                     "changed_by": _last_change(fresh, language) if changed else "",
                 }
             ],

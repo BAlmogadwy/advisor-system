@@ -187,4 +187,8 @@
   window.addEventListener('pageshow', (event) => { if (event.persisted) window.location.reload(); });
 
   count();
+  // Marks made before this file was there are saved now, like any other.
+  const asSent = (job) => pressed(job) === job.querySelector('input[checked]')
+    && (job.querySelector('option[selected]') || job.querySelector('option')).selected;
+  if (!jobs.every(asSent)) keep();
 })();

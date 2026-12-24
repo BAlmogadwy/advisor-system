@@ -290,7 +290,7 @@ def test_four_tabs_count_their_requests_and_mark_the_current_one(people, languag
         wanted = {one.reference for one in cases.values()} if tab == "all" else None
         assert set(rows(html)) == (wanted or {cases[tab].reference})
         # Once it is over the column says what came of it, not what the checks say.
-        column = "col_answer" if tab == "finished" else "col_checks"
+        column = {"finished": "col_answer", "all": "col_result"}.get(tab, "col_checks")
         assert f'<th scope="col" role="columnheader">{deck[column]}</th>' in html
         # The order of the two working tabs is explained under them.
         assert ('id="ttrFoot"' in html) == (tab in ("action", "others"))
@@ -547,6 +547,45 @@ def test_a_finished_row_counts_the_changes_made_and_the_hours_they_left(people, 
     assert words(cell[2]) == said(scopy.text("done_of", language, done=1, all=3))
     assert re.findall(r"<bdi dir=\"ltr\">(\d+)</bdi>", cell[1]) == ["8", "11"]
     assert words(cell[4]) == scopy.status_label("FINISHED", language)
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_a_change_that_is_not_possible_is_struck_out_on_its_row(people, language):
+    """The hours beside it are without it: by the marks while the request is open, and by what the
+    student was told once it is over."""
+    case = real_request()
+    client, advisor = tr.client_of(people.advisor), tr.staff(people.advisor)
+    note = scopy.strings(language)["not_possible"]
+
+    def struck(tab: str) -> list[str]:
+        chips = cells(rows(page(client, language, tab=tab))[case.reference])[0]
+        found = []
+        for chip in re.findall(r"<li.*?</li>", chips, re.S):
+            # Said in words too, to whoever does not see the line or cannot hover.
+            assert (
+                ('data-off="true"' in chip) == (f"({note})" in chip) == (f'title="{note}"' in chip)
+            )
+            if "data-off" in chip:
+                found += re.findall(r'<bdi dir="ltr">(\w+)', chip)
+        return found
+
+    def mark(**answers: str) -> None:
+        case.refresh_from_db()
+        service.save(advisor, case.reference, version=case.version, marks=tr.marks(case, **answers))
+
+    assert struck("action") == []
+    mark(SP212="NOT_POSSIBLE:FULL")
+    assert struck("action") == struck("all") == ["SP212"]
+    # One the student was never told of is no answer of a request they withdrew.
+    TimetableRequest.objects.filter(pk=case.pk).update(status="WITHDRAWN")
+    assert struck("finished") == []
+    TimetableRequest.objects.filter(pk=case.pk).update(status="IN_REVIEW")
+    tr.finish(case, people.advisor, SP211="DONE", SP202="DONE")
+    assert struck("finished") == ["SP212"]
+    # Opened again, it is by the marks as they are now.
+    service.change_answers(advisor, case.reference, version=case.version)
+    mark(SP212="DONE", SP211="NOT_POSSIBLE:LATER")
+    assert struck("action") == ["SP211"]
 
 
 def test_an_expected_course_is_not_among_the_hours_registered_then(people):

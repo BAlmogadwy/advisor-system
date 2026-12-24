@@ -1,0 +1,7 @@
+<section class="ttf-banner mb-3" id="student-home-request-banner" aria-labelledby="student-request-banner-title" data-kind="{{ request_entry.kind }}">
+  <h2 class="ttf-banner-title" id="student-request-banner-title">{{ request_entry.title }}</h2>
+  <p class="mb-2" dir="auto">{{ request_entry.body }}</p>
+  <div class="student-page-actions ttf-actions">
+    <a class="btn {% if request_entry.kind == 'open' %}btn-outline-secondary{% else %}btn-primary{% endif %}" href="{{ request_entry.url }}">{{ request_entry.link }}</a>
+  </div>
+</section>

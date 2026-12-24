@@ -29,6 +29,7 @@ from django.contrib import messages
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
+from django.utils.html import format_html
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
@@ -466,7 +467,11 @@ def request_page(
             can_report=may["reopen"],
             check_hint=copy.text("check_hint", language, max=text_max),
             can_withdraw=may["withdraw"],
-            withdraw_body=copy.text("withdraw_body", language, **who),
+            withdraw_body=copy.text(
+                "withdraw_instead" if case.status == S.NEEDS_INFORMATION else "withdraw_body",
+                language,
+                **who,
+            ),
             withdraw_then=words["withdraw_then"] if can_send else "",
             other_term="" if this_term else words["other_term"],
             week=_week(case, changes, colours, language),
@@ -619,7 +624,7 @@ def request_withdraw_view(request: HttpRequest, reference: str) -> HttpResponse:
 
 def home_request_entry(*, student_id: int, language: str) -> dict[str, Any] | None:
     """What the student's home page says about their requests, or None: a question that waits
-    for them, or else an answer they have not opened."""
+    for them, or else an answer they have not opened, or else where this term's request stands."""
     if not requests.enabled():
         return None
     language = copy.language_of(language)
@@ -628,11 +633,17 @@ def home_request_entry(*, student_id: int, language: str) -> dict[str, Any] | No
     if case is None:
         kind, case = "answer", own.filter(requests.unread_q(), status=S.FINISHED).first()
     if case is None:
+        kind, case = "open", requests.open_request(student_id, *planning_term())
+    if case is None:
         return None
+    params = {"reference": format_html('<span class="plb-nb">{}</span>', copy.bdi(case.reference))}
+    if kind == "open":
+        department = case.pk in with_department([case])
+        params["status"] = copy.headline(case, [], language, department=department)
     return {
         "kind": kind,
         "title": copy.strings(language)[f"banner_{kind}_title"],
-        "body": copy.text(f"banner_{kind}_body", language, reference=copy.bdi(case.reference)),
+        "body": copy.text(f"banner_{kind}_body", language, **params),
         "url": _url(case.reference),
         "link": copy.strings(language)["see_request"],
     }

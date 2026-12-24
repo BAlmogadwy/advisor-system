@@ -344,6 +344,51 @@ class _Browsers(StaticLiveServerTestCase):
 
 
 class TheWholeRoundTests(_Browsers):
+    def test_a_mark_made_before_the_script_is_there_is_saved_when_it_comes(self):
+        case, held = self._send(), []
+        advisor = self._page(self.people.advisor)
+        advisor.route("**/page-staff-timetable-request.js*", lambda route: held.append(route))
+        address = f"{self.live_server_url}{LIST_URL}{case.reference}/"
+        advisor.goto(address, wait_until="commit")
+        advisor.locator(".ttr-ans label").first.click()
+        while not held:
+            advisor.wait_for_timeout(20)
+        expect(advisor.locator('input[value="DONE"]')).to_be_checked()
+        self.assertEqual(self._db(lambda: case.changes.get().answer), "")
+        held[0].continue_()
+        expect(advisor.locator("#ttrSaved")).to_have_attribute("data-kind", "ok")
+        self.assertEqual(self._db(lambda: case.changes.get().answer), "DONE")
+        self.assertEqual(self.trouble, [])
+
+    def test_coming_back_shows_the_marks_there_are_now_and_the_words_typed_before(self):
+        case = self._send()
+        advisor = self._page(self.people.advisor)
+        self._go(advisor, f"{LIST_URL}{case.reference}/")
+        self._mark(advisor, "SP211", scopy.strings("en")["not_possible"], Reason.LATER)
+        advisor.locator("#ttrMessage").fill("Half a sentence")
+        self._go(advisor, LIST_URL)
+
+        def by_the_department(**marks: str) -> None:
+            case.refresh_from_db()
+            staff_service.save(
+                rq.staff(self.people.department),
+                case.reference,
+                version=case.version,
+                marks=rq.marks(case, **marks),
+            )
+
+        self._db(lambda: by_the_department(SP211="NOT_POSSIBLE:FULL"))
+        advisor.go_back()
+        # Chromium fills a page in again last of all, so the words are waited for first.
+        expect(advisor.locator("#ttrMessage")).to_have_value("Half a sentence")
+        expect(advisor.locator(".ttr-why select")).to_have_value(Reason.FULL)
+        self._go(advisor, LIST_URL)
+        self._db(lambda: by_the_department(SP211="DONE"))
+        advisor.go_back()
+        expect(advisor.locator("#ttrMessage")).to_have_value("Half a sentence")
+        expect(advisor.locator('input[value="DONE"]')).to_be_checked()
+        self.assertEqual(self.trouble, [])
+
     def test_a_request_goes_round_between_a_phone_and_a_desk_and_each_sees_the_other(self):
         ar, en = copy.strings("ar"), scopy.strings("en")
         student = self._page(sp.SID, "ar", viewport=PHONE)
@@ -382,7 +427,8 @@ class TheWholeRoundTests(_Browsers):
         expect(self._sidebar_count(advisor, LIST_URL)).to_have_text("1")
         advisor.locator("#ttrList").get_by_role("link", name=f"SAMPLE {sp.SID}").click()
         advisor.wait_for_url(f"**{LIST_URL}{reference}/")
-        expect(advisor.locator("#ttrMessages")).to_contain_text("أرجو تسجيل هذه المقررات.")
+        first = advisor.locator("#ttrFirst")
+        expect(first).to_contain_text("أرجو تسجيل هذه المقررات.")
         expect(advisor.locator("#ttrStatus")).to_have_text(scopy.STATUS[Status.SUBMITTED][0])
 
         # Two marks, saved as they are made: the page is never loaded again.
@@ -429,6 +475,11 @@ class TheWholeRoundTests(_Browsers):
         self.assertEqual(set(self._answers(student).values()), {"wait"})
         expect(self._sidebar_count(student, planner_link)).to_have_count(0)
         expect(student.locator("main")).not_to_contain_text(ar["week_after"])
+        # The home page says where it stands, without calling.
+        self._go(student, reverse("student_home"))
+        banner = student.locator("#student-home-request-banner")
+        expect(banner).to_have_attribute("data-kind", "open")
+        expect(banner).to_contain_text("يعمل مرشدك على طلبك")
 
         # The advisor asks a question.
         advisor.locator("#ttrMessage").fill("Would an evening section do?")
@@ -440,7 +491,6 @@ class TheWholeRoundTests(_Browsers):
 
         # The student is told on the home page and by the sidebar, and replies.
         self._go(student, reverse("student_home"))
-        banner = student.locator("#student-home-request-banner")
         expect(banner).to_have_attribute("data-kind", "question")
         expect(banner).to_contain_text(ar["banner_question_title"])
         expect(banner).to_contain_text(reference)
@@ -465,7 +515,12 @@ class TheWholeRoundTests(_Browsers):
         row = advisor.locator("#ttrList tbody tr")
         expect(row.locator('[data-tag="wrote"]')).to_have_text(en["wrote"])
         row.get_by_role("link").click()
-        expect(advisor.locator("#ttrMessages")).to_contain_text("نعم، تناسبني.")
+        # The answer stands above the changes, under the question it answers.
+        expect(first.locator("li")).to_contain_text(
+            ["Would an evening section do?", "نعم، تناسبني."]
+        )
+        first.get_by_role("link", name=en["all_messages"]).click()
+        expect(advisor.locator("#ttrMessages")).to_be_in_viewport()
         self.assertEqual(
             {code: mark[0] for code, mark in self._marked(advisor).items()},
             {code: mark[0] for code, mark in stored.items()},
@@ -501,7 +556,9 @@ class TheWholeRoundTests(_Browsers):
         expect(row.locator('[data-tag="sent_back"]')).to_have_text(en["sent_back"])
         expect(self._sidebar_count(advisor, LIST_URL)).to_have_text("1")
         row.get_by_role("link").click()
-        expect(advisor.locator("#ttrMessages")).to_contain_text("لم يظهر المقرر في البوابة.")
+        expect(first.locator("li")).to_have_count(1)
+        expect(first).to_contain_text("لم يظهر المقرر في البوابة.")
+        expect(first).to_contain_text(en["first_sent_back"])
         self._mark(advisor, "SP203", en["not_possible"], Reason.LATER)
         student.reload()
         self.assertEqual(self._answers(student)["SP203"], "done", "the answer told stands")
@@ -673,11 +730,15 @@ class TheLayoutTests(_Browsers):
             version=working.version,
             marks=rq.marks(working, SP211="DONE", SP212="NOT_POSSIBLE:PORTAL_REFUSED"),
         )
+        passed = rq.sent_request("SP211", sid=self._another(sp.SID + 16, "SAMPLE PASSED ON"))
+        staff_service.forward(
+            advisor, passed.reference, version=passed.version, marks={}, note=f"It is full. {LINK}"
+        )
         # Nobody's account: only the department answers for them.
         unrouted_sid = self._another(sp.SID + 15, "SAMPLE NO ADVISOR", advisor="0000")
         rq.sent_request("SP211", sid=unrouted_sid)
         cases = {"some": some, "question": question, "sent": sent, "none": nothing}
-        cases |= {"working": working, "back": back}
+        cases |= {"working": working, "back": back, "passed": passed}
         for case in cases.values():
             case.refresh_from_db()
         return cases
@@ -697,6 +758,12 @@ class TheLayoutTests(_Browsers):
             ("staff, being answered", advisor, f"{LIST_URL}{cases['working'].reference}/"),
             ("staff, sent back", advisor, f"{LIST_URL}{cases['back'].reference}/"),
             ("staff, question asked", advisor, f"{LIST_URL}{cases['question'].reference}/"),
+            ("staff, passed on", advisor, f"{LIST_URL}{cases['passed'].reference}/"),
+            (
+                "department, passed on",
+                self.people.department,
+                f"{LIST_URL}{cases['passed'].reference}/",
+            ),
             ("staff, finished", advisor, f"{LIST_URL}{cases['some'].reference}/"),
         ]
 
@@ -769,6 +836,11 @@ class TheLayoutTests(_Browsers):
             home.add_style_tag(content=STILL)
             banner = "#student-home-request-banner"
             wrong += self._misfits(home, f"{language}: the home banner", banner)
+            number = home.locator(f"{banner} bdi")
+            for width in range(320, 430, 10):
+                home.set_viewport_size({"width": width, "height": 900})
+                if number.evaluate("node => node.getClientRects().length") != 1:
+                    wrong.append(f"{language}: the number is cut in two at {width}")
         self.assertEqual(self.trouble, [])
         self.assertEqual(wrong, [], "\n".join(["", *wrong]))
 

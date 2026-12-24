@@ -149,7 +149,7 @@ def test_the_band_comes_from_the_store_not_a_copy(plan):
     assert card["band_ar"] == "جيد جداً"
     assert card["citation"]["policy_id"] == "TU.GPA.GENERAL_ESTIMATE_BANDS"
     assert card["citation"]["page"] == 28
-    assert not card["note_ar"]
+    assert not card["note_ar"] and not card["note_en"]
 
 
 @pytest.mark.parametrize(
@@ -199,13 +199,15 @@ def test_a_gpa_below_the_table_reports_the_tables_silence_not_a_verdict(plan):
     card = gpa_band(1.62)
     assert card["band_ar"] == ""
     assert card["note_ar"] == ("لا تتضمن لائحة التقديرات المعتمدة تقديرًا عامًا لهذا المعدل.")
+    assert card["note_en"] == "The approved grading table has no general estimate for this GPA."
     for forbidden in ("إنذار", "فصل", "خطر", "تحذير"):
         assert forbidden not in card["note_ar"], forbidden
 
 
 def test_a_missing_gpa_says_so(plan):
     assert gpa_band(None)["gpa"] is None
-    assert gpa_band(None)["note_ar"]
+    assert gpa_band(None)["note_ar"] == "لا يظهر معدل تراكمي في البيانات المتاحة للنظام."
+    assert gpa_band(None)["note_en"] == "No GPA appears in the data available to the system."
 
 
 def test_no_stored_gpa_exceeds_the_declared_scale():

@@ -28,7 +28,7 @@ const CHANGES = ['SP211', 'SP212', 'SP202'];
 
 /* Open a page. `answer(request, n)` may give the reply: {status, type, body}, 'lost', a promise of
  * either, or nothing, which is the server taking a save: one version further each time. */
-async function open(t, { html = R.pages.open, answer, clipboard = 'works', secure = true } = {}) {
+async function open(t, { html = R.pages.open, answer, clipboard = 'works', secure = true, before } = {}) {
   const errors = [];
   const virtualConsole = new VirtualConsole();
   const page = { navigations: 0, requests: [], posts: [], sent: [], copied: [], timers: new Map(), clock: 10000 };
@@ -130,6 +130,8 @@ async function open(t, { html = R.pages.open, answer, clipboard = 'works', secur
     Object.defineProperty(form, 'action', { configurable: true, get: () => form.elements.namedItem('action') });
   }
 
+  // What a person did while the scripts were still on their way.
+  if (before) before(page);
   for (const [filename, source] of SCRIPTS) vm.runInContext(source, dom.getInternalVMContext(), { filename });
   await settle();
   return page;
@@ -157,6 +159,29 @@ test('the page counts, offers no Save of its own and sends nothing by being open
   assert.equal(page.button('finish').disabled, false, 'a disabled button could not be pressed to find what is missing');
   assert.equal(page.document.querySelectorAll('.ttr-ans label[title]').length, 0);
   assert.deepEqual([page.requests.length, page.posts.length], [0, 0]);
+});
+
+test('marks made before the script was there are saved when it comes, like any other', async (t) => {
+  const page = await open(t, {
+    before: (early) => {
+      early.radio('SP211', 'DONE').checked = true;
+      early.radio('SP212', 'NOT_POSSIBLE').checked = true;
+      early.reason('SP212').value = 'FULL';
+    },
+  });
+  assert.equal(page.requests.length, 1);
+  const { body } = page.requests[0];
+  assert.deepEqual(CHANGES.map((code) => [body[`answer-${page.id(code)}`], body[`reason-${page.id(code)}`]]), [['DONE', ''], ['NOT_POSSIBLE', 'FULL'], ['', '']]);
+  assert.equal(page.text('ttrSaved'), R.words.saved);
+  await page.mouse(page.radio('SP211', 'DONE'));
+  assert.equal(page.marked().SP211, '', 'and pressed again it is taken off');
+});
+
+test('marks that came with the page are not saved again, a reason changed early is', async (t) => {
+  const page = await open(t, { html: R.pages.marked });
+  assert.equal(page.requests.length, 0);
+  const early = await open(t, { html: R.pages.marked, before: (it) => { it.reason('SP212').value = 'LATER'; } });
+  assert.deepEqual(early.requests.map(({ body }) => body[`reason-${early.id('SP212')}`]), ['LATER']);
 });
 
 // ── saving ───────────────────────────────────────────────────────────────
