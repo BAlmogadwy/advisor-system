@@ -423,13 +423,14 @@ image, so a release changes nothing about them.
 | GitHub | `site_check.py warnings` looks for what can wait for a day: a certificate that was not renewed, a caretaker that has stopped. | Every hour, `.github/workflows/website-warnings.yml` |
 
 - The server writes one message when something is new, one more after each day that it lasts,
-  and one when it was gone for half an hour (for a whole day, if it comes and goes). Five
-  messages in a day leave at once; after that the news is gathered and one leaves every hour
+  and one when it was gone for half an hour. Five messages in a day leave at once; after that the news is gathered and one leaves every hour
   and a half, because the students' sign-in codes come out of the same 300. The messages go
   straight to Brevo. **If the site changes its mail service or gets a second one, `mail()` and
   `MAILS_A_DAY` in `caretaker.py` have to follow.**
 - A caretaker that cannot look or cannot write leaves no mark in the site's database, the
   site's health page says `silent`, and GitHub writes the email.
+- What it has told lies in the memory of the server. After a restart it tells an open problem
+  again, and it says nothing about one that the restart solved.
 - Backups lie in `~/ovh-migration/private/nightly` for 30 days, and never fewer than seven:
   a `.pgdump`, a `.json` with its SHA-256 and numbers, and a `-setup.tar.gz` with the server's
   own files and the names of its settings. It holds no secret value. The `.json` is written

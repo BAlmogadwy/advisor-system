@@ -91,9 +91,8 @@ MAILS_A_DAY = 300  # what the site's mail service sends, sign-in codes and all
 #: Of those, these messages take few: five in a day leave at once, then one after each pause,
 #: with everything that came up in between.
 AT_ONCE, PAUSE = 5, timedelta(minutes=90)
-#: A problem is over when it was not seen for half an hour. One that comes back within a day
-#: is of the kind that comes and goes: it is over after a whole day without it.
-QUIET, QUIET_AGAIN = timedelta(minutes=30), timedelta(days=1)
+#: A problem is over when it was not seen for so long: what comes and goes is one problem.
+QUIET = timedelta(minutes=30)
 RESTART_DAYS = 45
 MADINAH = timezone(timedelta(hours=3))
 
@@ -641,9 +640,8 @@ def compare_with_before(
     changes in `News.state` only.
     """
     problems, events = state.setdefault("problems", {}), state.setdefault("events", {})
-    untold, over = state.setdefault("untold", {}), state.setdefault("over", {})
-    over = {key: when for key, when in over.items() if at - read(when) < timedelta(days=1)}
-    news = News([], [], [], {"problems": {}, "events": {}, "over": over})
+    untold = state.setdefault("untold", {})
+    news = News([], [], [], {"problems": {}, "events": {}})
     for look, findings in found.items():
         for one in findings:
             if one.once:
@@ -651,10 +649,8 @@ def compare_with_before(
                 if one.key not in events:
                     untold[one.key] = one.text
                 continue
-            new = {"look": look, "since": written(at), "told": "", "again": one.key in over}
-            before = problems.setdefault(one.key, new)
-            before["text"] = one.text
-            before["gone"] = ""
+            before = problems.setdefault(one.key, {"look": look, "since": written(at), "told": ""})
+            before |= {"text": one.text, "gone": ""}
             due = not before["told"] or at - read(before["told"]) >= timedelta(days=one.remind)
             since = (
                 "" if before["since"] == written(at) else f" (since {said(read(before['since']))})"
@@ -665,14 +661,15 @@ def compare_with_before(
     for key, before in problems.items():
         if key in news.state["problems"]:
             continue
-        if before["look"] not in blind:  # nobody could look, so nobody knows
-            before["gone"] = before["gone"] or written(at)
-            if at - read(before["gone"]) >= (QUIET_AGAIN if before["again"] else QUIET):
-                lasted = f"from {said(read(before['since']))} to {said(read(before['gone']))}"
-                news.solved.append(f"{before['text']} ({lasted})")
-                over[key] = written(at)
-                continue
-        news.state["problems"][key] = before
+        if before["look"] in blind:  # nobody could look, so nobody knows
+            news.state["problems"][key] = before
+            continue
+        before["gone"] = before["gone"] or written(at)
+        if at - read(before["gone"]) < QUIET:
+            news.state["problems"][key] = before
+        else:
+            lasted = f"from {said(read(before['since']))} to {said(read(before['gone']))}"
+            news.solved.append(f"{before['text']} ({lasted})")
     news.fresh += untold.values()
     news.state["events"].update(dict.fromkeys(untold, written(at)))
     for key, seen in events.items():  # an error that comes every few hours is one piece of news
@@ -736,22 +733,20 @@ def marks_sql(marks: dict[str, str]) -> str:
     )
 
 
-def leave_marks() -> None:
-    """Two times in the site's small table of times: the last look, and the last good backup.
+def leave_marks(**marks: str) -> None:
+    """Times in the site's small table of times: the last look, and the last good backup.
 
     The site refuses to delete data without a fresh backup, and its health page tells GitHub
     when these looks have stopped.
     """
-    marks = {"watch": written(now())}
-    if all_of_them := backups():
-        marks["backup"] = all_of_them[-1]["made"]
     with Conversation(DB, DATABASE, wait=20) as live:
         live.ask(marks_sql(marks))
 
 
 def watch() -> None:
     state = load(STATE) or {}
-    found, blind = look_around(known=state.get("problems", {}))
+    seen = {key for key, one in state.get("problems", {}).items() if not one["gone"]}
+    found, blind = look_around(known=seen)
     at = now()
     news = compare_with_before(found, blind, state, at)
     sent = [when for when in state.get("sent", []) if at - read(when) < timedelta(days=1)]
@@ -774,7 +769,11 @@ def watch() -> None:
     elif not news:
         state = news.state
     save(STATE, {**state, "sent": sent})
-    leave_marks()  # only now: a caretaker that cannot send its messages counts as silent
+    # Only now: a caretaker that cannot send its messages counts as silent.
+    marks = {"watch": written(now())}
+    if proven := backups():
+        marks["backup"] = proven[-1]["made"]
+    leave_marks(**marks)
 
 
 def status() -> None:
@@ -798,7 +797,9 @@ def main(words: list[str]) -> int:
     try:
         match words:
             case ["backup"]:
-                print(json.dumps(backup()))
+                made = backup()
+                print(json.dumps(made))
+                leave_marks(backup=made["made"])
             case ["watch"]:
                 watch()
             case ["status"]:

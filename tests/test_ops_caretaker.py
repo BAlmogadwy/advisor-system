@@ -554,7 +554,7 @@ def post(monkeypatch, home):
     post.found, post.blind, post.marks = {}, set(), []
     monkeypatch.setattr(caretaker, "mail", post)
     monkeypatch.setattr(caretaker, "look_around", lambda known=(): (post.found, post.blind))
-    monkeypatch.setattr(caretaker, "leave_marks", lambda: post.marks.append(caretaker.now()))
+    monkeypatch.setattr(caretaker, "leave_marks", lambda **marks: post.marks.append(marks))
     return post
 
 
@@ -743,24 +743,39 @@ def test_what_comes_and_goes_every_few_minutes_is_one_problem(post, clock):
     assert len(post.sent) == 1 and len(post.marks) == 12 * 23
 
 
-def test_what_comes_back_the_same_day_is_over_after_a_whole_day(post, clock):
-    subjects = []
-    for hour in range(48):
-        post.found = {"disk": [DISK] if hour < 20 else []}
+def test_every_outage_of_a_day_is_told_at_once(post, clock):
+    """Down for ten minutes at 03:00 and at 06:00, and from 14:00 for six hours."""
+    away = [(60, 70), (240, 250), (720, 1080)]
+    told = []
+    for minute in range(5, 24 * 60, 5):
+        down = any(start <= minute < end for start, end in away)
+        post.found = {"website": [Finding("site", "The website is down.")] if down else []}
         looks(clock)
-        post.found = {"disk": []}
-        looks(clock, 11)
-        subjects.append(len(post.sent))
-    assert subjects[:20] == [2] + [3] * 19  # new, over, back again, and then it stays open
-    assert subjects[42] == 3 and subjects[-1] == 4
-    assert post.sent[-1][0] == "Smart Academic Adviser: everything is fine again"
-    # a day after that it is a new problem like any other
-    clock.at += timedelta(days=1)
-    post.found = {"disk": [DISK]}
-    looks(clock)
-    post.found = {"disk": []}
-    looks(clock, 11)
-    assert len(post.sent) == 6
+        told += [minute] * (len(post.sent) - len(told))
+    assert told == [60, 100, 240, 280, 720, 1110]
+    assert "- The website is down.\n" in post.sent[4][1]  # new, and not "since 03:00"
+
+
+def test_what_comes_back_every_hour_does_not_flood(post, clock):
+    for minute in range(0, 24 * 60, 5):
+        post.found = {"disk": [DISK] if minute % 60 == 0 else []}
+        looks(clock)
+    assert 10 < len(post.sent) <= 21
+
+
+def test_a_problem_that_was_gone_has_to_last_again(post, clock, monkeypatch):
+    """A restart a few minutes later must not count as the same problem."""
+    known = []
+
+    def look_around(**how):
+        known.append(how["known"])
+        return post.found, set()
+
+    monkeypatch.setattr(caretaker, "look_around", look_around)
+    for found in ([DISK], [DISK], [], []):
+        post.found = {"disk": found}
+        looks(clock)
+    assert known == [set(), {"disk"}, {"disk"}, set()]
 
 
 def test_a_flood_is_gathered_and_nothing_of_it_is_lost(post, clock, monkeypatch):
@@ -908,9 +923,14 @@ def test_a_refused_message_is_trouble_and_the_key_stays_secret(service, monkeypa
 # ---------------------------------------------------------------- how it is started
 
 
-def test_the_marks_name_the_last_look_and_the_last_good_backup(home, database):
+def test_the_marks_name_the_last_look_and_the_last_good_backup(home, database, monkeypatch):
+    monkeypatch.setattr(caretaker, "LOOKS", {})
+    caretaker.watch()
+    [sql] = database.asked[-1:]
+    assert "caretaker:watch" in sql and "caretaker:backup" not in sql
+    add(home, NIGHT - timedelta(days=1))
     add(home, NIGHT - timedelta(hours=3))
-    caretaker.leave_marks()
+    caretaker.watch()
     [sql] = database.asked[-1:]
     assert "('caretaker:watch', '2026-12-24T23:00:00Z', 0, 0)" in sql
     assert "('caretaker:backup', '2026-12-24T20:00:00Z', 0, 0)" in sql
@@ -918,12 +938,17 @@ def test_the_marks_name_the_last_look_and_the_last_good_backup(home, database):
 
 def test_the_words_on_the_command_line(monkeypatch, capsys):
     done = []
-    monkeypatch.setattr(caretaker, "backup", lambda: {"name": "advisor-1"})
+    monkeypatch.setattr(caretaker, "backup", lambda: {"name": "advisor-1", "made": "then"})
+    monkeypatch.setattr(caretaker, "leave_marks", lambda **marks: done.append(marks))
     monkeypatch.setattr(caretaker, "watch", lambda: done.append("watch"))
     monkeypatch.setattr(caretaker, "mail", lambda *words: done.append(words))
     assert caretaker.main(["backup"]) == 0 and "advisor-1" in capsys.readouterr().out
     assert caretaker.main(["watch"]) == caretaker.main(["message", "Hello"]) == 0
-    assert done == ["watch", ("Smart Academic Adviser: a test message", "Hello\n")]
+    assert done == [  # the site knows of a new backup at once
+        {"backup": "then"},
+        "watch",
+        ("Smart Academic Adviser: a test message", "Hello\n"),
+    ]
     assert caretaker.main([]) == caretaker.main(["restore"]) == 2
     monkeypatch.setattr(caretaker, "backup", lambda: (_ for _ in ()).throw(Trouble("why")))
     assert caretaker.main(["backup"]) == 1 and "TROUBLE: why" in capsys.readouterr().err
