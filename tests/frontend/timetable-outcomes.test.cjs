@@ -9,7 +9,7 @@ const sources = Object.fromEntries(['page-timetable-workspace.js', 'page-timetab
   .map(name => [name, fs.readFileSync(path.join(__dirname, '../../static/js', name), 'utf8')]));
 const slice = (source, begin, end) => source.slice(source.indexOf(begin), source.indexOf(end, source.indexOf(begin)));
 // base.html loads shared-utils.js on every page: the real safeHtml, not a stub.
-const { safeHtml } = loadSharedUtils();
+const { safeHtml, pluralAr } = loadSharedUtils();
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 function harness(name, arabic = false) {
@@ -181,6 +181,61 @@ for (const arabic of [false, true]) {
     assert.equal(String(h.context.reservePressureHtml({ reserve_heavy_sections: nine })).split('50%').length - 1, 8);
   });
 }
+
+/* The page's own words for an item of the publish check. */
+function readinessWords(arabic) {
+  const source = sources['page-timetable-workspace.js'];
+  const context = vm.createContext({ IS_AR: arabic, pluralAr });
+  for (const [begin, end] of [
+    ['const DAY_LABELS = ', '/* ── State ── */'],
+    ['const DAY_NAMES_EN = ', 'const minutesOf = '],
+    ['const dayKey = ', '/* `DAY|HH:MM`'],
+    ['const isolatedText = ', 'const ROOM_WORDS = '],
+    ['const WEEK = ', '/* As HTML: an unknown value'],
+    ['const plural = ', '/* The board a readiness item is about'],
+  ]) vm.runInContext(slice(source, begin, end), context);
+  return (code, count, examples, more = 0) => vm.runInContext('readinessItemText', context)(
+    { code, count, board_id: null, board_label: null, params: { examples, more }, message: 'the server’s sentence' });
+}
+const isolated = text => `\u2066${text}\u2069`;
+const TWO_TIMES = { course_code: 'DS225', section: 'S1', boards: [
+  { board_label: 'Term 1', meetings: [{ day: 'SUN', start: '09:00', end: '10:15' }, { day: 'TUE', start: '09:00', end: '10:15' }] },
+  { board_label: 'Term 5', meetings: [{ day: 'MON', start: '13:00', end: '14:15' }] },
+] };
+const ONE_ROOM = { room: 'R1', day: 'WED', start: '10:00', end: '10:15', sections: [
+  { course_code: 'DS225', section: 'S1', board_labels: ['Term 1', 'Term 3'] },
+  { course_code: 'FE1', section: 'S2', board_labels: ['Term 5'] },
+] };
+
+test('boards that disagree are named in English', () => {
+  const words = readinessWords(false);
+  const section = `${isolated('DS225 S1')} (${isolated('Term 1')}: Sun ${isolated('09:00–10:15')}, Tue ${isolated('09:00–10:15')} / ${isolated('Term 5')}: Mon ${isolated('13:00–14:15')})`;
+  assert.equal(words('cross_board_section_times', 1, [TWO_TIMES]),
+    `1 section at different days or times on different boards: ${section}.`);
+  assert.equal(words('cross_board_section_times', 5, [TWO_TIMES, TWO_TIMES], 3),
+    `5 sections at different days or times on different boards: ${section}; ${section} +3 more.`);
+  const room = `${isolated('R1')} Wed ${isolated('10:00–10:15')} (${isolated('DS225 S1')} on ${isolated('Term 1')} + ${isolated('Term 3')}, ${isolated('FE1 S2')} on ${isolated('Term 5')})`;
+  assert.equal(words('cross_board_room_conflicts', 2, [ONE_ROOM]),
+    `2 meetings in a room also booked on another board at that time: ${room}.`);
+  assert.equal(words('cross_board_room_conflicts', 9, [ONE_ROOM, ONE_ROOM], 4),
+    `9 meetings in a room also booked on another board at that time: ${room}; ${room} +4 more.`);
+});
+
+test('boards that disagree are named in Arabic, each count in its own form', () => {
+  const words = readinessWords(true);
+  const section = `${isolated('DS225 S1')} (${isolated('Term 1')}: الأحد ${isolated('09:00–10:15')}، الثلاثاء ${isolated('09:00–10:15')} / ${isolated('Term 5')}: الاثنين ${isolated('13:00–14:15')})`;
+  for (const [count, sections] of [[1, 'شعبة واحدة'], [2, 'شعبتان'], [3, '3 شعب'], [11, '11 شعبةً'], [100, '100 شعبة']]) {
+    assert.equal(words('cross_board_section_times', count, [TWO_TIMES]),
+      `${sections} في أيام أو أوقات مختلفة بين اللوحات: ${section}.`);
+  }
+  assert.equal(words('cross_board_section_times', 5, [TWO_TIMES, TWO_TIMES], 3),
+    `5 شعب في أيام أو أوقات مختلفة بين اللوحات: ${section}؛ ${section} و3 غيرها.`);
+  const room = `${isolated('R1')} الأربعاء ${isolated('10:00–10:15')} (${isolated('DS225 S1')} على ${isolated('Term 1')} + ${isolated('Term 3')}، ${isolated('FE1 S2')} على ${isolated('Term 5')})`;
+  for (const [count, meetings] of [[2, 'لقاءان'], [4, '4 لقاءات'], [14, '14 لقاءً'], [100, '100 لقاء']]) {
+    assert.equal(words('cross_board_room_conflicts', count, [ONE_ROOM]),
+      `${meetings} في قاعة محجوزة في لوحة أخرى في الوقت نفسه: ${room}.`);
+  }
+});
 
 test('split rollback chip counts dropped required sections and names the courses', () => {
   const h = harness('page-timetable-workspace-split.js');

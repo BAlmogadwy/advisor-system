@@ -2615,6 +2615,8 @@ def exam_timetable_delete_view(request: HttpRequest, run_id: int) -> JsonRespons
         payload = json.loads(request.body.decode("utf-8")) if request.body else {}
     except (json.JSONDecodeError, UnicodeDecodeError):
         return JsonResponse({"ok": False, "error": "Invalid JSON"}, status=400)
+    if not isinstance(payload, dict):
+        return JsonResponse({"ok": False, "error": "Expected a JSON object."}, status=400)
     confirm = str(payload.get("confirm", ""))
     if confirm != "DELETE":
         log_audit_event(

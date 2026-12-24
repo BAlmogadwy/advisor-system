@@ -106,6 +106,15 @@ from core.services.section_programmes import (
     section_is_available_to_delivery_board,
 )
 from core.services.timetable_demand import compute_board_capacity, demand_read_scope
+from core.services.timetable_edit_values import (
+    ImpossibleValue,
+    check_blocked_cell,
+    check_rooms,
+    check_text,
+    meeting_slot,
+    not_an_id,
+    seat_count,
+)
 from core.services.timetable_flags import (
     is_one_teacher_active,
     is_section_programme_preference_enabled,
@@ -2640,6 +2649,8 @@ def tw_placement_create_planned_view(request: HttpRequest) -> JsonResponse:
     warns with the message (in Arabic, the shape's minutes from the details),
     reads its section budget again and starts the section being placed again
     from its course's row, so its targets are the course's shape now.
+    A value no section can have (``timetable_edit_values``) is refused with 400
+    ``VALIDATION_PLANNED_PATTERN``.
     """
     deny = _require_general_advisor(request)
     if deny:
@@ -2656,7 +2667,6 @@ def tw_placement_create_planned_view(request: HttpRequest) -> JsonResponse:
     day = str(payload.get("day", "")).strip().upper()
     start_time = str(payload.get("start_time", "")).strip()
     end_time = str(payload.get("end_time", "")).strip()
-    capacity = int(payload.get("capacity", 40))
     raw_meetings = payload.get("meetings")
 
     if isinstance(raw_meetings, list) and raw_meetings:
@@ -2674,13 +2684,15 @@ def tw_placement_create_planned_view(request: HttpRequest) -> JsonResponse:
         )
 
     try:
+        check_text("section label", section_label)
+        check_rooms(payload)
         result = create_planned_section_placements(
-            int(board_id),  # type: ignore[arg-type]
+            _required_id(payload, "board_id"),
             course_code=course_code,
             course_key=course_key,
             course_name=course_name,
             section_label=section_label,
-            capacity=capacity,
+            capacity=seat_count(payload.get("capacity", 40)),
             meetings=meetings,
         )
     except DeliveryBoard.DoesNotExist:
@@ -2701,6 +2713,9 @@ def tw_placement_create_planned_view(request: HttpRequest) -> JsonResponse:
                 "placed_minutes": exc.placed_minutes,
             },
         )
+    except ImpossibleValue as exc:
+        # By its type too: its message holds the value that was sent.
+        return _err(str(exc), code="VALIDATION_PLANNED_PATTERN", status=400)
     except ValueError as exc:
         message = str(exc)
         code = (
@@ -2775,7 +2790,8 @@ def tw_placement_create_view(request: HttpRequest) -> JsonResponse:
     it even if warnings exist (the validation result is returned alongside).
     The section itself may be placed again (on another board, or back where an
     Undo puts it), but not beside another section of its course placed under
-    the same label in the scenario: 409 ``SECTION_LABEL_IN_USE``.
+    the same label in the scenario: 409 ``SECTION_LABEL_IN_USE``. A value no
+    class can have (``timetable_edit_values``) is 400 ``VALIDATION_PLACEMENT``.
     """
     deny = _require_general_advisor(request)
     if deny:
@@ -2801,7 +2817,16 @@ def tw_placement_create_view(request: HttpRequest) -> JsonResponse:
         )
 
     try:
-        board = DeliveryBoard.objects.select_related("scenario").get(id=int(board_id))  # type: ignore[arg-type]
+        board_pk = _required_id(payload, "board_id")
+        section_pk = _required_id(payload, "term_section_id")
+        check_rooms(payload)
+        if day and start_time and end_time:
+            day, start_time, end_time = meeting_slot(day, start_time, end_time)
+    except ImpossibleValue as exc:
+        return _err(str(exc), code="VALIDATION_PLACEMENT", status=400)
+
+    try:
+        board = DeliveryBoard.objects.select_related("scenario").get(id=board_pk)
     except DeliveryBoard.DoesNotExist:
         return _err("Board not found", code="NOT_FOUND", status=404)
 
@@ -2809,7 +2834,7 @@ def tw_placement_create_view(request: HttpRequest) -> JsonResponse:
         return _err("Cannot modify published scenario", code="SCENARIO_PUBLISHED", status=400)
 
     try:
-        ts = TermSection.objects.get(id=int(term_section_id))  # type: ignore[arg-type]
+        ts = TermSection.objects.get(id=section_pk)
     except TermSection.DoesNotExist:
         return _err("TermSection not found", code="NOT_FOUND", status=404)
 
@@ -3815,6 +3840,10 @@ def tw_placement_pattern_switch_view(request: HttpRequest, placement_id: int) ->
         return _err("Placement not found", code="NOT_FOUND", status=404)
     if not payload.get("pattern_id"):
         return _err("pattern_id is required", code=SectionPolicyError.code, status=400)
+    try:
+        check_rooms(payload)
+    except ImpossibleValue as exc:
+        return _err(str(exc), code="VALIDATION_PLACEMENT", status=400)
     # A pattern switch changes times; a section another scenario also places is
     # owned there, exactly as on the move endpoint.
     if placement.term_section_id in external_shared_section_ids(placement.board.scenario_id):
@@ -3841,6 +3870,8 @@ def tw_placement_move_view(request: HttpRequest, placement_id: int) -> JsonRespo
     (``assign_physical_meeting_room``). Sections that
     another scenario also places are fully frozen (409
     ``PLACEMENT_EXTERNALLY_OWNED``), override or not.
+    A move is never refused for a clash; a new day or time no class can have
+    (``timetable_edit_values``) is 400 ``VALIDATION_PLACEMENT``.
     Returns updated placement data plus the new validation result.
     """
     deny = _require_general_advisor(request)
@@ -3871,11 +3902,14 @@ def tw_placement_move_view(request: HttpRequest, placement_id: int) -> JsonRespo
 
     old_day, old_start, old_end = placement.day, placement.start_time, placement.end_time
     old_room = str(placement.room or "").strip()
-    time_changed = bool(payload.get("pattern_id")) or (new_day, new_start, new_end) != (
-        str(old_day).strip().upper(),
-        str(old_start).strip(),
-        str(old_end).strip(),
-    )
+    old_slot = (str(old_day).strip().upper(), str(old_start).strip(), str(old_end).strip())
+    try:
+        check_rooms(payload)
+        if (new_day, new_start, new_end) != old_slot:
+            new_day, new_start, new_end = meeting_slot(new_day, new_start, new_end)
+    except ImpossibleValue as exc:
+        return _err(str(exc), code="VALIDATION_PLACEMENT", status=400)
+    time_changed = bool(payload.get("pattern_id")) or (new_day, new_start, new_end) != old_slot
     room_only = not time_changed and new_room != old_room
     scenario_id = placement.board.scenario_id
 
@@ -4157,6 +4191,14 @@ def _id_field(payload: dict[str, object], name: str) -> int | None:
     return None
 
 
+def _required_id(payload: dict[str, object], name: str) -> int:
+    """``_id_field`` of an id a placement cannot do without, else ``ImpossibleValue``."""
+    value = _id_field(payload, name)
+    if value is None:
+        raise not_an_id(name, payload.get(name))
+    return value
+
+
 @login_required(login_url="login")
 @require_POST
 @guard_manual_scenario_write
@@ -4416,7 +4458,7 @@ def tw_blocked_slots_view(request: HttpRequest, scenario_id: int) -> JsonRespons
     * ``{day, start}``: toggle that one cell — added if absent, removed if
       present. ``blocked`` answers whether the cell is now blocked, and
       ``occupied`` counts the scenario's meetings in it (on every board), as a
-      scope's answer does.
+      scope's answer does. Only a cell a board can have is added.
     * ``{scope: "day", day, blocked?}``: a whole teaching day, written as one
       cell per column start of the scenario (:func:`_scenario_column_starts`).
     * ``{scope: "period", start, blocked?}``: one column start on every
@@ -4461,6 +4503,10 @@ def tw_blocked_slots_view(request: HttpRequest, scenario_id: int) -> JsonRespons
             blocked = [bs for bs in blocked if (bs.get("day"), bs.get("start")) != key]
             now_blocked = False
         else:
+            try:
+                check_blocked_cell(day, start, _scenario_column_starts(scenario))
+            except ImpossibleValue as exc:
+                return _err(str(exc), code="VALIDATION", status=400)
             blocked.append({"day": day, "start": start})
             now_blocked = True
 

@@ -2325,6 +2325,26 @@ const READINESS_ITEM_TEXT = {
       ? `تجتمع ${name} بواقع ${placed}، لكن المقرر مضبوط على ${expected}. انقل لقاءاتها إلى أعمدة مدتها ١٠٠ دقيقة، أو احذفها ثم شغّل «تحسين».`
       : `${name} meets ${placed} but the course is set to ${expected}. Move its meetings into 100-minute columns, or remove it and run Optimise.`;
   },
+  // One section at different days or times on two boards, and one room two
+  // boards use at the same time: warnings, never blockers. A manual move that
+  // causes either is saved, and said here. Each name, room and time is
+  // isolated, so Arabic never reverses them.
+  cross_board_section_times: p => {
+    const n = Number(p.count) || 0;
+    const named = readinessExamples(p, one => `${isolatedText(`${one.course_code} ${one.section}`)} (${(one.boards || [])
+      .map(board => `${isolatedText(board.board_label)}: ${(board.meetings || []).map(meetingTimeText).join(IS_AR ? '، ' : ', ')}`).join(' / ')})`);
+    return IS_AR
+      ? `${pluralAr(n, { one: 'شعبة واحدة', two: 'شعبتان', few: '{n} شعب', many: '{n} شعبةً', other: '{n} شعبة' })} في أيام أو أوقات مختلفة بين اللوحات: ${named}.`
+      : `${plural(n, 'section', 'sections')} at different days or times on different boards: ${named}.`;
+  },
+  cross_board_room_conflicts: p => {
+    const n = Number(p.count) || 0;
+    const named = readinessExamples(p, one => `${isolatedText(one.room)} ${meetingTimeText(one)} (${(one.sections || [])
+      .map(s => `${isolatedText(`${s.course_code} ${s.section}`)} ${IS_AR ? 'على' : 'on'} ${(s.board_labels || []).map(isolatedText).join(' + ')}`).join(IS_AR ? '، ' : ', ')})`);
+    return IS_AR
+      ? `${pluralAr(n, { one: 'لقاء واحد', two: 'لقاءان', few: '{n} لقاءات', many: '{n} لقاءً', other: '{n} لقاء' })} في قاعة محجوزة في لوحة أخرى في الوقت نفسه: ${named}.`
+      : `${plural(n, 'meeting', 'meetings')} in a room also booked on another board at that time: ${named}.`;
+  },
   // A meeting at a time its teacher's rules forbid: a warning, never a blocker.
   board_teacher_rule_violations: p => {
     const names = (p.teachers || []).map(isolatedText).join(IS_AR ? '، ' : ', ');
@@ -2343,6 +2363,13 @@ const READINESS_ITEM_TEXT = {
       : `${course} is set to ${expected}, but this scenario has no 100-minute column for in-person classes. Use Edit time slots… to add one.`;
   },
 };
+/* The examples a readiness item names, and how many it does not. */
+function readinessExamples(p, words) {
+  const named = (p.examples || []).map(words).join(IS_AR ? '؛ ' : '; ');
+  const more = Number(p.more) || 0;
+  return more > 0 ? `${named}${IS_AR ? ` و${more} غيرها` : ` +${more} more`}` : named;
+}
+const meetingTimeText = m => `${dayText(m.day)} ${isolatedText(`${m.start}–${m.end}`)}`;
 /* Meeting lengths in words, shortest first: "2 × 75 min" when they are one
    length, else "75 + 100 min"; in Arabic in the digits the server's shape
    labels use ("٢ × ١٠٠ دقيقة", core/services/timetable_meeting_shape.py), so

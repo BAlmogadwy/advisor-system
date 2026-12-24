@@ -3209,14 +3209,19 @@ def preview_planned_section_slot_candidates(
 
 
 def _normalise_planned_meeting_rows(rows: list[dict]) -> list[dict[str, str]]:
+    from core.services.timetable_edit_values import meeting_slot, not_a_meeting
+
     meetings: list[dict[str, str]] = []
     for row in rows:
+        if not isinstance(row, dict):
+            raise not_a_meeting(row)
         day = str(row.get("day", "")).strip().upper()
         start = str(row.get("start_time") or row.get("start") or "").strip()
         end = str(row.get("end_time") or row.get("end") or "").strip()
         room = str(row.get("room") or "").strip()
         if not day or not start or not end:
             raise ValueError("Each planned meeting needs day, start_time, and end_time.")
+        day, start, end = meeting_slot(day, start, end)
         if _time_mask(day, start, end) == 0:
             raise ValueError(f"Invalid planned meeting time: {day} {start}-{end}.")
         meetings.append({"day": day, "start_time": start, "end_time": end, "room": room})
@@ -6172,39 +6177,6 @@ def detect_cross_board_conflicts(scenario_id: int) -> list[dict]:
         demand.student_id: demand.primary_term
         for demand in load_scenario_course_demands(scenario_id, course_keys=placement_course_keys)
     }
-    student_row_cache: dict[int, dict] = {}
-
-    def affected_student_rows(student_ids: set[int], limit: int = 12) -> list[dict]:
-        wanted = sorted(student_ids)[:limit]
-        missing = [sid for sid in wanted if sid not in student_row_cache]
-        if missing:
-            rows = Student.objects.filter(student_id__in=missing).values(
-                "student_id",
-                "registration_no",
-                "name",
-                "program",
-                "section",
-                "total_earned_credits",
-                "current_registered_credits",
-            )
-            for row in rows:
-                student_row_cache[int(row["student_id"])] = row
-        return [
-            {
-                "student_id": sid,
-                "registration_no": student_row_cache.get(sid, {}).get("registration_no", ""),
-                "name": student_row_cache.get(sid, {}).get("name", ""),
-                "program": student_row_cache.get(sid, {}).get("program", ""),
-                "section": student_row_cache.get(sid, {}).get("section", ""),
-                "primary_term": primary_terms.get(sid),
-                "total_earned_credits": student_row_cache.get(sid, {}).get("total_earned_credits"),
-                "current_registered_credits": student_row_cache.get(sid, {}).get(
-                    "current_registered_credits"
-                ),
-            }
-            for sid in wanted
-        ]
-
     conflicts: list[dict] = []
     seen: set[tuple] = set()
 
@@ -6247,11 +6219,44 @@ def detect_cross_board_conflicts(scenario_id: int) -> list[dict]:
                                     "affected_student_count": len(shared),
                                     "affected_student_ids": sorted(shared),
                                     "affected_student_ids_sample": sorted(shared)[:40],
-                                    "affected_students": affected_student_rows(shared),
+                                    "affected_students": [],  # filled below
                                     "time": f"{pa.day} {pa.start_time}-{pa.end_time} vs "
                                     f"{pb.day} {pb.start_time}-{pb.end_time}",
                                 }
                             )
+
+    # Each pair names its first 12 students. They are read together, so the
+    # number of queries never grows with the number of pairs.
+    student_rows = {
+        int(row["student_id"]): row
+        for row in Student.objects.filter(
+            student_id__in={sid for c in conflicts for sid in c["affected_student_ids"][:12]}
+        ).values(
+            "student_id",
+            "registration_no",
+            "name",
+            "program",
+            "section",
+            "total_earned_credits",
+            "current_registered_credits",
+        )
+    }
+    for conflict in conflicts:
+        conflict["affected_students"] = [
+            {
+                "student_id": sid,
+                "registration_no": student_rows.get(sid, {}).get("registration_no", ""),
+                "name": student_rows.get(sid, {}).get("name", ""),
+                "program": student_rows.get(sid, {}).get("program", ""),
+                "section": student_rows.get(sid, {}).get("section", ""),
+                "primary_term": primary_terms.get(sid),
+                "total_earned_credits": student_rows.get(sid, {}).get("total_earned_credits"),
+                "current_registered_credits": student_rows.get(sid, {}).get(
+                    "current_registered_credits"
+                ),
+            }
+            for sid in conflict["affected_student_ids"][:12]
+        ]
 
     conflicts.sort(key=lambda x: -x["overlap_count"])
     return conflicts
@@ -6591,6 +6596,9 @@ def check_publish_readiness(
           online-only window (the owner's rule: only online courses meet
           there; nothing in the estate is open in the evening). Never a
           blocker, and no write is refused for it.
+        - A section meets at different days or times on two boards, or two
+          boards use a room at the same time. Never a blocker, and no write is
+          refused for either.
         - A meeting at a time its charged teacher's teaching-time rules forbid
           (only with TIMETABLE_INSTRUCTOR_AVAILABILITY and a rule binding a
           charged teacher; never a blocker, no write refuses it).
@@ -6711,6 +6719,22 @@ def check_publish_readiness(
             checks above decide it). English bundles have their own table and
             are never in one. After the stages above, in board order, then
             day, start, course and section.
+        ``cross_board_section_times``
+            no board / sections whose boards show different days or times
+            (``timetable_shared_section``: ``schedule_divergent``) /
+            ``examples``: the first three by course and section, each
+            ``{course_code, section, boards: [{board_label, meetings: [{day,
+            start, end}]}]}``, and ``more``: how many are not named. One item.
+        ``cross_board_room_conflicts``
+            no board / meetings held in a room another board uses at the same
+            time: the quality panel's ``rooms.clashes`` without those one
+            board shows on its own (``board_room_conflicts`` blocks for them) /
+            ``examples``: the first three clashes by day and time, each
+            ``{room, day, start, end, sections: [{course_code, section,
+            board_labels}]}`` with the time both classes are in it, and
+            ``more``: how many clashes are not named. One item. Online classes
+            and classes that need no room never count. Both codes come right
+            after ``online_window_room_class``.
         ``board_teacher_rule_violations``
             board of the section's first placement / meetings (each physical
             meeting once) / ``teachers``: sorted names. After every other
@@ -7066,6 +7090,14 @@ def check_publish_readiness(
                 end=window["end"],
             ),
         )
+
+    # What two boards say that cannot both be true: one section at two times, one
+    # room for two classes at a time. Warnings, never blockers, and no write
+    # refuses either: a manual move is saved and shown (owner rule).
+    from core.services.timetable_cross_board_checks import cross_board_warnings
+
+    for found in cross_board_warnings(scenario_id, scenario_placements, board_by_id):
+        warn(found.text, _readiness_item(found.code, count=found.count, **found.params))
 
     # Teaching-time rules (slice C): a meeting its charged teacher's rules forbid is
     # a warning, never a blocker. Each physical meeting counts ONCE, on the board of
