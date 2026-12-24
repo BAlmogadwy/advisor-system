@@ -71,7 +71,7 @@ def _seed_placements(scenario, board) -> None:
 
 class TestUniformTupleLength(TransactionTestCase):
     def _run(self) -> dict:
-        from pr5_fixture_loader import load_pr5_fixture
+        from tests.pr5_fixture_loader import load_pr5_fixture
 
         scenario, board, _ = load_pr5_fixture("pr5_cpsat_improve.json")
         _seed_placements(scenario, board)
@@ -134,10 +134,9 @@ class TestInstructorGapTelemetry(TransactionTestCase):
     the flag is OFF)."""
 
     def _setup(self):
-        from pr5_fixture_loader import load_pr5_fixture
-
         from core.models import CourseInstructor, Instructor, SectionPlacement, TermSection
         from core.services.timetable_pr4_instructor import normalise_instructor
+        from tests.pr5_fixture_loader import load_pr5_fixture
 
         scenario, board, _ = load_pr5_fixture("pr5_cpsat_improve.json")
         scenario.gender = "M"
@@ -205,13 +204,12 @@ class TestFinalScoreRefreshedAfterInstructorPasses(TransactionTestCase):
     """
 
     def _fixture(self):
-        from pr5_fixture_loader import load_pr5_fixture
-
         from core.services.timetable_optimizer_v2 import (
             build_course_rigidity_for_scenario,
             build_course_tier_map_for_scenario,
             build_student_profiles_for_scenario,
         )
+        from tests.pr5_fixture_loader import load_pr5_fixture
 
         scenario, board, _ = load_pr5_fixture("pr5_cpsat_improve.json")
         _seed_placements(scenario, board)

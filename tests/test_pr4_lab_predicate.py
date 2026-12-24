@@ -15,7 +15,6 @@ from __future__ import annotations
 import pytest
 from django.test import SimpleTestCase, TransactionTestCase
 from django.test.utils import override_settings
-from pr4_fixture_loader import load_pr4_fixture
 
 # Contract import — tripwire until commit 6.
 from core.services.timetable_lab_predicate import (
@@ -23,6 +22,7 @@ from core.services.timetable_lab_predicate import (
     is_lab_heuristic_unified,
     meeting_requires_lab_room,
 )
+from tests.pr4_fixture_loader import load_pr4_fixture
 
 
 class _StubMeeting:

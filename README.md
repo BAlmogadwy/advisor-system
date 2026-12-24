@@ -155,16 +155,14 @@ before a release: "Tests on GitHub" in [RELEASE_RUNBOOK.md](RELEASE_RUNBOOK.md).
 - Django 5.2.20, Bootstrap 5, vanilla JS (no framework)
 - OR-Tools (CP-SAT) for the V2 timetable polisher
 - openpyxl for styled multi-sheet XLSX exports (with rich-text colouring)
-- PostgreSQL on Render via `dj-database-url`
-- Pre-commit: ruff and bandit are blocking; mypy is currently advisory while the
-  repository-wide typing backlog is reduced, so commits use `SKIP=mypy` and CI
-  still publishes the full type-check report.
+- PostgreSQL via `dj-database-url`, SQLite on the machine you work on
+- Pre-commit: ruff and bandit are blocking. mypy still finds old errors, so commits use
+  `SKIP=mypy`, and GitHub checks that a pull request adds no new ones.
 
 ## Deployment
 
-Auto-deploys from `master` on push to GitHub. Render runs migrations as part
-of the build. PostgreSQL on Render's Starter plan. Static files via
-WhiteNoise; no S3/GCS yet.
+A merge into `master` deploys nothing. A release is made by hand, step by step:
+[RELEASE_RUNBOOK.md](RELEASE_RUNBOOK.md). Static files via WhiteNoise.
 
 ## Design system
 

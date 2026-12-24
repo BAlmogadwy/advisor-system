@@ -12,7 +12,7 @@ with "pr3" in its name. Naming discipline keeps grep legible.
 
 from __future__ import annotations
 
-from pr3_fixture_loader import load_pr3_fixture
+from tests.pr3_fixture_loader import load_pr3_fixture
 
 
 def load_pr6_fixture(

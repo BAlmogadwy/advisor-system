@@ -15,7 +15,7 @@ equivalent reasoning at PR3 time.
 
 from __future__ import annotations
 
-from pr3_fixture_loader import load_pr3_fixture
+from tests.pr3_fixture_loader import load_pr3_fixture
 
 
 def load_pr5_fixture(

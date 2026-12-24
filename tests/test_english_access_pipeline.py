@@ -7,23 +7,10 @@ Each test names the code it pins (the mutation it was checked against).
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from django.test import override_settings
-
-sys.path.insert(0, str(Path(__file__).parent))
-
-from test_english_access_repair_pass import (  # noqa: E402
-    _flags,  # noqa: F401  (autouse fixture)
-    _incident,
-    _profiles,
-    _v,
-    _week,
-    english,
-)
 
 from core.models import PlannerJob  # noqa: E402
 from core.services import planner_job_runner as runner  # noqa: E402
@@ -31,6 +18,14 @@ from core.services import timetable_optimizer_v2 as v2  # noqa: E402
 from core.services.timetable_v2_runner import (  # noqa: E402
     optimiser_english_access_regression,
     run_v2_optimisation_guarded,
+)
+from tests.test_english_access_repair_pass import (
+    _flags,  # noqa: F401  (autouse fixture)
+    _incident,
+    _profiles,
+    _v,
+    _week,
+    english,
 )
 
 pytestmark = pytest.mark.django_db
