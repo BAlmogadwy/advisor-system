@@ -364,7 +364,7 @@ a timetable of their own has already told their advisor what they want.{% endcom
     <h2 class="student-section-title mb-0" id="student-recommendations-title">{% if LANGUAGE_CODE == 'ar' %}المقررات المقترحة لك{% else %}Suggested for you{% endif %}</h2>
     <span class="badge text-bg-primary">{{ recommendations|length }}</span>
   </div>
-  <p class="small text-secondary mb-2" dir="auto">{% if LANGUAGE_CODE == 'ar' %}اقتراحات إرشادية مبنية على المقررات المتبقية في خطتك والمتطلبات السابقة المستوفاة. وهي تفترض اجتياز المقررات التي تدرسها الآن، ولا تراعي الشعب المطروحة.{% else %}Suggestions based on the courses and prerequisites in your plan data. They count the courses you are taking now as passed, and do not check which sections are open.{% endif %}</p>
+  <p class="small text-secondary mb-2" dir="auto">{% if LANGUAGE_CODE == 'ar' %}اقتراحات إرشادية مبنية على المقررات المتبقية في خطتك والمتطلبات السابقة المستوفاة. وهي تفترض اجتياز المقررات الجاري دراستها الآن، ولا تراعي الشعب المطروحة.{% else %}Suggestions based on the courses and prerequisites in your plan data. They count the courses you are taking now as passed, and do not check which sections are open.{% endif %}</p>
   {% if recommendations %}
     <ul class="student-course-list">
       {% for r in recommendations %}

@@ -20,6 +20,9 @@
 /* A code with its section, a day with its time, a year: never cut in two at the end of a line.
    A person's name is isolated too, without a direction of its own, and may wrap. */
 .stp :is(bdi[dir="ltr"], .stp-nb) { white-space: nowrap; }
+/* In one piece for Firefox too: it measures a cell as if a line could end before a time, and the
+   time then runs into the next column. */
+.stp .stp-nb { display: inline-block; }
 
 /* The planners keep the full-size controls on a computer; a finger's size comes from the ladder. */
 @media (min-width: 769px) and (not (pointer: coarse)) {

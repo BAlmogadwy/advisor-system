@@ -111,6 +111,11 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "الطلب لدى القسم الآن، وهو يرد على الطالب أو يعيد الطلب إليك. ويمكن الرد على الطالب"
         " من هنا أيضًا.",
     ),
+    # The same, of one it was never passed: there is nothing to give back.
+    "department_took_up": (
+        "The department has taken up this request. You can still answer it here yourself.",
+        "تولى القسم هذا الطلب، ويمكن الرد على الطالب من هنا أيضًا.",
+    ),
     "with_advisor": (
         "The student's advisor has this request. You can still answer it here yourself.",
         "الطلب لدى مرشد الطالب، ويمكن الرد على الطالب من هنا أيضًا.",

@@ -177,7 +177,7 @@ def test_no_term_is_claimed_for_the_recommendations(student):
 @pytest.mark.parametrize(
     ("language", "said"),
     [
-        ("ar", "وهي تفترض اجتياز المقررات التي تدرسها الآن، ولا تراعي الشعب المطروحة."),
+        ("ar", "وهي تفترض اجتياز المقررات الجاري دراستها الآن، ولا تراعي الشعب المطروحة."),
         (
             "en",
             "They count the courses you are taking now as passed,"

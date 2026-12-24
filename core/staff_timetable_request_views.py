@@ -570,7 +570,8 @@ def _first(
 ) -> dict[str, Any] | None:
     """What to read before anything else of a request that waits on ``staff``: all that was
     written since their side last did its part, each of the student's messages by what it was,
-    and their own question before the answer to it. None when nothing was written since."""
+    and their own question before the answer to it. A finish without a word closes what came
+    before it for both sides. None when nothing was written since."""
     side = Author.DEPARTMENT if staff.is_department else Author.ADVISOR
     by_id = {message.pk: message for message in written}
     # What the student wrote with the request has no entry of its own: it came with the first.
@@ -727,8 +728,10 @@ def request_page(
         first = _first(staff, written, happened, language)
     elif report is not None:
         with_department = case.pk in service.with_department([case])
-        if with_department != staff.is_department:
-            elsewhere = t["with_department" if with_department else "with_advisor"]
+        if with_department and not staff.is_department:
+            elsewhere = t["with_department" if case.forwarded_at else "department_took_up"]
+        elif staff.is_department and not with_department:
+            elsewhere = t["with_advisor"]
     left_out = drawing.expected_left_out(case)
     stays = drawing.unchanged(case, changes)
     programme = (student or {}).get("program") or case.program_at_submission

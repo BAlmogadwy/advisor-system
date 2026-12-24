@@ -148,7 +148,7 @@
   /* A finger's size for the small controls, and for words that are pressed on their own: the
      room around them is pressed too, and nothing moves for it. */
   .ttr .btn.btn-sm { min-block-size: 44px; }
-  .ttr :is(.ttr-back, .ttr-find, .ttr-list th, .ttr-others li, .ttr-card > h2, .ttr-card-h) > a { display: inline-block; min-inline-size: 44px; margin-block: -12px; padding-block: 12px; }
+  .ttr :is(.ttr-back, .ttr-find, .ttr-list th, .ttr-others li, .ttr-card > h2, .ttr-card-h) > a { display: inline-block; min-inline-size: 44px; margin-block: -13px; padding-block: 13px; }
   .ttr-more > summary { margin-block: -12px; padding-block: 12px; }
   .ttr-more[open] > summary { margin-block-end: -4px; }
 }

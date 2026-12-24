@@ -446,6 +446,10 @@ def test_what_was_written_since_the_reader_did_their_part_is_read_first(
         (["ask"], "department", "with_advisor"),
         (["pass", "return"], "department", "with_advisor"),
         (["pass"], "advisor", "with_department"),
+        (["pass", "department asks"], "advisor", "with_department"),
+        # Taken up without being passed on, it cannot be given back.
+        (["department asks"], "advisor", "department_took_up"),
+        (["department asks", "reply"], "advisor", "department_took_up"),
         # It waits on the student, or on nobody.
         (["ask"], "advisor", ""),
         (["pass", "department asks"], "department", ""),
