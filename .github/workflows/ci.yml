@@ -111,14 +111,15 @@ jobs:
         run: python manage.py migrate --noinput
       - name: Pytest + coverage, this part of the suite
         # --maxfail=0: pyproject.toml stops at the first failure, and here that hid
-        # every other one until the next push.
+        # every other one until the next push. The folder has to stay in one word with
+        # its option: pytest would take a folder on its own for the place of the suite.
         env:
           PART: ${{ matrix.part }}/${{ strategy.job-total }}
           RESULTS: ${{ runner.temp }}/ci-parts
           COVERAGE_FILE: ${{ runner.temp }}/ci-parts/coverage-${{ matrix.part }}
         run: |
           mkdir -p "$RESULTS"
-          coverage run -m pytest --maxfail=0 -p scripts.ci_test_parts --ci-part "$PART" --ci-record "$RESULTS"
+          coverage run -m pytest --maxfail=0 -p scripts.ci_test_parts --ci-part="$PART" --ci-record="$RESULTS"
       - name: Hand over what this part ran
         if: always()
         uses: actions/upload-artifact@v7
@@ -126,6 +127,8 @@ jobs:
           name: tests-part-${{ matrix.part }}
           path: ${{ runner.temp }}/ci-parts/
           if-no-files-found: error
+          # "Re-run failed jobs" hands over the same part again.
+          overwrite: true
           retention-days: 14
 
   test:

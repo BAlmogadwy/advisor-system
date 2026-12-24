@@ -10,17 +10,19 @@ the build red, just like a failed one.
 
 As a pytest plugin, for one part::
 
-    python -m pytest -p scripts.ci_test_parts --ci-part 3/10 --ci-record ci-parts
+    python -m pytest -p scripts.ci_test_parts --ci-part=3/10 --ci-record=ci-parts
 
 As a command::
 
     python scripts/ci_test_parts.py check ci-parts
-    python scripts/ci_test_parts.py learn ci-parts [more folders]
+    python scripts/ci_test_parts.py learn run-1 [run-2 ...]
 
 ``ci_test_seconds.json`` beside this script holds measured seconds.  They only decide
-how EVEN the parts are, never whether a test runs: a new test without a measured time
-gets an assumed one.  When ``check`` says that one part takes much longer than the
-others, download the ``tests-part-*`` files of one or more runs and ``learn`` from them.
+how EVEN the parts are, never whether a test runs: a test that was never measured gets
+an assumed time.  When ``check`` says that one part takes much longer than the others,
+fetch the records of a few complete runs, each into its own folder, and ``learn``::
+
+    gh run download <run id> --pattern "tests-part-*" --dir run-1
 """
 
 from __future__ import annotations
@@ -131,6 +133,14 @@ def pytest_configure(config: pytest.Config) -> None:
         return
     if not text or not folder:
         raise pytest.UsageError("--ci-part and --ci-record belong together")
+    here = config.invocation_params.dir
+    if config.inipath is None or not config.inipath.parent.samefile(here):
+        # Seen on GitHub: `--ci-record FOLDER` in two words. pytest looks for the settings before
+        # it knows this option, and took the folder for the place of the suite.
+        raise pytest.UsageError(
+            f"the pytest settings of {here} are not in force (found: {config.inipath}): "
+            "write --ci-record=FOLDER in one word"
+        )
     config.pluginmanager.register(OnePart(*parse_part(text), Path(folder)), "ci-one-part")
 
 
@@ -176,10 +186,16 @@ class OnePart:
 
 
 def read_records(folder: Path) -> list[dict[str, Any]]:
-    records = [
-        json.loads(path.read_text(encoding="utf-8")) for path in sorted(folder.glob("part-*.json"))
-    ]
+    # Also from folders below it: `gh run download` makes one for each part.
+    paths = sorted(folder.rglob("part-*.json"))
+    records = [json.loads(path.read_text(encoding="utf-8")) for path in paths]
     return sorted(records, key=lambda record: record["part"])
+
+
+def complete(records: Sequence[dict[str, Any]]) -> bool:
+    """Whether these are the parts 1 to N of one run, once each."""
+    numbers = [(record["part"], record["parts"]) for record in records]
+    return numbers == [(part + 1, len(records)) for part in range(len(records))]
 
 
 def problems(records: Sequence[dict[str, Any]]) -> list[str]:
@@ -187,12 +203,9 @@ def problems(records: Sequence[dict[str, Any]]) -> list[str]:
     if not records:
         return ["no part left a record"]
     found = []
-    parts = records[0]["parts"]
-    if [record["part"] for record in records] != list(range(1, parts + 1)) or any(
-        record["parts"] != parts for record in records
-    ):
+    if not complete(records):
         found.append(
-            f"expected the parts 1 to {parts} once each, got "
+            f"expected the parts 1 to {records[0]['parts']} once each, got "
             + ", ".join(f"{record['part']}/{record['parts']}" for record in records)
         )
     suite = records[0]["collected"]
@@ -252,12 +265,14 @@ def learn(folders: Sequence[Path], path: Path = SECONDS_FILE) -> int:
     """The middle value of every test's seconds: GitHub's machines are not equally fast."""
     measured: dict[str, list[float]] = defaultdict(list)
     for folder in folders:
-        for record in read_records(folder):
+        records = read_records(folder)
+        # The new times replace the old ones, so a missing part would lose its files' times.
+        if not records or not complete(records):
+            print(f"{folder} does not hold every part of a run; the old times stay")
+            return 1
+        for record in records:
             for nodeid, test in record["ran"].items():
                 measured[nodeid].append(test["seconds"])
-    if not measured:
-        print("no part left a record there")
-        return 1
     middle = {nodeid: statistics.median(values) for nodeid, values in measured.items()}
     slow = {nodeid: round(s, 1) for nodeid, s in middle.items() if s >= SLOW_TEST_SECONDS}
     files: dict[str, float] = defaultdict(float)

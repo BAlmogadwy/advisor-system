@@ -98,13 +98,15 @@ def test_a_wrong_part_is_refused(text) -> None:
 def _run_parts(folder: Path, parts: int, extra: tuple[str, ...] = ()) -> tuple[Path, list[int]]:
     """Run the little suite in ``folder`` in parts, all at once, as GitHub does."""
     (folder / "pytest.ini").write_text("[pytest]\naddopts = --maxfail=1\n", encoding="utf-8")
-    results = folder / "results"
+    # As there: a folder somewhere else, and it exists already.
+    results = folder.parent / f"{folder.name}-results"
+    results.mkdir()
     environment = os.environ | {"PYTHONPATH": str(PROJECT_ROOT)}
     command = [sys.executable, "-m", "pytest", "--maxfail=0", "-q", "-p", "no:django"]
     command += ["-p", "no:cacheprovider", "-p", "scripts.ci_test_parts", *extra]
     running = [
         subprocess.Popen(  # noqa: S603
-            [*command, "--ci-part", f"{part}/{parts}", "--ci-record", str(results)],
+            [*command, f"--ci-part={part}/{parts}", f"--ci-record={results}"],
             cwd=folder,
             env=environment,
             stdout=subprocess.DEVNULL,
@@ -135,6 +137,10 @@ def test_parts_together_run_the_whole_suite_once(little_suite, capsys) -> None:
     assert codes == [0, 0, 0]
     records = ci_test_parts.read_records(results)
     assert [len(record["collected"]) for record in records] == [24, 24, 24]
+    # Named from the folder of the suite, as `ci_test_seconds.json` names them.
+    assert {nodeid.split("::")[0] for nodeid in records[0]["collected"]} == {
+        f"test_{name}.py" for name in "abcdef"
+    }
     # Every part had something to do, and nobody did it twice.
     assert sorted(len(record["ran"]) for record in records) == [8, 8, 8]
     assert ci_test_parts.main(["check", str(results)]) == 0
@@ -184,11 +190,24 @@ def test_preparing_and_tidying_up_count_as_the_tests_time(tmp_path) -> None:
     assert ci_test_parts.read_records(results)[0]["ran"]["test_slow.py::test_it"]["seconds"] > 0.55
 
 
-@pytest.mark.parametrize("option", [("--ci-part", "1/2"), ("--ci-record", "somewhere")])
-def test_half_of_the_options_is_an_error_and_not_the_whole_suite(little_suite, option) -> None:
+@pytest.mark.parametrize(
+    ("options", "words"),
+    [
+        (["--ci-part=1/2"], "belong together"),
+        (["--ci-record=somewhere"], "belong together"),
+        # In two words pytest looks for the suite, and for its settings, in that folder.
+        (["--ci-part=1/2", "--ci-record", "RESULTS"], "are not in force"),
+    ],
+)
+def test_wrong_options_are_an_error_and_not_a_different_run(
+    little_suite, tmp_path_factory, options, words
+) -> None:
     (little_suite / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
+    results = str(tmp_path_factory.mktemp("results"))
+    options = [results if option == "RESULTS" else option for option in options]
     ended = subprocess.run(  # noqa: S603
-        [sys.executable, "-m", "pytest", "-p", "no:django", "-p", "scripts.ci_test_parts", *option],
+        [sys.executable, "-m", "pytest", "-p", "no:django", "-p", "scripts.ci_test_parts"]
+        + options,
         cwd=little_suite,
         env=os.environ | {"PYTHONPATH": str(PROJECT_ROOT)},
         capture_output=True,
@@ -197,7 +216,7 @@ def test_half_of_the_options_is_an_error_and_not_the_whole_suite(little_suite, o
     )
 
     assert ended.returncode == pytest.ExitCode.USAGE_ERROR
-    assert "belong together" in ended.stderr
+    assert words in ended.stderr
 
 
 # ── The comparison at the end ────────────────────────────────────────────────
@@ -290,11 +309,28 @@ def test_learn_takes_the_middle_of_several_runs(tmp_path) -> None:
     }
 
 
-def test_learn_from_nothing_keeps_the_old_times(tmp_path) -> None:
+@pytest.mark.parametrize("parts", [(), (1,), (2,), (1, 1)])
+def test_learn_from_less_than_a_whole_run_keeps_the_old_times(tmp_path, parts) -> None:
+    for number, part in enumerate(parts):
+        (tmp_path / f"run/{number}").mkdir(parents=True)
+        record = json.dumps(GOOD[part - 1])
+        (tmp_path / f"run/{number}/part-{part}.json").write_text(record, encoding="utf-8")
     target = tmp_path / "seconds.json"
     target.write_text("{}", encoding="utf-8")
-    assert ci_test_parts.learn([tmp_path], target) == 1
+
+    assert ci_test_parts.learn([tmp_path / "run"], target) == 1
     assert target.read_text(encoding="utf-8") == "{}"
+
+
+def test_records_are_found_as_github_hands_them_out(tmp_path) -> None:
+    """`gh run download` puts every part into a folder of its own."""
+    for record in GOOD:
+        folder = tmp_path / "run" / f"tests-part-{record['part']}"
+        folder.mkdir(parents=True)
+        (folder / f"part-{record['part']}.json").write_text(json.dumps(record), encoding="utf-8")
+
+    assert ci_test_parts.main(["check", str(tmp_path / "run")]) == 0
+    assert ci_test_parts.learn([tmp_path / "run"], tmp_path / "seconds.json") == 0
 
 
 def test_the_committed_times_can_be_read() -> None:

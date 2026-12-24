@@ -47,10 +47,11 @@ def test_the_suite_runs_in_parts_that_together_are_all_of_it() -> None:
     assert "--maxfail=0" in run["run"]
     # The number of parts is written down once: in the matrix.
     assert run["env"]["PART"] == "${{ matrix.part }}/${{ strategy.job-total }}"
-    assert '-p scripts.ci_test_parts --ci-part "$PART" --ci-record "$RESULTS"' in run["run"]
+    assert '-p scripts.ci_test_parts --ci-part="$PART" --ci-record="$RESULTS"' in run["run"]
     assert hand_over["if"] == "always()"
     assert hand_over["with"]["path"].rstrip("/") == run["env"]["RESULTS"]
     assert hand_over["with"]["if-no-files-found"] == "error"
+    assert hand_over["with"]["overwrite"] == "true"
     for job_or_step in (parts, *parts["steps"]):
         assert "continue-on-error" not in job_or_step
 
