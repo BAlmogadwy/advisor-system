@@ -1416,7 +1416,6 @@ def _week(kept: int, offered: int, *, args: dict | None = None, term: int = 1) -
         (4, {"max_credits": 30}, 1, 6, 19),  # a request never raises it
         (2, {"max_credits": 12}, 1, 6, 12),  # and lowers the whole week
         (2, {"max_credits": 0}, 1, 12, 19),
-        (0, {}, 3, 9, 9),  # summer
     ],
 )
 def test_a_suggested_week_stays_within_the_registration_limit(kept, args, term, new, limit):
@@ -1438,12 +1437,142 @@ def test_no_new_course_is_proposed_when_the_kept_ones_fill_the_limit(kept, args)
     assert out["credit_summary"]["new_courses_credit_cap"] == 0
 
 
-def test_the_answer_may_name_the_limit_the_student_asked_for():
-    """The week's limit and the room it leaves are both true figures."""
-    from core.services.answer_consistency import _credit_sources
+@pytest.mark.parametrize(
+    ("args", "new", "limit", "cap"),
+    [
+        ({}, 9, None, None),  # summer: bounded, but no figure to quote
+        ({"max_credits": 30}, 9, None, None),
+        ({"max_credits": 6}, 6, 6, 6),  # the student's own number is theirs
+    ],
+)
+def test_a_summer_week_is_bounded_without_stating_a_limit(args, new, limit, cap):
+    summary = _week(0, 8, args=args, term=3)["credit_summary"]
+    assert summary["new_credit_hours"] == new
+    assert summary["whole_week_credit_limit"] == limit
+    assert summary["new_courses_credit_cap"] == cap
 
-    out = _week(2, 8, args={"max_credits": 12})
-    assert _credit_sources(out, {}, [out])["requested_cap"] == {6, 12}
+
+def test_a_full_summer_week_is_said_without_the_figure():
+    out = _week(3, 3, term=3)
+    assert out["new_sections"] == []
+    assert "refer the student to the registrar" in out["note"]
+    assert "limit for the whole week" not in out["note"]
+
+
+@pytest.mark.parametrize(
+    ("args", "answer", "refused"),
+    [
+        ({"max_credits": 12}, "The limit you requested is 12 hours.", False),
+        ({"max_credits": 12}, "The limit you requested is 6 hours.", True),
+        ({}, "The limit you requested is 19 hours.", True),
+        ({}, "طلبت 19 ساعة.", True),
+        ({}, "أضيفت المقررات بحد أقصى 19 ساعة.", False),
+    ],
+)
+def test_only_a_limit_the_student_asked_for_is_called_requested(args, answer, refused):
+    from core.services.answer_consistency import CREDIT_CAP_CONTRADICTION, check_answer
+
+    out = _week(2, 8, args=args) | {"tool": "build_my_timetable"}
+    assert (CREDIT_CAP_CONTRADICTION in check_answer(answer, tool_results=[out])) is refused
+
+
+def _week_with_other_courses(
+    plan_kept: int, other_kept: list[int], offered: list[tuple[int, bool]]
+) -> dict:
+    """Kept plan courses of 3 hours, plus kept and offered courses with their own
+    hours; `offered` is (hours, is in the plan). Courses outside the plan are known
+    to the course table only."""
+    from core.models import Course, Student, StudentTermSection
+    from core.services.rbac import ROLE_SUPER_ADMIN
+    from core.services.virtual_advisor_capabilities import get_default_registry
+
+    Student.objects.create(student_id=SID, name="S", program="AI", section="M")
+    days = ("SUN", "MON", "TUE", "WED", "THU")
+    slots = iter((day, f"{hour:02d}:00", f"{hour:02d}:50") for hour in (8, 9, 10) for day in days)
+
+    def add(code: str, hours: int, in_plan: bool, kept: bool) -> None:
+        if in_plan:
+            _plan_course("AI", code, hours)
+        else:
+            Course.objects.create(course_code=code, description=code, credit_hours=hours)
+        section = _section_with(code, "M1", [next(slots)])
+        if kept:
+            StudentTermSection.objects.create(
+                student_id=SID,
+                academic_year="1448",
+                term="1",
+                term_section=section,
+                source="scraper_timetable",
+            )
+
+    for i in range(plan_kept):
+        add(f"ZZ{700 + i}", 3, True, True)
+    for i, hours in enumerate(other_kept):
+        add(f"YY{800 + i}", hours, False, True)
+    wanted = [f"XX{900 + i}" for i in range(len(offered))]
+    for code, (hours, in_plan) in zip(wanted, offered, strict=True):
+        add(code, hours, in_plan, False)
+    out = get_default_registry().execute(
+        "build_my_timetable",
+        {"student_id": SID, "must_include": wanted},
+        scope={"role": ROLE_SUPER_ADMIN},
+        ctx={"academic_year": 1448, "term": 1},
+    )
+    assert out["ok"] is True, out
+    return out
+
+
+@pytest.mark.parametrize(
+    ("plan_kept", "other_kept", "offered", "room", "new_hours"),
+    [
+        (5, [2], [(2, False)], 2, 2),  # a 2-hour course counts 2: an exact fit stays
+        (4, [4], [(3, True)], 3, 3),  # a 4-hour course counts 4
+        (4, [4], [(4, True)], 3, 0),  # so the week never passes the limit
+        (4, [4], [(4, False)], 3, 0),  # nor with a new 4-hour course outside the plan
+        (5, [], [(4, False)], 4, 4),
+    ],
+)
+def test_a_course_outside_the_plan_counts_its_own_hours(
+    plan_kept, other_kept, offered, room, new_hours
+):
+    summary = _week_with_other_courses(plan_kept, other_kept, offered)["credit_summary"]
+    held = plan_kept * 3 + sum(other_kept)
+    assert summary["retained_credit_hours"] == held
+    assert summary["new_courses_credit_cap"] == room
+    assert summary["new_credit_hours"] == new_hours
+    assert held + new_hours <= 19
+
+
+def test_the_no_room_note_gives_the_real_hours():
+    out = _week_with_other_courses(5, [4], [(2, False)])
+    assert out["new_sections"] == []
+    assert "already carry 19 credit hours" in out["note"]
+
+
+@pytest.mark.parametrize(
+    ("role", "scope", "sentence"),
+    [
+        ("ADVISOR", {"advisor_id": "A1"}, "This student is outside your advisor portfolio."),
+        (
+            "GENERAL_ACADEMIC_ADVISOR",
+            {"departments": ["AI"]},
+            "This student is outside your department scope.",
+        ),
+        ("SUPER_ADMIN", {}, None),
+    ],
+)
+def test_a_limited_role_hears_one_answer_for_every_other_number(role, scope, sentence):
+    from core.models import Student
+    from core.services.virtual_advisor_capabilities import _resolve_scoped_student_id
+
+    Student.objects.create(student_id=SID, name="S", program="CS", section="M", advisor_id="B2")
+    recorded = _resolve_scoped_student_id({"student_id": SID}, {"role": role, **scope})
+    unknown = _resolve_scoped_student_id({"student_id": SID + 1}, {"role": role, **scope})
+    if sentence:
+        assert recorded == unknown == (None, sentence)
+    else:
+        assert recorded == (SID, None)
+        assert unknown == (None, f"Student not found: {SID + 1}")
 
 
 def test_the_credit_argument_no_longer_promises_no_limit():

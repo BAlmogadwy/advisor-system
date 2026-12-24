@@ -8,6 +8,9 @@ refusal costs nothing, and the student is told which of them refused.
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
 import threading
 from contextlib import contextmanager
 from unittest import mock
@@ -298,8 +301,29 @@ def test_a_day_limit_can_be_changed_and_a_wrong_value_keeps_the_default(settings
 
 
 def test_the_environment_names_are_read():
-    assert hasattr(settings, "ADVISOR_DAILY_QUESTIONS")
-    assert hasattr(settings, "ADVISOR_DAILY_QUESTIONS_ALL")
+    """A fresh process: the settings read the environment once, at start."""
+    program = (
+        "import django; django.setup()\n"
+        "from core.services import rate_limit as r\n"
+        "print(r.limit_of(r.GENERATION_DAILY)[0], r.limit_of(r.GENERATION_DAILY_ALL)[0])"
+    )
+    env = os.environ | {
+        "DJANGO_SETTINGS_MODULE": "config.settings",
+        "DJANGO_SECRET_KEY": "test-only",
+        "DJANGO_DEBUG": "true",
+        "ADVISOR_DAILY_QUESTIONS": "7",
+        "ADVISOR_DAILY_QUESTIONS_ALL": "9",
+    }
+    done = subprocess.run(
+        [sys.executable, "-c", program],
+        cwd=settings.BASE_DIR,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=True,
+    )
+    assert done.stdout.split()[-2:] == ["7", "9"]
 
 
 def test_the_wait_is_the_real_one_when_yesterdays_questions_are_sliding_out():

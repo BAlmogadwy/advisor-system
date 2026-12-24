@@ -341,7 +341,9 @@ _CAP_CLAIMS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "recommended maximum",
         ),
     ),
-    ("requested_cap", ("طلبت", "الحد المطلوب", "بحد اقصي", "requested", "you asked for")),
+    ("requested_cap", ("طلبت", "الحد المطلوب", "requested", "you asked for")),
+    # «بحد أقصى» states a ceiling without saying who set it.
+    ("upper_bound", ("بحد اقصي",)),
     (
         "retained",
         ("مسجل حاليا", "الحاليه", "لديك حاليا", "المحتفظ بها", "currently registered", "retained"),
@@ -585,8 +587,12 @@ def _credit_sources(
         "regulatory": regulatory,
         "advisory": one(policy.get("max_recommended_credit_hours"))
         | one(policy.get("min_recommended_credit_hours")),
-        # Either figure: the whole week's limit, or what it leaves for new courses.
-        "requested_cap": one(summary.get("new_courses_credit_cap"))
+        # Only what the student really asked for. -1 matches no figure: with nothing
+        # asked, "the limit you requested" is wrong whatever number follows.
+        "requested_cap": one(summary.get("requested_credit_limit"))
+        or ({-1} if "requested_credit_limit" in summary else set()),
+        "upper_bound": one(summary.get("requested_credit_limit"))
+        | one(summary.get("new_courses_credit_cap"))
         | one(summary.get("whole_week_credit_limit")),
         "retained": one(summary.get("retained_credit_hours")),
         "new": one(summary.get("new_credit_hours")),

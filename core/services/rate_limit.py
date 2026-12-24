@@ -68,6 +68,9 @@ LIMITS: dict[str, tuple[int, int]] = {
     GENERATION: (6, 600),
     # One student, one day. Each question is several paid model calls; forty is far
     # more than an advising day needs. `ADVISOR_DAILY_QUESTIONS` changes it.
+    # The bucket counts by window, not by the time of each question, so this is
+    # not exact: around a window's change almost twice as many can pass within 24
+    # hours. The same holds for the limit below.
     GENERATION_DAILY: (40, 86_400),
     # Everybody together, one day: the ceiling on what a day of model calls can
     # cost, however many students ask. `ADVISOR_DAILY_QUESTIONS_ALL` changes it.
@@ -283,11 +286,16 @@ def release(budget: str, student_id: int) -> None:
     A failed GENERATION is deliberately NOT refunded: the model was called and a
     worker was occupied, which is the resource being rationed.
     """
+    release_configured(budget, student_id)
+
+
+def release_configured(budget: str, identity: int | str) -> None:
+    """`release` for a bucket that is not one student's, as `consume_configured` is."""
     if budget not in LIMITS:
         return
     with transaction.atomic():
         RateLimitBucket.objects.select_for_update().filter(
-            key=f"{budget}:{student_id}", count__gt=0
+            key=f"{budget}:{identity}", count__gt=0
         ).update(count=F("count") - 1)
 
 

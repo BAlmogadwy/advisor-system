@@ -153,22 +153,23 @@ def _resolve_scoped_student_id(
         .values("student_id", "program", "advisor_id")
         .first()
     )
-    if not row:
-        return None, f"Student not found: {requested}"
-
+    # A role that sees only some students gets one answer for every other number,
+    # recorded or not.
     if role == ROLE_ADVISOR:
         advisor_id = str(scope.get("advisor_id") or "").strip()
-        if not advisor_id or str(row.get("advisor_id") or "").strip() != advisor_id:
+        if not row or not advisor_id or str(row.get("advisor_id") or "").strip() != advisor_id:
             return None, "This student is outside your advisor portfolio."
         return requested, None
 
     if role == ROLE_GENERAL_ADVISOR:
         departments = _scope_departments(scope)
-        if str(row.get("program") or "").strip().upper() not in departments:
+        if not row or str(row.get("program") or "").strip().upper() not in departments:
             return None, "This student is outside your department scope."
         return requested, None
 
     if role == ROLE_SUPER_ADMIN:
+        if not row:
+            return None, f"Student not found: {requested}"
         return requested, None
 
     # Unreachable today, because the registry checks `allowed_roles` before any
@@ -2954,7 +2955,7 @@ def _exec_build_my_timetable(
     # of truth is none. Imported at the top of the body rather than beside the call,
     # because DEFAULT_CREDITS is now the one credit fallback for the whole answer and
     # every return path below needs it.
-    from core.services.student_planner import DEFAULT_CREDITS, run_solver
+    from core.services.student_planner import DEFAULT_CREDITS, kept_course_credits, run_solver
     from core.services.student_sections import (
         UnknownStudentGender,
         get_student_term_baseline,
@@ -2971,7 +2972,7 @@ def _exec_build_my_timetable(
     if error:
         return {"ok": False, "error": error}
     year, term, error = _ctx_year_term(args, ctx)
-    if error:
+    if error or year is None or term is None:
         return {"ok": False, "error": error}
 
     try:
@@ -3011,11 +3012,14 @@ def _exec_build_my_timetable(
         return {"ok": False, "error": "max_credits must be an integer."}
     # The limit is on the whole week. A request can only lower the term's ceiling,
     # and no request (or a meaningless one) means the ceiling, never "no limit".
+    from core.services.credit_policy import MAIN_TERMS
     from core.services.planner_drafts import credit_ceiling
 
-    credit_limit = credit_ceiling(int(term))
-    if requested_cap > 0:
-        credit_limit = min(requested_cap, credit_limit)
+    ceiling = credit_ceiling(term)
+    credit_limit = min(requested_cap, ceiling) if requested_cap > 0 else ceiling
+    # Outside the main terms the ceiling bounds what may be suggested but is not a
+    # figure to quote (`credit_policy`). The student's own lower number is.
+    limit_is_quotable = term in MAIN_TERMS or 0 < requested_cap <= ceiling
 
     # Courses to place: what the student asked for, AND the official recommendation
     # — kept as two lists the whole way to the answer. Merging them into one field
@@ -3059,6 +3063,9 @@ def _exec_build_my_timetable(
     # registration is neither, so the term's own registrations come back as
     # recommendations. They belong in `retained_sections`, and that is where they go.
     codes = [c for c in asked if c not in held]
+    # The plan does not name every course: a held one, or one asked for, is priced by
+    # the planner's own lookup, so the limit, the solver and the report agree.
+    credits |= kept_course_credits(program, held | {c for c in codes if c not in credits})
     # What is kept comes off the limit; only the rest is left for new courses.
     held_hours = sum(credits.get(c, DEFAULT_CREDITS) for c in held)
     room = max(0, credit_limit - held_hours)
@@ -3090,8 +3097,10 @@ def _exec_build_my_timetable(
         )
         payload = facts.as_payload()
         # `cap` above is the room left for new courses, and 0 there is a real figure.
-        payload["credit_summary"]["new_courses_credit_cap"] = room
-        payload["credit_summary"]["whole_week_credit_limit"] = credit_limit
+        summary = payload["credit_summary"]
+        summary["new_courses_credit_cap"] = room if limit_is_quotable else None
+        summary["whole_week_credit_limit"] = credit_limit if limit_is_quotable else None
+        summary["requested_credit_limit"] = requested_cap if requested_cap > 0 else None
         return payload
 
     if not asked:
@@ -3111,7 +3120,13 @@ def _exec_build_my_timetable(
         # Never reaches the solver, where a limit of 0 means no limit.
         no_room = (
             f"No new course is proposed: the kept sections already carry {held_hours} "
-            f"credit hours and the limit for the whole week is {credit_limit}."
+            "credit hours and "
+        ) + (
+            f"the limit for the whole week is {credit_limit}."
+            if limit_is_quotable
+            else "no further course can be suggested for this term. Do NOT state a "
+            "registration limit for it: say the system does not define one here and "
+            "refer the student to the registrar."
         )
         result: dict[str, Any] = {
             "unscheduled": [{"course_code": c, "reason_code": "DID_NOT_FIT"} for c in codes]
@@ -7187,7 +7202,8 @@ def build_default_registry() -> AdvisorCapabilityRegistry:
                         "description": (
                             "Credit limit for the whole week, kept courses included. It "
                             "can only lower the term's registration limit, which applies "
-                            "when this is omitted."
+                            "when this is omitted. Pass the number whenever the student "
+                            "names one."
                         ),
                     },
                     "keep_current_sections": {

@@ -209,7 +209,7 @@ def conversation_create_view(request: HttpRequest) -> JsonResponse:
     student_id = principal.student_id
     # A conversation is created on the way to asking. While a question is being
     # answered the next one is refused, so refuse here too: no empty row, no charge.
-    if advisor_turn.is_answering(student_id):
+    if advisor_turn.is_answering(advisor_turn.student_id_of(principal)):
         return _busy_response(request, advisor_turn.StudentStillAnswering())
     # Its OWN budget, not the generation one. The client creates a conversation on
     # its way to asking, so charging both made the real ceiling three questions per

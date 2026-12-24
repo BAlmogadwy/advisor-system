@@ -72,7 +72,7 @@ from core.services.rate_limit import (
     limit_of,
 )
 from core.services.rate_limit import consume as spend_budget
-from core.services.rate_limit import release as refund_budget
+from core.services.rate_limit import release_configured as refund_budget
 
 logger = logging.getLogger(__name__)
 
@@ -368,7 +368,11 @@ def run_advisor_turn(
         ).first()
         # Nothing left to generate: a stored turn is served whatever else is going on.
         if existing is not None and not is_resumable(existing):
-            return _resume_or_replay(conversation, existing, request_hash, expected_profile=profile)
+            settled = _resume_or_replay(
+                conversation, existing, request_hash, expected_profile=profile
+            )
+            if isinstance(settled, TurnResult):
+                return settled
 
     # The place comes first, then the claim and the charge - all after the replay
     # branch. Acquired at the view instead, a student retrying an ALREADY-ANSWERED
