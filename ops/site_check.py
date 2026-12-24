@@ -1,11 +1,15 @@
 """Does the website work, seen from outside?
 
 The server has its own caretaker (caretaker.py), but a server that is gone cannot write. So
-GitHub looks as well, and sends an email when a run ends red:
+UptimeRobot looks from outside (RELEASE_RUNBOOK.md, "Backups and messages"), and GitHub looks
+as well and sends an email when a run ends red:
 
-    site_check.py website     every ten minutes (website.yml): does it answer?
-    site_check.py warnings    every hour (website-warnings.yml): what can wait for a day, which
-                              is an old certificate and a caretaker that has stopped
+    site_check.py website     website.yml: does it answer?
+    site_check.py warnings    website-warnings.yml: what can wait for a day, which is an old
+                              certificate and a caretaker that has stopped
+
+The workflows ask for a run every ten minutes and every hour, and GitHub starts them a few
+times a day: nothing that has to be known within hours may depend on them.
 
 To send one email and not one at every run, a run stays green when a run of the same workflow
 ended red within the last hour (website) or day (warnings).

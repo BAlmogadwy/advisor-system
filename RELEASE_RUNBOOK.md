@@ -411,16 +411,18 @@ On 2026-12-03, removing 13 old images took the disk from 95% to 73%.
 
 ## Backups and messages
 
-`ops/` holds three small programs that look after production. They are no part of the site's
-image, so a release changes nothing about them.
+`ops/` holds three small programs that look after production, and a service outside looks at
+the site as well. They are no part of the site's image, so a release changes nothing about
+them.
 
 | Where | What it does | When |
 |---|---|---|
 | The server | `caretaker.py backup` copies the database, restores the copy into an empty one of the same version and compares the rows of every table. Only a copy that came back whole counts as a backup. | 02:00 in Madinah, `advisor-backup.timer` |
 | The server | `caretaker.py watch` looks at the website, its certificate, the containers, the disk, the backups, the timetable jobs, the sign-in emails and the error lines. | Every five minutes, `advisor-watch.timer` |
 | The owner's computer | `fetch_backups.py` fetches the new backups and compares their SHA-256. | 02:30, Windows task `Advisor backups` |
-| GitHub | `site_check.py website` looks at the website from outside, for the case that the server is gone. A red run is an email to the owner. | Every ten minutes, `.github/workflows/website.yml` |
-| GitHub | `site_check.py warnings` looks for what can wait for a day: a certificate that was not renewed, a caretaker that has stopped. | Every hour, `.github/workflows/website-warnings.yml` |
+| UptimeRobot, in the owner's account there | Two checks read the site's health page from outside, for the case that the server is gone: `Smart Academic Adviser: the site` has to find `"status": "ok"`, `Smart Academic Adviser: its caretaker` has to find `"caretaker": "ok"`. It sends an email when a check fails, and one when it is well again. | Every five minutes; the caretaker's every 30 |
+| GitHub | `site_check.py website` looks at the website from outside as well. A red run is an email to the owner. | A few times a day (below), `.github/workflows/website.yml` |
+| GitHub | `site_check.py warnings` looks for what can wait for a day: a certificate that was not renewed, a caretaker that has stopped. | A few times a day (below), `.github/workflows/website-warnings.yml` |
 
 - The server writes one message when something is new, one more after each day that it lasts,
   and one when it was gone for half an hour. Five messages in a day leave at once; after that
@@ -437,7 +439,7 @@ image, so a release changes nothing about them.
   make a backup now (below), and the site accepts it at once. So the caretaker has to run
   **before** a site with this check goes live.
 - A caretaker that cannot look or cannot write leaves no mark in the site's database, the
-  site's health page says `silent`, and GitHub writes the email.
+  site's health page says `silent`, and UptimeRobot writes the email.
 - What it has told lies in the memory of the server. After a restart it tells an open problem
   again, and it says nothing about one that the restart solved.
 - Backups lie in `~/ovh-migration/private/nightly` for 30 days, and never fewer than seven:
@@ -445,6 +447,11 @@ image, so a release changes nothing about them.
   own files and the names of its settings. It holds no secret value. The `.json` is written
   last: a dump without one is not proven.
 - The Exam Committee app's database is **not** in it.
+- **GitHub's clock cannot be relied on.** The two workflows ask for a run every ten minutes and
+  every hour. In December 2026 GitHub started such runs a few times a day, hours late,
+  whatever they asked for (<https://github.com/orgs/community/discussions/207346>).
+  `gh run list --event schedule` shows the runs that really came.
+  Whatever has to be known within hours needs the server's clock or UptimeRobot.
 - GitHub stops the timers of a public repository after 60 days without a commit, and writes an
   email before it does: `gh workflow enable website.yml` (and `website-warnings.yml`) starts
   them again.
@@ -480,10 +487,11 @@ for kind in (PlannerJob, ExamTimetableJob, TimetableRepairJob):
         print(kind.__name__, str(job.pk)[:8], job.status, job.finished_at, words)"
 ```
 
-An email from GitHub about `website` means that the site does not answer from outside. When the
-server does not answer either, look at its page at the hosting company before "The server is
-gone" below. One about `website warnings` names a certificate, or a caretaker that has stopped
-or cannot write:
+An email from UptimeRobot about `the site`, or from GitHub about `website`, means that the site
+does not answer from outside. When the server does not answer either, look at its page at the
+hosting company before "The server is gone" below. One from UptimeRobot about `its caretaker`
+alone means that the caretaker has stopped or cannot write, and the site itself works. One from
+GitHub about `website warnings` says the same, or names a certificate. For the caretaker:
 
 - `systemctl list-timers 'advisor-*'` shows whether it looks. A stopped timer starts again with
   `sudo systemctl start advisor-watch.timer` \*.
@@ -722,8 +730,10 @@ A merge starts no run. The short test finds nearly every mistake, but not every 
 - **A test failed by chance:** repeat only the failed part, `gh run rerun <run> --failed`.
 - **Before a push**, this says which tests the branch needs, and why:
   `python -m scripts.ci_select_tests --base origin/master`.
-- **No run in the night:** after 60 days without a change to the project GitHub stops
-  them. `gh workflow enable ci.yml` brings them back.
+- **No run in the night:** GitHub's clock is often hours late and leaves runs out. Start one by
+  hand (above) before a release, or when the last one is older than 50 hours. After 60 days
+  without a change to the project GitHub stops them. `gh workflow enable ci.yml` brings them
+  back.
 
 ## CI required gates
 - lint (ruff)
