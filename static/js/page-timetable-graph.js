@@ -836,6 +836,7 @@
     const match = findPlanNode(query);
     const found = match ? state.graphViewer?.focusNode?.(match.id, true) : null;
     if (!found) {
+      state.graphViewer?.cy?.nodes().removeClass('is-search-result');  // the mark of the last search
       setGraphToolStatus(say(`No visible node found for "${query.trim()}".`, safeHtml`لا توجد عقدة ظاهرة تطابق ${bdi(query.trim())}.`), 'warn');
       return;
     }

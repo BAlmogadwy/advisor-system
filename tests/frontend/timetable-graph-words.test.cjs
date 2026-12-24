@@ -74,9 +74,9 @@ async function page(t, language) {
   };
   /* Like the real viewer on a small graph: ready before render() returns. */
   window.TimetableCyGraphViewer = class {
-    constructor(canvas, callbacks) { this.callbacks = callbacks; window.viewer = this; this.cy = { nodes: () => ({ data() {} }) }; }
+    constructor(canvas, callbacks) { this.callbacks = callbacks; window.viewer = this; this.cy = { nodes: () => ({ data() {}, removeClass: name => { if (name === 'is-search-result') this.marked = ''; } }) }; }
     render(graph) { this.graph = graph; this.callbacks.onReady({ nodes: graph.nodes.length, edges: graph.edges.length }); }
-    focusNode(id) { return this.graph.nodes.find(node => node.id === id) || null; }
+    focusNode(id, mark) { if (mark) this.marked = id; return this.graph.nodes.find(node => node.id === id) || null; }
     clearFocus() {}
     destroy() {}
   };
@@ -161,6 +161,11 @@ for (const language of ['en', 'ar']) {
         assert.equal(ui.title(), found, `${mode}: ${query}`);
       }
     }
+    await ui.search('BBB200');
+    assert.equal(ui.window.viewer.marked, 'course:BBB200');
+    await ui.search('nothing like it');
+    assert.equal(ui.window.viewer.marked, '', 'the last find is not marked any more');
+    assert.equal(ui.text(ui.$('GraphToolStatus')), say('No visible node found for "nothing like it".', 'لا توجد عقدة ظاهرة تطابق nothing like it.'));
   });
 
   test(`${language}: a view that is ready at once does not stay "loading"`, async t => {
