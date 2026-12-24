@@ -1,7 +1,7 @@
 """Unit tests for the prerequisite dependency-graph layout helpers.
 
 These back ``core.report_views._render_prereq_graph`` (the XLSX-export PNG) and
-mirror the on-screen renderer in ``static/js/page-dashboard.js``: the vertical
+mirror the on-screen renderer in ``static/js/prereq-graph.js``: the vertical
 axis is the declared programme term, credit-hour gates and undeclared courses
 get an inferred row, and prereqs at/after their dependent are flagged.
 """

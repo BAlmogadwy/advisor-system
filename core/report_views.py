@@ -881,7 +881,7 @@ def export_prerequisites_xlsx_view(request: HttpRequest) -> HttpResponse:
 
 
 # ── Prereq-graph layout helpers ─────────────────────────────────────────────
-# These mirror the frontend renderer in static/js/page-dashboard.js so the XLSX
+# These mirror the frontend renderer in static/js/prereq-graph.js so the XLSX
 # export and the on-screen graph agree.  Keep the two in step when either moves.
 _PG_GATE_RE = re.compile(r"^\s*(\d+)\s*\(\s*HOURS?\s*\)\s*$", re.IGNORECASE)
 

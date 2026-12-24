@@ -2184,19 +2184,6 @@ function candidateSignalTags(candidate) {
   return tags;
 }
 
-function candidateSlotSignalLine(candidate, tone) {
-  const outcomeSignal = candidateOutcomeSignal(candidate);
-  if (outcomeSignal) return outcomeSignal;
-  const tags = candidateSignalTags(candidate);
-  if (tags.length) return tags.slice(0, 2).join(' | ');
-  if (candidate?.pair) {
-    return `${candidate.pair.companion.section || 'Pair'} ${candidate.pair.relation} ${candidate.pair.start}`;
-  }
-  if (tone === 'avoid') return `${candidate.critical || candidate.critical_count || 1} issue`;
-  if (tone === 'risky') return `${candidate.warning || candidate.warning_count || 1} warn`;
-  return '0 students';
-}
-
 function candidateGridBadge(candidate, tone) {
   if (!candidate) return '';
   const exact = candidateExactRepair(candidate);
@@ -2734,7 +2721,7 @@ function clearSlotAssistDecorations() {
     delete cell.dataset.slotAssistKey;
     delete cell.dataset.slotAssistTitle;
     cell.removeAttribute('title');
-    cell.querySelectorAll('.slot-assist-badge, .slot-assist-detail').forEach(el => el.remove());
+    cell.querySelectorAll('.slot-assist-badge').forEach(el => el.remove());
   });
   document.querySelectorAll('.tws-pane.assist-active').forEach(pane => pane.classList.remove('assist-active'));
   document.querySelectorAll('.tws-assist-summary').forEach(el => el.remove());
@@ -2762,7 +2749,7 @@ function clearCreateSectionAssistDecorations() {
     delete cell.dataset.createAssist;
     delete cell.dataset.createAssistKey;
     cell.removeAttribute('title');
-    cell.querySelectorAll('.slot-assist-badge, .slot-assist-detail').forEach(el => el.remove());
+    cell.querySelectorAll('.slot-assist-badge').forEach(el => el.remove());
   });
   document.querySelectorAll('.tws-pane.create-assist-active').forEach(pane => pane.classList.remove('assist-active', 'create-assist-active'));
   document.querySelectorAll('.tws-create-assist-summary').forEach(el => el.remove());
@@ -6311,60 +6298,6 @@ async function autoFixOneBoard() {
   showEnglishAccessAutoFix(englishAccessAutoFixRows(preview, result), boardLabel);
 }
 
-async function autoFixOneBoardClientFallback() {
-  if (!RP.fixQueue.items.length) {
-    notify.warning(IS_AR ? 'لا توجد نقلات مقترحة' : 'No suggested moves ready');
-    return;
-  }
-  const selectedBoardId = Number.isFinite(S.selectedPaneIdx) ? S.panes[S.selectedPaneIdx]?.boardId : null;
-  const seed = RP.fixQueue.items.find(item => selectedBoardId && S.panes[item.paneIdx]?.boardId === selectedBoardId)
-    || RP.fixQueue.items[0];
-  const boardId = S.panes[seed.paneIdx]?.boardId;
-  const boardLabel = (S.boards.find(b => b.id === boardId) || {}).label || `Pane ${seed.paneIdx + 1}`;
-  const moves = RP.fixQueue.items
-    .filter(item => S.panes[item.paneIdx]?.boardId === boardId)
-    .filter(item => !isPlacementProtected(item.placement))
-    .filter(item => !candidateIsHardRegression(item.candidate))
-    .filter(item => candidateHasUsefulImprovement(item.candidate))
-    .slice(0, 3);
-  if (!moves.length) {
-    notify.warning(IS_AR ? 'كل النقلات لهذه اللوحة محمية' : 'All moves on this board are protected');
-    return;
-  }
-  const bundleCount = moves.filter(item => canBundleCandidate(item.candidate)).length;
-  const ok = await confirmAutoFixModal({ boardLabel, moves, bundleCount });
-  if (!ok) return;
-
-  const btn = $('twsAutoFixBoard');
-  if (btn) btn.disabled = true;
-  let applied = 0;
-  try {
-    for (const item of moves) {
-      const current = findPlacement(item.placementId);
-      if (!current || isPlacementProtected(current.placement)) continue;
-      if (candidateIsHardRegression(item.candidate)) continue;
-      const targetCell = slotCellForCandidate(current.paneIdx, item.candidate, item.candidate.kind || slotKindForPlacement(current.placement));
-      if (!targetCell || targetCell.classList.contains('filled')) continue;
-      const result = await applyCandidateMove({
-        placementId: item.placementId,
-        targetPaneIdx: current.paneIdx,
-        sourcePaneIdx: current.paneIdx,
-        candidate: item.candidate,
-        auto: true,
-      });
-      if (result) applied += 1;
-    }
-  } finally {
-    if (btn) btn.disabled = false;
-  }
-  if (applied) {
-    notify.success(IS_AR ? `تم تطبيق ${applied} نقلة` : `Auto-fix applied ${applied} move(s)`);
-  } else {
-    notify.warning(IS_AR ? 'لم يتم تطبيق أي نقلة' : 'No moves were applied');
-  }
-  await refreshBoardsSummary();
-}
-
 function renderRpanelIssues(body) {
   const boards = aggregateVisibleBoardsData();
   if (!boards.length) {
@@ -7262,17 +7195,6 @@ function repairCascadeCardHtml(candidate) {
     <span class="tws-repair-chip">${Number(courses)} courses</span>
     <span class="tws-repair-chip">${Number(students)} multi-course student${Number(students) === 1 ? '' : 's'}</span>
   </div>`;
-}
-
-function repairChangeDirection(ch) {
-  return `${esc(ch.before_section_id || 'new')} -> ${esc(ch.after_section_id || '-')}`;
-}
-
-function repairChangeDetailHtml(ch) {
-  const reason = ch.details?.unresolved_reason;
-  if (reason?.code) return `<small>${esc(repairReasonLabel(reason.code))}</small>`;
-  const policy = ch.details?.policy || ch.details?.eligibility_policy || '';
-  return policy ? `<small>${esc(String(policy).replace(/_/g, ' '))}</small>` : '';
 }
 
 function repairRejectedDetailHtml(candidate) {
