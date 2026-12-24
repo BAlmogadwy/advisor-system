@@ -36,6 +36,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping
+from typing import Unpack
 
 from core.models import (
     BoardStudentLink,
@@ -417,7 +418,11 @@ def generate_workspace_scenario(
     # The batch variants pre-load shared data (prerequisites, programme
     # requirements) once, avoiding N+1 queries.
 
-    from core.services.recommender_batch import batch_recommend, batch_recommend_multi_program
+    from core.services.recommender_batch import (
+        BatchOptions,
+        batch_recommend,
+        batch_recommend_multi_program,
+    )
 
     # Normalize ``program`` to a list so the rest of the function can
     # treat single-program and multi-program cases uniformly.
@@ -430,7 +435,7 @@ def generate_workspace_scenario(
         demand_only=True,
     )
 
-    def _recommend(ids: list[int], **options) -> dict[int, list[str]]:
+    def _recommend(ids: list[int], **options: Unpack[BatchOptions]) -> dict[int, list[str]]:
         # Single-program uses a faster code path; multi-program must resolve
         # each student's individual programme before recommending.
         if len(programs) == 1:
@@ -555,7 +560,9 @@ def generate_workspace_scenario(
             elif sc.status == "studying":
                 stu_studying[sc.student_id].add(code)
 
-        def _resolve(recs: dict[int, list[str]]):
+        def _resolve(
+            recs: dict[int, list[str]],
+        ) -> tuple[dict[int, list[str]], list[tuple[int, str, str]], list[tuple[int, str, str]]]:
             return _resolve_elective_slots(
                 recs, elective_map, _student_program, stu_passed, stu_studying
             )

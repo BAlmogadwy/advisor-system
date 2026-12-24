@@ -2,6 +2,7 @@ import time
 from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from typing import Unpack
 
 from core.models import ProgrammeRequirement, Student, StudentCourse
 from core.services.course_identity import planner_course_key
@@ -11,7 +12,11 @@ from core.services.elective_slots import (
     match_slots_to_courses,
 )
 from core.services.elective_validation import ElectiveMappingError, ElectiveSelection
-from core.services.recommender_batch import batch_recommend, batch_recommend_multi_program
+from core.services.recommender_batch import (
+    BatchOptions,
+    batch_recommend,
+    batch_recommend_multi_program,
+)
 from core.services.student_helpers import is_elective_slot, normalize_code
 from core.services.student_sections import cohort_of_student_section
 
@@ -361,14 +366,15 @@ def build_course_identity_aggregate_counts(
 
 
 def _recommender(
-    program: str | list[str] | None, year: int, semester: int, **mode: bool
+    program: str | list[str] | None, year: int, semester: int, **mode: Unpack[BatchOptions]
 ) -> Callable[..., dict[int, list[str]]]:
     """The batch recommender of one programme, or of each student's own one."""
 
-    def recommend(student_ids: list[int], **options) -> dict[int, list[str]]:
+    def recommend(student_ids: list[int], **more: Unpack[BatchOptions]) -> dict[int, list[str]]:
+        options: BatchOptions = {**mode, **more}
         if program and isinstance(program, str):
-            return batch_recommend(student_ids, program, year, semester, **mode, **options)
-        return batch_recommend_multi_program(student_ids, year, semester, **mode, **options)
+            return batch_recommend(student_ids, program, year, semester, **options)
+        return batch_recommend_multi_program(student_ids, year, semester, **options)
 
     return recommend
 

@@ -27,6 +27,7 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from datetime import UTC, datetime
+from typing import Unpack
 
 from core.models import (
     CourseInstructor,
@@ -417,9 +418,11 @@ def build_snapshot(
     # `compute_section_plan` and `ScenarioSectionBudget` are built on. Consumed,
     # never restated: the display code is not an identifier.
     from core.services.course_identity import planner_course_key
-    from core.services.recommender_batch import batch_recommend
+    from core.services.recommender_batch import BatchOptions, batch_recommend
 
-    def recommend(student_ids: Iterable[int], **options) -> dict[int, list[str]]:
+    def recommend(
+        student_ids: Iterable[int], **options: Unpack[BatchOptions]
+    ) -> dict[int, list[str]]:
         by_program: dict[str, list[int]] = defaultdict(list)
         for sid in student_ids:
             by_program[program_by_student[sid]].append(sid)
