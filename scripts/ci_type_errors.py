@@ -6,7 +6,8 @@ there are more than before.  The tests do not count: most of them carry no annot
 
     python -m scripts.ci_type_errors --base origin/master
 
-Without ``--base`` it only says how many there are.
+Without ``--base`` it only says how many there are.  Only files that git knows count, so
+``git add`` a new one first.
 """
 
 from __future__ import annotations
@@ -27,7 +28,8 @@ from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parents[1]
 TESTS = r"(^|/)tests/"
-ERROR = re.compile(r"(?P<file>\S+\.pyi?):(?P<line>\d+): error: (?P<text>.*)")
+ERROR = re.compile(r"(?P<file>\S+\.pyi?):(?P<line>\d+)(:\d+)*: error: (?P<text>.*)")
+SUM = re.compile(r"^Found (\d+) errors? in ", re.MULTILINE)
 SHOWN = 60
 
 
@@ -58,25 +60,33 @@ def type_errors(folder: Path, settings: Path) -> list[Found]:
         encoding="utf-8",
         check=False,
     )
-    if done.returncode not in (0, 1):
-        raise CannotCheck(done.stdout + done.stderr)
     lines = (ERROR.fullmatch(line.strip()) for line in done.stdout.splitlines())
-    return [
+    errors = [
         Found(line["file"].replace("\\", "/"), int(line["line"]), line["text"])
         for line in lines
         if line
     ]
+    # Without mypy, or with lines in another form, the list would be empty and look fine.
+    said = SUM.search(done.stdout)
+    if done.returncode != bool(errors) or len(errors) != int(said[1] if said else 0):
+        raise CannotCheck(done.stdout + done.stderr)
+    return errors
 
 
-def before_the_change(root: Path, base: str, folder: Path) -> None:
-    """Write the files as they were where this branch left ``base`` into ``folder``."""
-    git = ["git", "-C", str(root)]
-    start = subprocess.run(
-        [*git, "merge-base", base, "HEAD"], capture_output=True, encoding="utf-8", check=True
-    ).stdout.strip()
-    files = subprocess.run([*git, "archive", start], capture_output=True, check=True).stdout
+def write_files(root: Path, commit: str, folder: Path) -> Path:
+    """The files of ``commit`` in ``folder``, with nothing that lies around them in ``root``."""
+    files = subprocess.run(
+        ["git", "-C", str(root), "archive", commit], capture_output=True, check=True
+    ).stdout
     with tarfile.open(fileobj=io.BytesIO(files)) as archive:
         archive.extractall(folder, filter="data")
+    return folder
+
+
+def ask_git(root: Path, *words: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(root), *words], capture_output=True, encoding="utf-8", check=True
+    ).stdout.strip()
 
 
 def report(before: Sequence[Found], after: Sequence[Found]) -> int:
@@ -107,14 +117,20 @@ def main(argv: Sequence[str] | None = None, root: Path = ROOT) -> int:
     parser.add_argument("--base", default="", help="compare with where this branch left it")
     base = parser.parse_args(argv).base
     settings = root / "pyproject.toml"
+    # The work folder as a commit, if something in it is not committed yet. This stores
+    # nothing in the list of stashes and changes no file.
+    now = ask_git(root, "stash", "create") or "HEAD"
     try:
-        if not base:
-            print(f"Type errors in the program: {len(type_errors(root, settings))}.")
-            return 0
         with tempfile.TemporaryDirectory() as folder, ThreadPoolExecutor(2) as both:
-            before_the_change(root, base, Path(folder))
-            before = both.submit(type_errors, Path(folder), settings)
-            after = both.submit(type_errors, root, settings)
+            new = write_files(root, now, Path(folder, "after"))
+            after = both.submit(type_errors, new, settings)
+            if not base:
+                print(f"Type errors in the program: {len(after.result())}.")
+                return 0
+            old = write_files(
+                root, ask_git(root, "merge-base", base, "HEAD"), Path(folder, "before")
+            )
+            before = both.submit(type_errors, old, settings)
             return report(before.result(), after.result())
     except CannotCheck as problem:
         print(f"mypy could not check the program:\n{problem}")

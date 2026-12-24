@@ -140,6 +140,8 @@ def test_a_pull_request_may_not_add_type_errors() -> None:
     assert check["env"] == {"BASE": "${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}"}
     for job_or_step in (typecheck, *typecheck["steps"]):
         assert "continue-on-error" not in job_or_step
+    # A new type error must not hide a new security problem.
+    assert "typecheck" not in _workflow()["jobs"]["security"]["needs"]
 
 
 def test_production_gets_only_packages_with_a_version() -> None:

@@ -1067,7 +1067,8 @@ jobs:
   security:
     name: security (bandit + pip-audit)
     runs-on: ubuntu-26.04
-    needs: [lint, typecheck, test, production-preflight]
+    # Not after `typecheck`: a new type error must not hide a new security problem.
+    needs: [lint, test, production-preflight]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

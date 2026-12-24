@@ -757,11 +757,11 @@ A merge starts no run. The short test finds nearly every mistake, but not every 
 - security (bandit + pip-audit)
 
 The program still has about 2,000 old type errors, so the typecheck does not ask for
-none. It counts them before and after a change and is red when the change adds some,
-with a list of the new ones; the tests do not count. See it here first, in about two minutes, with
+none. It counts them before and after a change, names the new ones and is red when there
+are more than before; the tests do not count. See it here first, in about two minutes, with
 `python -m scripts.ci_type_errors --base origin/master`. The local commit hook asks for
 none at all and may therefore be skipped with `SKIP=mypy`. Security runs after the lint,
-typecheck, test, and production-preflight jobs complete.
+test, and production-preflight jobs complete.
 
 When the deploy preflight says "Add these packages to requirements.txt", an update brought
 a package along that has no version there yet. Copy the lines it prints into the last part
