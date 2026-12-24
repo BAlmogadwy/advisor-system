@@ -68,6 +68,9 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    # First, so that every answer carries the policy headers (below): pages, JSON,
+    # error pages, redirects and static files.
+    "core.content_security_policy.ContentSecurityPolicyMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     # Gzips the Timetable Workspace's JSON answers only (/ops/tw/, JSON, >= 1 KB,
@@ -89,6 +92,26 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
+
+# Content-Security-Policy: what a browser may do with a page of this site. Set by
+# core/content_security_policy.py; neither rule has a reporting address.
+# Enforced: the parts no page of the site needs at all. No plug-ins, no <base>
+# tag, forms post only here, and no other page may put this one in a frame.
+CONTENT_SECURITY_POLICY = (
+    "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+)
+# Report only: the full rule. The pages load nothing from another server except
+# Google Fonts; their inline scripts and styles need 'unsafe-inline'; blob: is for
+# files the page builds itself. Only noted in the browser's console, so that
+# enforcing it can be decided on evidence.
+CONTENT_SECURITY_POLICY_REPORT_ONLY = (
+    "default-src 'self'; "
+    "script-src 'self' 'unsafe-inline'; "
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+    "font-src 'self' data: https://fonts.gstatic.com; "
+    "img-src 'self' data: blob:; "
+    "connect-src 'self'; " + CONTENT_SECURITY_POLICY
+)
 
 # TIMETABLE_WORKSPACE_JSON_GZIP: let ``TwJsonGZipMiddleware`` gzip the workspace's
 # JSON answers (stage 3, B5). Default OFF: off, every answer leaves the app byte

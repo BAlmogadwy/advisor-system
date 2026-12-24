@@ -19,6 +19,7 @@ def test_timetable_accessibility_and_sibling_quality() -> None:
             "tests/frontend/timetable-accessibility.test.cjs",
             "tests/frontend/timetable-sibling-quality.test.cjs",
             "tests/frontend/timetable-english-patterns.test.cjs",
+            "tests/frontend/timetable-graph-words.test.cjs",
         ],
         cwd=root,
         capture_output=True,

@@ -256,7 +256,8 @@
 
 .tg-contract div {
   display: grid;
-  grid-template-columns: minmax(70px, 1fr) auto minmax(70px, 1fr);
+  /* The two ends keep their words whole; the long relationship name wraps. */
+  grid-template-columns: minmax(min-content, 1fr) minmax(0, auto) minmax(min-content, 1fr);
   align-items: center;
   gap: 8px;
 }
@@ -278,6 +279,8 @@
   /* the info severity ink: #2672d9 was 3.7:1 in dark, 4.4:1 in light */
   color: var(--sev-info);
   font-weight: 700;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .tg-path {

@@ -169,6 +169,7 @@
     isArabic: {% if LANGUAGE_CODE == 'ar' %}true{% else %}false{% endif %},
     urls: {
       list:   "{% url 'advisor_conversation_list' %}",
+      login:  "{% url 'student_login' %}",
       create: "{% url 'advisor_conversation_create' %}",
       /* {id} is substituted client-side; Django cannot reverse a placeholder. */
       messages: "{% url 'advisor_conversation_messages' conversation_id='CONVERSATION_ID' %}",
