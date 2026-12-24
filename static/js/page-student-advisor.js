@@ -1773,7 +1773,9 @@
     currentId = id;
     try { window.history.replaceState(null, '', '?c=' + encodeURIComponent(id)); } catch (e) { /* ignore */ }
     renderMessages(res.body.messages || []);
-    await loadConversations();
+    /* Not waited for: what is on the page can be used at once. Until send() ends,
+       a press on "Try again" does nothing. */
+    loadConversations();
   }
 
   /* Returns the id, or null having already explained why. A bare null made every
@@ -1910,7 +1912,7 @@
          Skipped if the student moved to another conversation while waiting —
          yanking them back mid-read is worse than a late refresh. */
       if (currentId === id) await openConversation(id);
-      else await loadConversations();
+      else loadConversations();
     } finally {
       setBusy(false);
       /* Disabling the focused element sends focus to <body>, so without this every

@@ -350,6 +350,24 @@ class AdvisorBrowserTests(StaticLiveServerTestCase):
         assert page.locator(".va-message-user").count() == 1
         assert AdvisorMessage.objects.filter(role=AdvisorMessage.ROLE_STUDENT).count() == 1
 
+    def test_try_again_works_while_the_conversation_list_is_still_on_its_way(self):
+        page = self._page()
+        self._open(page)
+        held = []
+        page.route(f"**{reverse('advisor_conversation_list')}", lambda route: held.append(route))
+        with mock.patch(
+            "core.services.student_advisor_v2.answer_student_advisor",
+            side_effect=[RuntimeError("model down"), _reply(WITHDRAWAL_ANSWER, CITATIONS)],
+        ):
+            page.fill("#saQuestion", "A question")
+            page.click("#saSend")
+            page.click(".sa-retry", timeout=15_000)
+            page.wait_for_selector(".va-message-assistant", timeout=15_000)
+
+        assert len(held) == 2, "the list was asked for after each answer"
+        for route in held:
+            route.continue_()
+
     # ── 3. the citation shown is the citation stored ────────────
     def test_rendered_citation_matches_the_stored_snapshot(self):
         conversation = self._seed()
@@ -838,14 +856,15 @@ class AdvisorBrowserTests(StaticLiveServerTestCase):
             ("ar", "لم يجد البحث المحدود A1–C3 جدولًا"),
         )
         for locale, expected in expectations:
-            conversation = AdvisorConversation.objects.create(student_id=MINE)
-            self._turn(
-                conversation,
-                answer="Verified bounded timetable result.",
-                citations=[],
-                question="Build me an 18-credit timetable.",
-                presentation=presentation,
-            )
+            with live_server_paused(self.server_thread):  # the first page is still open
+                conversation = AdvisorConversation.objects.create(student_id=MINE)
+                self._turn(
+                    conversation,
+                    answer="Verified bounded timetable result.",
+                    citations=[],
+                    question="Build me an 18-credit timetable.",
+                    presentation=presentation,
+                )
             page = self._page(
                 viewport={"width": 375, "height": 812},
                 locale=locale,
