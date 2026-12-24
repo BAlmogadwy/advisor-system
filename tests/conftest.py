@@ -30,7 +30,7 @@ def _roles_decide(request) -> None:  # noqa: PT004
     """Only with ACCESS_ROLES_SWEEP=1: the whole suite through the new roles."""
     from tests import access_sweep
 
-    if access_sweep.ON:
+    if access_sweep.sweeps(request.node.nodeid):
         why = access_sweep.known(request.node.nodeid)
         if why:
             request.applymarker(pytest.mark.xfail(reason=why, strict=False))

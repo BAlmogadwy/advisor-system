@@ -19,14 +19,166 @@ from core.services.access.targets import codes_of
 
 ON = os.environ.get("ACCESS_ROLES_SWEEP") == "1"
 
-#: What is different on purpose with the roles on: the tests (a pattern of their ids)
-#: and the reason. They run and may fail; any other failure of the sweep is a mistake.
-KNOWN: tuple[tuple[str, str], ...] = ()
+#: The tests of the roles themselves switch them on and off where they need it.
+_OWN = re.compile(r"tests/test_(?:access_\w+|people_pages)\.py")
+
+#: What is different on purpose with the roles on: the reason, and the tests (a pattern
+#: of their ids). They run and may fail; any other failure of the sweep is a mistake.
+KNOWN: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (
+        "a refusal has a new reason, code or page: no role, not this ability, outside the area",
+        (
+            r"test_staff_scope\.py::test_without_a_role_any_other_request_gets_json",
+            r"test_timetable_board_arrangement\.py::test_refusals_write_nothing",
+            r"test_timetable_section_capacity\.py::test_the_endpoint_refuses_and_writes_nothing",
+            r"test_tw_meeting_pattern\.py::test_the_endpoint_is_for_advisors",
+            r"test_timetable_workspace_page_scope\.py::test_explicit_scenario_preserves_login",
+            r"test_advisor_roster_scope\.py::test_a_general_adviser_with_no_departments",
+            r"test_instructor_department_scope\.py::test_head_cannot_change_another_departments",
+            r"test_timetable_feedback_staff(_views)?\.py::test_an_empty_scope_says_why",
+            r"test_timetable_request_staff_list\.py::test_an_account_no_request_can_reach",
+            r"test_portfolio_browser\.py::.*test_the_403_from_the_advisor_list_is_surfaced",
+            r"test_exam_committee_access\.py::test_policy_guards_deny_stale_advisor_scope",
+            r"test_password_limits\.py::test_whoever_may_not_use_the_admin_ends_on_a_normal_page",
+        ),
+    ),
+    (
+        "the pages open to everybody (sign-in, health) and the current year and term are not "
+        "closed to the committee; its home page leads to the exam timetables",
+        (
+            r"test_exam_committee_access\.py::test_committee_direct_requests_outside_allowlist"
+            r".*(admin:login|health|student_home|student_login|student_otp_verify"
+            r"|get-settings_defaults)",
+            r"test_exam_committee_access\.py::test_committee_password_login_always_lands",
+            r"test_exam_committee_access\.py::test_dashboard_redirects_only_get",
+            r"test_every_route_scope\.py::test_an_account_without_a_role_is_refused_on_every",
+        ),
+    ),
+    (
+        "a role is given on the people page only; the older form and the switch for "
+        "developers are closed",
+        (
+            r"test_user_admin\.py::test_super_admin_user_management_crud",
+            r"test_password_limits\.py::test_a_new_password_works_at_once.*_on_the_user_page",
+            r"test_exam_committee_access\.py::test_(only_superadmin_can_create|superadmin_can_create)",
+            r"test_exam_committee_access\.py::test_dev_switch_guard_denies_committee",
+            r"test_dev_role_switch\.py::test_dev_role_switch_changes_scope_in_debug",
+            r"test_design_contrast_browser\.py::.*test_every_page_paints_its_tokens",
+        ),
+    ),
+    (
+        "a role is more than the name of one group: pages and the audit log get its new name",
+        (
+            r"test_exam_committee_access\.py::test_role_precedence_keeps_committee_isolated",
+            r"test_exam_committee_access\.py::test_committee_group_is_seeded",
+            r"test_exam_committee_frontend\.py::test_sidebar_permission_context",
+            r"test_portfolio_(premium_)?browser\.py::.*test_(the_role_constants|a_department_head)",
+            r"test_db_admin_programme_limits\.py::test_every_change_is_audited",
+            r"test_exam_student_export_endpoint\.py::test_download_is_audited_first",
+            r"test_exam_roster_endpoints\.py::test_each_scope_load_writes_one_row",
+        ),
+    ),
+    (
+        "a refused read of the exam lists is written down",
+        (r"test_exam_roster_endpoints\.py::test_other_roles_are_refused_before_any_list",),
+    ),
+    (
+        "a job writes in the name of the person who started it; these name nobody",
+        (
+            r"test_timetable_run_seed_boundaries\.py::",
+            r"test_timetable_repair_foundation\.py::test_repair_\w*(job|worker)",
+            r"test_planner_rebuild_crash\.py::",
+            r"test_planner_job_subprocess\.py::",
+            r"test_planner_job_running_cancel\.py::",
+            r"test_v2_async_runner\.py::test_planner_job_v2",
+            r"test_pr7_async_planner\.py::",
+            r"test_programme_meeting_pattern_engines\.py::test_the_planner_job_hands",
+            r"test_scheduler_snapshot\.py::test_the_generate_button_withholds",
+            r"test_section_programme_storage\.py::test_a_planner_job_never_loses",
+        ),
+    ),
+    (
+        "the area is read from the contents: up to three reads more, or one less",
+        (
+            r"test_tw_(slot_verdict|room_audit|scenario_seating|teacher_rules_display)\.py::",
+            r"test_exam_jobs_contract\.py::test_a_poll_never_loads_the_board",
+            r"test_staff_scope\.py::test_the_check_costs_an_account_with_a_role_no_query",
+        ),
+    ),
+    (
+        "whose students a report holds is a filter, no longer the text of one advisor id",
+        (
+            r"test_staff_scope\.py::test_only_the_two_higher_roles_have_no_filter",
+            r"test_staff_scope\.py::test_every_report_is_always_told",
+        ),
+    ),
+    (
+        "a general advisor works in their own programmes; without any they see nobody",
+        (
+            r"test_group_availability(_browser)?\.py::",
+            r"test_advisor_principal_and_evidence\.py::test_staff_scope_never_carries",
+            r"test_advisor_inbox_sidebar\.py::test_the_link_is_offered",
+        ),
+    ),
+    (
+        "a head of department works in the exam timetables of the department",
+        (r"test_exam_committee_access\.py::test_existing_non_superadmin_roles.*GENERAL",),
+    ),
+    (
+        "the graduation page shows whoever may view students their own ones",
+        (r"test_admin_graduation_planning\.py::test_every_admin_graduation_route.*landing",),
+    ),
+    (
+        "a teacher shared by departments is changed only by who covers them all",
+        (r"test_instructor_department_scope\.py::test_(head_roster|shared_teacher)",),
+    ),
+    (
+        "the settings of the whole college are the superuser's",
+        (r"test_academic_settings\.py::test_settings_permissions",),
+    ),
+    (
+        "an account that is a student's and staff's at once, or a student's without a "
+        "student, opens nothing",
+        (
+            r"test_student_login\.py::test_unlinked_student_gets_terminal_page",
+            r"test_timetable_feedback_student_views\.py::test_a_student_account_not_linked",
+            r"test_timetable_request_student_views\.py::test_only_a_signed_in_student",
+            r"test_planner_graduation_endpoint\.py::test_requires_the_building_advisor",
+            r"test_telegram_account_lifecycle\.py::test_removing_student_group",
+        ),
+    ),
+    (
+        "an answer in the department's name is a role's, also when the person has an advisor id",
+        (
+            r"test_timetable_feedback_staff\.py::test_the_student_reads_their_advisor_only",
+            r"test_timetable_request_staff\.py::test_the_student_reads_your_advisor_only",
+        ),
+    ),
+    (
+        "read once for each request: these tests ask again with the same person object",
+        (r"test_timetable_request_staff\.py::test_what_a_head_of_department_began",),
+    ),
+    (
+        "an advisor's account from before is converted first; these are not",
+        (r"test_seed_advisors(_view)?\.py::",),
+    ),
+    (
+        "an address that is not in the table is refused; this test makes one of its own",
+        (r"test_error_pages\.py::test_the_pages_open_in_the_language.*boom",),
+    ),
+)
+
+
+def sweeps(nodeid: str) -> bool:
+    """Whether this test runs through the new roles now."""
+    return ON and not _OWN.search(nodeid)
 
 
 def known(nodeid: str) -> str:
     """Why this test may fail with the roles on, or nothing."""
-    return next((why for pattern, why in KNOWN if re.search(pattern, nodeid)), "")
+    return next(
+        (why for why, patterns in KNOWN if any(re.search(one, nodeid) for one in patterns)), ""
+    )
 
 
 class _Anywhere(Grant):

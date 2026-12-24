@@ -455,6 +455,16 @@ def test_the_last_superuser_cannot_be_lost(change):
     assert kept.is_active and resolve(kept).is_superuser
 
 
+@pytest.mark.parametrize("wanted", [[], [role("superuser", ends_on=today())]])
+def test_the_preview_already_says_that_the_last_superuser_stays(wanted):
+    only = _only_superuser()
+    with pytest.raises(RoleChangeRefused) as refused:
+        writer.review(only.pk, wanted)
+    assert refused.value.code == "LAST_SUPERUSER"
+    person_beside(only)
+    assert writer.review(only.pk, wanted).needs_password
+
+
 def test_a_site_without_a_superuser_still_gives_other_people_their_roles():
     """Nothing is lost there; the way back is the server command."""
     from core.services.access.structure import ensure_structure
