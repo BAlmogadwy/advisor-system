@@ -216,16 +216,40 @@ def test_a_role_opens_exactly_the_addresses_of_its_abilities(ai_world, name):
     assert not wrong, f"{len(wrong)}:\n" + "\n".join(wrong[:60])
 
 
+#: Open to everybody, signed in or not. Written here a second time on purpose: a page
+#: that is marked public by mistake is not in this list.
+OPEN_TO_ALL = set(
+    """
+    login logout set_language health admin:login admin:logout student_login
+    student_otp_resend student_otp_verify whatsapp_webhook telegram_webhook telegram_card
+    telegram_card_asset
+    """.split()
+)
+
+
+def test_only_these_addresses_are_open_to_everybody():
+    public = {(name, m) for name in ROUTES for m in ("GET", "POST") if _is_public(name, m)}
+    assert public == {(name, method) for name in OPEN_TO_ALL for method in ("GET", "POST")}
+
+
+def _is_public(name: str, method: str) -> bool:
+    need = need_of(name, method)
+    return need is not None and need.who == "public"
+
+
 def test_without_a_role_every_address_is_closed(world):  # noqa: F811
     client, wrong = _client(person("nobody")), []
     for address, kwargs in _named_routes(world):
-        need = need_of(address, "GET")
-        if need.who == "public":
+        if address in OPEN_TO_ALL:
             continue
-        for method in ("get", "post"):
-            answer = getattr(client, method)(reverse(address, kwargs=kwargs))
+        url = reverse(address, kwargs=kwargs)
+        for how, answer in (
+            ("page", client.get(url, headers={"accept": "text/html"})),
+            ("get", client.get(url)),
+            ("post", client.post(url)),
+        ):
             if answer.status_code != 403:
-                wrong.append(f"{method} {address} -> {answer.status_code}")
+                wrong.append(f"{how} {address} -> {answer.status_code}")
     assert not wrong, "\n".join(wrong)
 
 
