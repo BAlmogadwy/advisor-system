@@ -1061,8 +1061,8 @@ when a later rule of the same selector always overrides it.
   and `.text-primary`. Other pages have them, but no element of these two.
 - **`.et-online-label` and `.et-online-dot`**: the page draws
   `.et-online-badge` only.
-- **The four `.et-room-tag.et-calculation-stale` rules**: room tags are drawn
-  only on other pages, where `global.css` styles them.
+- **The four `.et-room-tag.et-calculation-stale` rules**: no page draws room
+  tags any more.
 - **The board's phone floors**: the 172 px day column, and the 198 px period
   column and its cells, at 600 px and less. Since stage 7 the day agenda is
   drawn there, with no table. The mouse's 124 px floor no longer needs its

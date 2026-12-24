@@ -83,7 +83,6 @@
   --teal:           #0A8E6E;
   --teal-bright:    #0CA87E;
   --teal-pale:      #2EC9A0;
-  --teal-deep:      #067858;
   --teal-dim:       rgba(10,142,110,0.06);
   --teal-border:    rgba(10,142,110,0.16);
 
@@ -93,20 +92,12 @@
   --royal-border:   rgba(64,86,227,0.16);
 
   --sky:            #00AEDA;
-  --sky-bright:     #10C0EC;
   --sky-dim:        rgba(0,174,218,0.06);
-
-  --rose:           #e8849e;
-  --rose-dim:       rgba(232,132,158,0.08);
 
   --amber:          #d97706;
   --amber-dim:      rgba(245,158,11,0.08);
 
   --navy:           #111144;
-
-  /* sidebar accent */
-  --sidebar-bar:    #0CA87E;
-  --sidebar-glow:   rgba(10, 142, 110, 0.28);
 
   /* semantic */
   --success:        #0A8E6E;
@@ -234,7 +225,6 @@
   /* shadows */
   --shadow-card:    0 1px 3px rgba(13,21,38,.06), 0 8px 24px rgba(13,21,38,.07);
   --shadow-lift:    0 4px 12px rgba(13,21,38,.10), 0 16px 40px rgba(13,21,38,.09);
-  --shadow-input:   0 1px 2px rgba(13,21,38,.04);
   --shadow-sm:      0 1px 3px rgba(13,21,38,.08);
   /* ── the neumorphic shadows, retired ──────────────────────────────
      These drew the soft raised/dished look on every button, input, capsule and
@@ -271,12 +261,10 @@
 
   /* transitions */
   --ease:           cubic-bezier(0.16,1,0.3,1);
-  --spring:         cubic-bezier(0.34,1.56,0.64,1);
 
   /* motion durations — standardise the 0.12 / 0.2 / 0.3s cluster */
   --dur-fast:       0.12s;
   --dur:            0.2s;
-  --dur-slow:       0.3s;
 
   /* radius — fills gaps; --radius-md was referenced (L6113/6180) but undefined */
   --radius-xs:      4px;
@@ -284,12 +272,7 @@
   --radius-pill:    999px;
   --radius-full:    50%;
 
-  /* glass blur tiers — companions to --glass-blur (blur(20px)) */
-  --glass-blur-sm:  blur(12px);
-  --glass-blur-lg:  blur(24px);
-
   /* spacing scale — derived from real px usage (≈8px base) */
-  --space-0:        0;
   --space-1:        2px;
   --space-2:        4px;
   --space-3:        6px;
@@ -353,7 +336,6 @@
      ~10px taller in Arabic than in English. Phones and coarse pointers get the
      touch sizes by redefining these tokens once (see the 768px block), not by
      per-component media rules. */
-  --control-h-xs:   24px;
   --control-h-sm:   32px;
   --control-h:      38px;
   --control-h-lg:   44px;
@@ -367,17 +349,12 @@
   --control-radius: var(--radius-sm);
 
   /* z-index layering scale — single source of stacking truth */
-  --z-base:         0;
-  --z-raised:       10;
   --z-sticky:       100;
   --z-sidebar:      200;
   --z-fixed-bar:    900;
   --z-drawer:       1500;
   --z-modal:        2000;
   --z-toast:        3000;
-  --z-loading-bar:  9000;
-  --z-skip-link:    9500;
-  --z-fullscreen:   9800;
 
   /* glow ring — geometry for the recurring "0 0 Npx var(--brand-glow)" pattern */
   --shadow-glow:    0 0 6px var(--brand-glow);
@@ -650,7 +627,6 @@ html[data-theme="dark"] {
   --teal:           #0CA87E;
   --teal-bright:    #2EC9A0;
   --teal-pale:      #4DD9B4;
-  --teal-deep:      #0CA87E;
   --teal-dim:       rgba(10,142,110,0.12);
   --teal-border:    rgba(10,142,110,0.24);
 
@@ -660,20 +636,12 @@ html[data-theme="dark"] {
   --royal-dim:      rgba(64,86,227,0.12);
   --royal-border:   rgba(64,86,227,0.24);
   --sky:            #10C0EC;
-  --sky-bright:     #40D0F8;
   --sky-dim:        rgba(0,174,218,0.12);
-
-  --rose:           #f0a0b4;
-  --rose-dim:       rgba(240,160,180,0.12);
 
   --amber:          #f59e0b;
   --amber-dim:      rgba(245,158,11,0.14);
 
   --navy:           #e2e4ec; /* inverted for readability */
-
-  /* sidebar accent */
-  --sidebar-bar:    #2EC9A0;
-  --sidebar-glow:   rgba(10,142,110,0.35);
 
   /* semantic */
   --success:        #2EC9A0;
@@ -730,7 +698,6 @@ html[data-theme="dark"] {
   /* shadows — darker */
   --shadow-card:    0 1px 3px rgba(0,0,0,.20), 0 8px 24px rgba(0,0,0,.30);
   --shadow-lift:    0 4px 12px rgba(0,0,0,.25), 0 16px 40px rgba(0,0,0,.35);
-  --shadow-input:   0 1px 2px rgba(0,0,0,.15);
   --shadow-sm:      0 1px 3px rgba(0,0,0,.28);
   /* Flat here too, and for the same reason — see the light block. */
   --shadow-neu:     0 0 0 0 rgba(0,0,0,0);
@@ -885,23 +852,11 @@ html[data-theme="dark"] ::-webkit-scrollbar-thumb:hover {
 }
 
 /* ── Dark pills ── */
-html[data-theme="dark"] .pill-teal {
-  background: rgba(10,142,110,0.15);
-}
-html[data-theme="dark"] .pill-royal {
-  background: rgba(64,86,227,0.15);
-}html[data-theme="dark"] .pill-muted,
+html[data-theme="dark"] .pill-muted,
 html[data-theme="dark"] .sp-fill-wrap,
 html[data-theme="dark"] .sp-progress,
 html[data-theme="dark"] .pf-pw-bar-track {
   background: rgba(255,255,255,0.06);
-}
-
-/* ── Dark back-to-top ── */
-html[data-theme="dark"] .btt {
-  background: rgba(255,255,255,0.06) !important;
-  border-color: rgba(255,255,255,0.1) !important;
-  color: var(--t3) !important;
 }
 
 /* ── Dark mode: background + shadow overrides ─────────────
@@ -910,12 +865,10 @@ html[data-theme="dark"] .btt {
    ─────────────────────────────────────────────────────────── */
 
 /* Cards & panels — dark surface (bg + border + shadow) for the classes
-   that share the teal-card treatment. .advisor-block, .cpanel, .zone-card,
-   .drawer moved to V2 UNIFIED dark rule. */
-html[data-theme="dark"] .soft-card,
+   that share the teal-card treatment. .advisor-block, .cpanel and .zone-card
+   moved to V2 UNIFIED dark rule. */
 html[data-theme="dark"] .term-card,
 html[data-theme="dark"] .term-details,
-html[data-theme="dark"] .glass-card,
 html[data-theme="dark"] .task-card {
   background: rgba(255,255,255,0.04) !important;
   box-shadow: 0 2px 8px rgba(0,0,0,0.25) !important;
@@ -934,10 +887,6 @@ html[data-theme="dark"] .mc {
 }
 
 /* Cards & panels — bg + shadow only (no teal border) */
-html[data-theme="dark"] .actions-row,
-html[data-theme="dark"] .page-nav,
-html[data-theme="dark"] .skel-card,
-html[data-theme="dark"] .glass-filter-row,
 html[data-theme="dark"] .audit-table-wrap,
 html[data-theme="dark"] .mobile-cards tbody tr {
   background: rgba(255,255,255,0.04) !important;
@@ -955,36 +904,21 @@ html[data-theme="dark"] .filter-bar {
 /* Kill backdrop-filter in dark mode — flat look matching advisor-block */
 html[data-theme="dark"] .mc,
 html[data-theme="dark"] .cpanel,
-html[data-theme="dark"] .soft-card,
 html[data-theme="dark"] .zone-card,
-html[data-theme="dark"] .metric,
-html[data-theme="dark"] .glass-card {
+html[data-theme="dark"] .metric {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
 html[data-theme="dark"] .advisor-block h3,
-html[data-theme="dark"] .zone-title,
 html[data-theme="dark"] .um-panel-title,
 html[data-theme="dark"] .cp-t,
 html[data-theme="dark"] .dba-section-title,
 html[data-theme="dark"] .pf-card-title,
-html[data-theme="dark"] .pane-title,
 html[data-theme="dark"] .ap-drawer-section-title,
 html[data-theme="dark"] .et-panel > h6,
 html[data-theme="dark"] .si-panel > h6,
 html[data-theme="dark"] .cpanel > h6 {
   color: #2ec9a0;
-}
-html[data-theme="dark"] .drawer h3 {
-  color: #e2e4ec;
-}
-
-/* Panels with stronger glass for data readability. .table-wrap left this rule:
-   it is a sheet section in both themes now, and the `!important` here would
-   have given dark back the card light just took off it. Its sticky header
-   keeps its own opaque fill, which is what actually protects the rows. */
-html[data-theme="dark"] .soft-card {
-  background: rgba(255,255,255,0.06) !important;
 }
 
 /* Pagination bar */
@@ -1021,16 +955,9 @@ html[data-theme="dark"] #batchMetrics .metric {
   border-color: var(--rule) !important;
 }
 
-/* Card/panel hover — slightly deeper.
-   .metric, .mc and .cpanel left this rule: they are flat sheet tiles now, and
-   `!important` here made hovering one in dark paint a shadowed card back on.
-   Worse, the `border-top: … !important` they carry blocks the light theme's
-   hover (a border-colour change), so dark's ONLY hover cue was the card this
-   rule drew. Their dark hover is restated just below. */
-html[data-theme="dark"] .soft-card:hover {
-  background: rgba(255,255,255,0.06) !important;
-  box-shadow: 0 4px 16px rgba(0,0,0,0.35) !important;
-}
+/* Flat sheet tiles: hovering one in dark must not paint a shadowed card back on.
+   The `border-top: … !important` they carry blocks the light theme's hover (a
+   border-colour change), so their dark hover is restated here. */
 html[data-theme="dark"] .metric:hover,
 html[data-theme="dark"] .mc:hover,
 html[data-theme="dark"] .cpanel:hover {
@@ -1066,8 +993,6 @@ html[data-theme="dark"] .empty-state-action {
    this layer; the three that are ringed by box-shadow need it restating. */
 html[data-theme="dark"] body .btn-outline-secondary:hover,
 html[data-theme="dark"] body .btn-outline-success:hover,
-html[data-theme="dark"] body .btn-outline-warning:hover,
-html[data-theme="dark"] body .btn-outline-info:hover,
 html[data-theme="dark"] body .btn-outline-dark:hover,
 html[data-theme="dark"] body .btn-export:hover {
   box-shadow: inset 0 0 0 1px var(--teal) !important;
@@ -1177,9 +1102,6 @@ html[data-theme="dark"] .dlg-box {
   background: #151826 !important;
   box-shadow: 0 8px 32px rgba(0,0,0,0.5) !important;
 }
-html[data-theme="dark"] .dlg-overlay {
-  background: rgba(0,0,0,0.6) !important;
-}
 /* Both dialog systems (dlg.confirm's .dlg-backdrop and the native .ux-dialog)
    dim the page more in dark: a navy veil over a near-black page barely
    separated the dialog from it. */
@@ -1235,13 +1157,6 @@ html[data-theme="dark"] #batchMetrics .metric {
   background: none !important;
   border-color: var(--rule) !important;
 }
-html[data-theme="dark"] #advisorportfolio #advTable thead th {
-  background: rgba(10,142,110,0.08) !important;
-  color: var(--text-brand) !important;
-}
-html[data-theme="dark"] #advisorportfolio .metric {
-  border-color: rgba(255,255,255,0.06) !important;
-}
 
 /* The flattened row's dark hover. The light wash is navy-tinted teal, which is
    DARKER than the dark surface, so it would read as a hole here. */
@@ -1266,11 +1181,6 @@ html[data-theme="dark"] .tbl-card thead th {
 html[data-theme="dark"] .tbl-card thead { background: transparent !important; }
 html[data-theme="dark"] .tbl-card tbody tr {
   border-bottom-color: rgba(255,255,255,0.04) !important;
-}
-
-/* ── Dark: skel-block (skeleton loading) ─── */
-html[data-theme="dark"] .skel-block {
-  background: rgba(255,255,255,0.06) !important;
 }
 
 /* ── Dark: .rec inset shadow (sticky-cta gradient) ─── */
@@ -1306,26 +1216,11 @@ html[data-theme="dark"] .theme-toggle:hover {
 /* ============================================================
    REUSABLE UTILITY CLASSES
    ============================================================ */
-/* Glass card — the most repeated pattern across all templates */
-.glass-card {
-  background:             linear-gradient(160deg, var(--teal-dim) 0%, var(--card) 100%);
-  border:                 1px solid var(--teal-border);
-  border-radius:          var(--radius);
-  box-shadow:             var(--shadow-card);
-}
-
-/* Neumorphic surface */
-.neu { box-shadow: var(--shadow-neu); }
-.neu-sm { box-shadow: var(--shadow-neu-sm); }
-.neu-inset { box-shadow: var(--shadow-neu-inset); }
-
 /* Common icon sizing — used 20+ times inline */
 .i-xxs { width: 12px; height: 12px; }
 .i-13  { width: 13px; height: 13px; }
 .i-xs  { width: 14px; height: 14px; }
 .i-sm  { width: 16px; height: 16px; }
-.i-md  { width: 20px; height: 20px; }
-.i-lg  { width: 24px; height: 24px; }
 .i-xl  { width: 32px; height: 32px; }
 
 /* ── Utility classes ─ colour ──────────────────────────── */
@@ -1365,11 +1260,8 @@ html[data-theme="dark"] .theme-toggle:hover {
   white-space: nowrap;
   line-height: 1.5;
 }
-.pill-teal { background: var(--teal-dim);  color: var(--text-brand);  border: 1px solid var(--teal-border); }
-.pill-royal { background: var(--royal-dim); color: var(--royal); border: 1px solid var(--royal-border); }
 .pill-sky { background: var(--sky-dim);   color: var(--text-sky); }
 .pill-muted { background: var(--brand-soft); color: var(--t3); border: var(--border-mid); }
-.pill-danger { background: var(--pl-danger-bg); color: var(--danger); border: 1px solid rgba(192,48,48,0.14); }
 
 /* ============================================================
    TYPOGRAPHY SCALE
@@ -1705,7 +1597,6 @@ html[data-theme="dark"] .system-footer {
 .i svg { width: 100%; height: 100%; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .i-sm { width: 14px; height: 14px; }
 .i-sm svg { stroke-width: 2; }
-.i-lg { width: 20px; height: 20px; }
 
 .sidebar {
   width:           252px;
@@ -2692,9 +2583,6 @@ main.p-0 .page-header {
 .empty-hint, .ap-empty-hint { font-size: var(--text-sm); color: var(--t3); line-height: 1.55; font-weight: 400; max-width: 52ch; }
 .empty-hint strong, .ap-empty-hint strong { color: var(--text-brand); }
 
-/* Remove table-striped odd-row override */
-.table-striped > tbody > tr:nth-of-type(odd) > * { --bs-table-accent-bg: transparent; }
-
 /* ============================================================
    PANELS  (keep !important — panels share .card with Bootstrap)
    ============================================================ */
@@ -2740,27 +2628,6 @@ main.p-0 .page-header {
   margin-bottom: 1.25rem;
   max-width:     80ch;
   line-height:   1.5;
-}
-
-/* ============================================================
-   CARDS
-   ============================================================ */
-.soft-card {
-  border:           1px solid var(--teal-border) !important;
-  border-radius:    var(--radius) !important;
-  background:       linear-gradient(160deg, var(--teal-dim) 0%, var(--card) 100%) !important;
-  box-shadow:       var(--shadow-card) !important;
-  padding:          1.25rem;
-  margin-bottom:    1rem;
-  transition:       all 0.25s var(--ease);
-  position:         relative;
-  overflow:         hidden;
-}
-
-.soft-card:hover {
-  box-shadow:       var(--shadow-lift) !important;
-  background:       var(--glass-bg) !important;
-  transform:        translateY(-1px);
 }
 
 /* ============================================================
@@ -2967,9 +2834,7 @@ html body .btn-warning:active {
 /* In dark the danger and warning fills are the LIGHT tints (#F06060, #f59e0b),
    and white on them is 3.21:1 and 2.1:1. Dark ink, as on the primary fill. */
 html[data-theme="dark"] body .btn-danger,
-html[data-theme="dark"] body .btn-warning,
-html[data-theme="dark"] .plan-black,
-html[data-theme="dark"] .plan-red { color: var(--btn-primary-ink) !important; }
+html[data-theme="dark"] body .btn-warning { color: var(--btn-primary-ink) !important; }
 /* (the dialog's own buttons set no !important, so the read-only dialog's neutral
    button, which is more specific, still wins over this) */
 html[data-theme="dark"] .dlg-footer .btn-confirm.danger,
@@ -3043,30 +2908,6 @@ html body .btn-outline-danger:hover {
   background:   var(--sev-critical-bg) !important;
   color:        var(--sev-critical) !important;
   box-shadow:   inset 0 0 0 1px var(--sev-critical), var(--shadow-neu) !important;
-}
-
-html body .btn-outline-warning {
-  color:        #92400e !important;
-  background:   transparent !important;
-  border:       1px solid var(--control-edge) !important;
-  box-shadow:   var(--shadow-neu-sm) !important;
-}
-html body .btn-outline-warning:hover {
-  background:   rgba(217,119,6,0.05) !important;
-  color:        #78350f !important;
-  box-shadow:   var(--shadow-neu) !important;
-}
-
-html body .btn-outline-info {
-  color:        var(--sky) !important;
-  background:   transparent !important;
-  border:       1px solid var(--control-edge) !important;
-  box-shadow:   var(--shadow-neu-sm) !important;
-}
-html body .btn-outline-info:hover {
-  background:   rgba(0,174,218,0.05) !important;
-  color:        #0284a0 !important;
-  box-shadow:   var(--shadow-neu) !important;
 }
 
 html body .btn-outline-dark {
@@ -3323,7 +3164,6 @@ html body .btn-split > .btn:focus-visible { position: relative; z-index: 1; }
 .ux-menu-title svg { width: 14px; height: 14px; flex: none; opacity: 0.75; }
 .ux-menu-desc { display: block; color: var(--t3); font-size: var(--text-xs); font-weight: 400; }
 .ux-menu-item[data-tone="warning"] .ux-menu-title { color: var(--sev-warning); }
-.ux-menu-sep { height: 1px; margin: 4px 6px; background: var(--line); }
 .ux-menu-anchor { position: relative; display: inline-flex; flex: none; }
 /* Phones: a menu is a sheet across its toolbar, 12px in from each side. The
    anchor stops being the containing block so the sheet can span the toolbar;
@@ -3578,7 +3418,6 @@ html[dir="rtl"] .ux-stat-scope { letter-spacing: 0; text-transform: none; }
   color: var(--t0); font-size: var(--text-lg); font-weight: 700; line-height: 1.3;
   font-variant-numeric: tabular-nums; white-space: nowrap;
 }
-.ux-stat-unit { color: var(--t3); font-size: var(--text-xs); font-weight: 600; }
 .ux-stat[data-tone="critical"] { border-inline-start-color: var(--sev-critical); }
 .ux-stat[data-tone="warning"]  { border-inline-start-color: var(--sev-warning); }
 .ux-stat[data-tone="ok"]       { border-inline-start-color: color-mix(in srgb, var(--sev-ok) 55%, transparent); }
@@ -3904,33 +3743,6 @@ html body .ux-dialog-body:focus-visible { outline-offset: -2px !important; box-s
 .pill-n { background: var(--surface-2); color: var(--t2); }
 
 
-/* ============================================================
-   ACTIONS ROW
-   ============================================================ */
-.actions-row {
-  display:         flex;
-  gap:             0.5rem;
-  row-gap:         0.5rem;
-  flex-wrap:       wrap;
-  align-items:     center;
-  padding:         0.5rem;
-  border:          none;
-  border-radius:   var(--radius-lg);
-  background:      var(--glass-bg);
-  backdrop-filter: blur(12px);
-  margin-bottom:   1rem;
-  box-shadow:      var(--shadow-neu);
-}
-
-.actions-row .btn,
-.actions-row .form-select,
-.actions-row .form-control { min-height: 36px; }
-
-@media (max-width: 1280px) and (min-width: 1024px) {
-  .actions-row { gap: 0.35rem; }
-  .actions-row .btn { font-size: var(--text-sm) !important; padding: 0.35rem 0.9rem !important; }
-}
-
 /* ── ≤1200px — Compact sidebar for mid-size screens ──────── */
 @media (max-width: 1200px) {
   :root { --sb-w: 210px; }
@@ -3956,11 +3768,6 @@ html body .ux-dialog-body:focus-visible { outline-offset: -2px !important; box-s
   .s-usr-logout .i { width: 14px; height: 14px; }
   .s-lang select { padding: 3px 6px; }
 }
-
-#student .actions-row, #batch .actions-row, #plan .actions-row,
-#prereq .actions-row, #eligibility .actions-row, #advisoradmin .actions-row,
-#advisorportfolio .actions-row, #usermgmt .actions-row, #dbadmin .actions-row,
-#exports .actions-row, #highpriority .actions-row { padding: 0.5rem; }
 
 /* ============================================================
    TABLE WRAP
@@ -4027,11 +3834,6 @@ html body .ux-dialog-body:focus-visible { outline-offset: -2px !important; box-s
               var(--card) !important;
   color: var(--t3);
 }
-
-/* Sorted-column visual indicator */
-.table-wrap thead th.sorted { color: var(--text-brand); }
-.table-wrap thead th.sorted::after { content: ' \25B2'; font-size: var(--text-micro); opacity: 0.7; }
-.table-wrap thead th.sorted.desc::after { content: ' \25BC'; }
 
 .table-wrap tbody td {
   font-family:  var(--font-body);
@@ -4102,10 +3904,10 @@ html[dir="rtl"] .tbl-card thead th { letter-spacing: 0; text-transform: none; fo
 .tbl-card thead th[data-dir] { color:var(--text-brand); }
 
 /* Sort affordance, driven by the attributes wireSortableTable actually sets.
-   `.sorted` was never set by anything, and the two hand-written arrows in the
-   markup never moved off "up". Opacity is the measured 0.75 from the rule this
-   replaces -- the --t3 glyph is 3.4:1 (light) to 4.1:1 (dark) there, where the
-   0.28 resting arrow this mirrors measured about 1.5:1. */
+   The two hand-written arrows in the markup never moved off "up". Opacity is
+   the measured 0.75 from the rule this replaces -- the --t3 glyph is 3.4:1
+   (light) to 4.1:1 (dark) there, where the 0.28 resting arrow this mirrors
+   measured about 1.5:1. */
 /* The arrow follows its label. Pinned to the cell's far edge it stood nearer
    the NEXT label in every wide column. The no-break space keeps it on the
    label's last line where headers wrap (Section Planning). */
@@ -4178,7 +3980,6 @@ html[dir="rtl"] .tbl-card thead th { letter-spacing: 0; text-transform: none; fo
   text-shadow:0 0 8px color-mix(in srgb, var(--teal) 20%, transparent);
 }
 .cr-nm { color:var(--navy); font-weight:600; font-size:var(--text-sm); }
-.cr-sub { font-size:var(--text-micro); color:var(--t4); margin-top:1px; font-weight:400; }
 .cr-prog { font-size:var(--text-sm); color:var(--t2); font-weight:400; }
 .cr-gpa {
   font-family:var(--font-mono); font-weight:700; font-size:var(--text-sm);
@@ -4203,7 +4004,6 @@ html[dir="rtl"] .tbl-card thead th { letter-spacing: 0; text-transform: none; fo
 }
 
 /* Row actions */
-.cr-actions { display:flex; align-items:center; gap:5px; justify-content:flex-end; }
 .btn-circle {
   width:32px; height:32px; border-radius:50%;
   display:flex; align-items:center; justify-content:center;
@@ -4222,11 +4022,6 @@ html[dir="rtl"] .tbl-card thead th { letter-spacing: 0; text-transform: none; fo
 .btn-circle:active {
   box-shadow:var(--shadow-neu-inset);
   background:color-mix(in srgb, var(--teal) 16%, transparent);
-}
-.btn-circle.ac {
-  background:linear-gradient(135deg, var(--btn-primary-bg), var(--btn-primary-hover));
-  color:var(--btn-primary-ink);
-  box-shadow:none;
 }
 .btn-circle .i { width:14px; height:14px; }
 
@@ -4414,14 +4209,6 @@ html[dir="rtl"] .tbl-card thead th { letter-spacing: 0; text-transform: none; fo
   font-size:clamp(1.25rem, 0.955rem + 1.25vw, 1.75rem); /* 20px → 28px */
 }
 .mc-hero .mc-val { font-size:clamp(1.625rem, 1.273rem + 1.5vw, 2.25rem); /* 26px → 36px */ }
-.mc-delta {
-  font-size:var(--text-micro); margin-top:8px; font-weight:600;
-  font-family:var(--font-mono); display:flex; align-items:center; gap:4px;
-  color:var(--t4);
-}
-.mc-delta .up   { color:var(--text-brand); }
-.mc-delta .dn   { color:var(--danger); }
-.mc-delta .flat { color:var(--t3); }
 
 /* Sparkline */
 .spark { display:flex; align-items:flex-end; gap:2.5px; height:28px; margin-top:12px; }
@@ -4522,7 +4309,6 @@ html[dir="rtl"] .ps-lbl { letter-spacing:0; text-transform:none; }
 .rec-code {
   font-family:var(--font-mono); font-size:var(--text-xs); font-weight:700; color:var(--text-brand);
 }
-.rec-name { font-size:var(--text-sm); color:var(--navy); font-weight:600; margin-top:2px; }
 .rec-pre  { font-size:var(--text-micro); color:var(--t3); margin-top:2px; font-family:var(--font-mono); }
 
 /* ============================================================
@@ -4589,9 +4375,8 @@ html[data-theme="dark"] .ux-toolbar .pill-status { box-shadow:none !important; }
   box-shadow:none;
   flex-wrap:wrap;
 }
-/* The three places that are still a card on purpose: a bar inside one must
-   match ITS surface, or --bg paints a cream strip across a white drawer. */
-.drawer .filter-bar,
+/* The two places that are still a card on purpose: a bar inside one must
+   match ITS surface, or --bg paints a cream strip across a white dialog. */
 .dlg-box .filter-bar,
 .matrix-fullscreen .filter-bar { background: var(--card); }
 /* A field capsule (icon + input/select) is a default-tier control: the height
@@ -4876,12 +4661,6 @@ html[data-theme="dark"] .fb-fit .fb-search.fb-sm:focus-within { box-shadow: inse
   letter-spacing: 0.01em;
 }
 
-.top-chip {
-  display: inline-block; background: var(--teal-dim); color: var(--text-brand);
-  border: 1px solid var(--teal-border); border-radius: var(--radius-pill);
-  padding: 0.22rem 0.6rem; margin: 0.18rem; font-size: var(--text-sm); font-weight: 600;
-}
-
 .hint-chip {
   display: inline-flex; align-items: center; gap: 4px;
   background: var(--brand-soft); color: var(--text-brand);
@@ -4891,15 +4670,6 @@ html[data-theme="dark"] .fb-fit .fb-search.fb-sm:focus-within { box-shadow: inse
   transition: all .2s var(--ease);
 }
 .hint-chip:hover { background: color-mix(in srgb, var(--teal) 12%, transparent); transform: translateY(-1px); box-shadow: 0 2px 6px color-mix(in srgb, var(--teal) 15%, transparent); }
-
-.risk-pill {
-  display: inline-block; border-radius: var(--radius-pill);
-  padding: 0.18rem 0.55rem; font-size: var(--text-micro); font-weight: 700;
-}
-
-.risk-high { background: #fff0f0; color: #991b1b; border: 1px solid var(--pl-conflict-cell); }
-.risk-mid { background: #fff7ed; color: #9a3412; border: 1px solid #fed7aa; }
-.risk-low { background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
 
 /* ============================================================
    ALERT CHIPS
@@ -4921,8 +4691,6 @@ html[data-theme="dark"] .fb-fit .fb-search.fb-sm:focus-within { box-shadow: inse
 .importance-low   { color: var(--t3); font-family: var(--font-mono); font-size: var(--text-xs); }
 .missing-prereq { color: var(--danger); font-weight: 600; font-size: var(--text-micro); }
 .empty-note       { color: var(--muted-light); font-style: normal; font-size: var(--text-base); }
-.row-highlight { background: #fffbeb !important; }
-tr.attention-row td { background: #fff7ed !important; }
 
 /* A banner is a sentence: the body face at the small-print step, with figures that
    line up. Mono is for codes, ids and kickers (premium review: status prose in mono). */
@@ -4943,20 +4711,10 @@ tr.attention-row td { background: #fff7ed !important; }
   color: var(--danger);
 }
 
-.danger-zone { border: 1px solid var(--pl-conflict-cell); background: #fff5f5; border-radius: var(--radius); padding: 0.75rem; }
-.danger-zone-strong { border: 2px dashed #f87171; background: #fff1f2; border-radius: var(--radius); padding: 0.875rem; }
-
 /* ============================================================
    ZONE CARDS
    ============================================================ */
 .zone-card { padding: 1rem; margin-top: 0.75rem; }
-
-/* `.zone-card .zone-title` used to re-style the heading here as uppercase grey
-   with a 3px teal pipe. It out-specified (0,2,0) the app-wide card-title rule
-   that retired that look (plain `.zone-title`, 0,1,0), so the one panel wrapped
-   in `.zone-card` was the last screen still rendering the old chrome. The
-   override is gone: `.zone-title` inside a zone card now gets the same teal
-   sentence-case heading as every other card title in the app. */
 
 /* ============================================================
    TABLE GROUP ROW
@@ -5043,29 +4801,23 @@ html[dir="rtl"] .course-prereqs.is-none { font-style: normal; }
 .plan-item .sub   { font-size: var(--text-micro); color: var(--t3); font-family: var(--font-mono); }
 
 /* ============================================================
-   COURSE ROW / DRAWER / ADVISOR BLOCK
+   COURSE ROW / ADVISOR BLOCK
    ============================================================ */
 .course-row { cursor: pointer; transition: all .15s var(--ease); }
 .course-row:hover { transform: translateY(-1px); }
 .course-row.active { outline: 2px solid var(--teal); outline-offset: -1px; background: var(--brand-soft) !important; }
 .plan-course-link { cursor: pointer; }
 
-.drawer { padding: 0.875rem; }
-.drawer h3 { margin-bottom: 0.4rem; font-weight: 700; color: var(--brand-dark); }
-.drawer .kv { font-size: var(--text-base); color: var(--ink-2); margin-bottom: 0.28rem; }
-
 .advisor-block { padding: 1rem; margin-top: 0.875rem; }
 /* Canonical card-heading style — teal, bold, 14px.
    Applied to advisor-block h3 (the original source) plus the
-   other card-title patterns across the app (zone-title,
-   um-panel-title, .et-panel/.si-panel/.cpanel direct h6). */
+   other card-title patterns across the app (um-panel-title,
+   .et-panel/.si-panel/.cpanel direct h6). */
 .advisor-block h3,
-.zone-title,
 .um-panel-title,
 .cp-t,
 .dba-section-title,
 .pf-card-title,
-.pane-title,
 .ap-drawer-section-title,
 .et-panel > h6,
 .si-panel > h6,
@@ -5083,7 +4835,6 @@ html[dir="rtl"] .course-prereqs.is-none { font-style: normal; }
 }
 
 /* Hide the old teal-pipe prefix now that the heading text itself is teal. */
-.zone-title::before,
 .um-panel-title::before,
 .dba-section-title::before,
 .ap-drawer-section-title::before {
@@ -5122,22 +4873,6 @@ html[dir="rtl"] .course-prereqs.is-none { font-style: normal; }
 
 .sticky-cta { z-index: 6; }
 
-.mini-bar-wrap {
-  background: var(--line); border-radius: var(--radius-pill);
-  height: 5px; min-width: 100px; display: inline-block; vertical-align: middle;
-}
-.mini-bar {
-  background: linear-gradient(90deg, var(--success) 0%, #22c55e 100%);
-  height: 5px; border-radius: var(--radius-pill);
-}
-
-.log-box {
-  background: #08101e; color: #b8d4f8; border-radius: var(--radius);
-  padding: 1rem; overflow-x: auto;
-  font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.6;
-  border: 1px solid rgba(255,255,255,.06);
-}
-
 /* ============================================================
    STUDENT PLAN ACTIONS
    ============================================================ */
@@ -5158,36 +4893,15 @@ html[dir="rtl"] .course-prereqs.is-none { font-style: normal; }
    ============================================================ */
 #student form .btn-primary       { font-weight: 700; }
 #loadStudentPlan                 { border-color: var(--brand); color: var(--text-brand); }
-#student .secondary-inline-actions .btn { min-height: 34px; }
 
-#batch .batch-filters .btn-success { font-weight: 700; }
 /* The id makes this (1,1,0), so it outranked the sheet conversion on .metric
    and left the batch tiles tinted teal in LIGHT mode — the dark counterparts of
    this rule were found in review, this one sits 3,000 lines away from them. */
 #batchMetrics .metric              { border-color: var(--rule); background: none; }
-#batch .batch-export-row           { margin-top: 0.75rem; }
-#batch .batch-export-row .btn      { min-height: 36px; }
 
-#advisorportfolio .metric          { border-color: var(--line-strong); }
-#advisorportfolio #advTable        { font-size: var(--text-sm); }
-#advisorportfolio #advTable th,
-#advisorportfolio #advTable td     { padding: 0.35rem 0.5rem; white-space: nowrap; }
-#advisorportfolio #advTable td:nth-child(2),
-#advisorportfolio #advTable td:nth-child(11) {
-  max-width: 220px; overflow: hidden; text-overflow: ellipsis;
-}
-#advisorportfolio #advTable thead th { background: var(--teal-dim); color: var(--text-brand); }
-
-#advisoradmin .btn-primary,
-#advisorportfolio .btn-primary     { font-weight: 600; }
-#advisoradmin .panel-sub,
-#advisorportfolio .panel-sub       { font-size: var(--text-base); }
-#advisoradmin .actions-row .btn,
-#advisorportfolio .actions-row .btn { border-radius: var(--radius-sm); }
+#advisoradmin .btn-primary     { font-weight: 600; }
+#advisoradmin .panel-sub       { font-size: var(--text-base); }
 /* #advisoradmin .advisor-block border-color now handled by TEAL CARD SURFACE + V2 dark rule */
-
-#usermgmt .actions-row .btn        { flex: 1 1 180px; }
-#umMeta.meta-banner                { font-size: var(--text-base); }
 
 /* ============================================================
    RTL SUPPORT
@@ -5224,8 +4938,6 @@ html[dir="rtl"] main.flex-grow-1 {
 
 html[dir="rtl"] .panel .form-label     { letter-spacing: 0; }
 html[dir="rtl"] .table-wrap thead th   { text-transform: none; letter-spacing: 0; }
-html[dir="rtl"] .actions-row           { justify-content: flex-start; }
-html[dir="rtl"] .zone-card .zone-title { letter-spacing: 0; }
 
 /* Latin utility typography must not leak into Arabic interface labels. It
    produces visibly spaced-out Arabic and weakens the information hierarchy. */
@@ -5254,7 +4966,7 @@ html[dir="rtl"] .page-intro,
 html[dir="rtl"] .page-intro p { line-height: 1.75; }
 
 /* ── Pre / code blocks: prevent horizontal overflow ──────── */
-pre, .pre-output {
+pre {
   white-space:    pre-wrap;
   word-break:     break-all;
   overflow-x:     auto;
@@ -5411,11 +5123,6 @@ pre, .pre-output {
     padding-inline: 1rem;
   }
 
-  .actions-row .btn,
-  .actions-row .form-select,
-  .actions-row .form-control    { flex: 1 1 200px; }
-
-  #usermgmt .actions-row .btn   { flex: 1 1 160px; }
 }
 
 /* ── 768px — Tablet / large phone (sidebar becomes overlay) ── */
@@ -5558,21 +5265,8 @@ pre, .pre-output {
   /* Table wraps: no artificial max-height on mobile, enable horizontal scroll */
   .table-wrap { max-height: none !important; overflow-x: auto !important; -webkit-overflow-scrolling: touch; }
 
-  /* Actions row: wrap earlier */
-  .actions-row {
-    flex-wrap: wrap;
-    gap: 0.4rem;
-  }
-
-  .actions-row .btn,
-  .actions-row .form-select,
-  .actions-row .form-control { flex: 1 1 160px; }
-
   /* Form rows: stack more aggressively */
   .sticky-cta { position: static !important; }
-
-  /* Planner: hide step navigation description text */
-  .step-pill { font-size: var(--text-micro); padding: 0.25rem 0.45rem; }
 
   /* Zone cards: tighter on mobile */
   .zone-card { padding: 0.75rem; }
@@ -5658,11 +5352,6 @@ pre, .pre-output {
     max-width: 100%;
   }
 
-  /* Buttons full width in action rows */
-  .actions-row .btn,
-  .actions-row .form-select,
-  .actions-row .form-control { flex: 1 1 100%; width: 100%; }
-
   /* Metric cards: still 2-col on small phone (avoid 1-col waste) */
   .row.g-2 > [class*="col-md-3"] {
     flex: 0 0 50%;
@@ -5672,9 +5361,6 @@ pre, .pre-output {
   /* metric .v and .k font-sizes now handled by clamp() in base rules */
 
   /* Panel padding: removed card wrapper, no extra padding needed */
-
-  /* Dashboard batch export row: stack */
-  .batch-export-row .btn { width: 100%; }
 
   /* Adm wizard: stack vertically */
   .adm-wizard-bar { flex-direction: column; align-items: flex-start; gap: 0.5rem; }
@@ -5690,7 +5376,6 @@ pre, .pre-output {
   .hp-advanced .row > * { flex: 0 0 100%; max-width: 100%; }
 
   /* ── Mobile density: tighter padding for admin screens ── */
-  .soft-card { padding: 0.75rem; margin-bottom: 0.5rem; }
   /* flush with the title and the rule above it, as the desktop bar is (it kept
      the card-era 12px inset, so a phone's fields started 12px in) */
   .filter-bar { padding: 8px 0; gap: 6px; margin-bottom: 12px; }
@@ -6034,11 +5719,6 @@ pre, .pre-output {
 .dlg-input-row input:focus {
   box-shadow:   inset 0 0 0 1px var(--teal), var(--shadow-neu-inset),
                 0 0 0 2px var(--teal);
-}
-
-.dlg-input-row input.dlg-input-danger:focus {
-  border-color: var(--danger);
-  box-shadow:   0 0 0 3px rgba(220,38,38,.15);
 }
 
 .dlg-input-hint {
@@ -6464,7 +6144,6 @@ kbd {
   .sidebar-backdrop,
   .sidebar-toggle,
   .page-header,
-  .actions-row,
   #ux-loading-bar,
   #toast-container,
   .dlg-backdrop,
@@ -6534,11 +6213,6 @@ kbd {
 }
 
 /* ============================================================
-   ADVISOR PORTFOLIO — DUAL-ACTION STUDENT ID CELL
-   ============================================================ */
-.adv-id-cell { white-space: nowrap; }
-
-/* ============================================================
    REDUCED MOTION — Accessibility: disable animations for users
    who prefer reduced motion (vestibular disorders, etc.)
    ============================================================ */
@@ -6581,53 +6255,6 @@ kbd {
   color: var(--text-brand);
 }
 .empty-state-action .i { width: 14px; height: 14px; }
-
-/* ── Error state card ──────────────────────────────────────── */
-.error-state {
-  text-align: center; padding: 2rem 1.5rem;
-  border: 1px solid rgba(192,48,48,0.12);
-  border-radius: var(--radius);
-  background: rgba(255,245,245,0.5);
-  backdrop-filter: blur(12px);
-}
-.error-state .error-icon {
-  display: flex; align-items: center; justify-content: center;
-  width: 48px; height: 48px; border-radius: var(--radius-md);
-  margin: 0 auto 0.75rem;
-  background: var(--pl-danger-bg); color: var(--danger);
-  box-shadow: var(--shadow-neu-inset);
-}
-.error-state .error-icon .i { width: 24px; height: 24px; }
-.error-state .error-title {
-  font-weight: 700; font-size: var(--text-md); color: var(--danger);
-  margin-bottom: 0.3rem;
-}
-.error-state .error-detail {
-  font-size: var(--text-sm); color: var(--t3); line-height: 1.5;
-  max-width: 40ch; margin: 0 auto;
-}
-
-/* ── Skeleton loading card ─────────────────────────────────── */
-.skel-card {
-  border-radius: var(--radius);
-  padding: 1.25rem;
-  background: var(--glass-bg);
-  backdrop-filter: blur(12px);
-  box-shadow: var(--shadow-neu-sm);
-}
-.skel-block {
-  height: 14px; border-radius: var(--radius-sm);
-  background: linear-gradient(90deg, var(--line) 25%, var(--card) 50%, var(--line) 75%);
-  background-size: 200% 100%;
-  animation: skel-shimmer 1.4s var(--ease) infinite;
-  margin-bottom: 0.5rem;
-}
-.skel-block:last-child { margin-bottom: 0; }
-.skel-block-lg { height: 28px; }
-.skel-block-sm { height: 10px; }
-.skel-block-w50 { width: 50%; }
-.skel-block-w75 { width: 75%; }
-.skel-block-w30 { width: 30%; }
 
 /* ── Button disabled state polish ──────────────────────────── */
 html body .btn:disabled,
@@ -6720,21 +6347,6 @@ html body .btn-export:hover {
   box-shadow: none;
 }
 
-/* ── Glassmorphic filter row ───────────────────────────────── */
-/* The last translucent, blurred, neumorphic bar in the app — the same shape
-   .filter-bar had, on the audit screen. A ruled band, and opaque, because it
-   can sit above a scrolling table. */
-.glass-filter-row {
-  display: flex; gap: 0.5rem; flex-wrap: wrap;
-  align-items: center; margin-bottom: 1rem;
-  padding: 0.75rem 0;
-  background: var(--bg);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  border: none; border-block-end: 1px solid var(--rule); border-radius: 0;
-  box-shadow: none;
-}
-
 /* ── Table row status highlights — accessible colors ───────── */
 .audit-table tbody tr:hover td {
   background: color-mix(in srgb, var(--teal) 3%, transparent) !important;
@@ -6778,19 +6390,6 @@ html body .btn-export:hover {
 
 /* ── Mobile filter bar stacking ────────────────────────────── */
 @media (max-width: 768px) {
-  .glass-filter-row {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .glass-filter-row .form-control,
-  .glass-filter-row .form-select {
-    max-width: 100% !important;
-    width: 100%;
-  }
-  .glass-filter-row .btn {
-    width: 100%;
-  }
-
   /* Profile grid: full-width on mobile */
   .pf-grid { grid-template-columns: 1fr !important; }
   .pf-info-card { flex-direction: column; text-align: center; }
@@ -6913,7 +6512,6 @@ html body .btn-export:hover {
   }
 
   /* Glass cards → plain bordered boxes */
-  .glass, .glass-panel,
   [class*="glass"] {
     background: #fff !important;
     backdrop-filter: none !important;
@@ -7004,32 +6602,9 @@ textarea:focus-visible {
 }
 
 /* ============================================================
-   SKELETON LOADING STATES (#17)
-   ============================================================ */
-.skeleton { position: relative; overflow: hidden; background: var(--line); border-radius: var(--radius-sm); color: transparent !important; }
-.skeleton * { visibility: hidden; }
-.skeleton::after {
-  content: ''; position: absolute; inset: 0;
-  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.5), transparent);
-  animation: skeleton-shimmer 1.5s infinite;
-}
-@keyframes skeleton-shimmer { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
-
-/* Skeleton variants */
-.skeleton-text { height: 1em; width: 60%; display: inline-block; }
-.skeleton-text-sm { height: 0.75em; width: 40%; display: inline-block; }
-.skeleton-circle { width: 40px; height: 40px; border-radius: 50%; }
-.skeleton-card { height: 80px; border-radius: var(--radius, 18px); }
-.skeleton-stat { height: 52px; width: 120px; border-radius: var(--radius-md); display: inline-block; }
-
-/* ============================================================
    SHARED EMPTY STATE COMPONENT (#23)
    ============================================================ */
 .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 3rem 1.5rem; text-align: center; }
-.empty-state-icon { width: 56px; height: 56px; margin-bottom: 1rem; opacity: 0.35; color: var(--t4, #6c6c8a); }
-.empty-state-title { font-size: var(--text-md); font-weight: 600; color: var(--t2, #2d2d5e); margin-bottom: 0.35rem; }
-.empty-state-desc { font-size: var(--text-base); color: var(--t4, #6c6c8a); max-width: 320px; line-height: 1.5; }
-.empty-state-cta { margin-top: 1rem; }
 
 /* ============================================================
    REDUCED MOTION — respect user preferences
@@ -7059,27 +6634,15 @@ textarea:focus-visible {
 
    They are sections of the sheet now, opened by a rule. Padding, margin and
    transitions stay with each component; only the surface is retired. */
-.page-panel, .et-panel, .sp-panel, .si-panel,
+.et-panel, .sp-panel, .si-panel,
 .advisor-block, .cpanel, .zone-card,
-.ov-kpi, .ov-action, .ov-activity, .student-ctx-card,
+.student-ctx-card,
 .sp-mc, .kpi {
   background:    none;
   border:        0;
   border-top:    1px solid var(--rule);
   border-radius: 0;
   box-shadow:    none;
-}
-
-/* .drawer is the exception, and it was in the list above. It floats OVER the
-   page rather than sitting in it, which is the one job a shadow exists to do:
-   without an edge and a lift there is nothing to say where the page stops and
-   the drawer starts. Modals (.dlg-box) and toasts (.ux-toast) keep theirs for
-   the same reason, in their own rules. */
-.drawer {
-  background:    var(--card);
-  border:        1px solid var(--line);
-  border-radius: var(--radius);
-  box-shadow:    var(--shadow-lift);
 }
 
 /* ============================================================
@@ -7092,18 +6655,13 @@ textarea:focus-visible {
    feature partial / template.
    ============================================================ */
 
-/* Page panel — gradient-teal card surface with standard padding.
-   Canonical name is .page-panel. Legacy aliases listed so existing
-   templates don't have to rename classes in this unification pass. */
-.page-panel,
+/* Panel — standard padding, one rule for each screen's own panel name. */
 .et-panel,
 .sp-panel,
 .si-panel {
   padding:       16px 20px;
   margin-bottom: 12px;
   }
-.page-panel--tight { padding: 12px 14px; }
-.page-panel--flush { margin-bottom: 0; }
 
 /* KPI tile — single metric.
    Canonical definition consolidating prior copies in
@@ -7246,34 +6804,15 @@ html[data-theme="dark"] .kpi-click.active {
 }
 .et-course-plans { display: block; font-size: var(--text-micro); opacity: 0.8; }
 
-/* Amber modifier dot (e.g. online/remote indicator). */
-.chip-toggle__dot,
-.et-online-dot {
-  color:               #f59e0b;
-  font-size:           0.6em;
-  line-height:         1;
-  vertical-align:      middle;
-  margin-inline-start: 2px;
-}
-.chip-toggle.is-active .chip-toggle__dot,
-.chip-toggle.active    .chip-toggle__dot,
-.et-chip.is-active     .et-online-dot,
-.et-chip.active        .et-online-dot { color: #fef3c7; }
-
 /* Dark-mode adjustments. */
 /* These are sheet sections in both themes now (see the V2 unified surface rule),
    so dark no longer re-paints them as cards — it would have put the card back
-   on exactly the screens light just took it off. Only .drawer, which floats,
-   keeps a surface here. */
-html[data-theme="dark"] .page-panel,
+   on exactly the screens light just took it off. */
 html[data-theme="dark"] .et-panel,
 html[data-theme="dark"] .sp-panel,
 html[data-theme="dark"] .si-panel,
 html[data-theme="dark"] .kpi,
 html[data-theme="dark"] .sp-mc,
-html[data-theme="dark"] .ov-kpi,
-html[data-theme="dark"] .ov-action,
-html[data-theme="dark"] .ov-activity,
 html[data-theme="dark"] .student-ctx-card,
 html[data-theme="dark"] .advisor-block,
 html[data-theme="dark"] .cpanel,
@@ -7281,11 +6820,6 @@ html[data-theme="dark"] .zone-card {
   background:   none;
   border-color: var(--rule);
   box-shadow:   none;
-}
-html[data-theme="dark"] .drawer {
-  background:   var(--card);
-  border-color: var(--line-strong);
-  box-shadow:   0 8px 28px rgba(0,0,0,0.45);
 }
 html[data-theme="dark"] .chip-toggle,
 html[data-theme="dark"] .et-chip { color: var(--t1); }
@@ -7298,7 +6832,6 @@ html[data-theme="dark"] .et-chip:has(input:checked) { color: var(--btn-primary-i
 
 /* Mobile tightening. */
 @media (max-width: 768px) {
-  .page-panel,
   .et-panel,
   .sp-panel   { padding: 12px 14px; }
   .kpi        { padding: 0.4rem; }
@@ -7340,14 +6873,6 @@ html[data-theme="dark"] .et-chip:has(input:checked) { color: var(--btn-primary-i
   white-space:    nowrap;
 }
 #kpiDrill table td { vertical-align: middle; }
-.drill-course-chip {
-  display:       inline-block;
-  padding:       1px 7px;
-  border-radius: var(--radius-xs);
-  font-size:     var(--text-xs);
-  font-weight:   600;
-  margin:        1px 2px;
-}
 
 /* Run history list (sidebar) */
 .et-history-item {
@@ -7390,54 +6915,6 @@ html[data-theme="dark"] .et-chip:has(input:checked) { color: var(--btn-primary-i
 .et-del-btn:hover {
   color:      var(--danger);
   background: rgba(192,48,48,0.08);
-}
-
-/* Department hierarchy (course selection panel) */
-.et-dept-group { margin-bottom: 4px; }
-.et-dept-header {
-  display:       flex;
-  align-items:   center;
-  gap:           6px;
-  padding:       3px 4px;
-  border-radius: var(--radius-xs);
-  font-size:     var(--text-xs);
-  cursor:        pointer;
-  transition:    background 0.15s;
-}
-.et-dept-header:hover { background: var(--teal-dim); }
-.et-dept-header .dept-name         { font-weight: 700; color: var(--t2); font-size: var(--text-sm); }
-.et-dept-header .dept-count        { color: var(--t3); font-weight: 400; }
-.et-dept-header .dept-toggle {
-  margin-inline-start: auto;
-  font-size:           var(--text-micro);
-  color:               var(--text-brand);
-  text-decoration:     none;
-}
-.et-dept-chips {
-  padding-block:          2px 4px;
-  padding-inline-start:   12px;
-  padding-inline-end:     0;
-  border-inline-start:    2px solid var(--teal-border);
-  margin-inline-start:    6px;
-}
-.et-level-row {
-  display:       flex;
-  flex-wrap:     wrap;
-  align-items:   center;
-  gap:           3px;
-  margin-bottom: 2px;
-}
-.et-level-badge {
-  flex-shrink:   0;
-  min-width:     20px;
-  padding:       1px 5px;
-  border-radius: 3px;
-  background:    var(--brand-soft);
-  color:         var(--t3);
-  font-size:     var(--text-micro);
-  font-weight:   700;
-  text-align:    center;
-  white-space:   nowrap;
 }
 
 /* Exam schedule grid */
@@ -7657,27 +7134,12 @@ html[data-theme="dark"] .et-chip:has(input:checked) { color: var(--btn-primary-i
 /* Utility tags used inside the grid */
 .et-period-sep { font-size: var(--text-xs); color: var(--t3); }
 .et-period-remove-btn { padding: 2px 6px; font-size: var(--text-xs); line-height: 1; }
-.et-add-period-btn { font-size: var(--text-xs); }
 .et-drill-table { font-size: var(--text-sm); }
-.et-credit-tag { opacity: 0.6; font-weight: 400; }
-.et-room-tag {
-  display:       block;
-  max-width:     180px;
-  margin-top:    2px;
-  font-family:   var(--font-mono);
-  font-size:     var(--text-micro);
-  font-weight:   500;
-  opacity:       0.75;
-  white-space:   nowrap;
-  overflow:      hidden;
-  text-overflow: ellipsis;
-}
 .et-qa-title { color: var(--danger); }
 .et-overflow-label { color: var(--danger); }
 .et-pagination-ellipsis { padding: 0 0.2rem; color: var(--t3); }
 
 /* Fullscreen matrix */
-.page-panel.matrix-fullscreen,
 .et-panel.matrix-fullscreen {
   position:        fixed;
   inset:           0;
@@ -7690,20 +7152,18 @@ html[data-theme="dark"] .et-chip:has(input:checked) { color: var(--btn-primary-i
   border-radius:   0;
   overflow:        hidden;
 }
-/* `.page-panel.matrix-fullscreen` is (0,2,0) and the dark panel rule above is
+/* `.et-panel.matrix-fullscreen` is (0,2,0) and the dark panel rule above is
    (0,2,1), so the dark rule wins on this element too — and it now says
    `background: none`. Unqualified, a fullscreen matrix in dark mode would be
    completely see-through, with the sidebar and the page behind it showing
    through an overlay that covers the viewport. (It was already half
    see-through at rgba(255,255,255,0.04); the sheet conversion made it total.)
    This restates the opaque fill at (0,3,0) so it wins back. */
-html[data-theme="dark"] .page-panel.matrix-fullscreen,
 html[data-theme="dark"] .et-panel.matrix-fullscreen {
   background:   var(--card);
   border:       0;
   box-shadow:   none;
 }
-.page-panel.matrix-fullscreen .et-matrix-viewport,
 .et-panel.matrix-fullscreen   .et-matrix-viewport {
   max-height: none;
   flex:       1 1 auto;
@@ -7722,16 +7182,11 @@ html[data-theme="dark"] .et-matrix .cm-4             { background: hsl(0 60% 32%
 html[data-theme="dark"] .et-grid .et-overflow-row th,
 html[data-theme="dark"] .et-grid .et-overflow-row td { background: rgba(240,96,96,0.08); }
 html[data-theme="dark"] .et-del-btn:hover            { color: var(--danger); background: rgba(240,96,96,0.10); }
-html[data-theme="dark"] .drill-course-chip          { color: var(--t0); }
-html[data-theme="dark"] .drill-course-chip small    { color: var(--t3); }
-html[data-theme="dark"] #scheduleGrid td            { color: var(--t0); }
-html[data-theme="dark"] #scheduleGrid th            { color: var(--t3); }
 
 /* Responsive tightening — exam timetable */
 @media (max-width: 1024px) {
   .et-grid td         { min-width: 70px; }
   .et-matrix td       { width: 28px; height: 28px; min-width: 28px; }
-  .et-dept-chips      { padding-inline-start: 8px; }
 }
 @media (max-width: 768px) {
   .et-grid            { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
@@ -7741,10 +7196,8 @@ html[data-theme="dark"] #scheduleGrid th            { color: var(--t3); }
   .et-matrix td       { width: 26px; height: 26px; min-width: 26px; font-size: var(--text-micro); }
   .et-matrix thead th { height: 60px; }
   .et-matrix thead th > span { font-size: var(--text-micro); }
-  .et-dept-chips      { padding-inline-start: 6px; margin-inline-start: 4px; }
   .et-legend          { gap: 6px; font-size: var(--text-micro); }
-  .et-panel .row > [class*="col-md-"],
-  .page-panel .row > [class*="col-md-"] {
+  .et-panel .row > [class*="col-md-"] {
     flex:      0 0 100%;
     max-width: 100%;
   }
@@ -7777,14 +7230,9 @@ html[data-theme="dark"] .sp-adv-wrap {
   --pl-overlay-3:     rgba(17,17,68,0.05);
   --pl-overlay-4:     rgba(17,17,68,0.06);
   --pl-overlay-5:     rgba(17,17,68,0.08);
-  --pl-overlay-6:     rgba(17,17,68,0.025);
   --pl-danger-bg:     rgba(192,48,48,0.06);
   --pl-danger-text:   #b91c1c;
-  --pl-danger-btn:    rgba(220,38,38,0.08);
-  --pl-danger-btn-h:  rgba(220,38,38,0.14);
-  --pl-danger-border: rgba(220,38,38,0.1);
   --pl-warn-text:     #b45309;
-  --pl-warn-border:   rgba(245,158,11,0.15);
   --pl-ok-text:       #047857;
   --pl-conflict-cell: #fecaca;
 }
@@ -7792,10 +7240,9 @@ html[data-theme="dark"] .sp-adv-wrap {
 /* ------------------------------------------------------------
    Shared WeekGrid — "blocks" mode (split-screen look)
    Themed CSS-grid emitted by WeekGrid.renderWeekGrid({mode:'blocks'}).
-   Pastel cell background + accent left-border arrive inline from
-   colorForCourse()/colorForCourseBorder() (already theme-aware), so
-   this owns only layout, grid lines, headers, and status markers —
-   light + dark both work via design tokens.
+   A cell's background and accent border, when the caller gives them,
+   arrive inline, so this owns only layout, grid lines, headers, and
+   status markers — light + dark both work via design tokens.
    ------------------------------------------------------------ */
 .wg-blocks {
   display:          grid;
@@ -7870,11 +7317,6 @@ html[data-theme="dark"] .sp-adv-wrap {
    5.8:1 on the darkest. */
 html[data-theme="dark"] .wg-blocks .wg-filled .wg-meta { color: var(--t1); }
 
-.plan-black { background: var(--ink);    color: #fff; }
-.plan-red { background: var(--danger); color: #fff; }
-.plan-green { background: var(--btn-primary-bg); color: var(--btn-primary-ink); }
-.plan-prereq { background: var(--royal);  color: #fff; }
-
 /* Details chevron */
 details[open] > summary .i                  { transform: rotate(90deg); }
 details > summary::-webkit-details-marker   { display: none; }
@@ -7882,7 +7324,6 @@ details > summary::-webkit-details-marker   { display: none; }
 /* RTL polish */
 [dir="rtl"] .form-check                     { padding-right: 1.5em; padding-left: 0; }
 [dir="rtl"] .form-check .form-check-input   { float: right; margin-right: -1.5em; margin-left: 0.5em; }
-[dir="rtl"] .ms-auto                        { margin-left: 0 !important; margin-right: auto !important; }
 
 /* Dark-mode overrides — planner */
 html[data-theme="dark"] {
@@ -7891,14 +7332,9 @@ html[data-theme="dark"] {
   --pl-overlay-3:     rgba(255,255,255,0.06);
   --pl-overlay-4:     rgba(255,255,255,0.06);
   --pl-overlay-5:     rgba(255,255,255,0.08);
-  --pl-overlay-6:     rgba(255,255,255,0.025);
   --pl-danger-bg:     rgba(240,96,96,0.08);
   --pl-danger-text:   #f97066;   /* was #f06060: 4.1:1 on its own 10% wash, 5.0:1 here */
-  --pl-danger-btn:    rgba(240,96,96,0.10);
-  --pl-danger-btn-h:  rgba(240,96,96,0.18);
-  --pl-danger-border: rgba(240,96,96,0.15);
   --pl-warn-text:     #f59e0b;
-  --pl-warn-border:   rgba(245,158,11,0.20);
   --pl-ok-text:       #2ec9a0;
   --pl-conflict-cell: hsl(0 40% 22%);
 }
@@ -8290,7 +7726,6 @@ html[dir="rtl"] .plb-chev svg { transform: rotate(90deg); }
 .plb-nm--wrap { display: block; white-space: normal; overflow-wrap: anywhere; }
 .plb-ar-main--off .plb-nm { color: var(--t3); }
 .plb-meta { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 2px 4px; font-size: var(--text-xs); line-height: 16px; color: var(--t3); }
-.plb-fxl { padding-block: 0 6px; padding-inline: 64px 8px; }
 .plb-secs { padding-block-end: 8px; padding-inline-start: 44px; }
 .plb-secs[hidden], .plb-blocked[hidden] { display: none; }
 .plb-sec { display: grid; grid-template-columns: 20px 44px minmax(0, 1fr) auto; align-items: center; column-gap: 8px; padding-block: 3px; padding-inline-end: 8px; border-top: 1px solid var(--line); font-size: var(--text-xs); line-height: 16px; color: var(--t2); }
@@ -8967,7 +8402,6 @@ html[data-theme="dark"] .plb-req[aria-pressed="true"] { background: rgba(46,201,
   .plb-addbtn:hover:not(:disabled) { background: var(--brand-soft); }
   .plb-addbtn:disabled { color: var(--t4); box-shadow: inset 0 0 0 1px var(--rule); cursor: default; opacity: .6; }
   .plb-addbtn:focus-visible { outline: 2px solid var(--text-brand); outline-offset: 2px; }
-  .plb-fxl { padding-inline: 12px 8px; }
   .plb-secs { padding-inline-start: 8px; }
   .plb-sec { grid-template-columns: 44px 36px minmax(0, 1fr) auto; min-height: var(--control-h-lg); cursor: pointer; }
   .plb-sec--h { min-height: 22px; cursor: default; }
@@ -9308,54 +8742,6 @@ html[data-theme="dark"] .plb-req[aria-pressed="true"] { background: rgba(46,201,
 
 /* Fix sidebar nav-link layout for badge */
 .sidebar .nav-link { display: flex; align-items: center; }
-
-/* ── Overview landing panel ─── */
-.ov-greeting { font-family: var(--font-serif); font-size: var(--text-xl); color: var(--navy); margin-bottom: 0.25rem; padding-bottom: 0.5rem; border: none; border-bottom: 2px solid var(--teal-border); box-shadow: none; outline: none; }
-.ov-date { font-size: var(--text-sm); color: var(--t3); margin-bottom: 1.5rem; }
-.ov-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin-bottom: 1.5rem; }
-.ov-kpi { padding: 1.25rem;     transition: transform 0.15s, box-shadow 0.15s; cursor: pointer; }
-/* Nothing is floating, so nothing lifts. A recoloured 1px top line is too
-   little for a pointer target, so the cue is a wash plus the rule going teal. */
-.ov-kpi:hover {
-  transform: none;
-  box-shadow: none;
-  border-top-color: var(--teal);
-  background: color-mix(in srgb, var(--teal) 7%, transparent);
-}
-.ov-kpi-label {
-  font-size: var(--text-micro); font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--t3); font-family: var(--font-mono); margin-bottom: 0.35rem; }
-.ov-kpi-value { font-family: var(--font-serif); font-size: 2rem; color: var(--text-brand); font-weight: 700; line-height: 1; }
-.ov-kpi-icon {
-  width: 36px; height: 36px; border-radius: var(--radius); display: flex; align-items: center; justify-content: center; margin-bottom: 0.75rem; }
-.ov-kpi-icon svg {
-  width: 20px; height: 20px; stroke-width: 1.8; }
-.ov-kpi-icon.teal {
-  background: var(--teal-dim); color: var(--text-brand); }
-.ov-kpi-icon.royal {
-  background: var(--royal-dim); color: var(--royal); }
-.ov-kpi-icon.warning {
-  background: rgba(154,106,8,0.08); color: var(--sev-warning); }
-.ov-kpi-icon.danger {
-  background: rgba(192,48,48,0.08); color: var(--danger); }
-.ov-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.75rem; margin-bottom: 1.5rem; }
-.ov-action {  display: flex; align-items: center; gap: 0.75rem; padding: 1rem 1.25rem;     cursor: pointer; transition: all 0.15s; text-decoration: none; color: inherit; }
-.ov-action:hover {
-  border-top-color: var(--teal);
-  background: color-mix(in srgb, var(--teal) 7%, transparent);
-  box-shadow: none;
-}
-.ov-action-icon {
-  width: 40px; height: 40px; border-radius: var(--radius); background: var(--teal-dim); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.ov-action-icon svg {
-  width: 20px; height: 20px; stroke: var(--teal); fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.ov-action-text { font-weight: 600; font-size: var(--text-base); color: var(--ink); }
-.ov-activity { padding: 1rem 1.25rem; }
-.ov-activity-title {
-  font-size: var(--text-xs); font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--t3); margin-bottom: 0.75rem; }
-.ov-activity-item {
-  display: flex; gap: 0.75rem; padding: 0.5rem 0; border-bottom: var(--border-subtle); font-size: var(--text-base); color: var(--t2); }
-.ov-activity-item:last-child { border-bottom: none; }
-.ov-activity-ts { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--t4); white-space: nowrap; }
 
 /* Dashboard Command Center */
 /* ── Sheet sections (dashboard) ───────────────────────────────────────
@@ -9771,20 +9157,6 @@ html[data-theme="dark"] .dcc-kpi:hover { border-color: var(--teal); }
 
 /* ── Mobile density: compact dashboard KPIs + actions ── */
 @media (max-width: 768px) {
-  .ov-greeting { font-size: var(--text-lg); }
-  .ov-date { margin-bottom: 0.75rem; }
-  .ov-kpis { gap: 0.5rem; margin-bottom: 0.75rem; grid-template-columns: 1fr 1fr; }
-  .ov-kpi { padding: 0.65rem 0.75rem; }
-  .ov-kpi-icon { width: 28px; height: 28px; margin-bottom: 0.35rem; }
-  .ov-kpi-icon svg { width: 16px; height: 16px; }
-  .ov-kpi-value { font-size: var(--text-xl); }
-  .ov-kpi-label { font-size: var(--text-micro); margin-bottom: 0.2rem; }
-  .ov-actions { gap: 0.5rem; margin-bottom: 0.75rem; grid-template-columns: 1fr 1fr; }
-  .ov-action { padding: 0.6rem 0.75rem; gap: 0.5rem; }
-  .ov-action-icon { width: 32px; height: 32px; }
-  .ov-action-text { font-size: var(--text-sm); }
-  .ov-activity { padding: 0.65rem 0.75rem; }
-  .ov-activity-title { margin-bottom: 0.4rem; }
   .dcc-kpis,
   .dcc-grid {
     grid-template-columns: 1fr;
@@ -9896,12 +9268,7 @@ html[data-theme="dark"] .dcc-kpi:hover { border-color: var(--teal); }
 .mb-8 { margin-bottom: 8px; }
 .mb-6 { margin-bottom: 6px; }
 .mb-10 { margin-bottom: 10px; }
-.mt-6 { margin-top: 6px; }
 .mt-8 { margin-top: 8px; }
-.mt-10 { margin-top: 10px; }
-.mt-12 { margin-top: 12px; }
-.mt-14 { margin-top: 14px; }
-.mt-16 { margin-top: 16px; }
 
 .flex-card { flex: 1; min-width: 0; }
 .flex-field { flex: 1; min-width: 140px; }
@@ -9912,8 +9279,6 @@ html[data-theme="dark"] .dcc-kpi:hover { border-color: var(--teal); }
 .field-row-mt { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; margin-top: 4px; }
 .field-action { flex: 0 0 auto; padding-bottom: 1px; }
 
-.metrics-row-12 { display: flex; gap: 12px; }
-.metrics-row-14 { display: flex; gap: 14px; }
 .skel-row { display: flex; gap: 12px; align-items: center; }
 
 .overflow-x { overflow-x: auto; }
@@ -9949,9 +9314,7 @@ html[data-theme="dark"] .dcc-kpi:hover { border-color: var(--teal); }
 .dlg-box-lg { max-width: 800px; }
 .dlg-body-scroll { max-height: 70vh; overflow-y: auto; }
 
-.mc-val-lg { font-size: var(--text-xl); }
 .mc-val-sm { font-size: var(--text-lg); }
-.mc-val-mono-sm { font-size: var(--text-md); font-family: var(--font-mono); letter-spacing: 0; }
 
 .adv-textarea { border-radius: var(--radius-sm); border: var(--border-subtle); background: var(--glass-bg); font-size: var(--text-sm); }
 .sticky-16 {  }
@@ -9964,7 +9327,6 @@ html[data-theme="dark"] .dcc-kpi:hover { border-color: var(--teal); }
 .plan-layout:has(#studentPlanTerms:empty) { display: none; }
 
 .can-register-pill { background: var(--teal-dim); }
-.scrape-metrics-row { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 18px; }
 
 /* ── Inline style extractions (panels) ── */
 .btn-compact { padding: 6px 14px; font-size: var(--text-xs); }
@@ -9998,7 +9360,6 @@ html[data-theme="dark"] .scrape-term-body {
 html[data-theme="dark"] .scrape-term-body::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); }
 html[data-theme="dark"] .scrape-term-body::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.25); }html[data-theme="dark"] .scrape-term-body div,
 html[data-theme="dark"] .student-ctx-row,
-html[data-theme="dark"] .ov-activity-item,
 html[data-theme="dark"] .sp-adv-table td,
 html[data-theme="dark"] #umTable tbody td {
   border-bottom-color: rgba(255,255,255,0.04);
@@ -10797,7 +10158,6 @@ html[data-theme="dark"] .trace-btn-copy { color: var(--t3) !important; }
       animation: dba-pulse 0.5s var(--ease);
     }
     @keyframes dba-pulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.05); } }
-    .dba-confirm-text { font-size: var(--text-xs); font-weight: 700; }
 
     /* Mobile: single-row scrollable strip */
     @media (max-width: 768px) {
@@ -11813,8 +11173,6 @@ html[dir="rtl"] #apMetricsWrap :is(.mc-lbl, .ap-cell-lbl) { letter-spacing: 0; }
   line-height: 1.4;   /* the chip fits the title's line: the band never grows by it */
 }
 #apMetricsWrap .ap-insight-warn { background: var(--sev-warning-bg); color: var(--sev-warning-ink); }
-#apMetricsWrap .ap-insight-danger { background: color-mix(in srgb, var(--danger) 10%, transparent); color: var(--danger); }
-#apMetricsWrap .ap-insight-info { background: var(--brand-soft); color: var(--text-brand); }
 
 /* Average GPA: the spread sits beside the numeral, its bars as tall as the
    numeral, its ranges under the bars. */
@@ -12136,47 +11494,6 @@ a.fb-dd, a.fb-dd:hover { text-decoration: none; }
 }
 
 /* ── Graduation plan presentation ─────────────────────────── */
-.ap-drawer.ap-drawer--graduation {
-  width: min(920px, 96vw);
-  box-sizing: border-box;
-}
-.ap-grad-panel {
-  margin-top: 1rem;
-  padding-top: 1rem;
-  border-top: 1px solid var(--line);
-}
-.ap-grad-panel[hidden] { display: none; }
-.ap-grad-panel-head,
-.ap-grad-graph-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: .75rem;
-  flex-wrap: wrap;
-}
-.ap-grad-panel-head h2 {
-  margin: 0;
-  color: var(--navy);
-  font-size: var(--text-lg);
-}
-.ap-grad-panel-head h2:focus { outline: none; }
-.ap-grad-readonly {
-  padding: .2rem .55rem;
-  border: 1px solid var(--teal-border);
-  border-radius: var(--radius-pill);
-  background: var(--teal-dim);
-  color: var(--brand-dark);
-  font-size: var(--text-micro);
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: .04em;
-}
-.ap-grad-advisory {
-  margin: .4rem 0 .8rem;
-  color: var(--muted);
-  font-size: var(--text-sm);
-  line-height: 1.55;
-}
 .ap-grad-tabs {
   display: inline-grid;
   grid-template-columns: repeat(2, minmax(130px, 1fr));
@@ -12221,13 +11538,11 @@ a.fb-dd, a.fb-dd:hover { text-decoration: none; }
 }
 .ap-grad-tab:focus-visible,
 .ap-grad-retry:focus-visible,
-.ap-grad-graph-modes button:focus-visible,
 .ap-grad-table-scroll:focus-visible,
 .ap-grad-graph-scroll:focus-visible {
   outline: 2px solid var(--teal);
   outline-offset: 2px;
 }
-.ap-grad-tabpanel { min-height: 140px; padding-top: .8rem; }
 .ap-grad-state {
   display: flex;
   align-items: center;
@@ -12257,15 +11572,6 @@ a.fb-dd, a.fb-dd:hover { text-decoration: none; }
   font: inherit;
   font-weight: 700;
 }
-.ap-grad-spinner {
-  width: 20px;
-  height: 20px;
-  border: 2px solid var(--teal-border);
-  border-top-color: var(--teal);
-  border-radius: 50%;
-  animation: ap-grad-spin .7s linear infinite;
-}
-@keyframes ap-grad-spin { to { transform: rotate(360deg); } }
 .ap-grad-section {
   margin-top: .75rem;
   padding: .85rem;
@@ -12343,8 +11649,7 @@ a.fb-dd, a.fb-dd:hover { text-decoration: none; }
 .ap-grad-provenance dd { margin: .1rem 0 0; color: var(--ink); font-size: var(--text-sm); font-weight: 700; }
 .ap-grad-course-list,
 .ap-grad-term-courses,
-.ap-grad-blockers,
-.ap-grad-tree-fallback ul {
+.ap-grad-blockers {
   margin: 0;
   padding: 0;
   list-style: none;
@@ -12420,34 +11725,8 @@ a.fb-dd, a.fb-dd:hover { text-decoration: none; }
 .ap-grad-blockers li > div span { color: var(--ink); font-size: var(--text-xs); }
 .ap-grad-blockers p { margin: .25rem 0 0; color: var(--muted); font-size: var(--text-micro); }
 .ap-grad-blocker-empty { color: var(--muted); font-size: var(--text-xs); }
-.ap-grad-graph-head h3 { margin-bottom: 0; }
-.ap-grad-graph-modes {
-  display: flex;
-  gap: 2px;
-  padding: 2px;
-  border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--navy) 5%, transparent);
-}
-.ap-grad-graph-modes button {
-  padding: .3rem .65rem;
-  border: 0;
-  border-radius: var(--radius-pill);
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-  font: inherit;
-  font-size: var(--text-micro);
-  font-weight: 700;
-}
-.ap-grad-graph-modes button.is-active { background: var(--teal-dim); color: var(--brand-dark); }
 .ap-grad-graph-scroll { margin-top: .65rem; border: 1px solid var(--line); background: var(--bg); }
 .ap-grad-graph { min-width: 680px; padding: .35rem; }
-.ap-grad-tree-fallback { display: grid; gap: .6rem; padding: .75rem; }
-.ap-grad-tree-fallback section { border-inline-start: 2px solid var(--teal); padding-inline-start: .65rem; }
-.ap-grad-tree-fallback h4 { margin: 0 0 .35rem; }
-.ap-grad-tree-fallback li { display: flex; gap: .5rem; padding: .2rem 0; font-size: var(--text-xs); }
-.ap-grad-tree-fallback bdi { color: var(--text-brand); font-family: var(--font-mono); font-weight: 700; }
-.ap-grad-tree-fallback span { color: var(--muted); }
 
 /* ── Dedicated adviser graduation workspace ──────────────── */
 main[data-page="advisor-student-graduation"] > .content-wrap {
@@ -13213,13 +12492,11 @@ html[dir="rtl"] .admin-grad-lookup-submit:hover svg { transform: scaleX(-1) tran
     box-sizing: border-box;
     padding: 1.25rem;
   }
-  .ap-drawer.ap-drawer--graduation { width: auto; max-width: none; }
   .ap-grad-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ap-grad-metric-emphasis { grid-column: 1 / -1; }
   .ap-grad-provenance { grid-template-columns: 1fr; }
   .ap-grad-provenance dl { justify-content: space-between; }
   .ap-grad-course-list { grid-template-columns: 1fr; }
-  .ap-grad-graph-head { align-items: flex-start; }
   .advisor-grad-switcher,
   .advisor-grad-map-head {
     align-items: stretch;
@@ -13282,25 +12559,18 @@ html[data-theme="dark"] .ap-drawer-section {
 html[data-theme="dark"] .ap-drawer-kv-item strong {
   color: #e2e4ec;
 }
-html[data-theme="dark"] .ap-grad-panel {
-  border-top-color: rgba(255,255,255,.08);
-}
-html[data-theme="dark"] .ap-grad-panel-head h2,
 html[data-theme="dark"] .ap-grad-section h3,
 html[data-theme="dark"] .ap-grad-metric strong {
   color: #e2e4ec;
 }
-html[data-theme="dark"] .ap-grad-readonly,
 html[data-theme="dark"] .ap-grad-metric-emphasis,
 html[data-theme="dark"] .ap-grad-provenance,
-html[data-theme="dark"] .ap-grad-term-state.is-planned,
-html[data-theme="dark"] .ap-grad-graph-modes button.is-active {
+html[data-theme="dark"] .ap-grad-term-state.is-planned {
   background: rgba(10,142,110,.14);
   border-color: rgba(10,142,110,.28);
   color: #5ee8b7;
 }
 html[data-theme="dark"] .ap-grad-tabs,
-html[data-theme="dark"] .ap-grad-graph-modes,
 html[data-theme="dark"] .ap-grad-metric,
 html[data-theme="dark"] .ap-grad-term-table th {
   background: rgba(255,255,255,.045);
@@ -13320,8 +12590,7 @@ html[data-theme="dark"] .ap-grad-term-table td {
   border-color: rgba(255,255,255,.07);
 }
 html[data-theme="dark"] .ap-grad-course-code,
-html[data-theme="dark"] .ap-grad-term-courses bdi,
-html[data-theme="dark"] .ap-grad-tree-fallback bdi {
+html[data-theme="dark"] .ap-grad-term-courses bdi {
   color: #5ee8b7;
 }
 html[data-theme="dark"] .ap-grad-course-name,
@@ -13558,19 +12827,6 @@ body:has(.login-wrap) {
     box-shadow: inset 0 0 0 999px rgba(0,0,0,0.12);
   }
 
-  /* ─── Divider dots ─── */
-  .login-dots {
-    display: flex; justify-content: center; gap: 6px;
-    margin-bottom: 1.75rem;
-  }
-  .login-dots span {
-    width: 6px; height: 6px; border-radius: 50%;
-    background: linear-gradient(135deg, var(--teal), var(--sky), var(--royal));
-    opacity: 0.5;
-  }
-  .login-dots span:nth-child(2) { opacity: 0.75; }
-  .login-dots span:nth-child(3) { opacity: 1; }
-
   /* ─── Alert ─── */
   .login-alert {
     background: rgba(220, 53, 69, 0.08);
@@ -13727,10 +12983,6 @@ body:has(.login-wrap) {
     .login-avatar { width: 64px; height: 64px; }
     .login-avatar svg { width: 28px; height: 28px; }
     .login-title { font-size: var(--text-xl); }
-    .login-dots { margin-bottom: 1rem; }
-  }
-  @media (max-width: 360px) {
-    .login-dots { display: none; }
   }
 
   /* ============================================================
@@ -13760,12 +13012,6 @@ body:has(.login-wrap) {
     caret-color: #e2e4ec;
   }
 
-
-  html[data-theme="dark"] .login-dots span {
-    opacity: 0.25;
-  }
-  html[data-theme="dark"] .login-dots span:nth-child(2) { opacity: 0.4; }
-  html[data-theme="dark"] .login-dots span:nth-child(3) { opacity: 0.55; }
 
   html[data-theme="dark"] .login-alert {
     background: rgba(220, 53, 69, 0.15);
@@ -15111,50 +14357,6 @@ html[dir="rtl"] body select.va-input.va-input { background-position: left 0.75re
   min-width: 140px;
 }
 
-.ca-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  background: var(--teal-dim);
-  color: var(--text-brand);
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-pill);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  cursor: pointer;
-  transition: all var(--dur-fast);
-  border: 1px solid var(--teal-border);
-}
-
-.ca-chip:hover {
-  background: var(--btn-primary-bg);
-  color: var(--btn-primary-ink);
-  box-shadow: var(--shadow-sm);
-}
-
-.ca-chip-x {
-  background: none;
-  border: none;
-  color: inherit;
-  font-size: var(--text-sm);
-  font-weight: 700;
-  cursor: pointer;
-  padding: 0;
-  width: 16px;
-  height: 16px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  opacity: 0.7;
-  transition: opacity var(--dur-fast);
-}
-
-.ca-chip-x:hover {
-  opacity: 1;
-  background: rgba(255, 255, 255, 0.2);
-}
-
 .ca-assign-add {
   background: transparent;
   border: 2px dashed var(--line-strong);
@@ -15305,10 +14507,6 @@ html[dir="rtl"] body select.va-input.va-input { background-position: left 0.75re
 }
 
 
-[dir="rtl"] .ca-chip {
-  flex-direction: row-reverse;
-}
-
 [dir="rtl"] .ca-bulk-content {
   flex-direction: row-reverse;
 }
@@ -15327,13 +14525,6 @@ html[dir="rtl"] body select.va-input.va-input { background-position: left 0.75re
 .im-col-num { width: 44px; color: var(--t3); font-variant-numeric: tabular-nums; }
 .im-none { color: var(--t3); }
 .im-name-other { display: block; color: var(--t3); font-size: var(--text-xs); font-weight: 500; }
-
-/* The chip of an assigned course: the name opens the picker, × clears it. */
-.ca-chip-name {
-  padding: 0; border: 0; background: none; color: inherit; font: inherit;
-  cursor: pointer; text-align: start;
-}
-.ca-chip-name:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; border-radius: var(--radius-xs); }
 
 /* A course's teachers: one line each (name, optional max sections, remove),
    wrapping at phone width; Add / Remove all sit under them. */
@@ -15940,35 +15131,6 @@ main[data-page="student-advisor"] > .content-wrap > .page-intro {
   box-shadow: none;
   font-size: var(--text-sm);
 }
-.sa-thinking-dots { display: inline-flex; align-items: center; gap: .2rem; }
-.sa-thinking-dots > span {
-  width: .32rem;
-  height: .32rem;
-  border-radius: 50%;
-  background: var(--brand);
-  opacity: .3;
-  animation: sa-thinking-pulse 1.05s ease-in-out infinite;
-}
-.sa-thinking-dots > span:nth-child(2) { animation-delay: .14s; }
-.sa-thinking-dots > span:nth-child(3) { animation-delay: .28s; }
-@keyframes sa-thinking-pulse {
-  0%, 70%, 100% { opacity: .25; transform: translateY(0); }
-  35% { opacity: 1; transform: translateY(-.14rem); }
-}
-.sa-main .va-message-assistant.is-revealing .va-bubble > [hidden] {
-  display: none !important;
-}
-.sa-answer-caret {
-  display: inline-block;
-  width: .12rem;
-  height: 1em;
-  margin-inline-start: .12rem;
-  vertical-align: -.12em;
-  border-radius: var(--radius-pill);
-  background: var(--brand);
-  animation: sa-answer-caret .72s steps(1, end) infinite;
-}
-@keyframes sa-answer-caret { 50% { opacity: 0; } }
 
 .sa-jump-latest {
   position: absolute;
@@ -16780,8 +15942,6 @@ html.sa-overlay-open { overflow: hidden; }
   .sa-drawer-backdrop,
   .sa-sidebar,
   .sa-main .va-messages { scroll-behavior: auto; transition: none; }
-  .sa-thinking-dots > span,
-  .sa-answer-caret { animation: none; }
   .va-composer.is-busy .sa-send-icon::after { animation-duration: 1.5s; }
 }
 
@@ -17378,11 +16538,6 @@ html[data-theme="dark"] .student-timetable-calendar :is(.wg-h, .wg-cid, .wg-meta
   letter-spacing: .04em;
   text-transform: uppercase;
 }
-.student-evidence-note {
-  padding-inline-start: .7rem;
-  border-inline-start: 3px solid var(--line-strong);
-  line-height: 1.6;
-}
 
 .student-course-group + .student-course-group {
   padding-top: .85rem;
@@ -17772,61 +16927,6 @@ html[data-theme="dark"] .student-timetable-calendar :is(.wg-h, .wg-cid, .wg-meta
   font-size: var(--text-sm);
   line-height: 1.55;
 }
-.student-grad-expected-comparison {
-  overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--teal) 34%, var(--line));
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--teal) 5%, var(--card));
-}
-.student-grad-expected-heading {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: .75rem;
-  padding: .8rem;
-  border-bottom: 1px solid var(--line);
-}
-.student-grad-expected-heading h3 {
-  margin: 0 0 .25rem;
-  color: var(--t1);
-  font-size: var(--text-base);
-  font-weight: 700;
-}
-.student-grad-expected-heading p {
-  color: var(--t2);
-  font-size: var(--text-sm);
-  line-height: 1.65;
-}
-.student-grad-expected-courses {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: .45rem;
-  margin: 0;
-  padding: .7rem .8rem;
-  list-style: none;
-}
-.student-grad-expected-courses li {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: .12rem .5rem;
-  padding: .55rem .6rem;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--glass-bg-data);
-}
-.student-grad-expected-courses bdi { color: var(--text-brand); font-size: var(--text-sm); font-weight: 700; }
-.student-grad-expected-courses span { overflow: hidden; color: var(--t1); font-size: var(--text-xs); font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
-.student-grad-expected-courses small { grid-column: 1 / -1; color: var(--t3); font-size: var(--text-micro); }
-.student-grad-expected-impact {
-  margin-inline: .8rem;
-  padding: .65rem .75rem;
-  border-radius: var(--radius);
-  background: color-mix(in srgb, var(--teal) 9%, var(--glass-bg-data));
-  color: var(--t1);
-  font-size: var(--text-sm);
-  line-height: 1.6;
-}
-.student-grad-expected-comparison > .student-guidance-note { margin-inline: .8rem; margin-bottom: .8rem !important; }
 .student-grad-blockers {
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--warning) 35%, var(--line));
@@ -17953,8 +17053,6 @@ html[data-theme="dark"] .student-timetable-calendar :is(.wg-h, .wg-cid, .wg-meta
   .student-grad-support-grid,
   .student-grad-blocker-list,
   .student-grad-timeline { grid-template-columns: 1fr; }
-  .student-grad-expected-heading { flex-direction: column; }
-  .student-grad-expected-courses { grid-template-columns: 1fr; }
   .student-grad-map-details { display: none; }
   .student-page-actions { align-items: stretch; flex-direction: column; }
   .student-page-actions .btn { width: 100%; }
@@ -18066,7 +17164,6 @@ html[dir="rtl"] .admin-grad-search .admin-grad-landing-copy h2 { line-height: 1.
 /* the sign-in title and the overview greeting: no Arabic in DM Serif Display,
    so the body face at 600 rather than Kufi at the serif's one weight */
 html[dir="rtl"] .login-title { font-family: var(--font-body); font-weight: 600; line-height: 1.4; }
-html[dir="rtl"] .ov-greeting { font-family: var(--font-body); font-weight: 600; }
 /* The exam builder's course card: the Arabic name is a two-line clamp whose cap
    was 2.6em, two lines at 1.3; at 1.5 it is 3em. In the dense grid it takes one
    step (13px) and the Latin code stays at 12px. */
@@ -18082,8 +17179,8 @@ html[dir="rtl"] main.exam-builder-page .et-quick-metric { line-height: 1.5; }
   html[dir="rtl"] main.exam-builder-page .et-edit-controls { --text-xs: max(13px, 0.8125rem); }
 }
 /* Wrapped card and section headings take the Arabic leading too. */
-html[dir="rtl"] body:not(.twm-root):not(.tws-root) :is(.advisor-block h3, .zone-title, .um-panel-title,
-    .cp-t, .dba-section-title, .pf-card-title, .pane-title, .ap-drawer-section-title,
+html[dir="rtl"] body:not(.twm-root):not(.tws-root) :is(.advisor-block h3, .um-panel-title,
+    .cp-t, .dba-section-title, .pf-card-title, .ap-drawer-section-title,
     .student-section-title):not(.tw-mri *, .sidebar *, .sbp *) {
   line-height: 1.5;
   text-wrap: balance;
@@ -18124,8 +17221,7 @@ html[dir="rtl"] main.exam-rosters-page .et-lookup-table th.et-col-period { width
 
 /* G11 — DM Serif Display has ONE weight (400). Every element set in it says so,
    so nothing is asked for a bold that the browser would have to fake. */
-.logo-title, .metric .v, .mc-val, .kpi .v, .ov-greeting,
-.ov-kpi-value, .dcc-kpi strong, .dcc-mini-grid strong,
+.logo-title, .metric .v, .mc-val, .kpi .v, .dcc-kpi strong, .dcc-mini-grid strong,
 .dba-snapshot-metric strong, .sp-mc .v,
 .admin-grad-search .admin-grad-landing-copy h2,
 .student-grad-progress-value strong,
