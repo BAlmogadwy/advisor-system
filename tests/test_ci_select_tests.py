@@ -551,6 +551,7 @@ def repository(tmp_path, monkeypatch) -> Path:
     write("core/services/rooms.py", "def free(code=None):\n    return [code]\n")
     write(select.SETTINGS, SETTINGS.replace("EXAM_ROOMS = 3", "EXAM_ROOMS = 4"))
     write(MENU, MENU_WITH_A_NEW_STYLE)
+    write("static/css/menu.css", ".menu { color: navy }")
     write("tests/test_größe.py", "")
     for name in ("old", "forgotten"):
         (tmp_path / f"core/services/{name}.py").unlink()
@@ -567,6 +568,7 @@ def repository(tmp_path, monkeypatch) -> Path:
 
 CHANGE = {
     MENU,
+    "static/css/menu.css",
     "config/settings.py",
     "core/services/forgotten.py",
     "core/services/old.py",
@@ -636,7 +638,7 @@ def test_a_pull_request_hands_over_what_it_needs(repository, on_github) -> None:
     # Nobody has measured these twelve files, so each counts as 20 seconds of the 240 a
     # machine takes, and the one test besides is a little too much for it.
     assert parts == [1, 2]
-    assert "- changed files: 6\n- test files that have to do with them: 12\n" in summary
+    assert "- changed files: 7\n- test files that have to do with them: 12\n" in summary
     assert "\n  - 7 for core/services/rooms.py\n" in summary
     assert "- single tests that check the whole project: 1\n" in summary
 

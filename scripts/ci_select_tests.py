@@ -416,7 +416,8 @@ def choose(
                 hits = {test for test in project.tests if path in project.uses[test]}
             else:
                 before, after = (VERSION.sub("", texts.get(path, "")) for texts in (old, new))
-                hits = project.tests_of(project.shown_in(path) if before != after else {path})
+                new_page = matches(path, TEMPLATES) and before != after
+                hits = project.tests_of(project.shown_in(path) if new_page else {path})
                 if matches(path, PAGES) or path in project.views:
                     hits |= project.page_tests
                 elif not hits and path not in gone:
