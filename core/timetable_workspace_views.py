@@ -63,6 +63,7 @@ import math
 import re
 from dataclasses import dataclass, field
 
+from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.db import IntegrityError, transaction
 from django.db.models import Q
@@ -3299,11 +3300,24 @@ def tw_repair_global_plan_rollback_view(request: HttpRequest, plan_id) -> JsonRe
     return _ok(plan)
 
 
+def _require_repair_worker(request: HttpRequest) -> JsonResponse | None:
+    """503 where no repair worker runs: a queued job would wait for ever."""
+    if settings.TIMETABLE_REPAIR_WORKER:
+        return None
+    return _err(
+        "لا يعمل منفّذ مهام إصلاح الجداول على هذا الخادم، فلم تُضف أي مهمة."
+        if _request_prefers_arabic(request)
+        else "Repair jobs are not run on this server, so nothing was queued.",
+        code="REPAIR_WORKER_OFF",
+        status=503,
+    )
+
+
 @login_required(login_url="login")
 @require_POST
 def tw_repair_job_submit_view(request: HttpRequest) -> JsonResponse:
     """Submit a durable repair analysis/simulation job."""
-    deny = _require_general_advisor(request)
+    deny = _require_general_advisor(request) or _require_repair_worker(request)
     if deny:
         return deny
     payload, err = _safe_json(request)
@@ -3503,7 +3517,7 @@ def tw_repair_job_cancel_view(request: HttpRequest, job_id) -> JsonResponse:
 @require_POST
 def tw_repair_job_retry_view(request: HttpRequest, job_id) -> JsonResponse:
     """Create a fresh queued retry for a failed/cancelled repair job."""
-    deny = _require_general_advisor(request)
+    deny = _require_general_advisor(request) or _require_repair_worker(request)
     if deny:
         return deny
     payload, err = _safe_json(request)
