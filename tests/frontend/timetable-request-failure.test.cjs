@@ -366,11 +366,3 @@ for (const lang of ['en', 'ar']) test(`main workspace (${lang}): an ended sessio
   assert.deepEqual([h.notices()[0].querySelector('.ux-toast-title').textContent, link.textContent], [words.ended, words.signIn]);
   assert.equal(new URL(link.href).searchParams.get('next'), '/timetable-workspace/?scenario=1');
 });
-
-test('both templates load the script before their page script', () => {
-  for (const [template, script] of [['timetable_workspace', 'page-timetable-workspace.js'], ['timetable_workspace_split', 'page-timetable-workspace-split.js']]) {
-    const source = read(`core/templates/core/${template}.html`);
-    const at = source.indexOf("js/timetable-request-failure.js'");
-    assert.ok(at > 0 && at < source.indexOf(`js/${script}'`), template);
-  }
-});

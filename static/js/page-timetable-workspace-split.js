@@ -27,6 +27,13 @@ const T = {
   noLab: IS_AR ? 'لا معامل لهذه المجموعة' : 'No labs for this group',
   moveFail: IS_AR ? 'تعذّر النقل' : 'Move failed',
   moveOk: IS_AR ? 'تم النقل' : 'Moved',
+  reloadPane: IS_AR ? 'إعادة تحميل اللوحة' : 'Reload pane',
+  maximisePane: IS_AR ? 'تكبير اللوحة' : 'Maximise pane',
+  restorePanes: IS_AR ? 'استعادة العرض المقسّم' : 'Restore split layout',
+  search: IS_AR ? 'بحث' : 'Search',
+  students: IS_AR ? 'طالب' : 'st',
+  hiddenByLens: IS_AR ? 'مخفية بالعدسة' : 'hidden by lens',
+  hiddenBySearch: IS_AR ? 'مخفية بالبحث' : 'hidden by search',
 };
 
 /* The server's refusals of a write that this page says in its own words
@@ -716,13 +723,13 @@ function refreshSplitSearch() {
   });
   const input = $('twsSearch');
   if (input) {
-    input.title = q ? `${matched}/${total} timetable matches` : (IS_AR ? 'بحث في الجدول' : 'Search timetable');
+    input.title = q ? (IS_AR ? `نتائج البحث في الجدول: ${matched}/${total}` : `${matched}/${total} timetable matches`) : (IS_AR ? 'بحث في الجدول' : 'Search timetable');
   }
   const status = $('twsStatusHover');
   if (status) {
     status.textContent = q
-      ? `Search ${matched}/${total}: ${S.search}`
-      : 'Search cleared';
+      ? `${T.search} ${matched}/${total}: ${S.search}`
+      : (IS_AR ? 'أُلغي البحث' : 'Search cleared');
   }
 }
 
@@ -781,6 +788,7 @@ function planLensBadgesHtml(placement) {
   return safeHtml`<span class="plan-badges${cls}" title="${title}"><span>${label}</span></span>`;
 }
 
+const planLensName = plan => (plan === 'ALL' ? (IS_AR ? 'الكل' : 'All') : plan === 'SHARED' ? LANE_WORDS.shared : plan);
 function renderPlanLensControls() {
   const wrap = $('twsPlanLens');
   if (!wrap) return;
@@ -790,7 +798,7 @@ function renderPlanLensControls() {
     .concat(plans)
     .concat(['SHARED'])
     .map(plan => {
-      const label = plan === 'ALL' ? 'All' : plan === 'SHARED' ? 'Shared' : plan;
+      const label = planLensName(plan);
       return `<button type="button" class="tws-plan-chip${active === plan ? ' on' : ''}" data-plan="${esc(plan)}">${esc(label)}</button>`;
     })
     .join('');
@@ -801,8 +809,7 @@ function renderPlanLensControls() {
       renderPlanLensControls();
       for (let i = 0; i < paneCount(); i++) renderPane(i);
       if (SB.open) renderSidebar();
-      const label = btn.textContent || 'All';
-      $('twsStatusHover').textContent = `Plan lens ${label}`;
+      $('twsStatusHover').textContent = `${IS_AR ? 'عدسة الخطط:' : 'Plan lens'} ${planLensName(activePlanFilter())}`;
     });
   });
 }
@@ -3726,8 +3733,8 @@ function renderPaneEmpty(idx, message = T.selectBoard) {
       <span class="term-pick"><span class="caret">▾</span></span>
       <span class="kpis"></span>
       <span class="icons">
-        <button data-action="reload" title="Reload pane" aria-label="Reload pane">↻</button>
-        <button data-action="maximise" title="Maximise pane" aria-label="Maximise pane">⤢</button>
+        <button data-action="reload" title="${T.reloadPane}" aria-label="${T.reloadPane}">↻</button>
+        <button data-action="maximise" title="${T.maximisePane}" aria-label="${T.maximisePane}">⤢</button>
       </span>
     </div>
     <div class="empty-pane">${esc(message)}</div>
@@ -3865,16 +3872,16 @@ function renderPane(idx) {
       </span>
       <div class="gtabs${week ? ' week-tabs' : ''}">${gtabsHtml || '<span class="gtab on">—</span>'}</div>
       <span class="kpis">
-        ${lensActive !== 'ALL' ? `<span class="kpi lens">${esc(lensActive === 'SHARED' ? 'Shared' : lensActive)} <b>${placements.length}/${allPlacements.length}</b></span>` : ''}
-        ${searchActive ? `<span class="kpi lens">Search <b>${placements.length}/${lensPlacements.length}</b></span>` : ''}
+        ${lensActive !== 'ALL' ? `<span class="kpi lens">${esc(planLensName(lensActive))} <b>${placements.length}/${allPlacements.length}</b></span>` : ''}
+        ${searchActive ? `<span class="kpi lens">${T.search} <b>${placements.length}/${lensPlacements.length}</b></span>` : ''}
         <span class="kpi">${T.placed} <b>${placedCount}</b></span>
         ${week
           ? safeHtml`${week.clashes.length ? safeHtml`<span class="kpi"><b class="warn">${SPLIT_GROUP_WORDS.clashes(week.clashes.length)}</b></span>` : ''}`
           : `<span class="kpi ${hasGroupClash ? '' : 'clean'}">${hasGroupClash ? `<b class="warn">${T.clashShort}</b>` : `<b>${T.noClash}</b>`}</span>`}
       </span>
       <span class="icons">
-        <button data-action="reload" title="Reload pane" aria-label="Reload pane">↻</button>
-        <button data-action="maximise" title="Maximise pane" aria-label="Maximise pane">⤢</button>
+        <button data-action="reload" title="${T.reloadPane}" aria-label="${T.reloadPane}">↻</button>
+        <button data-action="maximise" title="${T.maximisePane}" aria-label="${T.maximisePane}">⤢</button>
       </span>
     </div>
       <div class="pane-body">
@@ -3898,9 +3905,9 @@ function renderPane(idx) {
       <span>${esc(board.label)} · ${esc(groupWord)}${p.laneGroup ? ` · ${esc(LANE_WORDS.group(p.laneGroup))}` : ''}</span>
       ${safeHtml`${week?.group ? safeHtml`<span>${SPLIT_GROUP_WORDS.regular(week.group.students)}</span>` : ''}${S.groupBy === 'groups' ? safeHtml`<span class="pane-groups">${splitGroupsStatusHtml(p.boardId)}</span>` : ''}`}
       ${laneMode && splitLaneHealth(p.boardId, activeGroup.id) ? `<span class="pane-health">${esc(LANE_WORDS.cantRegister(splitLaneHealth(p.boardId, activeGroup.id)))}</span>` : ''}
-      <span>${(board.primary_count || 0)}${(board.visitor_count || 0) ? '+' + board.visitor_count : ''} st</span>
-      ${lensHidden ? `<span>${lensHidden} hidden by lens</span>` : ''}
-      ${searchHidden ? `<span>${searchHidden} hidden by search</span>` : ''}
+      <span>${(board.primary_count || 0)}${(board.visitor_count || 0) ? '+' + board.visitor_count : ''} ${T.students}</span>
+      ${lensHidden ? `<span>${lensHidden} ${T.hiddenByLens}</span>` : ''}
+      ${searchHidden ? `<span>${searchHidden} ${T.hiddenBySearch}</span>` : ''}
       <span class="sp"></span>
       ${week ? '' : groups.length > 1
         ? `<span>${groups.length - 1} ${laneMode ? LANE_WORDS.moreLanes : IS_AR ? 'مجموعات أخرى' : 'more groups'} ↓</span>`
@@ -4905,7 +4912,9 @@ function broadcastHover(sourcePaneIdx, day, start) {
       el.querySelectorAll(sel).forEach(c => c.classList.add('sync-hover'));
     }
   }
-  $('twsStatusHover').textContent = (day && start) ? `Hovered ${day}/${start}` : 'Hovered —';
+  $('twsStatusHover').textContent = IS_AR
+    ? `المؤشر: ${day && start ? `${DAY_LABELS[DAYS.indexOf(day)] || day} ${start}` : '—'}`
+    : (day && start) ? `Hovered ${day}/${start}` : 'Hovered —';
 }
 
 /* ── Layout ── */
@@ -4932,8 +4941,8 @@ function updateMaximiseButtons() {
   document.querySelectorAll('[data-action="maximise"]').forEach(btn => {
     btn.textContent = restore ? '⤡' : '⤢';
     btn.classList.toggle('active', restore);
-    btn.setAttribute('aria-label', restore ? 'Restore split layout' : 'Maximise pane');
-    btn.title = restore ? 'Restore split layout' : 'Maximise pane';
+    btn.setAttribute('aria-label', restore ? T.restorePanes : T.maximisePane);
+    btn.title = restore ? T.restorePanes : T.maximisePane;
   });
 }
 
@@ -4983,7 +4992,7 @@ function applyLayout(cols, rows, opts = {}) {
   const lbl = $('twsLayoutTriggerLbl');
   if (lbl) lbl.textContent = `${c}×${r}`;
   const sl = $('twsStatusLayout');
-  if (sl) sl.textContent = `Layout ${c}×${r}`;
+  if (sl) sl.textContent = IS_AR ? `التخطيط ${ltrIsolate(`${c}×${r}`)}` : `Layout ${c}×${r}`;
   // Growing the pane count? Seed the newly-visible slots with unused
   // boards and render them.
   if (prev && count > prev) {

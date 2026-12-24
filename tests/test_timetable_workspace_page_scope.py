@@ -230,6 +230,38 @@ def test_split_drawer_lock_button_says_a_lock_keeps_days_and_times_not_the_room(
     assert LOCK_HELP["ar" if language == "en" else "en"] not in html
 
 
+def _words(html: str, start: str, end: str) -> str:
+    """What a reader gets from one part of a page: its text, labels and titles,
+    without what stands in ``<bdi>`` (the names of keys, a layout's size)."""
+    part = html[html.index(start) :]
+    part = re.sub(r"<bdi\b.*?</bdi>", "", part[: part.index(end)], flags=re.S)
+    labels = re.findall(r'(?:aria-label|title)="([^"]*)"', part)
+    return " ".join([*labels, re.sub(r"<[^>]*>", " ", part)])
+
+
+@pytest.mark.parametrize("language", ["en", "ar"])
+def test_split_status_line_shortcuts_and_lens_speak_the_language_of_the_page(http, language):
+    response = http.get("/timetable-workspace/split/", HTTP_ACCEPT_LANGUAGE=language)
+    assert response.status_code == 200
+    html = response.content.decode()
+    parts = {
+        "status line and shortcuts": _words(html, '<div class="tws-status">', "</details>"),
+        "plan lens": _words(html, '<div class="tws-plan-lens"', "</div>"),
+    }
+    undo, redo = (_Buttons(html).by_id[name] for name in ("twsUndo", "twsRedo"))
+    parts["undo and redo"] = " ".join([undo["aria-label"], redo["aria-label"]])
+    if language == "en":
+        assert "Sync on" in parts["status line and shortcuts"]
+        assert "Plan lens" in parts["plan lens"]
+        assert parts["undo and redo"] == "Undo Redo"
+        assert undo["title"] == "Undo (Ctrl+Z)"
+        assert redo["title"] == "Redo (Ctrl+Shift+Z)"
+        return
+    assert {name: re.findall(r"[A-Za-z]{2,}", words) for name, words in parts.items()} == {
+        name: [] for name in parts
+    }
+
+
 def _shared_module_globals() -> dict[str, str]:
     """Each shared timetable module's global, and the static file defining it."""
     found = {}
