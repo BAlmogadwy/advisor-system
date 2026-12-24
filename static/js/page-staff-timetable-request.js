@@ -44,6 +44,15 @@
 
   // ── what is marked ─────────────────────────────────────────────────────
 
+  // Coming back, Safari fills the reasons in again whatever the page says of them, and somebody
+  // may have changed one since. The page came with the ones that are stored.
+  const [arrival] = performance.getEntriesByType('navigation');
+  if (arrival && arrival.type === 'back_forward') {
+    jobs.forEach((job) => {
+      reasonOf(job).value = (job.querySelector('option[selected]') || job.querySelector('option')).value;
+    });
+  }
+
   const finish = $('ttrFinish');
   const missing = () => jobs.find((job) => !pressed(job) || (pressed(job).value === 'NOT_POSSIBLE' && !reasonOf(job).value));
 

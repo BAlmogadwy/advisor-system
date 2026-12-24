@@ -28,7 +28,7 @@ const CHANGES = ['SP211', 'SP212', 'SP202'];
 
 /* Open a page. `answer(request, n)` may give the reply: {status, type, body}, 'lost', a promise of
  * either, or nothing, which is the server taking a save: one version further each time. */
-async function open(t, { html = R.pages.open, answer, clipboard = 'works', secure = true, before } = {}) {
+async function open(t, { html = R.pages.open, answer, clipboard = 'works', secure = true, before, by = 'navigate' } = {}) {
   const errors = [];
   const virtualConsole = new VirtualConsole();
   const page = { navigations: 0, requests: [], posts: [], sent: [], copied: [], timers: new Map(), clock: 10000 };
@@ -44,6 +44,8 @@ async function open(t, { html = R.pages.open, answer, clipboard = 'works', secur
   window.setTimeout = (callback, wait) => { nextTimer += 1; page.timers.set(nextTimer, { callback, wait }); return nextTimer; };
   window.clearTimeout = (id) => { page.timers.delete(id); };
   Object.defineProperty(window, 'isSecureContext', { configurable: true, value: secure });
+  // How the page was reached. A browser that does not tell gives an empty list.
+  window.performance.getEntriesByType = (type) => (type === 'navigation' && by ? [{ type: by }] : []);
   const writeText = async (text) => { if (clipboard === 'refuses') throw new Error('NotAllowedError'); page.copied.push(text); };
   Object.defineProperty(window.navigator, 'clipboard', { configurable: true, value: clipboard === 'none' ? undefined : { writeText } });
   // A browser fires `formdata` whenever it reads a form's entries, for a script or to post it.
@@ -192,6 +194,17 @@ test('marks a refused press brought back are not stored: they are saved, once', 
   const { body } = page.requests[0];
   assert.deepEqual(CHANGES.map((code) => body[`answer-${page.id(code)}`]), ['', 'NOT_POSSIBLE', 'DONE']);
   assert.equal(page.text('ttrSaved'), R.words.saved);
+});
+
+test('coming back, a reason the browser brought with the page gives way to the one stored', async (t) => {
+  const before = (it) => { it.reason('SP212').value = 'LATER'; it.reason('SP211').value = 'FULL'; };
+  const page = await open(t, { html: R.pages.marked, by: 'back_forward', before });
+  assert.deepEqual([page.reason('SP212').value, page.reason('SP211').value], ['FULL', '']);
+  assert.equal(page.requests.length, 0);
+  await page.choose('SP212', 'LATER');
+  assert.equal(page.requests.at(-1).body[`reason-${page.id('SP212')}`], 'LATER', 'chosen now, it is saved');
+  const untold = await open(t, { html: R.pages.marked, by: '' });
+  assert.equal(untold.requests.length, 0);
 });
 
 test('a reason left at a change that has no use for it is nothing to save', async (t) => {

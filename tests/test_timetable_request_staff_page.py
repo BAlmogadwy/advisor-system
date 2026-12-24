@@ -619,8 +619,10 @@ def test_a_request_somebody_else_changed_is_drawn_as_it_is_now_with_who_and_when
         "SP202": "",
         "SP203": "",
     }
-    # Read again, it can be acted on: the page names the version it shows.
-    assert page.select_one("#ttrVersion")["value"] == str(case.version)
+    # Read again, it can be acted on: the page names the version it shows, and Safari, coming
+    # back, would put the one it was left with there.
+    version = page.select_one("#ttrVersion")
+    assert (version["value"], version["autocomplete"]) == (str(case.version), "off")
 
 
 def test_a_refusal_is_not_drawn_for_someone_who_has_just_lost_the_request(

@@ -358,8 +358,11 @@ class TheWholeRoundTests(_Browsers):
         address = f"{self.live_server_url}{LIST_URL}{case.reference}/"
         advisor.goto(address, wait_until="commit")
         advisor.locator(".ttr-ans label").first.click()
-        while not held:
+        for _ in range(500):  # ten seconds, then it fails below
+            if held:
+                break
             advisor.wait_for_timeout(20)
+        self.assertEqual(len(held), 1, "the page asks for its script")
         expect(advisor.locator('input[value="DONE"]')).to_be_checked()
         self.assertEqual(self._db(lambda: case.changes.get().answer), "")
         held[0].continue_()
