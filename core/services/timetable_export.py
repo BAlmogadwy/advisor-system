@@ -251,10 +251,14 @@ def meeting_room(
     classes = [slot(one) for one in sorted(placements, key=lambda one: one.id)]
     moved = [at for at in dict.fromkeys(classes) if at not in rooms]
     left = [row for row in rooms if row not in classes]
+    # Not every class need be placed: with ``spare`` rows too many, the rows i to
+    # i + spare suit the class made i-th equally well.
+    spare = max(len(left) - len(moved), 0)
 
     def apart(pair: tuple[Slot, Slot]) -> tuple[bool, int]:
         at, row = pair
-        return at[0] != row[0], abs(moved.index(at) - left.index(row))
+        ahead = left.index(row) - moved.index(at)
+        return at[0] != row[0], max(-ahead, ahead - spare, 0)
 
     row_of: dict[Slot, Slot] = {}
     for at, row in sorted(product(moved, left), key=apart):
