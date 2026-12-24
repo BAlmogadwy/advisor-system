@@ -1,0 +1,28 @@
+name: website
+
+# GitHub looks at the website from outside, because a server that is gone cannot say so.
+# A red run means an email to the owner of the repository; ops/site_check.py says when a run
+# is red. What can wait for a day has its own file, website-warnings.yml: an old warning must
+# never keep quiet about a website that is down.
+on:
+  schedule:
+    - cron: '3-59/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  look:
+    name: the website works
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: ops
+      - name: Look at the website from outside
+        run: python3 ops/site_check.py website
+        env:
+          GH_TOKEN: ${{ github.token }}
