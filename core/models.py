@@ -3391,3 +3391,420 @@ def allocate_feedback_reference(*, year: int | None = None) -> str:
         counter.last_number += 1
         counter.save(update_fields=["last_number"])
         return f"TTF-{year}-{counter.last_number:05d}"
+
+
+# ---------------------------------------------------------------------------
+# A student's request to have a timetable registered
+# ---------------------------------------------------------------------------
+#
+# A student builds a timetable in the planner and sends it to their academic
+# advisor. The advisor makes the changes in the university portal, marks each one
+# here, and the student reads the answers. These tables hold that request and
+# nothing else: nothing in them is a registration, and no code that builds, checks,
+# optimises or seats a timetable may read them (a test says so).
+#
+# A FROZEN COPY, BY VALUE, for the reasons given above for feedback: section rows,
+# registrations and student rows are all re-imported, and the draft the timetable
+# was built in is deleted after a day. So a request keeps its own copy of the week
+# asked for, of the week held when it was sent, and of each change.
+
+
+class TimetableRequestStatus(models.TextChoices):
+    SUBMITTED = "SUBMITTED", "Sent"
+    IN_REVIEW = "IN_REVIEW", "The advisor is on it"
+    NEEDS_INFORMATION = "NEEDS_INFORMATION", "Waiting for the student"
+    FORWARDED = "FORWARDED", "With the department"
+    FINISHED = "FINISHED", "Every change is answered"
+    CLOSED = "CLOSED", "Closed"
+    WITHDRAWN = "WITHDRAWN", "Withdrawn by the student"
+
+
+#: A request stops counting as open once it reaches one of these. FINISHED is here,
+#: unlike a feedback answer: every change has been registered or refused, and what the
+#: student wants next may be another timetable, which a finished request must not block.
+TIMETABLE_REQUEST_DONE_STATUSES = (
+    TimetableRequestStatus.FINISHED.value,
+    TimetableRequestStatus.CLOSED.value,
+    TimetableRequestStatus.WITHDRAWN.value,
+)
+
+
+class TimetableRequestCloseReason(models.TextChoices):
+    CONFIRMED = "CONFIRMED", "The student found the changes on their timetable"
+    REPLACED = "REPLACED", "The student sent another timetable"
+
+
+class TimetableRequestHeldKind(models.TextChoices):
+    """What the student had when they sent the request."""
+
+    REGISTERED = "REGISTERED", "A registered timetable"
+    #: A forecast. Every course asked for then has to be registered, whether or not
+    #: the forecast had it, because nothing says it is.
+    EXPECTED_PLAN = "EXPECTED_PLAN", "Only an expected timetable"
+    EMPTY = "EMPTY", "No timetable"
+
+
+class TimetableRequestChangeKind(models.TextChoices):
+    ADD = "ADD", "Register the course"
+    CHANGE = "CHANGE", "Change its section"
+    DROP = "DROP", "Drop the course"
+
+
+class TimetableRequestAnswer(models.TextChoices):
+    DONE = "DONE", "Done in the university portal"
+    NOT_POSSIBLE = "NOT_POSSIBLE", "Not possible"
+
+
+class TimetableRequestAnswerReason(models.TextChoices):
+    FULL = "FULL", "The section is full"
+    PORTAL_REFUSED = "PORTAL_REFUSED", "The portal refused it"
+    LATER = "LATER", "Better in a later term"
+    OTHER = "OTHER", "Another reason"
+
+
+class TimetableRequestEventKind(models.TextChoices):
+    SUBMITTED = "SUBMITTED", "Sent by the student"
+    VIEWED = "VIEWED", "Opened by staff"
+    #: One change marked: ``change_id`` names it, the values are the answers.
+    ANSWERED = "ANSWERED", "A change was marked"
+    STAFF_MESSAGE = "STAFF_MESSAGE", "Message to the student"
+    FORWARDED = "FORWARDED", "Passed to the department"
+    GIVEN_BACK = "GIVEN_BACK", "Given back to the advisor"
+    FINISHED = "FINISHED", "Every change was answered"
+    CHANGED_ANSWERS = "CHANGED_ANSWERS", "Opened again to change the answers"
+    STUDENT_REPLY = "STUDENT_REPLY", "Reply from the student"
+    STUDENT_FOLLOWUP = "STUDENT_FOLLOWUP", "Message from the student"
+    CONFIRMED = "CONFIRMED", "Confirmed by the student"
+    REOPENED = "REOPENED", "Reopened by the student"
+    WITHDRAWN = "WITHDRAWN", "Withdrawn by the student"
+    REPLACED = "REPLACED", "Replaced by another timetable"
+
+
+class TimetableRequest(models.Model):
+    """One timetable a student asked their advisor to register, for one term.
+
+    What is asked for is its changes, each with its own answer; ``asked`` and ``held``
+    are the two weeks as the student saw them. A student has at most one OPEN request
+    per term (a database constraint): two would ask for two different weeks at once.
+    """
+
+    Status = TimetableRequestStatus
+    CloseReason = TimetableRequestCloseReason
+    HeldKind = TimetableRequestHeldKind
+    DONE_STATUSES = TIMETABLE_REQUEST_DONE_STATUSES
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    #: What the student and the advisor quote to each other: TTR-2026-00012.
+    reference = models.CharField(max_length=24, unique=True, editable=False)
+    student_id = models.IntegerField(db_index=True)
+    academic_year = models.CharField(max_length=8)
+    term = models.CharField(max_length=4)
+
+    status = models.CharField(
+        max_length=24, choices=TimetableRequestStatus.choices, default="SUBMITTED"
+    )
+    #: Set exactly when the request is CLOSED (a database constraint).
+    close_reason = models.CharField(
+        max_length=24, choices=TimetableRequestCloseReason.choices, blank=True, default=""
+    )
+    #: Bumped by every change of state; a write names the version it read, so two
+    #: people acting on the same request cannot both succeed.
+    version = models.PositiveIntegerField(default=0)
+
+    #: Who is making the changes. The username and advisor id survive the account.
+    handled_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="timetable_requests_handled",
+    )
+    handled_by_username = models.CharField(max_length=150, blank=True, default="")
+    handled_advisor_id = models.TextField(blank=True, default="")
+    #: The student's advisor when they sent it. History only: a request follows the
+    #: student's CURRENT advisor.
+    routed_advisor_id = models.TextField(blank=True, default="")
+
+    program_at_submission = models.TextField(blank=True, default="")
+    submitted_language = models.CharField(max_length=8, blank=True, default="")
+
+    held_kind = models.CharField(max_length=16, choices=TimetableRequestHeldKind.choices)
+    #: The week asked for and the week held: {"courses": [...], "meetings": [...]}, in the
+    #: words the student saw. No room, teacher or seat count.
+    asked = models.JSONField(default=dict)
+    held = models.JSONField(default=dict, blank=True)
+    #: Hours, the limit they were counted against and the two graduation forecasts.
+    facts = models.JSONField(default=dict, blank=True)
+
+    #: Since when it is with the department; empty when it is not. It outlives a question
+    #: the department asks the student, so their reply goes back to the department. One the
+    #: advisor asks takes the request back.
+    forwarded_at = models.DateTimeField(null=True, blank=True)
+    first_staff_action_at = models.DateTimeField(null=True, blank=True)
+    last_staff_action_at = models.DateTimeField(null=True, blank=True)
+    last_student_activity_at = models.DateTimeField(null=True, blank=True)
+    #: When something the student may read last appeared, against when they last looked.
+    last_student_visible_at = models.DateTimeField(null=True, blank=True)
+    student_seen_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    #: The student said a finished request is not right yet, and has no new answer: it goes to
+    #: the top.
+    reopened_at = models.DateTimeField(null=True, blank=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "timetable_requests"
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["student_id", "-created_at"], name="idx_ttr_student"),
+            models.Index(fields=["status", "created_at"], name="idx_ttr_status"),
+            models.Index(fields=["academic_year", "term", "status"], name="idx_ttr_term_status"),
+        ]
+        constraints = [
+            # The condition EXCLUDES the done statuses rather than listing the open
+            # ones, so a status added later is open by default.
+            models.UniqueConstraint(
+                fields=["student_id", "academic_year", "term"],
+                condition=~models.Q(status__in=TIMETABLE_REQUEST_DONE_STATUSES),
+                name="uq_ttr_one_open_per_term",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(status__in=TimetableRequestStatus.values),
+                name="ck_ttr_status_valid",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(held_kind__in=TimetableRequestHeldKind.values),
+                name="ck_ttr_held_kind_valid",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(status=TimetableRequestStatus.CLOSED.value)
+                    & models.Q(close_reason__in=TimetableRequestCloseReason.values)
+                )
+                | (
+                    ~models.Q(status=TimetableRequestStatus.CLOSED.value)
+                    & models.Q(close_reason="")
+                ),
+                name="ck_ttr_close_reason",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.reference}({self.status})"
+
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        if not self.reference:
+            self.reference = allocate_request_reference()
+        super().save(*args, **kwargs)
+
+
+class TimetableRequestChange(models.Model):
+    """One change to make in the university portal, and the advisor's answer to it.
+
+    The section's ids are plain integers beside a copy of what the student saw, never a
+    foreign key: the rows behind them are deleted and reused by every import.
+    """
+
+    Kind = TimetableRequestChangeKind
+    Answer = TimetableRequestAnswer
+    Reason = TimetableRequestAnswerReason
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    case = models.ForeignKey(TimetableRequest, on_delete=models.CASCADE, related_name="changes")
+    position = models.PositiveSmallIntegerField()
+    kind = models.CharField(max_length=8, choices=TimetableRequestChangeKind.choices)
+    course_code = models.TextField()
+    #: The physical course, as CODE::NAME: one code can name two courses.
+    course_identity = models.TextField(blank=True, default="")
+    course_name = models.TextField(blank=True, default="")
+    course_name_ar = models.TextField(blank=True, default="")
+    credits = models.PositiveSmallIntegerField(default=0)
+    #: The section held, for a change of section or a drop. Blank when it is not on file.
+    from_section = models.TextField(blank=True, default="")
+    from_meetings = models.JSONField(default=list, blank=True)
+    #: The section asked for; blank for a drop.
+    to_section = models.TextField(blank=True, default="")
+    to_section_ids = models.JSONField(default=list, blank=True)
+    to_meetings = models.JSONField(default=list, blank=True)
+
+    answer = models.CharField(
+        max_length=16, choices=TimetableRequestAnswer.choices, blank=True, default=""
+    )
+    answer_reason = models.CharField(
+        max_length=16, choices=TimetableRequestAnswerReason.choices, blank=True, default=""
+    )
+    answered_at = models.DateTimeField(null=True, blank=True)
+    answered_by_username = models.CharField(max_length=150, blank=True, default="")
+    #: What the student was last told: ``answer`` and its reason, copied when the advisor
+    #: finishes. The student's pages read only these, so a mark made while the advisor is
+    #: still working in the portal is not yet an answer.
+    told_answer = models.CharField(
+        max_length=16, choices=TimetableRequestAnswer.choices, blank=True, default=""
+    )
+    told_reason = models.CharField(
+        max_length=16, choices=TimetableRequestAnswerReason.choices, blank=True, default=""
+    )
+
+    class Meta:
+        db_table = "timetable_request_changes"
+        ordering = ["case", "position"]
+        constraints = [
+            models.UniqueConstraint(fields=["case", "course_code"], name="uq_ttrc_course"),
+            models.CheckConstraint(
+                condition=models.Q(kind__in=TimetableRequestChangeKind.values),
+                name="ck_ttrc_kind_valid",
+            ),
+            # A drop names no section to go to; everything else does.
+            models.CheckConstraint(
+                condition=(models.Q(kind="DROP") & models.Q(to_section=""))
+                | (~models.Q(kind="DROP") & ~models.Q(to_section="")),
+                name="ck_ttrc_section",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(answer__in=["", *TimetableRequestAnswer.values]),
+                name="ck_ttrc_answer_valid",
+            ),
+            # Only a change that could not be made has a reason. One without is a mark
+            # still to be completed, which the request cannot be finished with.
+            models.CheckConstraint(
+                condition=models.Q(answer_reason="")
+                | (
+                    models.Q(answer="NOT_POSSIBLE")
+                    & models.Q(answer_reason__in=TimetableRequestAnswerReason.values)
+                ),
+                name="ck_ttrc_reason",
+            ),
+            # The student is told an answer whole, or not at all.
+            models.CheckConstraint(
+                condition=(models.Q(told_answer__in=["", "DONE"]) & models.Q(told_reason=""))
+                | (
+                    models.Q(told_answer="NOT_POSSIBLE")
+                    & models.Q(told_reason__in=TimetableRequestAnswerReason.values)
+                ),
+                name="ck_ttrc_told",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.kind} {self.course_code} {self.to_section}".strip()
+
+
+class TimetableRequestMessage(models.Model):
+    """One message about a request, with an explicit audience.
+
+    As with feedback the audience is a column, and what the student is shown filters on
+    it in the query, so a note to the department cannot reach them through a template.
+    """
+
+    Audience = TimetableFeedbackAudience
+    AuthorKind = TimetableFeedbackAuthorKind
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    case = models.ForeignKey(TimetableRequest, on_delete=models.CASCADE, related_name="messages")
+    audience = models.CharField(max_length=16, choices=TimetableFeedbackAudience.choices)
+    #: Decided on the server, never taken from the request.
+    author_kind = models.CharField(max_length=16, choices=TimetableFeedbackAuthorKind.choices)
+    #: Null for the student, who is identified by the case.
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="timetable_request_messages",
+    )
+    author_username = models.CharField(max_length=150, blank=True, default="")
+    #: Staff-side only; never sent to the student.
+    author_label = models.TextField(blank=True, default="")
+    body = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "timetable_request_messages"
+        ordering = ["created_at"]
+        indexes = [models.Index(fields=["case", "created_at"], name="idx_ttrm_case")]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(audience__in=TimetableFeedbackAudience.values),
+                name="ck_ttrm_audience_valid",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(author_kind__in=TimetableFeedbackAuthorKind.values),
+                name="ck_ttrm_author_kind_valid",
+            ),
+            models.CheckConstraint(
+                condition=~models.Q(author_kind="STUDENT")
+                | (models.Q(audience="STUDENT_VISIBLE") & models.Q(author__isnull=True)),
+                name="ck_ttrm_student_visible",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.author_kind}->{self.audience}@{self.case_id}"
+
+
+class TimetableRequestEvent(models.Model):
+    """Who did what to a request, and when. Append-only."""
+
+    Kind = TimetableRequestEventKind
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    case = models.ForeignKey(TimetableRequest, on_delete=models.CASCADE, related_name="events")
+    #: Null for the student.
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="timetable_request_events",
+    )
+    actor_username = models.CharField(max_length=150, blank=True, default="")
+    actor_label = models.TextField(blank=True, default="")
+    kind = models.CharField(max_length=24, choices=TimetableRequestEventKind.choices)
+    #: The change or message this event is about, when it is about one.
+    change_id = models.UUIDField(null=True, blank=True)
+    message_id = models.UUIDField(null=True, blank=True)
+    #: Before and after: a status, or a change's answer.
+    from_value = models.TextField(blank=True, default="")
+    to_value = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "timetable_request_events"
+        ordering = ["created_at"]
+        indexes = [models.Index(fields=["case", "created_at"], name="idx_ttre_case")]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(kind__in=TimetableRequestEventKind.values),
+                name="ck_ttre_kind_valid",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.kind}@{self.case_id}"
+
+
+class TimetableRequestCounter(models.Model):
+    """One row per year, holding the last request number issued: a series of its own."""
+
+    year = models.PositiveIntegerField(primary_key=True)
+    last_number = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = "timetable_request_counters"
+
+    def __str__(self) -> str:
+        return f"{self.year}:{self.last_number}"
+
+
+def allocate_request_reference(*, year: int | None = None) -> str:
+    """The next request number, claimed under a row lock as the feedback's is: TTR-2026-00012."""
+    from django.utils import timezone
+
+    year = year or timezone.now().year
+    with transaction.atomic():
+        counter, _ = TimetableRequestCounter.objects.select_for_update().get_or_create(year=year)
+        counter.last_number += 1
+        counter.save(update_fields=["last_number"])
+        return f"TTR-{year}-{counter.last_number:05d}"

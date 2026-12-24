@@ -399,6 +399,53 @@ def test_a_course_being_studied_opens_the_term_after_it(world):
     assert rows["SP302"]["missing_prerequisites"] == ["SP211"], "nobody is taking this one"
 
 
+def _passed_all(rows: dict[str, dict], *codes: str) -> dict[str, bool]:
+    return {code: rows[code]["prerequisites_passed"] for code in codes}
+
+
+def test_a_prerequisite_being_studied_opens_the_next_term_and_is_not_called_passed(world):
+    save_defaults(1448, 2, 1448, 1)
+    rows = catalogue_of(open_page().read())
+    assert {rows[code]["status"] for code in ("SP211", "SP212", "SP301")} == {"ready"}
+    assert _passed_all(rows, "SP211", "SP212", "SP301", "SP302") == {
+        "SP211": True,
+        "SP212": True,
+        "SP301": False,
+        "SP302": False,
+    }
+
+
+def test_the_running_term_says_which_courses_have_every_prerequisite_passed(page):
+    assert _passed_all(catalogue_of(page.read()), "SP211", "SP212", "SP301", "SP401") == {
+        "SP211": True,
+        "SP212": True,
+        "SP301": False,
+        "SP401": False,
+    }
+
+
+@pytest.mark.parametrize(
+    ("source", "missing", "status"),
+    [(sp.FORECAST, ["SP201"], "blocked"), (sp.REGISTERED, [], "ready")],
+)
+def test_an_expected_course_answers_to_its_prerequisites_and_a_registered_one_does_not(
+    source, missing, status
+):
+    """The registrar let the student into the second. Nobody has said that of the first."""
+    sp.build_world(source=source, held=(("SP301", "M1"),))
+    row = catalogue_of(open_page().read())["SP301"]
+    assert (row["held"], row["missing_prerequisites"], row["status"]) == (True, missing, status)
+    assert row["prerequisites_passed"] is False
+
+
+def test_an_expected_course_passed_since_says_so():
+    sp.build_world(source=sp.FORECAST, held=(("SP201", "M1"),))
+    assert catalogue_of(open_page().read())["SP201"]["passed"] is False
+    sp.record("SP201", "passed")
+    row = catalogue_of(open_page().read())["SP201"]
+    assert (row["held"], row["passed"]) == (True, True)
+
+
 @pytest.mark.parametrize(("earned", "status"), [(23, "blocked"), (24, "ready")])
 def test_a_gate_of_hours_counts_the_hours_earned(world, earned, status):
     Student.objects.filter(student_id=sp.SID).update(total_earned_credits=earned)

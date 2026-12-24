@@ -42,11 +42,13 @@ from core.services.student_planner import (
     build_student_options,
     validate_draft_selection,
 )
+from core.services.timetable_snapshots import classify_source
 
 #: Bumped when the SHAPE of a stored generation changes, so an old row is
 #: detectable rather than silently misread. 1.1: a held course may move or be
 #: dropped, and the held courses no section is on file for are part of the baseline.
-GENERATION_SCHEMA_VERSION = "1.1"
+#: 1.2: the baseline says which courses are registered and which are only expected.
+GENERATION_SCHEMA_VERSION = "1.2"
 
 #: Long enough to read the confirmation and decide; short enough that a token left
 #: in a closed tab is not still valid tomorrow.
@@ -402,6 +404,15 @@ def edit_draft(
         return locked
 
 
+def forget_generation(draft: PlannerDraft) -> None:
+    """Take away the timetables of ``draft`` as it was read: one of them names a section or a
+    course that is no longer open. The choices stay, and asking for timetables makes new ones;
+    without this `generate` would hand the same ones back, because no choice changed."""
+    PlannerDraft.objects.filter(
+        pk=draft.pk, version=draft.version, generated_version=draft.version
+    ).update(version=draft.version + 1, **_without_generation())
+
+
 # ── confirmation ─────────────────────────────────────────────────
 
 
@@ -473,7 +484,8 @@ def generation_fingerprint(
     answers "when did this run" instead of "what did it run on". The baseline is in
     it because a student whose registrations changed is asking a different question
     with the same words, and the term is in it because it decides what the baseline
-    even contains.
+    even contains. Whether each held course is registered or only expected is in it too: the
+    same section at the same hour becomes something else to ask for once it is registered.
     """
     material = {
         "schema": GENERATION_SCHEMA_VERSION,
@@ -486,7 +498,7 @@ def generation_fingerprint(
         "dropped": sorted(dropped_courses),
         "baseline": sorted(
             f"{m.get('course_code')}|{m.get('section')}|{m.get('day')}|"
-            f"{m.get('start_time')}|{m.get('end_time')}"
+            f"{m.get('start_time')}|{m.get('end_time')}|{classify_source(m.get('source'))}"
             for m in baseline
         ),
     }

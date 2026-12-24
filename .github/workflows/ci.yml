@@ -186,6 +186,9 @@ jobs:
     # constraints are compiled per backend, and nine forced races (open case,
     # case numbers, duplicate point, two submissions opening one case or joining
     # an open one, a withdrawal against a new point) only exist on PostgreSQL.
+    # So do timetable requests, whose fifteen forced races are two sends at once, one
+    # button pressed twice, two people finishing, and the student and the advisor
+    # acting together.
     # So does the instructor teaching-time rules save: its STALE check is safe
     # only under the Instructor row lock, which SQLite discards.
     name: planner (PostgreSQL 16)
@@ -265,12 +268,16 @@ jobs:
             tests/test_timetable_feedback_workflow_postgres.py \
             tests/test_timetable_feedback_staff.py \
             tests/test_timetable_feedback_staff_postgres.py \
+            tests/test_timetable_request_send.py \
+            tests/test_timetable_request_student.py \
+            tests/test_timetable_request_staff.py \
+            tests/test_timetable_request_postgres.py \
             tests/test_instructor_time_rules_concurrency.py \
             tests/test_strict_limit_postgres.py \
             tests/test_student_otp_delivery_postgres.py \
             --maxfail=1
       - name: Fail if the PostgreSQL-only tests did not actually run
-        # Belt and braces alongside REQUIRE_POSTGRES_TESTS: assert all 79
+        # Belt and braces alongside REQUIRE_POSTGRES_TESTS: assert all 94
         # PostgreSQL-only tests reported as PASSED, not merely that the job exited 0.
         run: |
           pytest -q -p no:randomly \
@@ -288,13 +295,14 @@ jobs:
             tests/test_timetable_feedback_submission_postgres.py \
             tests/test_timetable_feedback_workflow_postgres.py \
             tests/test_timetable_feedback_staff_postgres.py \
+            tests/test_timetable_request_postgres.py \
             tests/test_instructor_time_rules_concurrency.py \
             tests/test_strict_limit_postgres.py \
             tests/test_student_otp_delivery_postgres.py \
             --no-header -rA 2>&1 | tee /tmp/conc.txt
           passed=$(grep -c '^PASSED' /tmp/conc.txt || true)
           echo "concurrency tests passed: $passed"
-          test "$passed" -eq 79 || { echo "expected 79 passing PostgreSQL tests"; exit 1; }
+          test "$passed" -eq 94 || { echo "expected 94 passing PostgreSQL tests"; exit 1; }
 
   production-preflight:
     # This job mirrors the dependency boundary Render actually deploys. The

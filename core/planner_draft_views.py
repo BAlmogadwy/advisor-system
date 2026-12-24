@@ -199,7 +199,7 @@ def _workspace_json(
     return {
         "program": plan.program,
         "credit_ceiling": plan.limit,
-        "progress": plan_progress(plan),
+        "progress": plan_progress(plan.student_id, plan.program),
         "plan": _plan_json(plan, draft, names),
         "graduation": outlook["held"],
         "catalog": [
