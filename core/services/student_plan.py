@@ -98,6 +98,18 @@ class StudentPlan:
         return max(self.limit, self.held_hours)
 
     @property
+    def held_kind(self) -> str:
+        """What the held courses are, taken together: REGISTERED, EXPECTED_PLAN or EMPTY.
+
+        A course the academic record says is being studied can stand beside a forecast. The whole
+        is then a forecast: calling it registered would claim the forecast courses are.
+        """
+        if not self.held:
+            return "EMPTY"
+        registered = all(course.registered for course in self.held.values())
+        return "REGISTERED" if registered else "EXPECTED_PLAN"
+
+    @property
     def kept_rows(self) -> list[dict[str, Any]]:
         kept = set(self.kept)
         return [dict(row) for row in self.rows if _row_code(row) in kept]

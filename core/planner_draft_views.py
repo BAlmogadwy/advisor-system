@@ -175,7 +175,6 @@ def _workspace_json(
     from core.services.student_sections import (
         get_student_term_baseline,
         prefer_arabic_timetable_course_names,
-        timetable_snapshot_kind,
     )
     from core.services.timetable_snapshots import Snapshot, forecast_rows
     from core.services.timetable_snapshots import select as select_snapshot_rows
@@ -217,11 +216,7 @@ def _workspace_json(
         # remains the single build baseline for compatibility with the UI.
         "registered_timetable": _public_timetable(registered_rows),
         "expected_timetable": _public_timetable(expected_rows),
-        "timetable_kind": {
-            "expected": "EXPECTED_PLAN",
-            "registered": "REGISTERED",
-            "empty": "EMPTY",
-        }[timetable_snapshot_kind(list(plan.rows))],
+        "timetable_kind": plan.held_kind,
         # `TermSection` is a current recorded catalogue without term columns.
         # Never let a planning-term label turn that into a claim that the section
         # is offered in that term.

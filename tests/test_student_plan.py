@@ -169,6 +169,20 @@ def test_a_forecast_is_never_called_a_registration():
     assert {row["registered"] for row in body["workspace"]["plan"]["held"]} == {False}
 
 
+def test_a_registered_course_beside_a_forecast_does_not_make_it_a_registration():
+    """The record can say a course is being studied while the term has only a forecast. That
+    mixture was no kind the page knew, and opening the planner was a server error."""
+    sp.build_world(source=sp.FORECAST, held=(("SP201", "M1"),))
+    sp.record("SP212", "studying")
+    body = open_page().read()
+    held = held_of(body)
+    assert {code: row["registered"] for code, row in held.items()} == {
+        "SP201": False,
+        "SP212": True,
+    }
+    assert body["workspace"]["timetable_kind"] == "EXPECTED_PLAN"
+
+
 def test_a_student_with_no_courses_starts_with_an_empty_plan():
     sp.build_world(source=None)
     body = open_page().read()

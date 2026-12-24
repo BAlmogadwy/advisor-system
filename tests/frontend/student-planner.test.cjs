@@ -17,7 +17,8 @@ const HTML = fs.readFileSync(process.env.STP_HTML, 'utf8');
 const REPLIES = JSON.parse(fs.readFileSync(process.env.STP_REPLIES, 'utf8'));
 const AR = process.env.STP_LANGUAGE === 'ar';
 const say = (en, ar) => (AR ? ar : en);
-const read = (name) => fs.readFileSync(path.join(__dirname, '../../static/js', name), 'utf8');
+// A checkout on Windows writes CRLF; what is looked for in the source below is written with LF.
+const read = (name) => fs.readFileSync(path.join(__dirname, '../../static/js', name), 'utf8').replace(/\r\n/g, '\n');
 const WEEK = read('plan-week.js');
 const PAGE = read('page-student-planner.js');
 const START = '/student/planner/';
