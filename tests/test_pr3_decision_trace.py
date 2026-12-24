@@ -40,7 +40,6 @@ from dataclasses import FrozenInstanceError
 import pytest
 from django.test import SimpleTestCase, TransactionTestCase
 from django.test.utils import override_settings
-from pr3_fixture_loader import load_pr3_fixture
 
 # Contract imports — this block was the commit-1 tripwire. Every symbol
 # below names something commit 2 and commit 3 expose. A rename or a
@@ -53,6 +52,7 @@ from core.services.timetable_decision_trace import (
     DecisionTrace,
     is_decision_trace_enabled,
 )
+from tests.pr3_fixture_loader import load_pr3_fixture
 
 # ===========================================================================
 # SECTION A — Shape / dataclass tests (turn green at commit 2).

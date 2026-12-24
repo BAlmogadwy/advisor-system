@@ -57,6 +57,10 @@
     page:      AR ? 'ص' : 'p.',
     untitled:  AR ? 'جلسة إرشاد بلا عنوان' : 'Untitled advising session',
     loadFail:  AR ? 'تعذّر تحميل جلسة الإرشاد.' : 'Could not load the advising session.',
+    listFail:  AR ? 'تعذّر تحميل محادثاتك السابقة.' : 'Could not load your previous conversations.',
+    tryAgain:  AR ? 'أعد المحاولة' : 'Try again',
+    signedOut: AR ? 'انتهت جلستك. سجّل الدخول من جديد.' : 'Your session has ended. Please sign in again.',
+    signIn:    AR ? 'تسجيل الدخول' : 'Sign in',
     me:        AR ? 'أنا' : 'Me',
     sendFail:  AR ? 'تعذّر إرسال السؤال. أعد المحاولة.' : 'Could not send your question. Please try again.',
     offline:   AR ? 'لا يتوفر اتصال بالشبكة. بقي السؤال في خانة الكتابة؛ أعد المحاولة بعد عودة الاتصال.' : 'No connection. Your question is kept — try again.',
@@ -251,7 +255,8 @@
          screen tells the student to try again, which is precisely the one thing
          that cannot work yet. */
       const after = Number(res.headers.get('Retry-After') || (body && body.retry_after) || 0);
-      return { ok: res.ok && body !== null, status: res.status, body: body, retryAfter: after };
+      return { ok: res.ok && body !== null, status: res.status, body: body, retryAfter: after,
+        redirected: res.redirected };
     } catch (e) {
       return { ok: false, status: 0, body: null };
     }
@@ -1666,7 +1671,10 @@
   }
 
   /* ── conversations ──────────────────────────────────────────── */
+  let listArrived = false;
+
   function renderConversations(conversations) {
+    listArrived = true;
     convListEl.innerHTML = '';
     if (convEmptyEl) {
       convEmptyEl.hidden = conversations.length > 0;
@@ -1705,9 +1713,42 @@
     }
   }
 
+  /* A list that did not arrive is not an empty one: say so, with the way out. */
+  function showListFailure(res) {
+    // A session that has ended is answered with the sign-in page, not with a refusal.
+    const ended = res.redirected || res.status === 401;
+    const item = el('li', 'sa-error', ended ? T.listFail + ' ' + T.signedOut : T.listFail);
+    const action = el(ended ? 'a' : 'button', 'btn btn-neutral btn-sm sa-retry', ended ? T.signIn : T.tryAgain);
+    if (ended) {
+      action.href = cfg.urls.login;
+    } else {
+      action.type = 'button';
+      action.addEventListener('click', function () {
+        action.disabled = true;  // one load at a time; the answer redraws the list
+        if (historyCloseBtn) historyCloseBtn.focus();
+        start();
+      });
+    }
+    item.appendChild(action);
+    convListEl.innerHTML = '';
+    convListEl.appendChild(item);
+    announce(T.listFail);
+  }
+
+  let listToken = 0;
+
+  /* Whether the list arrived. */
   async function loadConversations() {
+    const token = ++listToken;
     const res = await api(cfg.urls.list, { method: 'GET' });
-    if (res.ok && res.body) renderConversations(res.body.conversations || []);
+    if (token !== listToken) return true;  // a newer request brings the list
+    if (!res.ok || !res.body) {
+      // A refresh that failed leaves the list that is there, and says nothing.
+      if (!listArrived) showListFailure(res);
+      return false;
+    }
+    renderConversations(res.body.conversations || []);
+    return true;
   }
 
   /* Guards against out-of-order responses: two quick clicks in the sidebar can
@@ -1736,7 +1777,9 @@
     currentId = id;
     try { window.history.replaceState(null, '', '?c=' + encodeURIComponent(id)); } catch (e) { /* ignore */ }
     renderMessages(res.body.messages || []);
-    await loadConversations();
+    /* Not waited for: what is on the page can be used at once. Until send() ends,
+       a press on "Try again" does nothing. */
+    loadConversations();
   }
 
   /* Returns the id, or null having already explained why. A bare null made every
@@ -1747,6 +1790,12 @@
     const res = await api(cfg.urls.create, { method: 'POST', body: JSON.stringify({}) });
     if (res.status === 429) {
       showComposerError(waitMessage(res.retryAfter));
+      holdSend(res.retryAfter);
+      return null;
+    }
+    if (res.status === 503 && res.retryAfter) {
+      /* The previous question is still being answered: the server says so. */
+      showComposerError((res.body && res.body.error) || T.sendFail);
       holdSend(res.retryAfter);
       return null;
     }
@@ -1857,7 +1906,8 @@
         /* Nothing reached the server, so the same key must be reused next time. */
         showComposerError(T.offline);
       } else if (res.status === 429) {
-        showComposerError(waitMessage(res.retryAfter));
+        /* A day limit comes with its own sentence; the short one does not. */
+        showComposerError((res.body && res.body.code && res.body.error) || waitMessage(res.retryAfter));
         holdSend(res.retryAfter);
       } else if (res.status === 503 && res.retryAfter) {
         /* Load shedding. The server says how long; "try again" without the
@@ -1873,7 +1923,7 @@
          Skipped if the student moved to another conversation while waiting —
          yanking them back mid-read is worse than a late refresh. */
       if (currentId === id) await openConversation(id);
-      else await loadConversations();
+      else loadConversations();
     } finally {
       setBusy(false);
       /* Disabling the focused element sends focus to <body>, so without this every
@@ -1936,17 +1986,11 @@
      opens only when its id is explicit in the URL (the History drawer writes that
      id when a student selects a thread). This keeps history durable without making
      yesterday's answer look like the starting point of every new visit. */
-  (async function start() {
-    const res = await api(cfg.urls.list, { method: 'GET' });
-    if (!res.ok || !res.body) {
-      /* Not the same as having none. Collapsing the two told a student whose
-         request merely 500'd that their history was gone. */
-      if (convEmptyEl) convEmptyEl.textContent = T.loadFail;
-      return;
-    }
-    const conversations = res.body.conversations || [];
-    renderConversations(conversations);
+  /* The first load, and a retry of it: the list, then the conversation the address names. */
+  async function start() {
+    if (!(await loadConversations())) return;
     const wanted = new URLSearchParams(window.location.search).get('c');
-    if (wanted) await openConversation(wanted);
-  })();
+    if (wanted && !currentId) await openConversation(wanted);
+  }
+  start();
 })();

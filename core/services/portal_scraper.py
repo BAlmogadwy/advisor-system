@@ -281,39 +281,6 @@ async def _safe_goto(
     await page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
 
 
-async def _wait_for_stable_count(
-    locator: Locator,
-    *,
-    min_count: int = 1,
-    stable_rounds: int = 3,
-    poll_ms: int = 350,
-    timeout_ms: int = 30000,
-) -> int:
-    deadline = _mono_ms() + timeout_ms
-    stable = 0
-    last = -1
-
-    while _mono_ms() < deadline:
-        try:
-            cnt: int = await locator.count()
-        except Exception:
-            cnt = 0
-
-        if cnt >= min_count and cnt == last:
-            stable += 1
-            if stable >= stable_rounds:
-                return int(cnt)
-        else:
-            stable = 0
-            last = cnt
-
-        await asyncio.sleep(poll_ms / 1000.0)
-
-    raise PlaywrightTimeoutError(
-        f"Stable count not reached (min_count={min_count}) within {timeout_ms}ms"
-    )
-
-
 async def _wait_for_stable_rowcount(
     page: Page,
     table_locator: Locator,

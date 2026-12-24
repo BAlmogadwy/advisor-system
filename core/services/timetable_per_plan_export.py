@@ -50,7 +50,6 @@ from __future__ import annotations
 
 import logging
 import re
-import tempfile
 import zipfile
 from collections import defaultdict
 from dataclasses import dataclass
@@ -67,6 +66,7 @@ from core.models import (
     TimetableScenario,
 )
 from core.services.course_identity import display_course_label
+from core.services.temp_files import save_to_temp
 from core.services.timetable_autoplace import DEFAULT_LAB_SLOTS, DEFAULT_SLOTS
 from core.services.timetable_demand import load_scenario_course_demands
 from core.services.timetable_plan_lens import build_scenario_plan_lens
@@ -475,41 +475,41 @@ def export_scenario_per_plan(
     course_keys = scenario_course_keys(scenario)
 
     workbook_paths: list[tuple[str, Path]] = []  # (filename, on-disk path)
-    for prog in selected_programs:
-        plan_map, elective_terms, elective_fills = programme_context(prog, scenario, course_keys)
-        wb_path = _build_program_workbook(
-            scenario,
-            prog,
-            plan_map,
-            plan_lens=plan_lens,
-            export_filter=export_filter,
-            elective_fills=elective_fills,
-            elective_terms=elective_terms,
-            teachers=teachers,
-            unknown_teachers=unknown_teachers,
-            student_groups=student_groups,
-        )
-        filename = f"{_slugify(prog)}.xlsx"
-        workbook_paths.append((filename, wb_path))
+    try:
+        for prog in selected_programs:
+            plan_map, elective_terms, elective_fills = programme_context(
+                prog, scenario, course_keys
+            )
+            wb_path = _build_program_workbook(
+                scenario,
+                prog,
+                plan_map,
+                plan_lens=plan_lens,
+                export_filter=export_filter,
+                elective_fills=elective_fills,
+                elective_terms=elective_terms,
+                teachers=teachers,
+                unknown_teachers=unknown_teachers,
+                student_groups=student_groups,
+            )
+            filename = f"{_slugify(prog)}.xlsx"
+            workbook_paths.append((filename, wb_path))
 
-    if len(workbook_paths) == 1:
-        only_filename, only_path = workbook_paths[0]
-        return only_path, only_filename, False
+        if len(workbook_paths) == 1:
+            # Taken off the list, so that it is not removed below.
+            only_filename, only_path = workbook_paths.pop()
+            return only_path, only_filename, False
 
-    # Bundle into a zip
-    tmp = tempfile.NamedTemporaryFile(suffix=".zip", delete=False)
-    tmp.close()
-    zip_path = Path(tmp.name)
-    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
-        for filename, path in workbook_paths:
-            zf.write(path, arcname=filename)
+        def bundle(target: str) -> None:
+            with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as zf:
+                for filename, path in workbook_paths:
+                    zf.write(path, arcname=filename)
 
-    # Clean up individual workbook tempfiles after they're inside the zip
-    for _, path in workbook_paths:
-        try:
-            path.unlink()
-        except OSError:
-            pass
+        zip_path = save_to_temp(bundle, ".zip")
+    finally:
+        # They are inside the zip by now, or the export failed.
+        for _, path in workbook_paths:
+            path.unlink(missing_ok=True)
 
     suggested = f"{safe_name}{filter_suffix}__per_plan.zip"
     return zip_path, suggested, True
@@ -537,9 +537,9 @@ def _build_program_workbook(
     it this term and ``elective_terms`` the slot terms each of those courses may
     sit on (see :func:`get_plan_elective_terms`). A slot row is judged against
     its own term; a course is in place on any of its slots' terms.
-    ``teachers`` (``timetable_export.section_teacher_texts``, one teacher per
+    ``teachers`` (``timetable_export.export_section_teachers``, one teacher per
     section only) names each section's teacher in the grid and the Instructors
-    sheet; ``unknown_teachers`` (``export_section_teachers``) are the sections
+    sheet; ``unknown_teachers`` (from the same call) are the sections
     it prints a dash for, named on a notice sheet put first. ``student_groups``
     are the whole timetable's groups, drawn on this program's term sheets;
     ``None`` packs each sheet's sections by time.
@@ -948,10 +948,7 @@ def _build_program_workbook(
     write_teacher_notice(wb, unknown_teachers or [])
 
     # Save
-    tmp = tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False)
-    wb.save(tmp.name)
-    tmp.close()
-    return Path(tmp.name)
+    return save_to_temp(wb.save)
 
 
 # ── per-term sheet renderer ──────────────────────────────────────────────────

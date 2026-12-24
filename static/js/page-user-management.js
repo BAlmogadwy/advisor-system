@@ -37,6 +37,9 @@ const T = {
   hoursAgo:      (h) => IS_AR ? `قبل ${h} ساعة`              : `${h}h ago`,
   daysAgo:       (d) => IS_AR ? `قبل ${d} يوم`               : `${d}d ago`,
 
+  // ── Row checkbox ──
+  selectUser:       IS_AR ? 'تحديد المستخدم'                 : 'Select user',
+
   // ── Row action buttons ──
   editRoleScope:    IS_AR ? 'تعديل الدور والصلاحيات'          : 'Edit role/scope',
   edit:             IS_AR ? 'تعديل'                            : 'Edit',
@@ -229,7 +232,7 @@ function renderTable(users) {
       : '<span class="um-time-never">—</span>';
 
     return `<tr class="${isSelected ? 'um-selected' : ''}" data-username="${esc(u.username)}">
-      <td data-user-action="bulk"><input type="checkbox" class="um-check" ${isChecked ? 'checked' : ''}></td>
+      <td data-user-action="bulk"><input type="checkbox" class="um-check" aria-label="${esc(T.selectUser)} ${esc(u.username)}" ${isChecked ? 'checked' : ''}></td>
       <td dir="auto"><span class="fw-semibold">${esc(u.username)}</span></td>
       <td>${roleBadge}</td>
       <td dir="auto">${advisorId ? esc(advisorId) : '<span class="um-empty-cell">—</span>'}</td>

@@ -10,7 +10,6 @@ Generates a multi-sheet workbook:
 
 from __future__ import annotations
 
-import tempfile
 from pathlib import Path
 
 from openpyxl import Workbook
@@ -19,6 +18,7 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
 from core.models import Student
+from core.services.temp_files import save_to_temp
 
 # ── Styles ────────────────────────────────────────────────────────
 
@@ -33,7 +33,6 @@ _BORDER = Border(
     bottom=Side(style="thin", color="BDC3C7"),
 )
 _CENTER = Alignment(horizontal="center", vertical="center")
-_WRAP = Alignment(wrap_text=True, vertical="top")
 
 
 def _style_header_row(ws, row: int, max_col: int) -> None:
@@ -253,7 +252,4 @@ def export_eligibility_xlsx(payload: dict) -> Path:
     _auto_width(ws3)
 
     # ── Save ─────────────────────────────────────────────────────
-    tmp = tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False)
-    wb.save(tmp.name)
-    tmp.close()
-    return Path(tmp.name)
+    return save_to_temp(wb.save)

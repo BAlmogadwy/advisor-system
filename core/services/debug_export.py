@@ -11,9 +11,10 @@ Creates a styled workbook with:
 
 from __future__ import annotations
 
-import tempfile
 from collections import Counter, defaultdict
 from pathlib import Path
+
+from core.services.temp_files import save_to_temp
 
 
 def export_recommendation_debug_xlsx(payload: dict) -> Path:
@@ -378,7 +379,4 @@ def export_recommendation_debug_xlsx(payload: dict) -> Path:
     ws_cd.freeze_panes = "A2"
 
     # ── Save ─────────────────────────────────────────────────────
-    tmp = tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False)
-    wb.save(tmp.name)
-    tmp.close()
-    return Path(tmp.name)
+    return save_to_temp(wb.save)

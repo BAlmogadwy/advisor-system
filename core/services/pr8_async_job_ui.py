@@ -1,6 +1,6 @@
 """PR8 — async job UX shim.
 
-Python-side helpers consumed by ``scenario_detail`` / related templates:
+Python-side helpers for the pages that follow a background job:
 
 - flag gating (``is_async_job_ui_enabled`` / ``is_async_job_ui_effective``)
 - endpoint map so templates don't hardcode URLs

@@ -25,6 +25,10 @@ class CoreConfig(AppConfig):
 
         user_logged_in.connect(mark_session_on_login, dispatch_uid="core.password_change_required")
 
+        from core.services import sign_in_records
+
+        sign_in_records.connect()
+
         # NOTE: there is deliberately no ProgrammeRequirement cache-invalidation
         # signal here. ``timetable_course_tier.program_count_by_code`` used to be
         # ``lru_cache``d with these signals clearing it, but a process-local cache

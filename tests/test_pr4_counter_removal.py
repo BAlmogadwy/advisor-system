@@ -19,7 +19,8 @@ from pathlib import Path
 
 import pytest
 from django.test import TransactionTestCase
-from pr4_fixture_loader import load_pr4_fixture
+
+from tests.pr4_fixture_loader import load_pr4_fixture
 
 
 @pytest.mark.django_db

@@ -33,6 +33,13 @@ pytestmark = pytest.mark.django_db
 ON = override_settings(TIMETABLE_SECTION_PROGRAMME_PREFERENCE=True)
 
 
+def _details(row) -> dict:
+    """The row's details without the id of who acted, which every row holds."""
+    details = json.loads(row.details_json)
+    del details["actor_user_id"]
+    return details
+
+
 def _client(role, name):
     user = User.objects.create_user(username=name)
     user.groups.add(Group.objects.get_or_create(name=role)[0])
@@ -66,7 +73,7 @@ def _stored(placement):
 
 def _audits():
     return [
-        json.loads(row.details_json)
+        _details(row)
         for row in AuditLog.objects.filter(action="tw.section.programme_preference").order_by("id")
     ]
 

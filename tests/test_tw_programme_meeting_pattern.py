@@ -63,6 +63,13 @@ BUDGET_URL = "/ops/tw/scenarios/{}/budget/"
 PATTERN_URL = "/ops/tw/scenarios/{}/budget/meeting-pattern/"
 
 
+def _details(row) -> dict:
+    """The row's details without the id of who acted, which every row holds."""
+    details = json.loads(row.details_json)
+    del details["actor_user_id"]
+    return details
+
+
 def _scenario(
     programs=("AI2", "DS2", "CS2"), name: str = "Programme defaults"
 ) -> TimetableScenario:
@@ -378,7 +385,7 @@ def _added(client: Client, sc, payload: dict) -> tuple[dict, ScenarioSectionBudg
     return (
         response.json(),
         ScenarioSectionBudget.objects.get(scenario=sc, course_key=key),
-        json.loads(audit.details_json),
+        _details(audit),
     )
 
 
@@ -569,7 +576,7 @@ def _use_default(client: Client, sc, key: str, **more):
 
 def _pattern_audits() -> list[dict]:
     return [
-        json.loads(row.details_json)
+        _details(row)
         for row in AuditLog.objects.filter(action="tw.scenario.budget.meeting_pattern").order_by(
             "id"
         )

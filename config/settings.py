@@ -68,6 +68,9 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    # First, so that every answer carries the policy headers (below): pages, JSON,
+    # error pages, redirects and static files.
+    "core.content_security_policy.ContentSecurityPolicyMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     # Gzips the Timetable Workspace's JSON answers only (/ops/tw/, JSON, >= 1 KB,
@@ -89,6 +92,26 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
+
+# Content-Security-Policy: what a browser may do with a page of this site. Set by
+# core/content_security_policy.py; neither rule has a reporting address.
+# Enforced: the parts no page of the site needs at all. No plug-ins, no <base>
+# tag, forms post only here, and no other page may put this one in a frame.
+CONTENT_SECURITY_POLICY = (
+    "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+)
+# Report only: the full rule. The pages load nothing from another server except
+# Google Fonts; their inline scripts and styles need 'unsafe-inline'; blob: is for
+# files the page builds itself. Only noted in the browser's console, so that
+# enforcing it can be decided on evidence.
+CONTENT_SECURITY_POLICY_REPORT_ONLY = (
+    "default-src 'self'; "
+    "script-src 'self' 'unsafe-inline'; "
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+    "font-src 'self' data: https://fonts.gstatic.com; "
+    "img-src 'self' data: blob:; "
+    "connect-src 'self'; " + CONTENT_SECURITY_POLICY
+)
 
 # TIMETABLE_WORKSPACE_JSON_GZIP: let ``TwJsonGZipMiddleware`` gzip the workspace's
 # JSON answers (stage 3, B5). Default OFF: off, every answer leaves the app byte
@@ -131,7 +154,11 @@ WSGI_APPLICATION = "config.wsgi.application"
 
 _database_url = os.getenv("DATABASE_URL")
 if _database_url:
-    DATABASES = {"default": dj_database_url.parse(_database_url, conn_max_age=600)}
+    # Checked before each request reuses it, so that a connection the database closed
+    # (a restart) is replaced instead of failing that request.
+    DATABASES = {
+        "default": dj_database_url.parse(_database_url, conn_max_age=600, conn_health_checks=True)
+    }
 else:
     DATABASES = {
         "default": {
@@ -294,6 +321,11 @@ STUDENT_ADVISOR_V2_MAX_TOKENS = int(os.getenv("STUDENT_ADVISOR_V2_MAX_TOKENS", "
 STUDENT_ADVISOR_V2_TOOL_TIMEOUT_SECONDS = float(
     os.getenv("STUDENT_ADVISOR_V2_TOOL_TIMEOUT_SECONDS", "75")
 )
+
+# Questions to the adviser in 24 hours: one student, and all students together.
+# Empty or not a positive number = the default in core/services/rate_limit.py.
+ADVISOR_DAILY_QUESTIONS = os.getenv("ADVISOR_DAILY_QUESTIONS", "")
+ADVISOR_DAILY_QUESTIONS_ALL = os.getenv("ADVISOR_DAILY_QUESTIONS_ALL", "")
 
 # WhatsApp Advisor Gateway. Keep credentials out of the repository.
 WHATSAPP_CLOUD_API_VERSION = os.getenv("WHATSAPP_CLOUD_API_VERSION", "v23.0")
@@ -1539,6 +1571,10 @@ EXAM_ROOM_MAX_SEARCH_SECONDS = _float_env("EXAM_ROOM_MAX_SEARCH_SECONDS", "60")
 # and the same action runs inside the request and answers with the same status
 # and body - the rollback, which the page handles without a change.
 EXAM_JOBS_ENABLED = os.getenv("EXAM_JOBS_ENABLED", "true").strip().lower() == "true"
+
+# Set true only where ``manage.py repair_worker`` runs: nothing else runs a queued
+# timetable repair job, so without it the submit addresses refuse.
+TIMETABLE_REPAIR_WORKER = os.getenv("TIMETABLE_REPAIR_WORKER", "false").strip().lower() == "true"
 # "Optimize current timetable" improves the board with a search over small
 # CP-SAT solves (core/services/exam_optimise.py). Set EXAM_OPTIMISE_EXACT=false
 # to go back to the greedy re-colouring and its invigilator pass. The rounds

@@ -4,6 +4,7 @@ import json
 
 import pytest
 from django.test import Client, override_settings
+from django.utils import timezone
 
 from core.models import AcademicAdvisor, Student
 from core.services.rbac import ROLE_STUDENT
@@ -376,3 +377,162 @@ def test_an_unrecognised_sender_cannot_be_answered_as_a_student():
     link = WhatsAppUserLink(wa_id="966500000002", role=ROLE_STUDENT, student_id=None, user_id=None)
     with pytest.raises(IdentityError):
         answer_for_link(link=link, message="hi")
+
+
+# ── wrong codes and repeated requests ────────────────────────────
+
+SENDER = "966500000020"
+KNOWN = 4450020
+UNKNOWN = 4459999
+
+
+@pytest.fixture
+def outbox(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    sent: list[str] = []
+    monkeypatch.setattr("whatsapp_gateway.services._generate_otp", lambda: "123456")
+    monkeypatch.setattr(
+        "whatsapp_gateway.services.send_transactional_email",
+        lambda to_email, subject, message: sent.append(to_email) or "safe-message-id",
+    )
+    Student.objects.create(student_id=KNOWN, name="Student", program="AI")
+    return sent
+
+
+def _say(text: str, wa_id: str = SENDER) -> dict:
+    return process_inbound_text(wa_id=wa_id, text=text)
+
+
+def test_five_wrong_codes_lock_the_request_and_the_right_code_is_refused(outbox) -> None:
+    _say(str(KNOWN))
+
+    for attempt in range(1, 6):
+        with pytest.raises(OtpChallengeError, match="Invalid OTP"):
+            verify_link_otp(wa_id=SENDER, otp="000000")
+        assert WhatsAppOtpChallenge.objects.get().attempts == attempt
+
+    assert WhatsAppOtpChallenge.objects.get().status == WhatsAppOtpChallenge.STATUS_LOCKED
+    with pytest.raises(OtpChallengeError):
+        verify_link_otp(wa_id=SENDER, otp="123456")
+    assert not WhatsAppUserLink.objects.exists()
+
+
+def test_a_known_and_an_unknown_id_are_answered_alike(outbox) -> None:
+    known = [_say(str(KNOWN)), _say("000000"), _say("000000")]
+    other = "966500000021"
+    unknown = [_say(str(UNKNOWN), other), _say("000000", other), _say("000000", other)]
+
+    assert unknown == known
+    assert known[1] == {"ok": False, "action": "otp_error", "reply": "Invalid OTP."}
+    assert len(outbox) == 1
+
+
+def test_a_failed_email_is_answered_like_any_request(monkeypatch, outbox) -> None:
+    def fail(to_email, subject, message):
+        raise SendGridDeliveryError("provider_rejected")
+
+    accepted = _say(str(UNKNOWN), "966500000021")
+    monkeypatch.setattr("whatsapp_gateway.services.send_transactional_email", fail)
+
+    assert _say(str(KNOWN)) == accepted
+
+
+def test_one_sender_gets_five_requests_an_hour(outbox) -> None:
+    replies = [_say(str(UNKNOWN + n)) for n in range(5)]
+    assert {reply["action"] for reply in replies} == {"otp_sent"}
+
+    refused = _say(str(KNOWN))
+
+    assert refused["action"] == "otp_error"
+    assert "Too many" in refused["reply"]
+    assert outbox == []
+
+
+@pytest.mark.parametrize("university_id", [str(KNOWN), str(UNKNOWN)])
+def test_one_id_gets_five_requests_an_hour_from_any_sender(outbox, university_id: str) -> None:
+    for n in range(5):
+        assert _say(university_id, f"96650000003{n}")["action"] == "otp_sent"
+
+    refused = _say(f"0{university_id}", "966500000039")
+
+    assert refused["action"] == "otp_error"
+    assert "Too many" in refused["reply"]
+    assert len(outbox) == (5 if university_id == str(KNOWN) else 0)
+
+
+def _codes(monkeypatch: pytest.MonkeyPatch, *codes: str) -> None:
+    following = iter(codes)
+    monkeypatch.setattr("whatsapp_gateway.services._generate_otp", lambda: next(following))
+
+
+def _statuses() -> list[str]:
+    return list(WhatsAppOtpChallenge.objects.order_by("pk").values_list("status", flat=True))
+
+
+@pytest.mark.parametrize("text", ["thanks", "ok", "12345", "1234567", "123456.", "123 456"])
+def test_an_ordinary_second_message_does_not_take_the_code_away(outbox, text: str) -> None:
+    _say(str(KNOWN))
+    _say(text)
+
+    assert _say("123456")["action"] == "linked"
+    assert WhatsAppUserLink.objects.get().student_id == KNOWN
+
+
+@pytest.mark.parametrize("first", [True, False])
+def test_either_of_two_codes_links_its_id_and_ends_the_other(
+    monkeypatch, outbox, first: bool
+) -> None:
+    Student.objects.create(student_id=KNOWN + 1, name="Other", program="AI")
+    _codes(monkeypatch, "111111", "222222")
+    _say(str(KNOWN))
+    _say(str(KNOWN + 1))
+
+    assert _say("111111" if first else "222222")["action"] == "linked"
+
+    assert WhatsAppUserLink.objects.get().student_id == (KNOWN if first else KNOWN + 1)
+    assert sorted(_statuses()) == ["expired", "verified"]
+    with pytest.raises(OtpChallengeError, match="No pending"):
+        verify_link_otp(wa_id=SENDER, otp="222222" if first else "111111")
+
+
+def test_a_wrong_code_counts_on_every_open_request_and_the_fifth_locks(outbox) -> None:
+    _say(str(KNOWN))
+    _say("000000")
+    _say(str(UNKNOWN))
+    for _ in range(4):
+        assert _say("000000")["reply"] == "Invalid OTP."
+
+    assert _statuses() == ["locked", "pending"]
+    assert list(WhatsAppOtpChallenge.objects.order_by("pk").values_list("attempts", flat=True)) == [
+        5,
+        4,
+    ]
+    _say("000000")
+    assert _statuses() == ["locked", "locked"]
+    with pytest.raises(OtpChallengeError, match="No pending"):
+        verify_link_otp(wa_id=SENDER, otp="123456")
+    assert not WhatsAppUserLink.objects.exists()
+
+
+def test_the_older_request_ends_by_its_own_time(monkeypatch, outbox) -> None:
+    Student.objects.create(student_id=KNOWN + 1, name="Other", program="AI")
+    _codes(monkeypatch, "111111", "222222")
+    _say(str(KNOWN))
+    _say(str(KNOWN + 1))
+    older = WhatsAppOtpChallenge.objects.order_by("pk").first()
+    older.expires_at = timezone.now()
+    older.save(update_fields=["expires_at"])
+
+    assert _say("111111")["reply"] == "Invalid OTP."
+    assert _statuses() == ["expired", "pending"]
+    assert _say("222222")["action"] == "linked"
+
+
+def test_a_second_id_is_followed_alike_whether_it_is_known_or_not(monkeypatch, outbox) -> None:
+    Student.objects.create(student_id=KNOWN + 1, name="Other", program="AI")
+    _codes(monkeypatch, "111111", "222222", "111111", "222222")
+
+    def talk(second: int, wa_id: str) -> list[dict]:
+        texts = [str(KNOWN), str(second), *["000000"] * 5]
+        return [_say(text, wa_id) for text in texts]
+
+    assert talk(KNOWN + 1, SENDER) == talk(UNKNOWN, "966500000021")

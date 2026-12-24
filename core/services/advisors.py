@@ -3,7 +3,6 @@ import io
 import logging
 import re
 import time
-import unicodedata
 from typing import Any
 
 from django.db.models import Avg, Count, Q, Sum
@@ -20,15 +19,6 @@ from core.services.high_priority_missing import run_missing_high_priority_report
 from core.services.rbac import ROLE_GENERAL_ADVISOR, ROLE_SUPER_ADMIN, get_user_scope
 
 logger = logging.getLogger(__name__)
-
-
-def normalize_arabic(text: str) -> str:
-    """Normalize Arabic text for comparison: unify hamza/alef variants."""
-    text = unicodedata.normalize("NFKC", text)
-    text = text.replace("\u0625", "\u0627")  # إ -> ا
-    text = text.replace("\u0623", "\u0627")  # أ -> ا
-    text = text.replace("\u0622", "\u0627")  # آ -> ا
-    return text.strip()
 
 
 # ── Arabic → English transliteration ─────────────────────────────────
@@ -214,20 +204,9 @@ def _get_high_priority_by_program(program: str) -> dict[int, list[dict[str, obje
     return parsed
 
 
-def ensure_advisors_schema() -> None:
-    # Schema is managed by Django migrations.
-    # Keep this function as a compatibility no-op for existing call sites.
-    return
-
-
 def ensure_students_advisor_column() -> dict:
     # Column always exists in Django ORM model.
     return {"ok": True, "added": False, "column": "students.advisor_id"}
-
-
-def _students_has_advisor_column() -> bool:
-    # Column always exists in Django ORM model.
-    return True
 
 
 def upsert_academic_advisor(advisor_id: str, full_name: str, email: str, department: str) -> dict:

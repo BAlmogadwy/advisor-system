@@ -9,9 +9,10 @@ showing how many students are currently studying each prerequisite.
 
 from __future__ import annotations
 
-import tempfile
 from collections import defaultdict
 from pathlib import Path
+
+from core.services.temp_files import save_to_temp
 
 
 def export_batch_recommender_xlsx(
@@ -411,7 +412,4 @@ def export_batch_recommender_xlsx(
     ws_sum.column_dimensions["C"].width = 14
 
     # Save
-    tmp = tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False)
-    wb.save(tmp.name)
-    tmp.close()
-    return Path(tmp.name)
+    return save_to_temp(wb.save)

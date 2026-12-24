@@ -4136,7 +4136,8 @@ def test_repair_job_retry_creates_fresh_audit_job() -> None:
     assert serialize_repair_job(retry)["recovery"]["retry_of_job_id"] == str(failed.id)
 
 
-def test_repair_job_retry_endpoint_creates_fresh_job(client: Client) -> None:
+def test_repair_job_retry_endpoint_creates_fresh_job(client: Client, settings) -> None:
+    settings.TIMETABLE_REPAIR_WORKER = True
     _scenario, placement = _fixture()
     _login_general(client)
     failed = submit_repair_analysis_job(
@@ -4172,7 +4173,8 @@ def test_repair_job_retry_endpoint_creates_fresh_job(client: Client) -> None:
     assert TimetableRepairJob.objects.count() == 2
 
 
-def test_repair_job_retry_endpoint_rejects_non_terminal_job(client: Client) -> None:
+def test_repair_job_retry_endpoint_rejects_non_terminal_job(client: Client, settings) -> None:
+    settings.TIMETABLE_REPAIR_WORKER = True
     _scenario, placement = _fixture()
     _login_general(client)
     queued = submit_repair_analysis_job(
@@ -4289,7 +4291,8 @@ def test_repair_job_list_endpoint_validates_filters(client: Client) -> None:
     assert response.json()["error"]["code"] == "VALIDATION_REPAIR_JOB_STATUS"
 
 
-def test_repair_job_endpoints_submit_poll_result_and_cancel(client: Client) -> None:
+def test_repair_job_endpoints_submit_poll_result_and_cancel(client: Client, settings) -> None:
+    settings.TIMETABLE_REPAIR_WORKER = True
     _scenario, placement = _fixture()
     _login_general(client)
 
@@ -4875,3 +4878,29 @@ def test_rollback_refuses_a_two_section_move_whose_partner_was_changed_by_hand(
     assert caught.value.code == "REPAIR_ROLLBACK_STALE_PLACEMENT"
     assert _slot(placement) == moved  # nothing restored
     assert _slot(partner)[:3] == ("THU", "10:30", "11:45")
+
+
+@pytest.mark.parametrize("arabic", [False, True])
+def test_repair_job_submit_and_retry_queue_nothing_without_a_worker(
+    client: Client, arabic: bool
+) -> None:
+    _scenario, placement = _fixture()
+    _login_general(client)
+    failed = submit_repair_analysis_job(placement_id=placement.id, dispatch_inline=False)
+    failed.status = TimetableRepairJob.STATUS_FAILED
+    failed.save(update_fields=["status"])
+    language = "ar" if arabic else "en"
+
+    for url, data in (
+        ("/ops/tw/repair/jobs/", {"kind": "repair_analysis", "placement_id": placement.id}),
+        (f"/ops/tw/repair/jobs/{failed.id}/retry/", {}),
+    ):
+        response = client.post(
+            url, data=data, content_type="application/json", HTTP_ACCEPT_LANGUAGE=language
+        )
+
+        assert response.status_code == 503
+        error = response.json()["error"]
+        assert error["code"] == "REPAIR_WORKER_OFF"
+        assert error["message"].isascii() is not arabic
+    assert TimetableRepairJob.objects.count() == 1

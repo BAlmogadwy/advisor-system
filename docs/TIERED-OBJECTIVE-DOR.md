@@ -118,7 +118,7 @@ work per eval.
 
 Built once per run at each optimise entrypoint and threaded (same object) to
 every evaluator reachable during a live ON run: V2 rank / local-search / chain /
-CP-SAT; the SA gate (`_sa_scenario_score`, so the adaptive Full Rebuild scores
+CP-SAT; the SA gate (`_sa_scenario_evaluation`, so the adaptive Full Rebuild scores
 the tiered objective, not the legacy one); the cap + clash repair passes;
 instructor compaction (whose `gates_ok` is now layout-aware — it guards the hard
 prefix + reserve via `reserve_used_of` + soft-unresolved so compaction can't

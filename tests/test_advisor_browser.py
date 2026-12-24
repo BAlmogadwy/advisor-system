@@ -41,6 +41,7 @@ from core.models import (
     Student,
 )
 from core.services.rbac import ensure_role_groups
+from tests.live_server_idle import live_server_paused
 
 playwright_api = pytest.importorskip("playwright.sync_api")
 sync_playwright = playwright_api.sync_playwright
@@ -124,14 +125,16 @@ class AdvisorBrowserTests(StaticLiveServerTestCase):
         """Sign in through the production provisioning path, not a hand-built scope."""
         from core.services import student_otp
 
-        ensure_role_groups()
-        Student.objects.get_or_create(
-            student_id=student_id,
-            defaults={"name": f"S{student_id}", "program": "CS", "section": "M"},
-        )
-        user = student_otp.provision_student_user(student_id)
-        client = Client()
-        client.force_login(user)
+        # A page this test opened before may still be asking the server.
+        with live_server_paused(self.server_thread):
+            ensure_role_groups()
+            Student.objects.get_or_create(
+                student_id=student_id,
+                defaults={"name": f"S{student_id}", "program": "CS", "section": "M"},
+            )
+            user = student_otp.provision_student_user(student_id)
+            client = Client()
+            client.force_login(user)
         return {
             "name": "sessionid",
             "value": client.cookies["sessionid"].value,
@@ -228,6 +231,99 @@ class AdvisorBrowserTests(StaticLiveServerTestCase):
         stored = AdvisorMessage.objects.get(role=AdvisorMessage.ROLE_ASSISTANT).content
         assert "[TU.WITHDRAWAL.MAXIMUM]" in stored
 
+    # ── a list that did not arrive says so ─────────────────────
+    def test_a_conversation_list_that_cannot_be_loaded_says_so_and_retries(self):
+        conversation = self._seed()
+        list_url = f"**{reverse('advisor_conversation_list')}"
+        failures = {
+            "500": lambda route: route.fulfill(status=500, body="error"),
+            "403": lambda route: route.fulfill(status=403, json={"error": "refused"}),
+            "offline": lambda route: route.abort(),
+        }
+        words = {
+            "en": (
+                "Could not load your previous conversations.",
+                "Try again",
+                "Your session has ended. Please sign in again.",
+                "Sign in",
+            ),
+            "ar": (
+                "تعذّر تحميل محادثاتك السابقة.",
+                "أعد المحاولة",
+                "انتهت جلستك. سجّل الدخول من جديد.",
+                "تسجيل الدخول",
+            ),
+        }
+        for language, (failed, again, ended, sign_in) in words.items():
+            for name, failure in failures.items():
+                with self.subTest(language=language, failure=name):
+                    page = self._page()
+                    page.context.add_cookies(
+                        [
+                            {
+                                "name": "advisor_language",
+                                "value": language,
+                                "url": self.live_server_url,
+                            }
+                        ]
+                    )
+                    page.route(list_url, failure)
+                    self._open(page, f"?c={conversation.id}")
+                    page.click("#saHistoryToggle")
+                    note = page.locator("#saConvList .sa-error")
+                    note.wait_for()  # the drawer slides in
+                    assert failed in note.inner_text()
+                    assert page.locator("#saConvEmpty:visible").count() == 0
+
+                    page.unroute(list_url)
+                    held = []
+                    page.route(list_url, lambda route: held.append(route))  # noqa: B023 - used at once
+                    note.get_by_role("button", name=again).click()
+                    # A second press while the list is on its way asks for nothing.
+                    assert note.get_by_role("button", name=again).is_disabled()
+                    page.wait_for_timeout(100)
+                    assert len(held) == 1
+                    held[0].continue_()
+                    page.unroute(list_url)
+                    page.wait_for_selector("#saConvList .sa-conv")
+                    page.wait_for_selector(".va-message-assistant")
+                    assert note.count() == 0
+
+            with self.subTest(language=language, failure="session ended"):
+                page = self._page()
+                page.context.add_cookies(
+                    [{"name": "advisor_language", "value": language, "url": self.live_server_url}]
+                )
+                page.route(list_url, failures["500"])
+                self._open(page)
+                page.click("#saHistoryToggle")
+                page.context.clear_cookies(name="sessionid")
+                page.unroute(list_url)
+                page.locator("#saConvList").get_by_role("button", name=again).click()
+                link = page.locator("#saConvList").get_by_role("link", name=sign_in)
+                link.wait_for()
+                assert link.get_attribute("href") == reverse("student_login")
+                assert ended in page.locator("#saConvList .sa-error").inner_text()
+
+    def test_a_failed_refresh_leaves_the_conversation_list_as_it_was(self):
+        self._seed()
+        self._seed()
+        page = self._page()
+        self._open(page)
+        page.click("#saHistoryToggle")
+        page.wait_for_selector("#saConvList .sa-conv >> nth=1")
+        list_url = f"**{reverse('advisor_conversation_list')}"
+        page.route(list_url, lambda route: route.fulfill(status=500, body="error"))
+        with page.expect_response(list_url) as refused:
+            page.locator("#saConvList .sa-conv").first.click()  # opening refreshes the list
+        assert refused.value.status == 500
+        page.wait_for_selector(".va-message-assistant")
+        page.wait_for_timeout(100)  # the page has read the refusal
+
+        assert page.locator("#saConvList .sa-conv").count() == 2
+        assert page.locator("#saConvList .sa-error").count() == 0
+        assert "Could not load" not in page.locator("#saStatus").inner_text()
+
     # ── 2. a retry resumes the turn, it does not duplicate it ───
     def test_retry_after_failure_does_not_create_a_second_question(self):
         page = self._page()
@@ -249,6 +345,35 @@ class AdvisorBrowserTests(StaticLiveServerTestCase):
 
         assert page.locator(".va-message-user").count() == 1
         assert AdvisorMessage.objects.filter(role=AdvisorMessage.ROLE_STUDENT).count() == 1
+
+    def test_try_again_works_while_the_conversation_list_is_still_on_its_way(self):
+        page = self._page()
+        self._open(page)
+        held = []
+        list_url = f"**{reverse('advisor_conversation_list')}"
+        page.route(list_url, lambda route: held.append(route))
+        with mock.patch(
+            "core.services.student_advisor_v2.answer_student_advisor",
+            side_effect=[RuntimeError("model down"), _reply(WITHDRAWAL_ANSWER, CITATIONS)],
+        ):
+            page.fill("#saQuestion", "A question")
+            page.click("#saSend")
+            page.click(".sa-retry", timeout=15_000)
+            page.wait_for_selector(".va-message-assistant", timeout=15_000)
+
+        for _ in range(100):  # asked for after each answer, the second one perhaps just now
+            if len(held) == 2:
+                break
+            page.wait_for_timeout(20)
+        older, newer = held
+        newer.continue_()
+        page.wait_for_selector("#saConvList .sa-conv", state="attached")
+
+        # The older list arrives last and says nothing any more.
+        with page.expect_response(list_url):
+            older.fulfill(json={"conversations": []})
+        page.wait_for_timeout(100)
+        assert page.locator("#saConvList .sa-conv").count() == 1
 
     # ── 3. the citation shown is the citation stored ────────────
     def test_rendered_citation_matches_the_stored_snapshot(self):
@@ -738,14 +863,15 @@ class AdvisorBrowserTests(StaticLiveServerTestCase):
             ("ar", "لم يجد البحث المحدود A1–C3 جدولًا"),
         )
         for locale, expected in expectations:
-            conversation = AdvisorConversation.objects.create(student_id=MINE)
-            self._turn(
-                conversation,
-                answer="Verified bounded timetable result.",
-                citations=[],
-                question="Build me an 18-credit timetable.",
-                presentation=presentation,
-            )
+            with live_server_paused(self.server_thread):  # the first page is still open
+                conversation = AdvisorConversation.objects.create(student_id=MINE)
+                self._turn(
+                    conversation,
+                    answer="Verified bounded timetable result.",
+                    citations=[],
+                    question="Build me an 18-credit timetable.",
+                    presentation=presentation,
+                )
             page = self._page(
                 viewport={"width": 375, "height": 812},
                 locale=locale,
@@ -1191,6 +1317,70 @@ class AdvisorBrowserTests(StaticLiveServerTestCase):
         assert any(ch.isdigit() for ch in message), message
         assert page.locator("#saSend").is_disabled() is True
         assert page.locator("#saQuestion").input_value() == "سؤال"
+
+    def test_a_spent_day_is_named_and_not_shown_as_a_short_wait(self):
+        from core.services import rate_limit
+
+        conversation = AdvisorConversation.objects.create(student_id=MINE)
+        for _ in range(rate_limit.LIMITS[rate_limit.GENERATION_DAILY][0]):
+            rate_limit.consume(rate_limit.GENERATION_DAILY, MINE)
+
+        page = self._page()
+        self._open(page, f"?c={conversation.id}")
+        page.fill("#saQuestion", "A question")
+        page.click("#saSend")
+        page.wait_for_selector("#saComposerError:visible", timeout=15_000)
+
+        message = page.locator("#saComposerError").inner_text()
+        assert "as many questions as one day allows (40)" in message, message
+        assert "hours" in message, message
+        assert page.locator("#saSend").is_disabled() is True
+        assert page.locator("#saQuestion").input_value() == "A question"
+
+    def test_a_question_still_being_answered_is_said_so_with_and_without_a_thread(self):
+        from core.services import advisor_turn
+
+        conversation = AdvisorConversation.objects.create(student_id=MINE)
+        advisor_turn._take_place(MINE)
+        try:
+            # An opened thread is refused on send; a fresh page on the way to it.
+            for query in (f"?c={conversation.id}", ""):
+                page = self._page()
+                self._open(page, query)
+                page.fill("#saQuestion", "A question")
+                page.click("#saSend")
+                page.wait_for_selector("#saComposerError:visible", timeout=15_000)
+                message = page.locator("#saComposerError").inner_text()
+                assert "previous question is still being answered" in message, message
+                assert page.locator("#saQuestion").input_value() == "A question"
+        finally:
+            advisor_turn._leave_place(MINE)
+        with live_server_paused(self.server_thread):
+            assert AdvisorConversation.objects.count() == 1
+
+    def test_a_busy_service_is_said_in_the_pages_language(self):
+        from core.services import advisor_turn
+
+        conversation = AdvisorConversation.objects.create(student_id=MINE)
+        slots = advisor_turn._GENERATION_SLOTS
+        assert all(slots.acquire(blocking=False) for _ in range(3))
+        try:
+            for language, sentence in (
+                ("en", "The service is busy with many questions right now."),
+                ("ar", "الخدمة مشغولة"),
+            ):
+                # An opened thread, and a fresh page that creates one on the way.
+                for query in (f"?c={conversation.id}", ""):
+                    page = self._page(extra_http_headers={"Accept-Language": language})
+                    self._open(page, query)
+                    page.fill("#saQuestion", "A question")
+                    page.click("#saSend")
+                    page.wait_for_selector("#saComposerError:visible", timeout=15_000)
+                    message = page.locator("#saComposerError").inner_text()
+                    assert sentence in message, ascii(message)
+        finally:
+            for _ in range(3):
+                slots.release()
 
     # ── 14. the page must not leak its own source ──
     def test_no_raw_template_syntax_reaches_the_page(self):

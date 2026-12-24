@@ -5,7 +5,6 @@ as tripwires for the modules and model that commits 2+ must introduce:
 
 - ``core.models.PlannerJob``
 - ``core.services.planner_job_runner``
-- ``core.services.timetable_pr7_parity.strip_pr7_fields_for_parity``
 - migration ``core/migrations/XXXX_plannerjob.py``
 
 Commits 2–7 turn each section green in order. Commit 8 is promotion only.
@@ -19,8 +18,7 @@ Test map → commit it turns green:
 - ``TestFailureCapture`` — commit 3
 - ``TestCooperativeCancel`` — commit 4
 - ``TestAPISubmit`` / ``TestAPIPoll`` / ``TestAPIResult`` / ``TestAPICancel`` — commit 5
-- ``TestUIAsyncCheckbox`` — commit 6
-- ``TestParityHelper`` / ``TestCLIReport`` / ``TestFlagOffAllEndpoints404`` — commit 7
+- ``TestCLIReport`` / ``TestFlagOffAllEndpoints404`` — commit 7
 - ``TestFlagDefaultPostPromotion`` — commit 8
 
 Intentionally PR7-shaped only. Does not touch PR3/PR5/PR6 regression gates.
@@ -50,9 +48,7 @@ def _advisor_client(username: str = "pr7-advisor"):
 
 class TestPR7Tripwire(SimpleTestCase):
     """Tripwire — fails at commit 1, green at commit 2 when the model
-    and runner skeleton land. The parity-helper import is exercised by
-    ``TestParityHelper`` (commit 7) to keep this class's green-turnover
-    aligned with commit 2."""
+    and runner skeleton land."""
 
     def test_planner_job_model_importable(self) -> None:
         from core.models import PlannerJob  # noqa: F401
@@ -116,12 +112,11 @@ class TestRunnerHappyPath(TransactionTestCase):
 
     @override_settings(TIMETABLE_PR7_ASYNC_PLANNER_ENABLED=True)
     def test_submit_runs_and_succeeds(self) -> None:
-        from pr7_fixture_loader import load_pr7_fixture
-
         from core.services.planner_job_runner import (
             run_planner_job,
             submit_planner_job,
         )
+        from tests.pr7_fixture_loader import load_pr7_fixture
 
         scenario, _, _ = load_pr7_fixture("pr7_async_happy_path.json")
         job_id = submit_planner_job(scenario_id=scenario.id, mode="full_rebuild", user=None)
@@ -147,14 +142,13 @@ class TestFullRebuildModeClearsPlacements(TransactionTestCase):
 
     @override_settings(TIMETABLE_PR7_ASYNC_PLANNER_ENABLED=True)
     def test_full_rebuild_deletes_existing_placements(self) -> None:
-        from pr7_fixture_loader import load_pr7_fixture
-
         from core.models import PlannerJob
         from core.services.planner_job_runner import (
             _clear_scenario_placements,
             run_planner_job,
             submit_planner_job,
         )
+        from tests.pr7_fixture_loader import load_pr7_fixture
 
         scenario, _, _ = load_pr7_fixture("pr7_async_happy_path.json")
 
@@ -173,10 +167,9 @@ class TestFullRebuildModeClearsPlacements(TransactionTestCase):
         """Regression (defect b): the reset must NOT delete locked placements
         or strand their meetings — previously it deleted every placement and
         left TSM rows behind."""
-        from pr7_fixture_loader import load_pr7_fixture
-
         from core.models import SectionPlacement, TermSection, TermSectionMeeting
         from core.services.planner_job_runner import _clear_scenario_placements
+        from tests.pr7_fixture_loader import load_pr7_fixture
 
         scenario, board, _ = load_pr7_fixture("pr7_async_happy_path.json")
 
@@ -229,12 +222,11 @@ class TestFailureCapture(TransactionTestCase):
     def test_failed_run_captures_error_and_last_stage(self) -> None:
         from unittest.mock import patch
 
-        from pr7_fixture_loader import load_pr7_fixture
-
         from core.services.planner_job_runner import (
             run_planner_job,
             submit_planner_job,
         )
+        from tests.pr7_fixture_loader import load_pr7_fixture
 
         scenario, _, _ = load_pr7_fixture("pr7_failure_capture.json")
         job_id = submit_planner_job(scenario_id=scenario.id, mode="full_rebuild", user=None)
@@ -259,10 +251,9 @@ class TestFailureCapture(TransactionTestCase):
         must end FAILED (with the message), not SUCCEEDED."""
         from unittest.mock import patch
 
-        from pr7_fixture_loader import load_pr7_fixture
-
         from core.models import PlannerJob
         from core.services.planner_job_runner import run_planner_job, submit_planner_job
+        from tests.pr7_fixture_loader import load_pr7_fixture
 
         scenario, _, _ = load_pr7_fixture("pr7_failure_capture.json")
         job_id = submit_planner_job(
@@ -286,14 +277,13 @@ class TestCooperativeCancel(TransactionTestCase):
 
     @override_settings(TIMETABLE_PR7_ASYNC_PLANNER_ENABLED=True)
     def test_cancel_before_run_yields_cancelled(self) -> None:
-        from pr7_fixture_loader import load_pr7_fixture
-
         from core.models import PlannerJob
         from core.services.planner_job_runner import (
             cancel_planner_job,
             run_planner_job,
             submit_planner_job,
         )
+        from tests.pr7_fixture_loader import load_pr7_fixture
 
         scenario, _, _ = load_pr7_fixture("pr7_cancel_boundary.json")
         job_id = submit_planner_job(scenario_id=scenario.id, mode="full_rebuild", user=None)
@@ -312,7 +302,7 @@ class TestAPISubmit(TransactionTestCase):
     def test_submit_returns_job_id(self) -> None:
         import json
 
-        from pr7_fixture_loader import load_pr7_fixture
+        from tests.pr7_fixture_loader import load_pr7_fixture
 
         scenario, _, _ = load_pr7_fixture("pr7_async_happy_path.json")
         client = _advisor_client()
@@ -332,9 +322,8 @@ class TestAPIPoll(TransactionTestCase):
 
     @override_settings(TIMETABLE_PR7_ASYNC_PLANNER_ENABLED=True)
     def test_poll_does_not_echo_result(self) -> None:
-        from pr7_fixture_loader import load_pr7_fixture
-
         from core.services.planner_job_runner import submit_planner_job
+        from tests.pr7_fixture_loader import load_pr7_fixture
 
         scenario, _, _ = load_pr7_fixture("pr7_async_happy_path.json")
         job_id = submit_planner_job(scenario_id=scenario.id, mode="full_rebuild", user=None)
@@ -351,9 +340,8 @@ class TestAPIResult(TransactionTestCase):
 
     @override_settings(TIMETABLE_PR7_ASYNC_PLANNER_ENABLED=True)
     def test_result_404_when_queued(self) -> None:
-        from pr7_fixture_loader import load_pr7_fixture
-
         from core.services.planner_job_runner import submit_planner_job
+        from tests.pr7_fixture_loader import load_pr7_fixture
 
         scenario, _, _ = load_pr7_fixture("pr7_async_happy_path.json")
         job_id = submit_planner_job(scenario_id=scenario.id, mode="full_rebuild", user=None)
@@ -366,10 +354,9 @@ class TestAPICancel(TransactionTestCase):
 
     @override_settings(TIMETABLE_PR7_ASYNC_PLANNER_ENABLED=True)
     def test_cancel_endpoint_sets_flag(self) -> None:
-        from pr7_fixture_loader import load_pr7_fixture
-
         from core.models import PlannerJob
         from core.services.planner_job_runner import submit_planner_job
+        from tests.pr7_fixture_loader import load_pr7_fixture
 
         scenario, _, _ = load_pr7_fixture("pr7_cancel_boundary.json")
         job_id = submit_planner_job(scenario_id=scenario.id, mode="full_rebuild", user=None)
@@ -377,38 +364,6 @@ class TestAPICancel(TransactionTestCase):
         self.assertIn(response.status_code, (200, 202))
         job = PlannerJob.objects.get(id=job_id)
         self.assertTrue(job.cancel_requested)
-
-
-class TestUIAsyncCheckbox(SimpleTestCase):
-    """The scenario detail template carries a 'Run in background' control,
-    gated on the PR7 flag. Green at commit 6."""
-
-    @override_settings(TIMETABLE_PR7_ASYNC_PLANNER_ENABLED=True)
-    def test_async_checkbox_rendered_when_flag_on(self) -> None:
-        # The template must surface a toggle with id/name "async_planner".
-        # Implementation detail: commit 6 adds the input into
-        # templates/core/scenario_detail.html under a flag-gated block.
-        from django.template.loader import get_template
-
-        tpl = get_template("core/scenario_detail.html")
-        rendered = tpl.render({"TIMETABLE_PR7_ASYNC_PLANNER_ENABLED": True})
-        self.assertIn("async_planner", rendered)
-
-
-class TestParityHelper(SimpleTestCase):
-    """``strip_pr7_fields_for_parity`` scrubs only PR7-added fields. Green at commit 7."""
-
-    def test_strip_preserves_pre_pr7_keys(self) -> None:
-        from core.services.timetable_pr7_parity import strip_pr7_fields_for_parity
-
-        payload = {
-            "placements": [],
-            "decision_trace": {},
-            "stage_telemetry": {"stage_ms": {}, "stage_iterations": {}},
-        }
-        stripped = strip_pr7_fields_for_parity(payload)
-        for k in ("placements", "decision_trace", "stage_telemetry"):
-            self.assertIn(k, stripped)
 
 
 class TestCLIReport(TransactionTestCase):

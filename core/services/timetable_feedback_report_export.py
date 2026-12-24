@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import io
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
@@ -277,10 +277,3 @@ def build_workbook(
     buffer = io.BytesIO()
     book.save(buffer)
     return buffer.getvalue(), filename(data.filters, now), data
-
-
-def column_letters(count: int) -> Sequence[str]:
-    """The letters of the first ``count`` columns, for tests that read a sheet."""
-    from openpyxl.utils import get_column_letter  # type: ignore[import-untyped]
-
-    return [get_column_letter(n) for n in range(1, count + 1)]

@@ -14,6 +14,9 @@ import pytest
 from django.contrib.auth.models import Group, User
 from django.test import Client
 
+# Loaded before the fixture replaces what it imports: a first import later would keep
+# the replacements for every test after this file.
+from core import planner_job_views  # noqa: F401
 from core.models import TimeSlotTemplate, TimetableScenario
 from core.services.rbac import ROLE_SUPER_ADMIN, ensure_role_groups
 from core.services.timetable_autoplace import DEFAULT_LAB_SLOTS, DEFAULT_SLOTS

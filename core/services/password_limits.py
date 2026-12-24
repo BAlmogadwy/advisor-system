@@ -17,7 +17,7 @@ import hashlib
 import hmac
 import secrets
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -49,6 +49,8 @@ class Admission:
     person: str
     #: The counted rows of this account and place start with this and a colon.
     rows: str
+    #: True for the one try that left a limit full.
+    fills_limit: bool
 
     def is_for(self, user: AbstractBaseUser) -> bool:
         """False if the username went to somebody else after the try was counted.
@@ -85,11 +87,19 @@ def admit(request: HttpRequest, username: str) -> Admission:
     networks = StrictLimit("networks", f"password:{account}:n", 1000, 86_400)
     if not known:
         limits.append(networks)
-    refusal = take(f"{rows}:{secrets.token_hex(16)}", limits, lock=rows)
+    key = f"{rows}:{secrets.token_hex(16)}"
+    refusal = take(key, limits, lock=rows)
     # A refusal names only the full limit that lasts longest, so the one over all
     # networks can be full without being named.
     networks_full = refusal is not None and _is_full(networks)
-    return Admission(refusal.wait if refusal else 0, known, networks_full, person, rows)
+    fills_limit = False
+    if refusal is None:
+        # Counted up to this try's own time: tries that arrive with it and are
+        # counted after it must not make it look like the one that filled a limit.
+        own = RateLimitBucket.objects.filter(key=key).values_list("window_start", flat=True)
+        fills_limit = any(_is_full(limit, at=own.first()) for limit in limits)
+    wait = refusal.wait if refusal else 0
+    return Admission(wait, known, networks_full, person, rows, fills_limit)
 
 
 def password_was_right(admission: Admission) -> None:
@@ -150,10 +160,12 @@ def _is_arabic(request: HttpRequest) -> bool:
     return str(getattr(request, "LANGUAGE_CODE", "") or "").lower().startswith("ar")
 
 
-def _is_full(limit: StrictLimit) -> bool:
-    """Counted in the same way as in ``take``."""
-    since = timezone.now() - timedelta(seconds=limit.seconds)
+def _is_full(limit: StrictLimit, at: datetime | None = None) -> bool:
+    """Counted in the same way as in ``take``, now or as it stood ``at`` a moment."""
+    since = (at or timezone.now()) - timedelta(seconds=limit.seconds)
     counted = RateLimitBucket.objects.filter(key__startswith=limit.prefix, window_start__gt=since)
+    if at:
+        counted = counted.filter(window_start__lte=at)
     return counted.count() >= limit.most
 
 

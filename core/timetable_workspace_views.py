@@ -63,6 +63,7 @@ import math
 import re
 from dataclasses import dataclass, field
 
+from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.db import IntegrityError, transaction
 from django.db.models import Q
@@ -105,6 +106,7 @@ from core.services.section_programmes import (
     filter_sections_for_delivery_board,
     section_is_available_to_delivery_board,
 )
+from core.services.temp_files import read_and_remove
 from core.services.timetable_demand import compute_board_capacity, demand_read_scope
 from core.services.timetable_flags import (
     is_one_teacher_active,
@@ -624,7 +626,6 @@ def timetable_workspace_page(request: HttpRequest) -> HttpResponse:
         return deny
     import json as _json
 
-    from django.conf import settings as _settings
     from django.middleware.csrf import get_token as _csrf
 
     from core.services.pr8_async_job_ui import (
@@ -658,9 +659,6 @@ def timetable_workspace_page(request: HttpRequest) -> HttpResponse:
         # the Generate dialog's time slots start from these.
         "generate_default_slots": _generate_default_slots_payload(),
         "TIMETABLE_PR8_ASYNC_JOB_UI_ENABLED": pr8_on,
-        "TIMETABLE_PR7_ASYNC_PLANNER_ENABLED": getattr(
-            _settings, "TIMETABLE_PR7_ASYNC_PLANNER_ENABLED", False
-        ),
         "pr8_job": None,
         "pr8_config_json": _json.dumps(pr8_config),
     }
@@ -2141,7 +2139,7 @@ def tw_scenario_export_view(request: HttpRequest, scenario_id: int) -> HttpRespo
         return _export_failed(request, scenario_id, "combined")
     filename = f"timetable_{scenario.name.replace(' ', '_')}_{scenario.academic_year}_T{scenario.term}.xlsx"
     response = FileResponse(
-        open(path, "rb"),
+        read_and_remove(path),
         content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
@@ -2193,7 +2191,7 @@ def tw_scenario_export_per_plan_view(request: HttpRequest, scenario_id: int) -> 
         if is_zip
         else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     )
-    response = FileResponse(open(path, "rb"), content_type=content_type)
+    response = FileResponse(read_and_remove(path), content_type=content_type)
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
     return response
 
@@ -3298,11 +3296,24 @@ def tw_repair_global_plan_rollback_view(request: HttpRequest, plan_id) -> JsonRe
     return _ok(plan)
 
 
+def _require_repair_worker(request: HttpRequest) -> JsonResponse | None:
+    """503 where no repair worker runs: a queued job would wait for ever."""
+    if settings.TIMETABLE_REPAIR_WORKER:
+        return None
+    return _err(
+        "لا يعمل منفّذ مهام إصلاح الجداول على هذا الخادم، فلم تُضف أي مهمة."
+        if _request_prefers_arabic(request)
+        else "Repair jobs are not run on this server, so nothing was queued.",
+        code="REPAIR_WORKER_OFF",
+        status=503,
+    )
+
+
 @login_required(login_url="login")
 @require_POST
 def tw_repair_job_submit_view(request: HttpRequest) -> JsonResponse:
     """Submit a durable repair analysis/simulation job."""
-    deny = _require_general_advisor(request)
+    deny = _require_general_advisor(request) or _require_repair_worker(request)
     if deny:
         return deny
     payload, err = _safe_json(request)
@@ -3502,7 +3513,7 @@ def tw_repair_job_cancel_view(request: HttpRequest, job_id) -> JsonResponse:
 @require_POST
 def tw_repair_job_retry_view(request: HttpRequest, job_id) -> JsonResponse:
     """Create a fresh queued retry for a failed/cancelled repair job."""
-    deny = _require_general_advisor(request)
+    deny = _require_general_advisor(request) or _require_repair_worker(request)
     if deny:
         return deny
     payload, err = _safe_json(request)

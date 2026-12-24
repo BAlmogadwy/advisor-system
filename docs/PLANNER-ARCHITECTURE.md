@@ -92,18 +92,6 @@ Each PR has a promotion note with a three-tier rollback (env switch
 - [PR7-PROMOTION-NOTE.md](PR7-PROMOTION-NOTE.md) — async planner
 - [PR8-PROMOTION-NOTE.md](PR8-PROMOTION-NOTE.md) — async job UX
 
-## Parity helpers (flag-off byte equality)
-
-Each PR ships a `strip_*_for_parity` helper so consumers can compare
-against pre-PR snapshots:
-
-- `core.services.timetable_pr5_parity.strip_pr5_fields_for_parity`
-- `core.services.timetable_pr6_parity.strip_pr6_fields_for_parity`
-- `core.services.timetable_pr7_parity.strip_pr7_fields_for_parity`
-- `core.services.pr8_parity.strip_pr8_ui_context`
-
-Used by: acceptance packs, shadow validation, regression tests.
-
 ## Acceptance packs (CLI)
 
 | Command | Purpose |

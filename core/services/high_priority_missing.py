@@ -46,12 +46,6 @@ def _build_unlock_graph_for_program(program: str) -> dict[str, set[str]]:
     return course_priority.build_program_dependency_graph(program)
 
 
-def _single_source_dist(graph: dict[str, set[str]], source: str) -> dict[str, int]:
-    """Compatibility wrapper for callers of the former local helper."""
-
-    return course_priority.dependency_distances(graph, source)
-
-
 def _compute_priority_scores(
     graph: dict[str, set[str]], discount: str = "1_over_d"
 ) -> dict[str, float]:
@@ -103,22 +97,6 @@ def _current_curriculum_term(
     return term if term >= 1 else None
 
 
-def _prereqs_visual_style(course: str, program: str) -> set[str]:
-    rows = Prerequisite.objects.filter(
-        course_code=course,
-        program=program,
-    ).values_list("prerequisite_course_code", flat=True)
-    out: set[str] = set()
-    for cell in rows:
-        if cell is None:
-            continue
-        for p in str(cell).split(","):
-            n = normalize_code(p)
-            if n:
-                out.add(n)
-    return out
-
-
 def _is_eligible(
     course: str,
     prereqs_map: dict[str, set[str]],
@@ -167,11 +145,6 @@ def run_missing_high_priority_report(
     students = _get_all_filtered_students(section, program, join_year_prefixes, advisor_id)
     program_cache: dict[str, dict[str, Any]] = {}
     per_student_grouped: dict[int, dict[str, Any]] = {}
-
-    # An advisor may well have nobody in the chosen part of a programme: that is an
-    # ordinary answer without rows, which the page shows as such.
-    if not students and advisor_id is None:
-        return {"count": 0, "results": [], "filters": {}}
 
     # Batch-load student programs AND credits (1 query instead of N). The
     # credits feed the hour-gate half of the prerequisite check; taking them
@@ -265,7 +238,9 @@ def run_missing_high_priority_report(
             ):
                 candidates.append((course, score))
 
-        candidates.sort(key=lambda x: x[1], reverse=True)
+        # Equal scores go by code: `universe` is a set, whose order changes from one
+        # start of the program to the next.
+        candidates.sort(key=lambda x: (-x[1], x[0]))
         in_this: list[tuple[str, float]] = []
         other: list[tuple[str, float]] = []
         for c, s in candidates:

@@ -36,7 +36,9 @@ omit = [
 [tool.coverage.report]
 skip_empty = true
 show_missing = true
-fail_under = 80
+# Of the whole suite, where the last runs measured 89 (the job `test` in ci.yml).
+# Raise it when the suite covers more, never lower it to get a change through.
+fail_under = 85
 
 [tool.mypy]
 python_version = "3.11"

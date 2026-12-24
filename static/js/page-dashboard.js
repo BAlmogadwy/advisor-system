@@ -190,8 +190,6 @@ const IS_AR = document.documentElement.lang === 'ar';
     noIdsToCopy: IS_AR ? 'لا توجد أرقام مؤهلة للنسخ. شغّل الفحص أولاً.' : 'No eligible IDs to copy. Run a check first.',
 
     // ── Advisor ──
-    selectAdvisor: IS_AR ? 'اختر مرشداً' : 'Select advisor',
-    unnamedAdvisor: IS_AR ? 'بدون اسم' : 'No name on record',
     emailInvalid: IS_AR ? 'البريد الإلكتروني غير صالح أو مستخدم مسبقاً.' : 'Email is invalid or already used.',
     advisorIdInvalid: IS_AR ? 'رقم المرشد غير صالح أو موجود مسبقاً.' : 'Advisor ID is invalid or already exists.',
     deptRequired: IS_AR ? 'يرجى إدخال قسم واحد على الأقل.' : 'Please provide at least one department.',
@@ -324,7 +322,6 @@ const IS_AR = document.documentElement.lang === 'ar';
     noPrereqStatus: IS_AR ? 'لا توجد حالة للمتطلبات السابقة' : 'No prerequisite status',
     noTraceDetails: IS_AR ? 'لا توجد تفاصيل تتبع لهذا الطالب.' : 'No trace details for this student.',
     unableLoadEligibility: IS_AR ? 'تعذّر تحميل تقرير الأهلية.' : 'Unable to load eligibility report.',
-    failedLoadAdvisors: IS_AR ? 'تعذّر تحميل قائمة المرشدين.' : 'Failed to load advisors list.',
     advisorSaveFailed: IS_AR ? 'تعذّر حفظ المرشد' : 'Advisor save failed',
     failedSaveAdvisor: IS_AR ? 'تعذّر حفظ المرشد.' : 'Failed to save advisor.',
     seedFailedMeta: IS_AR ? 'فشل بذر المرشدين.' : 'Seed advisors failed.',
@@ -389,10 +386,8 @@ const IS_AR = document.documentElement.lang === 'ar';
     }
     const current = q('currentModule');
     if (current) current.textContent = titleText;
-    /* Update page intro title + subtitle */
-    const introTitle = q('pageIntroTitle');
+    /* Update page intro subtitle */
     const introSub = q('pageIntroSub');
-    if (introTitle) introTitle.textContent = titleText;
     if (introSub) introSub.textContent = PANEL_SUBS[target] || '';
     const panel = document.getElementById(target);
     if (panel) {
@@ -580,19 +575,15 @@ const IS_AR = document.documentElement.lang === 'ar';
 
   /* ── Prereq graph helpers ── */
 
-  /* Credit-hour gates ("144(HOURS)") are stored in the prerequisite table as if
-     they were courses. They are not courses and carry no programme term. */
-  /* The graph renderer lives in static/js/prereq-graph.js so the advisor
-     dashboard and the student portal share ONE implementation. This wrapper
-     supplies the dashboard's own i18n strings. */
-  const PG_GATE_RE = /^\s*(\d+)\s*\(\s*HOURS?\s*\)\s*$/i;
-
   /* still used by the prerequisite TABLE below the graph */
   function pgEsc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, c => (
       { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
 
+  /* The graph renderer lives in static/js/prereq-graph.js so the advisor
+     dashboard and the student portal share ONE implementation. This wrapper
+     supplies the dashboard's own i18n strings. */
   function renderPrereqGraph(items, container, opts) {
     if (!window.PrereqGraph) return;
     return window.PrereqGraph.render(items, container, Object.assign({}, opts || {}, {
@@ -2139,28 +2130,6 @@ const IS_AR = document.documentElement.lang === 'ar';
     paginateTable('elTable', 'elPager', 25);
   };
 
-  async function refreshAdvisorsDropdown(selectAdvisorId = '') {
-    const sel = q('advSelect');
-    if (!sel) return;
-    try {
-      const { res, data } = await fetchJsonWithRetry('/report/advisors/');
-      if (!res.ok || !Array.isArray(data.items)) {
-        q('advMeta').textContent = preciseError(res, data, T.failedLoadAdvisors);
-        return;
-      }
-      sel.innerHTML = `<option value="">${T.selectAdvisor}</option>` + data.items.map((a) => {
-        /* Escaped, and a blank name is said in words: the server sends "" for an
-           import placeholder such as "null" (advisor 40). */
-        const name = String(a.full_name || '').trim() || T.unnamedAdvisor;
-        const dept = String(a.department || '').trim();
-        return `<option value="${esc(a.advisor_id)}">${esc(`${a.advisor_id} — ${name}${dept ? ` (${dept})` : ''}`)}</option>`;
-      }).join('');
-      if (selectAdvisorId) sel.value = selectAdvisorId;
-    } catch (err) {
-      q('advMeta').textContent = preciseError(null, null, T.networkRequestFailed, err);
-    }
-  }
-
   function clearAdvisorFieldErrors() {
     ['advId','advName','advEmail','advDept'].forEach((id) => q(id)?.classList.remove('input-invalid'));
     ['advIdErr','advNameErr','advEmailErr','advDeptErr'].forEach((id) => {
@@ -2250,7 +2219,6 @@ const IS_AR = document.documentElement.lang === 'ar';
       }
       q('advMeta').textContent = T.advisorSaved(advisor_id, full_name);
       toast(T.advisorSavedToast, true);
-      await refreshAdvisorsDropdown(advisor_id);
     } catch (err) {
       q('advMeta').textContent = preciseError(null, null, T.networkRequestFailed, err);
       toast(T.advisorSaveFailed, false);
@@ -2408,7 +2376,6 @@ const IS_AR = document.documentElement.lang === 'ar';
       advSeedShowOutput(data.output || T.done);
       q('advMeta').textContent = T.seedSucceeded;
       toast(IS_AR ? 'تم بذر المرشدين' : 'Advisors seeded', true);
-      await refreshAdvisorsDropdown();
     } catch (err) {
       q('advMeta').textContent = preciseError(null, null, T.networkRequestFailed, err);
       toast(T.seedFailedToast, false);
@@ -2856,7 +2823,6 @@ const IS_AR = document.documentElement.lang === 'ar';
     }
   });
 
-  refreshAdvisorsDropdown();
   if (scrapePanel) {
     syncScrapeSourceUi();
     refreshScrapeStatus();
@@ -2864,63 +2830,8 @@ const IS_AR = document.documentElement.lang === 'ar';
   /* -- User Management JS → moved to standalone page at /user-management/ -- */
 
   /* ═══════════════════════════════════════════════════════════════
-     ENHANCEMENT JS — Overview, Student Context, Issues 14/15/20/28
+     ENHANCEMENT JS — Student Context, Issues 14/15/20/28
      ═══════════════════════════════════════════════════════════════ */
-
-  /* ── Overview panel: activity feed logger ── */
-  const ovActivityLog = [];
-  function logOverviewActivity(msg) {
-    const ts = new Date().toLocaleTimeString(IS_AR ? 'ar-SA' : 'en-US', { hour: '2-digit', minute: '2-digit' });
-    ovActivityLog.unshift({ ts, msg });
-    if (ovActivityLog.length > 8) ovActivityLog.length = 8;
-    const feed = q('ovActivityFeed');
-    if (!feed) return;
-    feed.innerHTML = ovActivityLog.map(a =>
-      `<div class="ov-activity-item"><span class="ov-activity-ts">${a.ts}</span><span>${a.msg}</span></div>`
-    ).join('');
-  }
-
-  /* Hook into toast to auto-log activities */
-  const _origNotifySuccess = notify.success;
-  const _origNotifyError = notify.error;
-  notify.success = function(title, body) {
-    _origNotifySuccess.call(notify, title, body);
-    logOverviewActivity(title + (body ? ': ' + body : ''));
-  };
-  notify.error = function(title, body) {
-    _origNotifyError.call(notify, title, body);
-    logOverviewActivity(title + (body ? ': ' + body : ''));
-  };
-
-  /* ── Overview KPIs: poll from loaded data ── */
-  function refreshOverviewKpis() {
-    /* Students assigned: from batch metric if loaded */
-    const batchStudents = q('batchMetricStudents');
-    if (batchStudents && batchStudents.textContent !== '0') {
-      const el = q('ovKpiStudents');
-      if (el) el.textContent = batchStudents.textContent;
-    }
-    /* Pending: from batch top count */
-    const batchTopCount = q('batchMetricTopCount');
-    if (batchTopCount && batchTopCount.textContent !== '0') {
-      const el = q('ovKpiPending');
-      if (el) el.textContent = batchTopCount.textContent;
-    }
-    /* Overdue: from scrape status */
-    const scrapeStatus = q('scrapeMetricStatus');
-    if (scrapeStatus) {
-      const isRunning = scrapeStatus.innerHTML.includes('status-running');
-      const el = q('ovKpiOverdue');
-      if (el) el.textContent = isRunning ? '1' : '0';
-    }
-    /* High priority: from HP table */
-    const hpTbody = document.querySelector('#hpTable tbody');
-    const hpEmpty = hpTbody?.querySelector('.empty-note, .empty-state');
-    const hpCount = hpTbody && !hpEmpty ? hpTbody.querySelectorAll('tr').length : 0;
-    const hpEl = q('ovKpiHighPri');
-    if (hpEl && hpCount > 0) hpEl.textContent = String(hpCount);
-  }
-  setInterval(refreshOverviewKpis, 60000);
 
   /* ── Student Context Sidebar: populate when student plan loads ── */
   (() => {

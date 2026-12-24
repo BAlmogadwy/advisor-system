@@ -245,24 +245,6 @@ def _gap_minutes_from_meetings(meetings: list[Meeting]) -> int:
     return total
 
 
-def _section_meetings(term_section_id: int) -> list[Meeting]:
-    rows = TermSectionMeeting.objects.filter(
-        term_section_id=term_section_id,
-    ).values_list("day", "start_time", "end_time")
-    out: list[Meeting] = []
-    for d, s, e in rows:
-        if not s or not e:
-            continue
-        out.append(
-            Meeting(
-                day=DAY_MAP.get(str(d or "").strip(), str(d or "").strip()),
-                start=str(s),
-                end=str(e),
-            )
-        )
-    return out
-
-
 def _strict_clock_minutes(value: Any) -> int | None:
     parts = str(value or "").strip().split(":")
     if len(parts) not in {2, 3} or any(not part.isdigit() for part in parts):

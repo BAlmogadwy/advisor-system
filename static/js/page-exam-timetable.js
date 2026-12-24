@@ -108,8 +108,8 @@ const CSRF = document.querySelector('[name=csrfmiddlewaretoken]')?.value
 const $ = id => document.getElementById(id);
 
 // Preserve this tab's draft when an API request reaches a login/error page.
-// The shared safeFetch helper returns null and cannot retain structured Save
-// rejection codes, so this page decodes responses before its existing handlers.
+// This page decodes responses itself, so its handlers keep the structured Save
+// rejection codes.
 async function readExamResponse(response) {
   const finalPath = response.url ? new URL(response.url, window.location.href).pathname : '';
   const kind = response.status === 401 || (response.redirected && /\/login\/?$/.test(finalPath)) ? 'auth' : null;
@@ -7577,9 +7577,6 @@ AGENDA_QUERY?.addEventListener?.('change', () => {
 let _moveSuggestSeq = 0;
 // The options the dialog lists, by the index each radio carries.
 let _moveSuggestOptions = [];
-function moveSuggestEntry(code) {
-  return _currentResultData?.schedule?.find(item => item.course_code === code) || null;
-}
 // Built with safeHtml, which escapes every value it is given.
 function moveChangeMarkup(option) {
   const changes = option.changes || {};
