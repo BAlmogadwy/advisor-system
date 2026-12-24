@@ -56,3 +56,31 @@ test('a failure to read the list shows its message as text', async t => {
   assert.equal(box.querySelector('[data-probe]'), null);
   assert.equal(box.textContent, '<img src=x data-probe="error">');
 });
+
+const AR = process.env.DBA_TEST_LANGUAGE === 'ar';
+
+test('the table headers and the empty message are in the page language', async t => {
+  const box = await table(t, () => ({ ok: true, items: [COURSE] }));
+  assert.deepEqual([...box.querySelectorAll('th')].map(cell => cell.textContent),
+    AR ? ['الرمز', 'الاسم', 'المتطلبات السابقة', 'التصنيف', 'الساعات'] : ['Code', 'Name', 'Prereq', 'Cat', 'Cr']);
+  const empty = await table(t, () => ({ ok: true, items: [] }));
+  assert.equal(empty.textContent, AR ? 'لا توجد مقررات اختيارية' : 'No elective courses found');
+});
+
+test('the three import messages are in the page language', async t => {
+  let answer = { ok: true, created: 2, updated: 1, total: 3 };
+  const window = (await table(t, () => ({ ok: true, items: [] }))).ownerDocument.defaultView;
+  const $ = id => window.document.getElementById(id);
+  window.fetch = async url => ({ ok: true, status: 200, json: async () => (url.endsWith('/import/') ? answer : { ok: true, items: [] }) });
+  const said = async (programme, content) => {
+    $('elecProgramme').value = programme;
+    $('elecContent').value = content;
+    $('elecImportBtn').click();
+    await settle();
+    return $('elecImportResult').textContent;
+  };
+  assert.equal(await said('', ''), AR ? 'أدخل البرنامج والمحتوى' : 'Programme and content required');
+  assert.equal(await said('AI', 'row'), AR ? '✓ أُضيف: 2، حُدّث: 1 (الإجمالي: 3)' : '✓ 2 created, 1 updated (3 total)');
+  answer = { ok: false };
+  assert.equal(await said('AI', 'row'), AR ? '✗ فشل الاستيراد' : '✗ Import failed');
+});

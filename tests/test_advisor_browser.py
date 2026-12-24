@@ -273,7 +273,15 @@ class AdvisorBrowserTests(StaticLiveServerTestCase):
                     assert page.locator("#saConvEmpty:visible").count() == 0
 
                     page.unroute(list_url)
+                    held = []
+                    page.route(list_url, lambda route: held.append(route))  # noqa: B023 - used at once
                     note.get_by_role("button", name=again).click()
+                    # A second press while the list is on its way asks for nothing.
+                    assert note.get_by_role("button", name=again).is_disabled()
+                    page.wait_for_timeout(100)
+                    assert len(held) == 1
+                    held[0].continue_()
+                    page.unroute(list_url)
                     page.wait_for_selector("#saConvList .sa-conv")
                     page.wait_for_selector(".va-message-assistant")
                     assert note.count() == 0
@@ -293,6 +301,29 @@ class AdvisorBrowserTests(StaticLiveServerTestCase):
                 link.wait_for()
                 assert link.get_attribute("href") == reverse("student_login")
                 assert ended in page.locator("#saConvList .sa-error").inner_text()
+
+    def test_a_failed_refresh_leaves_the_conversation_list_as_it_was(self):
+        self._seed()
+        self._seed()
+        page = self._page()
+        self._open(page)
+        page.click("#saHistoryToggle")
+        page.wait_for_selector("#saConvList .sa-conv >> nth=1")
+        refused = []
+
+        def refuse(route):
+            refused.append(route.request.url)
+            route.fulfill(status=500, body="error")
+
+        page.route(f"**{reverse('advisor_conversation_list')}", refuse)
+        page.locator("#saConvList .sa-conv").first.click()  # opening refreshes the list
+        page.wait_for_selector(".va-message-assistant")
+        page.wait_for_load_state("networkidle")
+
+        assert refused
+        assert page.locator("#saConvList .sa-conv").count() == 2
+        assert page.locator("#saConvList .sa-error").count() == 0
+        assert "Could not load" not in page.locator("#saStatus").inner_text()
 
     # ── 2. a retry resumes the turn, it does not duplicate it ───
     def test_retry_after_failure_does_not_create_a_second_question(self):

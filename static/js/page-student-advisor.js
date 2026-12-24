@@ -1671,7 +1671,10 @@
   }
 
   /* ── conversations ──────────────────────────────────────────── */
+  let listArrived = false;
+
   function renderConversations(conversations) {
+    listArrived = true;
     convListEl.innerHTML = '';
     if (convEmptyEl) {
       convEmptyEl.hidden = conversations.length > 0;
@@ -1721,7 +1724,8 @@
     } else {
       action.type = 'button';
       action.addEventListener('click', function () {
-        if (historyCloseBtn) historyCloseBtn.focus();  // this button is about to go
+        action.disabled = true;  // one load at a time; the answer redraws the list
+        if (historyCloseBtn) historyCloseBtn.focus();
         start();
       });
     }
@@ -1735,7 +1739,8 @@
   async function loadConversations() {
     const res = await api(cfg.urls.list, { method: 'GET' });
     if (!res.ok || !res.body) {
-      showListFailure(res);
+      // A refresh that failed leaves the list that is there, and says nothing.
+      if (!listArrived) showListFailure(res);
       return false;
     }
     renderConversations(res.body.conversations || []);

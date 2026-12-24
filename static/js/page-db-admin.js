@@ -3,6 +3,14 @@ const T = {
   runPreviewFirst: IS_AR ? 'يرجى تشغيل تحليل + معاينة أولاً.' : 'Please run Parse + Preview first.',
   requestFailed:  IS_AR ? 'فشل الطلب' : 'Request failed',
   confirmDelete:  IS_AR ? 'تأكيد الحذف؟' : 'Confirm Delete?',
+  elecNeedBoth:   IS_AR ? 'أدخل البرنامج والمحتوى' : 'Programme and content required',
+  elecFailed:     IS_AR ? 'فشل الاستيراد' : 'Import failed',
+  elecNone:       IS_AR ? 'لا توجد مقررات اختيارية' : 'No elective courses found',
+  elecCode:       IS_AR ? 'الرمز' : 'Code',
+  elecName:       IS_AR ? 'الاسم' : 'Name',
+  elecPrereq:     IS_AR ? 'المتطلبات السابقة' : 'Prereq',
+  elecCategory:   IS_AR ? 'التصنيف' : 'Cat',
+  elecCredits:    IS_AR ? 'الساعات' : 'Cr',
 };
 
 /* ── Delete helper — delegates to typed dlg.confirm ── */
@@ -1503,7 +1511,7 @@ if (elecImport) {
     const programme = q('elecProgramme').value.trim().toUpperCase();
     const content = q('elecContent').value.trim();
     const result = q('elecImportResult');
-    if (!programme || !content) { result.innerHTML = '<span class="text-danger">Programme and content required</span>'; return; }
+    if (!programme || !content) { result.innerHTML = safeHtml`<span class="text-danger">${T.elecNeedBoth}</span>`; return; }
 
     elecImport.disabled = true;
     try {
@@ -1514,10 +1522,13 @@ if (elecImport) {
       });
       const data = await res.json();
       if (data.ok) {
-        result.innerHTML = safeHtml`<span class="text-teal">✓ ${data.created} created, ${data.updated} updated (${data.total} total)</span>`;
+        const counts = IS_AR
+          ? safeHtml`أُضيف: <bdi>${data.created}</bdi>، حُدّث: <bdi>${data.updated}</bdi> (الإجمالي: <bdi>${data.total}</bdi>)`
+          : safeHtml`${data.created} created, ${data.updated} updated (${data.total} total)`;
+        result.innerHTML = safeHtml`<span class="text-teal">✓ ${counts}</span>`;
         if (elecRefresh) elecRefresh.click();
       } else {
-        result.innerHTML = safeHtml`<span class="text-danger">✗ ${data.error || 'Import failed'}</span>`;
+        result.innerHTML = safeHtml`<span class="text-danger">✗ ${data.error || T.elecFailed}</span>`;
       }
     } catch (e) {
       result.innerHTML = safeHtml`<span class="text-danger">✗ ${e.message}</span>`;
@@ -1535,12 +1546,12 @@ async function loadElectiveCatalogue() {
     const res = await fetch(url);
     const data = await res.json();
     if (!data.ok || !data.items.length) {
-      container.innerHTML = '<div class="text-t4" style="padding:8px">No elective courses found</div>';
+      container.innerHTML = safeHtml`<div class="text-t4" style="padding:8px">${T.elecNone}</div>`;
       return;
     }
     // Imported text (names, prerequisites, categories): safeHtml shows any markup as text.
     const rows = data.items.map(c => safeHtml`<tr class="cr-row"><td><span class="cr-id">${c.course_code}</span></td><td>${c.course_name}</td><td class="font-mono fs-sm">${c.prerequisites_csv || '—'}</td><td>${c.category}</td><td>${c.credit_hours}</td></tr>`);
-    container.innerHTML = safeHtml`<table class="tbl-card w-100" style="border-spacing:0 3px"><thead><tr><th>Code</th><th>Name</th><th>Prereq</th><th>Cat</th><th>Cr</th></tr></thead><tbody>${rows}</tbody></table>`;
+    container.innerHTML = safeHtml`<table class="tbl-card w-100" style="border-spacing:0 3px"><thead><tr><th>${T.elecCode}</th><th>${T.elecName}</th><th>${T.elecPrereq}</th><th>${T.elecCategory}</th><th>${T.elecCredits}</th></tr></thead><tbody>${rows}</tbody></table>`;
   } catch (e) {
     container.innerHTML = safeHtml`<div class="text-danger">${e.message}</div>`;
   }
