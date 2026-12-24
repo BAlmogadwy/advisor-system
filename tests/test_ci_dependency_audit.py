@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import runpy
 import subprocess
 import sys
 from datetime import date, datetime, timedelta
@@ -39,8 +40,9 @@ def run_audit(monkeypatch):
         monkeypatch.setattr(audit.subprocess, "run", pip_audit)
         result = audit.main()
         assert len(started) == 1
-        assert started[0][:3] == [sys.executable, "-m", "pip_audit"]
-        return result, started[0][3:]
+        # --strict: a package that could not be looked up is an error, not a pass.
+        assert started[0][:4] == [sys.executable, "-m", "pip_audit", "--strict"]
+        return result, started[0][4:]
 
     return run
 
@@ -82,6 +84,17 @@ def test_what_the_audit_says_is_what_the_check_says(run_audit, capsys, code) -> 
 
     assert run_audit([_entry("GHSA-one", 5)], 0)[0] == 0
     assert "::error" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("code", [0, 1])
+def test_the_command_itself_ends_as_the_audit_did(monkeypatch, code) -> None:
+    ended = subprocess.CompletedProcess([], code)
+    monkeypatch.setattr(subprocess, "run", lambda command, check: ended)
+
+    with pytest.raises(SystemExit) as exit_:
+        runpy.run_path(audit.__file__, run_name="__main__")
+
+    assert exit_.value.code == code
 
 
 def test_every_entry_names_one_problem_and_a_reason() -> None:

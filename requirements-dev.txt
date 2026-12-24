@@ -25,9 +25,9 @@ types-requests==2.32.4.20250809
 # it was undeclared entirely, which is how the Pillow-shaped bug happens: the tool
 # runs on the machine that wrote it and nowhere else.
 # 7.4.2 clears GHSA-vxwm-8m4v-3m2w (fixed in 7.2.0). It also has the security
-# corrections of 7.3.1 to 7.4.2, for which no notice is out yet: they usually follow
-# weeks later. It reads all 40 pages exactly as 6.21.4 did. The committed page_text/
-# was made with 6.19.0; re-running extract_page_text.py on 6.20+ rewrites 35 pages
+# corrections of 7.3.1 to 7.4.2, whose notices reach the list that pip-audit reads
+# only weeks later. It reads all 40 pages exactly as 6.21.4 did. The committed
+# page_text/ was made with 6.19.0; re-running extract_page_text.py on 6.20+ rewrites 35 pages
 # (whitespace on most, lam-alef ligatures on 31-33). Pages 31-33 are wrong on
 # EVERY version: the negations ألا / أن لا and the لإ of لإعطاء are dropped or
 # misplaced. The policy YAML records hold the correct wording; fixing that

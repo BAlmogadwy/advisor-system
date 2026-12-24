@@ -8,7 +8,8 @@ When the check is red because of a package:
 
 1. Update the package to a version that pip-audit names under "Fix Versions".
 2. Only if there is none, or it cannot be taken yet, add the problem to ``ACCEPTED``:
-   why the project can live with it, and for how long (``LONGEST`` at most).
+   why the project can live with it, and until when.  Remove the entry again together
+   with the update that corrects the problem.
 
 Run it on the machine you work on with ``python scripts/ci_dependency_audit.py``.
 """
@@ -20,7 +21,8 @@ import sys
 from datetime import UTC, date, datetime, timedelta
 from typing import NamedTuple
 
-# No entry can be written for years ahead: beyond this it does not count at all.
+# An entry counts only during the last 100 days before its end, so a problem that is
+# accepted "until 2099" is not accepted at all.
 LONGEST = timedelta(days=100)
 
 
@@ -60,12 +62,13 @@ def main() -> int:
         else:
             state = f"NOT accepted, {entry.last_day} is not within the next {LONGEST.days} days"
         print(f"{entry.problem}: {state}. {entry.why}", flush=True)
-    audit = subprocess.run([sys.executable, "-m", "pip_audit", *options], check=False)
+    # --strict: a package that could not be looked up must not pass as a good one.
+    audit = subprocess.run([sys.executable, "-m", "pip_audit", "--strict", *options], check=False)
     if audit.returncode:
         print(
             "::error title=Security check::An outside package has a problem that is neither "
             "corrected nor accepted, or the packages could not be looked up. See the lines "
-            "above; what to do stands in scripts/ci_dependency_audit.py."
+            "above; what to do is written in scripts/ci_dependency_audit.py."
         )
     return audit.returncode
 
