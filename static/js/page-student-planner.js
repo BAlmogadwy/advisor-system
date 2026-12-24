@@ -1332,7 +1332,8 @@
     if (!shown) return null;
     const rows = [];
     if (option) rows.push([T.thisTimetable, shown, 'new']);
-    if (held) rows.push([ownWords(), held, 'own']);
+    // The same words stand inside a line in the key of the week; here they start one.
+    if (held) rows.push([ownWords().replace(/^./, (first) => first.toUpperCase()), held, 'own']);
     const terms = rows.map(([, forecast]) => forecast.by_term).reduce((longest, list) => (list.length > longest.length ? list : longest), []);
     const cell = (list, name) => terms.map((_, i) => {
       if (i >= list.length) return el('span', '');

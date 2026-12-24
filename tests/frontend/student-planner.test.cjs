@@ -852,8 +852,9 @@ test('graduation is compared term by term, as an estimate', async (t) => {
   assert.equal(page.text(grad.querySelector('.stp-grad-v')), say('Term 1, 1449', 'الفصل 1، 1449'));
   assert.equal(page.text(grad.querySelector('.stp-tag')), say('2 terms sooner', 'أبكر بفصلين'));
   assert.equal(grad.querySelectorAll('.stp-run-a').length, 5, 'as many terms as the longer of the two');
-  assert.equal(grad.querySelectorAll('.stp-run-l').length, 2);
-  assert.match(grad.querySelector('[role="img"]').getAttribute('aria-label'), AR ? /كما هو مسجّل: 8، 3، 11، 3، 3/ : /as registered now: 8, 3, 11, 3, 3 hours/);
+  assert.deepEqual([...grad.querySelectorAll('.stp-run-l')].map((node) => page.text(node)), AR
+    ? ['الجدول المقترح', 'كما هو مسجّل'] : ['This timetable', 'As registered now']);
+  assert.match(grad.querySelector('[role="img"]').getAttribute('aria-label'), AR ? /كما هو مسجّل: 8، 3، 11، 3، 3/ : /As registered now: 8, 3, 11, 3, 3 hours/);
   assert.match(page.text(grad), AR ? /تقدير يفترض/ : /An estimate/);
 });
 
