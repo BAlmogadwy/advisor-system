@@ -244,9 +244,8 @@ function activateListRow(cell) {
   }
   if (typeof cell._twEnglish === 'function') {
     if (!workspaceCanEdit()) {
-      announceBoard(TW.scenario?.status === 'published'
-        ? (IS_AR ? 'هذا السيناريو منشور ولا يمكن تعديله.' : 'This scenario is published and read-only.')
-        : (IS_AR ? 'انتظر انتهاء العملية الحالية.' : 'Wait for the current operation to finish.'));
+      announceBoard(TW.scenario?.status === 'published' ? REFUSAL.published
+        : viewOnlyScenario() ? REFUSAL.viewOnly : REFUSAL.busy);
       return;
     }
     // Back on the list after the chooser, unless the user went elsewhere.
@@ -336,6 +335,7 @@ const drawnMeetings = () => [...TW.placements, ...TW.away.values()];
 function cardActionRefusal(kind, p) {
   let code = '';
   if (TW.scenario?.status === 'published') code = 'published';
+  else if (viewOnlyScenario()) code = 'viewOnly';
   else if (!TW.boardId || TW.loadedBoardId !== TW.boardId) code = 'loading';
   else if (ACTIVE_PLANNER_STATUSES.has(TW.plannerJob?.status)) code = 'job';
   // A Shared section drawn in a programme lane for reference (With Shared):
@@ -660,6 +660,11 @@ async function twFetch(url, opts = {}) {
   const writes = !['GET', 'HEAD'].includes((opts.method || 'GET').toUpperCase());
   if (writes && workspaceBusy() && (!TW_ACTIVITY.owner || _workspaceToken !== TW_ACTIVITY.owner)) {
     notify.warning(IS_AR ? 'الجدول قيد التحديث؛ انتظر انتهاء العملية.' : 'The timetable is being updated; wait for the operation to finish.');
+    return null;
+  }
+  const held = writes ? globalThis.TimetableAccess?.holdsBack(TW.scenario, url) : '';
+  if (held) {
+    if (!handled({ error: { code: 'VIEW_ONLY', message: held } }, 403) && !_quiet) notify.warning(held);
     return null;
   }
   if (writes) { TW_ACTIVITY.writes++; syncWorkspaceControls(); }
@@ -1963,7 +1968,8 @@ async function createBoardPrompt() {
 function openCourseEditor(courseKey = '') {
   const scenarioId = TW.scenarioId;
   TimetableCourseEditor.open({
-    scenarioId: TW.scenarioId, published: TW.scenario?.status === 'published',
+    scenarioId: TW.scenarioId, published: TW.scenario?.status === 'published' || viewOnlyScenario(),
+    viewOnly: viewOnlyScenario() ? REFUSAL.viewOnly : '',
     budget: TW.sectionBudget || [], arabic: IS_AR, courseKey,
     // The line is drawn again when a save changes what it says: the keyboard
     // goes back to the same course there, else to the list.
@@ -2809,7 +2815,7 @@ function blockToggleIcon() {
 }
 
 function blockTogglesDrawn() {
-  return Boolean(TW.scenarioId && TW.scenario && TW.scenario.status !== 'published');
+  return Boolean(TW.scenarioId && TW.scenario && TW.scenario.status !== 'published' && !viewOnlyScenario());
 }
 
 /* One toggle: `{kind: 'cell', day, start, end}`, `{kind: 'day', day}` or
@@ -7712,7 +7718,7 @@ function suggestRowHtml(row, group, list, index) {
     ? [`${W.t1} ${suggestCount(answer.goals?.t1)} ${arrow} ${suggestCount(row.goals?.t1)}`,
       `${W.t2} ${suggestCount(answer.goals?.t2_over)} ${arrow} ${suggestCount(row.goals?.t2_over)}`].join(' · ')
     : '';
-  const showOnly = row.locked || TW.scenario?.status === 'published';
+  const showOnly = row.locked || TW.scenario?.status === 'published' || viewOnlyScenario();
   const said = [`${id}-title`, `${id}-when`, counts ? `${id}-counts` : '', split ? `${id}-split` : ''].filter(Boolean).join(' ');
   // Every listed move was admitted, so it has a verdict, and its tone.
   return safeHtml`<div class="ux-choice ux-choice-static" data-tone="${tone}"><span class="ux-choice-title" id="${id}-title">${tone ? safeHtml`<span class="ux-tone-icon" data-tone="${tone}" aria-hidden="true"></span>` : ''}<bdi>${row.course_code} ${row.section}</bdi>${row.locked ? safeHtml`<span class="pill-status pill-b">${W.locked}</span>` : ''}<span class="tw-move-verdict">${moveVerdictWords(verdict)}</span></span><span class="ux-choice-desc" id="${id}-when">${when(row.from)} ${arrow} ${when(row.to)} · <bdi>${row.board_label || ''}</bdi></span>${counts ? safeHtml`<span class="ux-choice-desc" id="${id}-counts">${counts}</span>` : ''}${split ? safeHtml`<span class="ux-choice-desc" id="${id}-split">${split}</span>` : ''}${row.locked ? safeHtml`<span class="ux-choice-desc">${W.lockedNote}</span>` : ''}<p class="tw-move-action"><button type="button" class="btn btn-sm btn-neutral" data-tw-suggest-go data-group="${group}" data-list="${list}" data-index="${index}" data-focus-key="suggest-go:${group}:${list}:${index}" aria-describedby="${said}">${showOnly ? W.show : MOVE_WORDS.action}</button></p></div>`;
@@ -7815,7 +7821,7 @@ function openSuggestDialog() {
 async function goToSuggestion(row) {
   const dialog = $('twSuggestDialog');
   const scenarioId = TW.scenarioId;
-  const showOnly = Boolean(row.locked) || TW.scenario?.status === 'published';
+  const showOnly = Boolean(row.locked) || TW.scenario?.status === 'published' || viewOnlyScenario();
   window.UXControls.dialog.close(dialog, 'close');
   const onBoard = () => String(TW.boardId) === String(row.board_id) && String(TW.loadedBoardId) === String(row.board_id);
   if (!onBoard()) await selectBoard(row.board_id);
@@ -10108,6 +10114,10 @@ function openSlotDialog() {
   }
   if (TW.scenario.status === 'published') {
     notify.warning(REFUSAL.published);
+    return false;
+  }
+  if (viewOnlyScenario()) {
+    notify.warning(REFUSAL.viewOnly);
     return false;
   }
   const dialog = $('twSlotDialog');

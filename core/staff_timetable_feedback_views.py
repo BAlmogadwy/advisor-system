@@ -855,6 +855,11 @@ def case_page(
         thread=_thread(case, language),
         history=_history(case, language),
         offered=offered,
+        view_only=(
+            scopy.refusal("VIEWS_ONLY", language)
+            if staff.on(case).role == service.VIEWS_ONLY
+            else ""
+        ),
         taking_over=taking_over,
         language_hint=scopy.text(
             "language_hint",

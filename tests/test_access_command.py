@@ -22,6 +22,7 @@ from django.urls import reverse
 from core.models import ExamRunArea, ExamTimetableRun, Programme, RoleAssignment, UserScope
 from core.services import rbac
 from core.services.access import writer
+from core.services.access.display import roles_in_words
 from core.services.access.resolver import access_of, today
 from core.services.access.targets import exam_run_area
 from core.services.rbac import ensure_role_groups
@@ -243,6 +244,17 @@ def test_whom_an_exam_timetable_covers_is_read_again():
     assert exam_run_area(unknown.pk) == {("CS", "F")}
     assert exam_run_area(kept.pk) == {("DS", "M")}
     assert "0 exam timetables" in access("convert")
+
+
+def test_a_role_of_an_emptied_department_is_not_called_an_advisors():
+    head = person("head.ds", role("head", department("IS")))
+    for code in ("IS", "IS2"):
+        access("move-programme", code, "CS", "--apply")
+    held = access_of(User.objects.get(pk=head.pk))
+    assert roles_in_words(held) == "Head of department: no programme"
+    assert roles_in_words(held, arabic=True).endswith("لا برامج")
+    advisor = access_of(person("advisor", role("advisor"), advisor_id="9001"))
+    assert roles_in_words(advisor) == "Advisor: own students"
 
 
 # ── The older names do not spread ────────────────────────────────

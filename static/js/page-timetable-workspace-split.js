@@ -316,6 +316,12 @@ function splitReadOnlyWords() {
   if (S.scenarioMeta?.status !== 'published' && splitViewOnly()) return globalThis.TimetableAccess.viewOnlyWords();
   return IS_AR ? 'السيناريو منشور' : 'Published scenarios are read-only';
 }
+/* A change is not even started on a timetable this person may only view: says why. */
+function heldBack() {
+  if (!splitViewOnly()) return false;
+  notify.warning(splitReadOnlyWords());
+  return true;
+}
 function splitCanCopyScenario() {
   return Boolean(S.scenarioId && S.scenarioMeta && !splitViewOnly() && String($('twsScenario')?.value) === String(S.scenarioId)
     && !COPY_ACTIVITY.pending && !COPY_ACTIVITY.writes && !COPY_ACTIVITY.loading && !COPY_ACTIVITY.optimising
@@ -384,6 +390,12 @@ async function previewFetch(url, options, { kind = '', debounce = false } = {}) 
    says its own "failed" on null stays quiet instead of repeating it. */
 async function api(url, opts = {}, onError = null) {
   const { _copyToken, _preview, _worded, ...requestOptions } = opts;
+  const writes = !['GET', 'HEAD'].includes((opts.method || 'GET').toUpperCase());
+  const held = writes ? globalThis.TimetableAccess?.holdsBack(S.scenarioMeta, url) : '';
+  if (held) {
+    if (onError) onError(held); else notify.warning(held);
+    return null;
+  }
   if (_preview) {
     // A preview reads: it neither waits for nor blocks a scenario copy.
     const o = Object.assign({ credentials: 'same-origin', headers: {} }, requestOptions);
@@ -406,7 +418,6 @@ async function api(url, opts = {}, onError = null) {
       return null;
     }
   }
-  const writes = !['GET', 'HEAD'].includes((opts.method || 'GET').toUpperCase());
   if (writes && COPY_ACTIVITY.pending && _copyToken !== COPY_ACTIVITY.pending) {
     const message = IS_AR ? 'انتظر انتهاء نسخ السيناريو.' : 'Wait for the scenario copy to finish.';
     if (onError) onError(message); else notify.warning(message);
@@ -3273,6 +3284,8 @@ async function refreshDeepRepairSlotAssist(placementId, token, opts = {}) {
 }
 
 function beginSlotAssist(paneIdx, placementId, opts = {}) {
+  // The other times of a lesson are for whoever may move it.
+  if (splitViewOnly()) return;
   clearCreateSectionAssist();
   const located = findPlacement(placementId);
   if (!located) return;
@@ -3951,7 +3964,7 @@ function splitCardHtml(placement, day, slot, issueMap, toggle, inWeek = null) {
   const title = inWeek ? [what, evidence].filter(Boolean).join(' · ') : evidence || what;
   const accent = courseColorBorder(placement.course_code);
   const colour = board ? `border-color:${accent}` : `background:${courseColor(placement.course_code)};border-inline-start-color:${accent}`;
-  return safeHtml`<div class="cell filled${issues.length ? ` clash clash-${tone}` : ''}${placement.is_locked ? ' locked' : ''}${board ? ' away' : ''}${inWeek?.sameTime ? ' week-clash' : ''}" data-day="${day}" data-start="${slot.start}" data-end="${slot.end}" title="${title}" data-placement-id="${placement.id}" draggable="${placement.is_locked || board ? 'false' : 'true'}" style="${inWeek?.style || ''}${colour}"><span class="cid">${placement.course_code} ${placement.section || ''}</span>${
+  return safeHtml`<div class="cell filled${issues.length ? ` clash clash-${tone}` : ''}${placement.is_locked ? ' locked' : ''}${board ? ' away' : ''}${inWeek?.sameTime ? ' week-clash' : ''}" data-day="${day}" data-start="${slot.start}" data-end="${slot.end}" title="${title}" data-placement-id="${placement.id}" draggable="${placement.is_locked || board || splitViewOnly() ? 'false' : 'true'}" style="${inWeek?.style || ''}${colour}"><span class="cid">${placement.course_code} ${placement.section || ''}</span>${
     inWeek?.ownTime ? safeHtml`<bdi class="ctime" dir="ltr">${time}</bdi>` : ''}${
     english ? safeHtml`<span class="tw-pattern-label">${TimetableMeetingPolicy.label(placement, IS_AR)}</span>` : ''}<span class="cmeta">${room}${seats ? `·${seats}` : ''}</span>${
     board ? safeHtml`<span class="cboard">${board}</span>` : planLensBadgesHtml(placement)}${toggle}</div>`;
@@ -6419,7 +6432,7 @@ function renderRpanelIssues(body) {
   if (total === 0) {
     body.innerHTML = `<div id="twsReadinessConsole">${readinessConsoleHtml(RP.builder.readiness)}</div>
       <div class="tws-fix-actions">
-        <button class="tws-mini-action" id="twsBulkCleanRooms" type="button">${IS_AR ? 'Assign clean rooms' : 'Assign clean rooms'}</button>
+        <button class="tws-mini-action" id="twsBulkCleanRooms" type="button"${splitViewOnly() ? ' disabled' : ''}>${IS_AR ? 'Assign clean rooms' : 'Assign clean rooms'}</button>
       </div>
       <div class="section-head fix">${IS_AR ? 'الخطوات التالية' : 'Next best actions'}<span class="n" id="twsNextActionsCount">...</span></div>
       <div id="twsNextActions" class="tws-builder-actions">${renderBuilderActionsHtml(RP.builder.actions.length ? RP.builder.actions : null)}</div>
@@ -6494,8 +6507,8 @@ function renderRpanelIssues(body) {
     <div id="twsNextActions" class="tws-builder-actions">${renderBuilderActionsHtml(RP.builder.actions.length ? RP.builder.actions : null)}</div>
     <div class="section-head fix">${IS_AR ? 'قائمة الإصلاح' : 'Fix queue'}<span class="n" id="twsFixQueueCount">...</span></div>
     <div class="tws-fix-actions">
-      <button class="tws-mini-action" id="twsAutoFixBoard" type="button">${IS_AR ? 'إصلاح لوحة واحدة' : 'Auto-fix one board'}</button>
-      <button class="tws-mini-action" id="twsBulkCleanRooms" type="button">${IS_AR ? 'Assign clean rooms' : 'Assign clean rooms'}</button>
+      <button class="tws-mini-action" id="twsAutoFixBoard" type="button"${splitViewOnly() ? ' disabled' : ''}>${IS_AR ? 'إصلاح لوحة واحدة' : 'Auto-fix one board'}</button>
+      <button class="tws-mini-action" id="twsBulkCleanRooms" type="button"${splitViewOnly() ? ' disabled' : ''}>${IS_AR ? 'Assign clean rooms' : 'Assign clean rooms'}</button>
       <button class="tws-mini-action" id="twsClearProtections" type="button">${IS_AR ? 'مسح الحماية' : 'Clear protections'}</button>
     </div>
     <div id="twsFixQueueBody" class="tws-fix-queue">
@@ -7699,7 +7712,7 @@ function confirmRepairAction(opts) {
 }
 
 async function runRepairAnalysisFromPanel() {
-  if (!S.selectedPlacementId) return;
+  if (!S.selectedPlacementId || heldBack()) return;
   const placementId = S.selectedPlacementId;
   const text = $('twsRepairBlockedIds')?.value || '';
   RP.repair.blockedIdsText = text;
@@ -8682,7 +8695,7 @@ function renderRpanelSelection(body) {
     <div class="tws-protect-panel">
       <div class="tws-protect-title">${IS_AR ? 'حماية التحريك التلقائي' : 'Move protection'}</div>
       <div class="tws-protect-grid">
-        <button class="tws-protect-btn${p.is_locked ? ' on' : ''}" data-protect="section" data-lock-placement-id="${p.id}" title="${esc(LOCK_HELP)}" ${pendingLockPlacements.has(String(p.id)) ? 'disabled aria-busy="true"' : ''}>${p.is_locked ? (IS_AR ? 'فتح الشعبة' : 'Unlock section') : (IS_AR ? 'قفل الشعبة' : 'Lock section')}</button>
+        <button class="tws-protect-btn${p.is_locked ? ' on' : ''}" data-protect="section" data-lock-placement-id="${p.id}" title="${esc(LOCK_HELP)}" ${pendingLockPlacements.has(String(p.id)) ? 'disabled aria-busy="true"' : splitViewOnly() ? 'disabled' : ''}>${p.is_locked ? (IS_AR ? 'فتح الشعبة' : 'Unlock section') : (IS_AR ? 'قفل الشعبة' : 'Lock section')}</button>
         <button class="tws-protect-btn${instructorProtected ? ' on' : ''}" data-protect="instructor" ${instructorKey ? '' : 'disabled'}>${IS_AR ? 'حماية المدرس' : 'Protect instructor'}</button>
         <button class="tws-protect-btn${roomProtected ? ' on' : ''}" data-protect="room" ${roomKey && roomKey !== 'UNASSIGNED' ? '' : 'disabled'}>${IS_AR ? 'حماية القاعة' : 'Protect room'}</button>
         <button class="tws-protect-btn${timeProtected ? ' on' : ''}" data-protect="time">${IS_AR ? 'حماية الوقت' : 'Protect time'}</button>
@@ -8693,7 +8706,7 @@ function renderRpanelSelection(body) {
     <div class="tws-sel-action">
       ${pending
         ? `<b>${IS_AR ? 'معاينة النقل' : 'Move preview'}:</b> ${esc(pending.day)} ${esc(pending.start)}-${esc(pending.end)} · ${esc(splitSlotDetail(pendingCandidate))}${pendingBest ? `<br><span class="tws-move-best" title="${esc(pendingBest.title)}">${esc(pendingBest.text)}</span>` : ''}<br>${IS_AR ? 'انقر نفس الخلية مرة أخرى للتطبيق.' : 'Click the same highlighted slot again to apply.'}`
-        : `<b>${IS_AR ? 'إجراء سريع' : 'Quick action'}:</b> ${IS_AR ? 'بعد تحديد الشعبة، انقر خانة مضاءة للمعاينة ثم انقرها مرة ثانية للنقل.' : 'After selecting this section, click a highlighted empty slot to preview, then click it again to move.'}`}
+        : splitViewOnly() ? esc(splitReadOnlyWords()) : `<b>${IS_AR ? 'إجراء سريع' : 'Quick action'}:</b> ${IS_AR ? 'بعد تحديد الشعبة، انقر خانة مضاءة للمعاينة ثم انقرها مرة ثانية للنقل.' : 'After selecting this section, click a highlighted empty slot to preview, then click it again to move.'}`}
     </div>
     <div class="tws-builder-panel">
       <div class="tws-builder-title">${IS_AR ? 'وضع القاعة' : 'Room assignment mode'}</div>
@@ -8705,7 +8718,7 @@ function renderRpanelSelection(body) {
     </div>
     <div style="display:flex;gap:6px;margin-top:12px">
       <button class="tws-btn" id="twsSelOpen" style="flex:1">${IS_AR ? 'عرض التفاصيل' : 'Open drawer'}</button>
-      <button class="tws-btn primary" id="twsSelRepair" style="flex:1">${IS_AR ? 'إصلاح' : 'Repair'}</button>
+      ${splitViewOnly() ? '' : `<button class="tws-btn primary" id="twsSelRepair" style="flex:1">${IS_AR ? 'إصلاح' : 'Repair'}</button>`}
     </div>
   `;
   renderSelectionProgramme();
@@ -8772,7 +8785,7 @@ function toggleSidebar(force) {
 function openSplitCourseEditor(courseKey = '') {
   const scenarioId = S.scenarioId;
   TimetableCourseEditor.open({
-    scenarioId: S.scenarioId, published: splitReadOnly(),
+    scenarioId: S.scenarioId, published: splitReadOnly(), viewOnly: splitViewOnly() ? splitReadOnlyWords() : '',
     budget: SB.budget || [], arabic: IS_AR, courseKey,
     // The line is drawn again when a save changes what it says: the keyboard
     // goes back to the same course there, else to the sidebar's filter.
@@ -8940,7 +8953,7 @@ function renderSidebar() {
     // Store payload as an id; the real object lives in a side map so we
     // don't have to round-trip JSON through a double-quoted attribute,
     // which would mis-escape any single-quote character in the string.
-    return `<div class="tws-sec-item${exhausted ? ' exhausted' : ''}" draggable="${exhausted ? 'false' : 'true'}" data-key="${esc(key)}" data-code="${esc(b.course_code)}" data-used="${used}" title="${esc(b.department || b.course_code)} · ${b.credit_hours || 0}h">
+    return `<div class="tws-sec-item${exhausted ? ' exhausted' : ''}" draggable="${exhausted || splitViewOnly() ? 'false' : 'true'}" data-key="${esc(key)}" data-code="${esc(b.course_code)}" data-used="${used}" title="${esc(b.department || b.course_code)} · ${b.credit_hours || 0}h">
       <div class="code">
         <span>${esc(b.course_code)}</span>
         <span class="count${exhausted ? ' exhausted' : ''}"><span class="used">${used}</span>/${planned}</span>
@@ -9285,7 +9298,7 @@ async function openNewScenarioModal() {
         <input id="twsSNSem" type="text" inputmode="numeric" value="${DEFAULT_TERM || '1'}"></div>
       <div class="full"><label for="twsSNName">${IS_AR ? 'الاسم' : 'Name'}</label>
         <input id="twsSNName" type="text" placeholder="${IS_AR ? 'مثال: سيناريو أ' : 'e.g. Scenario A'}"></div>
-      <div class="full" id="twsSNArea"></div>
+      ${globalThis.TimetableAccess?.asksForArea() ? '<div class="full" id="twsSNArea"></div>' : ''}
       <div class="hint">${IS_AR ? 'يُنشئ سيناريو فارغ بدون أي لوحات. أضف لوحات بعد الإنشاء.' : 'Creates an empty scenario with no boards. Add boards after creation.'}</div>
     </div>
   `;
@@ -9779,7 +9792,7 @@ function openDrawer(paneIdx, placementId) {
     <div class="field"><span class="label">${IS_AR ? 'المسجلون' : 'Registered'}</span><span class="value mono">${p.registered_count || '—'}</span></div>
     <div class="field"><span class="label">${IS_AR ? 'الحالة' : 'Status'}</span><span class="value">${statusPill}</span></div>
     <div class="section-title">${IS_AR ? 'جميع اللقاءات' : 'All meetings'}</div>
-    ${globalThis.TimetableMeetingPolicy?.isEnglish(p) ? `<div class="tw-pattern-label">${esc(TimetableMeetingPolicy.label(p, IS_AR))} · SUN / MON / WED / THU</div><button type="button" class="tw-pattern-action" id="twsDrawerEnglishPattern">${IS_AR ? 'تغيير نمط الشعبة' : 'Change section pattern'}</button>` : ''}
+    ${globalThis.TimetableMeetingPolicy?.isEnglish(p) ? `<div class="tw-pattern-label">${esc(TimetableMeetingPolicy.label(p, IS_AR))} · SUN / MON / WED / THU</div>${splitViewOnly() ? '' : `<button type="button" class="tw-pattern-action" id="twsDrawerEnglishPattern">${IS_AR ? 'تغيير نمط الشعبة' : 'Change section pattern'}</button>`}` : ''}
     ${meetings}
   `;
 
@@ -9802,6 +9815,7 @@ function openDrawer(paneIdx, placementId) {
   const lockBtn = $('twsDrawerLock');
   lockBtn.dataset.lockPlacementId = String(p.id);
   syncPlacementLockControls(p.id);
+  $('twsDrawerRemove').disabled = splitViewOnly();
   const lockLbl = lockBtn.querySelector('.lbl');
   if (lockLbl) {
     lockLbl.textContent = p.is_locked
@@ -10072,7 +10086,7 @@ function syncPlacementLockControls(placementId) {
   const placement = findPlacement(placementId)?.placement;
   document.querySelectorAll('[data-lock-placement-id]').forEach(button => {
     if (button.dataset.lockPlacementId !== key) return;
-    button.disabled = pending;
+    button.disabled = pending || splitViewOnly();
     button.setAttribute('aria-busy', String(pending));
     if (!placement) return;
     if (button.dataset.protect === 'section') {
@@ -10092,7 +10106,7 @@ async function doToggleLock(placementId, paneIdx, activation) {
   // response is fast enough to finish before the repeated activation arrives.
   if (activation?.detail > 1 || activation?.repeat) return;
   const key = String(placementId);
-  if (pendingLockPlacements.has(key)) return;
+  if (pendingLockPlacements.has(key) || heldBack()) return;
   const located = findPlacement(placementId);
   if (!located) { notify.error(IS_AR ? 'غير موجود' : 'Placement not found'); return; }
   pendingLockPlacements.add(key);
@@ -10408,6 +10422,7 @@ async function chooseEnglishSplitCreate(payload, paneIdx = null) {
 
 /* ── Remove + undo ── */
 async function doRemove(placementId, paneIdx) {
+  if (heldBack()) return;
   const located = findPlacement(placementId);
   if (!located) { notify.error(IS_AR ? 'غير موجود' : 'Placement not found'); return; }
   const p = located.placement;

@@ -7,6 +7,7 @@ where a skip is a failure. Each interleaving is forced with events, not hoped fo
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import threading
@@ -83,6 +84,19 @@ def test_two_superusers_removing_each_other_at_once_leave_one(monkeypatch):
         writer.set_roles(ACTOR, one.pk, [role("superuser")])
     assert User.objects.filter(is_superuser=True).count() == 0
 
+    # Each is held between its change and the count of who is left until the other is as
+    # far, or has waited its time: without one lock for both, both would count one.
+    met, stays = threading.Barrier(2), writer._one_superuser_stays
+
+    def after_both_changed():
+        with contextlib.suppress(threading.BrokenBarrierError):
+            met.wait(1.0)
+        stays()
+
+    monkeypatch.setattr(writer, "_one_superuser_stays", after_both_changed)
+    # As from two programs, the site and a server command: in one program the audit
+    # trail's own lock already lets only one through.
+    monkeypatch.setattr(writer, "audited_transaction", transaction.atomic)
     outcomes = at_once(
         one=lambda: writer.set_roles(ACTOR, second.pk, []),
         two=lambda: writer.set_roles(ACTOR, first.pk, []),

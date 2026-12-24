@@ -390,6 +390,28 @@ additive change, provided the AddField trap above was handled. Restoring the
 database from `private/advisor-before-<TAG>.pgdump` throws away every write
 since the dump: it is a separate step that needs the owner's yes.
 
+### Roles of the staff accounts
+
+With `ACCESS_ROLES_ENABLED=true` the roles given on the People pages decide what
+a staff account opens and saves; without it the older user groups do, exactly as
+before. One command prepares each direction. It runs in the web container, and
+`plan`, `who` and `old-groups` without `--apply` only show:
+
+```sh
+sudo docker compose exec -T advisor-web python manage.py access plan
+sudo docker compose exec -T advisor-web python manage.py access convert
+```
+
+- **Each time the roles are switched on**, run `access convert` before the
+  restart, also when they were on before and an older release ran in between. It
+  gives a role to every account that has none yet, leaves the others as they
+  are, and reads again whom each saved exam timetable covers: older code does
+  not keep that. `access exam-areas` does the last part alone.
+- **Each time they are switched off**, or before a rollback to a release without
+  them, run `access old-groups`, read the list, then `access old-groups --apply`:
+  no account keeps an older group wider than its present roles.
+- **Nobody can manage the roles any more?** `access restore-superuser USERNAME`.
+
 ### Disk and pruning
 
 Each release adds an image (a build added about 3.8 GB on 2026-12-03). The

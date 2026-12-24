@@ -74,7 +74,7 @@ test('split renders all English meetings in continuous three-hour lecture cells'
     DAYS: ['SUN', 'MON', 'TUE', 'WED', 'THU'], DAY_LABELS: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu'], esc, safeHtml: loadSharedUtils().safeHtml,
     placementIssuesFromMap: () => [], courseColor: () => '#eee', courseColorBorder: () => '#bbb', planLensBadgesHtml: () => '',
     // The scenario's columns are unknown here: the grids' own stand in (splitScenarioColumns).
-    boardLectureSlots: () => [], boardLabSlots: () => [],
+    boardLectureSlots: () => [], boardLabSlots: () => [], splitViewOnly: () => false,
     placementShortLabel: p => `${p.course_code} ${p.section}`,
   });
   vm.runInContext(slice(split, 'function splitSeatLimit(', 'function splitBoardLanes('), context);

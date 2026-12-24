@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from core.models import RoleArea
 from core.services.access import catalogue as can
-from core.services.access.catalogue import ROLE_TEXT
+from core.services.access.catalogue import OWN_STUDENTS_ROLES, ROLE_TEXT
 from core.services.access.refusals import describe
 from core.services.access.resolver import ANY_PROGRAMME, SIDES, Access, Grant
 
@@ -52,7 +52,10 @@ def _where(grant: Grant, arabic: bool) -> str:
         # A side held for the whole college says nothing more programme by programme.
         rest = {pair for pair in grant.pairs if pair[1] not in sides}
         return describe(whole | rest, arabic=arabic)
-    return "طلابه" if arabic else "own students"
+    if grant.role in OWN_STUDENTS_ROLES:
+        return "طلابه" if arabic else "own students"
+    # A department whose programmes all went elsewhere.
+    return "لا برامج" if arabic else "no programme"
 
 
 def role_list(access: Access, *, arabic: bool = False) -> list[dict[str, str]]:

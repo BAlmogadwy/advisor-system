@@ -151,7 +151,8 @@
 {% endcomment %}
 <section class="card p-3 mb-3 ttfs-actions" aria-labelledby="ttfsActionsTitle" id="ttfsActions" data-composer-label="{{ t.composer_label }}">
   <h2 class="ttfs-section-title" id="ttfsActionsTitle">{{ t.actions_title }}</h2>
-  {% if language_hint %}<p class="student-guidance-note" dir="auto">{{ language_hint }}</p>{% endif %}
+  {% if view_only %}<p class="mb-0">{{ view_only }}</p>
+  {% elif language_hint %}<p class="student-guidance-note" dir="auto">{{ language_hint }}</p>{% endif %}
 
   {% if offered.take %}
   <form method="post" action="{% url 'staff_timetable_feedback_action' case.reference %}" class="ttf-form ttfs-action ttfs-take" id="ttfsTakeForm">

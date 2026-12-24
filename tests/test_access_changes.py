@@ -13,9 +13,11 @@ from typing import Any
 
 import pytest
 from django.contrib.auth.models import User
-from django.db import connection
-from django.test import Client
-from django.urls import reverse
+from django.db import connection, transaction
+from django.http import HttpResponse
+from django.test import Client, RequestFactory
+from django.urls import resolve, reverse
+from django.utils import timezone
 
 from core import authz, instructor_views, timetable_workspace_views
 from core.models import (
@@ -27,6 +29,7 @@ from core.models import (
     DeliveryBoard,
     Instructor,
     ProgrammeRequirement,
+    RoleAssignment,
     ScenarioStudentMap,
     SectionPlacement,
     StudentTermSection,
@@ -36,8 +39,10 @@ from core.models import (
     TimetableRequest,
     TimetableScenario,
 )
+from core.services import timetable_feedback_staff_copy as scopy
 from core.services.access import writer
-from core.services.access.write_guard import WriteGuard
+from core.services.access.gate import AccessMiddleware
+from core.services.access.write_guard import AccessRevoked, WriteGuard
 from tests.access_kit import (
     ACTOR,
     college,
@@ -329,6 +334,22 @@ def test_nobody_else_saves_it(name, roles):
 BOTH_SIDES = {"seat limit", "weekly meetings"}
 
 
+@pytest.mark.parametrize("language", ["en", "ar"])
+def test_who_may_only_read_a_case_is_told_so_and_gets_no_form(language):
+    case = TimetableFeedback.objects.create(
+        student_id=MAN, academic_year=YEAR, term=TERM, program_at_submission="IS"
+    )
+    address = reverse("staff_timetable_feedback_case", args=[case.reference])
+    pages = {}
+    for name in ("vice_dean", "head"):
+        client = client_of(person(name, role(name, college())))
+        pages[name] = client.get(address, headers={"accept-language": language}).content.decode()
+    told = scopy.refusal("VIEWS_ONLY", language)
+    save = f'action="{reverse("staff_timetable_feedback_action", args=[case.reference])}"'
+    assert (told in pages["vice_dean"], save in pages["vice_dean"]) == (True, False)
+    assert (told in pages["head"], save in pages["head"]) == (False, True)
+
+
 @each_change
 def test_a_head_of_the_women_changes_nothing_of_the_men(name):
     change, saved = CHANGES[name]
@@ -488,6 +509,57 @@ def test_an_area_made_smaller_before_the_save_saves_nothing(name, monkeypatch):
     # Refused before the first row, inside the test's own transaction.
     connection.set_rollback(False)
     assert not saved()
+
+
+def saves_after(user: User, address: str, meanwhile: Callable[[], object]) -> bool:
+    """Whether a page at this address still saves once ``meanwhile`` happened in it."""
+    request = RequestFactory().post(address)
+    request.user, request.resolver_match = user, resolve(address)
+
+    def page(asked):
+        assert gate.process_view(asked, page, (), asked.resolver_match.kwargs) is None
+        meanwhile()
+        try:
+            with transaction.atomic():
+                Instructor.objects.create(full_name="After", normalised_name="after")
+        except AccessRevoked:
+            pass  # the gate answers by itself
+        return HttpResponse("done")
+
+    gate = AccessMiddleware(page)
+    status = gate(request).status_code
+    saved = Instructor.objects.filter(full_name="After").exists()
+    assert status == (200 if saved else 403)
+    return saved
+
+
+@pytest.mark.parametrize("role_ends", [False, True])
+def test_what_a_request_deleted_is_judged_by_what_it_covered(role_ends):
+    """Its later saves still belong to the timetable that is gone, and to its head."""
+    head, gone = person("head.is", role("head", department("IS"))), timetable("Gone", ["IS"])
+
+    def meanwhile():
+        with transaction.atomic():
+            TimetableScenario.objects.filter(pk=gone.pk).delete()
+        if role_ends:
+            RoleAssignment.objects.filter(user=head).update(ended_at=timezone.now())
+
+    address = reverse("tw_scenario_publish", args=[gone.pk])
+    assert saves_after(head, address, meanwhile) is not role_ends
+    assert not TimetableScenario.objects.filter(pk=gone.pk).exists()
+
+
+@pytest.mark.parametrize("loses_it", [False, True])
+def test_what_has_no_area_is_asked_again_by_its_ability(loses_it):
+    """The college's settings: whoever is only a head by now does not save them."""
+    user = person("both", role("superuser"), role("head", college()))
+
+    def meanwhile():
+        if loses_it:
+            held = RoleAssignment.objects.filter(user=user, role="superuser")
+            assert held.update(ended_at=timezone.now()) == 1
+
+    assert saves_after(user, reverse("tw_slot_template_create"), meanwhile) is not loses_it
 
 
 def test_each_later_transaction_of_one_request_asks_again(monkeypatch):

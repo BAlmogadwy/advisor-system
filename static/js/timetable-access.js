@@ -25,6 +25,11 @@
     'You can view this timetable. Your roles do not include changing it.',
     'يمكنك عرض هذا الجدول، ولا تشمل أدوارك تعديله.');
 
+  /* Requests that change one timetable; asking for its export is not one. */
+  const CHANGES = /^\/ops\/tw\/(?:placements|boards|sections|repair|scenarios\/\d+)\/(?!export)/;
+  /* Why a page does not even send this change, or ''. */
+  const holdsBack = (scenario, url) => (viewOnly(scenario) && CHANGES.test(url) ? viewOnlyWords() : '');
+
   /* One covered only partly has a page of its own, without students. */
   const optionText = (scenario, text) => (scenario?.part_url ? `${text} · ${say('view only', 'عرض فقط')}` : text);
   function openPart(scenarios, id) {
@@ -73,7 +78,7 @@
   const chooseProgramme = () => say('Choose at least one programme.', 'اختر برنامجاً واحداً على الأقل.');
 
   root.TimetableAccess = {
-    asksForArea, canMake, programmes, sides, viewOnly, viewOnlyWords,
+    asksForArea, canMake, programmes, sides, viewOnly, viewOnlyWords, holdsBack,
     optionText, openPart, drawArea, areaValues, chooseProgramme, applyTo,
   };
 })(typeof window === 'undefined' ? globalThis : window);

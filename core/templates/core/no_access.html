@@ -14,7 +14,7 @@
       <h1 class="login-title">{% if LANGUAGE_CODE == 'ar' %}لا يمكنك فتح هذه الصفحة{% else %}You cannot open this page{% endif %}</h1>
       <p class="login-sub" dir="auto">{{ message }}</p>
       {% if held %}<p class="login-sub"><strong>{% if LANGUAGE_CODE == 'ar' %}أدوارك{% else %}Your roles{% endif %}</strong><br><span dir="auto">{{ held }}</span></p>{% endif %}
-      <a class="neu-btn" href="{% url 'dashboard' %}">{% if LANGUAGE_CODE == 'ar' %}الصفحة الرئيسية{% else %}Home page{% endif %}</a>
+      <a class="neu-btn d-flex align-items-center justify-content-center text-decoration-none" href="{% url 'dashboard' %}">{% if LANGUAGE_CODE == 'ar' %}الصفحة الرئيسية{% else %}Home page{% endif %}</a>
     </div>
   </main>
 {% endblock %}
