@@ -1,0 +1,285 @@
+"""Run the test suite on GitHub in parts that run at the same time.
+
+One process needed 95 to 145 minutes for some 19,000 tests, before every merge and
+again after it.  Several machines side by side need a fraction of that.
+
+Nothing is left out to save time.  Every part lists the WHOLE suite as pytest finds
+it, keeps its own share and writes down what it ran.  The job ``test (pytest)`` then
+compares the lists (``check``): a test that no part ran, or that two parts ran, turns
+the build red, just like a failed one.
+
+As a pytest plugin, for one part::
+
+    python -m pytest -p scripts.ci_test_parts --ci-part 3/10 --ci-record ci-parts
+
+As a command::
+
+    python scripts/ci_test_parts.py check ci-parts
+    python scripts/ci_test_parts.py learn ci-parts [more folders]
+
+``ci_test_seconds.json`` beside this script holds measured seconds.  They only decide
+how EVEN the parts are, never whether a test runs: a new test without a measured time
+gets an assumed one.  When ``check`` says that one part takes much longer than the
+others, download the ``tests-part-*`` files of one or more runs and ``learn`` from them.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import statistics
+import sys
+from collections import Counter, defaultdict
+from collections.abc import Iterable, Sequence
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+SECONDS_FILE = Path(__file__).with_name("ci_test_seconds.json")
+
+# A test file stays in one part.  Only a file that takes longer than this is shared
+# between parts, in runs of neighbouring tests of about this many seconds.
+SLICE_SECONDS = 90.0
+# Tests at least this slow are remembered one by one, the others as their file's sum.
+SLOW_TEST_SECONDS = 3.0
+# Assumed for a test that was never measured (the suite's average is 0.3).
+UNKNOWN_TEST_SECONDS = 0.5
+# No test is free: otherwise all the quick ones would pile up in one part.
+LEAST_TEST_SECONDS = 0.01
+# ``check`` asks for a new measurement when the slowest part is this much over the average.
+UNEVEN = 1.5
+
+
+# ── Who runs what ────────────────────────────────────────────────────────────
+
+
+def file_of(nodeid: str) -> str:
+    return nodeid.split("::", 1)[0]
+
+
+def expected_seconds(nodeids: Sequence[str], known: dict[str, dict[str, float]]) -> list[float]:
+    """How long each test should take, from the last measurement."""
+    slow, files = known.get("tests", {}), known.get("files", {})
+    quick_ones = Counter(file_of(nodeid) for nodeid in nodeids if nodeid not in slow)
+    seconds = []
+    for nodeid in nodeids:
+        name = file_of(nodeid)
+        if nodeid in slow:
+            guess = slow[nodeid]
+        elif name in files:
+            guess = files[name] / quick_ones[name]
+        else:
+            guess = UNKNOWN_TEST_SECONDS
+        seconds.append(max(guess, LEAST_TEST_SECONDS))
+    return seconds
+
+
+def plan(nodeids: Sequence[str], parts: int, known: dict[str, dict[str, float]]) -> list[int]:
+    """The part, 1 to ``parts``, of every test, in the order the tests are given.
+
+    Longest piece first, each into the part that has the least to do so far.
+    """
+    seconds = expected_seconds(nodeids, known)
+    pieces: list[list[int]] = []
+    length: list[float] = []
+    open_piece: dict[str, int] = {}
+    for index, nodeid in enumerate(nodeids):
+        name = file_of(nodeid)
+        piece = open_piece.get(name)
+        if piece is None or length[piece] >= SLICE_SECONDS:
+            piece = open_piece[name] = len(pieces)
+            pieces.append([])
+            length.append(0.0)
+        pieces[piece].append(index)
+        length[piece] += seconds[index]
+
+    load = [0.0] * parts
+    part_of = [0] * len(nodeids)
+    for piece in sorted(range(len(pieces)), key=lambda one: (-length[one], one)):
+        lightest = min(range(parts), key=lambda part: (load[part], part))
+        load[lightest] += length[piece]
+        for index in pieces[piece]:
+            part_of[index] = lightest + 1
+    return part_of
+
+
+def read_seconds(path: Path = SECONDS_FILE) -> dict[str, dict[str, float]]:
+    known: dict[str, dict[str, float]] = json.loads(path.read_text(encoding="utf-8"))
+    return known
+
+
+# ── The pytest plugin ────────────────────────────────────────────────────────
+
+
+def parse_part(text: str) -> tuple[int, int]:
+    number, _, parts = text.partition("/")
+    if not (number.isdecimal() and parts.isdecimal() and 1 <= int(number) <= int(parts)):
+        raise pytest.UsageError(f"--ci-part takes N/OF with N from 1 to OF, not {text!r}")
+    return int(number), int(parts)
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    group = parser.getgroup("ci-parts", "one part of the suite (scripts/ci_test_parts.py)")
+    group.addoption("--ci-part", metavar="N/OF", help="run only this part, e.g. 3/10")
+    group.addoption("--ci-record", metavar="FOLDER", help="write down there what this part ran")
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    text, folder = config.getoption("--ci-part"), config.getoption("--ci-record")
+    if not text and not folder:
+        return
+    if not text or not folder:
+        raise pytest.UsageError("--ci-part and --ci-record belong together")
+    config.pluginmanager.register(OnePart(*parse_part(text), Path(folder)), "ci-one-part")
+
+
+class OnePart:
+    """Keeps this part's tests and records what became of each."""
+
+    def __init__(self, number: int, parts: int, folder: Path) -> None:
+        self.number, self.parts, self.folder = number, parts, folder
+        self.collected: list[str] = []
+        self.ran: dict[str, dict[str, Any]] = {}
+
+    # Last, after every other plugin has put the tests into their final order.
+    @pytest.hookimpl(trylast=True)
+    def pytest_collection_modifyitems(
+        self, config: pytest.Config, items: list[pytest.Item]
+    ) -> None:
+        self.collected = [item.nodeid for item in items]
+        part_of = plan(self.collected, self.parts, read_seconds())
+        mine = [item for item, part in zip(items, part_of, strict=True) if part == self.number]
+        others = [item for item, part in zip(items, part_of, strict=True) if part != self.number]
+        config.hook.pytest_deselected(items=others)
+        items[:] = mine
+
+    def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
+        test = self.ran.setdefault(report.nodeid, {"outcome": "passed", "seconds": 0.0})
+        test["seconds"] = round(test["seconds"] + report.duration, 3)
+        if report.failed or (report.skipped and test["outcome"] == "passed"):
+            test["outcome"] = report.outcome
+
+    def pytest_sessionfinish(self) -> None:
+        self.folder.mkdir(parents=True, exist_ok=True)
+        record = {
+            "part": self.number,
+            "parts": self.parts,
+            "collected": self.collected,
+            "ran": self.ran,
+        }
+        path = self.folder / f"part-{self.number}.json"
+        path.write_text(json.dumps(record), encoding="utf-8")
+
+
+# ── After all the parts ──────────────────────────────────────────────────────
+
+
+def read_records(folder: Path) -> list[dict[str, Any]]:
+    records = [
+        json.loads(path.read_text(encoding="utf-8")) for path in sorted(folder.glob("part-*.json"))
+    ]
+    return sorted(records, key=lambda record: record["part"])
+
+
+def problems(records: Sequence[dict[str, Any]]) -> list[str]:
+    """Everything that is wrong with the parts together; empty when nothing is."""
+    if not records:
+        return ["no part left a record"]
+    found = []
+    parts = records[0]["parts"]
+    if [record["part"] for record in records] != list(range(1, parts + 1)) or any(
+        record["parts"] != parts for record in records
+    ):
+        found.append(
+            f"expected the parts 1 to {parts} once each, got "
+            + ", ".join(f"{record['part']}/{record['parts']}" for record in records)
+        )
+    suite = records[0]["collected"]
+    if not suite:
+        found.append("the suite is empty")
+    for record in records[1:]:
+        if record["collected"] != suite:
+            found.append(
+                f"part {record['part']} found other tests, or another order, than part "
+                f"{records[0]['part']}: "
+                + some(set(record["collected"]) ^ set(suite), "the same tests in another order")
+            )
+    times = Counter(nodeid for record in records for nodeid in record["ran"])
+    for text, tests in (
+        ("no part ran", [nodeid for nodeid in suite if not times[nodeid]]),
+        ("more than one part ran", [nodeid for nodeid, count in times.items() if count > 1]),
+        ("ran without being in the suite", set(times) - set(suite)),
+        ("failed", [n for r in records for n, t in r["ran"].items() if t["outcome"] == "failed"]),
+    ):
+        if tests:
+            found.append(f"{len(tests)} tests {text}: {some(tests)}")
+    return found
+
+
+def some(names: Iterable[str], nothing: str = "") -> str:
+    ordered = sorted(names)
+    more = f" and {len(ordered) - 10} more" if len(ordered) > 10 else ""
+    return ", ".join(ordered[:10]) + more if ordered else nothing
+
+
+def check(folder: Path) -> int:
+    records = read_records(folder)
+    found = problems(records)
+    outcomes = Counter(test["outcome"] for record in records for test in record["ran"].values())
+    total = len(records[0]["collected"]) if records else 0
+    print(
+        f"{len(records)} parts, {total} tests in the suite: "
+        + ", ".join(f"{outcomes[name]} {name}" for name in ("passed", "skipped", "failed"))
+    )
+    minutes = {
+        record["part"]: sum(test["seconds"] for test in record["ran"].values()) / 60
+        for record in records
+    }
+    print("minutes of tests per part: " + ", ".join(f"{m:.1f}" for m in minutes.values()))
+    if minutes and max(minutes.values()) > UNEVEN * statistics.mean(minutes.values()):
+        print(
+            "note: the slowest part takes much longer than the average. If that is so in several"
+            " runs, measure again: see `learn` in scripts/ci_test_parts.py"
+        )
+    for problem in found:
+        print(f"PROBLEM: {problem}")
+    print("every test ran exactly once and none failed" if not found else "NOT ALL GOOD")
+    return 1 if found else 0
+
+
+def learn(folders: Sequence[Path], path: Path = SECONDS_FILE) -> int:
+    """The middle value of every test's seconds: GitHub's machines are not equally fast."""
+    measured: dict[str, list[float]] = defaultdict(list)
+    for folder in folders:
+        for record in read_records(folder):
+            for nodeid, test in record["ran"].items():
+                measured[nodeid].append(test["seconds"])
+    if not measured:
+        print("no part left a record there")
+        return 1
+    middle = {nodeid: statistics.median(values) for nodeid, values in measured.items()}
+    slow = {nodeid: round(s, 1) for nodeid, s in middle.items() if s >= SLOW_TEST_SECONDS}
+    files: dict[str, float] = defaultdict(float)
+    for nodeid, seconds in middle.items():
+        files[file_of(nodeid)] += 0.0 if nodeid in slow else seconds
+    known = {
+        "files": {name: round(files[name], 1) for name in sorted(files)},
+        "tests": {nodeid: slow[nodeid] for nodeid in sorted(slow)},
+    }
+    path.write_text(json.dumps(known, indent=1, ensure_ascii=True) + "\n", encoding="utf-8")
+    print(f"{len(files)} files and {len(slow)} slow tests written to {path.name}")
+    return 0
+
+
+def main(arguments: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="See the text at the top of this script.")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("check").add_argument("folder", type=Path)
+    commands.add_parser("learn").add_argument("folder", type=Path, nargs="+")
+    options = parser.parse_args(arguments)
+    return check(options.folder) if options.command == "check" else learn(options.folder)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
