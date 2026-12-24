@@ -219,7 +219,9 @@ _DAY_NAMES = {
 
 
 def meeting_room(
-    meetings: Iterable[TermSectionMeeting], placement: Any, placements: Iterable[Any]
+    meetings: Iterable[TermSectionMeeting],
+    placement: SectionPlacement,
+    placements: Iterable[SectionPlacement],
 ) -> str:
     """The room of a class whose placement holds none, from its section's own rows
     of ``meetings``. A section may meet twice in one day, in two rooms, so it is the
@@ -227,7 +229,7 @@ def meeting_room(
     the section's moved classes (of its ``placements``) and the rows left over are
     paired in the order they were made."""
 
-    def slot(one: Any) -> tuple[str, int | None]:
+    def slot(one: SectionPlacement | TermSectionMeeting) -> tuple[str, int | None]:
         return one.day.strip().upper()[:3], to_minutes(one.start_time)
 
     rooms: dict[tuple[str, int | None], str] = {}
@@ -825,10 +827,10 @@ def export_scenario_xlsx(scenario_id: int) -> Path:
                             s_idx = start_column(slot_config, pp)
 
                         ts = pp.term_section
-                        meetings = list(
+                        ts_meetings = list(
                             TermSectionMeeting.objects.filter(term_section=ts).order_by("id")
                         )
-                        meeting = next((one for one in meetings if one.day == day), None)
+                        meeting = next((one for one in ts_meetings if one.day == day), None)
                         instructor = meeting.instructor if meeting else ""
                         if teachers is not None and ts.id in teachers:
                             instructor = teachers[ts.id] or TEACHER_TBD
@@ -836,7 +838,7 @@ def export_scenario_xlsx(scenario_id: int) -> Path:
                             "No room required"
                             if _english_lecture(pp)
                             else pp.room
-                            or (meeting_room(meetings, pp, ts_placements) if meeting else "")
+                            or (meeting_room(ts_meetings, pp, ts_placements) if meeting else "")
                         )
                         text = f"{ts.course_code} {ts.section}"
                         if day not in grid or s_idx is None:

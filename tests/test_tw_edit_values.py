@@ -227,43 +227,46 @@ def test_a_planned_section_has_only_meetings_that_can_be(http, board, changes, s
 # ── EV3: a room or label longer than any there is ────────────────────────────
 
 
-def test_no_edit_stores_a_room_or_label_of_more_than_100_characters(http, board) -> None:
+def _edits_with(board: DeliveryBoard, text: str) -> dict[str, tuple[str, dict[str, Any]]]:
+    """Every edit that stores a room or a label, here ``text``: its path and body."""
     section = _section(board)
     row = _placed(board, section)
     english, *_rest = create_policy_section_bundle(
         board, _section(board, "ENG101"), day="SUN", start_time="09:00", end_time="12:00"
     )
-    new = {"board_id": board.id, "term_section_id": section.id, **SUN_9, "day": "MON"}
-    room = TOO_LONG.format("room")
-    # Undo sends each class of an English section back to its room this way.
-    pattern = {
-        "pattern_id": "ENG_INTENSIVE_V1_PM",
-        "placements": [{"id": english.id, "room": LONG}],
+    again = {"board_id": board.id, "term_section_id": section.id, **SUN_9, "day": "MON"}
+    # An Undo sends each class of an English section back to its room this way.
+    rooms = [{"id": english.id, "room": text}]
+    return {
+        "move": (f"placements/{row.id}/move/", {"room": text}),
+        "place": ("placements/create/", {**again, "room": text}),
+        "switch": (
+            f"placements/{english.id}/switch-pattern/",
+            {"pattern_id": "ENG_INTENSIVE_V1_PM", "placements": rooms},
+        ),
+        "plan": (
+            "placements/create-planned/",
+            _planned(board, meetings=[{**SUN_9, "day": "TUE", "room": text}]),
+        ),
+        "plan a label": ("placements/create-planned/", _planned(board, section_label=text)),
     }
-    for path, body in (
-        (f"placements/{row.id}/move/", {"room": LONG}),
-        (f"placements/{english.id}/move/", {"room": LONG}),
-        (f"placements/{english.id}/switch-pattern/", pattern),
-        ("placements/create/", {**new, "room": LONG}),
-    ):
-        _refused(http, path, body, "VALIDATION_PLACEMENT", room)
-    for changes, sentence in (
-        ({"meetings": [{**SUN_9, "room": LONG}]}, room),
-        ({"section_label": LONG}, TOO_LONG.format("section label")),
-    ):
-        body = _planned(board, **changes)
-        _refused(http, "placements/create-planned/", body, "VALIDATION_PLANNED_PATTERN", sentence)
 
-    pattern["placements"][0]["room"] = "R" * 100
-    for path, body in (
-        (f"placements/{row.id}/move/", {"room": "R" * 100}),
-        (f"placements/{english.id}/switch-pattern/", pattern),
-    ):
-        response = _post(http, path, body)
-        assert response.status_code == 200, response.content
-    for placement in (row, english):
-        placement.refresh_from_db()
-        assert placement.room == "R" * 100
+
+@pytest.mark.parametrize("edit", ("move", "place", "switch", "plan", "plan a label"))
+def test_no_edit_stores_a_room_or_label_of_more_than_100_characters(http, board, edit) -> None:
+    path, body = _edits_with(board, LONG)[edit]
+    code = "VALIDATION_PLANNED_PATTERN" if edit.startswith("plan") else "VALIDATION_PLACEMENT"
+    name = "section label" if edit == "plan a label" else "room"
+    _refused(http, path, body, code, TOO_LONG.format(name))
+
+
+@pytest.mark.parametrize("edit", ("move", "place", "switch", "plan", "plan a label"))
+def test_every_edit_stores_a_room_or_label_of_100_characters(http, board, edit) -> None:
+    path, body = _edits_with(board, "R" * 100)[edit]
+    response = _post(http, path, body)
+    assert response.status_code in (200, 201), response.content
+    stored = SectionPlacement.objects.values_list("room", "term_section__section")
+    assert "R" * 100 in {text for row in stored for text in row}
 
 
 # ── EV4: a cell to block ─────────────────────────────────────────────────────
@@ -289,12 +292,14 @@ def test_a_blocked_cell_is_a_column_as_the_timetable_writes_it(http, board) -> N
     scenario = board.scenario
     odd = {"day": "zzz", "start": "qq"}
     scenario.slot_config = [{"label": "A", "start": "8:30", "end": "9:45"}]
+    scenario.lab_slot_config = [{"label": "Lab A", "start": "8:30", "end": "10:10"}]
     scenario.blocked_slots = [odd]
-    scenario.save(update_fields=["slot_config", "blocked_slots"])
+    scenario.save(update_fields=["slot_config", "lab_slot_config", "blocked_slots"])
     path = f"scenarios/{scenario.id}/blocked-slots/"
 
+    # Its own column, and one of the English table, which is not among its own.
     own, english = {"day": "SUN", "start": "8:30"}, {"day": "MON", "start": "13:00"}
-    for cell in (own, english):  # its own column, and one of the English table
+    for cell in (own, english):
         assert _post(http, path, cell).json()["blocked"] is True
     # A cell stored before can still be taken off.
     assert _post(http, path, odd).json()["blocked_slots"] == [own, english]

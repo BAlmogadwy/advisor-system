@@ -6242,21 +6242,22 @@ def detect_cross_board_conflicts(scenario_id: int) -> list[dict]:
         )
     }
     for conflict in conflicts:
-        conflict["affected_students"] = [
-            {
-                "student_id": sid,
-                "registration_no": student_rows.get(sid, {}).get("registration_no", ""),
-                "name": student_rows.get(sid, {}).get("name", ""),
-                "program": student_rows.get(sid, {}).get("program", ""),
-                "section": student_rows.get(sid, {}).get("section", ""),
-                "primary_term": primary_terms.get(sid),
-                "total_earned_credits": student_rows.get(sid, {}).get("total_earned_credits"),
-                "current_registered_credits": student_rows.get(sid, {}).get(
-                    "current_registered_credits"
-                ),
-            }
-            for sid in conflict["affected_student_ids"][:12]
-        ]
+        for sid in conflict["affected_student_ids"][:12]:
+            known = student_rows.get(sid)
+            conflict["affected_students"].append(
+                {
+                    "student_id": sid,
+                    "registration_no": known["registration_no"] if known else "",
+                    "name": known["name"] if known else "",
+                    "program": known["program"] if known else "",
+                    "section": known["section"] if known else "",
+                    "primary_term": primary_terms.get(sid),
+                    "total_earned_credits": known["total_earned_credits"] if known else None,
+                    "current_registered_credits": (
+                        known["current_registered_credits"] if known else None
+                    ),
+                }
+            )
 
     conflicts.sort(key=lambda x: -x["overlap_count"])
     return conflicts

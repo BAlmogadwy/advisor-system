@@ -30,6 +30,7 @@ from core.models import (
     TimetableScenario,
 )
 from core.services import section_teacher_assignment as sta
+from core.services import timetable_cross_board_checks
 from core.services import timetable_workspace as workspace
 from core.services.rbac import ROLE_SUPER_ADMIN, ensure_role_groups
 from core.services.timetable_overlap import HARD_OVERLAP_THRESHOLD
@@ -540,7 +541,7 @@ def test_a_comparison_that_fails_warns_nothing_and_stops_nothing(monkeypatch, ca
     def broken(_scenario_id):
         raise RuntimeError("cannot compare")
 
-    monkeypatch.setattr("core.services.timetable_shared_section.analyze_shared_sections", broken)
+    monkeypatch.setattr(timetable_cross_board_checks, "analyze_shared_sections", broken)
 
     readiness = check_publish_readiness(scenario.id)
 

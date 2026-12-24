@@ -1258,12 +1258,12 @@ def _render_plan_term_grids(
     # One read of a section's meeting rows, however many groups repeat it.
     meetings: dict[int, list[TermSectionMeeting]] = {}
 
-    def _meetings(ts: Any) -> list[TermSectionMeeting]:
-        if ts.id not in meetings:
-            meetings[ts.id] = list(
-                TermSectionMeeting.objects.filter(term_section=ts).order_by("id")
+    def _meetings(section_id: int) -> list[TermSectionMeeting]:
+        if section_id not in meetings:
+            meetings[section_id] = list(
+                TermSectionMeeting.objects.filter(term_section_id=section_id).order_by("id")
             )
-        return meetings[ts.id]
+        return meetings[section_id]
 
     def _group_heading(row: int, text: str) -> int:
         ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=1 + num_slots)
@@ -1320,7 +1320,7 @@ def _render_plan_term_grids(
                     idx = start_column(slot_config, pp)
 
                 ts = pp.term_section
-                rows = _meetings(ts)
+                rows = _meetings(ts.id)
                 meeting = next((one for one in rows if one.day == day), None)
                 room = pp.room or (meeting_room(rows, pp, ts_placements) if meeting else "")
                 if day not in grid or idx is None:
