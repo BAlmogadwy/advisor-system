@@ -68,7 +68,7 @@
     <ul class="ttr-jobs" id="ttrJobs" role="list">
       {% for row in rows %}
       {% with error=row.error %}
-      <li class="ttr-job" data-id="{{ row.id }}">
+      <li class="ttr-job" data-id="{{ row.id }}"{% if can_mark %} data-stored="{{ row.stored }}"{% endif %}>
         <span class="stp-kd" data-kd="{{ row.kind }}">{% include "core/partials/stp_icon.html" with name=row.icon size=13 weight=2.4 %}{{ row.label }}</span>
         <div class="ttr-job-c">
           <p class="ttr-job-h"><span class="stp-code"><i class="plb-sw" data-hue="{{ row.hue }}" aria-hidden="true"></i><bdi dir="ltr" class="plb-cd">{{ row.code }}</bdi></span>

@@ -187,8 +187,11 @@
   window.addEventListener('pageshow', (event) => { if (event.persisted) window.location.reload(); });
 
   count();
-  // Marks made before this file was there are saved now, like any other.
-  const asSent = (job) => pressed(job) === job.querySelector('input[checked]')
-    && (job.querySelector('option[selected]') || job.querySelector('option')).selected;
-  if (!jobs.every(asSent)) keep();
+  // Marks that are not stored are saved now, like any other: those made before this file was
+  // there, and those a refused press brought back with the page.
+  const stored = (job) => {
+    const answer = pressed(job) ? pressed(job).value : '';
+    return job.dataset.stored === `${answer}:${answer === 'NOT_POSSIBLE' ? reasonOf(job).value : ''}`;
+  };
+  if (!jobs.every(stored)) keep();
 })();

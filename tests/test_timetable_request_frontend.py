@@ -155,6 +155,16 @@ def test_the_request_pages_as_they_are_used(tmp_path: Path, language: str) -> No
     pages["marked"] = _html(replies_of, "staff_timetable_request", second, language)
     # A save by the script leaves no notice for the next page.
     assert 'id="ttfNotice"' not in pages["marked"]
+    # A press refused for want of words is drawn with the marks it carried: one taken off, one new.
+    marks = {"SP211": "", "SP212": "NOT_POSSIBLE", "SP202": "DONE"}
+    pks = {change.course_code: change.pk for change in second.changes.all()}
+    refused = replies_of.post(
+        reverse("staff_timetable_request_action", args=[second.reference]),
+        {"version": second.version, "action": "ask", f"reason-{pks['SP212']}": "FULL"}
+        | {f"answer-{pks[code]}": mark for code, mark in marks.items()},
+    )
+    assert refused.status_code == 400
+    pages["refused"] = refused.content.decode("utf-8")
     tr.finish(second, world.people.advisor, SP211="DONE", SP212="NOT_POSSIBLE:FULL", SP202="DONE")
     pages["finished"] = _html(replies_of, "staff_timetable_request", second, language)
 

@@ -184,6 +184,21 @@ test('marks that came with the page are not saved again, a reason changed early 
   assert.deepEqual(early.requests.map(({ body }) => body[`reason-${early.id('SP212')}`]), ['LATER']);
 });
 
+test('marks a refused press brought back are not stored: they are saved, once', async (t) => {
+  const page = await open(t, { html: R.pages.refused });
+  assert.ok(page.$('ttfErrors'), 'the press was refused');
+  assert.deepEqual(page.marked(), { SP211: '', SP212: 'NOT_POSSIBLE', SP202: 'DONE' });
+  assert.equal(page.requests.length, 1);
+  const { body } = page.requests[0];
+  assert.deepEqual(CHANGES.map((code) => body[`answer-${page.id(code)}`]), ['', 'NOT_POSSIBLE', 'DONE']);
+  assert.equal(page.text('ttrSaved'), R.words.saved);
+});
+
+test('a reason left at a change that has no use for it is nothing to save', async (t) => {
+  const page = await open(t, { html: R.pages.marked, before: (it) => { it.reason('SP211').value = 'FULL'; } });
+  assert.equal(page.requests.length, 0);
+});
+
 // ── saving ───────────────────────────────────────────────────────────────
 
 test('a mark is saved at the address of the form, with every mark and the version but no typed word', async (t) => {

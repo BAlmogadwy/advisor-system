@@ -152,6 +152,12 @@ def shown_marks(page) -> dict[str, str]:
     return found
 
 
+def stored_marks(page) -> dict[str, str]:
+    """What the page tells its script is stored, whatever the form shows."""
+    jobs = page.select(".ttr-job")
+    return {job.select_one(".plb-cd").text: job["data-stored"].rstrip(":") for job in jobs}
+
+
 def shown_answers(page) -> dict[str, str]:
     """Each course and its answer in words, where nothing can be marked."""
     return {
@@ -494,6 +500,8 @@ def test_what_is_not_possible_is_said_to_be_left_out_of_the_checks(people, case,
     said = scopy.text("check_without", language, courses=scopy.listed(["SP212"], language))
     page = read(people.advisor, case, language)
     assert words(page.select_one("#ttrChecksWithout")) == same_words(said)
+    # Drawn as stored: there is nothing for the script to save.
+    assert stored_marks(page) == shown_marks(page) == {**dict.fromkeys(ALL, ""), **SOME}
 
 
 # ── a refused press ──────────────────────────────────────────────
@@ -570,6 +578,7 @@ def test_a_refusal_says_why_on_top_and_at_its_field_and_keeps_what_was_typed(
     assert shown_marks(page) == {
         code: "" if mark == "PERHAPS" else mark for code, mark in expected.items()
     }
+    assert set(stored_marks(page).values()) == {""}, "nothing of a refused press is stored"
 
 
 @LANGUAGES

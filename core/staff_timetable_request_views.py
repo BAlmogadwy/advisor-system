@@ -466,6 +466,8 @@ def _rows(
                 **row,
                 "answer": answer,
                 "reason": reason,
+                # A refused press is drawn with the marks it carried, which are not stored.
+                "stored": f"{change.answer}:{change.answer_reason}",
                 "state": states.get(answer, "wait"),
                 "answer_text": scopy.mark_text(answer, language),
                 "reason_text": scopy.reason_label(reason, language),
