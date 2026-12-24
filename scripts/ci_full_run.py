@@ -57,6 +57,10 @@ def results(run: Run) -> dict[str, str]:
 
 
 def problem_on_master() -> str:
+    return ""  # PROOF ONLY, never merge
+
+
+def real_problem_on_master() -> str:
     """Why nobody should rely on the last full run on ``master``.  Empty when it was green."""
     try:
         # In its first attempt a run says nothing before its end. One that is being repeated

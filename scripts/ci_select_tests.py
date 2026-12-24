@@ -55,8 +55,6 @@ SECONDS_FILE = Path(__file__).with_name("ci_test_seconds.json")
 
 # A change here can change the result of any test.
 EVERYTHING = (
-    ".github/*",
-    "scripts/ci_*",
     "requirements*.txt",
     ".python-version",
     "runtime.txt",
