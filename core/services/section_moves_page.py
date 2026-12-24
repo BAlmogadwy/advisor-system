@@ -31,7 +31,7 @@ from core.services import timetable_request_copy as requests_copy
 from core.services.exam_roster_view import normalise_search_text
 from core.services.rbac import ROLE_GENERAL_ADVISOR
 from core.services.section_planning import LOCAL_DEPARTMENTS
-from core.services.section_register import Person, Register, Section
+from core.services.section_register import Person, Register, Section, code_of
 from core.services.timetable_feedback_staff import Staff, may_open_student_record
 
 Kind = TimetableRequestChange.Kind
@@ -44,8 +44,6 @@ HUES = (3, 1, 2, 4, 5, 6, 7, 8, 9, 10)
 SHOWN, SPARE = 8, 2
 #: Ways to give a place shown at first, and other ways for one student.
 WAYS_SHOWN, OTHER_WAYS = 6, 4
-#: Sections that clash said for one student who cannot move.
-CLASHES_SAID = 5
 #: From here on a course's sections are drawn small: without their times and programmes.
 MANY_SECTIONS = 9
 #: The largest number the student field and an id can hold: asked for more, a database refuses.
@@ -136,15 +134,24 @@ def record_url(person: Person) -> str:
 
 
 def course_names(courses: Iterable[str], language: str) -> dict[str, str]:
-    """What the courses are called, in the reader's language where that is on file."""
+    """What the codes of the courses are called, in the reader's language where that is on file."""
     from core.services.student_sections import arabic_term_section_course_names
     from core.services.virtual_advisor import _course_names
 
-    codes = {copy.code_of(course) for course in courses}
+    codes = {code_of(course) for course in courses}
     names = _course_names(codes)
     if language == "ar":
         names.update(arabic_term_section_course_names(codes))
     return names
+
+
+def called(register: Register, course: str, names: Mapping[str, str], language: str) -> str:
+    """What a course is called. ``names`` is by code (`course_names`), so where a code is the
+    code of two courses each is called what its own plans, or the registrar, call it."""
+    in_plans, on_record = register.names_of(course)
+    if course == code_of(course):
+        return names.get(course) or on_record
+    return (on_record or in_plans) if language == "ar" else (in_plans or on_record)
 
 
 # ---------------------------------------------------------------------------
@@ -158,6 +165,8 @@ class CourseRow:
 
     code: str
     name: str
+    #: What its plans and the registrar call it, for whoever searches in the other language.
+    names: tuple[str, str]
     #: "M", "F", or "" when its sections do not say.
     side: str
     sections: tuple[Section, ...]
@@ -205,8 +214,8 @@ def course_rows(
                 continue
             if seen is not None and not any(section.id in seen for section in sections):
                 continue
-            code = copy.code_of(course)
-            rows.append(CourseRow(code, names.get(code) or sections[0].name, side, sections))
+            name = called(register, course, names, language)
+            rows.append(CourseRow(code_of(course), name, register.names_of(course), side, sections))
     return rows
 
 
@@ -219,8 +228,10 @@ def matching(rows: Sequence[CourseRow], typed: str, language: str) -> list[Cours
     other = course_names([row.code for row in rows], "en" if language == "ar" else "ar")
     found = []
     for row in rows:
-        labels = " ".join(section.label for section in row.sections)
-        text = normalise_search_text(f"{row.code} {row.name} {other.get(row.code, '')} {labels}")
+        labels = [section.label for section in row.sections]
+        text = normalise_search_text(
+            " ".join([row.code, row.name, *row.names, other.get(row.code, ""), *labels])
+        )
         if all(word in text for word in words):
             found.append(row)
     return found
@@ -249,7 +260,7 @@ class Page:
 
     @cached_property
     def code(self) -> str:
-        return copy.code_of(self.section.course)
+        return code_of(self.section.course)
 
     @cached_property
     def tied(self) -> bool:
@@ -371,7 +382,7 @@ class Page:
         return course_names({self.section.course, *week}, self.language)
 
     def name_of(self, section: Section) -> str:
-        return self.names.get(copy.code_of(section.course)) or section.name
+        return called(self.register, section.course, self.names, self.language)
 
     # -- the parts of the page --------------------------------------------------
 
@@ -483,28 +494,43 @@ class Page:
         """The answer in words: one bold sentence, what follows from it, and where to go."""
         lead, body = self._answer(need)
         good = self.outcome in (moves.FREE, moves.SEATED)
-        say: dict[str, Any] = {
-            "kind": "ok" if good else "info" if self.outcome == moves.UNKNOWN else "warn",
-            "icon": "check" if good else "info" if self.outcome == moves.UNKNOWN else "warn",
+        untold = self.outcome in (moves.UNKNOWN, moves.NO_TIMES)
+        return {
+            "kind": "ok" if good else "info" if untold else "warn",
+            "icon": "check" if good else "info" if untold else "warn",
             "lead": lead,
             "body": body,
             "links": self._need_links(need),
             "blocked": [
                 copy.clash_text(blocked, self.language)
-                for blocked in (need.blocked if self.outcome == moves.NOTHING else ())
+                for blocked in (() if need.ways else need.blocked)
             ],
-            "notes": [],
+            "notes": self._need_notes(need),
         }
-        if self.outcome == moves.SEATED:
-            return say
-        if need.person.untimed:
-            say["notes"].append(self._untimed(need.person))
-        if not need.person.week:
-            say["notes"].append(self._text("need_no_registration"))
-        return say
 
-    def _untimed(self, person: Person) -> SafeString:
-        return self._text("untimed", courses=copy.course_codes(person.untimed, self.language))
+    def _need_notes(self, need: moves.Need) -> list[SafeString]:
+        """What the answer leaves open, for whoever gives the place."""
+        t, person, course = self._text, need.person, copy.bdi(self.code)
+        notes = []
+        if self.section.course != self.code and self.section.course not in person.week:
+            title = copy.person(self.name_of(self.section))
+            notes.append(t("need_two_courses", course=course, title=title))
+        if self.outcome == moves.SEATED:
+            return [*notes, copy.other_side(person, self.language)] if person.misplaced else notes
+        if need.unknown:
+            notes.append(copy.not_compared(need.unknown, self.language))
+        if need.ways and self.held_twice:
+            notes.append(t("need_two_sections", course=course))
+        notes += copy.by_hand(person, self.language)
+        if not person.week and not person.misplaced:
+            notes.append(t("need_no_registration"))
+        return notes
+
+    @cached_property
+    def held_twice(self) -> bool:
+        """Whether a student of this section sits in a second one of the course."""
+        people = (self._found[sid] for sid in self._ids if sid in self._found)
+        return any(len(person.week.get(self.section.course, ())) > 1 for person in people)
 
     def _answer(self, need: moves.Need) -> tuple[SafeString, list[SafeString]]:
         t = self._text
@@ -531,11 +557,11 @@ class Page:
             held = either(need.seated, "and")
             return t("need_seated", name=name, course=course, sections=held), []
         if self.outcome == moves.NOT_OPEN:
-            lines = []
-            if need.person.programme:
-                programme = copy.bdi(need.person.programme)
-                lines.append(t("need_programme", programme=programme))
-            return t("need_not_open", name=name, course=course), lines
+            gaps = copy.record_gaps(need.person, self.language)
+            programme = t("need_programme", programme=copy.bdi(need.person.programme))
+            return t("need_not_open", name=name, course=course), gaps or [programme]
+        if self.outcome == moves.NO_TIMES:
+            return t("need_no_times", name=name, course=course), []
         if self.outcome == moves.NOTHING:
             return t("need_nothing", name=name, course=course), [t("need_nothing_note")]
         if self.outcome == moves.FREE:
@@ -547,30 +573,33 @@ class Page:
         if self.outcome == moves.UNKNOWN:
             lead, *more = offered("need_fits_alone", "need_fits_with", alone, moved)
             return lead, [*more, t("need_no_limit")]
-        # Only full sections would do.
+        # Only full sections would do, and some may hold more than the limit.
         even_if = [t("need_even_if")] if not alone else []
         every = [*alone, *moved]
+        leaving = {self.search.must_leave(section) for section in every}
+        students = copy.have_to_leave(min(leaving), self.language, at_least=len(leaving) > 1)
         if self.outcome == moves.HERE:
             if len(every) == 1:
-                return t("need_here", name=name, section=here), [t("need_here_full"), *even_if]
+                note = t("need_here_full", students=students)
+                return t("need_here", name=name, section=here), [note, *even_if]
             lead = t("need_all_full", name=name, sections=either(every, "and"))
-            return lead, [t("need_all_full_note"), *even_if]
+            return lead, [t("need_all_full_note", students=students), *even_if]
         key = "need_elsewhere_full" if len(every) == 1 else "need_elsewhere_all_full"
         lead = t("need_not_here", name=name, section=here)
-        return lead, [t(key, sections=either(every, "and")), *even_if]
+        return lead, [t(key, sections=either(every, "and"), students=students), *even_if]
 
     def _need_links(self, need: moves.Need) -> list[dict[str, str]]:
         t = self._text
         person = str(need.person.id)
         if self.outcome == moves.SEATED:
-            held = need.seated[0]
+            here = self.section
+            held = here if here in need.seated else need.seated[0]
             asked = Asked(limit=self.asked.limit, student=person)
-            if any(section.id == self.section.id for section in need.seated):
-                label = t("need_seated_here_link", section=copy.bdi(self.section.label))
-                return [{"url": asked.address(self.section, "mvWho"), "label": label}]
-            label = t("need_seated_link", section=copy.bdi(self.section.label))
-            to = str(self.section.id)
-            return [{"url": asked.address(held, "mvWho", to=to), "label": label}]
+            open_to_them = self.register.open_sections(held.course, need.person)
+            if here == held or not here.readable or here not in open_to_them:
+                return [{"url": asked.address(held, "mvWho"), "label": t("need_seated_here_link")}]
+            label = t("need_seated_link", section=copy.bdi(here.label))
+            return [{"url": asked.address(held, "mvWho", to=str(here.id)), "label": label}]
         if not need.ways:
             return []
         if not self.shows_ways:
@@ -670,14 +699,17 @@ class Page:
     def _second_change(self, way: moves.Way) -> SafeString:
         if len(way.changes) == 1:
             return self._text("way_alone")
-        change = way.changes[1]
+        return self._text("way_with", **self._from_to(way.changes[1]))
+
+    @staticmethod
+    def _from_to(change: moves.Change) -> dict[str, SafeString]:
+        """A course that changes its section, as the words of a sentence."""
         assert change.old is not None
-        return self._text(
-            "way_with",
-            course=copy.bdi(copy.code_of(change.course)),
-            old=copy.bdi(change.old.label),
-            new=copy.bdi(change.new.label),
-        )
+        return {
+            "course": copy.bdi(code_of(change.course)),
+            "old": copy.bdi(change.old.label),
+            "new": copy.bdi(change.new.label),
+        }
 
     def _bar(self, way: moves.Way, name: SafeString) -> dict[str, Any]:
         """What has to happen before the student has this week."""
@@ -692,9 +724,10 @@ class Page:
             key, icon = "bar_free", "check"
         leave = target if key != "bar_free" else self.section
         nobody = {"student": "", "group": "", "way": "", "to": "", "everybody": False}
+        students = copy.have_to_leave(self.search.must_leave(target), self.language)
         return {
             "icon": icon,
-            "title": t(key, name=name, section=label),
+            "title": t(key, name=name, section=label, students=students),
             "note": t(f"{key}_note"),
             "url": self.asked.address(leave, "mvWho", show="leave", **nobody),
             "label": t("see_leave", section=copy.bdi(leave.label)),
@@ -773,34 +806,23 @@ class Page:
 
     def _row(self, verdict: moves.Verdict) -> dict[str, Any]:
         person, way = verdict.person, verdict.best
-        why, more = self._why(verdict)
         return {
             "id": person.id,
             "name": person.name,
             "programme": person.programme,
             "standing": copy.standing(person.status, self.language),
-            "by_hand": bool(person.untimed),
+            "by_hand": person.by_hand,
             "current": self.chosen is not None and person.id == self.chosen.person.id,
             "url": self._who(student=str(person.id), everybody=self.asked.everybody),
             "changes": self._changes(way),
             "better": copy.better(way, self.language) if way else [],
             "worse": copy.worse(way, self.language) if way else [],
-            "why": why,
-            "more": more,
+            "why": self._why(verdict),
         }
 
-    def _why(self, verdict: moves.Verdict) -> tuple[list[SafeString], SafeString | str]:
-        """Why a student cannot leave, and how much more there is to say."""
-        if verdict.ways:
-            return [], ""
-        if not verdict.blocked:
-            reason = copy.why_not(verdict, self.section.course, self.only, self.language)
-            return [reason], ""
-        said = [copy.clash_text(blocked, self.language) for blocked in verdict.blocked]
-        if len(said) <= CLASHES_SAID + 1:
-            return said, ""
-        more = self._text("and_more", count=len(said) - CLASHES_SAID)
-        return said[:CLASHES_SAID], more
+    def _why(self, verdict: moves.Verdict) -> list[SafeString]:
+        """Why a student cannot leave."""
+        return copy.why_not(verdict, self.section.course, self.only, self.language)
 
     def _changes(self, way: moves.Way | None) -> list[dict[str, Any]]:
         return [
@@ -811,7 +833,7 @@ class Page:
     def _change(self, change: moves.Change, hue: int) -> dict[str, Any]:
         old = change.old.label if change.old else ""
         return {
-            "code": copy.code_of(change.course),
+            "code": code_of(change.course),
             "old": old,
             "new": change.new.label,
             "hue": hue,
@@ -827,6 +849,7 @@ class Page:
         person, t = verdict.person, self._text
         at = min(self.asked.way_number, len(verdict.ways)) if verdict.ways else 0
         way = verdict.ways[at - 1] if at else None
+        why = self._why(verdict)
         card: dict[str, Any] = {
             "name": person.name,
             "id": person.id,
@@ -834,19 +857,17 @@ class Page:
             "standing": copy.standing(person.status, self.language),
             "url": record_url(person),
             "changes": self._changes(way),
-            "untimed": self._untimed(person) if person.untimed else "",
+            "notes": [line for line in copy.by_hand(person, self.language) if line not in why],
             "free_now": copy.free_days_text(verdict.now, self.language),
         }
         if way is None:
             in_the_way = {code for blocked in verdict.blocked for code in blocked.courses}
             hues = {**dict.fromkeys(in_the_way, HUES[1]), self.section.course: HUES[0]}
-            why, more = self._why(verdict)
             card |= {
                 "now": self._week(person.sections, "mvNow", hues=hues),
                 "code": self.code,
                 "in_the_way": bool(in_the_way),
                 "why": why,
-                "more": more,
                 "note": t("order_cannot") if verdict.why_not == moves.CLASHES else "",
             }
             return card
@@ -882,7 +903,7 @@ class Page:
         seats = [
             t(
                 "step_section",
-                section=copy.bdi(f"{copy.code_of(change.course)} {change.new.label}"),
+                section=copy.bdi(f"{code_of(change.course)} {change.new.label}"),
                 students=copy.students_text(change.new.students, self.language),
             )
             for change in way.changes
@@ -892,13 +913,24 @@ class Page:
             t("step_look", sections=copy.joined(seats, self.language)),
             t("step_change_two" if len(way.changes) > 1 else "step_change_one"),
         ]
-        if self.need is not None and any(
-            option.changes[0].new.id == self.section.id for option in self.need.ways
-        ):
-            section = copy.bdi(f"{self.code} {self.section.label}")
-            name = copy.person(self.need.person.name)
-            steps.append(t("step_then", name=name, section=section))
+        for way_in in self.need.ways if self.need is not None else ():
+            if way_in.changes[0].new == self.section:
+                steps.append(self._step_for_who_needs_it(way_in))
         return steps
+
+    def _step_for_who_needs_it(self, way_in: moves.Way) -> SafeString:
+        """What the leaving was for: a place for somebody, with what has to change for them.
+        A section over its limit has none yet."""
+        assert self.need is not None
+        t, section = self._text, copy.bdi(f"{self.code} {self.section.label}")
+        name = copy.person(self.need.person.name)
+        still = self.search.must_leave(self.section) - 1
+        if still > 0:
+            students = copy.students_text(still, self.language)
+            return t("step_still", section=section, name=name, students=students)
+        if len(way_in.changes) == 1:
+            return t("step_then", name=name, section=section)
+        return t("step_then_with", name=name, section=section, **self._from_to(way_in.changes[1]))
 
     def _compare(self, way: moves.Way) -> list[dict[str, Any]]:
         """The two weeks in numbers. ``state`` says whether the second one is better, where the
@@ -956,7 +988,7 @@ class Page:
             "classes": [
                 {
                     **row,
-                    "code": copy.code_of(section.course),
+                    "code": code_of(section.course),
                     "name": self.name_of(section),
                     "section": section.label,
                     "kind": kinds.get(section.course, "own"),
@@ -967,7 +999,7 @@ class Page:
             ],
             "lines": [
                 {
-                    "code": copy.code_of(section.course),
+                    "code": code_of(section.course),
                     "section": section.label,
                     "times": copy.times_html(section.times, self.language),
                 }
@@ -990,5 +1022,5 @@ def _with_labels(sections: Iterable[Section]) -> SafeString:
     from core.services.timetable_request_page import listed_courses
 
     return listed_courses(
-        [{"code": copy.code_of(section.course), "section": section.label} for section in sections]
+        [{"code": code_of(section.course), "section": section.label} for section in sections]
     )

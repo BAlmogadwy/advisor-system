@@ -7,7 +7,8 @@ limit that the person looking typed for the course they are looking at.
 
 THE RULES OF A MOVE
 - A student may go to a running section of the same course, on their own side and open to their
-  programme (`section_is_open_to`), that is not full when a limit is given.
+  programme (`section_is_open_to`), that is not full when a limit is given. A section whose times
+  are not all on file is compared with nothing, and named as such.
 - At most TWO courses change: the one asked about, and one other when that is what makes it fit,
   or when it makes the week clearly better than changing the one alone.
 - Projects and training never change section: they belong to a supervisor or a place of work.
@@ -27,7 +28,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from core.services import timetable_request_checks as checks
-from core.services.section_register import Person, Register, Section, label_order
+from core.services.section_register import Person, Register, Section, code_of, label_order
 
 #: Minutes of waiting in a week that a student would notice. Less than this is no difference.
 CLEAR_WAITING = 30
@@ -42,6 +43,11 @@ NO_OTHER_SECTION = "no_other_section"
 ONLY_FULL = "only_full"
 CLASHES = "clashes"
 TWO_SECTIONS = "two_sections"
+#: Something open to them has no times to compare, and nothing else would do. What came of
+#: looking for a place as well.
+NO_TIMES = "no_times"
+#: The section is not on the student's own side, so one of the two records is wrong.
+OTHER_SIDE = "other_side"
 
 #: What came of looking for a place for a student.
 SEATED = "seated"
@@ -181,9 +187,11 @@ class Verdict:
     now: Facts
     #: Every way worth showing, the best first.
     ways: tuple[Way, ...]
-    #: Without a way: `NO_OTHER_SECTION`, `ONLY_FULL`, `CLASHES` or `TWO_SECTIONS`.
+    #: Without a way: why, one of the six above.
     why_not: str = ""
     blocked: tuple[Blocked, ...] = ()
+    #: Without a way: the sections open to them that could not be compared.
+    unknown: tuple[Section, ...] = ()
 
     @property
     def best(self) -> Way | None:
@@ -200,12 +208,14 @@ class Need:
 
     person: Person
     now: Facts
-    #: The sections of the course they sit in already, which ends the question.
+    #: The sections with the course's code they sit in already, which ends the question.
     seated: tuple[Section, ...]
     #: One way into each section they could take: those with a place first.
     ways: tuple[Way, ...] = ()
     #: The sections nothing makes room for in their week.
     blocked: tuple[Blocked, ...] = ()
+    #: The sections open to them that could not be compared.
+    unknown: tuple[Section, ...] = ()
 
 
 class Search:
@@ -219,8 +229,13 @@ class Search:
         self.register = register
         self.limit = limit
 
+    def must_leave(self, section: Section) -> int:
+        """How many students have to leave a section before one more can sit in it: more than one
+        where it holds more than the limit. 0 where one can now, or nobody typed a limit."""
+        return max(0, section.students - self.limit + 1) if self.limit is not None else 0
+
     def is_full(self, section: Section) -> bool:
-        return self.limit is not None and section.students >= self.limit
+        return self.must_leave(section) > 0
 
     def verdict(self, person: Person, section: Section, only: Section | None = None) -> Verdict:
         """Whether this student could leave the section, and what it would do to their week.
@@ -228,14 +243,18 @@ class Search:
         With ``only`` that one section is the only place to go.
         """
         now = facts_of(person.sections)
-        if len(person.week.get(section.course, ())) > 1:
+        held = person.week.get(section.course, ())
+        if section not in held:
+            return Verdict(person, now, (), OTHER_SIDE)
+        if len(held) > 1:
             return Verdict(person, now, (), TWO_SECTIONS)
         elsewhere = [
             other
             for other in self.register.open_sections(section.course, person)
             if other.id != section.id and (only is None or other.id == only.id)
         ]
-        targets = [other for other in elsewhere if not self.is_full(other)]
+        with_a_place = [other for other in elsewhere if not self.is_full(other)]
+        targets = [other for other in with_a_place if other.readable]
         ways = self._ways(person, targets, improve=True)
         if ways:
             ways.sort(key=lambda way: way.order)
@@ -247,25 +266,30 @@ class Search:
             return Verdict(person, now, tuple(ways))
         if not elsewhere:
             return Verdict(person, now, (), NO_OTHER_SECTION)
-        if not targets:
+        if not with_a_place:
             return Verdict(person, now, (), ONLY_FULL)
-        return Verdict(person, now, (), CLASHES, _blocked(person, targets))
+        unknown = tuple(other for other in with_a_place if not other.readable)
+        why = NO_TIMES if unknown else CLASHES
+        return Verdict(person, now, (), why, _blocked(person, targets), unknown)
 
     def need(self, person: Person, course: str) -> Need:
         """Whether this student can have a place in the course, section by section.
 
-        Another course of theirs changes only where it has to. The full sections come last, and
-        a place in one of them needs somebody to leave it.
+        Another course of theirs changes only where it has to. The full sections come last, those
+        that the fewest have to leave before the others.
         """
         now = facts_of(person.sections)
-        seated = person.week.get(course, ())
+        # Nobody sits twice under one code, even where it is the code of two courses.
+        held = (*person.sections, *person.misplaced)
+        seated = tuple(s for s in held if code_of(s.course) == code_of(course))
         if seated:
             return Need(person, now, seated)
-        targets = self.register.open_sections(course, person)
+        found = self.register.open_sections(course, person)
+        targets = [target for target in found if target.readable]
         ways = self._ways(person, targets, improve=False)
         ways.sort(
             key=lambda way: (
-                self.is_full(way.changes[0].new),
+                self.must_leave(way.changes[0].new),
                 len(way.changes),
                 way.asks,
                 label_order(way.changes[0].new.label),
@@ -273,14 +297,15 @@ class Search:
         )
         reached = {way.changes[0].new.id for way in ways}
         left = [target for target in targets if target.id not in reached]
-        return Need(person, now, (), tuple(ways), _blocked(person, left))
+        unknown = tuple(target for target in found if not target.readable)
+        return Need(person, now, (), tuple(ways), _blocked(person, left), unknown)
 
     def outcome(self, need: Need, section: Section) -> str:
         """What came of it, seen from the section being looked at."""
         if need.seated:
             return SEATED
         if not need.ways:
-            return NOTHING if need.blocked else NOT_OPEN
+            return NO_TIMES if need.unknown else NOTHING if need.blocked else NOT_OPEN
         if self.limit is None:
             return UNKNOWN
         targets = [way.changes[0].new for way in need.ways]
@@ -311,7 +336,7 @@ class Search:
                 [
                     section
                     for section in self.register.open_sections(code, person)
-                    if section.id != own[0].id
+                    if section.id != own[0].id and section.readable
                 ],
             )
             for code, own in rest.items()
@@ -389,9 +414,10 @@ def record_of(person: Person, course: str, academic_year: str, term: str) -> Rec
     from core.services.student_plan import current_courses_will_be_done, prerequisite_facts
     from core.services.student_planner import kept_course_credits
 
-    # The prerequisites know a course by its code alone.
-    code = course.partition("::")[0]
-    hours = kept_course_credits(person.programme, {*person.week, *person.untimed, course})
+    # A record and one plan know a course by its code alone.
+    code = code_of(course)
+    held = {code_of(own) for own in (*person.week, *person.untimed)}
+    hours = kept_course_credits(person.programme, {*held, code})
     after = sum(hours.values())
     problems: list[checks.Problem] = []
     needs = prerequisite_facts(person.id, person.programme, [code])
@@ -403,4 +429,4 @@ def record_of(person: Person, course: str, academic_year: str, term: str) -> Rec
     limit = credit_ceiling(int(term)) if term.isdigit() and int(term) in MAIN_TERMS else None
     if limit is not None and after > limit:
         problems.append(checks.Problem(checks.HOURS, hours=after, limit=limit))
-    return Record(tuple(problems), hours[course], after)
+    return Record(tuple(problems), hours[code], after)

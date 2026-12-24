@@ -22,6 +22,7 @@ from django.views.decorators.http import require_GET
 from core.services import section_moves_copy as copy
 from core.services import section_moves_page as pages
 from core.services.audit import log_audit_event
+from core.services.rbac import ROLE_GENERAL_ADVISOR
 from core.services.section_register import Register, registered_term
 from core.services.timetable_feedback_staff import (
     Staff,
@@ -116,8 +117,10 @@ def list_view(request: HttpRequest) -> HttpResponse:
 
 def _rows(staff: Staff, term: tuple[str, str], language: str) -> list[pages.CourseRow]:
     register = Register(*term)
+    if staff.role != ROLE_GENERAL_ADVISOR:
+        return pages.course_rows(register, language)
     # A head of department: the courses their own students take.
-    seen = register.students_of(students_in(staff.departments)) if staff.departments else None
+    seen = register.students_of(students_in(staff.departments))
     return pages.course_rows(register, language, seen=seen)
 
 

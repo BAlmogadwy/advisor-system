@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import itertools
 import random
+from dataclasses import replace
 
 import pytest
 
@@ -26,12 +27,18 @@ from tests import section_moves_support as mv
 
 class Term:
     """A register in memory: sections by name with their times. All are open to everybody but
-    the ``closed`` ones, and the ``tied`` courses are projects."""
+    the ``closed`` ones, the ``tied`` courses are projects, and of the ``partly`` read sections
+    one class more is on record, at a time nobody can read."""
 
-    def __init__(self, sections: dict[str, str], *, tied=(), closed=(), students=None) -> None:
+    def __init__(
+        self, sections: dict[str, str], *, tied=(), closed=(), partly=(), students=None
+    ) -> None:
         self.tied, self.closed = set(tied), set(closed)
         self.sections = {
-            name: mv.in_memory(times, name, pk=pk, students=(students or {}).get(name, 1))
+            name: replace(
+                mv.in_memory(times, name, pk=pk, students=(students or {}).get(name, 1)),
+                complete=name not in partly,
+            )
             for pk, (name, times) in enumerate(sections.items(), 1)
         }
 
@@ -42,7 +49,7 @@ class Term:
         return tuple(
             section
             for name, section in self.sections.items()
-            if section.course == course and section.readable and name not in self.closed
+            if section.course == course and name not in self.closed
         )
 
     def is_tied(self, course: str) -> bool:
@@ -304,6 +311,98 @@ def test_one_place_to_go_is_the_only_one_looked_at():
     assert Term(WEEK, closed=["CS901 M2"]).verdict(*held).why_not == moves.NO_OTHER_SECTION
 
 
+def test_a_section_that_cannot_be_compared_is_no_way_and_is_not_forgotten():
+    """Neither "nothing else is open" nor "nothing fits" would be true."""
+    week = {**WEEK, "CS901 M3": "", "CS901 M4": "TUE 08:00-09:00"}
+    held = ("CS901 M1", "CS902 M1")
+
+    def said(term: Term, **asked) -> tuple[object, ...]:
+        found = term.verdict(*held, **asked)
+        blocked = [b.section.label for b in found.blocked]
+        return moved(found.best), found.why_not, blocked, [s.label for s in found.unknown]
+
+    # M4 has one class more, and nobody knows when.
+    term = Term(week, partly=["CS901 M4"], students={"CS901 M3": 30})
+    assert said(term) == ("", moves.NO_TIMES, ["M2"], ["M3", "M4"])
+    assert said(term, only="CS901 M4") == ("", moves.NO_TIMES, [], ["M4"])
+    assert said(term, only="CS901 M2") == ("", moves.CLASHES, ["M2"], [])
+    # A full one is out of the question whatever its times are.
+    assert said(term, limit=30) == ("", moves.NO_TIMES, ["M2"], ["M4"])
+    assert said(term, limit=1) == ("", moves.ONLY_FULL, [], [])
+    # Where there is a way, that is the answer.
+    assert said(Term(week)) == ("CS901 M1>M4", "", [], [])
+
+    needs = moves.Search(term).need(term.person("CS902 M1"), "CS901")
+    assert [moved(way) for way in needs.ways] == ["CS901 >M1"]
+    assert [s.label for s in needs.unknown] == ["M3", "M4"]
+    # M1 is out of the question too, and still nobody can say that nothing fits.
+    term = Term({**week, "CS903 M1": "SUN 08:00-09:00"}, partly=["CS901 M4"])
+    search = moves.Search(term)
+    needs = search.need(term.person("CS902 M1", "CS903 M1"), "CS901")
+    assert (needs.ways, [b.section.label for b in needs.blocked]) == ((), ["M1", "M2"])
+    assert search.outcome(needs, term["CS901 M1"]) == moves.NO_TIMES
+
+
+def test_a_course_with_half_its_times_stays_where_it_is_and_keeps_the_time_it_has():
+    sections = {**WEEK, "CS902 M2": "MON 11:00-12:00"}
+    held = ("CS901 M1", "CS902 M1")
+    assert Term(sections).verdict(*held).best is not None
+    # Half of CS902 M1 is known, and it is in the way of M2 as it was.
+    found = Term(sections, partly=["CS902 M1"]).verdict(*held)
+    assert found.why_not == moves.CLASHES and found.blocked[0].courses == ("CS902",)
+    # Nor can CS902 go to a section that is only half known.
+    assert Term(sections, partly=["CS902 M2"]).verdict(*held).why_not == moves.CLASHES
+
+
+def test_who_sits_on_the_other_side_is_not_told_that_nothing_fits():
+    term = Term(WEEK)
+    person = replace(term.person("CS902 M1"), misplaced=(term["CS901 M1"],))
+    found = moves.Search(term).verdict(person, term["CS901 M1"])
+    assert (found.group, found.why_not, found.ways) == (moves.CANNOT, moves.OTHER_SIDE, ())
+    # They have their place, although it is not one of their week.
+    assert moves.Search(term).need(person, "CS901").seated == (term["CS901 M1"],)
+
+
+def test_nobody_gets_a_second_place_under_one_code():
+    """CS901 is the code of two courses here, and an academic record cannot tell them apart."""
+    term = Term({"CS901::SHAPES M1": "SUN 08:00-09:00", "CS901::GARDENS M2": "MON 08:00-09:00"})
+    search = moves.Search(term)
+    needs = search.need(term.person("CS901::GARDENS M2"), "CS901::SHAPES")
+    assert [s.label for s in needs.seated] == ["M2"]
+    assert search.outcome(needs, term["CS901::SHAPES M1"]) == moves.SEATED
+
+
+@pytest.mark.parametrize(
+    ("students", "limit", "leaving"),
+    [(30, 31, 0), (30, 30, 1), (30, 29, 2), (30, 27, 4), (1, 1, 1), (30, None, 0)],
+)
+def test_a_section_over_its_limit_has_a_place_only_when_several_have_left(students, limit, leaving):
+    search = moves.Search(Term({}), limit=limit)
+    section = mv.in_memory("", students=students)
+    assert search.must_leave(section) == leaving
+    assert search.is_full(section) is (leaving > 0)
+
+
+def test_of_the_full_sections_the_one_that_fewest_have_to_leave_comes_first():
+    term = Term(
+        {
+            "CS901 M1": "SUN 08:00-09:00",
+            "CS901 M2": "MON 10:00-11:00",
+            "CS901 M3": "TUE 08:00-09:00",
+            "CS902 M1": "MON 10:30-11:30",
+            "CS902 M2": "MON 11:00-12:00",
+        },
+        students={"CS901 M1": 33, "CS901 M2": 30, "CS901 M3": 31},
+    )
+    needs = moves.Search(term, limit=30).need(term.person("CS902 M1"), "CS901")
+    # Even where another course has to change for it.
+    assert [moved(way) for way in needs.ways] == [
+        "CS901 >M2, CS902 M1>M2",
+        "CS901 >M3",
+        "CS901 >M1",
+    ]
+
+
 # ---------------------------------------------------------------------------
 # Against trying everything
 # ---------------------------------------------------------------------------
@@ -517,7 +616,7 @@ def test_each_student_of_the_section_has_the_answer_they_are_there_for(world):
         (mv.FITS_ANY, None, moves.UNKNOWN, ["M2", "M11", "M1", "M3"]),
         # M1 has nine students, M2 two, M3 and M11 one each.
         (mv.FITS_ANY, 2, moves.FREE, ["M11", "M3", "M2", "M1"]),
-        (mv.FITS_ANY, 1, moves.HERE, ["M2", "M11", "M1", "M3"]),
+        (mv.FITS_ANY, 1, moves.HERE, ["M11", "M3", "M2", "M1"]),
         (mv.FITS_M1, None, moves.UNKNOWN, ["M1"]),
         (mv.FITS_M1, 10, moves.FREE, ["M1"]),
         (mv.FITS_M1, 9, moves.HERE, ["M1"]),
@@ -546,9 +645,9 @@ def test_somebody_who_needs_a_place_is_told_where_there_is_one(world, sid, limit
 # ---------------------------------------------------------------------------
 
 
-def _record(sid: int, term: str = mv.TERM) -> moves.Record:
+def _record(sid: int, term: str = mv.TERM, course: str = "CS901") -> moves.Record:
     person = mv.the_register().people([sid])[sid]
-    return moves.record_of(person, "CS901", mv.YEAR, term)
+    return moves.record_of(person, course, mv.YEAR, term)
 
 
 @pytest.mark.django_db
@@ -586,6 +685,11 @@ def test_the_hours_count_everything_that_is_registered(world):
     assert _record(mv.FITS_M1).problems == (), "18 of 19 hours"
     mv.record(mv.FITS_M1, "CS963", "studying")
     assert _record(mv.FITS_M1).problems == (checks.Problem(checks.HOURS, hours=21, limit=19),)
+    # What it is called beside its code changes nothing about its hours or what it needs.
+    two = mv.add_section("CS904 M9", "FRI 12:00-13:00", course_name="ANOTHER COURSE")
+    mv.register(mv.NEW, two)
+    assert _record(mv.FITS_M1) == _record(mv.FITS_M1, course="CS901::SHAPES")
+    assert _record(mv.FITS_M1).hours_after == 21
     # No limit is known here for a summer term.
     save_defaults(1448, 3, 1448, 3)
     mv.register(mv.FITS_M1, *(world.sections[f"CS90{n} M1"] for n in (4, 5, 6)), term="3")

@@ -221,7 +221,7 @@
   .mv-ask-f > .btn { flex: 1 1 auto; }
   .mv-ask > .ttr-note { margin-block: 14px 12px; }
   /* The room around words that are pressed on their own is pressed too, and nothing moves. */
-  .mv-link, .mv-card-h > h2 > a, .mv-ask > .ttr-note a { display: inline-block; margin-block: -13px; padding-block: 13px; }
+  .mv-link, .mv-card-h > h2 > a, .mv-ask > .ttr-note a { display: inline-block; margin-block: -14px; padding-block: 14px; }
   /* Also where the next line begins. */
   .mv .ttr-back > a, .mv-list th > a { position: relative; }
 }

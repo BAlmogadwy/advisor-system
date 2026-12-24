@@ -13,10 +13,12 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
 from core.models import (
+    Course,
     ElectiveCourse,
     ProgrammeRequirement,
     Student,
     StudentTermSection,
+    TermSection,
     TermSectionMeeting,
     TimetableScenario,
 )
@@ -131,12 +133,23 @@ def test_a_section_has_its_classes_in_the_order_of_the_week_and_the_page_no_more
         {"day": ""},
     ],
 )
-def test_one_class_without_a_readable_time_leaves_the_section_without_times(world, broken):
-    """Half a week would be compared as if the other half were free."""
+def test_a_section_with_half_its_times_is_not_compared_but_takes_the_time_it_has(world, broken):
+    """Half a week would be compared as if the other half were free, and no week at all as if
+    all of it were."""
     row = world.sections["CS901 M2"]
     TermSectionMeeting.objects.filter(term_section=row, day="WED").update(**broken)
     found = mv.the_register().section(row.pk)
-    assert found.times == [] and not found.readable and not found.busy
+    assert found.times == [{"day": "MON", "start": "10:00", "end": "11:15", "online": False}]
+    assert not found.readable and not found.complete
+    assert found.meets_with([mv.in_memory("MON 11:00-12:00")])
+    assert not found.meets_with([mv.in_memory("WED 10:00-11:15")])
+    row.meetings.filter(day="MON").delete()
+    found = mv.the_register().section(row.pk)
+    assert found.times == [] and not found.readable and not found.complete
+    # Without any class on record nothing is unreadable, and there is still nothing to compare.
+    row.meetings.all().delete()
+    found = mv.the_register().section(row.pk)
+    assert found.complete and not found.readable
 
 
 @pytest.mark.django_db
@@ -204,19 +217,135 @@ def test_a_shared_section_is_there_for_both_sides(world):
     assert "S1" in [s.label for s in found.sections_of("CS901", "M")]
 
 
+def _in_plan(programme: str, code: str, name: str) -> None:
+    ProgrammeRequirement.objects.create(
+        program=programme, course_code=code, course_name=name, programme_term=3, credit_hours=3
+    )
+
+
 @pytest.mark.django_db
-def test_a_course_is_tied_by_any_of_its_names(world):
+def test_a_course_is_a_project_when_the_registrar_or_every_name_on_file_says_so(world):
+    def tied(code: str = "CS951") -> bool:
+        return mv.the_register().is_tied(code)
+
+    assert tied("CS999") and not tied("CS901")
+    # Its section has a name nobody could tell it by.
+    row = mv.add_section("CS951 M1", "THU 12:00-13:00")
+    mv.register(mv.NEW, row)
+    assert not tied()
+    # The electives and the course table count where no plan has it, and only together.
+    ElectiveCourse.objects.create(
+        programme=mv.OWN, course_code="CS951", course_name="Summer Training"
+    )
+    assert tied()
+    course = Course.objects.create(course_code="CS951", description="CLOUDS", credit_hours=3)
+    assert not tied()
+    # The plan of the student in it says what it is, whatever the others call it.
+    _in_plan(mv.OWN, "CS951", "SUMMER TRAINING")
+    _in_plan(mv.OTHER, "CS951", "WEATHER")
+    assert tied(), "it is open to the other programme, and nobody of it sits there"
+    mv.register(mv.OUTSIDE, row)
+    assert not tied(), "for one of its two students it is an ordinary course"
+    ProgrammeRequirement.objects.filter(program=mv.OWN, course_code="CS951").delete()
+    StudentTermSection.objects.filter(student_id=mv.OUTSIDE, term_section=row).delete()
+    course.delete()
+    assert not tied(), "the other plans count where theirs does not have it"
+    # Nothing is on file but an empty name.
+    ProgrammeRequirement.objects.filter(course_code="CS951").update(course_name=" ")
+    ElectiveCourse.objects.all().delete()
+    assert not tied()
+    TermSection.objects.filter(pk=row.pk).update(course_name="مشروع (1)")
+    assert tied()
+
+
+# ---------------------------------------------------------------------------
+# One code for two courses
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def two_courses(world):
+    """CS901 is also the code of another course, in the plan of MVQ. On record the sections of the
+    one and M20 of the other are open to both programmes: some links are left over."""
+    _in_plan(mv.OTHER, "CS901", "GARDENS")
+    world.gardens = [
+        mv.add_section("CS901 M20", "THU 12:00-13:00", course_name="الحدائق"),
+        mv.add_section(
+            "CS901 M21", "THU 13:00-14:00", course_name="الحدائق ", programmes=(mv.OTHER,)
+        ),
+        mv.add_section(
+            "CS901 M22", "THU 14:00-15:00", course_name=" الحدايق", programmes=(mv.OTHER,)
+        ),
+    ]
+    for n, row in enumerate(world.gardens):
+        mv.add_student(4789501 + n, mv.OTHER)
+        mv.register(4789501 + n, row)
+    return world
+
+
+@pytest.mark.django_db
+def test_two_courses_with_one_code_are_told_apart_by_the_registrars_name(two_courses):
     found = mv.the_register()
-    assert found.is_tied("CS999") and not found.is_tied("CS901")
-    # Its sections have a name nobody could tell it by; the plan, or the electives, do.
-    for number, model in (("951", ProgrammeRequirement), ("952", ElectiveCourse)):
-        programme = "program" if model is ProgrammeRequirement else "programme"
-        mv.register(mv.NEW, mv.add_section(f"CS{number} M1", "THU 12:00-13:00"))
-        assert not mv.the_register().is_tied(f"CS{number}")
-        model.objects.create(
-            course_code=f"CS{number}", course_name="Summer Training", **{programme: mv.OWN}
-        )
-        assert mv.the_register().is_tied(f"CS{number}")
+    shapes = found.section(two_courses.sections["CS901 M1"].pk).course
+    gardens = found.section(two_courses.gardens[0].pk).course
+    assert shapes != gardens and {shapes, gardens} <= set(found.courses)
+    assert {register.code_of(course) for course in (shapes, gardens)} == {"CS901"}
+    # However the name is spelled, and nobody is left under the bare code.
+    assert [s.label for s in found.sections_of(gardens)] == ["M20", "M21", "M22"]
+    assert [s.label for s in found.sections_of(shapes, "M")] == ["M1", "M2", "M3", "M11"]
+    assert "CS901" not in found.courses and found.sections_of("CS901") == ()
+    # Each is called what its own plans call it, and the registrar.
+    assert found.names_of(shapes) == ("SHAPES OF DATA", "أشكال البيانات")
+    assert found.names_of(gardens) == ("GARDENS", "الحدائق")
+    assert found.names_of("CS902") == ("SIGNALS", "الإشارات")
+    # A section of the one is no place for a student of the other, whatever its programmes are.
+    (person,) = found.people([mv.GAIN]).values()
+    assert [s.label for s in found.open_sections(person_course(person), person)] == [
+        "M1",
+        "M2",
+        "M3",
+        "M11",
+    ]
+    # The record knows one code, and what it says is studied has its section.
+    mv.record(mv.GAIN, "CS901", "studying")
+    assert mv.the_register().people([mv.GAIN])[mv.GAIN].untimed == ()
+
+
+def person_course(person: register.Person) -> str:
+    """The course of theirs with the code CS901."""
+    (course,) = (c for c in person.week if register.code_of(c) == "CS901")
+    return course
+
+
+@pytest.mark.django_db
+def test_a_section_without_a_name_belongs_to_the_only_course_there_is(world):
+    row = mv.add_section("CS901 M20", "THU 12:00-13:00", course_name="  ")
+    mv.register(mv.NEW, row)
+    found = mv.the_register()
+    assert found.section(row.pk).course == "CS901" and "M20" in [
+        s.label for s in found.sections_of("CS901")
+    ]
+    # Of two courses nobody can tell which one it is of, so it is of neither.
+    mv.register(mv.SEATED, mv.add_section("CS901 M21", "", course_name="الحدائق"))
+    found = mv.the_register()
+    alone = found.section(row.pk).course
+    assert [s.label for s in found.sections_of(alone)] == ["M20"]
+    assert register.code_of(alone) == "CS901" and len(found.courses) == len(mv.COURSES) + 2
+
+
+@pytest.mark.django_db
+def test_nobody_is_named_after_an_empty_name(world):
+    row = mv.add_section("CS951 M1", "THU 12:00-13:00", course_name="")
+    mv.register(mv.NEW, row)
+    assert mv.the_register().names_of("CS951") == ("", "")
+    _in_plan(mv.OTHER, "CS951", "RAIN")
+    assert mv.the_register().names_of("CS951") == ("", ""), "a plan nobody in it follows"
+    _in_plan(mv.OWN, "CS951", "WEATHER")
+    assert mv.the_register().names_of("CS951") == ("WEATHER", "")
+    mv.register(mv.OUTSIDE, row)
+    assert mv.the_register().names_of("CS951") == ("RAIN", ""), "one each: the shorter name"
+    mv.register(mv.GAIN, row)
+    assert mv.the_register().names_of("CS951") == ("WEATHER", ""), "what most of them call it"
 
 
 # ---------------------------------------------------------------------------
@@ -225,7 +354,7 @@ def test_a_course_is_tied_by_any_of_its_names(world):
 
 
 @pytest.mark.django_db
-def test_a_section_is_open_on_the_students_side_for_their_programme_and_with_times(world):
+def test_a_section_is_open_on_the_students_side_and_for_their_programme(world):
     world.sections["CS901 M3"].meetings.all().delete()
     found = mv.the_register()
     people = found.people([mv.GAIN, mv.ONLY, mv.IN_F1, mv.CLOSED])
@@ -233,8 +362,8 @@ def test_a_section_is_open_on_the_students_side_for_their_programme_and_with_tim
     def open_to(sid: int) -> list[str]:
         return [s.label for s in found.open_sections("CS901", people[sid])]
 
-    # Not M3, whose times are not on file: nobody could tell whether it fits.
-    assert open_to(mv.GAIN) == ["M1", "M2", "M11"]
+    # M3 has no times on file, which is for whoever compares weeks to say.
+    assert open_to(mv.GAIN) == ["M1", "M2", "M3", "M11"]
     assert open_to(mv.ONLY) == ["M1"]
     assert open_to(mv.IN_F1) == ["F1", "F2"]
     assert open_to(mv.CLOSED) == []
@@ -286,6 +415,19 @@ def test_fifty_weeks_at_once_are_the_weeks_that_are_read_one_by_one(world):
         ), sid
     assert people[mv.NEW].untimed == ("CS902", "CS955")
     assert people[mv.BY_HAND].untimed == ("CS907",)
+    # What was left out of a week because it is on the other side is not forgotten.
+    assert {
+        sid: [(s.course, s.label) for s in person.misplaced]
+        for sid, person in people.items()
+        if person.misplaced
+    } == {mv.SAME: [("CS901", "F2")], mv.IN_F1: [("CS902", "M1")]}
+    assert {sid for sid, person in people.items() if person.by_hand} == {
+        mv.GAIN,
+        mv.NEW,
+        mv.BY_HAND,
+        mv.SAME,
+        mv.IN_F1,
+    }
 
 
 @pytest.mark.django_db

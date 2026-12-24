@@ -60,12 +60,12 @@
   };
 
   /* Whoever is on a link or in a field stays there, with what they typed meanwhile, although
-     another one takes its place. */
-  function keepFocus() {
+     another one takes its place. On the way back what was typed stays behind. */
+  function keepFocus(back) {
     const { id, value } = document.activeElement || {};
     return () => {
       const same = root.contains(byId(id)) ? byId(id) : null;
-      if (same && same.matches('input')) same.value = value;
+      if (same && !back && same.matches('input')) same.value = value;
       focus(same);
     };
   }
@@ -97,15 +97,18 @@
     }
     // Read without scripts, the buttons for a page without scripts are real ones.
     fresh.querySelectorAll('noscript').forEach((node) => node.remove());
-    const refocus = keepFocus();
+    const refocus = keepFocus(back);
+    const top = scroller.scrollTop;
     if (!back && url.href !== window.location.href) {
-      window.history.replaceState({ top: scroller.scrollTop }, '');
+      window.history.replaceState({ top }, '');
       window.history.pushState(null, '', url);
     }
     shown = address();
     root.replaceChildren(...fresh.childNodes);
     root.removeAttribute('aria-busy');
     draw();
+    // For a moment the page was too short to be scrolled, so the browser went to its top.
+    scroller.scrollTop = top;
     refocus();
     if (status) status.textContent = '';
     after();

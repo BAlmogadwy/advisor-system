@@ -17,7 +17,7 @@ from core.services import section_moves as moves
 from core.services import timetable_feedback_copy as shared
 from core.services import timetable_request_copy as requests_copy
 from core.services import timetable_request_staff_copy as staff_copy
-from core.services.section_register import DAYS, Section, clock
+from core.services.section_register import DAYS, Person, Section, clock, code_of
 from core.services.student_home_cards import arabic_count
 
 bdi = shared.bdi
@@ -40,6 +40,8 @@ HARDLY = 15
 #: Minutes by which the first or the last class of a week has to change before it is called
 #: better. That it gets worse is said from `HARDLY` on.
 CLEAR_HOUR = 60
+#: Sections that clash said for one student who cannot move.
+CLASHES_SAID = 5
 
 STRINGS: Mapping[str, tuple[str, str]] = {
     "and": staff_copy.STRINGS["and"],
@@ -168,28 +170,29 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "لا يُعرف وجود مقعد شاغر إلا من البوابة. وإن لم يوجد، فلا بد أن يترك أحد مقعده.",
     ),
     "need_here": ("{name} fits only in {section}.", "لا تناسب {name} إلا الشعبة {section}."),
+    # From here on {students} is "3 students have" wherever "to leave" follows (`have_to_leave`).
     "need_here_full": (
-        "It is full, so one student has to leave it.",
-        "وهي ممتلئة، فلا بد أن يتركها طالب واحد.",
+        "It is full, so {students} to leave it.",
+        "وهي ممتلئة، فلا بد أن يتركها {students}.",
     ),
     "need_all_full": (
         "{name} fits only in {sections}, and all of them are full.",
         "لا تناسب {name} إلا الشعب {sections}، وكلها ممتلئة.",
     ),
     "need_all_full_note": (
-        "One student has to leave one of them.",
-        "فلا بد أن يترك طالب واحد إحداها.",
+        "So {students} to leave one of them.",
+        "فلا بد أن يترك {students} إحداها.",
     ),
     "need_not_here": ("{name} does not fit in {section}.", "الشعبة {section} لا تناسب {name}."),
     "need_elsewhere_full": (
-        "Only {sections} would do, and it is full, so one student has to leave it.",
-        "لا تناسب إلا {sections}، وهي ممتلئة، فلا بد أن يتركها طالب واحد.",
+        "Only {sections} would do, and it is full, so {students} to leave it.",
+        "لا تناسب إلا {sections}، وهي ممتلئة، فلا بد أن يتركها {students}.",
     ),
     "need_elsewhere_all_full": (
-        "Only {sections} would do, and all of them are full, so one student has to leave one of"
-        " them.",
-        "لا تناسب إلا {sections}، وكلها ممتلئة، فلا بد أن يترك طالب واحد إحداها.",
+        "Only {sections} would do, and all of them are full, so {students} to leave one of them.",
+        "لا تناسب إلا {sections}، وكلها ممتلئة، فلا بد أن يترك {students} إحداها.",
     ),
+    "at_least": ("at least {students}", "{students} على الأقل"),
     "need_even_if": (
         "One of their other courses has to change its section as well.",
         "ويلزم أيضًا تغيير شعبة أحد المقررات الأخرى.",
@@ -208,18 +211,49 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "لا توجد شعبة من {course} متاحة لـ{name}.",
     ),
     "need_programme": ("Their programme is {programme}.", "البرنامج هو {programme}."),
+    "need_no_times": (
+        "What is on file does not say whether {name} can take {course}.",
+        "لا تكفي البيانات المتوفرة لمعرفة إمكانية تسجيل {name} في {course}.",
+    ),
+    "need_two_courses": (
+        "More than one course has the code {course} this term. This page is about {title}, so"
+        " please check that this is the one in their plan.",
+        "يحمل أكثر من مقرر الرمز {course} في هذا الفصل، وهذه الصفحة عن {title}. يُرجى التحقق من"
+        " أنه المقرر المدرج في خطة الطالب.",
+    ),
+    "need_two_sections": (
+        "Some students sit in two sections of {course}, such as a lecture and its lab. Please"
+        " check whether both are needed.",
+        "بعض الطلاب مسجلون في شعبتين من {course}، كالمحاضرة والمعمل. يُرجى التحقق مما إذا كانت"
+        " الشعبتان مطلوبتين.",
+    ),
     "need_record": ("From their record: {problems}", "من سجل الطالب: {problems}"),
     "need_no_registration": (
         "No course is registered for them this term.",
         "لا يوجد مقرر مسجّل للطالب في هذا الفصل.",
     ),
+    # What is on file is not enough
     "untimed": (
-        "No class times are on file for {courses}. Please check them by hand.",
-        "لا تتوفر مواعيد {courses}. يُرجى التحقق منها يدويًا.",
+        "Class times are missing or incomplete for {courses}. Please check them by hand.",
+        "مواعيد {courses} غير متوفرة أو غير مكتملة. يُرجى التحقق منها يدويًا.",
     ),
+    "not_compared": (
+        "Not compared, because class times are missing or incomplete: {sections}",
+        "لم تُقارن لأن مواعيدها غير متوفرة أو غير مكتملة: {sections}",
+    ),
+    "other_side": (
+        "Registered on the other side of the college: {sections}. Please check this by hand.",
+        "التسجيل في شطر غير شطر الدراسة: {sections}. يُرجى التحقق من ذلك يدويًا.",
+    ),
+    "record_no_side": (
+        "Their record does not say whether they study with the male or the female students.",
+        "لا يوضح السجل شطر الدراسة (طلاب أو طالبات).",
+    ),
+    "record_no_programme": ("Their record names no programme.", "لا يوجد برنامج في السجل."),
     # The ways to give the place
     "ways_title": ("Ways to give the place", "طرق توفير المقعد"),
-    "ways_for": ("{name} needs {course} · {hours}", "يحتاج {name} إلى {course} · {hours}"),
+    # A verb would take the side of the student in Arabic, so there is none beside a name.
+    "ways_for": ("{name} needs {course} · {hours}", "المطلوب {course} لـ{name} · {hours}"),
     "way_in": ("{course} in {section}", "{course} في {section}"),
     "way_alone": ("No other course changes", "لا يتغيّر أي مقرر آخر"),
     "way_with": ("{course} changes from {old} to {new}", "يتغيّر {course} من {old} إلى {new}"),
@@ -239,7 +273,7 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "stays": ("Stays the same: {courses}", "يبقى كما هو: {courses}"),
     "bar_free": (
         "{name} gets the place, and nobody has to move",
-        "يحصل {name} على المقعد دون نقل أحد",
+        "المقعد متاح لـ{name} دون نقل أحد",
     ),
     "bar_free_note": (
         "Please look at the seat in the portal first, then make the changes there.",
@@ -247,12 +281,12 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     ),
     "bar_unknown": ("Is there a free seat in {section}?", "هل يوجد مقعد شاغر في {section}؟"),
     "bar_unknown_note": (
-        "Only the portal can tell. If there is none, one student has to leave it first.",
-        "لا يُعرف ذلك إلا من البوابة. وإن لم يوجد، فلا بد أن يتركها طالب واحد أولًا.",
+        "Only the portal can tell. If there is none, somebody has to leave it first.",
+        "لا يُعرف ذلك إلا من البوابة. وإن لم يوجد، فلا بد أن يتركها أحد أولًا.",
     ),
     "bar_full": (
-        "One student has to leave {section} first",
-        "لا بد أن يترك طالب واحد الشعبة {section} أولًا",
+        "First, {students} to leave {section}",
+        "لا بد أن يترك {students} الشعبة {section} أولًا",
     ),
     "bar_full_note": (
         "The page lists who would gain by leaving it.",
@@ -275,8 +309,8 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "لا يوجد في الشعبة {section} طالب من برامجك.",
     ),
     "no_times_here": (
-        "No class times are on file for {section}, so no week can be compared.",
-        "لا تتوفر مواعيد للشعبة {section}، فلا يمكن مقارنة الأسابيع.",
+        "Class times are missing or incomplete for {section}, so no week can be compared.",
+        "مواعيد الشعبة {section} غير متوفرة أو غير مكتملة، فلا يمكن مقارنة الأسابيع.",
     ),
     "tied": (
         "{course} is a project or training. Its students stay with their supervisor, so the page"
@@ -373,6 +407,16 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "Register {name} in {section} at once, before somebody else takes the seat.",
         "تسجيل {name} في {section} مباشرة، قبل أن يُشغل المقعد.",
     ),
+    "step_then_with": (
+        "Change {course} of {name} from {old} to {new} and register them in {section}, both at"
+        " once, before somebody else takes the seat.",
+        "تغيير {course} لـ{name} من {old} إلى {new} مع التسجيل في {section} مباشرة، قبل أن يُشغل"
+        " المقعد.",
+    ),
+    "step_still": (
+        "Still to leave {section} before there is a place for {name}: {students}.",
+        "يلزم أن يترك {section} أيضًا قبل توفر مقعد لـ{name}: {students}.",
+    ),
     # What a move does to a week
     "days_free_1": ("{days} free", "يوم فارغ: {days}"),
     "days_free_2": ("{days} free", "يومان فارغان: {days}"),
@@ -467,6 +511,15 @@ def students_text(n: int, language: str) -> str:
     return _count(n, ("student", "students"), _STUDENTS, language)
 
 
+def have_to_leave(n: int, language: str, *, at_least: bool = False) -> str:
+    """ "one student has" or "at least 3 students have", which "to leave it" follows."""
+    if language == "ar":
+        counted = students_text(n, language)
+    else:
+        counted = "one student has" if n == 1 else f"{n} students have"
+    return text("at_least", language, students=counted) if at_least else counted
+
+
 def sections_text(n: int, language: str) -> str:
     return _count(n, ("section", "sections"), _SECTIONS, language)
 
@@ -552,11 +605,6 @@ def course_codes(courses: Iterable[str], language: str) -> SafeString:
     return joined([code_of(course) for course in courses], language)
 
 
-def code_of(course: str) -> str:
-    """The code people know a course by."""
-    return course.partition("::")[0]
-
-
 def times_lines(meetings: Sequence[Mapping[str, object]], language: str) -> list[SafeString]:
     """When a section meets, with a line for each hour: "Mon, Wed 10:30–11:45"."""
     hours: dict[tuple[object, ...], list[Mapping[str, object]]] = {}
@@ -625,15 +673,61 @@ def clock_text(minutes: int | None) -> SafeString:
     return bdi("—" if minutes is None else clock(minutes))
 
 
-def why_not(verdict: moves.Verdict, course: str, only: Section | None, language: str) -> SafeString:
-    """Why a student has no way out of the course's section, where it is not a clash."""
-    if verdict.why_not == moves.TWO_SECTIONS:
-        held = verdict.person.week[course]
-        return text("why_two_sections", language, sections=labels(held, language))
-    if only is None:
-        return text(f"why_{verdict.why_not}", language)
-    key = "why_full" if verdict.why_not == moves.ONLY_FULL else "why_not_open"
-    return text(key, language, section=bdi(only.label))
+# ---------------------------------------------------------------------------
+# What cannot be done, and what cannot be told
+# ---------------------------------------------------------------------------
+
+
+def why_not(
+    verdict: moves.Verdict, course: str, only: Section | None, language: str
+) -> list[SafeString]:
+    """Why a student has no way out of the course's section, line by line."""
+    person, why = verdict.person, verdict.why_not
+    lines = [clash_text(blocked, language) for blocked in verdict.blocked]
+    if len(lines) > CLASHES_SAID + 1:
+        more = text("and_more", language, count=len(lines) - CLASHES_SAID)
+        lines = [*lines[:CLASHES_SAID], more]
+    if why == moves.TWO_SECTIONS:
+        held = labels(person.week[course], language)
+        lines.append(text("why_two_sections", language, sections=held))
+    elif why == moves.OTHER_SIDE:
+        lines.append(other_side(person, language))
+    elif why in (moves.NO_OTHER_SECTION, moves.ONLY_FULL):
+        if only is None:
+            lines.append(text(f"why_{why}", language))
+        else:
+            key = "why_full" if why == moves.ONLY_FULL else "why_not_open"
+            lines.append(text(key, language, section=bdi(only.label)))
+        if why == moves.NO_OTHER_SECTION:
+            lines += record_gaps(person, language)
+    if verdict.unknown:
+        lines.append(not_compared(verdict.unknown, language))
+    return lines
+
+
+def record_gaps(person: Person, language: str) -> list[SafeString]:
+    """What the student's record leaves out, and no section can be open to them without."""
+    needed = (("record_no_side", person.side), ("record_no_programme", person.programme))
+    return [text(key, language) for key, recorded in needed if not recorded]
+
+
+def not_compared(sections: Iterable[Section], language: str) -> SafeString:
+    return text("not_compared", language, sections=labels(sections, language))
+
+
+def other_side(person: Person, language: str) -> SafeString:
+    held = joined([f"{code_of(s.course)} {s.label}" for s in person.misplaced], language)
+    return text("other_side", language, sections=held)
+
+
+def by_hand(person: Person, language: str) -> list[SafeString]:
+    """What has to be checked before anything that is said of this student's week is believed."""
+    lines = []
+    if person.untimed:
+        lines.append(text("untimed", language, courses=course_codes(person.untimed, language)))
+    if person.misplaced:
+        lines.append(other_side(person, language))
+    return lines
 
 
 def clash_text(blocked: moves.Blocked, language: str) -> SafeString:

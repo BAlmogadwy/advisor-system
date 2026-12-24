@@ -8,19 +8,23 @@ so this reads them in a few queries, by the same rules, and a test holds the two
 A SECTION counts as running when somebody sits in it. Its number of students is the students of
 this college: how many seats it has, and who else takes them, only the portal knows.
 
+A COURSE is its code, and where one code is the code of two courses also its name. In 1448 CS111
+is "Programming I" in the old plans and "Fundamentals of programming" in the new ones: a section
+of the one is no place for a student of the other, whatever programmes the two are open to.
+
 Nothing here writes.
 """
 
 from __future__ import annotations
 
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Any
 
-from django.db.models import Count, QuerySet
+from django.db.models import Count, OuterRef, QuerySet, Subquery
 
 from core.models import (
     Course,
@@ -31,6 +35,7 @@ from core.models import (
     StudentTermSection,
     TermSection,
 )
+from core.services.arabic_text import normalise
 from core.services.student_helpers import is_elective_slot, normalize_code
 from core.services.student_plan import ONLINE_BUILDING, current_courses_will_be_done
 from core.services.student_sections import (
@@ -73,6 +78,11 @@ def stays_with_its_supervisor(names: Iterable[object]) -> bool:
         if _PROJECT.search(name) or _PROJECT_ARABIC.search(name):
             return True
     return False
+
+
+def code_of(course: str) -> str:
+    """The code people know a course by."""
+    return course.partition("::")[0]
 
 
 def label_order(label: object) -> tuple[Any, ...]:
@@ -120,6 +130,7 @@ class Section:
     """A section somebody sits in this term."""
 
     id: int
+    #: Its code, or "code::name" where two courses have that code (`code_of` gives the code).
     course: str
     #: The name on its own record, which is often the Arabic one.
     name: str
@@ -129,9 +140,11 @@ class Section:
     programmes: tuple[str, ...]
     #: How many students of this college are registered in it.
     students: int
-    #: Every class, in the order of the week; empty when one of them has no readable time.
+    #: Its classes in the order of the week, as far as their times can be read.
     meetings: tuple[Meeting, ...]
     row: TermSection = field(repr=False, compare=False)
+    #: Whether that is every class on its record.
+    complete: bool = True
 
     @cached_property
     def busy(self) -> int:
@@ -145,7 +158,9 @@ class Section:
 
     @property
     def readable(self) -> bool:
-        return bool(self.meetings)
+        """Whether its whole week is known. Half a week would be compared as if the other half
+        were free; the half that is known still takes its time."""
+        return self.complete and bool(self.meetings)
 
     @property
     def times(self) -> list[dict[str, Any]]:
@@ -156,15 +171,18 @@ class Section:
         return any(self.busy & other.busy for other in others)
 
 
-def _meetings_of(row: TermSection) -> tuple[Meeting, ...]:
+def _meetings_of(row: TermSection) -> tuple[tuple[Meeting, ...], bool]:
+    """The classes whose times can be read, and whether those are all there are."""
     found: set[Meeting] = set()
+    complete = True
     for m in row.meetings.all():
         day = _DAY_INDEX.get(str(m.day or "").strip().upper()[:3])
         start, end = _minutes(m.start_time), _minutes(m.end_time)
         if day is None or start is None or end is None or end <= start:
-            return ()
+            complete = False
+            continue
         found.add(Meeting(day, start, end, str(m.building or "").strip() == ONLINE_BUILDING))
-    return tuple(sorted(found))
+    return tuple(sorted(found)), complete
 
 
 @dataclass(frozen=True)
@@ -179,12 +197,20 @@ class Person:
     status: str
     #: Course to the section it is held in, or to two of them for a lecture with its lab.
     week: Mapping[str, tuple[Section, ...]]
-    #: Registered courses whose times are not on file: nothing can be promised about them.
+    #: Registered courses whose times are not all on file: nothing can be promised about them.
     untimed: tuple[str, ...] = ()
+    #: Sections of the other side they are registered in. One of the two records is wrong, so
+    #: these are not in their week.
+    misplaced: tuple[Section, ...] = ()
 
     @property
     def sections(self) -> tuple[Section, ...]:
         return tuple(section for held in self.week.values() for section in held)
+
+    @property
+    def by_hand(self) -> bool:
+        """Whether what is on file is not enough to trust what is said of their week."""
+        return bool(self.untimed or self.misplaced)
 
 
 def registered_rows(academic_year: str, term: str) -> QuerySet[StudentTermSection]:
@@ -220,6 +246,7 @@ class Register:
         self.academic_year, self.term = str(academic_year), str(term)
         self._by_course: dict[str, tuple[Section, ...]] = {}
         self._by_id: dict[int, Section] = {}
+        self._names: dict[str, tuple[str, str]] = {}
         self._tied: dict[str, bool] = {}
         self._open: dict[tuple[int, str, str], bool] = {}
 
@@ -243,15 +270,34 @@ class Register:
         return {int(row["term_section_id"]): int(row["n"]) for row in counted}
 
     @cached_property
+    def _course_of(self) -> dict[int, str]:
+        """Every running section to its course.
+
+        Two courses with one code are told apart by the name on the registrar's record, however
+        it is spelled. The programmes a section is open to cannot do it: some are left over from
+        students who sit there no longer.
+        """
+        named: dict[str, dict[str, list[int]]] = defaultdict(lambda: defaultdict(list))
+        running = self.students_in
+        for row in TermSection.objects.filter(scenario__isnull=True).only(
+            "id", "course_key", "course_code", "course_number", "course_name"
+        ):
+            if row.pk in running and (key := section_course_key(row)):
+                named[key][normalize_code(normalise(row.course_name))].append(row.pk)
+        found: dict[int, str] = {}
+        for key, names in named.items():
+            # A section without a name tells nothing apart.
+            several = sum(1 for name in names if name) > 1
+            for name, ids in names.items():
+                found.update(dict.fromkeys(ids, f"{key}::{name}" if several else key))
+        return found
+
+    @cached_property
     def _ids_of(self) -> dict[str, list[int]]:
         """Course to its running sections."""
         found: dict[str, list[int]] = defaultdict(list)
-        running = self.students_in
-        for row in TermSection.objects.filter(scenario__isnull=True).only(
-            "id", "course_key", "course_code", "course_number"
-        ):
-            if row.pk in running and (key := section_course_key(row)):
-                found[key].append(row.pk)
+        for section, course in self._course_of.items():
+            found[course].append(section)
         return dict(found)
 
     @property
@@ -271,26 +317,59 @@ class Register:
             side = section_gender(row.section)
             if side == OTHER_BRANCH_SECTION_COHORT:
                 continue
+            meetings, complete = _meetings_of(row)
             section = Section(
                 id=int(row.pk),
-                course=section_course_key(row),
+                course=self._course_of[int(row.pk)],
                 name=" ".join(str(row.course_name or "").split()),
                 label=str(row.section or "").strip(),
                 side=side,
                 programmes=tuple(sorted({link.program for link in row.program_links.all()})),
                 students=self.students_in[int(row.pk)],
-                meetings=_meetings_of(row),
+                meetings=meetings,
                 row=row,
+                complete=complete,
             )
             found[section.course].append(section)
             self._by_id[section.id] = section
-        names = _catalogue_names(wanted)
+        plans, elsewhere = _names_on_file({code_of(course) for course in wanted})
+        seated = self._programmes_in(ids)
         for course in wanted:
             own = sorted(found.get(course, ()), key=lambda s: (s.side, label_order(s.label), s.id))
             self._by_course[course] = tuple(own)
-            self._tied[course] = stays_with_its_supervisor(
-                [*(section.name for section in own), *names[course.partition("::")[0]]]
+            registrar = Counter(section.name for section in own if section.name)
+            # Its plans are those of the students in it, and count by their number.
+            students: Counter[str] = Counter()
+            for section in own:
+                students.update(seated[section.id])
+            in_plans: Counter[str] = Counter()
+            for programme, name in plans[code_of(course)]:
+                if students[programme]:
+                    in_plans[name] += students[programme]
+            self._names[course] = _commonest(in_plans), _commonest(registrar)
+            on_file = list(in_plans) or [
+                *(name for _programme, name in plans[code_of(course)]),
+                *elsewhere[code_of(course)],
+            ]
+            self._tied[course] = stays_with_its_supervisor(registrar) or (
+                bool(on_file) and all(stays_with_its_supervisor([name]) for name in on_file)
             )
+
+    def _programmes_in(self, sections: Collection[int]) -> dict[int, Counter[str]]:
+        """Section to the programmes of the students in it, each with their number."""
+        own = Student.objects.filter(student_id=OuterRef("student_id")).values("program")[:1]
+        rows = (
+            registered_rows(self.academic_year, self.term)
+            .filter(term_section_id__in=sections)
+            .order_by()
+            .annotate(programme=Subquery(own))
+            .values_list("term_section_id", "programme")
+            .annotate(n=Count("student_id", distinct=True))
+        )
+        found: dict[int, Counter[str]] = defaultdict(Counter)
+        for section, programme, n in rows:
+            found[int(section)][str(programme or "").strip().upper()] += n
+        return found
 
     def sections_of(self, course: str, side: str = "") -> tuple[Section, ...]:
         """The running sections of a course: all of them, or one side's and the shared ones."""
@@ -304,26 +383,35 @@ class Register:
 
     def section(self, section_id: int) -> Section | None:
         """A running section by its id."""
-        if section_id not in self._by_id:
-            row = TermSection.objects.filter(pk=section_id, scenario__isnull=True).first()
-            if row is not None:
-                self.load([section_course_key(row)])
+        if section_id in self._course_of:
+            self.load([self._course_of[section_id]])
         return self._by_id.get(section_id)
 
+    def names_of(self, course: str) -> tuple[str, str]:
+        """What the plans of the students in it call a course, and what the registrar does. The
+        second is often Arabic. "" where nobody says."""
+        course = normalize_code(course)
+        self.load([course])
+        return self._names[course]
+
     def is_tied(self, course: str) -> bool:
-        """Whether the course is a project or training, by any of its names."""
+        """Whether the course is a project or training.
+
+        The registrar's name says so, or every name that the plans of the students in it have for
+        it. One plan is not enough: CYB386 is an internship in CYP and an ordinary class in CYP2.
+        """
         course = normalize_code(course)
         self.load([course])
         return self._tied[course]
 
     def open_sections(self, course: str, person: Person) -> tuple[Section, ...]:
         """The sections of a course this student may take, whatever their week looks like: on
-        their side, for their programme, and with times to compare."""
+        their side and for their programme. Some may have no times to compare (`readable`)."""
         found = []
         for section in self.sections_of(course):
             key = (section.id, person.side, person.programme)
             if key not in self._open:
-                self._open[key] = section.readable and section_is_open_to(
+                self._open[key] = section_is_open_to(
                     section.row, cohort=person.side, program=person.programme
                 )
             if self._open[key]:
@@ -345,19 +433,23 @@ class Register:
                 student_id__in=sorted({int(student) for student in student_ids})
             ).values("student_id", "name", "program", "section", "status")
         }
-        links = list(
-            registered_rows(self.academic_year, self.term)
+        links = [
+            (int(student), int(section_id))
+            for student, section_id in registered_rows(self.academic_year, self.term)
             .filter(student_id__in=list(profiles))
-            .select_related("term_section")
-        )
-        self.load({section_course_key(link.term_section) for link in links})
+            .values_list("student_id", "term_section_id")
+        ]
+        self.load({self._course_of[pk] for _student, pk in links if pk in self._course_of})
         weeks: dict[int, dict[str, list[Section]]] = {student: {} for student in profiles}
-        for link in links:
-            student = int(link.student_id)
-            section = self._by_id.get(int(link.term_section_id))
+        misplaced: dict[int, dict[int, Section]] = defaultdict(dict)
+        for student, section_id in links:
+            section = self._by_id.get(section_id)
+            if section is None:
+                continue
             side = cohort_of_student_section(profiles[student]["section"])
             # As `get_student_term_baseline` reads a week: never the other side's section.
-            if section is None or (section.side and side and section.side != side):
+            if section.side and side and section.side != side:
+                misplaced[student][section.id] = section
                 continue
             held = weeks[student].setdefault(section.course, [])
             if section not in held:
@@ -383,6 +475,7 @@ class Register:
                 status=str(row["status"] or "").strip(),
                 week=week,
                 untimed=tuple(sorted({*unreadable, *without.get(student, ())})),
+                misplaced=tuple(misplaced[student].values()),
             )
         return people
 
@@ -404,25 +497,36 @@ class Register:
             if is_elective_slot(kind):
                 slots[str(programme).strip()].add(normalize_code(code))
         found: dict[int, list[str]] = defaultdict(list)
+        # The record knows a course by its code alone.
+        codes = {student: {code_of(course) for course in week} for student, week in held.items()}
         for student, raw in StudentCourse.objects.filter(
             student_id__in=list(held), status__iexact="studying"
         ).values_list("student_id", "course__course_code"):
             code = normalize_code(raw)
-            if code and code not in held[student] and code not in slots[programmes[student]]:
+            if code and code not in codes[student] and code not in slots[programmes[student]]:
                 found[int(student)].append(code)
         return dict(found)
 
 
-def _catalogue_names(courses: Iterable[str]) -> dict[str, list[str]]:
-    """What the plans, the elective catalogue and the course table call each course, by code."""
-    codes = sorted({course.partition("::")[0] for course in courses})
-    names: dict[str, list[str]] = {code: [] for code in codes}
-    for model, name_field in (
-        (ProgrammeRequirement, "course_name"),
-        (ElectiveCourse, "course_name"),
-        (Course, "description"),
-    ):
-        rows = model.objects.filter(course_code__in=codes).order_by()
-        for code, name in rows.values_list("course_code", name_field).distinct():
-            names[code].append(str(name or ""))
-    return names
+def _commonest(names: Counter[str]) -> str:
+    return min(names, key=lambda name: (-names[name], len(name), name), default="")
+
+
+def _names_on_file(
+    codes: Collection[str],
+) -> tuple[dict[str, list[tuple[str, str]]], dict[str, list[str]]]:
+    """By code, what each plan calls a course, with its programme; and what the elective
+    catalogue and the course table call it."""
+    plans: dict[str, list[tuple[str, str]]] = {code: [] for code in codes}
+    elsewhere: dict[str, list[str]] = {code: [] for code in codes}
+    for code, programme, raw in ProgrammeRequirement.objects.filter(
+        course_code__in=sorted(codes)
+    ).values_list("course_code", "program", "course_name"):
+        if name := " ".join(str(raw or "").split()):
+            plans[code].append((str(programme or "").strip().upper(), name))
+    for model, name_field in ((ElectiveCourse, "course_name"), (Course, "description")):
+        rows = model.objects.filter(course_code__in=sorted(codes)).order_by()
+        for code, raw in rows.values_list("course_code", name_field).distinct():
+            if name := " ".join(str(raw or "").split()):
+                elsewhere[code].append(name)
+    return plans, elsewhere

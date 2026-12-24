@@ -18,7 +18,7 @@ from core.services import section_moves as moves
 from core.services import section_moves_copy as copy
 from core.services import section_moves_page as pages
 from core.services.section_moves import Facts, Way
-from core.services.section_register import DAYS
+from core.services.section_register import DAYS, Person, Section
 from tests import section_moves_support as mv
 from tests.test_timetable_request_words import (
     ARABIC_LETTER,
@@ -318,47 +318,158 @@ def test_the_times_of_a_section_have_a_line_for_each_hour():
     assert [plain(line) for line in copy.times_lines([], "ar")] == ["لا تتوفر مواعيد"]
 
 
-def _verdict(why: str, *held: str) -> moves.Verdict:
-    person = pages.Person(
-        1, "", "", "M", "", {"CS901": tuple(mv.in_memory("", f"CS901 {label}") for label in held)}
-    )
-    return moves.Verdict(person, moves.facts_of([]), (), why)
+def sections(*labels: str) -> tuple[Section, ...]:
+    return tuple(mv.in_memory("", f"CS901 {label}") for label in labels)
+
+
+def someone(**what: object) -> Person:
+    """A student in M1 of whom everything is on file, but for what is said otherwise."""
+    known = {"programme": mv.OWN, "side": "M", "week": {"CS901": sections("M1")}}
+    return Person(**{"id": 1, "name": "", "status": "", **known, **what})
+
+
+def _verdict(why: str, person: Person | None = None, **found: object) -> moves.Verdict:
+    return moves.Verdict(person or someone(), moves.facts_of([]), (), why, **found)
+
+
+def _clash(label: str, *courses: str) -> moves.Blocked:
+    return moves.Blocked(mv.in_memory("", f"CS901 {label}"), courses)
+
+
+NONE_OPEN = ("No other section is open to them.", "لا توجد شعبة أخرى متاحة للطالب.")
 
 
 @pytest.mark.parametrize(
-    ("verdict", "only", "english", "arabic"),
+    ("verdict", "only", "lines"),
     [
+        (_verdict(moves.NO_OTHER_SECTION), "", [NONE_OPEN]),
         (
-            _verdict(moves.NO_OTHER_SECTION, "M1"),
-            "",
-            "No other section is open to them.",
-            "لا توجد شعبة أخرى متاحة للطالب.",
-        ),
-        (
-            _verdict(moves.NO_OTHER_SECTION, "M1"),
+            _verdict(moves.NO_OTHER_SECTION),
             "M2",
-            "M2 is not open to them.",
-            "M2 غير متاحة للطالب.",
+            [("M2 is not open to them.", "M2 غير متاحة للطالب.")],
         ),
+        # No section can be open to somebody whose record leaves this out.
         (
-            _verdict(moves.ONLY_FULL, "M1"),
+            _verdict(moves.NO_OTHER_SECTION, someone(side="")),
             "",
-            "Every other section open to them is full.",
-            "كل الشعب الأخرى المتاحة للطالب ممتلئة.",
+            [
+                NONE_OPEN,
+                (
+                    "Their record does not say whether they study with the male or the female"
+                    " students.",
+                    "لا يوضح السجل شطر الدراسة (طلاب أو طالبات).",
+                ),
+            ],
         ),
-        (_verdict(moves.ONLY_FULL, "M1"), "M2", "M2 is full.", "M2 ممتلئة."),
         (
-            _verdict(moves.TWO_SECTIONS, "M1", "ML1"),
+            _verdict(moves.NO_OTHER_SECTION, someone(programme="")),
+            "",
+            [NONE_OPEN, ("Their record names no programme.", "لا يوجد برنامج في السجل.")],
+        ),
+        (
+            _verdict(moves.ONLY_FULL, someone(side="", programme="")),
+            "",
+            [
+                (
+                    "Every other section open to them is full.",
+                    "كل الشعب الأخرى المتاحة للطالب ممتلئة.",
+                )
+            ],
+        ),
+        (_verdict(moves.ONLY_FULL), "M2", [("M2 is full.", "M2 ممتلئة.")]),
+        (
+            _verdict(moves.TWO_SECTIONS, someone(week={"CS901": sections("M1", "ML1")})),
             "M2",
-            "They are in two sections of the course: M1 and ML1.",
-            "الطالب مسجّل في شعبتين من المقرر: M1 وML1.",
+            [
+                (
+                    "They are in two sections of the course: M1 and ML1.",
+                    "الطالب مسجّل في شعبتين من المقرر: M1 وML1.",
+                )
+            ],
+        ),
+        (
+            _verdict(moves.OTHER_SIDE, someone(week={}, misplaced=sections("F1"))),
+            "",
+            [
+                (
+                    "Registered on the other side of the college: CS901 F1. Please check this by"
+                    " hand.",
+                    "التسجيل في شطر غير شطر الدراسة: CS901 F1. يُرجى التحقق من ذلك يدويًا.",
+                )
+            ],
+        ),
+        (
+            _verdict(
+                moves.NO_TIMES, blocked=(_clash("M2", "CS902"),), unknown=sections("M3", "M4")
+            ),
+            "",
+            [
+                ("M2 clashes with CS902", "M2 تتعارض مع CS902"),
+                (
+                    "Not compared, because class times are missing or incomplete: M3 and M4",
+                    "لم تُقارن لأن مواعيدها غير متوفرة أو غير مكتملة: M3 وM4",
+                ),
+            ],
+        ),
+        (
+            _verdict(moves.CLASHES, blocked=(_clash("M2", "CS902"), _clash("M3", "CS903"))),
+            "",
+            [
+                ("M2 clashes with CS902", "M2 تتعارض مع CS902"),
+                ("M3 clashes with CS903", "M3 تتعارض مع CS903"),
+            ],
         ),
     ],
 )
-def test_why_a_student_stays(verdict, only, english, arabic):
+def test_why_a_student_stays(verdict, only, lines):
     target = mv.in_memory("", f"CS901 {only}") if only else None
-    assert plain(copy.why_not(verdict, "CS901", target, "en")) == english
-    assert plain(copy.why_not(verdict, "CS901", target, "ar")) == arabic
+    for language, at in (("en", 0), ("ar", 1)):
+        said = copy.why_not(verdict, "CS901", target, language)
+        assert [plain(line) for line in said] == [line[at] for line in lines]
+
+
+@pytest.mark.parametrize(("clashes", "shown", "last"), [(6, 6, "M7"), (7, 6, "and 2 more")])
+def test_of_many_clashes_the_first_are_said_and_the_rest_counted(clashes, shown, last):
+    blocked = tuple(_clash(f"M{n}", "CS902") for n in range(2, 2 + clashes))
+    said = copy.why_not(_verdict(moves.NO_TIMES, blocked=blocked), "CS901", None, "en")
+    assert len(said) == shown and plain(said[-1]).startswith(last)
+    # What could not be compared is said after all of them.
+    verdict = _verdict(moves.NO_TIMES, blocked=blocked, unknown=sections("M9"))
+    assert plain(copy.why_not(verdict, "CS901", None, "en")[-1]).startswith("Not compared")
+
+
+def test_what_is_to_be_checked_by_hand_is_said_of_a_student():
+    def said(person: Person, language: str = "en") -> list[str]:
+        return [plain(line) for line in copy.by_hand(person, language)]
+
+    assert said(someone()) == [] and not someone().by_hand
+    both = someone(untimed=("CS907", "CS902::SIGNALS"), misplaced=sections("F1", "F2"))
+    assert both.by_hand and said(both) == [
+        "Class times are missing or incomplete for CS907 and CS902. Please check them by hand.",
+        "Registered on the other side of the college: CS901 F1 and CS901 F2. Please check this by"
+        " hand.",
+    ]
+    assert said(both, "ar") == [
+        "مواعيد CS907 وCS902 غير متوفرة أو غير مكتملة. يُرجى التحقق منها يدويًا.",
+        "التسجيل في شطر غير شطر الدراسة: CS901 F1 وCS901 F2. يُرجى التحقق من ذلك يدويًا.",
+    ]
+    for one in (someone(untimed=("CS907",)), someone(misplaced=sections("F1"))):
+        assert one.by_hand and len(said(one)) == 1
+
+
+@pytest.mark.parametrize(
+    ("n", "english", "arabic"),
+    [
+        (1, "one student has", "طالب واحد"),
+        (2, "2 students have", "طالبان"),
+        (3, "3 students have", "3 طلاب"),
+        (12, "12 students have", "12 طالبًا"),
+    ],
+)
+def test_who_has_to_leave_agrees_with_their_number(n, english, arabic):
+    assert copy.have_to_leave(n, "en") == english and copy.have_to_leave(n, "ar") == arabic
+    assert plain(copy.have_to_leave(n, "en", at_least=True)) == f"at least {english}"
+    assert plain(copy.have_to_leave(n, "ar", at_least=True)) == f"{arabic} على الأقل"
 
 
 def test_a_clash_names_the_courses_by_the_codes_people_know():

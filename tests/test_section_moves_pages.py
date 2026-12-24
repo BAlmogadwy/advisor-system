@@ -280,6 +280,9 @@ def test_the_list_is_whole_in_one_language(people, language):
 
 def test_a_head_of_department_has_the_courses_their_students_take(world, people):
     assert rows(read(people.head, LIST)) == ALL_ROWS
+    # An administrator has them all, whatever departments are written on the account.
+    admin = mv.staff_user("mv-admin-2", "SUPER_ADMIN", departments="ZZZ")
+    assert rows(read(admin, LIST)) == ALL_ROWS
     # OUTSIDE is the one student of that programme.
     only = mv.staff_user("mv-other", "GENERAL_ACADEMIC_ADVISOR", departments=mv.OTHER)
     assert [course for course, _sections in rows(read(only, LIST))] == ["CS901 Male", "CS902 Male"]
@@ -899,8 +902,21 @@ def test_the_students_may_go_to_one_section_only(world, people, m1):
 # ── somebody who needs a place ───────────────────────────────────
 
 
+def _notes(say) -> list:
+    return [p for p in say.select("#mvSay > div > p")[1:] if not p.select("a")]
+
+
 def said(page: BeautifulSoup) -> str:
-    return words(page.select_one("#mvSay"))
+    """The answer with its links, without what it leaves open."""
+    say = BeautifulSoup(str(page.select_one("#mvSay")), "html.parser")
+    for note in _notes(say):
+        note.decompose()
+    return words(say)
+
+
+def notes(page: BeautifulSoup) -> list[str]:
+    """What the answer leaves open."""
+    return [words(note) for note in _notes(page)]
 
 
 @pytest.mark.parametrize(
@@ -956,10 +972,28 @@ def said(page: BeautifulSoup) -> str:
             mv.FITS_ANY,
             1,
             "warn",
-            "SAMPLE fits only in M2, M11, M1 and M3, and all of them are full. One student has to"
-            " leave one of them. See the week with this place",
-            "لا تناسب SAMPLE إلا الشعب M2، M11، M1 وM3، وكلها ممتلئة. فلا بد أن يترك طالب واحد"
-            " إحداها. عرض الأسبوع مع هذا المقعد",
+            "SAMPLE fits only in M11, M3, M2 and M1, and all of them are full. So at least one"
+            " student has to leave one of them. See the week with this place",
+            "لا تناسب SAMPLE إلا الشعب M11، M3، M2 وM1، وكلها ممتلئة. فلا بد أن يترك طالب واحد"
+            " على الأقل إحداها. عرض الأسبوع مع هذا المقعد",
+        ),
+        (
+            # Nine students where seven may sit: a place comes free when the third has left.
+            mv.FITS_M1,
+            7,
+            "warn",
+            "SAMPLE fits only in M1. It is full, so 3 students have to leave it. See the week with"
+            " this place",
+            "لا تناسب SAMPLE إلا الشعبة M1. وهي ممتلئة، فلا بد أن يتركها 3 طلاب. عرض الأسبوع مع"
+            " هذا المقعد",
+        ),
+        (
+            mv.FITS_M2,
+            1,
+            "warn",
+            "SAMPLE does not fit in M1. Only M2 would do, and it is full, so 2 students have to"
+            " leave it.",
+            "الشعبة M1 لا تناسب SAMPLE. لا تناسب إلا M2، وهي ممتلئة، فلا بد أن يتركها طالبان.",
         ),
         (
             mv.FITS_M2,
@@ -1002,9 +1036,9 @@ def said(page: BeautifulSoup) -> str:
             2,
             "ok",
             "Nobody has to move. SAMPLE can take CS901 in M11 or M3, where there is a place, and"
-            " nothing else changes. No course is registered for them this term.",
+            " nothing else changes.",
             "لا حاجة إلى نقل أحد. يمكن تسجيل SAMPLE في CS901 في الشعبة M11 أو M3، وفيها مقعد، دون"
-            " تغيير أي مقرر آخر. لا يوجد مقرر مسجّل للطالب في هذا الفصل.",
+            " تغيير أي مقرر آخر.",
         ),
     ],
     ids=lambda value: str(value) if isinstance(value, int) else None,
@@ -1050,9 +1084,9 @@ def test_a_place_that_costs_a_second_change_is_named_last(
 def test_a_student_no_section_is_open_to_is_told_with_their_programme(people, m1):
     page = read(people.admin, m1, need=mv.CLOSED)
     assert said(page) == (
-        f"No section of CS901 is open to SAMPLE {mv.CLOSED}. Their programme is {mv.NOWHERE}. No"
-        " course is registered for them this term."
+        f"No section of CS901 is open to SAMPLE {mv.CLOSED}. Their programme is {mv.NOWHERE}."
     )
+    assert notes(page) == ["No course is registered for them this term."]
     assert not page.select("#mvWays") and page.select("#mvWho")
 
 
@@ -1109,11 +1143,65 @@ def test_the_record_warns_and_refuses_nothing(people, m1):
     assert not read(people.head, m1, need=mv.SEATED).select("#mvRecord")
 
 
-def test_a_course_without_times_is_a_reason_to_look_by_hand(world, people, m1):
-    mv.register(mv.FITS_ANY, world.sections["CS907 M1"])
-    assert said(read(people.head, m1, need=mv.FITS_ANY, limit=2)).endswith(
-        "No class times are on file for CS907. Please check them by hand."
+def test_what_the_answer_leaves_open_is_said_under_it(world, people, m1):
+    m3 = mv.url(world.sections["CS901 M3"])
+    # LAB sits in M1 and in M11, and nobody of M3 in a second section.
+    twice = (
+        "Some students sit in two sections of CS901, such as a lecture and its lab. Please check"
+        " whether both are needed."
     )
+    assert notes(read(people.head, m1, need=mv.FITS_ANY)) == [twice]
+    assert notes(read(people.head, m3, need=mv.FITS_ANY)) == []
+    assert notes(read(people.head, m1, need=mv.NOTHING)) == []
+    # A course of theirs, and then a section of this one, without all of its times.
+    mv.register(mv.FITS_ANY, world.sections["CS907 M1"])
+    by_hand = "Class times are missing or incomplete for CS907. Please check them by hand."
+    assert notes(read(people.head, m3, need=mv.FITS_ANY)) == [by_hand]
+    world.sections["CS901 M11"].meetings.update(start_time="")
+    assert notes(read(people.head, m3, need=mv.FITS_ANY)) == [
+        "Not compared, because class times are missing or incomplete: M11",
+        by_hand,
+    ]
+    # Where nothing else would do, nobody can say that nothing fits.
+    page = read(people.head, m3, need=mv.NOTHING)
+    assert said(page).startswith("What is on file does not say whether SAMPLE")
+    assert "M1 clashes with CS908" in said(page)
+    assert page.select_one("#mvSay")["data-kind"] == "info"
+    # Registered on the other side, they have a place, and one of the two records is wrong.
+    mv.register(mv.FITS_M2, world.sections["CS901 F1"])
+    page = read(people.head, m1, need=mv.FITS_M2)
+    assert "has a place in CS901 already, in section F1" in said(page)
+    assert notes(page)[0].startswith("Registered on the other side of the college: CS901 F1.")
+    there = read(people.head, page.select_one("#mvSay a")["href"])
+    assert cells(there, mv.FITS_M2)[0].startswith("Registered on the other side of the college")
+    row = there.select_one(f"#mvStudent-{mv.FITS_M2}").find_parent("tr")
+    assert words(row.select_one(".ttf-tag")) == copy.strings("en")["by_hand"]
+
+
+def test_a_record_without_a_side_is_named_as_the_reason(people, m1):
+    Student.objects.filter(student_id=mv.NEW).update(section="")
+    assert said(read(people.head, m1, need=mv.NEW)) == (
+        f"No section of CS901 is open to SAMPLE {mv.NEW}. Their record does not say whether they"
+        " study with the male or the female students."
+    )
+
+
+def test_a_section_of_the_other_course_with_this_code_is_no_place_for_them(world, people, m1):
+    """Although it is open to their programme by the links on record."""
+    gardens = mv.add_section("CS901 M20", "FRI 08:00-09:00", course_name="GARDENS")
+    mv.register(mv.NEW, gardens)
+    page = read(people.head, m1, need=mv.FITS_ANY)
+    assert "M20" not in main(page) and "M20" not in words(page.select_one(".mv-secs"))
+    assert notes(page)[0] == (
+        "More than one course has the code CS901 this term. This page is about SHAPES OF DATA, so"
+        " please check that this is the one in their plan."
+    )
+    # Who sits in the other has a place under the code, and is followed there.
+    page = read(people.head, m1, need=mv.NEW)
+    assert "has a place in CS901 already, in section M20" in said(page) and notes(page)
+    (link,) = page.select("#mvSay a")
+    assert words(link) == "See their week, and where they could go"
+    assert link["href"].startswith(mv.url(gardens)) and "to" not in asked_by(link)
 
 
 def test_the_ways_to_give_the_place_have_their_week(people, m1):
@@ -1178,25 +1266,23 @@ def test_a_way_is_chosen_by_its_number(people, m1):
     ("limit", "way", "bar", "leaves"),
     [
         (2, 1, f"SAMPLE {mv.FITS_ANY} gets the place, and nobody has to move", "M1"),
-        (2, 3, "One student has to leave M2 first", "M2"),
+        (2, 3, "First, one student has to leave M2", "M2"),
+        (1, 3, "First, 2 students have to leave M2", "M2"),
         ("", 1, "Is there a free seat in M2?", "M2"),
     ],
 )
 def test_the_bar_says_what_has_to_happen_first(world, people, m1, limit, way, bar, leaves):
-    page = read(people.head, m1, need=mv.FITS_ANY, limit=limit, way=way)
+    page = read(people.head, m1, need=mv.FITS_ANY, limit=limit, way=way, show="ways")
     assert words(page.select_one("#mvBar strong")) == bar
     link = page.select_one("#mvBar a")
     assert words(link) == f"See who could leave {leaves}"
     # The one thing to do is the button that stands out, and only then.
-    assert ("btn-primary" in link["class"]) == ("has to leave" in bar)
+    assert ("btn-primary" in link["class"]) == bar.startswith("First")
     assert link["href"].startswith(mv.url(world.sections[f"CS901 {leaves}"]))
     # There the same student is still the one who needs the place.
     there = read(people.head, link["href"])
     assert there.select("#mvWho") and not there.select("#mvWays")
     assert there.select_one("#mvNeedField")["value"] == str(mv.FITS_ANY)
-    assert f"Register SAMPLE {mv.FITS_ANY} in CS901 {leaves} at once" in words(
-        there.select_one(".mv-steps")
-    ) or not listed(there)
 
 
 def test_who_needs_the_place_is_not_one_of_the_students_of_the_section(people, m1):
@@ -1213,6 +1299,26 @@ def test_the_last_step_is_for_who_would_take_this_very_place(people, m1):
     assert steps(mv.FITS_M1)[-1].startswith(f"Register SAMPLE {mv.FITS_M1} in CS901 M1 at once")
     # A free place in M1 is of no use to somebody whom only M2 suits.
     assert len(steps(mv.FITS_M2)) == 3 and "Register" not in " ".join(steps(mv.FITS_M2))
+
+
+def test_the_last_step_counts_who_still_has_to_leave_and_names_the_second_change(world, people, m1):
+    def last(url: str, language: str = "en", **query) -> str:
+        page = read(people.head, url, language, show="leave", **query)
+        return words(page.select(".mv-steps li")[-1])
+
+    # Nine students where seven may sit: when one has left there is no place yet.
+    assert last(m1, need=mv.FITS_M1, limit=7, student=mv.GAIN) == (
+        f"Still to leave CS901 M1 before there is a place for SAMPLE {mv.FITS_M1}: 2 students."
+    )
+    m2, asked = mv.url(world.sections["CS901 M2"]), {"need": mv.CHANGES, "limit": 2}
+    assert last(m2, student=mv.M2_TOO, **asked) == (
+        f"Change CS902 of SAMPLE {mv.CHANGES} from M2 to M1 and register them in CS901 M2, both at"
+        " once, before somebody else takes the seat."
+    )
+    assert last(m2, "ar", student=mv.M2_TOO, **asked) == (
+        f"تغيير CS902 لـSAMPLE {mv.CHANGES} من M2 إلى M1 مع التسجيل في CS901 M2 مباشرة، قبل أن"
+        " يُشغل المقعد."
+    )
 
 
 def test_many_ways_are_shown_six_at_first(world, people, m1):

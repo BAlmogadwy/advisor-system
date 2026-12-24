@@ -205,7 +205,7 @@
               {% if row.standing or row.by_hand %}<span class="ttr-tags">{% if row.standing %}<span class="ttf-tag"><bdi>{{ row.standing }}</bdi></span>{% endif %}{% if row.by_hand %}<span class="ttf-tag">{{ t.by_hand }}</span>{% endif %}</span>{% endif %}
             </th>
             {% if leave.group == "cannot" %}
-            <td role="cell" data-label="{{ t.col_why }}"><ul class="mv-why" role="list">{% for line in row.why %}<li>{{ line }}</li>{% endfor %}{% if row.more %}<li>{{ row.more }}</li>{% endif %}</ul></td>
+            <td role="cell" data-label="{{ t.col_why }}"><ul class="mv-why" role="list">{% for line in row.why %}<li>{{ line }}</li>{% endfor %}</ul></td>
             {% else %}
             <td role="cell" data-label="{{ t.col_change }}">{% include "core/partials/mv_changes.html" with changes=row.changes %}</td>
             {% if leave.group == "lose" %}{% include "core/partials/mv_effect.html" with lines=row.worse label=t.col_worse kind="worse" %}{% include "core/partials/mv_effect.html" with lines=row.better label=t.col_better kind="better" %}
