@@ -1,14 +1,20 @@
 name: ci
 
+# A pull request runs the tests that its change needs (the job `select` below). The whole
+# suite runs on `master` every night at 02:41 in Madinah, and whenever somebody asks for it:
+#     gh workflow run ci.yml --ref master
+# A release needs that for exactly its commit: "Tests on GitHub" in RELEASE_RUNBOOK.md.
+# A merge starts no run of its own.
 on:
-  push:
-    branches: [master]
   pull_request:
     branches: [master]
+  schedule:
+    - cron: '41 23 * * *'
+  workflow_dispatch:
 
 # A newer push to a pull request stops the run of the older one, which has nothing more
-# to say. GitHub gives us 20 machines at once and one run takes 14, so the new run would
-# wait for the outdated one. On `master` every merge keeps its run: a group of its own.
+# to say. GitHub gives us 20 machines at once and one run takes up to 14, so the new run
+# would wait for the outdated one. Every other run is a group of its own.
 # ("Re-run jobs" on an outdated run stops the newest one in the same way.)
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.run_id }}
@@ -68,20 +74,52 @@ jobs:
         continue-on-error: true
         run: mypy .
 
+  select:
+    # Which tests this run needs, and on how many machines. For a pull request: those that
+    # have to do with its files, or the whole suite if nobody can say which, or if the last
+    # full run on `master` is red, old or unknown. For every other run: the whole suite.
+    # The summary of the run says what was chosen and why (scripts/ci_select_tests.py).
+    name: choose the tests
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      selection: ${{ steps.choose.outputs.selection }}
+      parts: ${{ steps.choose.outputs.parts }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # A pull request is tested as merged into `master`: its change is the difference
+          # between that merge commit and the first one before it.
+          fetch-depth: 2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Choose the tests
+        id: choose
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python -m scripts.ci_select_tests --base HEAD^1
+
   test-parts:
-    # One process needs 95 to 145 minutes for the suite, so ten machines share it
-    # (scripts/ci_test_parts.py). Each part lists the whole suite and keeps its own
-    # share. Nothing is left out: `test (pytest)` below compares what the parts ran
-    # with the whole suite.
+    # One process needs 95 to 145 minutes for the whole suite, so up to ten machines share
+    # the chosen tests (scripts/ci_test_parts.py). Each part lists the whole suite and keeps
+    # its own share of them. None gets lost: `test (pytest)` below compares what the parts
+    # ran with what was chosen.
     name: tests (part ${{ matrix.part }} of ${{ strategy.job-total }})
     runs-on: ubuntu-26.04
-    # A part takes 10 to 20 minutes. Without a limit a hanging test holds it for six hours.
+    needs: [select]
+    # Of the whole suite a part takes 10 to 20 minutes. Without a limit a hanging test
+    # holds it for six hours.
     timeout-minutes: 60
     strategy:
       # A red part must not stop the others: they may have something to say, too.
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        part: ${{ fromJSON(needs.select.outputs.parts) }}
     env:
       DATABASE_URL: sqlite:////tmp/advisor-pytest-source.sqlite3
       ADVISOR_DB_PATH: /tmp/nonexistent-legacy-advisor.sqlite3
@@ -131,17 +169,21 @@ jobs:
           test ! -e /tmp/advisor-pytest-source.sqlite3
       - name: Run migrations
         run: python manage.py migrate --noinput
-      - name: Pytest + coverage, this part of the suite
+      - name: Pytest, this part of the chosen tests
         # --maxfail=0: pyproject.toml stops at the first failure, and here that hid
-        # every other one until the next push. The folder has to stay in one word with
-        # its option: pytest would take a folder on its own for the place of the suite.
+        # every other one until the next push. Every option has to stay in one word with
+        # its value: pytest would take a folder on its own for the place of the suite.
+        # The coverage is measured only for the whole suite. Of a few tests it says
+        # nothing, and it makes them a third slower.
         env:
           PART: ${{ matrix.part }}/${{ strategy.job-total }}
+          SELECTION: ${{ needs.select.outputs.selection }}
           RESULTS: ${{ runner.temp }}/ci-parts
           COVERAGE_FILE: ${{ runner.temp }}/ci-parts/coverage-${{ matrix.part }}
+          PYTHON: ${{ fromJSON(needs.select.outputs.selection).everything && 'coverage run' || 'python' }}
         run: |
           mkdir -p "$RESULTS"
-          coverage run -m pytest --maxfail=0 -p scripts.ci_test_parts --ci-part="$PART" --ci-record="$RESULTS"
+          $PYTHON -m pytest --maxfail=0 -p scripts.ci_test_parts --ci-part="$PART" --ci-selection="$SELECTION" --ci-record="$RESULTS"
       - name: Hand over what this part ran
         if: always()
         uses: actions/upload-artifact@v7
@@ -154,12 +196,12 @@ jobs:
           retention-days: 14
 
   test:
-    # The check that `master` requires: red unless every part passed and every test
-    # of the suite ran exactly once. `if: always()` belongs to that. GitHub counts a
-    # SKIPPED required check as passed, and without it a red part would skip this job.
+    # The check that `master` requires: red unless every part passed and every chosen
+    # test ran exactly once. `if: always()` belongs to that. GitHub counts a SKIPPED
+    # required check as passed, and without it a red part would skip this job.
     name: test (pytest)
     runs-on: ubuntu-26.04
-    needs: [test-parts]
+    needs: [select, test-parts]
     if: always()
     steps:
       - uses: actions/checkout@v4
@@ -174,14 +216,17 @@ jobs:
           pattern: tests-part-*
           path: ${{ runner.temp }}/ci-parts
           merge-multiple: true
-      - name: Every test ran exactly once and none failed
-        run: python scripts/ci_test_parts.py check "$RUNNER_TEMP/ci-parts"
+      - name: Every chosen test ran exactly once and none failed
+        env:
+          SELECTION: ${{ needs.select.outputs.selection }}
+        run: python scripts/ci_test_parts.py check "$RUNNER_TEMP/ci-parts" --selection "$SELECTION"
       - name: Every part ended well
         if: always()
         env:
           PARTS: ${{ needs.test-parts.result }}
         run: test "$PARTS" = success
-      - name: Coverage of all parts together
+      - name: Coverage of the whole suite
+        if: fromJSON(needs.select.outputs.selection).everything
         run: |
           coverage combine "$RUNNER_TEMP"/ci-parts/coverage-*
           coverage report --fail-under=35

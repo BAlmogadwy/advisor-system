@@ -135,7 +135,8 @@ python manage.py instructor_gap_report 632
 ## Tests
 
 ```powershell
-python -m pytest -q                                  # full suite (951 passed, 2 skipped)
+python -m scripts.ci_select_tests --base origin/master  # which tests your branch needs, and why
+python -m pytest -q                                  # the whole suite: more than an hour on one machine
 python -m pytest tests/test_tiered_objective.py      # tiered objective + tier-aware seating
 python -m pytest tests/test_course_tier.py           # course-tier classifier
 python -m pytest tests/test_exam_room_assignment.py  # exam room packer
@@ -145,6 +146,9 @@ python -m pytest tests/test_exam_timetable.py        # exam scheduler core
 The tiered objective is **on by default**. The legacy path stays reachable with
 `TIMETABLE_TIERED_OBJECTIVE_ENABLED=false`, and the suite still asserts flag-off
 **byte-parity** — that path must be identical to pre-feature.
+
+GitHub runs the tests that a pull request needs, and the whole suite every night and
+before a release: "Tests on GitHub" in [RELEASE_RUNBOOK.md](RELEASE_RUNBOOK.md).
 
 ## Stack
 

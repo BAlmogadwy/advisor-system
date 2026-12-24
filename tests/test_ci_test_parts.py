@@ -1,4 +1,4 @@
-"""The suite runs on GitHub in parts: none may lose a test, and a lost one must be seen."""
+"""The tests run on GitHub in parts: none may lose a test, and a lost one must be seen."""
 
 from __future__ import annotations
 
@@ -16,6 +16,15 @@ from scripts import ci_test_parts
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 NOTHING_KNOWN: dict[str, dict[str, float]] = {"files": {}, "tests": {}}
+EVERYTHING = '{"everything": true, "files": [], "rules": []}'
+
+
+def _only(files: tuple[str, ...] = (), rules: tuple[str, ...] = ()) -> str:
+    return json.dumps({"everything": False, "files": files, "rules": rules})
+
+
+def _check(folder: Path, selection: str = EVERYTHING) -> int:
+    return ci_test_parts.main(["check", str(folder), "--selection", selection])
 
 
 # ── Who runs what ────────────────────────────────────────────────────────────
@@ -95,7 +104,9 @@ def test_a_wrong_part_is_refused(text) -> None:
 # ── Real runs ────────────────────────────────────────────────────────────────
 
 
-def _run_parts(folder: Path, parts: int, extra: tuple[str, ...] = ()) -> tuple[Path, list[int]]:
+def _run_parts(
+    folder: Path, parts: int, extra: tuple[str, ...] = (), selection: str = EVERYTHING
+) -> tuple[Path, list[int]]:
     """Run the little suite in ``folder`` in parts, all at once, as GitHub does."""
     (folder / "pytest.ini").write_text("[pytest]\naddopts = --maxfail=1\n", encoding="utf-8")
     # As there: a folder somewhere else, and it exists already.
@@ -104,6 +115,7 @@ def _run_parts(folder: Path, parts: int, extra: tuple[str, ...] = ()) -> tuple[P
     environment = os.environ | {"PYTHONPATH": str(PROJECT_ROOT)}
     command = [sys.executable, "-m", "pytest", "--maxfail=0", "-q", "-p", "no:django"]
     command += ["-p", "no:cacheprovider", "-p", "scripts.ci_test_parts", *extra]
+    command += [f"--ci-selection={selection}"]
     running = [
         subprocess.Popen(  # noqa: S603
             [*command, f"--ci-part={part}/{parts}", f"--ci-record={results}"],
@@ -143,9 +155,46 @@ def test_parts_together_run_the_whole_suite_once(little_suite, capsys) -> None:
     }
     # Every part had something to do, and nobody did it twice.
     assert sorted(len(record["ran"]) for record in records) == [8, 8, 8]
-    assert ci_test_parts.main(["check", str(results)]) == 0
+    assert _check(results) == 0
     printed = capsys.readouterr().out
-    assert "3 parts, 24 tests in the suite: 18 passed, 6 skipped, 0 failed" in printed
+    assert "3 parts, the whole suite, 24 of 24 tests: 18 passed, 6 skipped, 0 failed" in printed
+
+
+def test_a_short_test_runs_what_is_chosen_and_nothing_else(little_suite, capsys) -> None:
+    (little_suite / "test_g.py").write_text(
+        "import pytest\n\n"
+        "class TestPages:\n"
+        "    @pytest.mark.parametrize('value', ['one', 'x::test_other[y]'])\n"
+        "    def test_every_page(self, value):\n        pass\n\n"
+        "    def test_other(self):\n        pass\n",
+        encoding="utf-8",
+    )
+    selection = _only(
+        ("test_a.py",), ("test_b.py::test_not_here", "test_c.py::*", "test_g.py::test_every_page")
+    )
+
+    results, codes = _run_parts(little_suite, 2, selection=selection)
+
+    assert codes == [0, 0]
+    records = ci_test_parts.read_records(results)
+    # Both still listed all there is: a test file that cannot be loaded is seen in any run.
+    assert [len(record["collected"]) for record in records] == [27, 27]
+    ran = [nodeid.split("[")[0] for record in records for nodeid in record["ran"]]
+    assert sorted(ran) == sorted(
+        ["test_a.py::test_value"] * 3
+        + ["test_a.py::test_not_here", "test_b.py::test_not_here"]
+        + ["test_c.py::test_value"] * 3
+        + ["test_c.py::test_not_here"]
+        + ["test_g.py::TestPages::test_every_page"] * 2
+    )
+    assert _check(results, selection) == 0
+    printed = capsys.readouterr().out
+    assert "2 parts, a short test, 11 of 27 tests: 8 passed, 3 skipped, 0 failed" in printed
+    # The same records are not good enough for the whole suite, or for another choice.
+    assert _check(results) == 1
+    assert "PROBLEM: 16 tests no part ran" in capsys.readouterr().out
+    assert _check(results, _only(("test_a.py",))) == 1
+    assert "PROBLEM: 7 tests ran without being chosen" in capsys.readouterr().out
 
 
 def test_a_failure_does_not_hide_the_next_and_turns_the_check_red(little_suite, capsys) -> None:
@@ -161,7 +210,7 @@ def test_a_failure_does_not_hide_the_next_and_turns_the_check_red(little_suite, 
     results, codes = _run_parts(little_suite, 2)
 
     assert 1 in codes
-    assert ci_test_parts.main(["check", str(results)]) == 1
+    assert _check(results) == 1
     printed = capsys.readouterr().out
     assert "18 passed, 6 skipped, 4 failed" in printed
     assert "PROBLEM: 4 tests failed" in printed
@@ -172,7 +221,7 @@ def test_a_run_that_stops_early_is_seen(little_suite, capsys) -> None:
 
     results, _codes = _run_parts(little_suite, 1, extra=("--maxfail=1",))
 
-    assert ci_test_parts.main(["check", str(results)]) == 1
+    assert _check(results) == 1
     assert "PROBLEM: 24 tests no part ran" in capsys.readouterr().out
 
 
@@ -195,8 +244,15 @@ def test_preparing_and_tidying_up_count_as_the_tests_time(tmp_path) -> None:
     [
         (["--ci-part=1/2"], "belong together"),
         (["--ci-record=somewhere"], "belong together"),
+        (["--ci-part=1/2", "--ci-record=somewhere"], "belong together"),
+        (["--ci-part=1/2", "--ci-record=somewhere", "--ci-selection="], "belong together"),
+        (["--ci-part=1/2", "--ci-record=somewhere", "--ci-selection={"], "cannot be read"),
+        (["--ci-part=1/2", "--ci-record=somewhere", "--ci-selection={}"], "cannot be read"),
         # In two words pytest looks for the suite, and for its settings, in that folder.
-        (["--ci-part=1/2", "--ci-record", "RESULTS"], "are not in force"),
+        (
+            ["--ci-part=1/2", f"--ci-selection={EVERYTHING}", "--ci-record", "RESULTS"],
+            "are not in force",
+        ),
     ],
 )
 def test_wrong_options_are_an_error_and_not_a_different_run(
@@ -242,7 +298,7 @@ GOOD = [
         (GOOD[1:], "expected the parts 1 to 2 once each, got 2/2"),
         ([GOOD[0], GOOD[0], GOOD[1]], "expected the parts 1 to 2 once each"),
         ([GOOD[0], _record(2, 3, {"t.py::c": "passed"}, SUITE)], "got 1/2, 2/3"),
-        ([_record(1, 1, {}, [])], "the suite is empty"),
+        ([_record(1, 1, {}, [])], "not one test of the suite is chosen"),
         ([GOOD[0], _record(2, 2, {}, SUITE)], "1 tests no part ran: t.py::c"),
         (
             [GOOD[0], _record(2, 2, {"t.py::c": "passed", "t.py::a": "passed"}, SUITE)],
@@ -250,7 +306,7 @@ GOOD = [
         ),
         (
             [GOOD[0], _record(2, 2, {"t.py::c": "passed", "t.py::x": "passed"}, SUITE)],
-            "1 tests ran without being in the suite: t.py::x",
+            "1 tests ran without being chosen: t.py::x",
         ),
         ([GOOD[0], _record(2, 2, {"t.py::c": "failed"}, SUITE)], "1 tests failed: t.py::c"),
         (
@@ -264,13 +320,29 @@ GOOD = [
     ],
 )
 def test_whatever_is_wrong_with_the_parts_is_named(records, words) -> None:
-    assert ci_test_parts.problems(GOOD) == []
-    found = ci_test_parts.problems(records)
+    whole_suite = ci_test_parts.Selection(EVERYTHING)
+    assert ci_test_parts.problems(GOOD, whole_suite) == []
+    found = ci_test_parts.problems(records, whole_suite)
     assert any(words in problem for problem in found), found
 
 
+def test_a_choice_that_fits_no_test_is_red() -> None:
+    records = [_record(1, 1, {}, SUITE)]
+    for selection in (_only(), _only(("gone.py",)), _only((), ("t.py::gone",))):
+        assert ci_test_parts.problems(records, ci_test_parts.Selection(selection)) == [
+            "not one test of the suite is chosen"
+        ]
+
+
+def test_the_check_wants_to_know_what_was_chosen(tmp_path) -> None:
+    for wrong in ([], ["--selection", ""], ["--selection", "nothing"]):
+        with pytest.raises(SystemExit) as ended:
+            ci_test_parts.main(["check", str(tmp_path), *wrong])
+        assert ended.value.code == 2
+
+
 def test_a_folder_without_records_is_red(tmp_path, capsys) -> None:
-    assert ci_test_parts.main(["check", str(tmp_path)]) == 1
+    assert _check(tmp_path) == 1
     assert "no part left a record" in capsys.readouterr().out
 
 
@@ -278,14 +350,17 @@ def test_an_uneven_run_asks_for_a_new_measurement(tmp_path, capsys) -> None:
     for record in GOOD:
         path = tmp_path / f"part-{record['part']}.json"
         path.write_text(json.dumps(record), encoding="utf-8")
-    assert ci_test_parts.main(["check", str(tmp_path)]) == 0
+    assert _check(tmp_path) == 0
     assert "measure again" not in capsys.readouterr().out
 
     slow = _record(1, 2, {"t.py::a": "passed", "t.py::b": "passed"}, SUITE)
     slow["ran"]["t.py::a"]["seconds"] = 300.0
     (tmp_path / "part-1.json").write_text(json.dumps(slow), encoding="utf-8")
-    assert ci_test_parts.main(["check", str(tmp_path)]) == 0
+    assert _check(tmp_path) == 0
     assert "measure again" in capsys.readouterr().out
+    # Few tests are never even.
+    assert _check(tmp_path, _only(("t.py",))) == 0
+    assert "measure again" not in capsys.readouterr().out
 
 
 # ── The measured times ───────────────────────────────────────────────────────
@@ -309,8 +384,8 @@ def test_learn_takes_the_middle_of_several_runs(tmp_path) -> None:
     }
 
 
-@pytest.mark.parametrize("parts", [(), (1,), (2,), (1, 1)])
-def test_learn_from_less_than_a_whole_run_keeps_the_old_times(tmp_path, parts) -> None:
+@pytest.mark.parametrize("parts", [(), (1,), (2,), (1, 1), (1, 1, 2)])
+def test_learn_from_anything_but_one_whole_run_keeps_the_old_times(tmp_path, parts) -> None:
     for number, part in enumerate(parts):
         (tmp_path / f"run/{number}").mkdir(parents=True)
         record = json.dumps(GOOD[part - 1])
@@ -322,6 +397,16 @@ def test_learn_from_less_than_a_whole_run_keeps_the_old_times(tmp_path, parts) -
     assert target.read_text(encoding="utf-8") == "{}"
 
 
+def test_learn_from_a_short_test_keeps_the_old_times(tmp_path) -> None:
+    record = _record(1, 1, {"t.py::a": "passed"}, SUITE)
+    (tmp_path / "part-1.json").write_text(json.dumps(record), encoding="utf-8")
+    target = tmp_path / "seconds.json"
+    target.write_text("{}", encoding="utf-8")
+
+    assert ci_test_parts.learn([tmp_path], target) == 1
+    assert target.read_text(encoding="utf-8") == "{}"
+
+
 def test_records_are_found_as_github_hands_them_out(tmp_path) -> None:
     """`gh run download` puts every part into a folder of its own."""
     for record in GOOD:
@@ -329,7 +414,7 @@ def test_records_are_found_as_github_hands_them_out(tmp_path) -> None:
         folder.mkdir(parents=True)
         (folder / f"part-{record['part']}.json").write_text(json.dumps(record), encoding="utf-8")
 
-    assert ci_test_parts.main(["check", str(tmp_path / "run")]) == 0
+    assert _check(tmp_path / "run") == 0
     assert ci_test_parts.learn([tmp_path / "run"], tmp_path / "seconds.json") == 0
 
 

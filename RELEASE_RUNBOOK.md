@@ -131,8 +131,9 @@ the VPS.
 
 - **Local half**, from Git Bash:
   `bash prod_deploy_<tag>.sh <sha40> <TAG> <running-image>`. It checks that
-  the login page serves the `global.css` `?v=` of the release now running, and
-  that `origin/master` is `<sha40>`. It then `git archive`s that commit to
+  the login page serves the `global.css` `?v=` of the release now running,
+  that `origin/master` is `<sha40>`, and that the whole suite passed for it
+  ("Tests on GitHub" below). It then `git archive`s that commit to
   `source.tar`, copies it into the new release directory, and feeds the server
   half to `ssh <vps> sh -s <sha40> <TAG> <running-image>`. Last, it checks the
   site from outside.
@@ -166,8 +167,14 @@ ssh <vps> 'sh -n -s' < prod_release_<tag>.sh   # parses only, runs nothing
 
 ### Before the release
 
-1. The commit is the tip of `master`, CI passed on its tree, and the owner said
-   yes to deploying it.
+1. The commit is the tip of `master`, and the owner said yes to deploying it.
+   **The whole suite passed for exactly this commit.** The tests of a pull
+   request are not enough ("Tests on GitHub" below), and a merge starts none:
+
+   ```sh
+   gh workflow run ci.yml --ref master           # about 20 minutes
+   python -m scripts.ci_full_run <sha40>         # must say YES
+   ```
 2. Run the read-only preflight: `ssh <vps> sh -s < preflight_<tag>.sh`. It
    shows the running image with its restarts and health, and **the number of
    `docker build` processes, which must be 0** (`pgrep -fc 'docker build'`).
@@ -504,9 +511,36 @@ has to keep them.
 Release a change to these limits on a day on which few sign-in emails were sent:
 the count of the day then starts at zero, while the provider keeps its own.
 
+## Tests on GitHub
+
+**A pull request into `master` gets a short test**: the tests that have to do with its
+files, all page tests if it changes a page, and the single tests that check the whole
+project. `scripts/ci_select_tests.py` chooses them; its rules stand at its top, and the
+summary of the run says what was chosen and why. If the change can touch anything
+(settings, models, migrations, packages, the tests' own set-up), or if no test knows a
+changed file, the whole suite runs.
+
+**The whole suite runs every night** at 02:41 in Madinah on `master`, **and before every
+release**. By hand, for `master` or any other branch, it takes about 20 minutes:
+
+```sh
+gh workflow run ci.yml --ref master
+```
+
+A merge starts no run. The short test finds nearly every mistake, but not every one:
+
+- **The run of the night is red:** a merge of that day brought a mistake that its short
+  test did not see. Repair it before anything else. Until a whole run on `master` is
+  green again, every pull request gets the whole suite. The same happens if the last one
+  is older than 50 hours.
+- Then give `scripts/ci_select_tests.py` the rule that was missing, with a test.
+- **A test failed by chance:** repeat only the failed part, `gh run rerun <run> --failed`.
+- **Before a push**, this says which tests the branch needs, and why:
+  `python -m scripts.ci_select_tests --base origin/master`.
+
 ## CI required gates
 - lint (ruff)
-- test (pytest + coverage)
+- test (pytest; the coverage only with the whole suite)
 - production deploy preflight (PostgreSQL, migrations, static files, Gunicorn,
   health endpoint, and worker standby)
 - security (bandit + pip-audit)
