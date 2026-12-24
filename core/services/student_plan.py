@@ -1,0 +1,423 @@
+"""What a student's planning draft means, read against what they hold today.
+
+A draft stores only what the student CHANGED: courses to add, registered courses that may
+take another section, registered courses they ask to drop, and the sections they fixed. What
+they hold is never copied into it. It is read here, every time, so a registration that moves
+after the draft was made moves the plan with it instead of leaving a stale copy behind.
+
+One reading for every user of a draft. The solver call, the page and whatever is later sent to
+an advisor all have to agree on which courses stay, which may move and which cannot be added
+yet; three spellings of that would disagree about the same student in the same minute.
+
+Nothing here writes.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Collection, Iterable, Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+from core.services.student_helpers import (
+    get_program_prerequisites,
+    get_student_passed_and_studying,
+    is_elective_slot,
+    normalize_code,
+)
+
+#: How the timetable names the building of an online class. The one piece of evidence that a
+#: class is not on campus: it is never inferred from the hour (evening classes are held on
+#: campus too) and never from the room's name.
+ONLINE_BUILDING = "أونلاين"
+
+#: Why a course the student asked for was not handed to the solver.
+PREREQUISITES = "PREREQUISITES"
+ALREADY_PASSED = "ALREADY_PASSED"
+#: It left the student's plan, or the department withdrew the elective, after it was asked for.
+NOT_OFFERED = "NOT_OFFERED"
+
+#: The source `append_unmapped_studying_courses` gives a registered course with no section on file.
+_UNMAPPED = "fallback_studying"
+
+
+@dataclass(frozen=True)
+class HeldCourse:
+    """One course the student already has this term."""
+
+    code: str
+    name: str
+    credits: int
+    #: The label as it is on file, "" when the course is registered but its section is not known.
+    section: str
+    section_ids: tuple[int, ...]
+    #: False for a forecast. A forecast must never be called a registration.
+    registered: bool
+
+
+@dataclass(frozen=True)
+class Refusal:
+    """A course the student asked for that no timetable may include yet."""
+
+    code: str
+    reason_code: str
+    #: What is still to be passed: course codes, and an hour gate in its plan form ("90(HOURS)").
+    missing: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class StudentPlan:
+    """The draft, resolved."""
+
+    student_id: int
+    program: str
+    #: Every held row, one per meeting, exactly as the solver and the page both see it.
+    rows: tuple[dict[str, Any], ...]
+    held: Mapping[str, HeldCourse]
+    kept: tuple[str, ...]
+    #: Held courses that may take another section. Each stays in every timetable.
+    movable: tuple[str, ...]
+    dropped: tuple[str, ...]
+    added: tuple[str, ...]
+    refused: tuple[Refusal, ...]
+    #: Only pins that still decide something: on an added course, or on a held one that moves.
+    pins: Mapping[str, int]
+    limit: int
+    held_hours: int = field(default=0)
+    #: Courses about which a stored choice can no longer be kept: the course itself is not
+    #: offered any more, or the section it was fixed to is gone. What is here is not in ``pins``.
+    gone: tuple[str, ...] = ()
+
+    @property
+    def cap(self) -> int:
+        """The most hours a timetable may carry for THIS student.
+
+        Never below what they already hold: 158 students hold more than the limit, and a cap of 19
+        over a registered 21 would refuse even an exchange of one course for another of the same
+        size. Adding on top of a full load still finds no hours left.
+        """
+        return max(self.limit, self.held_hours)
+
+    @property
+    def held_kind(self) -> str:
+        """What the held courses are, taken together: REGISTERED, EXPECTED_PLAN or EMPTY.
+
+        A course the academic record says is being studied can stand beside a forecast. The whole
+        is then a forecast: calling it registered would claim the forecast courses are.
+        """
+        if not self.held:
+            return "EMPTY"
+        registered = all(course.registered for course in self.held.values())
+        return "REGISTERED" if registered else "EXPECTED_PLAN"
+
+    @property
+    def kept_rows(self) -> list[dict[str, Any]]:
+        kept = set(self.kept)
+        return [dict(row) for row in self.rows if _row_code(row) in kept]
+
+    @property
+    def movable_section_ids(self) -> tuple[int, ...]:
+        return tuple(sid for code in self.movable for sid in self.held[code].section_ids)
+
+
+def _row_code(row: Mapping[str, Any]) -> str:
+    return normalize_code(row.get("course_key") or row.get("course_code") or "")
+
+
+def codes_of(raw: Any) -> list[str]:
+    """Distinct course codes of a stored or posted list, in the order given.
+
+    Anything that is not a list of codes is no codes. A draft row written before these columns
+    existed holds NULL in them, and that means the student changed nothing.
+    """
+    if not isinstance(raw, list | tuple):
+        return []
+    return [code for code in dict.fromkeys(normalize_code(str(item)) for item in raw) if code]
+
+
+def current_courses_will_be_done(academic_year: str, term: str) -> bool:
+    """Whether the courses being studied now will be over when the planned term starts.
+
+    Planning the term that is running, they will not: a course cannot rest on one taken beside
+    it, so only passed courses count. Planning a LATER term, the running courses are the ones
+    before it, and refusing everything that rests on them would refuse the ordinary next step of
+    every student's plan.
+    """
+    from core.services.academic_settings import load_defaults
+
+    if not (str(academic_year).isdigit() and str(term).isdigit()):
+        return False
+    defaults = load_defaults()
+    return (int(academic_year), int(term)) > (defaults["currentYear"], defaults["currentTerm"])
+
+
+def held_rows(student_id: int, academic_year: str, term: str) -> list[dict[str, Any]]:
+    """The student's timetable for the term, with the registered courses no section is on file for.
+
+    Registrar evidence wins; a forecast stands in only when the term has none. A course the
+    academic record says is being studied but that no section maps is appended without times, so
+    the hours are honest: leaving it out offered room the student does not have.
+    """
+    from core.models import ProgrammeRequirement, Student
+    from core.services.student_sections import (
+        append_unmapped_studying_courses,
+        get_student_term_baseline,
+    )
+    from core.services.timetable_snapshots import Snapshot
+
+    rows = [
+        dict(row)
+        for row in get_student_term_baseline(
+            student_id, academic_year, term, snapshot=Snapshot.EFFECTIVE
+        )
+    ]
+    if current_courses_will_be_done(academic_year, term):
+        # What is being studied now belongs to the term before the planned one.
+        return rows
+
+    program = (
+        Student.objects.filter(student_id=student_id).values_list("program", flat=True).first()
+    )
+    slots = {
+        normalize_code(code)
+        for code, kind in ProgrammeRequirement.objects.filter(
+            program__iexact=str(program or "").strip()
+        ).values_list("course_code", "type")
+        if is_elective_slot(kind)
+    }
+    known = [dict(row) for row in append_unmapped_studying_courses(student_id, rows)]
+    return [
+        row
+        for row in known
+        # An elective slot whose course is on the timetable carries no hours of its own: it is how
+        # the plan names that course, not a second registration.
+        if not (
+            row.get("source") == _UNMAPPED and not row.get("credits") and _row_code(row) in slots
+        )
+    ]
+
+
+def held_courses(program: str, rows: Iterable[Mapping[str, Any]]) -> dict[str, HeldCourse]:
+    """The courses those rows are about, in timetable order."""
+    from core.services.student_planner import kept_course_credits
+    from core.services.timetable_snapshots import SnapshotClass, classify_source
+
+    grouped: dict[str, list[Mapping[str, Any]]] = {}
+    for row in rows:
+        code = _row_code(row)
+        if code:
+            grouped.setdefault(code, []).append(row)
+    hours = kept_course_credits(program, grouped)
+
+    held: dict[str, HeldCourse] = {}
+    for code, own in grouped.items():
+        ids = dict.fromkeys(
+            int(row["term_section_id"]) for row in own if row.get("term_section_id") is not None
+        )
+        labels = dict.fromkeys(str(row.get("section") or "").strip() for row in own)
+        held[code] = HeldCourse(
+            code=code,
+            name=str(own[0].get("course_name") or ""),
+            credits=int(hours[code]),
+            section=" + ".join(label for label in labels if label),
+            section_ids=tuple(ids),
+            registered=classify_source(own[0].get("source")) is SnapshotClass.REGISTRAR,
+        )
+    return held
+
+
+def held_section_ids(student_id: int, academic_year: str, term: str) -> dict[str, set[int]]:
+    """Which courses the student holds, and the sections they hold them in."""
+    found: dict[str, set[int]] = {}
+    for row in held_rows(student_id, academic_year, term):
+        code = _row_code(row)
+        if not code:
+            continue
+        ids = found.setdefault(code, set())
+        if row.get("term_section_id") is not None:
+            ids.add(int(row["term_section_id"]))
+    return found
+
+
+def missing_prerequisites(
+    student_id: int,
+    program: str,
+    codes: Collection[str],
+    *,
+    academic_year: str,
+    term: str,
+) -> dict[str, list[str]]:
+    """What the student still has to pass before each course. An empty list is nothing.
+
+    THE rule of the student planner, read by the list that offers a course and by the build that
+    places it. An approved elective is in no programme plan, so its prerequisites come from the
+    elective catalogue; reading the plan alone reported every one of them as free to take.
+    """
+    from core.models import ElectiveCourse, Student
+    from core.services.eligibility import evaluate_prerequisites
+
+    wanted = {normalize_code(code) for code in codes} - {""}
+    if not wanted:
+        return {}
+    required = get_program_prerequisites(program) if program else {}
+    for raw_code, cell in ElectiveCourse.objects.filter(
+        programme__iexact=program, course_code__in=wanted
+    ).values_list("course_code", "prerequisites_csv"):
+        code = normalize_code(raw_code)
+        parts = [part for raw in str(cell or "").split(",") if (part := normalize_code(raw))]
+        required.setdefault(code, parts)
+
+    passed, studying = get_student_passed_and_studying(student_id)
+    passed = {normalize_code(code) for code in passed}
+    studying = {normalize_code(code) for code in studying}
+    earned, registered = Student.objects.filter(student_id=student_id).values_list(
+        "total_earned_credits", "current_registered_credits"
+    ).first() or (0, 0)
+    strict = not current_courses_will_be_done(academic_year, term)
+    return {
+        code: sorted(
+            evaluate_prerequisites(
+                required.get(code, []),
+                passed,
+                studying,
+                strict_passed_only=strict,
+                earned_credits=int(earned or 0),
+                registered_credits=int(registered or 0),
+            ).missing
+        )
+        for code in wanted
+    }
+
+
+def _open_pins(student_id: int, pins: Mapping[str, int]) -> dict[str, int]:
+    """The pins whose section is still there, still that course's and open to the student.
+
+    The sections are read again from the university while a plan is being made, so one that was
+    fixed last week may not exist today.
+    """
+    from core.models import TermSection
+    from core.services.student_sections import section_is_available_to_student
+
+    if not pins:
+        return {}
+    sections = {
+        int(section.id): section
+        for section in TermSection.objects.filter(id__in=set(pins.values()), scenario__isnull=True)
+    }
+    return {
+        code: section_id
+        for code, section_id in pins.items()
+        if (section := sections.get(section_id)) is not None
+        and normalize_code(
+            section.course_key or f"{section.course_code or ''}{section.course_number or ''}"
+        )
+        == code
+        and section_is_available_to_student(section, student_id=student_id)
+    }
+
+
+def read_plan(draft: Any, *, rows: list[dict[str, Any]] | None = None) -> StudentPlan:
+    """Resolve one draft against the student's record as it is now.
+
+    ``rows`` is the held timetable when the caller has already read it, so the solver runs on
+    exactly the rows that were fingerprinted and not on a second read a scrape could have changed.
+    """
+    from core.models import Student
+    from core.services.planner_drafts import credit_ceiling
+    from core.services.student_planner import permitted_course_codes
+
+    year, term = str(draft.academic_year), str(draft.term)
+    student_id = int(draft.student_id)
+    if rows is None:
+        rows = held_rows(student_id, year, term)
+    program = str(
+        Student.objects.filter(student_id=student_id).values_list("program", flat=True).first()
+        or ""
+    ).strip()
+    held = held_courses(program, rows)
+
+    stored_pins = {
+        normalize_code(code): int(section_id)
+        for code, section_id in dict(draft.fixed_sections or {}).items()
+    }
+    pins = _open_pins(student_id, stored_pins)
+    dropped = tuple(code for code in codes_of(draft.dropped_courses) if code in held)
+    may_move = set(codes_of(draft.open_courses))
+    if not draft.keep_current_sections:
+        # A draft made to rebuild the whole week: every registered course may take any section.
+        # Not one with no section on file, unless the student asks: it may have none to take, and
+        # a build that has to place it would find no timetable at all.
+        may_move |= {code for code, course in held.items() if course.section_ids}
+    movable = tuple(
+        code
+        for code in held
+        if code not in dropped
+        # A pin on the section the student is already in asks for nothing.
+        and (code in may_move or (code in pins and pins[code] not in held[code].section_ids))
+    )
+    kept = tuple(code for code in held if code not in dropped and code not in movable)
+
+    asked = [code for code in codes_of(draft.course_codes) if code not in held]
+    offered = permitted_course_codes(program, academic_year=year, term=term) if asked else set()
+    passed = {normalize_code(code) for code in get_student_passed_and_studying(student_id)[0]}
+    gaps = missing_prerequisites(student_id, program, asked, academic_year=year, term=term)
+    refused: list[Refusal] = []
+    for code in asked:
+        if code in passed:
+            refused.append(Refusal(code, ALREADY_PASSED))
+        elif code not in offered:
+            refused.append(Refusal(code, NOT_OFFERED))
+        elif gaps[code]:
+            refused.append(Refusal(code, PREREQUISITES, tuple(gaps[code])))
+    refused_codes = {item.code for item in refused}
+    added = tuple(code for code in asked if code not in refused_codes)
+
+    return StudentPlan(
+        student_id=student_id,
+        program=program,
+        rows=tuple(rows),
+        held=held,
+        kept=kept,
+        movable=movable,
+        dropped=dropped,
+        added=added,
+        refused=tuple(refused),
+        pins={code: pins[code] for code in (*added, *movable) if code in pins},
+        limit=credit_ceiling(int(term)) if term.isdigit() else 0,
+        held_hours=sum(course.credits for course in held.values()),
+        gone=(
+            *(item.code for item in refused if item.reason_code == NOT_OFFERED),
+            *(code for code in stored_pins if code not in pins and (code in held or code in added)),
+        ),
+    )
+
+
+def online_meetings(section_ids: Collection[int]) -> set[tuple[int, str, str]]:
+    """The classes held online: (section, day, start time) for each."""
+    from core.models import TermSectionMeeting
+
+    return {
+        (int(section_id), str(day or "").strip().upper()[:3], str(start or ""))
+        for section_id, day, start, building in TermSectionMeeting.objects.filter(
+            term_section_id__in=set(section_ids)
+        ).values_list("term_section_id", "day", "start_time", "building")
+        if str(building or "").strip() == ONLINE_BUILDING
+    }
+
+
+__all__ = [
+    "ALREADY_PASSED",
+    "HeldCourse",
+    "NOT_OFFERED",
+    "ONLINE_BUILDING",
+    "PREREQUISITES",
+    "Refusal",
+    "StudentPlan",
+    "codes_of",
+    "current_courses_will_be_done",
+    "held_courses",
+    "held_rows",
+    "held_section_ids",
+    "missing_prerequisites",
+    "online_meetings",
+    "read_plan",
+]

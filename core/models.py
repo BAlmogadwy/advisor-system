@@ -2755,6 +2755,17 @@ class PlannerDraft(models.Model):
     #: pinned. A course absent from here is one the planner may choose freely.
     fixed_sections = models.JSONField(default=dict, blank=True)
     keep_current_sections = models.BooleanField(default=True)
+    #: What the student asked to change about the courses they already hold: codes that
+    #: may take another section, and codes they ask to drop. A held course in neither
+    #: keeps its section. Codes only, never a copy of the registration: which courses
+    #: ARE held is read from the record each time (`services.student_plan`).
+    #:
+    #: Nullable although NULL and [] mean the same thing (nothing asked): the release
+    #: before this one inserts drafts without these columns, and PostgreSQL keeps no
+    #: default for a column added by a migration, so NOT NULL would break opening the
+    #: planner during a deployment and after a rollback.
+    open_courses = models.JSONField(default=list, null=True, blank=True)
+    dropped_courses = models.JSONField(default=list, null=True, blank=True)
 
     #: Where it came from, so a draft opened from chat can point back at the turn
     #: that produced it. Null for one the student built on the planner itself.

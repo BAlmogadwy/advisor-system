@@ -502,6 +502,12 @@ urlpatterns = [
         login_required(student_timetable_start_view, login_url="student_login"),
         name="student_timetable_start",
     ),
+    # The planner's own address without a plan in it: the one a student types or keeps.
+    path(
+        "student/planner/",
+        login_required(student_timetable_start_view, login_url="student_login"),
+        name="student_planner_start",
+    ),
     # The screen. Declared after the `drafts/…` routes so the literal segment wins;
     # they differ in length anyway, but order makes that independent of the pattern.
     path(
