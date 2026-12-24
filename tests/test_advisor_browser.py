@@ -312,18 +312,14 @@ class AdvisorBrowserTests(StaticLiveServerTestCase):
         self._open(page)
         page.click("#saHistoryToggle")
         page.wait_for_selector("#saConvList .sa-conv >> nth=1")
-        refused = []
-
-        def refuse(route):
-            refused.append(route.request.url)
-            route.fulfill(status=500, body="error")
-
-        page.route(f"**{reverse('advisor_conversation_list')}", refuse)
-        page.locator("#saConvList .sa-conv").first.click()  # opening refreshes the list
+        list_url = f"**{reverse('advisor_conversation_list')}"
+        page.route(list_url, lambda route: route.fulfill(status=500, body="error"))
+        with page.expect_response(list_url) as refused:
+            page.locator("#saConvList .sa-conv").first.click()  # opening refreshes the list
+        assert refused.value.status == 500
         page.wait_for_selector(".va-message-assistant")
-        page.wait_for_load_state("networkidle")
+        page.wait_for_timeout(100)  # the page has read the refusal
 
-        assert refused
         assert page.locator("#saConvList .sa-conv").count() == 2
         assert page.locator("#saConvList .sa-error").count() == 0
         assert "Could not load" not in page.locator("#saStatus").inner_text()
@@ -354,7 +350,8 @@ class AdvisorBrowserTests(StaticLiveServerTestCase):
         page = self._page()
         self._open(page)
         held = []
-        page.route(f"**{reverse('advisor_conversation_list')}", lambda route: held.append(route))
+        list_url = f"**{reverse('advisor_conversation_list')}"
+        page.route(list_url, lambda route: held.append(route))
         with mock.patch(
             "core.services.student_advisor_v2.answer_student_advisor",
             side_effect=[RuntimeError("model down"), _reply(WITHDRAWAL_ANSWER, CITATIONS)],
@@ -364,9 +361,19 @@ class AdvisorBrowserTests(StaticLiveServerTestCase):
             page.click(".sa-retry", timeout=15_000)
             page.wait_for_selector(".va-message-assistant", timeout=15_000)
 
-        assert len(held) == 2, "the list was asked for after each answer"
-        for route in held:
-            route.continue_()
+        for _ in range(100):  # asked for after each answer, the second one perhaps just now
+            if len(held) == 2:
+                break
+            page.wait_for_timeout(20)
+        older, newer = held
+        newer.continue_()
+        page.wait_for_selector("#saConvList .sa-conv", state="attached")
+
+        # The older list arrives last and says nothing any more.
+        with page.expect_response(list_url):
+            older.fulfill(json={"conversations": []})
+        page.wait_for_timeout(100)
+        assert page.locator("#saConvList .sa-conv").count() == 1
 
     # ── 3. the citation shown is the citation stored ────────────
     def test_rendered_citation_matches_the_stored_snapshot(self):

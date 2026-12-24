@@ -1735,9 +1735,13 @@
     announce(T.listFail);
   }
 
+  let listToken = 0;
+
   /* Whether the list arrived. */
   async function loadConversations() {
+    const token = ++listToken;
     const res = await api(cfg.urls.list, { method: 'GET' });
+    if (token !== listToken) return true;  // a newer request brings the list
     if (!res.ok || !res.body) {
       // A refresh that failed leaves the list that is there, and says nothing.
       if (!listArrived) showListFailure(res);
