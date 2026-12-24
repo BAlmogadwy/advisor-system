@@ -37,6 +37,7 @@ from __future__ import annotations
 import tempfile
 from collections import defaultdict
 from collections.abc import Iterable
+from itertools import product
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -218,29 +219,48 @@ _DAY_NAMES = {
 }
 
 
+Slot = tuple[str, int | None]  # a day and a start in minutes
+
+
 def meeting_room(
     meetings: Iterable[TermSectionMeeting],
     placement: SectionPlacement,
     placements: Iterable[SectionPlacement],
 ) -> str:
     """The room of a class whose placement holds none, from its section's own rows
-    of ``meetings``. A section may meet twice in one day, in two rooms, so it is the
-    room of the row at the class's day and time. A class moved since has no row there:
-    the section's moved classes (of its ``placements``) and the rows left over are
-    paired in the order they were made."""
+    of ``meetings``: the row at the class's day and time, for a section may meet
+    twice in one day, in two rooms.
 
-    def slot(one: SectionPlacement | TermSectionMeeting) -> tuple[str, int | None]:
+    A class moved by hand since has no row there. It shows the room of a row none of
+    its section's classes (``placements``) stands at any more: a row of its own day
+    before one of another day, and of several the nearest in the order the classes
+    and the rows were made. With no such row it shows the first room of its day, and
+    on a day its section has no row for, none."""
+
+    def slot(one: SectionPlacement | TermSectionMeeting) -> Slot:
         return one.day.strip().upper()[:3], to_minutes(one.start_time)
 
-    rooms: dict[tuple[str, int | None], str] = {}
+    rooms: dict[Slot, str] = {}
     for meeting in meetings:
         rooms.setdefault(slot(meeting), meeting.room)
-    if slot(placement) in rooms:
-        return rooms[slot(placement)]
+    here = slot(placement)
+    of_day = [row for row in rooms if row[0] == here[0]]
+    if here in rooms or not of_day:
+        return rooms.get(here, "")
+
     classes = [slot(one) for one in sorted(placements, key=lambda one: one.id)]
     moved = [at for at in dict.fromkeys(classes) if at not in rooms]
-    left = [room for at, room in rooms.items() if at not in classes]
-    return dict(zip(moved, left, strict=False)).get(slot(placement), "")
+    left = [row for row in rooms if row not in classes]
+
+    def apart(pair: tuple[Slot, Slot]) -> tuple[bool, int]:
+        at, row = pair
+        return at[0] != row[0], abs(moved.index(at) - left.index(row))
+
+    row_of: dict[Slot, Slot] = {}
+    for at, row in sorted(product(moved, left), key=apart):
+        if at not in row_of and row not in row_of.values():
+            row_of[at] = row
+    return rooms[row_of.get(here, of_day[0])]
 
 
 def off_grid_text(label: str, placement, room: str = "") -> str:
@@ -837,8 +857,7 @@ def export_scenario_xlsx(scenario_id: int) -> Path:
                         room = (
                             "No room required"
                             if _english_lecture(pp)
-                            else pp.room
-                            or (meeting_room(ts_meetings, pp, ts_placements) if meeting else "")
+                            else pp.room or meeting_room(ts_meetings, pp, ts_placements)
                         )
                         text = f"{ts.course_code} {ts.section}"
                         if day not in grid or s_idx is None:

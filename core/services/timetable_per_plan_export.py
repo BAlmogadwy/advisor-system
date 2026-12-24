@@ -1322,7 +1322,7 @@ def _render_plan_term_grids(
                 ts = pp.term_section
                 rows = _meetings(ts.id)
                 meeting = next((one for one in rows if one.day == day), None)
-                room = pp.room or (meeting_room(rows, pp, ts_placements) if meeting else "")
+                room = pp.room or meeting_room(rows, pp, ts_placements)
                 if day not in grid or idx is None:
                     label = _section_cell_label(ts, duplicate_course_codes)
                     off_grid[off_grid_text(label, pp, room)] = None
