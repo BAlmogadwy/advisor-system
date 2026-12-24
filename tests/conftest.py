@@ -31,6 +31,9 @@ def _roles_decide(request) -> None:  # noqa: PT004
     from tests import access_sweep
 
     if access_sweep.ON:
+        why = access_sweep.known(request.node.nodeid)
+        if why:
+            request.applymarker(pytest.mark.xfail(reason=why, strict=False))
         access_sweep.switch_on(
             request.getfixturevalue("settings"), request.getfixturevalue("monkeypatch")
         )

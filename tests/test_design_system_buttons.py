@@ -100,7 +100,6 @@ NEUTRAL_TEMPLATE_SITES = {
     ("core/templates/core/people.html", "ppNext"),
     ("core/templates/core/people.html", "data-dialog-close"),
     ("core/templates/core/partials/people_first_password.html", "ppMake"),
-    ("core/templates/core/partials/people_first_password.html", "ppCopy"),
     # ... and one person: the way back, Discard, the account's own actions, and the
     # controls of a role's fields, which the page's script builds.
     ("core/templates/core/person.html", "link:user_management_page"),

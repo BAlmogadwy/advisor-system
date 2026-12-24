@@ -13,10 +13,11 @@ import json
 
 import pytest
 from django.apps import apps
-from django.contrib.auth.models import User
+from django.contrib.auth.models import AnonymousUser, User
 from django.db import connection, transaction
-from django.test import Client
-from django.urls import reverse
+from django.http import HttpResponse
+from django.test import Client, RequestFactory
+from django.urls import resolve, reverse
 
 from core import authz
 from core.models import (
@@ -24,8 +25,11 @@ from core.models import (
     ExamTimetableJob,
     ExamTimetableRun,
     TimetableScenario,
+    UserScope,
 )
 from core.services.access import catalogue as can
+from core.services.access import guards
+from core.services.access.gate import AccessMiddleware
 from core.services.access.routes import ROUTES, need_of
 from tests.access_kit import college, department, person, programme, role
 from tests.test_every_route_scope import (
@@ -109,9 +113,10 @@ def test_an_address_nobody_listed_is_refused(settings, monkeypatch):
     page = reverse("advisor_portfolio_page")
     assert head.get(page).status_code == 200
     monkeypatch.delitem(ROUTES, "advisor_portfolio_page")
-    assert head.get(page).status_code == 403
-    superuser = _client(person("boss", role("superuser")))
-    assert superuser.get(page).status_code == 403
+    # By the gate itself: an older check of the page would answer 403 too.
+    for client in (head, _client(person("boss", role("superuser")))):
+        answer = client.get(page)
+        assert (answer.status_code, b"NOT_LISTED" in answer.content) == (403, True)
 
 
 def test_every_changing_address_asks_for_a_changing_ability():
@@ -201,6 +206,62 @@ def test_without_a_role_every_address_is_closed(world):  # noqa: F811
     assert not wrong, "\n".join(wrong)
 
 
+def test_a_student_opens_no_address_of_the_staff(world):  # noqa: F811
+    user = User.objects.create_user("a.student")
+    UserScope.objects.update_or_create(user=user, defaults={"student_id": min(OWN)})
+    client, wrong = _client(user), []
+    for address, kwargs in _named_routes(world):
+        for method in ("get", "post"):
+            if need_of(address, method.upper()).who:
+                continue  # public, the student's own, or any signed-in person's
+            answer = getattr(client, method)(reverse(address, kwargs=kwargs))
+            if answer.status_code != 403 or b"STAFF_ONLY" not in answer.content:
+                wrong.append(f"{method} {address} -> {answer.status_code}")
+    assert not wrong, "\n".join(wrong)
+
+
+def test_without_signing_in_only_the_public_addresses_open(world):  # noqa: F811
+    client, wrong = Client(raise_request_exception=False), []
+    for address, kwargs in _named_routes(world):
+        for method in ("get", "post"):
+            if need_of(address, method.upper()).who == "public":
+                continue
+            answer = getattr(client, method)(reverse(address, kwargs=kwargs))
+            if answer.status_code < 300 or answer.status_code >= 500:
+                wrong.append(f"{method} {address} -> {answer.status_code}")
+    assert not wrong, "\n".join(wrong)
+
+
+@pytest.mark.parametrize(
+    "address, who, status",
+    [
+        ("advisor_portfolio_page", "nobody", 302),
+        ("tw_scenarios_list", "nobody", 401),
+        ("student_courses", "nobody", 302),
+        ("student_courses", "staff", 403),
+    ],
+)
+def test_a_page_that_lost_its_own_check_stays_closed(address, who, status):
+    """The gate lets the page word the refusal; a page that says something instead is
+    not shown, and can save nothing."""
+    path = reverse(address)
+    accept = "application/json" if address.startswith("tw_") else "text/html"
+    request = RequestFactory().get(path, headers={"accept": accept})
+    request.resolver_match = resolve(path)
+    request.user = person("head", role("head", college())) if who == "staff" else AnonymousUser()
+
+    def page(asked):
+        assert gate.process_view(asked, page, (), {}) is None
+        assert asked.access_gate.guard.active
+        assert not asked.access_gate.passed
+        return HttpResponse("names of students")
+
+    gate = AccessMiddleware(page)
+    answer = gate(request)
+    assert answer.status_code == status
+    assert b"names of students" not in answer.content
+
+
 # ── What a person meets outside their roles ──────────────────────
 
 
@@ -217,8 +278,8 @@ def test_no_address_says_a_word_about_a_student_outside_the_roles(ai_world, area
     assert not found, f"{len(found)} answers:\n" + "\n".join(found[:40])
 
 
-def test_a_partly_covered_timetable_says_no_word_about_students(ai_world):
-    """Two programmes together: whoever works in the other one sees the reduced view."""
+def _shared_with_ds() -> tuple[TimetableScenario, ExamTimetableRun]:
+    """The timetable and the exam timetable of two programmes together."""
     scenario = TimetableScenario.objects.get()
     scenario.programs = [PROGRAM, "DS"]
     scenario.save()
@@ -228,6 +289,22 @@ def test_a_partly_covered_timetable_says_no_word_about_students(ai_world):
         both = {"programs": [PROGRAM, "DS"], "sections": ["M"]}
         run.result_json = json.dumps({**json.loads(run.result_json), "enrollment_scope": both})
         run.save()
+    return scenario, run
+
+
+def test_a_page_that_forgot_its_reduced_view_is_not_shown(ai_world, monkeypatch):
+    """The whole page must not reach somebody who may see a part of it."""
+    scenario, run = _shared_with_ds()
+    client = _client(_roles_for(programme("DS")))
+    monkeypatch.setattr(guards, "partial_built", lambda request: None)
+    for address, one in (("timetable_part_page", scenario), ("exam_read_run", run)):
+        answer = client.get(reverse(address, args=[one.pk]))
+        assert (answer.status_code, b"OUTSIDE_AREA" in answer.content) == (403, True)
+
+
+def test_a_partly_covered_timetable_says_no_word_about_students(ai_world):
+    """Whoever works in the other programme sees the reduced view."""
+    scenario, run = _shared_with_ds()
     client = _client(_roles_for(programme("DS")))
     for address, one in (("timetable_part_page", scenario), ("exam_read_run", run)):
         assert client.get(reverse(address, args=[one.pk])).status_code == 200

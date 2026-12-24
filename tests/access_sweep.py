@@ -10,6 +10,7 @@ programme. What the new rules refuse on purpose is listed in ``KNOWN``, with the
 from __future__ import annotations
 
 import os
+import re
 
 from core.services.access import catalogue as can
 from core.services.access import exam_area, resolver, targets, write_guard
@@ -17,6 +18,15 @@ from core.services.access.resolver import SIDES, Access, Grant, pairs_of
 from core.services.access.targets import codes_of
 
 ON = os.environ.get("ACCESS_ROLES_SWEEP") == "1"
+
+#: What is different on purpose with the roles on: the tests (a pattern of their ids)
+#: and the reason. They run and may fail; any other failure of the sweep is a mistake.
+KNOWN: tuple[tuple[str, str], ...] = ()
+
+
+def known(nodeid: str) -> str:
+    """Why this test may fail with the roles on, or nothing."""
+    return next((why for pattern, why in KNOWN if re.search(pattern, nodeid)), "")
 
 
 class _Anywhere(Grant):
