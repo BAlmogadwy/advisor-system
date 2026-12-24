@@ -7,6 +7,7 @@ from django.shortcuts import render
 from django.views.decorators.http import require_GET, require_POST
 
 from core.authz import role_required
+from core.models import UserScope
 from core.services.audit import log_audit_event
 from core.services.rbac import (
     ROLE_EXAM_COMMITTEE,
@@ -38,7 +39,8 @@ def user_management_page(request: HttpRequest) -> HttpResponse:
 def users_list_view(request: HttpRequest) -> JsonResponse:
     ensure_scope_schema()
     items: list[dict[str, object]] = []
-    for u in User.objects.all().order_by("username"):
+    scope_rows = {row.user_id: row for row in UserScope.objects.all()}
+    for u in User.objects.all().order_by("username").prefetch_related("groups"):
         scope = {
             "advisor_id": "",
             "departments": [],
@@ -46,7 +48,7 @@ def users_list_view(request: HttpRequest) -> JsonResponse:
         # Reuse existing scope helper via set/get table directly through service
         from core.services.rbac import get_user_scope
 
-        scope_data = get_user_scope(u)
+        scope_data = get_user_scope(u, scope_rows.get(u.id))
         scope["advisor_id"] = str(scope_data.get("advisor_id", ""))
         scope["departments"] = list(scope_data.get("departments", []))
         items.append(
@@ -145,15 +147,13 @@ def users_update_role_view(request: HttpRequest) -> JsonResponse:
         )
 
     with transaction.atomic():
-        if role == ROLE_EXAM_COMMITTEE:
+        if role != ROLE_SUPER_ADMIN:
             # A group change cannot remove Django's superuser override. Refuse
             # instead of presenting an account as restricted when it is not.
             user = User.objects.select_for_update().get(pk=user.pk)
             if user.is_superuser:
                 return JsonResponse(
-                    {
-                        "error": "Remove Django superuser privileges before assigning Exam Committee."
-                    },
+                    {"error": "Remove Django superuser privileges before changing the role."},
                     status=409,
                 )
             if user.is_active and get_user_role(user) == ROLE_SUPER_ADMIN:
@@ -167,6 +167,7 @@ def users_update_role_view(request: HttpRequest) -> JsonResponse:
                         {"error": "Cannot change the role of the last active SUPER_ADMIN user."},
                         status=409,
                     )
+        if role == ROLE_EXAM_COMMITTEE:
             advisor_id = departments = ""
             user.is_staff = False
             user.save(update_fields=["is_staff"])
