@@ -85,13 +85,21 @@ KNOWN: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         "a job writes in the name of the person who started it; these name nobody",
         (
-            r"test_timetable_run_seed_boundaries\.py::",
-            r"test_timetable_repair_foundation\.py::test_repair_\w*(job|worker)",
-            r"test_planner_rebuild_crash\.py::",
-            r"test_planner_job_subprocess\.py::",
-            r"test_planner_job_running_cancel\.py::",
+            r"test_timetable_run_seed_boundaries\.py::test_all_worker_paths_bind_and_restore",
+            r"test_timetable_run_seed_boundaries\.py::test_cancel_before_start_and_publish",
+            r"test_timetable_run_seed_boundaries\.py::test_explicit_replay_seed_is_retained",
+            r"test_timetable_run_seed_boundaries\.py::test_legacy_job_without_seed_keeps",
+            r"test_timetable_run_seed_boundaries\.py::test_new_jobs_draw_once_each",
+            r"test_timetable_repair_foundation\.py::test_repair_(analysis|simulation)_job_(runs_as|reuses)",
+            r"test_timetable_repair_foundation\.py::test_repair_analysis_job_does_not_reuse_stale",
+            r"test_timetable_repair_foundation\.py::test_repair_job_(recover_stale|retry_creates)",
+            r"test_timetable_repair_foundation\.py::test_repair_worker_requeues_stale",
+            r"test_planner_rebuild_crash\.py::test_(rebuild_preserves|unrelated_inserts)",
+            r"test_planner_job_subprocess\.py::test_(the_command_runs|with_the_setting_off)",
+            r"test_planner_job_running_cancel\.py::test_failed_(finalisation|terminal_write)",
+            r"test_planner_job_running_cancel\.py::test_terminal_success_rejects_late_cancel",
             r"test_v2_async_runner\.py::test_planner_job_v2",
-            r"test_pr7_async_planner\.py::",
+            r"test_pr7_async_planner\.py::.*test_(full_rebuild_deletes|submit_runs_and_succeeds)",
             r"test_programme_meeting_pattern_engines\.py::test_the_planner_job_hands",
             r"test_scheduler_snapshot\.py::test_the_generate_button_withholds",
             r"test_section_programme_storage\.py::test_a_planner_job_never_loses",
@@ -100,7 +108,10 @@ KNOWN: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         "the area is read from the contents: up to three reads more, or one less",
         (
-            r"test_tw_(slot_verdict|room_audit|scenario_seating|teacher_rules_display)\.py::",
+            r"test_tw_slot_verdict\.py::test_v10_without_verdict_the_json",
+            r"test_tw_room_audit\.py::test_s[12]_",
+            r"test_tw_scenario_seating\.py::test_(sq1|sq5b)_",
+            r"test_tw_teacher_rules_display\.py::test_previews_answer_the_recorded_oracle",
             r"test_exam_jobs_contract\.py::test_a_poll_never_loads_the_board",
             r"test_staff_scope\.py::test_the_check_costs_an_account_with_a_role_no_query",
         ),
@@ -115,7 +126,9 @@ KNOWN: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         "a general advisor works in their own programmes; without any they see nobody",
         (
-            r"test_group_availability(_browser)?\.py::",
+            r"test_group_availability\.py::test_a_head_of_department_still_finds_everyone",
+            r"test_group_availability\.py::test_(compute|export)_endpoint_(parses|returns)",
+            r"test_group_availability_browser\.py::.*test_(editing_ids|partial_coverage|tabs_and_busy)",
             r"test_advisor_principal_and_evidence\.py::test_staff_scope_never_carries",
             r"test_advisor_inbox_sidebar\.py::test_the_link_is_offered",
         ),
@@ -160,7 +173,11 @@ KNOWN: tuple[tuple[str, tuple[str, ...]], ...] = (
     ),
     (
         "an advisor's account from before is converted first; these are not",
-        (r"test_seed_advisors(_view)?\.py::",),
+        (
+            r"test_seed_advisors_view\.py::test_a_seed_without_new_sign_ins_needs_no_password",
+            r"test_seed_advisors\.py::test_(reseed_keeps|published_advisors|a_numbered_advisor)",
+            r"test_seed_advisors\.py::test_(one_run_never_gives|a_renamed_kept_account)",
+        ),
     ),
     (
         "an address that is not in the table is refused; this test makes one of its own",

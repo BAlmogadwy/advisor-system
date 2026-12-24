@@ -27,6 +27,7 @@ from core.models import (
     DeliveryBoard,
     ExamTimetableJob,
     ExamTimetableRun,
+    ProgrammeRequirement,
     TimetableScenario,
     UserScope,
 )
@@ -312,6 +313,39 @@ def _shared_with_ds() -> tuple[TimetableScenario, ExamTimetableRun]:
         run.result_json = json.dumps({**json.loads(run.result_json), "enrollment_scope": both})
         run.save()
     return scenario, run
+
+
+#: Each is made for the programme its address names.
+PROGRAMME_REPORTS = """
+    program_plan_view prerequisites_view export_prerequisites_xlsx course_eligibility_view
+    export_course_eligibility_csv conflict_matrix_view export_conflict_matrix_xlsx
+    recommendation_debug_view export_recommendation_debug_csv export_recommendation_debug_xlsx
+    missing_high_priority_view export_missing_high_priority_xlsx
+""".split()
+
+
+@pytest.mark.parametrize("address", PROGRAMME_REPORTS)
+def test_a_report_is_made_for_the_programmes_of_the_role_only(address):
+    client = _client(person("head", role("head", department("CS")), role("advisor")))
+    asks = {"year": "1448", "semester": "1", "course_code": "CS111"}
+    seen = {
+        named: client.get(reverse(address), {**asks, "program": named}).status_code
+        for named in ("CS", "CS2", "IS", "CS,IS")
+    }
+    assert (seen["IS"], seen["CS,IS"]) == (403, 403), seen
+    assert 403 not in (seen["CS"], seen["CS2"]), seen
+
+
+def test_the_dashboard_offers_the_programmes_of_the_role_only():
+    for code in ("CS", "IS"):
+        ProgrammeRequirement.objects.create(
+            program=code, course_code="CS111", course_name="Intro", credit_hours=3
+        )
+    offered = {}
+    for name, area in (("head", department("CS")), ("vice_dean", college())):
+        page = _client(person(name, role(name, area))).get(reverse("dashboard"))
+        offered[name] = page.context["programs"]
+    assert offered == {"head": ["CS"], "vice_dean": ["CS", "IS"]}
 
 
 def test_a_page_that_forgot_its_reduced_view_is_not_shown(ai_world, monkeypatch):
