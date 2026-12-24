@@ -419,19 +419,25 @@ image, so a release changes nothing about them.
 | The server | `caretaker.py backup` copies the database, restores the copy into an empty one of the same version and compares the rows of every table. Only a copy that came back whole counts as a backup. | 02:00 in Madinah, `advisor-backup.timer` |
 | The server | `caretaker.py watch` looks at the website, its certificate, the containers, the disk, the backups, the timetable jobs, the sign-in emails and the error lines. | Every five minutes, `advisor-watch.timer` |
 | The owner's computer | `fetch_backups.py` fetches the new backups and compares their SHA-256. | 02:30, Windows task `Advisor backups` |
-| GitHub | `site_check.py` looks at the website from outside, for the case that the server is gone. A red run is an email to the owner. | Every ten minutes, `.github/workflows/website.yml` |
+| GitHub | `site_check.py website` looks at the website from outside, for the case that the server is gone. A red run is an email to the owner. | Every ten minutes, `.github/workflows/website.yml` |
+| GitHub | `site_check.py warnings` looks for what can wait for a day: a certificate that was not renewed, a caretaker that has stopped. | Every hour, `.github/workflows/website-warnings.yml` |
 
 - The server writes one message when something is new, one more after each day that it lasts,
-  and one when it is over; never more than 20 a day, because the students' sign-in codes come
-  out of the same 300. The messages go straight to Brevo. **If the site changes its mail
-  service, `mail()` in `caretaker.py` has to follow.**
+  and one when it was gone for half an hour (for a whole day, if it comes and goes). Five
+  messages in a day leave at once; after that the news is gathered and one leaves every hour
+  and a half, because the students' sign-in codes come out of the same 300. The messages go
+  straight to Brevo. **If the site changes its mail service or gets a second one, `mail()` and
+  `MAILS_A_DAY` in `caretaker.py` have to follow.**
+- A caretaker that cannot look or cannot write leaves no mark in the site's database, the
+  site's health page says `silent`, and GitHub writes the email.
 - Backups lie in `~/ovh-migration/private/nightly` for 30 days, and never fewer than seven:
   a `.pgdump`, a `.json` with its SHA-256 and numbers, and a `-setup.tar.gz` with the server's
   own files and the names of its settings. It holds no secret value. The `.json` is written
   last: a dump without one is not proven.
 - The Exam Committee app's database is **not** in it.
 - GitHub stops the timers of a public repository after 60 days without a commit, and writes an
-  email before it does: `gh workflow enable website.yml` starts this one again.
+  email before it does: `gh workflow enable website.yml` (and `website-warnings.yml`) starts
+  them again.
 
 ### Install, update, pause
 
@@ -459,7 +465,7 @@ Register-ScheduledTask -TaskName "Advisor backups" -Action $run -Trigger $night 
 
 ```sh
 systemctl list-timers 'advisor-*'                        # when was the last look, when is the next
-python3 /opt/advisor-caretaker/caretaker.py status       # the look, printed: no message, no memory
+python3 /opt/advisor-caretaker/caretaker.py status       # one look, printed: no message, no memory
 journalctl -u advisor-backup -u advisor-watch -n 50      # what they said
 sudo systemctl start advisor-backup.service              # a backup now; it waits for the end
 sudo systemctl stop advisor-watch.timer                  # pause; `start` goes on

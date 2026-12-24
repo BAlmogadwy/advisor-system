@@ -1,11 +1,14 @@
 """Does the website work, seen from outside?
 
-GitHub runs this every ten minutes (.github/workflows/website.yml) and sends an email when a
-run ends red. The server has its own caretaker (caretaker.py), but a server that is gone
-cannot write. To send one email and not one every ten minutes:
+The server has its own caretaker (caretaker.py), but a server that is gone cannot write. So
+GitHub looks as well, and sends an email when a run ends red:
 
-- the website does not work: red, but only once an hour;
-- anything that can wait (the certificate, a silent caretaker): red, but only once a day.
+    site_check.py website     every ten minutes (website.yml): does it answer?
+    site_check.py warnings    every hour (website-warnings.yml): what can wait for a day, which
+                              is an old certificate and a caretaker that has stopped
+
+To send one email and not one at every run, a run stays green when a run of the same workflow
+ended red within the last hour (website) or day (warnings).
 """
 
 from __future__ import annotations
@@ -55,8 +58,10 @@ def look() -> tuple[str, list[str]]:
 
 
 def told_within(hours: int) -> bool:
-    """Did a run of this check end red, and so send an email, in the last hours?"""
-    runs = f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/workflows/website.yml/runs"
+    """Did a run of this workflow end red, and so send an email, in the last hours?"""
+    # "<owner>/<repository>/.github/workflows/<file>@refs/heads/master"
+    file = os.environ["GITHUB_WORKFLOW_REF"].split("@")[0].rsplit("/", 1)[1]
+    runs = f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/workflows/{file}/runs"
     asked = [
         "gh",
         "api",
@@ -71,8 +76,24 @@ def told_within(hours: int) -> bool:
     return datetime.now(UTC) - last < timedelta(hours=hours)
 
 
-def tell(lines: list[str], hours: int) -> int:
-    """The end of this run: red, unless the email about it left within these hours."""
+def main(words: list[str]) -> int:
+    wrong, later = "", list[str]()
+    for pause in (0, 20, 20, 20):  # a release restarts the website
+        time.sleep(pause)
+        wrong, later = look()
+        if not wrong:
+            break
+    match words:
+        case ["website"]:
+            lines, hours = [wrong] if wrong else [], 1
+        case ["warnings"]:
+            lines, hours = later, 24
+        case _:
+            print(__doc__, file=sys.stderr)
+            return 2
+    if not lines:
+        print("Nothing to tell.")
+        return 0
     told = told_within(hours)
     for line in lines:
         print(f"::{'warning' if told else 'error'}::{line}")
@@ -81,20 +102,5 @@ def tell(lines: list[str], hours: int) -> int:
     return 0 if told else 1
 
 
-def main() -> int:
-    wrong, later = "", list[str]()
-    for pause in (0, 20, 20, 20):  # a release restarts the website
-        time.sleep(pause)
-        wrong, later = look()
-        if not wrong:
-            break
-    if wrong:
-        return tell([wrong], hours=1)
-    if later:
-        return tell(later, hours=24)
-    print("The website works.")
-    return 0
-
-
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

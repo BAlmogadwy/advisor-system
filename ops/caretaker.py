@@ -31,8 +31,9 @@ import ssl
 import subprocess
 import sys
 import tarfile
+import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
@@ -50,6 +51,8 @@ def setting(name: str, default: str) -> str:
 
 SERVER = Path(setting("SERVER", "/home/ubuntu/ovh-migration"))
 HOME = Path(setting("HOME", str(SERVER / "private/nightly")))
+#: What was told already. It lies in the server's memory: a full disk must not stop a message.
+STATE = Path(setting("STATE", "/run/advisor-caretaker/state.json"))
 DOCKER = shlex.split(setting("DOCKER", "sudo -n docker"))
 WEB = setting("WEB", "ovh-migration-advisor-web-1")
 DB = setting("DB", "ovh-migration-advisor-db-1")
@@ -78,13 +81,19 @@ SETUP = [
 SETTINGS_FILES = ["private/advisor-runtime.env", "private/advisor-otp-brevo-first.env"]
 
 CHECK = "advisor-backup-check"  # the empty database that a copy is restored into
+NAME = len("advisor-20261224T230000Z")  # every file of a backup starts with its name
 KEEP_DAYS, KEEP_AT_LEAST = 30, 7
 BACKUP_HOURS = 26  # one night, and two hours for it to run
 COPY_DAYS = 3  # the owner's computer may be off over a weekend
 CERTIFICATE_DAYS = 14
 DISK_PERCENT = 85
-MAILS_A_DAY = 300  # what the mail service sends, sign-in codes and all
-MESSAGES_A_DAY = 20  # of those, for these messages: the others belong to the students
+MAILS_A_DAY = 300  # what the site's mail service sends, sign-in codes and all
+#: Of those, these messages take few: five in a day leave at once, then one after each pause,
+#: with everything that came up in between.
+AT_ONCE, PAUSE = 5, timedelta(minutes=90)
+#: A problem is over when it was not seen for half an hour. One that comes back within a day
+#: is of the kind that comes and goes: it is over after a whole day without it.
+QUIET, QUIET_AGAIN = timedelta(minutes=30), timedelta(days=1)
 RESTART_DAYS = 45
 MADINAH = timezone(timedelta(hours=3))
 
@@ -167,7 +176,7 @@ class Conversation:
 
     END = "--the-end--"
 
-    def __init__(self, container: str, database: str) -> None:
+    def __init__(self, container: str, database: str, wait: int = 900) -> None:
         self.process = subprocess.Popen(
             in_db(container, "psql", "-XqAt", "-F", "\t", "-v", "ON_ERROR_STOP=1", "-d", database),
             stdin=subprocess.PIPE,
@@ -176,9 +185,18 @@ class Conversation:
             text=True,
             encoding="utf-8",
         )
+        # A database that hangs would keep us for ever, and then no message leaves.
+        self.late = False
+        self.limit = threading.Timer(wait, self.give_up)
+        self.limit.daemon = True
+        self.limit.start()
         # The server may lose us: it must not keep an open session for ever.
         self.ask("SET statement_timeout = '10min'; SET lock_timeout = '1min';")
         self.ask("SET idle_in_transaction_session_timeout = '20min';")
+
+    def give_up(self) -> None:
+        self.late = True
+        self.process.kill()
 
     def ask(self, sql: str) -> list[list[str]]:
         talk, answer = self.process.stdin, self.process.stdout
@@ -194,12 +212,13 @@ class Conversation:
                 rows.append(line.rstrip("\r\n").split("\t"))
         except OSError:
             pass
-        raise Trouble("the database refused a question")
+        raise Trouble(f"the database {'did not answer' if self.late else 'refused a question'}")
 
     def __enter__(self) -> Conversation:
         return self
 
     def __exit__(self, *_: object) -> None:
+        self.limit.cancel()
         with contextlib.suppress(OSError, subprocess.TimeoutExpired):
             self.process.communicate(timeout=10)
         self.process.kill()
@@ -250,8 +269,8 @@ def restored(dump: Path, roles: list[str]) -> list[list[str]]:
     start += ["--oom-score-adj", "500", "--name", CHECK]
     start += ["-e", "POSTGRES_HOST_AUTH_METHOD=trust", "-e", "POSTGRES_DB=copy", image]
     start += ["-c", "fsync=off", "-c", "full_page_writes=off", "-c", "max_wal_size=512MB"]
-    run("the empty database", [*DOCKER, *start])
     try:
+        run("the empty database", [*DOCKER, *start])
         ready = [*DOCKER, "exec", CHECK, "pg_isready", "-q", "-h", "127.0.0.1", "-d", "copy"]
         for _ in range(60):
             if subprocess.run(ready, capture_output=True, timeout=60).returncode == 0:
@@ -315,14 +334,15 @@ def clean_up() -> None:
 def make_backup() -> dict[str, Any]:
     """Copy, restore, compare. Only a copy that came back whole gets its .json and its name."""
     started = now()
-    for leftover in HOME.glob("advisor-*.part"):
-        leftover.unlink()
+    for leftover in HOME.glob("advisor-*"):  # of a night that was killed: it has no .json
+        if not (HOME / f"{leftover.name[:NAME]}.json").exists():
+            leftover.unlink()
     if shutil.disk_usage(HOME).free < 3 * 1024**3:
         raise Trouble("less than 3 GB are free on the disk")
     name = f"advisor-{started:%Y%m%dT%H%M%SZ}"
     dump, setup = HOME / f"{name}.pgdump", HOME / f"{name}-setup.tar.gz"
     part = HOME / f"{dump.name}.part"
-    with Conversation(DB, DATABASE) as live:
+    with Conversation(DB, DATABASE, wait=1800) as live:
         live.ask("BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY;")
         moment = live.ask("SELECT pg_export_snapshot();")[0][0]
         words = ["-Fc", "--lock-wait-timeout=60s", f"--snapshot={moment}", "-d", DATABASE]
@@ -403,22 +423,17 @@ def visit(host: str, path: str) -> tuple[int, int]:
 
 
 def look_at_site() -> list[Finding]:
-    """A release restarts the site, so a page gets a minute and a half to come back."""
     old = {}
     for host, path, good in (
         (SITE, "/health/", 200),
         (SITE, "/login/", 200),
         (f"www.{SITE}", "/", 301),
     ):
-        for wait in (0, 30, 30, 30):
-            time.sleep(wait)
-            try:
-                status, days = visit(host, path)
-                wrong = "" if status == good else f"it answers with error {status}"
-            except (OSError, http.client.HTTPException) as error:
-                wrong = str(getattr(error, "verify_message", "")) or type(error).__name__
-            if not wrong:
-                break
+        try:
+            status, days = visit(host, path)
+            wrong = "" if status == good else f"it answers with error {status}"
+        except (OSError, http.client.HTTPException) as error:
+            wrong = str(getattr(error, "verify_message", "")) or type(error).__name__
         if wrong:
             return [Finding("site", f"The website does not work: {host}{path}, {wrong}.")]
         if days < CERTIFICATE_DAYS:
@@ -429,21 +444,23 @@ def look_at_site() -> list[Finding]:
 
 def look_at_containers() -> list[Finding]:
     asked = [*DOCKER, "inspect", "--type", "container", *CONTAINERS]
-    answer = subprocess.run(asked, capture_output=True, timeout=60).stdout
+    answer = subprocess.run(asked, capture_output=True, timeout=20).stdout
     here = {one["Name"].strip("/"): one for one in json.loads(answer or b"[]")}
     if not here:
         raise Trouble("docker does not answer")
     found = []
     for name, who in CONTAINERS.items():
         state = here[name]["State"] if name in here else {}
-        if not state.get("Running"):
+        if not state.get("Running") or state.get("Restarting"):
             found.append(Finding(f"container {name}", f"{who} is not running."))
         elif state.get("Health", {}).get("Status") == "unhealthy":
             found.append(Finding(f"container {name}", f"{who} runs but does not work."))
-        if times := here.get(name, {}).get("RestartCount", 0):
-            key = f"restart {here[name]['Id'][:12]} {times}"
+        times = here.get(name, {}).get("RestartCount", 0)
+        started = f"{state.get('StartedAt', '')[:19]}Z"  # Docker writes nine digits more
+        if times and now() - read(started) < timedelta(days=1):
             text = f"{who} stopped by itself and was started again (restart number {times})."
-            found.append(Finding(key, text, once=True))
+            # One that falls over again and again is one piece of news a day.
+            found.append(Finding(f"restart {name} {started[:10]}", text, once=True))
     return found
 
 
@@ -495,7 +512,7 @@ SELECT status, kind, id, to_char(coalesce(ended, began) AT TIME ZONE 'UTC',
 
 
 def look_at_database() -> list[Finding]:
-    with Conversation(DB, DATABASE) as live:
+    with Conversation(DB, DATABASE, wait=20) as live:
         rows = live.ask(f"BEGIN READ ONLY; {DATABASE_LOOK} COMMIT;")
     found = []
     for what, kind, number, when in rows:
@@ -531,7 +548,7 @@ ERROR_LINE = re.compile(
 def look_at_errors() -> list[Finding]:
     """The error lines of the last ten minutes. A long number can be a student's: it stays here."""
     asked = [*DOCKER, "logs", "--since", "10m", WEB]
-    log = subprocess.run(asked, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+    log = subprocess.run(asked, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=20)
     found = {}
     for line in ERROR_LINE.finditer(log.stdout.decode(errors="replace")):
         if line["module"] == "core.services.student_otp":
@@ -566,22 +583,37 @@ LOOKS: dict[str, Callable[[], list[Finding]]] = {
 }
 
 
-def look_around() -> tuple[dict[str, list[Finding]], set[str]]:
-    """(what each look found, the looks that could not be done)"""
-    found, blind = {}, set()
-    for name, look in LOOKS.items():
-        for again in (True, False):
+def look_around(
+    known: Collection[str] = (), pauses: tuple[int, ...] = (0, 30, 30, 30)
+) -> tuple[dict[str, list[Finding]], set[str]]:
+    """(what each look found, the looks that could not be done)
+
+    A release restarts things, and anything can hiccup: a problem that is not `known` yet
+    counts only when it is still there after a minute and a half.
+    """
+    found: dict[str, list[Finding]] = {}
+    blind: set[str] = set()
+    again = list(LOOKS)
+    for pause in pauses:
+        time.sleep(pause)
+        for name in again:
+            blind.discard(name)
             try:
-                found[name] = look()
-                break
+                found[name] = LOOKS[name]()
             except Exception as error:  # one broken look must not end the others
-                if again:  # half a minute later a hiccup is over
-                    time.sleep(30)
-                    continue
                 why = str(error) if isinstance(error, Trouble) else type(error).__name__
                 text = f"The {name} could not be checked: {why}."
                 found[name] = [Finding(f"blind {name}", text)]
                 blind.add(name)
+        again = [
+            name
+            for name in again
+            if any(not one.once and one.key not in known for one in found[name])
+        ]
+        if not again:
+            break
+    if any(one.key == "site" for one in found.get("website", [])):
+        blind.add("website")  # nobody sees its certificates now: a warning about them stays
     return found, blind
 
 
@@ -602,15 +634,16 @@ class News:
 def compare_with_before(
     found: dict[str, list[Finding]], blind: set[str], state: dict[str, Any], at: datetime
 ) -> News:
-    """What to tell: new problems, those that last another day, and those that are solved.
+    """What to tell: new problems, those that last another day, and those that are over.
 
-    `state` gets the start of each new problem, and everything that happened, at once: a
-    message that could not be sent still says all of it later. Everything else changes in
-    `News.state` only.
+    `state` learns at once when a problem starts or was last seen, and everything that
+    happened: a message that could not be sent still says all of it later. Everything else
+    changes in `News.state` only.
     """
     problems, events = state.setdefault("problems", {}), state.setdefault("events", {})
-    untold = state.setdefault("untold", {})
-    news = News([], [], [], {"problems": {}, "events": {}})
+    untold, over = state.setdefault("untold", {}), state.setdefault("over", {})
+    over = {key: when for key, when in over.items() if at - read(when) < timedelta(days=1)}
+    news = News([], [], [], {"problems": {}, "events": {}, "over": over})
     for look, findings in found.items():
         for one in findings:
             if one.once:
@@ -618,8 +651,10 @@ def compare_with_before(
                 if one.key not in events:
                     untold[one.key] = one.text
                 continue
-            before = problems.setdefault(one.key, {"look": look, "since": written(at), "told": ""})
+            new = {"look": look, "since": written(at), "told": "", "again": one.key in over}
+            before = problems.setdefault(one.key, new)
             before["text"] = one.text
+            before["gone"] = ""
             due = not before["told"] or at - read(before["told"]) >= timedelta(days=one.remind)
             since = (
                 "" if before["since"] == written(at) else f" (since {said(read(before['since']))})"
@@ -630,10 +665,14 @@ def compare_with_before(
     for key, before in problems.items():
         if key in news.state["problems"]:
             continue
-        if before["look"] in blind:  # nobody could look, so nobody knows
-            news.state["problems"][key] = before
-        elif before["told"]:
-            news.solved.append(f"{before['text']} (since {said(read(before['since']))})")
+        if before["look"] not in blind:  # nobody could look, so nobody knows
+            before["gone"] = before["gone"] or written(at)
+            if at - read(before["gone"]) >= (QUIET_AGAIN if before["again"] else QUIET):
+                lasted = f"from {said(read(before['since']))} to {said(read(before['gone']))}"
+                news.solved.append(f"{before['text']} ({lasted})")
+                over[key] = written(at)
+                continue
+        news.state["problems"][key] = before
     news.fresh += untold.values()
     news.state["events"].update(dict.fromkeys(untold, written(at)))
     for key, seen in events.items():  # an error that comes every few hours is one piece of news
@@ -706,41 +745,40 @@ def leave_marks() -> None:
     marks = {"watch": written(now())}
     if all_of_them := backups():
         marks["backup"] = all_of_them[-1]["made"]
-    with Conversation(DB, DATABASE) as live:
+    with Conversation(DB, DATABASE, wait=20) as live:
         live.ask(marks_sql(marks))
 
 
 def watch() -> None:
-    HOME.mkdir(mode=0o700, parents=True, exist_ok=True)
-    path = HOME / "state.json"
-    state = load(path) or {}
-    found, blind = look_around()
+    state = load(STATE) or {}
+    found, blind = look_around(known=state.get("problems", {}))
     at = now()
     news = compare_with_before(found, blind, state, at)
     sent = [when for when in state.get("sent", []) if at - read(when) < timedelta(days=1)]
-    if news and len(sent) < MESSAGES_A_DAY:
+    waits = len(sent) >= AT_ONCE and at - read(sent[-1]) < PAUSE
+    if news and not waits:
         subject, text = letter(news, at)
-        if len(sent) == MESSAGES_A_DAY - 1:
+        if len(sent) == AT_ONCE - 1:
             text += (
-                f"\nThis was message {MESSAGES_A_DAY} of this day. The next one comes tomorrow.\n"
+                "\nThis is a busy day. From now on the news is gathered for an hour and a half.\n"
             )
-        # First remember it: on a full disk the same message would leave every five minutes.
-        save(path, {**state, "sent": [*sent, written(at)]})
+        # Remembered before it leaves: what nobody remembers would leave every five minutes.
+        save(STATE, {**state, "sent": [*sent, written(at)]})
         try:
             mail(subject, text)
-        except Trouble:
-            save(path, {**state, "sent": sent})
+        except BaseException:  # it did not leave, so it does not count
+            save(STATE, {**state, "sent": sent})
             raise
         sent.append(written(at))
         state = news.state
     elif not news:
         state = news.state
-    save(path, {**state, "sent": sent})
+    save(STATE, {**state, "sent": sent})
     leave_marks()  # only now: a caretaker that cannot send its messages counts as silent
 
 
 def status() -> None:
-    found, _ = look_around()
+    found, _ = look_around(pauses=(0,))
     for name, findings in found.items():
         print(f"{name}: " + (" ".join(one.text for one in findings) or "fine"))
     for one in backups()[-3:]:

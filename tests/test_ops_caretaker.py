@@ -8,6 +8,7 @@ import json
 import re
 import subprocess
 import tarfile
+import time
 from collections import namedtuple
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -52,6 +53,7 @@ def home(tmp_path, monkeypatch, clock):
     (server / "private/advisor-runtime.env").write_text("DJANGO_SECRET_KEY=never=tell\n# note\n")
     monkeypatch.setattr(caretaker, "SERVER", server)
     monkeypatch.setattr(caretaker, "HOME", tmp_path / "nightly")
+    monkeypatch.setattr(caretaker, "STATE", tmp_path / "state.json")
     (tmp_path / "nightly").mkdir()
     return tmp_path / "nightly"
 
@@ -65,7 +67,7 @@ def database(monkeypatch):
         live = TABLES
         asked = []
 
-        def __init__(self, container, name):
+        def __init__(self, container, name, wait=900):
             self.where = (container, name)
 
         def __enter__(self):
@@ -176,6 +178,40 @@ def add(home, made):
     return name
 
 
+def test_what_a_killed_night_left_is_cleared_away(home, database):
+    whole = add(home, NIGHT - timedelta(days=1))
+    for left in (
+        "advisor-20261222T230000Z.pgdump.part",
+        "advisor-20261221T230000Z.pgdump",
+        "advisor-20261221T230000Z-setup.tar.gz",
+        "advisor-20261221T230000Z.json.part",
+    ):
+        (home / left).write_bytes(b"left")
+    made = caretaker.backup()
+    assert {path.name[:24] for path in home.glob("advisor-*")} == {whole, made["name"]}
+    assert len(list(home.glob("advisor-*"))) == 6
+
+
+def test_told_to_stop_while_the_empty_database_starts_it_takes_it_away(monkeypatch):
+    done = []
+
+    def run(what, command, **_):
+        if what == "the empty database":
+            done.append(command[len(caretaker.DOCKER)])
+            raise SystemExit(1)
+        return "sha256:image"
+
+    monkeypatch.setattr(caretaker, "run", run)
+    monkeypatch.setattr(
+        caretaker.subprocess,
+        "run",
+        lambda command, **_: done.append(" ".join(command[len(caretaker.DOCKER) :])),
+    )
+    with pytest.raises(SystemExit):
+        caretaker.restored(Path("dump"), [])
+    assert done == [f"rm -f -v {caretaker.CHECK}", "run", f"rm -f -v {caretaker.CHECK}"]
+
+
 def test_backups_stay_for_thirty_days(home, clock):
     names = [add(home, NIGHT - timedelta(days=day)) for day in range(40)]
     (home / "copied.json").write_text("{}")
@@ -216,6 +252,18 @@ def test_a_program_that_hangs_or_is_missing_is_trouble(home):
         caretaker.run("docker", ["no-such-program-here"])
 
 
+HANGS = [caretaker.sys.executable, "-c", "import time; time.sleep(15)"]
+
+
+def test_a_database_that_hangs_is_given_up(monkeypatch):
+    """The words behind the program are Docker's: this one takes no notice of them."""
+    monkeypatch.setattr(caretaker, "DOCKER", HANGS)
+    started = time.monotonic()
+    with pytest.raises(Trouble, match="the database did not answer"):
+        caretaker.Conversation("database", "advisor", wait=1)
+    assert time.monotonic() - started < 10
+
+
 # ---------------------------------------------------------------- the looks
 
 
@@ -242,7 +290,9 @@ def test_the_website_works(monkeypatch, clock):
 
 def test_a_release_restarts_the_website_and_nobody_is_told(monkeypatch, clock):
     page(monkeypatch, [ConnectionRefusedError(), (502, 60), (200, 60)])
-    assert caretaker.look_at_site() == [] and clock.slept[:3] == [0, 30, 30]
+    monkeypatch.setattr(caretaker, "LOOKS", {"website": caretaker.look_at_site})
+    assert caretaker.look_around() == ({"website": []}, set())
+    assert clock.slept == [0, 30, 30]
 
 
 @pytest.mark.parametrize(
@@ -254,9 +304,13 @@ def test_a_release_restarts_the_website_and_nobody_is_told(monkeypatch, clock):
 )
 def test_a_website_that_stays_away_is_told_within_ten_minutes(monkeypatch, clock, answer, words):
     page(monkeypatch, [answer])
-    [found] = caretaker.look_at_site()
-    assert words in found.text and found.key == "site"
+    monkeypatch.setattr(caretaker, "LOOKS", {"website": caretaker.look_at_site})
+    [one] = caretaker.look_around()[0]["website"]
+    assert words in one.text and one.key == "site"
     assert sum(clock.slept) == 90  # and the next look starts five minutes after this one
+    clock.slept.clear()
+    caretaker.look_around(known={"site"})
+    assert clock.slept == [0]  # nobody has to wait for what is known
 
 
 def test_a_certificate_that_was_not_renewed(monkeypatch, clock):
@@ -273,9 +327,8 @@ def containers(monkeypatch, *changes, only=None):
     here = [
         {
             "Name": f"/{name}",
-            "Id": "abcdef0123456789",
             "RestartCount": 0,
-            "State": {"Running": True},
+            "State": {"Running": True, "StartedAt": "2026-12-01T08:00:00.123456789Z"},
         }
         for name in caretaker.CONTAINERS
         if only is None or name in only
@@ -288,14 +341,38 @@ def containers(monkeypatch, *changes, only=None):
     monkeypatch.setattr(caretaker.subprocess, "run", lambda *_, **__: answer)
 
 
-def test_the_containers(monkeypatch):
+def fell(at, times, **state):
+    """What Docker says about a container that it started again by itself."""
+    state = {"Running": True, "StartedAt": f"{at}.123456789Z", **state}
+    return {"RestartCount": times, "State": state}
+
+
+def test_a_program_that_falls_over_again_and_again_is_one_piece_of_news_a_day(monkeypatch, clock):
+    def keys():
+        return [one.key for one in caretaker.look_at_containers()]
+
+    containers(monkeypatch, (caretaker.WEB, fell("2026-12-24T22:00:00", 1)))
+    first = keys()
+    containers(monkeypatch, (caretaker.WEB, fell("2026-12-24T22:59:00", 30)))
+    assert keys() == first != []
+    # caught while Docker waits to start it again, which it calls "running"
+    containers(monkeypatch, (caretaker.WEB, fell("2026-12-24T22:59:00", 31, Restarting=True)))
+    assert keys() == [f"container {caretaker.WEB}", *first]
+    clock.at += timedelta(days=1)
+    containers(monkeypatch, (caretaker.WEB, fell("2026-12-25T22:00:00", 32)))
+    assert len(keys()) == 1 and keys() != first
+    clock.at += timedelta(days=1)  # long ago: a caretaker that forgot everything says nothing
+    assert keys() == []
+
+
+def test_the_containers(monkeypatch, clock):
     containers(monkeypatch)
     assert caretaker.look_at_containers() == []
     containers(
         monkeypatch,
         (caretaker.DB, {"State": {"Running": False}}),
         (caretaker.WEB, {"State": {"Running": True, "Health": {"Status": "unhealthy"}}}),
-        ("ovh-migration-caddy-1", {"RestartCount": 2}),
+        ("ovh-migration-caddy-1", fell("2026-12-24T22:58:00", 2)),
     )
     found = {one.text: one.once for one in caretaker.look_at_containers()}
     assert found == {
@@ -414,7 +491,7 @@ def test_the_database_says(database, monkeypatch, row, text):
 
 
 def test_a_look_that_breaks_does_not_end_the_others(monkeypatch, clock):
-    hiccup = iter([Trouble("docker does not answer"), []])
+    hiccup, looked = iter([Trouble("docker does not answer"), []]), []
 
     def programs():
         answer = next(hiccup)
@@ -422,20 +499,38 @@ def test_a_look_that_breaks_does_not_end_the_others(monkeypatch, clock):
             raise answer
         return answer
 
+    def updates():
+        looked.append(caretaker.now())
+        return [Finding("updates", "Updates wait.")]
+
     looks = {
         "programs": programs,
         "disk": lambda: 1 / 0,
         "backups": lambda: (_ for _ in ()).throw(Trouble("why")),
-        "updates": lambda: [Finding("updates", "Updates wait.")],
+        "updates": updates,
+        "error lines": lambda: [Finding("error /x/", "It happened.", once=True)],
     }
     monkeypatch.setattr(caretaker, "LOOKS", looks)
-    found, blind = caretaker.look_around()
-    assert blind == {"disk", "backups"} and clock.slept == [30, 30, 30]
+    found, blind = caretaker.look_around(known={"updates"})
+    assert blind == {"disk", "backups"} and clock.slept == [0, 30, 30, 30]
+    assert len(looked) == 1  # only what is new is looked at again
     assert [one.text for ones in found.values() for one in ones] == [
         "The disk could not be checked: ZeroDivisionError.",
         "The backups could not be checked: why.",
         "Updates wait.",
+        "It happened.",
     ]
+
+
+def test_all_the_looks_together_end_before_the_timer_ends_them():
+    """Each round can hang in the website (three pages) and in Docker (three looks)."""
+    source = (ROOT / "ops/caretaker.py").read_text(encoding="utf-8")
+    looks = source[source.index("def look_at_site") : source.index("def look_at_updates")]
+    waits = [int(number) for number in re.findall(r"(?:timeout|wait)=(\d+)", looks)]
+    assert waits == [20, 20, 20]
+    unit = (ROOT / "ops/advisor-watch.service").read_text(encoding="utf-8")
+    assert "TimeoutStartSec=15min\n" in unit
+    assert 4 * (sum(waits) + 3 * 15) + 90 < 15 * 60 - 3 * 60  # and the message needs a moment
 
 
 # ---------------------------------------------------------------- the messages
@@ -458,12 +553,20 @@ def post(monkeypatch, home):
     post = Post()
     post.found, post.blind, post.marks = {}, set(), []
     monkeypatch.setattr(caretaker, "mail", post)
-    monkeypatch.setattr(caretaker, "look_around", lambda: (post.found, post.blind))
+    monkeypatch.setattr(caretaker, "look_around", lambda known=(): (post.found, post.blind))
     monkeypatch.setattr(caretaker, "leave_marks", lambda: post.marks.append(caretaker.now()))
     return post
 
 
 DISK = Finding("disk", "The disk is 90% full.")
+LOOK_AROUND = caretaker.look_around
+
+
+def looks(clock, number=1, minutes=5):
+    """`number` runs of the timer."""
+    for _ in range(number):
+        clock.at += timedelta(minutes=minutes)
+        caretaker.watch()
 
 
 def test_a_problem_is_told_once_then_every_day_then_that_it_is_over(post, clock):
@@ -474,22 +577,32 @@ def test_a_problem_is_told_once_then_every_day_then_that_it_is_over(post, clock)
     [(subject, text)] = post.sent
     assert subject == "Smart Academic Adviser: The disk is 90% full."
     assert "NEEDS ATTENTION\n- The disk is 90% full.\n" in text and "Claude Code" in text
-    for _ in range(12 * 23):  # nearly a day of looks
-        clock.at += timedelta(minutes=5)
-        caretaker.watch()
+    looks(clock, 12 * 23)  # nearly a day of looks
     assert len(post.sent) == 1
     clock.at = NIGHT + timedelta(days=1)
     caretaker.watch()
     assert len(post.sent) == 2
     assert "- The disk is 90% full. (since 25 December at 02:00)" in post.sent[1][1]
     post.found = {"disk": []}
-    caretaker.watch()
-    caretaker.watch()
+    looks(clock, 6)  # it was not seen for 25 minutes: too early to say so
+    assert len(post.sent) == 2
+    looks(clock, 6)
     assert len(post.sent) == 3
     subject, text = post.sent[2]
     assert subject == "Smart Academic Adviser: everything is fine again"
-    assert "OVER, this is no longer so\n- The disk is 90% full. (since" in text
+    lasted = "(from 25 December at 02:00 to 26 December at 02:05)"
+    assert f"OVER, this is no longer so\n- The disk is 90% full. {lasted}\n" in text
     assert "Claude Code" not in text
+
+
+def test_only_what_is_new_has_to_last_a_minute_and_a_half(post, clock, monkeypatch):
+    monkeypatch.setattr(caretaker, "look_around", LOOK_AROUND)
+    monkeypatch.setattr(caretaker, "LOOKS", {"disk": lambda: [DISK]})
+    caretaker.watch()
+    assert clock.slept == [0, 30, 30, 30]
+    clock.slept.clear()
+    caretaker.watch()
+    assert clock.slept == [0] and len(post.sent) == 1
 
 
 def test_what_can_wait_is_told_again_after_a_week(post, clock):
@@ -516,28 +629,62 @@ def test_that_it_is_over_is_not_lost_when_the_mail_fails(post, clock):
     post.found = {"disk": [DISK]}
     caretaker.watch()
     post.found, post.refuses = {"disk": []}, True
+    looks(clock, 6)
     with pytest.raises(Trouble):
-        caretaker.watch()
+        looks(clock)
     post.refuses = False
-    caretaker.watch()
+    looks(clock, 3)
     assert [subject for subject, _ in post.sent][1:] == [
         "Smart Academic Adviser: everything is fine again"
     ]
 
 
-def test_a_look_that_could_not_be_done_solves_nothing(post):
+def test_a_look_that_could_not_be_done_solves_nothing(post, clock):
     post.found = {"disk": [DISK]}
     caretaker.watch()
     post.found, post.blind = (
         {"disk": [Finding("blind disk", "The disk could not be checked.")]},
         {"disk"},
     )
-    caretaker.watch()
+    looks(clock, 24)
     assert len(post.sent) == 2 and "OVER" not in post.sent[1][1]
     post.found, post.blind = {"disk": [DISK]}, set()
-    caretaker.watch()  # the disk was told before; only the look itself is fine again
+    looks(clock, 24)  # the disk was told before; only the look itself is fine again
     assert len(post.sent) == 3
     assert post.sent[2][0] == "Smart Academic Adviser: 1 solved, 1 still open"
+
+
+def test_a_certificate_that_ran_out_is_not_over(post, clock, monkeypatch):
+    """The website goes away with it, and then nobody sees the certificate any more."""
+    monkeypatch.setattr(caretaker, "look_around", LOOK_AROUND)
+    monkeypatch.setattr(caretaker, "LOOKS", {"website": caretaker.look_at_site})
+    page(monkeypatch, [(200, 5)])
+    caretaker.watch()
+    page(monkeypatch, [caretaker.ssl.SSLCertVerificationError(1, "certificate has expired")])
+    looks(clock, 24)
+    page(monkeypatch, [(200, 90)])
+    looks(clock, 24)
+    warned, away, over = [text for _, text in post.sent]
+    assert warned.count("ends in 5 days") == 2  # the address with and without www
+    assert "The website does not work" in away and "OVER" not in away
+    assert over.count("ends in 5 days") == 2 and over.count("The website does not work") == 1
+
+
+def test_a_database_that_hangs_holds_no_message_back(post, clock, monkeypatch):
+    monkeypatch.setattr(caretaker, "look_around", LOOK_AROUND)
+    monkeypatch.setattr(caretaker, "DOCKER", HANGS)
+    page(monkeypatch, [ConnectionRefusedError()])
+
+    def database():
+        with caretaker.Conversation("database", "advisor", wait=1) as live:
+            return live.ask("SELECT 1")
+
+    here = {"website": caretaker.look_at_site, "database": database}
+    monkeypatch.setattr(caretaker, "LOOKS", here)
+    caretaker.watch()
+    [(_, text)] = post.sent
+    assert "The website does not work" in text
+    assert "The database could not be checked: the database did not answer." in text
 
 
 def test_something_that_happened_is_told_once_and_never_solved(post, clock):
@@ -579,41 +726,110 @@ def test_what_happened_while_no_mail_could_leave_is_told_later(post, clock):
     assert len(post.sent) == 1
 
 
-def test_a_problem_that_was_gone_before_a_message_could_leave_is_no_news(post, clock):
+def test_a_problem_that_was_gone_before_a_message_could_leave_is_told_as_over(post, clock):
     post.found, post.refuses = {"disk": [DISK]}, True
     with pytest.raises(Trouble):
         caretaker.watch()
     post.found, post.refuses = {"disk": []}, False
-    caretaker.watch()
-    assert post.sent == [] and len(post.marks) == 1
+    looks(clock, 24)
+    [(subject, text)] = post.sent
+    assert "OVER, this is no longer so\n- The disk is 90% full. (from 25 Dec" in text
 
 
-def test_something_that_comes_and_goes_cannot_use_up_the_emails_of_the_students(post, clock):
-    for look in range(24 * 12):
+def test_what_comes_and_goes_every_few_minutes_is_one_problem(post, clock):
+    for look in range(12 * 23):
         post.found = {"disk": [DISK] if look % 2 else []}
-        caretaker.watch()
-        clock.at += timedelta(minutes=5)
-    assert len(post.sent) == caretaker.MESSAGES_A_DAY == 20
-    assert ["message 20 of this day" in text for _, text in post.sent] == [False] * 19 + [True]
-    assert len(post.marks) == 24 * 12  # it keeps looking, so it is not "silent"
+        looks(clock)
+    assert len(post.sent) == 1 and len(post.marks) == 12 * 23
+
+
+def test_what_comes_back_the_same_day_is_over_after_a_whole_day(post, clock):
+    subjects = []
+    for hour in range(48):
+        post.found = {"disk": [DISK] if hour < 20 else []}
+        looks(clock)
+        post.found = {"disk": []}
+        looks(clock, 11)
+        subjects.append(len(post.sent))
+    assert subjects[:20] == [2] + [3] * 19  # new, over, back again, and then it stays open
+    assert subjects[42] == 3 and subjects[-1] == 4
+    assert post.sent[-1][0] == "Smart Academic Adviser: everything is fine again"
+    # a day after that it is a new problem like any other
+    clock.at += timedelta(days=1)
     post.found = {"disk": [DISK]}
-    clock.at += timedelta(minutes=5)
-    caretaker.watch()
-    assert len(post.sent) == 21  # the first ones are a day old by now
+    looks(clock)
+    post.found = {"disk": []}
+    looks(clock, 11)
+    assert len(post.sent) == 6
 
 
-def test_messages_that_could_not_leave_do_not_count(post, clock):
-    post.found, post.refuses = {"disk": [DISK]}, True
-    for _ in range(30):
-        with pytest.raises(Trouble):
-            caretaker.watch()
-        clock.at += timedelta(minutes=5)
-    post.refuses = False
-    caretaker.watch()
-    assert len(post.sent) == 1
+def test_a_flood_is_gathered_and_nothing_of_it_is_lost(post, clock, monkeypatch):
+    """A new error every five minutes, and in the middle of it the website goes away."""
+    left, away = [], NIGHT + timedelta(hours=8)
+    post.found = {"website": [], "error lines": []}
+
+    def mail(subject, text):
+        left.append(clock.at)
+        post(subject, text)
+
+    monkeypatch.setattr(caretaker, "mail", mail)
+    for number in range(12 * 20):
+        happened = Finding(f"error {number}", f"Error {number}.", once=True)
+        post.found["error lines"] = [happened]
+        if clock.at >= away:
+            post.found["website"] = [Finding("site", "The website does not work.")]
+        looks(clock)
+    pauses = [later - earlier for earlier, later in zip(left, left[1:], strict=False)]
+    assert pauses[:4] == [timedelta(minutes=5)] * 4
+    assert set(pauses[4:]) == {timedelta(minutes=90)}
+    assert ["This is a busy day" in text for _, text in post.sent][:6] == [False] * 4 + [
+        True,
+        False,
+    ]
+    everything = "".join(text for _, text in post.sent)
+    told = 12 * 20 - 18  # the others wait for the next message
+    assert [everything.count(f"- Error {number}.\n") for number in range(told)] == [1] * told
+    alarms = [at for at, (_, text) in zip(left, post.sent, strict=True) if "website" in text]
+    assert timedelta(0) <= alarms[0] - away <= timedelta(minutes=90)
 
 
-def test_a_disk_that_is_really_full_does_not_send_a_message_every_five_minutes(post, monkeypatch):
+@pytest.mark.parametrize("error", [Trouble("refused"), PermissionError(), SystemExit(1)])
+def test_messages_that_could_not_leave_do_not_count(post, clock, monkeypatch, error):
+    def mail(subject, text):
+        raise error
+
+    post.found = {"disk": [DISK]}
+    with monkeypatch.context() as patch:
+        patch.setattr(caretaker, "mail", mail)
+        for _ in range(30):
+            with pytest.raises(type(error)):
+                looks(clock)
+    looks(clock)
+    assert len(post.sent) == 1 and len(caretaker.load(caretaker.STATE)["sent"]) == 1
+
+
+def test_a_disk_that_takes_nothing_any_more_stops_no_message(post, home, monkeypatch, clock):
+    """What was told lies in the memory of the server, and no look writes to the disk."""
+    real = Path.open
+
+    def open_(path, mode="r", *more, **how):
+        if path.is_relative_to(home) and mode != "r":
+            raise OSError(28, "No space left on device")
+        return real(path, mode, *more, **how)
+
+    monkeypatch.setattr(Path, "open", open_)
+    monkeypatch.setattr(caretaker, "look_around", LOOK_AROUND)
+    looking = {"disk": lambda: [DISK], "backups": caretaker.look_at_backups}
+    monkeypatch.setattr(caretaker, "LOOKS", looking)
+    looks(clock, 12)
+    [(_, text)] = post.sent
+    assert "The disk is 90% full." in text and "The backup of last night is missing" in text
+    assert len(post.marks) == 12
+
+
+def test_without_a_memory_nothing_leaves_and_it_counts_as_silent(post, monkeypatch):
+    """The same message would leave every five minutes. This is what GitHub tells."""
+
     def save(path, value):
         raise OSError(28, "No space left on device")
 
@@ -622,7 +838,7 @@ def test_a_disk_that_is_really_full_does_not_send_a_message_every_five_minutes(p
     for _ in range(3):
         with pytest.raises(OSError):
             caretaker.watch()
-    assert post.sent == [] and post.marks == []  # silent: this is what GitHub tells
+    assert post.sent == [] and post.marks == []
 
 
 def test_many_things_make_one_message(post):
@@ -718,13 +934,13 @@ def test_the_status_sends_nothing_and_remembers_nothing(home, monkeypatch, capsy
     monkeypatch.setattr(caretaker, "LOOKS", {"disk": lambda: [DISK], "updates": list})
     monkeypatch.setattr(caretaker, "mail", lambda *_: pytest.fail("a message was sent"))
     before = sorted(home.iterdir())
-    assert caretaker.main(["status"]) == 0
+    assert caretaker.main(["status"]) == 0 and clock.slept == [0]
     assert capsys.readouterr().out.splitlines() == [
         "disk: The disk is 90% full.",
         "updates: fine",
         "backup 2026-12-24T23:00:00Z: 1 bytes, 1 tables, whole",
     ]
-    assert sorted(home.iterdir()) == before
+    assert sorted(home.iterdir()) == before and not caretaker.STATE.exists()
 
 
 def test_the_timers_start_what_the_installer_installs():
@@ -735,10 +951,16 @@ def test_the_timers_start_what_the_installer_installs():
         unit = (ops / f"advisor-{name}.service").read_text(encoding="utf-8")
         assert f"ExecStart=/usr/bin/python3 {target} {word}\n" in unit
         assert "EnvironmentFile=/etc/advisor-caretaker.env\n" in unit
+        # Behind sudo a command that hangs cannot be ended, and then no message leaves.
+        assert "SupplementaryGroups=docker\nEnvironment=CARETAKER_DOCKER=docker\n" in unit
         assert f"advisor-{name}.service advisor-{name}.timer" in installer
     night = (ops / "advisor-backup.timer").read_text(encoding="utf-8")
     assert "OnCalendar=*-*-* 23:00:00 UTC\n" in night  # 02:00 in Madinah
     assert "OnUnitInactiveSec=5min\n" in (ops / "advisor-watch.timer").read_text(encoding="utf-8")
+    [memory] = re.findall(r"^RuntimeDirectory=(\S+)\n", unit, re.MULTILINE)  # of the looks
+    assert "RuntimeDirectoryPreserve=yes\n" in unit
+    assert caretaker.setting("STATE", "") == ""
+    assert f'"/run/{memory}/state.json"' in (ops / "caretaker.py").read_text(encoding="utf-8")
     # nothing that belongs on the server alone may stand in this public folder
     everything = "".join(
         path.read_text(encoding="utf-8") for path in ops.iterdir() if path.is_file()

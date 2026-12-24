@@ -1,0 +1,27 @@
+name: website warnings
+
+# What can wait for a day, seen from outside: the website's certificate was not renewed, or the
+# server's own caretaker (ops/caretaker.py) has stopped. A red run means an email to the owner
+# of the repository; ops/site_check.py says when a run is red. See also website.yml.
+on:
+  schedule:
+    - cron: '26 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  look:
+    name: nothing waits for the owner
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: ops
+      - name: Look for what can wait
+        run: python3 ops/site_check.py warnings
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -21,19 +21,20 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.fixture
 def github(monkeypatch):
-    """`github.red` is the time since the last run that ended red."""
+    """`github.red` has the time since the last run of each workflow that ended red."""
 
     class GitHub:
-        red, broken, asked = None, False, []
+        red, broken, asked = {}, False, []
 
         def run(self, words, **_):
             self.asked.append(words)
-            at = datetime.now(UTC) - self.red if self.red else None
+            [file] = [name for name in self.red if f"/workflows/{name}/" in words[2]] or [""]
+            at = datetime.now(UTC) - self.red[file] if file else None
             out = f"{at:%Y-%m-%dT%H:%M:%SZ}\n" if at else ""
             return subprocess.CompletedProcess(words, int(self.broken), stdout=out)
 
     github = GitHub()
-    github.asked = []
+    github.asked, github.red = [], {}
     monkeypatch.setenv("GITHUB_REPOSITORY", "owner/repository")
     monkeypatch.setattr(site_check.subprocess, "run", github.run)
     monkeypatch.setattr(site_check.time, "sleep", lambda seconds: None)
@@ -45,53 +46,81 @@ def looks(monkeypatch, *answers):
     monkeypatch.setattr(site_check, "look", lambda: left.pop(0) if len(left) > 1 else left[0])
 
 
+def run(monkeypatch, word):
+    """One run of the workflow whose file calls `word`."""
+    [file] = [name for name, called in WORKFLOWS.items() if called == word]
+    where = f"owner/repository/.github/workflows/{file}@refs/heads/master"
+    monkeypatch.setenv("GITHUB_WORKFLOW_REF", where)
+    return site_check.main([word])
+
+
+WORKFLOWS = {"website.yml": "website", "website-warnings.yml": "warnings"}
 AWAY = ("The website does not answer (TimeoutError).", [])
 FINE = ("", [])
 OLD = ("", ["The certificate of the website ends in 3 days and was not renewed."])
 
 
-def test_a_website_that_works_ends_green(monkeypatch, github, capsys):
+@pytest.mark.parametrize("word", ["website", "warnings"])
+def test_a_website_that_works_ends_green(monkeypatch, github, capsys, word):
     looks(monkeypatch, FINE)
-    assert site_check.main() == 0
-    assert capsys.readouterr().out == "The website works.\n" and github.asked == []
+    assert run(monkeypatch, word) == 0
+    assert capsys.readouterr().out == "Nothing to tell.\n" and github.asked == []
 
 
 def test_a_restart_is_no_failure_but_a_minute_is(monkeypatch, github):
     looks(monkeypatch, AWAY, AWAY, AWAY, FINE)
-    assert site_check.main() == 0
+    assert run(monkeypatch, "website") == 0
     looks(monkeypatch, AWAY, AWAY, AWAY, AWAY, FINE)
-    assert site_check.main() == 1
+    assert run(monkeypatch, "website") == 1
 
 
 @pytest.mark.parametrize(
-    ("answer", "red", "ends"),
+    ("word", "answer", "red", "ends"),
     [
-        (AWAY, None, 1),
-        (AWAY, timedelta(minutes=59), 0),
-        (AWAY, timedelta(minutes=61), 1),
-        (OLD, None, 1),
-        (OLD, timedelta(minutes=61), 0),
-        (OLD, timedelta(hours=23, minutes=59), 0),
-        (OLD, timedelta(hours=24, minutes=1), 1),
+        ("website", AWAY, None, 1),
+        ("website", AWAY, timedelta(minutes=59), 0),
+        ("website", AWAY, timedelta(minutes=61), 1),
+        ("warnings", OLD, None, 1),
+        ("warnings", OLD, timedelta(minutes=61), 0),
+        ("warnings", OLD, timedelta(hours=23, minutes=59), 0),
+        ("warnings", OLD, timedelta(hours=24, minutes=1), 1),
     ],
 )
-def test_one_email_an_hour_or_one_a_day(monkeypatch, github, capsys, answer, red, ends):
+def test_one_email_an_hour_or_one_a_day(monkeypatch, github, capsys, word, answer, red, ends):
     looks(monkeypatch, answer)
-    github.red = red
-    assert site_check.main() == ends
+    [file] = [name for name, called in WORKFLOWS.items() if called == word]
+    github.red = {file: red} if red else {}
+    assert run(monkeypatch, word) == ends
     text = answer[0] or answer[1][0]
     assert f"::{'error' if ends else 'warning'}::{text}\n" in capsys.readouterr().out
     [words] = github.asked
     assert words[:2] == ["gh", "api"]
     assert words[2] == (
-        "repos/owner/repository/actions/workflows/website.yml/runs?status=failure&per_page=1"
+        f"repos/owner/repository/actions/workflows/{file}/runs?status=failure&per_page=1"
     )
+
+
+def test_a_warning_never_keeps_quiet_about_a_website_that_is_down(monkeypatch, github):
+    """The certificate is told at 10:26, and at 10:33 the server is gone."""
+    looks(monkeypatch, OLD)
+    assert run(monkeypatch, "website") == 0  # what can wait is the other one's business
+    assert run(monkeypatch, "warnings") == 1
+    github.red = {"website-warnings.yml": timedelta(minutes=7)}
+    looks(monkeypatch, AWAY)
+    assert run(monkeypatch, "website") == 1
+    assert run(monkeypatch, "warnings") == 0  # one email about it is enough
 
 
 def test_when_github_does_not_answer_it_is_told(monkeypatch, github):
     looks(monkeypatch, AWAY)
-    github.red, github.broken = timedelta(minutes=5), True
-    assert site_check.main() == 1
+    github.red, github.broken = {"website.yml": timedelta(minutes=5)}, True
+    assert run(monkeypatch, "website") == 1
+
+
+def test_another_word_is_refused(monkeypatch, github, capsys):
+    looks(monkeypatch, FINE)
+    assert site_check.main([]) == site_check.main(["everything"]) == 2
+    assert "site_check.py warnings" in capsys.readouterr().err
 
 
 @pytest.fixture
@@ -176,13 +205,16 @@ def test_a_server_that_is_gone(monkeypatch):
     assert site_check.look() == ("The website does not answer (ConnectionRefusedError).", [])
 
 
-def test_github_runs_it_every_ten_minutes_and_only_reads():
-    path = ROOT / ".github/workflows/website.yml"
-    workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
-    assert workflow[True]["schedule"] == [{"cron": "3-59/10 * * * *"}]  # `on:` is read as True
+@pytest.mark.parametrize(
+    ("file", "times"),
+    [("website.yml", "3-59/10 * * * *"), ("website-warnings.yml", "26 * * * *")],
+)
+def test_github_runs_it_by_the_clock_and_only_reads(file, times):
+    workflow = yaml.safe_load((ROOT / ".github/workflows" / file).read_text(encoding="utf-8"))
+    assert workflow[True]["schedule"] == [{"cron": times}]  # `on:` is read as True
     assert workflow["permissions"] == {"contents": "read", "actions": "read"}
     # A run that waits behind another one is cancelled by the next, and GitHub writes about it.
     assert "concurrency" not in workflow
     steps = workflow["jobs"]["look"]["steps"]
-    assert [step["run"] for step in steps if "run" in step] == ["python3 ops/site_check.py"]
-    assert f"workflows/{path.name}/runs" in (ROOT / "ops/site_check.py").read_text(encoding="utf-8")
+    called = [step["run"] for step in steps if "run" in step]
+    assert called == [f"python3 ops/site_check.py {WORKFLOWS[file]}"]

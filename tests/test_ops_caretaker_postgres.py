@@ -38,7 +38,7 @@ def _postgres():
 
 def test_what_the_look_at_the_database_finds(monkeypatch):
     class Here:
-        def __init__(self, container, database):
+        def __init__(self, container, database, wait):
             pass
 
         def __enter__(self):
