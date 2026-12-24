@@ -585,7 +585,9 @@ def _credit_sources(
         "regulatory": regulatory,
         "advisory": one(policy.get("max_recommended_credit_hours"))
         | one(policy.get("min_recommended_credit_hours")),
-        "requested_cap": one(summary.get("new_courses_credit_cap")),
+        # Either figure: the whole week's limit, or what it leaves for new courses.
+        "requested_cap": one(summary.get("new_courses_credit_cap"))
+        | one(summary.get("whole_week_credit_limit")),
         "retained": one(summary.get("retained_credit_hours")),
         "new": one(summary.get("new_credit_hours")),
         "total": one(summary.get("total_plan_credit_hours")),

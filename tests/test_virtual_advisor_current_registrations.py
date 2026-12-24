@@ -1372,3 +1372,90 @@ def test_the_planner_pins_the_same_dead_levers_as_the_chat():
     adapter = inspect.getsource(student_planner.run_solver)
     for lever in ("consider_capacity=False", "suggest_swaps=False", "strict_per_course=False"):
         assert lever in adapter, f"{lever} is no longer pinned in the one adapter"
+
+
+# ── the whole week stays within the registration limit ──────────
+
+
+def _week(kept: int, offered: int, *, args: dict | None = None, term: int = 1) -> dict:
+    """A student who keeps `kept` 3-hour sections and asks for `offered` more."""
+    from core.models import Student, StudentTermSection
+    from core.services.rbac import ROLE_SUPER_ADMIN
+    from core.services.virtual_advisor_capabilities import get_default_registry
+
+    Student.objects.create(student_id=SID, name="S", program="AI", section="M")
+    days = ("SUN", "MON", "TUE", "WED", "THU")
+    slots = [(day, f"{hour:02d}:00", f"{hour:02d}:50") for hour in (8, 9, 10) for day in days]
+    codes = [f"ZZ{700 + i}" for i in range(kept + offered)]
+    for code, slot in zip(codes, slots, strict=False):
+        _plan_course("AI", code, 3)
+        section = _section_with(code, "M1", [slot])
+        if code in codes[:kept]:
+            StudentTermSection.objects.create(
+                student_id=SID,
+                academic_year="1448",
+                term=str(term),
+                term_section=section,
+                source="scraper_timetable",
+            )
+    out = get_default_registry().execute(
+        "build_my_timetable",
+        {"student_id": SID, "must_include": codes[kept:], **(args or {})},
+        scope={"role": ROLE_SUPER_ADMIN},
+        ctx={"academic_year": 1448, "term": term},
+    )
+    assert out["ok"] is True, out
+    return out
+
+
+@pytest.mark.parametrize(
+    ("kept", "args", "term", "new", "limit"),
+    [
+        (0, {}, 1, 18, 19),  # no argument is the ceiling, never "no limit"
+        (4, {}, 1, 6, 19),  # the kept hours count
+        (4, {"max_credits": 30}, 1, 6, 19),  # a request never raises it
+        (2, {"max_credits": 12}, 1, 6, 12),  # and lowers the whole week
+        (2, {"max_credits": 0}, 1, 12, 19),
+        (0, {}, 3, 9, 9),  # summer
+    ],
+)
+def test_a_suggested_week_stays_within_the_registration_limit(kept, args, term, new, limit):
+    summary = _week(kept, 8, args=args, term=term)["credit_summary"]
+    assert summary["new_credit_hours"] == new
+    assert summary["total_plan_credit_hours"] == kept * 3 + new <= limit
+    assert summary["whole_week_credit_limit"] == limit
+    assert summary["new_courses_credit_cap"] == limit - kept * 3
+
+
+@pytest.mark.parametrize(("kept", "args"), [(7, {}), (3, {"max_credits": 9})])
+def test_no_new_course_is_proposed_when_the_kept_ones_fill_the_limit(kept, args):
+    out = _week(kept, 3, args=args)
+    assert out["new_sections"] == []
+    assert len(out["retained_sections"]) == kept
+    refused = [u for u in out["unplaced_courses"] if u["outcome"] == "NOT_PLACED"]
+    assert [u["reason_code"] for u in refused] == ["DID_NOT_FIT"] * 3
+    assert "No new course is proposed" in out["note"]
+    assert out["credit_summary"]["new_courses_credit_cap"] == 0
+
+
+def test_the_answer_may_name_the_limit_the_student_asked_for():
+    """The week's limit and the room it leaves are both true figures."""
+    from core.services.answer_consistency import _credit_sources
+
+    out = _week(2, 8, args={"max_credits": 12})
+    assert _credit_sources(out, {}, [out])["requested_cap"] == {6, 12}
+
+
+def test_the_credit_argument_no_longer_promises_no_limit():
+    from core.services.rbac import ROLE_STUDENT
+    from core.services.virtual_advisor_capabilities import get_default_registry
+
+    schemas = get_default_registry().tool_schemas_for_scope({"role": ROLE_STUDENT})
+    fn = next(
+        s.get("function", s)
+        for s in schemas
+        if s.get("function", s).get("name") == "build_my_timetable"
+    )
+    description = fn["parameters"]["properties"]["max_credits"]["description"]
+    assert "no cap" not in description
+    assert "can only lower" in description
