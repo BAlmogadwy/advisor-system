@@ -231,12 +231,20 @@ def scenario_and_body(request: HttpRequest, kwargs: dict[str, Any]) -> Place:
     return Place(named.pairs | body.pairs, thing="timetable")
 
 
+def new_side(body: dict[str, Any]) -> str:
+    """The side of a timetable about to be made, "" when the request names none or two.
+    The gate and the pages that make one read it here, so they cannot differ."""
+    named = {str(body.get(key) or "").strip().upper() for key in ("section", "gender")} - {""}
+    side = named.pop() if len(named) == 1 else ""
+    return side if side in SIDES else ""
+
+
 def new_timetable(request: HttpRequest, kwargs: dict[str, Any]) -> Place:
     """A timetable about to be made: the programmes and side the request asks for."""
     body = body_of(request)
     codes = codes_of(body.get("program") or body.get("programs"))
-    side = str(body.get("section") or body.get("gender") or "").strip().upper()
-    if side not in SIDES or not one_department(codes):
+    side = new_side(body)
+    if not side or not one_department(codes):
         return Place(thing="new_timetable")
     return Place(pairs_of(codes, side), thing="new_timetable")
 

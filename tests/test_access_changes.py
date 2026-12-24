@@ -17,7 +17,7 @@ from django.db import connection
 from django.test import Client
 from django.urls import reverse
 
-from core import authz
+from core import authz, instructor_views, timetable_workspace_views
 from core.models import (
     AdvisorConversation,
     AdvisorEscalation,
@@ -27,6 +27,7 @@ from core.models import (
     DeliveryBoard,
     Instructor,
     ProgrammeRequirement,
+    ScenarioStudentMap,
     SectionPlacement,
     StudentTermSection,
     TermSection,
@@ -368,6 +369,48 @@ def test_a_new_timetable_names_programmes_of_the_persons_department(programs, ge
     assert not TimetableScenario.objects.filter(name="New").exists()
 
 
+GENERATE = {"year": 1448, "semester": 1, "program": "IS", "scenario_name": "New"}
+
+
+@pytest.mark.parametrize("key", ["section", "gender"])
+def test_a_generated_timetable_holds_the_side_it_was_asked_for(key):
+    """Both names of the side are read by the gate, so the page must read both too."""
+    head = client_of(person("men.only", role("head", department("IS", "M"))))
+    answer = post(head, "tw_generate_workspace", {**GENERATE, key: "M"})
+    assert answer.status_code < 400, answer.content[:300]
+    made = TimetableScenario.objects.get(name="New")
+    assert made.gender == "M"
+    assert not ScenarioStudentMap.objects.filter(student_id=WOMAN).exists()
+
+
+@pytest.mark.parametrize(
+    "side",
+    [{}, {"gender": "F"}, {"section": "M", "gender": "F"}, {"section": "X", "gender": "M"}],
+    ids=["none", "the other", "both", "unknown"],
+)
+def test_no_timetable_is_generated_for_a_side_outside_the_role(side):
+    head = client_of(person("men.only", role("head", department("IS", "M"))))
+    answer = post(head, "tw_generate_workspace", {**GENERATE, "defer_build": True, **side})
+    assert answer.status_code == 403
+    assert not TimetableScenario.objects.filter(name="New").exists()
+    assert not ScenarioStudentMap.objects.exists()
+
+
+def test_a_timetable_that_came_out_wider_than_the_role_is_not_kept(monkeypatch):
+    """Whatever the request said, what was really made is looked at before it is saved."""
+    real = timetable_workspace_views.generate_workspace_scenario
+
+    def both_sides(**asked):
+        return real(**{**asked, "section": None})
+
+    monkeypatch.setattr(timetable_workspace_views, "generate_workspace_scenario", both_sides)
+    head = client_of(person("men.only", role("head", department("IS", "M"))))
+    answer = post(head, "tw_generate_workspace", {**GENERATE, "section": "M"})
+    assert answer.status_code == 403
+    assert not TimetableScenario.objects.filter(name="New").exists()
+    assert not ScenarioStudentMap.objects.exists()
+
+
 def test_a_board_of_another_programme_does_not_enter_a_timetable():
     head = client_of(person("head.two", role("head", department("IS"), department("CS"))))
     body = {"scenario_id": TimetableScenario.objects.get().pk, "label": "Term 9", "program": "CS"}
@@ -445,3 +488,45 @@ def test_an_area_made_smaller_before_the_save_saves_nothing(name, monkeypatch):
     # Refused before the first row, inside the test's own transaction.
     connection.set_rollback(False)
     assert not saved()
+
+
+def test_each_later_transaction_of_one_request_asks_again(monkeypatch):
+    """Many courses in one request: each is a transaction of the same decorated function."""
+    _bulk_with_the_role_ended_after_the_first(monkeypatch)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_the_same_with_transactions_that_really_end(monkeypatch):
+    _bulk_with_the_role_ended_after_the_first(monkeypatch)
+
+
+def _bulk_with_the_role_ended_after_the_first(monkeypatch) -> None:
+    codes = ["IS201", "IS202", "IS203"]
+    for code in codes[1:]:
+        ProgrammeRequirement.objects.create(
+            program="IS", course_code=code, course_name=code, programme_term=3, credit_hours=3
+        )
+    user = person("head.is", role("head", department("IS")))
+    real, done = instructor_views.set_course_instructors, []
+
+    def then_the_role_ends(program, code, *rest):
+        found = real(program, code, *rest)
+        done.append(code)
+        if len(done) == 1:
+            WriteGuard._is_change, kept = staticmethod(lambda sql: False), WriteGuard._is_change
+            writer.set_roles(ACTOR, user.pk, [])
+            WriteGuard._is_change = staticmethod(kept)
+        return found
+
+    monkeypatch.setattr(instructor_views, "set_course_instructors", then_the_role_ends)
+    body = {"program": "IS", "section": "M", "course_codes": codes}
+    answer = post(
+        client_of(user),
+        "course_assignment_bulk",
+        {**body, "instructor_id": Instructor.objects.get().pk},
+    )
+    assert answer.status_code == 403
+    if connection.in_atomic_block:
+        connection.set_rollback(False)
+    assert done == ["IS201"]
+    assert list(CourseInstructor.objects.values_list("course_code", flat=True)) == ["IS201"]

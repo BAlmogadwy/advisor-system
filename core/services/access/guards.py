@@ -17,7 +17,7 @@ from core.services.access import refusals
 from core.services.access.gate import refuse, state_of
 from core.services.access.resolver import Access, Pair, access_of, pairs_of
 from core.services.access.targets import Place
-from core.services.access.write_guard import Check
+from core.services.access.write_guard import AccessRevoked, Check
 
 
 def access(request: HttpRequest) -> Access:
@@ -111,6 +111,21 @@ def covers_student(request: HttpRequest, ability: str, student_id: int) -> bool:
 def is_partial(request: HttpRequest) -> bool:
     state = state_of(request)
     return state is not None and state.partial
+
+
+def check_made(request: HttpRequest, ability: str, find: Callable[[], Place]) -> None:
+    """What a request asked for is not always what the page then made: call this in the
+    transaction that made it. Outside the person's roles, all of it rolls back."""
+    state = state_of(request)
+    if state is not None and not access(request).covers(ability, find().pairs):
+        state.guard.refused = True  # also for a page that catches every error
+        raise AccessRevoked
+
+
+def place_of(request: HttpRequest) -> Place | None:
+    """What the gate followed this address to; None where the page looks for itself."""
+    state = state_of(request)
+    return state.place if state is not None else None
 
 
 def partial_built(request: HttpRequest) -> None:

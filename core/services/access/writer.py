@@ -142,7 +142,8 @@ def _alone(work: Callable[[], T]) -> T:
 
 
 def _is_busy(exc: OperationalError) -> bool:
-    state = getattr(exc.__cause__, "sqlstate", "")
+    # Each PostgreSQL driver has a name of its own for the code.
+    state = getattr(exc.__cause__, "sqlstate", "") or getattr(exc.__cause__, "pgcode", "")
     return state in {"55P03", "40P01"} or "locked" in str(exc).lower()
 
 
@@ -386,9 +387,9 @@ def _apply(
     scope.staff_account = scope.staff_account or bool(wanted)
     scope.advisor_id = linked
     scope.save(update_fields=["access_version", "staff_account", "advisor_id"])
-    if Role.SUPERUSER not in wanted and (user.is_staff or user.is_superuser):
-        user.is_staff = user.is_superuser = False
-        user.save(update_fields=["is_staff", "is_superuser"])
+    if Role.SUPERUSER not in wanted and user.is_superuser:
+        user.is_superuser = False
+        user.save(update_fields=["is_superuser"])
     mirror_old_group(user)
     after = [spec.words() for spec in wanted.values()]
     return RoleChange(
@@ -649,9 +650,10 @@ def old_group_for(user: User, specs: Iterable[RoleSpec]) -> str | None:
 
 
 def mirror_old_group(user: User, *, using_roles_now: bool | None = None) -> str | None:
-    """Keep the old group no wider than the present roles, while the roles decide."""
+    """Keep the old group, and the door to Django's own admin pages, no wider than the
+    present roles, while the roles decide."""
     from core.services.access.resolver import enabled
-    from core.services.rbac import ensure_role_groups
+    from core.services.rbac import ROLE_SUPER_ADMIN, ensure_role_groups
 
     if not (enabled() if using_roles_now is None else using_roles_now):
         return None  # the old rules decide: their groups are theirs
@@ -660,6 +662,9 @@ def mirror_old_group(user: User, *, using_roles_now: bool | None = None) -> str 
     if held != ({wanted} if wanted else set()):
         ensure_role_groups()
         user.groups.set(Group.objects.filter(name=wanted) if wanted else [])
+    if user.is_staff and wanted != ROLE_SUPER_ADMIN:
+        user.is_staff = False
+        user.save(update_fields=["is_staff"])
     return wanted
 
 

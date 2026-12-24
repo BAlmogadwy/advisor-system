@@ -342,12 +342,13 @@ jobs:
             tests/test_timetable_request_staff.py \
             tests/test_timetable_request_postgres.py \
             tests/test_instructor_time_rules_concurrency.py \
+            tests/test_access_postgres.py \
             tests/test_strict_limit_postgres.py \
             tests/test_student_otp_delivery_postgres.py \
             tests/test_ops_caretaker_postgres.py \
             --maxfail=1
       - name: Fail if the PostgreSQL-only tests did not actually run
-        # Belt and braces alongside REQUIRE_POSTGRES_TESTS: assert all 97
+        # Belt and braces alongside REQUIRE_POSTGRES_TESTS: assert all 101
         # PostgreSQL-only tests reported as PASSED, not merely that the job exited 0.
         run: |
           pytest -q -p no:randomly \
@@ -367,13 +368,14 @@ jobs:
             tests/test_timetable_feedback_staff_postgres.py \
             tests/test_timetable_request_postgres.py \
             tests/test_instructor_time_rules_concurrency.py \
+            tests/test_access_postgres.py \
             tests/test_strict_limit_postgres.py \
             tests/test_student_otp_delivery_postgres.py \
             tests/test_ops_caretaker_postgres.py \
             --no-header -rA 2>&1 | tee /tmp/conc.txt
           passed=$(grep -c '^PASSED' /tmp/conc.txt || true)
           echo "concurrency tests passed: $passed"
-          test "$passed" -eq 97 || { echo "expected 97 passing PostgreSQL tests"; exit 1; }
+          test "$passed" -eq 101 || { echo "expected 101 passing PostgreSQL tests"; exit 1; }
 
   production-preflight:
     # This job mirrors the dependency boundary Render actually deploys. The

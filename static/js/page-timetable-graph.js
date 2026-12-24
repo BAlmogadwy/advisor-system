@@ -176,7 +176,8 @@
       if (year) params.set('year', year);
       if (term) params.set('term', term);
       const data = await api(`${cfg.scenariosUrl}?${params.toString()}`);
-      state.scenarios = data.scenarios || [];
+      // One the person's roles cover only partly has a page of its own, and no graph.
+      state.scenarios = (data.scenarios || []).filter(scenario => !scenario.part_url);
       renderScenarioOptions();
       if (state.selectedScenarioId) {
         await previewScenario(state.selectedScenarioId);

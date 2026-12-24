@@ -6,6 +6,11 @@ manage.py access who [USERNAME]
 manage.py access old-groups [--apply]
 manage.py access restore-superuser USERNAME
 manage.py access move-programme CODE DEPARTMENT [--apply]
+manage.py access exam-areas
+
+``convert`` runs ``exam-areas`` too: it reads again whom each saved exam timetable
+covers. Older code does not keep that, so run one of them each time the roles are
+switched on, also after a time on an older version.
 """
 
 from argparse import ArgumentParser
@@ -16,7 +21,9 @@ from django.core.management.base import BaseCommand, CommandError
 
 from core.models import Department, Programme
 from core.services.access import convert, writer
+from core.services.access.exam_area import refresh_exam_areas
 from core.services.access.writer import RoleChangeRefused
+from core.services.rbac import ROLE_SUPER_ADMIN
 
 
 class Command(BaseCommand):
@@ -30,6 +37,7 @@ class Command(BaseCommand):
         actions.add_parser("who").add_argument("username", nargs="?")
         actions.add_parser("old-groups").add_argument("--apply", action="store_true")
         actions.add_parser("restore-superuser").add_argument("username")
+        actions.add_parser("exam-areas")
         move = actions.add_parser("move-programme")
         move.add_argument("programme")
         move.add_argument("department")
@@ -67,6 +75,10 @@ class Command(BaseCommand):
     def _convert(self, options: dict[str, Any]) -> None:
         lines = self._lines(options)
         self.stdout.write(self.style.SUCCESS(f"{convert.apply(lines)} accounts converted"))
+        self._exam_areas(options)
+
+    def _exam_areas(self, options: dict[str, Any]) -> None:
+        self.stdout.write(f"{refresh_exam_areas()} exam timetables: whom they cover read again")
 
     def _who(self, options: dict[str, Any]) -> None:
         users = User.objects.order_by("username")
@@ -86,6 +98,8 @@ class Command(BaseCommand):
                 continue
             wanted = writer.old_group_for(user, writer.specs_of(user.pk))
             held = sorted(user.groups.values_list("name", flat=True))
+            if user.is_staff and wanted != ROLE_SUPER_ADMIN:
+                held.append("Django admin pages")
             if held != ([wanted] if wanted else []):
                 self.stdout.write(f"{user.username}: {', '.join(held) or '-'} -> {wanted or '-'}")
                 if options["apply"]:

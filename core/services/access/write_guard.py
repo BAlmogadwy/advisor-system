@@ -92,6 +92,9 @@ class WriteGuard:
         self.refused = False
         self._checking = False
         self._checked: Any = None
+        #: Left with the transaction that was checked; the database forgets it when that
+        #: ends, and when the part that took the locks is rolled back.
+        self._mark: Callable[[], None] = lambda: None
 
     def __call__(
         self, execute: Callable[..., Any], sql: Any, params: Any, many: bool, context: dict
@@ -111,10 +114,31 @@ class WriteGuard:
             with transaction.atomic(using=connection.alias):
                 self._decide(connection.alias)
                 return execute(sql, params, many, context)
-        if outer is not self._checked:
+        if not self._is_checked(connection, outer):
             self._decide(connection.alias)
-            self._checked = outer
+            self._remember(connection, outer)
         return execute(sql, params, many, context)
+
+    # Which transaction this is. Not the ``Atomic`` object: ``@transaction.atomic`` on a
+    # function uses one object again for every call.
+
+    def _is_checked(self, connection: Any, outer: Any) -> bool:
+        if outer is connection.atomic_blocks[0]:
+            return any(hook is self._mark for _, hook, _ in connection.run_on_commit)
+        return bool(self._savepoint(connection, outer) == self._checked)
+
+    def _remember(self, connection: Any, outer: Any) -> None:
+        if outer is connection.atomic_blocks[0]:
+            transaction.on_commit(self._mark, using=connection.alias, robust=True)
+        else:
+            self._checked = self._savepoint(connection, outer)
+
+    @staticmethod
+    def _savepoint(connection: Any, outer: Any) -> Any:
+        """Inside a test's own transaction the page's one is a savepoint, with a name of
+        its own each time."""
+        place = next(i for i, block in enumerate(connection.atomic_blocks) if block is outer)
+        return connection.savepoint_ids[place - 1] or outer
 
     @staticmethod
     def _is_change(sql: str) -> bool:

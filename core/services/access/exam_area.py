@@ -9,6 +9,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from django.db import transaction
+
 SIDES = ("M", "F")
 
 
@@ -34,7 +36,22 @@ def area_of(result: Any) -> frozenset[tuple[str, str]] | None:
     return frozenset((code, side) for code in codes for side in sides)
 
 
-def record_exam_area(run_id: int, result_json: str, *, using: str | None = None) -> None:
+def refresh_exam_areas() -> int:
+    """Read every saved run again, and answer how many had to be put right."""
+    from core.models import ExamTimetableRun
+
+    changed = 0
+    # One run at a time: a saved result can be several megabytes.
+    for run_id in list(ExamTimetableRun.objects.order_by("pk").values_list("pk", flat=True)):
+        with transaction.atomic():
+            run = ExamTimetableRun.objects.select_for_update().filter(pk=run_id)
+            for text in run.values_list("result_json", flat=True):
+                changed += record_exam_area(run_id, text)
+    return changed
+
+
+def record_exam_area(run_id: int, result_json: str, *, using: str | None = None) -> bool:
+    """Keep whom this run covers; whether that was something new."""
     from core.models import ExamRunArea
 
     try:
@@ -45,8 +62,9 @@ def record_exam_area(run_id: int, result_json: str, *, using: str | None = None)
     held = set(rows.filter(run_id=run_id).values_list("programme", "side"))
     wanted = {pair for pair in area or () if len(pair[0]) <= 32}
     if held == wanted:
-        return
+        return False
     rows.filter(run_id=run_id).delete()
     rows.bulk_create(
         [ExamRunArea(run_id=run_id, programme=code, side=side) for code, side in sorted(wanted)]
     )
+    return True

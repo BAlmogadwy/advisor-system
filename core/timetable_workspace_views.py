@@ -61,6 +61,7 @@ import json
 import logging
 import math
 import re
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -85,10 +86,12 @@ from core.models import (
     TimetableScenario,
 )
 from core.services.academic_settings import load_defaults
+from core.services.access import guards
 from core.services.access.catalogue import ELECTIVES_EDIT, TIMETABLE_EDIT, TIMETABLE_VIEW
 from core.services.access.gate import passed
-from core.services.access.resolver import SIDES, access_of, enabled
-from core.services.access.targets import codes_of, scenario_areas
+from core.services.access.resolver import access_of, enabled
+from core.services.access.targets import codes_of, new_side, scenario_areas
+from core.services.access.targets import timetable as timetable_area
 from core.services.audit import log_audit_event
 from core.services.board_ownership import external_shared_section_ids
 from core.services.job_runtime import (
@@ -309,7 +312,11 @@ def _with_access(request: HttpRequest, rows: list[dict[str, Any]]) -> list[dict[
     if not enabled():
         return rows
     mine = access_of(request.user)
-    areas = scenario_areas([row["id"] for row in rows])
+    looked_at = guards.place_of(request)
+    if looked_at is not None and len(rows) == 1:
+        areas = {rows[0]["id"]: looked_at.pairs}
+    else:
+        areas = scenario_areas([row["id"] for row in rows])
     shown = []
     for row in rows:
         area = areas.get(row["id"], frozenset())
@@ -886,6 +893,8 @@ def tw_generate_workspace_view(request: HttpRequest) -> JsonResponse:
         return _err("year and semester must be integers", code="VALIDATION_GENERATE", status=400)
 
     section = str(payload.get("section", "")).strip().upper() or None
+    if enabled():
+        section = new_side(payload) or None
     custom_slots, slot_errors, dropped_flags = _generate_slot_lists(payload)
     if slot_errors:
         return _err(
@@ -986,21 +995,24 @@ def tw_generate_workspace_view(request: HttpRequest) -> JsonResponse:
     seed = resolve_run_seed(seed)
 
     def prepare_build() -> tuple[dict, dict]:
-        result = generate_workspace_scenario(
-            year=year_int,
-            semester=semester_int,
-            program=programs if len(programs) > 1 else programs[0],
-            section=section,
-            scenario_name=scenario_name,
-            strategy=strategy,
-            max_local_4cr=max_local_4cr,
-            max_local_other=max_local_other,
-            max_external=max_external,
-            course_overrides=course_overrides,
-            created_by=request.user.username,
-            run_autoplace=False,
-            **custom_slots,
-        )
+        with transaction.atomic() if enabled() else nullcontext():
+            result = generate_workspace_scenario(
+                year=year_int,
+                semester=semester_int,
+                program=programs if len(programs) > 1 else programs[0],
+                section=section,
+                scenario_name=scenario_name,
+                strategy=strategy,
+                max_local_4cr=max_local_4cr,
+                max_local_other=max_local_other,
+                max_external=max_external,
+                course_overrides=course_overrides,
+                created_by=request.user.username,
+                run_autoplace=False,
+                **custom_slots,
+            )
+            made = result["scenario"]["id"]
+            guards.check_made(request, TIMETABLE_EDIT, lambda: timetable_area(made))
         result["seed"] = seed
         if scheduler_params is not None:
             # Keep the budget's weekly meetings even if programme defaults change before dispatch.
@@ -1537,8 +1549,7 @@ def _new_timetable_area(payload: dict[str, object]) -> dict[str, object]:
     if not enabled():
         return {}
     codes = codes_of(payload.get("program") or payload.get("programs"))
-    side = str(payload.get("section") or payload.get("gender") or "").strip().upper()
-    return {"programs": sorted(codes), "gender": side if side in SIDES else None}
+    return {"programs": sorted(codes), "gender": new_side(payload) or None}
 
 
 @login_required(login_url="login")

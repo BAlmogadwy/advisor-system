@@ -45,3 +45,7 @@
 .rt-table th { color: var(--t2); font-size: var(--text-sm); font-weight: 600; white-space: nowrap; }
 .rt-table td:first-child { white-space: nowrap; }
 .rt-name { color: var(--t2); }
+@media (max-width: 640px) {
+  /* A name in the other direction would wrap around its own code. */
+  .rt-name { display: block; }
+}

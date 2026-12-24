@@ -7,6 +7,7 @@ in the database, and each is looked at after the conversion.
 from __future__ import annotations
 
 import ast
+import json
 from datetime import timedelta
 from io import StringIO
 from pathlib import Path
@@ -18,12 +19,22 @@ from django.core.management.base import CommandError
 from django.test import Client
 from django.urls import reverse
 
-from core.models import Programme, RoleAssignment, UserScope
+from core.models import ExamRunArea, ExamTimetableRun, Programme, RoleAssignment, UserScope
 from core.services import rbac
 from core.services.access import writer
 from core.services.access.resolver import access_of, today
+from core.services.access.targets import exam_run_area
 from core.services.rbac import ensure_role_groups
-from tests.access_kit import ACTOR, college, department, keep_superuser, person, programme, role
+from tests.access_kit import (
+    ACTOR,
+    college,
+    department,
+    exam_run,
+    keep_superuser,
+    person,
+    programme,
+    role,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -198,6 +209,42 @@ def test_a_programme_moves_only_with_apply_and_names_whose_access_changes():
             access("move-programme", *wrong)
 
 
+def test_converting_changes_nothing_while_the_older_rules_decide(old_accounts):
+    """Not the groups, and not the door to Django's own admin pages."""
+    User.objects.filter(username="general.is").update(is_staff=True)
+    access("convert")
+    user = User.objects.get(username="general.is")
+    assert user.is_staff
+    assert user.groups.get().name == "GENERAL_ACADEMIC_ADVISOR"
+
+
+def test_going_back_leaves_the_admin_pages_to_superusers():
+    User.objects.filter(pk=person("head.is", role("head", department("IS"))).pk).update(
+        is_staff=True
+    )
+    User.objects.filter(pk=person("boss", role("superuser")).pk).update(is_staff=True)
+    said = access("old-groups")
+    assert "head.is: Django admin pages -> -" in said
+    access("old-groups", "--apply")
+    assert not User.objects.get(username="head.is").is_staff
+    assert User.objects.get(username="boss").is_staff
+
+
+def test_whom_an_exam_timetable_covers_is_read_again():
+    """An older version saves a run, or saves over one, and does not keep whom it covers."""
+    changed = exam_run("Changed", ["IS"], ["M"])
+    unknown = exam_run("Unknown", ["CS"], ["F"])
+    kept = exam_run("Kept", ["DS"], ["M"])
+    wider = json.dumps({"enrollment_scope": {"programs": ["CS"], "sections": ["M", "F"]}})
+    ExamTimetableRun.objects.filter(pk=changed.pk).update(result_json=wider)
+    ExamRunArea.objects.filter(run=unknown).delete()
+    assert "2 exam timetables" in access("exam-areas")
+    assert exam_run_area(changed.pk) == {("CS", "M"), ("CS", "F")}
+    assert exam_run_area(unknown.pk) == {("CS", "F")}
+    assert exam_run_area(kept.pk) == {("DS", "M")}
+    assert "0 exam timetables" in access("convert")
+
+
 # ── The older names do not spread ────────────────────────────────
 
 #: How often each file outside the package compares an older role name. A number may only
@@ -205,10 +252,11 @@ def test_a_programme_moves_only_with_apply_and_names_whose_access_changes():
 OLD_COMPARISONS: dict[str, int] = {
     "core/advisor_views.py": 2,
     "core/auth_views.py": 3,
-    "core/authz.py": 2,
+    "core/authz.py": 1,
     "core/dev_student_advisor_lab_views.py": 1,
     "core/exam_views.py": 4,
     "core/instructor_views.py": 2,
+    "core/management/commands/access.py": 1,
     "core/middleware.py": 1,
     "core/planner_job_views.py": 1,
     "core/planner_views.py": 1,
@@ -224,12 +272,9 @@ OLD_COMPARISONS: dict[str, int] = {
     "core/services/llm_remote_privacy.py": 1,
     "core/services/policy.py": 10,
     "core/services/rbac.py": 7,
-    "core/services/section_teacher_assignment.py": 5,
     "core/services/student_advisor_v2.py": 2,
-    "core/services/timetable_board_persistence.py": 1,
     "core/services/timetable_feedback_staff.py": 8,
     "core/services/timetable_mutation_guard.py": 1,
-    "core/services/timetable_per_plan_export.py": 6,
     "core/services/timetable_request_staff.py": 4,
     "core/services/virtual_advisor.py": 7,
     "core/services/virtual_advisor_capabilities.py": 12,
