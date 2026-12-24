@@ -394,6 +394,24 @@ def test_what_has_no_side_takes_a_role_for_men_and_women(name):
 # ── Another department by a side door ────────────────────────────
 
 
+@pytest.mark.parametrize("in_one_role", [True, False])
+def test_a_timetable_of_two_programmes_takes_one_role_that_covers_both(in_one_role):
+    """Half by one role and half by another is not the whole, also not at the door."""
+    if in_one_role:
+        roles = [role("head", programme("IS"), programme("IS2"))]
+    else:
+        roles = [role("head", programme("IS")), role("timetable_committee", programme("IS2"))]
+    client, both = client_of(person("two", *roles)), timetable("Both", ["IS", "IS2"])
+    placed = lesson(both)
+    detail = client.get(reverse("tw_scenario_detail", args=[both.pk]))
+    lock = post(client, "tw_placement_lock", {}, placed.pk)
+    expected = 200 if in_one_role else 403
+    assert (detail.status_code, lock.status_code) == (expected, expected), lock.content[:300]
+    assert SectionPlacement.objects.get(pk=placed.pk).is_locked is in_one_role
+    if not in_one_role:
+        assert b"OUTSIDE_AREA" in detail.content and b"OUTSIDE_AREA" in lock.content
+
+
 def test_a_seat_limit_for_every_programme_is_the_colleges():
     head = client_of(person("head.is", role("head", department("IS"))))
     assert _set_a_seat_limit(head, all_programmes=True).status_code == 403
