@@ -9,6 +9,7 @@ rules have to hold at the door, not just in the function.
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from datetime import timedelta
 
@@ -618,6 +619,8 @@ def test_the_response_carries_no_operator_metadata(owner_client, world, draft, m
         "start",
         "end",
         "source",
+        # The one fact about the place that crosses: whether there is a journey to make.
+        "online",
     }
     assert meeting["source"] in {"current", "proposed"}
 
@@ -1093,12 +1096,14 @@ def test_no_raw_template_syntax_reaches_the_student(owner_client, world, draft):
         assert marker not in body, f"unrendered template syntax on the page: {marker}"
 
 
-def test_the_page_carries_the_draft_id_and_nothing_else_about_it(owner_client, world, draft):
+def test_the_page_carries_where_its_draft_is_and_nothing_else_about_it(owner_client, world, draft):
     """The template renders a shell. A second serialiser here would be a second
     thing to keep in step with the endpoint, and the one that drifts is the one
     nobody tests."""
     body = owner_client.get(reverse("student_planner_page", args=[str(draft.id)])).content.decode()
-    assert f'data-draft-id="{draft.id}"' in body
+    assert f'data-draft="{_url("planner_draft_detail", draft)}"' in body
+    assert f'data-start="{reverse("student_planner_start")}"' in body
+    assert f"Term {draft.term}" in body, "the title says which term is being planned"
     assert "CS113" not in body, "the courses are fetched, not baked into the page"
 
 
@@ -1206,7 +1211,8 @@ def test_the_student_timetable_entry_point_is_scoped_to_the_session(
     assert response.status_code == 302
     created = PlannerDraft.objects.latest("created_at")
     assert created.student_id == OWNER
-    assert created.course_codes == ["CS113"]
+    # The recommendation is offered on the page. It is not put into the student's plan for them.
+    assert created.course_codes == []
     assert response.url == reverse("student_planner_page", args=[str(created.id)])
 
 
@@ -1221,10 +1227,10 @@ def test_the_workspace_exposes_planning_controls_but_no_save_control(owner_clien
     }
 
     page = owner_client.get(reverse("student_planner_page", args=[str(draft.id)])).content.decode()
-    assert "spGenerate" in page
-    assert "spCourseSearch" in page
-    assert "spApply" not in page
-    assert "spSave" not in page
+    for control in ("stpAvailable", "stpPlan", "stpShow", "stpTabs"):
+        assert f'id="{control}"' in page, control
+    root = page[page.index('id="stpRoot"') : page.index("page-student-planner.js")]
+    assert not re.search(r"\b(save|apply|register now)\b", root, flags=re.IGNORECASE)
 
 
 def test_chat_timetable_tool_returns_multiple_safe_proposals(world, monkeypatch):

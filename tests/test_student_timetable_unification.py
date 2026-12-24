@@ -1,10 +1,10 @@
 """Regression contract for the student timetable presentation.
 
-The dashboard and proposal planner show the same kind of academic evidence.  A
-clock calendar on one page and an unrelated matrix on the other made identical
-meetings look different, while the planner's desktop-only grid became unusable
-on a phone.  These tests protect the shared presentation boundary without
-asserting its colours or pixel layout.
+The dashboard draws the student's timetables with one shared adapter, exact to the
+minute and with an agenda for phones.  The planner compares several weeks side by
+side, so it draws a compact one of its own (``plan-week.js``), shared by every page
+about a plan.  These tests protect those boundaries without asserting colours or
+pixel layout; ``test_student_planner_browser.py`` measures the planner's.
 """
 
 from __future__ import annotations
@@ -180,26 +180,31 @@ def test_home_has_shared_visual_data_and_an_exact_semantic_fallback(timetable_st
     assert re.search(r"<th\b[^>]*\bscope=", exact_table, flags=re.IGNORECASE)
 
 
-def test_home_and_planner_both_use_the_shared_student_timetable_adapter():
+def test_the_home_page_uses_the_shared_student_timetable_adapter():
     base = BASE_TEMPLATE.read_text(encoding="utf-8")
     home_template = HOME_TEMPLATE.read_text(encoding="utf-8")
-    planner_template = PLANNER_TEMPLATE.read_text(encoding="utf-8")
     home_page = HOME_PAGE_JS.read_text(encoding="utf-8")
-    planner_page = PLANNER_PAGE_JS.read_text(encoding="utf-8")
     adapter = STUDENT_TIMETABLE_JS.read_text(encoding="utf-8")
 
     assert "js/student-timetable.js" in base
     assert "js/page-student-home.js" in home_template
-    assert "js/page-student-planner.js" in planner_template
     assert "StudentTimetable.render" in home_page
-    assert "StudentTimetable.render" in planner_page
     assert re.search(r"(?:window|global)\.StudentTimetable\s*=", adapter)
     assert "render" in adapter
 
 
+def test_the_planner_draws_every_week_with_the_shared_plan_week():
+    template = PLANNER_TEMPLATE.read_text(encoding="utf-8")
+    planner_page = PLANNER_PAGE_JS.read_text(encoding="utf-8")
+
+    week, page = (template.index(f"js/{name}") for name in ("plan-week.js", "page-student-planner"))
+    assert week < page, "the page needs the week before it runs"
+    assert "PlanWeek.render" in planner_page
+    assert "stp-wk" not in planner_page.replace("stp-wkw", ""), "a second drawing of the week"
+
+
 def test_arabic_direction_is_explicit_on_visual_and_semantic_timetables(timetable_student):
     body = _home(timetable_student, language="ar")
-    planner = PLANNER_PAGE_JS.read_text(encoding="utf-8")
 
     host = re.search(r'<[^>]+\bid="studentHomeTimetable-registered"[^>]*>', body)
     assert host and re.search(r'\bdir="rtl"', host.group(0))
@@ -210,15 +215,12 @@ def test_arabic_direction_is_explicit_on_visual_and_semantic_timetables(timetabl
     ]
     assert timetable_tables
     assert any(re.search(r'^<table\b[^>]*\bdir="rtl"', table) for table in timetable_tables)
-    assert re.search(r"\bdir\s*:\s*AR\s*\?\s*['\"]rtl['\"]", planner)
 
 
-def test_shared_adapter_supplies_a_mobile_agenda_to_the_planner():
+def test_the_shared_adapter_supplies_a_mobile_agenda():
     adapter = STUDENT_TIMETABLE_JS.read_text(encoding="utf-8")
-    planner = PLANNER_PAGE_JS.read_text(encoding="utf-8")
     css = GLOBAL_CSS.read_text(encoding="utf-8")
 
-    assert "StudentTimetable.render" in planner
     assert "student-timetable-calendar" in adapter
     assert "student-timetable-agenda" in adapter
     assert re.search(
@@ -245,23 +247,19 @@ def test_planner_arabic_copy_calls_registration_evidence_what_it_is():
     planner = PLANNER_PAGE_JS.read_text(encoding="utf-8")
 
     for phrase in (
-        "نسخ قائمة المقررات والشُعب",
-        "نوع الجدول",
-        "متطلباته السابقة مستوفاة",
-        "المقررات المدرجة",
-        "أيام الحضور",
-        "المقررات التي تعذّر إدراجها",
-        "تعذّر إنشاء جدول مقترح يضم جميع المقررات المحدّدة.",
-        "قائمة مرجعية للتحقق منها وإدخالها يدويًا في بوابة الجامعة (نسخها لا يسجّل أي مقرر):",
-        "الجدول المسجّل فعليًا",
-        "لا تتوفر في بياناتنا مواعيد للجدول المسجّل فعليًا في هذا الفصل.",
-        "عرض مواعيد الجدول المسجّل فعليًا",
-        "الاحتفاظ بشُعب الجدول المسجّل فعليًا",
+        # The registrar's rows, the forecast and a proposal are three things, and named so.
+        "المسجّل الآن",
+        "مسجّل في {s}",
+        "كما هو مسجّل",
         "الجدول المتوقع",
-        "لا تتوفر في بياناتنا مواعيد للجدول المتوقع في هذا الفصل.",
-        "عرض مواعيد الجدول المتوقع",
-        "الاحتفاظ بشُعب الجدول المتوقع",
+        "متوقع في {s}",
+        "كما هو متوقع",
+        "وهي ليست تسجيلًا.",
         "الجدول المقترح",
+        # Nothing here registers anything.
+        "نُسخت القائمة. نسخها لا يسجّل أي مقرر.",
+        "هذه قائمة للمراجعة فقط، ولا تسجّل أي مقرر.",
+        "لا تتوفر في بياناتنا مواعيد لهذه المقررات: {list}.",
     ):
         assert phrase in planner
 
