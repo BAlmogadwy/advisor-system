@@ -1023,6 +1023,8 @@ def _render_plan_rooms_sheet(
     lab_room_fill = PatternFill(start_color="E8F8F5", end_color="E8F8F5", fill_type="solid")
     room_name_fill = PatternFill(start_color="0A8E6E", end_color="0A8E6E", fill_type="solid")
     room_name_font = Font(name="Calibri", bold=True, color="FFFFFF", size=10)
+    # A lab's light fill needs a dark name: white cannot be read on it.
+    lab_name_font = Font(name="Calibri", bold=True, color="066450", size=10)
 
     def _slot_rows(slots: list[dict]) -> list[dict]:
         return [{"start": _norm(s.get("start")), "end": _norm(s.get("end"))} for s in slots]
@@ -1052,7 +1054,7 @@ def _render_plan_rooms_sheet(
 
         ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=end_col)
         cell = ws.cell(row=row, column=1, value=f"{room_code} ({capacity})")
-        cell.font = room_name_font
+        cell.font = lab_name_font if is_lab else room_name_font
         cell.fill = lab_room_fill if is_lab else room_name_fill
         cell.alignment = Alignment(horizontal="left", vertical="center")
         for col in range(2, end_col + 1):
@@ -1151,6 +1153,7 @@ def _render_plan_term_grids(
         _merge_english_spans,
         english_columns,
         fit_timed_row,
+        meeting_room,
         off_grid_text,
         own_time,
         start_column,
@@ -1252,15 +1255,15 @@ def _render_plan_term_grids(
                 best_idx = i
         return best_idx
 
-    # One meeting read per section and day, however many groups repeat it.
-    meetings: dict[tuple[int, str], TermSectionMeeting | None] = {}
+    # One read of a section's meeting rows, however many groups repeat it.
+    meetings: dict[int, list[TermSectionMeeting]] = {}
 
-    def _meeting(ts: Any, day: str) -> TermSectionMeeting | None:
-        if (ts.id, day) not in meetings:
-            meetings[(ts.id, day)] = TermSectionMeeting.objects.filter(
-                term_section=ts, day=day
-            ).first()
-        return meetings[(ts.id, day)]
+    def _meetings(ts: Any) -> list[TermSectionMeeting]:
+        if ts.id not in meetings:
+            meetings[ts.id] = list(
+                TermSectionMeeting.objects.filter(term_section=ts).order_by("id")
+            )
+        return meetings[ts.id]
 
     def _group_heading(row: int, text: str) -> int:
         ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=1 + num_slots)
@@ -1317,8 +1320,9 @@ def _render_plan_term_grids(
                     idx = start_column(slot_config, pp)
 
                 ts = pp.term_section
-                meeting = _meeting(ts, day)
-                room = pp.room or (meeting.room if meeting else "")
+                rows = _meetings(ts)
+                meeting = next((one for one in rows if one.day == day), None)
+                room = pp.room or (meeting_room(rows, pp, ts_placements) if meeting else "")
                 if day not in grid or idx is None:
                     label = _section_cell_label(ts, duplicate_course_codes)
                     off_grid[off_grid_text(label, pp, room)] = None

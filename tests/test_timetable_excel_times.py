@@ -10,7 +10,11 @@ packed by time (no student demand is stored) and as the level's student groups.
 * XT2 no class is left out: one that no column or day row can hold is listed,
   with its room, in the note under its grid;
 * XT3 the side lists start after the timetable's own last column;
-* XT4 a class its column does describe looks as it always did.
+* XT4 a class its column does describe looks as it always did;
+* XT5 a class that holds no room itself prints the room of its own meeting, not
+  of another one its section has that day;
+* XT6 the name of a room can be read on its table: a lab's is dark on its light
+  fill, a lecture room's white on its green.
 """
 
 from __future__ import annotations
@@ -27,7 +31,7 @@ from core.services.timetable_autoplace import DEFAULT_SLOTS
 from core.services.timetable_export import export_scenario_xlsx, export_section_teachers
 from core.services.timetable_per_plan_export import export_scenario_per_plan
 from tests.student_groups_support import GroupScenario, lines
-from tests.timetable_workbook_reader import Report, check_combined, check_per_plan
+from tests.timetable_workbook_reader import Report, check_combined, check_per_plan, read_grids
 
 pytestmark = pytest.mark.django_db
 
@@ -446,6 +450,66 @@ def test_an_english_lecture_as_long_as_one_column_leaves_the_heading_to_speak() 
     [cell] = _day_cells(_workbook(made, WHOLE)[SHEET], "Sunday").values()
     [(text, _colour)] = _runs(cell)
     assert text.endswith("\n---\nCS111 S1\nDr A\nR2")
+
+
+# ── XT5: its own room ────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("moves", "shown"),
+    (
+        ({}, ["SUN 09:00 R1", "SUN 10:30 R2", "TUE 09:00 R3"]),
+        # Moved by hand since: the meeting row its class left still names its room.
+        ({"SUN 09:00": "SUN 14:45"}, ["SUN 10:30 R2", "SUN 14:45 R1", "TUE 09:00 R3"]),
+        ({"SUN 10:30": "SUN 14:45"}, ["SUN 09:00 R1", "SUN 14:45 R2", "TUE 09:00 R3"]),
+        ({"TUE 09:00": "SUN 14:45"}, ["SUN 09:00 R1", "SUN 10:30 R2", "SUN 14:45 R3"]),
+        (
+            {"SUN 09:00": "SUN 13:00", "SUN 10:30": "SUN 14:45"},
+            ["SUN 13:00 R1", "SUN 14:45 R2", "TUE 09:00 R3"],
+        ),
+    ),
+    ids=("as made", "first moved", "second moved", "moved to that day", "both moved"),
+)
+@every_export
+def test_two_classes_of_a_section_on_one_day_each_show_their_own_room(kind, moves, shown) -> None:
+    made = _timetable(
+        {"CS111 S1": "SUN 09:00-10:15 R1, SUN 10:30-11:45 R2, TUE 09:00-10:15 R3"},
+        grouped=kind == BY_GROUP,
+    )
+    for placement in SectionPlacement.objects.all():
+        at = {"day": placement.day, "start_time": placement.start_time}
+        TermSectionMeeting.objects.filter(**at).update(room=placement.room)
+        to = moves.get(f"{placement.day} {placement.start_time}")
+        if to:
+            placement.day, placement.start_time = to.split()
+            placement.end_time = {"13:00": "14:15", "14:45": "16:00"}[placement.start_time]
+        placement.room = ""
+        placement.save()
+
+    grids = read_grids(_workbook(made, kind), {"R1", "R2", "R3"})
+    [week] = [grid.shown for grid in grids if grid.sheet == SHEET]
+    assert sorted(f"{one.day} {one.start} {one.room}" for one in week) == shown
+
+
+# ── XT6: the name of a room ──────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("kind", (WHOLE, BY_TIME))
+def test_the_name_of_a_lab_and_of_a_lecture_room_can_be_read(kind) -> None:
+    made = _timetable({"CS111 S1": "SUN 09:00-10:15 R1, TUE 10:45-12:25 LAB1"})
+    Room.objects.update(capacity=30)
+    sheet = _workbook(made, kind)["Rooms"]
+
+    names = {row[0].value: row[0] for row in sheet.iter_rows(max_col=1) if row[0].value}
+    looks = {
+        room: (cell.font.color.rgb, cell.fill.start_color.rgb, cell.font.b, cell.font.sz)
+        for room in ("R1", "LAB1")
+        for cell in (names[f"{room} (30)"],)
+    }
+    assert looks == {
+        "R1": ("00FFFFFF", "000A8E6E", True, 10),
+        "LAB1": ("00066450", "00E8F8F5", True, 10),
+    }
 
 
 # ── the reader itself ────────────────────────────────────────────────────────

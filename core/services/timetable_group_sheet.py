@@ -43,6 +43,7 @@ from core.services.timetable_export import (
     _line_count,
     _merge_english_spans,
     english_columns,
+    meeting_room,
     off_grid_text,
     own_time,
 )
@@ -141,13 +142,12 @@ class GroupSheet:
         ]
         self.last_col = 1 + len(self.slots)
         self.box_col = self.last_col + 2
-        # The first meeting row of each section and day, for its teacher and room.
-        self.meetings = {
-            (meeting.term_section_id, _day_code(meeting)): meeting
-            for meeting in TermSectionMeeting.objects.filter(
-                term_section_id__in=list(self.by_section)
-            ).order_by("-id")
-        }
+        # Each section's own meeting rows, for its teacher and rooms.
+        self.meetings: dict[int, list[TermSectionMeeting]] = defaultdict(list)
+        for meeting in TermSectionMeeting.objects.filter(
+            term_section_id__in=list(self.by_section)
+        ).order_by("id"):
+            self.meetings[meeting.term_section_id].append(meeting)
 
     # ── the sheet ────────────────────────────────────────────────────────────
 
@@ -322,12 +322,16 @@ class GroupSheet:
         )
 
     def _meeting(self, placement: SectionPlacement) -> TermSectionMeeting | None:
-        return self.meetings.get((placement.term_section_id, _day_code(placement)))
+        """The first meeting row its section has that day."""
+        rows = self.meetings.get(placement.term_section_id, ())
+        return next((row for row in rows if _day_code(row) == _day_code(placement)), None)
 
     def _room(self, placement: SectionPlacement) -> str:
         """Its own room, else the one its meeting row names."""
-        meeting = self._meeting(placement)
-        return placement.room or (meeting.room if meeting else "")
+        if placement.room or not self._meeting(placement):
+            return placement.room
+        section = placement.term_section_id
+        return meeting_room(self.meetings[section], placement, self.by_section[section])
 
     def _moved(self, placement: SectionPlacement) -> bool:
         """On another term's board: drawn amber, in the week and in the box."""

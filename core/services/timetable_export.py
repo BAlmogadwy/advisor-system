@@ -218,6 +218,29 @@ _DAY_NAMES = {
 }
 
 
+def meeting_room(
+    meetings: Iterable[TermSectionMeeting], placement: Any, placements: Iterable[Any]
+) -> str:
+    """The room of a class whose placement holds none, from its section's own rows
+    of ``meetings``. A section may meet twice in one day, in two rooms, so it is the
+    room of the row at the class's day and time. A class moved since has no row there:
+    the section's moved classes (of its ``placements``) and the rows left over are
+    paired in the order they were made."""
+
+    def slot(one: Any) -> tuple[str, int | None]:
+        return one.day.strip().upper()[:3], to_minutes(one.start_time)
+
+    rooms: dict[tuple[str, int | None], str] = {}
+    for meeting in meetings:
+        rooms.setdefault(slot(meeting), meeting.room)
+    if slot(placement) in rooms:
+        return rooms[slot(placement)]
+    classes = [slot(one) for one in sorted(placements, key=lambda one: one.id)]
+    moved = [at for at in dict.fromkeys(classes) if at not in rooms]
+    left = [room for at, room in rooms.items() if at not in classes]
+    return dict(zip(moved, left, strict=False)).get(slot(placement), "")
+
+
 def off_grid_text(label: str, placement, room: str = "") -> str:
     """A class no column or day row of its grid can hold, as the note under the
     grid lists it: section, day, time and, where the grid's cells say it, room."""
@@ -802,16 +825,18 @@ def export_scenario_xlsx(scenario_id: int) -> Path:
                             s_idx = start_column(slot_config, pp)
 
                         ts = pp.term_section
-                        meeting = TermSectionMeeting.objects.filter(
-                            term_section=ts, day=day
-                        ).first()
+                        meetings = list(
+                            TermSectionMeeting.objects.filter(term_section=ts).order_by("id")
+                        )
+                        meeting = next((one for one in meetings if one.day == day), None)
                         instructor = meeting.instructor if meeting else ""
                         if teachers is not None and ts.id in teachers:
                             instructor = teachers[ts.id] or TEACHER_TBD
                         room = (
                             "No room required"
                             if _english_lecture(pp)
-                            else pp.room or (meeting.room if meeting else "")
+                            else pp.room
+                            or (meeting_room(meetings, pp, ts_placements) if meeting else "")
                         )
                         text = f"{ts.course_code} {ts.section}"
                         if day not in grid or s_idx is None:
@@ -1196,6 +1221,8 @@ def export_scenario_xlsx(scenario_id: int) -> Path:
                 start_color="0A8E6E", end_color="0A8E6E", fill_type="solid"
             )
             room_name_font = Font(name="Calibri", bold=True, color="FFFFFF", size=10)
+            # A lab's light fill needs a dark name: white cannot be read on it.
+            lab_name_font = Font(name="Calibri", bold=True, color="066450", size=10)
 
             current_row = 1
 
@@ -1226,7 +1253,7 @@ def export_scenario_xlsx(scenario_id: int) -> Path:
                     start_row=row, start_column=1, end_row=row, end_column=1 + len(slots)
                 )
                 rc = ws.cell(row=row, column=1, value=f"{room_code} ({cap})")
-                rc.font = room_name_font
+                rc.font = lab_name_font if is_lab else room_name_font
                 rc.fill = lab_room_fill if is_lab else room_name_fill
                 rc.alignment = Alignment(horizontal="left", vertical="center")
                 for c in range(2, 2 + len(slots)):
