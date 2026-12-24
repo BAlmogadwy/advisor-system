@@ -1,0 +1,11 @@
+[Unit]
+Description=Advisor: copy the database, restore the copy, compare every table
+After=docker.service
+
+[Service]
+Type=oneshot
+User=ubuntu
+EnvironmentFile=/etc/advisor-caretaker.env
+ExecStart=/usr/bin/python3 /opt/advisor-caretaker/caretaker.py backup
+TimeoutStartSec=75min
+Nice=10
