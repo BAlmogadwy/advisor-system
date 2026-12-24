@@ -39,6 +39,7 @@ SHEETS = (
     "page-student-feedback.css",
     "page-staff-feedback.css",
     "page-student-planner.css",
+    "page-timetable-request.css",
     "timetable-workspace.css",
 )
 # Rules for the MRI page, the classic MRI tab and split view, and the sidebar

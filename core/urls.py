@@ -2,6 +2,7 @@ from django.contrib.auth.decorators import login_required
 from django.urls import path, re_path
 
 from . import staff_timetable_feedback_views as staff_feedback
+from . import staff_timetable_request_views as staff_requests
 from .advisor_conversation_views import (
     conversation_create_view,
     conversation_list_view,
@@ -215,6 +216,16 @@ from .student_timetable_feedback_views import (
     feedback_detail_view,
     feedback_list_view,
     feedback_new_view,
+)
+from .student_timetable_request_views import (
+    request_confirm_view,
+    request_list_view,
+    request_message_view,
+    request_problem_view,
+    request_reply_view,
+    request_send_view,
+    request_view,
+    request_withdraw_view,
 )
 from .timetable_workspace_views import (
     timetable_workspace_graph_page,
@@ -497,6 +508,49 @@ urlpatterns = [
         login_required(draft_select_view, login_url="student_login"),
         name="planner_draft_select",
     ),
+    # Send one of the timetables on screen to the student's advisor.
+    path(
+        "student/planner/drafts/<str:draft_id>/send/",
+        login_required(request_send_view, login_url="student_login"),
+        name="planner_draft_send",
+    ),
+    # What became of the ones sent. Registered whatever the switches say: each view
+    # answers 404 itself while TIMETABLE_REQUESTS_ENABLED is off.
+    path(
+        "student/timetable-requests/",
+        login_required(request_list_view, login_url="student_login"),
+        name="student_timetable_request_list",
+    ),
+    path(
+        "student/timetable-requests/<str:reference>/",
+        login_required(request_view, login_url="student_login"),
+        name="student_timetable_request",
+    ),
+    path(
+        "student/timetable-requests/<str:reference>/reply/",
+        login_required(request_reply_view, login_url="student_login"),
+        name="student_timetable_request_reply",
+    ),
+    path(
+        "student/timetable-requests/<str:reference>/message/",
+        login_required(request_message_view, login_url="student_login"),
+        name="student_timetable_request_message",
+    ),
+    path(
+        "student/timetable-requests/<str:reference>/confirm/",
+        login_required(request_confirm_view, login_url="student_login"),
+        name="student_timetable_request_confirm",
+    ),
+    path(
+        "student/timetable-requests/<str:reference>/problem/",
+        login_required(request_problem_view, login_url="student_login"),
+        name="student_timetable_request_problem",
+    ),
+    path(
+        "student/timetable-requests/<str:reference>/withdraw/",
+        login_required(request_withdraw_view, login_url="student_login"),
+        name="student_timetable_request_withdraw",
+    ),
     path(
         "student/timetable/",
         login_required(student_timetable_start_view, login_url="student_login"),
@@ -580,6 +634,23 @@ urlpatterns = [
         r"^ops/timetable-feedback/(?P<reference>TTF-[0-9]{4}-[0-9]{5,})/redact/$",
         login_required(role_required(ROLE_ADVISOR)(staff_feedback.redact_view), login_url="login"),
         name="staff_timetable_feedback_redact",
+    ),
+    # The timetables students send for registration, the staff side: the same rules, with
+    # TIMETABLE_REQUESTS_ENABLED and `timetable_request_staff.visible_to`.
+    path(
+        "ops/timetable-requests/",
+        login_required(role_required(ROLE_ADVISOR)(staff_requests.list_view), login_url="login"),
+        name="staff_timetable_requests",
+    ),
+    re_path(
+        r"^ops/timetable-requests/(?P<reference>TTR-[0-9]{4}-[0-9]{5,})/$",
+        login_required(role_required(ROLE_ADVISOR)(staff_requests.request_view), login_url="login"),
+        name="staff_timetable_request",
+    ),
+    re_path(
+        r"^ops/timetable-requests/(?P<reference>TTR-[0-9]{4}-[0-9]{5,})/action/$",
+        login_required(role_required(ROLE_ADVISOR)(staff_requests.action_view), login_url="login"),
+        name="staff_timetable_request_action",
     ),
     path("", login_required(dashboard, login_url="login"), name="dashboard"),
     path("health/", health, name="health"),

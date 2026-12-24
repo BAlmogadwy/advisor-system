@@ -17,22 +17,30 @@ from django.test.utils import CaptureQueriesContext
 from core.models import TimetableRequest
 from core.services import timetable_request as requests
 from core.services import timetable_request_staff as staff_service
+from core.services.timetable_request_page import KIND_ICON
 from tests import student_planner_support as sp
 from tests import timetable_request_support as tr
 
 ROOT = Path(__file__).resolve().parents[1]
-#: Everything that may name a request: its own modules, the allowances, and the command that
-#: replaces the database for a release.
+#: Everything that may name a request: its own modules, the pages that show one, the menu's
+#: counts, the allowances, and the command that replaces the database for a release.
 READERS = {
     "core/management/commands/deployment_cutover.py",
     "core/migrations/0092_timetable_requests.py",
     "core/models.py",
+    "core/planner_draft_views.py",
     "core/services/rate_limit.py",
     "core/services/timetable_request.py",
     "core/services/timetable_request_checks.py",
     "core/services/timetable_request_copy.py",
+    "core/services/timetable_request_page.py",
     "core/services/timetable_request_staff.py",
     "core/services/timetable_request_staff_copy.py",
+    "core/sidebar_context.py",
+    "core/staff_timetable_request_views.py",
+    "core/student_auth_views.py",
+    "core/student_timetable_request_views.py",
+    "core/urls.py",
 }
 #: The tables a request may write to, the student's allowances among them.
 OWN_TABLES = {
@@ -108,3 +116,21 @@ def test_the_whole_life_of_a_request_writes_to_its_own_tables_alone(settings):
     ]
     written = {found[1] for query in seen.captured_queries if (found := WRITE.match(query["sql"]))}
     assert written == OWN_TABLES
+
+
+def test_the_server_draws_the_icons_the_planner_draws():
+    """The same icon must not look one way in the planner and another on a request."""
+    script = (ROOT / "static/js/plan-week.js").read_text(encoding="utf-8")
+    block = script[script.index("const PATHS = {") :]
+    planner = dict(re.findall(r"(\w+): '([^']+)'", block[: block.index("};")]))
+    template = (ROOT / "core/templates/core/partials/stp_icon.html").read_text(encoding="utf-8")
+    server = dict(re.findall(r"name == '(\w+)' %}([^{]+){%", template))
+    assert len(server) == template.count("name == '") > 10
+    assert server == {name: planner[name] for name in server}
+    # An icon it does not know would be drawn as nothing.
+    asked = set(KIND_ICON.values())
+    for path in (ROOT / "core/templates").rglob("*.html"):
+        page = path.read_text(encoding="utf-8")
+        asked.update(re.findall(r'stp_icon\.html" with name="(\w+)"', page))
+    assert len(asked) > 8
+    assert asked <= set(server)

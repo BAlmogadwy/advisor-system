@@ -3,21 +3,24 @@
 
 {% block title %}{% if LANGUAGE_CODE == 'ar' %}بناء جدولي{% else %}Build my timetable{% endif %}{% endblock %}
 
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-planner.css' %}?v=1">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-planner.css' %}?v=2">{% endblock %}
 
 {% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}بناء جدولي{% else %}Build my timetable{% endif %}{% endblock %}
 
 {% block page_chips %}<span class="plb-kicker">{% if LANGUAGE_CODE == 'ar' %}الفصل <bdi dir="ltr">{{ term }}</bdi>، <bdi dir="ltr">{{ academic_year }}</bdi>{% else %}Term {{ term }}, <bdi dir="ltr">{{ academic_year }}</bdi>{% endif %}</span>{% endblock %}
 
-{% block page_intro %}<p class="mb-0">{% if LANGUAGE_CODE == 'ar' %}يمكنك تجربة جداول مختلفة ومقارنتها قبل التسجيل. لا تغيّر هذه الصفحة تسجيلك في بوابة الجامعة.{% else %}Try out timetables and compare them before you register. Nothing on this page changes your registration in the university portal.{% endif %}</p>{% endblock %}
+{% block page_header_right %}{% if has_requests %}<a class="btn btn-outline-secondary" href="{% url 'student_timetable_request_list' %}">{% if LANGUAGE_CODE == 'ar' %}طلباتي{% else %}My requests{% endif %}</a>{% endif %}{% endblock %}
+
+{% block page_intro %}<p class="mb-0">{% if can_send %}{% if LANGUAGE_CODE == 'ar' %}يمكنك تجربة جداول مختلفة ثم إرسال الأنسب إلى {{ who }}. لا يتغيّر تسجيلك حتى يُجري {{ who }} التغييرات.{% else %}Try out timetables, then send the one you want to {{ who }}. Your registration stays as it is until {{ who }} makes the changes.{% endif %}{% elif LANGUAGE_CODE == 'ar' %}يمكنك تجربة جداول مختلفة ومقارنتها قبل التسجيل. لا تغيّر هذه الصفحة تسجيلك في بوابة الجامعة.{% else %}Try out timetables and compare them before you register. Nothing on this page changes your registration in the university portal.{% endif %}</p>{% endblock %}
 
 {% block content %}
 {# `plb` brings the staff planner's course colours and its student band; everything else is stp-. #}
 <div class="plb stp" id="stpRoot" data-state="loading" data-language="{{ LANGUAGE_CODE|default:'en' }}"
-     data-draft="{% url 'planner_draft_detail' draft_id %}" data-start="{% url 'student_planner_start' %}">
+     data-draft="{% url 'planner_draft_detail' draft_id %}" data-start="{% url 'student_planner_start' %}" data-who="{{ who }}">
   {% csrf_token %}
   <p class="stp-status" id="stpStatus" role="status">{% if LANGUAGE_CODE == 'ar' %}جارٍ تحميل مقرراتك…{% else %}Loading your courses…{% endif %}</p>
   <div class="stp-notice" id="stpNotice" role="alert" hidden></div>
+  <div class="stp-notice" id="stpRequest" hidden></div>
 
   <section class="plb-sband" aria-label="{% if LANGUAGE_CODE == 'ar' %}وضعك الآن{% else %}Where you are{% endif %}"><div class="plb-sgrid" id="stpFacts"></div></section>
 
@@ -59,10 +62,42 @@
     <button type="button" class="stp-more" id="stpMore" data-key="more" aria-controls="stpTabs" aria-expanded="false" hidden></button>
     <div id="stpPane"></div>
   </section>
+
+{% if requests_on %}
+{# The last look before a timetable is sent: to the advisor, or to the department when no advisor's account can see this student. The script fills it from the timetable on screen. #}
+<dialog class="ux-dialog stp-dlg" id="stpSend" aria-labelledby="stpSendTitle" aria-describedby="stpSendLine">
+  <form method="dialog" id="stpSendForm" novalidate>
+    <div class="ux-dialog-head">
+      <div>
+        <h2 class="ux-dialog-title" id="stpSendTitle">{% if LANGUAGE_CODE == 'ar' %}إرسال الجدول إلى {{ who }}{% else %}Send this timetable to {{ who }}{% endif %}</h2>
+        <p class="ux-dialog-sub" id="stpSendLine"></p>
+      </div>
+      <button type="button" class="stp-x" id="stpSendClose" aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">{% include "core/partials/stp_icon.html" with name="x" size=18 %}</button>
+    </div>
+    <div class="ux-dialog-body">
+      <div id="stpSendWhat"></div>
+      <ul class="stp-checks" id="stpSendChecks" hidden></ul>
+      <div>
+        <label class="stp-lab" for="stpSendNote">{% if LANGUAGE_CODE == 'ar' %}رسالة إلى {{ who }} <span>(اختيارية)</span>{% else %}A note for {{ who }} <span>(optional)</span>{% endif %}</label>
+        <textarea class="stp-ta" id="stpSendNote" rows="2" maxlength="{{ note_max }}" dir="auto"></textarea>
+      </div>
+      <div class="stp-info">{% include "core/partials/stp_icon.html" with name="info" size=18 %}<div>
+        <p>{% if LANGUAGE_CODE == 'ar' %}يطّلع {{ who }} على هذا الجدول وعلى جدولك الآن وعلى رسالتك، ولا يُرسل شيء قبل الضغط على زر الإرسال.{% else %}{{ Who }} sees this timetable, the one you have now and your note. Nothing is sent until you press Send.{% endif %}</p>
+        <p>{% if LANGUAGE_CODE == 'ar' %}الإرسال لا يسجّلك ولا يحجز لك مقعدًا. يُجري {{ who }} التغييرات الممكنة في بوابة الجامعة ثم يرد عليك هنا.{% else %}Sending does not register you and does not hold a seat. {{ Who }} makes the changes that are possible in the university portal and answers you here.{% endif %}</p>
+      </div></div>
+      <div class="stp-notice" id="stpSendError" role="alert" hidden></div>
+    </div>
+    <div class="ux-dialog-foot">
+      <button type="button" class="btn btn-outline-secondary" id="stpSendCancel">{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button>
+      <button type="submit" class="btn btn-primary" id="stpSendGo">{% if to_department %}{% if LANGUAGE_CODE == 'ar' %}إرسال إلى القسم{% else %}Send to the department{% endif %}{% elif LANGUAGE_CODE == 'ar' %}إرسال إلى مرشدي{% else %}Send to my advisor{% endif %}</button>
+    </div>
+  </form>
+</dialog>
+{% endif %}
 </div>
 {% endblock %}
 
 {% block extra_js %}
-<script src="{% static 'js/plan-week.js' %}?v=1" defer></script>
-<script src="{% static 'js/page-student-planner.js' %}?v=9" defer></script>
+<script src="{% static 'js/plan-week.js' %}?v=2" defer></script>
+<script src="{% static 'js/page-student-planner.js' %}?v=10" defer></script>
 {% endblock %}

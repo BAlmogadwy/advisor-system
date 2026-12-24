@@ -2,7 +2,8 @@
  *
  * 1 Courses: what the student holds is already in the plan. They add courses, let a held one
  * take any section, fix a section, or ask to drop one. 2 Timetables: the weeks that fit, each
- * read against what they hold.
+ * read against what they hold. The one they want can be sent to their advisor, who makes the
+ * changes in the university portal (core/student_timetable_request_views.py).
  *
  * The server decides, this page shows. Which courses may be added, why one may not, what a
  * timetable changes and when the student would graduate all arrive with the draft
@@ -22,6 +23,8 @@
   const DAY = window.PlanWeek.text(LANG);
   const DRAFT = root.dataset.draft;
   const START = root.dataset.start;
+  /* Who answers this student: their advisor, or the department. */
+  const WHO = root.dataset.who;
   const $ = (id) => document.getElementById(id);
 
   const SAVE_AFTER = 1500;
@@ -240,6 +243,7 @@
 
     fits: '{name} بلا تعارض',
     fitsSome: '{n} بلا تعارض',
+    fitsOne: 'مقرر واحد بلا تعارض',
     holds: 'في هذا الجدول {n}',
     copy: 'نسخ القائمة',
     copied: 'نُسخت القائمة. نسخها لا يسجّل أي مقرر.',
@@ -250,6 +254,30 @@
     copyDrop: 'حذف: {c}',
     copySame: 'يبقى كما هو: {list}',
     copyEnd: 'هذه قائمة للمراجعة فقط، ولا تسجّل أي مقرر.',
+
+    review: 'مراجعة وإرسال',
+    heldBar: 'هذا جدولك المسجّل',
+    heldBarNote: 'يمكن اختيار جدول آخر وإرساله إلى {who}.',
+    expectedBar: 'هذا الجدول متوقع وليس مسجّلًا',
+    expectedBarNote: 'إذا كان مناسبًا لك فيمكن أن يسجّله {who} كما هو.',
+    notWith: 'لا يمكن إرساله وفيه {c}: {why}. يمكن حذفه من خطتك.',
+    requestNo: 'الطلب {r}.',
+    seeRequest: 'عرض الطلب',
+    oneAtATime: 'يمكن إرسال جدول آخر بعد انتهاء هذا الطلب.',
+    colChange: 'التغيير',
+    colCourse: 'المقرر',
+    colNow: 'الآن',
+    colAsk: 'المطلوب',
+    notRegistered: 'غير مسجّل',
+    expectedOnly: 'متوقع في {s}، وغير مسجّل',
+    expectedOnlyBare: 'متوقع، وغير مسجّل',
+    expectedOut: 'متوقعة وليست في هذا الجدول: {list}',
+    passedAll: 'اجتزت كل المتطلبات السابقة لهذه المقررات',
+    noClash: 'لا تعارض بين المحاضرات',
+    within: 'ضمن حدّك الأعلى وهو {n} ساعة',
+    sending: 'جارٍ الإرسال…',
+    sendFailed: 'تعذّر الإرسال. يُرجى المحاولة مرة أخرى.',
+    sendTooMany: 'محاولات كثيرة في وقت قصير. يمكن المحاولة بعد {n}.',
   } : {
     loadFailed: 'Your plan could not be loaded. Please refresh the page.',
     notSaved: 'Your last changes are not saved yet. Trying again.',
@@ -405,6 +433,7 @@
 
     fits: '{name} fit, with no clash',
     fitsSome: '{n} fit, with no clash',
+    fitsOne: '1 course fits, with no clash',
     holds: '{n} in this timetable',
     copy: 'Copy the list',
     copied: 'The list is copied. Copying it registers nothing.',
@@ -415,6 +444,30 @@
     copyDrop: 'Drop: {c}',
     copySame: 'Stays the same: {list}',
     copyEnd: 'This list is for checking only. It registers nothing.',
+
+    review: 'Review and send',
+    heldBar: 'This is your registered timetable',
+    heldBarNote: 'Pick another timetable to send it to {who}.',
+    expectedBar: 'This timetable is expected, not registered',
+    expectedBarNote: 'If it suits you, {who} can register it as it is.',
+    notWith: 'It cannot be sent with {c} in it: {why}. You can take it out of your plan.',
+    requestNo: 'Request {r}.',
+    seeRequest: 'See the request',
+    oneAtATime: 'Another timetable can be sent when this request is finished.',
+    colChange: 'Change',
+    colCourse: 'Course',
+    colNow: 'Now',
+    colAsk: 'You ask for',
+    notRegistered: 'Not registered',
+    expectedOnly: 'Expected in {s}, not registered',
+    expectedOnlyBare: 'Expected, not registered',
+    expectedOut: 'Expected, and not in this timetable: {list}',
+    passedAll: 'You passed every course these need',
+    noClash: 'No two classes clash',
+    within: 'Within your {n} hours',
+    sending: 'Sending…',
+    sendFailed: 'It could not be sent. Please try again.',
+    sendTooMany: 'Too many tries in a short time. Please try again in {n}.',
   };
 
   /* A sentence with "{name}" in it, and what stands there: text or nodes. */
@@ -463,7 +516,7 @@
   const kind = () => space().timetable_kind;
   const options = () => S.data.alternatives || [];
   const courseOf = (code) => space().catalog.find((row) => row.course_code === code)
-    || { course_code: code, course_name: '', credits: 0, sections: [], status: 'offering_unknown', missing_prerequisites: [] };
+    || { course_code: code, course_name: '', credits: 0, sections: [], status: 'offering_unknown', missing_prerequisites: [], prerequisites_passed: false };
   const heldOf = (code) => plan().held.find((row) => row.course_code === code) || null;
   const nameOf = (code) => (heldOf(code) || courseOf(code)).course_name || courseOf(code).course_name || '';
   const refusalOf = (code) => plan().refused.find((row) => row.course_code === code) || null;
@@ -670,8 +723,12 @@
     renderActions();
   }
 
-  async function showTimetables() {
-    if (S.busy || S.ended || !hasRequest()) return;
+  function showTimetables() {
+    if (!S.busy && !S.ended && hasRequest()) build();
+  }
+
+  /* Have the timetables made for what is on screen, and show them. */
+  async function build() {
     S.open = '';
     setBusy(true);
     announce(T.building);
@@ -766,6 +823,15 @@
     if (course.unnamed_elective) return course.counted_by ? say(T.countedBy, { c: ltr(course.counted_by) }) : T.unnamed;
     if (course.missing_prerequisites.length) return needs(course.missing_prerequisites);
     return T.noSection;
+  }
+
+  /* Why an expected course could not be registered: a forecast may hold one passed since, or one
+     that rests on a course not passed. Of a registered course nobody asks. */
+  function whyShut(code) {
+    const course = courseOf(code);
+    if ((heldOf(code) || {}).registered) return null;
+    if (course.passed) return T.passedBefore;
+    return course.missing_prerequisites.length ? needs(course.missing_prerequisites) : null;
   }
 
   function row(code, marked, name, meta, actions) {
@@ -949,9 +1015,11 @@
       item.dataset.dropped = 'true';
       return item;
     }
+    const problem = whyShut(code);
     return row(code, true, nameOf(code), [
       el('span', '', N.hours(held.credits)),
       tag('', icon('lock', 11, 2.4), el('span', '', held.section ? say(words[0], { s: ltr(held.section) }) : words[1])),
+      problem ? tag('warn', icon('warn', 12, 2.2), el('span', '', problem)) : null,
     ], [
       chooser(code),
       button('stp-x', `drop:${code}`, icon('x', 16), () => drop(code), say(T.dropLabel, { c: `${code} ${nameOf(code)}` })),
@@ -1074,13 +1142,17 @@
     }));
   }
 
+  /* A timetable that is the one held already. The server gives it only when it is expected:
+     there is nothing to ask for in a registered one. */
+  const asItIs = (option) => !option.dropped.length && option.courses.every((course) => course.change === 'same');
+
   /* What sets each timetable apart from the others: everything, or what it leaves out. */
   function optionNames() {
     const all = planCourses().length;
     const seen = {};
     return options().map((option) => {
       const missing = option.left_out;
-      const name = !missing.length ? N.all(option.courses.length)
+      const name = asItIs(option) ? heldName() : !missing.length ? N.all(option.courses.length)
         : missing.length === 1 ? say(T.without, { c: ltr(missing[0].course_code) })
           : say(T.someOf, { n: option.courses.length, all });
       const words = plain(name);
@@ -1131,7 +1203,7 @@
     const nodes = options().map((option, i) => tabOf(i, names[i],
       i === 0 && names.length > 1 ? tag('ok', T.suggested) : null,
       option.credit_hours, { ...option, classes: option.meetings.length }, option.graduation, delta(option)));
-    if (nodes.length && plan().held.length) {
+    if (nodes.length && plan().held.length && !options().some(asItIs)) {
       // The held week stands after the first three, so it is in sight however many there are.
       nodes.splice(FIRST_TABS, 0, tabOf(HELD, heldName(), kind() === 'REGISTERED' ? icon('lock', 14, 2.2) : null,
         plan().held_hours, { ...plan().held_week, classes: heldClasses().length }, space().graduation, null));
@@ -1218,14 +1290,14 @@
         pair(T.campus, week.days_on_campus ? N.days(week.days_on_campus) : T.noCampus),
         pair(T.freeDay, free.length ? free.join(T.comma) : T.noFreeDay),
         pair(T.lastClass, week.latest_end ? ltr(week.latest_end) : '—')));
-    if (!option) {
-      return el('aside', 'stp-side', glance, el('div', '', el('h3', '', T.whatChanges), el('p', 'stp-same', icon('lock', 14),
-        el('span', '', kind() === 'EXPECTED_PLAN' ? T.nothingExpected : T.nothingRegistered))));
-    }
+    const nothing = [el('h3', '', T.whatChanges), el('p', 'stp-same', icon('lock', 14),
+      el('span', '', kind() === 'EXPECTED_PLAN' ? T.nothingExpected : T.nothingRegistered))];
+    if (!option) return el('aside', 'stp-side', glance, el('div', '', nothing));
     const changes = changesOf(option);
-    const nodes = [el('h3', '', T.whatChanges, el('span', '', N.changes(changes.length))), el('ul', 'stp-chs', changes)];
+    const nodes = changes.length
+      ? [el('h3', '', T.whatChanges, el('span', '', N.changes(changes.length))), el('ul', 'stp-chs', changes)] : nothing;
     const same = option.courses.filter((course) => course.change === 'same');
-    if (same.length) {
+    if (changes.length && same.length) {
       nodes.push(el('p', 'stp-same', icon('lock', 14),
         el('span', '', say(T.same, { list: listed(same.map((course) => ltr(`${course.course_code} ${course.section}`.trim()))) }))));
     }
@@ -1260,7 +1332,8 @@
     if (!shown) return null;
     const rows = [];
     if (option) rows.push([T.thisTimetable, shown, 'new']);
-    if (held) rows.push([ownWords(), held, 'own']);
+    // The same words stand inside a line in the key of the week; here they start one.
+    if (held) rows.push([ownWords().replace(/^./, (first) => first.toUpperCase()), held, 'own']);
     const terms = rows.map(([, forecast]) => forecast.by_term).reduce((longest, list) => (list.length > longest.length ? list : longest), []);
     const cell = (list, name) => terms.map((_, i) => {
       if (i >= list.length) return el('span', '');
@@ -1326,6 +1399,10 @@
     }
   }
 
+  /* The courses a request would be refused for, each with its reason. */
+  const shutLines = (codes) => codes.map((code) => [code, whyShut(code)]).filter(([, why]) => why)
+    .map(([code, why]) => el('p', '', say(T.notWith, { c: ltr(code), why })));
+
   function barOf(option, name) {
     const count = (change) => option.courses.filter((course) => course.change === change).length;
     const parts = [
@@ -1338,10 +1415,209 @@
     const clear = !window.PlanWeek.clashes(classes).length && !untimedOf(classes, option.courses).length;
     const number = N.courses(option.courses.length);
     const claim = !clear ? say(T.holds, { n: number })
-      : option.left_out.length || option.courses.length === 1 ? say(T.fitsSome, { n: number }) : say(T.fits, { name });
+      : option.courses.length === 1 ? T.fitsOne
+      : option.left_out.length ? say(T.fitsSome, { n: number }) : say(T.fits, { name });
+    const shut = maySend() ? shutLines(askedOf(option).adds.map((course) => course.course_code)) : [];
     return el('div', 'stp-send',
-      el('div', 'stp-send-t', el('strong', '', icon(clear ? 'check' : 'info', 18, 2.4), el('span', '', claim)), el('p', '', facts(parts))),
-      button('btn btn-outline-secondary', 'copy', [icon('copy', 16), T.copy], () => copyList(option)));
+      el('div', 'stp-send-t', el('strong', '', icon(clear ? 'check' : 'info', 18, 2.4), el('span', '', claim)), el('p', '', facts(parts)),
+        pending() ? el('p', '', T.oneAtATime, ' ', requestLink(pending().url)) : null, shut),
+      button('btn btn-outline-secondary', 'copy', [icon('copy', 16), T.copy], () => copyList(option)),
+      maySend() && !asksNothing(option) && !shut.length ? button('btn btn-primary', 'send', T.review, () => openSend(option)) : null);
+  }
+
+  /* The registered week, beside the others: there is nothing in it to send. */
+  function heldBar() {
+    if (!maySend() || kind() !== 'REGISTERED') return null;
+    return el('div', 'stp-send', el('div', 'stp-send-t',
+      el('strong', '', icon('lock', 17, 2.2), el('span', '', T.heldBar)), el('p', '', say(T.heldBarNote, { who: WHO }))));
+  }
+
+  /* The expected week, before any timetable is made: it can be asked for as it is. */
+  function expectedBar() {
+    if (!maySend() || kind() !== 'EXPECTED_PLAN' || !untouched()) return null;
+    const shut = shutLines(plan().held.map((course) => course.course_code));
+    return el('div', 'stp-send',
+      el('div', 'stp-send-t', el('strong', '', icon('info', 18), el('span', '', T.expectedBar)),
+        shut.length ? shut : el('p', '', say(T.expectedBarNote, { who: WHO }))),
+      shut.length ? null : button('btn btn-primary', 'ask', T.review, askAsItIs));
+  }
+
+  /* What is sent is always a timetable the server made, so this one is made first. */
+  async function askAsItIs() {
+    if (S.busy || S.ended) return;
+    await build();
+    const option = options().find(asItIs);
+    if (option && maySend()) openSend(option);
+  }
+
+  // ── sending it to the advisor ──────────────────────────────────────────
+
+  /* What the server says of requests: nothing at all while they are switched off. */
+  const asks = () => S.data.request || null;
+  const lastSent = () => (asks() || {}).latest || null;
+  const pending = () => (lastSent() && lastSent().open ? lastSent() : null);
+  const maySend = () => Boolean($('stpSend') && asks() && asks().accepting && !pending() && !S.ended);
+
+  function requestLink(url, className) {
+    const link = el('a', className || '', T.seeRequest);
+    link.href = url;
+    return link;
+  }
+
+  /* Where the last timetable sent has got to: while it is open, while its answer waits to be
+     checked, and while there is anything in it the student has not read. */
+  function renderRequest() {
+    const box = $('stpRequest');
+    const last = lastSent();
+    box.hidden = !(last && (last.open || last.unread || last.status === 'FINISHED'));
+    fill(box, box.hidden ? null : [
+      icon({ NEEDS_INFORMATION: 'msg', FINISHED: 'check' }[last.status] || 'clock', 18),
+      el('div', '', el('p', '', el('strong', '', last.title)),
+        el('p', '', say(T.requestNo, { r: ltr(last.reference) }), last.open ? ` ${T.oneAtATime}` : null)),
+      requestLink(last.url, 'btn btn-sm btn-outline-secondary'),
+    ]);
+  }
+
+  /* What a timetable asks the advisor to do, as the request will have it: a forecast is not a
+     registration, so its courses are to be registered like any other, and none can be dropped. */
+  function askedOf(option) {
+    const registered = (code) => Boolean((heldOf(code) || {}).registered);
+    const here = (course) => registered(course.course_code);
+    return {
+      adds: option.courses.filter((course) => !here(course)),
+      moves: option.courses.filter((course) => here(course) && course.change !== 'same'),
+      drops: option.dropped.filter(registered),
+      same: option.courses.filter((course) => here(course) && course.change === 'same'),
+      expected: option.dropped.filter((code) => !registered(code)),
+    };
+  }
+
+  /* A timetable that only leaves out what was expected asks for nothing in the portal. */
+  const asksNothing = (option) => ['adds', 'moves', 'drops'].every((name) => !askedOf(option)[name].length);
+
+  function sendTable(option) {
+    const cell = (tagName, role, label, ...children) => {
+      const node = el(tagName, '', children);
+      node.setAttribute('role', role);
+      if (label) node.dataset.label = label;
+      return node;
+    };
+    const head = (words) => {
+      const node = cell('th', 'columnheader', '', words);
+      node.scope = 'col';
+      return node;
+    };
+    const rowOf = (kindNode, code, now, then) => {
+      const name = cell('th', 'rowheader', '', codeOf(code, true), el('small', '', nameOf(code)));
+      name.scope = 'row';
+      return cell('tr', 'row', '', cell('td', 'cell', '', kindNode), name, cell('td', 'cell', T.colNow, now), cell('td', 'cell', T.colAsk, then));
+    };
+    const place = (section, meetings) => [el('strong', '', ltr(section || '—')), el('small', '', meetings.length ? when(meetings, LANG) : T.noTimes)];
+    const asked = (course) => place(course.section, option.meetings.filter((meeting) => meeting.course_code === course.course_code));
+    const held = (code) => place(heldOf(code).section, heldOf(code).meetings);
+    const notYet = (code) => {
+      const course = heldOf(code);
+      if (!course) return T.notRegistered;
+      return course.section ? say(T.expectedOnly, { s: ltr(course.section) }) : T.expectedOnlyBare;
+    };
+    const { adds, moves, drops } = askedOf(option);
+    const table = cell('table', 'table', '',
+      cell('thead', 'rowgroup', '', cell('tr', 'row', '', [T.colChange, T.colCourse, T.colNow, T.colAsk].map(head))),
+      cell('tbody', 'rowgroup', '',
+        adds.map((course) => rowOf(kindTag('add', 'plus', T.kindAdd), course.course_code, notYet(course.course_code), asked(course))),
+        moves.map((course) => rowOf(kindTag('chg', 'swap', T.kindMove), course.course_code, held(course.course_code), asked(course))),
+        drops.map((code) => rowOf(kindTag('drop', 'minus', T.kindDrop), code, held(code), T.leftOut))));
+    table.className = 'stp-t';
+    table.setAttribute('aria-labelledby', 'stpSendTitle');
+    return table;
+  }
+
+  /* What was checked and is in order. A thing that is not, or cannot be known, is not said. */
+  function sendChecks(option) {
+    const { adds } = askedOf(option);
+    const classes = classesOf(option);
+    const { limit, cap } = plan();
+    return [
+      adds.length && adds.every((course) => courseOf(course.course_code).prerequisites_passed) ? T.passedAll : null,
+      !window.PlanWeek.clashes(classes).length && !untimedOf(classes, option.courses).length ? T.noClash : null,
+      limit && cap === limit && option.credit_hours <= limit ? say(T.within, { n: limit }) : null,
+    ].filter(Boolean);
+  }
+
+  const sendBox = { option: null, version: 0, busy: false, over: false };
+
+  function showBox() {
+    const dialog = $('stpSend');
+    if (dialog.hasAttribute('open')) return;
+    if (dialog.showModal) dialog.showModal(); else dialog.setAttribute('open', '');
+  }
+
+  /* The student presses Send in the box, never on the page: what goes to the advisor is read first. */
+  function openSend(option) {
+    const { academic_year: year, term, version } = S.data.draft;
+    const { same, expected } = askedOf(option);
+    const kept = (icons, sentence, codes) => (codes.length
+      ? el('p', 'stp-same', icons, el('span', '', say(sentence, { list: listed(codes.map((code) => ltr(code))) }))) : null);
+    // The version read here goes with it: the plan may change under an open box.
+    Object.assign(sendBox, { option, version, busy: false, over: false });
+    fill($('stpSendLine'), facts([termName(year, term), N.courses(option.courses.length), hoursOf(option.credit_hours)]));
+    fill($('stpSendWhat'), sendTable(option),
+      kept(icon('lock', 14), T.same, same.map((course) => `${course.course_code} ${course.section}`.trim())),
+      kept(icon('info', 14), T.expectedOut, expected));
+    const checks = sendChecks(option);
+    $('stpSendChecks').hidden = !checks.length;
+    fill($('stpSendChecks'), checks.map((line) => el('li', '', icon('check', 16, 2.4), el('span', '', line))));
+    sayInBox(null);
+    sendButton();
+    showBox();
+  }
+
+  /* Pressing twice must not send twice, and the button keeps the keyboard while it waits. */
+  function sendButton() {
+    const go = $('stpSendGo');
+    go.setAttribute('aria-disabled', String(sendBox.busy || sendBox.over));
+    fill(go, icon('send', 16), sendBox.busy ? T.sending : sendBox.words);
+  }
+
+  function sayInBox(message, url) {
+    const line = $('stpSendError');
+    line.hidden = !message;
+    fill(line, message ? [icon('warn', 18), el('span', '', message), url ? requestLink(url, 'btn btn-sm btn-outline-secondary') : null] : null);
+    if (message && line.scrollIntoView) line.scrollIntoView({ block: 'nearest' });
+  }
+
+  function closeBox() {
+    if (sendBox.busy) return;
+    const dialog = $('stpSend');
+    if (dialog.close) dialog.close(); else dialog.removeAttribute('open');
+  }
+
+  /* Refusals after which the same press could be taken. After any other, the timetable on screen
+     is not one that can be sent any more, and the page reads the plan again. */
+  const ANOTHER_TRY = ['RATE_LIMITED', 'CASE_CHANGED', 'BODY_TOO_LONG', 'BODY_INVALID'];
+
+  async function sendIt() {
+    if (sendBox.busy || sendBox.over || S.ended) return;
+    sendBox.busy = true;
+    sayInBox(null);
+    sendButton();
+    const reply = await post('send/', { option: sendBox.option.key, version: sendBox.version, note: $('stpSendNote').value });
+    // Its own page says what happened. The box stays shut to a second press until it opens.
+    if (reply.ok) { window.location.assign(reply.body.url); return; }
+    sendBox.busy = false;
+    if ([403, 404, 410].includes(reply.status)) {
+      closeBox();
+      closes(reply);
+      return;
+    }
+    const { code, error, url } = reply.body;
+    sendBox.over = Boolean(code) && !ANOTHER_TRY.includes(code);
+    // Escape pressed twice closes it whatever the page says, and then nobody would read this.
+    showBox();
+    if (code) sayInBox(error, url);
+    else if (reply.status === 429) sayInBox(say(T.sendTooMany, { n: N.minutes(Math.max(1, Math.ceil((reply.wait || 60) / 60))) }));
+    else sayInBox(T.sendFailed);
+    sendButton();
   }
 
   function renderPane() {
@@ -1362,8 +1638,8 @@
     keepFocus(() => fill(pane,
       el('div', 'stp-body', weekOf(option), side(option)),
       // The held week's forecast is already in the band; beside timetables it is one of them.
-      tabbed ? graduationOf(option) : null,
-      option ? barOf(option, N.all(option.courses.length)) : null));
+      tabbed ? graduationOf(option && asItIs(option) ? null : option) : null,
+      option ? barOf(option, N.all(option.courses.length)) : (tabbed ? heldBar() : expectedBar())));
   }
 
   /* Why there is no timetable to show, when one was asked for. */
@@ -1400,6 +1676,7 @@
   function render() {
     if (S.tab !== HELD && S.tab >= options().length) S.tab = 0;
     keepFocus(() => {
+      renderRequest();
       renderBand();
       renderCourses();
       renderTimetables();
@@ -1494,6 +1771,14 @@
     renderPane();
   });
   $('stpTabs').addEventListener('keydown', onTabKey);
+  if ($('stpSend')) {
+    sendBox.words = $('stpSendGo').textContent;
+    $('stpSendForm').addEventListener('submit', (event) => { event.preventDefault(); sendIt(); });
+    $('stpSendClose').addEventListener('click', closeBox);
+    $('stpSendCancel').addEventListener('click', closeBox);
+    $('stpSend').addEventListener('cancel', (event) => { if (sendBox.busy) event.preventDefault(); });
+    $('stpSend').addEventListener('close', () => { if (sendBox.over && !S.ended) load(); });
+  }
   document.addEventListener('click', (event) => {
     if (S.open && !(event.target.closest && event.target.closest('.stp-popw'))) closeMenu(false);
   });
@@ -1506,7 +1791,12 @@
     if (S.data && !S.ended && S.saved !== S.edits) post('edit/', edits(), true);
   });
   // Coming back with the browser's Back button shows a kept copy of the page: read the plan again.
-  window.addEventListener('pageshow', (event) => { if (event.persisted) load(); });
+  window.addEventListener('pageshow', (event) => {
+    if (!event.persisted) return;
+    // The box was left open by the timetable that went.
+    if ($('stpSend')) { Object.assign(sendBox, { busy: false, over: false }); closeBox(); }
+    load();
+  });
 
   load();
 })();
