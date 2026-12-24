@@ -29,7 +29,7 @@ from core.services.exam_department_export import (
     DepartmentExportUnavailable,
     department_export_options,
 )
-from core.services.exam_run_schema import load_normalised_run
+from core.services.exam_run_schema import ExamRunDisplayPayload, load_normalised_run
 from core.services.student_sections import arabic_term_section_course_names
 from core.sidebar_context import get_sidebar_context
 
@@ -103,7 +103,7 @@ def exam_read_run(request: HttpRequest, run_id: int) -> HttpResponse:
     )
 
 
-def _programmes_of(entry: dict[str, Any], result: dict[str, Any]) -> set[tuple[str, str]]:
+def _programmes_of(entry: dict[str, Any], result: ExamRunDisplayPayload) -> set[tuple[str, str]]:
     """The programme and group pairs that sit this exam, where the run recorded them."""
     snapshot = result.get("operations_snapshot")
     courses = snapshot.get("courses") if isinstance(snapshot, dict) else None
@@ -119,7 +119,7 @@ def _programmes_of(entry: dict[str, Any], result: dict[str, Any]) -> set[tuple[s
 
 
 def _exams(
-    result: dict[str, Any], mine: Access, *, whole: bool, arabic: bool
+    result: ExamRunDisplayPayload, mine: Access, *, whole: bool, arabic: bool
 ) -> list[dict[str, Any]]:
     schedule = [row for row in result.get("schedule") or [] if isinstance(row, dict)]
     names: dict[str, str] = {}
@@ -166,8 +166,9 @@ def _days(exams: list[dict[str, Any]], arabic: bool) -> list[dict[str, Any]]:
     ]
 
 
-def _figures(result: dict[str, Any]) -> dict[str, Any]:
-    qa = result.get("qa") if isinstance(result.get("qa"), dict) else {}
+def _figures(result: ExamRunDisplayPayload) -> dict[str, Any]:
+    held = result.get("qa")
+    qa: dict[str, Any] = dict(held) if isinstance(held, dict) else {}
     return {
         "exams": len(result.get("schedule") or []),
         "students": result.get("students_count"),
@@ -176,11 +177,13 @@ def _figures(result: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _department_files(result: dict[str, Any], mine: Access, *, arabic: bool) -> dict[str, Any]:
+def _department_files(
+    result: ExamRunDisplayPayload, mine: Access, *, arabic: bool
+) -> dict[str, Any]:
     """The department files offered here: the person's own programmes only."""
     try:
         options = department_export_options(
-            result,
+            dict(result),
             "ar" if arabic else "en",
             lambda program, gender: mine.covers(EXAMS_VIEW, pairs_of([program], gender)),
         )

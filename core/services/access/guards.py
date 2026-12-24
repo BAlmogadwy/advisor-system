@@ -7,7 +7,7 @@ called one of these is refused.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 from django.http import HttpRequest, HttpResponse
@@ -84,7 +84,7 @@ def check_programmes(
     return None
 
 
-def student_row(student_id: int) -> dict[str, Any] | None:
+def student_row(student_id: int) -> Mapping[str, Any] | None:
     return (
         Student.objects.filter(student_id=student_id)
         .values("program", "section", "advisor_id")

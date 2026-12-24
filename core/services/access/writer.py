@@ -478,7 +478,7 @@ def link_advisor(actor: Actor, user_id: int, advisor_id: str) -> RoleChange:
     return set_roles(actor, user_id, held_by(user), advisor_id=advisor_id)
 
 
-def holding(role: str) -> QuerySet[RoleAssignment]:
+def holding(role: str) -> QuerySet[RoleAssignment, Any]:
     """The ids of the accounts that hold ``role`` today, for an ``__in``."""
     rows = RoleAssignment.objects.filter(role=role, ended_at__isnull=True)
     return rows.filter(Q(ends_on__isnull=True) | Q(ends_on__gte=today())).values("user_id")

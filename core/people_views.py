@@ -91,8 +91,7 @@ def _answers(view: View) -> View:
 
 def _actor(request: HttpRequest) -> writer.Actor:
     username, role = audit_actor(request)
-    pk = request.user.pk
-    return writer.Actor(int(pk), username, role, request.path, str(request.method))
+    return writer.Actor(request.user.pk, username, role, request.path, str(request.method))
 
 
 # ── Reading what the page sends ──────────────────────────────────

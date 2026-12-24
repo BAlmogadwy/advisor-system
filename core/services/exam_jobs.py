@@ -610,7 +610,7 @@ def _commit_run(
     record = None
     with transaction.atomic():
         if replace is None:
-            before = frozenset()
+            before: frozenset[tuple[str, str]] = frozenset()
             run_id = ExamTimetableRun.objects.create(label=label, result_json=result_json).id
         else:
             before = exam_run_area(replace.run_id)
@@ -636,7 +636,7 @@ def _commit_run(
     return run_id
 
 
-def _confirm_submitter(job_id, before: frozenset[tuple[str, str]], run_id: int) -> None:
+def _confirm_submitter(job_id: Any, before: frozenset[tuple[str, str]], run_id: int) -> None:
     """The person who started it may still change this timetable, as it was and as it
     is now. Raises ``AccessRevoked``, which undoes the save (``write_guard``)."""
     if not enabled():
@@ -848,7 +848,7 @@ def active(*, user, is_superadmin: bool = False, owed: str | None = None) -> dic
     return {"ok": True, "job": ending}
 
 
-def _may_follow(job: Job, user) -> bool:
+def _may_follow(job: Job, user: Any) -> bool:
     """A job is shown to whom its timetable is shown. Somebody else is told only that
     the lane is taken, when they start an action of their own."""
     if not enabled():

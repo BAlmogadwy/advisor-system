@@ -297,7 +297,7 @@ def exam_run(request: HttpRequest, kwargs: dict[str, Any]) -> Place:
 def _as_list(value: object) -> list[object]:
     if value is None or value == "":
         return []
-    return list(value) if isinstance(value, list | tuple) else str(value).split(",")
+    return [*value] if isinstance(value, list | tuple) else [*str(value).split(",")]
 
 
 def exam_action_area(body: dict[str, Any]) -> Place:
@@ -343,7 +343,7 @@ def exam_job_area(area: Iterable[Iterable[object]] | None, run_id: int | None) -
 
 def exam_job(request: HttpRequest, kwargs: dict[str, Any]) -> Place:
     row = (
-        ExamTimetableJob.objects.filter(pk=kwargs.get("job_id"))
+        ExamTimetableJob.objects.filter(pk=kwargs["job_id"])
         .values_list("area", "result_run_id")
         .first()
     )

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from io import BytesIO
 
-from django.http import FileResponse, JsonResponse
+from django.http import FileResponse, HttpRequest, JsonResponse
 from django.views.decorators.http import require_GET, require_POST
 
 from core.exam_views import _require_exam_access
@@ -22,7 +22,7 @@ from core.services.exam_department_export import (
 from core.services.exam_run_schema import load_normalised_run
 
 
-def _own_programmes(request) -> Covers | None:
+def _own_programmes(request: HttpRequest) -> Covers | None:
     """For somebody whose roles do not cover the whole timetable: the programmes and
     groups the files may be made for."""
     if not enabled():

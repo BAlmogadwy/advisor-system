@@ -909,7 +909,7 @@ def parse_export_options(
 
     programs = payload.get("programs", [])
     available = set(available_programs(model))
-    sides = GENDERS
+    sides: tuple[str, ...] = GENDERS
     if only is not None:
         available &= {program for program, _gender in only}
         sides = tuple(g for g in GENDERS if any(gender == g for _program, gender in only))

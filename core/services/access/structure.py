@@ -6,6 +6,8 @@ or a department changed on the people screen stays as it is.
 
 from __future__ import annotations
 
+from typing import Any
+
 from core.models import AccessLock, Department, Programme
 
 DEPARTMENTS: tuple[tuple[str, str, str, tuple[tuple[str, str, str], ...]], ...] = (
@@ -60,9 +62,9 @@ DEPARTMENTS: tuple[tuple[str, str, str, tuple[tuple[str, str, str], ...]], ...] 
 
 
 def ensure_structure(
-    department_model: type = Department,
-    programme_model: type = Programme,
-    lock_model: type = AccessLock,
+    department_model: Any = Department,
+    programme_model: Any = Programme,
+    lock_model: Any = AccessLock,
 ) -> None:
     """The models are parameters because the migration passes its own."""
     for code, name, name_ar, programmes in DEPARTMENTS:

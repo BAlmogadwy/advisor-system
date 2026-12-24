@@ -21,6 +21,7 @@ from core.models import (
     TimetableScenario,
 )
 from core.services.access.catalogue import STUDENTS_VIEW, TIMETABLE_VIEW
+from core.services.access.resolver import Access
 from core.services.access.targets import scenario_areas
 from core.services.audit import validate_hash_chain
 from core.services.rbac import ROLE_ADVISOR, ROLE_GENERAL_ADVISOR, ROLE_SUPER_ADMIN
@@ -28,8 +29,9 @@ from core.services.timetable_online import OnlineCourseLookup, exclude_online_co
 
 
 def _student_scope_q(scope: dict[str, Any]) -> Q:
-    if scope.get("access") is not None:
-        return scope["access"].students(STUDENTS_VIEW)
+    access: Access | None = scope.get("access")
+    if access is not None:
+        return access.students(STUDENTS_VIEW)
     role = str(scope.get("role") or ROLE_ADVISOR)
     advisor_id = str(scope.get("advisor_id") or "").strip()
     departments = [

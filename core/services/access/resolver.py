@@ -270,9 +270,9 @@ def _grants_of(rows: Iterable[tuple], advisor_id: str, day: date) -> tuple[Grant
                 places["pairs"] |= {(code.strip().upper(), one) for one in sides}
     grants = []
     for role in catalogue.BUNDLES:
-        places = held.get(role)
-        if places is None:
+        if role not in held:
             continue
+        places = held[role]
         own = role in catalogue.OWN_STUDENTS_ROLES
         grants.append(
             Grant(

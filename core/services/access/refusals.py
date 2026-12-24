@@ -53,8 +53,8 @@ def describe(pairs: Iterable[Pair], *, arabic: bool = False) -> str:
     sides_of: dict[str, set[str]] = {}
     for code, side in pairs:
         sides_of.setdefault(code, set()).add(side)
-    for code, sides in sorted(sides_of.items()):
-        by_side.setdefault(frozenset(sides), []).append(code)
+    for code, both_or_one in sorted(sides_of.items()):
+        by_side.setdefault(frozenset(both_or_one), []).append(code)
     parts = []
     for sides, codes in by_side.items():
         if ANY_PROGRAMME in codes:

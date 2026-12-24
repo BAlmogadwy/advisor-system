@@ -165,7 +165,7 @@ def _role_line(row: RoleAssignment, *, arabic: bool) -> dict[str, Any]:
     places = [
         place_in_words(
             area.kind,
-            (area.department or area.programme).code if area.department or area.programme else "",
+            getattr(area.department or area.programme, "code", ""),
             area.side,
             arabic=arabic,
         )
