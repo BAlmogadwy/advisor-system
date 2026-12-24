@@ -649,9 +649,15 @@ def request_page(
     ]
     rows = _rows(case, changes, colours, report, marks or {}, language)
     marked = sum(bool(row["answer"]) for row in rows)
-    counted = scopy.plain(
-        "count_all" if marked == len(rows) else "count_some", language, n=marked, all=len(rows)
+    unexplained = next(
+        (r["code"] for r in rows if r["answer"] == Answer.NOT_POSSIBLE and not r["reason"]), ""
     )
+    if marked < len(rows):
+        counted = scopy.plain("count_some", language, n=marked, all=len(rows))
+    elif unexplained:
+        counted = scopy.plain("count_reason", language, course=unexplained)
+    else:
+        counted = scopy.plain("count_all", language)
     listed = [{**error, "id": f"ttfError-{n}"} for n, error in enumerate(errors, start=1)]
     error_for = {error["field"]: error for error in listed if error.get("field")}
     this_term = (str(case.academic_year), str(case.term)) == planning_term()
@@ -706,7 +712,6 @@ def request_page(
             rows=[{**row, "error": error_for.get(row["id"])} for row in rows],
             reasons=[(code, scopy.reason_label(code, language)) for code in scopy.REASON],
             counted=counted,
-            all_marked=marked == len(rows),
             values=values,
             unsent=unsent,
             text_max=text_max,
@@ -718,10 +723,14 @@ def request_page(
             )
             if case.submitted_language in ("ar", "en")
             else "",
+            reply_to_advisor=t["reply_to_advisor"]
+            if offered["ask"] and service.reply_goes_to_advisor(staff, case)
+            else "",
             copy_text=_clipboard(case, student, changes, language),
             script_words={
                 "language": language,
                 "some": scopy.raw("count_some", language),
+                "reason": scopy.raw("count_reason", language),
                 "all": scopy.raw("count_all", language),
                 **{
                     key: t[key]

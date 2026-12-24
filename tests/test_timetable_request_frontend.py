@@ -105,7 +105,7 @@ def _words(language: str) -> dict[str, str]:
     t = scopy.strings(language)
     names = ("saved", "saving", "not_saved", "not_here", "show_now", "copied", "clear_mark")
     words = {name: t[name] for name in names}
-    words |= {"some": scopy.raw("count_some", language), "all": scopy.raw("count_all", language)}
+    words |= {name: scopy.raw(f"count_{name}", language) for name in ("some", "reason", "all")}
     return words
 
 

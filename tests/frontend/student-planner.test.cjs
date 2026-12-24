@@ -1099,6 +1099,8 @@ async function atTheBox(t, options = {}, tab = 0) {
   return page;
 }
 async function pressSend(page) { go(page).focus(); go(page).click(); await settle(); }
+/* A sentence about whoever answers this student, as the page they are on says it. */
+const about = (page, sentence) => sentence.replace('{who}', page.$('stpRoot').dataset.who);
 const answering = (reply) => ({ send: () => copy(reply) });
 const TO = (hash) => ({ status: 201, body: { reference: 'TTR-2026-00001', url: hash } });
 
@@ -1258,6 +1260,39 @@ for (const [name, code] of [
   });
 }
 
+sending('what the server said is read even when Escape has closed the box while it sent', async (t) => {
+  const { T } = await wordsOf(t);
+  const refusal = REPLIES.send.section_changed;
+  for (const [answer, words] of [[copy(refusal), clean(refusal.body.error)], ['lost', T.sendFailed]]) {
+    const reply = held();
+    const page = await atTheBox(t, { answers: { send: () => reply.promise } });
+    page.$('stpSendNote').value = 'kept';
+    await pressSend(page);
+    // A browser lets a page refuse one Escape. A second closes the box, whatever the page says.
+    dialog(page).close();
+    await settle();
+    assert.equal(dialog(page).open, false);
+    reply.release(answer);
+    await settle();
+    assert.equal(dialog(page).open, true);
+    assert.equal(page.modals(), 2, 'as a modal box again');
+    assert.equal(said(page), words);
+    assert.equal(page.$('stpSendNote').value, 'kept');
+  }
+});
+
+sending('a timetable that was taken opens its page, and the box Escape closed stays closed', async (t) => {
+  const reply = held();
+  const page = await atTheBox(t, { answers: { send: () => reply.promise } });
+  await pressSend(page);
+  dialog(page).close();
+  await settle();
+  reply.release(TO('#sent'));
+  await settle();
+  assert.equal(page.window.location.hash, '#sent');
+  assert.deepEqual([dialog(page).open, page.modals()], [false, 1]);
+});
+
 for (const [name, code] of [['rate_limited', 'RATE_LIMITED'], ['too_long', 'BODY_TOO_LONG']]) {
   sending(`${code} is said, and the same box can send again`, async (t) => {
     const replies = [REPLIES.send[name], TO('#sent')];
@@ -1390,7 +1425,8 @@ sending('the registered week has nothing to send, and says which to pick', async
   await build(page, ...ADDED);
   await page.press('tab:held');
   assert.equal(page.key('send'), null);
-  assert.ok(page.text(page.$('stpPane').querySelector('.stp-send')).includes(T.heldBarNote));
+  assert.equal(page.$('stpRoot').dataset.who, say('your advisor', 'مرشدك'));
+  assert.ok(page.text(page.$('stpPane').querySelector('.stp-send')).includes(about(page, T.heldBarNote)));
 });
 
 /* The student whose term holds only a forecast. */
@@ -1406,6 +1442,8 @@ sending('an expected timetable can be sent as it is: every course is to be regis
   assert.equal(data.sent.status, 201);
   const bar = page.$('stpPane').querySelector('.stp-send');
   assert.ok(page.text(bar).includes(T.expectedBar));
+  assert.equal(page.$('stpRoot').dataset.who, say('the department', 'القسم'), 'no advisor can see this student');
+  assert.ok(page.text(bar).includes(about(page, T.expectedBarNote)));
   assert.equal(dialog(page).open, false);
   await page.press('ask');
   assert.deepEqual(page.requests.map((request) => request.step), ['read', 'build'], 'what is sent is a timetable the server made');
@@ -1476,7 +1514,7 @@ sending('an expected course the student may not take: the plan and the bar say w
   assert.ok(!page.text(page.row('stpPlan', 'SP201')).includes(needs));
   assert.equal(page.key('ask'), null);
   assert.ok(page.text(sendBar(page)).includes(notWith(words, needs)));
-  assert.ok(!page.text(sendBar(page)).includes(T.expectedBarNote), 'an advisor could not register it as it is');
+  assert.ok(!page.text(sendBar(page)).includes(about(page, T.expectedBarNote)), 'nobody could register it as it is');
   // Among timetables that hold it, it is the same; without the course there is nothing to say.
   await build(page, 'section:SP202', 'choice:SP202:any');
   assert.ok(page.text(sendBar(page)).includes(notWith(words, needs)));

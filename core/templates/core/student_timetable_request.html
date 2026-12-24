@@ -90,7 +90,9 @@
       {% if can_confirm %}
       <form method="post" action="{% url 'student_timetable_request_confirm' case.reference %}" id="ttrConfirmForm">
         {% csrf_token %}
-        <button type="submit" class="btn {% if check.none and can_build %}btn-outline-secondary{% else %}btn-primary{% endif %}">{{ check.yes }}</button>
+        {# The answers it is about: a press on others is not taken. #}
+        <input type="hidden" name="version" value="{{ case.version }}">
+        <button type="submit" class="btn {% if check.none and can_build %} btn-outline-secondary {% else %} btn-primary {% endif %}">{{ check.yes }}</button>
       </form>
       {% endif %}
       {% if not check.none and can_build %}<a class="btn btn-outline-secondary" href="{% url 'student_timetable_start' %}">{{ t.build_another }}</a>{% endif %}
@@ -98,6 +100,7 @@
     {% if can_report %}
     <form method="post" action="{% url 'student_timetable_request_problem' case.reference %}" class="ttf-form" id="ttrProblemForm" novalidate>
       {% csrf_token %}
+      <input type="hidden" name="version" value="{{ case.version }}">
       {% include "core/partials/ttf_text_field.html" with field_id="ttrProblem" label=t.check_label hint=check_hint value=typed error=text_error text_max=text_max rows=3 %}
       <div class="ttr-acts"><button type="submit" class="btn btn-outline-secondary">{{ t.check_no }}</button></div>
     </form>
@@ -110,7 +113,7 @@
   {% if can_withdraw %}
   <section class="ttr-card" aria-labelledby="ttrWithdrawTitle">
     <h2 id="ttrWithdrawTitle">{{ t.withdraw_title }}</h2>
-    <p>{{ t.withdraw_body }}</p>
+    <p>{{ withdraw_body }}{% if withdraw_then %} {{ withdraw_then }}{% endif %}</p>
     <div class="ttr-acts"><a class="btn btn-outline-secondary" href="{% url 'student_timetable_request_withdraw' case.reference %}">{{ t.withdraw_link }}</a></div>
   </section>
   {% elif can_build and not check %}

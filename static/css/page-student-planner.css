@@ -356,8 +356,14 @@
 .stp-info > svg { flex: none; margin-block-start: 1px; color: var(--t3); }
 .stp-info p + p { margin-block-start: 4px; }
 
-/* ── a narrower page: the facts and the changes go under the week ── */
+/* ── a narrower page: the facts and the changes go under the week, a course's code above its
+   name, which then has room for its longest word ── */
 @container plb (max-width: 940px) {
+  .stp-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .stp-row > .stp-code { grid-area: 1 / 1; }
+  .stp-row > .stp-what { grid-area: 2 / 1; }
+  .stp-row > .stp-acts { grid-area: 1 / 2 / 3; }
+  .stp-list--shut .stp-what { grid-column: 1 / -1; }
   .stp-body { grid-template-columns: minmax(0, 1fr); gap: 22px; }
   .stp-side { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 32px; }
   .stp-side > div + div { margin-block-start: 0; }
@@ -391,11 +397,8 @@
   .stp-ph { padding-inline: 10px; }
   .stp-meter { margin-inline: 4px; }
   .stp-mline, .stp-none, .stp .stp-fold { padding-inline: 4px; }
-  .stp-row { grid-template-columns: minmax(0, 1fr) auto; min-height: 0; padding: 10px 4px; }
-  .stp-row > .stp-code { grid-area: 1 / 1; }
-  .stp-row > .stp-what { grid-area: 2 / 1; }
-  .stp-row > .stp-acts { grid-area: 1 / 2 / 3; gap: 2px; }
-  .stp-list--shut .stp-what { grid-column: 1 / -1; }
+  .stp-row { min-height: 0; padding: 10px 4px; }
+  .stp-row > .stp-acts { gap: 2px; }
   .stp :is(.stp-add, .stp-sec, .stp-x) { min-height: 44px; }
   /* The compact button is 40px on a phone: right in a dense toolbar, not alone under a thumb. */
   .stp :is(.stp-zh, .stp-notice) .btn.btn-sm { min-height: var(--control-h-lg); }

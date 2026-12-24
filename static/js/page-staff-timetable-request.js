@@ -2,11 +2,12 @@
  *
  * The page is a form that works without this file. With it:
  *  - each mark is saved as it is made, one at a time, each naming the version the last one left;
- *  - the line under the list counts, and Finish waits until every change has its answer;
+ *  - the line under the list says what is missing, and Finish waits until nothing is;
  *  - pressing a mark again takes it off, which two radio buttons alone cannot do (a double
  *    click is one press, so it does not);
  *  - the list can be copied, to work from in the university portal.
  * A mark that could not be saved is not lost: it is in the form, and goes with the next press.
+ * The Save button, not needed while marks save themselves, is there again until they do.
  */
 (function () {
   'use strict';
@@ -48,9 +49,12 @@
 
   function count() {
     const n = jobs.filter(pressed).length;
-    const line = say(n === jobs.length ? words.all : words.some, { n, all: jobs.length });
+    const job = missing();
+    let line = words.all;
+    if (n < jobs.length) line = say(words.some, { n, all: jobs.length });
+    else if (job) line = say(words.reason, { course: job.querySelector('.plb-cd').textContent });
     if ($('ttrCount').textContent !== line) $('ttrCount').textContent = line;
-    if (finish) finish.setAttribute('aria-disabled', String(Boolean(missing())));
+    if (finish) finish.setAttribute('aria-disabled', String(Boolean(job)));
   }
 
   // A browser posts nothing for a pair with neither pressed, which would leave the old mark.
@@ -85,16 +89,20 @@
         $('ttrStatus').textContent = data.status;
         $('ttrStatus').dataset.status = data.status_code;
         tell(words.saved, 'ok');
+        // Not from under the keyboard: whoever pressed it is still on it.
+        if (document.activeElement !== save) save.hidden = true;
         return;
       }
       // Somebody else changed it: nothing on this page can be saved until it is read again. The
-      // Save button comes back for that: posted, it draws the request anew with the words typed.
+      // Save button does that: posted, it draws the request anew with the words typed.
       changed = data.code === 'CASE_CHANGED';
-      if (changed) { save.textContent = words.show_now; save.hidden = false; }
+      if (changed) save.textContent = words.show_now;
       // Signed out since, or no longer theirs to open: pressing Finish would not save it either.
       refused = changed || reply.redirected || reply.status === 403 || reply.status === 404;
+      save.hidden = refused && !changed;
       tell(data.error || (refused ? words.not_here : words.not_saved), 'no');
     } catch (offline) {
+      save.hidden = false;
       tell(words.not_saved, 'no');
     }
   }

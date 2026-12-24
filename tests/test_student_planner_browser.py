@@ -44,7 +44,7 @@ WIDE_FONTS = """(() => {
   else add();
 })()"""
 
-WIDTHS = (1440, 1152, 768, 390, 360)
+WIDTHS = (1440, 1152, 1024, 768, 390, 360)
 PHONES = (390, 360)
 
 # Every line of text drawn on the page must lie on the page, inside its own box (a button, a tag,

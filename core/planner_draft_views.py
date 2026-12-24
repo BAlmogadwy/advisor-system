@@ -304,6 +304,7 @@ def _request_json(
     nothing at all while requests are switched off."""
     from .services import timetable_request as requests
     from .services import timetable_request_copy as copy
+    from .services.timetable_request_staff import with_department
 
     if not requests.enabled():
         return None
@@ -316,7 +317,10 @@ def _request_json(
             "open": requests.is_open(latest),
             "unread": requests.has_unread(latest),
             "title": copy.headline(
-                latest, list(latest.changes.all()), "ar" if prefer_arabic else "en"
+                latest,
+                list(latest.changes.all()),
+                "ar" if prefer_arabic else "en",
+                department=latest.pk in with_department([latest]),
             ),
             "url": reverse("student_timetable_request", args=[latest.reference]),
         }
@@ -734,9 +738,12 @@ def student_planner_page(request: HttpRequest, draft_id: str):
         raise PermissionDenied("هذه الصفحة متاحة للطلاب الذين سجّلوا دخولهم فقط.")
     from .models import TimetableRequest
     from .services import timetable_request as requests
+    from .services import timetable_request_copy as copy
+    from .services.timetable_request_staff import advisor_can_see
 
     draft = owned_draft(principal.student_id, draft_id)
     requests_on = requests.enabled()
+    to_department = requests_on and not advisor_can_see(principal.student_id)
     return render(
         request,
         "core/student_planner.html",
@@ -749,6 +756,9 @@ def student_planner_page(request: HttpRequest, draft_id: str):
             "academic_year": draft.academic_year,
             "term": draft.term,
             "requests_on": requests_on,
+            "can_send": requests.accepting_from(principal.student_id),
+            "to_department": to_department,
+            **copy.who(to_department, "ar" if _request_prefers_arabic(request) else "en"),
             "has_requests": requests_on
             and TimetableRequest.objects.filter(student_id=principal.student_id).exists(),
             "note_max": requests.STUDENT_TEXT_MAX_CHARS,

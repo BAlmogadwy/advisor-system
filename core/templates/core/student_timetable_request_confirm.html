@@ -18,7 +18,7 @@
 {% endcomment %}
 <div class="plb stp ttr" id="ttrRoot">
 <section class="ttr-card">
-  <p id="ttrConfirmBody">{{ t.confirm_body }}</p>
+  <p id="ttrConfirmBody">{{ confirm_body }}</p>
   <form method="post" action="{% url 'student_timetable_request_withdraw' reference %}" class="ttr-acts">
     {% csrf_token %}
     <button type="submit" class="btn btn-danger">{{ t.confirm_yes }}</button>

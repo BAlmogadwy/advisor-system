@@ -227,6 +227,8 @@ def test_sending_a_timetable_from_the_planner(
     )
     send["section_changed"] = _send(student, built)
     TermSectionMeeting.objects.filter(term_section__course_key="SP211").update(start_time="10:30")
+    # The server has forgotten the timetables that named the old times.
+    built = student.build(*ADDED, any_section=["SP202"])
 
     held = world.sections["SP203", "M1"]
     StudentTermSection.objects.filter(student_id=sp.SID, term_section=held).delete()
@@ -274,12 +276,13 @@ def test_sending_a_timetable_from_the_planner(
     tr.finish(case, people.advisor, SP211="DONE", SP212="DONE", SP202="DONE")
     reads["finished"] = student.read()
     requests.mark_seen(case)
-    requests.confirm(student_id=sp.SID, reference=case.reference)
+    requests.confirm(student_id=sp.SID, reference=case.reference, version=case.version)
     reads["closed"] = student.read()
     settings.TIMETABLE_REQUESTS_ACCEPTING = False
     reads["shut"] = student.read()
     settings.TIMETABLE_REQUESTS_ACCEPTING = True
 
+    # Nobody's account can see this student, so the department answers.
     forecast = _forecast_student(EXPECTED_SID, world, language, *sp.HELD)
     expected = {"html": forecast.html(), "start": forecast.read()}
     expected["without"] = forecast.build(drop=["SP203"])

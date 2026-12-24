@@ -363,7 +363,7 @@ class TheWholeRoundTests(_Browsers):
         student.wait_for_url(f"**{STUDENT_PAGES}TTR-*/")
         reference = student.url.rstrip("/").split("/")[-1]
         expect(student.locator("#ttfNotice")).to_contain_text(reference)
-        expect(heading).to_have_text(copy.STATUS[Status.SUBMITTED][1])
+        expect(heading).to_have_text("بانتظار مرشدك")
         # The week is drawn, and the plain lines that stood for it give way.
         expect(student.locator("#ttrWeek .stp-wk")).to_be_visible()
         expect(student.locator("#ttrWeekLines")).to_be_hidden()
@@ -425,7 +425,7 @@ class TheWholeRoundTests(_Browsers):
         student.reload()
         student.wait_for_selector('#stpRoot[data-state="ready"]')
         self._go(student, f"{STUDENT_PAGES}{reference}/")
-        expect(heading).to_have_text(copy.STATUS[Status.IN_REVIEW][1])
+        expect(heading).to_have_text("يعمل مرشدك على طلبك")
         self.assertEqual(set(self._answers(student).values()), {"wait"})
         expect(self._sidebar_count(student, planner_link)).to_have_count(0)
         expect(student.locator("main")).not_to_contain_text(ar["week_after"])
@@ -494,7 +494,7 @@ class TheWholeRoundTests(_Browsers):
         self._go(student, f"{STUDENT_PAGES}{reference}/")
         student.locator("#ttrProblem").fill("لم يظهر المقرر في البوابة.")
         student.get_by_role("button", name=ar["check_no"]).click()
-        expect(student.locator("#ttfNotice")).to_have_text(copy.NOTICE["REOPENED"][1])
+        expect(student.locator("#ttfNotice")).to_have_text("سيراجع مرشدك الطلب من جديد.")
 
         # It comes back to the advisor, who corrects an answer and finishes again.
         self._go(advisor, LIST_URL)
@@ -657,7 +657,12 @@ class TheLayoutTests(_Browsers):
         back_sid = self._another(sp.SID + 13, "SAMPLE SENT BACK")
         back = rq.sent_request("SP211", sid=back_sid)
         rq.finish(back, people.advisor, SP211="DONE")
-        requests.reopen(student_id=back_sid, reference=back.reference, body="It is not there.")
+        requests.reopen(
+            student_id=back_sid,
+            reference=back.reference,
+            version=back.version,
+            body="It is not there.",
+        )
         # Being worked on by the advisor, whom the department sees by name.
         working = rq.sent_request(
             "SP211", "SP212", any_section=("SP202",), sid=self._another(sp.SID + 14, "SAMPLE TWO")
@@ -1128,7 +1133,7 @@ class WithoutJavaScriptTests(_Browsers):
         self.assertEqual(self._answers(student), {"SP211": "done", "SP212": "no", "SP202": "done"})
         student.locator("#ttrProblem").fill("Not in the portal.")
         student.locator("#ttrProblemForm button").click()
-        expect(student.locator("#ttfNotice")).to_contain_text(copy.NOTICE["REOPENED"][0])
+        expect(student.locator("#ttfNotice")).to_contain_text("Your advisor will look at it again.")
         self._go(advisor, staff_path)
         advisor.locator("#ttrFinish").click()
         expect(advisor.locator("#ttfNotice")).to_contain_text(scopy.NOTICE["FINISHED"][1])
@@ -1146,7 +1151,8 @@ class WithoutJavaScriptTests(_Browsers):
         t = copy.strings("ar")
         self._go(student, f"{STUDENT_PAGES}{case.reference}/")
         student.get_by_role("link", name=t["withdraw_link"]).click()
-        expect(student.locator("#ttrConfirmBody")).to_have_text(t["confirm_body"])
+        question = copy.text("confirm_body", "ar", **copy.who(False, "ar"))
+        expect(student.locator("#ttrConfirmBody")).to_have_text(question)
         self.assertEqual(self._db(lambda: TimetableRequest.objects.get().status), Status.SUBMITTED)
         student.get_by_role("button", name=t["confirm_yes"]).click()
         expect(student.locator("#ttfNotice")).to_have_text(copy.NOTICE["WITHDRAWN"][1])

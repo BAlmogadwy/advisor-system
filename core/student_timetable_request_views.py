@@ -21,7 +21,7 @@ off, or a programme outside the pilot, nothing can be sent, and what was sent go
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 from functools import wraps
 from typing import Any
 
@@ -39,6 +39,7 @@ from core.services import timetable_request_copy as copy
 from core.services import timetable_request_page as drawing
 from core.services.planner_drafts import planning_term
 from core.services.rate_limit import PLANNER_EDIT
+from core.services.timetable_request_staff import advisor_can_see, with_department
 from core.sidebar_context import get_sidebar_context
 from core.student_timetable_feedback_views import _date, _normalise_newlines, _student
 
@@ -179,15 +180,15 @@ def _leave_notice(request: HttpRequest, case: TimetableRequest, code: str) -> No
     messages.add_message(request, messages.SUCCESS, code, extra_tags=tags)
 
 
-def _notice(request: HttpRequest, case: TimetableRequest, language: str) -> object:
-    """What just happened, said once. If the page that was to say it never opened, another
-    request's page says nothing about it."""
-    said: object = ""
+def _notice(request: HttpRequest, case: TimetableRequest) -> str:
+    """The code of what just happened, to be said once. If the page that was to say it never
+    opened, another request's page says nothing about it."""
+    code = ""
     for message in messages.get_messages(request):
         ours = {NOTICE_TAG, case.reference} <= set(message.tags.split())
         if ours and message.message in copy.NOTICE:
-            said = copy.notice(str(message.message), language, reference=case.reference)
-    return said
+            code = str(message.message)
+    return code
 
 
 # ---------------------------------------------------------------------------
@@ -217,13 +218,13 @@ def request_view(request: HttpRequest, reference: str) -> HttpResponse:
     if isinstance(begun, HttpResponse):
         return begun
     language, student_id, case = begun
-    notice = _notice(request, case, language)
+    notice = _notice(request, case)
     # Before the page is drawn, so the sidebar beside it no longer counts this one.
     requests.mark_seen(case)
     return request_page(request, case, student_id=student_id, language=language, notice=notice)
 
 
-def _progress(case: TimetableRequest, language: str) -> list[dict[str, Any]]:
+def _progress(case: TimetableRequest, language: str, *, department: bool) -> list[dict[str, Any]]:
     """The steps of a request, for a line of dots. A withdrawn one took none of the others."""
     done = copy.STEPS_DONE.get(case.status)
     if done is None:
@@ -234,11 +235,11 @@ def _progress(case: TimetableRequest, language: str) -> list[dict[str, Any]]:
     now = None if case.status == S.CLOSED else done
     words = copy.strings(language)
     steps = []
-    for position, label in enumerate(copy.STEPS):
+    for position in range(len(copy.STEPS)):
         state = "done" if position < done else "current" if position == now else "next"
         steps.append(
             {
-                "label": copy.pick(label, language),
+                "label": copy.step_label(position, language, department=department),
                 "done": state == "done",
                 "current": state == "current",
                 "waiting": state == "current" and case.status == S.NEEDS_INFORMATION,
@@ -314,22 +315,23 @@ def _week(
     }
 
 
-def _others(case: TimetableRequest, student_id: int, language: str) -> list[dict[str, Any]]:
-    rows = (
-        TimetableRequest.objects.filter(student_id=student_id)
-        .exclude(pk=case.pk)
-        .prefetch_related("changes")
-        .order_by("-created_at")
-    )
+def _others(
+    others: Iterable[TimetableRequest], language: str, *, departments: Container[object]
+) -> list[dict[str, Any]]:
     return [
         {
             "reference": other.reference,
             "url": _url(other.reference),
-            "title": copy.headline(other, list(other.changes.all()), language),
+            "title": copy.headline(
+                other,
+                list(other.changes.all()),
+                language,
+                department=other.pk in departments,
+            ),
             "sent": _date(other.created_at),
             "unread": requests.has_unread(other),
         }
-        for other in rows
+        for other in others
     ]
 
 
@@ -339,11 +341,9 @@ def request_page(
     *,
     student_id: int,
     language: str,
-    notice: object = "",
-    refused: object = "",
+    notice: str = "",
+    refused: requests.WorkflowRefused | None = None,
     typed: str | None = None,
-    text_refused: bool = False,
-    status: int = 200,
 ) -> HttpResponse:
     """One request: where it stands, what was asked, what was answered, and what can be done.
 
@@ -352,40 +352,68 @@ def request_page(
     ``refused`` comes back with its sentence and the words ``typed``, never lost: the page has one
     text field at most, so they fill the one the request takes now. A reply to a question that was
     taken back becomes a message, and where nothing can be written any more they are shown.
+
+    Nothing on it says that an advisor has the request when the department does, or that another
+    timetable can be sent when it would be refused.
     """
     changes = list(case.changes.all())
     colours = drawing.hues(case, changes)
     words = copy.strings(language)
+    others = list(
+        TimetableRequest.objects.filter(student_id=student_id)
+        .exclude(pk=case.pk)
+        .prefetch_related("changes")
+        .order_by("-created_at")
+    )
+    departments = with_department([case, *others])
+    department = case.pk in departments
+    who = copy.who(department, language)
+    planning = planning_term()
+    another_is_open = any(
+        requests.is_open(other) and (str(other.academic_year), str(other.term)) == planning
+        for other in others
+    )
+    can_send = not another_is_open and requests.accepting_from(student_id)
     refusals = {action: requests.student_refusal(case, action) for action in ACTIONS}
     may = {action: refusal is None for action, refusal in refusals.items()}
 
+    def said(refusal: requests.WorkflowRefused) -> object:
+        return copy.refusal(
+            refusal.code,
+            language,
+            retry_after=refusal.retry_after,
+            department=department,
+            can_send=can_send,
+        )
+
     def withheld(action: str) -> object:
         refusal = refusals[action]
-        if refusal is None or refusal.code not in _SAID_WHERE_WITHHELD:
-            return ""
-        return copy.refusal(refusal.code, language)
+        return said(refusal) if refusal and refusal.code in _SAID_WHERE_WITHHELD else ""
 
     used = case.events.filter(kind="STUDENT_FOLLOWUP").count() if may["follow_up"] else 0
     check = None
     if case.status == S.FINISHED:
         key = "none" if copy.outcome(changes) == "NONE" else "check"
         until = copy.date_html(_date(requests.reopen_until(case)))
+        # Sent back, it is nobody's until somebody who can see the student takes it up.
+        again = copy.who(not advisor_can_see(student_id), language)
         check = {
             "none": key == "none",
             "title": words[f"{key}_title"],
             # Past the last day the sentence below says so, and a date gone by helps nobody.
-            "body": copy.text(f"{key}_body", language, date=until) if may["reopen"] else "",
+            "body": copy.text(f"{key}_body", language, date=until, **again)
+            if may["reopen"]
+            else "",
             "yes": words[f"{key}_yes"],
             "withheld": withheld("reopen"),
         }
-    planning = planning_term()
     this_term = (str(case.academic_year), str(case.term)) == planning
     has_field = may["reply"] or may["follow_up"] or may["reopen"]
-    error = {"id": "ttfError-1", "html": refused} if refused else None
-    headline = copy.headline(case, changes, language)
+    error = {"id": "ttfError-1", "html": said(refused)} if refused else None
+    headline = copy.headline(case, changes, language, department=department)
     unchanged = drawing.unchanged(case, changes)
     text_max = copy.bdi(requests.STUDENT_TEXT_MAX_CHARS)
-    return render(
+    response = render(
         request,
         "core/student_timetable_request.html",
         _context(
@@ -393,9 +421,13 @@ def request_page(
             language,
             case={
                 "reference": case.reference,
+                # Read before the answers, so it can only be older than they are.
+                "version": case.version,
                 "status_code": case.status,
                 "headline": headline,
-                "explained": copy.explained(case, changes, language),
+                "explained": copy.explained(
+                    case, changes, language, department=department, can_send=can_send
+                ),
                 "sent": copy.text("sent_on", language, date=copy.date_html(_date(case.created_at))),
                 "page_title": f"{headline} · {case.reference}",
                 "kicker": copy.text("kicker", language, reference=copy.bdi(case.reference)),
@@ -403,18 +435,21 @@ def request_page(
                 if this_term
                 else copy.term_text(case.academic_year, case.term, language),
             },
-            notice=notice,
+            notice=copy.notice(notice, language, reference=case.reference, department=department)
+            if notice
+            else "",
             errors=[error] if error else [],
-            text_error=error if text_refused else None,
+            text_error=error if refused and refused.code in _TEXT_CODES else None,
             typed=typed or "",
             unsent=[typed] if typed and not has_field else [],
-            progress=_progress(case, language),
+            progress=_progress(case, language, department=department),
             changes=_answered_rows(case, changes, colours, language),
             show_answers=case.status != S.WITHDRAWN,
             stays=copy.text("stays", language, courses=drawing.listed_courses(unchanged))
             if unchanged
             else "",
             thread=_thread(case, language),
+            messages_empty=copy.text("messages_empty", language, **who),
             text_max=requests.STUDENT_TEXT_MAX_CHARS,
             can_reply=may["reply"],
             reply_hint=copy.text("reply_hint", language, max=text_max),
@@ -431,16 +466,20 @@ def request_page(
             can_report=may["reopen"],
             check_hint=copy.text("check_hint", language, max=text_max),
             can_withdraw=may["withdraw"],
+            withdraw_body=copy.text("withdraw_body", language, **who),
+            withdraw_then=words["withdraw_then"] if can_send else "",
             other_term="" if this_term else words["other_term"],
             week=_week(case, changes, colours, language),
             graduation=_graduation(case, changes, language),
             # A finished request does not stand in the way of the next one.
-            can_build=not requests.is_open(case)
-            and requests.open_request(student_id, *planning) is None,
-            others=_others(case, student_id, language),
+            can_build=not requests.is_open(case) and not another_is_open,
+            others=_others(others, language, departments=departments),
         ),
-        status=status,
+        status=refused.status if refused else 200,
     )
+    if refused and refused.status == 429:
+        response["Retry-After"] = str(refused.retry_after)
+    return response
 
 
 # ---------------------------------------------------------------------------
@@ -458,25 +497,16 @@ def _refused(
     typed: str | None = None,
 ) -> HttpResponse:
     """The request's page again, as it is now, with the refusal."""
-    sentence = copy.refusal(refused.code, language, retry_after=refused.retry_after)
     if refused.code == "CASE_NOT_FOUND":
-        return _unavailable(request, language, status=404, message=sentence)
+        return _unavailable(
+            request, language, status=404, message=copy.refusal(refused.code, language)
+        )
     case.refresh_from_db()
     # The page shows the whole request again, so it is seen, as on a plain visit.
     requests.mark_seen(case)
-    response = request_page(
-        request,
-        case,
-        student_id=student_id,
-        language=language,
-        refused=sentence,
-        typed=typed,
-        text_refused=refused.code in _TEXT_CODES,
-        status=refused.status,
+    return request_page(
+        request, case, student_id=student_id, language=language, refused=refused, typed=typed
     )
-    if refused.status == 429:
-        response["Retry-After"] = str(refused.retry_after)
-    return response
 
 
 def _write(
@@ -486,16 +516,20 @@ def _write(
     act: Callable[..., Any],
     notice: str,
     with_text: bool = False,
+    of_the_answers: bool = False,
 ) -> HttpResponse:
-    """One press of a button, of a form that has a text field or none."""
+    """One press of a button, of a form that has a text field or none. One that says something
+    ``of_the_answers`` names the version of the request its page showed."""
     begun = _begin_case(request, reference)
     if isinstance(begun, HttpResponse):
         return begun
     language, student_id, case = begun
     body = _normalise_newlines(request.POST.get("body")) if with_text else None
-    words = {"body": body} if with_text else {}
+    posted = {"body": body} if with_text else {}
+    if of_the_answers:
+        posted["version"] = request.POST.get("version")
     try:
-        act(student_id=student_id, reference=case.reference, **words)
+        act(student_id=student_id, reference=case.reference, **posted)
     except requests.WorkflowRefused as refused:
         return _refused(
             request, refused, language=language, student_id=student_id, case=case, typed=body
@@ -532,13 +566,20 @@ def request_message_view(request: HttpRequest, reference: str) -> HttpResponse:
 @_press
 def request_confirm_view(request: HttpRequest, reference: str) -> HttpResponse:
     """The changes are on the student's timetable in the portal."""
-    return _write(request, reference, act=requests.confirm, notice="CONFIRMED")
+    return _write(request, reference, act=requests.confirm, of_the_answers=True, notice="CONFIRMED")
 
 
 @_press
 def request_problem_view(request: HttpRequest, reference: str) -> HttpResponse:
     """Something is not as the student was told: the same request goes back to the advisor."""
-    return _write(request, reference, act=requests.reopen, with_text=True, notice="REOPENED")
+    return _write(
+        request,
+        reference,
+        act=requests.reopen,
+        with_text=True,
+        of_the_answers=True,
+        notice="REOPENED",
+    )
 
 
 @never_cache
@@ -562,6 +603,11 @@ def request_withdraw_view(request: HttpRequest, reference: str) -> HttpResponse:
             language,
             reference=case.reference,
             kicker=copy.text("kicker", language, reference=copy.bdi(case.reference)),
+            confirm_body=copy.text(
+                "confirm_body",
+                language,
+                **copy.who(case.pk in with_department([case]), language),
+            ),
         ),
     )
 

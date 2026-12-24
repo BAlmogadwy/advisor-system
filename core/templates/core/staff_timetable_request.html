@@ -94,7 +94,7 @@
     <div class="ttr-words">
       <label class="stp-lab" for="ttrMessage">{{ t.message_label }} <span>({{ t.optional }})</span></label>
       <textarea class="stp-ta" id="ttrMessage" name="message" rows="2" maxlength="{{ text_max }}" dir="auto" placeholder="{{ t.message_placeholder }}" aria-describedby="ttrMessageHint{% if error %} {{ error.id }}{% endif %}"{% if error %} aria-invalid="true"{% endif %}>{{ values.message|default:"" }}</textarea>
-      <p class="ttr-note" id="ttrMessageHint">{{ language_hint }} {{ text_hint }}</p>
+      <p class="ttr-note" id="ttrMessageHint">{{ language_hint }} {{ text_hint }}{% if reply_to_advisor %} {{ reply_to_advisor }}{% endif %}</p>
       {% if error %}<p class="ttf-field-error">{{ error.html }}</p>{% endif %}
     </div>
     {% endwith %}

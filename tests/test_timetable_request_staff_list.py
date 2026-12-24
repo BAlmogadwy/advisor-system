@@ -493,6 +493,8 @@ def test_a_row_says_who_what_how_many_hours_and_that_nothing_stands_in_the_way(p
     for kind, count in (("ADD", 2), ("CHANGE", 1)):
         assert changes.count(f">{escape(copy.kind_label(kind, language))}: </span>") == count
     assert re.findall(r"<bdi dir=\"ltr\">(\d+)</bdi>", hours) == ["8", "14"]
+    # The arrow between them is a drawing: a screen reader has the word.
+    assert words(hours) == f"8 {deck['hours_to']} 14"
     assert words(check) == deck["all_clear"] and 'data-r="done"' in check
     today = timezone.localdate().isoformat()
     assert words(sent) == f"{today} {scopy.ago_text(0, language)}"
@@ -758,7 +760,12 @@ def test_a_request_answered_again_is_no_longer_one_the_student_sent_back(people)
     advisor = tr.client_of(people.advisor)
     tag = T["sent_back"]
     tr.finish(case, people.advisor, SP211="DONE")
-    requests.reopen(student_id=sp.SID, reference=case.reference, body="It is not there")
+    requests.reopen(
+        student_id=sp.SID,
+        reference=case.reference,
+        version=case.version,
+        body="It is not there",
+    )
     assert tag in words(rows(page(advisor))[case.reference])
     case.refresh_from_db()
     tr.finish(case, people.advisor, SP211="DONE")

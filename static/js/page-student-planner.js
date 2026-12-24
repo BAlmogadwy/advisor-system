@@ -23,6 +23,8 @@
   const DAY = window.PlanWeek.text(LANG);
   const DRAFT = root.dataset.draft;
   const START = root.dataset.start;
+  /* Who answers this student: their advisor, or the department. */
+  const WHO = root.dataset.who;
   const $ = (id) => document.getElementById(id);
 
   const SAVE_AFTER = 1500;
@@ -255,9 +257,9 @@
 
     review: 'مراجعة وإرسال',
     heldBar: 'هذا جدولك المسجّل',
-    heldBarNote: 'يمكن اختيار جدول آخر وإرساله إلى مرشدك.',
+    heldBarNote: 'يمكن اختيار جدول آخر وإرساله إلى {who}.',
     expectedBar: 'هذا الجدول متوقع وليس مسجّلًا',
-    expectedBarNote: 'إذا كان مناسبًا لك فيمكن لمرشدك تسجيله كما هو.',
+    expectedBarNote: 'إذا كان مناسبًا لك فيمكن أن يسجّله {who} كما هو.',
     notWith: 'لا يمكن إرساله وفيه {c}: {why}. يمكن حذفه من خطتك.',
     requestNo: 'الطلب {r}.',
     seeRequest: 'عرض الطلب',
@@ -445,9 +447,9 @@
 
     review: 'Review and send',
     heldBar: 'This is your registered timetable',
-    heldBarNote: 'Pick another timetable to send it to your advisor.',
+    heldBarNote: 'Pick another timetable to send it to {who}.',
     expectedBar: 'This timetable is expected, not registered',
-    expectedBarNote: 'If it suits you, your advisor can register it as it is.',
+    expectedBarNote: 'If it suits you, {who} can register it as it is.',
     notWith: 'It cannot be sent with {c} in it: {why}. You can take it out of your plan.',
     requestNo: 'Request {r}.',
     seeRequest: 'See the request',
@@ -1426,7 +1428,7 @@
   function heldBar() {
     if (!maySend() || kind() !== 'REGISTERED') return null;
     return el('div', 'stp-send', el('div', 'stp-send-t',
-      el('strong', '', icon('lock', 17, 2.2), el('span', '', T.heldBar)), el('p', '', T.heldBarNote)));
+      el('strong', '', icon('lock', 17, 2.2), el('span', '', T.heldBar)), el('p', '', say(T.heldBarNote, { who: WHO }))));
   }
 
   /* The expected week, before any timetable is made: it can be asked for as it is. */
@@ -1435,7 +1437,7 @@
     const shut = shutLines(plan().held.map((course) => course.course_code));
     return el('div', 'stp-send',
       el('div', 'stp-send-t', el('strong', '', icon('info', 18), el('span', '', T.expectedBar)),
-        shut.length ? shut : el('p', '', T.expectedBarNote)),
+        shut.length ? shut : el('p', '', say(T.expectedBarNote, { who: WHO }))),
       shut.length ? null : button('btn btn-primary', 'ask', T.review, askAsItIs));
   }
 
@@ -1543,9 +1545,14 @@
 
   const sendBox = { option: null, version: 0, busy: false, over: false };
 
+  function showBox() {
+    const dialog = $('stpSend');
+    if (dialog.hasAttribute('open')) return;
+    if (dialog.showModal) dialog.showModal(); else dialog.setAttribute('open', '');
+  }
+
   /* The student presses Send in the box, never on the page: what goes to the advisor is read first. */
   function openSend(option) {
-    const dialog = $('stpSend');
     const { academic_year: year, term, version } = S.data.draft;
     const { same, expected } = askedOf(option);
     const kept = (icons, sentence, codes) => (codes.length
@@ -1561,7 +1568,7 @@
     fill($('stpSendChecks'), checks.map((line) => el('li', '', icon('check', 16, 2.4), el('span', '', line))));
     sayInBox(null);
     sendButton();
-    if (dialog.showModal) dialog.showModal(); else dialog.setAttribute('open', '');
+    showBox();
   }
 
   /* Pressing twice must not send twice, and the button keeps the keyboard while it waits. */
@@ -1604,6 +1611,8 @@
     }
     const { code, error, url } = reply.body;
     sendBox.over = Boolean(code) && !ANOTHER_TRY.includes(code);
+    // Escape pressed twice closes it whatever the page says, and then nobody would read this.
+    showBox();
     if (code) sayInBox(error, url);
     else if (reply.status === 429) sayInBox(say(T.sendTooMany, { n: N.minutes(Math.max(1, Math.ceil((reply.wait || 60) / 60))) }));
     else sayInBox(T.sendFailed);

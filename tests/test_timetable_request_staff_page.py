@@ -558,7 +558,54 @@ def test_only_a_mark_that_is_posted_changes_one(people, rows, case):
     assert words(page.select_one("#ttrCount")) == scopy.plain("count_some", "en", n=2, all=4)
     taken(people.advisor, case, "save", **marked(case, SP211="DONE", SP202="DONE"))
     counted = words(read(people.advisor, case).select_one("#ttrCount"))
-    assert counted == scopy.plain("count_all", "en", n=4, all=4)
+    assert counted == scopy.plain("count_all", "en")
+
+
+@LANGUAGES
+def test_the_count_says_which_answer_has_no_reason_rather_than_that_all_is_done(
+    people, case, language
+):
+    """Every change is marked, and still it cannot be finished."""
+
+    def count_after(**marks: str) -> str:
+        taken(people.advisor, case, "save", **marked(case, **marks))
+        return words(read(people.advisor, case, language).select_one("#ttrCount"))
+
+    counted = count_after(SP211="NOT_POSSIBLE:FULL", SP212="NOT_POSSIBLE", SP202="DONE")
+    assert counted == scopy.plain("count_some", language, n=3, all=4)
+    counted = count_after(SP203="NOT_POSSIBLE")
+    assert counted == scopy.plain("count_reason", language, course="SP212")
+    refused = press(people.advisor, case, "finish", language)
+    assert refused.status_code == 400
+    assert counted == words(soup_of(refused).select_one("#ttrCount"))
+
+
+@LANGUAGES
+@pytest.mark.parametrize(
+    ("before", "who", "warned"),
+    [
+        ("save", "advisor", False),
+        ("save", "department", True),
+        ("save", "admin", True),
+        ("forward", "department", False),
+        ("", "department", False),
+        # It can be finished and not asked about: a question is waiting already.
+        ("ask", "department", False),
+    ],
+)
+def test_whoever_asks_is_told_when_the_answer_goes_to_the_advisor(
+    people, case, before, who, warned, language
+):
+    """The question would be asked, and the reply never seen where it was asked."""
+    if before:
+        said = {
+            "save": marked(case, SP211="DONE"),
+            "forward": {"note": "It is full."},
+            "ask": {"message": "Which section?"},
+        }
+        taken(people.advisor, case, before, **said[before])
+    hint = words(read(getattr(people, who), case, language).select_one("#ttrMessageHint"))
+    assert (scopy.strings(language)["reply_to_advisor"] in hint) == warned
 
 
 @LANGUAGES
@@ -820,7 +867,7 @@ def test_a_request_that_is_over_shows_what_the_student_was_told(people, case, la
         "SP211": "NOT_POSSIBLE:LATER",
     }
     tr.finish(case, people.advisor, SP211="DONE")
-    requests.confirm(student_id=sp.SID, reference=case.reference)
+    requests.confirm(student_id=sp.SID, reference=case.reference, version=case.version)
     page = read(people.advisor, case, language)
     assert (offers(page), shown_answers(page)) == (set(), told)
 
@@ -871,7 +918,12 @@ def test_tags_and_the_note_about_another_term_are_said_only_when_true(people, ca
     assert tags() == {}
     assert not read(people.advisor, case, language).select("#ttrOtherTerm")
     tr.finish(case, people.advisor, **ALL)
-    requests.reopen(student_id=sp.SID, reference=case.reference, body="It is not there.")
+    requests.reopen(
+        student_id=sp.SID,
+        reference=case.reference,
+        version=case.version,
+        body="It is not there.",
+    )
     assert tags() == {"sent_back": t["sent_back"]}
     requests.follow_up(student_id=sp.SID, reference=case.reference, body="Still not.")
     Student.objects.filter(student_id=sp.SID).update(status=EXPECTED_GRADUATE_STATUS)

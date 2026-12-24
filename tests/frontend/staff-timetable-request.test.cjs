@@ -207,17 +207,36 @@ for (const [name, failure, words] of [
   test(`${name} is said, loses nothing and is not the end of saving`, async (t) => {
     const page = await open(t, { answer: (request, n) => (n === 1 ? failure() : null) });
     const version = page.$('ttrVersion').value;
+    const label = page.text('ttrSave');
     await page.mouse(page.radio('SP211', 'DONE'));
     assert.equal(page.text('ttrSaved'), words());
     assert.equal(page.$('ttrSaved').dataset.kind, 'no');
     assert.equal(page.$('ttrVersion').value, version);
     assert.equal(page.marked().SP211, 'DONE');
+    assert.equal(page.$('ttrSave').hidden, false, 'nothing else would try this mark again');
+    assert.equal(page.text('ttrSave'), label, 'it saves: there is nothing new to show');
     await page.mouse(page.radio('SP212', 'DONE'));
     const again = page.requests[1].body;
     assert.deepEqual([again.version, again[`answer-${page.id('SP211')}`], again[`answer-${page.id('SP212')}`]], [version, 'DONE', 'DONE']);
     assert.equal(page.text('ttrSaved'), R.words.saved);
+    assert.equal(page.$('ttrSave').hidden, true, 'marks save themselves again');
   });
 }
+
+test('the last mark, not saved, is saved by the Save button, which then stays under the keyboard', async (t) => {
+  const page = await open(t, { answer: (request, n) => (n === 1 ? 'lost' : null) });
+  const save = page.$('ttrSave');
+  await page.mouse(page.radio('SP211', 'DONE'));
+  save.focus();
+  await page.press('save');
+  assert.deepEqual([page.requests.length, page.posts.length], [2, 0], 'saved without leaving the page');
+  assert.equal(page.requests[1].body[`answer-${page.id('SP211')}`], 'DONE');
+  assert.equal(page.text('ttrSaved'), R.words.saved);
+  assert.equal(page.document.activeElement, save, 'hidden, it would drop the keyboard to the top of the page');
+  assert.equal(save.hidden, false);
+  await page.mouse(page.radio('SP212', 'DONE'));
+  assert.equal(save.hidden, true);
+});
 
 test('after "somebody else changed it" nothing more is saved, not even what was waiting', async (t) => {
   const first = held();
@@ -376,11 +395,13 @@ test('the line counts the answers, and Finish is ready only when every one is co
   assert.equal(page.text('ttrCount'), filled(R.words.some, { n: 1, all: 3 }));
   await page.mouse(page.radio('SP212', 'DONE'));
   await page.mouse(page.radio('SP202', 'NOT_POSSIBLE'));
-  assert.equal(page.text('ttrCount'), R.words.all);
+  assert.equal(page.text('ttrCount'), filled(R.words.reason, { course: 'SP202' }));
   assert.equal(ready(), false, 'not possible needs its reason');
   await page.choose('SP202', 'PORTAL_REFUSED');
+  assert.equal(page.text('ttrCount'), R.words.all);
   assert.equal(ready(), true);
   await page.choose('SP202', '');
+  assert.equal(page.text('ttrCount'), filled(R.words.reason, { course: 'SP202' }));
   assert.equal(ready(), false);
 });
 

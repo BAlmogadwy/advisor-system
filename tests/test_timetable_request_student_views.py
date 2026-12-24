@@ -3,9 +3,10 @@
 Sending from the planner (its JSON), the page of one request in every state it can be in, the
 withdrawal's question, the banner on the home page and the count in the sidebar. The rules
 underneath have their own tests (test_timetable_request_send, _student and _staff); here is what
-the pages make of them: only what would be taken is offered, a refusal is said where it belongs and
-loses nothing the student typed, both languages are whole, and what staff write among themselves is
-on no student address at all.
+the pages make of them: only what would be taken is offered or spoken of, a refusal is said where it
+belongs and loses nothing the student typed, a button pressed twice ends well, whoever answers is
+named as who it is, both languages are whole, and what staff write among themselves is on no student
+address at all.
 
 Every state is reached through the real services, over the made-up plan of student_planner_support.
 """
@@ -26,7 +27,7 @@ from django.contrib.auth.models import User
 from django.db import connection, transaction
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
-from django.urls import get_resolver, reverse
+from django.urls import get_resolver, resolve, reverse
 from django.utils import timezone
 
 from core import student_auth_views
@@ -64,6 +65,8 @@ ROUTE = {
     "confirm": "student_timetable_request_confirm",
     "reopen": "student_timetable_request_problem",
 }
+#: What the student says of the answers: their forms name the version of the page.
+OF_THE_ANSWERS = ("confirm", "reopen")
 #: The text field of each action that has one.
 FIELD = {"reply": "ttrReply", "follow_up": "ttrMessage", "reopen": "ttrProblem"}
 LIST = "/student/timetable-requests/"
@@ -164,10 +167,10 @@ class Screen:
     @property
     def content(self) -> list[Node]:
         """The page without its frame: the heading, the lines under it and the content."""
-        header = self.root.all(class_="page-header")
-        body = self.id("ttrRoot")
-        assert header and body is not None
-        return [*header, body]
+        lines = [*self.root.all(class_="page-header"), *self.root.all(class_="page-intro")]
+        body = self.id("ttrRoot") or self.id("stpRoot")
+        assert lines and body is not None
+        return [*lines, body]
 
     @property
     def language(self) -> str:
@@ -192,6 +195,12 @@ def in_language(language: str) -> dict[str, dict[str, str]]:
     return {"headers": {"accept-language": language}}
 
 
+def action_of(form: Node) -> str:
+    """What the form posts to does, by the service's name."""
+    route = resolve(str(form.attrs["action"])).url_name
+    return next((action for action, name in ROUTE.items() if name == route), "")
+
+
 def url(case: TimetableRequest | str, action: str = "") -> str:
     reference = case if isinstance(case, str) else case.reference
     return reverse(ROUTE.get(action, "student_timetable_request"), args=[reference])
@@ -208,9 +217,14 @@ def press(
     language: str = "en",
     *,
     client: Client | None = None,
+    version: object = None,
 ) -> Screen:
-    """The student presses the button of ``action``, with ``body`` typed beside it."""
+    """The student presses the button of ``action``, with ``body`` typed beside it, on the page as
+    it is now or as it was at ``version``."""
     data = {} if body is None else {"body": body}
+    if action in OF_THE_ANSWERS and isinstance(case, TimetableRequest):
+        now = TimetableRequest.objects.values_list("version", flat=True).get(pk=case.pk)
+        data["version"] = str(version or now)
     client = client or sp.student_client()
     return Screen(client.post(url(case, action), data, **in_language(language)))
 
@@ -303,9 +317,13 @@ def _out_of_time(case, people):
     TimetableRequest.objects.filter(pk=case.pk).update(finished_at=long_ago)
 
 
+def _said_wrong(case, body):
+    requests.reopen(student_id=sp.SID, reference=case.reference, version=case.version, body=body)
+
+
 def _sent_back(case, people):
     _all_made(case, people)
-    requests.reopen(student_id=sp.SID, reference=case.reference, body="Not there")
+    _said_wrong(case, "Not there")
 
 
 def _being_corrected(case, people):
@@ -315,13 +333,13 @@ def _being_corrected(case, people):
 
 
 def _five_messages(case, people):
-    for _ in range(requests.MAX_FOLLOW_UPS):
-        requests.follow_up(student_id=sp.SID, reference=case.reference, body="And this")
+    for n in range(requests.MAX_FOLLOW_UPS):
+        requests.follow_up(student_id=sp.SID, reference=case.reference, body=f"And this {n}")
 
 
 def _confirmed(case, people):
     _none_made(case, people)
-    requests.confirm(student_id=sp.SID, reference=case.reference)
+    requests.confirm(student_id=sp.SID, reference=case.reference, version=case.version)
 
 
 def _replaced(case, people):
@@ -367,6 +385,8 @@ STATES = {
     "replaced": _state(_replaced, "", None, (3, None), "done"),
     "withdrawn": _state(_withdrawn, "", "build_another", (0, None), ""),
 }
+#: Done already, so a second press is answered as the first was, though no page offers it.
+AGAIN = {("withdrawn", "withdraw"), ("confirmed", "confirm")}
 KINDS = ("registered", "expected", "nothing", "both")
 ONE_OF_EACH_STATUS = (
     "sent",
@@ -413,8 +433,12 @@ def test_a_page_offers_exactly_what_would_be_taken_with_one_filled_button(state,
         assert all(form.all("input", name="csrfmiddlewaretoken") for form in root.all("form"))
 
         changes = list(case.changes.all())
-        assert screen.root.all("h1")[0].text().strip() == copy.headline(case, changes, language)
-        assert copy.explained(case, changes, language) in screen.said("ttrExplained")
+        has_it = {"department": state == "forwarded"}
+        assert screen.root.all("h1")[0].text().strip() == copy.headline(
+            case, changes, language, **has_it
+        )
+        explained = copy.explained(case, changes, language, **has_it, can_send=True)
+        assert explained in screen.said("ttrExplained")
 
         steps = root.all("li", class_="ttf-step")
         done, current = expected.steps
@@ -431,7 +455,8 @@ def test_a_page_offers_exactly_what_would_be_taken_with_one_filled_button(state,
         with transaction.atomic():
             status = press(case, action, "Words").status
             transaction.set_rollback(True)
-        assert status == (302 if action in expected.offers else 409), action
+        taken = action in expected.offers or (state, action) in AGAIN
+        assert status == (302 if taken else 409), action
 
 
 def _is_isolated(node: Node) -> bool:
@@ -541,7 +566,7 @@ def test_the_week_after_the_answers_leaves_out_what_was_not_possible_and_so_does
 def test_a_withdrawn_request_shows_no_answers_in_its_week():
     """Answered, sent back by the student, asked about, and then withdrawn."""
     case, people = request_in("none made", "nothing")
-    requests.reopen(student_id=sp.SID, reference=case.reference, body="Please look again")
+    _said_wrong(case, "Please look again")
     _asked(case, people)
     _withdrawn(case, people)
     screen = see(url(case))
@@ -566,7 +591,7 @@ def test_a_question_comes_before_what_was_asked_and_a_message_after_it(state, fi
 def test_where_a_form_is_withheld_the_page_says_why(state, code, place, language):
     case, _people = request_in(state)
     screen = see(url(case), language)
-    assert screen.said(place) == plain(copy.refusal(code, language))
+    assert screen.said(place) == plain(copy.refusal(code, language, can_send=True))
     # A day that is gone is not named as the last one.
     assert not screen.id("ttrCheck") or not screen.id("ttrCheck").all(class_="ttf-date")
 
@@ -577,7 +602,8 @@ def test_a_finished_request_says_until_when_a_problem_can_be_said(state, key, la
     case, _people = request_in(state)
     until = timezone.localtime(case.finished_at + timedelta(days=14)).strftime("%Y-%m-%d")
     check = see(url(case), language).id("ttrCheck").text()
-    assert plain(copy.text(f"{key}_body", language, date=until)) in check
+    advisor = copy.who(False, language)
+    assert plain(copy.text(f"{key}_body", language, date=until, **advisor)) in check
     assert copy.strings(language)[f"{key}_title"] in check
     assert copy.strings(language)[f"{key}_yes"] in check
 
@@ -602,6 +628,16 @@ def test_a_request_of_another_term_says_so_and_the_others_are_listed_with_what_i
     # Another one is open, so building one to send is not offered.
     root = screen.id("ttrRoot")
     assert words["build_another"] not in root.text()
+
+
+def test_a_request_open_for_another_term_does_not_stand_in_the_way():
+    people = begin()
+    old = support.sent_request("SP211")
+    TimetableRequest.objects.filter(pk=old.pk).update(academic_year="1447")
+    case = support.sent_request("SP211")
+    _withdrawn(case, people)
+    said = " ".join(part.text() for part in see(url(case)).content)
+    assert copy.SEND_ANOTHER[0] in said and copy.strings("en")["build_another"] in said
 
 
 # ── opening it ───────────────────────────────────────────────────
@@ -686,9 +722,64 @@ def test_an_action_that_is_taken_comes_back_with_a_notice_shown_once(
     if action in FIELD:
         # A browser's line break is one character, as the page counted it.
         assert case.messages.filter(author_kind="STUDENT").get().body == "One\ntwo"
-    said = plain(copy.notice(notice, language, reference=case.reference))
+    said = plain(copy.notice(notice, language, reference=case.reference, department=False))
     assert see(url(case), language, client=client).said("ttfNotice") == said
     assert see(url(case), language, client=client).id("ttfNotice") is None
+
+
+@pytest.mark.parametrize(
+    ("action", "state"),
+    [
+        ("reply", "asked"),
+        ("follow_up", "sent"),
+        ("withdraw", "sent"),
+        ("confirm", "all made"),
+        ("reopen", "all made"),
+    ],
+)
+def test_a_double_click_ends_on_a_page_that_says_it_was_done(action, state):
+    """The form is posted twice from one page, and the browser shows only the second answer."""
+    case, _people = request_in(state)
+    client, shown = sp.student_client(), case.version
+    first = press(case, action, "Words", client=client, version=shown)
+    after = stored()
+    second = press(case, action, "Words", client=client, version=shown)
+    assert (first.status, second.status) == (302, 302)
+    assert stored() == after
+    screen = see(url(case), client=client)
+    assert screen.said("ttfNotice") and screen.id("ttfErrors") is None
+
+
+def _version_named_by(screen: Screen, action: str) -> str:
+    """What the form of ``action`` posts beside what the student typed."""
+    (form,) = [form for form in screen.root.all("form") if action_of(form) == action]
+    (field,) = form.all("input", type="hidden", name="version")
+    return str(field.attrs["value"])
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+@pytest.mark.parametrize("action", OF_THE_ANSWERS)
+def test_answers_that_changed_under_an_open_page_are_shown_before_anything_is_said_of_them(
+    action, language
+):
+    """The advisor corrects the answers while the student reads the old ones."""
+    case, people = request_in("all made")
+    shown = _version_named_by(see(url(case), language), action)
+    by_staff(staff_service.change_answers, case, people.advisor)
+    _none_made(case, people)
+    before = stored()
+    screen = press(case, action, "It is not there", language, version=shown)
+    assert screen.status == 409
+    assert plain(copy.refusal("ANSWERS_CHANGED", language)) in screen.said("ttfErrors")
+    answers = [node.attrs["data-r"] for node in screen.id("ttrAsked").all(class_="stp-res")]
+    assert answers == ["no"] * 3
+    if action == "reopen":
+        assert screen.said("ttrProblem") == "It is not there"
+    before[0][0]["student_seen_at"] = case.last_student_visible_at
+    assert stored() == before
+    # Read again, it can be said: the page names the answers it shows.
+    now = _version_named_by(screen, action)
+    assert press(case, action, "It is not there", language, version=now).status == 302
 
 
 @pytest.mark.parametrize("language", LANGUAGES)
@@ -799,7 +890,8 @@ def test_a_withdrawal_asks_first_on_a_page_of_its_own(language):
     screen = see(url(case, "withdraw"), language)
     root = screen.id("ttrRoot")
     assert screen.status == 200 and stored() == before
-    assert screen.said("ttrConfirmBody") == words["confirm_body"]
+    asked = copy.text("confirm_body", language, **copy.who(False, language))
+    assert screen.said("ttrConfirmBody") == plain(asked)
     (form,) = root.all("form")
     assert (form.attrs["method"], form.attrs["action"]) == ("post", url(case, "withdraw"))
     assert [button.text() for button in form.all("button")] == [words["confirm_yes"]]
@@ -852,7 +944,7 @@ def test_a_timetable_that_is_sent_answers_with_its_page_which_says_so_once(langu
     assert (case.student_id, case.submitted_language) == (sp.SID, language)
     assert [change.course_code for change in case.changes.all()] == ["SP211"]
     assert case.messages.get().body == "One\ntwo"
-    said = plain(copy.notice("SENT", language, reference=case.reference))
+    said = plain(copy.notice("SENT", language, reference=case.reference, department=False))
     assert see(url(case), language, client=sending.client).said("ttfNotice") == said
     assert see(url(case), language, client=sending.client).id("ttfNotice") is None
 
@@ -1155,6 +1247,162 @@ def test_with_sending_closed_what_was_sent_goes_on(switch, settings):
     assert press(case, "reply", "Words").status == 302
 
 
+#: Where a request is over, or can be taken back, the page says what the student can do then.
+SPEAKS_OF_ANOTHER = ("sent", "withdrawn", "confirmed", "none made", "out of time")
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+@pytest.mark.parametrize("state", SPEAKS_OF_ANOTHER)
+def test_another_timetable_is_spoken_of_only_where_it_could_be_sent(state, language, settings):
+    case, _people = request_in(state)
+    then = copy.strings(language)["withdraw_then"]
+    another = then if state == "sent" else copy.SEND_ANOTHER[LANGUAGES.index(language)]
+
+    def speaks_of_it() -> bool:
+        return any(another in part.text() for part in see(url(case), language).content)
+
+    assert speaks_of_it()
+    for closed in (
+        {"TIMETABLE_REQUESTS_ACCEPTING": False},
+        {"TIMETABLE_REQUESTS_PROGRAMMES": ("ZZZ",)},
+    ):
+        support.switch_on(settings, **closed)
+        assert not speaks_of_it(), closed
+    support.switch_on(settings)
+    if state in ("withdrawn", "confirmed"):
+        support.sent_request("SP211")
+        assert not speaks_of_it(), "another one is open"
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_the_planner_opens_with_sending_only_for_a_student_who_can_send(language, settings):
+    begin()
+    sending = Sending("SP211")
+    address = reverse("student_planner_page", args=[sending.page.draft_id])
+
+    def intro() -> str:
+        (line,) = see(address, language).root.all(class_="page-intro")
+        return line.text()
+
+    send = {"en": "send the one you want", "ar": "إرسال الأنسب"}[language]
+    assert send in intro() and copy.WHO[False][LANGUAGES.index(language)] in intro()
+    for closed in (
+        {"TIMETABLE_REQUESTS_ACCEPTING": False},
+        {"TIMETABLE_REQUESTS_PROGRAMMES": ("ZZZ",)},
+        {"TIMETABLE_REQUESTS_ENABLED": False},
+    ):
+        support.switch_on(settings, **closed)
+        assert send not in intro(), closed
+        assert copy.WHO[False][LANGUAGES.index(language)] not in intro(), closed
+
+
+# ── who answers ──────────────────────────────────────────────────
+
+#: A word that names each of the two, and what the student wrote, which is not the page's.
+NAMED = {"en": ("advisor", "department"), "ar": ("مرشد", "القسم")}
+#: The heading of a request that is being worked on, by whether the department has it.
+ON_IT = {
+    False: {"en": "Your advisor is on it", "ar": "يعمل مرشدك على طلبك"},
+    True: {"en": "The department is on it", "ar": "يعمل القسم على طلبك"},
+}
+
+
+def _names(screen: Screen, language: str) -> tuple[bool, bool]:
+    """Whether the page speaks of an advisor, and whether of the department."""
+    said = " ".join(part.text() + _spoken(part) for part in screen.content).lower()
+    advisor, department = (word in said for word in NAMED[language])
+    return advisor, department
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_a_student_no_advisor_can_see_reads_of_the_department_from_beginning_to_end(language):
+    """The staff list has no advisor, or one with no account here: 69 students in 2026."""
+    people = begin()
+    Student.objects.filter(student_id=sp.SID).update(advisor_id="")
+    sending = Sending("SP211")
+    planner = reverse("student_planner_page", args=[sending.page.draft_id])
+    screen = see(planner, language)
+    assert _names(screen, language) == (False, True)
+    who = copy.WHO[True][LANGUAGES.index(language)]
+    assert screen.id("stpRoot").attrs["data-who"] == who
+    button = {"en": "Send to the department", "ar": "إرسال إلى القسم"}[language]
+    assert screen.said("stpSendGo") == button
+    assert sending.post(language=language).status_code == 201
+    case = TimetableRequest.objects.get()
+    assert _names(see(url(case), language, client=sending.client), language) == (False, True)
+    assert _names(see(url(case, "withdraw"), language), language) == (False, True)
+    draft = reverse("planner_draft_detail", args=[sending.page.draft_id])
+    read = sending.client.get(draft, **in_language(language)).json()
+    title = read["request"]["latest"]["title"]
+    assert title == {"en": "Waiting for the department", "ar": "بانتظار القسم"}[language]
+
+    # Whoever acts for the department stands where the advisor would.
+    acting = SimpleNamespace(advisor=people.department)
+    for state in ("reviewed", "asked", "all made", "sent back", "confirmed"):
+        with transaction.atomic():
+            case.refresh_from_db()
+            STATES[state].reach(case, acting)
+            assert not _names(see(url(case), language), language)[0], state
+            transaction.set_rollback(True)
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_a_student_with_an_advisor_reads_of_them_until_the_department_has_the_request(language):
+    people = begin()
+    sending = Sending("SP211")
+    planner = reverse("student_planner_page", args=[sending.page.draft_id])
+    screen = see(planner, language)
+    assert _names(screen, language) == (True, False)
+    assert screen.id("stpRoot").attrs["data-who"] == copy.WHO[False][LANGUAGES.index(language)]
+    button = {"en": "Send to my advisor", "ar": "إرسال إلى مرشدي"}[language]
+    assert screen.said("stpSendGo") == button
+    sending.post()
+    case = TimetableRequest.objects.get()
+    for address in (url(case), url(case, "withdraw")):
+        assert _names(see(address, language), language) == (True, False)
+    # The department takes up what waited, with the first answer it marks.
+    mark(case, people.department, "DONE")
+    heading = see(url(case), language).root.all("h1")[0].text().strip()
+    assert heading == ON_IT[True][language]
+    # Pressed on a page from before that.
+    refused = press(case, "withdraw", language=language)
+    assert refused.status == 409 and _names(refused, language) == (False, True)
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_each_of_a_students_requests_is_listed_with_who_has_it(language):
+    """One of another term can be open as well, and somebody else can have it."""
+    people = begin()
+    old = support.sent_request("SP211")
+    mark(old, people.department, "DONE")
+    TimetableRequest.objects.filter(pk=old.pk).update(academic_year="1447")
+    new = support.sent_request("SP211")
+    mark(new, people.advisor, "DONE")
+    for case, department in ((new, False), (old, True)):
+        screen = see(url(case), language)
+        assert screen.root.all("h1")[0].text().strip() == ON_IT[department][language]
+        others = screen.id("ttrOthers").text()
+        assert ON_IT[not department][language] in others
+        assert ON_IT[department][language] not in others
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+@pytest.mark.parametrize("before", ["forwarded", "sent"])
+def test_what_the_department_answered_is_looked_at_again_by_the_advisor_and_the_page_says_so(
+    before, language
+):
+    """Whether the advisor passed it on or the department took it up by itself."""
+    case, people = request_in(before)
+    _all_made(case, SimpleNamespace(advisor=people.department))
+    client = sp.student_client()
+    check = see(url(case), language, client=client).id("ttrCheck").text()
+    assert [word in check for word in NAMED[language]] == [True, False]
+    assert press(case, "reopen", "Not there", language, client=client).status == 302
+    notice = see(url(case), language, client=client).said("ttfNotice")
+    assert [word in notice.lower() for word in NAMED[language]] == [True, False]
+    assert case in staff_service.in_tab(support.staff(people.advisor), "action")
+
+
 # ── the home page ────────────────────────────────────────────────
 
 
@@ -1303,7 +1551,7 @@ def _through_everything() -> tuple[TimetableRequest, SimpleNamespace, Any]:
     by_staff(staff_service.forward, case, people.advisor, note=SECRETS.notes[0])
     by_staff(staff_service.give_back, case, people.head, note=SECRETS.notes[1])
     support.finish(case, people.advisor, SP212="DONE", SP202="DONE", SP203="NOT_POSSIBLE:FULL")
-    requests.reopen(student_id=sp.SID, reference=case.reference, body="Still wrong")
+    _said_wrong(case, "Still wrong")
     by_staff(staff_service.finish, case, people.head, message="From the department")
     by_staff(staff_service.change_answers, case, people.advisor)
     marks = support.marks(

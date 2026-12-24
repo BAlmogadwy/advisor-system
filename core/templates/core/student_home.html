@@ -53,7 +53,7 @@ feedback, so it shows whatever the flags say about sending more.{% endcomment %}
   <h2 class="ttf-banner-title" id="student-feedback-banner-title">{{ feedback_entry.banner.title }}</h2>
   <p class="mb-2" dir="auto">{{ feedback_entry.banner.body }}</p>
   <div class="student-page-actions ttf-actions">
-    <a class="btn {% if request_entry %}btn-outline-secondary{% else %}btn-primary{% endif %}" href="{{ feedback_entry.banner.url }}">{{ feedback_entry.banner.link }}</a>
+    <a class="btn {% if request_entry %} btn-outline-secondary {% else %} btn-primary {% endif %}" href="{{ feedback_entry.banner.url }}">{{ feedback_entry.banner.link }}</a>
   </div>
 </section>
 {% endif %}

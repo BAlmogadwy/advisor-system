@@ -16,7 +16,7 @@
     {% endfor %}
   </ol>
   {% else %}
-  <p>{{ t.messages_empty }}</p>
+  <p>{{ messages_empty }}</p>
   {% endif %}
   {% if can_reply %}
   <form method="post" action="{% url 'student_timetable_request_reply' case.reference %}" class="ttf-form" id="ttrReplyForm" novalidate>
