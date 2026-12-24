@@ -34,7 +34,8 @@ def student_principal(request: HttpRequest) -> AdvisorPrincipal | None:
 def json_body(request: HttpRequest) -> tuple[dict[str, Any], JsonResponse | None]:
     try:
         payload = json.loads(request.body or b"{}")
-    except (ValueError, UnicodeDecodeError):
+    except (ValueError, RecursionError):
+        # UnicodeDecodeError is a ValueError. A body nested thousands deep is the other.
         return {}, JsonResponse({"error": "تعذّرت قراءة الطلب."}, status=400)
     if not isinstance(payload, dict):
         return {}, JsonResponse({"error": "صيغة الطلب غير صحيحة."}, status=400)

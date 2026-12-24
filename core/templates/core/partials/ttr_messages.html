@@ -1,0 +1,36 @@
+{% comment %}
+  What the student and their advisor wrote to each other, and the one form the request takes
+  now: a reply to a question, or a message. On the student's page only: the view reads no staff
+  note and no staff name.
+{% endcomment %}
+<section class="ttr-card" id="ttrMessages" aria-labelledby="ttrMessagesTitle">
+  <h2 id="ttrMessagesTitle">{{ t.messages_title }}</h2>
+  {% if thread %}
+  {# role="list": without bullets, Safari would no longer read it as one. #}
+  <ol class="ttf-thread" role="list">
+    {% for message in thread %}
+    <li class="ttf-message{% if message.mine %} is-mine{% endif %}">
+      <p class="ttf-message-meta"><span>{{ message.author }}</span> · <bdi dir="ltr">{{ message.sent }}</bdi></p>
+      <div class="ttf-text" dir="auto">{{ message.body|linebreaksbr }}</div>
+    </li>
+    {% endfor %}
+  </ol>
+  {% else %}
+  <p>{{ t.messages_empty }}</p>
+  {% endif %}
+  {% if can_reply %}
+  <form method="post" action="{% url 'student_timetable_request_reply' case.reference %}" class="ttf-form" id="ttrReplyForm" novalidate>
+    {% csrf_token %}
+    {% include "core/partials/ttf_text_field.html" with field_id="ttrReply" label=t.reply_label hint=reply_hint value=typed error=text_error text_max=text_max rows=4 %}
+    <div class="ttr-acts"><button type="submit" class="btn btn-primary">{{ t.reply_send }}</button></div>
+  </form>
+  {% elif can_message %}
+  <form method="post" action="{% url 'student_timetable_request_message' case.reference %}" class="ttf-form" id="ttrMessageForm" novalidate>
+    {% csrf_token %}
+    {% include "core/partials/ttf_text_field.html" with field_id="ttrMessage" label=t.message_label hint=message_hint value=typed error=text_error text_max=text_max rows=3 %}
+    <div class="ttr-acts"><button type="submit" class="btn btn-outline-secondary">{{ t.message_send }}</button></div>
+  </form>
+  {% elif message_withheld %}
+  <p class="ttr-quiet" id="ttrMessageWithheld">{{ message_withheld }}</p>
+  {% endif %}
+</section>

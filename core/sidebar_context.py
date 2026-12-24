@@ -26,9 +26,10 @@ from core.services.timetable_feedback_workflow import unread_q
 logger = logging.getLogger(__name__)
 
 #: The MRI page renders this sidebar too, and stays exactly as it is (owner rule):
-#: no link of the feedback feature is drawn there, and no query of it runs.
+#: no link of the feedback or the request feature is drawn there, and no query of
+#: either runs.
 MRI_VIEW_NAME = "timetable_workspace_mri_page"
-#: The roles the staff side of timetable feedback is for.
+#: The roles the staff side of timetable feedback and of timetable requests is for.
 _FEEDBACK_STAFF_ROLES = frozenset({ROLE_SUPER_ADMIN, ROLE_GENERAL_ADVISOR, ROLE_ADVISOR})
 #: The roles the advisor inbox's `role_required(ROLE_ADVISOR)` lets in.
 _INBOX_ROLES = frozenset({ROLE_SUPER_ADMIN, ROLE_GENERAL_ADVISOR, ROLE_ADVISOR})
@@ -48,6 +49,9 @@ def get_sidebar_context(request: HttpRequest) -> dict[str, object]:
         and bool(settings.TIMETABLE_FEEDBACK_ENABLED)
         and url_name != MRI_VIEW_NAME
     )
+    # The timetables students send to their advisor: the same rules, their own switch.
+    requests_on = bool(settings.TIMETABLE_REQUESTS_ENABLED)
+    requests_staff = role in _FEEDBACK_STAFF_ROLES and requests_on and url_name != MRI_VIEW_NAME
     # The questions the virtual advisor passes to a person: their inbox, for the
     # roles that may open it, while students can send them (the same setting),
     # and never on the MRI page.
@@ -77,6 +81,15 @@ def get_sidebar_context(request: HttpRequest) -> dict[str, object]:
         "timetable_feedback_staff_count": (
             _feedback_waiting_on(request, scope) if feedback_staff else 0
         ),
+        # Requests with something new for this student: one indexed query, for them only.
+        "timetable_requests_unread": (
+            _unread_requests(scope.get("student_id")) if role == ROLE_STUDENT and requests_on else 0
+        ),
+        "can_timetable_requests_staff": requests_staff,
+        # One COUNT of the requests waiting on this person.
+        "timetable_requests_staff_count": (
+            _requests_waiting_on(request, scope) if requests_staff else 0
+        ),
         "can_advisor_inbox": advisor_inbox,
         # One COUNT of the cases this person can see that wait for an advisor.
         "advisor_inbox_waiting": _escalations_waiting(request, scope) if advisor_inbox else 0,
@@ -103,6 +116,32 @@ def _feedback_waiting_on(request: HttpRequest, scope: dict[str, object]) -> int:
         )
     except Exception:  # noqa: BLE001 - a badge must never break the page
         logger.exception("timetable feedback: the staff count failed")
+        return 0
+
+
+def _unread_requests(student_id: object) -> int:
+    """How many of the student's timetable requests hold something they have not seen."""
+    if student_id is None:
+        return 0
+    from core.services.timetable_request import unread_count
+
+    try:
+        return unread_count(int(str(student_id)))
+    except Exception:  # noqa: BLE001 - a badge must never break the page
+        logger.exception("timetable requests: the unread count failed")
+        return 0
+
+
+def _requests_waiting_on(request: HttpRequest, scope: dict[str, object]) -> int:
+    """How many timetable requests wait on this member of staff. Like the feedback
+    count: a failure is logged and drawn as none."""
+    from core.services import timetable_request_staff
+
+    try:
+        staff = timetable_request_staff.staff_of(request.user, scope)
+        return timetable_request_staff.action_count(staff) if staff else 0
+    except Exception:  # noqa: BLE001 - a badge must never break the page
+        logger.exception("timetable requests: the staff count failed")
         return 0
 
 

@@ -1,0 +1,1072 @@
+"""One timetable request as STAFF see it and act on it, through the real URLs, views and templates:
+who gets in, what each person is offered in each status, what a press or a refusal gives back,
+marks saved by the page's script, the history, messages, week, facts and links beside them, the
+audit log, and that whatever a person typed stays text.
+
+The rules underneath (scopes, moves, checks, wording) have their own modules. Words are taken
+from the copy decks, and people are made up.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections import Counter
+from types import SimpleNamespace
+
+import pytest
+from bs4 import BeautifulSoup
+from django.test import Client
+from django.urls import reverse
+
+from core.models import (
+    AuditLog,
+    Student,
+    TermSectionMeeting,
+    TimetableRequest,
+    TimetableRequestChange,
+)
+from core.services import student_otp
+from core.services import timetable_request as requests
+from core.services import timetable_request_copy as copy
+from core.services import timetable_request_staff as service
+from core.services import timetable_request_staff_copy as scopy
+from core.services.academic_settings import save_defaults
+from core.services.credit_policy import EXPECTED_GRADUATE_STATUS
+from tests import student_planner_support as sp
+from tests import timetable_request_support as tr
+from tests.test_timetable_request_send import every_kind_of_change, hold_a_lab
+from tests.test_timetable_request_staff import SIDS, STATUSES, everything, row
+
+pytestmark = pytest.mark.django_db
+
+LANGUAGES = pytest.mark.parametrize("language", ["en", "ar"])
+EVERY_ACTION = {*service.STAFF_ACTIONS}
+#: Words nobody's page may run, end early or swallow.
+HOSTILE = "</script><script>alert(\"x\")</script> & 'q' <b>"
+
+
+# ── helpers ──────────────────────────────────────────────────────
+
+
+@pytest.fixture(autouse=True)
+def _switched_on(settings, monkeypatch):
+    tr.switch_on(settings)
+    tr.moving_clock(monkeypatch)
+
+
+@pytest.fixture
+def world() -> SimpleNamespace:
+    return sp.build_world()
+
+
+@pytest.fixture
+def people(world) -> SimpleNamespace:
+    return tr.make_people()
+
+
+@pytest.fixture
+def case(people) -> TimetableRequest:
+    """Register SP211 and SP212, move SP202 to M2 and drop SP203, sent with a few words."""
+    page, body, option = every_kind_of_change()
+    return tr.send(page, body, option, note="I work in the evening.")
+
+
+@pytest.fixture
+def rows(people):
+    """Makes a request of this advisor's student in any status, with one change to make."""
+    Student.objects.create(
+        student_id=SIDS["mine"], name="SAMPLE ROW", program=sp.PROGRAM, advisor_id=tr.ADVISOR
+    )
+    return row
+
+
+def url_of(reference: str, *, action: bool = False) -> str:
+    name = "staff_timetable_request" + ("_action" if action else "")
+    return reverse(name, args=[reference])
+
+
+def soup_of(response) -> BeautifulSoup:
+    return BeautifulSoup(response.content.decode(), "html.parser")
+
+
+def read(user, one, language: str = "en", *, client: Client | None = None) -> BeautifulSoup:
+    """The request's page as ``user`` opens it."""
+    response = (client or tr.client_of(user)).get(
+        url_of(one.reference), headers={"accept-language": language}
+    )
+    assert response.status_code == 200
+    page = soup_of(response)
+    assert page.html["lang"] == language
+    return page
+
+
+def marked(one: TimetableRequest, **answers: str) -> dict[str, str]:
+    """Marks as the form posts them: ``SP211="NOT_POSSIBLE:FULL"``."""
+    return {
+        f"{field}-{pk}": value
+        for pk, mark in tr.marks(one, **answers).items()
+        for field, value in zip(("answer", "reason"), mark, strict=True)
+    }
+
+
+def press(user, one, action: str, language: str = "en", *, client=None, script=False, **fields):
+    """A button of the form pressed, or with ``script`` the page's script saving a mark."""
+    headers = {"accept-language": language, **({"accept": "application/json"} if script else {})}
+    if "version" not in fields:
+        fields["version"] = TimetableRequest.objects.values_list("version", flat=True).get(
+            pk=one.pk
+        )
+    return (client or tr.client_of(user)).post(
+        url_of(one.reference, action=True), {"action": action, **fields}, headers=headers
+    )
+
+
+def taken(user, one, action: str, **fields) -> None:
+    assert press(user, one, action, **fields).status_code == 302
+    one.refresh_from_db()
+
+
+def words(node) -> str:
+    return " ".join(node.get_text(" ").split())
+
+
+def same_words(markup: object) -> str:
+    """A sentence of the copy deck as a reader has it."""
+    return words(BeautifulSoup(str(markup), "html.parser"))
+
+
+def offers(page) -> set[str]:
+    return {button["value"] for button in page.select("#ttrForm button[name=action]")}
+
+
+def shown_marks(page) -> dict[str, str]:
+    """Each course and the mark its row carries in the form."""
+    found = {}
+    for job in page.select(".ttr-job"):
+        on = job.select_one("input[type=radio][checked]")
+        why = job.select_one("select option[selected]")
+        found[job.select_one(".plb-cd").text] = ":".join(
+            filter(None, (on and on["value"], why and why["value"]))
+        )
+    return found
+
+
+def shown_answers(page) -> dict[str, str]:
+    """Each course and its answer in words, where nothing can be marked."""
+    return {
+        job.select_one(".plb-cd").text: words(job.select_one(".stp-res"))
+        for job in page.select(".ttr-job")
+    }
+
+
+def job_of(page, code: str):
+    return next(job for job in page.select(".ttr-job") if job.select_one(".plb-cd").text == code)
+
+
+def history(page) -> list[str]:
+    return [words(line.find("span")) for line in page.select("#ttrHistory li")]
+
+
+def lines_of_week(page) -> dict[str, str]:
+    return {
+        line.select_one(".plb-cd").text.strip(): words(line.small)
+        for line in page.select("#ttrWeekLines li")
+    }
+
+
+def classes_of(page) -> list[dict]:
+    return json.loads(page.select_one("#ttrWeekData").string)
+
+
+# ── who gets in ──────────────────────────────────────────────────
+
+
+@LANGUAGES
+@pytest.mark.parametrize("who", ["other", "elsewhere"])
+def test_a_request_outside_the_scope_reads_exactly_like_one_that_does_not_exist(
+    people, case, who, language
+):
+    client = tr.client_of(getattr(people, who))
+    before, missing = everything(case), "TTR-1999-00001"
+    headers = {"accept-language": language}
+
+    def body(response) -> str:
+        assert response.status_code == 404
+        # The address itself is on the page (the language form returns to it), and a token.
+        html = response.content.decode().replace(case.reference, "REF").replace(missing, "REF")
+        return re.sub(r'name="csrfmiddlewaretoken" value="\w+"', "", html)
+
+    seen = [body(client.get(url_of(ref), headers=headers)) for ref in (case.reference, missing)]
+    assert seen[0] == seen[1]
+    told = BeautifulSoup(seen[0], "html.parser")
+    assert words(told.select_one("#ttrUnavailable")) == str(
+        scopy.refusal("CASE_NOT_FOUND", language)
+    )
+    for accept in ("text/html", "application/json"):
+        posted = [
+            body(
+                client.post(
+                    url_of(ref, action=True),
+                    {"action": "save", "version": 0, **marked(case, SP211="DONE")},
+                    headers={**headers, "accept": accept},
+                )
+            )
+            for ref in (case.reference, missing)
+        ]
+        assert posted[0] == posted[1]
+    assert everything(case) == before
+
+
+def test_students_and_the_committee_are_refused_and_a_visitor_is_sent_to_sign_in(people, case):
+    before = everything(case)
+    student = Client()
+    student.force_login(student_otp.provision_student_user(sp.SID))
+    for client, status in (
+        (student, 403),
+        (tr.client_of(people.committee), 403),
+        (Client(), 302),
+    ):
+        for response in (
+            client.get(url_of(case.reference)),
+            client.post(url_of(case.reference, action=True), {"action": "save", "version": 0}),
+        ):
+            assert response.status_code == status
+            assert status == 403 or response.url.startswith(reverse("login"))
+    assert everything(case) == before
+
+
+def test_a_write_is_a_post_with_a_token_and_no_page_of_it_is_cached(people, case, settings):
+    client = Client(enforce_csrf_checks=True)
+    client.force_login(people.advisor)
+    before = everything(case)
+    assert press(people.advisor, case, "save", client=client).status_code == 403
+    # Asked for by itself, as when the language is changed on a refused page: the request.
+    opened = client.get(url_of(case.reference, action=True))
+    assert (opened.status_code, opened.url) == (302, url_of(case.reference))
+    assert everything(case) == before
+    token = soup_of(client.get(url_of(case.reference))).select_one(
+        "#ttrForm [name=csrfmiddlewaretoken]"
+    )["value"]
+    with_token = {"csrfmiddlewaretoken": token}
+    assert press(people.advisor, case, "save", client=client, **with_token).status_code == 302
+    client = tr.client_of(people.advisor)
+    responses = [
+        client.get(url_of(case.reference)),
+        press(people.advisor, case, "ask", client=client),
+        client.get(url_of("TTR-1999-00001")),
+    ]
+    settings.TIMETABLE_REQUESTS_ENABLED = False
+    responses.append(client.get(url_of(case.reference)))
+    assert [response.status_code for response in responses] == [200, 400, 404, 404]
+    assert all("no-store" in response["Cache-Control"] for response in responses)
+    # Switched off, a press writes nothing either.
+    stored = everything(case)
+    assert (
+        press(people.advisor, case, "save", **marked(case, SP211="DONE"), client=client).status_code
+        == 404
+    )
+    assert everything(case) == stored
+
+
+# ── what is offered ──────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("who", ["advisor", "department", "admin"])
+@pytest.mark.parametrize("status", STATUSES)
+def test_a_page_offers_exactly_what_would_be_taken_and_pressing_it_works(rows, people, status, who):
+    user = getattr(people, who)
+    one = rows(status=status)
+    page = read(user, one)
+    offered = {name for name, on in service.offered(tr.staff(user), one).items() if on}
+    assert offers(page) == offered
+    # A field to write in stands only where its button does, and marks only where they are kept.
+    assert bool(page.select_one("#ttrMessage")) == bool(offered & {"ask", "finish"})
+    assert bool(page.select_one("#ttrNote")) == bool(offered & {"forward", "give_back"})
+    assert bool(page.select(".ttr-job input")) == ("save" in offered)
+    assert bool(page.select_one("#ttrChecks")) == requests.is_open(one)
+    assert len(page.select("#ttrRoot .btn-primary")) <= 1
+    one.delete()
+    for action in EVERY_ACTION:
+        fresh = rows(status=status)
+        said = {**marked(fresh, SP211="DONE"), "message": "Which one?", "note": "It is full."}
+        response = press(user, fresh, action, **said)
+        assert response.status_code == (302 if action in offered else 409), action
+        fresh.delete()
+
+
+@LANGUAGES
+def test_the_page_is_whole_in_one_language_with_codes_and_times_isolated(people, case, language):
+    """Whatever is neither a name, typed, nor isolated is in the page's own language."""
+    taken(people.advisor, case, "save", **marked(case, SP211="NOT_POSSIBLE:FULL", SP202="DONE"))
+    taken(people.advisor, case, "forward", note="Please open M1.")
+    save_defaults(1448, 2, 1448, 2)
+    pages = [read(people.department, case, language)]
+    refused = press(people.department, case, "finish", language)
+    assert refused.status_code == 400
+    pages.append(soup_of(refused))
+    tr.finish(case, people.department, SP212="DONE", SP203="NOT_POSSIBLE:LATER")
+    pages.append(read(people.department, case, language))
+    foreign = r"[A-Za-z]" if language == "ar" else r"[\u0600-\u06ff]"
+    for page in pages:
+        copied = page.select_one("#ttrCopy")["data-text"]
+        assert re.search(r"[\u0600-\u06ff]", copied) is None or language == "ar"
+        for node in page.select("[dir=auto], bdi[dir=ltr], #ttrRoot script"):
+            node.extract()
+        parts = [page.title, *page.select(".page-header, .page-intro, #ttrRoot")]
+        said = " ".join(words(part) for part in parts)
+        said = said.replace(case.reference, "")
+        assert not re.search(foreign, said), re.findall(rf"\S*{foreign}\S*", said)
+        assert not re.search(r"SP\d|\d\d:\d\d|\d{4}-\d\d|144\d", said), said
+
+
+# ── a refused press ──────────────────────────────────────────────
+
+
+LONG = "x" * (service.STAFF_TEXT_MAX_CHARS + 1)
+SOME = {"SP211": "DONE", "SP212": "NOT_POSSIBLE:FULL"}
+ALL = {**SOME, "SP202": "DONE", "SP203": "DONE"}
+
+
+@LANGUAGES
+@pytest.mark.parametrize(
+    ("action", "answers", "text", "code", "at"),
+    [
+        ("ask", SOME, " \n ", "BODY_REQUIRED", "message"),
+        ("finish", ALL, LONG, "BODY_TOO_LONG", "message"),
+        ("ask", SOME, "bad" + chr(1), "BODY_INVALID", "message"),
+        ("forward", SOME, "", "BODY_REQUIRED", "note"),
+        ("give_back", SOME, "", "BODY_REQUIRED", "note"),
+        ("finish", SOME, "Kept words.", "NOT_ALL_MARKED", "SP202"),
+        ("finish", {**ALL, "SP212": "NOT_POSSIBLE"}, "Kept words.", "REASON_REQUIRED", "SP212"),
+        ("finish", {**ALL, "SP212": "NOT_POSSIBLE:OTHER"}, "", "MESSAGE_REQUIRED", "message"),
+        ("save", {**SOME, "SP203": "PERHAPS"}, "Kept words.", "ANSWER_UNKNOWN", "SP203"),
+        ("explode", SOME, "Kept words.", "NOT_ALLOWED", ""),
+    ],
+    ids=[
+        "no question",
+        "too long",
+        "not storable",
+        "no note",
+        "no note back",
+        "not all marked",
+        "no reason",
+        "other reason, no words",
+        "unknown answer",
+        "unknown action",
+    ],
+)
+def test_a_refusal_says_why_on_top_and_at_its_field_and_keeps_what_was_typed(
+    people, case, action, answers, text, code, at, language
+):
+    user = people.advisor
+    if action == "give_back":
+        taken(people.advisor, case, "forward", note="It is full.")
+        user = people.department
+    before = everything(case)
+    field = "note" if action in ("forward", "give_back") else "message"
+    response = press(user, case, action, language, **marked(case, **answers), **{field: text})
+    assert response.status_code == 400
+    assert everything(case) == before
+    page = soup_of(response)
+    course = at if at.startswith("SP") else "SP212" if code == "MESSAGE_REQUIRED" else ""
+    sentence = same_words(scopy.refusal(code, language, course=course))
+    (error,) = page.select("#ttfErrors li")
+    assert words(error) == sentence
+    assert page.select_one("#ttfErrors")["role"] == "alert"
+
+    wrong = page.select("[aria-invalid=true]")
+    if at:
+        (control,) = wrong
+        assert control["name"] == at or control in job_of(page, at).select("select")
+        assert error["id"] in control["aria-describedby"].split()
+        assert sentence in [words(said) for said in page.select(".ttf-field-error")]
+    else:
+        assert not wrong
+    ids = Counter(node["id"] for node in page.select("[id]"))
+    assert max(ids.values()) == 1
+    for node in page.select("#ttrRoot [aria-describedby], #ttrRoot [aria-labelledby]"):
+        named = f"{node.get('aria-describedby', '')} {node.get('aria-labelledby', '')}"
+        assert set(named.split()) <= set(ids)
+    assert at != "note" or page.select_one("#ttrHandOver").has_attr("open")
+
+    kept = page.select_one(f"textarea[name={field}]").text
+    assert kept.strip() == text.strip()
+    expected = {"SP211": "", "SP212": "", "SP202": "", "SP203": "", **answers}
+    assert shown_marks(page) == {
+        code: "" if mark == "PERHAPS" else mark for code, mark in expected.items()
+    }
+
+
+@LANGUAGES
+def test_a_request_somebody_else_changed_is_drawn_as_it_is_now_with_who_and_when(
+    people, case, language
+):
+    old = case.version
+    taken(people.department, case, "save", **marked(case, SP211="NOT_POSSIBLE:FULL"))
+    when = read(people.admin, case).select("#ttrHistory li > bdi")[-2].text
+    before = everything(case)
+    response = press(
+        people.advisor,
+        case,
+        "ask",
+        language,
+        version=old,
+        message="Would M2 do?",
+        note="For the head.",
+        **marked(case, SP211="DONE", SP212="DONE"),
+    )
+    assert response.status_code == 409
+    assert everything(case) == before
+    page = soup_of(response)
+    said = words(page.select_one("#ttfErrors li"))
+    by = scopy.text(
+        "changed_by",
+        language,
+        name=scopy.person(people.department.get_full_name()),
+        time=copy.date_html(when),
+    )
+    assert said == f"{same_words(scopy.refusal('CASE_CHANGED', language))} {same_words(by)}"
+    assert f"<bdi>{people.department.get_full_name()}</bdi>" in response.content.decode()
+    assert page.select_one("#ttrMessage").text == "Would M2 do?"
+    assert page.select_one("#ttrNote").text == "For the head."
+    assert shown_marks(page) == {
+        "SP211": "NOT_POSSIBLE:FULL",
+        "SP212": "",
+        "SP202": "",
+        "SP203": "",
+    }
+    # Read again, it can be acted on: the page names the version it shows.
+    assert page.select_one("#ttrVersion")["value"] == str(case.version)
+
+
+def test_a_refusal_is_not_drawn_for_someone_who_has_just_lost_the_request(
+    people, case, monkeypatch
+):
+    def moved_then_refused(*_args, **_fields):
+        Student.objects.filter(student_id=sp.SID).update(advisor_id=tr.OTHER_ADVISOR)
+        raise requests.RequestRefused("BODY_REQUIRED", status=400)
+
+    monkeypatch.setattr(service, "ask", moved_then_refused)
+    response = press(people.advisor, case, "ask")
+    assert response.status_code == 404
+    assert str(sp.SID) not in response.content.decode()
+
+
+def test_a_student_who_wrote_meanwhile_is_named_as_the_student(people, case):
+    old = case.version
+    requests.follow_up(student_id=sp.SID, reference=case.reference, body="One more thing.")
+    page = soup_of(press(people.advisor, case, "save", version=old))
+    assert scopy.strings("en")["history_student"] in words(page.select_one("#ttfErrors li"))
+
+
+def test_a_stale_page_with_another_mistake_shows_what_a_colleague_marked(people, case):
+    """Refused for its missing words first, the page would carry the new version with the old
+    marks, and the next press would write them over the colleague's."""
+    old = case.version
+    taken(people.department, case, "save", **marked(case, SP211="NOT_POSSIBLE:FULL"))
+    stale = marked(case, SP211="", SP212="DONE")
+    response = press(people.advisor, case, "ask", version=old, message=" ", **stale)
+    assert (response.status_code, shown_marks(soup_of(response))["SP211"]) == (
+        409,
+        "NOT_POSSIBLE:FULL",
+    )
+
+
+@pytest.mark.parametrize(("field", "meanwhile"), [("message", "finish"), ("note", "forward")])
+def test_words_typed_are_kept_when_the_page_no_longer_has_their_field(
+    people, case, field, meanwhile
+):
+    old, said = case.version, f"Twenty minutes of careful words.\n{HOSTILE}"
+    twin = tr.staff_user("ttr-page-twin", "ADVISOR", advisor_id=tr.ADVISOR)
+    fields = {**marked(case, **ALL), "note": "It is full."}
+    taken(twin, case, meanwhile, **fields)
+    action = "ask" if field == "message" else "forward"
+    response = press(people.advisor, case, action, version=old, **{field: said})
+    assert response.status_code == 409
+    page = soup_of(response)
+    kept = page.select_one("#ttrUnsent .ttf-text")
+    assert [line.strip() for line in kept.strings if line.strip()] == said.split("\n")
+    assert not page.select(f"[name={field}]")
+
+
+@pytest.mark.parametrize(("action", "field"), [("ask", "message"), ("forward", "note")])
+def test_words_the_page_has_a_field_for_are_in_it_and_nowhere_else(people, case, action, field):
+    words_typed = "Too many words. " * 200
+    page = soup_of(press(people.advisor, case, action, **{field: words_typed}))
+    assert page.select_one(f"[name={field}]").text.strip() == words_typed.strip()
+    assert not page.select("#ttrUnsent")
+
+
+def test_marks_of_another_version_are_never_drawn_whatever_was_wrong(people, case, monkeypatch):
+    """A colleague's mark lands between the refusal and the page it comes back with."""
+    real = service.ask
+
+    def ask(*args, **kwargs):
+        try:
+            return real(*args, **kwargs)
+        finally:
+            taken(people.department, case, "save", **marked(case, SP211="NOT_POSSIBLE:FULL"))
+
+    monkeypatch.setattr(service, "ask", ask)
+    response = press(people.advisor, case, "ask", message=" ", **marked(case, SP211="DONE"))
+    page = soup_of(response)
+    assert (response.status_code, shown_marks(page)["SP211"]) == (409, "NOT_POSSIBLE:FULL")
+    assert page.select_one("#ttrVersion")["value"] == str(case.version)
+    assert same_words(scopy.refusal("CASE_CHANGED", "en")) in words(page.select_one("#ttfErrors"))
+
+
+def test_an_unknown_action_of_a_stale_page_does_not_draw_its_marks_either(people, case):
+    old, stale = case.version, marked(case, SP211="DONE")
+    taken(people.department, case, "save", **marked(case, SP211="NOT_POSSIBLE:FULL"))
+    response = press(people.advisor, case, "dance", version=old, **stale)
+    assert shown_marks(soup_of(response))["SP211"] == "NOT_POSSIBLE:FULL"
+
+
+# ── marks ────────────────────────────────────────────────────────
+
+
+def test_only_a_mark_that_is_posted_changes_one(people, rows, case):
+    """Not posted keeps it, posted empty takes it off, a reason alone is no answer, and a change
+    of another request is nobody's here."""
+    strange = rows()
+    taken(
+        people.advisor,
+        case,
+        "save",
+        **marked(case, SP211="DONE", SP212="NOT_POSSIBLE:FULL", SP203="DONE"),
+    )
+    reason_alone = {
+        f"reason-{pk}": reason
+        for pk, (_, reason) in tr.marks(
+            case, SP202="NOT_POSSIBLE:FULL", SP203="NOT_POSSIBLE:LATER"
+        ).items()
+    }
+    taken(
+        people.advisor,
+        case,
+        "save",
+        **marked(case, SP211=""),
+        **reason_alone,
+        **marked(strange, SP211="DONE"),
+    )
+    kept = {"SP211": "", "SP212": "NOT_POSSIBLE:FULL", "SP202": "", "SP203": "DONE"}
+    assert tr.answers_of(case) == kept
+    assert tr.answers_of(strange) == {"SP211": ""}
+    page = read(people.advisor, case)
+    assert shown_marks(page) == kept
+    assert words(page.select_one("#ttrCount")) == scopy.plain("count_some", "en", n=2, all=4)
+    taken(people.advisor, case, "save", **marked(case, SP211="DONE", SP202="DONE"))
+    counted = words(read(people.advisor, case).select_one("#ttrCount"))
+    assert counted == scopy.plain("count_all", "en", n=4, all=4)
+
+
+@LANGUAGES
+def test_the_script_saves_a_mark_and_leaves_no_notice(people, case, language):
+    client = tr.client_of(people.advisor)
+    save = marked(case, SP211="DONE")
+    response = press(people.advisor, case, "save", language, client=client, script=True, **save)
+    case.refresh_from_db()
+    assert (response.status_code, response.json()) == (
+        200,
+        {
+            "version": case.version,
+            "status": scopy.status_label("IN_REVIEW", language, mine=True),
+            "status_code": "IN_REVIEW",
+        },
+    )
+    assert tr.answers_of(case)["SP211"] == "DONE"
+    assert not read(people.advisor, case, language, client=client).select("#ttfNotice")
+
+
+@LANGUAGES
+@pytest.mark.parametrize(
+    ("action", "answer", "version", "code", "status"),
+    [
+        ("save", "PERHAPS", 0, "ANSWER_UNKNOWN", 400),
+        ("save", "DONE", 7, "CASE_CHANGED", 409),
+        ("change", "DONE", 0, "NOT_ALLOWED", 409),
+        ("explode", "DONE", 0, "NOT_ALLOWED", 400),
+    ],
+)
+def test_the_script_is_refused_in_plain_words_and_leaves_no_notice(
+    people, case, action, answer, version, code, status, language
+):
+    client, before = tr.client_of(people.advisor), everything(case)
+    response = press(
+        people.advisor,
+        case,
+        action,
+        language,
+        client=client,
+        script=True,
+        version=version,
+        **marked(case, SP211=answer),
+    )
+    markup = str(scopy.refusal(code, language, course="SP211"))
+    sentence = BeautifulSoup(markup, "html.parser").get_text()
+    assert (response.status_code, response.json()) == (status, {"error": sentence, "code": code})
+    assert everything(case) == before
+    page = read(people.advisor, case, language, client=client)
+    assert not page.select("#ttfNotice, #ttfErrors")
+
+
+def test_the_script_is_told_in_json_that_a_request_is_not_found(people, case):
+    """The student moved to another advisor while the page was open."""
+    Student.objects.filter(student_id=sp.SID).update(advisor_id=tr.OTHER_ADVISOR)
+    response = press(people.advisor, case, "save", script=True, **marked(case, SP211="DONE"))
+    assert response.status_code == 404
+    assert response["Content-Type"].startswith("application/json")
+    assert response.json()["code"] == "CASE_NOT_FOUND"
+
+
+@pytest.mark.parametrize(
+    ("who", "action", "status"),
+    [
+        ("advisor", "ask", "NEEDS_INFORMATION"),
+        ("advisor", "forward", "FORWARDED"),
+        ("department", "give_back", "IN_REVIEW"),
+        ("advisor", "finish", "FINISHED"),
+        ("advisor", "change", "IN_REVIEW"),
+    ],
+)
+def test_a_script_is_told_the_version_and_status_the_action_left(people, case, who, action, status):
+    if action == "give_back":
+        taken(people.advisor, case, "forward", note="It is full.")
+    if action == "change":
+        taken(people.advisor, case, "finish", **marked(case, **ALL))
+    fields = {**marked(case, **ALL), "message": "Would M2 do?", "note": "Please look."}
+    response = press(getattr(people, who), case, action, script=True, **fields)
+    case.refresh_from_db()
+    told = response.json()
+    assert (told["version"], told["status_code"]) == (case.version, case.status)
+    assert case.status == status
+
+
+def test_a_notice_is_said_only_of_the_request_it_is_about(people, case, rows):
+    """The answer to the press was lost on its way, and another request is opened."""
+    other = rows("mine")
+    client = tr.client_of(people.advisor)
+    pressed = press(None, case, "save", client=client, **marked(case, SP211="DONE"))
+    assert pressed.status_code == 302
+    assert not read(None, other, client=client).select("#ttfNotice")
+
+
+# ── after a press ────────────────────────────────────────────────
+
+
+HAND_ON = {
+    "ask": ("advisor", "SUBMITTED", "ASKED"),
+    "finish": ("advisor", "SUBMITTED", "FINISHED"),
+    "forward": ("advisor", "SUBMITTED", "FORWARDED"),
+    "give_back": ("department", "FORWARDED", "GIVEN_BACK"),
+}
+
+
+@LANGUAGES
+@pytest.mark.parametrize("action", HAND_ON)
+def test_a_request_handed_on_is_said_once_and_leads_to_the_next_that_waits(
+    people, rows, action, language
+):
+    who, status, notice = HAND_ON[action]
+    user, client = getattr(people, who), tr.client_of(getattr(people, who))
+    Student.objects.create(student_id=SIDS["elsewhere"], program="ZZZ", advisor_id="9009")
+    rows("elsewhere", status)  # Older, and not this person's to open.
+    one, following = rows(status=status), rows(status=status)
+    said = {"message": "Which one?", "note": "It is full."}
+    for current, after in ((one, following), (following, None)):
+        response = press(
+            user, current, action, language, client=client, **marked(current, SP211="DONE"), **said
+        )
+        assert (response.status_code, response.url) == (302, url_of(current.reference))
+        page = read(user, current, language, client=client)
+        shown = page.select_one("#ttfNotice")
+        link = shown.select_one("#ttrNext")
+        none = "" if after else f" {scopy.strings(language)['none_next']}"
+        assert words(shown.span) == f"{scopy.notice(notice, language)}{none}"
+        assert (link and link["href"]) == (after and url_of(after.reference))
+        if after:
+            assert client.get(link["href"]).status_code == 200
+        assert not read(user, current, language, client=client).select("#ttfNotice")
+
+
+def test_a_request_that_comes_straight_back_is_not_its_own_next(people, rows):
+    """Given back to an advisor who has no account, it waits on the department again."""
+    one = rows(status="FORWARDED")
+    Student.objects.filter(student_id=one.student_id).update(advisor_id="9009")
+    client = tr.client_of(people.department)
+    press(people.department, one, "give_back", client=client, note="M1 is open now.")
+    assert service.action_count(tr.staff(people.department)) == 1
+    assert not read(people.department, one, client=client).select("#ttrNext")
+
+
+@pytest.mark.parametrize(
+    ("action", "status", "notice"),
+    [("save", "SUBMITTED", "SAVED"), ("change", "FINISHED", "CHANGING")],
+)
+def test_what_stays_with_this_person_offers_no_next_request(people, rows, action, status, notice):
+    client = tr.client_of(people.advisor)
+    one, _waiting = rows(status=status), rows()
+    assert (
+        press(people.advisor, one, action, client=client, **marked(one, SP211="DONE")).status_code
+        == 302
+    )
+    shown = read(people.advisor, one, client=client).select_one("#ttfNotice")
+    assert words(shown) == str(scopy.notice(notice, "en"))
+
+
+def test_every_opening_and_every_action_is_audited_without_what_was_typed(people, case):
+    typed = "SENTINEL words"
+    said = {"message": typed, "note": typed}
+    log = AuditLog.objects.filter(action__startswith="timetable_request.").order_by("id")
+    start = log.count()
+    read(people.advisor, case)
+    read(people.advisor, case)
+    press(people.advisor, case, "finish", **said, **marked(case, SP211="DONE"))
+    press(people.advisor, case, typed, **said)
+    press(people.advisor, case, "save", script=True, version=99, **said)
+    press(people.advisor, case, "save", script=True, **said, **marked(case, SP211="DONE"))
+    press(people.advisor, case, "ask", **said)
+    written = list(log)[start:]
+    assert [(entry.action.partition(".")[2], entry.status) for entry in written] == [
+        ("case_view", "allow"),
+        ("case_view", "allow"),
+        ("finish", "deny"),
+        ("unknown", "deny"),
+        ("save", "deny"),
+        ("save", "success"),
+        ("ask", "success"),
+    ]
+    for entry in written:
+        assert json.loads(entry.details_json)["reference"] == case.reference
+        assert entry.actor_username == people.advisor.username
+        assert "SENTINEL" not in f"{entry.details_json}{entry.error_text}{entry.endpoint}"
+    codes = [json.loads(entry.details_json).get("reason_code") for entry in written]
+    assert codes[2:5] == ["NOT_ALL_MARKED", "NOT_ALLOWED", "CASE_CHANGED"]
+
+
+# ── what the page says of the request ────────────────────────────
+
+
+@LANGUAGES
+def test_the_history_shows_of_one_persons_marks_in_a_row_the_last_for_each_course(
+    people, case, language
+):
+    def save(user, **answers):
+        taken(user, case, "save", **marked(case, **answers))
+
+    save(people.advisor, SP211="DONE")
+    save(people.advisor, SP212="DONE")
+    save(people.advisor, SP211="NOT_POSSIBLE:FULL")
+    save(people.department, SP211="DONE")
+    save(people.advisor, SP211="")
+    taken(people.advisor, case, "ask", message="Would M2 do?")
+    requests.reply(student_id=sp.SID, reference=case.reference, body="Yes.")
+    save(people.advisor, SP212="NOT_POSSIBLE:LATER")
+
+    def line(user, kind, course="", mark=""):
+        said = same_words(scopy.event_text(kind, language, course=course, mark=mark))
+        return f"{said} · {user.get_full_name()}" if user else said
+
+    advisor, department = people.advisor, people.department
+    assert history(read(advisor, case, language)) == [
+        line(None, "SUBMITTED"),
+        line(advisor, "ANSWERED", "SP212", "DONE"),
+        line(advisor, "ANSWERED", "SP211", "NOT_POSSIBLE:FULL"),
+        line(department, "ANSWERED", "SP211", "DONE"),
+        line(advisor, "ANSWERED", "SP211"),
+        line(advisor, "STAFF_MESSAGE"),
+        line(None, "STUDENT_REPLY"),
+        line(advisor, "ANSWERED", "SP212", "NOT_POSSIBLE:LATER"),
+        line(advisor, "VIEWED"),
+    ]
+
+
+@LANGUAGES
+def test_messages_say_who_wrote_and_which_only_staff_read(people, case, language):
+    taken(people.advisor, case, "forward", note="Please open M1.")
+    taken(people.department, case, "ask", message="Would M2 do?")
+    t = scopy.strings(language)
+    thread = [
+        (
+            words(message.select_one(".ttf-message-meta [dir=auto]")),
+            words(message.select_one(".ttf-text")),
+            [words(tag) for tag in message.select(".ttf-tag")],
+        )
+        for message in read(people.advisor, case, language).select("#ttrMessages li")
+    ]
+    assert thread == [
+        (t["from_student"], "I work in the evening.", []),
+        (people.advisor.get_full_name(), "Please open M1.", [t["internal"]]),
+        (people.department.get_full_name(), "Would M2 do?", []),
+    ]
+
+
+@LANGUAGES
+def test_a_request_that_is_over_shows_what_the_student_was_told(people, case, language):
+    tr.finish(case, people.advisor, **ALL)
+    told = {
+        "SP211": scopy.mark_text("DONE", language),
+        "SP212": f"{scopy.strings(language)['not_possible']} {scopy.reason_label('FULL', language)}",
+        "SP202": scopy.mark_text("DONE", language),
+        "SP203": scopy.mark_text("DONE", language),
+    }
+    assert shown_answers(read(people.advisor, case, language)) == told
+    # Opened again to be corrected, it carries the marks as they are now.
+    taken(people.advisor, case, "change")
+    taken(people.advisor, case, "save", **marked(case, SP211="NOT_POSSIBLE:LATER"))
+    assert shown_marks(read(people.advisor, case, language)) == {
+        **ALL,
+        "SP211": "NOT_POSSIBLE:LATER",
+    }
+    tr.finish(case, people.advisor, SP211="DONE")
+    requests.confirm(student_id=sp.SID, reference=case.reference)
+    page = read(people.advisor, case, language)
+    assert (offers(page), shown_answers(page)) == (set(), told)
+
+
+def test_marks_the_student_was_never_told_are_no_answers_of_a_withdrawn_request(people, case):
+    taken(people.advisor, case, "save", **marked(case, SP211="NOT_POSSIBLE:FULL"))
+    taken(people.advisor, case, "ask", message="Would M2 do?")
+    requests.withdraw(student_id=sp.SID, reference=case.reference)
+    answers = shown_answers(read(people.advisor, case))
+    assert set(answers.values()) == {scopy.strings("en")["not_marked"]}
+
+
+@LANGUAGES
+def test_the_students_figures_are_those_of_today(people, case, language):
+    t = scopy.strings(language)
+
+    def facts() -> dict[str, str]:
+        page = read(people.advisor, case, language)
+        return {words(fact.dt): words(fact.dd) for fact in page.select("#ttrFacts > div")}
+
+    then = facts()
+    assert then[t["fact_programme"]] == sp.PROGRAM
+    assert then[t["fact_gpa"]] == "3.42"
+    assert then[t["fact_now"]] == str(copy.credits_text(8, language))
+    total = sum(hours for _, _, hours, _, _ in sp.COURSES.values())
+    assert then[t["fact_passed"]] == same_words(
+        scopy.text("fact_passed_of", language, done=7, total=total)
+    )
+    assert t["fact_graduates"] in then and t["fact_standing"] not in then
+    Student.objects.filter(student_id=sp.SID).update(gpa=None, status=EXPECTED_GRADUATE_STATUS)
+    now = facts()
+    assert (now[t["fact_gpa"]], now[t["fact_standing"]]) == (
+        t["fact_no_gpa"],
+        t["expected_graduate"],
+    )
+    tr.finish(case, people.advisor, **ALL)
+    assert t["fact_now"] not in facts()
+
+
+@LANGUAGES
+def test_tags_and_the_note_about_another_term_are_said_only_when_true(people, case, language):
+    t = scopy.strings(language)
+
+    def tags() -> dict[str, str]:
+        page = read(people.advisor, case, language)
+        return {tag["data-tag"]: words(tag) for tag in page.select(".page-intro [data-tag]")}
+
+    assert tags() == {}
+    assert not read(people.advisor, case, language).select("#ttrOtherTerm")
+    tr.finish(case, people.advisor, **ALL)
+    requests.reopen(student_id=sp.SID, reference=case.reference, body="It is not there.")
+    assert tags() == {"sent_back": t["sent_back"]}
+    requests.follow_up(student_id=sp.SID, reference=case.reference, body="Still not.")
+    Student.objects.filter(student_id=sp.SID).update(status=EXPECTED_GRADUATE_STATUS)
+    assert tags() == {key: t[key] for key in ("sent_back", "wrote", "final_term")}
+
+    save_defaults(1448, 2, 1448, 2)
+    note = read(people.advisor, case, language).select_one("#ttrOtherTerm")
+    assert words(note) == same_words(
+        scopy.text("other_term", language, term=copy.bdi(sp.TERM), year=copy.bdi(sp.YEAR))
+    )
+
+
+@LANGUAGES
+def test_the_list_to_copy_is_the_student_then_a_line_of_plain_text_for_each_change(
+    people, case, language
+):
+    def times(*days: str, hours: str) -> str:
+        comma = copy.strings(language)["list_separator"]
+        names = [copy.SHORT_DAY[day][language == "ar"] for day in days]
+        return f"{comma.join(names)} {hours}"
+
+    section = case.changes.get(course_code="SP211").to_section
+    days = {"M1": ("SUN", "TUE"), "M2": ("MON", "WED")}[section]
+    add, change, drop = (copy.kind_label(kind, language) for kind in ("ADD", "CHANGE", "DROP"))
+    lines = read(people.advisor, case, language).select_one("#ttrCopy")["data-text"].split("\n")
+    assert lines[0] == f"SAMPLE {sp.SID} ({sp.SID})"
+    assert set(lines[1:3]) == {
+        f"{add}: SP211 {section} ({times(*days, hours='10:30–11:45')})",
+        f"{add}: SP212 M1 ({times('MON', 'WED', hours='09:00–10:15')})",
+    }
+    assert lines[3:] == [
+        f"{change}: SP202 M1 > M2 ({times('MON', 'WED', hours='13:00–14:15')})",
+        f"{drop}: SP203 M1",
+    ]
+
+
+def test_a_line_break_in_a_name_does_not_add_a_line_to_the_copied_list(people, case):
+    """An import can leave one in a student's name."""
+    Student.objects.filter(student_id=sp.SID).update(name="SAMPLE\nSTUDENT")
+    copied = read(people.advisor, case).select_one("#ttrCopy")["data-text"]
+    assert len(copied.split("\n")) == 1 + case.changes.count()
+
+
+@pytest.mark.parametrize("who", ["advisor", "department", "admin"])
+def test_the_record_and_the_planner_are_linked_and_open(people, case, who):
+    client = tr.client_of(getattr(people, who))
+    page = read(None, case, client=client)
+    record = page.select_one("#ttrStudentTitle a")["href"]
+    planner = next(
+        link["href"] for link in page.select(".ttr-side a") if "student=" in link["href"]
+    )
+    assert record == reverse("advisor_portfolio_student_graduation_page", args=[sp.SID])
+    assert planner == (
+        f"{reverse('planner_page')}?student={sp.SID}&year={case.academic_year}&term={case.term}"
+    )
+    assert [client.get(link).status_code for link in (record, planner)] == [200, 200]
+
+
+def test_without_a_student_record_nothing_is_linked_and_the_request_still_reads(people, case):
+    Student.objects.filter(student_id=sp.SID).delete()
+    page = read(people.admin, case)
+    assert words(page.h1) == scopy.strings("en")["unknown_student"]
+    assert not page.select(".ttr-side a")
+    assert page.select_one("#ttrCopy")["data-text"].split("\n")[0] == str(sp.SID)
+    assert len(page.select(".ttr-job")) == 4
+
+
+# ── the week they ask for ────────────────────────────────────────
+
+
+@LANGUAGES
+def test_the_week_is_the_one_asked_for_whatever_was_imported_since(people, world, case, language):
+    """The dropped course is not in it. The checks, not the week, tell what has moved."""
+    before = read(people.advisor, case, language)
+    lines = lines_of_week(before)
+    assert {line.split()[0] for line in lines} == {"SP201", "SP202", "SP211", "SP212"}
+    moved = case.changes.get(course_code="SP202")
+    assert lines["SP202 M2"] == same_words(copy.times_html(moved.to_meetings, language))
+    drawn = classes_of(before)
+    assert {(one["code"], one["kind"]) for one in drawn} == {
+        ("SP201", "own"),
+        ("SP202", "chg"),
+        ("SP211", "new"),
+        ("SP212", "new"),
+    }
+    names = {one["code"]: one["name"] for one in drawn}
+    assert names == {code: sp.COURSES[code][language == "ar"] for code in names}
+    stays = before.select(".ttr-side .stp-same")
+    assert [words(line) for line in stays] == [
+        same_words(scopy.text("stays", language, courses=copy.bdi("SP201 M1")))
+    ]
+
+    section = world.sections["SP202", "M2"]
+    TermSectionMeeting.objects.filter(term_section=section).update(start_time="08:00")
+    world.sections["SP212", "M1"].delete()
+    after = read(people.advisor, case, language)
+    assert (lines_of_week(after), classes_of(after)) == (lines, drawn)
+    assert len(after.select("#ttrChecks [data-r=no]")) > len(
+        before.select("#ttrChecks [data-r=no]")
+    )
+
+
+@LANGUAGES
+def test_two_sections_of_a_course_are_one_line_and_one_without_times_says_so(people, language):
+    hold_a_lab("SP202")
+    sp.hold(sp.add_section("SP213", "M1", ()))
+    one = tr.sent_request("SP211")
+    page = read(people.advisor, one, language)
+    lines = lines_of_week(page)
+    both = [m for m in one.asked["meetings"] if m["code"] == "SP202"]
+    assert len(both) == 3
+    assert lines["SP202 M1 + ML1"] == same_words(copy.times_html(both, language))
+    assert lines["SP213 M1"] == copy.strings(language)["no_times"]
+    untimed = same_words(copy.text("week_untimed", language, courses=copy.bdi("SP213")))
+    assert untimed in [words(note) for note in page.select(".ttr-side .ttr-note")]
+    assert "SP213" not in {drawn["code"] for drawn in classes_of(page)}
+
+
+@LANGUAGES
+def test_an_expected_timetable_is_said_to_be_one_and_nothing_to_be_registered(language):
+    sp.build_world(source=sp.FORECAST)
+    people, t = tr.make_people(), scopy.strings(language)
+    page, body = tr.plan("SP211", any_section=["SP202"], drop=["SP203"])
+    one = tr.send(page, body, tr.option_with(body, SP211="", SP202="M2"))
+    page = read(people.advisor, one, language)
+    assert words(page.select_one("#ttrNothingRegistered")) == t["nothing_registered"]
+    notes = {
+        code: [words(small) for small in job_of(page, code).select("small")][1:]
+        for code in ("SP201", "SP202", "SP211")
+    }
+    assert notes == {
+        "SP201": [t["as_expected"]],
+        "SP202": [same_words(scopy.text("expected_in", language, section=copy.bdi("M1")))],
+        "SP211": [],
+    }
+    left_out = scopy.text("not_dropped", language, courses=copy.bdi("SP203 M1"))
+    assert [words(line) for line in page.select(".stp-same")] == [same_words(left_out)]
+
+
+def test_a_student_with_nothing_has_only_what_they_ask_for():
+    sp.build_world(source=None)
+    people = tr.make_people()
+    page = read(people.advisor, tr.sent_request("SP211"))
+    assert [line.split()[0] for line in lines_of_week(page)] == ["SP211"]
+    assert not page.select("#ttrNothingRegistered, .stp-same")
+
+
+def test_a_student_with_a_registered_course_is_not_said_to_have_only_an_expected_timetable():
+    """SP212 is registered beside a forecast, and the request drops it."""
+    sp.build_world(source=sp.FORECAST, held=(("SP201", "M1"),))
+    sp.record("SP212", "studying")
+    people = tr.make_people()
+    page, body = tr.plan("SP211", drop=["SP212"])
+    one = tr.send(page, body, tr.option_with(body, SP211="", SP201=""))
+    assert "DROP" in one.changes.values_list("kind", flat=True)
+    assert not read(people.advisor, one).select("#ttrNothingRegistered")
+
+
+# ── whatever was typed stays text ────────────────────────────────
+
+
+@LANGUAGES
+def test_names_labels_and_words_are_shown_as_text_everywhere(people, case, language):
+    typed = f"{HOSTILE}\nsecond line"
+    Student.objects.filter(student_id=sp.SID).update(name=HOSTILE)
+    people.department.first_name, people.department.last_name = HOSTILE, ""
+    people.department.save()
+    TimetableRequestChange.objects.filter(case=case, course_code="SP202").update(
+        course_name=HOSTILE, course_name_ar=HOSTILE, from_section=HOSTILE, to_section=HOSTILE
+    )
+    asked = case.asked
+    for course in asked["courses"]:
+        course.update(name=HOSTILE, name_ar=HOSTILE, section=HOSTILE)
+    TimetableRequest.objects.filter(pk=case.pk).update(asked=asked)
+    taken(people.advisor, case, "forward", note=typed)
+    clean = len(read(people.advisor, case, language).select("script"))
+    taken(people.department, case, "save", **marked(case, SP211="DONE"))
+    response = press(people.advisor, case, "ask", language, version=0, message=typed, note=typed)
+    assert response.status_code == 409
+    page = soup_of(response)
+
+    assert len(page.select("script")) == clean
+    assert not [node for node in page.select("script") if (node.string or "").startswith("alert")]
+    assert not page.select("#ttrRoot b, h1 b, .page-intro b")
+    flat = " ".join(HOSTILE.split())
+    assert words(page.h1) == flat
+    assert flat in words(page.select_one("#ttfErrors li"))
+    assert flat in history(page)[-1]
+    row_shown = words(job_of(page, "SP202"))
+    assert row_shown.count(flat) >= 3
+    copied = page.select_one("#ttrCopy")["data-text"]
+    assert copied.startswith(f"{HOSTILE} ({sp.SID})\n")
+    assert f"SP202 {HOSTILE} > {HOSTILE} (" in copied
+    assert {(one["name"], one["section"]) for one in classes_of(page)} == {(HOSTILE, HOSTILE)}
+    note = page.select("#ttrMessages li")[-1].select_one(".ttf-text")
+    assert (note["dir"], len(note.select("br"))) == ("auto", 1)
+    assert note.get_text("\n") == typed
+    assert page.select_one("#ttrMessage").text == typed

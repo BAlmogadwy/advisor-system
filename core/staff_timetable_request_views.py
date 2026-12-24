@@ -1,0 +1,979 @@
+"""The staff side of timetable requests: the list, one request, and what is done to it.
+
+WHO. Every route is wrapped in ``login_required(role_required(ROLE_ADVISOR))`` in urls.py, so
+students and the exam committee never reach a view. Inside, every request comes from
+`timetable_request_staff.visible_to`: one outside a person's scope is not found, in the same
+words as one that does not exist.
+
+SWITCHES. With TIMETABLE_REQUESTS_ENABLED off nothing here exists. ACCEPTING and the pilot
+programmes stop the sending, not the work on what was sent, so they are not read here.
+
+WRITING. A request is one form: the marks, the words and the button pressed, with the version
+of the request the page showed. Taken, it redirects back with a one-time notice. Refused, the
+request is drawn again as it is now, with the sentence at the top and where it belongs, and
+with what was marked and typed. The page's script saves each mark as it is made, at the same
+address, asking for JSON; without the script the Save button does that. Every opening and every
+action goes to the audit log, and the request's own history keeps them too.
+"""
+
+from __future__ import annotations
+
+import html
+import re
+import unicodedata
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+from urllib.parse import urlencode
+
+from django.contrib import messages
+from django.core.paginator import Paginator
+from django.db.models import Q
+from django.http import HttpRequest, HttpResponse, JsonResponse, QueryDict
+from django.shortcuts import redirect, render
+from django.urls import reverse
+from django.utils import timezone
+from django.utils.html import strip_tags
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_GET, require_http_methods
+
+from core.models import (
+    Student,
+    TimetableRequest,
+    TimetableRequestChange,
+    TimetableRequestEvent,
+    TimetableRequestMessage,
+)
+from core.services import timetable_request as requests
+from core.services import timetable_request_checks as checks
+from core.services import timetable_request_copy as copy
+from core.services import timetable_request_page as drawing
+from core.services import timetable_request_staff as service
+from core.services import timetable_request_staff_copy as scopy
+from core.services.audit import log_audit_event
+from core.services.credit_policy import EXPECTED_GRADUATE_STATUS
+from core.services.planner_drafts import planning_term
+from core.services.student_plan_page import plan_progress
+from core.services.timetable_feedback_staff import may_open_student_record
+from core.sidebar_context import get_sidebar_context
+from core.staff_timetable_feedback_views import _date, _moment, _normalise_newlines, _students
+
+S = TimetableRequest.Status
+Kind = TimetableRequestChange.Kind
+Answer = TimetableRequestChange.Answer
+Event = TimetableRequestEvent.Kind
+
+#: The marker on this side's one-time notices, apart from the student pages' own.
+NOTICE_TAG = "ttrs"
+#: Requests on one page of the list. Each open one is checked against the registration on file.
+PAGE_SIZE = 20
+#: The longest name, number or reference the list searches for.
+_SEARCH_MAX = 100
+#: A reference as people type it: "ttr 2026 12".
+_LOOSE_REFERENCE = re.compile(r"ttr[\s-]*(\d{4})[\s-]*(\d{1,9})", re.ASCII | re.IGNORECASE)
+#: Open requests in one person's hands. Passed to the department, a request is in nobody's.
+_IN_HAND = frozenset({S.IN_REVIEW, S.NEEDS_INFORMATION})
+#: Refusals about text that was typed, which are shown at its field too.
+_TEXT_CODES = frozenset({"BODY_REQUIRED", "BODY_TOO_LONG", "BODY_INVALID", "MESSAGE_REQUIRED"})
+#: Refusals about the answer to one change.
+_ANSWER_CODES = frozenset({"ANSWER_UNKNOWN", "NOT_ALL_MARKED", "REASON_REQUIRED"})
+#: History entries the student made.
+_STUDENT_EVENTS = frozenset(
+    {
+        Event.SUBMITTED,
+        Event.STUDENT_REPLY,
+        Event.STUDENT_FOLLOWUP,
+        Event.CONFIRMED,
+        Event.REOPENED,
+        Event.WITHDRAWN,
+        Event.REPLACED,
+    }
+)
+#: Notices after which the request waits on somebody else, so the next one is offered.
+_HANDED_ON = frozenset({"ASKED", "FINISHED", "FORWARDED", "GIVEN_BACK"})
+
+
+# ---------------------------------------------------------------------------
+# Shared
+# ---------------------------------------------------------------------------
+
+
+def _url(reference: str) -> str:
+    return reverse("staff_timetable_request", args=[reference])
+
+
+def _context(request: HttpRequest, language: str, **extra: Any) -> dict[str, Any]:
+    return {
+        **get_sidebar_context(request),
+        "language": language,
+        "t": scopy.strings(language),
+        **extra,
+    }
+
+
+def _unavailable(
+    request: HttpRequest, language: str, *, status: int, message: object = None
+) -> HttpResponse:
+    context = _context(request, language)
+    context["message"] = message or context["t"]["unavailable_body"]
+    return render(request, "core/staff_timetable_request_unavailable.html", context, status=status)
+
+
+def _begin(request: HttpRequest) -> tuple[str, service.Staff] | HttpResponse:
+    """The page's language and the member of staff, or the response that ends the request."""
+    language = copy.language_of(getattr(request, "LANGUAGE_CODE", ""))
+    if not requests.enabled():
+        return _unavailable(request, language, status=404)
+    staff = service.staff_of(request.user)
+    if staff is None:
+        # role_required has already let only staff through; this is its backstop.
+        return _unavailable(request, language, status=403)
+    return language, staff
+
+
+def _in_scope(staff: service.Staff, reference: object) -> TimetableRequest | None:
+    """The request by its reference, within what ``staff`` may see now."""
+    wanted = requests.request_reference(reference)
+    return (
+        service.visible_to(staff).filter(reference=wanted).select_related("handled_by").first()
+        if wanted
+        else None
+    )
+
+
+def _not_found(request: HttpRequest, language: str) -> HttpResponse:
+    return _unavailable(
+        request, language, status=404, message=scopy.refusal("CASE_NOT_FOUND", language)
+    )
+
+
+def _as_text(value: object) -> str:
+    """A sentence of the copy deck as plain text, for a script or the clipboard."""
+    return html.unescape(strip_tags(str(value)))
+
+
+def _change_text(change: TimetableRequestChange, *, arrow: str = "") -> str:
+    """ "M28 > M29" for a change of section, else the one section it is about."""
+    if change.kind == Kind.CHANGE:
+        return f"{change.from_section or '—'}{arrow}{change.to_section or '—'}"
+    return change.to_section or change.from_section
+
+
+# ---------------------------------------------------------------------------
+# The list
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _Filters:
+    tab: str
+    search: str
+    final: bool
+    page: str
+
+    @classmethod
+    def read(cls, query: QueryDict) -> _Filters:
+        tab = str(query.get("tab") or "")
+        return cls(
+            tab=tab if tab in service.TABS else service.TABS[0],
+            search=str(query.get("q") or "").replace("\x00", "").strip()[:_SEARCH_MAX],
+            final=query.get("final") == "1",
+            page=str(query.get("page") or "1"),
+        )
+
+    @property
+    def narrowed(self) -> bool:
+        return bool(self.search or self.final)
+
+    def q(self) -> Q:
+        """Everything but the tab."""
+        q = Q()
+        if self.search:
+            # Digits as an Arabic keyboard types them are the same numbers.
+            typed = "".join(
+                str(unicodedata.decimal(c)) if c.isdecimal() else c for c in self.search
+            )
+            loose = _LOOSE_REFERENCE.fullmatch(typed)
+            if loose:
+                q &= Q(reference=f"TTR-{loose[1]}-{int(loose[2]):05d}")
+            elif typed.isascii() and typed.isdigit():
+                q &= Q(student_id=int(typed))
+            else:
+                named = Student.objects.filter(name__icontains=self.search)
+                q &= Q(student_id__in=named.values("student_id"))
+        if self.final:
+            graduating = Student.objects.filter(status=EXPECTED_GRADUATE_STATUS)
+            q &= Q(student_id__in=graduating.values("student_id"))
+        return q
+
+    def query_for(self, **changes: object) -> str:
+        """The query string for these filters with ``changes``, for links."""
+        values = {"tab": self.tab, "q": self.search, "final": "1" if self.final else ""}
+        values.update({key: str(value) for key, value in changes.items()})
+        return urlencode({key: value for key, value in values.items() if value})
+
+
+def _tags(
+    case: TimetableRequest, student: Mapping[str, Any] | None, language: str, *, unrouted: bool
+) -> list[dict[str, str]]:
+    """What to know about a request before opening it, each in words."""
+    t = scopy.strings(language)
+    waiting = requests.is_open(case)
+    held = {
+        "sent_back": waiting and case.reopened_at is not None,
+        # Sending it back is itself writing, so only what came after that is said.
+        "wrote": waiting
+        and service.student_wrote_last(case)
+        and case.last_student_activity_at != case.reopened_at,
+        "final_term": (student or {}).get("status") == EXPECTED_GRADUATE_STATUS,
+        "unrouted": waiting and unrouted,
+    }
+    return [{"key": key, "label": t[key]} for key, on in held.items() if on]
+
+
+def _verdict(
+    case: TimetableRequest,
+    changes: Sequence[TimetableRequestChange],
+    report: checks.Report | None,
+    language: str,
+) -> dict[str, object]:
+    """One cell: what the checks say while it is open, and what came of it afterwards."""
+    if report is None:
+        told = [change for change in changes if change.told_answer]
+        if not told or case.status == S.WITHDRAWN:
+            return {"state": "", "text": "—", "more": ""}
+        done = sum(change.told_answer == Answer.DONE for change in told)
+        return {
+            "state": "done" if done else "no",
+            "text": scopy.text(
+                "done_of", language, done=copy.bdi(done), all=copy.bdi(len(changes))
+            ),
+            "more": "",
+        }
+    lines = [scopy.problem_text(problem, language) for problem in report.problems]
+    if report.untimed:
+        courses = scopy.listed(report.untimed, language)
+        lines.append(scopy.text("check_untimed", language, courses=courses))
+    if not lines:
+        return {"state": "done", "text": scopy.strings(language)["all_clear"], "more": ""}
+    return {
+        "state": "no",
+        "text": lines[0],
+        "more": scopy.text("and_more", language, count=copy.bdi(len(lines) - 1))
+        if len(lines) > 1
+        else "",
+    }
+
+
+def _hours(
+    case: TimetableRequest,
+    changes: Sequence[TimetableRequestChange],
+    report: checks.Report | None,
+) -> tuple[int, int]:
+    """Registered hours and what the changes make of them: as things are now while the request
+    is open, else when it was sent and as its answers left them. An expected timetable is none."""
+    if report is not None:
+        return report.hours_now, report.hours_after
+    held = (case.held or {}).get("courses") or []
+    before = sum(int(course.get("credits") or 0) for course in held if course.get("registered"))
+    if not any(change.told_answer for change in changes) or case.status == S.WITHDRAWN:
+        return before, int((case.facts or {}).get("hours") or 0)
+    left = requests.week_after(case, changes)["courses"]
+    return before, sum(int(course.get("credits") or 0) for course in left)
+
+
+def _list_rows(
+    staff: service.Staff, cases: Sequence[TimetableRequest], language: str, now: datetime
+) -> list[dict[str, Any]]:
+    students = _students({case.student_id for case in cases})
+    reports = checks.check_many([case for case in cases if requests.is_open(case)])
+    # Only the department answers for students whose advisor has no account.
+    unrouted = (
+        set(
+            TimetableRequest.objects.filter(pk__in=[case.pk for case in cases])
+            .filter(service.unrouted_q())
+            .values_list("pk", flat=True)
+        )
+        if staff.is_department and cases
+        else set()
+    )
+    # Somebody else's request says whose. One whose handler can no longer act on it is nobody's.
+    named = {
+        case.pk
+        for case in cases
+        if case.status in _IN_HAND and case.handled_by_id not in (None, staff.user.pk)
+    }
+    if named:
+        gone = TimetableRequest.objects.filter(pk__in=named).filter(service.handler_gone_q())
+        named -= set(gone.values_list("pk", flat=True))
+    today = timezone.localdate(now)
+    rows = []
+    for case in cases:
+        student = students.get(case.student_id)
+        changes = list(case.changes.all())
+        report = reports.get(case.pk)
+        hours_now, hours_after = _hours(case, changes, report)
+        rows.append(
+            {
+                "reference": case.reference,
+                "url": _url(case.reference),
+                "name": (student or {}).get("name") or "",
+                "student_id": case.student_id,
+                "programme": (student or {}).get("program") or case.program_at_submission,
+                "tags": _tags(case, student, language, unrouted=case.pk in unrouted),
+                "changes": [
+                    {
+                        "kind": drawing.KIND_KEY[change.kind],
+                        "icon": drawing.KIND_ICON[change.kind],
+                        "label": copy.kind_label(change.kind, language),
+                        "text": f"{change.course_code} {_change_text(change, arrow=' › ')}",
+                    }
+                    for change in changes
+                ],
+                "hours_now": hours_now,
+                "hours_after": hours_after,
+                "check": _verdict(case, changes, report, language),
+                "sent": _date(case.created_at),
+                "ago": scopy.ago_text(
+                    max(0, (today - timezone.localdate(case.created_at)).days), language
+                ),
+                "status_code": case.status,
+                "status": scopy.status_label(
+                    case.status, language, mine=case.handled_by_id == staff.user.pk
+                ),
+                "handler": scopy.text("handled_by", language, name=scopy.person(_handler(case)))
+                if case.pk in named
+                else "",
+            }
+        )
+    return rows
+
+
+def _handler(case: TimetableRequest) -> str:
+    person = case.handled_by
+    return (person.get_full_name() if person else "") or case.handled_by_username
+
+
+@never_cache
+@require_GET
+def list_view(request: HttpRequest) -> HttpResponse:
+    begun = _begin(request)
+    if isinstance(begun, HttpResponse):
+        return begun
+    language, staff = begun
+    filters = _Filters.read(request.GET)
+    wanted = filters.q()
+    t = scopy.strings(language)
+    page = Paginator(
+        service.in_tab(staff, filters.tab)
+        .filter(wanted)
+        .select_related("handled_by")
+        .prefetch_related("changes"),
+        PAGE_SIZE,
+    ).get_page(filters.page)
+    empty = service.why_nothing_is_visible(staff)
+    # Where no request can reach this person, the notice says why, and "nothing is waiting on
+    # you" would not be the reason.
+    unreachable = empty in ("NO_ADVISOR_ID", "NO_DEPARTMENTS")
+    year, term = planning_term()
+    return render(
+        request,
+        "core/staff_timetable_requests.html",
+        _context(
+            request,
+            language,
+            filters=filters,
+            tabs=[
+                {
+                    "key": tab,
+                    "label": t[f"tab_{tab}"],
+                    "count": page.paginator.count
+                    if tab == filters.tab
+                    else service.in_tab(staff, tab).filter(wanted).count(),
+                    "current": tab == filters.tab,
+                    "query": filters.query_for(tab=tab),
+                }
+                for tab in service.TABS
+            ],
+            rows=_list_rows(staff, list(page.object_list), language, timezone.now()),
+            verdict_label=t["col_answer" if filters.tab == "finished" else "col_checks"],
+            foot=t["list_foot"] if filters.tab in ("action", "others") else "",
+            term=copy.term_text(year, term, language),
+            page=page,
+            page_label=scopy.text(
+                "page_of",
+                language,
+                page=copy.bdi(page.number),
+                pages=copy.bdi(page.paginator.num_pages),
+            ),
+            previous_query=filters.query_for(page=page.previous_page_number())
+            if page.has_previous()
+            else "",
+            next_query=filters.query_for(page=page.next_page_number()) if page.has_next() else "",
+            unreachable=t[f"empty_{empty}"] if unreachable else "",
+            empty_list=t["empty_filtered" if filters.narrowed else f"empty_{filters.tab}"],
+            clear_query=urlencode({"tab": filters.tab}),
+        ),
+    )
+
+
+# ---------------------------------------------------------------------------
+# One request
+# ---------------------------------------------------------------------------
+
+
+def _rows(
+    case: TimetableRequest,
+    changes: Sequence[TimetableRequestChange],
+    colours: Mapping[str, int],
+    report: checks.Report | None,
+    marks: service.Marks,
+    language: str,
+) -> list[dict[str, Any]]:
+    """Each change with its mark: the one posted, or the one it has. Of a request that is over,
+    what the student was told."""
+    t = scopy.strings(language)
+    states = {Answer.DONE: "done", Answer.NOT_POSSIBLE: "no"}
+    rows = []
+    for change, row in zip(
+        changes, drawing.change_rows(case, changes, colours, language), strict=True
+    ):
+        if report is None:
+            answer, reason = change.told_answer, change.told_reason
+        else:
+            answer, reason = marks.get(row["id"], (change.answer, change.answer_reason))
+        already = ""
+        if report is not None and change.course_code in report.already:
+            already = t["already_dropped" if change.kind == Kind.DROP else "already"]
+        expected = ""
+        if row["expected"] and row["expected_section"]:
+            expected = (
+                t["as_expected"]
+                if row["expected_section"] == change.to_section
+                else scopy.text("expected_in", language, section=copy.bdi(row["expected_section"]))
+            )
+        rows.append(
+            {
+                **row,
+                "answer": answer,
+                "reason": reason,
+                "state": states.get(answer, "wait"),
+                "answer_text": scopy.mark_text(answer, language),
+                "reason_text": scopy.reason_label(reason, language),
+                "legend": scopy.text("answer_for", language, course=copy.bdi(change.course_code)),
+                "already": already,
+                "expected_note": expected,
+            }
+        )
+    return rows
+
+
+def _checks_view(report: checks.Report | None, language: str) -> dict[str, Any] | None:
+    if report is None:
+        return None
+    untimed = (
+        scopy.text("check_untimed", language, courses=scopy.listed(report.untimed, language))
+        if report.untimed
+        else ""
+    )
+    return {
+        "problems": [scopy.problem_text(problem, language) for problem in report.problems],
+        "untimed": untimed,
+        "fine": scopy.fine_lines(report, language),
+    }
+
+
+def _facts(
+    case: TimetableRequest,
+    student: Mapping[str, Any] | None,
+    report: checks.Report | None,
+    language: str,
+) -> list[dict[str, Any]]:
+    """The student as they are today, in the few figures an advisor decides with."""
+    t = scopy.strings(language)
+    programme = str((student or {}).get("program") or case.program_at_submission or "")
+    rows: list[dict[str, Any]] = [{"label": t["fact_programme"], "value": copy.bdi(programme)}]
+    progress = plan_progress(case.student_id, programme) if student else None
+    if progress:
+        gpa = progress["gpa"]
+        rows.append(
+            {
+                "label": t["fact_gpa"],
+                "value": t["fact_no_gpa"] if gpa is None else copy.bdi(f"{gpa:.2f}"),
+            }
+        )
+        rows.append(
+            {
+                "label": t["fact_passed"],
+                "value": scopy.text(
+                    "fact_passed_of", language, done=progress["done"], total=progress["total"]
+                ),
+            }
+        )
+    if report is not None:
+        rows.append(
+            {"label": t["fact_now"], "value": copy.credits_text(report.hours_now, language)}
+        )
+    outlook = drawing.graduation(case, language)
+    if outlook:
+        rows.append(
+            {
+                "label": t["fact_graduates"],
+                "value": outlook["term"],
+                "more": outlook["sooner"],
+                "wide": True,
+            }
+        )
+    if (student or {}).get("status") == EXPECTED_GRADUATE_STATUS:
+        rows.append({"label": t["fact_standing"], "value": t["expected_graduate"], "wide": True})
+    return rows
+
+
+def _thread(case: TimetableRequest, language: str) -> list[dict[str, Any]]:
+    t = scopy.strings(language)
+    return [
+        {
+            "from_student": message.author_kind == TimetableRequestMessage.AuthorKind.STUDENT,
+            "internal": message.audience == TimetableRequestMessage.Audience.INTERNAL,
+            "author": t["from_student"]
+            if message.author_kind == TimetableRequestMessage.AuthorKind.STUDENT
+            else message.author_label or message.author_username,
+            "sent": _moment(message.created_at),
+            "body": message.body,
+        }
+        for message in case.messages.order_by("created_at", "id")
+    ]
+
+
+def _who(event: TimetableRequestEvent, language: str) -> str:
+    if event.kind in _STUDENT_EVENTS:
+        return scopy.strings(language)["history_student"]
+    return event.actor_label or event.actor_username
+
+
+def _history(
+    case: TimetableRequest, changes: Sequence[TimetableRequestChange], language: str
+) -> list[dict[str, Any]]:
+    """What happened, in order. Marks are saved one by one as they are made, so of several
+    in a row by one person only the last one for each course is shown. All are kept."""
+    course = {change.pk: change.course_code for change in changes}
+    events: list[TimetableRequestEvent] = []
+    for event in case.events.order_by("created_at", "id"):
+        if event.kind == Event.ANSWERED:
+            for n in range(len(events) - 1, -1, -1):
+                earlier = events[n]
+                if (earlier.kind, earlier.actor_username) != (event.kind, event.actor_username):
+                    break
+                if earlier.change_id == event.change_id:
+                    del events[n]
+                    break
+        events.append(event)
+    return [
+        {
+            "what": scopy.event_text(
+                event.kind,
+                language,
+                course=course.get(event.change_id, ""),
+                mark=event.to_value,
+            ),
+            # The student's own lines say it was the student.
+            "who": "" if event.kind in _STUDENT_EVENTS else _who(event, language),
+            "when": _moment(event.created_at),
+        }
+        for event in events
+    ]
+
+
+def _last_change(case: TimetableRequest, language: str) -> object:
+    """Who changed the request last and when, for a refusal that says it changed."""
+    event = case.events.exclude(kind=Event.VIEWED).order_by("-created_at", "-id").first()
+    if event is None:
+        return ""
+    return scopy.text(
+        "changed_by",
+        language,
+        name=scopy.person(_who(event, language)),
+        time=copy.date_html(_moment(event.created_at)),
+    )
+
+
+def _clipboard(
+    case: TimetableRequest,
+    student: Mapping[str, Any] | None,
+    changes: Sequence[TimetableRequestChange],
+    language: str,
+) -> str:
+    """The list to work from in the portal: who, then a line for each change."""
+    name = " ".join(str((student or {}).get("name") or "").split())
+    lines = [f"{name} ({case.student_id})" if name else str(case.student_id)]
+    for change in changes:
+        line = (
+            f"{copy.kind_label(change.kind, language)}: "
+            f"{change.course_code} {_change_text(change, arrow=' > ')}"
+        )
+        if change.kind != Kind.DROP:
+            line += f" ({_as_text(copy.times_html(change.to_meetings, language))})"
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def request_page(
+    request: HttpRequest,
+    case: TimetableRequest,
+    *,
+    staff: service.Staff,
+    language: str,
+    notice: str = "",
+    errors: Sequence[dict[str, Any]] = (),
+    marks: service.Marks | None = None,
+    values: Mapping[str, str] | None = None,
+    status: int = 200,
+) -> HttpResponse:
+    """One request as staff see it, with what this person can do to it now."""
+    t = scopy.strings(language)
+    changes = list(case.changes.all())
+    colours = drawing.hues(case, changes)
+    student = _students({case.student_id}).get(case.student_id)
+    report = checks.check(case) if requests.is_open(case) else None
+    offered = service.offered(staff, case)
+    values = values or {}
+    # Words come back in the field they were typed in, while there is one.
+    unsent = [
+        values.get(name)
+        for name, has_field in (
+            ("message", offered["ask"] or offered["finish"]),
+            ("note", offered["forward"] or offered["give_back"]),
+        )
+        if values.get(name) and not has_field
+    ]
+    rows = _rows(case, changes, colours, report, marks or {}, language)
+    marked = sum(bool(row["answer"]) for row in rows)
+    counted = scopy.plain(
+        "count_all" if marked == len(rows) else "count_some", language, n=marked, all=len(rows)
+    )
+    listed = [{**error, "id": f"ttfError-{n}"} for n, error in enumerate(errors, start=1)]
+    error_for = {error["field"]: error for error in listed if error.get("field")}
+    this_term = (str(case.academic_year), str(case.term)) == planning_term()
+    record = may_open_student_record(staff, student)
+    after = service.next_waiting(staff, but=case) if notice in _HANDED_ON else ""
+    left_out = drawing.expected_left_out(case)
+    stays = drawing.unchanged(case, changes)
+    programme = (student or {}).get("program") or case.program_at_submission
+    text_max = service.STAFF_TEXT_MAX_CHARS
+    return render(
+        request,
+        "core/staff_timetable_request.html",
+        _context(
+            request,
+            language,
+            case={
+                "reference": case.reference,
+                "version": case.version,
+                "page_title": scopy.plain("page_title", language, reference=case.reference),
+                "kicker": scopy.text("kicker", language, reference=copy.bdi(case.reference)),
+                "facts_line": scopy.text(
+                    "facts_line",
+                    language,
+                    id=copy.bdi(case.student_id),
+                    programme=copy.bdi(programme),
+                    date=copy.date_html(_moment(case.created_at)),
+                ),
+                "status_code": case.status,
+                "status": scopy.status_label(
+                    case.status, language, mine=case.handled_by_id == staff.user.pk
+                ),
+                "other_term": ""
+                if this_term
+                else scopy.text(
+                    "other_term",
+                    language,
+                    term=copy.bdi(case.term),
+                    year=copy.bdi(case.academic_year),
+                ),
+                "nothing_registered": drawing.only_expected(case),
+            },
+            student_name=(student or {}).get("name") or "",
+            student_id=case.student_id,
+            tags=_tags(case, student, language, unrouted=False),
+            notice=scopy.notice(notice, language) if notice else "",
+            next_url=_url(after) if after else "",
+            handed_on=notice in _HANDED_ON,
+            errors=listed,
+            error_for=error_for,
+            offered=offered,
+            can_mark=offered["save"],
+            rows=[{**row, "error": error_for.get(row["id"])} for row in rows],
+            reasons=[(code, scopy.reason_label(code, language)) for code in scopy.REASON],
+            counted=counted,
+            all_marked=marked == len(rows),
+            values=values,
+            unsent=unsent,
+            text_max=text_max,
+            text_hint=scopy.text("text_hint", language, max=copy.bdi(text_max)),
+            language_hint=scopy.text(
+                "language_hint",
+                language,
+                name=scopy.language_name(case.submitted_language, language),
+            )
+            if case.submitted_language in ("ar", "en")
+            else "",
+            copy_text=_clipboard(case, student, changes, language),
+            script_words={
+                "language": language,
+                "some": scopy.raw("count_some", language),
+                "all": scopy.raw("count_all", language),
+                **{
+                    key: t[key]
+                    for key in (
+                        "saved",
+                        "saving",
+                        "not_saved",
+                        "not_here",
+                        "show_now",
+                        "copied",
+                        "clear_mark",
+                    )
+                },
+            },
+            checked=_checks_view(report, language),
+            week=drawing.week_view(changes, case.asked or {}, colours, language),
+            stays=scopy.text("stays", language, courses=drawing.listed_courses(stays))
+            if stays
+            else "",
+            not_dropped=scopy.text(
+                "not_dropped", language, courses=drawing.listed_courses(left_out)
+            )
+            if left_out
+            else "",
+            planner_url=(
+                f"{reverse('planner_page')}?"
+                + urlencode(
+                    {"student": case.student_id, "year": case.academic_year, "term": case.term}
+                )
+            )
+            if record
+            else "",
+            record_url=reverse("advisor_portfolio_student_graduation_page", args=[case.student_id])
+            if record
+            else "",
+            facts=_facts(case, student, report, language),
+            thread=_thread(case, language),
+            history=_history(case, changes, language),
+        ),
+        status=status,
+    )
+
+
+def _notice(request: HttpRequest, case: TimetableRequest) -> str:
+    """The word for what just happened, once. If the page that was to say it never opened,
+    another request's page says nothing about it."""
+    said = ""
+    for message in messages.get_messages(request):
+        ours = {NOTICE_TAG, case.reference} <= set(message.tags.split())
+        if ours and message.message in scopy.NOTICE:
+            said = str(message.message)
+    return said
+
+
+@never_cache
+@require_GET
+def request_view(request: HttpRequest, reference: str) -> HttpResponse:
+    begun = _begin(request)
+    if isinstance(begun, HttpResponse):
+        return begun
+    language, staff = begun
+    case = _in_scope(staff, reference)
+    if case is None:
+        return _not_found(request, language)
+    service.record_view(staff, case)
+    log_audit_event(
+        request,
+        action="timetable_request.case_view",
+        status="allow",
+        details={"reference": case.reference, "student_id": case.student_id},
+    )
+    return request_page(
+        request, case, staff=staff, language=language, notice=_notice(request, case)
+    )
+
+
+# ---------------------------------------------------------------------------
+# Acting on one request
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _Posted:
+    version: object
+    marks: dict[str, tuple[str, str]]
+    #: To the student.
+    message: str
+    #: For staff only.
+    note: str
+
+    @classmethod
+    def read(cls, post: QueryDict, case: TimetableRequest) -> _Posted:
+        """What the form holds. A change with no answer posted keeps the mark it has: a browser
+        sends nothing for a pair of buttons with neither pressed."""
+        marks = {}
+        for change in case.changes.all():
+            key = str(change.pk)
+            if f"answer-{key}" in post:
+                marks[key] = (
+                    str(post.get(f"answer-{key}") or ""),
+                    str(post.get(f"reason-{key}") or ""),
+                )
+        return cls(
+            version=post.get("version"),
+            marks=marks,
+            message=_normalise_newlines(post.get("message")),
+            note=_normalise_newlines(post.get("note")),
+        )
+
+
+_Act = Callable[[service.Staff, str, _Posted], TimetableRequest]
+#: Each action: what it does with the form, the field its words are in, and its notice.
+_ACTIONS: Mapping[str, tuple[_Act, str, str]] = {
+    "save": (
+        lambda staff, ref, form: service.save(staff, ref, version=form.version, marks=form.marks),
+        "",
+        "SAVED",
+    ),
+    "ask": (
+        lambda staff, ref, form: service.ask(
+            staff, ref, version=form.version, marks=form.marks, message=form.message
+        ),
+        "message",
+        "ASKED",
+    ),
+    "finish": (
+        lambda staff, ref, form: service.finish(
+            staff, ref, version=form.version, marks=form.marks, message=form.message
+        ),
+        "message",
+        "FINISHED",
+    ),
+    "forward": (
+        lambda staff, ref, form: service.forward(
+            staff, ref, version=form.version, marks=form.marks, note=form.note
+        ),
+        "note",
+        "FORWARDED",
+    ),
+    "give_back": (
+        lambda staff, ref, form: service.give_back(
+            staff, ref, version=form.version, marks=form.marks, note=form.note
+        ),
+        "note",
+        "GIVEN_BACK",
+    ),
+    "change": (
+        lambda staff, ref, form: service.change_answers(staff, ref, version=form.version),
+        "",
+        "CHANGING",
+    ),
+}
+
+
+def _refusal(refused: requests.WorkflowRefused, language: str) -> object:
+    return scopy.refusal(refused.code, language, course=getattr(refused, "course", ""))
+
+
+def _field_of(refused: requests.WorkflowRefused, case: TimetableRequest, field: str) -> str:
+    """Where on the page a refusal belongs: a text field, or the change it is about."""
+    if refused.code in _TEXT_CODES:
+        return field
+    if refused.code in _ANSWER_CODES:
+        course = getattr(refused, "course", "")
+        for change in case.changes.all():
+            if change.course_code == course:
+                return str(change.pk)
+    return ""
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def action_view(request: HttpRequest, reference: str) -> HttpResponse:
+    """What the page's buttons post to. Asked for by itself, as when the language is changed on
+    the page a refused press came back with, it is the request."""
+    if request.method == "GET":
+        return redirect("staff_timetable_request", reference=reference)
+    begun = _begin(request)
+    if isinstance(begun, HttpResponse):
+        return begun
+    language, staff = begun
+    # The page's own script asks for JSON. A form that posts asks for a page.
+    by_script = request.headers.get("Accept", "").startswith("application/json")
+    case = _in_scope(staff, reference)
+    if case is None:
+        if by_script:
+            gone = _as_text(scopy.refusal("CASE_NOT_FOUND", language))
+            return JsonResponse({"error": gone, "code": "CASE_NOT_FOUND"}, status=404)
+        return _not_found(request, language)
+    action = str(request.POST.get("action") or "")
+    form = _Posted.read(request.POST, case)
+    act, field, notice_code = _ACTIONS.get(action, (None, "", ""))
+    try:
+        if act is None:
+            raise requests.RequestRefused("NOT_ALLOWED", status=400)
+        case = act(staff, case.reference, form)
+    except requests.WorkflowRefused as refused:
+        log_audit_event(
+            request,
+            action=f"timetable_request.{action if act else 'unknown'}",
+            status="deny",
+            details={"reference": case.reference, "reason_code": refused.code},
+        )
+        if by_script:
+            sentence = _refusal(refused, language)
+            return JsonResponse(
+                {"error": _as_text(sentence), "code": refused.code}, status=refused.status
+            )
+        # Read again through the person's scope, which may have changed too.
+        fresh = _in_scope(staff, case.reference) if refused.code != "CASE_NOT_FOUND" else None
+        if fresh is None:
+            return _not_found(request, language)
+        if str(fresh.version) != str(form.version or "").strip():
+            # The page now names another version than the one that was posted, whatever else was
+            # wrong. The marks of the one must never be drawn as those of the other.
+            refused = requests.RequestRefused("CASE_CHANGED")
+        changed = refused.code == "CASE_CHANGED"
+        return request_page(
+            request,
+            fresh,
+            staff=staff,
+            language=language,
+            errors=[
+                {
+                    "field": _field_of(refused, fresh, field),
+                    "html": _refusal(refused, language),
+                    "changed_by": _last_change(fresh, language) if changed else "",
+                }
+            ],
+            # What somebody else has just written stands; the words typed are kept.
+            marks={} if changed else form.marks,
+            values={"message": form.message, "note": form.note},
+            status=refused.status,
+        )
+    log_audit_event(
+        request,
+        action=f"timetable_request.{action}",
+        status="success",
+        details={"reference": case.reference},
+    )
+    if by_script:
+        mine = case.handled_by_id == staff.user.pk
+        return JsonResponse(
+            {
+                "version": case.version,
+                "status": scopy.status_label(case.status, language, mine=mine),
+                "status_code": case.status,
+            }
+        )
+    tags = f"{NOTICE_TAG} {case.reference}"
+    messages.add_message(request, messages.SUCCESS, notice_code, extra_tags=tags)
+    return redirect("staff_timetable_request", reference=case.reference)
+
+
+__all__ = ["action_view", "list_view", "request_page", "request_view"]

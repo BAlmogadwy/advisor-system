@@ -60,6 +60,9 @@ from core.models import (
     TimetableRepairGlobalPlan,
     TimetableRepairJob,
     TimetableRepairRun,
+    TimetableRequest,
+    TimetableRequestChange,
+    TimetableRequestMessage,
     TimetableScenario,
 )
 from core.services import llm_backend
@@ -112,13 +115,16 @@ SILENT = {
     "telegram_link_confirm",
     "telegram_link_reauthenticate",
     "dev_student_advisor_v21_lab",
-    # The marked student's question and feedback case: not found is the right answer.
+    # The marked student's question, feedback case and timetable request: not found is the
+    # right answer.
     "advisor_inbox_case",
     "advisor_inbox_case_action",
     "staff_timetable_feedback_case",
     "staff_timetable_feedback_action",
     "staff_timetable_feedback_redact",
     "staff_timetable_feedback_bulk",
+    "staff_timetable_request",
+    "staff_timetable_request_action",
     # They read no student: the text that was sent, a signed answer of the
     # planner's own, the caller's own account.
     "classify",
@@ -159,6 +165,7 @@ def _language_model(request, *_args, **_kwargs):
 @pytest.fixture
 def world(settings, monkeypatch) -> SimpleNamespace:
     settings.TIMETABLE_FEEDBACK_ENABLED = True
+    settings.TIMETABLE_REQUESTS_ENABLED = True
     settings.STUDENT_ADVISOR_V2_ENABLED = True
     monkeypatch.setattr(llm_backend, "_http_open", _language_model)
     ensure_role_groups()
@@ -272,6 +279,29 @@ def world(settings, monkeypatch) -> SimpleNamespace:
         program_at_submission=PROGRAM,
         routed_advisor_id=OTHER,
     )
+    # One request of each student, so that an advisor's list has rows to be right about.
+    asked_for = {}
+    for sid, advisor in {**MARKED, **OWN}.items():
+        words = MARK if sid in MARKED else OWN_MARK
+        asked_for[sid] = TimetableRequest.objects.create(
+            student_id=sid,
+            academic_year=YEAR,
+            term=TERM,
+            program_at_submission=PROGRAM,
+            routed_advisor_id=advisor,
+            held_kind="REGISTERED",
+        )
+        TimetableRequestChange.objects.create(
+            case=asked_for[sid],
+            position=1,
+            kind="ADD",
+            course_code=NEXT,
+            course_name=words,
+            to_section="M1",
+        )
+        TimetableRequestMessage.objects.create(
+            case=asked_for[sid], audience="STUDENT_VISIBLE", author_kind="STUDENT", body=words
+        )
     values = {
         "student_id": [TYPED, *list(OWN)[:1]],
         "object_id": [str(TYPED)],
@@ -281,7 +311,7 @@ def world(settings, monkeypatch) -> SimpleNamespace:
         "url": ["nowhere"],
         "advisor_id": [OTHER],
         "course_code": [ROOT],
-        "reference": [feedback.reference, question.reference],
+        "reference": [feedback.reference, question.reference, asked_for[TYPED].reference],
         "escalation_id": [question.id],
         "conversation_id": [conversation.id],
         "message_id": [answer.id],
@@ -475,6 +505,15 @@ def test_an_advisor_meets_only_their_own_students_on_every_route(world) -> None:
     found = _walk(client, world, hidden=set(MARKED), marks=(MARK,))
 
     assert not found, f"{len(found)} answers:\n" + "\n".join(found[:40])
+
+
+def test_the_list_of_timetable_requests_has_the_advisors_own_students(world) -> None:
+    """The walk above says that nobody else is on it, which an empty list would pass too."""
+    client = _account("own-advisor", ROLE_ADVISOR, advisor_id=ADVISOR)
+
+    text = _said(client.get(reverse("staff_timetable_requests")))
+
+    assert set(OWN) <= set(_numbers(text)) and not set(MARKED) & set(_numbers(text))
 
 
 def test_an_advisor_without_an_advisor_id_meets_no_student_on_any_route(world) -> None:

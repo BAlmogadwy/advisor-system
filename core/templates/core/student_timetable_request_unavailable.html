@@ -1,0 +1,22 @@
+{% extends "core/base.html" %}
+{% load static %}
+
+{% block title %}{{ t.unavailable_title }}{% endblock %}
+
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-planner.css' %}?v=2">
+<link rel="stylesheet" href="{% static 'css/page-timetable-request.css' %}?v=1">{% endblock %}
+
+{% block page_heading %}{{ t.unavailable_title }}{% endblock %}
+
+{% block content %}
+{% comment %}
+  A request that is not this student's, or none at all, and the whole feature switched off. In
+  the student's own shell and language, never Django's bare English error page.
+{% endcomment %}
+<div class="plb stp ttr" id="ttrRoot">
+<section class="ttr-card">
+  <p id="ttrUnavailable">{{ message }}</p>
+  <div class="ttr-acts"><a class="btn btn-outline-secondary" href="{% url 'student_home' %}">{{ t.back_home }}</a></div>
+</section>
+</div>
+{% endblock %}

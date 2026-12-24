@@ -54,6 +54,7 @@ from core.services.student_term_timetable import (
 from core.services.student_unlock import build_unlock_report
 from core.sidebar_context import get_sidebar_context
 from core.student_timetable_feedback_views import home_feedback_entry
+from core.student_timetable_request_views import home_request_entry
 
 logger = logging.getLogger(__name__)
 _MODEL_BACKEND = "django.contrib.auth.backends.ModelBackend"
@@ -977,6 +978,14 @@ def student_home_view(request: HttpRequest) -> HttpResponse:
     except Exception:  # noqa: BLE001 — one card block degrades, the page does not
         logger.exception("student timetable feedback entry failed for %s", student_id)
         feedback_entry = None
+    # The advisor's question about a timetable they sent, or an answer they have not read.
+    try:
+        request_entry = home_request_entry(
+            student_id=student_id, language=getattr(request, "LANGUAGE_CODE", "")
+        )
+    except Exception:  # noqa: BLE001 — one card block degrades, the page does not
+        logger.exception("student timetable request entry failed for %s", student_id)
+        request_entry = None
 
     # base.html includes the shared sidebar partial, which hides its staff navigation
     # for a STUDENT role (see partials/sidebar.html) — the student gets the app shell.
@@ -1008,5 +1017,6 @@ def student_home_view(request: HttpRequest) -> HttpResponse:
             "recommendations_already_expected": recommendations_already_expected,
             "home_cards": home_cards,
             "feedback_entry": feedback_entry,
+            "request_entry": request_entry,
         },
     )

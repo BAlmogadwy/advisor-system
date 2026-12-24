@@ -4,6 +4,9 @@
  * The page script and plan-week.js run unmodified. Only the answers to a save are played by a
  * small server here (it moves codes between the lists of a real reply), and time is moved by
  * hand, so nothing waits and nothing depends on how fast the machine is.
+ *
+ * The "send to my advisor" box has tests of its own at the end, named "send: …", on pages
+ * rendered with timetable requests switched on and with the replies the send endpoint gave.
  */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -48,11 +51,13 @@ function saved(now, body) {
 }
 
 /* Open the page. `answers` may script a reply for a step: (request) => {status, body, wait} or a promise. */
-async function open(t, { first = REPLIES.start, built = REPLIES.built, answers = {}, clipboard = true, expose = false } = {}) {
+async function open(t, { first = REPLIES.start, built = REPLIES.built, answers = {}, clipboard = true, expose = false, html = HTML } = {}) {
   const errors = [];
+  let navigations = 0;
   const virtualConsole = new VirtualConsole();
-  virtualConsole.on('jsdomError', (error) => errors.push(error));
-  const dom = new JSDOM(HTML, { url: 'http://student.test/student/planner/x/', runScripts: 'outside-only', virtualConsole });
+  // jsdom goes nowhere: leaving for another page is counted.
+  virtualConsole.on('jsdomError', (error) => { if (/navigation to another Document/.test(error.message)) navigations += 1; else errors.push(error); });
+  const dom = new JSDOM(html, { url: 'http://student.test/student/planner/x/', runScripts: 'outside-only', virtualConsole });
   const { window } = dom;
   const { document } = window;
   t.after(() => { window.close(); assert.deepEqual(errors.map((error) => error.message), []); });
@@ -67,9 +72,20 @@ async function open(t, { first = REPLIES.start, built = REPLIES.built, answers =
   window.notify = Object.fromEntries(['success', 'info', 'error'].map((kind) => [kind, (text) => toasts.push([kind, text])]));
   const copied = [];
   Object.defineProperty(window.navigator, 'clipboard', { configurable: true, value: clipboard ? { writeText: async (text) => { copied.push(text); } } : undefined });
+  // jsdom has the <dialog> element but not what opens and closes it.
+  let modals = 0;
+  window.HTMLDialogElement.prototype.showModal = function showModal() { assert.equal(this.open, false); modals += 1; this.setAttribute('open', ''); };
+  window.HTMLDialogElement.prototype.close = function close() {
+    if (!this.open) return;
+    this.removeAttribute('open');
+    this.dispatchEvent(new window.Event('close'));
+  };
 
   const page = {
     window, document, timers, toasts, copied, requests: [], now: copy(first), scrolled: '', answers,
+    navigations: () => navigations,
+    modals: () => modals,
+    sends: () => page.requests.filter((request) => request.step === 'send'),
     $: (id) => document.getElementById(id),
     key: (key) => [...document.querySelectorAll('#stpRoot [data-key]')].find((node) => node.dataset.key === key) || null,
     text: (node) => (node ? clean(node.textContent) : null),
@@ -96,7 +112,7 @@ async function open(t, { first = REPLIES.start, built = REPLIES.built, answers =
   };
 
   window.fetch = async (url, init = {}) => {
-    const step = { [DRAFT]: 'read', [`${DRAFT}edit/`]: 'edit', [`${DRAFT}generate/`]: 'build' }[url];
+    const step = { [DRAFT]: 'read', [`${DRAFT}edit/`]: 'edit', [`${DRAFT}generate/`]: 'build', [`${DRAFT}send/`]: 'send' }[url];
     if (!step) { const error = new Error(`Unexpected request: ${url}`); errors.push(error); throw error; }
     const request = { step, body: init.body ? JSON.parse(init.body) : null, keepalive: Boolean(init.keepalive), headers: init.headers || {} };
     page.requests.push(request);
@@ -106,6 +122,7 @@ async function open(t, { first = REPLIES.start, built = REPLIES.built, answers =
       reply = { status: 409, body: {} };
     }
     if (!reply) {
+      assert.notEqual(step, 'send', 'a test says what a send is answered with');
       if (step === 'edit') page.now = saved(page.now, request.body);
       if (step === 'build') page.now = copy(built);
       reply = { status: 200, body: page.now };
@@ -878,6 +895,9 @@ test('no clash is promised only when it is known', async (t) => {
   assert.equal(await claim((option) => { option.meetings = option.meetings.filter((row) => row.course_code !== 'SP201'); }), holds, 'a course with no times on file');
   assert.equal(await claim((option) => { for (const row of option.meetings) if (row.course_code === 'SP201') Object.assign(row, { day: 'MON', start: '09:00', end: '10:00' }); }), holds, 'an overlap');
   assert.equal(await claim((option) => { option.left_out = [{ course_code: 'SP213', reason: 'no_section' }]; }), say('5 courses fit, with no clash', '5 مقررات بلا تعارض'), 'not all of them');
+  const alone = (option) => { option.courses.length = 1; option.meetings = option.meetings.filter((row) => row.course_code === option.courses[0].course_code); };
+  assert.equal(await claim(alone), say('1 course fits, with no clash', 'مقرر واحد بلا تعارض'), 'one course');
+  assert.equal(await claim((option) => { alone(option); option.meetings = []; }), say('1 course in this timetable', 'في هذا الجدول مقرر واحد'), 'one with no times on file');
 });
 
 test('courses with no times on file, and two that overlap, are named under the week', async (t) => {
@@ -1040,4 +1060,490 @@ test('both languages say the same things, and neither speaks to a man or promise
     assert.doesNotMatch(text, /\b(we registered|has been registered|enrol|successfully|oops|please note)\b/i);
     assert.doesNotMatch(text, /[\u2013\u2014]/, text);
   }
+});
+
+// ── sending it to the advisor ────────────────────────────────────────────
+
+const sending = (name, fn) => { if (process.env.STP_SEND) test(`send: ${name}`, fn); };
+
+const ADDED = ['add:SP211', 'add:SP212'];
+const dialog = (page) => page.$('stpSend');
+const go = (page) => page.$('stpSendGo');
+const said = (page) => (page.$('stpSendError').hidden ? '' : page.text(page.$('stpSendError').querySelector('span')));
+const link = (node) => node.querySelector('a');
+const rows = (page) => [...page.$('stpSendWhat').querySelectorAll('tbody tr')].map((row) => [...row.cells].map((cell) => page.text(cell)));
+const codesAsked = (page) => [...page.$('stpSendWhat').querySelectorAll('tbody th .stp-code')].map((node) => page.text(node));
+const checks = (page) => (page.$('stpSendChecks').hidden ? [] : [...page.$('stpSendChecks').children].map((node) => page.text(node)));
+/* What is left of a part of the page once codes, sections, times and numbers are taken out. */
+const ownWords = (node) => {
+  const rest = node.cloneNode(true);
+  for (const run of rest.querySelectorAll('bdi[dir=ltr]')) run.remove();
+  return rest.textContent;
+};
+/* The page's own words, read from the script that draws them. */
+const wordsOf = async (t) => (await open(t, { expose: true })).window.words;
+/* What a press of Escape does to a modal dialog. */
+async function escape(page) {
+  const event = new page.window.Event('cancel', { cancelable: true });
+  dialog(page).dispatchEvent(event);
+  if (!event.defaultPrevented) dialog(page).close();
+  await settle();
+}
+async function click(page, id) { page.$(id).click(); await settle(); }
+/* The page with timetables on it and the box open on one of them. */
+async function atTheBox(t, options = {}, tab = 0) {
+  const page = await open(t, options);
+  await build(page, ...ADDED);
+  if (tab) await page.press(`tab:${tab}`);
+  await page.press('send');
+  return page;
+}
+async function pressSend(page) { go(page).focus(); go(page).click(); await settle(); }
+const answering = (reply) => ({ send: () => copy(reply) });
+const TO = (hash) => ({ status: 201, body: { reference: 'TTR-2026-00001', url: hash } });
+
+sending('the button of a timetable opens the box, and nothing is sent until Send is pressed', async (t) => {
+  const T = (await wordsOf(t)).T;
+  const page = await open(t);
+  await build(page, ...ADDED);
+  assert.equal(dialog(page).open, false);
+  await page.press('copy');
+  assert.equal(dialog(page).open, false);
+  assert.equal(page.text(page.key('send')), T.review);
+  await page.press('send');
+  assert.equal(dialog(page).open, true);
+  assert.equal(page.modals(), 1, 'opened as a modal box, so the browser keeps the keyboard in it');
+  assert.equal(page.sends().length, 0);
+  assert.equal(said(page), '');
+  assert.equal(go(page).getAttribute('aria-disabled'), 'false');
+});
+
+sending('the box lists each change with what is held now and what is asked, and what stays', async (t) => {
+  const { T } = await wordsOf(t);
+  const page = await atTheBox(t);
+  assert.deepEqual(codesAsked(page), ['SP211', 'SP212', 'SP202']);
+  const listed = rows(page);
+  assert.deepEqual(listed.map((row) => row[0]), [T.kindAdd, T.kindAdd, T.kindMove]);
+  assert.equal(listed[0][2], T.notRegistered);
+  assert.match(listed[0][3], /^M2.*10:30–11:45/);
+  assert.match(listed[2][2], /^M1.*09:00–10:15/);
+  assert.match(listed[2][3], /^M2.*13:00–14:15/);
+  assert.match(page.text(page.$('stpSendWhat').querySelector('.stp-same')), /SP201 M1 · SP203 M1/);
+  assert.deepEqual(checks(page), [T.passedAll, T.noClash, T.within.replace('{n}', '19')]);
+  assert.match(page.text(page.$('stpSendLine')), /1448/);
+  if (AR) {
+    assert.doesNotMatch(ownWords(dialog(page)), /[A-Za-z]/, 'no English on an Arabic box');
+  }
+});
+
+sending('the box vouches only for what is so: prerequisites passed, no clash, within the limit', async (t) => {
+  const { T } = await wordsOf(t);
+  const lines = [T.passedAll, T.noClash, T.within.replace('{n}', '19')];
+  const without = async (line, change) => {
+    const built = copy(REPLIES.built);
+    change(built.alternatives[0], built.workspace);
+    const page = await atTheBox(t, { built });
+    assert.deepEqual(checks(page), lines.filter((other) => other !== line));
+  };
+  await without(T.passedAll, (option, space) => { space.catalog.find((row) => row.course_code === 'SP211').prerequisites_passed = false; });
+  // A class with no time on file, and one laid over another: neither is free of clashes.
+  await without(lines[1], (option) => { option.meetings = option.meetings.filter((meeting) => meeting.course_code !== 'SP212'); });
+  await without(lines[1], (option) => {
+    Object.assign(option.meetings.find((meeting) => meeting.course_code === 'SP212'), { day: 'SUN', start: '09:00', end: '10:15' });
+  });
+  await without(lines[2], (option) => { option.credit_hours = 22; });
+});
+
+sending('a course to drop is listed with the section held and no new one', async (t) => {
+  const { T } = await wordsOf(t);
+  const page = await open(t, { built: REPLIES.dropped });
+  await build(page, 'add:SP212', 'drop:SP202');
+  await page.press('send');
+  const dropped = rows(page).find((row) => row[0] === T.kindDrop);
+  assert.match(dropped[1], /SP202/);
+  assert.match(dropped[2], /^M1/);
+  assert.equal(dropped[3], T.leftOut);
+});
+
+sending('a timetable that asks for no change in the portal has no Send', async (t) => {
+  const built = copy(REPLIES.built);
+  for (const option of built.alternatives) {
+    option.courses = option.courses.filter((course) => ['SP201', 'SP202', 'SP203'].includes(course.course_code));
+    for (const course of option.courses) course.change = 'same';
+    option.dropped = [];
+  }
+  const page = await open(t, { built });
+  await build(page, ...ADDED);
+  assert.ok(page.key('copy'));
+  assert.equal(page.key('send'), null);
+});
+
+sending('Cancel, the close button and Escape leave without sending or reading again', async (t) => {
+  const page = await atTheBox(t);
+  const before = page.requests.length;
+  for (const leave of [() => click(page, 'stpSendCancel'), () => click(page, 'stpSendClose'), () => escape(page)]) {
+    await leave();
+    assert.equal(dialog(page).open, false);
+    await page.press('send');
+    assert.equal(dialog(page).open, true);
+  }
+  assert.equal(page.requests.length, before);
+  for (const id of ['stpSendCancel', 'stpSendClose']) assert.equal(page.$(id).type, 'button', `${id} must not send`);
+});
+
+sending('one press is one request, with the timetable shown, its version and the note', async (t) => {
+  const { T } = await wordsOf(t);
+  const reply = held();
+  const page = await atTheBox(t, { answers: { send: () => reply.promise } }, 1);
+  page.$('stpSendNote').value = 'Sundays are hard for me.';
+  const label = page.text(go(page));
+  await pressSend(page);
+  await pressSend(page);
+  page.$('stpSendForm').requestSubmit();
+  await settle();
+  assert.equal(page.sends().length, 1);
+  const [send] = page.sends();
+  assert.deepEqual(send.body, { option: REPLIES.built.alternatives[1].key, version: REPLIES.built.draft.version, note: 'Sundays are hard for me.' });
+  assert.notEqual(REPLIES.built.alternatives[1].key, REPLIES.built.alternatives[0].key);
+  assert.ok(send.headers['X-CSRFToken']);
+  assert.equal(send.headers['Content-Type'], 'application/json');
+  assert.equal(go(page).getAttribute('aria-disabled'), 'true');
+  assert.equal(go(page).disabled, false, 'disabling it would take the keyboard away from it');
+  assert.equal(page.document.activeElement, go(page));
+  assert.equal(page.text(go(page)), T.sending);
+  await click(page, 'stpSendCancel');
+  await click(page, 'stpSendClose');
+  await escape(page);
+  assert.equal(dialog(page).open, true, 'the box does not close under a send');
+  reply.release(TO('#/student/timetable-requests/TTR-2026-00001/'));
+  await settle();
+  assert.equal(page.window.location.hash, '#/student/timetable-requests/TTR-2026-00001/', 'where the reply says');
+  await pressSend(page);
+  assert.equal(page.sends().length, 1, 'nothing more while the next page opens');
+  assert.notEqual(label, T.sending);
+});
+
+sending('a taken request leaves for the address the server gave', async (t) => {
+  const page = await atTheBox(t, { answers: answering(REPLIES.send.sent) });
+  await pressSend(page);
+  assert.match(REPLIES.send.sent.body.url, /^\/student\/timetable-requests\/TTR-/);
+  assert.equal(page.navigations(), 1);
+});
+
+for (const [name, code] of [
+  ['already_open', 'ALREADY_OPEN'], ['plan_changed', 'PLAN_CHANGED'], ['registration_changed', 'REGISTRATION_CHANGED'],
+  ['section_changed', 'SECTION_CHANGED'], ['not_accepting', 'NOT_ACCEPTING'],
+]) {
+  sending(`${code} is said in the box, ends it, and the plan is read again when it closes`, async (t) => {
+    const { T } = await wordsOf(t);
+    const refusal = REPLIES.send[name];
+    assert.equal(refusal.body.code, code);
+    const page = await atTheBox(t, { answers: answering(refusal) });
+    await pressSend(page);
+    assert.equal(dialog(page).open, true);
+    assert.equal(said(page), clean(refusal.body.error));
+    assert.equal(page.$('stpSendError').getAttribute('role'), 'alert');
+    if (code === 'ALREADY_OPEN') {
+      assert.equal(link(page.$('stpSendError')).getAttribute('href'), refusal.body.url);
+      assert.equal(page.text(link(page.$('stpSendError'))), T.seeRequest);
+    } else assert.equal(link(page.$('stpSendError')), null);
+    assert.equal(go(page).getAttribute('aria-disabled'), 'true');
+    await pressSend(page);
+    assert.equal(page.sends().length, 1);
+    const reads = () => page.requests.filter((request) => request.step === 'read').length;
+    assert.equal(reads(), 1);
+    await escape(page);
+    assert.equal(dialog(page).open, false);
+    assert.equal(reads(), 2);
+  });
+}
+
+for (const [name, code] of [['rate_limited', 'RATE_LIMITED'], ['too_long', 'BODY_TOO_LONG']]) {
+  sending(`${code} is said, and the same box can send again`, async (t) => {
+    const replies = [REPLIES.send[name], TO('#sent')];
+    assert.equal(replies[0].body.code, code);
+    const page = await atTheBox(t, { answers: { send: () => copy(replies.shift()) } });
+    page.$('stpSendNote').value = 'kept';
+    await pressSend(page);
+    assert.equal(said(page), clean(REPLIES.send[name].body.error));
+    assert.equal(go(page).getAttribute('aria-disabled'), 'false');
+    await pressSend(page);
+    assert.equal(page.sends().length, 2);
+    assert.equal(page.sends()[1].body.note, 'kept');
+    assert.equal(said(page), '');
+    assert.equal(page.window.location.hash, '#sent');
+  });
+}
+
+sending('a lost connection, and a reply with no code, are said and can be tried again', async (t) => {
+  const { T, N } = await wordsOf(t);
+  const replies = ['lost', { status: 500 }, { status: 429, body: {}, wait: 90 }, TO('#sent')];
+  const page = await atTheBox(t, { answers: { send: () => replies.shift() } });
+  page.$('stpSendNote').value = 'kept';
+  for (const words of [T.sendFailed, T.sendFailed, T.sendTooMany.replace('{n}', N.minutes(2))]) {
+    await pressSend(page);
+    assert.equal(said(page), words);
+    assert.equal(go(page).getAttribute('aria-disabled'), 'false');
+    assert.equal(dialog(page).open, true);
+    assert.equal(page.$('stpSendNote').value, 'kept');
+  }
+  await click(page, 'stpSendCancel');
+  assert.equal(page.requests.filter((request) => request.step === 'read').length, 1);
+  await page.press('send');
+  assert.equal(said(page), '', 'the box opens clean');
+  await pressSend(page);
+  assert.equal(page.window.location.hash, '#sent');
+});
+
+for (const [name, reply, words] of [
+  ['a session that ended', () => SIGN_IN_PAGE, 'signedOut'],
+  ['a 403', () => ({ status: 403, body: {} }), 'signedOut'],
+  ['a plan that is over', () => REPLIES.send.expired, 'expired'],
+  ['a plan that is gone', () => ({ status: 404 }), 'expired'],
+]) {
+  sending(`${name} closes the box, says where to go and takes Send away`, async (t) => {
+    const { T } = await wordsOf(t);
+    const page = await atTheBox(t, { answers: { send: () => reply() } });
+    await pressSend(page);
+    assert.equal(dialog(page).open, false);
+    assert.equal(page.$('stpNotice').hidden, false);
+    assert.equal(page.text(page.$('stpNotice').querySelector('span')), T[words]);
+    assert.equal(page.$('stpNotice').querySelector('a').getAttribute('href'), START);
+    assert.equal(page.key('send'), null);
+    assert.equal(page.requests.at(-1).step, 'send', 'nothing is read again');
+  });
+}
+
+sending('coming back with the Back button closes the box and reads the plan again', async (t) => {
+  const page = await atTheBox(t, { answers: { send: () => TO('#sent') } });
+  await pressSend(page);
+  page.window.dispatchEvent(Object.assign(new page.window.Event('pageshow'), { persisted: true }));
+  await settle();
+  assert.equal(dialog(page).open, false);
+  assert.equal(page.requests.at(-1).step, 'read');
+  await build(page);
+  await page.press('send');
+  assert.equal(go(page).getAttribute('aria-disabled'), 'false');
+});
+
+/* A plan as the server answers once a request is in some state. */
+const inState = (name) => ({
+  first: REPLIES.reads[name],
+  built: { ...REPLIES.built, request: REPLIES.reads[name].request },
+});
+
+for (const [name, open_] of [['submitted', true], ['question', true], ['finished', false]]) {
+  sending(`the strip says where a ${name} request stands, and Send is offered only when it is not open`, async (t) => {
+    const { T } = await wordsOf(t);
+    const page = await open(t, inState(name));
+    const { latest } = REPLIES.reads[name].request;
+    const strip = page.$('stpRequest');
+    assert.equal(latest.open, open_);
+    assert.equal(strip.hidden, false);
+    assert.equal(page.text(strip.querySelector('strong')), latest.title);
+    assert.ok(page.text(strip).includes(latest.reference));
+    assert.equal(page.text(strip).includes(T.oneAtATime), open_);
+    assert.equal(link(strip).getAttribute('href'), latest.url);
+    if (AR) assert.doesNotMatch(ownWords(strip), /[A-Za-z]/);
+    await build(page);
+    const bar = page.$('stpPane').querySelector('.stp-send');
+    assert.ok(page.key('copy'));
+    assert.equal(page.key('send') === null, open_);
+    if (open_) assert.equal(link(bar).getAttribute('href'), latest.url);
+    else assert.equal(link(bar), null);
+  });
+}
+
+sending('a request the student has closed and read leaves no strip', async (t) => {
+  const page = await open(t, inState('closed'));
+  assert.equal(REPLIES.reads.closed.request.latest.status, 'CLOSED');
+  assert.equal(page.$('stpRequest').hidden, true);
+  await build(page);
+  assert.ok(page.key('send'));
+});
+
+sending('while sending is closed no Send is offered', async (t) => {
+  assert.equal(REPLIES.reads.shut.request.accepting, false);
+  const page = await open(t, inState('shut'));
+  await build(page);
+  assert.ok(page.key('copy'));
+  assert.equal(page.key('send'), null);
+  await page.press('tab:held');
+  assert.equal(page.$('stpPane').querySelector('.stp-send'), null);
+});
+
+sending('with requests switched off there is no box, no strip and no button', async (t) => {
+  const { off } = REPLIES;
+  assert.equal(off.start.request, null);
+  const page = await open(t, { html: off.html, first: off.start, built: off.built });
+  assert.equal(page.$('stpSend'), null);
+  assert.equal(page.$('stpRequest').hidden, true);
+  await build(page, ...ADDED);
+  assert.ok(page.key('copy'));
+  assert.equal(page.key('send'), null);
+});
+
+sending('the registered week has nothing to send, and says which to pick', async (t) => {
+  const { T } = await wordsOf(t);
+  const page = await open(t);
+  assert.equal(page.key('ask'), null, 'a registered timetable is not asked for');
+  await build(page, ...ADDED);
+  await page.press('tab:held');
+  assert.equal(page.key('send'), null);
+  assert.ok(page.text(page.$('stpPane').querySelector('.stp-send')).includes(T.heldBarNote));
+});
+
+/* The student whose term holds only a forecast. */
+const forecast = (name, extra = {}) => {
+  const data = REPLIES[name];
+  return { html: data.html, first: data.start, built: data.built, ...extra };
+};
+
+sending('an expected timetable can be sent as it is: every course is to be registered', async (t) => {
+  const { T } = await wordsOf(t);
+  const data = REPLIES.expected_week;
+  const page = await open(t, forecast('expected_week', { answers: answering(data.sent) }));
+  assert.equal(data.sent.status, 201);
+  const bar = page.$('stpPane').querySelector('.stp-send');
+  assert.ok(page.text(bar).includes(T.expectedBar));
+  assert.equal(dialog(page).open, false);
+  await page.press('ask');
+  assert.deepEqual(page.requests.map((request) => request.step), ['read', 'build'], 'what is sent is a timetable the server made');
+  assert.equal(dialog(page).open, true);
+  assert.equal(page.sends().length, 0);
+  assert.deepEqual(codesAsked(page), ['SP201', 'SP202', 'SP203']);
+  assert.deepEqual(rows(page).map((row) => row[0]), [T.kindAdd, T.kindAdd, T.kindAdd]);
+  for (const row of rows(page)) assert.equal(row[2], T.expectedOnly.replace('{s}', 'M1'));
+  await pressSend(page);
+  assert.deepEqual(page.sends()[0].body, { option: data.option, version: data.built.draft.version, note: '' });
+});
+
+sending('the bar of an expected timetable goes once the student changes a course', async (t) => {
+  const page = await open(t, forecast('expected_week'));
+  assert.ok(page.key('ask'));
+  await page.press('add:SP211');
+  assert.equal(page.key('ask'), null);
+});
+
+sending('a press that could not make the timetable opens no box', async (t) => {
+  const page = await open(t, forecast('expected_week', { answers: { build: () => ({ status: 500 }) } }));
+  await page.press('ask');
+  assert.equal(dialog(page).open, false);
+  assert.deepEqual(page.toasts.map(([kind]) => kind), ['error']);
+});
+
+sending('pressed twice it makes one timetable, and no box opens if meanwhile one was sent elsewhere', async (t) => {
+  const reply = held();
+  const page = await open(t, forecast('expected_week', { answers: { build: () => reply.promise } }));
+  const ask = page.key('ask');
+  ask.click();
+  await settle();
+  ask.click();
+  await settle();
+  assert.equal(page.requests.filter((request) => request.step === 'build').length, 1);
+  // Another window has sent a timetable since the page was read.
+  reply.release({ status: 200, body: { ...REPLIES.expected_week.built, request: REPLIES.reads.submitted.request } });
+  await settle();
+  assert.equal(dialog(page).open, false);
+  assert.equal(page.$('stpRequest').hidden, false);
+  assert.equal(page.key('send'), null);
+});
+
+sending('an expected course left out is said so, and is not asked to be dropped', async (t) => {
+  const { T } = await wordsOf(t);
+  const data = REPLIES.expected_week;
+  const page = await open(t, forecast('expected_week', { built: data.without }));
+  await build(page, 'drop:SP203');
+  await page.press('send');
+  assert.deepEqual(codesAsked(page), ['SP201', 'SP202']);
+  assert.ok(rows(page).every((row) => row[0] === T.kindAdd));
+  const left = [...page.$('stpSendWhat').querySelectorAll('.stp-same')].map((node) => page.text(node));
+  assert.deepEqual(left, [T.expectedOut.replace('{list}', 'SP203')]);
+});
+
+/* An expected timetable with a course the student may not take: SP302 needs SP211, never passed. */
+const sendBar = (page) => page.$('stpPane').querySelector('.stp-send');
+const notWith = ({ T, say: put, plain }, why) => plain(put(T.notWith, { c: 'SP302', why }));
+
+sending('an expected course the student may not take: the plan and the bar say why, and nothing can be sent', async (t) => {
+  const words = await wordsOf(t);
+  const { T } = words;
+  const data = REPLIES.unmet;
+  assert.equal(data.sent.body.code, 'COURSE_NOT_OPEN', 'the server refuses this very timetable');
+  const needs = T.needs.replace('{list}', 'SP211');
+  const page = await open(t, forecast('unmet'));
+  assert.ok(page.text(page.row('stpPlan', 'SP302')).includes(needs));
+  assert.ok(!page.text(page.row('stpPlan', 'SP201')).includes(needs));
+  assert.equal(page.key('ask'), null);
+  assert.ok(page.text(sendBar(page)).includes(notWith(words, needs)));
+  assert.ok(!page.text(sendBar(page)).includes(T.expectedBarNote), 'an advisor could not register it as it is');
+  // Among timetables that hold it, it is the same; without the course there is nothing to say.
+  await build(page, 'section:SP202', 'choice:SP202:any');
+  assert.ok(page.text(sendBar(page)).includes(notWith(words, needs)));
+  assert.equal(page.key('send'), null);
+  assert.ok(page.key('copy'));
+  const without = await open(t, forecast('unmet', { built: data.without }));
+  await build(without, 'drop:SP302');
+  assert.ok(!page.text(sendBar(without)).includes('SP302'));
+  await without.press('send');
+  assert.deepEqual(codesAsked(without), ['SP201', 'SP202']);
+  assert.ok(checks(without).includes(T.passedAll));
+});
+
+sending('an expected course passed since is not asked for either, and a registered one is never doubted', async (t) => {
+  const words = await wordsOf(t);
+  const passed = copy(REPLIES.unmet);
+  const row = (data, code) => data.workspace.catalog.find((course) => course.course_code === code);
+  Object.assign(row(passed.start, 'SP302'), { passed: true, missing_prerequisites: [] });
+  const page = await open(t, { html: passed.html, first: passed.start, built: passed.built });
+  assert.equal(page.key('ask'), null);
+  assert.ok(page.text(sendBar(page)).includes(notWith(words, words.T.passedBefore)));
+  assert.ok(page.text(page.row('stpPlan', 'SP302')).includes(words.T.passedBefore));
+
+  // Taken again for a better grade, or registered by the department in spite of a prerequisite.
+  const registered = copy(REPLIES.start);
+  for (const course of registered.workspace.catalog) Object.assign(course, { passed: true, missing_prerequisites: ['SP999'] });
+  const other = await open(t, { first: registered });
+  assert.ok(!other.text(other.$('stpPlan')).includes('SP999'));
+  assert.ok(!other.text(other.$('stpPlan')).includes(words.T.passedBefore));
+});
+
+sending('while sending is not possible the bar does not say what keeps a course from it', async (t) => {
+  const { T } = await wordsOf(t);
+  const data = copy(REPLIES.unmet);
+  data.built.request.accepting = false;
+  const page = await open(t, { html: data.html, first: data.start, built: data.built });
+  await build(page, 'section:SP202', 'choice:SP202:any');
+  assert.equal(page.key('send'), null);
+  assert.ok(!page.text(sendBar(page)).includes(T.needs.replace('{list}', 'SP211')));
+});
+
+sending('a prerequisite that is only being taken is not said to be passed', async (t) => {
+  const { T } = await wordsOf(t);
+  const page = await open(t, forecast('later'));
+  await build(page, 'add:SP301');
+  await page.press('send');
+  assert.ok(codesAsked(page).includes('SP301'));
+  assert.ok(!checks(page).includes(T.passedAll));
+  assert.ok(checks(page).includes(T.noClash));
+});
+
+sending('the version sent is that of the timetable the box shows', async (t) => {
+  const reply = held();
+  let builds = 0;
+  const build_ = () => { builds += 1; return builds === 1 ? null : reply.promise; };
+  const page = await open(t, { answers: { build: build_, ...answering(REPLIES.send.plan_changed) } });
+  await build(page, ...ADDED);
+  // Another window changes the plan. Here the student asks for timetables again, and while
+  // they are being made opens the box on one still on screen.
+  await click(page, 'stpEdit');
+  await page.press('show');
+  const read = page.now.draft.version;
+  await page.press('send');
+  assert.equal(dialog(page).open, true);
+  reply.release({ status: 200, body: REPLIES.other_window });
+  await settle();
+  assert.notEqual(REPLIES.other_window.draft.version, read);
+  await pressSend(page);
+  assert.deepEqual(page.sends().map((send) => send.body.version), [read]);
 });

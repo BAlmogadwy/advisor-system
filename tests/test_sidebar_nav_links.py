@@ -44,6 +44,7 @@ STAFF_FLAGS = (
 STAFF_LINKS = (
     ("/#student", None),
     ("/virtual-advisor/", None),
+    ("/ops/timetable-requests/", "can_timetable_requests_staff"),
     ("/ops/timetable-feedback/", "can_timetable_feedback_staff"),
     ("/ops/advisor-cases/", "can_advisor_inbox"),
     ("/#batch", "can_db_admin"),
@@ -156,11 +157,14 @@ def _render(partial: Template, **flags) -> str:
         "user": request.user,
         "timetable_feedback_unread": 0,
         "timetable_feedback_staff_count": 0,
+        "timetable_requests_unread": 0,
+        "timetable_requests_staff_count": 0,
         "advisor_inbox_waiting": 0,
     }
     context.update({flag: False for flag in STAFF_FLAGS})
     context["can_timetable_feedback"] = False
     context["can_timetable_feedback_staff"] = False
+    context["can_timetable_requests_staff"] = False
     context["can_advisor_inbox"] = False
     context.update(flags)
     return partial.render(Context(context))
@@ -177,8 +181,9 @@ def _expected(links, flags) -> list[str]:
 @pytest.mark.parametrize("role", ["SUPER_ADMIN", "GENERAL_ACADEMIC_ADVISOR", "ADVISOR"])
 @pytest.mark.parametrize("feedback", [False, True])
 @pytest.mark.parametrize("inbox", [False, True])
+@pytest.mark.parametrize("requests", [False, True])
 def test_a_staff_role_sees_exactly_the_links_its_flags_allow(
-    partial, role, feedback, inbox
+    partial, role, feedback, inbox, requests
 ) -> None:
     """Every combination of the six flags the staff branch branches on — not
     only the ones core/sidebar_context.py produces today, so granting a flag to
@@ -186,6 +191,7 @@ def test_a_staff_role_sees_exactly_the_links_its_flags_allow(
     for bits in itertools.product((False, True), repeat=len(STAFF_FLAGS)):
         flags = dict(zip(STAFF_FLAGS, bits, strict=True))
         flags["can_timetable_feedback_staff"] = feedback
+        flags["can_timetable_requests_staff"] = requests
         flags["can_advisor_inbox"] = inbox
         html = _render(partial, role=role, **flags)
         assert _hrefs(html) == _expected(STAFF_LINKS, flags), (role, flags)
@@ -214,10 +220,37 @@ def test_the_exam_committee_sees_only_the_exam_timetable(partial) -> None:
         partial,
         role="EXAM_COMMITTEE",
         can_timetable_feedback_staff=True,
+        can_timetable_requests_staff=True,
         can_advisor_inbox=True,
         **flags,
     )
     assert _hrefs(html) == ["/exam-timetable/"]
+
+
+@pytest.mark.parametrize(
+    ("role", "href", "flags"),
+    [
+        ("STUDENT", "/student/timetable/", {"timetable_requests_unread": 2}),
+        (
+            "ADVISOR",
+            "/ops/timetable-requests/",
+            {"can_timetable_requests_staff": True, "timetable_requests_staff_count": 2},
+        ),
+    ],
+)
+def test_what_waits_in_the_timetable_requests_is_counted_beside_its_link(
+    partial, role, href, flags
+) -> None:
+    def link(html: str) -> str:
+        (found,) = re.findall(rf'<a[^>]*href="{href}"[^>]*>.*?</a>', html, re.S)
+        return found
+
+    waiting = link(_render(partial, role=role, **flags))
+    # Drawn as a figure, and said in words to who cannot see it.
+    assert '<span class="nav-badge" aria-hidden="true">2</span>' in waiting
+    assert re.search(r'class="visually-hidden"> \([A-Za-z ]+: 2\)</span>', waiting)
+    nothing = {name: value is True for name, value in flags.items()}
+    assert "nav-badge" not in link(_render(partial, role=role, **nothing))
 
 
 @pytest.mark.parametrize(
@@ -233,6 +266,7 @@ def test_every_link_sits_in_a_named_group(partial, role) -> None:
         role=role,
         can_timetable_feedback=True,
         can_timetable_feedback_staff=True,
+        can_timetable_requests_staff=True,
         can_advisor_inbox=True,
         **flags,
     )
@@ -256,6 +290,8 @@ def test_the_partial_leaves_no_template_syntax_in_the_page(partial, language) ->
             role="SUPER_ADMIN",
             can_timetable_feedback=True,
             can_timetable_feedback_staff=True,
+            can_timetable_requests_staff=True,
+            timetable_requests_staff_count=3,
             can_advisor_inbox=True,
             advisor_inbox_waiting=3,
             **flags,

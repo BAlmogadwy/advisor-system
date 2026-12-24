@@ -5,7 +5,7 @@
 
 {% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}بوابة الطالب{% else %}Student Portal{% endif %}{% endblock %}
 
-{% block extra_css %}{% if feedback_entry %}<link rel="stylesheet" href="{% static 'css/page-student-feedback.css' %}?v=7">{% endif %}{% endblock %}
+{% block extra_css %}{% if feedback_entry or request_entry %}<link rel="stylesheet" href="{% static 'css/page-student-feedback.css' %}?v=7">{% endif %}{% endblock %}
 
 {% block page_chips %}
   <span class="ph-chip ph-chip-page">{% if LANGUAGE_CODE == 'ar' %}الرقم الجامعي{% else %}University ID{% endif %}: <bdi dir="ltr">{{ student_id }}</bdi></span>
@@ -34,6 +34,17 @@
   </div>
 {% else %}
 
+{% if request_entry %}
+{# The timetable they sent to their advisor waits on them, or has an answer they have not read. #}
+<section class="ttf-banner mb-3" id="student-home-request-banner" aria-labelledby="student-request-banner-title" data-kind="{{ request_entry.kind }}">
+  <h2 class="ttf-banner-title" id="student-request-banner-title">{{ request_entry.title }}</h2>
+  <p class="mb-2" dir="auto">{{ request_entry.body }}</p>
+  <div class="student-page-actions ttf-actions">
+    <a class="btn btn-primary" href="{{ request_entry.url }}">{{ request_entry.link }}</a>
+  </div>
+</section>
+{% endif %}
+
 {% if feedback_entry and feedback_entry.banner %}
 {% comment %}What this term's feedback waits on the student for, or has that they have
 not seen: a request for information, an answer, or anything new. It offers no new
@@ -42,7 +53,7 @@ feedback, so it shows whatever the flags say about sending more.{% endcomment %}
   <h2 class="ttf-banner-title" id="student-feedback-banner-title">{{ feedback_entry.banner.title }}</h2>
   <p class="mb-2" dir="auto">{{ feedback_entry.banner.body }}</p>
   <div class="student-page-actions ttf-actions">
-    <a class="btn btn-primary" href="{{ feedback_entry.banner.url }}">{{ feedback_entry.banner.link }}</a>
+    <a class="btn {% if request_entry %}btn-outline-secondary{% else %}btn-primary{% endif %}" href="{{ feedback_entry.banner.url }}">{{ feedback_entry.banner.link }}</a>
   </div>
 </section>
 {% endif %}
