@@ -7,7 +7,7 @@ import re
 from io import BytesIO
 
 import pytest
-from django.contrib.auth.models import Group
+from django.contrib.auth.models import Group, User
 from django.test import Client
 from django.urls import reverse
 from openpyxl import load_workbook
@@ -335,6 +335,10 @@ def test_existing_audit_callers_stay_fail_open(rf, monkeypatch, django_user_mode
     assert log_audit_event(request, action="db.something", status="success") is None
 
 
+def audited_user_id(row):
+    return User.objects.get(username=row.actor_username).pk
+
+
 def test_a_render_failure_after_the_audit_is_recorded_and_sends_nothing(
     run, committee, monkeypatch
 ):
@@ -347,7 +351,9 @@ def test_a_render_failure_after_the_audit_is_recorded_and_sends_nothing(
     audited = AuditLog.objects.get(action="exam_timetable.export_students")
     failed = AuditLog.objects.get(action="exam_timetable.export_students_failed")
     reference = "EXR-" + audited.entry_hash[:8].upper()
-    assert json.loads(failed.details_json) == {"run_id": run.pk, "reference": reference}
+    details = json.loads(failed.details_json)
+    assert details.pop("user_id") == audited_user_id(failed)
+    assert details == {"run_id": run.pk, "reference": reference}
     assert response.json()["reference"] == reference
 
 

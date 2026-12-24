@@ -5,6 +5,7 @@ from datetime import timedelta
 from io import BytesIO
 
 import pytest
+from django.contrib.auth.models import User
 from django.db import connection
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
@@ -89,6 +90,7 @@ def test_copy_creates_an_independent_history_row_preserving_raw_snapshot(copy_ad
     assert audit.status == "success"
     assert audit.method == "POST"
     assert json.loads(audit.details_json) == {
+        "user_id": User.objects.get(username="copy-admin").pk,
         "source_run_id": copy_source.pk,
         "run_id": copied.pk,
         "label": "Working copy",

@@ -76,6 +76,13 @@ TWO_BY_75 = (("SUN", "09:00", "10:15"), ("TUE", "09:00", "10:15"))
 MEETING_PATTERN_URL = "/ops/tw/scenarios/{}/budget/meeting-pattern/"
 
 
+def _details(row) -> dict:
+    """The row's details without the id of who acted, which every row holds."""
+    details = json.loads(row.details_json)
+    del details["user_id"]
+    return details
+
+
 def _scenario(name: str = "Weekly shape", **fields) -> TimetableScenario:
     return TimetableScenario.objects.create(academic_year="1448", term="2", name=name, **fields)
 
@@ -858,7 +865,7 @@ def test_setting_a_shape_lists_the_sections_left_in_another_shape(http):
         listed(s5, [term2.id], s5_ids, external=True),
     ]
     audit = AuditLog.objects.get(action="tw.scenario.budget.meeting_pattern")
-    assert json.loads(audit.details_json) == {
+    assert _details(audit) == {
         "scenario_id": sc.id,
         "course_key": STAT,
         "old": "",
@@ -922,7 +929,7 @@ def test_a_new_course_is_added_with_its_weekly_meetings(http):
     row = response.json()["budget"][0]
     assert (row["meeting_pattern"], row["required_meetings_per_section"]) == ("2x100", 2)
     audit = AuditLog.objects.get(action="tw.scenario.budget.add")
-    assert json.loads(audit.details_json) == {
+    assert _details(audit) == {
         "scenario_id": sc.id,
         "course_key": "STAT103",
         "sections": 2,
