@@ -1,0 +1,29 @@
+{% extends "core/base.html" %}
+{% load static %}
+
+{% block title %}{{ t.confirm_title }} · {{ reference }}{% endblock %}
+
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-feedback.css' %}?v=7">
+<link rel="stylesheet" href="{% static 'css/page-student-planner.css' %}?v=2">
+<link rel="stylesheet" href="{% static 'css/page-timetable-request.css' %}?v=1">{% endblock %}
+
+{% block page_heading %}{{ t.confirm_title }}{% endblock %}
+
+{% block page_chips %}<span class="plb-kicker">{{ kicker }}</span>{% endblock %}
+
+{% block content %}
+{% comment %}
+  The question before a request is withdrawn: a page of its own, so it works without
+  JavaScript and nothing is withdrawn by a stray tap. "Keep it" changes nothing.
+{% endcomment %}
+<div class="plb stp ttr" id="ttrRoot">
+<section class="ttr-card">
+  <p id="ttrConfirmBody">{{ confirm_body }}</p>
+  <form method="post" action="{% url 'student_timetable_request_withdraw' reference %}" class="ttr-acts">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-danger">{{ t.confirm_yes }}</button>
+    <a class="btn btn-outline-secondary" href="{% url 'student_timetable_request' reference %}">{{ t.confirm_keep }}</a>
+  </form>
+</section>
+</div>
+{% endblock %}

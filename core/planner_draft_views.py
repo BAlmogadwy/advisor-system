@@ -15,6 +15,9 @@ end, and whether a class is online. Not rooms, not instructors, not registered
 counts, not the solver baseline, and not the fingerprint. Section ids cross only
 for the explicit pin control and are re-authorised against the signed-in
 student's cohort when posted back.
+
+Sending a timetable to the advisor is `student_timetable_request_views`; what these
+views say of a request is only whether one can be sent and where the last one stands.
 """
 
 from __future__ import annotations
@@ -294,6 +297,38 @@ def _unplaced_json(item: dict[str, Any], names: dict[str, str]) -> dict[str, Any
     }
 
 
+def _request_json(
+    draft: Any, programme: str, *, prefer_arabic: bool = False
+) -> dict[str, Any] | None:
+    """Whether a timetable of this term can be sent, and where the last one sent stands;
+    nothing at all while requests are switched off."""
+    from .services import timetable_request as requests
+    from .services import timetable_request_copy as copy
+    from .services.timetable_request_staff import with_department
+
+    if not requests.enabled():
+        return None
+    latest = requests.latest_request(draft.student_id, str(draft.academic_year), str(draft.term))
+    return {
+        "accepting": requests.accepting_for(programme),
+        "latest": {
+            "reference": latest.reference,
+            "status": latest.status,
+            "open": requests.is_open(latest),
+            "unread": requests.has_unread(latest),
+            "title": copy.headline(
+                latest,
+                list(latest.changes.all()),
+                "ar" if prefer_arabic else "en",
+                department=latest.pk in with_department([latest]),
+            ),
+            "url": reverse("student_timetable_request", args=[latest.reference]),
+        }
+        if latest
+        else None,
+    }
+
+
 def _draft_json(draft: Any, *, prefer_arabic_names: bool = False) -> dict[str, Any]:
     codes = list(draft.course_codes or [])
     pins = dict(draft.fixed_sections or {})
@@ -379,6 +414,7 @@ def _draft_json(draft: Any, *, prefer_arabic_names: bool = False) -> dict[str, A
             names,
             prefer_arabic_names=prefer_arabic_names,
         ),
+        "request": _request_json(draft, plan.program, prefer_arabic=prefer_arabic_names),
     }
 
 
@@ -700,7 +736,14 @@ def student_planner_page(request: HttpRequest, draft_id: str):
         # An HTML route, so an HTML answer: a JsonResponse here would render as a
         # line of JSON in the browser window where a page should be.
         raise PermissionDenied("هذه الصفحة متاحة للطلاب الذين سجّلوا دخولهم فقط.")
+    from .models import TimetableRequest
+    from .services import timetable_request as requests
+    from .services import timetable_request_copy as copy
+    from .services.timetable_request_staff import advisor_can_see
+
     draft = owned_draft(principal.student_id, draft_id)
+    requests_on = requests.enabled()
+    to_department = requests_on and not advisor_can_see(principal.student_id)
     return render(
         request,
         "core/student_planner.html",
@@ -712,6 +755,13 @@ def student_planner_page(request: HttpRequest, draft_id: str):
             "draft_id": str(draft.id),
             "academic_year": draft.academic_year,
             "term": draft.term,
+            "requests_on": requests_on,
+            "can_send": requests.accepting_from(principal.student_id),
+            "to_department": to_department,
+            **copy.who(to_department, "ar" if _request_prefers_arabic(request) else "en"),
+            "has_requests": requests_on
+            and TimetableRequest.objects.filter(student_id=principal.student_id).exists(),
+            "note_max": requests.STUDENT_TEXT_MAX_CHARS,
         },
     )
 

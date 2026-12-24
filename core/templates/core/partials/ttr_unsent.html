@@ -1,0 +1,8 @@
+{% comment %}
+  Words that came with a refused press and have no field left on the page: shown, so that they
+  can be copied. Takes: unsent, t.
+{% endcomment %}{% if unsent %}<section class="ttr-card ttr-unsent" id="ttrUnsent" aria-labelledby="ttrUnsentTitle">
+  <h2 id="ttrUnsentTitle">{{ t.unsent_title }}</h2>
+  {% for text in unsent %}<div class="ttf-text" dir="auto">{{ text|linebreaksbr }}</div>{% endfor %}
+  <p class="ttr-note">{{ t.unsent_help }}</p>
+</section>{% endif %}

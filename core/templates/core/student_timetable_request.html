@@ -1,0 +1,165 @@
+{% extends "core/base.html" %}
+{% load static %}
+
+{% block title %}{{ case.page_title }}{% endblock %}
+
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-feedback.css' %}?v=7">
+<link rel="stylesheet" href="{% static 'css/page-student-planner.css' %}?v=2">
+<link rel="stylesheet" href="{% static 'css/page-timetable-request.css' %}?v=1">{% endblock %}
+
+{% block page_heading %}{{ case.headline }}{% endblock %}
+
+{% block page_chips %}<span class="plb-kicker">{{ case.kicker }}</span>{% endblock %}
+
+{% block page_intro %}<p class="mb-0" id="ttrExplained">{{ case.explained }} {{ case.sent }}</p>{% endblock %}
+
+{% block content %}
+{% comment %}
+  A timetable the student sent to their advisor: where it stands, what they asked for with the
+  answer to each change, the messages, and what they can do now. Drawn from the request's own
+  copy, never from today's sections. Every form is one the service would take now, and a
+  refused one comes back here with its sentence at the top and at its field. Every word comes
+  from the copy deck.
+{% endcomment %}
+<div class="plb stp ttr" id="ttrRoot" data-language="{{ language }}" data-status="{{ case.status_code }}">
+{% if notice %}
+<div class="ttf-notice" id="ttfNotice" role="status" tabindex="-1">{{ notice }}</div>
+{% endif %}
+{% if errors %}
+<div class="ttf-error-summary" id="ttfErrors" role="alert" tabindex="-1" aria-labelledby="ttfErrorsTitle">
+  <h2 class="ttf-error-title" id="ttfErrorsTitle">{{ t.errors_title }}</h2>
+  <ul>{% for error in errors %}<li id="{{ error.id }}">{{ error.html }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+{% include "core/partials/ttr_unsent.html" %}
+{% if other_term %}<p class="ttr-quiet" id="ttrOtherTerm">{{ case.term }}. {{ other_term }}</p>{% endif %}
+
+{% if progress %}
+<ol class="ttf-steps ttr-steps" id="ttrProgress" role="list" aria-label="{{ t.progress }}">
+  {% for step in progress %}
+  <li class="ttf-step{% if step.done %} is-done{% endif %}{% if step.current %} is-current{% endif %}{% if step.waiting %} is-waiting{% endif %}"{% if step.current %} aria-current="step"{% endif %}><span class="ttf-step-dot" aria-hidden="true"></span><span class="ttf-step-label">{{ step.label }}</span><span class="visually-hidden">{{ t.list_separator }}{{ step.state }}</span></li>
+  {% endfor %}
+</ol>
+{% endif %}
+
+<div class="ttr-cols">
+<div class="ttr-main">
+  {# A question that waits for the student comes before what they sent. #}
+  {% if can_reply %}{% include "core/partials/ttr_messages.html" %}{% endif %}
+
+  <section class="ttr-card" aria-labelledby="ttrAskedTitle">
+    <h2 id="ttrAskedTitle">{{ t.asked_title }}</h2>
+    {# The roles are written out: the phone layout changes how the table is displayed, and a browser then drops them. #}
+    <table class="stp-t" id="ttrAsked" role="table" aria-labelledby="ttrAskedTitle">
+      <thead role="rowgroup">
+        <tr role="row">
+          <th scope="col" role="columnheader">{{ t.col_change }}</th>
+          <th scope="col" role="columnheader">{{ t.col_course }}</th>
+          <th scope="col" role="columnheader">{{ t.col_section }}</th>
+          {% if show_answers %}<th scope="col" role="columnheader">{{ t.col_answer }}</th>{% endif %}
+        </tr>
+      </thead>
+      <tbody role="rowgroup">
+        {% for row in changes %}
+        <tr role="row">
+          <td role="cell"><span class="stp-kd" data-kd="{{ row.kind }}">{% include "core/partials/stp_icon.html" with name=row.icon size=13 weight=2.4 %}{{ row.label }}</span></td>
+          <th scope="row" role="rowheader"><span class="stp-code"><i class="plb-sw" data-hue="{{ row.hue }}" aria-hidden="true"></i><bdi dir="ltr" class="plb-cd">{{ row.code }}</bdi></span><small dir="auto">{{ row.name }}</small></th>
+          <td role="cell" data-label="{{ t.col_section }}">
+            {% if row.from_to %}<strong class="stp-to" aria-hidden="true"><s><bdi dir="ltr">{{ row.from|default:"—" }}</bdi></s><span class="stp-arrow">{% include "core/partials/stp_icon.html" with name="next" size=13 weight=2.2 %}</span><bdi dir="ltr">{{ row.to }}</bdi></strong><span class="visually-hidden">{{ row.from_to }}</span>
+            {% else %}<strong><bdi dir="ltr">{{ row.to|default:row.from|default:"—" }}</bdi></strong>{% endif %}
+            {% if row.times %}<small>{{ row.times }}</small>{% endif %}
+            {% if row.expected %}<small>{{ t.as_expected }}</small>{% endif %}
+          </td>
+          {% if show_answers %}
+          <td role="cell" data-label="{{ t.col_answer }}"><span class="stp-res" data-r="{{ row.answer.state }}">{% if row.answer.state == "done" %}{% include "core/partials/stp_icon.html" with name="check" weight=2.4 %}{% elif row.answer.state == "no" %}{% include "core/partials/stp_icon.html" with name="x" weight=2.4 %}{% else %}{% include "core/partials/stp_icon.html" with name="clock" %}{% endif %}<span>{{ row.answer.label }}{% if row.answer.reason %}<small>{{ row.answer.reason }}</small>{% endif %}</span></span></td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% if stays %}<p class="stp-same">{% include "core/partials/stp_icon.html" with name="lock" size=14 %}<span>{{ stays }}</span></p>{% endif %}
+  </section>
+
+  {% if check %}
+  <section class="ttr-card" id="ttrCheck" aria-labelledby="ttrCheckTitle">
+    <h2 id="ttrCheckTitle">{{ check.title }}</h2>
+    {% if check.body %}<p>{{ check.body }}</p>{% endif %}
+    {% if check.withheld %}<p class="ttr-quiet" id="ttrProblemWithheld">{{ check.withheld }}</p>{% endif %}
+    <div class="ttr-acts">
+      {% if check.none and can_build %}<a class="btn btn-primary" href="{% url 'student_timetable_start' %}">{{ t.build_another }}</a>{% endif %}
+      {% if can_confirm %}
+      <form method="post" action="{% url 'student_timetable_request_confirm' case.reference %}" id="ttrConfirmForm">
+        {% csrf_token %}
+        {# The answers it is about: a press on others is not taken. #}
+        <input type="hidden" name="version" value="{{ case.version }}">
+        <button type="submit" class="btn {% if check.none and can_build %} btn-outline-secondary {% else %} btn-primary {% endif %}">{{ check.yes }}</button>
+      </form>
+      {% endif %}
+      {% if not check.none and can_build %}<a class="btn btn-outline-secondary" href="{% url 'student_timetable_start' %}">{{ t.build_another }}</a>{% endif %}
+    </div>
+    {% if can_report %}
+    <form method="post" action="{% url 'student_timetable_request_problem' case.reference %}" class="ttf-form" id="ttrProblemForm" novalidate>
+      {% csrf_token %}
+      <input type="hidden" name="version" value="{{ case.version }}">
+      {% include "core/partials/ttf_text_field.html" with field_id="ttrProblem" label=t.check_label hint=check_hint value=typed error=text_error text_max=text_max rows=3 %}
+      <div class="ttr-acts"><button type="submit" class="btn btn-outline-secondary">{{ t.check_no }}</button></div>
+    </form>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  {% if not can_reply %}{% if thread or can_message or message_withheld %}{% include "core/partials/ttr_messages.html" %}{% endif %}{% endif %}
+
+  {% if can_withdraw %}
+  <section class="ttr-card" aria-labelledby="ttrWithdrawTitle">
+    <h2 id="ttrWithdrawTitle">{{ t.withdraw_title }}</h2>
+    <p>{{ withdraw_body }}{% if withdraw_then %} {{ withdraw_then }}{% endif %}</p>
+    <div class="ttr-acts"><a class="btn btn-outline-secondary" href="{% url 'student_timetable_request_withdraw' case.reference %}">{{ t.withdraw_link }}</a></div>
+  </section>
+  {% elif can_build and not check %}
+  <div class="ttr-acts ttr-next"><a class="btn btn-primary" href="{% url 'student_timetable_start' %}">{{ t.build_another }}</a></div>
+  {% endif %}
+</div>
+
+<div class="ttr-side">
+  <section class="ttr-card" aria-labelledby="ttrWeekTitle">
+    <h2 id="ttrWeekTitle">{{ week.title }}</h2>
+    <div class="ttr-week" id="ttrWeek" hidden></div>
+    {# The same week as lines, for a browser without the script that draws it. #}
+    <ul class="ttr-lines" id="ttrWeekLines">
+      {% for line in week.lines %}<li><bdi dir="ltr" class="plb-cd">{{ line.code }} {{ line.section }}</bdi><small>{{ line.times }}</small></li>{% endfor %}
+    </ul>
+    {{ week.classes|json_script:"ttrWeekData" }}
+    <p class="ttr-note">{{ week.facts }}{% if week.answered %} {{ t.portal_official }}{% endif %}</p>
+    {% if week.untimed %}<p class="ttr-note">{{ week.untimed }}</p>{% endif %}
+  </section>
+
+  {% if graduation %}
+  <section class="ttr-card" id="ttrGraduation" aria-labelledby="ttrGraduationTitle">
+    <h2 id="ttrGraduationTitle">{{ t.graduate_title }}</h2>
+    <p class="stp-grad-v">{{ graduation.term }}</p>
+    {% if graduation.sooner %}<span class="stp-tag" data-t="ok">{{ graduation.sooner }}</span>{% endif %}
+    <p class="ttr-note">{{ t.graduate_note }}</p>
+  </section>
+  {% endif %}
+
+  {% if others %}
+  <section class="ttr-card" aria-labelledby="ttrOthersTitle">
+    <h2 id="ttrOthersTitle">{{ t.others_title }}</h2>
+    <ul class="ttr-others" id="ttrOthers">
+      {% for other in others %}
+      <li><a href="{{ other.url }}"><bdi dir="ltr">{{ other.reference }}</bdi></a>{% if other.unread %} <span class="ttf-unread"><span class="ttf-unread-dot" aria-hidden="true"></span>{{ t.unread }}</span>{% endif %}<small>{{ other.title }} · <bdi dir="ltr">{{ other.sent }}</bdi></small></li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+</div>
+</div>
+
+<p class="ttr-back"><a href="{% url 'student_timetable_start' %}">{{ t.back }}</a></p>
+</div>
+{% endblock %}
+
+{% block extra_js %}<script src="{% static 'js/page-student-feedback.js' %}?v=1" defer></script>
+<script src="{% static 'js/plan-week.js' %}?v=2" defer></script>
+<script src="{% static 'js/page-timetable-request.js' %}?v=1" defer></script>{% endblock %}

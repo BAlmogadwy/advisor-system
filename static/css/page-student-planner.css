@@ -1,4 +1,5 @@
-/* "Build my timetable": the student's planner.
+/* "Build my timetable": the student's planner, and what the pages of a timetable sent to an
+   advisor (page-timetable-request.css) draw as it does.
 
    Loaded only by the pages about a student's timetable plan, and every selector is prefixed
    .stp- for the same reason. The root carries the staff planner's `plb` as well: from it come
@@ -16,12 +17,13 @@
 .stp [hidden] { display: none !important; }
 .stp button { font: inherit; }
 .stp .btn { gap: 8px; white-space: nowrap; font-size: var(--control-fs); }
-/* A code with its section, a day with its time, a year: never cut in two at the end of a line. */
-.stp :is(bdi, .stp-nb) { white-space: nowrap; }
+/* A code with its section, a day with its time, a year: never cut in two at the end of a line.
+   A person's name is isolated too, without a direction of its own, and may wrap. */
+.stp :is(bdi[dir="ltr"], .stp-nb) { white-space: nowrap; }
 
 /* The planners keep the full-size controls on a computer; a finger's size comes from the ladder. */
 @media (min-width: 769px) and (not (pointer: coarse)) {
-  :where(main:has(#stpRoot)) { --control-h: 38px; --control-px: 16px; }
+  :where(main:has(#stpRoot, #ttrRoot)) { --control-h: 38px; --control-px: 16px; }
 }
 
 /* Nothing is drawn before the plan has arrived: a row of empty headings reads as an empty plan. */
@@ -313,8 +315,55 @@
   font-size: var(--field-fs); line-height: 1.5; color: var(--ink); resize: vertical;
 }
 
-/* ── a narrower page: the facts and the changes go under the week ── */
+/* ── a table of changes: the box that sends them, and the request that came of it ── */
+.stp-t { inline-size: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--text-sm); }
+.stp-t :is(th, td) {
+  padding: 11px 12px; border-block-end: 1px solid var(--line); text-align: start; vertical-align: top;
+  font-weight: 400; line-height: 1.5; color: var(--t2);
+}
+.stp-t thead th { padding-block: 8px; border-block-end-color: var(--rule-strong); font-size: var(--text-xs); font-weight: 600; color: var(--t3); }
+.stp-t :is(th, td):first-child { padding-inline-start: 0; }
+.stp-t :is(th, td):last-child { padding-inline-end: 0; }
+.stp-t strong { font-weight: 600; color: var(--ink); }
+.stp-t small { display: block; font-size: var(--text-xs); color: var(--t3); }
+.stp-t th small { overflow-wrap: anywhere; }
+.stp-res { display: inline-flex; align-items: flex-start; gap: 7px; font-weight: 600; color: var(--text-brand); }
+.stp-res > svg { flex: none; margin-block-start: 2px; }
+.stp-res small { font-weight: 400; }
+.stp-res[data-r="no"] { color: var(--sev-warning-ink); }
+.stp-res[data-r="wait"] { color: var(--t3); }
+
+/* ── the last look before a timetable goes to the advisor ── */
+.stp-dlg { inline-size: min(860px, calc(100vw - 48px)); overscroll-behavior: contain; }
+.stp-dlg .ux-dialog-head { padding: 22px 26px 8px; }
+.stp-dlg .ux-dialog-title { font-family: var(--font-serif); font-size: var(--text-xl); font-weight: 400; line-height: 1.25; color: var(--ink); }
+.stp-dlg .ux-dialog-title:lang(ar) { font-weight: 700; line-height: 1.5; }
+.stp-dlg .ux-dialog-sub { font-size: var(--text-sm); }
+.stp-dlg .ux-dialog-head > .stp-x { margin-inline-end: -10px; }
+.stp-dlg .ux-dialog-body { gap: 18px; padding: 4px 26px 20px; }
+.stp-dlg .ux-dialog-foot { gap: 10px; padding: 14px 26px; }
+.stp-dlg .btn[aria-disabled="true"] { opacity: .65; cursor: default; }
+.stp-dlg .stp-notice { margin-block: 0; }
+.stp-checks { display: flex; flex-wrap: wrap; gap: 6px 22px; font-size: var(--text-sm); color: var(--t1); }
+.stp-checks li { display: inline-flex; align-items: flex-start; gap: 7px; }
+.stp-checks svg { flex: none; margin-block-start: 2px; color: var(--text-brand); }
+.stp-lab { display: block; margin-block-end: 6px; font-size: var(--text-sm); font-weight: 600; color: var(--ink); }
+.stp-lab > span { font-weight: 500; color: var(--t3); }
+.stp-info {
+  display: flex; gap: 10px; padding: 11px 14px; border-radius: var(--radius-sm); background: var(--surface);
+  font-size: var(--text-sm); color: var(--t1);
+}
+.stp-info > svg { flex: none; margin-block-start: 1px; color: var(--t3); }
+.stp-info p + p { margin-block-start: 4px; }
+
+/* ── a narrower page: the facts and the changes go under the week, a course's code above its
+   name, which then has room for its longest word ── */
 @container plb (max-width: 940px) {
+  .stp-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .stp-row > .stp-code { grid-area: 1 / 1; }
+  .stp-row > .stp-what { grid-area: 2 / 1; }
+  .stp-row > .stp-acts { grid-area: 1 / 2 / 3; }
+  .stp-list--shut .stp-what { grid-column: 1 / -1; }
   .stp-body { grid-template-columns: minmax(0, 1fr); gap: 22px; }
   .stp-side { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 32px; }
   .stp-side > div + div { margin-block-start: 0; }
@@ -348,11 +397,8 @@
   .stp-ph { padding-inline: 10px; }
   .stp-meter { margin-inline: 4px; }
   .stp-mline, .stp-none, .stp .stp-fold { padding-inline: 4px; }
-  .stp-row { grid-template-columns: minmax(0, 1fr) auto; min-height: 0; padding: 10px 4px; }
-  .stp-row > .stp-code { grid-area: 1 / 1; }
-  .stp-row > .stp-what { grid-area: 2 / 1; }
-  .stp-row > .stp-acts { grid-area: 1 / 2 / 3; gap: 2px; }
-  .stp-list--shut .stp-what { grid-column: 1 / -1; }
+  .stp-row { min-height: 0; padding: 10px 4px; }
+  .stp-row > .stp-acts { gap: 2px; }
   .stp :is(.stp-add, .stp-sec, .stp-x) { min-height: 44px; }
   /* The compact button is 40px on a phone: right in a dense toolbar, not alone under a thumb. */
   .stp :is(.stp-zh, .stp-notice) .btn.btn-sm { min-height: var(--control-h-lg); }
@@ -385,8 +431,56 @@
   .stp-b[data-short="true"] > .stp-b3 span + span { display: none; }
   .stp-df { padding: 6px 1px 0; text-align: center; font-size: var(--stp-fs-axis); line-height: 14px; }
   .stp-send { margin-inline: 0; padding: 14px; }
+
+  /* The table of changes: a card for each, its columns under the course. */
+  .stp-t, .stp-t tbody { display: block; }
+  .stp-t thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+  .stp-t tbody tr {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; padding-block: 14px;
+    border-block-end: 1px solid var(--line);
+  }
+  .stp-t tbody tr:first-child { padding-block-start: 4px; }
+  .stp-t tbody tr > :is(th, td) { padding: 0; border: 0; }
+  .stp-t tbody tr > :is(:nth-child(-n+2), :nth-child(3):last-child) { grid-column: 1 / -1; }
+  .stp-t [data-label]::before {
+    content: attr(data-label); display: block; font-size: var(--text-xs); font-weight: 600; color: var(--t3);
+  }
+  /* A day with its time goes to the next line in one piece. Where half a phone is too narrow
+     for both, only the time does. */
+  .stp .stp-t .stp-nb { display: inline-block; max-inline-size: 100%; white-space: normal; }
+  /* The box is the page there. */
+  .stp-dlg {
+    inline-size: 100vw; max-inline-size: none; block-size: 100dvh; max-block-size: none; margin: 0;
+    border: 0; border-radius: 0;
+  }
+  .stp-dlg > form { display: flex; flex-direction: column; min-block-size: 100%; }
+  .stp-dlg .ux-dialog-head { padding: 14px 16px 6px; }
+  .stp-dlg .ux-dialog-body { flex: 1 0 auto; align-content: start; padding: 4px 16px 16px; }
+  .stp-dlg .ux-dialog-foot { padding: 12px 16px 16px; }
+  .stp-dlg .ux-dialog-foot .btn { inline-size: 100%; min-block-size: var(--control-h-lg); }
+  .stp-dlg .ux-dialog-foot .btn-primary { order: -1; }
 }
 /* The narrowest phones: a code of seven letters still fits its day. */
 @media (max-width: 374px) {
   .stp-wk { --stp-fs-code: 11px; }
 }
+
+/* ── a small week, beside a request ──
+   A code and a section to a class: the times are in the table and the axis. Last in the file,
+   because it is as small on a phone as on a computer. */
+.stp-wk.stp-wk--mini {
+  --stp-row: 2.5px; --stp-axis: 40px; --stp-fs-code: 11px; --stp-fs-line: 11px;
+  grid-template-rows: 22px repeat(var(--stp-rows, 84), var(--stp-row)) auto;
+}
+.stp-wk--mini .stp-dh { padding-inline-start: 4px; text-align: start; font-size: var(--stp-fs-line); }
+.stp-wk--mini :is(.stp-tm, .stp-onl) { padding-inline-end: 5px; }
+.stp .stp-wk--mini .stp-b, .stp .stp-wk--mini .stp-b[data-short="true"] { display: flex; margin-block: 1px; margin-inline-end: 1px; padding: 1px 2px; }
+.stp .stp-wk--mini .stp-b .plb-cd { line-height: 14px; letter-spacing: -.02em; }
+.stp-wk--mini .stp-b1 { min-height: 14px; }
+.stp-wk--mini .stp-b2 { line-height: 13px; }
+.stp .stp-wk--mini :is(.stp-b3, .stp-mk, .stp-b1 > svg) { display: none; }
+/* Under an hour and a quarter: fifty minutes are 23 pixels, which two tight lines just fit. */
+.stp .stp-wk--mini .stp-b[data-short="true"] { flex-flow: column nowrap; padding-block: 0; }
+.stp .stp-wk--mini .stp-b[data-short="true"] > span { min-height: 0; overflow: clip visible; line-height: 11.5px; }
+.stp .stp-wk--mini .stp-b[data-short="true"] .plb-cd { line-height: 11.5px; }
+.stp .stp-wk--mini .stp-b--on { min-height: 34px; }

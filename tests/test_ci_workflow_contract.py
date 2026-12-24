@@ -102,6 +102,15 @@ def test_the_required_check_is_red_unless_every_part_passed() -> None:
         assert "continue-on-error" not in job_or_step
 
 
+def test_the_security_check_accepts_a_known_problem_only_through_the_dated_list() -> None:
+    security = _workflow()["jobs"]["security"]
+
+    assert security["steps"][-1]["run"] == "python scripts/ci_dependency_audit.py"
+    assert "--ignore-vuln" not in WORKFLOW_PATH.read_text(encoding="utf-8")
+    for job_or_step in (security, *security["steps"]):
+        assert "continue-on-error" not in job_or_step
+
+
 def test_production_preflight_uses_isolated_sendgrid_contract() -> None:
     jobs = _workflow()["jobs"]
     preflight_env = jobs["production-preflight"]["env"]

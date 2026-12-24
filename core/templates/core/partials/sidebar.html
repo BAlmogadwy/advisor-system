@@ -86,6 +86,15 @@
           <span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"/><path d="M8 9h8M8 13h5"/></svg></span>
           <span class="nav-t">{% if LANGUAGE_CODE == 'ar' %}المرشد الأكاديمي الافتراضي{% else %}Virtual Advisor{% endif %}</span>
         </a>
+        {% if can_timetable_requests_staff %}
+        {% comment %}The timetables students sent for registration. Never drawn on the MRI page
+        (the flag is off there). Its request pages are lit here, server-side.{% endcomment %}
+        <a class="nav-a nav-link{% if '/ops/timetable-requests/' in request.path %} active{% endif %}" href="{% url 'staff_timetable_requests' %}" tabindex="0"{% if '/ops/timetable-requests/' in request.path %} aria-current="page"{% endif %}>
+          <span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 3 10 14"/><path d="m21 3-7 18-4-7-7-4z"/></svg></span>
+          <span class="nav-t">{% if LANGUAGE_CODE == 'ar' %}طلبات الجداول{% else %}Timetable requests{% endif %}</span>
+          {% if timetable_requests_staff_count %}<span class="nav-badge" aria-hidden="true">{{ timetable_requests_staff_count }}</span><span class="visually-hidden"> ({% if LANGUAGE_CODE == 'ar' %}بانتظار إجرائك: {{ timetable_requests_staff_count }}{% else %}Waiting on you: {{ timetable_requests_staff_count }}{% endif %})</span>{% endif %}
+        </a>
+        {% endif %}
         {% if can_timetable_feedback_staff %}
         {% comment %}Students' feedback on their expected timetable. Never drawn on the MRI
         page (the flag is off there), so that page stays exactly as it is. Its sub-pages
@@ -302,6 +311,7 @@
         <a class="nav-a nav-link" href="{% url 'student_timetable_start' %}" tabindex="0">
           <span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4M16 2v4M3 10h18M8 14h3M13 14h3M8 18h3"/></svg></span>
           <span class="nav-t">{% if LANGUAGE_CODE == 'ar' %}أنشئ جدولًا مقترحًا{% else %}Build a timetable{% endif %}</span>
+          {% if timetable_requests_unread %}{# The timetables they sent have something new. The planner is where they are found. #}<span class="nav-badge" aria-hidden="true">{{ timetable_requests_unread }}</span><span class="visually-hidden"> ({% if LANGUAGE_CODE == 'ar' %}جديد: {{ timetable_requests_unread }}{% else %}New: {{ timetable_requests_unread }}{% endif %})</span>{% endif %}
         </a>
         {% if can_timetable_feedback %}
         {% comment %}Its sub-pages (the form and each case) are lit here, server-side, so the
@@ -384,7 +394,9 @@
   for (const link of sidebar.querySelectorAll('.nav-a[href]')) {
     const href = link.getAttribute('href');
     if (href.startsWith('/#')) continue;
-    const isStudentPlanner = path.startsWith('/student/planner/') && href === '/student/timetable/';
+    const isStudentPlanner = (
+      path.startsWith('/student/planner/') || path.startsWith('/student/timetable-requests/')
+    ) && href === '/student/timetable/';
     const isStudentCoursesSubpage = (
       path === '/student/plan-map/' || path.startsWith('/student/courses/')
     ) && href === '/student/courses/';
