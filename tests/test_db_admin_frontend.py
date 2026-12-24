@@ -1,8 +1,8 @@
-"""Run the real DB Admin page script's Programme Capacities panel in a DOM.
+"""Run the real DB Admin page script's panels in a DOM.
 
 The page is rendered by its real view for a super admin (English, and Arabic
-when it is asked for), then ``tests/frontend/db-admin-capacities.test.cjs`` runs
-``static/js/page-db-admin.js`` unmodified in jsdom with scripted HTTP answers.
+when it is asked for), then ``tests/frontend/db-admin-capacities.test.cjs`` and
+``db-admin-electives.test.cjs`` run ``static/js/page-db-admin.js`` unmodified in jsdom with scripted HTTP answers.
 No browser, server or network is used, and any request the suite did not
 expect fails it. Install the locked development dependencies with ``npm ci``
 first.
@@ -25,9 +25,7 @@ pytestmark = pytest.mark.django_db
 
 
 @pytest.mark.parametrize("language", ["en", "ar"])
-def test_programme_capacities_panel_interactions(
-    client: Client, tmp_path: Path, language: str
-) -> None:
+def test_db_admin_panel_interactions(client: Client, tmp_path: Path, language: str) -> None:
     node = shutil.which("node")
     if not node or not (ROOT / "node_modules/jsdom/package.json").is_file():
         pytest.skip("DB Admin DOM tests require Node.js and the locked npm ci dependencies")
@@ -45,7 +43,12 @@ def test_programme_capacities_panel_interactions(
     fixture = tmp_path / f"db-admin-{language}.html"
     fixture.write_text(html, encoding="utf-8")
     result = subprocess.run(
-        [node, "--test", "tests/frontend/db-admin-capacities.test.cjs"],
+        [
+            node,
+            "--test",
+            "tests/frontend/db-admin-capacities.test.cjs",
+            "tests/frontend/db-admin-electives.test.cjs",
+        ],
         cwd=ROOT,
         env={**os.environ, "DBA_TEST_HTML": str(fixture), "DBA_TEST_LANGUAGE": language},
         capture_output=True,

@@ -1514,13 +1514,13 @@ if (elecImport) {
       });
       const data = await res.json();
       if (data.ok) {
-        result.innerHTML = `<span class="text-teal">✓ ${data.created} created, ${data.updated} updated (${data.total} total)</span>`;
+        result.innerHTML = safeHtml`<span class="text-teal">✓ ${data.created} created, ${data.updated} updated (${data.total} total)</span>`;
         if (elecRefresh) elecRefresh.click();
       } else {
-        result.innerHTML = `<span class="text-danger">✗ ${data.error || 'Import failed'}</span>`;
+        result.innerHTML = safeHtml`<span class="text-danger">✗ ${data.error || 'Import failed'}</span>`;
       }
     } catch (e) {
-      result.innerHTML = `<span class="text-danger">✗ ${e.message}</span>`;
+      result.innerHTML = safeHtml`<span class="text-danger">✗ ${e.message}</span>`;
     }
     elecImport.disabled = false;
   };
@@ -1538,14 +1538,11 @@ async function loadElectiveCatalogue() {
       container.innerHTML = '<div class="text-t4" style="padding:8px">No elective courses found</div>';
       return;
     }
-    let html = '<table class="tbl-card w-100" style="border-spacing:0 3px"><thead><tr><th>Code</th><th>Name</th><th>Prereq</th><th>Cat</th><th>Cr</th></tr></thead><tbody>';
-    data.items.forEach(c => {
-      html += `<tr class="cr-row"><td><span class="cr-id">${c.course_code}</span></td><td>${c.course_name}</td><td class="font-mono fs-sm">${c.prerequisites_csv || '—'}</td><td>${c.category}</td><td>${c.credit_hours}</td></tr>`;
-    });
-    html += '</tbody></table>';
-    container.innerHTML = html;
+    // Imported text (names, prerequisites, categories): safeHtml shows any markup as text.
+    const rows = data.items.map(c => safeHtml`<tr class="cr-row"><td><span class="cr-id">${c.course_code}</span></td><td>${c.course_name}</td><td class="font-mono fs-sm">${c.prerequisites_csv || '—'}</td><td>${c.category}</td><td>${c.credit_hours}</td></tr>`);
+    container.innerHTML = safeHtml`<table class="tbl-card w-100" style="border-spacing:0 3px"><thead><tr><th>Code</th><th>Name</th><th>Prereq</th><th>Cat</th><th>Cr</th></tr></thead><tbody>${rows}</tbody></table>`;
   } catch (e) {
-    container.innerHTML = `<div class="text-danger">${e.message}</div>`;
+    container.innerHTML = safeHtml`<div class="text-danger">${e.message}</div>`;
   }
 }
 
