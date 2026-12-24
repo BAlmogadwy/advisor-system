@@ -269,7 +269,7 @@ class _Browsers(StaticLiveServerTestCase):
             f" localStorage.setItem('theme', '{theme}'); }} catch (e) {{}}"
         )
         context.on("request", self._watch_request)
-        context.on("requestfailed", lambda r: self.trouble.append(f"failed: {r.url} {r.failure}"))
+        context.on("requestfailed", self._watch_failure)
         context.on(
             "response",
             lambda r: r.status >= 400
@@ -290,6 +290,13 @@ class _Browsers(StaticLiveServerTestCase):
                 and self.trouble.append(f"console: {m.text}")
             ),
         )
+
+    def _watch_failure(self, request) -> None:
+        # A file still on its way when its page is left is given up by the browser: nothing failed.
+        # A page or a save that is cut off is another matter.
+        files = ("script", "stylesheet", "image", "font")
+        if request.failure != "net::ERR_ABORTED" or request.resource_type not in files:
+            self.trouble.append(f"failed: {request.url} {request.failure}")
 
     def _watch_request(self, request) -> None:
         url = urlsplit(request.url)
@@ -344,6 +351,51 @@ class _Browsers(StaticLiveServerTestCase):
 
 
 class TheWholeRoundTests(_Browsers):
+    def test_a_mark_made_before_the_script_is_there_is_saved_when_it_comes(self):
+        case, held = self._send(), []
+        advisor = self._page(self.people.advisor)
+        advisor.route("**/page-staff-timetable-request.js*", lambda route: held.append(route))
+        address = f"{self.live_server_url}{LIST_URL}{case.reference}/"
+        advisor.goto(address, wait_until="commit")
+        advisor.locator(".ttr-ans label").first.click()
+        while not held:
+            advisor.wait_for_timeout(20)
+        expect(advisor.locator('input[value="DONE"]')).to_be_checked()
+        self.assertEqual(self._db(lambda: case.changes.get().answer), "")
+        held[0].continue_()
+        expect(advisor.locator("#ttrSaved")).to_have_attribute("data-kind", "ok")
+        self.assertEqual(self._db(lambda: case.changes.get().answer), "DONE")
+        self.assertEqual(self.trouble, [])
+
+    def test_coming_back_shows_the_marks_there_are_now_and_the_words_typed_before(self):
+        case = self._send()
+        advisor = self._page(self.people.advisor)
+        self._go(advisor, f"{LIST_URL}{case.reference}/")
+        self._mark(advisor, "SP211", scopy.strings("en")["not_possible"], Reason.LATER)
+        advisor.locator("#ttrMessage").fill("Half a sentence")
+        self._go(advisor, LIST_URL)
+
+        def by_the_department(**marks: str) -> None:
+            case.refresh_from_db()
+            staff_service.save(
+                rq.staff(self.people.department),
+                case.reference,
+                version=case.version,
+                marks=rq.marks(case, **marks),
+            )
+
+        self._db(lambda: by_the_department(SP211="NOT_POSSIBLE:FULL"))
+        advisor.go_back()
+        # Chromium fills a page in again last of all, so the words are waited for first.
+        expect(advisor.locator("#ttrMessage")).to_have_value("Half a sentence")
+        expect(advisor.locator(".ttr-why select")).to_have_value(Reason.FULL)
+        self._go(advisor, LIST_URL)
+        self._db(lambda: by_the_department(SP211="DONE"))
+        advisor.go_back()
+        expect(advisor.locator("#ttrMessage")).to_have_value("Half a sentence")
+        expect(advisor.locator('input[value="DONE"]')).to_be_checked()
+        self.assertEqual(self.trouble, [])
+
     def test_a_request_goes_round_between_a_phone_and_a_desk_and_each_sees_the_other(self):
         ar, en = copy.strings("ar"), scopy.strings("en")
         student = self._page(sp.SID, "ar", viewport=PHONE)

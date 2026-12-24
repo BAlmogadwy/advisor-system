@@ -43,7 +43,8 @@
 <div class="ttr-main">
 <form method="post" action="{% url 'staff_timetable_request_action' case.reference %}" id="ttrForm" novalidate>
   {% csrf_token %}
-  <input type="hidden" name="version" value="{{ case.version }}" id="ttrVersion">
+  {# Coming back, a browser fills a page in again. Words may return; marks may be older than what is stored. #}
+  <input type="hidden" name="version" value="{{ case.version }}" id="ttrVersion" autocomplete="off">
   {# Enter in a field presses a form's first button. This one only keeps the marks. #}
   {% if can_mark %}<button type="submit" name="action" value="save" class="visually-hidden" tabindex="-1" aria-hidden="true">{{ t.save }}</button>{% endif %}
 
@@ -69,12 +70,12 @@
         {% if can_mark %}
         <fieldset class="ttr-ans"{% if error %} aria-describedby="{{ error.id }}"{% endif %}>
           <legend class="visually-hidden">{{ row.legend }}</legend>
-          <input class="visually-hidden" type="radio" id="ttrYes-{{ row.id }}" name="answer-{{ row.id }}" value="DONE"{% if row.answer == "DONE" %} checked{% endif %}><label for="ttrYes-{{ row.id }}">{% include "core/partials/stp_icon.html" with name="check" size=15 weight=2.4 %}{{ t.done }}</label>
-          <input class="visually-hidden" type="radio" id="ttrNo-{{ row.id }}" name="answer-{{ row.id }}" value="NOT_POSSIBLE"{% if row.answer == "NOT_POSSIBLE" %} checked{% endif %}><label for="ttrNo-{{ row.id }}">{{ t.not_possible }}</label>
+          <input class="visually-hidden" type="radio" id="ttrYes-{{ row.id }}" name="answer-{{ row.id }}" value="DONE" autocomplete="off"{% if row.answer == "DONE" %} checked{% endif %}><label for="ttrYes-{{ row.id }}">{% include "core/partials/stp_icon.html" with name="check" size=15 weight=2.4 %}{{ t.done }}</label>
+          <input class="visually-hidden" type="radio" id="ttrNo-{{ row.id }}" name="answer-{{ row.id }}" value="NOT_POSSIBLE" autocomplete="off"{% if row.answer == "NOT_POSSIBLE" %} checked{% endif %}><label for="ttrNo-{{ row.id }}">{{ t.not_possible }}</label>
         </fieldset>
         <div class="ttr-why">
           <label for="ttrWhy-{{ row.id }}">{{ t.why }}</label>
-          <select class="form-select" id="ttrWhy-{{ row.id }}" name="reason-{{ row.id }}"{% if error %} aria-invalid="true" aria-describedby="{{ error.id }}"{% endif %}>
+          <select class="form-select" id="ttrWhy-{{ row.id }}" name="reason-{{ row.id }}" autocomplete="off"{% if error %} aria-invalid="true" aria-describedby="{{ error.id }}"{% endif %}>
             <option value="">{{ t.why_choose }}</option>
             {% for code, label in reasons %}<option value="{{ code }}"{% if row.reason == code %} selected{% endif %}>{{ label }}</option>{% endfor %}
           </select>
