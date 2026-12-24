@@ -117,6 +117,7 @@
     'board_roster_course_match': 'تطابق قائمة اللوحة مع المقرر', 'overlaps': 'تداخل زمني',
     'instructor_clashes': 'تعارض مدرس', 'room_clashes': 'تعارض قاعة',
     'cross_board_student_clash': 'تداخل طلب المقررات بين اللوحات', 'draft': 'مسودة', 'published': 'منشور',
+    'board roster + student course evidence': 'قائمة اللوحة وبيانات مقررات الطلاب',
     'Potential cross-board course-demand overlap': 'تداخل محتمل في طلب المقررات بين اللوحات',
     'Potential course-demand overlap': 'تداخل محتمل في طلب المقررات',
     'Common course demand overlaps in time across boards. Assignment to both sections has not been confirmed.':
@@ -129,9 +130,15 @@
     /* Move candidates. */
     'Best': 'الأفضل', 'Least bad': 'الأقل ضرراً', 'Clean': 'بلا تعارض', 'Risky': 'فيه مخاطرة', 'Avoid': 'يُتجنب',
     'clean': 'بلا تعارض', 'risky': 'فيه مخاطرة', 'avoid': 'يُتجنب', 'Candidate': 'خيار',
+    'Best pattern': 'أفضل نمط', 'Least bad pattern': 'أقل الأنماط ضرراً', 'Clean pattern': 'نمط بلا تعارض',
+    'Risky pattern': 'نمط فيه مخاطرة',
   };
   Object.assign(AR_WORDS, AR_DAYS);
-  const word = value => (IS_AR ? AR_WORDS[String(value)] || String(value) : String(value));
+  const known = value => Object.prototype.hasOwnProperty.call(AR_WORDS, value);
+  /* For what only the server writes: a type, a status, the name of a detail. */
+  const word = value => (IS_AR && known(value) ? AR_WORDS[value] : String(value));
+  /* Where a word of the server's or somebody's data can stand. */
+  const wordOrData = value => (IS_AR && !known(value) ? bdi(value) : word(value));
 
   /* "SUN 08:00-09:00": the day in words, the hours kept left to right. */
   const AR_WHEN = /\b(SUN|MON|TUE|WED|THU|FRI|SAT) (\d\d:\d\d(?:-\d\d:\d\d)?)/g;
@@ -147,36 +154,58 @@
     return safeHtml`${out}`;
   }
 
-  /* The server's sentences about a node or a move. */
-  const AR_SENTENCES = [
+  /* A programme's code, or several with commas: never the name of a course. */
+  const CODES = '[A-Z]{2,4}\\d?(?:, ?[A-Z]{2,4}\\d?)*';
+  const WHEN = '(?:SUN|MON|TUE|WED|THU|FRI|SAT) \\d\\d:\\d\\d(?:-\\d\\d:\\d\\d)?';
+
+  /* What the server says about a move. Only for that: a name is data. */
+  const AR_EVIDENCE = [
     [/^Same course section (.+)$/, m => safeHtml`شعبة من المقرر نفسه: ${bdi(m[1])}`],
     [/^(\d+) students also need (.+)$/, m => safeHtml`طلاب يحتاجون أيضاً إلى ${bdi(m[2])}: ${bdi(m[1])}`],
     [/^Instructor clash: (.+)$/, m => safeHtml`تعارض مدرس: ${bdi(m[1])}`],
     [/^Room clash: (.+)$/, m => safeHtml`تعارض قاعة: ${bdi(m[1])}`],
-    [/^Room occupied on (.+): (.+)$/, m => safeHtml`القاعة ${bdi(m[2])} مشغولة في اللوحة ${bdi(nodeName(m[1]))}`],
+    [/^Room occupied on (.+): (.+)$/, m => safeHtml`القاعة ${bdi(m[2])} مشغولة في اللوحة ${bdi(boardName(m[1]))}`],
     [/^Same-board overlap at (.+)$/, m => safeHtml`تداخل في اللوحة نفسها: ${arText(m[1])}`],
-    [/^(.+) is at (.+)$/, m => safeHtml`موعد ${bdi(m[1])}: ${arText(m[2])}`],
+    [new RegExp(`^(.+) is at (${WHEN})$`), m => safeHtml`موعد ${bdi(m[1])}: ${arText(m[2])}`],
     [/^(.+) already uses this room$/, m => safeHtml`هذه القاعة تستخدمها ${bdi(m[1])}`],
-    [/^(.+) at ((?:SUN|MON|TUE|WED|THU|FRI|SAT) .+)$/, m => safeHtml`${bdi(nodeName(m[1]))}: ${arText(m[2])}`],
-    [/^Term (\S+) \| (.*)$/, m => safeHtml`المستوى ${bdi(m[1])} | ${bdi(m[2])}`],
-    [/^Program (.*)$/, m => safeHtml`البرنامج ${bdi(m[1])}`],
-    [/^(\d+) students$/, m => safeHtml`الطلاب: ${bdi(m[1])}`],
+    [new RegExp(`^(.+) at (${WHEN})$`), m => safeHtml`${bdi(boardName(m[1]))}: ${arText(m[2])}`],
   ];
-  function sentence(text) {
-    if (!IS_AR) return String(text);
+  function evidenceText(text) {
     const value = String(text);
-    if (AR_WORDS[value]) return AR_WORDS[value];
-    for (const [pattern, arabic] of AR_SENTENCES) {
+    if (!IS_AR) return value;
+    if (known(value)) return AR_WORDS[value];
+    for (const [pattern, arabic] of AR_EVIDENCE) {
       const match = pattern.exec(value);
       if (match) return arabic(match);
     }
     return arText(value);
   }
 
-  /* A node's own label: only the two the server builds with an English word. */
-  function nodeName(label) {
-    if (!IS_AR) return label;
-    return String(label ?? '').replace(/^(.* )?Term (\S+)$/, '$1المستوى $2');
+  /* The server's line under a node's name, by the kind of node. */
+  function nodeDetail(node) {
+    const value = String(node.detail);
+    if (!IS_AR) return value;
+    let match;
+    if (node.type === 'TTBoard' && (match = /^Term (\d+|-) \| (.*)$/.exec(value))) {
+      return safeHtml`المستوى ${bdi(match[1])} | ${bdi(match[2])}`;
+    }
+    if (node.type === 'TTPlanTerm' && (match = new RegExp(`^Program (${CODES})$`).exec(value))) {
+      return safeHtml`البرنامج ${bdi(match[1])}`;
+    }
+    if (node.type === 'TTSection' && (match = new RegExp(`^(?:(.*) \\| )?(${WHEN})$`).exec(value))) {
+      return match[1] ? safeHtml`${bdi(match[1])} | ${arText(match[2])}` : arText(match[2]);
+    }
+    return bdi(value);
+  }
+
+  /* "AI Term 3" and "Term 3" are labels the server makes; any other is a name. */
+  const TERM_LABEL = new RegExp(`^(${CODES} )?Term (\\d+)$`);
+  function boardName(label) {
+    return IS_AR ? String(label).replace(TERM_LABEL, '$1المستوى $2') : String(label);
+  }
+  function nodeName(node) {
+    const label = node.label || node.id;
+    return node.type === 'TTBoard' || node.type === 'TTPlanTerm' ? boardName(label) : label;
   }
 
   /* A failed request: the reasons the server is known to give, else what it sent. */
@@ -478,7 +507,7 @@
           <span>${word(rel.start_label)}<b>${ltr(rel.start_key)}</b></span>
           <strong>${bdi(rel.type)}</strong>
           <span>${word(rel.end_label)}<b>${ltr(rel.end_key)}</b></span>
-          ${detail ? safeHtml`<em>${IS_AR ? sentence(detail) : detail}</em>` : ''}
+          ${detail ? safeHtml`<em>${wordOrData(detail)}</em>` : ''}
         </div>
       `;
     })}`;
@@ -739,10 +768,17 @@
     return state.graphMode === 'plan' ? state.planExplore.selectedNodeId : '';
   }
 
+  /* What a node is called: as the server sent it, and as this page shows it. */
+  function nodeNames(node) {
+    const names = [node.label || '', nodeName(node) || ''];
+    if (IS_AR && node.type === 'TTScenario') names.push('السيناريو');  // the word on the canvas
+    return names.map(name => String(name).toLowerCase());
+  }
+
   function searchablePlanText(node) {
     const meta = node.meta || {};
     return [
-      node.label,
+      ...nodeNames(node),
       node.id,
       node.type,
       ...Object.values(meta),
@@ -752,15 +788,12 @@
   function findPlanNode(query) {
     const needle = String(query || '').trim().toLowerCase();
     if (!needle) return null;
+    const score = node => Math.min(...nodeNames(node).map(name => (
+      name === needle ? 0 : name.startsWith(needle) ? 1 : name.includes(needle) ? 2 : 3)));
     const matches = (state.graphData.nodes || [])
       .filter(node => searchablePlanText(node).includes(needle))
-      .sort((a, b) => {
-        const labelA = String(a.label || '').toLowerCase();
-        const labelB = String(b.label || '').toLowerCase();
-        const scoreA = labelA === needle ? 0 : labelA.startsWith(needle) ? 1 : labelA.includes(needle) ? 2 : 3;
-        const scoreB = labelB === needle ? 0 : labelB.startsWith(needle) ? 1 : labelB.includes(needle) ? 2 : 3;
-        return scoreA - scoreB || labelA.localeCompare(labelB);
-      });
+      .sort((a, b) => score(a) - score(b)
+        || String(a.label || '').toLowerCase().localeCompare(String(b.label || '').toLowerCase()));
     return matches[0] || null;
   }
 
@@ -796,17 +829,19 @@
         return;
       }
       revealPlanNode(match.id);
-      setGraphToolStatus(say(`Found ${match.label || match.id}. Path opened.`, safeHtml`عُثر على ${bdi(nodeName(match.label || match.id))} وفُتح المسار إليه.`), 'good');
+      setGraphToolStatus(say(`Found ${match.label || match.id}. Path opened.`, safeHtml`عُثر على ${bdi(nodeName(match))} وفُتح المسار إليه.`), 'good');
       return;
     }
-    const result = state.graphViewer?.search?.(query);
-    if (!result?.match) {
+    /* Not the viewer's own search: it knows a node only by the label it was given. */
+    const match = findPlanNode(query);
+    const found = match ? state.graphViewer?.focusNode?.(match.id, true) : null;
+    if (!found) {
       setGraphToolStatus(say(`No visible node found for "${query.trim()}".`, safeHtml`لا توجد عقدة ظاهرة تطابق ${bdi(query.trim())}.`), 'warn');
       return;
     }
-    state.graphSelection = { item: result.match, isEdge: false };
-    renderGraphDetail(result.match);
-    setGraphToolStatus(focused(result.match.label || result.match.id), 'good');
+    state.graphSelection = { item: found, isEdge: false };
+    renderGraphDetail(found);
+    setGraphToolStatus(focused(found), 'good');
   }
 
   function clearGraphExplorer(message) {
@@ -837,7 +872,7 @@
     const viewData = state.graphMode === 'plan' ? buildVisiblePlanGraph(data) : data;
     if (state.graphMode === 'plan') renderTreeSummary(viewData);
     const graph = {
-      nodes: (viewData.nodes || []).map(node => ({ ...node, label: nodeName(node.label) })),
+      nodes: (viewData.nodes || []).map(node => ({ ...node, label: nodeName(node) })),
       edges: (viewData.edges || []).filter(edge => edge.source && edge.target),
     };
     const empty = $('tgExplorerEmpty');
@@ -902,8 +937,7 @@
           renderGraphWithSvg(data, graph);
         },
       });
-      state.graphViewer.render({ ...graph, mode: data.mode || state.graphMode });
-      renderGraphDetail(getSelectedPlanNode() || {
+      const waiting = () => renderGraphDetail(getSelectedPlanNode() || {
         label: state.graphMode === 'plan' ? say('Scenario root', 'جذر السيناريو') : say('Loading graph', 'جارٍ تحميل المخطط'),
         type: data.mode || state.graphMode,
         detail: state.graphMode === 'plan'
@@ -912,6 +946,11 @@
           : say('The graph renderer is arranging the timetable relationships.', 'يجري ترتيب علاقات الجدول في المخطط.'),
         id: data.scenario?.name || '',
       });
+      /* A small graph is ready inside render(), so "loading" is drawn before it or it stays.
+         The plan's text is a hint on what to do next, and is meant to stay. */
+      if (state.graphMode !== 'plan') waiting();
+      state.graphViewer.render({ ...graph, mode: data.mode || state.graphMode });
+      if (state.graphMode === 'plan') waiting();
     } catch (err) {
       console.warn('Cytoscape render failed; using SVG fallback.', err);
       renderGraphWithSvg(data, graph);
@@ -962,28 +1001,28 @@
     if (isEdge || state.graphMode !== 'plan') {
       renderGraphDetail(item, isEdge);
       renderGraphTools();
-      setGraphToolStatus(isEdge ? say('Relationship focused.', 'تم تحديد العلاقة.') : focused(item.label || item.id), 'good');
+      setGraphToolStatus(isEdge ? say('Relationship focused.', 'تم تحديد العلاقة.') : focused(item), 'good');
       return;
     }
     state.planExplore.selectedNodeId = item.id;
     if (expandPlanNode(item.id)) {
       state.pendingFocusNodeId = item.id;
       renderGraphExplorer(state.graphData);
-      setGraphToolStatus(expandedMessage(item.label || item.id), 'good');
+      setGraphToolStatus(expandedMessage(item), 'good');
       return;
     }
     renderGraphDetail(item);
     renderTreeSummary(buildVisiblePlanGraph(state.graphData));
     renderGraphTools();
-    setGraphToolStatus(focused(item.label || item.id), 'good');
+    setGraphToolStatus(focused(item), 'good');
   }
 
-  function focused(name) {
-    return say(`Focused ${name}.`, safeHtml`العنصر المحدد الآن: ${bdi(nodeName(name))}.`);
+  function focused(node) {
+    return say(`Focused ${node.label || node.id}.`, safeHtml`العنصر المحدد الآن: ${bdi(nodeName(node))}.`);
   }
 
-  function expandedMessage(name) {
-    return say(`Expanded ${name}.`, safeHtml`تم توسيع ${bdi(nodeName(name))}.`);
+  function expandedMessage(node) {
+    return say(`Expanded ${node.label || node.id}.`, safeHtml`تم توسيع ${bdi(nodeName(node))}.`);
   }
 
   function seedGraphPositions(nodes) {
@@ -1160,10 +1199,12 @@
     const evidenceHtml = renderDetailEvidence(viewItem, isEdge);
     const title = viewItem.label || viewItem.type;
     /* A detail this page wrote itself is already in its words. */
-    const detail = safeHtml.isSafe(viewItem.detail) || !viewItem.detail ? viewItem.detail : sentence(viewItem.detail);
+    const detail = safeHtml.isSafe(viewItem.detail) || !viewItem.detail ? viewItem.detail
+      : isEdge ? wordOrData(viewItem.detail) : nodeDetail(viewItem);
     target.innerHTML = safeHtml`
       <div class="tg-kicker">${isEdge ? T.relationship : T.node}</div>
-      <h4>${title ? (safeHtml.isSafe(title) ? title : bdi(word(nodeName(title)))) : T.selectedItem}</h4>
+      <h4>${title ? (safeHtml.isSafe(title) ? title
+        : bdi(isEdge || !viewItem.label ? word(title) : nodeName(viewItem))) : T.selectedItem}</h4>
       <p>${detail || (isEdge ? T.edgeDefault : T.nodeDefault)}</p>
       ${actionsHtml}
       <dl>
@@ -1197,14 +1238,19 @@
     };
   }
 
-  /* A detail's value: words this page knows, days and hours, else the data itself. */
-  function metaValue(value) {
-    return IS_AR ? sentence(value) : value;
+  /* The details whose values are the server's words. Any other value is data. */
+  const WORD_DETAILS = new Set(['Locked', 'Expanded', 'Board type', 'Kind', 'Severity', 'Day']);
+  function metaValue(label, value) {
+    /* As text first: safeHtml shows nothing for `false` and joins a list without commas. */
+    const text = String(value ?? '');
+    if (!IS_AR) return text;
+    if (WORD_DETAILS.has(label)) return word(text);
+    return text ? bdi(text) : '';
   }
 
   function renderMetaRows(meta) {
     return Object.entries(meta || {}).map(([label, value]) => safeHtml`
-      <div><dt>${word(label)}</dt><dd>${metaValue(value)}</dd></div>
+      <div><dt>${word(label)}</dt><dd>${metaValue(label, value)}</dd></div>
     `);
   }
 
@@ -1276,10 +1322,10 @@
       <section class="tg-detail-section">
         <div class="tg-detail-title">${T.relationshipEnds}</div>
         <button type="button" class="tg-detail-row" data-tg-focus-node="${source.id}">
-          <span>${T.source}</span><strong>${bdi(nodeName(source.label || source.id))}</strong>
+          <span>${T.source}</span><strong>${bdi(nodeName(source))}</strong>
         </button>
         <button type="button" class="tg-detail-row" data-tg-focus-node="${target.id}">
-          <span>${T.target}</span><strong>${bdi(nodeName(target.label || target.id))}</strong>
+          <span>${T.target}</span><strong>${bdi(nodeName(target))}</strong>
         </button>
       </section>
     `;
@@ -1291,7 +1337,7 @@
     const children = childEdges.map(edge => getNodeById(edge.target)).filter(Boolean);
     const childRows = children.slice(0, 12).map(child => safeHtml`
       <button type="button" class="tg-detail-row" data-tg-focus-node="${child.id}" data-tg-parent-node="${item.id}">
-        <span>${IS_AR ? word(child.type || T.node) : child.type?.replace('TT', '') || T.node}</span><strong>${bdi(nodeName(child.label || child.id))}</strong>
+        <span>${IS_AR ? word(child.type || T.node) : child.type?.replace('TT', '') || T.node}</span><strong>${bdi(nodeName(child))}</strong>
       </button>
     `);
     const more = children.length > 12
@@ -1300,7 +1346,7 @@
       : '';
     const parentRow = parent ? safeHtml`
       <button type="button" class="tg-detail-row" data-tg-focus-node="${parent.id}">
-        <span>${T.parent}</span><strong>${bdi(nodeName(parent.label || parent.id))}</strong>
+        <span>${T.parent}</span><strong>${bdi(nodeName(parent))}</strong>
       </button>
     ` : '';
     const sectionOps = item.type === 'TTSection' ? renderSectionOperations(item) : '';
@@ -1329,7 +1375,7 @@
       const evidence = demandEvidenceView(edge);
       return safeHtml`
         <button type="button" class="tg-detail-row" data-tg-focus-node="${other.id}">
-          <span>${bdi(word(evidence.label || edge.type || 'REL'))}${shared}</span><strong>${bdi(nodeName(other.label || other.id))}</strong>
+          <span>${bdi(word(evidence.label || edge.type || 'REL'))}${shared}</span><strong>${bdi(nodeName(other))}</strong>
         </button>
       `;
     });
@@ -1369,7 +1415,8 @@
 
   function badgeText(candidate) {
     const badge = candidate.badge || candidate.tone || 'Candidate';
-    return IS_AR ? sentence(badge) : badge;
+    const many = IS_AR && /^(\d+) students$/.exec(badge);
+    return many ? safeHtml`الطلاب: ${bdi(many[1])}` : word(badge);
   }
 
   function renderSectionOperations(item) {
@@ -1463,8 +1510,8 @@
   function renderMovePreview(candidate) {
     const evidenceRows = (candidate.evidence || []).slice(0, 5).map(item => safeHtml`
       <div class="tg-preview-evidence" data-tone="${item.tone || 'neutral'}">
-        <strong>${item.title || item.kind ? sentence(item.title || item.kind) : T.evidence}</strong>
-        <span>${sentence(item.detail || '')}${item.student_count
+        <strong>${item.title || item.kind ? evidenceText(item.title || item.kind) : T.evidence}</strong>
+        <span>${evidenceText(item.detail || '')}${item.student_count
           ? say(` | ${item.student_count} students`, safeHtml` | الطلاب: ${bdi(item.student_count)}`) : ''}</span>
       </div>
     `);
@@ -1534,14 +1581,14 @@
       if (parentId) state.planExplore.preferredParentByChild.set(nodeId, parentId);
       revealPlanNode(nodeId);
       const node = getNodeById(nodeId);
-      setGraphToolStatus(focused(node?.label || nodeId), 'good');
+      setGraphToolStatus(focused(node || { id: nodeId }), 'good');
       return;
     }
     const raw = state.graphViewer?.focusNode?.(nodeId, true);
     if (raw) {
       state.graphSelection = { item: raw, isEdge: false };
       renderGraphDetail(raw);
-      setGraphToolStatus(focused(raw.label || raw.id), 'good');
+      setGraphToolStatus(focused(raw), 'good');
     }
   }
 
@@ -1603,14 +1650,14 @@
     while (current && !seen.has(current)) {
       seen.add(current);
       const node = nodesById.get(current);
-      if (node) labels.push(node.label || node.id);
+      if (node) labels.push(node);
       current = state.planExplore.preferredParentByChild.get(current) || parentByChild.get(current);
     }
     if (labels.length < 2) return '';
     const path = labels.reverse();
     return safeHtml`<div><dt>${T.treePath}</dt><dd>${IS_AR
-      ? path.map((label, index) => safeHtml`${index ? ' ← ' : ''}${bdi(nodeName(label))}`)
-      : path.join(' -> ')}</dd></div>`;
+      ? path.map((node, index) => safeHtml`${index ? ' ← ' : ''}${bdi(nodeName(node))}`)
+      : path.map(node => node.label || node.id).join(' -> ')}</dd></div>`;
   }
 
   function expandSelectedGraphNode() {
@@ -1625,13 +1672,13 @@
     }
     const node = (state.graphData.nodes || []).find(item => item.id === nodeId);
     if (!expandPlanNode(nodeId)) {
-      setGraphToolStatus(say(`${node?.label || nodeId} has no hidden children.`, safeHtml`لا عناصر مخفية تحت ${bdi(nodeName(node?.label || nodeId))}.`), 'warn');
+      setGraphToolStatus(say(`${node?.label || nodeId} has no hidden children.`, safeHtml`لا عناصر مخفية تحت ${bdi(nodeName(node || { id: nodeId }))}.`), 'warn');
       return;
     }
     state.planExplore.selectedNodeId = nodeId;
     state.pendingFocusNodeId = nodeId;
     renderGraphExplorer(state.graphData);
-    setGraphToolStatus(expandedMessage(node?.label || nodeId), 'good');
+    setGraphToolStatus(expandedMessage(node || { id: nodeId }), 'good');
   }
 
   function collapseSelectedGraphBranch() {
@@ -1646,13 +1693,13 @@
     }
     const node = (state.graphData.nodes || []).find(item => item.id === nodeId);
     if (!collapsePlanBranch(nodeId)) {
-      setGraphToolStatus(say(`${node?.label || nodeId} is already collapsed.`, safeHtml`${bdi(nodeName(node?.label || nodeId))} مطوية بالفعل.`), 'warn');
+      setGraphToolStatus(say(`${node?.label || nodeId} is already collapsed.`, safeHtml`${bdi(nodeName(node || { id: nodeId }))} مطوية بالفعل.`), 'warn');
       return;
     }
     state.planExplore.selectedNodeId = nodeId;
     state.pendingFocusNodeId = nodeId;
     renderGraphExplorer(state.graphData);
-    setGraphToolStatus(say(`Collapsed ${node?.label || nodeId}.`, safeHtml`تم طي ${bdi(nodeName(node?.label || nodeId))}.`), 'good');
+    setGraphToolStatus(say(`Collapsed ${node?.label || nodeId}.`, safeHtml`تم طي ${bdi(nodeName(node || { id: nodeId }))}.`), 'good');
   }
 
   function fitted() {

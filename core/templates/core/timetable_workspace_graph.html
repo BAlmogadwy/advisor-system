@@ -6,7 +6,7 @@
 {% block main_padding %}p-0{% endblock %}
 
 {% block extra_css %}
-  <link href="{% static 'css/timetable-graph.css' %}?v=14" rel="stylesheet">
+  <link href="{% static 'css/timetable-graph.css' %}?v=15" rel="stylesheet">
 {% endblock %}
 
 {% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}النموذج الرسومي للجدول{% else %}Timetable Graph Twin{% endif %}{% endblock %}
@@ -240,5 +240,5 @@
   };
 </script>
 <script src="{% static 'js/vendor/timetable-cytoscape.bundle.js' %}?v=3"></script>
-<script src="{% static 'js/page-timetable-graph.js' %}?v=9"></script>
+<script src="{% static 'js/page-timetable-graph.js' %}?v=10"></script>
 {% endblock %}
