@@ -711,7 +711,7 @@ def test_an_unfillable_slot_is_reported_by_generate(monkeypatch) -> None:
     monkeypatch.setattr(
         "core.services.recommender_batch.batch_recommend",
         # Each owes BOTH slots, and DS482 is the only course mapped to either.
-        lambda student_ids, _program, _year, _term: {
+        lambda student_ids, _program, _year, _term, **_kw: {
             sid: ["DS451", "DS1", "DS3"] for sid in student_ids
         },
     )

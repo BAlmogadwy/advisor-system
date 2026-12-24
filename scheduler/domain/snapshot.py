@@ -62,9 +62,9 @@ class Snapshot:
     source_fingerprint: str
     created_at: str
 
-    #: Students dropped at intake because their status says WITHDRAWN. Carried on
-    #: the snapshot so the readiness report can say so out loud: a filter nobody
-    #: can see is indistinguishable from a filter that is wrong.
+    #: Students dropped at intake because their status says WITHDRAWN or that they
+    #: left. Carried on the snapshot so the readiness report can say so out loud: a
+    #: filter nobody can see is indistinguishable from a filter that is wrong.
     excluded_withdrawn: int = 0
 
     #: Course codes the recommender asked for that no offering could hold,

@@ -48,6 +48,7 @@ from core.models import (
     TimetableScenario,
 )
 from core.services.course_identity import planner_course_key
+from core.services.elective_slots import leave_out_unfillable_slots, match_slots_to_courses
 from core.services.programme_meeting_patterns import budget_value, normalise_key, pre_key
 from core.services.reporting import get_student_ids
 from core.services.section_planning import (
@@ -187,13 +188,13 @@ def _resolve_elective_slots(
       (:func:`slot_declared_limits`) and its term, so that was wrong twice over.
 
     A student is never given one course for two of their own slots: nobody clears
-    two requirements by sitting one class, and a course they have passed or are
-    sitting now fills nothing. A slot left with no course of its own stays
-    **unserved** and is returned with the reason, because the alternative is what
-    used to happen — it vanished, and with it the demand, the sections and any
-    sign that something was missing. Demand is one count per owed slot, so a
-    student owing two gets two courses. The slots are matched to courses as a
-    whole (:func:`_match_slots_to_courses`) rather than one at a time, so a slot
+    two requirements by sitting one class, and a course they have passed, are
+    sitting now or are recommended anyway fills nothing. A slot left with no course
+    of its own stays **unserved** and is returned with the reason, because the
+    alternative is what used to happen — it vanished, and with it the demand, the
+    sections and any sign that something was missing. Demand is one count per owed
+    slot, so a student owing two gets two courses. The slots are matched to courses
+    as a whole (:func:`match_slots_to_courses`) rather than one at a time, so a slot
     is called unserved only when no assignment could have filled it.
 
     Students are spread across the courses a slot offers, least-used first, so
@@ -248,7 +249,7 @@ def _resolve_elective_slots(
 
         student_passed = set(passed.get(int(sid), ()))
         student_studying = set(studying.get(int(sid), ()))
-        already_done = student_passed | student_studying
+        already_there = student_passed | student_studying | {normalize_code(c) for c in kept}
 
         # What each owed slot could be filled with, least-used course first so
         # demand spreads. Sorted slots keep a rebuild of the same data stable.
@@ -266,13 +267,13 @@ def _resolve_elective_slots(
                         )
                     )
                 )
-                # A course already passed, or being taken right now, cannot fill
-                # a slot: the student would be sitting it twice.
-                if code not in already_done
+                # A course already passed, being taken right now, or on this same
+                # list cannot fill a slot: the student would be sitting it twice.
+                if code not in already_there
             ]
             candidates[slot] = sorted(eligible, key=lambda c: (assigned_count[c], c))
 
-        matched = _match_slots_to_courses(candidates)
+        matched = match_slots_to_courses(candidates)
         for slot in sorted(owed):
             pick = matched.get(slot)
             if pick is None:
@@ -288,42 +289,6 @@ def _resolve_elective_slots(
         all_recs[sid] = kept
 
     return all_recs, picks, unserved
-
-
-def _match_slots_to_courses(candidates: Mapping[str, list[str]]) -> dict[str, str]:
-    """Give as many of one student's slots as possible a course of their own.
-
-    Taking each slot's best course in turn can strand a later slot whose only
-    course an earlier one took, when the earlier slot had another course it
-    could just as well have had: ``DS1`` offering A and B and ``DS3`` offering
-    only A is served in full by DS1->B, DS3->A, but handing A to DS1 first
-    leaves DS3 with nothing. That mattered little while an unfillable slot was
-    dropped in silence; now that it is reported, a greedy pass would send the
-    department looking for a course to map that it does not actually need.
-
-    So this is a maximum bipartite matching (Kuhn's algorithm) over a handful of
-    slots, which is exact. Each slot's list is already in preference order, and
-    augmenting paths are followed in that order, so the result stays stable and
-    still favours the least-used courses.
-    """
-    course_of_slot: dict[str, str] = {}
-    slot_of_course: dict[str, str] = {}
-
-    def augment(slot: str, seen: set[str]) -> bool:
-        for course in candidates.get(slot, ()):
-            if course in seen:
-                continue
-            seen.add(course)
-            holder = slot_of_course.get(course)
-            if holder is None or augment(holder, seen):
-                slot_of_course[course] = slot
-                course_of_slot[slot] = course
-                return True
-        return False
-
-    for slot in sorted(candidates):
-        augment(slot, set())
-    return course_of_slot
 
 
 def _summarise_unserved_slots(
@@ -462,14 +427,17 @@ def generate_workspace_scenario(
     student_ids = get_student_ids(
         program=programs if len(programs) > 1 else programs[0],
         section=section,
+        demand_only=True,
     )
 
-    # Single-program uses a faster code path; multi-program must resolve
-    # each student's individual programme before recommending.
-    if len(programs) == 1:
-        all_recs = batch_recommend(student_ids, programs[0], year, semester)
-    else:
-        all_recs = batch_recommend_multi_program(student_ids, year, semester)
+    def _recommend(ids: list[int], **options) -> dict[int, list[str]]:
+        # Single-program uses a faster code path; multi-program must resolve
+        # each student's individual programme before recommending.
+        if len(programs) == 1:
+            return batch_recommend(ids, programs[0], year, semester, **options)
+        return batch_recommend_multi_program(ids, year, semester, **options)
+
+    all_recs = _recommend(student_ids)
 
     from core.models import Course, Student
 
@@ -587,13 +555,25 @@ def generate_workspace_scenario(
             elif sc.status == "studying":
                 stu_studying[sc.student_id].add(code)
 
-        all_recs, slot_picks, unserved_slots = _resolve_elective_slots(
-            all_recs,
-            elective_map,
-            _student_program,
-            stu_passed,
-            stu_studying,
-        )
+        def _resolve(recs: dict[int, list[str]]):
+            return _resolve_elective_slots(
+                recs, elective_map, _student_program, stu_passed, stu_studying
+            )
+
+        def _unserved(recs: dict[int, list[str]]) -> dict[int, dict[str, str]]:
+            # On a copy: these lists are not settled yet.
+            reasons: dict[int, dict[str, str]] = defaultdict(dict)
+            for sid, slot, reason in _resolve(dict(recs))[2]:
+                reasons[sid][slot] = reason
+            return reasons
+
+        # A slot nothing can fill leaves its hours to the next course in line.
+        unserved_slots = [
+            (sid, slot, reason)
+            for sid, slots in leave_out_unfillable_slots(all_recs, _unserved, _recommend).items()
+            for slot, reason in slots.items()
+        ]
+        all_recs, slot_picks, _ = _resolve(all_recs)
 
     # The term a resolved elective counts at is its SLOT's term, per student.
     # One course may fill slots at two different terms (DS482 is offered for

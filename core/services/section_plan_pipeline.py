@@ -6,7 +6,8 @@ The department plans ONE section (campus) at a time: the male section (``M``)
 or the female section (``F``), never both together. Demand is per student
 (``reporting.build_planning_demand``) of the chosen section only, so a student
 of the other section never changes the plan; students with no recorded section
-are in neither plan, only counted (``no_section``).
+(``no_section``) and those who left (``left_students``) are in neither plan, only
+counted.
 
 Seat limits follow one order everywhere (``compute_section_plan``): a what-if
 draft, then the lowest limit a programme in scope declares
@@ -45,6 +46,7 @@ from core.services.student_helpers import normalize_code
 __all__ = [
     "PLANNING_SECTIONS",
     "SizingRules",
+    "not_planned_note",
     "plan_all_programmes",
     "plan_programme",
     "plan_programmes",
@@ -134,12 +136,24 @@ def _dropped_report(dropped: Iterable[tuple[str, str, str, int]]) -> dict[str, A
 def _distinct(student_ids: Iterable[int]) -> list[int]:
     """The students of one course, each once, in ascending id order.
 
-    A student can be counted twice for one course: a recommendation of the
-    course itself and an elective slot that resolves to the same course both
-    add a seat. The seat demand keeps both (it is what sized the sections);
-    a roster names the student once, because they register once.
+    A roster names a student once, because they register once, even where the
+    seat demand counted them twice (it is what sized the sections).
     """
     return sorted({int(sid) for sid in student_ids})
+
+
+def not_planned_note(result: Mapping[str, Any]) -> str:
+    """Whom a plan leaves out and why, as both workbooks say it; "" for nobody."""
+    notes = []
+    for key, why in (
+        ("no_section", "no recorded section"),
+        ("left_students", "left the university"),
+    ):
+        count = int(result.get(key) or 0)
+        if count:
+            plural, has, is_ = ("", "has", "is") if count == 1 else ("s", "have", "are")
+            notes.append(f"{count} student{plural} {has} {why} and {is_} not in this plan.")
+    return " ".join(notes)
 
 
 def size_demand(
@@ -193,6 +207,7 @@ def size_demand(
         "section": section,
         "student_count": sum(len(d.students) for d in demands),
         "no_section": sum(d.no_section for d in demands),
+        "left_students": sum(d.left_students for d in demands),
         "plan": rows,
         "summary": compute_plan_summary(rows),
         "electives": _dropped_report(r for d in demands for r in d.dropped_slots),
@@ -252,6 +267,7 @@ def plan_programmes(
         "section": combined["section"],
         "student_count": combined["student_count"],
         "no_section": combined["no_section"],
+        "left_students": combined["left_students"],
         "combined_plan": combined["plan"],
         "combined_summary": combined["summary"],
         "electives": combined["electives"],

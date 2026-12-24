@@ -39,6 +39,7 @@ from core.services.section_limits import SOURCE_SECTION_PLANNING, LimitSaveConte
 from core.services.section_plan_pipeline import (
     PLANNING_SECTIONS,
     SizingRules,
+    not_planned_note,
     plan_all_programmes,
     plan_programme,
     plan_programmes,
@@ -235,7 +236,7 @@ def section_plan_generate_view(request: HttpRequest) -> JsonResponse:
     ``section`` is required: ``M`` (the male section) or ``F`` (the female
     section), trimmed and in either case. The plan is that section's alone;
     students with no recorded section are in neither plan and are counted in
-    ``no_section``.
+    ``no_section``, those who left in ``left_students``.
     """
     params, err = _parse_payload(request)
     if err:
@@ -473,6 +474,7 @@ def section_plan_export_view(request: HttpRequest) -> HttpResponseBase:
             "section": section,
             "student_count": int(result.get("student_count") or 0),
             "no_section": int(result.get("no_section") or 0),
+            "left_students": int(result.get("left_students") or 0),
             "electives": result.get("electives") or {},
         }
         return rows, summary
@@ -546,6 +548,7 @@ def section_plan_export_rosters_view(request: HttpRequest) -> HttpResponseBase:
             semester=params["semester"],
             dept_filter=dept_prefixes,
             no_section=int(result.get("no_section") or 0),
+            left_students=int(result.get("left_students") or 0),
             course_names=_course_name_lookup(),
         )
         stem = f"section_rosters_{params['year']}_{params['semester']}"
@@ -587,13 +590,6 @@ _STATUS_COLUMN = EXPORT_HEADERS.index("Status") + 1
 _STATUS_TEXT = {"full": "Full", "underfilled": "Underfilled"}
 
 
-def _no_section_note(count: int) -> str:
-    """Students with no recorded section: in neither plan, and said so."""
-    if count == 1:
-        return "1 student has no recorded section and is not in this plan."
-    return f"{count} students have no recorded section and are not in this plan."
-
-
 def _limit_source_text(row: dict) -> str:
     """Where a row's Max/Section came from, in words."""
     source = row.get("limit_source") or "rule"
@@ -611,6 +607,7 @@ _DROP_REASON_TEXT = {
     "not_published": "not published for this term",
     "invalid_mapping": "mapping is invalid",
     "no_eligible_course": "no course the student is eligible for",
+    "courses_exhausted": "its courses already fill the student's other slots",
     "no_term_scope": "no term to resolve it in",
 }
 
@@ -693,12 +690,12 @@ def _export_section_plan_xlsx(
             cell.font = font
         return cell
 
-    def _write_sections_sheet(ws, plan_data: list[dict], no_section: int) -> None:
+    def _write_sections_sheet(ws, plan_data: list[dict], not_planned: str) -> None:
         """Write the sections data rows with styled formatting."""
         # Title row: the section this plan is for, and who is in neither plan.
         title = f"Section Planning — Section: {section_label}"
-        if no_section:
-            title += f" — {_no_section_note(no_section)}"
+        if not_planned:
+            title += f" — {not_planned}"
         ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=len(headers))
         tc = ws.cell(row=1, column=1, value=title)
         tc.font = title_font
@@ -816,13 +813,12 @@ def _export_section_plan_xlsx(
         rng = lambda col: f"{sq}!{col}3:{col}{last_row}"  # noqa: E731
 
         kpi = Font(bold=True, size=11, color="0A8E6E")
-        no_section = int(summary_data.get("no_section") or 0)
         # KPI rows: the section and its students, then formulas over the Sections sheet
         # (G students, I sections), the totals the page's KPIs and summary show.
         kpis = [
             (3, "Section", section_label),
             (3, "Students", int(summary_data.get("student_count") or 0)),
-            (3, "No recorded section", no_section),
+            (3, "No recorded section", int(summary_data.get("no_section") or 0)),
             (4, "Courses", f'=COUNTIF({rng("I")},">0")'),
             (4, "Sections", f"=SUM({rng('I')})"),
             (4, "Seat demand", f"=SUM({rng('G')})"),
@@ -832,8 +828,8 @@ def _export_section_plan_xlsx(
             ws.cell(row=r, column=col, value=label).font = bold
             ws.cell(row=r, column=col + 1, value=value).font = kpi
         note = f"{section_label} students only: the other section is planned on its own."
-        if no_section:
-            note += f" {_no_section_note(no_section)}"
+        if not_planned := not_planned_note(summary_data):
+            note += f" {not_planned}"
         ws.cell(row=5, column=1, value=note).font = Font(italic=True, size=9, color="566573")
         electives = summary_data.get("electives") or {}
         if electives.get("dropped_total"):
@@ -900,14 +896,11 @@ def _export_section_plan_xlsx(
         for col_idx in range(1, width + 1):
             ws.column_dimensions[get_column_letter(col_idx)].width = 18
 
-    def _no_section_of(data: dict | None) -> int:
-        return int((data or {}).get("no_section") or 0)
-
     if mode == "multi" and programs_data:
         # ── Pooled sheets first (all programmes, as the builder pools them) ──
         default_sheet = wb.active
         default_sheet.title = "Sections-All"
-        _write_sections_sheet(default_sheet, plan or [], _no_section_of(summary))
+        _write_sections_sheet(default_sheet, plan or [], not_planned_note(summary or {}))
         sum_all_ws = wb.create_sheet("Summary-All")
         _write_summary_sheet(
             sum_all_ws,
@@ -922,7 +915,9 @@ def _export_section_plan_xlsx(
             prog_name = prog_entry["program"]
             sec_name = f"Sections-{prog_name}"
             sec_ws = wb.create_sheet(sec_name)
-            _write_sections_sheet(sec_ws, prog_entry["plan"], _no_section_of(prog_entry["summary"]))
+            _write_sections_sheet(
+                sec_ws, prog_entry["plan"], not_planned_note(prog_entry["summary"])
+            )
             sum_ws = wb.create_sheet(f"Summary-{prog_name}")
             _write_summary_sheet(
                 sum_ws,
@@ -934,7 +929,7 @@ def _export_section_plan_xlsx(
     else:
         ws = wb.active
         ws.title = "Sections"
-        _write_sections_sheet(ws, plan or [], _no_section_of(summary))
+        _write_sections_sheet(ws, plan or [], not_planned_note(summary or {}))
         ws2 = wb.create_sheet("Summary")
         _write_summary_sheet(
             ws2,

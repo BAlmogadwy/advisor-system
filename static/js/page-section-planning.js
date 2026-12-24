@@ -34,6 +34,7 @@ const T = {
     not_published:      IS_AR ? 'غير منشورة لهذا الفصل' : 'not published for this term',
     invalid_mapping:    IS_AR ? 'ربطها غير صالح' : 'its mapping is invalid',
     no_eligible_course: IS_AR ? 'لا مقرر مؤهَّل له الطالب' : 'no course the student is eligible for',
+    courses_exhausted:  IS_AR ? 'مقرراتها تملأ خانات الطالب الأخرى' : "its courses already fill the student's other slots",
     no_term_scope:      IS_AR ? 'بلا فصل لتحديدها' : 'no term to resolve it in',
   },
   dropped: (n, parts) => IS_AR
@@ -75,6 +76,14 @@ function noSectionText(n) {
   if (!IS_AR) return `${countText(n, 'student')} ${one ? 'has' : 'have'} no recorded section and ${one ? 'is' : 'are'} not in this plan.`;
   const them = { one: 'فهو', two: 'فهما' }[PLURAL.select(n)] || 'فهم';
   return `${countText(n, 'student')} بلا شطر مسجَّل، ${them} خارج هذه الخطة.`;
+}
+
+/* Nor are students who left the university, said the same way. */
+function leftStudentsText(n) {
+  const one = PLURAL.select(n) === 'one';
+  if (!IS_AR) return `${countText(n, 'student')} ${one ? 'has' : 'have'} left the university and ${one ? 'is' : 'are'} not in this plan.`;
+  const [left, them] = { one: ['غادر', 'فهو'], two: ['غادرا', 'فهما'] }[PLURAL.select(n)] || ['غادروا', 'فهم'];
+  return `${countText(n, 'student')} ${left} الجامعة، ${them} خارج هذه الخطة.`;
 }
 
 /* A disclosure chevron: CSS points it along the reading direction when
@@ -1394,8 +1403,8 @@ function buildDeptSummaryHtml(summary) {
     </table>`;
 }
 
-/* ── KPIs: the section's students, courses, sections and fill; students
- * with no recorded section stated, never pooled ── */
+/* ── KPIs: the section's students, courses, sections and fill; students with
+ * no recorded section, and those who left, stated, never pooled ── */
 function renderDroppedSlots(electives) {
   const note = $('spElectiveNote');
   const e = electives || {};
@@ -1418,9 +1427,10 @@ function renderKpis(data, summary) {
   $('spKpiFill').textContent = (s.avg_fill_percent || 0) + '%';
   renderDroppedSlots(data.electives);
   const missing = Number(data.no_section) || 0;
+  const left = Number(data.left_students) || 0;
   const note = $('spNoSectionNote');
-  note.textContent = missing ? noSectionText(missing) : '';
-  note.classList.toggle('d-none', !missing);
+  note.textContent = [missing && noSectionText(missing), left && leftStudentsText(left)].filter(Boolean).join(' ');
+  note.classList.toggle('d-none', !missing && !left);
 }
 
 /* ── Single-program mode (original behavior) ── */

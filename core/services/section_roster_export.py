@@ -15,8 +15,8 @@ at registration, and inventing a split here would read as real.
 The numbers tie back to the plan: a course's ``Students`` is the seat demand
 that sized its sections, and ``Listed`` is the number of distinct students the
 roster names. They differ only where one student's recommendations asked for
-the same course twice (a direct recommendation and an elective slot resolving
-to it): the plan counts both seats, the roster names the student once.
+the same course twice: the plan counts both seats, the roster names the student
+once.
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from core.models import Student
+from core.services.section_plan_pipeline import not_planned_note
 from core.services.student_helpers import normalize_code
 
 __all__ = [
@@ -134,6 +135,7 @@ def export_course_rosters_xlsx(
     semester: object = "",
     dept_filter: list[str] | None = None,
     no_section: int = 0,
+    left_students: int = 0,
     course_names: dict[str, str] | None = None,
 ) -> Path:
     """Write the two-sheet roster workbook and return its temp path.
@@ -266,14 +268,9 @@ def export_course_rosters_xlsx(
         " named in the Rosters sheet. They differ only where one student's recommendations"
         " asked for the same course twice."
     )
-    if no_section:
-        plural = "" if no_section == 1 else "s"
-        verb = "has" if no_section == 1 else "have"
-        is_are = "is" if no_section == 1 else "are"
-        note += (
-            f" {no_section} student{plural} {verb} no recorded section"
-            f" and {is_are} not in this plan."
-        )
+    not_planned = not_planned_note({"no_section": no_section, "left_students": left_students})
+    if not_planned:
+        note += f" {not_planned}"
     _as_text(ws2.cell(row=2, column=1, value=note)).font = note_font
     _headers(ws2, COURSE_HEADERS, 3)
     for i, course in enumerate(plan, 1):

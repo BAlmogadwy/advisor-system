@@ -1,11 +1,16 @@
 import time
 from collections import Counter, defaultdict
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
 from core.models import ProgrammeRequirement, Student, StudentCourse
 from core.services.course_identity import planner_course_key
+from core.services.elective_slots import (
+    courses_open_to_student,
+    leave_out_unfillable_slots,
+    match_slots_to_courses,
+)
 from core.services.elective_validation import ElectiveMappingError, ElectiveSelection
-from core.services.eligibility import evaluate_prerequisites
 from core.services.recommender_batch import batch_recommend, batch_recommend_multi_program
 from core.services.student_helpers import is_elective_slot, normalize_code
 from core.services.student_sections import cohort_of_student_section
@@ -30,7 +35,8 @@ class ElectiveTrace:
     ``picks[(programme, slot, course)]`` counts the students whose slot became
     that real course; ``dropped[(programme, slot, reason)]`` counts the slot
     demands that became no course at all, and why (``not_published``,
-    ``invalid_mapping``, ``no_eligible_course``, ``no_term_scope``).
+    ``invalid_mapping``, ``no_eligible_course``, ``courses_exhausted`` when the
+    student's other slots took every course it offers, ``no_term_scope``).
     """
 
     picks: Counter[tuple[str, str, str]] = field(default_factory=Counter)
@@ -44,11 +50,14 @@ class PlanningDemand:
     ``section`` is ``"M"`` or ``"F"``: every student in ``students`` is of it.
     ``no_section`` counts the students in scope with no recorded section: they
     are in neither section's plan, never assumed to be of one.
+    ``left_students`` counts those of this section (or of none) who will not come
+    (``counts_as_demand``).
     """
 
     section: str
     students: tuple[StudentDemand, ...]
     no_section: int = 0
+    left_students: int = 0
     #: (programme, slot, course, students): a resolved elective and the slot it fills.
     elective_picks: tuple[tuple[str, str, str, int], ...] = ()
     #: (programme, slot, reason, students): slot demand that became no course.
@@ -67,6 +76,25 @@ def clear_aggregate_cache() -> None:
 #: The two sections (campuses) a plan is made for, as ``Student.section`` records them.
 PLANNING_SECTIONS = ("M", "F")
 
+#: How the registrar's status of a student who will not come back begins: dismissed,
+#: withdrawn for good, admission cancelled, graduated.
+_LEFT_STATUSES = (
+    "DISMISSED",
+    "FINAL WITHDRAWN",
+    "CANCEL ADMISSION",
+    "GRADUATED",
+    "BACHELOR OF",
+)
+
+
+def counts_as_demand(status: object) -> bool:
+    """Will this student come, so that courses, sections and seats are planned for them?
+
+    Everybody does but those who left (``_LEFT_STATUSES``): a student on leave, one
+    with a warning, and one whose status is empty or not known here.
+    """
+    return not " ".join(str(status or "").upper().split()).startswith(_LEFT_STATUSES)
+
 
 def build_planning_demand(
     year: int, semester: int, program: str | None = None, *, section: str
@@ -79,7 +107,7 @@ def build_planning_demand(
     ``build_aggregate_counts`` does), so a student of the other section never
     changes this demand, not even which elective a slot's students are spread
     across; the timetable builder plans a section from its students alone too.
-    Students with no recorded section are only counted.
+    Students with no recorded section, and those who left, are only counted.
     """
     if section not in PLANNING_SECTIONS:
         raise ValueError(f"section must be one of {PLANNING_SECTIONS}, not {section!r}")
@@ -92,24 +120,31 @@ def build_planning_demand(
     rows = Student.objects.all()
     if program:
         rows = rows.filter(program=program)
-    everyone = list(rows.values_list("student_id", "program", "section").order_by("student_id"))
-    scope = [
-        (sid, prog)
-        for sid, prog, recorded in everyone
-        if cohort_of_student_section(recorded) == section
-    ]
-    no_section = sum(
-        1 for _sid, _prog, recorded in everyone if not cohort_of_student_section(recorded)
-    )
+    scope: list[tuple[int, str | None]] = []
+    no_section = left_students = 0
+    for sid, prog, recorded, status in rows.values_list(
+        "student_id", "program", "section", "status"
+    ).order_by("student_id"):
+        cohort = cohort_of_student_section(recorded)
+        if cohort and cohort != section:
+            continue
+        if not counts_as_demand(status):
+            left_students += 1
+        elif cohort:
+            scope.append((sid, prog))
+        else:
+            no_section += 1
     student_ids = [int(sid) for sid, _prog in scope]
 
-    if program:
-        all_recs = batch_recommend(student_ids, program, year, semester)
-    else:
-        all_recs = batch_recommend_multi_program(student_ids, year, semester)
+    recommend = _recommender(program, year, semester)
     trace = ElectiveTrace()
     all_recs = resolve_elective_recommendations(
-        all_recs, year=year, semester=semester, program=program, trace=trace
+        recommend(student_ids),
+        year=year,
+        semester=semester,
+        program=program,
+        trace=trace,
+        recommend_again=recommend,
     )
 
     students = []
@@ -124,6 +159,7 @@ def build_planning_demand(
         section=section,
         students=tuple(students),
         no_section=no_section,
+        left_students=left_students,
         elective_picks=tuple(
             (prog, slot, course, n) for (prog, slot, course), n in sorted(trace.picks.items())
         ),
@@ -141,12 +177,17 @@ def build_planning_demand(
 def get_student_ids(
     program: str | list[str] | None = None,
     section: str | None = None,
+    *,
+    demand_only: bool = False,
 ) -> list[int]:
     """The students of a programme (or several), of one section when one is given.
 
     A student's section is read as ``cohort_of_student_section`` reads it,
     trimmed and in either case (" f " is F), so the timetable builder plans a
     section from exactly the students Section Planning counts in it.
+
+    A list or report names everybody; ``demand_only`` leaves out the students who
+    left, for whoever counts seats (``counts_as_demand``).
     """
     qs = Student.objects.all()
     if program:
@@ -154,13 +195,14 @@ def get_student_ids(
             qs = qs.filter(program__in=program)
         else:
             qs = qs.filter(program=program)
-    if section:
+    if section or demand_only:
         # Read in Python: SQL TRIM strips spaces only, str.strip() every blank.
-        wanted = str(section).strip().upper()
+        wanted = str(section or "").strip().upper()
         return [
             sid
-            for sid, recorded in qs.values_list("student_id", "section")
-            if str(recorded or "").strip().upper() == wanted
+            for sid, recorded, status in qs.values_list("student_id", "section", "status")
+            if (not section or str(recorded or "").strip().upper() == wanted)
+            and (not demand_only or counts_as_demand(status))
         ]
     return list(qs.values_list("student_id", flat=True))
 
@@ -195,25 +237,12 @@ def build_aggregate_counts(
     if cached and (time.time() - cached[0]) < _AGGREGATE_CACHE_TTL:
         return cached[1]
 
-    student_ids = get_student_ids(program=program, section=section)
+    student_ids = get_student_ids(program=program, section=section, demand_only=True)
     aggregate: Counter[str] = Counter()
 
     # Batch recommender — single program or multi-program
-    if program and isinstance(program, str):
-        all_recs = batch_recommend(
-            student_ids,
-            program,
-            year,
-            semester,
-            strict_passed_only=strict_passed_only,
-        )
-    else:
-        all_recs = batch_recommend_multi_program(
-            student_ids,
-            year,
-            semester,
-            strict_passed_only=strict_passed_only,
-        )
+    recommend = _recommender(program, year, semester, strict_passed_only=strict_passed_only)
+    all_recs = recommend(student_ids)
 
     if resolve_electives:
         all_recs = resolve_elective_recommendations(
@@ -222,6 +251,7 @@ def build_aggregate_counts(
             semester=semester,
             program=program,
             strict_passed_only=strict_passed_only,
+            recommend_again=recommend,
         )
 
     for recs in all_recs.values():
@@ -255,7 +285,7 @@ def build_course_identity_aggregate_counts(
     if isinstance(program, list) and len(program) == 1:
         program = program[0]
 
-    student_ids = get_student_ids(program=program, section=section)
+    student_ids = get_student_ids(program=program, section=section, demand_only=True)
     if not student_ids:
         return 0, Counter(), {}
 
@@ -267,15 +297,14 @@ def build_course_identity_aggregate_counts(
         if prog
     }
 
+    recommend = _recommender(program, year, semester)
+    all_recs = recommend(student_ids)
     if program and isinstance(program, str):
-        all_recs = batch_recommend(student_ids, program, year, semester)
         programmes = [program]
+    elif isinstance(program, list):
+        programmes = list(program)
     else:
-        all_recs = batch_recommend_multi_program(student_ids, year, semester)
-        if isinstance(program, list):
-            programmes = list(program)
-        else:
-            programmes = sorted(set(student_programs.values()))
+        programmes = sorted(set(student_programs.values()))
 
     if resolve_electives:
         all_recs = resolve_elective_recommendations(
@@ -283,6 +312,7 @@ def build_course_identity_aggregate_counts(
             year=year,
             semester=semester,
             program=program,
+            recommend_again=recommend,
         )
 
     requirement_meta: dict[str, dict[str, dict[str, object]]] = {}
@@ -330,6 +360,19 @@ def build_course_identity_aggregate_counts(
     return len(student_ids), aggregate, course_metadata
 
 
+def _recommender(
+    program: str | list[str] | None, year: int, semester: int, **mode: bool
+) -> Callable[..., dict[int, list[str]]]:
+    """The batch recommender of one programme, or of each student's own one."""
+
+    def recommend(student_ids: list[int], **options) -> dict[int, list[str]]:
+        if program and isinstance(program, str):
+            return batch_recommend(student_ids, program, year, semester, **mode, **options)
+        return batch_recommend_multi_program(student_ids, year, semester, **mode, **options)
+
+    return recommend
+
+
 def resolve_elective_recommendations(
     all_recs: dict[int, list[str]],
     *,
@@ -338,12 +381,20 @@ def resolve_elective_recommendations(
     program: str | list[str] | None,
     strict_passed_only: bool = False,
     trace: ElectiveTrace | None = None,
+    recommend_again: Callable[..., Mapping[int, list[str]]] | None = None,
 ) -> dict[int, list[str]]:
     """Replace mapped elective placeholders with eligible real electives.
 
     The batch recommender intentionally emits plan placeholders such as DS2.
     Section planning needs the deliverable course demand instead, so it uses
     the term mapping table to expand DS2 into courses such as DS485.
+
+    Every slot gets a course of its own, never one the student has passed, is
+    taking now or is already recommended. A slot no course can fill is dropped.
+
+    ``recommend_again`` is the recommender ``all_recs`` came from. Whoever
+    recommends and resolves passes it, so that a dropped slot leaves its hours
+    to the next course the student can take (``leave_out_unfillable_slots``).
 
     Pass ``trace`` to learn which slot each resolved elective fills and which
     slot demands were dropped (see ``ElectiveTrace``); the result is the same.
@@ -410,72 +461,83 @@ def resolve_elective_recommendations(
         elif sc.status == "studying":
             studying[int(sc.student_id)].add(code)
 
-    resolved: dict[int, list[str]] = {}
-    assignment_count: Counter[str] = Counter()
+    def programme_of(sid: int) -> str:
+        return str((program if isinstance(program, str) else student_programs.get(int(sid))) or "")
 
-    for sid, recs in all_recs.items():
-        student_programme = program if isinstance(program, str) else student_programs.get(int(sid))
-        selection = selections.get(normalize_code(student_programme or ""))
-        programme_label = str(student_programme or "")
+    def is_ordinary(selection: ElectiveSelection, code: str) -> bool:
+        requirement, _ = selection.requirement(code)
+        return (
+            requirement is None
+            and code not in selection.mappings
+            and len(selection.requirements.get(code, [])) <= 1
+        )
+
+    def read_slots(sid: int, recs: list[str]) -> tuple[dict[str, list[str]], dict[str, str]]:
+        """The courses each slot of one list could become, and why a slot can become none."""
+        programme = normalize_code(programme_of(sid))
+        selection = selections.get(programme)
+        codes = {normalize_code(code) for code in recs}
         if selection is None:
-            ordinary = unscoped_ordinary.get(normalize_code(student_programme or ""), set())
-            resolved[sid] = [code for code in recs if normalize_code(code) in ordinary]
-            if trace is not None:
-                for code in recs:
-                    if normalize_code(code) not in ordinary:
-                        trace.dropped[(programme_label, normalize_code(code), "no_term_scope")] += 1
-            continue
+            unscoped = codes - unscoped_ordinary.get(programme, set())
+            return {}, dict.fromkeys(unscoped, "no_term_scope")
 
-        student_passed = passed.get(int(sid), set())
-        student_studying = studying.get(int(sid), set())
-        student_resolved: list[str] = []
-
-        for code in recs:
-            norm = normalize_code(code)
-            requirement, _ = selection.requirement(norm)
-            if (
-                requirement is None
-                and norm not in selection.mappings
-                and len(selection.requirements.get(norm, [])) <= 1
-            ):
-                student_resolved.append(code)
-                continue
+        slots = {code for code in codes if not is_ordinary(selection, code)}
+        earned, registered = student_credits.get(int(sid), (0, 0))
+        eligible: dict[str, list[str]] = {}
+        dropped: dict[str, str] = {}
+        for slot in slots:
             # A placeholder with no valid current publication cannot become a
             # concrete recommendation, even if an old mapping still exists.
-            status, electives, _ = selection.resolve(norm)
+            status, electives, _ = selection.resolve(slot)
             if status != "READY":
-                if trace is not None:
-                    trace.dropped[(programme_label, norm, status.lower())] += 1
+                dropped[slot] = status.lower()
                 continue
+            eligible[slot] = courses_open_to_student(
+                electives,
+                passed.get(int(sid), set()),
+                studying.get(int(sid), set()),
+                on_the_list=codes - slots,
+                strict_passed_only=strict_passed_only,
+                earned_credits=earned,
+                registered_credits=registered,
+            )
+        for slot in eligible.keys() - match_slots_to_courses(eligible).keys():
+            dropped[slot] = "courses_exhausted" if eligible[slot] else "no_eligible_course"
+        return eligible, dropped
 
-            eligible = []
-            for elective in electives:
-                prereqs = [
-                    normalize_code(part)
-                    for part in str(elective["prerequisites_csv"] or "").split(",")
-                    if part.strip()
-                ]
-                earned, registered = student_credits.get(int(sid), (0, 0))
-                outcome = evaluate_prerequisites(
-                    prereqs,
-                    student_passed,
-                    student_studying,
-                    strict_passed_only=strict_passed_only,
-                    earned_credits=earned,
-                    registered_credits=registered,
-                )
-                if outcome.met:
-                    eligible.append(elective["course_code"])
+    # Settle first which slots each student's list keeps, then give the courses
+    # out in one pass: the spread over a slot's courses counts only the demand
+    # that stays.
+    eligible_courses: dict[int, dict[str, list[str]]] = {}
 
-            if eligible:
-                pick = min(eligible, key=lambda c: (assignment_count[c], c))
-                assignment_count[pick] += 1
-                student_resolved.append(pick)
-                if trace is not None:
-                    trace.picks[(programme_label, norm, normalize_code(pick))] += 1
-            elif trace is not None:
-                trace.dropped[(programme_label, norm, "no_eligible_course")] += 1
+    def unfilled(recs_by_student: dict[int, list[str]]) -> dict[int, dict[str, str]]:
+        reasons: dict[int, dict[str, str]] = {}
+        for sid, recs in recs_by_student.items():
+            eligible_courses[sid], reasons[sid] = read_slots(sid, recs)
+        return reasons
 
-        resolved[sid] = student_resolved
+    settled = dict(all_recs)
+    dropped_slots = leave_out_unfillable_slots(
+        settled, unfilled, recommend_again or (lambda _student_ids, leave_out: all_recs)
+    )
+
+    resolved: dict[int, list[str]] = {}
+    assignment_count: Counter[str] = Counter()
+    for sid, recs in settled.items():
+        # Least-used course first, so a slot's students spread over its courses.
+        picks = match_slots_to_courses(
+            {
+                slot: sorted(courses, key=lambda c: (assignment_count[c], c))
+                for slot, courses in eligible_courses[sid].items()
+            }
+        )
+        assignment_count.update(picks.values())
+        resolved[sid] = [picks.get(normalize_code(code), code) for code in recs]
+        if trace is not None:
+            label = programme_of(sid)
+            trace.picks.update((label, slot, course) for slot, course in picks.items())
+            trace.dropped.update(
+                (label, slot, reason) for slot, reason in dropped_slots.get(sid, {}).items()
+            )
 
     return resolved

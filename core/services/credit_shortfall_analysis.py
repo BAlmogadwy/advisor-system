@@ -7,6 +7,9 @@ Finds students whose recommended course load is below a threshold (default
   - Blocked courses: prerequisites not yet passed/studying
   - Recoverable courses: prerequisites met but not recommended (could be added)
 
+An elective slot counts as recoverable only through a course published for it in the
+year and term of the report.
+
 Ported from taibahScraping/utils/analyse_live_shortfall.py to use Django models.
 """
 
@@ -23,14 +26,24 @@ from core.models import (
     StudentCourse,
 )
 from core.services.credit_policy import REGULATORY_MIN_CREDITS
+from core.services.elective_slots import courses_open_to_student
+from core.services.elective_validation import ElectiveMappingError, ElectiveSelection
+from core.services.recommender import recommended_credit_limit
 from core.services.recommender_batch import batch_recommend
 from core.services.reporting import get_student_ids
+from core.services.student_helpers import is_elective_slot
 
 logger = logging.getLogger(__name__)
 
 # Third copy of this literal historically. Shared so the regulatory minimum
 # has exactly one definition. See core/services/credit_policy.py.
 MIN_CREDITS = REGULATORY_MIN_CREDITS
+
+#: Why no course can fill a slot, where a course says which prerequisite is missing.
+_SLOT_STATUS_TEXT = {
+    "NOT_PUBLISHED": "not published for this term",
+    "INVALID_MAPPING": "mapping is invalid",
+}
 
 
 def _build_credit_map(programs: list[str]) -> dict[str, int]:
@@ -70,15 +83,26 @@ def _get_prerequisites(course_code: str, program: str) -> list[str]:
     )
 
 
+def _published_electives(program: str, year: int, semester: int) -> ElectiveSelection | None:
+    """The programme's elective publications for the term; None while no term is chosen."""
+    try:
+        return ElectiveSelection(program, str(year), semester)
+    except ElectiveMappingError:
+        return None
+
+
 def analyse_student_shortfall(
     student_id: int,
     program: str,
     recommendations: list[str],
     credit_map: dict[str, int],
+    selection: ElectiveSelection | None,
     min_credits: int = MIN_CREDITS,
 ) -> dict | None:
     """Analyse a single student's credit shortfall.
 
+    ``selection`` holds the programme's elective publications for the term
+    (``_published_electives``).
     Returns None if the student has enough credits (>= min_credits).
     Otherwise returns a dict with shortfall details.
     """
@@ -90,21 +114,13 @@ def analyse_student_shortfall(
     passed, studying = _get_student_courses(student_id)
 
     # All courses in this student's programme plan
-    plan_courses = set(
-        ProgrammeRequirement.objects.filter(program=program).values_list("course_code", flat=True)
+    plan_types = dict(
+        ProgrammeRequirement.objects.filter(program=program).values_list("course_code", "type")
     )
+    plan_courses = set(plan_types)
 
     # Courses remaining: not passed, not studying, not recommended
     remaining = plan_courses - passed - studying - set(recommendations)
-
-    # Resolve elective placeholders to real courses using ElectiveTermMapping.
-    # If a student still needs IS3 (placeholder), check if they can take
-    # any of the mapped elective courses (IS481, IS486, IS411).
-    from core.models import ElectiveTermMapping
-
-    elective_mappings: dict[str, list[str]] = {}
-    for m in ElectiveTermMapping.objects.filter(programme=program).select_related("elective"):
-        elective_mappings.setdefault(m.placeholder_code, []).append(m.elective.course_code)
 
     # Student credit hours for hour-based prerequisites like "80(HOURS)"
     import re
@@ -118,27 +134,24 @@ def analyse_student_shortfall(
     recoverable: list[str] = []
 
     for code in sorted(remaining):
-        # If this is an elective placeholder, check mapped courses instead
-        if code in elective_mappings:
-            eligible_electives = []
-            for elec_code in elective_mappings[code]:
-                if elec_code in passed or elec_code in studying:
-                    continue  # already taken this elective
-                # Check elective prerequisites
-                from core.models import ElectiveCourse
-
-                ec = ElectiveCourse.objects.filter(course_code=elec_code).first()
-                if ec and ec.prerequisites_csv:
-                    prereqs = [p.strip() for p in ec.prerequisites_csv.split(",") if p.strip()]
-                    if all(p in passed or p in studying for p in prereqs):
-                        eligible_electives.append(elec_code)
-                else:
-                    eligible_electives.append(elec_code)  # no prereqs
-
+        # If this is an elective placeholder (IS3), check the courses published
+        # for it (IS481, IS486, IS411) instead.
+        if is_elective_slot(plan_types[code]):
+            status, options, _ = selection.resolve(code) if selection else ("NOT_PUBLISHED", [], [])
+            eligible_electives = courses_open_to_student(
+                options,
+                passed,
+                studying,
+                on_the_list=recommendations,
+                earned_credits=student_earned,
+                registered_credits=student_current,
+            )
             if eligible_electives:
                 recoverable.append(f"{code} ({'/'.join(eligible_electives)})")
             else:
-                blocked.append((code, "no eligible elective courses"))
+                blocked.append(
+                    (code, _SLOT_STATUS_TEXT.get(status, "no eligible elective courses"))
+                )
         else:
             prereqs = _get_prerequisites(code, program)
             missing = []
@@ -201,7 +214,7 @@ def run_shortfall_analysis(
     semester: int,
     programs: list[str],
     section: str | None = None,
-    min_credits: int = MIN_CREDITS,
+    min_credits: int | None = None,
 ) -> dict:
     """Run credit shortfall analysis for a set of programs.
 
@@ -215,8 +228,9 @@ def run_shortfall_analysis(
         Program codes to analyse (e.g. ["IS", "IS2"]).
     section : str | None
         Optional section filter ("M", "F", or None for all).
-    min_credits : int
-        Minimum recommended credits threshold (default 12).
+    min_credits : int | None
+        Minimum recommended credits threshold. By default 12, or in the summer
+        term the most a list may hold: a full summer list is no shortfall.
 
     Returns
     -------
@@ -226,6 +240,8 @@ def run_shortfall_analysis(
         top_recoverable (list of (course_code, count, credits)),
         summary_by_program (dict of program → counts)
     """
+    if min_credits is None:
+        min_credits = min(MIN_CREDITS, recommended_credit_limit(semester))
     student_ids = get_student_ids(
         program=programs if len(programs) > 1 else programs[0],
         section=section,
@@ -255,6 +271,7 @@ def run_shortfall_analysis(
                 student_program_map[sid] = prog
 
     credit_map = _build_credit_map(programs)
+    selections = {prog: _published_electives(prog, year, semester) for prog in programs}
 
     # Analyse each student
     shortfall_students: list[dict] = []
@@ -276,6 +293,7 @@ def run_shortfall_analysis(
             program=prog,
             recommendations=recs,
             credit_map=credit_map,
+            selection=selections[prog],
             min_credits=min_credits,
         )
 
