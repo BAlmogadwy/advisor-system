@@ -50,6 +50,8 @@ EXEMPT = {
     # mine instead"), which contains «نسخ» ("copy"). Nothing leaves the screen.
     ("core/templates/core/instructor_management.html", "imRulesLoadTheirs"),
     ("core/templates/core/instructor_management.html", "imRulesSaveMine"),
+    # The same word: it shows when the last backup («نسخة احتياطية») was made.
+    ("core/templates/core/db_admin.html", "bSnapshot"),
 }
 
 #: The MRI page is frozen by the owner (2026-10-23): never restyled from here.
