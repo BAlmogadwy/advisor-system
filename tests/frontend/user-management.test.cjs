@@ -59,6 +59,19 @@ async function page(t, { failedUpdate = false, items = users } = {}) {
   return { window, $, select, requests, notices, dialogs };
 }
 
+test('each row checkbox is named for its own user, as text', async t => {
+  const marked = '"><img src=x>';
+  const ui = await page(t, { items: [...users, { username: marked, role: 'ADVISOR', is_active: true }] });
+  const select = language === 'ar' ? 'تحديد المستخدم' : 'Select user';
+  const boxes = [...ui.$('umTable').querySelectorAll('tbody .um-check')];
+  assert.deepEqual(
+    boxes.map(box => box.getAttribute('aria-label')),
+    boxes.map(box => `${select} ${box.closest('tr').dataset.username}`),
+  );
+  assert.ok(boxes.some(box => box.getAttribute('aria-label') === `${select} ${marked}`));
+  assert.equal(ui.$('umTable').querySelector('img'), null);
+});
+
 test('Exam Committee is localized in create/edit/filter controls, its badge and counts', async t => {
   const ui = await page(t);
   for (const id of ['cRole', 'eRole', 'umRoleFilter']) {
