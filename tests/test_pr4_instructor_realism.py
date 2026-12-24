@@ -19,7 +19,6 @@ from __future__ import annotations
 import pytest
 from django.test import SimpleTestCase, TransactionTestCase
 from django.test.utils import override_settings
-from pr4_fixture_loader import load_pr4_fixture
 
 # Contract imports — commit-1 tripwire. Every symbol below names something
 # commits 2–3 expose. A rename or a dropped symbol breaks collection.
@@ -29,6 +28,7 @@ from core.services.timetable_pr4_instructor import (
     is_instructor_clash_enabled,
     normalise_instructor,
 )
+from tests.pr4_fixture_loader import load_pr4_fixture
 
 # ===========================================================================
 # SECTION A — Normalisation shape (turns green at commit 2).

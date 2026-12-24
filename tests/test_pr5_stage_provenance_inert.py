@@ -22,22 +22,15 @@ etc.) not to rewrite this test.
 
 from __future__ import annotations
 
-import os
-import sys
 from unittest.mock import patch
 
 from django.test import TransactionTestCase
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
-if _HERE not in sys.path:
-    sys.path.insert(0, _HERE)
-
 
 class TestStageProvenanceIsInert(TransactionTestCase):
     def _run(self):
-        from pr5_fixture_loader import load_pr5_fixture
-
         from core.services.timetable_autoplace import auto_place_scenario
+        from tests.pr5_fixture_loader import load_pr5_fixture
 
         scenario, _, _ = load_pr5_fixture("pr5_sa_relocate.json")
         return auto_place_scenario(scenario.id)

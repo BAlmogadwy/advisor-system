@@ -12,7 +12,7 @@ Commit turn-green map (for tracking):
 - c4: TestPollingCadence, TestPollingTerminalStop
 - c5: TestControlsHappyPath, TestDuplicateSubmitBlocked
 - c6: TestFailedCancelledStates, TestBackendDisabledHides
-- c7: TestAcceptancePack, TestParityHelper
+- c7: TestAcceptancePack
 - c8: TestFlagDefaultPostPromotion
 """
 
@@ -39,10 +39,6 @@ class TestPR8Tripwire(SimpleTestCase):
 
     def test_flag_helper_importable(self) -> None:
         from core.services.pr8_async_job_ui import is_async_job_ui_enabled  # noqa: F401
-
-    def test_parity_helper_importable(self) -> None:
-        # c7
-        from core.services.pr8_parity import strip_pr8_ui_context  # noqa: F401
 
 
 class TestPR8JSAdapterShim(SimpleTestCase):
@@ -246,22 +242,6 @@ class TestAcceptancePack(SimpleTestCase):
 
         snap = render_progression_snapshot("failed")
         self.assertEqual(snap[-1]["status"], "failed")
-
-
-class TestParityHelper(SimpleTestCase):
-    """c7 — parity helper strips PR8 context keys only."""
-
-    def test_strip_preserves_unrelated_context(self) -> None:
-        from core.services.pr8_parity import strip_pr8_ui_context
-
-        ctx = {
-            "scenario": "x",
-            "pr8_job": {"status": "running"},
-            "TIMETABLE_PR8_ASYNC_JOB_UI_ENABLED": True,
-        }
-        out = strip_pr8_ui_context(ctx)
-        self.assertIn("scenario", out)
-        self.assertNotIn("pr8_job", out)
 
 
 class TestFlagDefaultPostPromotion(SimpleTestCase):

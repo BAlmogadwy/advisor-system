@@ -7,6 +7,9 @@ import pytest
 from django.contrib.auth.models import Group, User
 from django.test import Client
 
+# Loaded before a test replaces what it imports: a first import later would keep the
+# replacements for every test after this file.
+from core import planner_job_views  # noqa: F401
 from core.models import DeliveryBoard, PlannerJob, TimetableScenario
 from core.services.planner_job_runner import submit_planner_job as real_submit_planner_job
 from core.services.rbac import ROLE_SUPER_ADMIN, ensure_role_groups

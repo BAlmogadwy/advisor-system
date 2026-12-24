@@ -750,16 +750,22 @@ A merge starts no run. The short test finds nearly every mistake, but not every 
 
 ## CI required gates
 - lint (ruff)
-- test (pytest; the coverage only with the whole suite)
+- typecheck (mypy; a change may not add type errors to the program)
+- test (pytest; the coverage only with the whole suite, where it must reach 85%)
 - production deploy preflight (PostgreSQL, migrations, static files, Gunicorn,
   health endpoint, and worker standby)
 - security (bandit + pip-audit)
 
-Typecheck (mypy) remains visible but non-blocking while the tracked repository
-backlog is reduced. The local commit hook may therefore be skipped with
-`SKIP=mypy`; do not suppress the advisory CI job or describe it as clean unless
-its report actually has zero errors. Security runs after the lint, advisory
-typecheck, test, and production-preflight jobs complete.
+The program still has about 2,000 old type errors, so the typecheck does not ask for
+none. It counts them before and after a change, names the new ones and is red when there
+are more than before; the tests do not count. See it here first, in about two minutes, with
+`python -m scripts.ci_type_errors --base origin/master`. The local commit hook asks for
+none at all and may therefore be skipped with `SKIP=mypy`. Security runs after the lint,
+test, and production-preflight jobs complete.
+
+When the deploy preflight says "Add these packages to requirements.txt", an update brought
+a package along that has no version there yet. Copy the lines it prints into the last part
+of that file.
 
 When the step "Dependency audit" of the security job is red, an outside package has a
 problem that nobody has dealt with yet: update that package. If no corrected version

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -129,12 +130,33 @@ def test_the_second_try_waits_a_minute_and_not_for_ever() -> None:
     assert (code, done[-1]) == (2, "dpkg --configure -a")
 
 
-def test_mypy_is_advisory_without_making_the_job_or_its_dependencies_fail() -> None:
+def test_a_pull_request_may_not_add_type_errors() -> None:
     typecheck = _workflow()["jobs"]["typecheck"]
-    mypy_step = next(step for step in typecheck["steps"] if step.get("run") == "mypy .")
+    checkout, check = typecheck["steps"][0], typecheck["steps"][-1]
 
-    assert "continue-on-error" not in typecheck
-    assert mypy_step["continue-on-error"] == "true"
+    # Two commits: the merge that is checked, and the one before it.
+    assert checkout["with"]["fetch-depth"] == "2"
+    assert check["run"] == 'python -m scripts.ci_type_errors --base "$BASE"'
+    assert check["env"] == {"BASE": "${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}"}
+    for job_or_step in (typecheck, *typecheck["steps"]):
+        assert "continue-on-error" not in job_or_step
+    # A new type error must not hide a new security problem.
+    assert "typecheck" not in _workflow()["jobs"]["security"]["needs"]
+
+
+def test_production_gets_only_packages_with_a_version() -> None:
+    preflight = _workflow()["jobs"]["production-preflight"]
+    install = next(
+        step["run"].splitlines()
+        for step in preflight["steps"]
+        if "pip check" in step.get("run", "")
+    )
+
+    assert install[-3:] == [
+        "pip install -r requirements.txt",
+        "pip check",
+        "python scripts/ci_pinned_packages.py",
+    ]
 
 
 CHOICE = "needs.select.outputs.selection"
@@ -210,7 +232,10 @@ def test_the_required_check_is_red_unless_every_part_passed() -> None:
     assert check["env"] == {"SELECTION": f"${{{{ {CHOICE} }}}}"}
     assert "if" not in check
     assert steps[-1]["if"] == f"fromJSON({CHOICE}).everything"
-    assert "coverage report --fail-under=35" in commands[-1].splitlines()
+    # Without a number of its own: `fail_under` in pyproject.toml counts.
+    assert commands[-1].splitlines()[-1] == "coverage report"
+    report = tomllib.loads((PROJECT_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert report["tool"]["coverage"]["report"]["fail_under"] >= 85
     assert 'coverage combine "$RUNNER_TEMP"/ci-parts/coverage-*' in commands[-1].splitlines()
     for job_or_step in (required, *steps):
         assert "continue-on-error" not in job_or_step

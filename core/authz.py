@@ -47,8 +47,8 @@ def role_required(
 # ---------------------------------------------------------------------------
 # Lightweight per-user rate limiting (no extra dependency)
 # ---------------------------------------------------------------------------
-# In-process sliding-window store.  Acceptable for single-process / gunicorn
-# deployments.  For multi-process horizontal scale, swap to Django cache.
+# In-process sliding-window store: each web process counts for itself.  Limits that
+# must hold over several processes and a restart are in core/services/rate_limit.py.
 _rate_buckets: dict[str, list[float]] = {}
 _eviction_counter: int = 0
 
