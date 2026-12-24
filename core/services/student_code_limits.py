@@ -86,7 +86,7 @@ def reserve_code(request: HttpRequest, student_id: int, *, resend_delay: int) ->
             StrictLimit("too_soon", this_number_used, 1, resend_delay),
             *(
                 StrictLimit("number", row.key, 1, window)
-                for row in sent.order_by("-window_start")[most - 1 : most]
+                for row in sent.order_by("-window_start")[most : most + 1]
             ),
             StrictLimit("network", unused, max(1, day // 5, used), _DAY_SECONDS),
             StrictLimit("day", "student_code:", day, _DAY_SECONDS),
