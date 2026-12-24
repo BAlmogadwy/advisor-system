@@ -17161,8 +17161,8 @@ html[dir="rtl"] :is(.ux-toast-title, .dba-nav-name, .admin-grad-journey strong, 
 }
 html[dir="rtl"] :is(.dcc-triage-row small, .admin-grad-journey small) { line-height: 1.6; }
 html[dir="rtl"] .admin-grad-search .admin-grad-landing-copy h2 { line-height: 1.3; }
-/* the sign-in title and the overview greeting: no Arabic in DM Serif Display,
-   so the body face at 600 rather than Kufi at the serif's one weight */
+/* the sign-in title: no Arabic in DM Serif Display, so the body face at 600
+   rather than Kufi at the serif's one weight */
 html[dir="rtl"] .login-title { font-family: var(--font-body); font-weight: 600; line-height: 1.4; }
 /* The exam builder's course card: the Arabic name is a two-line clamp whose cap
    was 2.6em, two lines at 1.3; at 1.5 it is 3em. In the dense grid it takes one

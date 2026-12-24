@@ -1,8 +1,9 @@
 /**
  * Safe requests — Advisor Portal
  *
- *   _injectCsrf(options)        adds the CSRF token to a same-origin request that
- *                               changes something (POST, PUT, PATCH, DELETE);
+ *   _injectCsrf(options)        adds the CSRF token to the options of a request that
+ *                               changes something (POST, PUT, PATCH, DELETE). It does
+ *                               not see the address: use it for this site only.
  *   safeDownload(url, options)  a file download that stays on the page and says
  *                               what went wrong when no file comes back.
  */
@@ -14,7 +15,6 @@ function _injectCsrf(options) {
   const method = (options.method || 'GET').toUpperCase();
   if (_SAFE_METHODS.has(method)) return options;
 
-  /* Only inject for same-origin requests */
   const headers = new Headers(options.headers || {});
   if (!headers.has('X-CSRFToken')) {
     const token = typeof getCsrfToken === 'function' ? getCsrfToken() : csrfToken;
