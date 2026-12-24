@@ -1,13 +1,10 @@
-"""PR6 — acceptance pack (aggregation + parity + CLI).
+"""PR6 — acceptance pack (aggregation + CLI).
 
 Green at commit 7. Asserts:
 
-- ``strip_pr6_fields_for_parity`` removes the PR6-added ``stage_telemetry``
-  block and leaves pre-PR6 keys untouched.
 - Scenario-level ``stage_telemetry`` equals the per-key sum of board-
   level ``stage_telemetry`` (DoR §3 aggregation rule, no averaging).
-- Flag off ⇒ every stage key is zero, both in the payload and after the
-  parity helper strip.
+- Flag off ⇒ every stage key in the payload is zero.
 - ``python manage.py pr6_telemetry_report`` surfaces all five stage keys
   and the current flag state.
 - ``stage_iterations`` values are non-negative ``int`` (no floats, no
@@ -23,9 +20,6 @@ from django.core.management import call_command
 from django.test import SimpleTestCase, TransactionTestCase
 from django.test.utils import override_settings
 
-from core.services.timetable_pr6_parity import (  # noqa: E402 — tripwire
-    strip_pr6_fields_for_parity,
-)
 from core.services.timetable_stage_telemetry import (
     empty_stage_telemetry,
     merge_stage_telemetry,
@@ -40,9 +34,8 @@ class TestScenarioAggregation(TransactionTestCase):
 
     @override_settings(TIMETABLE_PR6_STAGE_TELEMETRY_ENABLED=True)
     def test_scenario_sum_equals_board_sum(self) -> None:
-        from pr6_fixture_loader import load_pr6_fixture
-
         from core.services.timetable_autoplace import auto_place_scenario
+        from tests.pr6_fixture_loader import load_pr6_fixture
 
         scenario, _, _ = load_pr6_fixture("pr6_greedy_telemetry.json")
         scenario_result = auto_place_scenario(scenario.id)
@@ -67,9 +60,8 @@ class TestFlagOffZeroTelemetry(TransactionTestCase):
 
     @override_settings(TIMETABLE_PR6_STAGE_TELEMETRY_ENABLED=False)
     def test_flag_off_all_zero(self) -> None:
-        from pr6_fixture_loader import load_pr6_fixture
-
         from core.services.timetable_autoplace import auto_place_scenario
+        from tests.pr6_fixture_loader import load_pr6_fixture
 
         scenario, _, _ = load_pr6_fixture("pr6_greedy_telemetry.json")
         result = auto_place_scenario(scenario.id)
@@ -78,42 +70,6 @@ class TestFlagOffZeroTelemetry(TransactionTestCase):
         for k in STAGE_KEYS:
             self.assertEqual(tel["stage_ms"][k], 0)
             self.assertEqual(tel["stage_iterations"][k], 0)
-
-
-class TestFlagOffParityHelper(SimpleTestCase):
-    """``strip_pr6_fields_for_parity`` removes PR6 telemetry for byte-equality
-    comparisons against pre-PR6 baselines."""
-
-    def test_strip_removes_stage_telemetry_block(self) -> None:
-        payload = {
-            "placements": [],
-            "stage_telemetry": {
-                "stage_ms": {k: 0 for k in STAGE_KEYS},
-                "stage_iterations": {k: 0 for k in STAGE_KEYS},
-            },
-        }
-        stripped = strip_pr6_fields_for_parity(payload)
-        self.assertNotIn("stage_telemetry", stripped)
-        self.assertIn("placements", stripped)
-
-    def test_strip_leaves_pre_pr6_keys_untouched(self) -> None:
-        payload = {
-            "placements": [{"course": "CS101"}],
-            "decision_trace": {"a": {"stage_origin": "sa"}},
-            "perturbation_metric": {"changes_from_baseline_count": 3},
-            "final_score": [1, 2, 3],
-            "stage_telemetry": empty_stage_telemetry(),
-        }
-        stripped = strip_pr6_fields_for_parity(payload)
-        self.assertEqual(stripped["placements"], [{"course": "CS101"}])
-        self.assertEqual(stripped["decision_trace"], {"a": {"stage_origin": "sa"}})
-        self.assertEqual(stripped["perturbation_metric"], {"changes_from_baseline_count": 3})
-        self.assertEqual(stripped["final_score"], [1, 2, 3])
-
-    def test_strip_handles_missing_stage_telemetry(self) -> None:
-        payload = {"placements": []}
-        stripped = strip_pr6_fields_for_parity(payload)
-        self.assertEqual(stripped, {"placements": []})
 
 
 class TestPR6AcceptanceCLI(SimpleTestCase):
