@@ -1,26 +1,31 @@
-"""Run the test suite on GitHub in parts that run at the same time.
+"""Run the tests on GitHub in parts that run at the same time.
 
-One process needed 95 to 145 minutes for some 19,000 tests, before every merge and
-again after it.  Several machines side by side need a fraction of that.
+One process needed 95 to 145 minutes for some 19,000 tests.  Several machines side by
+side need a fraction of that.
 
-Nothing is left out to save time.  Every part lists the WHOLE suite as pytest finds
-it, keeps its own share and writes down what it ran.  The job ``test (pytest)`` then
-compares the lists (``check``): a test that no part ran, or that two parts ran, turns
-the build red, just like a failed one.
+Which tests run is decided before (``scripts/ci_select_tests.py``): all of them, or those
+that a change needs.  Of these nothing gets lost.  Every part lists the WHOLE suite as
+pytest finds it, keeps its own share of the chosen tests and writes down what it ran.  The
+job ``test (pytest)`` then compares the lists (``check``): a chosen test that no part ran,
+or that two parts ran, turns the build red, just like a failed one.
 
 As a pytest plugin, for one part::
 
-    python -m pytest -p scripts.ci_test_parts --ci-part=3/10 --ci-record=ci-parts
+    python -m pytest -p scripts.ci_test_parts --ci-part=3/10 --ci-selection="$SELECTION"
+        --ci-record=ci-parts
 
 As a command::
 
-    python scripts/ci_test_parts.py check ci-parts
+    python scripts/ci_test_parts.py check ci-parts --selection "$SELECTION"
     python scripts/ci_test_parts.py learn run-1 [run-2 ...]
+
+SELECTION is what the choice wrote, for example
+``{"everything": false, "files": ["tests/test_a.py"], "rules": ["tests/test_b.py::test_x"]}``.
 
 ``ci_test_seconds.json`` beside this script holds measured seconds.  They only decide
 how EVEN the parts are, never whether a test runs: a test that was never measured gets
 an assumed time.  When ``check`` says that one part takes much longer than the others,
-fetch the records of a few complete runs, each into its own folder, and ``learn``::
+fetch the records of a few runs of the whole suite, each into its own folder, and ``learn``::
 
     gh run download <run id> --pattern "tests-part-*" --dir run-1
 """
@@ -58,6 +63,24 @@ UNEVEN = 1.5
 
 def file_of(nodeid: str) -> str:
     return nodeid.split("::", 1)[0]
+
+
+class Selection:
+    """The tests that this run needs."""
+
+    def __init__(self, text: str) -> None:
+        told = json.loads(text)
+        self.everything = told["everything"] is True
+        self.files = frozenset(told["files"])
+        self.rules = frozenset(told["rules"])
+
+    def __contains__(self, nodeid: str) -> bool:
+        if self.everything:
+            return True
+        file = file_of(nodeid)
+        # tests/test_a.py::AClass::test_it[one::1] is the rule tests/test_a.py::test_it.
+        name = nodeid.split("[", 1)[0].rsplit("::", 1)[-1]
+        return file in self.files or bool({f"{file}::{name}", f"{file}::*"} & self.rules)
 
 
 def expected_seconds(nodeids: Sequence[str], known: dict[str, dict[str, float]]) -> list[float]:
@@ -124,15 +147,17 @@ def parse_part(text: str) -> tuple[int, int]:
 def pytest_addoption(parser: pytest.Parser) -> None:
     group = parser.getgroup("ci-parts", "one part of the suite (scripts/ci_test_parts.py)")
     group.addoption("--ci-part", metavar="N/OF", help="run only this part, e.g. 3/10")
+    group.addoption("--ci-selection", metavar="JSON", help="the tests to share between the parts")
     group.addoption("--ci-record", metavar="FOLDER", help="write down there what this part ran")
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    text, folder = config.getoption("--ci-part"), config.getoption("--ci-record")
-    if not text and not folder:
+    options = [config.getoption(f"--ci-{name}") for name in ("part", "selection", "record")]
+    if options == [None, None, None]:
         return
-    if not text or not folder:
-        raise pytest.UsageError("--ci-part and --ci-record belong together")
+    if not all(options):
+        raise pytest.UsageError("--ci-part, --ci-selection and --ci-record belong together")
+    text, selection, folder = options
     here = config.invocation_params.dir
     if config.inipath is None or not config.inipath.parent.samefile(here):
         # Seen on GitHub: `--ci-record FOLDER` in two words. pytest looks for the settings before
@@ -141,14 +166,19 @@ def pytest_configure(config: pytest.Config) -> None:
             f"the pytest settings of {here} are not in force (found: {config.inipath}): "
             "write --ci-record=FOLDER in one word"
         )
-    config.pluginmanager.register(OnePart(*parse_part(text), Path(folder)), "ci-one-part")
+    try:
+        chosen = Selection(selection)
+    except (ValueError, TypeError, KeyError) as error:
+        raise pytest.UsageError(f"--ci-selection cannot be read: {error!r}") from error
+    part = OnePart(*parse_part(text), chosen, Path(folder))
+    config.pluginmanager.register(part, "ci-one-part")
 
 
 class OnePart:
     """Keeps this part's tests and records what became of each."""
 
-    def __init__(self, number: int, parts: int, folder: Path) -> None:
-        self.number, self.parts, self.folder = number, parts, folder
+    def __init__(self, number: int, parts: int, selection: Selection, folder: Path) -> None:
+        self.number, self.parts, self.selection, self.folder = number, parts, selection, folder
         self.collected: list[str] = []
         self.ran: dict[str, dict[str, Any]] = {}
 
@@ -158,10 +188,11 @@ class OnePart:
         self, config: pytest.Config, items: list[pytest.Item]
     ) -> None:
         self.collected = [item.nodeid for item in items]
-        part_of = plan(self.collected, self.parts, read_seconds())
-        mine = [item for item, part in zip(items, part_of, strict=True) if part == self.number]
-        others = [item for item, part in zip(items, part_of, strict=True) if part != self.number]
-        config.hook.pytest_deselected(items=others)
+        chosen = [item for item in items if item.nodeid in self.selection]
+        part_of = plan([item.nodeid for item in chosen], self.parts, read_seconds())
+        mine = [item for item, part in zip(chosen, part_of, strict=True) if part == self.number]
+        kept = {id(item) for item in mine}
+        config.hook.pytest_deselected(items=[item for item in items if id(item) not in kept])
         items[:] = mine
 
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
@@ -198,7 +229,7 @@ def complete(records: Sequence[dict[str, Any]]) -> bool:
     return numbers == [(part + 1, len(records)) for part in range(len(records))]
 
 
-def problems(records: Sequence[dict[str, Any]]) -> list[str]:
+def problems(records: Sequence[dict[str, Any]], selection: Selection) -> list[str]:
     """Everything that is wrong with the parts together; empty when nothing is."""
     if not records:
         return ["no part left a record"]
@@ -209,8 +240,9 @@ def problems(records: Sequence[dict[str, Any]]) -> list[str]:
             + ", ".join(f"{record['part']}/{record['parts']}" for record in records)
         )
     suite = records[0]["collected"]
-    if not suite:
-        found.append("the suite is empty")
+    chosen = [nodeid for nodeid in suite if nodeid in selection]
+    if not chosen:
+        found.append("not one test of the suite is chosen")
     for record in records[1:]:
         if record["collected"] != suite:
             found.append(
@@ -220,9 +252,9 @@ def problems(records: Sequence[dict[str, Any]]) -> list[str]:
             )
     times = Counter(nodeid for record in records for nodeid in record["ran"])
     for text, tests in (
-        ("no part ran", [nodeid for nodeid in suite if not times[nodeid]]),
+        ("no part ran", [nodeid for nodeid in chosen if not times[nodeid]]),
         ("more than one part ran", [nodeid for nodeid, count in times.items() if count > 1]),
-        ("ran without being in the suite", set(times) - set(suite)),
+        ("ran without being chosen", set(times) - set(chosen)),
         ("failed", [n for r in records for n, t in r["ran"].items() if t["outcome"] == "failed"]),
     ):
         if tests:
@@ -236,13 +268,15 @@ def some(names: Iterable[str], nothing: str = "") -> str:
     return ", ".join(ordered[:10]) + more if ordered else nothing
 
 
-def check(folder: Path) -> int:
+def check(folder: Path, selection: Selection) -> int:
     records = read_records(folder)
-    found = problems(records)
+    found = problems(records, selection)
     outcomes = Counter(test["outcome"] for record in records for test in record["ran"].values())
-    total = len(records[0]["collected"]) if records else 0
+    suite = records[0]["collected"] if records else []
+    chosen = sum(nodeid in selection for nodeid in suite)
     print(
-        f"{len(records)} parts, {total} tests in the suite: "
+        f"{len(records)} parts, {'the whole suite' if selection.everything else 'a short test'}, "
+        f"{chosen} of {len(suite)} tests: "
         + ", ".join(f"{outcomes[name]} {name}" for name in ("passed", "skipped", "failed"))
     )
     minutes = {
@@ -250,14 +284,15 @@ def check(folder: Path) -> int:
         for record in records
     }
     print("minutes of tests per part: " + ", ".join(f"{m:.1f}" for m in minutes.values()))
-    if minutes and max(minutes.values()) > UNEVEN * statistics.mean(minutes.values()):
+    uneven = minutes and max(minutes.values()) > UNEVEN * statistics.mean(minutes.values())
+    if uneven and selection.everything:
         print(
             "note: the slowest part takes much longer than the average. If that is so in several"
             " runs, measure again: see `learn` in scripts/ci_test_parts.py"
         )
     for problem in found:
         print(f"PROBLEM: {problem}")
-    print("every test ran exactly once and none failed" if not found else "NOT ALL GOOD")
+    print("every chosen test ran exactly once and none failed" if not found else "NOT ALL GOOD")
     return 1 if found else 0
 
 
@@ -266,9 +301,10 @@ def learn(folders: Sequence[Path], path: Path = SECONDS_FILE) -> int:
     measured: dict[str, list[float]] = defaultdict(list)
     for folder in folders:
         records = read_records(folder)
-        # The new times replace the old ones, so a missing part would lose its files' times.
-        if not records or not complete(records):
-            print(f"{folder} does not hold every part of a run; the old times stay")
+        ran = {nodeid for record in records for nodeid in record["ran"]}
+        # The new times replace the old ones, so what is missing here would lose its time.
+        if not records or not complete(records) or ran != set(records[0]["collected"]):
+            print(f"{folder} does not hold a run of the whole suite; the old times stay")
             return 1
         for record in records:
             for nodeid, test in record["ran"].items():
@@ -290,10 +326,14 @@ def learn(folders: Sequence[Path], path: Path = SECONDS_FILE) -> int:
 def main(arguments: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="See the text at the top of this script.")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("check").add_argument("folder", type=Path)
+    checking = commands.add_parser("check")
+    checking.add_argument("folder", type=Path)
+    checking.add_argument("--selection", type=Selection, required=True)
     commands.add_parser("learn").add_argument("folder", type=Path, nargs="+")
     options = parser.parse_args(arguments)
-    return check(options.folder) if options.command == "check" else learn(options.folder)
+    if options.command == "check":
+        return check(options.folder, options.selection)
+    return learn(options.folder)
 
 
 if __name__ == "__main__":

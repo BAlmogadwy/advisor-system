@@ -4,6 +4,8 @@ from pathlib import Path
 
 import yaml
 
+from scripts import ci_full_run
+
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW_PATH = PROJECT_ROOT / ".github" / "workflows" / "ci.yml"
 PROCFILE_PATH = PROJECT_ROOT / "Procfile"
@@ -17,17 +19,21 @@ def _workflow() -> dict:
     return document
 
 
-def test_ci_runs_once_for_feature_prs_and_again_on_master() -> None:
-    triggers = _workflow()["on"]
-
-    assert triggers == {
-        "push": {"branches": ["master"]},
+def test_ci_runs_for_a_pull_request_every_night_and_on_request() -> None:
+    # A pull request runs what it needs, the other two the whole suite. A merge starts no
+    # run of its own: scripts/ci_full_run.py would not count it.
+    assert _workflow()["on"] == {
         "pull_request": {"branches": ["master"]},
+        "schedule": [{"cron": "41 23 * * *"}],
+        "workflow_dispatch": "",
     }
+    assert set(ci_full_run.EVENTS) == {"schedule", "workflow_dispatch"}
+    assert ci_full_run.WORKFLOW == WORKFLOW_PATH.name
+    assert ci_full_run.SUITE == _workflow()["jobs"]["test"]["name"]
 
 
 def test_a_newer_push_stops_only_the_older_run_of_the_same_pull_request() -> None:
-    # A merge has no pull request number: on `master` every run is a group of its own.
+    # The run of a night has no pull request number: it is a group of its own.
     assert _workflow()["concurrency"] == {
         "group": "ci-${{ github.event.pull_request.number || github.run_id }}",
         "cancel-in-progress": "true",
@@ -59,20 +65,49 @@ def test_mypy_is_advisory_without_making_the_job_or_its_dependencies_fail() -> N
     assert mypy_step["continue-on-error"] == "true"
 
 
-def test_the_suite_runs_in_parts_that_together_are_all_of_it() -> None:
+CHOICE = "needs.select.outputs.selection"
+
+
+def test_the_tests_are_chosen_from_what_the_pull_request_changes() -> None:
+    select = _workflow()["jobs"]["select"]
+    checkout, choose = select["steps"][0], select["steps"][-1]
+
+    # The first parent of the merge commit that GitHub tests is there only from depth 2 on.
+    assert checkout["with"]["fetch-depth"] == "2"
+    assert choose["run"] == "python -m scripts.ci_select_tests --base HEAD^1"
+    # To ask how the last full run on `master` ended, and for nothing else.
+    assert select["permissions"] == {"contents": "read", "actions": "read"}
+    assert choose["env"] == {
+        "GH_TOKEN": "${{ github.token }}",
+        "GH_REPO": "${{ github.repository }}",
+    }
+    assert select["outputs"] == {
+        name: f"${{{{ steps.{choose['id']}.outputs.{name} }}}}" for name in ("selection", "parts")
+    }
+    for job_or_step in (select, *select["steps"]):
+        assert not {"continue-on-error", "if"} & set(job_or_step)
+
+
+def test_the_parts_together_run_all_that_was_chosen() -> None:
     parts = _workflow()["jobs"]["test-parts"]
-    numbers = [int(part) for part in parts["strategy"]["matrix"]["part"]]
-    run = next(step for step in parts["steps"] if "coverage run -m pytest" in step.get("run", ""))
+    run = next(step for step in parts["steps"] if "-m pytest" in step.get("run", ""))
     hand_over = parts["steps"][-1]
 
-    assert list(parts["strategy"]["matrix"]) == ["part"]
-    assert numbers == list(range(1, len(numbers) + 1))
+    assert parts["needs"] == ["select"]
+    assert parts["strategy"]["matrix"] == {"part": "${{ fromJSON(needs.select.outputs.parts) }}"}
     # One red part stops neither the others nor its own later tests.
     assert parts["strategy"]["fail-fast"] == "false"
-    assert "--maxfail=0" in run["run"]
     # The number of parts is written down once: in the matrix.
     assert run["env"]["PART"] == "${{ matrix.part }}/${{ strategy.job-total }}"
-    assert '-p scripts.ci_test_parts --ci-part="$PART" --ci-record="$RESULTS"' in run["run"]
+    assert run["env"]["SELECTION"] == f"${{{{ {CHOICE} }}}}"
+    # The coverage of a few tests means nothing. Of the whole suite it is always measured.
+    assert run["env"]["PYTHON"] == (
+        f"${{{{ fromJSON({CHOICE}).everything && 'coverage run' || 'python' }}}}"
+    )
+    assert run["run"].splitlines()[-1] == (
+        "$PYTHON -m pytest --maxfail=0 -p scripts.ci_test_parts "
+        '--ci-part="$PART" --ci-selection="$SELECTION" --ci-record="$RESULTS"'
+    )
     assert hand_over["if"] == "always()"
     assert hand_over["with"]["path"].rstrip("/") == run["env"]["RESULTS"]
     assert hand_over["with"]["if-no-files-found"] == "error"
@@ -89,13 +124,19 @@ def test_the_required_check_is_red_unless_every_part_passed() -> None:
 
     # `master` requires a check of exactly this name.
     assert required["name"] == "test (pytest)"
-    assert required["needs"] == ["test-parts"]
+    assert required["needs"] == ["select", "test-parts"]
     # GitHub counts a SKIPPED required check as passed: this job always has to run.
     assert required["if"] == "always()"
     assert every_part["if"] == "always()"
     assert every_part["env"] == {"PARTS": "${{ needs.test-parts.result }}"}
-    # On its own line: behind a pipe its exit code would be lost.
-    assert 'python scripts/ci_test_parts.py check "$RUNNER_TEMP/ci-parts"' in commands
+    # Alone in its step: behind a pipe its exit code would be lost.
+    check = next(step for step in steps if "ci_test_parts.py check" in step.get("run", ""))
+    assert check["run"] == (
+        'python scripts/ci_test_parts.py check "$RUNNER_TEMP/ci-parts" --selection "$SELECTION"'
+    )
+    assert check["env"] == {"SELECTION": f"${{{{ {CHOICE} }}}}"}
+    assert "if" not in check
+    assert steps[-1]["if"] == f"fromJSON({CHOICE}).everything"
     assert "coverage report --fail-under=35" in commands[-1].splitlines()
     assert 'coverage combine "$RUNNER_TEMP"/ci-parts/coverage-*' in commands[-1].splitlines()
     for job_or_step in (required, *steps):
