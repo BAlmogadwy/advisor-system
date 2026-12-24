@@ -7,6 +7,7 @@ from django.http import HttpRequest, JsonResponse
 from django.views.decorators.http import require_http_methods
 
 from core.services.academic_settings import load_defaults, save_defaults
+from core.services.audit import log_audit_event
 from core.services.rbac import ROLE_GENERAL_ADVISOR, ROLE_SUPER_ADMIN, get_user_scope
 
 
@@ -32,9 +33,10 @@ def defaults_settings_view(request: HttpRequest) -> JsonResponse:
         body = json.loads(request.body)
         yr = int(body["academic_year"])
         tm = int(body["term"])
-        # Two-field clients use the original API defaults for the current term.
-        c_yr = int(body.get("currentYear", 1447))
-        c_tm = int(body.get("currentTerm", 1))
+        # Two-field clients leave the current term as it is.
+        before = load_defaults()
+        c_yr = int(body.get("currentYear", before["currentYear"]))
+        c_tm = int(body.get("currentTerm", before["currentTerm"]))
     except (KeyError, TypeError, ValueError) as exc:
         return JsonResponse({"error": f"Invalid payload: {exc}"}, status=400)
 
@@ -48,6 +50,12 @@ def defaults_settings_view(request: HttpRequest) -> JsonResponse:
         return JsonResponse({"error": "currentTerm must be 0, 1, 2, or 3."}, status=400)
 
     save_defaults(yr, tm, c_yr, c_tm)
+    log_audit_event(
+        request,
+        action="settings.academic_term",
+        status="success",
+        details={"before": before, "after": load_defaults()},
+    )
     return JsonResponse(
         {
             "message": f"Defaults saved: year={yr}, term={tm}, currentYear={c_yr}, currentTerm={c_tm}",

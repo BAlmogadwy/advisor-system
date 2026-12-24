@@ -49,6 +49,8 @@ class Admission:
     person: str
     #: The counted rows of this account and place start with this and a colon.
     rows: str
+    #: Those this try was counted against.
+    limits: tuple[StrictLimit, ...]
 
     def is_for(self, user: AbstractBaseUser) -> bool:
         """False if the username went to somebody else after the try was counted.
@@ -89,12 +91,19 @@ def admit(request: HttpRequest, username: str) -> Admission:
     # A refusal names only the full limit that lasts longest, so the one over all
     # networks can be full without being named.
     networks_full = refusal is not None and _is_full(networks)
-    return Admission(refusal.wait if refusal else 0, known, networks_full, person, rows)
+    return Admission(
+        refusal.wait if refusal else 0, known, networks_full, person, rows, tuple(limits)
+    )
 
 
 def password_was_right(admission: Admission) -> None:
     """Forget the tries of this account in this place."""
     RateLimitBucket.objects.filter(key__startswith=f"{admission.rows}:").delete()
+
+
+def just_filled(admission: Admission) -> bool:
+    """True if the try that was just counted left one of its limits full."""
+    return any(_is_full(limit) for limit in admission.limits)
 
 
 def remember_browser(request: HttpRequest, response: HttpResponse, user: AbstractBaseUser) -> None:

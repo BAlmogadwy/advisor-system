@@ -10,6 +10,9 @@ import pytest
 from django.db import connection
 from django.urls import reverse
 
+from core.models import AuditLog
+from core.services.academic_settings import load_defaults
+
 
 def _start_worker(test_db, defaults_path):
     import django
@@ -67,15 +70,15 @@ def test_settings_permissions_and_omitted_current_term(client, django_user_model
     assert client.get(url).status_code == 302
     user = django_user_model.objects.create_user(username="advisor")
     client.force_login(user)
-    initial = client.get(url).json()
+    initial = load_defaults()
     payload = {"academic_year": 1451, "term": 0}
     assert client.post(url, payload, content_type="application/json").status_code == 403
-    assert client.get(url).json() == initial
+    assert load_defaults() == initial
 
     group, _ = Group.objects.get_or_create(name=ROLE_GENERAL_ADVISOR)
     user.groups.add(group)
     assert client.post(url, payload, content_type="application/json").status_code == 200
-    assert client.get(url).json() == {**payload, "currentYear": 1447, "currentTerm": 1}
+    assert client.get(url).json() == {**initial, **payload}
 
 
 @pytest.mark.django_db
@@ -139,3 +142,38 @@ def test_render_predeploy_requires_active_settings(empty_settings_migration, mon
     with pytest.raises(ValueError, match="ACADEMIC_DEFAULTS_SEED_JSON"):
         migrate()
     assert not model.objects.exists()
+
+
+@pytest.mark.django_db
+def test_a_two_field_save_keeps_the_current_term_and_is_recorded(admin_client):
+    url = reverse("settings_defaults")
+    start = {"academic_year": 1450, "term": 2, "currentYear": 1449, "currentTerm": 3}
+    admin_client.post(url, start, content_type="application/json")
+    AuditLog.objects.all().delete()
+
+    answer = admin_client.post(
+        url, {"academic_year": 1451, "term": 1}, content_type="application/json"
+    )
+
+    after = {**start, "academic_year": 1451, "term": 1}
+    assert answer.json() == {
+        "message": "Defaults saved: year=1451, term=1, currentYear=1449, currentTerm=3",
+        **after,
+    }
+    assert admin_client.get(url).json() == after
+    row = AuditLog.objects.get()
+    assert (row.action, row.status) == ("settings.academic_term", "success")
+    details = json.loads(row.details_json)
+    assert (details["before"], details["after"]) == (start, after)
+
+
+@pytest.mark.django_db
+def test_a_refused_save_of_the_term_leaves_no_row(admin_client):
+    answer = admin_client.post(
+        reverse("settings_defaults"),
+        {"academic_year": 1, "term": 1},
+        content_type="application/json",
+    )
+
+    assert answer.status_code == 400
+    assert not AuditLog.objects.exists()

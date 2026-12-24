@@ -1,4 +1,5 @@
 import logging
+import unicodedata
 
 from django.contrib.auth import authenticate, login, logout
 from django.http import HttpRequest, HttpResponse
@@ -21,6 +22,7 @@ from core.services.rbac import (
     ensure_scope_schema,
     get_user_role,
 )
+from core.services.sign_in_records import password_was_wrong
 
 logger = logging.getLogger(__name__)
 
@@ -70,8 +72,9 @@ def login_view(request: HttpRequest) -> HttpResponse:
         password = request.POST.get("password") or ""
 
         error = wrong_password_text(request)
-        # An empty field leaves nothing to check, so it costs no try.
-        if username and password:
+        # An empty field leaves nothing to check, so it costs no try. Nor does a name
+        # with a control character: no account has one, and PostgreSQL refuses a null.
+        if username and password and all(unicodedata.category(c) != "Cc" for c in username):
             admission = admit(request, username)
             if admission.wait:
                 error = refusal_text(request, admission)
@@ -86,6 +89,7 @@ def login_view(request: HttpRequest) -> HttpResponse:
                         response = redirect(destination or "dashboard")
                     remember_browser(request, response, user)
                     return response
+                password_was_wrong(request, admission, username)
 
     return render(request, "core/login.html", {"error": error, "next": destination})
 

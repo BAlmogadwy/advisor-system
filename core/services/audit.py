@@ -343,6 +343,9 @@ def log_audit_event(
     """Record an audit row; never raises (audit must not break business endpoints)."""
     try:
         actor_username, actor_role = audit_actor(request)
+        if actor_username:
+            # The id stays when the account is renamed.
+            details = {"user_id": request.user.pk, **(details or {})}
         _append_audit_row(
             actor_username=actor_username,
             actor_role=actor_role,
@@ -415,6 +418,13 @@ def query_audit_logs(
     return items
 
 
+def _as_text(cell: Any) -> Any:
+    """A spreadsheet runs a cell that starts like a formula; an apostrophe keeps it text."""
+    if isinstance(cell, str) and cell.startswith(("=", "+", "-", "@", "\t", "\r")):
+        return f"'{cell}"
+    return cell
+
+
 def export_audit_logs_csv(rows: list[dict[str, Any]]) -> str:
     out = StringIO()
     writer = csv.writer(out)
@@ -438,7 +448,8 @@ def export_audit_logs_csv(rows: list[dict[str, Any]]) -> str:
     for row in rows:
         details = row.get("details") or {}
         writer.writerow(
-            [
+            _as_text(cell)
+            for cell in [
                 row.get("id", ""),
                 row.get("ts_utc", ""),
                 row.get("actor_username", ""),
