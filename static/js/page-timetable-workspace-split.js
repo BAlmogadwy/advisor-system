@@ -39,7 +39,7 @@ const T = {
    same words…" pins the two copies together until stage 3 gives them one
    home (E2's timetable-section-labels.js, D5's timetable-remove-flow.js),
    which deletes both copies and that test. '' for any other refusal, which
-   stays in the console, as before. */
+   api() says with the server's own words. */
 const TEACHER_RULE_KIND = IS_AR ? 'المدرّس غير متاح في هذا الوقت' : 'Teacher not available at this time';
 const ltrIsolate = text => `${String.fromCharCode(0x2066)}${text}${String.fromCharCode(0x2069)}`;
 function serverRefusalWords(error) {
@@ -301,6 +301,8 @@ const SB = {
 };
 
 /* ── API helpers ── */
+const REQUEST_FAILURE = window.TimetableRequestFailure;
+const failureWords = answer => [answer.error?.message, answer.error, answer.message].find(text => text && typeof text === 'string');
 // Copy needs a stable, loaded source. Keep the scenario picker on that
 // source during a save so its completion updates the correct board and undo history.
 const COPY_ACTIVITY = { pending: null, writes: 0, loading: 0, optimising: false,
@@ -370,7 +372,13 @@ async function previewFetch(url, options, { kind = '', debounce = false } = {}) 
 }
 /* `_worded(code)`: told when a write with no onError was refused for a rule
    the page says in its own words (sayServerRefusal, B1), so a caller that
-   says its own "failed" on null stays quiet instead of repeating it. */
+   says its own "failed" on null stays quiet instead of repeating it.
+
+   A failure no caller speaks for is said here (timetable-request-failure.js:
+   the server's words or a sentence, never a bare status). `_quiet`: the
+   caller says its own, or can do without the answer. A preview the server
+   refuses (a 4xx) offers nothing and stays in the console: nobody asked for
+   it by hand. The end of the session is always said, with the way back in. */
 async function api(url, opts = {}, onError = null) {
   const { _copyToken, _preview, _worded, ...requestOptions } = opts;
   if (_preview) {
@@ -382,16 +390,21 @@ async function api(url, opts = {}, onError = null) {
       const { response: r, body, superseded } = await previewFetch(url, o, previewOptions);
       if (superseded) return null;
       if (!r.ok) {
-        let msg = `${r.status}`;
-        try { const d = body || await r.json(); msg = d.error?.message || d.error || d.message || msg; } catch {}
+        let msg = REQUEST_FAILURE?.sentence(r.status) || `${r.status}`;
+        let answer = body;
+        try { answer ||= await r.json(); msg = failureWords(answer) || msg; } catch {}
         console.error('api error', url, msg);
-        if (onError) onError(msg);
+        const failure = REQUEST_FAILURE?.read(r, answer);
+        if (onError) onError(failure?.ended ? failure.text : msg);
+        else if (failure && !failure.ended && !opts._quiet && r.status >= 500) REQUEST_FAILURE.say(msg);
         return null;
       }
       return await r.json();
     } catch (e) {
       console.error(e);
-      if (onError) onError(e.message || String(e));
+      const failure = REQUEST_FAILURE?.read(null, null, e);
+      if (onError) onError(failure?.text || e.message || String(e));
+      else if (failure && !failure.ended && !opts._quiet) REQUEST_FAILURE.say(failure.text);
       return null;
     }
   }
@@ -409,23 +422,27 @@ async function api(url, opts = {}, onError = null) {
   try {
     const r = await fetch(url, o);
     if (!r.ok) {
-      let msg = `${r.status}`;
+      let msg = REQUEST_FAILURE?.sentence(r.status) || `${r.status}`;
       let body = null;
       try {
-        const d = await r.json(); body = d; msg = d.error?.message || d.error || d.message || msg;
+        const d = await r.json(); body = d; msg = failureWords(d) || msg;
         const seedLabel = runSeedText(d.error?.details || d);
         if (seedLabel) msg += ` · ${seedLabel}`;
       } catch {}
       console.error('api error', url, msg);
+      const failure = REQUEST_FAILURE?.read(r, body);
       // The body and status too, for a caller that can say more than the message.
-      if (onError) onError(msg, body, r.status);
-      else if (sayServerRefusal(body) && typeof _worded === 'function') _worded(body.error.code);
+      if (onError) onError(failure?.ended ? failure.text : msg, body, r.status);
+      else if (sayServerRefusal(body)) _worded?.(body.error.code);
+      else if (failure && !failure.ended && !_worded && !opts._quiet) REQUEST_FAILURE.say(msg, writes);
       return null;
     }
     return await r.json();
   } catch (e) {
     console.error(e);
-    if (onError) onError(e.message || String(e));
+    const failure = REQUEST_FAILURE?.read(null, null, e);
+    if (onError) onError(failure?.text || e.message || String(e));
+    else if (failure && !failure.ended && !_worded && !opts._quiet) REQUEST_FAILURE.say(failure.text, writes);
     return null;
   } finally {
     if (writes) { COPY_ACTIVITY.writes--; syncCopyScenarioControl(); }
@@ -452,7 +469,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
    board silently changes underneath them minutes later. Best-effort. */
 async function cancelPlannerJob(jobId) {
   try {
-    await api(`/planner-jobs/${jobId}/cancel/`, { method: 'POST' });
+    await api(`/planner-jobs/${jobId}/cancel/`, { method: 'POST', _quiet: true });
   } catch { /* best-effort */ }
 }
 
@@ -460,7 +477,7 @@ async function pollPlannerJob(jobId, onTick, { intervalMs = 2000, maxMs = 180000
   const start = Date.now();
   let consecutiveErrors = 0;
   while (Date.now() - start < maxMs) {
-    const job = await api(`/planner-jobs/${jobId}/`);
+    const job = await api(`/planner-jobs/${jobId}/`, { _quiet: true });
     if (!job) {
       // Transient poll failure (server busy under a CPU-heavy solve, brief
       // blip). The job itself may be perfectly healthy — tolerate a run of
@@ -3102,7 +3119,7 @@ async function loadPendingMoveBest(pending, placement, candidate) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ candidates: [payload] }),
-      _preview: { kind: 'move-best' },
+      _preview: { kind: 'move-best' }, _quiet: true,
     });
     // The server answers every candidate it has when it reads none of these.
     const row = (data?.candidates || []).find(item => item.day === payload.day && item.start === payload.start);
@@ -3357,13 +3374,21 @@ async function loadSplitScenarios(preferredScenarioId = null) {
   const qs = (DEFAULT_YEAR && DEFAULT_TERM)
     ? `?year=${DEFAULT_YEAR}&term=${DEFAULT_TERM}`
     : '';
-  const data = await api(`/ops/tw/scenarios/${qs}`);
-  if (!data || revision !== splitScenarioRevision) return;
+  let reason = '';
+  const data = await api(`/ops/tw/scenarios/${qs}`, {}, message => { reason = message; });
+  if (revision !== splitScenarioRevision) return;
+  if (!data) {
+    showSplitLoadFailure(IS_AR ? 'تعذّر تحميل السيناريوهات.' : 'The scenarios could not be loaded.', reason,
+      () => loadScenarios(preferredScenarioId));
+    return;
+  }
   S.scenarios = data.scenarios || [];
   // Direct links and newly-created scenarios can belong to another term.
   // Resolve the requested scenario before selecting a default list entry.
   if (requested && !S.scenarios.some(scenario => String(scenario.id) === String(requested))) {
-    const detail = await api(`/ops/tw/scenarios/${encodeURIComponent(requested)}/`);
+    // A scenario that is gone (404) is not asked for again.
+    const detail = await api(`/ops/tw/scenarios/${encodeURIComponent(requested)}/`, {},
+      (message, _body, status) => { if (status !== 404) reason = message; });
     if (revision !== splitScenarioRevision) return;
     if (detail?.scenario) {
       const scope = new URLSearchParams({ year: detail.scenario.academic_year, term: detail.scenario.term });
@@ -3391,6 +3416,8 @@ async function loadSplitScenarios(preferredScenarioId = null) {
   } else if (requested) {
     sel.value = '';
     await onScenarioChange();
+    if (reason) showSplitLoadFailure(IS_AR ? 'تعذر فتح السيناريو المحدد.' : 'The requested scenario could not be opened.', reason,
+      () => loadScenarios(requested));
   }
 }
 
@@ -3460,12 +3487,15 @@ async function loadSplitScenario() {
   const sid = $('twsScenario').value;
   if (!sid || sid !== String(S.scenarioId)) clearLoadedSplitScenario();
   if (!sid) return false;
-  const data = await api(`/ops/tw/scenarios/${sid}/`);
+  let reason = '';
+  const data = await api(`/ops/tw/scenarios/${sid}/`, {}, message => { reason = message; });
   if (revision !== splitScenarioRevision) return false;
-  const bdata = data?.scenario && await api(`/ops/tw/boards/?scenario_id=${sid}`);
+  const bdata = data?.scenario && await api(`/ops/tw/boards/?scenario_id=${sid}`, {}, message => { reason = message; });
   if (revision !== splitScenarioRevision) return false;
   if (!Array.isArray(bdata?.boards)) {
     if (!S.scenarioId) $('twsScenario').value = '';
+    showSplitLoadFailure(IS_AR ? 'تعذّر فتح هذا السيناريو.' : 'This scenario could not be opened.', reason,
+      () => { $('twsScenario').value = sid; return onScenarioChange(); });
     return false;
   }
   S.scenarioId = data.scenario.id;
@@ -3656,9 +3686,10 @@ async function loadSplitPane(idx) {
   if (!p.boardData) renderPaneEmpty(idx, IS_AR ? 'جارٍ تحميل اللوحة…' : 'Loading board…');
   // Board detail carries slot config + placements; the conflicts list is a
   // separate endpoint so we fetch both in parallel.
+  let reason = '', unchecked = '';
   const [bdata, cdata] = await Promise.all([
-    api(`/ops/tw/boards/${boardId}/`),
-    api(`/ops/tw/boards/${boardId}/conflicts/`),
+    api(`/ops/tw/boards/${boardId}/`, {}, message => { reason = message; }),
+    api(`/ops/tw/boards/${boardId}/conflicts/`, {}, message => { unchecked = message; }),
     splitGroupsRead?.groups === S.studentGroups && !S.studentGroups.held ? splitGroupsRead.soon : null,
   ]);
   if (p.loadRevision !== revision || p.boardId !== boardId
@@ -3667,9 +3698,12 @@ async function loadSplitPane(idx) {
   const currentIndex = S.panes.indexOf(p);
   if (currentIndex < 0) return false;
   if (!bdata) {
-    if (!p.boardData) renderPaneEmpty(currentIndex, IS_AR ? 'تعذر تحميل اللوحة.' : 'Could not load board.');
+    const message = splitLoadFailureText(IS_AR ? 'تعذر تحميل اللوحة.' : 'Could not load board.', reason);
+    if (p.boardData) notify.error(message);
+    else renderPaneFailure(currentIndex, message, () => loadAndRenderPane(S.panes.indexOf(p)));
     return false;
   }
+  if (unchecked) REQUEST_FAILURE?.say(unchecked);
   p.boardData = bdata;
   // conflicts endpoint spreads its fields at the response root.
   p.boardData.conflicts = cdata
@@ -3700,6 +3734,45 @@ function renderPaneEmpty(idx, message = T.selectBoard) {
   `;
   bindPaneControls(idx);
   updateMaximiseButtons();
+}
+
+/* A loading that failed (the scenarios, one scenario, a board) is said where
+   the timetable would be, with the button that asks again. The panes that
+   show a timetable keep it, and a toast says the failure. */
+const splitLoadFailureText = (lead, reason) => [lead, reason].filter(Boolean).join(' ');
+function showSplitLoadFailure(lead, reason, retry) {
+  const message = splitLoadFailureText(lead, reason);
+  if (S.scenarioId) { notify.error(message); return; }
+  // The panes fail as one: a screen reader hears it once.
+  for (let i = 0; i < paneCount(); i++) renderPaneFailure(i, message, retry, i === 0);
+}
+function renderPaneFailure(idx, message, retry, spoken = true) {
+  renderPaneEmpty(idx);
+  const pane = paneEl(idx);
+  const box = pane?.querySelector('.empty-pane');
+  if (!box) return;
+  const text = document.createElement('span');
+  if (spoken) text.setAttribute('role', 'alert');
+  text.style.color = 'var(--t1)';
+  text.textContent = message;
+  const again = document.createElement('button');
+  again.type = 'button';
+  again.className = 'tws-btn';
+  again.textContent = IS_AR ? 'حاول مرة أخرى' : 'Try again';
+  again.addEventListener('click', async () => {
+    if (again.getAttribute('aria-busy') === 'true') return;
+    again.setAttribute('aria-busy', 'true');
+    again.textContent = IS_AR ? 'جارٍ التحميل…' : 'Loading…';
+    await retry();
+    // The button went with the redraw: its keyboard goes on in the same pane.
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    const next = pane.querySelector('.empty-pane button');
+    if (next) next.focus(); else focusPane(pane.dataset.idx);
+  });
+  box.style.flexDirection = 'column';
+  box.style.gap = '10px';
+  box.replaceChildren(text, again);
 }
 
 function renderPane(idx) {
@@ -4517,7 +4590,7 @@ async function applyDeepRepairCandidateFromSlot(candidate, placementId, cell = n
   const approved = await api(`/ops/tw/repair/runs/${runId}/candidates/${candidateId}/approve/`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ notes: 'Approved from direct slot optimisation click' }),
+    body: JSON.stringify({ notes: 'Approved from direct slot optimisation click' }), _quiet: true,
   });
   if (!approved) {
     if (cell) cell.classList.remove('assist-loading');
@@ -4530,7 +4603,7 @@ async function applyDeepRepairCandidateFromSlot(candidate, placementId, cell = n
   const applied = await api(`/ops/tw/repair/runs/${runId}/candidates/${candidateId}/apply/`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({}),
+    body: JSON.stringify({}), _quiet: true,
   });
   if (!applied) {
     if (cell) cell.classList.remove('assist-loading');
@@ -7703,7 +7776,7 @@ async function runRepairAnalysisFromPanel() {
       active_plan_filter: activePlanFilter(),
       limits: { max_candidates: 80, max_solver_seconds: 5, max_total_solver_seconds: 45 },
     }),
-    _preview: 'repair-panel',
+    _preview: 'repair-panel', _quiet: true,
   });
   RP.repair.busy = false;
   if (!data) {
@@ -7746,7 +7819,7 @@ async function approveRepairCandidateFromPanel(candidateId) {
   const data = await api(`/ops/tw/repair/runs/${runId}/candidates/${candidateId}/approve/`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ notes }),
+    body: JSON.stringify({ notes }), _quiet: true,
   });
   if (!data) {
     notify.error(IS_AR ? 'فشل اعتماد الإصلاح' : 'Repair approval failed');
@@ -7782,7 +7855,7 @@ async function applyRepairCandidateFromPanel(candidateId) {
   const data = await api(`/ops/tw/repair/runs/${runId}/candidates/${candidateId}/apply/`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({}),
+    body: JSON.stringify({}), _quiet: true,
   });
   if (!data) {
     notify.error(IS_AR ? 'فشل تطبيق الإصلاح' : 'Repair apply failed');
@@ -7817,7 +7890,7 @@ async function rollbackRepairFromPanel() {
   const data = await api(`/ops/tw/repair/runs/${runId}/rollback/`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({}),
+    body: JSON.stringify({}), _quiet: true,
   });
   if (!data) {
     notify.error(IS_AR ? 'فشل الاسترجاع' : 'Rollback failed');
@@ -8196,7 +8269,7 @@ async function approveGlobalRepairPlanFromModal(modal) {
   const data = await api(`/ops/tw/repair/global-plans/${encodeURIComponent(planId)}/approve/`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ notes: 'Approved from split workspace global repair plan.' }),
+    body: JSON.stringify({ notes: 'Approved from split workspace global repair plan.' }), _quiet: true,
   });
   if (!data) {
     notify.error('Global repair approval failed');
@@ -8231,7 +8304,7 @@ async function applyGlobalRepairPlanFromModal(modal) {
   const data = await api(`/ops/tw/repair/global-plans/${encodeURIComponent(planId)}/apply/`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({}),
+    body: JSON.stringify({}), _quiet: true,
   });
   if (!data) {
     notify.error('Global repair apply failed');
@@ -8266,7 +8339,7 @@ async function rollbackGlobalRepairPlanFromModal(modal) {
   const data = await api(`/ops/tw/repair/global-plans/${encodeURIComponent(planId)}/rollback/`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({}),
+    body: JSON.stringify({}), _quiet: true,
   });
   if (!data) {
     notify.error('Global repair rollback failed');
@@ -9475,9 +9548,9 @@ async function loadElectivesInto(listEl) {
   delete listEl.dataset.loadedScope;
   listEl.innerHTML = `<div class="tws-empty-state"><span class="ic">◌</span>${IS_AR ? 'جاري التحميل…' : 'Loading…'}</div>`;
   const [catData, mapData, phData] = await Promise.all([
-    api(`/ops/electives/catalogue/?programme=${encodeURIComponent(prog)}`),
-    api(`/ops/electives/mapping/?academic_year=${encodeURIComponent(y)}&term=${encodeURIComponent(t)}&programme=${encodeURIComponent(prog)}`),
-    api(`/ops/electives/placeholders/?programme=${encodeURIComponent(prog)}`),
+    api(`/ops/electives/catalogue/?programme=${encodeURIComponent(prog)}`, { _quiet: true }),
+    api(`/ops/electives/mapping/?academic_year=${encodeURIComponent(y)}&term=${encodeURIComponent(t)}&programme=${encodeURIComponent(prog)}`, { _quiet: true }),
+    api(`/ops/electives/placeholders/?programme=${encodeURIComponent(prog)}`, { _quiet: true }),
   ]);
   if (!listEl.isConnected || listEl.dataset.requestId !== requestId) return;
   if (!catData || !mapData || !phData) {

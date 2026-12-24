@@ -56,6 +56,7 @@ async function harness(t, intercept = () => undefined, extra = {}, arabic = fals
   };
   d.getElementById('twYear').value = '1448'; d.getElementById('twTerm').value = '1';
   // The page loads the meeting policy and the shared slot-column module before its own script.
+  w.eval(fs.readFileSync(path.join(root, 'static/js/timetable-request-failure.js'), 'utf8'));
   w.eval(fs.readFileSync(path.join(root, 'static/js/timetable-meeting-policy.js'), 'utf8'));
   w.eval(fs.readFileSync(path.join(root, 'static/js/timetable-slot-config.js'), 'utf8'));
   w.eval(fs.readFileSync(path.join(root, 'static/js/timetable-section-teacher.js'), 'utf8'));
@@ -186,6 +187,7 @@ test('failed Undo and Redo retain original history and never create an inverse a
    seen), so twFetch hands every failure the server or the network gives to
    the caller's handler, and still announces a planner job that holds the
    scenario whoever takes the refusal. */
+const NO_ANSWER = 'The server could not be reached. Check your connection, then try again.';
 const MOVE_URL = '/ops/tw/placements/10/move/';
 const ROOMS_URL = '/ops/tw/placements/10/room-candidates/';
 
@@ -210,7 +212,7 @@ test('F1 a busy refusal the caller takes still announces the planner job, and ed
   assert.equal(h.notices.length, toasts);
 });
 
-test('F2 an answer that is not JSON, or no answer, reaches the handler with no body; otherwise the toast reads as before', async t => {
+test('F2 an answer that is not JSON, or no answer, reaches the handler with no body; otherwise a toast says it in a sentence', async t => {
   let fail = null;
   const h = await harness(t, url => (url === MOVE_URL && fail ? fail() : undefined));
   await h.select();
@@ -225,12 +227,12 @@ test('F2 an answer that is not JSON, or no answer, reaches the handler with no b
   assert.deepEqual(told, [[null, 502], [null, 0]]);
   assert.equal(h.notices.length, toasts, 'the handler took both: no toast');
   // A handler that does not take them (Publish's, for anything but its own
-  // refusal) leaves the toasts as they were.
+  // refusal) leaves them to the toasts (timetable-request-failure.js).
   fail = proxyPage;
   assert.equal(await post(false), null);
   fail = offline;
   assert.equal(await post(false), null);
-  assert.deepEqual(h.notices.slice(toasts), [{ type: 'error', text: '502' }, { type: 'error', text: 'Failed to fetch' }]);
+  assert.deepEqual(h.notices.slice(toasts), [{ type: 'error', text: 'The server answered with error 502. Try again.' }, { type: 'error', text: NO_ANSWER }]);
   assert.equal(h.d.getElementById('twOptimise').disabled, false, 'every failed write lets go of the page');
 });
 
@@ -249,8 +251,8 @@ test('F3 a handler that throws has not taken the failure: it is asked once, and 
   fail = () => { throw new TypeError('Failed to fetch'); };
   assert.equal(await post(false), null, 'a handler that throws on a lost answer still lets twFetch answer null');
   assert.deepEqual(told, [['VALIDATION_PLACEMENT', 409], [null, 0]], 'each failure is told once, never again as a network failure');
-  assert.deepEqual(h.notices.slice(toasts), [{ type: 'error', text: 'Refused by the server' }, { type: 'error', text: 'Failed to fetch' }],
-    'the server’s message (or the network’s), never the handler’s exception');
+  assert.deepEqual(h.notices.slice(toasts), [{ type: 'error', text: 'Refused by the server' }, { type: 'error', text: NO_ANSWER }],
+    'the server’s message (or that no answer came), never the handler’s exception');
   assert.deepEqual(slips, ['a handler bug', 'a handler bug'], 'the slip is not lost: it is logged');
   // A quiet request stays quiet when its handler throws.
   fail = () => ({ httpError: 409, error: { code: 'VALIDATION_PLACEMENT', message: 'Refused by the server' } });

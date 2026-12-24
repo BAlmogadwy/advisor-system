@@ -683,9 +683,12 @@ async function twFetch(url, opts = {}) {
       if (e?.code === 'SCENARIO_BUSY' && e.details?.active_job) {
         announcePlannerJob(e.details.active_job, e.details.scenario_id, e.details.active_job.job_id);
       }
+      // The end of the session is said by its own notice, inside an open
+      // dialog too; the caller hears of it like any failure.
+      const failure = window.TimetableRequestFailure?.read(response, d);
       // Publish lists the server's blockers; a dialog keeps the refusal inside itself.
       if (handled(d, response.status)) return null;
-      if (_quiet) return null;
+      if (_quiet || failure?.ended) return null;
       // A rule's refusal the page words itself is a warning (B1); any other
       // failure is the server's own message.
       const worded = serverRefusalWords(e);
@@ -693,7 +696,7 @@ async function twFetch(url, opts = {}) {
         notify.warning(worded);
         return null;
       }
-      let msg = (e && typeof e === 'object') ? (e.message || e.code || JSON.stringify(e)) : (e || d?.message || `${response.status}`);
+      let msg = (e && typeof e === 'object') ? (e.message || e.code || JSON.stringify(e)) : (e || d?.message || failure?.text || `${response.status}`);
       const seedLabel = runSeedText(e?.details || d);
       if (seedLabel) msg += ` · ${seedLabel}`;
       notify.error(msg);
@@ -708,8 +711,9 @@ async function twFetch(url, opts = {}) {
     // redirect, so a session that expired mid-request lands here with the
     // login page's HTML under a 200. Either way there is no refusal to hand
     // over, and _onError(null, 0) is the intended answer.
+    const failure = window.TimetableRequestFailure?.read(null, null, err);
     if (handled(null, 0)) return null;
-    if (!_quiet) notify.error(err.message || String(err));
+    if (!_quiet && !failure?.ended) notify.error(failure?.text || err.message || String(err));
     return null;
   } finally {
     if (writes) { TW_ACTIVITY.writes--; syncWorkspaceControls(); }
