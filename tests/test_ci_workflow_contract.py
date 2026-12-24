@@ -94,6 +94,7 @@ def test_the_parts_together_run_all_that_was_chosen() -> None:
     hand_over = parts["steps"][-1]
 
     assert parts["needs"] == ["select"]
+    assert parts["env"]["REQUIRE_DOCKER_TESTS"] == "1"
     assert parts["strategy"]["matrix"] == {"part": "${{ fromJSON(needs.select.outputs.parts) }}"}
     # One red part stops neither the others nor its own later tests.
     assert parts["strategy"]["fail-fast"] == "false"

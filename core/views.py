@@ -9,6 +9,7 @@ from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
 
 from core.models import ProgrammeRequirement
+from core.services import caretaker_marks
 from core.services.academic_settings import load_defaults
 from core.services.access.display import home_of, roles_in_words
 from core.services.access.refusals import is_arabic
@@ -39,7 +40,8 @@ def health(request: HttpRequest) -> JsonResponse:
             cursor.execute("SELECT 1")
     except Exception:
         return JsonResponse({"status": "error", "db": "unreachable"}, status=503)
-    return JsonResponse({"status": "ok"})
+    # GitHub reads this page from outside (ops/site_check.py): who watches the caretaker?
+    return JsonResponse({"status": "ok", "caretaker": caretaker_marks.looks()})
 
 
 @login_required(login_url="login")

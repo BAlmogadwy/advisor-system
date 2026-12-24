@@ -111,7 +111,7 @@ blocked-course breakdowns.
 | GET | `/` | Advisor portfolio dashboard |
 | GET | `/exam-timetable/` | Exam timetable builder |
 | GET | `/timetable-workspace/` | Timetable workspace (split view: `/split/`) |
-| GET | `/health/` | Liveness probe |
+| GET | `/health/` | Liveness probe; also says when the server's caretaker has stopped looking |
 | GET | `/recommend/<student_id>/?year=1448&semester=0` | Course recs |
 | POST | `/parse-and-classify/` | Parse plan + timetable HTML |
 

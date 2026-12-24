@@ -409,6 +409,150 @@ a container uses. Never run `docker system prune`, `docker image prune` or
 `docker builder prune`: the committee app shares the daemon and the build cache.
 On 2026-12-03, removing 13 old images took the disk from 95% to 73%.
 
+## Backups and messages
+
+`ops/` holds three small programs that look after production. They are no part of the site's
+image, so a release changes nothing about them.
+
+| Where | What it does | When |
+|---|---|---|
+| The server | `caretaker.py backup` copies the database, restores the copy into an empty one of the same version and compares the rows of every table. Only a copy that came back whole counts as a backup. | 02:00 in Madinah, `advisor-backup.timer` |
+| The server | `caretaker.py watch` looks at the website, its certificate, the containers, the disk, the backups, the timetable jobs, the sign-in emails and the error lines. | Every five minutes, `advisor-watch.timer` |
+| The owner's computer | `fetch_backups.py` fetches the new backups and compares their SHA-256. | 02:30, Windows task `Advisor backups` |
+| GitHub | `site_check.py website` looks at the website from outside, for the case that the server is gone. A red run is an email to the owner. | Every ten minutes, `.github/workflows/website.yml` |
+| GitHub | `site_check.py warnings` looks for what can wait for a day: a certificate that was not renewed, a caretaker that has stopped. | Every hour, `.github/workflows/website-warnings.yml` |
+
+- The server writes one message when something is new, one more after each day that it lasts,
+  and one when it was gone for half an hour. Five messages in a day leave at once; after that
+  the news is gathered and one leaves every hour and a half, because the students' sign-in
+  codes come out of the same 300. The messages go straight to Brevo. **If the site changes its
+  mail service or gets a second one, `mail()` and `MAILS_A_DAY` in `caretaker.py` have to
+  follow.**
+- **DB Admin and the section import delete and import nothing without a fresh backup.** The
+  caretaker leaves the time of its newest proven backup, and of its last look, in the site's
+  table `rate_limit_buckets` (`core/services/caretaker_marks.py` reads them). When that backup
+  is older than 26 hours, or there is none, every delete and every import there changes
+  nothing and says why (409, `backup_missing`). What people edit by hand (timetables, exam
+  runs, elective mappings, seat limits, accounts) does not ask. There is no switch for it:
+  make a backup now (below), and the site accepts it at once. So the caretaker has to run
+  **before** a site with this check goes live.
+- A caretaker that cannot look or cannot write leaves no mark in the site's database, the
+  site's health page says `silent`, and GitHub writes the email.
+- What it has told lies in the memory of the server. After a restart it tells an open problem
+  again, and it says nothing about one that the restart solved.
+- Backups lie in `~/ovh-migration/private/nightly` for 30 days, and never fewer than seven:
+  a `.pgdump`, a `.json` with its SHA-256 and numbers, and a `-setup.tar.gz` with the server's
+  own files and the names of its settings. It holds no secret value. The `.json` is written
+  last: a dump without one is not proven.
+- The Exam Committee app's database is **not** in it.
+- GitHub stops the timers of a public repository after 60 days without a commit, and writes an
+  email before it does: `gh workflow enable website.yml` (and `website-warnings.yml`) starts
+  them again.
+
+### Install, update, pause
+
+On the owner's yes, from a checkout whose `origin/master` is up to date. The address is needed
+the first time only, and never goes into the repository:
+
+```sh
+git -c core.autocrlf=false archive origin/master ops | ssh <vps> \
+  'rm -rf ops-install && mkdir ops-install && tar x -C ops-install &&
+   sudo sh ops-install/ops/install.sh <address>; rm -rf ops-install'
+```
+
+The owner's computer keeps its own copy of `fetch_backups.py` outside the checkout. Run it once
+by hand, then run `install.sh` again: only now it starts the looks. Then the nightly task:
+
+```powershell
+$words = '"<folder>\fetch_backups.py" ubuntu@<server> "<key file>" "<folder for the backups>"'
+$run = New-ScheduledTaskAction -Execute "<python folder>\pythonw.exe" -Argument $words
+$night = New-ScheduledTaskTrigger -Daily -At "02:30"
+$how = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+Register-ScheduledTask -TaskName "Advisor backups" -Action $run -Trigger $night -Settings $how
+```
+
+`fetch.log` in the folder for the backups says how each night went.
+
+```sh
+systemctl list-timers 'advisor-*'                        # when was the last look, when is the next
+python3 /opt/advisor-caretaker/caretaker.py status       # one look, printed: no message, no memory
+journalctl -u advisor-backup -u advisor-watch -n 50      # what they said
+sudo systemctl start advisor-backup.service              # a backup now; it waits for the end
+sudo systemctl stop advisor-watch.timer                  # pause; `start` goes on
+```
+
+What a database program complained about stays in `private/nightly/last-error.txt`, because it
+can quote a student's row.
+
+### Go back to a backup
+
+Tried on 2026-12-24 with that day's copy of production, in a throwaway container. On the
+server, after `cd ~/ovh-migration`:
+
+```sh
+db() { sudo docker exec -i ovh-migration-advisor-db-1 sh -c \
+  'PGPASSWORD="$POSTGRES_PASSWORD" exec "$0" -w -h 127.0.0.1 -U postgres "$@"' "$@"; }
+B=private/nightly/advisor-<stamp>.pgdump
+```
+
+First bring the backup back **beside** the live database. The site keeps running:
+
+```sh
+db createdb -O advisor_owner advisor_restored < /dev/null
+db pg_restore --exit-on-error -d advisor_restored < "$B"
+```
+
+**One thing was lost.** Look for it with `db psql -d advisor_restored`, then copy only those
+rows, on the owner's yes. A whole table that is empty now comes back like this:
+
+```sh
+db pg_dump --data-only -t <table> advisor_restored < /dev/null |
+  db psql -q -v ON_ERROR_STOP=1 -d advisor_ovh
+```
+
+**Everything has to go back.** This throws away every write since the backup, so it needs the
+owner's yes. `advisor_ovh_before` keeps the state before it. Nobody may be connected while the
+names change, so the site and the caretaker stop for a minute:
+
+```sh
+sudo systemctl stop advisor-watch.timer
+sudo docker stop ovh-migration-advisor-web-1 ovh-migration-advisor-retention-1
+db psql -v ON_ERROR_STOP=1 <<'SQL'
+ALTER DATABASE advisor_ovh RENAME TO advisor_ovh_before;
+ALTER DATABASE advisor_restored RENAME TO advisor_ovh;
+COMMENT ON DATABASE advisor_ovh IS 'ovh-advisor-staging';
+REVOKE ALL ON DATABASE advisor_ovh FROM PUBLIC;
+GRANT CONNECT, TEMPORARY ON DATABASE advisor_ovh TO advisor_runtime;
+SQL
+sudo docker start ovh-migration-advisor-web-1 ovh-migration-advisor-retention-1
+python3 /opt/advisor-caretaker/caretaker.py status && sudo systemctl start advisor-watch.timer
+```
+
+A backup from before a migration also needs the image of that time, or the migrations again.
+When nobody needs them any more: `db dropdb advisor_restored < /dev/null`, and later
+`db dropdb advisor_ovh_before < /dev/null`.
+
+### The server is gone
+
+The newest backup and the server's own files are on the owner's computer. The database part
+below was tried on 2026-12-24; **a whole new server was not**, so expect to stop and think.
+
+1. A new Ubuntu 24.04 server. Unpack `advisor-<stamp>-setup.tar.gz` into `~/ovh-migration` and
+   run `scripts/install-docker-ubuntu.sh`, then `scripts/configure.py`: it makes new passwords
+   for the databases.
+2. Write the files that `settings-names.txt` names. Their values are nowhere else: a new
+   `DJANGO_SECRET_KEY` signs everybody out, the mail key comes from Brevo's page.
+3. Start `advisor-db` alone, define `db` as above, and bring the backup back:
+
+   ```sh
+   db psql -q -v ON_ERROR_STOP=1 < scripts/advisor-database.sql
+   db pg_restore --exit-on-error -d advisor_ovh < advisor-<stamp>.pgdump
+   ```
+
+4. Build the image of the commit that was online ("Production hosting" above), start the site,
+   and give the domain the new address.
+5. Install the caretaker again.
+
 ## Production web domains
 
 The Render web service accepts the direct Render hostname plus both custom-domain

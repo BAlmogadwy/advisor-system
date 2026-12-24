@@ -34,6 +34,7 @@ from django.db.models import F
 from django.utils import timezone
 
 from core.models import RateLimitBucket
+from core.services.caretaker_marks import PREFIX as CARETAKER
 
 #: Logical budgets. Every endpoint that spends the same resource shares one.
 GENERATION = "advisor_generation"
@@ -269,7 +270,10 @@ def purge_expired(older_than: timedelta | None = None) -> int:
     A housekeeping call, not a hot path — the previous implementation swept every
     key against whichever window the CALLING endpoint happened to use, so any
     window longer than the shortest one configured anywhere was fictional.
+
+    The caretaker's marks stay: the older they are, the more they have to say.
     """
     cutoff = timezone.now() - (older_than or _retention())
-    deleted, _ = RateLimitBucket.objects.filter(window_start__lt=cutoff).delete()
+    old = RateLimitBucket.objects.filter(window_start__lt=cutoff)
+    deleted, _ = old.exclude(key__startswith=CARETAKER).delete()
     return deleted

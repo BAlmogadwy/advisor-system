@@ -127,6 +127,8 @@ jobs:
       # reload with DEBUG=false to prove unrelated production guards, so opt the
       # runner out without weakening the production-preflight web contract.
       ALLOW_NO_SMTP_PROCESS: 'true'
+      # GitHub's machines have Docker: a test that needs it must not be skipped there.
+      REQUIRE_DOCKER_TESTS: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -342,9 +344,10 @@ jobs:
             tests/test_instructor_time_rules_concurrency.py \
             tests/test_strict_limit_postgres.py \
             tests/test_student_otp_delivery_postgres.py \
+            tests/test_ops_caretaker_postgres.py \
             --maxfail=1
       - name: Fail if the PostgreSQL-only tests did not actually run
-        # Belt and braces alongside REQUIRE_POSTGRES_TESTS: assert all 94
+        # Belt and braces alongside REQUIRE_POSTGRES_TESTS: assert all 97
         # PostgreSQL-only tests reported as PASSED, not merely that the job exited 0.
         run: |
           pytest -q -p no:randomly \
@@ -366,10 +369,11 @@ jobs:
             tests/test_instructor_time_rules_concurrency.py \
             tests/test_strict_limit_postgres.py \
             tests/test_student_otp_delivery_postgres.py \
+            tests/test_ops_caretaker_postgres.py \
             --no-header -rA 2>&1 | tee /tmp/conc.txt
           passed=$(grep -c '^PASSED' /tmp/conc.txt || true)
           echo "concurrency tests passed: $passed"
-          test "$passed" -eq 94 || { echo "expected 94 passing PostgreSQL tests"; exit 1; }
+          test "$passed" -eq 97 || { echo "expected 97 passing PostgreSQL tests"; exit 1; }
 
   production-preflight:
     # This job mirrors the dependency boundary Render actually deploys. The

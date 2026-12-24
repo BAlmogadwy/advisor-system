@@ -1,0 +1,17 @@
+[Unit]
+Description=Advisor: look after the site and write to the owner
+After=docker.service
+
+[Service]
+Type=oneshot
+User=ubuntu
+# Not through sudo: a command that hangs behind it would not let go of its line.
+SupplementaryGroups=docker
+Environment=CARETAKER_DOCKER=docker
+# What was told already stays here, in the memory of the server, from one look to the next.
+RuntimeDirectory=advisor-caretaker
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+EnvironmentFile=/etc/advisor-caretaker.env
+ExecStart=/usr/bin/python3 /opt/advisor-caretaker/caretaker.py watch
+TimeoutStartSec=15min

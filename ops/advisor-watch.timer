@@ -1,0 +1,10 @@
+[Unit]
+Description=Advisor: a look every five minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=5min
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target

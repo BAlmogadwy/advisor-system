@@ -39,8 +39,9 @@ import time
 
 import pytest
 from django.db import connection, connections
+from django.utils import timezone
 
-from core.models import ProgrammeRequirement
+from core.models import ProgrammeRequirement, RateLimitBucket
 from core.services import db_admin_ops
 from core.services import programme_meeting_pattern_editor as editor
 
@@ -90,6 +91,12 @@ def _require_postgresql() -> None:
 @pytest.fixture(autouse=True)
 def _postgresql_only():
     _require_postgresql()
+
+
+@pytest.fixture(autouse=True)
+def _a_fresh_backup(_postgresql_only, transactional_db):
+    """Without one nothing is deleted or replaced on PostgreSQL (caretaker_marks)."""
+    RateLimitBucket.objects.create(key="caretaker:backup", window_start=timezone.now())
 
 
 def _ai2_plan():
