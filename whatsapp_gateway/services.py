@@ -12,6 +12,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from core.models import AcademicAdvisor, Student
+from core.services import rate_limit
 from core.services.advisor_principal import AdvisorPrincipal
 from core.services.rbac import (
     ROLE_ADVISOR,
@@ -42,6 +43,17 @@ class IdentityResolutionError(WhatsAppGatewayError):
 
 class OtpChallengeError(WhatsAppGatewayError):
     """Raised when an OTP challenge cannot be started or verified."""
+
+
+class LinkRequestLimited(OtpChallengeError):
+    """Raised when a sender or a university ID has asked for too many codes."""
+
+
+#: Said for every accepted link request, so that it never tells whether an ID exists.
+LINK_REQUEST_REPLY = (
+    "If that university ID is registered, a verification code was sent to its "
+    "university email. Reply with the code to continue."
+)
 
 
 @dataclass(frozen=True)
@@ -177,6 +189,34 @@ def resolve_university_identity(university_id: str) -> ResolvedIdentity:
     raise IdentityResolutionError("No matching university identity was found.")
 
 
+def _spend_link_request(name: str) -> None:
+    if not rate_limit.consume(rate_limit.WHATSAPP_LINK, name).allowed:
+        raise LinkRequestLimited("Too many code requests. Try again later.")
+
+
+def _asked_for(university_id: str, identity: ResolvedIdentity | None) -> str:
+    """One name for one student, however the ID was typed."""
+    if identity and identity.student_id is not None:
+        return str(identity.student_id)
+    uid = str(university_id or "").strip()
+    try:
+        return str(int(uid))
+    except ValueError:
+        return uid.lower()
+
+
+def _replace_pending_challenge(wa_id: str, **fields: Any) -> WhatsAppOtpChallenge:
+    ttl = int(getattr(settings, "WHATSAPP_OTP_TTL_SECONDS", 300))
+    with transaction.atomic():
+        WhatsAppOtpChallenge.objects.filter(
+            wa_id=wa_id,
+            status=WhatsAppOtpChallenge.STATUS_PENDING,
+        ).update(status=WhatsAppOtpChallenge.STATUS_EXPIRED)
+        return WhatsAppOtpChallenge.objects.create(
+            wa_id=wa_id, expires_at=timezone.now() + timedelta(seconds=ttl), **fields
+        )
+
+
 def start_link_challenge(
     *,
     wa_id: str,
@@ -187,30 +227,28 @@ def start_link_challenge(
     if not wa_id:
         raise OtpChallengeError("WhatsApp sender ID is required.")
 
-    identity = resolve_university_identity(university_id)
+    _spend_link_request(f"sender:{wa_id}")
+    identity: ResolvedIdentity | None = None
+    try:
+        identity = resolve_university_identity(university_id)
+    finally:
+        # Spent for an unknown ID too, so the limit does not say which IDs exist.
+        _spend_link_request(f"id:{_asked_for(university_id, identity)}")
     otp = _generate_otp()
-    now = timezone.now()
-    expires_at = now + timedelta(seconds=int(getattr(settings, "WHATSAPP_OTP_TTL_SECONDS", 300)))
 
     try:
-        with transaction.atomic():
-            WhatsAppOtpChallenge.objects.filter(
-                wa_id=wa_id,
-                status=WhatsAppOtpChallenge.STATUS_PENDING,
-            ).update(status=WhatsAppOtpChallenge.STATUS_EXPIRED)
-            challenge = WhatsAppOtpChallenge.objects.create(
-                wa_id=wa_id,
-                phone_number=phone_number,
-                university_id=identity.university_id,
-                resolved_role=identity.role,
-                resolved_user_id=identity.user_id,
-                resolved_student_id=identity.student_id,
-                resolved_advisor_id=identity.advisor_id,
-                resolved_departments=identity.departments,
-                email_masked=mask_email(identity.email),
-                otp_hash=_hash_otp(wa_id=wa_id, otp=otp),
-                expires_at=expires_at,
-            )
+        challenge = _replace_pending_challenge(
+            wa_id,
+            phone_number=phone_number,
+            university_id=identity.university_id,
+            resolved_role=identity.role,
+            resolved_user_id=identity.user_id,
+            resolved_student_id=identity.student_id,
+            resolved_advisor_id=identity.advisor_id,
+            resolved_departments=identity.departments,
+            email_masked=mask_email(identity.email),
+            otp_hash=_hash_otp(wa_id=wa_id, otp=otp),
+        )
         # Keep provider admission outside the challenge transaction. The shared
         # The provider counter must commit before the network request and must not be
         # rolled back when delivery fails (the provider may still have counted an
@@ -232,6 +270,29 @@ def start_link_challenge(
     return challenge
 
 
+def _refuse_code(
+    challenge: WhatsAppOtpChallenge, *, wa_id: str, code: str, now: Any, most: int
+) -> str:
+    """Why this code is refused, after saving what the refusal changes; blank if right."""
+    if challenge.expires_at <= now:
+        challenge.status = WhatsAppOtpChallenge.STATUS_EXPIRED
+        challenge.save(update_fields=["status"])
+        return "OTP expired. Request a new code."
+    if challenge.attempts >= most:
+        challenge.status = WhatsAppOtpChallenge.STATUS_LOCKED
+        challenge.save(update_fields=["status"])
+        return "Too many OTP attempts. Request a new code."
+    if not hmac.compare_digest(challenge.otp_hash, _hash_otp(wa_id=wa_id, otp=code)):
+        challenge.attempts += 1
+        update_fields = ["attempts"]
+        if challenge.attempts >= most:
+            challenge.status = WhatsAppOtpChallenge.STATUS_LOCKED
+            update_fields.append("status")
+        challenge.save(update_fields=update_fields)
+        return "Invalid OTP."
+    return ""
+
+
 def verify_link_otp(*, wa_id: str, otp: str) -> WhatsAppUserLink:
     wa_id = normalize_wa_id(wa_id)
     code = str(otp or "").strip()
@@ -249,57 +310,41 @@ def verify_link_otp(*, wa_id: str, otp: str) -> WhatsAppUserLink:
         )
         if not challenge:
             raise OtpChallengeError("No pending OTP challenge was found.")
-        if challenge.expires_at <= now:
-            challenge.status = WhatsAppOtpChallenge.STATUS_EXPIRED
-            challenge.save(update_fields=["status"])
-            raise OtpChallengeError("OTP expired. Request a new code.")
-        if challenge.attempts >= max_attempts:
-            challenge.status = WhatsAppOtpChallenge.STATUS_LOCKED
-            challenge.save(update_fields=["status"])
-            raise OtpChallengeError("Too many OTP attempts. Request a new code.")
+        # Raised after the block: an exception inside it would take back the count.
+        refusal = _refuse_code(challenge, wa_id=wa_id, code=code, now=now, most=max_attempts)
+        if not refusal:
+            challenge.status = WhatsAppOtpChallenge.STATUS_VERIFIED
+            challenge.verified_at = now
+            challenge.save(update_fields=["status", "verified_at"])
 
-        expected = challenge.otp_hash
-        actual = _hash_otp(wa_id=wa_id, otp=code)
-        if not hmac.compare_digest(expected, actual):
-            challenge.attempts += 1
-            update_fields = ["attempts"]
-            if challenge.attempts >= max_attempts:
-                challenge.status = WhatsAppOtpChallenge.STATUS_LOCKED
-                update_fields.append("status")
-            challenge.save(update_fields=update_fields)
-            raise OtpChallengeError("Invalid OTP.")
-
-        challenge.status = WhatsAppOtpChallenge.STATUS_VERIFIED
-        challenge.verified_at = now
-        challenge.save(update_fields=["status", "verified_at"])
-
-        link, _ = WhatsAppUserLink.objects.update_or_create(
-            wa_id=wa_id,
-            defaults={
-                "phone_number": challenge.phone_number,
-                "role": challenge.resolved_role,
-                "status": WhatsAppUserLink.STATUS_ACTIVE,
-                "user_id": challenge.resolved_user_id,
-                "student_id": challenge.resolved_student_id,
-                "advisor_id": challenge.resolved_advisor_id,
-                "departments": challenge.resolved_departments,
-                "verified_at": now,
-                "last_seen_at": now,
-                "revoked_at": None,
-                "updated_at": now,
-            },
-        )
-        WhatsAppConversation.objects.update_or_create(
-            wa_id=wa_id,
-            defaults={
-                "state": "linked",
-                "last_auth_at": now,
-                "last_message_at": now,
-                "step_up_required": False,
-                "updated_at": now,
-            },
-        )
-        return link
+            link, _ = WhatsAppUserLink.objects.update_or_create(
+                wa_id=wa_id,
+                defaults={
+                    "phone_number": challenge.phone_number,
+                    "role": challenge.resolved_role,
+                    "status": WhatsAppUserLink.STATUS_ACTIVE,
+                    "user_id": challenge.resolved_user_id,
+                    "student_id": challenge.resolved_student_id,
+                    "advisor_id": challenge.resolved_advisor_id,
+                    "departments": challenge.resolved_departments,
+                    "verified_at": now,
+                    "last_seen_at": now,
+                    "revoked_at": None,
+                    "updated_at": now,
+                },
+            )
+            WhatsAppConversation.objects.update_or_create(
+                wa_id=wa_id,
+                defaults={
+                    "state": "linked",
+                    "last_auth_at": now,
+                    "last_message_at": now,
+                    "step_up_required": False,
+                    "updated_at": now,
+                },
+            )
+            return link
+    raise OtpChallengeError(refusal)
 
 
 def active_link_for_wa_id(wa_id: str) -> WhatsAppUserLink | None:
@@ -491,8 +536,12 @@ def process_inbound_text(
         wa_id=wa_id,
         status=WhatsAppOtpChallenge.STATUS_PENDING,
     ).exists()
-    if pending and re.fullmatch(r"\d{4,8}", text):
-        link = verify_link_otp(wa_id=wa_id, otp=text)
+    # Exactly a code: a seven-digit student number asks for a new one instead.
+    if pending and re.fullmatch(r"\d{6}", text):
+        try:
+            link = verify_link_otp(wa_id=wa_id, otp=text)
+        except OtpChallengeError as exc:
+            return {"ok": False, "action": "otp_error", "reply": str(exc)}
         return {
             "ok": True,
             "action": "linked",
@@ -513,15 +562,18 @@ def process_inbound_text(
         }
 
     try:
-        challenge = start_link_challenge(wa_id=wa_id, phone_number=phone_number, university_id=text)
-    except IdentityResolutionError as exc:
-        return {"ok": False, "action": "identity_not_resolved", "reply": str(exc)}
-    except OtpChallengeError as exc:
+        start_link_challenge(wa_id=wa_id, phone_number=phone_number, university_id=text)
+    except LinkRequestLimited as exc:
         return {"ok": False, "action": "otp_error", "reply": str(exc)}
+    except (IdentityResolutionError, OtpChallengeError):
+        # No code went out. A request that no code can answer takes its place, so that
+        # what follows is the same as for an ID that was sent one.
+        _replace_pending_challenge(
+            wa_id,
+            phone_number=phone_number,
+            university_id=text,
+            resolved_role="",
+            otp_hash="",
+        )
 
-    return {
-        "ok": True,
-        "action": "otp_sent",
-        "reply": f"Verification code sent to {challenge.email_masked}. Reply with the OTP to continue.",
-        "challenge_id": challenge.id,
-    }
+    return {"ok": True, "action": "otp_sent", "reply": LINK_REQUEST_REPLY}

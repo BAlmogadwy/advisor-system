@@ -376,3 +376,83 @@ def test_an_unrecognised_sender_cannot_be_answered_as_a_student():
     link = WhatsAppUserLink(wa_id="966500000002", role=ROLE_STUDENT, student_id=None, user_id=None)
     with pytest.raises(IdentityError):
         answer_for_link(link=link, message="hi")
+
+
+# ── wrong codes and repeated requests ────────────────────────────
+
+SENDER = "966500000020"
+KNOWN = 4450020
+UNKNOWN = 4459999
+
+
+@pytest.fixture
+def outbox(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    sent: list[str] = []
+    monkeypatch.setattr("whatsapp_gateway.services._generate_otp", lambda: "123456")
+    monkeypatch.setattr(
+        "whatsapp_gateway.services.send_transactional_email",
+        lambda to_email, subject, message: sent.append(to_email) or "safe-message-id",
+    )
+    Student.objects.create(student_id=KNOWN, name="Student", program="AI")
+    return sent
+
+
+def _say(text: str, wa_id: str = SENDER) -> dict:
+    return process_inbound_text(wa_id=wa_id, text=text)
+
+
+def test_five_wrong_codes_lock_the_request_and_the_right_code_is_refused(outbox) -> None:
+    _say(str(KNOWN))
+
+    for attempt in range(1, 6):
+        with pytest.raises(OtpChallengeError, match="Invalid OTP"):
+            verify_link_otp(wa_id=SENDER, otp="000000")
+        assert WhatsAppOtpChallenge.objects.get().attempts == attempt
+
+    assert WhatsAppOtpChallenge.objects.get().status == WhatsAppOtpChallenge.STATUS_LOCKED
+    with pytest.raises(OtpChallengeError):
+        verify_link_otp(wa_id=SENDER, otp="123456")
+    assert not WhatsAppUserLink.objects.exists()
+
+
+def test_a_known_and_an_unknown_id_are_answered_alike(outbox) -> None:
+    known = [_say(str(KNOWN)), _say("000000"), _say("000000")]
+    other = "966500000021"
+    unknown = [_say(str(UNKNOWN), other), _say("000000", other), _say("000000", other)]
+
+    assert unknown == known
+    assert known[1] == {"ok": False, "action": "otp_error", "reply": "Invalid OTP."}
+    assert len(outbox) == 1
+
+
+def test_a_failed_email_is_answered_like_any_request(monkeypatch, outbox) -> None:
+    def fail(to_email, subject, message):
+        raise SendGridDeliveryError("provider_rejected")
+
+    accepted = _say(str(UNKNOWN), "966500000021")
+    monkeypatch.setattr("whatsapp_gateway.services.send_transactional_email", fail)
+
+    assert _say(str(KNOWN)) == accepted
+
+
+def test_one_sender_gets_five_requests_an_hour(outbox) -> None:
+    replies = [_say(str(UNKNOWN + n)) for n in range(5)]
+    assert {reply["action"] for reply in replies} == {"otp_sent"}
+
+    refused = _say(str(KNOWN))
+
+    assert refused["action"] == "otp_error"
+    assert "Too many" in refused["reply"]
+    assert outbox == []
+
+
+@pytest.mark.parametrize("university_id", [str(KNOWN), str(UNKNOWN)])
+def test_one_id_gets_five_requests_an_hour_from_any_sender(outbox, university_id: str) -> None:
+    for n in range(5):
+        assert _say(university_id, f"96650000003{n}")["action"] == "otp_sent"
+
+    refused = _say(f"0{university_id}", "966500000039")
+
+    assert refused["action"] == "otp_error"
+    assert "Too many" in refused["reply"]
+    assert len(outbox) == (5 if university_id == str(KNOWN) else 0)
