@@ -883,6 +883,20 @@ def test_too_many_writes_say_how_long_to_wait_and_keep_the_words(monkeypatch):
 
 
 @pytest.mark.parametrize("language", LANGUAGES)
+@pytest.mark.parametrize(
+    ("state", "key"), [("sent", "withdraw_body"), ("asked", "withdraw_instead")]
+)
+def test_whoever_asked_a_question_is_not_said_to_have_not_started(state, key, language):
+    case, _people = request_in(state)
+    (part,) = see(url(case), language).root.all(
+        "section", **{"aria-labelledby": "ttrWithdrawTitle"}
+    )
+    words = copy.strings(language)
+    sentence = copy.text(key, language, **copy.who(False, language))
+    assert part.all("p")[0].text() == f"{plain(sentence)} {words['withdraw_then']}"
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
 def test_a_withdrawal_asks_first_on_a_page_of_its_own(language):
     case, people = request_in("sent")
     before = stored()
@@ -1335,6 +1349,7 @@ def test_a_student_no_advisor_can_see_reads_of_the_department_from_beginning_to_
     read = sending.client.get(draft, **in_language(language)).json()
     title = read["request"]["latest"]["title"]
     assert title == {"en": "Waiting for the department", "ar": "بانتظار القسم"}[language]
+    assert title in _banner(language).text()
 
     # Whoever acts for the department stands where the advisor would.
     acting = SimpleNamespace(advisor=people.department)
@@ -1411,11 +1426,10 @@ def _banner(language: str = "en") -> Node | None:
 
 
 @pytest.mark.parametrize("language", LANGUAGES)
-def test_the_home_page_leads_with_a_question_then_with_an_answer_not_opened(language):
+def test_the_home_page_leads_with_a_question_then_an_answer_not_opened_then_what_is_open(language):
     people = begin()
     assert _banner(language) is None
     answered = support.sent_request("SP211")
-    assert _banner(language) is None
     support.finish(answered, people.advisor, SP211="DONE")
     TimetableRequest.objects.filter(pk=answered.pk).update(academic_year="1447")
     asked = support.sent_request("SP211")
@@ -1423,15 +1437,23 @@ def test_the_home_page_leads_with_a_question_then_with_an_answer_not_opened(lang
     # The answer is the newer of the two, and the question still comes first.
     TimetableRequest.objects.filter(pk=answered.pk).update(updated_at=timezone.now())
 
+    def answer_and_read() -> None:
+        support.finish(asked, people.advisor, SP211="DONE")
+        see(url(asked))
+
     words = copy.strings(language)
     for case, kind, then in (
         (asked, "question", lambda: press(asked, "reply", "Words")),
         (answered, "answer", lambda: see(url(answered))),
+        (asked, "open", answer_and_read),
     ):
         banner = _banner(language)
         assert banner.attrs["data-kind"] == kind
         assert words[f"banner_{kind}_title"] in banner.text()
-        body = copy.text(f"banner_{kind}_body", language, reference=case.reference)
+        case.refresh_from_db()
+        status = {"status": copy.headline(case, [], language, department=False)}
+        more = status if kind == "open" else {}
+        body = copy.text(f"banner_{kind}_body", language, reference=case.reference, **more)
         assert plain(body) in banner.text()
         assert [a.attrs["href"] for a in banner.all("a")] == [url(case)]
         # A question waits until it is answered, not until it is opened.
@@ -1439,6 +1461,48 @@ def test_the_home_page_leads_with_a_question_then_with_an_answer_not_opened(lang
         assert _banner(language).attrs["data-kind"] == kind
         then()
     assert _banner(language) is None
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+@pytest.mark.parametrize(
+    ("state", "status"),
+    [
+        ("sent", ("Waiting for your advisor", "بانتظار مرشدك")),
+        ("reviewed", ("Your advisor is on it", "يعمل مرشدك على طلبك")),
+        ("forwarded", ("The department is looking at it", "طلبك لدى القسم")),
+        ("sent back", ("Your advisor is on it", "يعمل مرشدك على طلبك")),
+    ],
+)
+def test_while_somebody_else_has_the_request_the_home_page_says_where_it_stands(
+    state, status, language
+):
+    case, _people = request_in(state)
+    banner = _banner(language)
+    assert banner.attrs["data-kind"] == "open"
+    assert status[LANGUAGES.index(language)] in banner.text() and case.reference in banner.text()
+    (link,) = banner.all("a")
+    # Nothing is asked of them here: the link is there, and does not call.
+    assert link.attrs["href"] == url(case) and not banner.all(class_="btn-primary")
+    # One of a term that is over is among their requests, not on the home page.
+    TimetableRequest.objects.filter(pk=case.pk).update(academic_year="1447")
+    assert _banner(language) is None
+
+
+def test_a_student_who_sent_a_timetable_is_not_told_that_none_was_prepared(settings):
+    """The card asks them to tell their advisor what they need, which they have just done."""
+    people = begin("nothing")
+    settings.TIMETABLE_FEEDBACK_ENABLED = settings.TIMETABLE_FEEDBACK_ACCEPTING = True
+
+    def card() -> Node | None:
+        return see(reverse("student_home")).id("student-home-feedback-no-forecast")
+
+    assert card() is not None
+    case = sent("nothing")
+    assert card() is None
+    support.finish(case, people.advisor, SP211="NOT_POSSIBLE:FULL")
+    assert card() is None, "the answer is not read yet"
+    see(url(case))
+    assert card() is not None
 
 
 @pytest.mark.parametrize("broken", ["banner", "count"])
@@ -1458,17 +1522,22 @@ def test_a_failure_of_the_feature_never_takes_the_home_page_down(broken, monkeyp
     assert (screen.badge == "") == (broken == "count")
 
 
-def test_the_home_page_has_one_filled_button(settings):
-    """Both the feedback and the request have a question that waits for the student."""
-    request_in("asked")
+@pytest.mark.parametrize(("state", "first"), [("asked", "request"), ("sent", "feedback")])
+def test_what_waits_for_the_student_comes_first_and_has_the_one_filled_button(
+    state, first, settings
+):
+    """The feedback has a question that waits for the student, and the request may have one."""
+    request_in(state)
     settings.TIMETABLE_FEEDBACK_ENABLED = True
     TimetableFeedback.objects.create(
         student_id=sp.SID, academic_year=sp.YEAR, term=sp.TERM, status="NEEDS_INFORMATION"
     )
     screen = see(reverse("student_home"))
-    assert screen.id("student-home-feedback-banner") is not None
-    assert screen.id("student-home-request-banner") is not None
-    assert len(screen.root.all(class_="btn-primary")) == 1
+    names = [f"student-home-{name}-banner" for name in ("request", "feedback")]
+    order = [str(node.attrs["id"]) for node in screen.root.walk() if node.attrs.get("id") in names]
+    assert sorted(order) == sorted(names) and order[0] == f"student-home-{first}-banner"
+    (filled,) = screen.root.all(class_="btn-primary")
+    assert filled in screen.id(order[0]).all("a")
 
 
 # ── what must never reach a student ──────────────────────────────

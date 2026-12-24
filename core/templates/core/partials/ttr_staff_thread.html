@@ -1,0 +1,8 @@
+<ol class="ttf-thread" role="list">
+  {% for message in thread %}
+  <li class="ttf-message{% if message.from_student %} ttfs-from-student{% endif %}{% if message.internal %} ttfs-internal{% endif %}">
+    <p class="ttf-message-meta"><span dir="auto">{{ message.author }}</span> · <bdi dir="ltr">{{ message.sent }}</bdi>{% if message.internal %} <span class="ttf-tag">{{ t.internal }}</span>{% endif %}</p>
+    <div class="ttf-text" dir="auto">{{ message.body|linebreaksbr }}</div>
+  </li>
+  {% endfor %}
+</ol>

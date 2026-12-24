@@ -172,6 +172,11 @@ def needs_action_q(staff: Staff) -> Q:
     return waiting & (_free_q() | Q(handled_advisor_id=staff.advisor_id))
 
 
+def waits_on(staff: Staff, case: TimetableRequest) -> bool:
+    """Whether the next step of ``case`` is ``staff``'s."""
+    return TimetableRequest.objects.filter(pk=case.pk).filter(needs_action_q(staff)).exists()
+
+
 #: The list's tabs, in order.
 TABS = ("action", "others", "finished", "all")
 
@@ -689,6 +694,7 @@ __all__ = [
     "save",
     "staff_of",
     "student_wrote_last",
+    "waits_on",
     "unrouted_q",
     "visible_to",
     "why_nothing_is_visible",

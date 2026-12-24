@@ -177,6 +177,7 @@ def gpa_band(gpa: float | None) -> dict[str, Any]:
             "gpa": None,
             "band_ar": "",
             "note_ar": "لا يظهر معدل تراكمي في البيانات المتاحة للنظام.",
+            "note_en": "No GPA appears in the data available to the system.",
         }
 
     store = get_policy_store()
@@ -184,7 +185,7 @@ def gpa_band(gpa: float | None) -> dict[str, Any]:
     if record is None:
         # The store is the authority. If it does not carry the table, this screen
         # does not carry a band — it does not fall back to a hard-coded copy.
-        return {"gpa": gpa, "band_ar": "", "note_ar": ""}
+        return {"gpa": gpa, "band_ar": "", "note_ar": "", "note_en": ""}
 
     key = f"of_{GPA_SCALE}"
     band_ar = ""
@@ -211,6 +212,9 @@ def gpa_band(gpa: float | None) -> dict[str, Any]:
         "band_ar": band_ar,
         "note_ar": (
             "" if band_ar else "لا تتضمن لائحة التقديرات المعتمدة تقديرًا عامًا لهذا المعدل."
+        ),
+        "note_en": (
+            "" if band_ar else "The approved grading table has no general estimate for this GPA."
         ),
         "citation": {
             "policy_id": _BANDS_POLICY,
@@ -407,7 +411,8 @@ def build_student_home_cards(
             "band_ar": band["band_ar"],
             "band_en": _BAND_EN.get(band["band_ar"], ""),
             "classified": bool(band["band_ar"]),
-            "note_ar": band.get("note_ar", ""),
+            "note_ar": band["note_ar"],
+            "note_en": band["note_en"],
             "source": band.get("citation") or {},
         },
         "registered_hours": registered,

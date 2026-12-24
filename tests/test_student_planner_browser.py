@@ -44,7 +44,8 @@ WIDE_FONTS = """(() => {
   else add();
 })()"""
 
-WIDTHS = (1440, 1152, 1024, 768, 390, 360)
+#: At 1280 the days of the week are the narrowest a computer has.
+WIDTHS = (1440, 1280, 1152, 1024, 768, 390, 360)
 PHONES = (390, 360)
 
 # Every line of text drawn on the page must lie on the page, inside its own box (a button, a tag,
@@ -96,6 +97,25 @@ SMALL_TARGETS = """() => [...document.querySelectorAll('#stpRoot button, #stpRoo
   .map((node) => [node.dataset.key || node.id, node.getBoundingClientRect()])
   .filter(([, box]) => box.width && (box.width < 43.5 || box.height < 43.5))
   .map(([name, box]) => `${name}: ${box.width.toFixed(1)} x ${box.height.toFixed(1)}`)"""
+
+# The terms to graduation: all of them in sight, each figure inside its cell, and the names that
+# are shown apart from each other, the first and the last always among them.
+STRIP = r"""() => {
+  const wrap = document.querySelector('#stpPane .stp-runw');
+  const problems = [];
+  if (wrap.scrollWidth > wrap.clientWidth) problems.push(`${wrap.scrollWidth - wrap.clientWidth}px out of sight`);
+  const drawn = (node) => { const range = document.createRange(); range.selectNodeContents(node); return range.getBoundingClientRect(); };
+  for (const cell of wrap.querySelectorAll('.stp-run-c')) {
+    const text = drawn(cell), box = cell.getBoundingClientRect();
+    if (!text.width || text.left < box.left || text.right > box.right) problems.push(`"${cell.textContent}" is not whole`);
+  }
+  const names = [...wrap.querySelectorAll('.stp-run-a > span')].filter((node) => node.getClientRects().length);
+  const boxes = names.map(drawn).sort((a, b) => a.left - b.left);
+  if (boxes.some((box, i) => i && box.left < boxes[i - 1].right + 1)) problems.push('two names touch');
+  const edge = wrap.getBoundingClientRect();
+  if (boxes[0].left < edge.left - 1 || boxes.at(-1).right > edge.right + 1) problems.push('a name runs off');
+  return { problems, terms: wrap.querySelectorAll('.stp-run-a').length, names: names.map((node) => node.textContent) };
+}"""
 
 UNREADABLE = (
     "() => {"
@@ -248,6 +268,52 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
             self._press(page, "remove:SP211", "section:SP202", "choice:SP202:keep", "show")
             expect(page.locator("#stpOutcome")).to_be_visible()
             wrong += self._misfits(page, f"{language}: no timetable fits")
+        self.assertEqual(wrong, [])
+
+    def _way_of(self, page, length: int) -> None:
+        """From here on every timetable of this page leads to graduation in ``length`` terms."""
+        way = [
+            {
+                "academic_year": sp.YEAR if n < 2 else str(int(sp.YEAR) + n // 2),
+                "term": 1 + n % 2,
+                "credits": 0 if n == 1 else 18,
+                "waiting": n == 1,
+            }
+            for n in range(length)
+        ]
+
+        def longer(route) -> None:
+            response = route.fetch()
+            reply = response.json()
+            for option in reply["alternatives"]:
+                option["graduation"]["by_term"] = way
+            route.fulfill(response=response, json=reply)
+
+        page.unroute("**/generate/")
+        page.route("**/generate/", longer)
+
+    def test_every_term_to_graduation_is_in_sight(self) -> None:
+        """A first-year student's way is twelve terms, one who repeats courses has more."""
+        wrong: list[str] = []
+        for language in ("en", "ar"):
+            page = self._open(language)
+            self._press(page, "add:SP211")
+            for length in (5, 6, 8, 12, 14):
+                self._way_of(page, length)
+                self._show(page)
+                for width in WIDTHS:
+                    page.set_viewport_size({"width": width, "height": 900})
+                    page.wait_for_function(SETTLED, arg=width)
+                    seen = page.evaluate(STRIP)
+                    at = f"{language}, {length} terms, {width}"
+                    self.assertEqual(seen["terms"], length, at)
+                    wrong += [f"{at}: {problem}" for problem in seen["problems"]]
+                    ends = [seen["names"][0], seen["names"][-1]]
+                    last = f"{int(sp.YEAR) + (length - 1) // 2}/{1 + (length - 1) % 2}"
+                    if ends != [f"{sp.YEAR}/1", last]:
+                        wrong.append(f"{at}: named {seen['names']}")
+                page.set_viewport_size({"width": WIDTHS[0], "height": 900})
+                page.locator("#stpEdit").click()
         self.assertEqual(wrong, [])
 
     def test_every_text_can_be_read_in_light_and_dark(self) -> None:

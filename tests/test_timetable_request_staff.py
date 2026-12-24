@@ -343,6 +343,8 @@ def test_the_first_tab_is_what_waits_on_this_person(people, cases, who):
     staff = tr.staff(getattr(people, who))
     assert names(staff_service.in_tab(staff, "action"), cases) == ACTION[who]
     assert staff_service.action_count(staff) == len(ACTION[who])
+    seen = names(staff_service.visible_to(staff), cases)
+    assert {name for name in seen if staff_service.waits_on(staff, cases[name])} == ACTION[who]
     # An address with a made-up tab opens the first.
     assert names(staff_service.in_tab(staff, "nonsense"), cases) == ACTION[who]
 

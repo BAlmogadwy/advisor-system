@@ -836,6 +836,20 @@ test('a timetable says what it changes, what stays and what it leaves out', asyn
   assert.equal(page.key('copy'), null, 'there is nothing to hand over');
 });
 
+test('one free day is named in full, several shortly, and none is said', async (t) => {
+  const free = async (...days) => {
+    const built = copy(REPLIES.built);
+    const [option] = built.alternatives;
+    option.meetings = days.map((day) => ({ ...option.meetings[0], day }));
+    const page = await open(t, { built });
+    await build(page, 'add:SP211');
+    return [...page.$('stpPane').querySelectorAll('.stp-facts > div')[2].children].map((node) => page.text(node));
+  };
+  assert.deepEqual(await free('SUN', 'MON', 'TUE', 'WED'), AR ? ['اليوم الفارغ', 'الخميس'] : ['Free day', 'Thursday']);
+  assert.deepEqual(await free('MON', 'WED'), AR ? ['الأيام الفارغة', 'الأحد، الثلاثاء، الخميس'] : ['Free days', 'Sun, Tue, Thu']);
+  assert.deepEqual(await free('SUN', 'MON', 'TUE', 'WED', 'THU'), AR ? ['اليوم الفارغ', 'لا يوجد'] : ['Free day', 'None']);
+});
+
 test('a course taken out is a change too', async (t) => {
   const page = await open(t, { built: REPLIES.dropped });
   await build(page, 'add:SP212', 'drop:SP202');
@@ -856,6 +870,28 @@ test('graduation is compared term by term, as an estimate', async (t) => {
     ? ['الجدول المقترح', 'كما هو مسجّل'] : ['This timetable', 'As registered now']);
   assert.match(grad.querySelector('[role="img"]').getAttribute('aria-label'), AR ? /كما هو مسجّل: 8، 3، 11، 3، 3/ : /As registered now: 8, 3, 11, 3, 3 hours/);
   assert.match(page.text(grad), AR ? /تقدير يفترض/ : /An estimate/);
+  // The figures stand alone, and the corner says what they count.
+  assert.equal(page.text(grad.querySelector('.stp-run-k')), say('Hours each term', 'ساعات كل فصل'));
+  assert.deepEqual([...grad.querySelectorAll('[data-k="own"]')].map((node) => page.text(node)), ['8', '3', '11', '3', '3']);
+  assert.equal(grad.querySelector('.stp-run').dataset.long, 'false');
+});
+
+test('a long way to graduation marks its two ends, and a term of waiting has no hours', async (t) => {
+  const built = copy(REPLIES.built);
+  const { by_term: terms } = built.alternatives[0].graduation;
+  terms.splice(0, terms.length, ...Array.from({ length: 12 }, (_, i) => (
+    { academic_year: 1448 + Math.floor(i / 2), term: 1 + (i % 2), credits: i === 4 ? 0 : 6 + i, waiting: i === 4 })));
+  const page = await open(t, { built });
+  await build(page, 'add:SP211');
+  const run = page.$('stpPane').querySelector('.stp-run');
+  assert.equal(run.dataset.long, 'true');
+  assert.equal(run.style.getPropertyValue('--stp-terms'), '12');
+  assert.deepEqual([...run.querySelectorAll('[data-edge]')].map((node) => [node.dataset.edge, page.text(node)]), [['first', '1448/1'], ['last', '1453/2']]);
+  assert.equal(run.querySelectorAll('.stp-run-a').length, 12);
+  const cells = [...run.querySelectorAll('[data-k="new"]')];
+  assert.equal(page.text(cells[3]), '9');
+  // Two ways to write the same, for a cell with room for the word and one without.
+  assert.deepEqual([...cells[4].children].map((node) => page.text(node)), [say('wait', 'انتظار'), '0']);
 });
 
 test('after a build the courses take one line, and one press opens them again', async (t) => {
@@ -1500,6 +1536,32 @@ sending('an expected course left out is said so, and is not asked to be dropped'
   assert.deepEqual(left, [T.expectedOut.replace('{list}', 'SP203')]);
 });
 
+sending('the bar names the expected courses that stay: they are part of the request', async (t) => {
+  const { T } = await wordsOf(t);
+  const [opening] = T.expectedToo.split('{');
+  const data = REPLIES.expected_week;
+  const line = (page) => [...sendBar(page).querySelectorAll('p')].map((node) => page.text(node)).filter((words) => words.startsWith(opening.trim()));
+  const page = await open(t, forecast('expected_week', { built: data.without }));
+  await build(page, 'drop:SP203');
+  assert.deepEqual(line(page), [T.expectedToo.replace('{list}', 'SP201 M1 · SP202 M1')]);
+  // One in another section than expected is a change, and counted as one.
+  const moved = copy(data.without);
+  moved.alternatives[0].courses.find((course) => course.course_code === 'SP202').change = 'moved';
+  const other = await open(t, forecast('expected_week', { built: moved }));
+  await build(other, 'drop:SP203');
+  assert.deepEqual(line(other), [T.expectedToo.replace('{list}', 'SP201 M1')]);
+  // Where nothing can be sent it would be about nothing, and what is registered is not asked for.
+  const shut = copy(data.without);
+  shut.request.accepting = false;
+  const closed = await open(t, forecast('expected_week', { built: shut }));
+  await build(closed, 'drop:SP203');
+  assert.deepEqual(line(closed), []);
+  const registered = await open(t);
+  await build(registered, ...ADDED);
+  assert.match(page.text(registered.$('stpPane')), /SP201 M1 · SP203 M1/, 'these two stay');
+  assert.deepEqual(line(registered), []);
+});
+
 /* An expected timetable with a course the student may not take: SP302 needs SP211, never passed. */
 const sendBar = (page) => page.$('stpPane').querySelector('.stp-send');
 const notWith = ({ T, say: put, plain }, why) => plain(put(T.notWith, { c: 'SP302', why }));
@@ -1520,6 +1582,7 @@ sending('an expected course the student may not take: the plan and the bar say w
   await build(page, 'section:SP202', 'choice:SP202:any');
   assert.ok(page.text(sendBar(page)).includes(notWith(words, needs)));
   assert.equal(page.key('send'), null);
+  assert.ok(!page.text(sendBar(page)).includes(T.expectedToo.split('{')[0].trim()), 'there is no request to be part of');
   assert.ok(page.key('copy'));
   const without = await open(t, forecast('unmet', { built: data.without }));
   await build(without, 'drop:SP302');

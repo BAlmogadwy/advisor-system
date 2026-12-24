@@ -44,6 +44,15 @@
 
   // ── what is marked ─────────────────────────────────────────────────────
 
+  // Coming back, Safari fills the reasons in again whatever the page says of them, and somebody
+  // may have changed one since. The page came with the ones that are stored.
+  const [arrival] = performance.getEntriesByType('navigation');
+  if (arrival && arrival.type === 'back_forward') {
+    jobs.forEach((job) => {
+      reasonOf(job).value = (job.querySelector('option[selected]') || job.querySelector('option')).value;
+    });
+  }
+
   const finish = $('ttrFinish');
   const missing = () => jobs.find((job) => !pressed(job) || (pressed(job).value === 'NOT_POSSIBLE' && !reasonOf(job).value));
 
@@ -187,8 +196,11 @@
   window.addEventListener('pageshow', (event) => { if (event.persisted) window.location.reload(); });
 
   count();
-  // Marks made before this file was there are saved now, like any other.
-  const asSent = (job) => pressed(job) === job.querySelector('input[checked]')
-    && (job.querySelector('option[selected]') || job.querySelector('option')).selected;
-  if (!jobs.every(asSent)) keep();
+  // Marks that are not stored are saved now, like any other: those made before this file was
+  // there, and those a refused press brought back with the page.
+  const stored = (job) => {
+    const answer = pressed(job) ? pressed(job).value : '';
+    return job.dataset.stored === `${answer}:${answer === 'NOT_POSSIBLE' ? reasonOf(job).value : ''}`;
+  };
+  if (!jobs.every(stored)) keep();
 })();

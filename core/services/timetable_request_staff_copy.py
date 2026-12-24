@@ -57,11 +57,13 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "hours_to": ("to", "إلى"),
     "col_checks": ("Checks", "الفحص"),
     "col_answer": ("Answer", "الرد"),
+    # Of open and finished requests together.
+    "col_result": ("Result", "النتيجة"),
     "col_sent": ("Sent", "تاريخ الإرسال"),
     "col_status": ("Status", "الحالة"),
     "all_clear": ("All clear", "لا مشكلات"),
     "and_more": ("and {count} more", "و{count} غيرها"),
-    "done_of": ("{done} of {all} done", "أُجري {done} من {all}"),
+    "done_of": ("{done} of {all} done", "تم {done} من {all}"),
     "final_term": ("Final term", "الفصل الأخير"),
     "sent_back": ("Sent back by the student", "أعاده الطالب"),
     "wrote": ("The student wrote", "كتب الطالب"),
@@ -102,6 +104,30 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "This request is about term {term}, {year}, which is no longer the term being planned.",
         "يخص هذا الطلب الفصل {term}، {year}، ولم يعد هو الفصل الجاري التخطيط له.",
     ),
+    # Of one that somebody else has. What it asks for is then no instruction to the reader.
+    "with_department": (
+        "The department has this request now. They answer the student or give it back to you."
+        " You can still answer it here yourself.",
+        "الطلب لدى القسم الآن، وهو يرد على الطالب أو يعيد الطلب إليك. ويمكن الرد على الطالب"
+        " من هنا أيضًا.",
+    ),
+    # The same, of one it was never passed: there is nothing to give back.
+    "department_took_up": (
+        "The department has taken up this request. You can still answer it here yourself.",
+        "تولى القسم هذا الطلب، ويمكن الرد على الطالب من هنا أيضًا.",
+    ),
+    "with_advisor": (
+        "The student's advisor has this request. You can still answer it here yourself.",
+        "الطلب لدى مرشد الطالب، ويمكن الرد على الطالب من هنا أيضًا.",
+    ),
+    # What was written since the reader's side last did its part
+    "first_title": ("Read this first", "للاطلاع أولًا"),
+    "first_sent_back": (
+        "The earlier answers are still marked below. Please change what is different, then"
+        " finish again.",
+        "الردود السابقة لا تزال مسجّلة أدناه. يُرجى تعديل ما تغيّر منها، ثم الإنهاء من جديد.",
+    ),
+    "all_messages": ("All messages", "كل الرسائل"),
     "work_title": (
         "Make these changes in the university portal",
         "التغييرات المطلوبة في بوابة الجامعة",
@@ -130,7 +156,13 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "The student has only an expected timetable, so every course is one to register.",
         "ليس للطالب إلا جدول متوقع، لذا فكل مقرر هنا مطلوب تسجيله.",
     ),
-    "message_label": ("A message for the student", "رسالة إلى الطالب"),
+    # One field for two buttons, or for the last one alone.
+    "message_label": ("A question or a message for the student", "سؤال أو رسالة إلى الطالب"),
+    "message_needed": (
+        "Needed to ask a question. Optional when you finish.",
+        "مطلوبة للسؤال، واختيارية عند الإنهاء.",
+    ),
+    "message_only_label": ("A message for the student", "رسالة إلى الطالب"),
     "optional": ("optional", "اختيارية"),
     "message_placeholder": (
         "For example, what they can do instead",
@@ -234,6 +266,10 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "check_untimed": (
         "No times on file, so a clash cannot be seen here: {courses}",
         "تعذّر التحقق من التعارض لعدم توفر مواعيد: {courses}",
+    ),
+    "check_without": (
+        "Checked without {courses}, marked not possible.",
+        "لا يشمل الفحص ما تعذّر من التغييرات: {courses}.",
     ),
     "checks_foot": (
         "Checked against the registration this system has on file. The portal may be newer.",
@@ -415,6 +451,22 @@ REFUSAL: Mapping[str, tuple[str, str]] = {
     "BODY_INVALID": feedback_words.REFUSAL["BODY_INVALID"],
 }
 
+#: What is missing where nothing was written, by the button pressed.
+BODY_REQUIRED: Mapping[str, tuple[str, str]] = {
+    "ask": (
+        "Please write your question to the student first.",
+        "يُرجى كتابة السؤال إلى الطالب أولًا.",
+    ),
+    "forward": (
+        "Please write what the department should do.",
+        "يُرجى كتابة المطلوب من القسم.",
+    ),
+    "give_back": (
+        "Please write what was done or decided.",
+        "يُرجى كتابة ما تم أو تقرر.",
+    ),
+}
+
 _AGO: Mapping[int, tuple[str, str]] = {0: ("today", "اليوم"), 1: ("yesterday", "أمس")}
 _AGO_DAYS = {
     "zero": "أيام",
@@ -584,9 +636,11 @@ def notice(code: str, language: str) -> SafeString:
     return _render(_pick(NOTICE[code], language), {})
 
 
-def refusal(code: str, language: str, *, course: str = "") -> SafeString:
-    """The sentence for a refusal code, its numbers taken from the service."""
+def refusal(code: str, language: str, *, course: str = "", action: str = "") -> SafeString:
+    """The sentence for a refusal code of ``action``, its numbers taken from the service."""
     pair = REFUSAL.get(code)
+    if code == "BODY_REQUIRED":
+        pair = BODY_REQUIRED.get(action, pair)
     if pair is None:
         return format_html("{} {}", _pick(copy.UNKNOWN_REFUSAL, language), bdi(f"({code})"))
     params: dict[str, object] = {}
