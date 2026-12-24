@@ -2,14 +2,14 @@
 {% load i18n static %}
 {% get_current_language as LANGUAGE_CODE %}
 
-{% block title %}Timetable Graph Twin{% endblock %}
+{% block title %}{% if LANGUAGE_CODE == 'ar' %}المخطط الشبكي للجدول{% else %}Timetable Graph Twin{% endif %}{% endblock %}
 {% block main_padding %}p-0{% endblock %}
 
 {% block extra_css %}
   <link href="{% static 'css/timetable-graph.css' %}?v=14" rel="stylesheet">
 {% endblock %}
 
-{% block page_heading %}Timetable Graph Twin{% endblock %}
+{% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}المخطط الشبكي للجدول{% else %}Timetable Graph Twin{% endif %}{% endblock %}
 {% block page_header_right %}{% endblock %}
 
 {% block content %}
@@ -17,35 +17,35 @@
 <div class="tg-shell" id="tgShell">
   <header class="tg-topbar">
     <div>
-      <div class="tg-kicker">Neo4j relationship intelligence</div>
-      <h2>Student timetable planning graph</h2>
-      <p>Django remains the source of truth. Neo4j receives a rebuildable scenario twin for relationship analysis, drill-down, and future graph recommendations.</p>
+      <div class="tg-kicker">{% if LANGUAGE_CODE == 'ar' %}تحليل العلاقات في <bdi>Neo4j</bdi>{% else %}Neo4j relationship intelligence{% endif %}</div>
+      <h2>{% if LANGUAGE_CODE == 'ar' %}مخطط تخطيط جداول الطلاب{% else %}Student timetable planning graph{% endif %}</h2>
+      <p>{% if LANGUAGE_CODE == 'ar' %}يبقى <bdi>Django</bdi> المصدر المعتمد للبيانات، ويستقبل <bdi>Neo4j</bdi> نسخة من السيناريو يمكن إعادة بنائها، لتحليل العلاقات والتعمق فيها وللتوصيات المبنية على المخطط لاحقاً.{% else %}Django remains the source of truth. Neo4j receives a rebuildable scenario twin for relationship analysis, drill-down, and future graph recommendations.{% endif %}</p>
     </div>
     <div class="tg-actions">
-      <a class="tg-btn" id="tgWorkspaceLink" href="/timetable-workspace/{% if initial_scenario %}?scenario={{ initial_scenario|urlencode }}{% endif %}">Workspace</a>
-      <a class="tg-btn" id="tgMriLink" href="/timetable-workspace/mri/{% if initial_scenario %}?scenario={{ initial_scenario|urlencode }}{% endif %}">MRI</a>
+      <a class="tg-btn" id="tgWorkspaceLink" href="/timetable-workspace/{% if initial_scenario %}?scenario={{ initial_scenario|urlencode }}{% endif %}">{% if LANGUAGE_CODE == 'ar' %}مساحة الجداول{% else %}Workspace{% endif %}</a>
+      <a class="tg-btn" id="tgMriLink" href="/timetable-workspace/mri/{% if initial_scenario %}?scenario={{ initial_scenario|urlencode }}{% endif %}">{% if LANGUAGE_CODE == 'ar' %}التصوير الكامل (<bdi>MRI</bdi>){% else %}MRI{% endif %}</a>
     </div>
   </header>
 
-  <section class="tg-console" aria-label="Graph twin controls">
+  <section class="tg-console" aria-label="{% if LANGUAGE_CODE == 'ar' %}أدوات المخطط الشبكي{% else %}Graph twin controls{% endif %}">
     <label>
-      <span>Year</span>
+      <span>{% if LANGUAGE_CODE == 'ar' %}السنة{% else %}Year{% endif %}</span>
       <input id="tgYear" type="text" inputmode="numeric" value="{{ default_year }}">
     </label>
     <label>
-      <span>Term</span>
+      <span>{% if LANGUAGE_CODE == 'ar' %}الفصل{% else %}Term{% endif %}</span>
       <input id="tgTerm" type="text" inputmode="numeric" value="{{ default_term }}">
     </label>
     <label class="tg-scenario-field">
-      <span>Scenario</span>
+      <span>{% if LANGUAGE_CODE == 'ar' %}السيناريو{% else %}Scenario{% endif %}</span>
       <select id="tgScenario">
-        <option value="">Load scenarios first</option>
+        <option value="">{% if LANGUAGE_CODE == 'ar' %}حمّل السيناريوهات أولاً{% else %}Load scenarios first{% endif %}</option>
       </select>
     </label>
-    <button class="tg-btn tg-btn-secondary" id="tgLoadScenarios" type="button">Load Scenarios</button>
-    <button class="tg-btn tg-btn-secondary" id="tgPreview" type="button">Preview Graph</button>
-    <button class="tg-btn tg-btn-primary" id="tgSync" type="button">Sync Neo4j</button>
-    <button class="tg-btn tg-btn-secondary" id="tgCheck" type="button">Check Neo4j</button>
+    <button class="tg-btn tg-btn-secondary" id="tgLoadScenarios" type="button">{% if LANGUAGE_CODE == 'ar' %}تحميل السيناريوهات{% else %}Load Scenarios{% endif %}</button>
+    <button class="tg-btn tg-btn-secondary" id="tgPreview" type="button">{% if LANGUAGE_CODE == 'ar' %}معاينة المخطط{% else %}Preview Graph{% endif %}</button>
+    <button class="tg-btn tg-btn-primary" id="tgSync" type="button">{% if LANGUAGE_CODE == 'ar' %}<span>مزامنة <bdi>Neo4j</bdi></span>{% else %}Sync Neo4j{% endif %}</button>
+    <button class="tg-btn tg-btn-secondary" id="tgCheck" type="button">{% if LANGUAGE_CODE == 'ar' %}<span>فحص <bdi>Neo4j</bdi></span>{% else %}Check Neo4j{% endif %}</button>
   </section>
 
   <main class="tg-layout">
@@ -53,48 +53,48 @@
       <article class="tg-card tg-status-card">
         <div class="tg-card-head">
           <div>
-            <div class="tg-kicker">Connection</div>
-            <h3>Neo4j status</h3>
+            <div class="tg-kicker">{% if LANGUAGE_CODE == 'ar' %}الاتصال{% else %}Connection{% endif %}</div>
+            <h3>{% if LANGUAGE_CODE == 'ar' %}حالة <bdi>Neo4j</bdi>{% else %}Neo4j status{% endif %}</h3>
           </div>
-          <span class="tg-pill" id="tgNeo4jPill">Checking</span>
+          <span class="tg-pill" id="tgNeo4jPill">{% if LANGUAGE_CODE == 'ar' %}جارٍ الفحص{% else %}Checking{% endif %}</span>
         </div>
-        <p id="tgNeo4jMessage">Checking the local Neo4j configuration.</p>
+        <p id="tgNeo4jMessage">{% if LANGUAGE_CODE == 'ar' %}جارٍ فحص إعدادات <bdi>Neo4j</bdi> المحلية.{% else %}Checking the local Neo4j configuration.{% endif %}</p>
         <dl class="tg-kv">
-          <div><dt>Driver</dt><dd id="tgDriver">-</dd></div>
-          <div><dt>URI</dt><dd id="tgUri">-</dd></div>
-          <div><dt>Database</dt><dd id="tgDatabase">-</dd></div>
+          <div><dt>{% if LANGUAGE_CODE == 'ar' %}برنامج التشغيل{% else %}Driver{% endif %}</dt><dd id="tgDriver">-</dd></div>
+          <div><dt>{% if LANGUAGE_CODE == 'ar' %}العنوان{% else %}URI{% endif %}</dt><dd id="tgUri">-</dd></div>
+          <div><dt>{% if LANGUAGE_CODE == 'ar' %}قاعدة البيانات{% else %}Database{% endif %}</dt><dd id="tgDatabase">-</dd></div>
         </dl>
       </article>
 
       <article class="tg-card">
         <div class="tg-card-head">
           <div>
-            <div class="tg-kicker">Graph contract</div>
-            <h3>Student-centered model</h3>
+            <div class="tg-kicker">{% if LANGUAGE_CODE == 'ar' %}بنية المخطط{% else %}Graph contract{% endif %}</div>
+            <h3>{% if LANGUAGE_CODE == 'ar' %}نموذج محوره الطالب{% else %}Student-centered model{% endif %}</h3>
           </div>
         </div>
         <div class="tg-contract">
-          <div><strong>Program</strong><span>HAS_PLAN_TERM</span><strong>Plan Term</strong></div>
-          <div><strong>Plan Term</strong><span>HAS_GROUP</span><strong>Term Group</strong></div>
-          <div><strong>Term Group</strong><span>SCHEDULES_COURSE</span><strong>Course</strong></div>
-          <div><strong>Section</strong><span>OF_COURSE</span><strong>Course</strong></div>
-          <div><strong>Student</strong><span>CURRENTLY_REGISTERED_IN</span><strong>Section</strong></div>
-          <div><strong>Section</strong><span>CLASHES_WITH</span><strong>Section</strong></div>
+          <div><strong>{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Program{% endif %}</strong><span>HAS_PLAN_TERM</span><strong>{% if LANGUAGE_CODE == 'ar' %}المستوى{% else %}Plan Term{% endif %}</strong></div>
+          <div><strong>{% if LANGUAGE_CODE == 'ar' %}المستوى{% else %}Plan Term{% endif %}</strong><span>HAS_GROUP</span><strong>{% if LANGUAGE_CODE == 'ar' %}المجموعة{% else %}Term Group{% endif %}</strong></div>
+          <div><strong>{% if LANGUAGE_CODE == 'ar' %}المجموعة{% else %}Term Group{% endif %}</strong><span>SCHEDULES_COURSE</span><strong>{% if LANGUAGE_CODE == 'ar' %}المقرر{% else %}Course{% endif %}</strong></div>
+          <div><strong>{% if LANGUAGE_CODE == 'ar' %}الشعبة{% else %}Section{% endif %}</strong><span>OF_COURSE</span><strong>{% if LANGUAGE_CODE == 'ar' %}المقرر{% else %}Course{% endif %}</strong></div>
+          <div><strong>{% if LANGUAGE_CODE == 'ar' %}الطالب{% else %}Student{% endif %}</strong><span>CURRENTLY_REGISTERED_IN</span><strong>{% if LANGUAGE_CODE == 'ar' %}الشعبة{% else %}Section{% endif %}</strong></div>
+          <div><strong>{% if LANGUAGE_CODE == 'ar' %}الشعبة{% else %}Section{% endif %}</strong><span>CLASHES_WITH</span><strong>{% if LANGUAGE_CODE == 'ar' %}الشعبة{% else %}Section{% endif %}</strong></div>
         </div>
       </article>
 
       <article class="tg-card">
         <div class="tg-card-head">
           <div>
-            <div class="tg-kicker">Next graph use</div>
-            <h3>Professional timetable build path</h3>
+            <div class="tg-kicker">{% if LANGUAGE_CODE == 'ar' %}الاستخدام التالي للمخطط{% else %}Next graph use{% endif %}</div>
+            <h3>{% if LANGUAGE_CODE == 'ar' %}مسار بناء الجدول{% else %}Professional timetable build path{% endif %}</h3>
           </div>
         </div>
         <ol class="tg-path">
-          <li>Preview the exact graph generated from the selected scenario.</li>
-          <li>Sync to Neo4j only when the local server is configured.</li>
-          <li>Use Cypher/graph algorithms to find high-impact sections, communities with common course demand, and safe move candidates.</li>
-          <li>Feed accepted recommendations back into Django draft scenarios with audit logs.</li>
+          <li>{% if LANGUAGE_CODE == 'ar' %}عاين المخطط المولَّد من السيناريو المختار كما هو.{% else %}Preview the exact graph generated from the selected scenario.{% endif %}</li>
+          <li>{% if LANGUAGE_CODE == 'ar' %}لا تُجرِ المزامنة مع <bdi>Neo4j</bdi> إلا بعد إعداد الخادم المحلي.{% else %}Sync to Neo4j only when the local server is configured.{% endif %}</li>
+          <li>{% if LANGUAGE_CODE == 'ar' %}استخدم استعلامات <bdi>Cypher</bdi> وخوارزميات المخطط لإيجاد الشعب الأعلى أثراً، والمجموعات ذات الطلب المشترك على المقررات، وخيارات النقل الآمنة.{% else %}Use Cypher/graph algorithms to find high-impact sections, communities with common course demand, and safe move candidates.{% endif %}</li>
+          <li>{% if LANGUAGE_CODE == 'ar' %}أعد التوصيات المقبولة إلى مسودات السيناريو في <bdi>Django</bdi> مع تسجيلها في سجل التدقيق.{% else %}Feed accepted recommendations back into Django draft scenarios with audit logs.{% endif %}</li>
         </ol>
       </article>
     </section>
@@ -103,17 +103,17 @@
       <article class="tg-card tg-graph-card">
         <div class="tg-card-head">
           <div>
-            <div class="tg-kicker">Scenario graph preview</div>
-            <h3 id="tgScenarioName">No scenario selected</h3>
+            <div class="tg-kicker">{% if LANGUAGE_CODE == 'ar' %}معاينة مخطط السيناريو{% else %}Scenario graph preview{% endif %}</div>
+            <h3 id="tgScenarioName">{% if LANGUAGE_CODE == 'ar' %}لم يُختر سيناريو{% else %}No scenario selected{% endif %}</h3>
           </div>
-          <span id="tgScenarioStatus" class="tg-pill">Idle</span>
+          <span id="tgScenarioStatus" class="tg-pill">{% if LANGUAGE_CODE == 'ar' %}في الانتظار{% else %}Idle{% endif %}</span>
         </div>
         <div class="tg-metric-grid" id="tgMetrics"></div>
-        <div class="tg-mini-graph" id="tgMiniGraph" aria-label="Graph preview diagram">
-          <div class="tg-node tg-node-student">Students</div>
-          <div class="tg-node tg-node-course">Courses</div>
-          <div class="tg-node tg-node-section">Sections</div>
-          <div class="tg-node tg-node-slot">Slots</div>
+        <div class="tg-mini-graph" id="tgMiniGraph" aria-label="{% if LANGUAGE_CODE == 'ar' %}رسم معاينة المخطط{% else %}Graph preview diagram{% endif %}">
+          <div class="tg-node tg-node-student">{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}</div>
+          <div class="tg-node tg-node-course">{% if LANGUAGE_CODE == 'ar' %}المقررات{% else %}Courses{% endif %}</div>
+          <div class="tg-node tg-node-section">{% if LANGUAGE_CODE == 'ar' %}الشعب{% else %}Sections{% endif %}</div>
+          <div class="tg-node tg-node-slot">{% if LANGUAGE_CODE == 'ar' %}الأوقات{% else %}Slots{% endif %}</div>
           <div class="tg-edge e1"><span>STUDIES</span></div>
           <div class="tg-edge e2"><span>HAS_SECTION</span></div>
           <div class="tg-edge e3"><span>PLACED_IN</span></div>
@@ -124,62 +124,62 @@
       <article class="tg-card tg-explorer-card">
         <div class="tg-card-head tg-explorer-head">
           <div>
-            <div class="tg-kicker">Interactive graph explorer</div>
-            <h3>Timetable Relationship Explorer</h3>
+            <div class="tg-kicker">{% if LANGUAGE_CODE == 'ar' %}مستكشف المخطط التفاعلي{% else %}Interactive graph explorer{% endif %}</div>
+            <h3>{% if LANGUAGE_CODE == 'ar' %}مستكشف علاقات الجدول{% else %}Timetable Relationship Explorer{% endif %}</h3>
           </div>
-          <div class="tg-mode-switch" aria-label="Graph explorer modes">
-            <button class="active" type="button" data-tg-mode="plan">Plan View</button>
-            <button type="button" data-tg-mode="clashes">Clashes</button>
-            <button type="button" data-tg-mode="students">Students</button>
-            <button type="button" data-tg-mode="placements">Placements</button>
+          <div class="tg-mode-switch" aria-label="{% if LANGUAGE_CODE == 'ar' %}أنماط عرض المخطط{% else %}Graph explorer modes{% endif %}">
+            <button class="active" type="button" data-tg-mode="plan">{% if LANGUAGE_CODE == 'ar' %}عرض الخطة{% else %}Plan View{% endif %}</button>
+            <button type="button" data-tg-mode="clashes">{% if LANGUAGE_CODE == 'ar' %}التعارضات{% else %}Clashes{% endif %}</button>
+            <button type="button" data-tg-mode="students">{% if LANGUAGE_CODE == 'ar' %}الطلاب{% else %}Students{% endif %}</button>
+            <button type="button" data-tg-mode="placements">{% if LANGUAGE_CODE == 'ar' %}مواضع الشعب{% else %}Placements{% endif %}</button>
           </div>
         </div>
         <div class="tg-plan-controls" id="tgPlanControls">
           <label>
-            <span>Program</span>
+            <span>{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Program{% endif %}</span>
             <select id="tgPlanProgram">
-              <option value="">All programs</option>
+              <option value="">{% if LANGUAGE_CODE == 'ar' %}كل البرامج{% else %}All programs{% endif %}</option>
             </select>
           </label>
           <label>
-            <span>Plan term</span>
+            <span>{% if LANGUAGE_CODE == 'ar' %}المستوى{% else %}Plan term{% endif %}</span>
             <select id="tgPlanTerm">
-              <option value="">All terms</option>
+              <option value="">{% if LANGUAGE_CODE == 'ar' %}كل المستويات{% else %}All terms{% endif %}</option>
             </select>
           </label>
           <label class="tg-plan-check">
             <input id="tgPlanStudents" type="checkbox">
-            <span>Show student links</span>
+            <span>{% if LANGUAGE_CODE == 'ar' %}إظهار روابط الطلاب{% else %}Show student links{% endif %}</span>
           </label>
-          <button class="tg-btn tg-btn-secondary" id="tgPlanReset" type="button">Reset Tree</button>
-          <span class="tg-tree-summary" id="tgTreeSummary">Program -> Term -> Group -> Course -> Section</span>
+          <button class="tg-btn tg-btn-secondary" id="tgPlanReset" type="button">{% if LANGUAGE_CODE == 'ar' %}إعادة ضبط الشجرة{% else %}Reset Tree{% endif %}</button>
+          <span class="tg-tree-summary" id="tgTreeSummary">{% if LANGUAGE_CODE == 'ar' %}البرنامج ← المستوى ← المجموعة ← المقرر ← الشعبة{% else %}Program -> Term -> Group -> Course -> Section{% endif %}</span>
         </div>
         <div class="tg-graph-tools" id="tgGraphTools">
           <label>
-            <span>Find node</span>
-            <input id="tgGraphSearch" type="search" placeholder="Student, section, course, group">
+            <span>{% if LANGUAGE_CODE == 'ar' %}البحث عن عقدة{% else %}Find node{% endif %}</span>
+            <input id="tgGraphSearch" type="search" placeholder="{% if LANGUAGE_CODE == 'ar' %}طالب، شعبة، مقرر، مجموعة{% else %}Student, section, course, group{% endif %}">
           </label>
-          <button class="tg-tool-btn" id="tgGraphFit" type="button">Fit</button>
-          <button class="tg-tool-btn" id="tgGraphZoomIn" type="button">Zoom +</button>
-          <button class="tg-tool-btn" id="tgGraphZoomOut" type="button">Zoom -</button>
-          <button class="tg-tool-btn" id="tgGraphLayout" type="button">Layout</button>
-          <button class="tg-tool-btn" id="tgGraphExpand" type="button">Expand</button>
-          <button class="tg-tool-btn" id="tgGraphCollapse" type="button">Collapse Branch</button>
-          <span class="tg-tool-status" id="tgGraphToolStatus">Select or search a graph node.</span>
+          <button class="tg-tool-btn" id="tgGraphFit" type="button">{% if LANGUAGE_CODE == 'ar' %}ملاءمة{% else %}Fit{% endif %}</button>
+          <button class="tg-tool-btn" id="tgGraphZoomIn" type="button">{% if LANGUAGE_CODE == 'ar' %}تكبير{% else %}Zoom +{% endif %}</button>
+          <button class="tg-tool-btn" id="tgGraphZoomOut" type="button">{% if LANGUAGE_CODE == 'ar' %}تصغير{% else %}Zoom -{% endif %}</button>
+          <button class="tg-tool-btn" id="tgGraphLayout" type="button">{% if LANGUAGE_CODE == 'ar' %}إعادة الترتيب{% else %}Layout{% endif %}</button>
+          <button class="tg-tool-btn" id="tgGraphExpand" type="button">{% if LANGUAGE_CODE == 'ar' %}توسيع{% else %}Expand{% endif %}</button>
+          <button class="tg-tool-btn" id="tgGraphCollapse" type="button">{% if LANGUAGE_CODE == 'ar' %}طي الفرع{% else %}Collapse Branch{% endif %}</button>
+          <span class="tg-tool-status" id="tgGraphToolStatus">{% if LANGUAGE_CODE == 'ar' %}اختر عقدة في المخطط أو ابحث عنها.{% else %}Select or search a graph node.{% endif %}</span>
         </div>
         <div class="tg-explorer">
           <div class="tg-explorer-stage">
-            <div id="tgGraphCanvas" class="tg-graph-canvas is-hidden" aria-label="Interactive timetable graph"></div>
-            <svg id="tgExplorerSvg" class="tg-svg-fallback" viewBox="0 0 920 460" role="img" aria-label="Interactive timetable graph">
+            <div id="tgGraphCanvas" class="tg-graph-canvas is-hidden" aria-label="{% if LANGUAGE_CODE == 'ar' %}مخطط الجدول التفاعلي{% else %}Interactive timetable graph{% endif %}"></div>
+            <svg id="tgExplorerSvg" class="tg-svg-fallback" viewBox="0 0 920 460" role="img" aria-label="{% if LANGUAGE_CODE == 'ar' %}مخطط الجدول التفاعلي{% else %}Interactive timetable graph{% endif %}">
               <g id="tgExplorerEdges"></g>
               <g id="tgExplorerNodes"></g>
             </svg>
-            <div class="tg-explorer-empty" id="tgExplorerEmpty">Select a scenario to load a timetable-specific graph view.</div>
+            <div class="tg-explorer-empty" id="tgExplorerEmpty">{% if LANGUAGE_CODE == 'ar' %}اختر سيناريو لتحميل مخطط هذا الجدول.{% else %}Select a scenario to load a timetable-specific graph view.{% endif %}</div>
           </div>
           <aside class="tg-explorer-detail" id="tgExplorerDetail">
-            <div class="tg-kicker">Selection</div>
-            <h4>No node selected</h4>
-            <p>Click a node or relationship to inspect why it exists. Drag nodes to rearrange the graph.</p>
+            <div class="tg-kicker">{% if LANGUAGE_CODE == 'ar' %}العنصر المحدد{% else %}Selection{% endif %}</div>
+            <h4>{% if LANGUAGE_CODE == 'ar' %}لم تُحدد عقدة{% else %}No node selected{% endif %}</h4>
+            <p>{% if LANGUAGE_CODE == 'ar' %}انقر على عقدة أو علاقة لمعرفة سبب وجودها. اسحب العقد لإعادة ترتيب المخطط.{% else %}Click a node or relationship to inspect why it exists. Drag nodes to rearrange the graph.{% endif %}</p>
           </aside>
         </div>
       </article>
@@ -188,8 +188,8 @@
         <article class="tg-card">
           <div class="tg-card-head">
             <div>
-              <div class="tg-kicker">Node inventory</div>
-              <h3>What will become nodes</h3>
+              <div class="tg-kicker">{% if LANGUAGE_CODE == 'ar' %}جرد العقد{% else %}Node inventory{% endif %}</div>
+              <h3>{% if LANGUAGE_CODE == 'ar' %}ما سيصبح عقداً{% else %}What will become nodes{% endif %}</h3>
             </div>
           </div>
           <div class="tg-count-grid" id="tgNodeCounts"></div>
@@ -198,8 +198,8 @@
         <article class="tg-card">
           <div class="tg-card-head">
             <div>
-              <div class="tg-kicker">Relationship inventory</div>
-              <h3>What will become edges</h3>
+              <div class="tg-kicker">{% if LANGUAGE_CODE == 'ar' %}جرد العلاقات{% else %}Relationship inventory{% endif %}</div>
+              <h3>{% if LANGUAGE_CODE == 'ar' %}ما سيصبح روابط{% else %}What will become edges{% endif %}</h3>
             </div>
           </div>
           <div class="tg-count-grid" id="tgRelCounts"></div>
@@ -209,13 +209,13 @@
       <article class="tg-card">
         <div class="tg-card-head">
           <div>
-            <div class="tg-kicker">Evidence samples</div>
-            <h3>First relationships from the twin</h3>
+            <div class="tg-kicker">{% if LANGUAGE_CODE == 'ar' %}عينات من الأدلة{% else %}Evidence samples{% endif %}</div>
+            <h3>{% if LANGUAGE_CODE == 'ar' %}أولى العلاقات في المخطط{% else %}First relationships from the twin{% endif %}</h3>
           </div>
-          <span id="tgSampleCount" class="tg-pill">0 rows</span>
+          <span id="tgSampleCount" class="tg-pill">{% if LANGUAGE_CODE == 'ar' %}عدد الصفوف: <bdi>0</bdi>{% else %}0 rows{% endif %}</span>
         </div>
         <div class="tg-samples" id="tgSamples">
-          <div class="tg-empty">Choose a scenario to inspect the graph rows before syncing.</div>
+          <div class="tg-empty">{% if LANGUAGE_CODE == 'ar' %}اختر سيناريو لفحص صفوف المخطط قبل المزامنة.{% else %}Choose a scenario to inspect the graph rows before syncing.{% endif %}</div>
         </div>
       </article>
     </section>
@@ -240,5 +240,5 @@
   };
 </script>
 <script src="{% static 'js/vendor/timetable-cytoscape.bundle.js' %}?v=3"></script>
-<script src="{% static 'js/page-timetable-graph.js' %}?v=8"></script>
+<script src="{% static 'js/page-timetable-graph.js' %}?v=9"></script>
 {% endblock %}
