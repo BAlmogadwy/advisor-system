@@ -452,37 +452,40 @@ image, so a release changes nothing about them.
 ### When a message arrives
 
 A message says what is wrong, never about which student. Look first: nothing in the second
-column changes anything. A step with a star does, so it needs the owner's yes. On the server,
-after `cd ~/ovh-migration`:
+column changes anything. A step with a star starts, stops or removes something, so it needs the
+owner's yes; a backup may always be made. Logs and the words of a job can name a student, so
+they stay on the server. On the server, after `cd ~/ovh-migration`:
 
 | The message | Look first | What helps |
 |---|---|---|
-| The website does not work | `sudo docker ps -a`, then `sudo docker logs --tail 80` of `ovh-migration-advisor-web-1` and of `ovh-migration-caddy-1` | Right after a release: "Rollback" above \*. Otherwise the next line. |
+| The website does not work | `sudo docker ps -a`, then `sudo docker logs --tail 80` of `ovh-migration-advisor-web-1` and of `ovh-migration-caddy-1` | It names a certificate: that line below. Right after a release: "Rollback" above \*. Otherwise the next line. |
 | A program is not running, or runs but does not work | the same, for that program | `sudo docker start <name>` \*, or `restart` \*. Restarting the website's program ends a timetable job that runs in it. |
 | A program stopped by itself and was started again | the same: its last lines before the stop | Once: nothing. Again and again: the memory (`free -m`), then the code. |
 | The certificate was not renewed | `sudo docker logs --since 72h ovh-migration-caddy-1`, the lines with `certificate` | The web server renews it by itself 30 days before the end. The domain has to lead to this server, and ports 80 and 443 have to be open. |
 | The disk is 85% full | `df -h /`, `sudo docker system df` | "Disk and pruning" above \* |
-| The backup failed, or is missing | `sudo journalctl -u advisor-backup -n 30`, `private/nightly/last-error.txt` | Repair the cause, then make a backup (below). Until there is one, DB Admin and the section import delete and import nothing. |
+| The backup failed, or is missing | `sudo journalctl -u advisor-backup -n 30`, `private/nightly/last-error.txt` | Repair the cause, then make a backup (below). When the last good one is older than 26 hours, DB Admin and the section import delete and import nothing until there is a new one. |
 | Your computer has not fetched a backup | `fetch.log` on that computer, and its free disk | Switch it on, sign in, start the task `Advisor backups`. |
 | The emails of a day are nearly used, or students cannot sign in | Brevo's own page: today's numbers, the account, the sender's address | The count starts again the next day. A larger allowance is the owner's decision. |
 | A job failed, or runs for more than 3 hours | the job's own words, by the number in the message (below) | The person starts it again. If it fails twice: the code. |
-| A page ended with an error, or an error | `sudo docker logs --since 30m ovh-migration-advisor-web-1`. It can hold student numbers: it stays on the server. | A repair and a release \* |
-| Security updates wait for a restart | nothing is broken | `sudo reboot` \* at night, when no job runs. Every program starts again by itself; not tried yet, so look with `status` afterwards. |
+| A page ended with an error, or an error | `sudo docker logs --since 24h ovh-migration-advisor-web-1`, around the time of the message. A release begins a new log. | A repair and a release \* |
+| Security updates wait for a restart | nothing is broken | `sudo reboot` \* at night, when no job runs (the command below shows it). It stops the exam committee's app as well, so its people have to know. Every program starts again by itself; not tried yet, so look with `status` afterwards. |
 | Something could not be checked | `status` (below) says it again, with the reason | |
 
 ```sh
 sudo docker exec ovh-migration-advisor-web-1 python manage.py shell -c "
 from core.models import ExamTimetableJob, PlannerJob, TimetableRepairJob
 for kind in (PlannerJob, ExamTimetableJob, TimetableRepairJob):
-    for job in kind.objects.filter(status__in=['failed', 'running']).order_by('-started_at')[:3]:
+    for job in kind.objects.filter(status__in=['failed', 'running']).order_by('-finished_at')[:9]:
         words = getattr(job, 'error_message', '') or getattr(job, 'error_code', '')
         print(kind.__name__, str(job.pk)[:8], job.status, job.finished_at, words)"
 ```
 
 An email from GitHub about `website` means that the site does not answer from outside. When the
-server does not answer either, go on with "The server is gone" below. One about
-`website warnings` names a certificate or a caretaker that has stopped:
-`systemctl list-timers 'advisor-*'`, then `sudo systemctl start advisor-watch.timer` \*.
+server does not answer either, look at its page at the hosting company before "The server is
+gone" below. One about `website warnings` names a certificate, or a caretaker that has stopped
+or cannot write: `systemctl list-timers 'advisor-*'` shows whether it looks, `sudo journalctl
+-u advisor-watch -n 50` what went wrong. A stopped timer: `sudo systemctl start
+advisor-watch.timer` \*.
 
 ### Install, update, pause
 
