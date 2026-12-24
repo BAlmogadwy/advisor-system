@@ -2008,13 +2008,14 @@ html[dir="rtl"] .nav-lbl[aria-expanded="false"] .nav-lbl-chev { transform: rotat
 }
 
 /* What waits behind a closed section. Its links are hidden, and the numbers
-   beside them, so the heading carries their sum, in the two states that hide
-   them: the head script's first paint and, from then on, the sidebar script's
-   aria-expanded. It takes the row's free space, which puts the number beside
-   the chevron. The rail draws no headings: every link has its dot there. */
+   beside them, so the heading carries their sum: drawn under the very rules
+   that hide the links ("Collapsed section groups" below), so never beside open
+   ones. Advising is the one section with numbers. The sum takes the row's free
+   space, which puts it beside the chevron. The rail draws no headings: every
+   link has its dot there. */
 .nav-lbl-wait { display: none; flex: 1; position: relative; }
 html[data-sidebar-fold-on-load] .nav-grp:not(:has(.nav-a.active)) > .nav-lbl > .nav-lbl-wait,
-.nav-lbl[aria-expanded="false"] > .nav-lbl-wait { display: flex; }
+html[data-sidebar-collapsed~="advising"] .nav-grp[data-group="advising"] > .nav-lbl > .nav-lbl-wait { display: flex; }
 /* Opaque where the menu's own colour is not behind it (the tinted heading of the
    page's section, a phone's menu button): its red stays readable there. */
 .nav-lbl-wait > .nav-badge,

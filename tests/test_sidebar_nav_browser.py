@@ -1091,6 +1091,17 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
         expect(link).to_be_visible()
         expect(number).to_be_hidden()
 
+        # Opened narrow, a window keeps what was folded by hand earlier. Then it is widened, and
+        # the script is still on its way.
+        page = self._before_the_module(
+            "localStorage.setItem('sidebar-nav-collapsed', JSON.stringify(['advising']));",
+            width=760,
+        )
+        page.set_viewport_size({"width": 1440, "height": 820})
+        expect(page.locator("#nav-grp-timetabling")).to_be_visible()
+        expect(page.locator("#nav-grp-advising")).to_be_hidden()
+        expect(page.locator("#nav-lbl-advising .nav-badge")).to_be_visible()
+
         # The rail draws no headings: there every link has its own mark.
         page = self._open(self._context(), path="/planner/")
         number = page.locator("#nav-lbl-advising .nav-badge")
@@ -1221,6 +1232,21 @@ class SidebarNavBrowserTests(StaticLiveServerTestCase):
                         elif width == 900:
                             self.assertGreater(len(seen["lines"]), 1, seen)
                 page.context.close()
+
+    def test_a_new_username_stands_in_the_menu_as_the_next_page_will_write_it(self) -> None:
+        """The profile page puts it there itself, with the same places for a line to end."""
+        page = self._open(self._context(), path="/profile/")
+        page.locator("#pfNewUsername").fill("mohammed_abd.al-harbi@dept")
+        page.locator("#pfSaveUsername").click()
+        name = page.locator(".s-usr .u-nm")
+        expect(name).to_have_text("mohammed_abd.al-harbi@dept")
+        pieces = "(name) => [...name.childNodes].map((node) => node.nodeValue || node.nodeName)"
+        written = name.evaluate(pieces)
+        page.reload()
+        self.assertEqual(name.evaluate(pieces), written)
+        self.assertEqual(
+            written, ["mohammed_", "WBR", "abd.", "WBR", "al-", "WBR", "harbi@", "WBR", "dept"]
+        )
 
     def test_the_foot_of_a_phones_menu_does_not_jump_while_the_menu_slides_open(self) -> None:
         """The drawer grows from nothing to its width: a name that may wrap would stand letter
