@@ -1776,8 +1776,6 @@ def _build_qa(
 #   • Room.exam_capacity is respected (read as ``capacity``: exam_room_inventory)
 #   • Room.department is IGNORED during exams (all departments share)
 
-_SYNTHETIC_SECTION_LABEL = "ALL"
-
 
 def _section_gender(section_label: str) -> str:
     """Derive gender ('M' or 'F') from a TermSection.section label.
@@ -1862,51 +1860,6 @@ def check_room_feasibility(
             row["section"],
         ),
     )
-
-
-def _split_oversized_sections(
-    sections: list[dict],
-    max_cap: int,
-) -> list[dict]:
-    """Split any section larger than ``max_cap`` into roughly-equal parts
-    so it can be distributed across multiple rooms.
-
-    Needed for giant lecture sections (e.g. 100-student GS courses)
-    where no single same-gender room is big enough — the registrar
-    would handle this by splitting the section into two half-sized
-    sitting groups during the exam.  We simulate that here.
-
-    A section with ``student_count > max_cap`` is replaced by
-    ``ceil(count / max_cap)`` parts labelled ``"<orig>/1"``, ``"<orig>/2"``,
-    etc.  Only the first part inherits the preferred_room so the packer
-    doesn't try to place every part in the same normal classroom.
-    """
-    if max_cap <= 0:
-        return list(sections)
-    import math
-
-    out: list[dict] = []
-    for s in sections:
-        cnt = int(s.get("student_count", 0) or 0)
-        if cnt <= max_cap:
-            out.append(s)
-            continue
-        n_parts = max(2, math.ceil(cnt / max_cap))
-        base = cnt // n_parts
-        remainder = cnt - base * n_parts
-        for i in range(n_parts):
-            part_size = base + (1 if i < remainder else 0)
-            out.append(
-                {
-                    **s,
-                    "section": s["section"] if "section_key" in s else f"{s['section']}/{i + 1}",
-                    "student_count": part_size,
-                    "preferred_room": s.get("preferred_room", "") if i == 0 else "",
-                    "gender": s.get("gender", "M"),
-                    "_split_from": s["section"],
-                }
-            )
-    return out
 
 
 def _merge_same_course_sections(
@@ -3395,17 +3348,17 @@ def export_exam_timetable_xlsx(run_id: int) -> Path:
     warn_fill = PatternFill("solid", fgColor="FFF3CD")  # light yellow
     danger_fill = PatternFill("solid", fgColor="F8D7DA")  # light red
 
-    # ── Course colour by code hash (matches frontend colorForCourse) ──
+    # ── Course colour by code hash ──
     _color_cache: dict[str, PatternFill] = {}
 
     def _course_color_fill(code: str) -> PatternFill:
         if code in _color_cache:
             return _color_cache[code]
-        # Same hash as JS: h = (h * 31 + charCode) % 360
+        # A plain text hash, so a course keeps its colour from file to file
         h = 0
         for ch in str(code):
             h = (h * 31 + ord(ch)) % 360
-        # HSL to RGB: s=70%, l=92% (light pastel, same as frontend light mode)
+        # HSL to RGB: s=70%, l=92% (light pastel)
         import colorsys
 
         r, g, b = colorsys.hls_to_rgb(h / 360.0, 0.92, 0.70)

@@ -1423,7 +1423,7 @@ findings changed the plan:
    **Found on the way (F17, §7.4 follow-ups):** with one teacher per
    section on (production), the per-plan export of QA scenarios 662 and 664 raises
    `ValueError` ("English board copies must each use the same complete weekly
-   pattern") from `section_teacher_texts` → `build_section_states_for_scenario`,
+   pattern") from `export_section_teachers` → `build_section_states_for_scenario`,
    before and after 6b: the download fails on a scenario whose English
    copies disagree. The quality read reports that scenario as unassessed and
    the lens as unassessed seating; the export has no such guard.
@@ -4177,7 +4177,7 @@ Chrome (`SlotDialogTests`):
 - ~~**F14.** A 503 retry in MRI's `api`; then decide whether quality takes the lane.~~ Dropped (owner, 2026-10-23: no work on the MRI page).
 - **F15.** Compress JSON answers.
 - **F16.** Measure `lens=1` on the 0.5 vCPU host and on a scenario larger than 665, before any default change to E2a.
-- **F17.** (Found in 6b.) With one teacher per section on, the per-plan export raises on a scenario whose sections cannot be built (QA 662 and 664: "English board copies must each use the same complete weekly pattern", from `section_teacher_texts`), so the download fails where the quality read says "unassessed". Decide the export's answer (a refusal naming the boards, or files without teachers).
+- **F17.** (Found in 6b.) With one teacher per section on, the per-plan export raises on a scenario whose sections cannot be built (QA 662 and 664: "English board copies must each use the same complete weekly pattern", from `export_section_teachers`), so the download fails where the quality read says "unassessed". Decide the export's answer (a refusal naming the boards, or files without teachers).
 - **F18.** (6b review.) The programme view reads the scenario row by primary key for the elective mappings' year and term, so PV7 is 5 + 2 per programme, not the spec's 4 + 2. Read the row where the quality view now only checks that it exists, and hand its year and term down through the lens to `programme_view`; PV7 and SQ3 then pin 4 + 2.
 - **F19.** (6b review.) PV1's workbook oracle is recorded with one teacher per section and the day-off policy off; the mark flag is on only in the two `grouping/marked_flag_on` scenarios. Add a scenario recorded under all three production flags with a mark that decides a role, so the oracle covers the production path. Today that path rests on the grouping tests and the real-data runs (663, 665 and 666 under production flags: the view's roles equal the export's drawn roles).
 

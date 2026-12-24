@@ -237,31 +237,3 @@ def rollback_move(
             impacted_room_ids.add(snap.old_room_id)
     for rid in impacted_room_ids:
         room_occupancies[rid].rebuild_from_truth(sections_by_id)
-
-
-def validate_room_state(
-    sections_by_id: dict[str, SectionState], room_occupancies: dict[str, RoomOccupancy]
-) -> list[str]:
-    errors: list[str] = []
-    for sec in sections_by_id.values():
-        if (
-            sec.assigned_room_id
-            and sec.section_id not in room_occupancies[sec.assigned_room_id].assigned_section_ids
-        ):
-            errors.append(
-                f"Section {sec.section_id} missing from room occupancy {sec.assigned_room_id}"
-            )
-    for rid, occ in room_occupancies.items():
-        seen_masks: dict[int, int] = {i: 0 for i in range(7)}
-        for sec_id in occ.assigned_section_ids:
-            sec = sections_by_id[sec_id]
-            if sec.assigned_room_id != rid:
-                errors.append(
-                    f"Room {rid} tracks {sec_id} but section points to {sec.assigned_room_id}"
-                )
-                continue
-            for m in sec.meetings:
-                if seen_masks[m.day] & m.mask:
-                    errors.append(f"Room {rid} overlap detected for section {sec_id}")
-                seen_masks[m.day] |= m.mask
-    return errors

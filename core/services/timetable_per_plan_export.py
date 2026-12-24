@@ -537,9 +537,9 @@ def _build_program_workbook(
     it this term and ``elective_terms`` the slot terms each of those courses may
     sit on (see :func:`get_plan_elective_terms`). A slot row is judged against
     its own term; a course is in place on any of its slots' terms.
-    ``teachers`` (``timetable_export.section_teacher_texts``, one teacher per
+    ``teachers`` (``timetable_export.export_section_teachers``, one teacher per
     section only) names each section's teacher in the grid and the Instructors
-    sheet; ``unknown_teachers`` (``export_section_teachers``) are the sections
+    sheet; ``unknown_teachers`` (from the same call) are the sections
     it prints a dash for, named on a notice sheet put first. ``student_groups``
     are the whole timetable's groups, drawn on this program's term sheets;
     ``None`` packs each sheet's sections by time.

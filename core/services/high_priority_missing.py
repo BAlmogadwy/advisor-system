@@ -46,12 +46,6 @@ def _build_unlock_graph_for_program(program: str) -> dict[str, set[str]]:
     return course_priority.build_program_dependency_graph(program)
 
 
-def _single_source_dist(graph: dict[str, set[str]], source: str) -> dict[str, int]:
-    """Compatibility wrapper for callers of the former local helper."""
-
-    return course_priority.dependency_distances(graph, source)
-
-
 def _compute_priority_scores(
     graph: dict[str, set[str]], discount: str = "1_over_d"
 ) -> dict[str, float]:
@@ -101,22 +95,6 @@ def _current_curriculum_term(
         + 1
     )
     return term if term >= 1 else None
-
-
-def _prereqs_visual_style(course: str, program: str) -> set[str]:
-    rows = Prerequisite.objects.filter(
-        course_code=course,
-        program=program,
-    ).values_list("prerequisite_course_code", flat=True)
-    out: set[str] = set()
-    for cell in rows:
-        if cell is None:
-            continue
-        for p in str(cell).split(","):
-            n = normalize_code(p)
-            if n:
-                out.add(n)
-    return out
 
 
 def _is_eligible(

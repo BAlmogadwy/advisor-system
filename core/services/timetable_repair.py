@@ -2818,36 +2818,6 @@ def _actual_unresolved_students_by_course(
     return {course: sorted(students) for course, students in unresolved_by_course.items()}, summary
 
 
-def _unserved_requested_students_by_course(
-    *,
-    scenario_id: int,
-    course_keys: set[str],
-) -> dict[str, list[int]]:
-    if not course_keys:
-        return {}
-    requested: dict[str, set[int]] = defaultdict(set)
-    for demand in load_scenario_course_demands(scenario_id, course_keys=course_keys):
-        course = str(demand.course_key or "").strip()
-        if course:
-            requested[course].add(int(demand.student_id))
-
-    served_pairs = set(
-        (int(student_id), str(course_key))
-        for student_id, course_key in StudentTermSection.objects.filter(
-            term_section__scenario_id=scenario_id,
-            term_section__course_key__in=course_keys,
-        ).values_list("student_id", "term_section__course_key")
-    )
-    return {
-        course: sorted(
-            student_id
-            for student_id in student_ids
-            if (int(student_id), course) not in served_pairs
-        )
-        for course, student_ids in requested.items()
-    }
-
-
 def _simulation_placement_targets(
     *,
     placements: list[SectionPlacement],
@@ -7087,42 +7057,6 @@ def _assert_placement_matches_before_snapshot(
         )
 
 
-def _assert_placement_matches_candidate(
-    candidate: TimetableRepairCandidate,
-    placement: SectionPlacement,
-) -> None:
-    move = next(
-        (
-            row
-            for row in _candidate_move_set(candidate, placement=placement)
-            if int(row.get("placement_id") or 0) == int(placement.id)
-        ),
-        None,
-    )
-    if move is not None:
-        _assert_placement_matches_candidate_move(move, placement)
-        return
-    current = {
-        "day": placement.day,
-        "start_time": placement.start_time,
-        "end_time": placement.end_time,
-        "room": placement.room or "",
-    }
-    expected = {
-        "day": candidate.day,
-        "start_time": candidate.start_time,
-        "end_time": candidate.end_time,
-        "room": candidate.room or "",
-    }
-    if current != expected:
-        raise TimetableRepairOperationError(
-            "Target placement changed after repair was applied; manual review is required",
-            code="REPAIR_ROLLBACK_STALE_PLACEMENT",
-            status=409,
-            details={"expected": expected, "current": current},
-        )
-
-
 def _assert_placement_matches_candidate_move(
     move: dict[str, Any],
     placement: SectionPlacement,
@@ -9578,30 +9512,6 @@ def _mark_candidate_not_solved(
         exact_metrics,
     )
     return exact_metrics
-
-
-def _requested_courses_by_student(
-    scenario_id: int,
-    student_ids: list[int],
-    *,
-    allowed_course_keys: set[str] | None = None,
-) -> dict[int, set[str]]:
-    """Return bounded canonical requested courses for the affected students."""
-
-    student_set = {int(sid) for sid in student_ids}
-    if not student_set:
-        return {}
-    demands = load_scenario_course_demands(
-        scenario_id,
-        course_keys=allowed_course_keys if allowed_course_keys else None,
-    )
-    requested: dict[int, set[str]] = defaultdict(set)
-    for demand in demands:
-        sid = int(demand.student_id)
-        course_key = str(demand.course_key or "").strip()
-        if sid in student_set and course_key:
-            requested[sid].add(course_key)
-    return requested
 
 
 def _optional_requested_courses_for_student(
