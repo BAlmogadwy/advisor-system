@@ -134,7 +134,7 @@
           <span class="dba-nav-icon icon-system"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span></span>
           <span class="dba-nav-text">
             <span class="dba-nav-name">{% if LANGUAGE_CODE == 'ar' %}النسخ الاحتياطي والتكامل{% else %}Backup & Integrity{% endif %}</span>
-            <span class="dba-nav-desc">{% if LANGUAGE_CODE == 'ar' %}لقطة + تقرير التحقق{% else %}Snapshot + verification report{% endif %}</span>
+            <span class="dba-nav-desc">{% if nightly_backups %}{% if LANGUAGE_CODE == 'ar' %}آخر نسخة + تقرير التحقق{% else %}Last backup + verification report{% endif %}{% elif LANGUAGE_CODE == 'ar' %}لقطة + تقرير التحقق{% else %}Snapshot + verification report{% endif %}</span>
           </span>
           <span class="dba-risk-badge risk-safe">{% if LANGUAGE_CODE == 'ar' %}آمن{% else %}Safe{% endif %}</span>
         </button>
@@ -677,14 +677,14 @@
             <div class="dba-panel-icon icon-system"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span></div>
             <div>
               <div class="dba-panel-title">{% if LANGUAGE_CODE == 'ar' %}النسخ الاحتياطي والتحقق{% else %}Backup & Integrity{% endif %}</div>
-              <div class="dba-panel-subtitle">{% if LANGUAGE_CODE == 'ar' %}إنشاء لقطة احتياطية للقاعدة أو تشغيل تقرير التحقق من التكامل.{% else %}Create a database snapshot backup or run a full integrity verification report.{% endif %}</div>
+              <div class="dba-panel-subtitle">{% if nightly_backups %}{% if LANGUAGE_CODE == 'ar' %}ينسخ الخادم قاعدة البيانات كل ليلة عند الساعة 02:00 ويتحقق من النسخة باستعادتها. دون نسخة حديثة لا يُحذف شيء ولا يُستبدل.{% else %}The server copies the database every night at 02:00 and proves the copy by restoring it. Without a fresh one, nothing is deleted or replaced.{% endif %}{% elif LANGUAGE_CODE == 'ar' %}إنشاء لقطة احتياطية للقاعدة أو تشغيل تقرير التحقق من التكامل.{% else %}Create a database snapshot backup or run a full integrity verification report.{% endif %}</div>
             </div>
           </div>
 
           <div class="dba-section">
             <div class="dba-section-title">{% if LANGUAGE_CODE == 'ar' %}الإجراءات{% else %}Actions{% endif %}</div>
             <div class="d-flex flex-wrap gap-2">
-              <button id="bSnapshot" class="btn btn-outline-dark"><span class="i" aria-hidden="true" style="width:15px;height:15px;vertical-align:-2px;margin-inline-end:5px"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span>{% if LANGUAGE_CODE == 'ar' %}إنشاء لقطة قاعدة البيانات{% else %}Create DB Snapshot{% endif %}</button>
+              <button id="bSnapshot" class="btn btn-outline-dark"><span class="i" aria-hidden="true" style="width:15px;height:15px;vertical-align:-2px;margin-inline-end:5px"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span>{% if nightly_backups %}{% if LANGUAGE_CODE == 'ar' %}عرض آخر نسخة احتياطية{% else %}Show the last backup{% endif %}{% elif LANGUAGE_CODE == 'ar' %}إنشاء لقطة قاعدة البيانات{% else %}Create DB Snapshot{% endif %}</button>
               <button id="bIntegrity" class="btn btn-outline-primary"><span class="i" aria-hidden="true" style="width:15px;height:15px;vertical-align:-2px;margin-inline-end:5px"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span>{% if LANGUAGE_CODE == 'ar' %}تشغيل تقرير التحقق{% else %}Run Integrity Report{% endif %}</button>
             </div>
           </div>
@@ -787,5 +787,5 @@
 <script>
   const LANGUAGE_CODE = "{{ LANGUAGE_CODE|default:'en' }}";
 </script>
-<script src="{% static 'js/page-db-admin.js' %}?v=6"></script>
+<script src="{% static 'js/page-db-admin.js' %}?v=7"></script>
 {% endblock %}

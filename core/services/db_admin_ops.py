@@ -26,6 +26,7 @@ from core.models import (
     TermSectionMeeting,
     TermSectionProgram,
 )
+from core.services.caretaker_marks import day_and_time, fresh_backup, last_backup
 from core.services.curriculum_integrity import find_orphan_prerequisites
 from core.services.programme_meeting_patterns import ROW_FIELDS, ineligibility, row_identity
 from core.services.section_programmes import reconcile_observed_section_programs
@@ -54,13 +55,25 @@ def _is_sqlite() -> bool:
     return "sqlite" in engine.lower()
 
 
+def backups_are_nightly() -> bool:
+    """On the server nobody can copy the database from here: its caretaker does, every night."""
+    return not _is_sqlite()
+
+
 def create_backup_snapshot() -> dict[str, Any]:
-    if not _is_sqlite():
-        # PostgreSQL backups are managed by the hosting provider (e.g. Render).
+    """The copy to go back to, for whoever is about to delete or replace something.
+
+    A SQLite file is copied now. On the server the newest proven backup of the night counts:
+    ``BackupMissing`` when it is too old, and the caller must not have changed anything yet.
+    """
+    if backups_are_nightly():
+        made = fresh_backup()
         return {
             "ok": True,
-            "skipped": True,
-            "message": "Database backups are managed by the hosting provider. File-level snapshots are only available for SQLite.",
+            "backup_made": {
+                "en": day_and_time(made, arabic=False),
+                "ar": day_and_time(made, arabic=True),
+            },
         }
     db_path = Path(str(settings.DATABASES["default"]["NAME"]))
     if not db_path.is_file():
@@ -106,8 +119,13 @@ def run_integrity_checks() -> dict[str, Any]:
             pragma_row = cur.fetchone()
             integrity_result = str(pragma_row[0]) if pragma_row else "unknown"
     else:
-        # PostgreSQL: no PRAGMA equivalent; managed databases handle integrity.
-        integrity_result = "ok (managed database)"
+        # PostgreSQL has no such command, but a proven backup has read and restored every row.
+        made = last_backup()
+        integrity_result = (
+            f"every row was read and restored by the backup of {day_and_time(made, arabic=False)}"
+            if made
+            else "not checked: there is no proven backup yet"
+        )
 
     # Orphan student_courses (student_id not in students table)
     orphan_student_courses = StudentCourse.objects.filter(

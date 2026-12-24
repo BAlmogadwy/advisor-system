@@ -16,12 +16,13 @@ from django.utils import timezone
 from core.models import (
     ExamTimetableJob,
     PlannerJob,
+    ProgrammeRequirement,
     RateLimitBucket,
     StudentLoginOTP,
     TimetableRepairJob,
     TimetableScenario,
 )
-from core.services import transactional_email
+from core.services import caretaker_marks, db_admin_ops, transactional_email
 from ops import caretaker
 
 pytestmark = pytest.mark.django_db
@@ -119,3 +120,15 @@ def test_the_marks_for_the_site():
         ("caretaker:watch", caretaker.read(second), 0),
         ("caretaker:backup", caretaker.read(first), 0),
     }
+
+
+def test_the_site_deletes_nothing_before_the_first_backup():
+    ProgrammeRequirement.objects.create(program="AI", course_code="CS112", programme_term=1)
+    with pytest.raises(caretaker_marks.BackupMissing):
+        db_admin_ops.delete_program_catalog("AI")
+    assert ProgrammeRequirement.objects.count() == 1
+
+    with connection.cursor() as cursor:
+        cursor.execute(caretaker.marks_sql({"backup": caretaker.written(caretaker.now())}))
+    db_admin_ops.delete_program_catalog("AI")
+    assert not ProgrammeRequirement.objects.exists()

@@ -10,9 +10,11 @@ from django.views.decorators.http import require_GET, require_POST
 from core.authz import role_required, throttle
 from core.models import ProgrammeRequirement, TermSectionProgram
 from core.services.audit import audit_actor, log_audit_event
+from core.services.caretaker_marks import BackupMissing, needs_backup
 from core.services.db_admin_ops import (
     MEETING_PATTERN_ADVICE_AR,
     SectionSnapshotClearError,
+    backups_are_nightly,
     clear_section_snapshot,
     create_backup_snapshot,
     delete_external_courses,
@@ -101,6 +103,7 @@ def db_admin_page(request: HttpRequest) -> HttpResponse:
             if (normalized := normalize_section_program(value))
         }
     )
+    context["nightly_backups"] = backups_are_nightly()
     return render(request, "core/db_admin.html", context)
 
 
@@ -147,6 +150,7 @@ def db_preview_section_snapshot_view(request: HttpRequest) -> JsonResponse:
 
 @role_required(ROLE_SUPER_ADMIN)
 @require_POST
+@needs_backup("db.section_snapshot.clear")
 def db_clear_section_snapshot_view(request: HttpRequest) -> JsonResponse:
     payload, err = _parse_json_body(request)
     if err:
@@ -195,6 +199,7 @@ def db_preview_delete_students_view(request: HttpRequest) -> JsonResponse:
 
 @role_required(ROLE_SUPER_ADMIN)
 @require_POST
+@needs_backup("db.delete_students")
 def db_delete_students_view(request: HttpRequest) -> JsonResponse:
     payload, err = _parse_json_body(request)
     if err:
@@ -239,6 +244,7 @@ def db_preview_delete_program_catalog_view(request: HttpRequest) -> JsonResponse
 
 @role_required(ROLE_SUPER_ADMIN)
 @require_POST
+@needs_backup("db.delete_program_catalog")
 def db_delete_program_catalog_view(request: HttpRequest) -> JsonResponse:
     _invalidate_course_catalogue()
     payload, err = _parse_json_body(request)
@@ -285,6 +291,7 @@ def db_delete_program_catalog_view(request: HttpRequest) -> JsonResponse:
 
 @role_required(ROLE_SUPER_ADMIN)
 @require_POST
+@needs_backup("db.import_program_plan")
 def db_import_program_plan_view(request: HttpRequest) -> JsonResponse:
     _invalidate_course_catalogue()
     payload, err = _parse_json_body(request)
@@ -476,6 +483,7 @@ def db_preview_term_sections_view(request: HttpRequest) -> JsonResponse:
 
 @role_required(ROLE_SUPER_ADMIN)
 @require_POST
+@needs_backup("db.import_term_sections")
 def db_import_term_sections_view(request: HttpRequest) -> JsonResponse:
     payload, err = _parse_json_body(request)
     if err:
@@ -587,6 +595,8 @@ def db_import_term_sections_view(request: HttpRequest) -> JsonResponse:
             },
         )
         return JsonResponse(result)
+    except BackupMissing:
+        raise  # answered by needs_backup
     except Exception as exc:
         preview_stale = "Import preview is stale; run preview again" in str(exc)
         client_error = isinstance(exc, ValueError | FileNotFoundError)
@@ -669,6 +679,7 @@ def db_preview_oracle_plan_view(request: HttpRequest) -> JsonResponse:
 
 @role_required(ROLE_SUPER_ADMIN)
 @require_POST
+@needs_backup("db.import_oracle_plan")
 def db_import_oracle_plan_view(request: HttpRequest) -> JsonResponse:
     _invalidate_course_catalogue()
     payload, err = _parse_json_body(request)
@@ -741,8 +752,15 @@ def db_import_oracle_plan_view(request: HttpRequest) -> JsonResponse:
 
 @role_required(ROLE_SUPER_ADMIN)
 @require_POST
+@needs_backup("db.backup_snapshot")
 def db_backup_snapshot_view(request: HttpRequest) -> JsonResponse:
     result = create_backup_snapshot()
+    if made := result.get("backup_made"):
+        result["message"] = (
+            f"آخر نسخة احتياطية بتاريخ {made['ar']}، وقد جرى التحقق منها باستعادتها."
+            if _is_arabic(request)
+            else f"The last backup is from {made['en']}. It was proven by restoring it."
+        )
     log_audit_event(
         request,
         action="db.backup_snapshot",
@@ -790,6 +808,7 @@ def db_list_external_courses_view(request: HttpRequest) -> JsonResponse:
 
 @role_required(ROLE_SUPER_ADMIN)
 @require_POST
+@needs_backup("db.delete_external_courses")
 def db_delete_external_courses_view(request: HttpRequest) -> JsonResponse:
     payload, err = _parse_json_body(request)
     if err:

@@ -360,9 +360,10 @@ if (ssClearBtn) {
     const deletedMeetings = snapshotNumber(deleted, ['meetings']) || snapshotNumber(result, ['deleted_meetings_count', 'meetings_deleted']) || state.counts.meetings;
     const deletedLinks = snapshotNumber(deleted, ['student_links']) || snapshotNumber(result, ['deleted_student_links_count', 'student_links_deleted', 'student_term_sections_deleted']) || state.counts.links;
     const backupFile = String(result.backup?.backup_file || result.backup_file || '');
-    const backupNote = backupFile
-      ? (IS_AR ? ` تم إنشاء نسخة احتياطية: ${backupFile}` : ` Backup created: ${backupFile}`)
-      : '';
+    const backupMade = String(result.backup?.backup_made?.[IS_AR ? 'ar' : 'en'] || '');
+    let backupNote = '';
+    if (backupFile) backupNote = IS_AR ? ` تم إنشاء نسخة احتياطية: ${backupFile}` : ` Backup created: ${backupFile}`;
+    else if (backupMade) backupNote = IS_AR ? ` آخر نسخة احتياطية: ${backupMade}.` : ` Last backup: ${backupMade}.`;
     setSnapshotStatus('success', IS_AR
       ? `تم المسح بنجاح: ${deletedSections} شعبة، ${deletedMeetings} موعد، ${deletedLinks} رابط جدول.${backupNote}`
       : `Snapshot cleared: ${deletedSections} section(s), ${deletedMeetings} meeting(s), and ${deletedLinks} timetable link(s).${backupNote}`);
@@ -757,7 +758,8 @@ q('tImport').onclick = async () => {
     notify.success(IS_AR ? 'تم دمج الشعب الحالية بنجاح.' : 'Current sections were merged successfully.');
   } else {
     invalidateTermPreview({ hide: false });
-    q('tPreviewStatus').textContent = IS_AR
+    if (data?.code === 'backup_missing') q('tPreviewStatus').textContent = data.error;
+    else q('tPreviewStatus').textContent = IS_AR
       ? 'انتهت صلاحية المعاينة أو فشل الدمج. شغّل معاينة جديدة.'
       : 'The preview expired or the merge failed. Run a new preview.';
     q('tCanImportBadge').textContent = IS_AR ? 'المعاينة منتهية' : 'Preview expired';
@@ -1057,8 +1059,8 @@ q('extDeleteAll').onclick = () => {
     const ok = await dlg.confirm({
       title: IS_AR ? 'حذف جميع المواد الخارجية؟' : 'Delete all external courses?',
       body: IS_AR
-        ? '<p>سيحذف جميع المواد الخارجية وسجلات الطلاب المرتبطة بها. سيتم إنشاء نسخة احتياطية أولاً.</p>'
-        : '<p>This will delete all external courses and their associated student records. A backup will be created first.</p>',
+        ? '<p>سيحذف جميع المواد الخارجية وسجلات الطلاب المرتبطة بها. لا يُحذف شيء دون نسخة احتياطية حديثة.</p>'
+        : '<p>This will delete all external courses and their associated student records. Nothing is deleted without a fresh backup.</p>',
       typed: 'DELETE',
       confirmText: IS_AR ? 'حذف الكل' : 'Delete all',
       kind: 'danger',
