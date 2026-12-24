@@ -133,7 +133,8 @@ the VPS.
   `bash prod_deploy_<tag>.sh <sha40> <TAG> <running-image>`. It checks that
   the login page serves the `global.css` `?v=` of the release now running,
   that `origin/master` is `<sha40>`, and that the whole suite passed for it
-  ("Tests on GitHub" below). It then `git archive`s that commit to
+  (`scripts/ci_full_run.py`, see "Tests on GitHub" below; the pairs up to P1224
+  were made before that check, so add it). It then `git archive`s that commit to
   `source.tar`, copies it into the new release directory, and feeds the server
   half to `ssh <vps> sh -s <sha40> <TAG> <running-image>`. Last, it checks the
   site from outside.
@@ -517,8 +518,8 @@ the count of the day then starts at zero, while the provider keeps its own.
 files, all page tests if it changes a page, and the single tests that check the whole
 project. `scripts/ci_select_tests.py` chooses them; its rules stand at its top, and the
 summary of the run says what was chosen and why. If the change can touch anything
-(settings, models, migrations, packages, the tests' own set-up), or if no test knows a
-changed file, the whole suite runs.
+(settings, models, migrations, policies, packages, the tests' own set-up), or if no test
+knows a changed file, the whole suite runs.
 
 **The whole suite runs every night** at 02:41 in Madinah on `master`, **and before every
 release**. By hand, for `master` or any other branch, it takes about 20 minutes:
@@ -537,6 +538,8 @@ A merge starts no run. The short test finds nearly every mistake, but not every 
 - **A test failed by chance:** repeat only the failed part, `gh run rerun <run> --failed`.
 - **Before a push**, this says which tests the branch needs, and why:
   `python -m scripts.ci_select_tests --base origin/master`.
+- **No run in the night:** after 60 days without a change to the project GitHub stops
+  them. `gh workflow enable ci.yml` brings them back.
 
 ## CI required gates
 - lint (ruff)

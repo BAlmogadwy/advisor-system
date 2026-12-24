@@ -42,12 +42,11 @@ def github(path: str) -> Any:
 
 
 def full_runs(where: str) -> list[Run]:
-    """The full runs that nobody cancelled, the newest first."""
+    """The full runs, the newest first."""
     runs: list[Run] = []
     for event in EVENTS:
         found = github(f"actions/workflows/{WORKFLOW}/runs?event={event}&per_page=20&{where}")
         runs += found["workflow_runs"]
-    runs = [run for run in runs if run["conclusion"] != "cancelled"]
     return sorted(runs, key=lambda run: str(run["created_at"]), reverse=True)
 
 
@@ -60,12 +59,18 @@ def results(run: Run) -> dict[str, str]:
 def problem_on_master() -> str:
     """Why nobody should rely on the last full run on ``master``.  Empty when it was green."""
     try:
-        done = [run for run in full_runs("branch=master") if run["status"] == "completed"]
-        if not done:
+        # In its first attempt a run says nothing before its end. One that is being repeated
+        # does: somebody had a reason to repeat it.
+        runs = [
+            run
+            for run in full_runs("branch=master")
+            if run["status"] == "completed" or run["run_attempt"] > 1
+        ]
+        if not runs:
             return "there is no full run on master yet"
-        last = done[0]
+        last = runs[0]
         if results(last).get(SUITE) != "success":
-            return f"the last full run on master is red: {last['html_url']}"
+            return f"the last full run on master is not green: {last['html_url']}"
         age = datetime.now(UTC) - datetime.fromisoformat(last["created_at"])
         if age > TOO_OLD:
             return f"the last full run on master is {age.days} days old: {last['html_url']}"

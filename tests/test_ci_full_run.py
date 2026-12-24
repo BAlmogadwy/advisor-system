@@ -29,7 +29,7 @@ class GitHub:
                 "id": number,
                 "event": event,
                 "status": "completed",
-                "conclusion": "success",
+                "run_attempt": 1,
                 "created_at": created.strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "html_url": f"https://github.example/runs/{number}",
             }
@@ -65,29 +65,39 @@ def test_a_green_run_of_last_night_is_good_enough(github) -> None:
 
 def test_only_the_tests_count_and_not_the_other_jobs(github) -> None:
     # A new weakness in an outside package is no reason to test every change in full.
-    github.add(20, GREEN | {"security (bandit + pip-audit)": "failure"}, conclusion="failure")
+    github.add(20, GREEN | {"security (bandit + pip-audit)": "failure"})
     assert ci_full_run.problem_on_master() == ""
 
 
-@pytest.mark.parametrize("result", ["failure", "cancelled", "skipped", "None"])
-def test_a_red_night_is_a_problem_whatever_was_before(github, result) -> None:
-    github.add(20, GREEN | {"test (pytest)": result}, conclusion="failure")
-    github.add(44, GREEN)
+NOT_GREEN = "the last full run on master is not green: https://github.example/runs/1"
 
-    assert ci_full_run.problem_on_master() == (
-        "the last full run on master is red: https://github.example/runs/1"
-    )
+
+@pytest.mark.parametrize("result", ["failure", "cancelled", "skipped"])
+def test_a_red_night_is_a_problem_whatever_was_before(github, result) -> None:
+    github.add(20, GREEN | {"test (pytest)": result})
+    github.add(44, GREEN)
+    assert ci_full_run.problem_on_master() == NOT_GREEN
+
+
+def test_a_red_night_stays_a_problem_while_somebody_repeats_it(github) -> None:
+    github.add(20, GREEN | {"test (pytest)": None}, status="in_progress", run_attempt=2)
+    github.add(44, GREEN)
+    assert ci_full_run.problem_on_master() == NOT_GREEN
+
+    # Only the security check is repeated: GitHub still lists the other jobs.
+    github.jobs["1"] = GREEN | {"security (bandit + pip-audit)": None}
+    assert ci_full_run.problem_on_master() == ""
 
 
 def test_a_green_run_by_hand_ends_the_problem(github) -> None:
-    github.add(20, GREEN | {"test (pytest)": "failure"}, conclusion="failure")
+    github.add(20, GREEN | {"test (pytest)": "failure"})
     github.add(1, GREEN, event="workflow_dispatch")
     assert ci_full_run.problem_on_master() == ""
 
 
-def test_an_unfinished_or_cancelled_run_says_nothing(github) -> None:
-    github.add(1, {}, status="in_progress", conclusion=None)
-    github.add(2, {}, conclusion="cancelled")
+def test_an_unfinished_run_says_nothing_yet(github) -> None:
+    github.add(1, {}, status="in_progress")
+    github.add(2, {}, status="queued", event="workflow_dispatch")
     assert ci_full_run.problem_on_master() == "there is no full run on master yet"
 
     github.add(20, GREEN)
@@ -136,13 +146,13 @@ def test_a_commit_may_go_live_when_everything_is_green(github, capsys) -> None:
     ("jobs", "other", "words"),
     [
         (None, {}, "never ran for it: gh workflow run ci.yml --ref master"),
-        ({}, {"status": "in_progress", "conclusion": None}, "is not finished yet"),
-        (GREEN | {"planner": "failure"}, {"conclusion": "failure"}, "planner: failure"),
+        ({}, {"status": "in_progress"}, "is not finished yet"),
+        (GREEN | {"planner": "failure"}, {}, "planner: failure"),
         (GREEN | {"test (pytest)": "failure"}, {}, "test (pytest): failure"),
         (GREEN | {"lint (ruff)": "skipped"}, {}, "lint (ruff): skipped"),
         ({"lint (ruff)": "success"}, {}, "test (pytest): missing"),
         ({}, {}, "test (pytest): missing"),
-        (GREEN, {"conclusion": "cancelled"}, "never ran for it"),
+        (GREEN | {"planner": "cancelled"}, {}, "planner: cancelled"),
     ],
 )
 def test_a_commit_may_not_go_live_otherwise(github, capsys, jobs, other, words) -> None:
@@ -159,7 +169,7 @@ def test_the_last_run_of_a_commit_counts(github) -> None:
     github.add(9, GREEN | {"planner": "failure"})
     github.add(3, GREEN, event="workflow_dispatch")
     assert ci_full_run.main([COMMIT]) == 0
-    github.add(1, GREEN | {"planner": "failure"})
+    github.add(1, GREEN | {"planner": "cancelled"})
     assert ci_full_run.main([COMMIT]) == 1
 
 

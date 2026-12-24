@@ -7,16 +7,17 @@ before every release ("Tests on GitHub" in RELEASE_RUNBOOK.md).
 A test file is chosen for a changed file when it
 
 * is the changed file, or uses it: imports it, names it or asks for one of its pages;
-* uses a file that uses the changed one (one step, not more);
+* uses a file that uses the changed one: one step, not more, but for a template from all the
+  templates that show it;
 * works in a browser or in Node, and the change touches a page: its template, script,
   style, view or address.
 
 Besides, every change runs the single tests that check a rule for the whole project: those
-that walk through its folders, its pages or its tables.
+that walk through its folders, its pages or its tables, or have a script do it.
 
 "Uses" is read from the files as they are, so there is no list to keep up to date.  What
-cannot be read that way needs the whole suite: the tables, the packages, the settings that
-Django reads itself, these scripts, or a file that no test knows.
+cannot be read that way needs the whole suite: the tables, the packages, the policies, the
+settings that Django reads itself, these scripts, or a file that no test knows.
 
 This choice can miss a test, and then the mistake shows the next night.  That is why a pull
 request gets the whole suite, too, while the last full run on ``master`` is red, too old or
@@ -69,6 +70,7 @@ EVERYTHING = (
     "*/apps.py",
     "*/middleware.py",
     "*/__init__.py",
+    "policies/*.yaml",
     "tests/conftest.py",
 )
 # Programs only speak of these, in their comments. A test that reads one names it itself.
@@ -81,6 +83,9 @@ URLS = ("*/urls.py",)
 OWN_SETTING = re.compile(r"(TIMETABLE|STUDENT|EXAM|PLANNER|TELEGRAM|WHATSAPP|SENDGRID|BREVO)_")
 
 PAGES = ("static/*", "*/templates/*")
+TEMPLATES = ("*.html",)
+# board.js?v=3: a template raises the number whenever that file changes, and is still the same.
+VERSION = re.compile(r"\?v=\d+")
 READABLE = (".py", ".html", ".js", ".cjs", ".css")
 # A word of a file name, without the full stop after it.
 WORD = re.compile(r"[\w.-]*\w")
@@ -120,7 +125,8 @@ class Facts:
     words: set[str] = field(default_factory=set)  # the words in its strings
     strings: set[str] = field(default_factory=set)  # its short strings, whole
     opens_a_page: bool = False
-    rules: set[str] = field(default_factory=set)  # its tests that check the whole project
+    # Its tests that check the whole project.  Only a * if it lists the files for others.
+    rules: set[str] = field(default_factory=set)
 
     def add(self, text: str) -> None:
         self.words.update(re.findall(WORD, text))
@@ -149,8 +155,11 @@ def facts(path: str, text: str) -> Facts:
         elif isinstance(node, ast.keyword) and node.arg and OWN_SETTING.match(node.arg):
             found.words.add(node.arg)  # override_settings(TIMETABLE_...=True)
     found.opens_a_page = OPENS_A_PAGE.search(text) is not None
-    if is_test(path) and WALKS.search(text):
-        found.rules = walking_tests(tree)
+    if WALKS.search(text):
+        if is_test(path):
+            found.rules = walking_tests(tree)
+        elif path.startswith("tests/") or "ls-files" in text:
+            found.rules = {"*"}
     return found
 
 
@@ -347,6 +356,21 @@ class Project:
         near = files.union(*(self.users.get(path, set()) for path in files))
         return {test for test in self.tests if self.around[test] & near}
 
+    def shown_in(self, template: str) -> set[str]:
+        """The template with all others that show it: extend or include it, at any depth."""
+        seen, todo = {template}, [template]
+        while todo:
+            more = {path for path in self.users.get(todo.pop(), set()) if matches(path, TEMPLATES)}
+            todo += more - seen
+            seen |= more
+        return seen
+
+    def rules_of(self, test: str) -> set[str]:
+        """Its tests that check the whole project."""
+        helpers = {path for path in self.around[test] & self.facts.keys() if not is_test(path)}
+        listed = any(self.facts[path].rules for path in helpers)
+        return {"*"} if listed else self.facts[test].rules
+
 
 def names_of(path: str) -> set[str]:
     """The words by which other files speak of this one, beside importing it."""
@@ -377,7 +401,7 @@ def choose(
 ) -> Choice:
     """The tests for these changed files, of which some are gone.
 
-    ``old`` and ``new`` hold the texts of the changed SETTINGS and URLS.
+    ``old`` and ``new`` hold the texts of the changed SETTINGS, URLS and TEMPLATES.
     """
     choice = Choice()
     for path in changed:
@@ -391,7 +415,8 @@ def choose(
             elif matches(path, NOTHING):
                 hits = {test for test in project.tests if path in project.uses[test]}
             else:
-                hits = project.tests_of({path})
+                before, after = (VERSION.sub("", texts.get(path, "")) for texts in (old, new))
+                hits = project.tests_of(project.shown_in(path) if before != after else {path})
                 if matches(path, PAGES) or path in project.views:
                     hits |= project.page_tests
                 elif not hits and path not in gone:
@@ -402,7 +427,7 @@ def choose(
             for test in sorted(hits):
                 choice.files.setdefault(test, path)
     choice.rules = sorted(
-        f"{test}::{name}" for test in project.tests for name in project.facts[test].rules
+        f"{test}::{name}" for test in project.tests for name in project.rules_of(test)
     )
     return choice
 
@@ -523,8 +548,8 @@ def choose_since(base: str) -> tuple[list[str], Choice]:
         except SyntaxError:
             return changed, Choice(everything=[f"{path} cannot be read"])
     project = Project(gone.union(paths), read, {p: t for p, t in texts.items() if matches(p, URLS)})
-    lists = [path for path in changed if matches(path, (SETTINGS, *URLS))]
-    old = {path: git("show", f"{start}:{path}") for path in lists if git("ls-tree", start, path)}
+    compared = [path for path in changed if matches(path, (SETTINGS, *URLS, *TEMPLATES))]
+    old = {p: git("show", f"{start}:{p}") for p in compared if git("ls-tree", start, p)}
     return changed, choose(changed, project, old, texts, gone)
 
 

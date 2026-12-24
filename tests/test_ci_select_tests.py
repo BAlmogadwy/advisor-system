@@ -91,7 +91,11 @@ def count(pk):
     "core/services/rules/limits.py": "limit = 1\n",
     "core/services/unknown.py": "",
     "core/management/commands/import_rooms.py": "from core.services import rooms\n",
-    "core/templates/core/board.html": '<script src="/static/js/board.js?v=3"></script>',
+    "core/templates/core/base.html": '{% include "core/parts/menu.html" %}',
+    "core/templates/core/parts/menu.html": '<link href="/static/css/menu.css?v=3">',
+    "core/templates/core/board.html": """
+{% extends "core/base.html" %}<script src="/static/js/board.js?v=3"></script>
+""",
     "static/js/board.js": 'fetch("/rooms/A-1/secret/")',
     "gateway/urls.py": """
 from django.urls import path
@@ -199,6 +203,18 @@ def test_a_change_gets_the_tests_that_have_to_do_with_it(changed, chosen) -> Non
     assert _names(_choose([changed])) == chosen
 
 
+MENU = "core/templates/core/parts/menu.html"
+MENU_WITH_A_NEW_STYLE = SMALL[MENU].replace("?v=3", "?v=14")
+
+
+def test_a_part_of_a_page_gets_the_tests_of_every_page_that_shows_it() -> None:
+    longer = {MENU: SMALL[MENU] + "One more"}
+    assert _names(_choose([MENU], longer)) == ON_A_PAGE | BOARD_VIEWS | {"template"}
+
+    # The page is the same, only the file of its style has changed.
+    assert _names(_choose([MENU], {MENU: MENU_WITH_A_NEW_STYLE})) == ON_A_PAGE
+
+
 def test_several_changes_get_the_tests_of_each_with_a_reason() -> None:
     command = "core/management/commands/import_rooms.py"
     choice = _choose(["core/services/rooms.py", "README.md", "tests/test_golden.py", command])
@@ -224,6 +240,7 @@ def test_several_changes_get_the_tests_of_each_with_a_reason() -> None:
         "manage.py",
         "package-lock.json",
         "package.json",
+        "policies/leave/excuses.yaml",
         "pyproject.toml",
         "requirements-dev.txt",
         "requirements.txt",
@@ -388,11 +405,21 @@ class TestPages:
     def test_one_page(self): ...
 """,
         "tests/test_loads_all.py": 'FILES = list(ROOT.glob("*.css"))\n\ndef test_one(): ...\n',
-        "core/walks.py": "def test_like(folder):\n    return folder.iterdir()\n",
+        # A script does it for them, or something in tests/.
+        "scripts/check_all.py": 'FILES = git("ls-files")\n',
+        "tests/test_check_all.py": 'run("scripts/check_all.py")\n',
+        "tests/walker.py": 'def files():\n    return ROOT.rglob("*")\n',
+        "tests/between.py": "from tests.walker import files\n",
+        "tests/test_by_walker.py": "from tests.between import files\n",
+        # A program with a folder of its own is no rule, and a test does not lend its rules.
+        "core/services/uploads.py": "def test_like(folder):\n    return folder.iterdir()\n",
+        "tests/test_uploads.py": "from core.services import uploads\nfrom tests import test_rules\n",
     }
 
     for changed in ("README.md", "tests/test_quiet.py", "core/services/seats.py"):
         assert _choose([changed], new).rules == [
+            "tests/test_by_walker.py::*",
+            "tests/test_check_all.py::*",
             "tests/test_loads_all.py::*",
             "tests/test_rules.py::test_by_a_fixture",
             "tests/test_rules.py::test_by_a_function",
@@ -459,11 +486,11 @@ def test_the_tests_of_this_project_are_known_as_what_they_are(this_project) -> N
         assert f"tests/test_{page_test}.py" in this_project.page_tests
     assert "tests/test_planner_draft_lifecycle.py" not in this_project.page_tests
     assert 90 < len(this_project.page_tests) < len(this_project.tests) / 3
-    rules = {
-        f"{test}::{name}" for test in this_project.tests for name in this_project.facts[test].rules
-    }
-    assert any(rule.startswith("tests/test_every_route_scope.py::") for rule in rules)
-    assert any(rule.startswith("tests/test_design_contrast_lint.py::") for rule in rules)
+    for rule in ("every_route_scope", "design_contrast_lint"):
+        assert this_project.rules_of(f"tests/test_{rule}.py")
+    # They start a script that lists all files.
+    for rule in ("source_hygiene", "css_collision_gate"):
+        assert this_project.rules_of(f"tests/test_{rule}.py") == {"*"}
 
 
 @pytest.mark.parametrize(
@@ -478,12 +505,15 @@ def test_the_tests_of_this_project_are_known_as_what_they_are(this_project) -> N
         ("core/advisor_inbox_views.py", "advisor_inbox"),
         ("core/services/student_code_limits.py", "student_login"),
         ("tests/frontend/exam-timetable.test.cjs", "exam_frontend_interactions"),
+        # They look at whole pages, as the server sends them.
+        ("core/templates/core/base.html", "staff_scope"),
+        ("core/templates/core/partials/sidebar.html", "role_matrix_e2e"),
     ],
 )
 def test_a_change_in_this_project_gets_the_test_that_finds_its_mistakes(
     this_project, changed, test
 ) -> None:
-    choice = select.choose([changed], this_project, {}, {})
+    choice = select.choose([changed], this_project, {}, {changed: "something new"})
     assert choice.everything == []
     assert f"tests/test_{test}.py" in choice.files
 
@@ -520,6 +550,7 @@ def repository(tmp_path, monkeypatch) -> Path:
     git("checkout", "-b", "change")
     write("core/services/rooms.py", "def free(code=None):\n    return [code]\n")
     write(select.SETTINGS, SETTINGS.replace("EXAM_ROOMS = 3", "EXAM_ROOMS = 4"))
+    write(MENU, MENU_WITH_A_NEW_STYLE)
     write("tests/test_größe.py", "")
     for name in ("old", "forgotten"):
         (tmp_path / f"core/services/{name}.py").unlink()
@@ -535,13 +566,14 @@ def repository(tmp_path, monkeypatch) -> Path:
 
 
 CHANGE = {
+    MENU,
     "config/settings.py",
     "core/services/forgotten.py",
     "core/services/old.py",
     "core/services/rooms.py",
     "tests/test_größe.py",
 }
-NEEDED = ROOMS | ROOM_VIEWS | {"command", "exam_rooms", "größe", "needs_old"}
+NEEDED = ROOMS | ROOM_VIEWS | ON_A_PAGE | {"command", "exam_rooms", "größe", "needs_old"}
 
 
 def test_the_change_is_that_of_the_pull_request_and_not_of_master(repository) -> None:
@@ -566,7 +598,7 @@ def test_on_a_branch_only_its_own_changes_count(repository) -> None:
     changed, choice = select.choose_since("master^1")
 
     assert set(changed) == CHANGE | {"core/services/deep.py", "extra/urls.py"}
-    assert _names(choice) == NEEDED | SEATS | {"board_address"} | ON_A_PAGE
+    assert _names(choice) == NEEDED | SEATS | {"board_address"}
 
 
 def test_a_file_that_cannot_be_read_gets_the_whole_suite(repository) -> None:
@@ -601,8 +633,10 @@ def test_a_pull_request_hands_over_what_it_needs(repository, on_github) -> None:
     assert selection["everything"] is False
     assert selection["files"] == sorted(f"tests/test_{name}.py" for name in NEEDED)
     assert selection["rules"] == ["tests/test_walks.py::test_walk"]
-    assert parts == [1]
-    assert "- changed files: 5\n- test files that have to do with them: 10\n" in summary
+    # Nobody has measured these twelve files, so each counts as 20 seconds of the 240 a
+    # machine takes, and the one test besides is a little too much for it.
+    assert parts == [1, 2]
+    assert "- changed files: 6\n- test files that have to do with them: 12\n" in summary
     assert "\n  - 7 for core/services/rooms.py\n" in summary
     assert "- single tests that check the whole project: 1\n" in summary
 
