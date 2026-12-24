@@ -26,6 +26,27 @@ def test_ci_runs_once_for_feature_prs_and_again_on_master() -> None:
     }
 
 
+def test_a_newer_push_stops_only_the_older_run_of_the_same_pull_request() -> None:
+    # A merge has no pull request number: on `master` every run is a group of its own.
+    assert _workflow()["concurrency"] == {
+        "group": "ci-${{ github.event.pull_request.number || github.run_id }}",
+        "cancel-in-progress": "true",
+    }
+
+
+def test_a_slow_font_server_holds_up_no_part_and_makes_none_fail() -> None:
+    steps = _workflow()["jobs"]["test-parts"]["steps"]
+    run = next(step["run"] for step in steps if "playwright install" in step.get("run", ""))
+    first_try, second_try = run.split("if ! fonts timeout --kill-after=10 120; then")
+
+    assert "install-deps chromium; }" in first_try
+    # The second try asks other servers and has no limit: slow is still better than red.
+    assert "sudo sed -i '/azure/d' /etc/apt/apt-mirrors.txt" in second_try
+    assert "\n  fonts\nfi\n" in second_try
+    assert "timeout" not in second_try
+    assert second_try.rstrip().endswith("\npython -m playwright install chromium")
+
+
 def test_mypy_is_advisory_without_making_the_job_or_its_dependencies_fail() -> None:
     typecheck = _workflow()["jobs"]["typecheck"]
     mypy_step = next(step for step in typecheck["steps"] if step.get("run") == "mypy .")
