@@ -37,7 +37,8 @@ def health(request: HttpRequest) -> JsonResponse:
             cursor.execute("SELECT 1")
     except Exception:
         return JsonResponse({"status": "error", "db": "unreachable"}, status=503)
-    # GitHub reads this page from outside (ops/site_check.py): who watches the caretaker?
+    # Read from outside: UptimeRobot looks for these exact words (RELEASE_RUNBOOK.md), and
+    # GitHub reads them too (ops/site_check.py). Who else would watch the caretaker?
     return JsonResponse({"status": "ok", "caretaker": caretaker_marks.looks()})
 
 
