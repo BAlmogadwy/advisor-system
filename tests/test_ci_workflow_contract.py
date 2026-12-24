@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -64,8 +63,13 @@ def test_a_slow_font_server_holds_up_no_part_and_makes_none_fail() -> None:
     assert second_try.rstrip().endswith("\npython -m playwright install chromium")
 
 
-# On Windows the `bash` of the path can be WSL's. The one that comes with Git is always there.
-BASH = r"C:\Program Files\Git\bin\bash.exe" if os.name == "nt" else shutil.which("bash")
+def _bash() -> str:
+    if os.name != "nt":
+        return "bash"
+    # The `bash` of Windows' path can be WSL's, so take the one that comes with Git.
+    git = subprocess.run(["git", "--exec-path"], capture_output=True, text=True, check=True).stdout
+    return str(Path(git.strip()).parents[2] / "bin" / "bash.exe")
+
 
 # All that the step calls. LEFT is still at work after the first try, for BUSY seconds.
 STAND_INS = r"""
@@ -87,9 +91,8 @@ BROWSER = "python -m playwright install chromium"
 
 
 def _play_browser_step(*, first_try: int, left: str = "", busy: int = 0) -> tuple[int, list[str]]:
-    assert BASH, "GitHub runs this step with bash"
     done = subprocess.run(
-        [BASH, "-e", "-s"],
+        [_bash(), "-e", "-s"],
         input=(STAND_INS + _browser_step()).encode(),
         capture_output=True,
         env={**os.environ, "ENDS_WITH": str(first_try), "LEFT": left, "BUSY": str(busy)},
