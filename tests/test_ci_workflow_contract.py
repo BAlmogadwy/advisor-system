@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import os
+import shutil
+import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
 
 from scripts import ci_full_run
@@ -40,10 +44,13 @@ def test_a_newer_push_stops_only_the_older_run_of_the_same_pull_request() -> Non
     }
 
 
-def test_a_slow_font_server_holds_up_no_part_and_makes_none_fail() -> None:
+def _browser_step() -> str:
     steps = _workflow()["jobs"]["test-parts"]["steps"]
-    run = next(step["run"] for step in steps if "playwright install" in step.get("run", ""))
-    install, second_try = run.split("if ! fonts timeout --kill-after=10 120; then")
+    return next(step["run"] for step in steps if "playwright install" in step.get("run", ""))
+
+
+def test_a_slow_font_server_holds_up_no_part_and_makes_none_fail() -> None:
+    install, second_try = _browser_step().split("if ! fonts timeout --kill-after=10 120; then")
 
     # "$@" takes the limit, and it stands behind sudo: only root can stop root's apt-get.
     assert install.strip() == (
@@ -55,6 +62,68 @@ def test_a_slow_font_server_holds_up_no_part_and_makes_none_fail() -> None:
     assert "\n  sudo dpkg --configure -a\n  fonts\nfi\n" in second_try
     assert "timeout" not in second_try
     assert second_try.rstrip().endswith("\npython -m playwright install chromium")
+
+
+# On Windows the `bash` of the path can be WSL's. The one that comes with Git is always there.
+BASH = r"C:\Program Files\Git\bin\bash.exe" if os.name == "nt" else shutil.which("bash")
+
+# All that the step calls. LEFT is still at work after the first try, for BUSY seconds.
+STAND_INS = r"""
+exec 3>&1
+says() { echo "$*" >&3; }
+sudo() { "$@"; }
+env() { shift; "$@"; }
+which() { echo "$1"; }
+timeout() { says "$@"; return "$ENDS_WITH"; }
+python() { says python "$@"; }
+sed() { says sed "$@"; }
+pgrep() { [ "$1" = -x ] && [ "$BUSY" -gt 0 ] && [[ $LEFT =~ ^($2)$ ]]; }
+sleep() { says "$1 s later"; BUSY=$((BUSY - $1)); }
+dpkg() { says dpkg "$@"; [ "$BUSY" -le 0 ] || return 2; }
+"""
+FIRST_TRY = "--kill-after=10 120 python -m playwright install-deps chromium"
+SECOND_TRY = "python -m playwright install-deps chromium"
+BROWSER = "python -m playwright install chromium"
+
+
+def _play_browser_step(*, first_try: int, left: str = "", busy: int = 0) -> tuple[int, list[str]]:
+    assert BASH, "GitHub runs this step with bash"
+    done = subprocess.run(
+        [BASH, "-e", "-s"],
+        input=(STAND_INS + _browser_step()).encode(),
+        capture_output=True,
+        env={**os.environ, "ENDS_WITH": str(first_try), "LEFT": left, "BUSY": str(busy)},
+        timeout=60,
+    )
+    lines = done.stdout.decode().splitlines()
+    return done.returncode, [line for line in lines if not line.startswith("::notice::")]
+
+
+def test_fonts_that_come_in_time_need_no_second_try() -> None:
+    assert _play_browser_step(first_try=0) == (0, [FIRST_TRY, BROWSER])
+
+
+@pytest.mark.parametrize("left", ["apt-get", "dpkg"])
+def test_the_second_try_waits_for_what_the_first_one_left_at_work(left: str) -> None:
+    # Without the wait dpkg finds its lock taken and the part is red before its first test.
+    code, done = _play_browser_step(first_try=124, left=left, busy=3)
+
+    assert done == [
+        FIRST_TRY,
+        *["1 s later"] * 3,
+        "sed -i /azure/d /etc/apt/apt-mirrors.txt",
+        "dpkg --configure -a",
+        SECOND_TRY,
+        BROWSER,
+    ]
+    assert code == 0
+
+
+def test_the_second_try_waits_a_minute_and_not_for_ever() -> None:
+    code, done = _play_browser_step(first_try=124, left="dpkg", busy=1000)
+
+    assert done.count("1 s later") == 60
+    assert (code, done[-1]) == (2, "dpkg --configure -a")
 
 
 def test_mypy_is_advisory_without_making_the_job_or_its_dependencies_fail() -> None:
