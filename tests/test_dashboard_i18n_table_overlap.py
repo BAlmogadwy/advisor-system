@@ -54,8 +54,7 @@ KNOWN_DIVERGENT = frozenset(
         "Locked",
         "Passed",
         "Studying",
-        # Built by JS as an `<option>` or a button label; the MAP key is dead.
-        "Select advisor",
+        # Built by JS as a button label; the MAP key is dead.
         "Apply CSV mapping",
         "Assign one student",
         "Enable students.advisor_id",

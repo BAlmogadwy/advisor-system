@@ -296,42 +296,6 @@ def _slot_primary_reason(reasons: list[dict]) -> str:
     return title or detail
 
 
-def _placement_mask(p: SectionPlacement) -> int:
-    """Return the bitmask for a single ``SectionPlacement`` row.
-
-    This covers only the placement's own day/time slot.  For a mask that
-    includes *all* meetings of the underlying TermSection (e.g. a
-    SUN+TUE lecture), use :func:`_placement_full_mask` instead.
-    """
-    return _time_mask(p.day, p.start_time, p.end_time)
-
-
-def _placement_full_mask(p: SectionPlacement) -> int:
-    """Return a bitmask covering **all** meetings of the placed section.
-
-    A TermSection may have multiple ``TermSectionMeeting`` rows -- for
-    example a lecture on SUN and TUE.  The ``SectionPlacement`` row only
-    stores the *primary* day/time, so this helper ORs in every meeting's
-    mask for complete conflict coverage.
-
-    Parameters:
-        p: A ``SectionPlacement`` instance.
-
-    Returns:
-        Combined bitmask (placement's own slot | all TermSectionMeetings).
-
-    Note:
-        Issues one extra query per call.  Prefer the pre-loaded masks in
-        ``_load_board_placements`` when checking an entire board.
-    """
-    mask = _time_mask(p.day, p.start_time, p.end_time)
-    # OR-in every meeting row from the catalogue section
-    meetings = TermSectionMeeting.objects.filter(term_section_id=p.term_section_id)
-    for m in meetings:
-        mask |= _time_mask(m.day, m.start_time, m.end_time)
-    return mask
-
-
 # ── Conflict Detection ──────────────────────────────────────────
 
 

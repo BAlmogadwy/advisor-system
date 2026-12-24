@@ -1967,12 +1967,6 @@ def _days_by_instructor(snapshot: Snapshot, board: Board) -> dict[int, int]:
     return {instructor_id: len(days) for instructor_id, days in seen.items()}
 
 
-def _working_days(snapshot: Snapshot, board: Board) -> int | None:
-    """Total instructor working days on a board, or None if nobody is assigned."""
-    per = _days_by_instructor(snapshot, board)
-    return sum(per.values()) if per else None
-
-
 def astray_count(drift: dict, ceiling: int | None) -> int:
     """How many sections broke the same-hour ceiling that was actually asked for.
 

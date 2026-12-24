@@ -88,10 +88,6 @@ def scenario_resource_ids(
         related = expanded
 
 
-def related_scenario_ids(scenario_id: int, *, section_ids: tuple[int, ...] = ()) -> set[int]:
-    return scenario_resource_ids(scenario_id, section_ids=section_ids)[0]
-
-
 def conflicting_planner_job(
     scenario_ids: set[int], section_ids: set[int] | None = None
 ) -> PlannerJob | None:

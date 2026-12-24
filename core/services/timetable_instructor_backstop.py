@@ -78,8 +78,6 @@ from core.services.timetable_constraints import list_instructor_clashes
 
 logger = logging.getLogger(__name__)
 
-_EMPTY: dict[str, Any] = {"count": 0, "clashes": [], "checked": False}
-
 
 def _unchecked(reason: str) -> dict[str, Any]:
     return {"count": 0, "clashes": [], "checked": False, "reason": reason}

@@ -60,18 +60,6 @@ _INLINE_CODE = re.compile(r"`+")
 _NON_WORD = re.compile(r"[^\w\-]+", re.UNICODE)
 _SPACE = re.compile(r"\s+")
 _COURSE_CODE = re.compile(r"\b[A-Z]{2,6}(?:[0-9]{3,4}|[0-9]{1,2})\b", re.IGNORECASE)
-_HISTORICAL = re.compile(
-    r"\b(?:last|previous|prior)\s+(?:term|semester)\b|" r"(?:الترم|الفصل)\s+(?:الماضي|السابق)|سابقا"
-)
-_NOT_ASKING = re.compile(
-    r"\b(?:i\s+am\s+not|i'm\s+not|not)\s+(?:asking|looking)\b|"
-    r"(?:مو|لست|ماني)\s+(?:قاعد\s+)?(?:اسال|ابي)|لا\s+اسال"
-)
-_COREQUISITE_DEFINITION = re.compile(
-    r"\b(?:what\s+does|what\s+is|define|definition|meaning\s+of)\b.{0,30}"
-    r"\b(?:corequisite|co\s*-?\s*requisite)\b|"
-    r"(?:وش|ايش|ما)\s+(?:يعني|معنى|معني)\s+متطلب\s+متزامن|تعريف\s+متطلب\s+متزامن"
-)
 _QUOTED_COREQUISITE = re.compile(
     r"[\"'“”‘’«»]\s*(?:corequisite|co\s*-?\s*requisite|متطلب\s+متزامن)" r"\s*[\"'“”‘’«»]",
     re.IGNORECASE,
@@ -90,43 +78,12 @@ _OUTER_MARKDOWN_HEADING = re.compile(r"^#{1,6}[ \t]*")
 _OUTER_TRAILING_PUNCTUATION = re.compile(r"[؟?!.،؛:]+\s*$")
 _OUTER_BLOCKQUOTE = re.compile(r"^(?:>\s*)+")
 _OUTER_LIST_MARKER = re.compile(r"^(?:[*+-])\s+")
-_EXPLICIT_ADDITION_CRITERION = re.compile(
-    r"\b(?:graduat\w*|unlock\w*|priorit\w*|important|highest\s+impact|"
-    r"clash\w*|conflict\w*|timetable\s+fit|schedule\s+fit|"
-    r"exactly\s+\d+\s+credits?|\d+\s*-?\s*credit)\b|"
-    r"(?:تخرج|يفتح|اهم|اولوي|تعارض|بدون\s+تعارض|ملاءم|"
-    r"\d+\s*(?:ساعه|ساعات))"
-)
-_PRIORITY_CUE = re.compile(
-    r"\b(?:best|important|priority|prioritize|rank|top)\b|" r"(?:افضل|مهم|اهم|اولوي|رتب|ترتيب)"
-)
-_ADDITION_SELECTION_CUE = re.compile(
-    r"\b(?:add|adding|choose|pick|recommend|which\s+(?:one|course\b))\b|"
-    r"(?:اضيف|نضيف|اختار|تنصح|ارشح|ماده\s+وحده|مقرر\s+واحد)"
-)
-_SINGLE_COURSE_DISQUALIFIER = re.compile(
-    r"\b(?:drop|remove|withdraw|fail|failed|failing|retake|repeat|section|"
-    r"timetable|schedule|compare|comparison)\b|"
-    r"\b(?:do\s+not|don't|never)\s+(?:add|choose|pick|recommend|take)\b|"
-    r"(?:احذف|حذف|انسحب|سحب|ارسب|رسوب|فشل|اعيد|اعاده|شعبه|جدول|قارن|"
-    r"لا\s+(?:اضيف|اختار|اخذ)|ما\s+(?:ابي|ابغى)\s+(?:اضيف|اختار))"
-)
-_TIMETABLE_BUILD_CUE = re.compile(
-    r"\b(?:build|create|rebuild|timetable|schedule|alternatives?|"
-    r"timetable\s+options?)\b|(?:ابن|انشئ|جدول|خيارات\s+جدول)"
-)
 
 
 def _fold(text: str) -> str:
     value = unicodedata.normalize("NFKC", str(text or ""))
     value = _INLINE_CODE.sub(" ", value).translate(_ARABIC_FOLD).casefold()
     return _SPACE.sub(" ", _NON_WORD.sub(" ", value)).strip()
-
-
-def _inactive_context(text: str) -> bool:
-    """Conservatively decline a closed policy in historical/negated framing."""
-
-    return bool(_HISTORICAL.search(text) or _NOT_ASKING.search(text))
 
 
 def _whole_utterance_is_quoted(value: str) -> bool:

@@ -14,7 +14,6 @@
 .d-flex            { display: flex !important; }
 .d-grid            { display: grid !important; }
 .d-none            { display: none !important; }
-.d-block           { display: block !important; }
 .d-inline          { display: inline !important; }
 .d-inline-block    { display: inline-block !important; }
 
@@ -29,11 +28,8 @@
 .align-middle       { vertical-align: middle !important; }
 .justify-content-between { justify-content: space-between !important; }
 .justify-content-center  { justify-content: center !important; }
-.ms-auto            { margin-inline-start: auto !important; }
 
 /* ── GRID (Bootstrap row/col) ────────────────────────────── */
-.container       { width: 100%; max-width: 1140px; margin-inline: auto; padding-inline: 0.75rem; }
-.container-fluid { width: 100%; padding-inline: 0.75rem; }
 
 .row {
   display: flex;
@@ -49,26 +45,18 @@
 
 /* col-md (≥768px) */
 @media (min-width: 768px) {
-  .col-md-1  { flex: 0 0 auto; width: 8.333333%; }
   .col-md-2  { flex: 0 0 auto; width: 16.666667%; }
   .col-md-3  { flex: 0 0 auto; width: 25%; }
   .col-md-4  { flex: 0 0 auto; width: 33.333333%; }
   .col-md-5  { flex: 0 0 auto; width: 41.666667%; }
-  .col-md-6  { flex: 0 0 auto; width: 50%; }
   .col-md-7  { flex: 0 0 auto; width: 58.333333%; }
   .col-md-8  { flex: 0 0 auto; width: 66.666667%; }
-  .col-md-9  { flex: 0 0 auto; width: 75%; }
-  .col-md-10 { flex: 0 0 auto; width: 83.333333%; }
-  .col-md-11 { flex: 0 0 auto; width: 91.666667%; }
-  .col-md-12 { flex: 0 0 auto; width: 100%; }
 }
 
 /* col-lg (≥992px) */
 @media (min-width: 992px) {
-  .col-lg-4  { flex: 0 0 auto; width: 33.333333%; }
   .col-lg-5  { flex: 0 0 auto; width: 41.666667%; }
   .col-lg-7  { flex: 0 0 auto; width: 58.333333%; }
-  .col-lg-8  { flex: 0 0 auto; width: 66.666667%; }
 }
 
 /* Grid gaps */
@@ -84,23 +72,17 @@
 .row.g-3 { column-gap: 0 !important; row-gap: 1rem !important; }
 .gap-1 { gap: 0.25rem !important; }
 .gap-2 { gap: 0.5rem !important; }
-.gap-3 { gap: 1rem !important; }
 
 /* ── SPACING — Margin ────────────────────────────────────── */
-.m-0  { margin: 0 !important; }
 .mb-0 { margin-bottom: 0 !important; }
 .mb-1 { margin-bottom: 0.25rem !important; }
 .mb-2 { margin-bottom: 0.5rem !important; }
 .mb-3 { margin-bottom: 1rem !important; }
-.mb-4 { margin-bottom: 1.5rem !important; }
 .mt-1 { margin-top: 0.25rem !important; }
 .mt-2 { margin-top: 0.5rem !important; }
 .mt-3 { margin-top: 1rem !important; }
 .mt-4 { margin-top: 1.5rem !important; }
-.my-2 { margin-block: 0.5rem !important; }
 .ms-2 { margin-inline-start: 0.5rem !important; }
-.ms-3 { margin-inline-start: 1rem !important; }
-.me-2 { margin-inline-end: 0.5rem !important; }
 
 /* ── SPACING — Padding ───────────────────────────────────── */
 .p-0  { padding: 0 !important; }
@@ -113,30 +95,21 @@
 
 /* ── DIMENSIONS ──────────────────────────────────────────── */
 .w-100 { width: 100% !important; }
-.w-auto { width: auto !important; }
-.h-100 { height: 100% !important; }
 
 /* ── TYPOGRAPHY ──────────────────────────────────────────── */
 .text-center          { text-align: center !important; }
 .text-secondary       { color: var(--muted, #64748b) !important; }
-.text-success         { color: var(--sev-ok, #067858) !important; }
 .text-danger          { color: var(--sev-critical, #b42318) !important; }
 .text-decoration-none { text-decoration: none !important; }
 .fw-semibold          { font-weight: 600 !important; }
 .fw-bold              { font-weight: 700 !important; }
-.fs-6                 { font-size: var(--text-md) !important; }
 /* Small print is a step of the type scale (13px), not 0.875em of whatever it
    sits in: em made it 13.13px in 15px body copy and 11.48px when nested. */
 .small, small         { font-size: var(--text-sm); }
 .small .small, small small, .small small, small .small { font-size: inherit; }
 
-/* ── BACKGROUNDS ────────────────────────────────────────── */
-.bg-light          { background-color: var(--glass-bg) !important; }
-
 /* ── BORDERS ─────────────────────────────────────────────── */
 .border            { border: 1px solid var(--line, #ded8ca) !important; }
-.border-0          { border: 0 !important; }
-.border-secondary  { border-color: var(--muted, #64748b) !important; }
 .rounded           { border-radius: var(--radius-sm, 7px) !important; }
 
 /* ── BADGES ──────────────────────────────────────────────── */
@@ -155,7 +128,6 @@
 .text-bg-secondary { background-color: var(--muted, #6c757d) !important; color: #fff !important; }
 .text-bg-success   { background-color: var(--btn-primary-bg, #067858) !important; color: var(--btn-primary-ink, #fff) !important; }
 .text-bg-danger    { background-color: var(--danger, #e03434) !important; color: #fff !important; }
-.text-bg-light     { background-color: var(--glass-bg, #f8f9fa) !important; color: var(--ink, #212529) !important; }
 /* Dark theme: --muted and --danger are LIGHT fills there (#a0a4b8, #F06060), and
    white on them is 2.47:1 and 3.21:1. Dark ink is the same answer the primary
    fill gives (--btn-primary-ink): 6.8:1 and 5.3:1. */
@@ -175,8 +147,6 @@ html[data-theme="dark"] .text-bg-danger { color: var(--btn-primary-ink) !importa
    thing on a page for a passive hint); the tokens carry the dark theme too */
 .alert-info      { color: var(--t1); background-color: var(--sev-info-bg); border-color: color-mix(in srgb, var(--sev-info) 24%, transparent); }
 .alert-warning   { color: #664d03; background-color: #fff3cd; border-color: #ffecb5; }
-.alert-secondary { color: #41464b; background-color: #e2e3e5; border-color: #d3d6d8; }
-.alert-light     { color: #636464; background-color: #fefefe; border-color: #fdfdfe; }
 
 /* ── FORMS ───────────────────────────────────────────────── */
 .form-label {
@@ -304,7 +274,6 @@ html[dir="rtl"] .form-select {
 }
 
 /* ── CARD ────────────────────────────────────────────────── */
-/* card is already styled in global.css via .soft-card */
 /* Provide minimal fallback for bare .card usage */
 .card {
   position: relative;
@@ -329,15 +298,6 @@ h6,
   line-height: 1.35;
 }
 
-/* ── NAV ─────────────────────────────────────────────────── */
-.nav {
-  display: flex;
-  flex-wrap: wrap;
-  padding-inline-start: 0;
-  margin-bottom: 0;
-  list-style: none;
-}
-
 /* ── PROGRESS ────────────────────────────────────────────── */
 .progress {
   display: flex;
@@ -358,50 +318,6 @@ h6,
   background-color: var(--btn-primary-bg, #067858);
   transition: width 0.6s ease;
 }
-
-/* ── MODAL (for transition period) ───────────────────────── */
-.modal {
-  position: fixed;
-  top: 0;
-  left: 0;
-  z-index: 2050;
-  display: none;
-  width: 100%;
-  height: 100%;
-  overflow-x: hidden;
-  overflow-y: auto;
-  outline: 0;
-  background: rgba(0,0,0,0.5);
-}
-.modal.show { display: flex; align-items: flex-start; justify-content: center; padding-top: 3rem; }
-.modal-dialog { position: relative; width: auto; max-width: 500px; margin: 0.5rem; }
-.modal-dialog-scrollable .modal-body { overflow-y: auto; max-height: 60vh; }
-.modal-lg { max-width: 800px; }
-.modal-content {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  background-color: var(--card, #fff);
-  border: 1px solid var(--line, #ded8ca);
-  border-radius: var(--radius, 10px);
-  box-shadow: 0 8px 32px rgba(0,0,0,0.15);
-}
-.modal-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 1rem;
-  border-bottom: 1px solid var(--line, #ded8ca);
-}
-.modal-title { margin: 0; font-weight: 600; font-size: var(--text-md); }
-.modal-body { position: relative; flex: 1 1 auto; padding: 1rem; }
-.fade { opacity: 0; transition: opacity 0.15s linear; }
-.fade.show { opacity: 1; }
-
-/* ── OVERFLOW ────────────────────────────────────────────── */
-.overflow-auto { overflow: auto !important; }
-.overflow-hidden { overflow: hidden !important; }
 
 /* ── VISIBILITY ──────────────────────────────────────────── */
 .visually-hidden {
@@ -429,15 +345,6 @@ hr {
    DARK MODE OVERRIDES  (Deep Navy theme)
    ═══════════════════════════════════════════════════════ */
 
-/* ── Backgrounds ─────────────────────────────────────── */
-html[data-theme="dark"] .bg-light { background-color: rgba(255,255,255,0.04) !important; }
-
-/* ── Badges ──────────────────────────────────────────── */
-html[data-theme="dark"] .text-bg-light {
-  background-color: rgba(255,255,255,0.06) !important;
-  color: #c0c4d4 !important;
-}
-
 /* ── Alerts ──────────────────────────────────────────── */
 html[data-theme="dark"] .alert-danger {
   color: #f8a0a8;
@@ -453,16 +360,6 @@ html[data-theme="dark"] .alert-warning {
   color: #f5cf6e;
   background-color: rgba(255,193,7,0.1);
   border-color: rgba(255,193,7,0.18);
-}
-html[data-theme="dark"] .alert-secondary {
-  color: #c0c4d4;
-  background-color: rgba(255,255,255,0.04);
-  border-color: rgba(255,255,255,0.08);
-}
-html[data-theme="dark"] .alert-light {
-  color: #c0c4d4;
-  background-color: rgba(255,255,255,0.03);
-  border-color: rgba(255,255,255,0.06);
 }
 
 /* ── Forms ────────────────────────────────────────────── */
@@ -512,12 +409,4 @@ html[data-theme="dark"] .table-hover > tbody > tr:hover > * {
 /* ── Progress ────────────────────────────────────────── */
 html[data-theme="dark"] .progress {
   background-color: rgba(255,255,255,0.06);
-}
-
-/* ── Modal ────────────────────────────────────────────── */
-html[data-theme="dark"] .modal {
-  background: rgba(0,0,0,0.7);
-}
-html[data-theme="dark"] .modal-content {
-  box-shadow: 0 8px 32px rgba(0,0,0,0.4);
 }

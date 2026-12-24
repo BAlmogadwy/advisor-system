@@ -1,4 +1,4 @@
-from core.models import Prerequisite, ProgrammeRequirement
+from core.models import ProgrammeRequirement
 from core.services.credit_policy import RECOMMENDED_MAX_CREDITS
 from core.services.eligibility import (
     evaluate_prerequisites,
@@ -44,18 +44,6 @@ def get_all_department_courses(program: str) -> list[dict]:
         .values_list("course_code", "programme_term", "credit_hours")
     )
     return [{"code": normalize_code(r[0]), "term": r[1], "credits": r[2]} for r in rows]
-
-
-def calculate_unlock_count(course_code: str, program: str) -> int:
-    """Count how many courses in *program* list *course_code* as a prerequisite.
-
-    Uses ``__contains`` (SQL LIKE) to match *course_code* inside the
-    ``prerequisite_course_code`` field, which may store comma-separated values.
-    """
-    return Prerequisite.objects.filter(
-        prerequisite_course_code__contains=course_code,
-        program=program,
-    ).count()
 
 
 def _count_unlocks_from_prereqs(

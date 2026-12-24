@@ -22,12 +22,6 @@ logger = logging.getLogger(__name__)
 _AUDIT_WRITE_LOCK = RLock()
 
 
-def ensure_audit_schema() -> None:
-    # Schema is managed by Django migrations (core/migrations/0001_core_scope_and_audit.py).
-    # Keep this function as a compatibility no-op for existing call sites.
-    return
-
-
 def _compute_entry_hash(
     *,
     ts_utc: str,
@@ -94,18 +88,6 @@ def _compute_legacy_entry_hash(
         ]
     )
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-
-
-def _parse_ts(raw: str) -> datetime | None:
-    if not raw:
-        return None
-    try:
-        dt = datetime.fromisoformat(raw)
-        if dt.tzinfo is None:
-            return dt.replace(tzinfo=UTC)
-        return dt.astimezone(UTC)
-    except Exception:
-        return None
 
 
 def _emit_security_alert(

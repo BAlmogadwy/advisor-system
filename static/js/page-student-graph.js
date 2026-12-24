@@ -32,7 +32,7 @@
   const PILL = {
     passed: 'pill-status pill-g',
     studying: 'pill-status pill-b',
-    open: 'pill-status pill-sky',   // cyan: pill-teal is too close to pill-g (passed)
+    open: 'pill-status pill-sky',   // cyan: teal is too close to pill-g (passed)
     locked: 'pill-status pill-muted',
   };
 

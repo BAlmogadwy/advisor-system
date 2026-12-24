@@ -33,7 +33,6 @@ _BORDER = Border(
     bottom=Side(style="thin", color="BDC3C7"),
 )
 _CENTER = Alignment(horizontal="center", vertical="center")
-_WRAP = Alignment(wrap_text=True, vertical="top")
 
 
 def _style_header_row(ws, row: int, max_col: int) -> None:

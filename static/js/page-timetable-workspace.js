@@ -29,7 +29,6 @@ const T = {
   checking: IS_AR ? 'جارٍ التحقق…' : 'Checking…',
 };
 
-const CSRF = document.querySelector('[name=csrfmiddlewaretoken]')?.value || 'djCsrfToken';
 const $ = id => document.getElementById(id);
 
 const DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU'];
@@ -657,7 +656,7 @@ async function twFetch(url, opts = {}) {
     return null;
   }
   if (writes) { TW_ACTIVITY.writes++; syncWorkspaceControls(); }
-  // Wrap safeFetch with better error extraction for our {ok, error: {code, message}} format
+  // The error words come from our {ok, error: {code, message}} format
   try {
     let response = await fetch(url, _injectCsrf(requestOptions));
     let busyBody = null;
@@ -723,16 +722,6 @@ const _sleep = ms => new Promise(r => setTimeout(r, ms));
    long solve. Calls onTick(job, elapsedMs) each poll for progress UI. */
 /* Losing contact does not prove a job failed. Keep its write guard in place
    until a later poll confirms its terminal status; the card keeps monitoring. */
-async function cancelPlannerJob(jobId) {
-  try {
-    await fetch(`/planner-jobs/${jobId}/cancel/`, {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'X-CSRFToken': CSRF },
-    });
-  } catch { /* best-effort */ }
-}
-
 async function pollPlannerJob(jobId, onTick, { intervalMs = 2000, maxMs = 1800000, maxConsecutiveErrors = 8, scenarioId = TW.scenarioId } = {}) {
   const start = Date.now();
   let consecutiveErrors = 0;
@@ -2094,7 +2083,6 @@ function renderBudgetSidebar() {
       const remaining = c.remaining_sections || 0;
       const used = c.used_sections || 0;
       const planned = c.planned_sections || 0;
-      const isFullyUsed = remaining <= 0;
 
       // One card per remaining section
       const count = Math.max(remaining, 0);
@@ -2932,9 +2920,8 @@ function courseColorKey(code) {
    the same on every board and every visit — it used to depend on the order
    courses were first drawn — and most often different for two courses
    sharing a code (20 colours: two courses on a board can share one, so the
-   colour helps find a course; it does not identify it). Not shared-utils'
-   colorForCourse: that returns a per-theme colour at call time, while a card
-   keeps one pastel token that its CSS mixes for the dark theme. */
+   colour helps find a course; it does not identify it). A card keeps one
+   pastel token, which its CSS mixes for the dark theme. */
 function courseColor(identity) {
   const key = courseColorKey(identity);
   let hash = 0x811c9dc5;

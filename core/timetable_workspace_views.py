@@ -624,7 +624,6 @@ def timetable_workspace_page(request: HttpRequest) -> HttpResponse:
         return deny
     import json as _json
 
-    from django.conf import settings as _settings
     from django.middleware.csrf import get_token as _csrf
 
     from core.services.pr8_async_job_ui import (
@@ -658,9 +657,6 @@ def timetable_workspace_page(request: HttpRequest) -> HttpResponse:
         # the Generate dialog's time slots start from these.
         "generate_default_slots": _generate_default_slots_payload(),
         "TIMETABLE_PR8_ASYNC_JOB_UI_ENABLED": pr8_on,
-        "TIMETABLE_PR7_ASYNC_PLANNER_ENABLED": getattr(
-            _settings, "TIMETABLE_PR7_ASYNC_PLANNER_ENABLED", False
-        ),
         "pr8_job": None,
         "pr8_config_json": _json.dumps(pr8_config),
     }

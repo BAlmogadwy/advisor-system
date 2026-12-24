@@ -277,24 +277,19 @@ TEACHER_UNKNOWN = "\u2014"
 _NO_TEACHER = frozenset({"", TEACHER_UNKNOWN})
 
 
-def section_teacher_texts(scenario_id: int) -> dict[int, str] | None:
+def export_section_teachers(scenario_id: int) -> tuple[dict[int, str] | None, list[dict]]:
     """One teacher per section: ``{term_section_id: teacher name}``, read once
     per export from the map the engine charges, so the export agrees with the
-    drawer and the engine before any reconcile.
+    drawer and the engine before any reconcile; and the sections it could not
+    name (``unknown_teacher_sections``), from the same read.
 
     ``engine``, ``pinned`` and ``frozen`` sections give their teacher's name; a
     section to be decided gives ``""`` (the grid prints ``TEACHER_TBD``, the
     Instructors sheet leaves it out); an unknown one (an English section
     without one complete weekly pattern) gives ``TEACHER_UNKNOWN``, left out
     of the Instructors sheet too. No-links and unknown frozen sections are
-    absent and keep their meeting name. None with the rule off.
+    absent and keep their meeting name. ``(None, [])`` with the rule off.
     """
-    return export_section_teachers(scenario_id)[0]
-
-
-def export_section_teachers(scenario_id: int) -> tuple[dict[int, str] | None, list[dict]]:
-    """``section_teacher_texts`` and the sections it could not name
-    (``unknown_teacher_sections``), from one read of the map."""
     from core.services.timetable_flags import is_one_teacher_active
 
     if not is_one_teacher_active():
@@ -1351,7 +1346,7 @@ def _render_instructors_sheet(wb, scenario, fill_for, *, teachers=None) -> None:
     Only instructors actually assigned in the current timetable appear — the
     instructor name is read from ``TermSectionMeeting.instructor`` (the planner
     write-through fans the primary's name into every meeting of a section).
-    With one teacher per section, ``teachers`` (``section_teacher_texts``)
+    With one teacher per section, ``teachers`` (``export_section_teachers``)
     overrides it: each section under its own teacher, a section to be decided
     left out, a no-links section kept under its meeting name.
     ``fill_for(course_code)`` supplies the per-course cell colour so the palette

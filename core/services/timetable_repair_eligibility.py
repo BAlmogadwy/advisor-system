@@ -518,30 +518,6 @@ def build_repair_eligibility_context_for_section_ids(
     )
 
 
-def eligible_repair_section_options(
-    context: RepairEligibilityContext,
-    *,
-    student_id: int,
-    course_key: str,
-    sections: list[TermSection],
-    current_section_id: int | None = None,
-    is_new_course: bool = False,
-) -> list[TermSection]:
-    """Return only the section options that satisfy repair policy."""
-
-    eligible_ids = set(
-        eligible_repair_section_ids(
-            context,
-            student_id=student_id,
-            course_key=course_key,
-            section_ids=[section.id for section in sections],
-            current_section_id=current_section_id,
-            is_new_course=is_new_course,
-        )
-    )
-    return [section for section in sections if section.id in eligible_ids]
-
-
 def eligible_repair_section_ids(
     context: RepairEligibilityContext,
     *,

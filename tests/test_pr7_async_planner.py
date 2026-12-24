@@ -18,7 +18,6 @@ Test map → commit it turns green:
 - ``TestFailureCapture`` — commit 3
 - ``TestCooperativeCancel`` — commit 4
 - ``TestAPISubmit`` / ``TestAPIPoll`` / ``TestAPIResult`` / ``TestAPICancel`` — commit 5
-- ``TestUIAsyncCheckbox`` — commit 6
 - ``TestCLIReport`` / ``TestFlagOffAllEndpoints404`` — commit 7
 - ``TestFlagDefaultPostPromotion`` — commit 8
 
@@ -365,22 +364,6 @@ class TestAPICancel(TransactionTestCase):
         self.assertIn(response.status_code, (200, 202))
         job = PlannerJob.objects.get(id=job_id)
         self.assertTrue(job.cancel_requested)
-
-
-class TestUIAsyncCheckbox(SimpleTestCase):
-    """The scenario detail template carries a 'Run in background' control,
-    gated on the PR7 flag. Green at commit 6."""
-
-    @override_settings(TIMETABLE_PR7_ASYNC_PLANNER_ENABLED=True)
-    def test_async_checkbox_rendered_when_flag_on(self) -> None:
-        # The template must surface a toggle with id/name "async_planner".
-        # Implementation detail: commit 6 adds the input into
-        # templates/core/scenario_detail.html under a flag-gated block.
-        from django.template.loader import get_template
-
-        tpl = get_template("core/scenario_detail.html")
-        rendered = tpl.render({"TIMETABLE_PR7_ASYNC_PLANNER_ENABLED": True})
-        self.assertIn("async_planner", rendered)
 
 
 class TestCLIReport(TransactionTestCase):

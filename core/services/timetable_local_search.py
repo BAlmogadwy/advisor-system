@@ -1108,37 +1108,6 @@ def optimize_board(
     }
 
 
-_SA_SNAPSHOT_FIELDS = (
-    "term_section_id",
-    "board_id",
-    "day",
-    "start_time",
-    "end_time",
-    "room",
-    "is_locked",
-)
-
-
-def _snapshot_board_placements(board_id: int) -> list[dict]:
-    """Capture a board's placements so an SA regression can be rolled back."""
-    return list(
-        SectionPlacement.objects.filter(board_id=board_id)
-        .order_by("id")
-        .values(*_SA_SNAPSHOT_FIELDS)
-    )
-
-
-def _restore_board_placements(board_id: int, snapshot: list[dict]) -> None:
-    """Restore a board's placement snapshot inside one transaction."""
-    from django.db import transaction
-
-    with transaction.atomic():
-        SectionPlacement.objects.filter(board_id=board_id).delete()
-        SectionPlacement.objects.bulk_create(
-            [SectionPlacement(**row) for row in snapshot], batch_size=500
-        )
-
-
 def _sa_scenario_evaluation(scenario_id: int, profiles, rigidity, candidate_id: str):
     """Reconstruct canonical seating and teacher quality for the persisted SA board."""
     from core.services.timetable_candidate_eval import evaluate_generated_timetable_candidate
@@ -1173,11 +1142,6 @@ def _sa_scenario_evaluation(scenario_id: int, profiles, rigidity, candidate_id: 
         ),
     )
     return evaluation
-
-
-def _sa_scenario_score(scenario_id: int, profiles, rigidity, candidate_id: str):
-    evaluation = _sa_scenario_evaluation(scenario_id, profiles, rigidity, candidate_id)
-    return tuple(evaluation.lexicographic_score) if evaluation is not None else None
 
 
 @transaction.atomic
