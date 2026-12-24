@@ -41,6 +41,7 @@ from core.models import (
     Student,
 )
 from core.services.rbac import ensure_role_groups
+from tests.live_server_idle import live_server_paused
 
 playwright_api = pytest.importorskip("playwright.sync_api")
 sync_playwright = playwright_api.sync_playwright
@@ -124,14 +125,16 @@ class AdvisorBrowserTests(StaticLiveServerTestCase):
         """Sign in through the production provisioning path, not a hand-built scope."""
         from core.services import student_otp
 
-        ensure_role_groups()
-        Student.objects.get_or_create(
-            student_id=student_id,
-            defaults={"name": f"S{student_id}", "program": "CS", "section": "M"},
-        )
-        user = student_otp.provision_student_user(student_id)
-        client = Client()
-        client.force_login(user)
+        # A page this test opened before may still be asking the server.
+        with live_server_paused(self.server_thread):
+            ensure_role_groups()
+            Student.objects.get_or_create(
+                student_id=student_id,
+                defaults={"name": f"S{student_id}", "program": "CS", "section": "M"},
+            )
+            user = student_otp.provision_student_user(student_id)
+            client = Client()
+            client.force_login(user)
         return {
             "name": "sessionid",
             "value": client.cookies["sessionid"].value,
@@ -1229,7 +1232,8 @@ class AdvisorBrowserTests(StaticLiveServerTestCase):
                 assert page.locator("#saQuestion").input_value() == "A question"
         finally:
             advisor_turn._leave_place(MINE)
-        assert AdvisorConversation.objects.count() == 1
+        with live_server_paused(self.server_thread):
+            assert AdvisorConversation.objects.count() == 1
 
     def test_a_busy_service_is_said_in_the_pages_language(self):
         from core.services import advisor_turn
