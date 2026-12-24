@@ -43,6 +43,7 @@ from core.services import timetable_feedback_staff_copy as scopy
 from core.services import timetable_request_staff_copy as request_copy
 from core.services.access import writer
 from core.services.access.gate import AccessMiddleware
+from core.services.access.refusals import CHANGED
 from core.services.access.write_guard import AccessRevoked, WriteGuard
 from tests.access_kit import (
     ACTOR,
@@ -301,6 +302,12 @@ CHANGES: dict[str, tuple[Callable[[Client], Any], Callable[[], bool]]] = {
 each_change = pytest.mark.parametrize("name", CHANGES)
 
 
+def refused_by_the_page(answer: Any) -> None:
+    """By its own check and in its words, not only by the write guard behind it."""
+    assert answer.status_code in {403, 404}, answer.content[:300]
+    assert CHANGED[0] not in answer.content.decode()
+
+
 @each_change
 def test_a_head_saves_it_in_their_own_department(name):
     change, saved = CHANGES[name]
@@ -327,7 +334,7 @@ def test_nobody_else_saves_it(name, roles):
     if roles[0].role == "general_advisor" and name in answers_students:
         pytest.skip("a general advisor's own work")
     answer = change(client_of(person("other", *roles)))
-    assert answer.status_code in {403, 404}, answer.content[:300]
+    refused_by_the_page(answer)
     assert not saved()
 
 
@@ -379,7 +386,7 @@ def test_a_head_of_the_women_changes_nothing_of_the_men(name):
     if "teacher" in name and "course" not in name:
         pytest.skip("a teacher has no side")
     answer = change(client_of(person("head.is.f", role("head", department("IS", "F")))))
-    assert answer.status_code in {403, 404}, answer.content[:300]
+    refused_by_the_page(answer)
     assert not saved()
 
 
@@ -387,7 +394,7 @@ def test_a_head_of_the_women_changes_nothing_of_the_men(name):
 def test_what_has_no_side_takes_a_role_for_men_and_women(name):
     change, saved = CHANGES[name]
     answer = change(client_of(person("men.only", role("head", department("IS", "M")))))
-    assert answer.status_code == 403
+    refused_by_the_page(answer)
     assert not saved()
 
 
@@ -414,7 +421,7 @@ def test_a_timetable_of_two_programmes_takes_one_role_that_covers_both(in_one_ro
 
 def test_a_seat_limit_for_every_programme_is_the_colleges():
     head = client_of(person("head.is", role("head", department("IS"))))
-    assert _set_a_seat_limit(head, all_programmes=True).status_code == 403
+    refused_by_the_page(_set_a_seat_limit(head, all_programmes=True))
     assert not ProgrammeRequirement.objects.filter(max_capacity=11).exists()
 
 
