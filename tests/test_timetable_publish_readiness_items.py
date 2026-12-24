@@ -402,9 +402,9 @@ def test_a_section_at_other_times_on_another_board_is_a_warning():
         ],
     )
 
-    # The boards agree again: one class shown twice is nothing to warn about.
-    moved.start_time, moved.end_time = "09:00", "10:15"
-    moved.save(update_fields=["start_time", "end_time"])
+    # One class shown twice is nothing to warn about, and another room is no other time.
+    moved.start_time, moved.end_time, moved.room = "09:00", "10:15", "R2"
+    moved.save(update_fields=["start_time", "end_time", "room"])
     _assert_exactly(check_publish_readiness(scenario.id), [], [])
 
 
@@ -442,7 +442,8 @@ def test_a_room_two_boards_use_at_one_time_is_a_warning_the_quality_panel_counts
     _place(term_5, ALGEBRA, start="10:00", end="11:15", room="r1")  # rooms compare in any case
     _place(term_1, NETS, start="09:00", end="10:15", room="R1")
     _place(term_5, "AI202::VISION", day="MON", room="R1")  # another day
-    _place(term_1, "AI203::NLP", start="10:15", end="11:30", room="R2")  # another room
+    _place(term_1, "AI203::NLP", start="10:00", end="11:15", room="R2")  # another room
+    _place(term_1, "AI204::ROBOTS", start="11:15", end="12:30", room="R1")  # right after it
 
     _assert_exactly(
         check_publish_readiness(scenario.id),
@@ -509,7 +510,7 @@ def test_a_room_one_board_books_twice_stays_that_boards_blocker(http):
     assert quality["rooms"]["clashes"] == 3
 
 
-def test_a_shared_class_an_online_class_and_one_without_a_room_share_no_room():
+def test_a_shared_class_an_online_class_and_one_without_a_room_share_no_room(caplog):
     scenario = _scenario(gender="M", programs=["AI"])
     term_1, term_5 = _two_boards(scenario)
     _copy(_place(term_1, NETS, room="R1"), term_5)  # one class, shown on both boards
@@ -529,6 +530,7 @@ def test_a_shared_class_an_online_class_and_one_without_a_room_share_no_room():
     _place(term_5, "AI204::ROBOTS", day="WED", room="R3")
 
     assert "cross_board_room_conflicts" not in _codes(check_publish_readiness(scenario.id))
+    assert "Could not compare" not in caplog.text  # compared, and nothing found
 
 
 def test_a_comparison_that_fails_warns_nothing_and_stops_nothing(monkeypatch, caplog):
