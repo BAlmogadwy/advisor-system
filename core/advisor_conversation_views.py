@@ -207,6 +207,10 @@ def conversation_create_view(request: HttpRequest) -> JsonResponse:
     if principal is None:
         return _forbidden()
     student_id = principal.student_id
+    # A conversation is created on the way to asking. While a question is being
+    # answered the next one is refused, so refuse here too: no empty row, no charge.
+    if advisor_turn.is_answering(student_id):
+        return _busy_response(request, advisor_turn.StudentStillAnswering())
     # Its OWN budget, not the generation one. The client creates a conversation on
     # its way to asking, so charging both made the real ceiling three questions per
     # ten minutes against a limit that reads as six — and the refusal surfaced on
@@ -302,18 +306,26 @@ def conversation_post_message_view(request: HttpRequest, conversation_id: str) -
     try:
         return _post_message(request, principal, conversation_id)
     except advisor_turn.AdviserBusy as busy:
+        return _busy_response(request, busy)
+
+
+def _in_page_language(request: HttpRequest, arabic: str, english: str) -> str:
+    return arabic if str(getattr(request, "LANGUAGE_CODE", "")).startswith("ar") else english
+
+
+def _busy_response(request: HttpRequest, busy: advisor_turn.AdviserBusy) -> JsonResponse:
+    body: dict[str, Any] = {"retry_after": busy.retry_after}
+    if isinstance(busy, advisor_turn.StudentStillAnswering):
+        body["code"] = busy.code
+        body["error"] = _in_page_language(request, busy.arabic, busy.english)
+    else:
         # An OPERATOR event, not only a student message: the breaker logs when
         # it opens, and silence here would hide that shedding is happening.
         logger.warning("Adviser generation slots exhausted; shedding a turn.")
-        response = JsonResponse(
-            {
-                "error": ("الخدمة مشغولة حاليًا بعدد كبير من الأسئلة؛ الرجاء المحاولة بعد لحظات."),
-                "retry_after": busy.retry_after,
-            },
-            status=503,
-        )
-        response["Retry-After"] = str(busy.retry_after)
-        return response
+        body["error"] = "الخدمة مشغولة حاليًا بعدد كبير من الأسئلة؛ الرجاء المحاولة بعد لحظات."
+    response = JsonResponse(body, status=503)
+    response["Retry-After"] = str(busy.retry_after)
+    return response
 
 
 def _post_message(request: HttpRequest, principal, conversation_id: str) -> JsonResponse:
@@ -340,13 +352,17 @@ def _post_message(request: HttpRequest, principal, conversation_id: str) -> Json
             status=409,
         )
     if result.outcome == advisor_turn.RATE_LIMITED:
-        response = JsonResponse(
-            {
-                "error": "لقد أرسلت طلبات كثيرة. يرجى المحاولة بعد قليل.",
-                "retry_after": result.retry_after,
-            },
-            status=429,
-        )
+        body = {
+            "error": "لقد أرسلت طلبات كثيرة. يرجى المحاولة بعد قليل.",
+            "retry_after": result.retry_after,
+        }
+        if result.code:
+            # The page shows these words as they are; without a code it words the wait itself.
+            body["code"] = result.code
+            body["error"] = _in_page_language(
+                request, *advisor_turn.day_limit_texts(result.code, result.retry_after)
+            )
+        response = JsonResponse(body, status=429)
         response["Retry-After"] = str(result.retry_after)
         return response
     if result.outcome == advisor_turn.REPLAYED:

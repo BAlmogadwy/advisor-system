@@ -16,7 +16,8 @@ subtly wrong still works:
   belonging to another student never exists to be forgotten about;
 * the budget is charged AFTER the replay branch, so a stored answer served from
   the database does not cost a question, and BEFORE the model call, which is what
-  admission control means;
+  admission control means. A student has one question answered at a time, and a
+  question takes from every budget or from none;
 * the student's question is written BEFORE generation, so a dropped response can
   be resumed rather than re-asked.
 
@@ -36,6 +37,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import math
 import threading
 from dataclasses import dataclass
 from datetime import timedelta
@@ -62,7 +64,13 @@ from core.services.advisor_history import (
     load_visible_history,
 )
 from core.services.advisor_principal import AdvisorPrincipal, IdentityError
-from core.services.rate_limit import ESCALATION, GENERATION
+from core.services.rate_limit import (
+    ESCALATION,
+    GENERATION,
+    GENERATION_DAILY,
+    GENERATION_DAILY_ALL,
+    limit_of,
+)
 from core.services.rate_limit import consume as spend_budget
 from core.services.rate_limit import release as refund_budget
 
@@ -90,7 +98,8 @@ REPLAYED = "REPLAYED"
 #: The same key arrived carrying a DIFFERENT question. A client bug, never a
 #: retry — answering it would attach one question's answer to another's key.
 KEY_CONFLICT = "KEY_CONFLICT"
-#: The generation budget for this student is exhausted. (HTTP 429)
+#: A generation budget is exhausted: this student's ten minutes or day, or the
+#: day of all students together. (HTTP 429)
 RATE_LIMITED = "RATE_LIMITED"
 #: The student has no `Student` row — a roster re-import can do this. The budget
 #: is refunded, because no answer is possible until the record is restored and
@@ -102,6 +111,13 @@ GENERATION_FAILED = "GENERATION_FAILED"
 QUESTION_EMPTY = "QUESTION_EMPTY"
 #: Longer than `MAX_QUESTION_CHARS`. (HTTP 400)
 QUESTION_TOO_LONG = "QUESTION_TOO_LONG"
+
+#: `TurnResult.code`: which day limit refused. Empty for the ten-minute one.
+DAILY_LIMIT = "DAILY_LIMIT"
+DAILY_LIMIT_ALL = "DAILY_LIMIT_ALL"
+
+#: The bucket the day limit of all students together is counted in.
+ALL_STUDENTS = "all"
 
 
 class ConversationNotFound(Exception):
@@ -130,6 +146,8 @@ class TurnResult:
     assistant_message: AdvisorMessage | None = None
     #: Seconds. Only meaningful for RATE_LIMITED.
     retry_after: int = 0
+    #: DAILY_LIMIT or DAILY_LIMIT_ALL, so a transport can say which.
+    code: str = ""
 
     @property
     def answered(self) -> bool:
@@ -207,6 +225,89 @@ class AdviserBusy(Exception):
     retry_after = 15
 
 
+class StudentStillAnswering(AdviserBusy):
+    """This student's previous question is still being answered.
+
+    A kind of busy, so a transport that only knows `AdviserBusy` still retries.
+    """
+
+    code = "STILL_ANSWERING"
+    arabic = "لا يزال سؤالك السابق قيد الإعداد. انتظر الإجابة ثم اسأل مرة أخرى."
+    english = "Your previous question is still being answered. Wait for the answer, then ask again."
+
+
+#: Students with a question being answered in THIS process: one student holds at
+#: most one of the shared slots, however many tabs are open.
+_ANSWERING: set[int] = set()
+_ANSWERING_LOCK = threading.Lock()
+
+
+def is_answering(student_id: int) -> bool:
+    with _ANSWERING_LOCK:
+        return student_id in _ANSWERING
+
+
+def _take_place(student_id: int) -> None:
+    """The student's own mark, then a shared slot. Raises `AdviserBusy`."""
+    with _ANSWERING_LOCK:
+        if student_id in _ANSWERING:
+            raise StudentStillAnswering
+        if not _GENERATION_SLOTS.acquire(blocking=False):
+            raise AdviserBusy
+        _ANSWERING.add(student_id)
+
+
+def _leave_place(student_id: int) -> None:
+    with _ANSWERING_LOCK:
+        _ANSWERING.discard(student_id)
+        _GENERATION_SLOTS.release()
+
+
+def _question_budgets(student_id: int) -> tuple[tuple[str, int | str, str], ...]:
+    """What one question is charged to. The day limits come first: when one is
+    spent, "try again in ten minutes" would be untrue."""
+    return (
+        (GENERATION_DAILY, student_id, DAILY_LIMIT),
+        (GENERATION_DAILY_ALL, ALL_STUDENTS, DAILY_LIMIT_ALL),
+        (GENERATION, student_id, ""),
+    )
+
+
+def _charge_question(student_id: int) -> tuple[str, int] | None:
+    """Charge every budget, or none. Returns (code, retry_after) when refused."""
+    with transaction.atomic():
+        for budget, who, code in _question_budgets(student_id):
+            decision = spend_budget(budget, who)
+            if not decision.allowed:
+                transaction.set_rollback(True)
+                return code, decision.retry_after
+    return None
+
+
+def _refund_question(student_id: int) -> None:
+    for budget, who, _code in _question_budgets(student_id):
+        refund_budget(budget, who)
+
+
+def day_limit_texts(code: str, retry_after: int) -> tuple[str, str]:
+    """(Arabic, English) for a day limit, the same words on every channel."""
+    if code == DAILY_LIMIT_ALL:
+        return (
+            "أجاب مرشد التخطيط الأكاديمي عن كل الأسئلة التي يسمح بها اليوم الواحد. "
+            "حاول لاحقًا، أو راسل مرشدك الأكاديمي.",
+            "The adviser has answered as many questions as one day allows. "
+            "Please try again later, or write to your academic advisor.",
+        )
+    questions = limit_of(GENERATION_DAILY)[0]
+    hours = max(1, math.ceil(retry_after / 3600))
+    return (
+        f"بلغت الحد اليومي لعدد الأسئلة ({questions}). "
+        f"يمكنك السؤال مرة أخرى بعد مدة تقريبية بالساعات: {hours}.",
+        f"You have asked as many questions as one day allows ({questions}). "
+        f"You can ask again in about {hours} hour{'' if hours == 1 else 's'}.",
+    )
+
+
 def run_advisor_turn(
     *,
     principal: AdvisorPrincipal,
@@ -251,37 +352,47 @@ def run_advisor_turn(
     request_hash = hashlib.sha256(question.encode("utf-8")).hexdigest()
 
     student_message = None
+    existing = None
     if key:
         existing = conversation.messages.filter(
             idempotency_key=key, role=AdvisorMessage.ROLE_STUDENT
         ).first()
+        # Nothing left to generate: a stored turn is served whatever else is going on.
+        if existing is not None and not is_resumable(existing):
+            return _resume_or_replay(conversation, existing, request_hash, expected_profile=profile)
+
+    # The place comes first, then the claim and the charge - all after the replay
+    # branch. Acquired at the view instead, a student retrying an ALREADY-ANSWERED
+    # question was refused 503 because three OTHER students were generating,
+    # for what is a pure database read.
+    _take_place(student_id)
+
+    try:
         if existing is not None:
+            # Claimed only with a place in hand: a turn refused above keeps its Retry.
             resumed = _resume_or_replay(
-                conversation,
-                existing,
-                request_hash,
-                expected_profile=profile,
+                conversation, existing, request_hash, expected_profile=profile
             )
             if isinstance(resumed, TurnResult):
                 return resumed
             student_message = resumed
 
-    # The slot comes first, then the charge - both after the replay branch.
-    # Acquired at the view instead, a student retrying an ALREADY-ANSWERED
-    # question was refused 503 because three OTHER students were generating,
-    # for what is a pure database read.
-    if not _GENERATION_SLOTS.acquire(blocking=False):
-        raise AdviserBusy
-
-    try:
         # Charged here: after ownership, after validation, and after the idempotency
         # branch that may replay a stored answer — but still before the model is
         # called, which is what admission control requires. Charged earlier, a replay
         # served entirely from storage cost the student the same as a new question.
-        decision = spend_budget(GENERATION, student_id)
-        if not decision.allowed:
+        refused = _charge_question(student_id)
+        if refused:
+            if student_message is not None:
+                # Claimed but not generated: hand it back, or it waits as PENDING.
+                student_message.status = AdvisorMessage.STATUS_FAILED
+                student_message.save(update_fields=["status"])
+            code, retry_after = refused
             return TurnResult(
-                outcome=RATE_LIMITED, conversation=conversation, retry_after=decision.retry_after
+                outcome=RATE_LIMITED,
+                conversation=conversation,
+                retry_after=retry_after,
+                code=code,
             )
 
         if student_message is None:
@@ -365,7 +476,7 @@ def run_advisor_turn(
             # No answer is possible for this student until their record is restored, so
             # charging them would spend the whole allowance on a diagnosis and then
             # replace it with a rate-limit message that hides the diagnosis.
-            refund_budget(GENERATION, student_id)
+            _refund_question(student_id)
             student_message.status = AdvisorMessage.STATUS_FAILED
             student_message.save(update_fields=["status"])
             return TurnResult(
@@ -385,7 +496,7 @@ def run_advisor_turn(
             from core.services.llm_backend import LLMUnavailable
 
             if isinstance(exc, LLMUnavailable):
-                refund_budget(GENERATION, student_id)
+                _refund_question(student_id)
             student_message.status = AdvisorMessage.STATUS_FAILED
             student_message.save(update_fields=["status"])
             return TurnResult(
@@ -402,7 +513,7 @@ def run_advisor_turn(
             assistant_message=assistant_message,
         )
     finally:
-        _GENERATION_SLOTS.release()
+        _leave_place(student_id)
 
 
 def _resume_or_replay(
@@ -792,6 +903,8 @@ def escalate_turn(
 
 __all__ = [
     "CREATED",
+    "DAILY_LIMIT",
+    "DAILY_LIMIT_ALL",
     "ESCALATION_CREATED",
     "ESCALATION_EXISTS",
     "ESCALATION_NOT_WARRANTED",
@@ -805,10 +918,14 @@ __all__ = [
     "QUESTION_TOO_LONG",
     "RATE_LIMITED",
     "REPLAYED",
+    "AdviserBusy",
     "ConversationNotFound",
     "EscalationResult",
+    "StudentStillAnswering",
     "TurnResult",
+    "day_limit_texts",
     "escalate_turn",
+    "is_answering",
     "is_resumable",
     "open_conversation",
     "paired_answer",

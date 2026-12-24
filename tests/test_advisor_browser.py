@@ -1192,6 +1192,45 @@ class AdvisorBrowserTests(StaticLiveServerTestCase):
         assert page.locator("#saSend").is_disabled() is True
         assert page.locator("#saQuestion").input_value() == "سؤال"
 
+    def test_a_spent_day_is_named_and_not_shown_as_a_short_wait(self):
+        from core.services import rate_limit
+
+        conversation = AdvisorConversation.objects.create(student_id=MINE)
+        for _ in range(rate_limit.LIMITS[rate_limit.GENERATION_DAILY][0]):
+            rate_limit.consume(rate_limit.GENERATION_DAILY, MINE)
+
+        page = self._page()
+        self._open(page, f"?c={conversation.id}")
+        page.fill("#saQuestion", "A question")
+        page.click("#saSend")
+        page.wait_for_selector("#saComposerError:visible", timeout=15_000)
+
+        message = page.locator("#saComposerError").inner_text()
+        assert "as many questions as one day allows (40)" in message, message
+        assert "hours" in message, message
+        assert page.locator("#saSend").is_disabled() is True
+        assert page.locator("#saQuestion").input_value() == "A question"
+
+    def test_a_question_still_being_answered_is_said_so_with_and_without_a_thread(self):
+        from core.services import advisor_turn
+
+        conversation = AdvisorConversation.objects.create(student_id=MINE)
+        advisor_turn._take_place(MINE)
+        try:
+            # An opened thread is refused on send; a fresh page on the way to it.
+            for query in (f"?c={conversation.id}", ""):
+                page = self._page()
+                self._open(page, query)
+                page.fill("#saQuestion", "A question")
+                page.click("#saSend")
+                page.wait_for_selector("#saComposerError:visible", timeout=15_000)
+                message = page.locator("#saComposerError").inner_text()
+                assert "previous question is still being answered" in message, message
+                assert page.locator("#saQuestion").input_value() == "A question"
+        finally:
+            advisor_turn._leave_place(MINE)
+        assert AdvisorConversation.objects.count() == 1
+
     # ── 14. the page must not leak its own source ──
     def test_no_raw_template_syntax_reaches_the_page(self):
         """`{# ... #}` is single-line ONLY.

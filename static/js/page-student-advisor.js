@@ -1750,6 +1750,12 @@
       holdSend(res.retryAfter);
       return null;
     }
+    if (res.status === 503 && res.retryAfter) {
+      /* The previous question is still being answered: the server says so. */
+      showComposerError((res.body && res.body.error) || T.sendFail);
+      holdSend(res.retryAfter);
+      return null;
+    }
     if (!res.ok || !res.body) {
       showComposerError(res.status === 0 ? T.offline : T.sendFail);
       return null;
@@ -1857,7 +1863,8 @@
         /* Nothing reached the server, so the same key must be reused next time. */
         showComposerError(T.offline);
       } else if (res.status === 429) {
-        showComposerError(waitMessage(res.retryAfter));
+        /* A day limit comes with its own sentence; the short one does not. */
+        showComposerError((res.body && res.body.code && res.body.error) || waitMessage(res.retryAfter));
         holdSend(res.retryAfter);
       } else if (res.status === 503 && res.retryAfter) {
         /* Load shedding. The server says how long; "try again" without the

@@ -295,6 +295,11 @@ STUDENT_ADVISOR_V2_TOOL_TIMEOUT_SECONDS = float(
     os.getenv("STUDENT_ADVISOR_V2_TOOL_TIMEOUT_SECONDS", "75")
 )
 
+# Questions to the adviser in 24 hours: one student, and all students together.
+# Empty or not a positive number = the default in core/services/rate_limit.py.
+ADVISOR_DAILY_QUESTIONS = os.getenv("ADVISOR_DAILY_QUESTIONS", "")
+ADVISOR_DAILY_QUESTIONS_ALL = os.getenv("ADVISOR_DAILY_QUESTIONS_ALL", "")
+
 # WhatsApp Advisor Gateway. Keep credentials out of the repository.
 WHATSAPP_CLOUD_API_VERSION = os.getenv("WHATSAPP_CLOUD_API_VERSION", "v23.0")
 WHATSAPP_VERIFY_TOKEN = os.getenv("WHATSAPP_VERIFY_TOKEN", "")

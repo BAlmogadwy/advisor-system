@@ -1124,6 +1124,8 @@ def _render_outcome(
     message.
     """
     if result.outcome == advisor_turn.RATE_LIMITED:
+        if result.code:
+            return ["\n".join(advisor_turn.day_limit_texts(result.code, result.retry_after))]
         return [messages.rate_limited(result.retry_after)]
     if result.outcome == advisor_turn.QUESTION_TOO_LONG:
         return [messages.QUESTION_TOO_LONG]
