@@ -330,7 +330,10 @@ def _take_database_import_lock() -> None:
     if connection.vendor != "postgresql":
         return
     models = (Student, StudentCourse, Course, AcademicAdvisor, UserScope, Person, PersonName)
-    tables = sorted({model._meta.db_table for model in models} | {"django_migrations"})
+    # A save of somebody's roles writes user_scopes and then people: here in that order too.
+    first = UserScope._meta.db_table
+    rest = {model._meta.db_table for model in models} | {"django_migrations"}
+    tables = [first, *sorted(rest - {first})]
     quoted = ", ".join(connection.ops.quote_name(name) for name in tables)
     try:
         with connection.cursor() as cursor:
@@ -397,10 +400,16 @@ class _Advisors:
         #: By their full name here: the numbers there are, and who gets one.
         self.ids: dict[str, str] = {}
         self.new: dict[str, _NewAdvisor] = {}
+        #: Names of the delta that mean somebody with another full name here.
+        self.by_another_name: list[str] = []
 
     def lines(self) -> list[str]:
         """What the operator reads before they agree. No student is named."""
         result = []
+        for name in self.by_another_name:
+            full_name = self.names[name]
+            number = f" (advisor {self.ids[full_name]})" if full_name in self.ids else ""
+            result.append(f"BY ANOTHER NAME: {name} = {full_name}{number}")
         for name, one in self.new.items():
             if one.who is not None:
                 result.append(f"BECOMES AN ADVISOR: {name} = {people_names.who_has_it([one.who])}")
@@ -447,6 +456,8 @@ def _advisors_here(rows: list[dict[str, Any]], answers: Mapping[str, str]) -> _A
                     f"name the delta means ({full_name}); change one of the names before importing."
                 )
             here.names[name], here.ids[full_name] = full_name, advisor_id
+            if name_key(full_name) != asked.key:
+                here.by_another_name.append(name)
             continue
         who = next((have for have in asked.candidates if have.person_id == person_id), None)
         if who is not None and who.advises:
@@ -459,6 +470,8 @@ def _advisors_here(rows: list[dict[str, Any]], answers: Mapping[str, str]) -> _A
             asked.key if person_id is None else person_id, people_names.clean_name(name)
         )
         here.names[name] = full_name
+        if name_key(full_name) != asked.key:
+            here.by_another_name.append(name)
         new = here.new.setdefault(full_name, _NewAdvisor(set(), who, asked.similar))
         new.programmes |= one.programmes
     return here
@@ -766,7 +779,7 @@ def import_student_delta_artifact(
     another: Iterable[str] = (),
 ) -> dict[str, Any]:
     """Preview or atomically apply a student delta; returns counts, and under "names" the
-    lines about advisors who are new here or asked about.
+    lines about advisors who are new here, asked about or meant by another name.
 
     ``same``, ``another``: the answers to those questions (``people_names.typed_answers``).
     """
@@ -820,7 +833,13 @@ def import_student_delta_artifact(
                 != item["record"]["student"]["advisor"]
             }
             rows = [row for row in document["advisors"] if row["full_name"] in given]
-            advisors = _advisors_here(rows, {})
+            advisors, wrong = _advisors_here(rows, {}), ""
+            try:
+                answers = people_names.typed_answers(advisors.questions, same, another)
+            except ValueError as exc:
+                wrong = str(exc)  # no fault where this delta is applied already
+            else:
+                advisors = _advisors_here(rows, answers)
             students = _with_names_here(document["students"], advisors.names)
             if all(
                 fingerprints.get(item["student_id"]) == item["target_fingerprint"]
@@ -848,16 +867,18 @@ def import_student_delta_artifact(
                     for item in students
                     if fingerprints.get(item["student_id"]) != item["base_fingerprint"]
                 )
+                again = (
+                    " If this delta was applied before, give the same answers again to see so."
+                    if advisors.questions
+                    else ""
+                )
                 raise StudentDeltaError(
                     f"Production changed since the baseline export: {stale} touched "
                     "student(s) no longer match it. Export a new baseline and delta; "
-                    "nothing was written."
+                    f"nothing was written.{again}"
                 )
-            try:
-                answers = people_names.typed_answers(advisors.questions, same, another)
-            except ValueError as exc:
-                raise StudentDeltaError(str(exc)) from exc
-            advisors = _advisors_here(rows, answers)
+            if wrong:
+                raise StudentDeltaError(wrong)
             if advisors.questions:
                 if apply:
                     raise StudentDeltaError(
@@ -871,7 +892,6 @@ def import_student_delta_artifact(
                     "operations": {},
                     "names": advisors.lines(),
                 }
-            students = _with_names_here(document["students"], advisors.names)
             document = {**document, "students": students}
             plan = _build_plan(document, current, advisors)
             _validate_expectations(

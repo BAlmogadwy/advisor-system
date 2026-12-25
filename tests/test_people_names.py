@@ -408,7 +408,7 @@ def test_a_typed_answer_counts_only_for_an_open_question():
     assert AcademicAdvisor.objects.get().person == who
 
 
-def test_another_spelling_counts_only_for_a_name_nobody_has():
+def test_another_spelling_counts_for_a_name_nobody_has():
     known, other = teacher(SALEM).person, teacher(AHMAD).person
 
     def found(name: str, *spellings: str) -> tuple[str, int | None]:
@@ -418,6 +418,18 @@ def test_another_spelling_counts_only_for_a_name_nobody_has():
     assert found(SALEM, AHMAD) == (names.KNOWN, known.pk)
     assert found(NOURA, AHMAD) == (names.KNOWN, other.pk)
     assert found(NOURA, SALEM, AHMAD) == (names.QUESTION, None)
+    # Somebody else has the name, but the other spelling is an advisor: nobody can tell.
+    AcademicAdvisor.objects.create(
+        advisor_id="7", full_name=AHMAD, email="a@x.test", department="CS", person=other
+    )
+    ((_, asked),) = names.check([Incoming(SALEM, spellings=(AHMAD,))], ADVISOR).items()
+    assert (asked.status, asked.why, {who.person_id for who in asked.candidates}) == (
+        names.QUESTION,
+        "several",
+        {known.pk, other.pk},
+    )
+    assert found(AHMAD, SALEM) == (names.KNOWN, other.pk)  # the advisor has the name itself
+    assert found(NOURA, AHMAD) == (names.KNOWN, other.pk)
     # A name of nothing is nobody's, also where a row lost its own.
     Instructor.objects.filter(person=other).update(full_name="null")
     assert found(NOURA, "null", NO_NAME) == (names.NEW, None)

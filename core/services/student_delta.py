@@ -556,9 +556,9 @@ class _LocalAdvisors:
             ids = [one for one in ids if name_key(self.names[one]) == name_key(name)]
         if len(ids) > 1:
             raise StudentDeltaError(
-                f"Advisors {' and '.join(ids)} share one name, so production could not tell "
-                "their students apart. Give one of them another full name and an advisor to "
-                "each student who has only that name, then export again."
+                f"Advisors {' and '.join(ids)} are or were both called {name}, so production "
+                "could not tell their students apart. If it is the full name of both, change "
+                "one. Give each student who has only that name an advisor, then export again."
             )
         return self.names[ids[0]] if ids else name
 

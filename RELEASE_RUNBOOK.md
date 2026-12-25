@@ -916,16 +916,19 @@ existing course and advisor rows are never changed. See ADR-008.
    `students_advisor_without_account` counts touched students whose advisor no
    active account holds: their timetable feedback reaches super admins only.
 
-   Below the counts it names the advisors who get a number here, and no student:
+   Below the counts it names advisors, and no student:
    - `NEW PERSON`: nobody here has this name. When it adds "nearly the same name",
-     compare the two first. One person: stop, press "The same person" on the local
-     People page and export again, so the file brings both spellings.
+     compare the two. One person: finish the import, then join the two on
+     production's People page (open the new one, "Same person"). From then on both
+     spellings are known.
+   - `BY ANOTHER NAME`: who is meant has another full name here. Read each of these.
    - `BECOMES AN ADVISOR`: somebody who is already here, a teacher, say.
    - `ASK`: somebody has the name, but something does not fit (they teach only the
      other side, another department, several people have it, or only the teacher
      screen calls them so). There are no counts and `--apply` refuses until every
      such line has its answer: `--same NAME`, `--same NAME=PERSON` with the number
-     from the line where several people have the name, or `--another NAME`.
+     from the line where several people have the name, or `--another NAME`. A
+     second run of an applied file needs the same answers again.
 5. Apply by repeating every printed value, and the answers when there were any:
 
    ```text

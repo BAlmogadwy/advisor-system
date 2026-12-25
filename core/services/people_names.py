@@ -102,7 +102,8 @@ class Incoming:
     sides: frozenset[str] = frozenset()
     #: Programme codes: compared by the department they belong to.
     programmes: frozenset[str] = frozenset()
-    #: What else its source calls this person. It counts only when nobody has the name.
+    #: What else its source calls this person. It counts when nobody has the name itself, or
+    #: only somebody who is not of the asked kind yet.
     spellings: tuple[str, ...] = ()
 
 
@@ -190,15 +191,18 @@ def check(incoming: Iterable[Incoming], kind: str, *, unseen: bool = False) -> d
     found: dict[str, Found] = {}
     for key, one in wanted.items():
         name = clean_name(one.name)
-        keys = {key} if key in named else others[key] & named.keys()
-        ids = {person_id for at in keys for person_id in named[at]}
-        candidates = tuple(people[pk] for pk in sorted(ids))
-        found[key] = _judge(name, key, one, kind, candidates, department_of)
-        if found[key].status != KNOWN:
-            continue
-        if key not in named and len(candidates) > 1:
+        ids, also = named.get(key, set()), set()
+        if not any(people[pk].has(kind) for pk in ids):
+            also = {pk for at in others[key] for pk in named.get(at, ())}
+            if ids:
+                also = {pk for pk in also if people[pk].has(kind)}
+        candidates = tuple(people[pk] for pk in sorted(ids | also))
+        if also and len(candidates) > 1:
             found[key] = Found(name, key, QUESTION, None, candidates, why="several")
-        elif all(found[key].person_id not in sure.get(at, ()) for at in keys):
+            continue
+        found[key] = _judge(name, key, one, kind, candidates, department_of)
+        who = found[key].person_id
+        if who is not None and all(who not in sure.get(at, ()) for at in {key, *others[key]}):
             found[key] = Found(name, key, QUESTION, None, candidates, why="screen")
     _old_rows(found, kind)
     _hints(found)
