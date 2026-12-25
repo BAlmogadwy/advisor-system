@@ -21,7 +21,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -173,23 +173,32 @@ def check(incoming: Iterable[Incoming], kind: str) -> dict[str, Found]:
         wanted[key] = one
     if not wanted:
         return {}
-    by_key: dict[str, list[int]] = defaultdict(list)
-    for key, person_id in (
-        PersonName.objects.filter(key__in=wanted)
-        .order_by("person_id")
-        .values_list("key", "person_id")
-    ):
-        by_key[key].append(person_id)
-    people = _candidates({one for ids in by_key.values() for one in ids})
+    named = _people_named(wanted)
+    people = _candidates({one for ids in named.values() for one in ids})
     department_of = _departments()
     found: dict[str, Found] = {}
     for key, one in wanted.items():
         name = clean_name(one.name)
-        candidates = tuple(people[pk] for pk in by_key.get(key, ()))
+        candidates = tuple(people[pk] for pk in sorted(named.get(key, ())))
         found[key] = _judge(name, key, one, kind, candidates, department_of)
     _old_rows(found, kind)
     _hints(found)
     return found
+
+
+def _people_named(keys: Collection[str]) -> dict[str, set[int]]:
+    """Who has each name: in a spelling on file or on their own row. A row counts also when
+    whoever wrote it did not tell the list."""
+    named: dict[str, set[int]] = defaultdict(set)
+    for key, person_id in PersonName.objects.filter(key__in=keys).values_list("key", "person_id"):
+        named[key].add(person_id)
+    for model in (AcademicAdvisor, Instructor):
+        rows = model.objects.filter(person__isnull=False).values_list("full_name", "person_id")
+        for full_name, person_id in rows:
+            key = name_key(full_name)
+            if key in keys:
+                named[key].add(person_id)
+    return named
 
 
 def _judge(
@@ -379,7 +388,8 @@ def settle(
             settled.made += 1
         else:
             person = Person.objects.get(pk=person_id)
-        if row is not None:
+        if row is not None and not type(row).objects.filter(person=person).exists():
+            # Else the person has a row by now, under another of their names: that one is used.
             _link(row, person)
         add_spelling(person, found.name, source=source, by=by)
         settled.people[key] = person
@@ -593,7 +603,7 @@ def rename(
     """Another spelling for a person we have. Both are known from then on."""
     hold_the_list()
     key = name_key(name)
-    others = set(PersonName.objects.filter(key=key).values_list("person_id", flat=True))
+    others = _people_named({key}).get(key, set())
     if others and person.pk not in others:
         candidates = tuple(_candidates(others).values())
         found = Found(clean_name(name), key, QUESTION, None, candidates, why="taken")
@@ -607,7 +617,7 @@ def rename(
 
 
 def advisor_ids_named(name: object, *, unseen: bool = False) -> list[str]:
-    """The numbered advisors who have this name in any spelling on file.
+    """The numbered advisors who have this name, on their row or in any spelling on file.
 
     ``unseen``: nobody looks at the answer, as in a scrape. A spelling that only the teacher
     screen knows does not count then: a head of department writes there, and what they write
@@ -619,16 +629,11 @@ def advisor_ids_named(name: object, *, unseen: bool = False) -> list[str]:
     spelled = PersonName.objects.filter(key=key)
     if unseen:
         spelled = spelled.exclude(source=TEACHER_SCREEN)
-    ids = set(
-        AcademicAdvisor.objects.filter(person__in=spelled.values("person")).values_list(
-            "advisor_id", flat=True
-        )
-    )
-    ids |= {
-        advisor_id
-        for advisor_id, full_name in AcademicAdvisor.objects.filter(
-            person__isnull=True
-        ).values_list("advisor_id", "full_name")
-        if name_key(full_name) == key
+    people = set(spelled.values_list("person_id", flat=True))
+    rows = AcademicAdvisor.objects.values_list("advisor_id", "full_name", "person_id")
+    ids = {
+        advisor_id.strip()
+        for advisor_id, full_name, person_id in rows
+        if person_id in people or name_key(full_name) == key
     }
-    return sorted(one.strip() for one in ids if is_numeric_advisor_id(one.strip()))
+    return sorted(one for one in ids if is_numeric_advisor_id(one))

@@ -2262,6 +2262,7 @@ const IS_AR = document.documentElement.lang === 'ar';
   // cleared as soon as the request is built.
   let advSeedFingerprint = null;
   let advSeedNewAccounts = 0;
+  let advSeedQuestions = [];
   const advSeedOutput = q('advSeedOutput');
   const advSeedConfirm = q('advSeedConfirm');
   const advSeedPassword = q('advSeedPassword');
@@ -2278,6 +2279,15 @@ const IS_AR = document.documentElement.lang === 'ar';
     advSeedClearPasswords();
     if (q('advSeedQuestionsBox')) q('advSeedQuestionsBox').hidden = true;
     if (advSeedConfirm) advSeedConfirm.classList.add('d-none');
+  }
+
+  /* An answer makes one more sign-in, unless it names somebody who already has one. */
+  function advSeedNeedsPassword(answers) {
+    return advSeedNewAccounts > 0 || advSeedQuestions.some(question => {
+      const answer = answers[question.key];
+      const person = question.people.find(one => String(one.id) === answer);
+      return Boolean(answer) && !(person && person.signs_in);
+    });
   }
 
   function advSeedShowOutput(text) {
@@ -2316,11 +2326,11 @@ const IS_AR = document.documentElement.lang === 'ar';
       q('advSeedSummary').textContent = advSeedNewAccounts
         ? T.seedSummaryAccounts(advSeedNewAccounts)
         : T.seedSummaryNoAccounts;
-      const questions = Array.isArray(data.questions) ? data.questions : [];
-      // An answered name is one more sign-in.
-      q('advSeedPasswordRow').classList.toggle('d-none', !advSeedNewAccounts && !questions.length);
-      window.NameQuestion.show(q('advSeedQuestions'), questions, { later: true });
-      q('advSeedQuestionsBox').hidden = questions.length === 0;
+      advSeedQuestions = Array.isArray(data.questions) ? data.questions : [];
+      // An answer can make a sign-in too.
+      q('advSeedPasswordRow').classList.toggle('d-none', !advSeedNewAccounts && !advSeedQuestions.length);
+      window.NameQuestion.show(q('advSeedQuestions'), advSeedQuestions, { later: true });
+      q('advSeedQuestionsBox').hidden = advSeedQuestions.length === 0;
       advSeedConfirm.classList.remove('d-none');
       q('advMeta').textContent = T.seedPreviewReady;
       (q('advSeedQuestions').querySelector('select') || (advSeedNewAccounts ? advSeedPassword : advSeedConfirmBtn)).focus();
@@ -2339,7 +2349,7 @@ const IS_AR = document.documentElement.lang === 'ar';
     const password = advSeedPassword.value;
     const passwordAgain = advSeedPasswordAgain.value;
     const answers = window.NameQuestion.answers(q('advSeedQuestions'));
-    if ((advSeedNewAccounts || Object.keys(answers).length) && !password) {
+    if (advSeedNeedsPassword(answers) && !password) {
       q('advMeta').textContent = T.seedTypePassword;
       advSeedPassword.focus();
       return;

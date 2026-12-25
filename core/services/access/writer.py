@@ -491,7 +491,12 @@ def holding(role: str) -> QuerySet[RoleAssignment, Any]:
 def create_account(actor: Actor, username: str, password: str) -> int:
     """A staff account without a role. Its owner replaces the password at the first
     sign-in."""
-    secret = make_password(password)
+    return create_account_with(actor, username, make_password(password))
+
+
+def create_account_with(actor: Actor, username: str, secret: str) -> int:
+    """``create_account`` with the password as it is stored: a run that gives one first
+    password to many accounts hashes it once, before it takes a lock."""
 
     def work() -> int:
         if User.objects.filter(username__iexact=username).exists():

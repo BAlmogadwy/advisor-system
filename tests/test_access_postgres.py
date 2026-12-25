@@ -149,7 +149,8 @@ def test_the_seed_and_work_beside_it_never_wait_for_each_other(monkeypatch, besi
     client, url = Client(), reverse("person_create")
     client.force_login(boss)
     client.get(url)  # loads the site now: the other must be there within the second below
-    one_made, create, lock = threading.Event(), writer.create_account, audit._AUDIT_WRITE_LOCK
+    one_made, create = threading.Event(), writer.create_account_with
+    lock = audit._AUDIT_WRITE_LOCK
 
     def then_let_the_other_ask(*args):
         made = create(*args)
@@ -161,7 +162,7 @@ def test_the_seed_and_work_beside_it_never_wait_for_each_other(monkeypatch, besi
                 time.sleep(0.02)
         return made
 
-    monkeypatch.setattr(writer, "create_account", then_let_the_other_ask)
+    monkeypatch.setattr(writer, "create_account_with", then_let_the_other_ask)
 
     def other() -> None:
         assert one_made.wait(WAIT)
@@ -180,6 +181,39 @@ def test_the_seed_and_work_beside_it_never_wait_for_each_other(monkeypatch, besi
     outcomes = at_once(seed=lambda: call_command("seed_advisors", **seed), other=other)
     assert outcomes == {"seed": None, "other": None}
     assert AcademicAdvisor.objects.count() == 2
+
+
+def test_a_refused_rename_and_the_seed_never_wait_for_each_other(monkeypatch):
+    """The refusal is an audit row. Whoever has the audit lock and then asks for the list of
+    people, as the seed does, must not meet somebody who has the list and asks for that lock."""
+    head = person("head.is", role("head", department("IS")))
+    row = Instructor.objects.create(full_name="Dr C", normalised_name="dr c", department="CS")
+    client, url = Client(), reverse("instructors_update")
+    client.force_login(head)
+    client.get(url)  # loads the site now
+    has_audit, has_list, hold = threading.Event(), threading.Event(), people_names.hold_the_list
+
+    def held() -> None:
+        hold()
+        if threading.current_thread().name == "rename":
+            has_list.set()
+
+    monkeypatch.setattr(people_names, "hold_the_list", held)
+
+    def as_the_seed() -> None:
+        with audit.audited_transaction():
+            has_audit.set()
+            has_list.wait(1.0)  # it never comes when the rename asks for the audit lock first
+            with connection.cursor() as cursor:
+                cursor.execute("SET LOCAL lock_timeout = '5s'")  # a fault is an error, not a hang
+            people_names.hold_the_list()
+
+    def rename() -> int:
+        assert has_audit.wait(WAIT)
+        body = json.dumps({"id": row.pk, "full_name": "Dr D"})
+        return client.post(url, body, content_type="application/json").status_code
+
+    assert at_once(seed=as_the_seed, rename=rename) == {"seed": None, "rename": 403}
 
 
 # ── A save and the end of the role that allowed it ───────────────

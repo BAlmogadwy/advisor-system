@@ -49,6 +49,7 @@ pytestmark = pytest.mark.django_db
 SALEM = "سالم ناصر علي الغانم"
 SALEM_LONG = "سـالم  ناصر علي الغانم"  # a lengthened letter and two spaces
 AHMAD, AHMAD_PLAIN = "أحمد فهد سعد الراشد", "احمد فهد سعد الراشد"
+NOURA = "نورة صالح عمر الهلالي"
 NO_NAME = chr(0x640) * 3  # only the lengthening stroke
 PASSWORD = "SharedFirst!48213"
 
@@ -64,6 +65,11 @@ def boss() -> Client:
     client = Client()
     client.force_login(User.objects.create_superuser("the.boss", password=PASSWORD))
     return client
+
+
+@pytest.fixture
+def roles_on(settings):
+    settings.ACCESS_ROLES_ENABLED = True
 
 
 def student(number: int, advisor: str, side: str = "M", program: str = "CS") -> Student:
@@ -203,6 +209,31 @@ def test_an_older_teacher_is_found_by_another_spelling_of_the_person():
     assert (old.person, Instructor.objects.count()) == (advisor.person, 1)
 
 
+def test_two_older_rows_of_one_person_never_meet():
+    """The first is theirs from now on. The second stays as it is and nothing uses it."""
+    for name in (SALEM, AHMAD):
+        Instructor.objects.create(full_name=name, normalised_name=normalise_instructor(name))
+    both = names.settle([Incoming(SALEM)], ACCOUNT, source="account").people[names.name_key(SALEM)]
+    names.add_spelling(both, AHMAD, source="advisor_screen")
+    settled = names.settle([Incoming(SALEM), Incoming(AHMAD)], TEACHER, source="college_page")
+    assert set(settled.people.values()) == {both}
+    assert names.teacher_of(both)[0].full_name == SALEM
+    assert Instructor.objects.get(person=None).full_name == AHMAD
+    assert (Person.objects.count(), settled.made, ask(AHMAD).person_id) == (1, 0, both.pk)
+
+
+def test_a_row_is_known_by_its_own_name_when_nobody_told_the_list(boss):
+    """Another program renamed it: the new name is that person's, and nobody else's."""
+    row, other = teacher(AHMAD), teacher(NOURA)
+    normalised = normalise_instructor(SALEM)
+    Instructor.objects.filter(pk=row.pk).update(full_name=SALEM, normalised_name=normalised)
+    assert ask(SALEM).person_id == row.person_id
+    refused = post(boss, "instructors_update", {"id": other.pk, "full_name": SALEM_LONG})
+    assert (refused.status_code, refused.json()["error"]["code"]) == (409, "NAME_QUESTION")
+    assert teacher(SALEM) == row
+    assert (Person.objects.count(), PersonName.objects.count()) == (2, 3)
+
+
 def test_an_older_advisor_whom_the_name_does_not_fit_stays_somebody_else():
     row = teacher(SALEM, side="F")
     AcademicAdvisor.objects.create(advisor_id="7", full_name=SALEM, email="a@x.test")
@@ -221,6 +252,26 @@ def test_the_advisor_screen_does_not_join_them_either(boss):
     typed = {"advisor_id": "7", "full_name": AHMAD, "email": "a@x.test", "department": "CS"}
     assert post(boss, "advisor_upsert", typed).status_code == 200
     assert AcademicAdvisor.objects.get().person_id not in {None, row.person_id}
+
+
+def test_an_older_advisor_who_got_a_person_meanwhile_keeps_them(boss, monkeypatch):
+    """Two saves at once: the second waited for the list, and the first gave the row its person."""
+    AcademicAdvisor.objects.create(advisor_id="7", full_name=SALEM, email="a@x.test")
+    hold, others = names.hold_the_list, []
+
+    def after_the_other_save() -> None:
+        hold()
+        if not others:
+            others.append("the save beside this one")
+            names.person_of_row(AcademicAdvisor.objects.get(), source="tests")
+
+    monkeypatch.setattr(names, "hold_the_list", after_the_other_save)
+    typed = {"advisor_id": "7", "full_name": SALEM, "email": "a@x.test", "department": "CS"}
+    assert post(boss, "advisor_upsert", typed).status_code == 200
+    assert (Person.objects.count(), AcademicAdvisor.objects.get().person) == (
+        1,
+        Person.objects.get(),
+    )
 
 
 def test_two_older_rows_with_one_name_are_a_question(boss):
@@ -388,6 +439,82 @@ def test_two_answers_for_one_person_make_one_advisor():
     advisor = AcademicAdvisor.objects.get()
     assert set(Student.objects.values_list("advisor_id", flat=True)) == {advisor.advisor_id}
     assert (advisor.person, advisor.department) == (row.person, "CS,IS")
+
+
+@pytest.mark.parametrize("answer", ["none", "another"])
+@pytest.mark.parametrize("side", ["M", "F"])
+def test_an_answer_counts_only_for_the_name_it_was_given_for(roles_on, side, answer):
+    """Two names of one teacher who has an account. Each is asked about, and what is said about
+    the first decides nothing about the second."""
+    row = teacher(SALEM)
+    names.add_spelling(row.person, AHMAD, source="college_page")
+    head = person("salem.g", role("head", department("CS")))
+    Person.objects.filter(pk=row.person_id).update(user=head)
+    first, second = sorted([SALEM, AHMAD])
+    student(1, first)
+    student(2, second, side=side)
+    assert seed(dry_run=True).count("ASK:") == 2
+    seed(same=[second], another=[first] if answer == "another" else [])
+    mine = AcademicAdvisor.objects.get(person=row.person)
+    head.userscope.refresh_from_db()
+    assert head.userscope.advisor_id == mine.advisor_id == Student.objects.get(pk=2).advisor_id
+    kept = Student.objects.get(pk=1).advisor_id
+    if answer == "none":
+        assert (kept, AcademicAdvisor.objects.count()) == (first, 1)
+    else:
+        somebody = AcademicAdvisor.objects.exclude(pk=mine.pk).get()
+        assert (kept, somebody.full_name) == (somebody.advisor_id, first)
+        assert somebody.person.user_id not in {None, head.pk}
+
+
+def test_an_advisor_whose_number_has_letters_is_left_out(boss):
+    """Students hold digits only: any other value on them is read as a name."""
+    typed = {"advisor_id": "A002", "full_name": SALEM, "email": "a@x.test", "department": "CS"}
+    assert post(boss, "advisor_upsert", typed).status_code == 200
+    student(1, SALEM)
+    student(2, AHMAD)
+    assert f"Skipped {SALEM}: this advisor's number ['A002']" in seed(dry_run=True)
+    seed()
+    assert Student.objects.get(pk=1).advisor_id == SALEM
+    assert Student.objects.get(pk=2).advisor_id.isdigit()
+    assert (AcademicAdvisor.objects.count(), Person.objects.count()) == (2, 2)
+
+
+def test_an_advisor_renamed_past_the_list_does_not_stop_the_seed():
+    teacher(SALEM, side="F")
+    student(1, AHMAD)
+    seed()
+    AcademicAdvisor.objects.update(full_name=SALEM)
+    assert stored_advisor_for_portal_name(SALEM) == AcademicAdvisor.objects.get().advisor_id
+    student(2, SALEM)
+    student(3, AHMAD)
+    assert "question" not in seed(dry_run=True)
+    seed()
+    advisor = AcademicAdvisor.objects.get()
+    assert set(Student.objects.values_list("advisor_id", flat=True)) == {advisor.advisor_id}
+    assert (User.objects.count(), Person.objects.count()) == (1, 2)
+
+
+def test_somebody_who_neither_teaches_nor_signs_in_is_not_called_a_teacher():
+    student(1, SALEM)
+    seed()
+    AcademicAdvisor.objects.all().delete()
+    User.objects.all().delete()
+    student(2, SALEM)
+    assert re.search(r"^ +\d+ +\d+ +known ", seed(dry_run=True), re.M)
+
+
+def test_the_shared_password_is_hashed_once(monkeypatch, roles_on):
+    from core.management.commands import seed_advisors
+
+    make, made = seed_advisors.make_password, []
+    monkeypatch.setattr(seed_advisors, "make_password", lambda text: made.append(1) or make(text))
+    monkeypatch.setattr(writer, "make_password", None)
+    student(1, SALEM)
+    student(2, AHMAD)
+    seed()
+    accounts = User.objects.filter(is_superuser=False)
+    assert (len(made), [one.check_password(PASSWORD) for one in accounts]) == (1, [True, True])
 
 
 def test_another_person_with_the_teachers_name_becomes_the_advisor():
@@ -596,11 +723,6 @@ def test_saving_an_older_advisor_finds_the_teacher_and_the_login(boss):
 # ── Accounts ─────────────────────────────────────────────────────
 
 
-@pytest.fixture
-def roles_on(settings):
-    settings.ACCESS_ROLES_ENABLED = True
-
-
 def test_a_new_account_belongs_to_the_person_whose_name_was_typed(boss, roles_on):
     student(1, SALEM)
     seed()
@@ -646,6 +768,7 @@ def test_an_account_somebody_has_gets_their_students_only_after_a_yes(roles_on):
     accounts = User.objects.count()
     output = seed()
     assert ("ASK" in output, "(account)" in output) == (True, True)
+    assert "are already here" not in output  # nobody has said so yet
     assert (Student.objects.get().advisor_id, AcademicAdvisor.objects.count()) == (SALEM, 0)
     seed(same=[SALEM])
     advisor = AcademicAdvisor.objects.get()
@@ -670,7 +793,28 @@ def test_an_account_without_the_advisor_role_stays_the_only_one(roles_on):
     student(3, AHMAD)
     assert f"{user.username} is this person's account and has no advisor role" in seed()
     assert User.objects.count() == accounts + 1  # the one of the new advisor
+    # The new one is called the same as well: the row still says whose number it is.
+    new = AcademicAdvisor.objects.exclude(pk=advisor.pk).get()
+    names.add_spelling(new.person, SALEM, source="advisor_screen")
+    assert f"{user.username} is this person's account and has no advisor role" in seed()
+    assert User.objects.count() == accounts + 1
     assert {one.role for one in writer.specs_of(user.pk)} == {"head"}
+
+
+def test_an_older_advisor_whose_name_has_an_account_gets_no_second_one(roles_on):
+    row = teacher(SALEM)
+    head = person("salem.g", role("head", department("CS")))
+    Person.objects.filter(pk=row.person_id).update(user=head)
+    AcademicAdvisor.objects.create(advisor_id="7", full_name=SALEM, email="a@x.test")
+    accounts = User.objects.count()
+    student(1, "7")
+    assert "salem.g is this person's account and has no advisor role" in seed()
+    student(2, SALEM)
+    assert "keeps salem.g (no advisor role)" in seed()
+    assert AcademicAdvisor.objects.get().person == row.person
+    assert set(Student.objects.values_list("advisor_id", flat=True)) == {"7"}
+    assert User.objects.count() == accounts
+    assert {one.role for one in writer.specs_of(head.pk)} == {"head"}
 
 
 def test_another_advisor_with_the_name_of_an_account_gets_their_own(roles_on):

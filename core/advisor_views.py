@@ -81,6 +81,7 @@ def _person_of_advisor(
 ) -> Person:
     """Who the advisor with this number is, or ``NameAsked``. A new name of an advisor we have
     becomes the person's main name; the old spelling stays known."""
+    people_names.hold_the_list()  # first: a save beside this one may give the row its person
     row = AcademicAdvisor.objects.filter(advisor_id=advisor_id).first()
     if row is None:
         return people_names.typed(

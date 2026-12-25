@@ -30,7 +30,7 @@ from core.services.access.guards import check_pairs, check_place
 from core.services.access.refusals import in_language
 from core.services.access.resolver import access_of, enabled, pairs_of
 from core.services.access.targets import Place
-from core.services.audit import log_audit_event
+from core.services.audit import audited_transaction, log_audit_event
 from core.services.course_instructor_assignment import (
     build_assignable_course_list,
     set_course_instructors,
@@ -138,7 +138,10 @@ def _may_change(request: HttpRequest, instructor: Instructor) -> bool:
 
 
 def _refuse_change(request: HttpRequest, instructor: Instructor) -> HttpResponse | None:
-    """Refuse whoever may not change this teacher, whose row the caller has locked."""
+    """Refuse whoever may not change this teacher, whose row the caller has locked.
+
+    A refusal is an audit row, so the caller opens its transaction with
+    ``audited_transaction``: the audit lock comes before the row and the list of people."""
     if not enabled():
         return None if _can_manage(instructor, _manage_scope(request)) else _outside_department()
     pk = instructor.pk
@@ -417,7 +420,7 @@ def instructors_update_view(request: HttpRequest) -> HttpResponse:
     if err:
         return err
     try:
-        with transaction.atomic():
+        with audited_transaction():
             if "full_name" in payload:
                 # Before the row: whoever reads a page of names holds the list, and then
                 # needs the rows of its teachers.
@@ -486,7 +489,7 @@ def instructors_set_active_view(request: HttpRequest) -> HttpResponse:
     payload, err = _safe_json(request)
     if err:
         return err
-    with transaction.atomic():
+    with audited_transaction():
         instructor = Instructor.objects.select_for_update().filter(pk=payload.get("id")).first()
         if instructor is None:
             return _err("Instructor not found", code="NOT_FOUND", status=404)
@@ -1063,7 +1066,7 @@ def instructor_time_rules_set_view(request: HttpRequest) -> HttpResponse:
             details={"errors": errors},
         )
 
-    with transaction.atomic():
+    with audited_transaction():
         # The row lock serialises two saves of the same instructor, so the
         # revision compared below is the one this save replaces.
         instructor = Instructor.objects.select_for_update().filter(pk=instructor_id).first()
