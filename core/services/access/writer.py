@@ -511,6 +511,21 @@ def link_advisor(actor: Actor, user_id: int, advisor_id: str) -> RoleChange:
     return set_roles(actor, user_id, held_by(user), advisor_id=advisor_id)
 
 
+def renumber_advisor(actor: Actor, user_id: int, advisor_id: str) -> None:
+    """The advisor this account is linked to has another number now. Unlike a new link
+    (``people_names.link_account``) this says nothing about whose account it is."""
+
+    def work() -> None:
+        user, scope = _hold(user_id)
+        link, scope.advisor_id = scope.advisor_id, advisor_id
+        scope.access_version += 1
+        scope.save(update_fields=["access_version", "advisor_id"])
+        details = {"username": user.username, "advisor_link": [link, advisor_id]}
+        audit(actor, "access.roles", details)
+
+    alone(work)
+
+
 def holding(role: str) -> QuerySet[RoleAssignment, Any]:
     """The ids of the accounts that hold ``role`` today, for an ``__in``."""
     rows = RoleAssignment.objects.filter(role=role, ended_at__isnull=True)
@@ -734,6 +749,7 @@ __all__ = [
     "move_programme",
     "old_group_for",
     "permanent_superusers",
+    "renumber_advisor",
     "restore_superuser",
     "review",
     "set_active",

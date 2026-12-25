@@ -387,6 +387,26 @@ def test_a_second_account_that_older_code_linked_does_not_push_out_the_first():
     assert Person.objects.get().user == theirs
 
 
+def test_an_account_that_older_code_only_unlinked_is_told():
+    advisor("7", SAMI)
+    first = account("first", role("advisor"), link="7")
+    convert()
+    head = people_names.new_person(MONA, source=ACCOUNT)
+    Person.objects.filter(pk=head.pk).update(user=account("advises.nobody"))
+    older_link(first, "")
+    older_link(account("second", role("advisor")), "7")
+    said = convert()
+    assert signs_in(SAMI) == ["first"]
+    assert "NOT LINKED TO THE NUMBER: first, is of Sami Alpha: Advisor no. 7" in said
+    assert said.count("NOT LINKED TO THE NUMBER") == 1
+    assert "NOBODY'S ACCOUNT: second, linked to advisor no. 7\n" in said
+    # What the runbook says about it.
+    for number in ("7", ""):
+        writer.link_advisor(ACTOR, first.pk, number)
+    assert signs_in(SAMI) == ["second"]
+    assert "NOT LINKED TO THE NUMBER" not in convert()
+
+
 def test_a_head_who_advises_keeps_their_own_account():
     """Not linked to the number does not say that it is somebody else's."""
     head = account("head", role("head", department("CS")))
@@ -396,6 +416,7 @@ def test_a_head_who_advises_keeps_their_own_account():
     convert()
     said = convert()
     assert "All was done." in said and "A DEPUTY'S ACCOUNT?" not in said
+    assert "NOT LINKED TO THE NUMBER: head, is of Sami Alpha: Advisor no. 7" in said
     assert (Person.objects.get().user, person_of(AcademicAdvisor, SAMI)) == (head, known)
 
 

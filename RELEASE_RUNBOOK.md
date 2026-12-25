@@ -438,10 +438,14 @@ sudo docker compose exec -T advisor-web python manage.py people_convert
   needs an answer, `--same NAME` or `--another NAME`, or `--apply` refuses. In doubt
   answer `--another`: a superuser can join two entries on the People page at any time,
   while two people who were joined have to be taken apart by hand.
-- `LEFT OUT`, `ONE NAME, OR NEARLY`, `NOBODY'S ACCOUNT` and `A DEPUTY'S ACCOUNT?` need no
-  answer. They are worth a look. The last one is linked to an advisor while somebody
-  else has it, which is right for a deputy. Where an older release gave the advisor
-  this account, take the link away on the People page, save, and set it again.
+- `LEFT OUT`, `ONE NAME, OR NEARLY` and `NOBODY'S ACCOUNT` need no answer. They are worth
+  a look.
+- `A DEPUTY'S ACCOUNT?` is linked to an advisor while somebody else has it, which is right
+  for a deputy. Where an older release gave the advisor this account, take the link away
+  on the People page, save, and set it again.
+- `NOT LINKED TO THE NUMBER` is an advisor's own account that does not show their students.
+  Link it on the People page. Where an older release linked another account in its place,
+  save this link and take it away again: the advisor then has the other one.
 - It writes `people`, `person_names` and the column `person_id` of the advisors and
   the teachers. It stops, and undoes everything, before any other statement.
 - **After `import_release_seed`** the list is empty, because it is not in that file:

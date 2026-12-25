@@ -152,9 +152,10 @@ class _Conversion:
             linked = f", linked to advisor no. {number}" if number else ""
             if person_id is None:
                 self.lines.append(f"NOBODY'S ACCOUNT: {username}{linked}")
-            elif number and number != own:
+            elif (number or own) and number != own:
                 who = _who([person_id])[person_id]
-                self.lines.append(f"A DEPUTY'S ACCOUNT? {username}{linked}, is of {who}")
+                what = "A DEPUTY'S ACCOUNT?" if number else "NOT LINKED TO THE NUMBER:"
+                self.lines.append(f"{what} {username}{linked}, is of {who}")
 
 
 class _LookedOnly(Exception):

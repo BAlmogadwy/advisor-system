@@ -572,8 +572,9 @@ def _one_advisor(
     ]
     others = []
     for user_id in list(linked.filter(advisor_id=old).values_list("user_id", flat=True)):
-        writer.link_advisor(actor, user_id, new)
+        writer.renumber_advisor(actor, user_id, new)
         others.append(_username(user_id))
+    people_names.next_account(new)
     details = {
         name: getattr(goes, name) for name in ("full_name", "email", "department", "created_at")
     }
@@ -667,7 +668,7 @@ def _switched_off(
 ) -> None:
     user = User.objects.get(pk=user_id)
     roles = _roles(user_id)
-    link = _link_of(user_id)
+    link, other = _link_of(user_id), _of_somebody_else(user_id, numbers)
     name, stays = _b(user.username), _b(keeps.username)
     if link:  # it is nobody's now, and no advisor is to have one that is switched off
         writer.link_advisor(actor, user_id, "")
@@ -689,7 +690,15 @@ def _switched_off(
             "page if needed.",
             f"الحساب {stays} موقوف أيضًا، فلا يستطيع هذا الشخص الدخول. شغّله من صفحته إن لزم.",
         )
-    rest = [one for one in roles if not (one.role == Role.ADVISOR and link in numbers)]
+    if other:
+        told.warn(
+            f"{name} was linked to advisor no. {_b(other)}, who is somebody else, and is not any "
+            f"more. Link another account to no. {_b(other)} if that is still needed.",
+            f"كان {name} مرتبطًا بالمرشد رقم {_b(other)}، وهو شخص آخر، ولم يعد مرتبطًا به. "
+            f"اربط حسابًا آخر بالرقم {_b(other)} إن بقيت الحاجة إليه.",
+        )
+    told_already = bool(other) or link in numbers
+    rest = [one for one in roles if not (told_already and one.role == Role.ADVISOR)]
     if rest:
         english = "; ".join(people.spec_words(one, arabic=False) for one in rest)
         arabic = "؛ ".join(people.spec_words(one, arabic=True) for one in rest)

@@ -301,14 +301,34 @@ def test_a_real_address_is_kept_before_a_made_up_one(own, other, left):
     assert AcademicAdvisor.objects.get().email == left
 
 
-def test_an_account_of_somebody_else_that_saw_those_students_still_sees_them():
-    """Two accounts may have one advisor's number; only one of them is the person's."""
+def test_an_account_that_saw_those_students_still_sees_them():
     stays, goes = advisor("7", SAMI), advisor("9", SAMI_LONG)
     helper = account("helper", role("advisor"), link="9")
     Person.objects.filter(user=helper).update(user=None)
+    opened = UserScope.objects.get(user=helper).access_version
     told = join(stays, goes)
-    assert UserScope.objects.get(user=helper).advisor_id == "7"
+    now = UserScope.objects.get(user=helper)
+    # A page of this account that is open would save the old number again.
+    assert (now.advisor_id, now.access_version) == ("7", opened + 1)
     assert "Linked to no. 7 instead of 9: helper." in english(told)
+    assert last_audit("access.roles") == {"username": "helper", "advisor_link": ["9", "7"]}
+    # It is nobody's, so it is theirs.
+    stays.refresh_from_db()
+    assert stays.user == helper
+
+
+@pytest.mark.parametrize("advises", [False, True])
+def test_a_deputy_who_saw_those_students_stays_somebody_else(advises):
+    stays, goes = advisor("7", SAMI), advisor("9", SAMI_LONG)
+    mona = advisor("5", MONA) if advises else entry(MONA, ACCOUNT)
+    deputy = account("mona", role("advisor"), link="9", of=mona)
+    told = join(stays, goes)
+    assert UserScope.objects.get(user=deputy).advisor_id == "7"
+    assert "Linked to no. 7 instead of 9: mona." in english(told)
+    for one in (stays, mona):
+        one.refresh_from_db()
+    assert (stays.user, mona.user) == (None, deputy)
+    assert not stays.names.filter(spelling=MONA).exists()
 
 
 # ── The same person: two teacher records ─────────────────────────
@@ -552,15 +572,20 @@ def test_two_advisors_who_both_sign_in():
     assert UserScope.objects.get(user=second).advisor_id == ""
 
 
-def test_an_advisor_role_for_somebody_elses_students_does_not_go_along():
+@pytest.mark.parametrize("number", ["5", "99", ""])
+def test_an_advisor_role_for_somebody_elses_students_does_not_go_along(number):
     advisor("5", MONA)
     stays, goes = advisor("7", SAMI), entry(SAMI_LONG)
     first = account("sami", role("head", department("CS")), of=stays)
-    account("s.alpha", role("advisor"), link="5", of=goes)
+    second = account("s.alpha", role("advisor"), link=number, of=goes)
     said = english(join(stays, goes))
     assert [one.role for one in writer.specs_of(first.pk)] == ["head"]
     assert "sami does not have the role Advisor" in said
-    assert "s.alpha also had: Advisor." in said
+    assert UserScope.objects.get(user=second).advisor_id == ""
+    somebodys = number == "5"  # nobody has the other number
+    assert ("s.alpha was linked to advisor no. 5, who is somebody else" in said) is somebodys
+    assert ("who is somebody else" in said) is somebodys
+    assert ("s.alpha also had: Advisor." in said) is not somebodys
 
 
 def test_other_accounts_that_get_the_students_are_named():
