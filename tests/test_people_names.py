@@ -907,7 +907,7 @@ def test_an_account_without_the_advisor_role_stays_the_only_one(roles_on):
     student(3, AHMAD)
     assert f"{user.username} is this person's account and has no advisor role" in seed()
     assert User.objects.count() == accounts + 1  # the one of the new advisor
-    # The new one is called the same as well: the row still says whose number it is.
+    # The new one is called the same as well: the account still has the number.
     new = AcademicAdvisor.objects.exclude(pk=advisor.pk).get()
     names.add_spelling(new.person, SALEM, source="advisor_screen")
     assert f"{user.username} is this person's account and has no advisor role" in seed()
@@ -925,7 +925,8 @@ def test_an_older_advisor_whose_name_has_an_account_gets_no_second_one(roles_on)
     assert "salem.g is this person's account and has no advisor role" in seed()
     student(2, SALEM)
     assert "keeps salem.g (no advisor role)" in seed()
-    assert AcademicAdvisor.objects.get().person == row.person
+    advisor = AcademicAdvisor.objects.get()
+    assert (advisor.person, advisor.email) == (row.person, "a@x.test")
     assert set(Student.objects.values_list("advisor_id", flat=True)) == {"7"}
     assert User.objects.count() == accounts
     assert {one.role for one in writer.specs_of(head.pk)} == {"head"}

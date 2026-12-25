@@ -578,5 +578,5 @@ def test_new_advisor_accounts_get_the_advisor_role(monkeypatch):
     assert words(made.user) == ["advisor"]
     assert made.password_change_required
     # a second run finds the account by its role
-    _run("seed_advisors")
+    assert "has no advisor role" not in _run("seed_advisors")
     assert UserScope.objects.filter(advisor_id="7").count() == 1
