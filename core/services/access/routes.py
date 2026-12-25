@@ -114,7 +114,7 @@ _IMPORT = (
     "scrape_start scrape_source_summary scrape_status scrape_stop oracle_students_csv "
     "sections_import_page sections_import_preview sections_import_insert "
     "db_import_program_plan db_import_legacy_exact db_preview_oracle_plan "
-    "db_import_oracle_plan db_preview_term_sections db_import_term_sections"
+    "db_import_oracle_plan"
 )
 _DATABASE = (
     "db_admin_page db_preview_delete_students db_preview_section_snapshot "

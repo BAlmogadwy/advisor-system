@@ -1,4 +1,5 @@
 import json
+import re
 from typing import Any, Protocol
 
 import pytest
@@ -9,6 +10,7 @@ from pytest import MonkeyPatch
 from core.models import (
     AuditLog,
     DeliveryBoard,
+    ProgrammeRequirement,
     SectionPlacement,
     Student,
     StudentTermSection,
@@ -407,3 +409,28 @@ def test_preview_token_is_bound_to_the_admin_user(monkeypatch: MonkeyPatch) -> N
     assert response.status_code == 400
     assert "different administrator" in response.json()["error"]
     assert TermSection.objects.filter(id=section.id).exists()
+
+
+def test_the_programme_list_joins_configured_and_linked_programmes() -> None:
+    ProgrammeRequirement.objects.create(program="AI", course_code="AI101")
+    TermSectionProgram.objects.create(term_section=_section("DS101", "M1"), program="DS")
+    client = Client()
+    _login(client, "programme-list-admin")
+
+    response = client.get("/db-admin/")
+
+    assert response.context["section_program_options"] == ["AI", "DS"]
+
+
+def test_sections_are_imported_on_their_own_page_only() -> None:
+    client = Client()
+    _login(client, "menu-admin")
+
+    html = client.get("/db-admin/").content.decode()
+
+    assert re.search(r'<a class="dba-nav-item" href="/ops/sections-import/">', html)
+    opened = re.findall(r'<button class="dba-nav-item[^"]*" data-panel="([^"]+)"', html)
+    panels = re.findall(r'<div class="dba-panel[^"]*" id="panel-([^"]+)"', html)
+    assert opened and sorted(opened) == sorted(panels)
+    for path in ("/ops/db/preview-term-sections/", "/ops/db/import-term-sections/"):
+        assert _post_json(client, path, {}).status_code == 404

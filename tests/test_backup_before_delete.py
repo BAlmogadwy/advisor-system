@@ -142,19 +142,6 @@ def clear_sections(client: Client, _tmp: Path, _patch: pytest.MonkeyPatch) -> di
     return {"preview_token": preview["preview_token"], "confirm": preview["confirmation_phrase"]}
 
 
-def import_sections(client: Client, tmp: Path, patch: pytest.MonkeyPatch) -> dict[str, Any]:
-    path = tmp / "sections.csv"
-    path.write_text(CSV, encoding="utf-8")
-    patch.setattr("core.db_admin_views.validate_import_path", lambda _raw: (path, None))
-    preview = preview_term_sections_from_csv(str(path), default_programs=["AI"])
-    return {
-        "csv_path": "data/sections.csv",
-        "default_programs": ["AI"],
-        "confirm": "IMPORT 1",
-        "preview_fingerprint": preview["preview_fingerprint"],
-    }
-
-
 def import_portal_file(client: Client, tmp: Path, patch: pytest.MonkeyPatch) -> dict[str, Any]:
     patch.setattr(settings, "BASE_DIR", tmp)
     token = "ab" * 16
@@ -212,7 +199,6 @@ CALLS: dict[str, tuple[str, Any]] = {
         {"program": "AI", "rows": [PLAN_ROW], "replace_existing": True},
     ),
     "db.section_snapshot.clear": ("/ops/db/section-snapshot/clear/", clear_sections),
-    "db.import_term_sections": ("/ops/db/import-term-sections/", import_sections),
     "sections_import.insert": ("/ops/sections-import/insert/", import_portal_file),
 }
 

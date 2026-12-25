@@ -90,28 +90,6 @@ test('clearing the sections: the answer names the backup of the night, or the fi
   assert.ok(here.textContent.endsWith(say(' Backup created: db_1.sqlite3', ' تم إنشاء نسخة احتياطية: db_1.sqlite3')));
 });
 
-test('a refused merge says why, and not that the preview expired', async t => {
-  const merge = async answered => {
-    const ui = await page(t, 'db-admin', 'page-db-admin.js', {
-      'POST /ops/db/preview-term-sections/': [{
-        can_import: true, preview_rows: [], default_programs: ['AI'], confirmation_phrase: 'IMPORT 1',
-        preview_fingerprint: 'a'.repeat(64), impact: { sections_unique: 1, meeting_rows_unique: 1 },
-      }],
-      'POST /ops/db/import-term-sections/': answered,
-    });
-    await ui.press('tPreview');
-    await ui.press('tImport');
-    const badge = ui.$('tCanImportBadge');
-    assert.ok(badge.classList.contains('is-blocked'));
-    return [ui.$('tPreviewStatus').textContent, badge.textContent];
-  };
-  assert.deepEqual(await merge(REFUSED), [WHY, say('No fresh backup', 'لا توجد نسخة حديثة')]);
-  assert.deepEqual(await merge([{ error: 'Something else.' }, 500]), [
-    say('The preview expired or the merge failed. Run a new preview.', 'انتهت صلاحية المعاينة أو فشل الدمج. شغّل معاينة جديدة.'),
-    say('Preview expired', 'المعاينة منتهية'),
-  ]);
-});
-
 test('importing the elective courses: the refusal says why', async t => {
   const ui = await page(t, 'db-admin', 'page-db-admin.js', {
     'POST /ops/electives/catalogue/import/': REFUSED,
