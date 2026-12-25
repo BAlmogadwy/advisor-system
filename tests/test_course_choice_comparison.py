@@ -811,8 +811,9 @@ def test_catalog_loads_all_section_meetings_in_one_query() -> None:
     ]
     assert len(meeting_queries) == 1
     # Catalogue query count stays constant as section count grows: one section
-    # query plus one batched meeting query, not one meeting query per section.
-    assert len(captured.captured_queries) <= 2
+    # query, one batched meeting query, not one meeting query per section, and
+    # one for the codes that are the code of two courses.
+    assert len(captured.captured_queries) <= 3
 
 
 def test_catalog_preserves_partial_missing_meeting_evidence() -> None:

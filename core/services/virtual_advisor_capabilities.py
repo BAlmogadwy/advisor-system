@@ -3793,7 +3793,7 @@ def _exec_build_timetable_proposal(
         all_codes.update(
             normalize_code(row.get("course_code") or "") for row in alternative.get("courses") or []
         )
-    names = _course_names({code for code in all_codes if code})
+    names = _course_names({code for code in all_codes if code}, program=program)
 
     baseline_safe = [
         {

@@ -13,6 +13,7 @@ from core.models import Course, Prerequisite, ProgrammeRequirement, Student
 from core.services.academic_settings import load_defaults
 from core.services.advisors import list_students_by_advisor, resolve_roster_scope
 from core.services.conflict_matrix import build_conflict_matrix_report, export_conflict_matrix_xlsx
+from core.services.course_identity import programme_course_names
 from core.services.course_priority import program_downstream_importance_scores
 from core.services.debug_reporting import build_recommendation_debug_report
 from core.services.eligibility import (
@@ -138,16 +139,6 @@ def _course_name_fallbacks(course_codes: list[str]) -> dict[str, str]:
     }
 
 
-def _programme_course_names(program: str, course_codes: list[str]) -> dict[str, str]:
-    return {
-        normalize_code(code): course_name or ""
-        for code, course_name in ProgrammeRequirement.objects.filter(
-            program=program,
-            course_code__in=course_codes,
-        ).values_list("course_code", "course_name")
-    }
-
-
 def _build_batch_course_rows(
     *,
     year: int,
@@ -182,7 +173,7 @@ def _build_batch_course_rows(
                 strict_passed_only=strict_passed_only,
             )
             prog_codes = [normalize_code(code) for code in prog_aggregate.keys()]
-            prog_names = _programme_course_names(prog, prog_codes)
+            prog_names = programme_course_names(prog, prog_codes)
             for raw_code, count in prog_aggregate.items():
                 code = normalize_code(raw_code)
                 course_name = prog_names.get(code) or fallback_names.get(code, "")

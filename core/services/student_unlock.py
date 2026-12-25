@@ -33,6 +33,7 @@ prerequisite records and nothing about offerings, permissions or seats.
 
 from __future__ import annotations
 
+from core.services.course_identity import programme_course_names
 from core.services.eligibility import hour_gate, split_hour_prereqs
 from core.services.recommender import eligible_next_term_courses
 from core.services.student_helpers import (
@@ -139,12 +140,13 @@ def build_unlock_report(
                 "course_code", "description"
             )
         }
+        names.update(programme_course_names(program, codes))
         if _query_cache is not None:
             _query_cache[names_key] = dict(names)
     if prefer_arabic_names:
         from core.services.student_sections import arabic_term_section_course_names
 
-        names.update(arabic_term_section_course_names(codes))
+        names.update(arabic_term_section_course_names(codes, program=program))
 
     # ── one pass: classify every plan course ──
     info: dict[str, dict] = {}

@@ -22,7 +22,11 @@ from typing import Any
 
 from core.models import ElectiveCourse, ProgrammeRequirement, Student, TermSection
 from core.services.academic_state import AcademicStateUnavailable, build_student_academic_state
-from core.services.course_identity import normalize_course_name, planner_course_key
+from core.services.course_identity import (
+    SharedCodes,
+    normalize_course_name,
+    planner_course_key,
+)
 from core.services.eligibility import evaluate_prerequisites, split_hour_prereqs
 from core.services.section_snapshot_guard import section_snapshot_operation_guard
 from core.services.student_graduation import (
@@ -172,6 +176,7 @@ def _identity_indexes(
 def _matching_recorded_sections(
     *,
     cohort: str,
+    program: str,
     authorities: dict[str, _OfferingAuthority],
 ) -> tuple[dict[str, dict[str, tuple[str, ...]]], dict[str, Any]]:
     """Capture trustworthy same-cohort recorded sections across programmes."""
@@ -224,10 +229,12 @@ def _matching_recorded_sections(
 
     labels_by_code: dict[str, set[str]] = {}
     programmes_by_code: dict[str, set[str]] = {}
+    # A programme link alone would let in a course that only shares the plan's code.
+    others = SharedCodes(codes).others(program)
     for section in sections:
         code = normalize_code(section.course_key)
         authority = authorities.get(code)
-        if authority is None:
+        if authority is None or section.pk in others:
             continue
         expected_identity = planner_course_key(code, authority.course_name)
         raw_section_name = str(section.course_name or "").strip()
@@ -601,7 +608,7 @@ def build_optimized_current_offerings_report(
                 authorities.pop(actual_code, None)
 
     section_evidence, snapshot_capture = _matching_recorded_sections(
-        cohort=cohort, authorities=authorities
+        cohort=cohort, program=program, authorities=authorities
     )
 
     candidates: list[_Candidate] = []

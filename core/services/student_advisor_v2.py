@@ -1008,8 +1008,13 @@ def _internal_output_markers(answer: str) -> list[str]:
     return sorted({match.group(0) for match in _INTERNAL_OUTPUT_MARKERS.finditer(answer or "")})
 
 
-def _prefer_arabic_course_names_in_payload(payload: dict[str, Any]) -> dict[str, Any]:
-    """Localise course labels in one Arabic response without changing catalogue data."""
+def _prefer_arabic_course_names_in_payload(
+    payload: dict[str, Any], *, program: str
+) -> dict[str, Any]:
+    """Localise course labels in one Arabic response without changing catalogue data.
+
+    ``program`` is the student's: it says which course a code is, where two courses share it.
+    """
     from core.services.student_sections import arabic_term_section_course_names
 
     copied = copy.deepcopy(payload)
@@ -1034,7 +1039,7 @@ def _prefer_arabic_course_names_in_payload(payload: dict[str, Any]) -> dict[str,
                 collect(child)
 
     collect(copied)
-    arabic_names = arabic_term_section_course_names(codes)
+    arabic_names = arabic_term_section_course_names(codes, program=program)
     if not arabic_names:
         return copied
 
@@ -6695,7 +6700,9 @@ def answer_student_advisor_v2(
     # fail closed as the student-facing 409 without a single network call -
     # not surface as a provider error after one.
     scope = principal.as_scope()
-    student_record = Student.objects.filter(student_id=principal.student_id).values("name").first()
+    student_record = (
+        Student.objects.filter(student_id=principal.student_id).values("name", "program").first()
+    )
     if student_record is None:
         # The conversation endpoint turns this into the existing student-facing
         # 409 and refunds the generation allowance. Calling a model without the
@@ -6704,6 +6711,7 @@ def answer_student_advisor_v2(
     llm = llm_client or get_llm_client()
     resolved_model = llm.resolve_model(model)
     student_name = str(student_record.get("name") or "").strip()
+    student_program = str(student_record.get("program") or "").strip()
     boundary = boundary_for_scope(
         scope,
         backend=str(getattr(llm, "backend", "local")),
@@ -7517,7 +7525,9 @@ def answer_student_advisor_v2(
                 )
                 if raw_seed.get("ok") and isinstance(raw_seed.get("what_if"), dict):
                     if language == "Arabic":
-                        raw_seed = _prefer_arabic_course_names_in_payload(raw_seed)
+                        raw_seed = _prefer_arabic_course_names_in_payload(
+                            raw_seed, program=student_program
+                        )
                     seed_provider = project_channel_tool_result(
                         "graduation_progress",
                         boundary.project_tool_result("graduation_progress", raw_seed),
@@ -8237,7 +8247,9 @@ def answer_student_advisor_v2(
                     ),
                 )
                 if language == "Arabic":
-                    raw_local_result = _prefer_arabic_course_names_in_payload(raw_local_result)
+                    raw_local_result = _prefer_arabic_course_names_in_payload(
+                        raw_local_result, program=student_program
+                    )
                 provider_result = project_channel_tool_result(
                     call.name,
                     boundary.project_tool_result(call.name, raw_local_result),
@@ -8351,7 +8363,9 @@ def answer_student_advisor_v2(
                     context=tool_context,
                 )
                 if language == "Arabic":
-                    fallback_raw = _prefer_arabic_course_names_in_payload(fallback_raw)
+                    fallback_raw = _prefer_arabic_course_names_in_payload(
+                        fallback_raw, program=student_program
+                    )
                 try:
                     fallback_provider = project_channel_tool_result(
                         fallback_name,

@@ -35,22 +35,21 @@ from core.models import (
     StudentTermSection,
     TermSection,
 )
-from core.services.arabic_text import normalise
+from core.services.course_identity import SharedCodes, registrar_course_name
 from core.services.student_helpers import is_elective_slot, normalize_code
 from core.services.student_plan import ONLINE_BUILDING, current_courses_will_be_done
 from core.services.student_sections import (
     OTHER_BRANCH_SECTION_COHORT,
     cohort_of_student_section,
+    registered_rows,
     section_course_key,
     section_gender,
     section_is_open_to,
-    snapshot_class_filter,
 )
 from core.services.timetable_course_exclusion import (
     EXCLUDED_NAME_KEYWORDS,
     EXCLUDED_NAME_PATTERNS_PROJECT,
 )
-from core.services.timetable_snapshots import SnapshotClass
 
 DAYS = ("SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT")
 _DAY_INDEX = {day: index for index, day in enumerate(DAYS)}
@@ -83,11 +82,6 @@ def stays_with_its_supervisor(names: Iterable[object]) -> bool:
 def code_of(course: str) -> str:
     """The code people know a course by."""
     return course.partition("::")[0]
-
-
-def _folded(name: object) -> str:
-    """A course's name as it is compared: its letters and digits, however they are written."""
-    return "".join(filter(str.isalnum, normalise(str(name or "")).upper()))
 
 
 def label_order(label: object) -> tuple[Any, ...]:
@@ -218,16 +212,6 @@ class Person:
         return bool(self.untimed or self.misplaced)
 
 
-def registered_rows(academic_year: str, term: str) -> QuerySet[StudentTermSection]:
-    """What the registrar recorded for the term, and nothing else."""
-    return StudentTermSection.objects.filter(
-        snapshot_class_filter(SnapshotClass.REGISTRAR),
-        academic_year=str(academic_year),
-        term=str(term),
-        term_section__scenario__isnull=True,
-    )
-
-
 def registered_term() -> tuple[str, str] | None:
     """The term whose registrations can still change: the one being planned once the registrar
     has recorded it, else the one that is running. None when neither has a registration."""
@@ -254,6 +238,7 @@ class Register:
         self._names: dict[str, tuple[str, str]] = {}
         self._tied: dict[str, bool] = {}
         self._open: dict[tuple[int, str, str], bool] = {}
+        self._shared = SharedCodes(term=(self.academic_year, self.term))
 
     # -- sections ---------------------------------------------------------------
 
@@ -288,7 +273,7 @@ class Register:
             "id", "course_key", "course_code", "course_number", "course_name"
         ):
             if row.pk in running and (key := section_course_key(row)):
-                named[key][_folded(row.course_name)].append(row.pk)
+                named[key][registrar_course_name(row.course_name)].append(row.pk)
         found: dict[int, str] = {}
         for key, names in named.items():
             # No name tells nothing apart, and an English one cannot be held against an Arabic one.
@@ -420,7 +405,7 @@ class Register:
             key = (section.id, person.side, person.programme)
             if key not in self._open:
                 self._open[key] = section_is_open_to(
-                    section.row, cohort=person.side, program=person.programme
+                    section.row, cohort=person.side, program=person.programme, shared=self._shared
                 )
             if self._open[key]:
                 found.append(section)

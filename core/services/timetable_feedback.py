@@ -79,10 +79,10 @@ from core.services.student_helpers import (
 )
 from core.services.student_sections import (
     UnknownStudentGender,
-    arabic_term_section_course_names,
     cohort_of_student_section,
     gender_section_filter,
     normalize_section_label,
+    prefer_arabic_timetable_course_names,
     section_course_key,
     section_is_available_to_student,
     student_gender_strict,
@@ -305,7 +305,11 @@ def seen_sections(
     codes = {normalize_code(rows[0].get("course_code")) for rows in by_section.values()}
     requirements = _requirements(programme)
     recorded = _recorded_names(codes)
-    arabic = arabic_term_section_course_names(sorted(codes)) if language == "ar" else {}
+    shown = {section_id: rows[0] for section_id, rows in by_section.items()}
+    if language == "ar":
+        shown = dict(
+            zip(shown, prefer_arabic_timetable_course_names(list(shown.values())), strict=True)
+        )
 
     out = []
     for section_id in sorted(by_section):
@@ -321,7 +325,7 @@ def seen_sections(
                 course_key=code,
                 section=normalize_section_label(first.get("section")),
                 stored_course_name=stored,
-                displayed_course_name=arabic.get(code) or stored,
+                displayed_course_name=str(shown[section_id].get("course_name") or ""),
                 section_course_identity=section_course_identity(code, stored),
                 plan_course_identity=(
                     planner_course_key(code, requirement.course_name) if requirement else code

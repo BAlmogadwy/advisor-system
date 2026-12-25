@@ -364,7 +364,8 @@ def _course_detail(
     # downstream course rendered with an empty name — the list showed codes and
     # nothing else, and the test only asserted the codes, so it passed.
     names = _course_names(
-        {code} | {normalize_code(c) for c in prereq_codes} | {normalize_code(u) for u in unlocks}
+        {code} | {normalize_code(c) for c in prereq_codes} | {normalize_code(u) for u in unlocks},
+        program=program,
     )
     if prefer_arabic_names:
         from core.services.student_sections import arabic_term_section_course_names
@@ -373,7 +374,8 @@ def _course_detail(
             arabic_term_section_course_names(
                 {code}
                 | {normalize_code(c) for c in prereq_codes}
-                | {normalize_code(u) for u in unlocks}
+                | {normalize_code(u) for u in unlocks},
+                program=program,
             )
         )
 

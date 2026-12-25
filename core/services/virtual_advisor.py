@@ -37,6 +37,7 @@ from core.services.advisor_remote_boundary import (
 from core.services.answer_consistency import check_answer
 from core.services.course_catalogue import known_course_codes
 from core.services.course_classifier import parse_course_result
+from core.services.course_identity import programme_course_names
 from core.services.credit_policy import credit_policy_evidence
 from core.services.llm_backend import (
     BACKEND_LOCAL,
@@ -214,15 +215,17 @@ SYSTEM_PROMPT_AGENT = SYSTEM_PROMPT_AGENT_TEMPLATE.format(POLICY_RULES=POLICY_RU
 SYSTEM_PROMPT = SYSTEM_PROMPT_TEMPLATE.format(POLICY_RULES=POLICY_RULES_SEEDED)
 
 
-def _course_names(codes: set[str]) -> dict[str, str]:
+def _course_names(codes: set[str], *, program: object = "") -> dict[str, str]:
+    """What the courses are called, whichever table names them. With the ``program`` of a
+    student, what their own plan calls a course comes first: two courses can have one code."""
     if not codes:
         return {}
-    names: dict[str, str] = {}
+    names = programme_course_names(program, codes) if program else {}
     for course in Course.objects.filter(course_code__in=sorted(codes)).values(
         "course_code", "description"
     ):
         code = normalize_code(course.get("course_code"))
-        if code:
+        if code and not names.get(code):
             names[code] = str(course.get("description") or "").strip()
     for req in ProgrammeRequirement.objects.filter(course_code__in=sorted(codes)).values(
         "course_code", "course_name"

@@ -1287,10 +1287,10 @@ def test_the_way_in_imports_only_what_it_reads_with():
     }
     assert from_student_sections <= {
         "UnknownStudentGender",
-        "arabic_term_section_course_names",
         "cohort_of_student_section",
         "gender_section_filter",
         "normalize_section_label",
+        "prefer_arabic_timetable_course_names",
         "section_course_key",
         "section_is_available_to_student",
         "student_gender_strict",

@@ -25,6 +25,7 @@ from core.models import Course, Student, StudentTermSection
 from core.services.academic_settings import load_defaults
 from core.services.advisor_presentations import graduation_presentation_from_tool_results
 from core.services.client_address import client_address
+from core.services.course_identity import programme_course_names
 from core.services.rbac import ROLE_STUDENT, get_user_scope
 from core.services.recommender import recommend_next_courses
 from core.services.strict_limit import Refusal, wait_text
@@ -949,13 +950,18 @@ def student_home_view(request: HttpRequest) -> HttpResponse:
             "course_code", "description", "credit_hours"
         )
     }
+    program = student.program if student else ""
+    plan_names = programme_course_names(program, rec_codes)
     arabic_recommendation_names = (
-        arabic_term_section_course_names(rec_codes) if _request_prefers_arabic(request) else {}
+        arabic_term_section_course_names(rec_codes, program=program)
+        if _request_prefers_arabic(request)
+        else {}
     )
     recommendations = [
         {
             "code": code,
             "name": arabic_recommendation_names.get(code)
+            or plan_names.get(code)
             or course_info.get(code, {}).get("name", ""),
             "credits": course_info.get(code, {}).get("credits"),
         }
