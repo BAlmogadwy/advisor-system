@@ -1,11 +1,12 @@
 """Keep a browser test's database work apart from the live server's.
 
-A page asks the live server for more than its test waits for: a list goes on
-loading after the title the test checks was set, a request the page abandons
-for the next one still runs to the end on the server (an aborted fetch stops
-the browser waiting, not the server working), and some pages ask again on a
-timer. Such a request can still be using the database when the test ends and
-Django flushes it, or while the test writes or reads rows of its own.
+First, the test's own work. A page asks the live server for more than its test
+waits for: a list goes on loading after the title the test checks was set, a
+request the page abandons for the next one still runs to the end on the server
+(an aborted fetch stops the browser waiting, not the server working), and some
+pages ask again on a timer. Such a request can still be using the database when
+the test ends and Django flushes it, or while the test writes or reads rows of
+its own.
 
 On the in-memory SQLite test database that meeting fails at once. The
 server's threads share one connection. The test thread has another: Playwright's
@@ -17,9 +18,21 @@ does not wait. The test thread gets "database table is locked", and a flush
 gets "couldn't be flushed" (twice on CI in November 2026, after the test itself
 had passed).
 
+Second, the requests among themselves. Threads that share one connection share
+its transaction too: Django keeps the state of the open one on the connection.
+A request that opens a transaction while another one is committing takes that
+transaction for its own and loses it: "no such savepoint", or "pop from empty
+list". The connection can stay locked after that, and the browser tests that
+follow fail as well (26 on CI in December 2026: a page sent a save while one of
+its reads was still being answered). Only the test server has this fault: online
+each thread has a connection of its own.
+
 `IdleTrackingLiveServerThread` serves through a server that counts the
 connections it has taken and not finished with, and the requests inside the
-application. Two ways to use it:
+application. While its threads share a connection it lets the requests into the
+application one at a time, in the order they came. A test does nothing for this,
+but a view that a test holds back holds back every request after it. Two ways to
+use the counts:
 
 * At the end of a test, its pages closed: `wait_for_live_server()` opens one
   more connection and waits for the server to close it. The server takes
@@ -52,13 +65,15 @@ from django.test.testcases import LiveServerThread
 class IdleTrackingWSGIServer(ThreadedWSGIServer):
     """The live server, counting open connections and the requests inside the application."""
 
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
+    def __init__(self, *args: Any, connections_override: Any = None, **kwargs: Any) -> None:
         self._open = 0
         self._inside = 0
+        self._at_the_door: list[object] = []  # the requests that wait, first come first
+        self._one_at_a_time = bool(connections_override)  # its threads share these
         self._paused = False
         self._changed = threading.Condition()
         self._thread = threading.local()
-        super().__init__(*args, **kwargs)
+        super().__init__(*args, connections_override=connections_override, **kwargs)
 
     # ── Connections: taken, then finished ──
 
@@ -108,10 +123,18 @@ class IdleTrackingWSGIServer(ThreadedWSGIServer):
         return counted
 
     def _enter(self) -> None:
+        place = object()
         with self._changed:
-            self._changed.wait_for(lambda: not self._paused)
+            self._at_the_door.append(place)
+            self._changed.wait_for(lambda: self._lets_in(place))
+            self._at_the_door.remove(place)
             self._inside += 1
         self._thread.inside = True
+
+    def _lets_in(self, place: object) -> bool:
+        if self._paused:
+            return False
+        return not self._one_at_a_time or (self._inside == 0 and self._at_the_door[0] is place)
 
     def _leave(self) -> None:
         # On the connection's thread, which handles one request at a time.
