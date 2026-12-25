@@ -116,7 +116,9 @@ class StudentPlan:
 
     @property
     def movable_section_ids(self) -> tuple[int, ...]:
-        return tuple(sid for code in self.movable for sid in self.held[code].section_ids)
+        """Where the student has a seat in those courses. A forecast is no seat."""
+        own = (self.held[code] for code in self.movable)
+        return tuple(sid for course in own if course.registered for sid in course.section_ids)
 
 
 def _row_code(row: Mapping[str, Any]) -> str:

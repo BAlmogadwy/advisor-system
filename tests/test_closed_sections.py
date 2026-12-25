@@ -225,6 +225,27 @@ def test_who_is_registered_in_it_may_fix_it_and_stays_in_a_week_built_anew(world
     assert {"SP211": "M1", "SP212": "M1"} in weeks
 
 
+@pytest.mark.parametrize("keep", [True, False], ids=["kept week", "built anew"])
+@pytest.mark.parametrize(
+    ("source", "placed"), [(sp.FORECAST, {"M2"}), (sp.REGISTERED, BOTH)], ids=["forecast", "seat"]
+)
+def test_a_forecast_is_no_seat_in_a_closed_section(world, keep, source, placed):
+    close(world, "M1")
+    sp.hold(world.sections["SP211", "M1"], sid=SID, source=source)
+    page = open_page(SID)
+    asked = {
+        "course_codes": ["SP212"] if keep else ["SP211", "SP212"],
+        "open_courses": ["SP211"],
+        "keep_current_sections": keep,
+    }
+    assert page.post("planner_draft_edit", asked).status_code == 200
+    sure = {} if keep else page.post("planner_draft_confirm_rebuild").json()
+    built = page.post("planner_draft_generate", sure)
+    assert built.status_code == 200, built.content
+    courses = [course for option in built.json()["alternatives"] for course in option["courses"]]
+    assert {one["section"] for one in courses if one["course_code"] == "SP211"} == placed
+
+
 def test_the_chat_says_that_it_is_closed_and_does_not_count_it(world):
     scope = {"role": ROLE_SUPER_ADMIN}
     asked = {"student_id": SID, "academic_year": 1448, "term": 1, "course_code": "SP211"}
