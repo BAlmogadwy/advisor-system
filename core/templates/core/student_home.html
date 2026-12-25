@@ -256,7 +256,7 @@ feedback, so it shows whatever the flags say about sending more.{% endcomment %}
               <i class="wk-sw" data-hue="{{ course.hue }}" aria-hidden="true"></i>
               <strong><bdi dir="ltr">{{ course.code }} {{ course.section }}</bdi></strong>
               {% if course.name %}<span><bdi>{{ course.name }}</bdi></span>{% endif %}
-              {% if course.teacher %}<span><bdi>{{ course.teacher }}</bdi></span>{% endif %}
+              {% for teacher in course.teachers %}<span><bdi>{{ teacher }}</bdi></span>{% endfor %}
               {% for class in course.classes %}
                 <span class="wk-when"><span>{{ class.day }} <bdi dir="ltr">{{ class.start }}–{{ class.end }}</bdi></span> <b>{% if class.online %}{% if LANGUAGE_CODE == 'ar' %}عن بُعد{% else %}Online{% endif %}{% else %}<bdi>{{ class.room|default:"—" }}</bdi>{% endif %}</b></span>
               {% endfor %}

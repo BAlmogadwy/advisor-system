@@ -68,19 +68,27 @@ def test_the_classes_run_through_the_week_and_a_course_without_a_time_stands_apa
 def test_a_course_is_listed_once_with_its_classes_and_a_second_section_apart():
     view = _week(
         [
-            _row("A", "WED", "09:00", "10:15", room="B12", instructor="A TEACHER"),
-            _row("A", "MON", "09:00", "10:15", room="B12", instructor="A TEACHER"),
+            _row("A", "WED", "09:00", "10:15", room="B12", instructor="ONE TEACHER"),
+            _row("A", "MON", "09:00", "10:15", room="B12", instructor=None),
+            _row("A", "THU", "09:00", "10:15", room="B12", instructor="ANOTHER"),
+            _row("A", "THU", "13:00", "14:15", room="B12", instructor="ONE TEACHER"),
             _row("A", "TUE", "13:00", "14:40", section="L1", room=None, instructor=None),
             _row("B", "SUN", "18:00", "19:40", online=True, course_name=None),
         ]
     )
     assert [
-        (c["code"], c["section"], c["teacher"], [(m["day"], m["room"]) for m in c["classes"]])
+        (c["code"], c["section"], c["teachers"], [(m["day"], m["room"]) for m in c["classes"]])
         for c in view["courses"]
     ] == [
-        ("B", "M1", "", [("Sunday", "")]),
-        ("A", "M1", "A TEACHER", [("Monday", "B12"), ("Wednesday", "B12")]),
-        ("A", "L1", "", [("Tuesday", "")]),
+        ("B", "M1", [], [("Sunday", "")]),
+        (
+            "A",
+            "M1",
+            # Every teacher of its classes, each named once.
+            ["ONE TEACHER", "ANOTHER"],
+            [("Monday", "B12"), ("Wednesday", "B12"), ("Thursday", "B12"), ("Thursday", "B12")],
+        ),
+        ("A", "L1", [], [("Tuesday", "")]),
     ]
     # Two sections of a course are one course, and one colour.
     assert view["course_count"] == "2 courses"
@@ -171,6 +179,17 @@ def test_in_arabic_the_words_are_arabic_and_codes_and_times_keep_their_order(wor
     evening = page.select(".wk-list li")[-1]
     assert _words(evening) == ("SP203 M1 مهارات الاتصال TEACHER NAME الخميس 19:00–20:40 عن بُعد")
     assert [bdi.string for bdi in evening.select("bdi[dir=ltr]")] == ["SP203 M1", "19:00–20:40"]
+
+
+def test_a_section_two_teachers_share_names_both(world):
+    TermSectionMeeting.objects.filter(term_section=world.sections["SP201", "M1"], day="TUE").update(
+        instructor="ANOTHER"
+    )
+    first = _page().select_one(".wk-list li")
+    assert [bdi.string for bdi in first.select("bdi:not([dir])")][1:3] == [
+        "TEACHER NAME",
+        "ANOTHER",
+    ]
 
 
 def test_a_class_without_a_room_or_a_teacher_has_none_invented(world):

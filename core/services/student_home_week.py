@@ -60,8 +60,13 @@ def home_week(
     courses: dict[tuple[str, str], dict[str, Any]] = {}
     for item in classes:
         item["hue"] = hues.setdefault(item["code"], len(hues) % HUES + 1)
-        course = courses.setdefault((item["code"], item["section"]), {**item, "classes": []})
+        course = courses.setdefault(
+            (item["code"], item["section"]), {**item, "teachers": [], "classes": []}
+        )
         course["classes"].append({**item, "day": day_label(item["day"], language)})
+        # A teacher is on file for each class, so a section can have more than one.
+        if item["teacher"] and item["teacher"] not in course["teachers"]:
+            course["teachers"].append(item["teacher"])
     count = len({item["code"] for item in classes})
     return {
         "week": {"key": key, "classes": classes},
