@@ -1,7 +1,7 @@
 """What the student home screen derives from a student's term timetable, recorded.
 
-Characterization tests: they were written against the view BEFORE the timetable
-read moved into its own service, and they must pass unchanged after it.
+Characterization tests: the facts stay as they are recorded here, whatever reads
+the timetable or draws it. Only ``_observe`` knows where the page keeps them.
 
 The four main shapes -- expected only, registered only, both, and the
 single-other-term fallback -- record the whole observable result: the panels
@@ -174,20 +174,19 @@ def _observe(response, card_calls) -> dict:
             {
                 "kind": panel["kind"],
                 "term": (str(panel["academic_year"]), str(panel["term"]), panel["is_fallback"]),
-                "days": [day["code"] for day in panel["timetable"]],
+                "days": list(dict.fromkeys(m["day"] for m in panel["week"]["classes"])),
                 "meetings": [
                     (
-                        m["course_code"],
-                        m["course_name"],
+                        m["code"],
+                        m["name"],
                         m["section"],
                         m["day"],
-                        m["start_time"],
-                        m["end_time"],
+                        m["start"],
+                        m["end"],
                         m["room"],
-                        m["instructor"],
-                        m["source"],
+                        m["teacher"],
                     )
-                    for m in panel["meetings"]
+                    for m in panel["week"]["classes"]
                 ],
                 "unscheduled": [
                     (row["course_code"], row["course_name"], row["section"], row["source"])
@@ -225,10 +224,10 @@ def _name(code: str, language: str) -> str:
     return AR_SA101 if (language == "ar" and code == "SA101") else stored
 
 
-def _sa101_meetings(language, source):
+def _sa101_meetings(language):
     return [
-        ("SA101", _name("SA101", language), "M1", "SUN", "09:00", "10:15", "A1", "Staff", source),
-        ("SA101", _name("SA101", language), "M1", "TUE", "09:00", "10:15", "A1", "Staff", source),
+        ("SA101", _name("SA101", language), "M1", "SUN", "09:00", "10:15", "A1", "Staff"),
+        ("SA101", _name("SA101", language), "M1", "TUE", "09:00", "10:15", "A1", "Staff"),
     ]
 
 
@@ -251,7 +250,7 @@ def test_expected_only(world, monkeypatch, language):
                 "term": (YEAR, TERM, False),
                 "days": ["SUN", "MON", "TUE"],
                 "meetings": [
-                    _sa101_meetings(language, "planned")[0],
+                    _sa101_meetings(language)[0],
                     (
                         "SB201",
                         _name("SB201", language),
@@ -261,9 +260,8 @@ def test_expected_only(world, monkeypatch, language):
                         "12:15",
                         "B2",
                         "Staff",
-                        "planned",
                     ),
-                    _sa101_meetings(language, "planned")[1],
+                    _sa101_meetings(language)[1],
                 ],
                 "unscheduled": [("SD301", _name("SD301", language), "M2", PLAN)],
             }
@@ -300,8 +298,8 @@ def test_registered_only(world, monkeypatch, language):
                 "term": (YEAR, TERM, False),
                 "days": ["SUN", "TUE", "WED"],
                 "meetings": [
-                    _sa101_meetings(language, "current")[0],
-                    _sa101_meetings(language, "current")[1],
+                    _sa101_meetings(language)[0],
+                    _sa101_meetings(language)[1],
                     (
                         "SC201",
                         _name("SC201", language),
@@ -311,7 +309,6 @@ def test_registered_only(world, monkeypatch, language):
                         "14:15",
                         "C3",
                         "Staff",
-                        "current",
                     ),
                 ],
                 "unscheduled": [],
@@ -364,7 +361,7 @@ def test_both_snapshots_with_differences(world, monkeypatch, language):
                 "term": (YEAR, TERM, False),
                 "days": ["MON", "WED"],
                 "meetings": [
-                    (*sb201, "current"),
+                    sb201,
                     (
                         "SC201",
                         _name("SC201", language),
@@ -374,7 +371,6 @@ def test_both_snapshots_with_differences(world, monkeypatch, language):
                         "14:15",
                         "C3",
                         "Staff",
-                        "current",
                     ),
                 ],
                 "unscheduled": [],
@@ -384,9 +380,9 @@ def test_both_snapshots_with_differences(world, monkeypatch, language):
                 "term": (YEAR, TERM, False),
                 "days": ["SUN", "MON", "TUE"],
                 "meetings": [
-                    _sa101_meetings(language, "planned")[0],
-                    (*sb201, "planned"),
-                    _sa101_meetings(language, "planned")[1],
+                    _sa101_meetings(language)[0],
+                    sb201,
+                    _sa101_meetings(language)[1],
                 ],
                 "unscheduled": [],
             },
@@ -431,7 +427,6 @@ def test_a_staff_working_mapping_masks_the_imported_plan(world, monkeypatch, lan
                     "12:15",
                     "B2",
                     "Staff",
-                    "planned",
                 )
             ],
             "unscheduled": [],
@@ -469,7 +464,7 @@ def test_other_cohort_and_other_branch_sections_are_never_shown(world, monkeypat
             "kind": "expected",
             "term": (YEAR, TERM, False),
             "days": ["SUN", "TUE"],
-            "meetings": _sa101_meetings(language, "planned"),
+            "meetings": _sa101_meetings(language),
             "unscheduled": [],
         }
     ]
@@ -506,10 +501,9 @@ def test_a_student_with_no_recorded_cohort_sees_both_cohorts_but_not_the_other_b
                     "09:15",
                     "F9",
                     "Staff",
-                    "planned",
                 ),
-                _sa101_meetings(language, "planned")[0],
-                _sa101_meetings(language, "planned")[1],
+                _sa101_meetings(language)[0],
+                _sa101_meetings(language)[1],
             ],
             "unscheduled": [],
         }
@@ -533,7 +527,7 @@ def test_the_single_other_published_term_is_drawn_when_the_configured_term_is_em
                 "kind": "registered",
                 "term": ("1447", "2", True),
                 "days": ["SUN", "TUE"],
-                "meetings": _sa101_meetings(language, "current"),
+                "meetings": _sa101_meetings(language),
                 "unscheduled": [],
             },
             {
@@ -550,7 +544,6 @@ def test_the_single_other_published_term_is_drawn_when_the_configured_term_is_em
                         "12:15",
                         "B2",
                         "Staff",
-                        "planned",
                     )
                 ],
                 "unscheduled": [],

@@ -20,7 +20,7 @@ from core.services.student_plan_page import campus_facts
 Kind = TimetableRequestChange.Kind
 Answer = TimetableRequestChange.Answer
 
-#: How many course colours there are (``--plb-c1`` to ``--plb-c10``).
+#: How many course colours there are (``--wk-c1`` to ``--wk-c10`` in plan-week.css).
 HUES = 10
 #: A kind of change as the styles name it, and its sign.
 KIND_KEY: Mapping[str, str] = {Kind.ADD: "add", Kind.CHANGE: "chg", Kind.DROP: "drop"}
@@ -160,8 +160,8 @@ def week_view(
     *,
     answered: bool = False,
 ) -> dict[str, Any]:
-    """One week to draw: its classes for the script, and its courses as lines for a page that
-    has none. ``answered`` says the week is the one the answers left, in which a change that
+    """One week to draw (``partials/week.html``): its classes for the script, and its courses as
+    lines for a page that has none. ``answered`` says the week is the one the answers left, in which a change that
     could not be made changed nothing."""
     by_code = {change.course_code: change for change in changes}
 
@@ -183,6 +183,7 @@ def week_view(
     untimed = [course["code"] for course in courses if not times.get(course["code"])]
     hours = sum(int(course.get("credits") or 0) for course in courses)
     return {
+        "key": "ttrWeek",
         "classes": [
             {
                 **meeting,

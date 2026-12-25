@@ -833,9 +833,12 @@ class PlannerBoardCase(StaticLiveServerTestCase):
 
     @staticmethod
     def _blocks(page, kind: str | None = None) -> list[str]:
-        selector = "#plbWeek .plb-b" + (f"[data-kind='{kind}']" if kind else "")
+        """The classes of the week, "CS301 own": a registered one that is kept is "own", one with
+        no mark "-". The dashed other sections (kind "alt") are no classes, and only asked for."""
+        kinds = f"[data-kind='{kind}']" if kind else ":not([data-kind='alt'])"
         return page.eval_on_selector_all(
-            selector, "bs => bs.map(b => b.dataset.code + ' ' + b.dataset.kind)"
+            f"#plbWeek .wk-b{kinds}",
+            "bs => bs.map(b => b.dataset.code + ' ' + (b.dataset.kind || '-'))",
         )
 
     def _cell(self, page, code: str) -> str:
@@ -976,33 +979,19 @@ class PlannerBoardCase(StaticLiveServerTestCase):
         assert "swap" not in values, "Suggest swaps is not available yet"
 
 
-# The page never scrolls sideways and nothing sits past the screen, except inside
-# the week's own scroll frame (a phone scrolls the week sideways).
+# The page never scrolls sideways, nothing sits past the screen and no class of the week is cut.
 OVERFLOWS = """() => {
   const W = innerWidth, bad = [];
   const root = document.documentElement;
   if (root.scrollWidth > W + 1) bad.push(`the page scrolls sideways: ${root.scrollWidth} > ${W}`);
   for (const el of document.querySelectorAll('.plb *, .plb-load *')) {
-    if (!el.getClientRects().length || el.closest('.plb-wkwrap') || el.closest('.sr-only') || (el.closest('.plb-tablist') && getComputedStyle(el.closest('.plb-tablist')).overflowX === 'auto' && el !== el.closest('.plb-tablist')) || el.closest('.plb-curtt-d')) continue;
+    if (!el.getClientRects().length || el.closest('.sr-only') || (el.closest('.plb-tablist') && getComputedStyle(el.closest('.plb-tablist')).overflowX === 'auto' && el !== el.closest('.plb-tablist')) || el.closest('.plb-curtt-d')) continue;
     const r = el.getBoundingClientRect();
     if (r.width <= 2 && r.height <= 2) continue;
     if (r.left < -0.5 || r.right > W + 0.5)
       bad.push(`${el.tagName.toLowerCase()}.${[...el.classList].join('.')} ${Math.round(r.left)}..${Math.round(r.right)} of ${W}`);
   }
-  const wrap = document.querySelector('.plb-wkwrap');
-  if (wrap) {
-    const r = wrap.getBoundingClientRect();
-    if (r.left < -0.5 || r.right > W + 0.5) bad.push(`week frame ${Math.round(r.left)}..${Math.round(r.right)} of ${W}`);
-    // What does not fit the frame must scroll inside it, not be cut off or spill out.
-    const overflowX = getComputedStyle(wrap).overflowX;
-    if (wrap.scrollWidth > wrap.clientWidth + 1 && !['auto', 'scroll'].includes(overflowX))
-      bad.push(`the week is wider than its frame (${wrap.scrollWidth} > ${wrap.clientWidth}) and the frame does not scroll`);
-    const grid = wrap.firstElementChild.getBoundingClientRect();
-    if (grid.right > W + 0.5 && !['auto', 'scroll'].includes(overflowX))
-      bad.push(`the week spills past the screen: ${Math.round(grid.right)} of ${W}`);
-  }
-  for (const el of document.querySelectorAll('.plb td, .plb th, .plb-b, .plb-df')) {
-    if (el.closest('.plb-wkwrap') && !el.classList.contains('plb-b')) continue;
+  for (const el of document.querySelectorAll('.plb td, .plb th, .wk-df')) {
     if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== 'visible')
       bad.push(`clipped: ${el.className} ${el.scrollWidth} > ${el.clientWidth}`);
   }
@@ -1010,7 +999,7 @@ OVERFLOWS = """() => {
 }"""
 
 OVERLAPS = """() => {
-  const blocks = [...document.querySelectorAll('#plbWeek .plb-b')].map(b => [b, b.getBoundingClientRect()]);
+  const blocks = [...document.querySelectorAll('#plbWeek .wk-b:not([data-kind="alt"])')].map(b => [b, b.getBoundingClientRect()]);
   const bad = [];
   for (let i = 0; i < blocks.length; i++) for (let j = i + 1; j < blocks.length; j++) {
     const a = blocks[i][1], b = blocks[j][1];

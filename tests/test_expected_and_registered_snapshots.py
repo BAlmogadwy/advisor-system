@@ -19,6 +19,7 @@ from __future__ import annotations
 import re
 
 import pytest
+from bs4 import BeautifulSoup
 from django.db import IntegrityError, transaction
 from django.test import Client
 from django.urls import reverse
@@ -343,19 +344,12 @@ def test_both_timetables_are_shown_when_both_exist(student_with_sections, monkey
     ], "the registrar snapshot is what is true, so it is shown first"
     assert "My registered timetable" in body
     assert "My expected timetable" in body
-    # Two independent grids, each with its own payload -- not one merged list.
-    assert body.count('class="student-timetable-host"') == 2
-    # The BINDING, not just the two names. `page-student-home.js` selects
-    # `.student-timetable-host[data-meetings-id]` and looks the payload up by that
-    # id; drop or rename the attribute and every visual grid silently goes blank
-    # while the suite stays green, because nothing else in the page refers to it.
-    bindings = re.findall(r'data-meetings-id="([^"]+)"', body)
-    assert sorted(bindings) == [
-        "studentHomeTimetableData-expected",
-        "studentHomeTimetableData-registered",
-    ]
-    for payload_id in bindings:
-        assert f'id="{payload_id}"' in body, f"no JSON payload for host binding {payload_id}"
+    # Two weeks, each with classes of its own -- not one merged list. plan-week.js finds the
+    # classes of a week by the id its data-week names; without them it stays empty, silently.
+    weeks = re.findall(r'data-week="([^"]+)"', body)
+    assert weeks == ["studentHomeWeek-registered", "studentHomeWeek-expected"]
+    for key in weeks:
+        assert f'<script id="{key}" type="application/json">' in body, key
 
 
 def test_the_difference_between_the_two_is_stated(student_with_sections, monkeypatch):
@@ -432,7 +426,7 @@ def test_a_planner_edit_supersedes_the_imported_plan_on_the_students_own_screen(
 
     panel = response.context["timetable_panels"][0]
     assert panel["kind"] == "expected"
-    assert {m["course_code"] for m in panel["meetings"]} == {"SB201"}, (
+    assert {item["code"] for item in panel["week"]["classes"]} == {"SB201"}, (
         "the department's latest forecast wins; the superseded import is not shown"
     )
 
@@ -761,27 +755,21 @@ def test_the_published_timetable_fallback_never_becomes_the_configured_terms_hou
 
 
 def test_the_two_timetables_have_distinct_accessible_names(student_with_sections, monkeypatch):
-    """Two grids on one page announced identically -- same region label, same
-    table caption, same disclosure -- leaves a screen-reader user unable to tell
-    the registrar's record from the forecast. Colour cannot carry that difference.
+    """Two weeks on one page announced identically leave a screen-reader user unable
+    to tell the registrar's record from the forecast. Colour cannot carry that
+    difference: each stands, with its courses, in a region its own title names.
     """
     _link(student_with_sections["SA101"], PLAN_SOURCE)
     _link(student_with_sections["SB201"], "scraper_timetable")
 
-    body = _home(monkeypatch).content.decode()
+    page = BeautifulSoup(_home(monkeypatch).content.decode(), "html.parser")
 
-    for name in (
-        'aria-label="My registered timetable by day and time"',
-        'aria-label="My expected timetable by day and time"',
-        "<summary>My registered timetable in detail</summary>",
-        "<summary>My expected timetable in detail</summary>",
-        'aria-label="My registered timetable details"',
-        'aria-label="My expected timetable details"',
-        "Your registered courses with day, start time, and end time",
-        "Your expected courses with day, start time, and end time",
-    ):
-        assert name in body, name
-
-    # And the JS-built agenda region, which the server cannot name for it.
-    assert re.search(r'data-agenda-label="My registered timetable by day"', body)
-    assert re.search(r'data-agenda-label="My expected timetable by day"', body)
+    names = {}
+    for week in page.select("[data-week]"):
+        region = week.find_parent("section", attrs={"aria-labelledby": True})
+        assert len(region.select(".wk-list li")) == 1
+        names[week["data-week"]] = page.find(id=region["aria-labelledby"]).get_text(strip=True)
+    assert names == {
+        "studentHomeWeek-registered": "My registered timetable",
+        "studentHomeWeek-expected": "My expected timetable",
+    }

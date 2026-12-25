@@ -182,7 +182,7 @@ def lines_of_week(page) -> dict[str, str]:
 
 
 def classes_of(page) -> list[dict]:
-    return json.loads(page.select_one("#ttrWeekData").string)
+    return json.loads(page.select_one("#ttrWeek").string)
 
 
 # ── who gets in ──────────────────────────────────────────────────

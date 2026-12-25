@@ -166,43 +166,52 @@ class PlannerBoardParityBrowserTests(PlannerBoardCase):
         page, _fake = self._built()
         page.click("#plbTabRegistered")
         blocks = page.evaluate(
-            "() => [...document.querySelectorAll('#plbWeek .plb-b[data-kind=\"reg\"]')]"
-            ".map(b => [b.dataset.hue || '', !!b.querySelector('svg'), b.querySelector('.plb-bs') ? b.querySelector('.plb-bs').textContent : ''])"
+            "() => [...document.querySelectorAll('#plbWeek .wk-b[data-kind=\"own\"]')]"
+            ".map(b => [b.dataset.code, b.dataset.hue || '',"
+            " !!b.querySelector('.wk-b1 > .wk-cd + svg'),"
+            " b.querySelector('.wk-b2 > bdi')?.textContent || ''])"
         )
-        self.assertTrue(blocks)
-        for hue, lock, section in blocks:
+        self.assertEqual(len(blocks), 6)
+        sections = {"CS301": "M1", "CS322": "M2", "CS330": "M3"}
+        for code, hue, lock, section in blocks:
             self.assertTrue(hue, "a registered block has a course colour")
             self.assertTrue(lock, "a registered block carries the lock")
-            self.assertTrue(section.startswith("§"))
+            self.assertEqual(section, sections[code])
         # the same colour for the same course in the Current timetable week
         page.click("#plbCurTT > summary")
-        expect(page.locator("#plbCurTTWeek .plb-b").first).to_be_visible()
+        expect(page.locator("#plbCurTTWeek .wk-b").first).to_be_visible()
         mine = page.evaluate(
-            "() => Object.fromEntries([...document.querySelectorAll('#plbCurTTWeek .plb-b')].map(b => [b.dataset.code, b.dataset.hue]))"
+            "() => Object.fromEntries([...document.querySelectorAll('#plbCurTTWeek .wk-b')].map(b => [b.dataset.code, b.dataset.hue]))"
         )
         theirs = page.evaluate(
-            "() => Object.fromEntries([...document.querySelectorAll('#plbWeek .plb-b')].map(b => [b.dataset.code, b.dataset.hue]))"
+            "() => Object.fromEntries([...document.querySelectorAll('#plbWeek .wk-b')].map(b => [b.dataset.code, b.dataset.hue]))"
         )
         self.assertEqual(mine, theirs)
-        # the lavender registered scheme is gone: the ring is the course's own colour
-        ring = page.evaluate(
-            "() => getComputedStyle(document.querySelector('#plbWeek .plb-b[data-kind=\"reg\"]')).borderInlineStartColor"
+        # the coloured edge of a registered class is the course's own colour
+        edges = page.evaluate(
+            """() => [...document.querySelectorAll('#plbWeek .wk-b[data-kind="own"]')].map(b => {
+              const probe = document.body.appendChild(document.createElement('i'));
+              probe.style.color = `var(--wk-c${b.dataset.hue})`;
+              const token = getComputedStyle(probe).color;
+              probe.remove();
+              const s = getComputedStyle(b);
+              return [s.borderInlineStartColor, token, s.borderTopStyle];
+            })"""
         )
-        planned = page.evaluate(
-            "() => { const h = document.querySelector('#plbWeek .plb-b[data-hue]'); return getComputedStyle(h).borderTopStyle; }"
-        )
-        self.assertTrue(ring)
-        self.assertEqual(planned, "solid")
+        self.assertEqual(len(edges), 6)
+        for edge, token, top in edges:
+            self.assertEqual(edge, token)
+            self.assertEqual(top, "solid")  # a class of the student is not dashed
 
     def test_a_registered_course_keeps_one_colour_across_tabs(self) -> None:
         page, _fake = self._built()
         page.click("#plbTabRegistered")
         before = page.evaluate(
-            "() => document.querySelector('#plbWeek .plb-b[data-code=\"CS301\"]').dataset.hue"
+            "() => document.querySelector('#plbWeek .wk-b[data-code=\"CS301\"]').dataset.hue"
         )
         self._pick(page, "C1")
         after = page.evaluate(
-            "() => document.querySelector('#plbWeek .plb-b[data-code=\"CS301\"]').dataset.hue"
+            "() => document.querySelector('#plbWeek .wk-b[data-code=\"CS301\"]').dataset.hue"
         )
         self.assertEqual(before, after)
 

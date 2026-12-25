@@ -567,7 +567,7 @@ test('starting again puts the plan back to the courses held now', async (t) => {
 
 test('a course keeps its colour while others come and go', async (t) => {
   const page = await open(t);
-  const hue = (id, code) => page.row(id, code).querySelector('.plb-sw').dataset.hue;
+  const hue = (id, code) => page.row(id, code).querySelector('.wk-sw').dataset.hue;
   await page.press('add:SP212');
   await page.press('add:SP211');
   const before = hue('stpPlan', 'SP211');
@@ -944,7 +944,7 @@ test('courses with no times on file, and two that overlap, are named under the w
   two.meetings = [{ day: 'THU', start: '19:30', end: '20:00', online: false }];
   assert.equal(three.course_code, 'SP203');
   const page = await open(t, { first });
-  const notes = [...page.$('stpPane').querySelectorAll('.stp-wnote')].map((node) => page.text(node));
+  const notes = [...page.$('stpPane').querySelectorAll('.wk-note')].map((node) => page.text(node));
   assert.deepEqual(notes, AR
     ? ['لا تتوفر في بياناتنا مواعيد لهذه المقررات: SP201.', 'يتعارض SP202 مع SP203 في جدولك كما هو الآن.']
     : ['No class times are on file for SP201.', 'SP202 and SP203 overlap in the timetable you have now.']);

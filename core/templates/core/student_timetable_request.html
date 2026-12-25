@@ -4,8 +4,9 @@
 {% block title %}{{ case.page_title }}{% endblock %}
 
 {% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-feedback.css' %}?v=7">
-<link rel="stylesheet" href="{% static 'css/page-student-planner.css' %}?v=2">
-<link rel="stylesheet" href="{% static 'css/page-timetable-request.css' %}?v=1">{% endblock %}
+<link rel="stylesheet" href="{% static 'css/page-student-planner.css' %}?v=3">
+<link rel="stylesheet" href="{% static 'css/page-timetable-request.css' %}?v=2">
+{% include "core/partials/week_files.html" %}{% endblock %}
 
 {% block page_heading %}{{ case.headline }}{% endblock %}
 
@@ -63,7 +64,7 @@
         {% for row in changes %}
         <tr role="row">
           <td role="cell"><span class="stp-kd" data-kd="{{ row.kind }}">{% include "core/partials/stp_icon.html" with name=row.icon size=13 weight=2.4 %}{{ row.label }}</span></td>
-          <th scope="row" role="rowheader"><span class="stp-code"><i class="plb-sw" data-hue="{{ row.hue }}" aria-hidden="true"></i><bdi dir="ltr" class="plb-cd">{{ row.code }}</bdi></span><small dir="auto">{{ row.name }}</small></th>
+          <th scope="row" role="rowheader"><span class="stp-code"><i class="wk-sw" data-hue="{{ row.hue }}" aria-hidden="true"></i><bdi dir="ltr" class="plb-cd">{{ row.code }}</bdi></span><small dir="auto">{{ row.name }}</small></th>
           <td role="cell" data-label="{{ t.col_section }}">
             {% if row.from_to %}<strong class="stp-to" aria-hidden="true"><s><bdi dir="ltr">{{ row.from|default:"—" }}</bdi></s><span class="stp-arrow">{% include "core/partials/stp_icon.html" with name="next" size=13 weight=2.2 %}</span><bdi dir="ltr">{{ row.to }}</bdi></strong><span class="visually-hidden">{{ row.from_to }}</span>
             {% else %}<strong><bdi dir="ltr">{{ row.to|default:row.from|default:"—" }}</bdi></strong>{% endif %}
@@ -124,12 +125,7 @@
 <div class="ttr-side">
   <section class="ttr-card" aria-labelledby="ttrWeekTitle">
     <h2 id="ttrWeekTitle">{{ week.title }}</h2>
-    <div class="ttr-week" id="ttrWeek" hidden></div>
-    {# The same week as lines, for a browser without the script that draws it. #}
-    <ul class="ttr-lines" id="ttrWeekLines">
-      {% for line in week.lines %}<li><bdi dir="ltr" class="plb-cd">{{ line.code }} {{ line.section }}</bdi><small>{{ line.times }}</small></li>{% endfor %}
-    </ul>
-    {{ week.classes|json_script:"ttrWeekData" }}
+    {% include "core/partials/week.html" with size="mini" %}
     <p class="ttr-note">{{ week.facts }}{% if week.answered %} {{ t.portal_official }}{% endif %}</p>
     {% if week.untimed %}<p class="ttr-note">{{ week.untimed }}</p>{% endif %}
   </section>
@@ -160,6 +156,4 @@
 </div>
 {% endblock %}
 
-{% block extra_js %}<script src="{% static 'js/page-student-feedback.js' %}?v=1" defer></script>
-<script src="{% static 'js/plan-week.js' %}?v=2" defer></script>
-<script src="{% static 'js/page-timetable-request.js' %}?v=1" defer></script>{% endblock %}
+{% block extra_js %}<script src="{% static 'js/page-student-feedback.js' %}?v=1" defer></script>{% endblock %}

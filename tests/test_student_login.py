@@ -1099,24 +1099,6 @@ def test_group_availability_denies_student(students):
 # ── Phase C: student home content ──
 
 
-def test_weekly_timetable_orders_days_and_splits_unscheduled():
-    from core.student_auth_views import _weekly_timetable
-
-    rows = [
-        {"course_code": "B", "day": "THU", "start_time": "09:00"},
-        {"course_code": "A", "day": "MON", "start_time": "13:00"},
-        {"course_code": "A", "day": "MON", "start_time": "08:00"},
-        {"course_code": "C", "day": "SUN", "start_time": "10:00"},
-        {"course_code": "Z", "day": "", "start_time": ""},  # unscheduled
-        {"course_code": "Y", "day": "Sunday", "start_time": "11:00"},  # full-name form
-    ]
-    days, unscheduled = _weekly_timetable(rows)
-    assert [d["code"] for d in days] == ["SUN", "MON", "THU"]  # week order, not alphabetical
-    assert [m["start_time"] for m in days[1]["meetings"]] == ["08:00", "13:00"]  # sorted by time
-    assert [m["course_code"] for m in days[0]["meetings"]] == ["C", "Y"]  # SUN and "Sunday" merge
-    assert [r["course_code"] for r in unscheduled] == ["Z"]
-
-
 @override_settings(ALLOWED_HOSTS=["testserver"])
 def test_student_home_shows_own_data_only(students):
     """The home page derives everything from the session identity."""

@@ -2,8 +2,8 @@
 
 The detail panel offers "Any section" or "Only these" with a tick per section (one to six), the
 table says what was allowed, and while the panel is open the week draws each ticked section the week
-does not already show solid as a dashed "alt" block. The same synthetic student and fakes as the
-other board tests (tests/planner_board_support.py).
+does not already show solid as a dashed box, "another section" in the legend. The same synthetic
+student and fakes as the other board tests (tests/planner_board_support.py).
 
 AI331 has nine sections here, all usable (the registered week is on Sun/Tue mornings and Mon/Wed
 at 12:45): M1..M9 are term sections 21..29. Option B1 puts AI331 in M2 (22), B2 in M3 (23).
@@ -47,14 +47,14 @@ ONE_TO_SIX = (21, 22, 23, 24, 25, 26)
 SNAPSHOT = """() => {
   const text = (n) => n.textContent.replace(/\\s+/g, ' ').trim();
   return {
-    feet: [...document.querySelectorAll('#plbWeek .plb-df')].map(text),
-    free: [...document.querySelectorAll('#plbWeek .plb-free')].map((n) => n.style.gridColumn),
+    heads: [...document.querySelectorAll('#plbWeek .wk-dh')].map(text),
+    feet: [...document.querySelectorAll('#plbWeek .wk-df')].map(text),
     notes: [...document.querySelectorAll('#plbWeek .plb-note')].map(text),
     name: text(document.getElementById('plbWeekName')),
     strip: text(document.getElementById('plbStrip')),
     tabs: [...document.querySelectorAll('#plbTabs [role=tab]')].map(
       (t) => (t.dataset.opt || '(registered)') + ':' + t.getAttribute('aria-selected')),
-    solid: [...document.querySelectorAll('#plbWeek .plb-b')].map(
+    solid: [...document.querySelectorAll("#plbWeek .wk-b:not([data-kind='alt'])")].map(
       (b) => b.dataset.code + ' ' + b.dataset.kind + ' ' + b.style.gridColumn),
   };
 }"""
@@ -111,7 +111,7 @@ class PlannerBoardOnlyTheseTests(PlannerBoardCase):
     @staticmethod
     def _alts(page) -> list[str]:
         return page.eval_on_selector_all(
-            "#plbWeek .plb-gb",
+            "#plbWeek .wk-b[data-kind='alt']",
             "bs => bs.map(b => [...b.children].map(c => c.textContent.trim()).join('|'))",
         )
 
@@ -384,29 +384,35 @@ class PlannerBoardOnlyTheseTests(PlannerBoardCase):
         page, _ = self._page()
         self._panel(page)
         self.assertEqual(self._alts(page), [])
-        self.assertNotIn("Alternative", self._text(page, "#plbLegend"))
+        self.assertNotIn("another section", self._text(page, "#plbLegend"))
         self._tick(page, 21, 23)
         # Registered tab: every ticked section, on each of its meeting days.
         self.assertEqual(
             sorted(self._alts(page)),
-            ["AI331|alt §M1|08:00-09:15", "AI331|alt §M3|15:00-16:15", "AI331|alt §M3|15:00-16:15"],
+            ["AI331|M1|08:00–09:15", "AI331|M3|15:00–16:15", "AI331|M3|15:00–16:15"],
         )
-        self.assertIn("Alternative", self._text(page, "#plbLegend"))
-        # They are pictures: not buttons, hidden from assistive technology, and not blocks.
+        self.assertIn("another section", self._text(page, "#plbLegend"))
+        # They are pictures: no buttons, and nothing is read out of them. In the Registered week,
+        # where nothing can be pressed, the whole drawing is hidden from assistive technology and
+        # the list for a screen reader does not name them.
         self.assertEqual(
             page.eval_on_selector_all(
-                "#plbWeek .plb-gb",
-                "bs => bs.map(b => [b.tagName, b.getAttribute('aria-hidden'), b.classList.contains('plb-b'), b.querySelectorAll('button').length].join())",
+                "#plbWeek .wk-b[data-kind='alt']",
+                "bs => bs.map(b => [b.tagName, b.querySelectorAll('button').length].join())",
             ),
-            ["DIV,true,false,0"] * 3,
+            ["DIV,0"] * 3,
         )
+        self.assertEqual(page.get_attribute("#plbWeek .wk-grid", "aria-hidden"), "true")
+        read_out = page.locator("#plbWeek ul.sr-only li").all_text_contents()
+        self.assertEqual(len(read_out), 6)
+        self.assertNotIn("AI331", " ".join(read_out))
         self.assertEqual(self._blocks(page, "new"), [])
         # Gone with the tick, and gone with the panel.
         self._box(page, 21).uncheck()
         self.assertEqual(len(self._alts(page)), 2)
         page.click("#plbPop [data-act='dt-close']")
         self.assertEqual(self._alts(page), [])
-        self.assertNotIn("Alternative", self._text(page, "#plbLegend"))
+        self.assertNotIn("another section", self._text(page, "#plbLegend"))
         # Another course's panel draws that course's ticks, none here.
         self._panel(page, "AI342")
         self.assertEqual(self._alts(page), [])
@@ -427,8 +433,24 @@ class PlannerBoardOnlyTheseTests(PlannerBoardCase):
         self._build(page)
         self._pick(page, "B1")
         self.assertEqual(self._blocks(page, "new").count("AI331 new"), 1)
+        self.assertEqual(sorted(self._alts(page)), ["AI331|M1|08:00–09:15", "AI331|M9|10:00–11:15"])
+        # The class of the course whose panel is open is marked, although the week was drawn later.
+        marks = page.eval_on_selector_all(
+            "#plbWeek button.wk-b",
+            "bs => bs.map(b => [b.dataset.code, b.dataset.open, b.getAttribute('aria-expanded')])",
+        )
+        self.assertEqual({code for code, _open, _expanded in marks}, {"AI331", "AI342"})
+        for code, is_open, expanded in marks:
+            said = "true" if code == "AI331" else "false"
+            self.assertEqual([is_open, expanded], [said, said], code)
+        # In a week with a planned class each dashed box is itself hidden from assistive technology.
         self.assertEqual(
-            sorted(self._alts(page)), ["AI331|alt §M1|08:00-09:15", "AI331|alt §M9|10:00-11:15"]
+            page.eval_on_selector_all(
+                "#plbWeek .wk-b[data-kind='alt']",
+                "bs => bs.map(b => [b.tagName, b.getAttribute('aria-hidden'),"
+                " b.querySelectorAll('button').length].join())",
+            ),
+            ["DIV,true,0"] * 2,
         )
         # B2 used M3, which is not ticked: all three are dashed there.
         self._pick(page, "B2")
@@ -438,7 +460,7 @@ class PlannerBoardOnlyTheseTests(PlannerBoardCase):
         self._box(page, 22).uncheck()
         self._box(page, 29).uncheck()
         self.assertEqual(self._alts(page), [])
-        self.assertNotIn("Alternative", self._text(page, "#plbLegend"))
+        self.assertNotIn("another section", self._text(page, "#plbLegend"))
 
     def test_dashed_blocks_never_change_what_the_week_says(self) -> None:
         for tab in ("registered", "B1", "B2"):
@@ -467,19 +489,21 @@ class PlannerBoardOnlyTheseTests(PlannerBoardCase):
         page, _ = self._page()
         self._panel(page)
         before = page.evaluate(
-            "[document.querySelectorAll('#plbWeek .plb-dh').length, document.querySelector('.plb-wk').getBoundingClientRect().height]"
+            "[document.querySelectorAll('#plbWeek .wk-dh').length,"
+            " document.querySelector('#plbWeek .wk-grid').getBoundingClientRect().height]"
         )
         self._tick(page, 26, 27)  # Thu 16:00-17:15 and a Saturday
         after = page.evaluate(
-            "[document.querySelectorAll('#plbWeek .plb-dh').length, document.querySelector('.plb-wk').getBoundingClientRect().height]"
+            "[document.querySelectorAll('#plbWeek .wk-dh').length,"
+            " document.querySelector('#plbWeek .wk-grid').getBoundingClientRect().height]"
         )
         self.assertEqual(after[0], before[0] + 1)
         self.assertGreater(after[1], before[1])
         self.assertEqual(
             page.evaluate(
                 """() => {
-                  const grid = document.querySelector('.plb-wk').getBoundingClientRect();
-                  return [...document.querySelectorAll('#plbWeek .plb-gb')].map((b) => {
+                  const grid = document.querySelector('#plbWeek .wk-grid').getBoundingClientRect();
+                  return [...document.querySelectorAll("#plbWeek .wk-b[data-kind='alt']")].map((b) => {
                     const r = b.getBoundingClientRect();
                     return r.height > 4 && r.width > 4 && r.top >= grid.top - 1 && r.bottom <= grid.bottom + 1
                       && r.left >= grid.left - 1 && r.right <= grid.right + 1;
@@ -488,11 +512,12 @@ class PlannerBoardOnlyTheseTests(PlannerBoardCase):
             ),
             [True, True],
         )
-        # The Saturday column exists for the picture only: its day-off foot says so, nothing counts it.
+        # The Saturday column exists for the picture only: its foot says free, nothing counts it.
         self.assertIn("Sat", self._text(page, "#plbWeek"))
+        self.assertEqual(page.locator("#plbWeek .wk-df").last.text_content(), "Free")
         self._box(page, 27).uncheck()
         self.assertEqual(
-            page.evaluate("document.querySelectorAll('#plbWeek .plb-dh').length"), before[0]
+            page.evaluate("document.querySelectorAll('#plbWeek .wk-dh').length"), before[0]
         )
 
     def test_where_a_dashed_block_shares_a_time_with_a_solid_one_the_solid_one_is_readable(
@@ -503,27 +528,33 @@ class PlannerBoardOnlyTheseTests(PlannerBoardCase):
         self._tick(page, 22, 29)  # the same time on the same day
         self._build(page)
         self._pick(page, "B1")
-        self.assertEqual(self._alts(page), ["AI331|alt §M9|10:00-11:15"])
+        self.assertEqual(self._alts(page), ["AI331|M9|10:00–11:15"])
         page.locator(
-            "#plbWeek .plb-b[data-kind='new'][data-code='AI331']"
+            "#plbWeek .wk-b[data-kind='new'][data-code='AI331']"
         ).scroll_into_view_if_needed()
-        top = page.evaluate(
+        # Which of the two is painted in front: a press goes through the dashed one, so for this
+        # question it is made to hold it.
+        front = page.evaluate(
             """() => {
-              const solid = document.querySelector("#plbWeek .plb-b[data-kind='new'][data-code='AI331']");
-              const r = solid.getBoundingClientRect();
+              const solid = document.querySelector("#plbWeek .wk-b[data-kind='new'][data-code='AI331']");
+              const dashed = document.querySelector("#plbWeek .wk-b[data-kind='alt']");
+              const r = solid.getBoundingClientRect(), d = dashed.getBoundingClientRect();
+              dashed.style.pointerEvents = 'auto';
               const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-              return [hit.closest('.plb-b') === solid, !!hit.closest('.plb-gb')];
+              dashed.style.pointerEvents = '';
+              return { same: Math.abs(r.top - d.top) < 1 && Math.abs(r.left - d.left) < 1, solid: hit.closest('.wk-b') === solid };
             }"""
         )
-        self.assertEqual(top, [True, False])
+        self.assertEqual(front, {"same": True, "solid": True})
         self.assertEqual(
             page.evaluate(
-                "getComputedStyle(document.querySelector('#plbWeek .plb-gb')).pointerEvents"
+                "getComputedStyle(document.querySelector(\"#plbWeek .wk-b[data-kind='alt']\"))"
+                ".pointerEvents"
             ),
             "none",
         )
         # The solid block still opens the panel (a click goes through to it).
-        page.click("#plbWeek .plb-b[data-kind='new'][data-code='AI331']")
+        page.click("#plbWeek .wk-b[data-kind='new'][data-code='AI331']")
         expect(page.locator("#plbDetailTitle")).to_be_focused()
 
     # ── a change after a build, and the keyboard ─────────────────────────────
@@ -617,51 +648,29 @@ class PlannerBoardOnlyTheseTests(PlannerBoardCase):
         expect(page.locator("#plbOnlyMax")).to_have_text("Six sections at most.")
 
     def test_on_a_phone_a_dashed_block_names_its_section_as_a_solid_one_does(self) -> None:
-        for width, word in ((1440, True), (390, False)):
+        # The section's text, all of it, inside its box: not cut by the box, and not cut short by
+        # its own line (whose height is the line's, not the letters': only the width is its own).
+        whole = """(b) => {
+          const label = b.querySelector('.wk-b2 > bdi'), range = document.createRange();
+          range.selectNodeContents(label);
+          const text = range.getBoundingClientRect();
+          const box = b.getBoundingClientRect(), line = label.getBoundingClientRect();
+          const across = (r) => text.left >= r.left - 0.5 && text.right <= r.right + 0.5;
+          return [text.width > 4, across(box) && text.top >= box.top && text.bottom <= box.bottom,
+            across(line)];
+        }"""
+        for width in (1440, 390):
             with self.subTest(width=width):
                 page, _fake = self._page(width=width)
                 self._panel(page)
                 self._tick(page, 23)  # M3, Mon and Wed: dashed on the Registered tab
-                block = page.locator("#plbWeek .plb-gb").first
-                expect(block).to_be_attached()
-                self.assertEqual(block.locator(".plb-alt-w").is_visible(), word)
-                self.assertIn("\u00a7M3", block.text_content())
-
-    def test_in_a_narrow_dashed_block_the_word_alt_gives_way_before_the_section(self) -> None:
-        # The word is what a phone leaves out (the dashed edge and the legend say it), so a box too
-        # narrow for "alt §M3" cuts the word first; then the label, at its end in both languages.
-        narrow = """([word, label]) => {
-          const b = document.querySelector('#plbWeek .plb-gb');
-          const cd = b.querySelector('.plb-cd'), bs = b.querySelector('.plb-bs');
-          const s = getComputedStyle(b);
-          const chrome = s.boxSizing === 'border-box'
-            ? b.offsetWidth - b.clientWidth + parseFloat(s.paddingLeft) + parseFloat(s.paddingRight) : 0;
-          const column = word * bs.querySelector('.plb-alt-w').scrollWidth + label * bs.querySelector('bdi').scrollWidth;
-          b.style.width = `${chrome + cd.scrollWidth + parseFloat(s.columnGap) + column}px`;
-        }"""
-        cut = """() => {
-          const bs = document.querySelector('#plbWeek .plb-gb .plb-bs');
-          const shy = (n) => { const r = document.createRange(); r.selectNodeContents(n.firstChild);
-            return +(r.getBoundingClientRect().width - n.getBoundingClientRect().width).toFixed(2); };
-          const label = bs.querySelector('bdi'), text = label.firstChild, r = document.createRange();
-          r.setStart(text, 0); r.setEnd(text, 1);
-          return { word: shy(bs.querySelector('.plb-alt-w')), label: shy(label),
-            start: r.getBoundingClientRect().left >= label.getBoundingClientRect().left - 0.5 };
-        }"""
-        for language in ("en", "ar"):
-            with self.subTest(language=language):
-                page, _fake = self._page(language=language)
-                self._panel(page)
-                self._tick(page, 23)  # M3, Mon and Wed: dashed on the Registered tab
-                expect(page.locator("#plbWeek .plb-gb .plb-alt-w").first).to_be_visible()
-                page.evaluate(narrow, [0.5, 1])  # half the word, the whole label
-                now = page.evaluate(cut)
-                self.assertGreater(now["word"], 1, now)
-                self.assertLessEqual(now["label"], 0.01, now)
-                page.evaluate(narrow, [0, 0.7])  # no word, most of the label
-                now = page.evaluate(cut)
-                self.assertGreater(now["label"], 1, now)
-                self.assertTrue(now["start"], now)
+                dashed = page.locator("#plbWeek .wk-b[data-kind='alt']").first
+                solid = page.locator("#plbWeek .wk-b[data-code='CS330']").first
+                for block, section in ((dashed, "M3"), (solid, "M3")):
+                    label = block.locator(".wk-b2 > bdi")
+                    expect(label).to_be_visible()
+                    self.assertEqual(label.text_content(), section)
+                    self.assertEqual(block.evaluate(whole), [True, True, True])
                 page.context.close()
 
     def test_arabic_for_every_text(self) -> None:
@@ -681,8 +690,8 @@ class PlannerBoardOnlyTheseTests(PlannerBoardCase):
         )
         self.assertEqual(self._line(page), "الشعبة M1")
         self.assertIn("AI331: يجوز استخدام §M1 فقط.", self._status(page))
-        self.assertEqual(self._alts(page), ["AI331|بديل §M1|08:00-09:15"])
-        self.assertIn("بديل", self._text(page, "#plbLegend"))
+        self.assertEqual(self._alts(page), ["AI331|M1|08:00–09:15"])
+        self.assertIn("شعبة أخرى", self._text(page, "#plbLegend"))
         self._tick(page, 22)
         self.assertEqual(self._line(page), "الشعب M1، M2")
         self.assertIn("AI331: يجوز استخدام §M1 أو §M2 فقط.", self._status(page))

@@ -453,7 +453,7 @@ class PlannerBoardPickerTests(PlannerBoardCase):
         page, fake = self._page()
         page.click("#plbBuild")
         expect(page.locator("#plbBuild")).to_be_enabled()
-        block = page.locator("#plbWeek .plb-b[data-act='week-open'][data-code='AI331']").first
+        block = page.locator("#plbWeek .wk-b[data-act='week-open'][data-code='AI331']").first
         block.click()
         expect(page.locator("#plbPop")).to_be_visible()
         expect(page.locator("#plbDetailTitle")).to_contain_text("AI331")

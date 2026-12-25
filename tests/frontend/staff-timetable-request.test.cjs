@@ -1,5 +1,5 @@
 /*
- * static/js/page-staff-timetable-request.js, page-timetable-request.js and plan-week.js on the
+ * static/js/page-staff-timetable-request.js and plan-week.js on the
  * request pages their real views render, with replies the real action endpoint gave, in English
  * and Arabic: run through tests/test_timetable_request_frontend.py. The scripts run unmodified.
  * Time, the clock of a press, the connection and what a browser does with a submitted form are
@@ -18,7 +18,7 @@ const R = JSON.parse(fs.readFileSync(path.join(DIR, 'replies.json'), 'utf8'));
 const AR = R.language === 'ar';
 // A checkout on Windows writes CRLF.
 const read = (name) => fs.readFileSync(path.join(__dirname, '../../static/js', name), 'utf8').replace(/\r\n/g, '\n');
-const SCRIPTS = ['plan-week.js', 'page-timetable-request.js', 'page-staff-timetable-request.js'].map((name) => [name, read(name)]);
+const SCRIPTS = ['plan-week.js', 'page-staff-timetable-request.js'].map((name) => [name, read(name)]);
 
 const copy = (value) => JSON.parse(JSON.stringify(value));
 const settle = async () => { for (let i = 0; i < 12; i += 1) await new Promise((resolve) => setImmediate(resolve)); };
@@ -600,17 +600,18 @@ test('a request that is over has nothing to mark, and its list can still be copi
 for (const side of ['open', 'finished', 'student']) {
   test(`the drawn week stands in place of the lines (${side})`, async (t) => {
     const page = await open(t, { html: R.pages[side] });
-    const classes = JSON.parse(page.$('ttrWeekData').textContent);
+    const classes = JSON.parse(page.$('ttrWeek').textContent);
+    const week = page.document.querySelector('[data-week="ttrWeek"]');
     assert.ok(classes.length >= 6, 'a week to draw');
-    assert.equal(page.$('ttrWeek').hidden, false);
+    assert.equal(week.hidden, false);
     assert.equal(page.$('ttrWeekLines').hidden, true);
-    assert.equal(page.$('ttrWeek').querySelectorAll('.stp-b').length, classes.length);
-    assert.equal(page.$('ttrWeek').querySelectorAll('.sr-only li').length, classes.length);
-    assert.equal(page.$('ttrWeek').querySelectorAll('.stp-df').length, 0, 'no foot under the days');
-    assert.ok(page.$('ttrWeek').querySelector('.stp-wk--mini'));
-    assert.equal(page.$('ttrWeek').querySelector('.sr-only').getAttribute('aria-label'), AR ? 'المحاضرات حسب اليوم' : 'Classes by day');
+    assert.equal(week.querySelectorAll('.wk-b').length, classes.length);
+    assert.equal(week.querySelectorAll('.sr-only li').length, classes.length);
+    assert.equal(week.querySelectorAll('.wk-df').length, 0, 'no foot under the days');
+    assert.ok(week.querySelector('.wk-grid--mini'));
+    assert.equal(week.querySelector('.sr-only').getAttribute('aria-label'), AR ? 'المحاضرات حسب اليوم' : 'Classes by day');
     if (AR) {
-      const rest = page.$('ttrWeek').querySelector('.stp-wk').cloneNode(true);
+      const rest = week.querySelector('.wk-grid').cloneNode(true);
       for (const run of rest.querySelectorAll('bdi[dir=ltr]')) run.remove();
       assert.doesNotMatch(rest.textContent, /[A-Za-z]/, 'no English in an Arabic week');
     }
@@ -619,8 +620,9 @@ for (const side of ['open', 'finished', 'student']) {
 
 test('with no time on file for anything, the week stays as lines', async (t) => {
   const page = await open(t, { html: R.pages.untimed });
-  assert.equal(page.$('ttrWeek').hidden, true);
-  assert.equal(page.$('ttrWeek').children.length, 0);
+  const week = page.document.querySelector('[data-week="ttrWeek"]');
+  assert.equal(week.hidden, true);
+  assert.equal(week.children.length, 0);
   assert.equal(page.$('ttrWeekLines').hidden, false);
   assert.ok(page.$('ttrWeekLines').children.length >= 3);
 });

@@ -48,7 +48,10 @@ def retained_section() -> StudentTermSection:
 @pytest.fixture
 def built_options(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
     options = [
-        {"name": name, "mappings": [{"term_section_id": pk, "course_key": code}]}
+        {
+            "name": name,
+            "mappings": [{"term_section_id": pk, "course_key": code, "meetings": []}],
+        }
         for name, pk, code in [("A1", 11, "CS101"), ("A2", 12, "CS101"), ("B1", 23, "CS102")]
     ]
     monkeypatch.setattr("core.planner_views.build_plans", lambda *a, **kw: {"options": options})
@@ -110,7 +113,17 @@ def test_projects_all_server_built_variants_and_only_keeps_the_effective_baselin
         "student_id": SID,
         "year": int(YEAR),
         "term": int(TERM),
-        "options": built_options,
+        # The class times of a built timetable are not part of what is signed.
+        "options": [
+            {
+                "name": option["name"],
+                "mappings": [
+                    {field: mapping[field] for field in ("term_section_id", "course_key")}
+                    for mapping in option["mappings"]
+                ],
+            }
+            for option in built_options
+        ],
         "add": [],
     }
     if mode == "keep":

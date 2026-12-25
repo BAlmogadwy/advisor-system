@@ -3,7 +3,8 @@
 
 {% block title %}{% if LANGUAGE_CODE == 'ar' %}بناء جدولي{% else %}Build my timetable{% endif %}{% endblock %}
 
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-planner.css' %}?v=2">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-student-planner.css' %}?v=3">
+{% include "core/partials/week_files.html" %}{% endblock %}
 
 {% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}بناء جدولي{% else %}Build my timetable{% endif %}{% endblock %}
 
@@ -98,6 +99,5 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="{% static 'js/plan-week.js' %}?v=2" defer></script>
-<script src="{% static 'js/page-student-planner.js' %}?v=10" defer></script>
+<script src="{% static 'js/page-student-planner.js' %}?v=11" defer></script>
 {% endblock %}

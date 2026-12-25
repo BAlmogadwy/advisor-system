@@ -3,7 +3,8 @@
 
 {% block title %}{% if LANGUAGE_CODE == 'ar' %}خطة الفصل القادم{% else %}Plan next term{% endif %}{% endblock %}
 
-{% block extra_css %}{# All planner board styles live in static/css/global.css (PLANNER BOARD section, prefix plb-). #}{% endblock %}
+{% block extra_css %}{# All planner board styles live in static/css/global.css (PLANNER BOARD section, prefix plb-), but the week's. #}
+{% include "core/partials/week_files.html" %}{% endblock %}
 
 {% block main_padding %}p-3{% endblock %}
 
@@ -222,11 +223,11 @@
           </div>
 
           <div class="plb-ow">
-            <section class="plb-week" id="plbWeekPanel" role="tabpanel" aria-labelledby="plbTabRegistered">
+            <section class="wk" id="plbWeekPanel" role="tabpanel" aria-labelledby="plbTabRegistered">
               <div class="plb-ph">
                 <h2 class="plb-h2">{% if LANGUAGE_CODE == 'ar' %}الأسبوع{% else %}Week{% endif %}</h2>
                 <span class="plb-phn" id="plbWeekName">{% if LANGUAGE_CODE == 'ar' %}المسجّل{% else %}Registered{% endif %}</span>
-                <span class="plb-lg" id="plbLegend"><span class="plb-lg-i"><i class="plb-k" aria-hidden="true"></i>{% if LANGUAGE_CODE == 'ar' %}المسجّل{% else %}Registered{% endif %}</span></span>
+                <span class="wk-lg" id="plbLegend"></span>
               </div>
               <div id="plbWeek"></div>
             </section>
@@ -285,5 +286,5 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="{% static 'js/page-planner-board.js' %}?v=23"></script>
+<script src="{% static 'js/page-planner-board.js' %}?v=24" defer></script>
 {% endblock %}

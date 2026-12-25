@@ -751,7 +751,7 @@ def test_the_card_says_only_what_there_is_to_say(world, people, m1):
 
     def heads(sid: int, **query) -> list[str]:
         card = read(people.admin, m1, student=sid, **query).select_one("#mvCard")
-        assert len(card.select(".mv-week[data-size=mini]")) == len(card.select(".mv-week"))
+        assert len(card.select("[data-week][data-size=mini]")) == len(card.select("[data-week]"))
         assert not card.select(".ttf-tag, .stp-same")
         # Beside the numbers there is room for more, where there is more.
         more = [words(head) for head in card.select(".mv-told h3")]
@@ -1369,12 +1369,17 @@ def test_the_ways_to_give_the_place_have_their_week(people, m1):
     facts = {words(div.dt): words(div.dd) for div in ways.select(".stp-facts > div")}
     # 2 + 2 + 2 + 3 hours registered, and 3 for the course.
     assert facts["Hours"] == "12 hours" and facts["On campus"] == "5 days"
-    # The week is a large one, and what is drawn in it is explained.
-    changes = copy.strings("en")["key_chg"]
-    assert not ways.select(".mv-week[data-size]") and changes in words(ways.select_one(".stp-lg"))
+    # The week is a large one, and plan-week.js draws the key of the marks it has.
+    assert not ways.select("[data-week][data-size]")
+    assert json.loads(ways.select_one(".wk > .wk-lg")["data-marks"]) == {
+        "new": "added",
+        "chg": "another section",
+        "own": "as registered now",
+    }
     # Of somebody without any other course nothing changes, and nothing stays the same.
-    ways = read(people.head, m1, need=mv.NEW, limit=9).select_one("#mvWays")
-    assert not ways.select(".stp-same") and changes not in words(ways.select_one(".stp-lg"))
+    page = read(people.head, m1, need=mv.NEW, limit=9)
+    assert not page.select("#mvWays .stp-same")
+    assert {c["kind"] for c in week(page, "mvWeek")} == {"new"}
 
 
 def test_a_way_is_chosen_by_its_number(people, m1):

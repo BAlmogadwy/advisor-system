@@ -572,19 +572,28 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
     def test_the_registered_week_has_the_right_blocks_footers_and_facts(self) -> None:
         page = self._open(Fake())
         blocks = page.eval_on_selector_all(
-            "#plbWeek .plb-b",
-            "bs => bs.map(b => [b.dataset.code, b.style.gridColumn, b.textContent.replace(/\\s+/g, ' ').trim()])",
+            "#plbWeek .wk-b:not([data-kind='alt'])",
+            "bs => bs.map(b => [b.dataset.code, b.style.gridColumn,"
+            " b.querySelector('.wk-cd').textContent,"
+            " b.querySelector('.wk-b2 > bdi').textContent,"
+            " b.querySelector('.wk-b3').textContent])",
         )
         self.assertEqual(len(blocks), 6)
-        by_col = {(code, col): text for code, col, text in blocks}
-        self.assertIn("08:00-09:15", by_col[("CS301", "2")])  # Sunday
-        self.assertIn("08:00-09:15", by_col[("CS301", "4")])  # Tuesday
-        self.assertIn("10:00-11:15", by_col[("CS322", "2")])
-        self.assertIn("12:45-14:00", by_col[("CS330", "3")])  # Monday
-        self.assertIn("12:45-14:00", by_col[("CS330", "5")])  # Wednesday
-        self.assertIn("§M1", by_col[("CS301", "2")])
+        self.assertEqual([code for code, _col, shown, *_ in blocks if shown != code], [])
+        by_col = {(code, col): (section, time) for code, col, _shown, section, time in blocks}
+        self.assertEqual(
+            by_col,
+            {
+                ("CS301", "2"): ("M1", "08:00–09:15"),  # Sunday
+                ("CS301", "4"): ("M1", "08:00–09:15"),  # Tuesday
+                ("CS322", "2"): ("M2", "10:00–11:15"),
+                ("CS322", "4"): ("M2", "10:00–11:15"),
+                ("CS330", "3"): ("M3", "12:45–14:00"),  # Monday
+                ("CS330", "5"): ("M3", "12:45–14:00"),  # Wednesday
+            },
+        )
         footers = page.eval_on_selector_all(
-            "#plbWeek .plb-df", "fs => fs.map(f => f.innerText.replace(/\\s+/g, ' ').trim())"
+            "#plbWeek .wk-df", "fs => fs.map(f => f.innerText.replace(/\\s+/g, ' ').trim())"
         )
         self.assertEqual(
             footers,
@@ -593,12 +602,11 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
                 "1 class ends 14:00",
                 "2 classes ends 11:15",
                 "1 class ends 14:00",
-                "No classes day off",
+                "Free",
             ],
         )
-        heads = page.eval_on_selector_all("#plbWeek .plb-dh", "hs => hs.map(h => h.textContent)")
+        heads = page.eval_on_selector_all("#plbWeek .wk-dh", "hs => hs.map(h => h.textContent)")
         self.assertEqual(heads, ["Sun", "Mon", "Tue", "Wed", "Thu"])
-        self.assertEqual(page.locator("#plbWeek .plb-free").count(), 1)
         # The Registered tab's facts, worked out in the browser.
         self.assertEqual(self._text(page, "#plbTabName"), "Registered")
         self.assertEqual(self._text(page, "#plbTabCredits"), "9 cr")
@@ -648,7 +656,7 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
         expect(page.locator("#plbWeek .plb-note")).to_have_text(
             "2 registered courses have no timetable slots (CS340, CS341)."
         )
-        self.assertEqual(page.locator("#plbWeek .plb-b").count(), 6)
+        self.assertEqual(page.locator("#plbWeek .wk-b:not([data-kind='alt'])").count(), 6)
         # CS340's credits are unknown: they add nothing and nothing shows "0 cr" for it.
         self.assertEqual(self._text(page, "#plbTabCredits"), "12 cr")
         self.assertEqual(self._text(page, "#plbTabFacts2"), "ends 14:00 · gap 45 min")
@@ -681,7 +689,7 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
             },
         )
         page = self._open(fake)
-        heads = page.eval_on_selector_all("#plbWeek .plb-dh", "hs => hs.map(h => h.textContent)")
+        heads = page.eval_on_selector_all("#plbWeek .wk-dh", "hs => hs.map(h => h.textContent)")
         self.assertEqual(heads, ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri"])
         self.assertEqual(self._text(page, "#plbTabFacts1"), "5 days · Thu free")
 
@@ -705,11 +713,11 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
         self._rows(page, "blocked")
         self.assertIn("ناقص:", self._text(page, "#plbBlocked [data-code='AI450']"))
         footers = page.eval_on_selector_all(
-            "#plbWeek .plb-df", "fs => fs.map(f => f.innerText.replace(/\\s+/g, ' ').trim())"
+            "#plbWeek .wk-df", "fs => fs.map(f => f.innerText.replace(/\\s+/g, ' ').trim())"
         )
         self.assertEqual(footers[0], "محاضرتان تنتهي 11:15")
-        self.assertEqual(footers[1], "محاضرة واحدة تنتهي 14:00")
-        self.assertEqual(footers[4], "لا محاضرات يوم إجازة")
+        self.assertEqual(footers[1], "محاضرة تنتهي 14:00")
+        self.assertEqual(footers[4], "فارغ")
         self.assertEqual(self._text(page, "#plbTabFacts1"), "4 أيام · الخميس فارغ")
         # Rules: the count in Arabic.
         self._rules(page, max=15)
@@ -720,7 +728,7 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
         self.assertEqual(self._text(page, "#plbRulesChanged"), "3 قواعد تغيّرت")
         # Latin codes and times sit in <bdi>, left to right.
         self.assertGreater(page.locator("#plbPick bdi[dir='ltr']").count(), 5)
-        self.assertEqual(page.locator("#plbWeek .plb-bt bdi[dir='ltr']").count(), 6)
+        self.assertEqual(page.locator("#plbWeek .wk-b3 bdi[dir='ltr']").count(), 6)
         # None of the English labels of this page are left on screen.
         text = self._text(page, "#plbRoot")
         for english in (
@@ -730,12 +738,13 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
             "Required",
             "Blocked",
             "No classes",
+            "Free",
             "Edit rules",
         ):
             self.assertNotIn(english, text)
         # The week mirrors: Sunday is at the start edge, which is the right edge.
-        sun = page.locator("#plbWeek .plb-dh").first.bounding_box()
-        thu = page.locator("#plbWeek .plb-dh").nth(4).bounding_box()
+        sun = page.locator("#plbWeek .wk-dh").first.bounding_box()
+        thu = page.locator("#plbWeek .wk-dh").nth(4).bounding_box()
         self.assertGreater(sun["x"], thu["x"])
 
     def test_arabic_status_lines_and_the_max_credits_error(self) -> None:
@@ -793,11 +802,11 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
         page = self._open(Fake())
         page.evaluate("document.documentElement.setAttribute('data-theme', 'dark')")
         block = page.evaluate(
-            "getComputedStyle(document.querySelector('#plbWeek .plb-b')).backgroundColor"
+            "getComputedStyle(document.querySelector('#plbWeek .wk-b')).backgroundColor"
         )
         page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
         light = page.evaluate(
-            "getComputedStyle(document.querySelector('#plbWeek .plb-b')).backgroundColor"
+            "getComputedStyle(document.querySelector('#plbWeek .wk-b')).backgroundColor"
         )
         self.assertNotEqual(block, light)
 

@@ -24,6 +24,7 @@ from core.services.section_programmes import (
     reconcile_observed_section_programs,
 )
 from core.services.student_helpers import normalize_code
+from core.services.student_plan import is_online
 from core.services.timetable_snapshots import (
     EXPECTED_TIMETABLE_SOURCE_PREFIX,
     REGISTRAR_SOURCES,
@@ -598,6 +599,7 @@ def get_student_term_baseline(
                         "start_time": m.start_time or "",
                         "end_time": m.end_time or "",
                         "room": m.room or "",
+                        "online": is_online(m.building),
                         "instructor": m.instructor or "",
                         "term_section_id": ts.id,
                         "source": sts.source or "mapped",
@@ -619,6 +621,7 @@ def get_student_term_baseline(
                     "start_time": "",
                     "end_time": "",
                     "room": "",
+                    "online": False,
                     "instructor": "",
                     "term_section_id": ts.id,
                     "source": sts.source or "mapped",
@@ -696,6 +699,7 @@ def append_unmapped_studying_courses(
                 "start_time": "",
                 "end_time": "",
                 "room": "",
+                "online": False,
                 "instructor": "",
                 "term_section_id": None,
                 "source": "fallback_studying",

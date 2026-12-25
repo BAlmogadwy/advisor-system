@@ -1,20 +1,39 @@
-/* plan-week.js — the parts every page about a student's timetable plan draws alike:
- * the icons, the words for a class time, and the week.
+/* plan-week.js — one student's week, drawn the same on every page that shows it, and the small
+ * parts those pages share: the icons, the colour of a course, the words for a class time.
  *
- * API (all nodes are built with createElement; nothing here writes HTML text):
- *   PlanWeek.icon(name, size, weight)  -> <svg>
- *   PlanWeek.ltr(text)                 -> <bdi dir="ltr">, for a code, a label or a time
- *   PlanWeek.when(meetings, language)  -> nodes: "Mon, Wed 10:30–11:45 · Thu 10:45–12:25"
- *   PlanWeek.clashes(classes)          -> [[code, code], …], each pair once
- *   PlanWeek.render(host, classes, options)
+ * What the week looks like is plan-week.css. A page loads the two with partials/week_files.html,
+ * and a script of its own that draws a week is deferred, so that it runs after this one.
  *
- * A class is {code, name, section, day, start, end, online, kind, hue}. `kind` says what the
- * timetable does to the course: "new", "chg" (another section) or "own" (as the student has it).
- * Options: language ("en" | "ar"), foot (false drops the line under each day), size ("mini"),
- * own (the words for kind "own", which differ for a registration and a forecast).
+ * A week the server puts in the page (partials/week.html) is drawn from here, and the page needs
+ * no script for it. A page whose week changes while it is open calls render().
+ *   PlanWeek.render(host, classes, options)   draws a week in place of what `host` holds
+ *   PlanWeek.draw(root)                       draws the weeks the server put in `root`
+ *   PlanWeek.key(said, language, classes)     -> nodes, what each mark means: {new: "added", …}
+ *   PlanWeek.swatch(hue)                      -> the colour of a course, beside its name
+ *   PlanWeek.icon(name, size, weight)         -> <svg>
+ *   PlanWeek.ltr(text)                        -> <bdi dir="ltr">, for a code, a label or a time
+ *   PlanWeek.when(meetings, language)         -> nodes: "Mon, Wed 10:30–11:45 · Thu 10:45–12:25"
+ *   PlanWeek.clashes(classes)                 -> [[code, code], …], each pair once
+ * All nodes are built with createElement; nothing here writes HTML text.
+ *
+ * Where a server's week has a key, the words stand in the frame: data-marks='{"new": "added", …}'
+ * on its .wk-lg. The key is drawn with the week, after the title there.
+ *
+ * A class is {code, name, section, room, day, start, end, online, hue, kind, key}.
+ *   hue    1 to 10, the colour of its course; without one it is grey
+ *   room   where a page gives it, it is shown
+ *   key    tells its course from another of the same code; without one, the code does
+ *   kind   what the timetable does to its course: "new", "chg" (another section than the student
+ *          has), "same" (it could change and did not) or "own" (it stays as the student has it).
+ *          Without one there is nothing to say of it. "alt" is no class but a section the course
+ *          could have: drawn dashed, and neither counted nor read out.
+ * Options: language ("en" | "ar"); size ("mini": a code and a section to a class, no line under
+ * the days); own (the words for kind "own", which differ for a registration and a forecast);
+ * press (item => null, or {label, …attributes} of the button that the class then is).
  *
  * The drawn week is for the eye: rows of five minutes, one column a day. A screen reader gets
- * the same classes as a list in day order, because a grid of boxes has no reading order.
+ * the same classes as a list in day order, because a grid of boxes has no reading order. Where
+ * classes can be pressed they are that list themselves, and each says its day and its time.
  *
  * An online class has its own row under the days. It is held in the evening more often than not,
  * and drawing it to scale would push the campus day into the top half of the page. Whether a
@@ -49,15 +68,20 @@
     clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',
   };
 
+  /* The sign of each kind. Two have a word as well, where a day has room for one. */
+  const SIGN = { new: 'plus', chg: 'swap', same: 'check', own: 'lock' };
+
   const TEXT = {
     en: {
       short: { SUN: 'Sun', MON: 'Mon', TUE: 'Tue', WED: 'Wed', THU: 'Thu', FRI: 'Fri', SAT: 'Sat' },
       long: { SUN: 'Sunday', MON: 'Monday', TUE: 'Tuesday', WED: 'Wednesday', THU: 'Thursday', FRI: 'Friday', SAT: 'Saturday' },
       comma: ', ',
       mark: { new: 'New', chg: 'Changed' },
-      said: { new: 'new', chg: 'another section', own: 'registered' },
+      said: { new: 'new', chg: 'another section', same: 'registered section', own: 'registered' },
       online: 'Online',
       section: 'section',
+      room: 'room',
+      overlap: 'overlaps another class',
       free: 'Free',
       onlineOnly: 'Online only',
       ends: 'ends',
@@ -69,9 +93,11 @@
       long: { SUN: 'الأحد', MON: 'الاثنين', TUE: 'الثلاثاء', WED: 'الأربعاء', THU: 'الخميس', FRI: 'الجمعة', SAT: 'السبت' },
       comma: '، ',
       mark: { new: 'جديد', chg: 'تغيّر' },
-      said: { new: 'جديد', chg: 'تغيّرت شعبته', own: 'مسجّل' },
+      said: { new: 'جديد', chg: 'تغيّرت شعبته', same: 'الشعبة المسجّلة', own: 'مسجّل' },
       online: 'عن بُعد',
       section: 'شعبة',
+      room: 'قاعة',
+      overlap: 'تتداخل مع محاضرة أخرى',
       free: 'فارغ',
       onlineOnly: 'عن بُعد فقط',
       ends: 'تنتهي',
@@ -95,7 +121,7 @@
   function icon(name, size, weight) {
     const svg = document.createElementNS(SVG, 'svg');
     const set = { viewBox: '0 0 24 24', width: size || 16, height: size || 16, fill: 'none', stroke: 'currentColor', 'stroke-width': weight || 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' };
-    for (const [key, value] of Object.entries(set)) svg.setAttribute(key, String(value));
+    for (const [name_, value] of Object.entries(set)) svg.setAttribute(name_, String(value));
     const path = document.createElementNS(SVG, 'path');
     path.setAttribute('d', PATHS[name] || '');
     svg.append(path);
@@ -108,6 +134,35 @@
     return node;
   }
   const ltr = (text) => isolate(String(text));
+
+  /* A part that shows what something else says. */
+  function silent(node) {
+    node.setAttribute('aria-hidden', 'true');
+    return node;
+  }
+
+  function swatch(hue) {
+    const node = silent(el('i', 'wk-sw'));
+    if (hue) node.dataset.hue = String(hue);
+    return node;
+  }
+
+  function mark(kind, words, size) {
+    if (kind === 'alt') return silent(el('i', 'wk-dash'));
+    if (!SIGN[kind]) return null;
+    return [
+      words.mark[kind] ? el('span', 'wk-mk', words.mark[kind]) : null,
+      icon(SIGN[kind], size, kind === 'own' ? 2.2 : 2.6),
+    ];
+  }
+
+  /* What the marks of these classes mean, in the order the words are given. A kind that none of
+     them has is left out. */
+  function key(said, language, classes) {
+    const words = textFor(language);
+    return Object.entries(said).filter(([kind]) => classes.some((item) => item.kind === kind))
+      .map(([kind, text]) => el('span', '', mark(kind, words, 13), text));
+  }
 
   function minutes(clock) {
     const match = /^(\d{1,2}):(\d{2})/.exec(String(clock || '').trim());
@@ -127,10 +182,10 @@
     const words = textFor(language);
     const groups = new Map();
     for (const item of usable(meetings)) {
-      const key = `${range(item)}|${item.online ? 1 : 0}`;
-      const group = groups.get(key) || { item, days: [] };
+      const hour = `${range(item)}|${item.online ? 1 : 0}`;
+      const group = groups.get(hour) || { item, days: [] };
       group.days.push(words.short[item.day]);
-      groups.set(key, group);
+      groups.set(hour, group);
     }
     const parts = [];
     for (const { item, days } of groups.values()) {
@@ -184,45 +239,90 @@
     return node;
   }
 
-  function block(item, words, own) {
-    const box = el('div', `plb-b stp-b${item.online ? ' stp-b--on' : ''}`);
-    if (item.hue) box.dataset.hue = String(item.hue);
-    box.dataset.kind = item.kind;
-    box.dataset.code = item.code;
-    // The word on a computer, its sign on a phone, where a day is 65 pixels wide.
-    const mark = item.kind === 'own'
-      ? icon('lock', 12, 2.2)
-      : [el('span', 'stp-mk', words.mark[item.kind]), icon(item.kind === 'new' ? 'plus' : 'swap', 12, 2.6)];
-    box.append(
-      el('span', 'stp-b1', el('span', 'plb-cd', ltr(item.code)), mark),
-      el('span', 'stp-b2', ltr(item.section || '—')),
+  /* A class in words: "Sunday 09:00–10:15: CS205 Databases, section M1, room B12, new". It is
+     the class's line in the list, its label and what a pointer over it shows. */
+  function sentence(item, words) {
+    const more = [
+      item.section ? [`${words.section} `, ltr(item.section)] : null,
+      item.online ? words.online : null,
+      item.room && !item.online ? [`${words.room} `, el('bdi', '', item.room)] : null,
+      item.kind ? words.said[item.kind] : null,
+      item.lanes > 1 ? words.overlap : null,
+    ];
+    return [
+      `${words.long[item.day]} `, ltr(range(item)), ': ', ltr(item.code), item.name ? ` ${item.name}` : null,
+      more.filter(Boolean).map((part) => [words.comma, part]),
+    ];
+  }
+  const plain = (nodes) => el('span', '', nodes).textContent;
+
+  function block(item, words, press) {
+    const alt = item.kind === 'alt';
+    const action = press && !alt ? press(item) : null;
+    const box = el(action ? 'button' : 'div', `wk-b${item.online ? ' wk-b--on' : ''}`,
+      el('span', 'wk-b1', el('span', 'wk-cd', ltr(item.code)), alt ? null : mark(item.kind, words, 12)),
+      el('span', 'wk-b2', ltr(item.section || '—'), item.room && !item.online ? el('bdi', 'wk-rm', item.room) : null),
       // One left-to-right run in two parts: a phone may break it, or leave the second part out.
-      el('span', 'stp-b3', isolate(el('span', '', `${item.start}–`), el('span', '', item.end))),
-    );
+      el('span', 'wk-b3', isolate(el('span', '', `${item.start}–`), el('span', '', item.end))));
+    box.dataset.code = item.key || item.code;
+    if (item.kind) box.dataset.kind = item.kind;
+    if (item.hue) box.dataset.hue = String(item.hue);
     // Under an hour and a quarter there is no room for three lines.
     if (!item.online && item.to - item.from < 75) box.dataset.short = 'true';
-    box.title = `${item.code} ${item.name || ''} · ${item.section || ''} · ${range(item)} · ${item.kind === 'own' ? own : words.said[item.kind]}`;
+    if (item.lanes > 1) {
+      box.style.setProperty('--wk-lane', String(item.lane));
+      box.style.setProperty('--wk-lanes', String(item.lanes));
+      if (!alt) box.dataset.clash = 'true';
+    }
+    if (!press) {
+      box.title = plain(sentence(item, words));
+    } else if (alt) {
+      silent(box);
+    } else if (action) {
+      const { label, ...attributes } = action;
+      box.type = 'button';
+      for (const [name, value] of Object.entries(attributes)) box.setAttribute(name, String(value));
+      // What pressing it does names the course, so the rest of the label does not again.
+      box.setAttribute('aria-label', `${label}. ${plain(sentence({ ...item, name: '' }, words))}`);
+    } else {
+      box.setAttribute('role', 'img');
+      box.setAttribute('aria-label', plain(sentence(item, words)));
+    }
     return box;
   }
 
-  function spoken(classes, words, own) {
-    const list = el('ul', 'sr-only');
-    list.setAttribute('aria-label', words.list);
-    for (const item of classes) {
-      list.append(el('li', '',
-        `${words.long[item.day]} `, ltr(range(item)), ': ', ltr(item.code),
-        item.name ? ` ${item.name}` : null,
-        item.section ? [`${words.comma}${words.section} `, ltr(item.section)] : null,
-        item.online ? `${words.comma}${words.online}` : null,
-        `${words.comma}${item.kind === 'own' ? own : words.said[item.kind]}`));
+  /* What the classes stand on: the days, the hours and their lines, and, but for a small week,
+     what each day comes to. */
+  function paper({ days, from, until, rows, row, campus, online }, words, small) {
+    const sheet = silent(el('div', 'wk-paper'));
+    days.forEach((day, i) => {
+      const line = el('div', 'wk-vl');
+      line.style.gridColumn = String(i + 2);
+      sheet.append(line, at(el('div', 'wk-dh', words.short[day]), i + 2, 1));
+    });
+    for (let mins = from; mins <= until; mins += 60) {
+      sheet.append(at(el('div', 'wk-hl'), null, row(mins)));
+      if (mins < until) sheet.append(at(el('div', 'wk-tm', ltr(`${String(mins / 60).padStart(2, '0')}:00`)), null, row(mins)));
     }
-    return list;
+    if (online.length) {
+      sheet.append(at(el('div', 'wk-hl wk-hl--on'), null, rows + 2), at(el('div', 'wk-onl', words.online), 1, rows + 2));
+    }
+    if (small) return sheet;
+    days.forEach((day, i) => {
+      const held = (item) => item.day === day && item.kind !== 'alt';
+      const there = campus.filter(held);
+      const last = there.reduce((latest, item) => (latest && latest.to >= item.to ? latest : item), null);
+      sheet.append(at(el('div', 'wk-df',
+        el('b', '', last ? words.classes(there.length) : (online.some(held) ? words.onlineOnly : words.free)),
+        last ? el('span', '', `${words.ends} `, ltr(last.end)) : null), i + 2, rows + 3));
+    });
+    return sheet;
   }
 
   function render(host, classes, options) {
-    const opts = options || {};
-    const words = textFor(opts.language);
-    const own = opts.own || words.said.own;
+    const { language, size, own, press } = options || {};
+    const text = textFor(language);
+    const words = own ? { ...text, said: { ...text.said, own } } : text;
     const all = usable(classes);
     const campus = all.filter((item) => !item.online);
     const online = all.filter((item) => item.online);
@@ -232,51 +332,57 @@
     const rows = (until - from) / STEP;
     const row = (mins) => 2 + (mins - from) / STEP;
 
-    const week = el('div', `stp-wk${opts.size ? ` stp-wk--${opts.size}` : ''}`);
-    week.setAttribute('aria-hidden', 'true');
-    week.style.setProperty('--stp-days', String(days.length));
-    week.style.setProperty('--stp-rows', String(rows));
-
+    const week = el('div', `wk-grid${size ? ` wk-grid--${size}` : ''}`,
+      paper({ days, from, until, rows, row, campus, online }, words, size === 'mini'));
+    week.style.setProperty('--wk-days', String(days.length));
+    week.style.setProperty('--wk-rows', String(rows));
     days.forEach((day, i) => {
-      const line = el('div', 'stp-vl');
-      line.style.gridColumn = String(i + 2);
-      week.append(line, at(el('div', 'stp-dh', words.short[day]), i + 2, 1));
-    });
-    for (let mins = from; mins <= until; mins += 60) {
-      week.append(at(el('div', 'stp-hl'), null, row(mins)));
-      if (mins < until) week.append(at(el('div', 'stp-tm', ltr(`${String(mins / 60).padStart(2, '0')}:00`)), null, row(mins)));
-    }
-    let foot = rows + 2;
-    if (online.length) {
-      week.append(at(el('div', 'stp-hl stp-hl--on'), null, foot), at(el('div', 'stp-onl', words.online), 1, foot));
-    }
-    days.forEach((day, i) => {
-      for (const item of inLanes(campus.filter((one) => one.day === day))) {
-        const box = at(block(item, words, own), i + 2, Math.floor(row(item.from)), Math.ceil(row(item.to)));
-        if (item.lanes > 1) {
-          box.style.setProperty('--stp-lane', String(item.lane));
-          box.style.setProperty('--stp-lanes', String(item.lanes));
-          box.dataset.clash = 'true';
-        }
-        week.append(box);
+      const there = campus.filter((item) => item.day === day);
+      // The dashed ones come first: a class that shares their time stands in front of them.
+      const dashed = inLanes(there.filter((item) => item.kind === 'alt'));
+      const held = inLanes(there.filter((item) => item.kind !== 'alt'));
+      for (const item of [...dashed, ...held]) {
+        week.append(at(block(item, words, press), i + 2, Math.floor(row(item.from)), Math.ceil(row(item.to))));
       }
-      const evening = online.filter((one) => one.day === day);
-      if (evening.length) week.append(at(el('div', 'stp-onc', evening.map((item) => block(item, words, own))), i + 2, foot));
+      const evening = online.filter((item) => item.day === day);
+      if (evening.length) week.append(at(el('div', 'wk-onc', evening.map((item) => block(item, words, press))), i + 2, rows + 2));
     });
-    if (opts.foot !== false) {
-      if (online.length) foot += 1;
-      days.forEach((day, i) => {
-        const there = campus.filter((item) => item.day === day);
-        const last = there.reduce((latest, item) => (latest && latest.to >= item.to ? latest : item), null);
-        const home = online.some((item) => item.day === day);
-        week.append(at(el('div', 'stp-df',
-          el('b', '', last ? words.classes(there.length) : (home ? words.onlineOnly : words.free)),
-          last ? el('span', '', `${words.ends} `, ltr(last.end)) : null), i + 2, foot));
-      });
+
+    // The frame, whose width decides the layout: the page's own where its key stands in it too.
+    if (!host.closest('.wk')) host.classList.add('wk');
+    if (press) {
+      week.setAttribute('role', 'group');
+      week.setAttribute('aria-label', words.list);
+      host.replaceChildren(week);
+      return week;
     }
-    host.replaceChildren(week, spoken(all, words, own));
+    const list = el('ul', 'sr-only', all.filter((item) => item.kind !== 'alt').map((item) => el('li', '', sentence(item, words))));
+    list.setAttribute('aria-label', words.list);
+    host.replaceChildren(silent(week), list);
     return week;
   }
 
-  global.PlanWeek = { WEEKDAYS, DAYS, el, icon, ltr, when, clashes, render, text: textFor };
+  /* Each week the server put in the page, in place of its lines. One without a readable time
+     stays the lines it is. So does one that cannot be drawn, and the others are drawn. */
+  function draw(root) {
+    for (const host of root.querySelectorAll('[data-week]')) {
+      try {
+        const classes = usable(JSON.parse(document.getElementById(host.dataset.week).textContent));
+        if (!classes.length) continue;
+        const language = document.documentElement.lang;
+        const beside = host.closest('.wk')?.querySelector('[data-marks]');
+        const said = beside ? JSON.parse(beside.dataset.marks) : {};
+        render(host, classes, { language, size: host.dataset.size, own: said.own });
+        if (beside) beside.replaceChildren(...beside.querySelectorAll(':scope > h3'), ...key(said, language, classes));
+        host.hidden = false;
+        const lines = document.getElementById(`${host.dataset.week}Lines`);
+        if (lines) lines.hidden = true;
+      } catch (error) {
+        console.error(error);
+      }
+    }
+  }
+
+  global.PlanWeek = { WEEKDAYS, DAYS, el, icon, ltr, swatch, key, when, clashes, render, draw, text: textFor };
+  draw(document);
 })(typeof window !== 'undefined' ? window : this);

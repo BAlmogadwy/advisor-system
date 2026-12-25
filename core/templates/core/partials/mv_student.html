@@ -13,12 +13,12 @@
   <div class="mv-weeks">
     <div>
       <h3 class="mv-wh">{{ t.week_now }}<span>{{ card.free_now }}</span></h3>
-      {% include "core/partials/mv_week.html" with week=card.now size="mini" %}
+      {% include "core/partials/week.html" with week=card.now size="mini" %}
     </div>
     {% if card.after %}
     <div>
       <h3 class="mv-wh">{{ t.week_after }}<span>{{ card.free_after }}</span></h3>
-      {% include "core/partials/mv_week.html" with week=card.after size="mini" %}
+      {% include "core/partials/week.html" with week=card.after size="mini" %}
     </div>
     {% endif %}
   </div>
@@ -34,7 +34,7 @@
     </tbody>
   </table>
   {% else %}
-  {% if card.in_the_way %}<p class="mv-key" aria-hidden="true"><span><i class="plb-sw" data-hue="3"></i><bdi dir="ltr">{{ card.code }}</bdi></span><span><i class="plb-sw" data-hue="1"></i>{{ t.key_in_the_way }}</span></p>{% endif %}
+  {% if card.in_the_way %}<p class="mv-key" aria-hidden="true"><span><i class="wk-sw" data-hue="3"></i><bdi dir="ltr">{{ card.code }}</bdi></span><span><i class="wk-sw" data-hue="1"></i>{{ t.key_in_the_way }}</span></p>{% endif %}
   <ul class="mv-why" role="list">{% for line in card.why %}<li>{{ line }}</li>{% endfor %}</ul>
   {% if card.note %}<p class="ttr-note">{{ card.note }}</p>{% endif %}
   {% endif %}

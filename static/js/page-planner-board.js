@@ -9,6 +9,7 @@
   'use strict';
 
   const IS_AR = document.documentElement.lang === 'ar';
+  const LANG = IS_AR ? 'ar' : 'en';
   const $ = (id) => document.getElementById(id);
   // Phones: the picker shows one panel at a time and the section popover is a sheet under its row.
   const PHONE = window.matchMedia('(max-width: 768px)');
@@ -47,22 +48,20 @@
     unknown: '—',
     loadFirstWeek: IS_AR ? 'حمّل طالبًا لعرض أسبوعه.' : 'Load a student to see the week.',
     noClassesAtAll: IS_AR ? 'لا محاضرات مسجلة في هذا الفصل.' : 'No registered classes this term.',
-    noClasses: IS_AR ? 'لا محاضرات' : 'No classes',
-    dayOff: IS_AR ? 'يوم إجازة' : 'day off',
-    free: IS_AR ? 'فارغ' : 'Free',
     noGap: IS_AR ? 'بلا فجوات' : 'no gap',
     noFreeDay: IS_AR ? 'لا يوم فارغ' : 'no free day',
     noTimedClasses: IS_AR ? 'بلا محاضرات' : 'No timed classes',
+    onlineOnly: window.PlanWeek.text(LANG).onlineOnly,
+    // What each mark in the week means: the key names those that are there.
+    marks: IS_AR
+      ? { new: 'مضاف', chg: 'غير شعبته المسجّلة', same: 'شعبته المسجّلة', own: 'مسجّل', alt: 'شعبة أخرى' }
+      : { new: 'added', chg: 'not the registered section', same: 'registered section', own: 'registered', alt: 'another section' },
     removeCourse: (code) => (IS_AR ? `إزالة ${code}` : `Remove ${code}`),
     added: (code) => (IS_AR ? ['أُضيف ', bdi(code), ' إلى الخطة.'] : ['Added ', bdi(code), ' to the plan.']),
     removed: (code) => (IS_AR ? ['أُزيل ', bdi(code), ' من الخطة.'] : ['Removed ', bdi(code), ' from the plan.']),
     noMatch: IS_AR ? 'لا مقرر مطابق' : 'No course matches',
     free2: IS_AR ? 'متاحة' : 'free',
     over: IS_AR ? 'زيادة' : 'over',
-    legendRegistered: IS_AR ? 'المسجّل' : 'Registered',
-    classWord: (n) => (IS_AR
-      ? pluralAr(n, forms('محاضرة واحدة', 'محاضرتان', '{n} محاضرات', '{n} محاضرة'))
-      : `${n} ${n === 1 ? 'class' : 'classes'}`),
     dayWord: (n) => (IS_AR
       ? pluralAr(n, forms('يوم واحد', 'يومان', '{n} أيام', '{n} يومًا'))
       : `${n} ${n === 1 ? 'day' : 'days'}`),
@@ -243,9 +242,6 @@
     moreOptions: (n) => (IS_AR ? `خيارات أخرى (${n})` : `More options (${n})`),
     moreLabel: IS_AR ? 'خيارات أخرى' : 'More options',
     optionName: (name) => (IS_AR ? ['الخيار ', bdi(name)] : ['Option ', bdi(name)]),
-    planned: IS_AR ? 'المخطَّط' : 'Planned',
-    plannedBlock: IS_AR ? 'مخطَّط' : 'planned',
-    clashBlock: IS_AR ? 'يتعارض مع مقرر مسجّل' : 'clashes with a registered class',
     clashNote: (n) => (IS_AR
       ? `${pluralAr(n, forms('لقاء مخطَّط واحد يتعارض', 'لقاءان مخطَّطان يتعارضان', '{n} لقاءات مخطَّطة تتعارض', '{n} لقاءً مخطَّطًا يتعارض'))} مع لقاء مسجّل.`
       : `${n} planned ${n === 1 ? 'class overlaps' : 'classes overlap'} a registered class.`),
@@ -354,8 +350,6 @@
       return [bdi(code), IS_AR ? `: يجوز استخدام ${T.sectionWord(labels.length)} فقط.` : `: only ${T.sectionWord(labels.length)} may be used.`];
     },
     // The week's dashed blocks.
-    altTag: (label) => [el('span', 'plb-alt-w', IS_AR ? 'بديل ' : 'alt '), bdi(`§${label}`)],
-    legendAlt: IS_AR ? 'بديل' : 'Alternative',
     // Why these options.
     whyMethod: {
       A: IS_AR ? 'تحاول جدولة أكبر عدد ممكن من مقررات الخطة.' : 'Tries to schedule as many courses of the plan as it can.',
@@ -535,7 +529,6 @@
       added: (c) => [bdi(`+${c.code}`)],
     },
     applyConverted: IS_AR ? 'يحفظ هذا الخطة كما بُنيت، ولا يتغيّر جدول التسجيل الرسمي.' : "This saves the plan as built. The registrar's timetable is unchanged.",
-    ownBlock: IS_AR ? 'الشعبة المسجّلة' : 'registered section',
     // The credits line when the registered load is above the limit set.
     regOver: (n) => (IS_AR
       ? `المسجّل يزيد على الحد: ${T.credits(n)}، لا يتسع إلا لاستبدال مقرر بآخر بالساعات نفسها`
@@ -666,7 +659,6 @@
     return root;
   }
   const ICONS = {
-    lock: [['rect', { x: 5, y: 11, width: 14, height: 9, rx: 2 }], ['path', { d: 'M8 11V8a4 4 0 0 1 8 0v3' }]],
     plus: [['path', { d: 'M12 5v14M5 12h14' }]],
     x: [['path', { d: 'M6 6l12 12M18 6L6 18' }]],
     chev: [['path', { d: 'M6 9l6 6 6-6' }]],
@@ -1148,16 +1140,22 @@
     }
     return keys.size;
   }
+  // When a class is and whether it is online, which the server says; null without a usable time.
+  function timeOf(row) {
+    const day = normDay(row.day);
+    const st = toMins(row.start_time);
+    const en = toMins(row.end_time);
+    return !day || st === null || en === null || en <= st ? null : { day, st, en, online: row.online === true };
+  }
   function registeredMeetings() {
     const meetings = [];
     for (const row of state.baseline) {
-      const day = normDay(row.day);
-      const st = toMins(row.start_time);
-      const en = toMins(row.end_time);
-      if (!day || st === null || en === null || en <= st) continue;
+      const time = timeOf(row);
+      if (!time) continue;
       meetings.push({
-        day, st, en,
+        ...time,
         code: String(row.course_code || row.course_key || ''),
+        name: String(row.course_name || ''),
         section: String(row.section || '').trim(),
         key: courseKeyOf(row),
         kind: 'reg',
@@ -1165,26 +1163,33 @@
     }
     return meetings;
   }
+  // What an option does to a course. Of an edited plan: the section the student holds, another
+  // section than that, or a course they do not hold.
+  function markOf(mapping) {
+    if (state.build.rules.mode !== 'ignore') return 'new';
+    const held = state.build.registered || [];
+    if (held.some((c) => String(c.tsid) === String(mapping.term_section_id))) return 'same';
+    const keys = [courseKeyOf(mapping), norm(mapping.course_code)];
+    return held.some((c) => c.complete && keys.includes(norm(c.key))) ? 'chg' : 'new';
+  }
   // The meetings an option's mappings add; a mapping with no usable time adds nothing.
   function optionMeetings(opt) {
     const meetings = [];
     for (const mapping of opt.mappings || []) {
       const key = courseKeyOf(mapping);
-      // The section the student holds (an edited plan kept it): marked, in words too.
-      const own = state.build && state.build.rules.mode === 'ignore'
-        && (state.build.registered || []).some((c) => String(c.tsid) === String(mapping.term_section_id));
-      for (const mm of mapping.meetings || []) {
-        const day = normDay(mm.day);
-        const st = toMins(mm.start_time);
-        const en = toMins(mm.end_time);
-        if (!day || st === null || en === null || en <= st) continue;
+      const mark = markOf(mapping);
+      // Its item in the plan, if it is still there: what opens its panel from the week.
+      const planned = state.shortlist.find((c) => norm(c.course_code) === norm(key));
+      for (const time of (mapping.meetings || []).map(timeOf).filter(Boolean)) {
         meetings.push({
-          day, st, en,
+          ...time,
           code: shownCode(key || String(mapping.course_code || '')),
+          name: planned ? planned.course_name : '',
           section: String(mapping.section || '').trim(),
           key,
           kind: 'new',
-          own,
+          mark,
+          planned: Boolean(planned),
         });
       }
     }
@@ -1203,29 +1208,22 @@
     }
     return [...reg, ...added];
   }
+  // What a week comes to. An online class takes no day on campus, is not when the day ends and is
+  // not waited for, as on the student's own pages; the day that has one is not a free day either.
   function weekModel(meetings) {
-    const days = ACADEMIC_DAYS.slice();
-    for (const extra of ['FRI', 'SAT']) if (meetings.some((m) => m.day === extra)) days.push(extra);
-    const byDay = {};
-    for (const day of days) byDay[day] = meetings.filter((m) => m.day === day).sort((a, b) => a.st - b.st || a.en - b.en);
-    const starts = meetings.map((m) => m.st);
-    const ends = meetings.map((m) => m.en);
-    const startMin = Math.min(480, starts.length ? Math.floor(Math.min(...starts) / 60) * 60 : 480);
-    const endMin = Math.max(900, ends.length ? Math.ceil(Math.max(...ends) / 60) * 60 : 900);
+    const campus = meetings.filter((m) => !m.online).sort((a, b) => a.st - b.st || a.en - b.en);
     // The longest wait between two classes on one day.
     let longestGap = 0;
-    for (const day of days) {
-      let reach = null;
-      for (const m of byDay[day]) {
-        if (reach !== null && m.st > reach) longestGap = Math.max(longestGap, m.st - reach);
-        reach = reach === null ? m.en : Math.max(reach, m.en);
-      }
+    const reach = {};
+    for (const m of campus) {
+      if (m.st > reach[m.day]) longestGap = Math.max(longestGap, m.st - reach[m.day]);
+      reach[m.day] = Math.max(reach[m.day] || 0, m.en);
     }
     return {
-      meetings, days, byDay, startMin, endMin, longestGap,
-      lastEnd: ends.length ? Math.max(...ends) : null,
-      campusDays: days.filter((d) => byDay[d].length).length,
-      freeDays: ACADEMIC_DAYS.filter((d) => !byDay[d].length),
+      meetings, campus, longestGap,
+      lastEnd: campus.length ? Math.max(...campus.map((m) => m.en)) : null,
+      campusDays: Object.keys(reach).length,
+      freeDays: ACADEMIC_DAYS.filter((day) => !meetings.some((m) => m.day === day)),
     };
   }
   // The three lines a tab shows about a week: how many days, which day is free, when it ends.
@@ -1235,6 +1233,7 @@
     if (model.freeDays.length === 0) free = T.noFreeDay;
     else if (model.freeDays.length === 1) free = T.freeOne(IS_AR ? DAY_FULL_AR[model.freeDays[0]] : DAY_SHORT[model.freeDays[0]]);
     else free = T.freeDays(model.freeDays.length);
+    if (!model.campusDays) return { first: `${T.onlineOnly} · ${free}`, second: [] };
     return {
       first: `${T.dayWord(model.campusDays)} · ${free}`,
       second: [
@@ -1257,15 +1256,9 @@
     facts1.replaceChildren(...present(terms, terms ? ' · ' : null, facts.first));
     facts2.replaceChildren(...facts.second);
   }
-  // A planned course still in the plan opens its detail panel from the week; the registered ones
-  // stay pictures.
-  function plannedItem(m) {
-    if (m.kind !== 'new') return null;
-    return state.shortlist.find((c) => norm(c.course_code) === norm(m.key)) || null;
-  }
   // One colour per course (planned and registered), given the first time the course appears for
   // this student and kept while other courses come and go; a hue freed by a removed course goes to
-  // a NEW course only. Ten hues (--plb-c1..10): past ten courses the least-used hue is shared.
+  // a NEW course only. Ten hues (--wk-c1..10): past ten courses the least-used hue is shared.
   const HUES = 10;
   function planKeys() {
     const keys = state.shortlist.map((c) => norm(c.course_code));
@@ -1289,51 +1282,8 @@
     }
     return state.hues[key];
   }
-  function swatch(code) {
-    const mark = el('i', 'plb-sw');
-    const hue = hueOf(code);
-    if (hue) mark.dataset.hue = String(hue);
-    mark.setAttribute('aria-hidden', 'true');
-    return mark;
-  }
-  function weekBlock(m, rowStart, rowEnd, col, inert) {
-    const rows = rowEnd - rowStart;
-    const range = `${hhmm(m.st)}-${hhmm(m.en)}`;
-    const item = inert ? null : plannedItem(m);
-    const block = el(item ? 'button' : 'div', 'plb-b');
-    if (item) {
-      block.type = 'button';
-      block.dataset.act = 'week-open';
-      block.setAttribute('aria-controls', 'plbPop');
-    }
-    block.style.gridColumn = String(col);
-    block.style.gridRow = `${rowStart} / ${rowEnd}`;
-    block.dataset.span = String(rows);         // its height in rows, for fitBlocks()
-    block.dataset.code = m.key;
-    block.dataset.kind = m.kind || 'reg';
-    if (m.clash) block.dataset.clash = 'true';
-    if (hueOf(m.key)) block.dataset.hue = String(hueOf(m.key));
-    const label = `${m.code}${m.section ? ` ${IS_AR ? 'شعبة' : 'section'} ${m.section}` : ''}, ${DAY_SHORT[m.day]} ${range}`
-      + `${m.kind === 'new' ? `, ${T.plannedBlock}` : ''}${m.own ? `, ${T.ownBlock}` : ''}${m.clash ? `, ${T.clashBlock}` : ''}`;
-    if (m.own) block.dataset.own = 'true';
-    if (item) {
-      const name = courseName(m.key, item.course_name);
-      const said = `${m.code}${name ? ` ${name}` : ''}, ${T.detailsWord}`;
-      block.setAttribute('aria-label', `${said}. ${label}`);
-      block.setAttribute('aria-expanded', String(!!state.detail && state.detail.code === norm(m.key)));
-      if (state.detail && state.detail.code === norm(m.key)) block.dataset.open = 'true';
-    } else {
-      block.setAttribute('role', 'img');
-      block.setAttribute('aria-label', label);
-    }
-    // A registered class is locked while it is kept; in Ignore it is the registrar's class, no lock.
-    const locked = m.kind !== 'new' && (inert || weekKeepsRegistered());
-    block.append(...present(
-      el('span', 'plb-cd', locked ? svg(ICONS.lock, 11) : null, bdi(m.code)),
-      m.section ? el('span', 'plb-bs', bdi(`§${m.section}`)) : null,
-      el('span', 'plb-bt', bdi(range))));
-    return block;
-  }
+  const swatch = (code) => window.PlanWeek.swatch(hueOf(code));
+
   // While the panel of a course in the plan is open, each ticked section of it that the week does not
   // already draw solid is drawn dashed (an alternative). A list of its own: it is never part of a
   // week's facts, a day's count, an option's name or the order of the tabs.
@@ -1350,12 +1300,8 @@
       if (id === usedId) continue;
       const section = findSection(id);
       if (!section) continue;
-      for (const mm of section.meetings || []) {
-        const day = normDay(mm.day);
-        const st = toMins(mm.start_time);
-        const en = toMins(mm.end_time);
-        if (!day || st === null || en === null || en <= st) continue;
-        out.push({ day, st, en, code: String(item.course_code), key: d.code, section: String(section.section || pinLabel(pin)).trim() });
+      for (const time of (section.meetings || []).map(timeOf).filter(Boolean)) {
+        out.push({ ...time, code: shownCode(item.course_code), key: d.code, section: String(section.section || pinLabel(pin)).trim() });
       }
     }
     return out;
@@ -1367,46 +1313,51 @@
     const opt = currentOption();
     if (altSignature(opt, altMeetings(opt)) !== state.altShown) renderWeek();
   }
-  function altBlock(m, rowStart, rowEnd, col) {
-    const block = el('div', 'plb-gb',
-      el('span', 'plb-cd', bdi(m.code)),
-      el('span', 'plb-bs', ...T.altTag(m.section)),
-      el('span', 'plb-bt', bdi(`${hhmm(m.st)}-${hhmm(m.en)}`)));
-    block.style.gridColumn = String(col);
-    block.style.gridRow = `${rowStart} / ${rowEnd}`;
-    block.dataset.span = String(rowEnd - rowStart);
-    block.dataset.alt = 'true';
-    block.dataset.code = m.key;
-    block.setAttribute('aria-hidden', 'true');
-    return block;
-  }
   // Whether the week on screen keeps the registered classes (a lock on them): the build's mode on an
   // option's tab, the board's on the Registered tab.
   function weekKeepsRegistered() {
     const opt = currentOption();
     return opt ? state.build.rules.mode === 'keep' : state.rules.mode === 'keep';
   }
-  function renderLegend(opt, alt) {
-    const showRegistered = !opt || state.build.rules.mode === 'keep';
-    const parts = [];
-    if (showRegistered && weekKeepsRegistered()) parts.push(el('span', 'plb-lg-i', svg(ICONS.lock, 11), T.legendRegistered));
-    else if (showRegistered) parts.push(el('span', 'plb-lg-i', el('i', 'plb-k'), T.legendRegistered));
-    if (opt) parts.push(...(parts.length ? [' '] : []), el('span', 'plb-lg-i', el('i', 'plb-k plb-k--new'), T.planned));
-    // An edited plan's option: its classes at the sections the student holds are marked.
-    if (opt && optionMeetings(opt).some((m) => m.own)) parts.push(' ', el('span', 'plb-lg-i', el('i', 'plb-k plb-k--new plb-k--own'), T.ownSection));
-    if (alt) parts.push(...(parts.length ? [' '] : []), el('span', 'plb-lg-i', el('i', 'plb-k plb-k--alt'), T.legendAlt));
-    $('plbLegend').replaceChildren(...parts);
-    for (const mark of $('plbLegend').querySelectorAll('i, svg')) mark.setAttribute('aria-hidden', 'true');
+  // A class as plan-week.js draws it, with the mark that says what the timetable does to its course.
+  const drawn = (m, kind) => ({
+    code: m.code, key: m.key, name: courseName(m.key, m.name), section: m.section,
+    day: m.day, start: hhmm(m.st), end: hhmm(m.en), online: m.online, hue: hueOf(m.key), kind,
+    planned: m.planned,
+  });
+  // A planned class opens its course's panel; a registered one is no button.
+  const pressOf = (item) => (item.planned ? {
+    label: `${item.code}${item.name ? ` ${item.name}` : ''}, ${T.detailsWord}`,
+    'data-act': 'week-open', 'aria-controls': 'plbPop',
+  } : null);
+  // A week in `host` with its notes under it: this page's one way to plan-week.js.
+  function drawWeek(host, classes, notes, press) {
+    if (!classes.length) { host.replaceChildren(el('p', 'plb-empty', T.noClassesAtAll), ...notes); return; }
+    const week = el('div');
+    host.replaceChildren(week, ...notes);
+    window.PlanWeek.render(week, classes, { language: LANG, press });
+  }
+  // The courses the registrar gives no times for. One entry per course (CODE::NAME, never the bare
+  // code); a code two courses share is told apart by the name.
+  function untimedNote() {
+    const rows = [...new Map(registeredCourses().filter((c) => !c.timed).map((c) => [`${c.code}::${c.name}`, c])).values()];
+    const shared = new Set(rows.map((c) => c.code).filter((code, i, all) => all.indexOf(code) !== i));
+    const said = rows.map((c) => (shared.has(c.code) && c.name ? `${c.code} ${c.name}` : c.code));
+    return said.length ? el('p', 'plb-note', ...T.untimed(said)) : null;
   }
   function renderWeek() {
     const host = $('plbWeek');
-    const regModel = weekModel(registeredMeetings());
-    renderTab(regModel);
+    const registered = registeredMeetings();
+    renderTab(weekModel(registered));
     renderCurTT();
     const opt = currentOption();
     const alts = altMeetings(opt);
     state.altShown = altSignature(opt, alts);
-    renderLegend(opt, alts.length > 0);
+    const meetings = opt ? weekMeetings(opt) : registered;
+    // A registered class is locked while it is kept; in Ignore it is the registrar's, with no mark.
+    const kept = weekKeepsRegistered() ? 'own' : null;
+    const classes = [...meetings.map((m) => drawn(m, m.mark || kept)), ...alts.map((m) => drawn(m, 'alt'))];
+    $('plbLegend').replaceChildren(...window.PlanWeek.key(T.marks, LANG, classes));
     const name = $('plbWeekName');
     if (opt) {
       const said = optionNames().get(opt.name);
@@ -1416,112 +1367,15 @@
     renderGlance();
     if (!state.ctx) { host.replaceChildren(el('p', 'plb-empty', T.loadFirstWeek)); return; }
     const showRegistered = !opt || state.build.rules.mode === 'keep';
-    // One entry per course (CODE::NAME, never the bare code); a code two courses share is told
-    // apart by the name.
-    const untimedRows = showRegistered
-      ? [...new Map(registeredCourses().filter((c) => !c.timed).map((c) => [`${c.code}::${c.name}`, c])).values()]
-      : [];
-    const sharedCodes = new Set(untimedRows.map((c) => c.code).filter((code, i, all) => all.indexOf(code) !== i));
-    const untimed = untimedRows.map((c) => (sharedCodes.has(c.code) && c.name ? `${c.code} ${c.name}` : c.code));
     const partial = showRegistered ? fallbackRows() : 0;
-    const clashes = opt ? weekMeetings(opt).filter((m) => m.kind === 'new' && m.clash).length : 0;
+    const clashes = meetings.filter((m) => m.kind === 'new' && m.clash).length;
     const notes = [
-      untimed.length ? el('p', 'plb-note', ...T.untimed(untimed)) : null,
+      showRegistered ? untimedNote() : null,
       partial ? el('p', 'plb-note', T.mappingPartial(partial)) : null,
       clashes ? el('p', 'plb-note', T.clashNote(clashes)) : null,
     ].filter(Boolean);
-    drawWeekGrid(opt ? weekMeetings(opt) : registeredMeetings(), host, notes, alts);
+    drawWeek(host, classes, notes, opt ? pressOf : null);
     markOpenBlocks();
-  }
-  // The week's grid for `meetings`, drawn into `host` with `notes` under it. `alts` are the dashed
-  // alternatives of an open course panel. The one builder for the week and for the current-timetable
-  // disclosure.
-  function drawWeekGrid(meetings, host, notes, alts, inert) {
-    const model = weekModel(meetings);
-    if (!model.meetings.length && !alts.length) {
-      host.replaceChildren(...[el('p', 'plb-empty', T.noClassesAtAll), ...notes]);
-      return;
-    }
-    // The grid's hours and days make room for the alternatives; every count and fact stays the solid week's.
-    const geo = alts.length ? weekModel([...model.meetings, ...alts]) : model;
-    const rows = (geo.endMin - geo.startMin) / 15;
-    const footRow = rows + 2;
-    const grid = el('div', 'plb-wk');
-    grid.style.setProperty('--plb-days', String(geo.days.length));
-    grid.style.setProperty('--plb-rows', String(rows));
-    geo.days.forEach((day, i) => {
-      const head = el('div', 'plb-dh', DAY_SHORT[day]);
-      head.style.gridColumn = String(i + 2);
-      head.style.gridRow = '1';
-      grid.append(head);
-      const line = el('div', 'plb-vl');
-      line.style.gridColumn = String(i + 2);
-      grid.append(line);
-    });
-    for (let mins = geo.startMin; mins <= geo.endMin; mins += 60) {
-      const row = 2 + (mins - geo.startMin) / 15;
-      const rule = el('div', 'plb-hl');
-      rule.style.gridRow = String(row);
-      grid.append(rule);
-      if (mins < geo.endMin) {
-        const label = el('div', 'plb-tm', bdi(hhmm(mins)));
-        label.style.gridRow = String(row);
-        grid.append(label);
-      }
-    }
-    geo.days.forEach((day, i) => {
-      const list = model.byDay[day] || [];
-      if (ACADEMIC_DAYS.includes(day) && !list.length) {
-        const wash = el('div', 'plb-free', T.free);
-        wash.style.gridColumn = String(i + 2);
-        wash.style.gridRow = `2 / ${footRow}`;
-        grid.append(wash);
-      }
-      // The dashed ones go first: where a solid block shares their time it paints over them.
-      for (const m of alts.filter((a) => a.day === day)) {
-        const rowStart = 2 + Math.floor((m.st - geo.startMin) / 15);
-        grid.append(altBlock(m, rowStart, Math.max(rowStart + 1, 2 + Math.ceil((m.en - geo.startMin) / 15)), i + 2));
-      }
-      for (const m of list) {
-        const rowStart = 2 + Math.floor((m.st - geo.startMin) / 15);
-        const rowEnd = Math.max(rowStart + 1, 2 + Math.ceil((m.en - geo.startMin) / 15));
-        grid.append(weekBlock(m, rowStart, rowEnd, i + 2, inert));
-      }
-      const foot = list.length
-        ? el('div', 'plb-df', el('b', '', T.classWord(list.length)),
-          el('span', '', `${T.ends} `, bdi(hhmm(Math.max(...list.map((m) => m.en))))))
-        : el('div', 'plb-df', el('b', '', T.noClasses), el('span', '', T.dayOff));
-      foot.style.gridColumn = String(i + 2);
-      foot.style.gridRow = String(footRow);
-      grid.append(foot);
-    });
-    host.replaceChildren(el('div', 'plb-wkwrap', grid), ...notes);
-    fitBlocks(grid);
-  }
-  // How many lines each block of a drawn week holds, from its own geometry, never from a number of
-  // minutes: its height is its span of 15-minute rows (the grid's --plb-row each, less its margins),
-  // and two lines need its padding and borders plus the line heights of the code and the time; a
-  // third line is the section's, when a narrow column pushes it off the code's line. A block too
-  // short for two lines reads on one ("one": code · time · §section), one too short for three keeps
-  // the code and the section on its first line ("two"); a taller one wraps freely. All read from
-  // the stylesheet, so a change of row height or type size changes the answer with it.
-  function fitBlocks(grid) {
-    const px = (value) => parseFloat(value) || 0;
-    const row = px(getComputedStyle(grid).getPropertyValue('--plb-row'));
-    if (row <= 0) return;
-    for (const block of grid.querySelectorAll('.plb-b, .plb-gb')) {
-      delete block.dataset.fit;
-      const own = getComputedStyle(block);
-      const height = (Number(block.dataset.span) || 1) * row - px(own.marginTop) - px(own.marginBottom);
-      const chrome = px(own.paddingTop) + px(own.paddingBottom) + px(own.borderTopWidth) + px(own.borderBottomWidth);
-      const line = (selector) => {
-        const part = block.querySelector(`:scope > ${selector}`);
-        return part ? px(getComputedStyle(part).lineHeight) : 0;
-      };
-      const two = chrome + line('.plb-cd') + line('.plb-bt');
-      if (height < two) block.dataset.fit = 'one';
-      else if (height < two + line('.plb-bs')) block.dataset.fit = 'two';
-    }
   }
   // The registered classes in one line: "CS101 Sun Tue 10:00-11:15; AI201 Mon 08:00-09:15".
   function curTTDigest() {
@@ -1532,8 +1386,8 @@
     return codes.flatMap((code, i) => (i ? [' · ', bdi(code)] : [bdi(code)]));
   }
   // The "Current timetable" disclosure under the student band: closed by default, the registered
-  // week drawn with the week's own grid when it is opened, redrawn while it stays open.
-  const weekKey = () => state.baseline.map((r) => [r.course_code, r.course_key, r.section, r.day, r.start_time, r.end_time].join('|')).join(';');
+  // week when it is opened, redrawn while it stays open. Nothing in it is new or can be pressed.
+  const weekKey = () => state.baseline.map((r) => [r.course_code, r.course_key, r.section, r.day, r.start_time, r.end_time, r.online].join('|')).join(';');
   function renderCurTT() {
     const box = $('plbCurTT');
     box.hidden = !state.ctx;
@@ -1548,18 +1402,15 @@
     if (!box.open) { $('plbCurTTWeek').replaceChildren(); state.curTT.drawn = null; return; }
     if (state.curTT.drawn === key) return;
     state.curTT.drawn = key;
-    const untimedRows = [...new Map(registeredCourses().filter((c) => !c.timed).map((c) => [`${c.code}::${c.name}`, c])).values()];
-    const shared = new Set(untimedRows.map((c) => c.code).filter((code, i, all) => all.indexOf(code) !== i));
-    const untimed = untimedRows.map((c) => (shared.has(c.code) && c.name ? `${c.code} ${c.name}` : c.code));
-    drawWeekGrid(registeredMeetings(), $('plbCurTTWeek'), untimed.length ? [el('p', 'plb-note', ...T.untimed(untimed))] : [], [], true);
+    drawWeek($('plbCurTTWeek'), registeredMeetings().map((m) => drawn(m)), [untimedNote()].filter(Boolean));
   }
   // While a course's panel is open its blocks in the week are marked.
   function markOpenBlocks() {
     const open = state.detail ? state.detail.code : null;
-    for (const block of document.querySelectorAll('#plbWeek .plb-b[data-act="week-open"]')) {
-      const on = open !== null && norm(block.dataset.code) === open;
-      if (on) block.dataset.open = 'true'; else delete block.dataset.open;
-      block.setAttribute('aria-expanded', String(on));
+    for (const block of document.querySelectorAll('#plbWeek [data-act="week-open"]')) {
+      const on = String(open !== null && norm(block.dataset.code) === open);
+      block.dataset.open = on;
+      block.setAttribute('aria-expanded', on);
     }
   }
 
@@ -1786,7 +1637,8 @@
       model,
       unplaced: unplacedFor(opt).length,
       days: timed ? model.campusDays : NEVER,
-      end: timed ? model.lastEnd : NEVER,
+      // Nothing to come to campus for ends before any class does.
+      end: timed ? model.lastEnd || 0 : NEVER,
       gap: timed ? model.longestGap : NEVER,
     };
   }
@@ -1827,17 +1679,17 @@
 
   // A short name from the option's own week, in the order the tabs were laid out in. Several
   // options that read the same: the one with the most days on campus is renamed for its days, and
-  // any that still collide, the later ones in the order, go without a name. A week with no timed
-  // class has none.
+  // any that still collide, the later ones in the order, go without a name. A week with no class on
+  // campus has none.
   function optionNames() {
     const names = new Map();
     const build = state.build;
     if (!build) return names;
     const rows = build.options.map((opt) => {
       const model = modelOfOption(opt);
-      const afternoons = model.days.filter((d) => model.byDay[d].some((m) => m.en > AFTERNOON_FROM)).length;
+      const afternoons = new Set(model.campus.filter((m) => m.en > AFTERNOON_FROM).map((m) => m.day)).size;
       let said = null;
-      if (model.meetings.length) said = afternoons ? T.optAfternoons(afternoons) : T.optMornings;
+      if (model.campusDays) said = afternoons ? T.optAfternoons(afternoons) : T.optMornings;
       return { opt, said, days: model.campusDays };
     });
     const groups = new Map();
@@ -1919,7 +1771,7 @@
       if (!model.freeDays.length) facts.push([T.noFreeDay]);
       else if (model.freeDays.length === 1) facts.push([T.freeOne(IS_AR ? DAY_FULL_AR[model.freeDays[0]] : DAY_SHORT[model.freeDays[0]])]);
       else facts.push([T.freeDays(model.freeDays.length)]);
-      facts.push([`${T.ends} `, bdi(hhmm(model.lastEnd))]);
+      if (model.lastEnd !== null) facts.push([`${T.ends} `, bdi(hhmm(model.lastEnd))]);
     }
     if (left) facts.push([T.notScheduled(left)]);
     return T.fallbackLine(opt.name, facts.flatMap((parts, i) => (i ? [T.gradSep, ...parts] : parts)));
@@ -2021,7 +1873,9 @@
       else if (model.freeDays.length === 1) free = dayLabel(model.freeDays[0], true);
       else free = model.freeDays.map((d) => dayLabel(d, false)).join(IS_AR ? '، ' : ', ');
     }
-    return { model, load, campus: timed ? T.dayWord(model.campusDays) : '—', free, last: timed ? hhmm(model.lastEnd) : '—' };
+    let campus = '—';
+    if (timed) campus = model.campusDays ? T.dayWord(model.campusDays) : T.onlineOnly;
+    return { model, load, campus, free, last: model.lastEnd === null ? '—' : hhmm(model.lastEnd) };
   }
   function sectionRows(opt) {
     const rows = [];

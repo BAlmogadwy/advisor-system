@@ -462,6 +462,11 @@ def read_plan(draft: Any, *, rows: list[dict[str, Any]] | None = None) -> Studen
     )
 
 
+def is_online(building: object) -> bool:
+    """Whether a class with this building is held online."""
+    return str(building or "").strip() == ONLINE_BUILDING
+
+
 def online_meetings(section_ids: Collection[int]) -> set[tuple[int, str, str]]:
     """The classes held online: (section, day, start time) for each."""
     from core.models import TermSectionMeeting
@@ -471,7 +476,7 @@ def online_meetings(section_ids: Collection[int]) -> set[tuple[int, str, str]]:
         for section_id, day, start, building in TermSectionMeeting.objects.filter(
             term_section_id__in=set(section_ids)
         ).values_list("term_section_id", "day", "start_time", "building")
-        if str(building or "").strip() == ONLINE_BUILDING
+        if is_online(building)
     }
 
 
@@ -479,7 +484,6 @@ __all__ = [
     "ALREADY_PASSED",
     "HeldCourse",
     "NOT_OFFERED",
-    "ONLINE_BUILDING",
     "PREREQUISITES",
     "PrerequisiteFacts",
     "Refusal",
@@ -489,6 +493,7 @@ __all__ = [
     "held_courses",
     "held_rows",
     "held_section_ids",
+    "is_online",
     "joined_labels",
     "missing_prerequisites",
     "online_meetings",

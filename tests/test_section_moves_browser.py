@@ -88,7 +88,7 @@ class _Browsers(shared._Browsers):
     def _drawn(self, page) -> None:
         """The weeks stand in place of their lines."""
         for week in page.locator("#mvRoot [data-week]").all():
-            expect(week.locator(".stp-b").first).to_be_visible()
+            expect(week.locator(".wk-b").first).to_be_visible()
 
 
 class TheLayoutTests(_Browsers):

@@ -71,7 +71,7 @@ LAYOUT = r"""(part) => {
   const root = document.querySelector(part || 'main');
   const limit = document.documentElement.clientWidth;
   const BOX = 'button, .btn, .ttr-card, .ttf-notice, .ttf-error-summary, .ttf-message, .ttf-tag, '
-    + '.stp-tag, .stp-kd, .stp-res, .ttf-status, .stp-b, .ttr-ans label, td, th';
+    + '.stp-tag, .stp-kd, .stp-res, .ttf-status, .wk-b, .ttr-ans label, td, th';
   const name = (el) => el.tagName.toLowerCase() + (el.id ? `#${el.id}` : '')
     + (typeof el.className === 'string' && el.className.trim()
       ? `.${el.className.trim().split(/\s+/).join('.')}` : '');
@@ -420,7 +420,7 @@ class TheWholeRoundTests(_Browsers):
         expect(student.locator("#ttfNotice")).to_contain_text(reference)
         expect(heading).to_have_text("بانتظار مرشدك")
         # The week is drawn, and the plain lines that stood for it give way.
-        expect(student.locator("#ttrWeek .stp-wk")).to_be_visible()
+        expect(student.locator("[data-week=ttrWeek] .wk-grid")).to_be_visible()
         expect(student.locator("#ttrWeekLines")).to_be_hidden()
         self.assertEqual(
             self._answers(student), dict.fromkeys(("SP211", "SP212", "SP202", "SP203"), "wait")
@@ -923,12 +923,12 @@ class TheLayoutTests(_Browsers):
         """The finished request's drawn week: STAT201 has a 50-minute class on Tuesday."""
         pages = self._stand()
         page = self._open_state(pages, "student, finished", "en", width)
-        return page.locator('#ttrWeek .stp-b[data-code="STAT201"]').first
+        return page.locator('[data-week=ttrWeek] .wk-b[data-code="STAT201"]').first
 
     def test_a_short_class_keeps_its_section_in_the_small_week(self):
         block = self._week_of_the_short_class(1440)
-        outer, label = block.bounding_box(), block.locator(".stp-b2").bounding_box()
-        self.assertEqual(block.locator(".stp-b2").inner_text(), "M28")
+        outer, label = block.bounding_box(), block.locator(".wk-b2").bounding_box()
+        self.assertEqual(block.locator(".wk-b2").inner_text(), "M28")
         self.assertLessEqual(
             label["x"] + label["width"], outer["x"] + outer["width"] + 1, (outer, label)
         )
@@ -938,14 +938,13 @@ class TheLayoutTests(_Browsers):
         self.assertGreaterEqual(label["height"], 11, "the section is squeezed out of sight")
 
     def test_a_long_code_is_whole_in_the_small_week_of_a_narrow_phone(self):
-        code = self._week_of_the_short_class(360).locator(".plb-cd")
         # The width of the letters themselves: a box says nothing of what is drawn beside it.
-        shown, needed = code.evaluate(
-            """node => { const letters = document.createRange(); letters.selectNodeContents(node);
-              return [node, letters].map((what) => what.getBoundingClientRect().width); }"""
+        shown, needed = self._week_of_the_short_class(360).evaluate(
+            """block => { const letters = document.createRange(); letters.selectNodeContents(block.querySelector('.wk-cd'));
+              return [block, letters].map((what) => what.getBoundingClientRect().right); }"""
         )
         self.assertGreater(needed, 20, "nothing was measured")
-        self.assertLessEqual(needed, shown + 1, "the code is not whole")
+        self.assertLessEqual(needed, shown, "the code is not whole")
 
     def test_class_times_stay_in_their_column(self):
         pages = self._stand()

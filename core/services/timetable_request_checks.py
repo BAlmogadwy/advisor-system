@@ -39,11 +39,11 @@ from core.models import (
 from core.services.course_identity import SharedCodes
 from core.services.credit_policy import MAIN_TERMS
 from core.services.student_plan import (
-    ONLINE_BUILDING,
     HeldCourse,
     current_courses_will_be_done,
     held_courses,
     held_rows,
+    is_online,
     joined_labels,
     prerequisite_facts,
     split_labels,
@@ -231,7 +231,7 @@ def times_of(sections: Iterable[TermSection]) -> list[dict[str, Any]]:
             "day": str(meeting.day or "").strip().upper()[:3],
             "start": str(meeting.start_time or ""),
             "end": str(meeting.end_time or ""),
-            "online": str(meeting.building or "").strip() == ONLINE_BUILDING,
+            "online": is_online(meeting.building),
         }
         for section in sections
         for meeting in section.meetings.all()

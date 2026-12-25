@@ -1,9 +1,9 @@
 /* page-section-moves.js — the page of one section (core/section_move.html).
  *
  * The server draws the page, and every choice on it is a link or a field of one GET form. This
- * script draws the students' weeks (plan-week.js) and keeps the reader's place: what a link to
- * the same section or a changed field asks for is fetched, and put where the old answer was. A
- * link to anywhere else is an ordinary link, and so is every one of them when a fetch fails.
+ * script keeps the reader's place: what a link to the same section or a changed field asks for is
+ * fetched, and put where the old answer was, its students' weeks drawn (plan-week.js). A link to
+ * anywhere else is an ordinary link, and so is every one of them when a fetch fails.
  */
 (function () {
   'use strict';
@@ -17,20 +17,6 @@
   const PAGES = window.location.pathname.replace(/[^/]+\/$/, '');
   const byId = (id) => (id ? document.getElementById(id) : null);
 
-  function drawWeeks() {
-    root.querySelectorAll('[data-week]').forEach((host) => {
-      const data = byId(host.dataset.week);
-      const lines = byId(`${host.dataset.week}Lines`);
-      const classes = data ? JSON.parse(data.textContent) : [];
-      // A week without one readable time stays the list it is.
-      if (!classes.length) return;
-      const size = host.dataset.size || '';
-      window.PlanWeek.render(host, classes, { language: root.dataset.language, size, foot: !size });
-      host.hidden = false;
-      if (lines) lines.hidden = true;
-    });
-  }
-
   /* On a phone the ways stand in a strip that moves sideways. One of them is brought into sight. */
   function bring(link) {
     const strip = link && link.closest('.mv-ways');
@@ -43,11 +29,6 @@
   }
 
   const bringCurrent = () => bring(root.querySelector('.mv-ways a[aria-current]'));
-
-  function draw() {
-    drawWeeks();
-    bringCurrent();
-  }
 
   function formAddress() {
     const url = new URL(window.location.pathname, window.location.origin);
@@ -108,7 +89,8 @@
     shown = address();
     root.replaceChildren(...fresh.childNodes);
     root.removeAttribute('aria-busy');
-    draw();
+    window.PlanWeek.draw(root);
+    bringCurrent();
     // For a moment the page was too short to be scrolled, so the browser went to its top.
     scroller.scrollTop = top;
     refocus();
@@ -217,7 +199,7 @@
     open(new URL(window.location.href), goBack, true);
   });
 
-  draw();
+  bringCurrent();
   // Firefox gives the strip its full width only after the page's scripts have run.
   window.addEventListener('load', bringCurrent);
 })();

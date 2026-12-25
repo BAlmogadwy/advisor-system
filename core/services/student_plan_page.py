@@ -22,11 +22,11 @@ from core.services.student_helpers import (
     normalize_code,
 )
 from core.services.student_plan import (
-    ONLINE_BUILDING,
     HeldCourse,
     StudentPlan,
     codes_of,
     current_courses_will_be_done,
+    is_online,
     joined_labels,
     online_meetings,
     prerequisite_facts,
@@ -167,7 +167,7 @@ def _sections(plan: StudentPlan, codes: Collection[str]) -> dict[str, list[dict[
                 "day": str(m.day).strip().upper()[:3],
                 "start": str(m.start_time),
                 "end": str(m.end_time),
-                "online": str(m.building or "").strip() == ONLINE_BUILDING,
+                "online": is_online(m.building),
             }
             for m in meetings
         ]

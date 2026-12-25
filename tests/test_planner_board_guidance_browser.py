@@ -867,12 +867,12 @@ class PlannerBoardGuidanceTests(PlannerBoardCase):
     # ── 8. Planned blocks of the week open the detail ───────────────────────────────────
     def test_a_planned_block_opens_that_courses_detail_by_click_and_by_keyboard(self) -> None:
         page, _ = self._built()
-        blocks = page.locator("#plbWeek button.plb-b[data-code='AI331']")
+        blocks = page.locator("#plbWeek button.wk-b[data-code='AI331']")
         self.assertGreaterEqual(blocks.count(), 1)
-        self.assertEqual(page.locator("#plbWeek .plb-b[data-kind='new']:not(button)").count(), 0)
+        self.assertEqual(page.locator("#plbWeek .wk-b[data-kind='new']:not(button)").count(), 0)
         # A registered block stays a picture.
         self.assertEqual(
-            page.locator("#plbWeek .plb-b[data-kind='reg']").first.evaluate("n => n.tagName"), "DIV"
+            page.locator("#plbWeek .wk-b[data-kind='own']").first.evaluate("n => n.tagName"), "DIV"
         )
         expect(
             page.get_by_role("button", name=re.compile(r"^AI331 Machine Learning, details"))
@@ -883,52 +883,52 @@ class PlannerBoardGuidanceTests(PlannerBoardCase):
         expect(page.locator("#plbDetailTitle")).to_contain_text("AI331")
         # Its blocks are marked while the panel is open; the other course's are not.
         marked = page.eval_on_selector_all(
-            "#plbWeek .plb-b[data-open='true']", "n => n.map(x => x.dataset.code)"
+            "#plbWeek .wk-b[data-open='true']", "n => n.map(x => x.dataset.code)"
         )
         self.assertEqual(marked, ["AI331"] * blocks.count())
         self.assertEqual(blocks.first.get_attribute("aria-expanded"), "true")
         # Closing it takes the marks away.
         page.click("#plbPop [data-act='dt-close']")
         expect(page.locator("#plbPop")).to_be_hidden()
-        self.assertEqual(page.locator("#plbWeek .plb-b[data-open='true']").count(), 0)
+        self.assertEqual(page.locator("#plbWeek .wk-b[data-open='true']").count(), 0)
         # By keyboard: focus the other course's block and press Enter, then Space on a third.
-        other = page.locator("#plbWeek button.plb-b[data-code='AI342']").first
+        other = page.locator("#plbWeek button.wk-b[data-code='AI342']").first
         other.focus()
         page.keyboard.press("Enter")
         expect(page.locator("#plbDetailTitle")).to_contain_text("AI342")
         self.assertEqual(
             page.eval_on_selector_all(
-                "#plbWeek .plb-b[data-open='true']", "n => n.map(x => x.dataset.code)"
+                "#plbWeek .wk-b[data-open='true']", "n => n.map(x => x.dataset.code)"
             ),
             ["AI342"],
         )
         page.keyboard.press("Escape")
         expect(page.locator("#plbPop")).to_be_hidden()
-        page.locator("#plbWeek button.plb-b[data-code='AI331']").first.focus()
+        page.locator("#plbWeek button.wk-b[data-code='AI331']").first.focus()
         page.keyboard.press("Space")
         expect(page.locator("#plbDetailTitle")).to_contain_text("AI331")
 
     def test_the_marks_follow_a_redraw_of_the_week_and_a_course_taken_out_of_the_plan(self) -> None:
         page, _ = self._built()
-        page.locator("#plbWeek button.plb-b[data-code='AI331']").first.click()
+        page.locator("#plbWeek button.wk-b[data-code='AI331']").first.click()
         page.click(
             "#plbTab_B1"
         )  # another option redraws the week (a click outside the popover closes it)
-        self.assertEqual(page.locator("#plbWeek .plb-b[data-open='true']").count(), 0)
-        page.locator("#plbWeek button.plb-b[data-code='AI331']").first.click()  # AI331 is in B1 too
+        self.assertEqual(page.locator("#plbWeek .wk-b[data-open='true']").count(), 0)
+        page.locator("#plbWeek button.wk-b[data-code='AI331']").first.click()  # AI331 is in B1 too
         self.assertEqual(
             page.eval_on_selector_all(
-                "#plbWeek .plb-b[data-open='true']", "n => n.map(x => x.dataset.code)"
+                "#plbWeek .wk-b[data-open='true']", "n => n.map(x => x.dataset.code)"
             ),
             ["AI331", "AI331"],
         )
         self._remove(page, "AI331")
         # The course is out of the plan: its blocks are pictures now, not controls.
-        self.assertEqual(page.locator("#plbWeek button.plb-b[data-code='AI331']").count(), 0)
+        self.assertEqual(page.locator("#plbWeek button.wk-b[data-code='AI331']").count(), 0)
 
     def test_closing_the_panel_returns_the_keyboard_to_where_it_was_opened_from(self) -> None:
         page, _ = self._built()
-        blocks = page.locator("#plbWeek button.plb-b[data-code='AI331']")
+        blocks = page.locator("#plbWeek button.wk-b[data-code='AI331']")
         self.assertGreaterEqual(blocks.count(), 2)
         # From a week block: back to that block, not to the first one, and not to the table.
         blocks.nth(1).focus()
@@ -949,20 +949,20 @@ class PlannerBoardGuidanceTests(PlannerBoardCase):
         # Thirty minutes on, the once-a-minute check marks the build out of date and redraws the
         # week: the block the keyboard was on is a new node.
         page, _ = self._built(clock=True)
-        blocks = page.locator("#plbWeek button.plb-b[data-code='AI331']")
+        blocks = page.locator("#plbWeek button.wk-b[data-code='AI331']")
         blocks.nth(1).focus()
         page.evaluate(
-            "() => { document.querySelectorAll('#plbWeek button.plb-b').forEach("
+            "() => { document.querySelectorAll('#plbWeek button.wk-b').forEach("
             "(b) => { b.dataset.probe = '1'; }); }"
         )
         page.clock.fast_forward(31 * 60 * 1000)
         expect(page.locator("#plbStrip")).to_have_attribute("data-stale", "old")
-        self.assertEqual(page.locator("#plbWeek button.plb-b[data-probe]").count(), 0)
+        self.assertEqual(page.locator("#plbWeek button.wk-b[data-probe]").count(), 0)
         expect(blocks.nth(1)).to_be_focused()
 
     def test_a_planned_block_in_arabic_is_named_in_arabic_order(self) -> None:
         page, _ = self._built(language="ar")
-        label = page.locator("#plbWeek button.plb-b[data-code='AI331']").first.get_attribute(
+        label = page.locator("#plbWeek button.wk-b[data-code='AI331']").first.get_attribute(
             "aria-label"
         )
         self.assertTrue(label.startswith("AI331 Machine Learning, التفاصيل"), label)

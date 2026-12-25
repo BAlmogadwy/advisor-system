@@ -109,7 +109,7 @@ class PlannerBoardNamesTests(PlannerBoardCase):
 
     def test_the_week_labels_and_the_search_use_the_same_names(self) -> None:
         page, _fake = self._built(names_fake(), language="ar")
-        label = page.locator("#plbWeek button.plb-b[data-code='AI331']").first.get_attribute(
+        label = page.locator("#plbWeek button.wk-b[data-code='AI331']").first.get_attribute(
             "aria-label"
         )
         self.assertTrue(label.startswith("AI331 تعلم الآلة, "), label)
