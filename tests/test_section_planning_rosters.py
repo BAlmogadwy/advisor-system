@@ -7,10 +7,10 @@
 - It is the same plan seen twice: the same scope, the same chosen section, the
   same department filter, and a course's Sections here is the Sections the
   plan export writes for it.
-- A student registers a course once. Where one student's recommendations ask
-  for the same course twice (directly and through an elective slot), the plan
-  counts both seats — that is what sized the sections — and the roster names
-  the student once; the Courses sheet shows both numbers.
+- A student registers a course once. Should one student's recommendations ask
+  for the same course twice, the plan counts both seats — that is what sized
+  the sections — and the roster names the student once; the Courses sheet
+  shows both numbers.
 - The page's own result never carries a student list: rosters are the export's
   alone.
 """
@@ -263,18 +263,32 @@ def test_a_student_with_no_recorded_section_is_in_no_roster(planner: Client, mon
     assert "1 student has no recorded section" in note
 
 
+def test_a_student_who_left_is_in_no_roster(planner: Client, monkeypatch) -> None:
+    """Counted in the note, named in the file nowhere."""
+    _course("AI305")
+    _requirement("AI", "AI305")
+    here, *left = _students("AI", 7400, 3, section="M")
+    Student.objects.filter(student_id__in=left).update(status="FINAL WITHDRAWN")
+    _recommend_each(monkeypatch, {sid: ["AI305"] for sid in (here, *left)})
+
+    _, workbook = _workbook(planner, "M", program="AI")
+
+    assert [r["Student ID"] for r in _rows(workbook["Rosters"], 2)] == [here]
+    note = str(workbook["Courses"].cell(row=2, column=1).value)
+    assert note.endswith(" 2 students have left the university and are not in this plan.")
+    assert "no recorded section" not in note
+
+
 def test_the_roster_names_a_doubly_counted_student_once(planner: Client, monkeypatch) -> None:
     """One student, one seat in the roster — even where the plan counted two.
 
-    A recommendation of a course and an elective slot that resolves to the
-    same course both add a seat to the demand that sized the sections. The
-    roster is who registers, so the student is named once, and the Courses
+    The roster is who registers, so the student is named once, and the Courses
     sheet shows the two numbers side by side.
     """
     _course("AI306")
     _requirement("AI", "AI306")
     ids = _students("AI", 7600, 1)
-    # The same course twice for the one student, as resolution can produce.
+    # The same course twice for the one student: not what the recommender does.
     _recommend_each(monkeypatch, {ids[0]: ["AI306", "AI306"]})
 
     _, workbook = _workbook(planner, "M", program="AI")

@@ -632,7 +632,7 @@ async function split(t, { arabic = false, budget = () => BUDGET, save = body => 
     return { ok: !body.httpError, status: body.httpError || 200, headers: { get: () => null }, json: async () => body };
   };
   w.eval(read('static/js/shared-utils.js'));
-  for (const file of ['timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark', 'timetable-course-editor']) {
+  for (const file of ['timetable-request-failure', 'timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark', 'timetable-course-editor']) {
     w.eval(read(`static/js/${file}.js`));
   }
   w.eval(`${read('static/js/page-timetable-workspace-split.js')}\n;globalThis.__splitAudit = { S, SB, COPY_ACTIVITY };`);
@@ -898,7 +898,8 @@ test('split: a target refused for a reason the page does not word is offered aga
   await wait(() => creates.length === 1);
   for (let i = 0; i < 6; i++) await settle();
   assert.deepEqual([target.isConnected, target.disabled, h.state.createAssist.active, h.targets()], [true, false, true, [PATTERN_75]]);
-  assert.deepEqual([h.notices, h.budgetReads(), h.candidateReads().length], [[], reads, 1]);
+  // Said in the server's words, as any refusal the page has none for.
+  assert.deepEqual([h.notices.map(({ kind, message }) => [kind, message]), h.budgetReads(), h.candidateReads().length], [[['error', 'Invalid planned meeting time.']], reads, 1]);
 });
 
 /* The editor's request on the split page: only the server's own refusal (or

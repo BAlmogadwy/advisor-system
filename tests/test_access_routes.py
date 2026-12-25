@@ -65,6 +65,8 @@ WHOLE_PROGRAMMES = {
     ("advisor", "report_summary"),
     ("advisor", "export_aggregate_csv"),
     ("advisor", "export_aggregate_xlsx"),
+    ("advisor", "section_moves"),
+    ("advisor", "section_move"),
 }
 #: They change what is the caller's own: the account's name, password, language, session.
 OWN_THINGS = {"admin:logout", "logout", "profile_change_username", "profile_change_password"}

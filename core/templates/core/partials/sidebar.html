@@ -105,6 +105,14 @@
           {% if timetable_requests_staff_count %}<span class="nav-badge" aria-hidden="true">{{ timetable_requests_staff_count }}</span><span class="visually-hidden"> ({% if LANGUAGE_CODE == 'ar' %}بانتظار إجرائك: {{ timetable_requests_staff_count }}{% else %}Waiting on you: {{ timetable_requests_staff_count }}{% endif %})</span>{% endif %}
         </a>
         {% endif %}
+        {% if can_section_moves %}
+        {% comment %}Who would be better off in another section. Never drawn on the MRI page
+        (the flag is off there). The page of a section is lit here, server-side.{% endcomment %}
+        <a class="nav-a nav-link{% if '/ops/section-moves/' in request.path %} active{% endif %}" href="{% url 'section_moves' %}" tabindex="0"{% if '/ops/section-moves/' in request.path %} aria-current="page"{% endif %}>
+          <span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 7h12l-3-3M17 17H5l3 3"/></svg></span>
+          <span class="nav-t">{% if LANGUAGE_CODE == 'ar' %}نقل الطلاب بين الشعب{% else %}Move students{% endif %}</span>
+        </a>
+        {% endif %}
         {% if can_timetable_feedback_staff %}
         {% comment %}Students' feedback on their expected timetable. Never drawn on the MRI
         page (the flag is off there), so that page stays exactly as it is. Its sub-pages

@@ -187,6 +187,8 @@ ROUTES: dict[str, Route] = {
     "group_availability_page": _read(can.STUDENTS_VIEW),
     "group_availability_compute": _post(can.STUDENTS_VIEW, in_view=True),
     "group_availability_export_xlsx": _both(need(can.STUDENTS_VIEW, in_view=True)),
+    "section_moves": _read(can.STUDENTS_VIEW, in_view=True),
+    "section_move": _read(can.STUDENTS_VIEW, in_view=True),
     "planner_page": _read(can.STUDENTS_VIEW),
     "planner_context": _both(need(can.STUDENTS_VIEW, in_view=True)),
     "planner_sections_catalog": _both(need(can.STUDENTS_VIEW, in_view=True)),

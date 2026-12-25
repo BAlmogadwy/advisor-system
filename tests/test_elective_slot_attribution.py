@@ -9,13 +9,14 @@ student who had passed DS1 and owed only DS3 had their course booked against
 DS1, and DS482 was budgeted at one arbitrary term while the other term's board
 got nothing.
 
-These tests pin the resolver's own behaviour, then prove the term attribution
-end to end through ``generate_workspace_scenario``.
+These tests pin what the shared resolver makes of a draft's lists, then prove the
+term attribution end to end through ``generate_workspace_scenario``.
 """
 
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Callable
 from types import SimpleNamespace
 
 import pytest
@@ -30,16 +31,81 @@ from core.models import (
     Student,
     StudentCourse,
 )
+from core.services.reporting import ElectiveTrace, resolve_elective_recommendations
 from core.services.timetable_generate import (
-    _resolve_elective_slots,
     _summarise_unserved_slots,
     generate_workspace_scenario,
 )
 
+pytestmark = pytest.mark.django_db
+
+#: Each plan's elective slots, whether the department publishes courses for them or not.
+PLAN_SLOTS = {"DS": ("DS1", "DS2", "DS3"), "AI": ("AI3",), "AI2": ("AI3",)}
+
 
 def ec(code: str, prerequisites: str = "") -> SimpleNamespace:
-    """A stand-in for an ElectiveCourse row; the resolver reads two fields."""
+    """One course published for a slot."""
     return SimpleNamespace(course_code=code, prerequisites_csv=prerequisites)
+
+
+def _resolve_elective_slots(
+    all_recs: dict[int, list[str]],
+    elective_map: dict[tuple[str, str], list[SimpleNamespace]],
+    programme_of: Callable[[int], str],
+    passed: dict[int, set[str]],
+    studying: dict[int, set[str]],
+) -> tuple[dict[int, list[str]], list[tuple[int, str, str]], list[tuple[str, str, int]]]:
+    """What the generator makes of these lists while ``elective_map`` is published.
+
+    ``(recs, picks, unserved)``: one ``(student, slot, course)`` per filled slot and one
+    ``(slot, reason, students)`` per slot the generator reports.
+    """
+    for programme, slots in PLAN_SLOTS.items():
+        for slot in slots:
+            ProgrammeRequirement.objects.get_or_create(
+                program=programme,
+                course_code=slot,
+                defaults={"programme_term": 9, "credit_hours": 3, "type": "Program Elective"},
+            )
+    for (programme, slot), options in elective_map.items():
+        for n, option in enumerate(options):
+            elective, _ = ElectiveCourse.objects.get_or_create(
+                programme=programme,
+                course_code=option.course_code,
+                defaults={"credit_hours": 3, "prerequisites_csv": option.prerequisites_csv},
+            )
+            ElectiveTermMapping.objects.get_or_create(
+                academic_year="1448",
+                term=2,
+                programme=programme,
+                # The database refuses the same row twice, not the slot spelt otherwise.
+                placeholder_code=slot.lower() if option in options[:n] else slot,
+                elective=elective,
+            )
+    for sid in all_recs:
+        Student.objects.get_or_create(
+            student_id=sid,
+            defaults={"registration_no": str(sid), "program": programme_of(sid), "section": "M"},
+        )
+        for status, codes in (("passed", passed), ("studying", studying)):
+            for code in codes.get(sid, ()):
+                course, _ = Course.objects.get_or_create(course_code=code)
+                StudentCourse.objects.get_or_create(student_id=sid, course=course, status=status)
+
+    trace = ElectiveTrace()
+    recs = resolve_elective_recommendations(
+        all_recs,
+        year=1448,
+        semester=2,
+        program=sorted({p for p, _slot in elective_map} | {programme_of(sid) for sid in all_recs}),
+        trace=trace,
+        unpublished_by_name=True,
+    )
+    picks = [
+        (sid, slot, c) for sid, slot_of in trace.slot_of.items() for c, slot in slot_of.items()
+    ]
+    rows = _summarise_unserved_slots(trace.dropped, {})
+    return recs, picks, [(row["slot"], row["reason"], row["students"]) for row in rows]
 
 
 DS_ONLY = {("DS", "DS1"): [ec("DS482")], ("DS", "DS3"): [ec("DS482")]}
@@ -77,7 +143,7 @@ def test_one_course_cannot_fill_two_slots_for_one_student() -> None:
     )
 
     assert picks == [(1, "DS1", "DS482")]
-    assert unserved == [(1, "DS3", "courses_exhausted")]
+    assert unserved == [("DS3", "courses_exhausted", 1)]
     assert recs[1].count("DS482") == 1
 
 
@@ -116,7 +182,7 @@ def test_demand_is_one_course_per_owed_slot() -> None:
     # is an artefact of the matching and deliberately not a contract.
     assert sorted(slot for _sid, slot, _course in picks) == ["DS1", "DS2"]
     assert sorted(course for _sid, _slot, course in picks) == ["A1", "A2"]
-    assert unserved == [(4, "DS3", "courses_exhausted")]
+    assert unserved == [("DS3", "courses_exhausted", 1)]
     assert sorted(recs[4]) == ["A1", "A2"]
 
 
@@ -149,7 +215,7 @@ def test_a_course_already_passed_cannot_fill_a_slot() -> None:
     )
 
     assert picks == []
-    assert unserved == [(42, "DS3", "no_eligible_course")]
+    assert unserved == [("DS3", "no_eligible_course", 1)]
     assert recs[42] == []
 
 
@@ -187,8 +253,8 @@ def test_the_two_unserved_reasons_are_told_apart() -> None:
     )
 
     assert sorted(unserved) == [
-        (44, "DS2", "courses_exhausted"),
-        (44, "DS3", "no_eligible_course"),
+        ("DS2", "courses_exhausted", 1),
+        ("DS3", "no_eligible_course", 1),
     ]
 
 
@@ -229,7 +295,7 @@ def test_prerequisites_still_gate_a_course() -> None:
 
     recs, picks, unserved = _resolve_elective_slots({7: ["DS3"]}, elective_map, ds, {}, {})
     assert picks == []
-    assert unserved == [(7, "DS3", "no_eligible_course")]
+    assert unserved == [("DS3", "no_eligible_course", 1)]
     assert recs[7] == []
 
     recs, picks, unserved = _resolve_elective_slots(
@@ -320,7 +386,7 @@ def test_one_course_mapped_twice_onto_one_slot_is_offered_once() -> None:
     _recs, picks, unserved = _resolve_elective_slots({32: ["DS1", "DS3"]}, elective_map, ds, {}, {})
 
     assert picks == [(32, "DS1", "DS482")]
-    assert unserved == [(32, "DS3", "courses_exhausted")]
+    assert unserved == [("DS3", "courses_exhausted", 1)]
 
 
 # ── the report ──────────────────────────────────────────────────────────
@@ -330,13 +396,11 @@ def test_unserved_slots_are_grouped_with_their_term() -> None:
     """ES14: the report counts students per (programme, slot, reason) and names
     the term, most-affected first."""
     rows = _summarise_unserved_slots(
-        [
-            (1, "DS3", "courses_exhausted"),
-            (2, "DS3", "courses_exhausted"),
-            (3, "AI3", "courses_exhausted"),
-            (4, "DS3", "no_eligible_course"),
-        ],
-        lambda sid: "AI" if sid == 3 else "DS",
+        {
+            ("DS", "DS3", "no_eligible_course"): 1,
+            ("AI", "AI3", "courses_exhausted"): 1,
+            ("DS", "DS3", "courses_exhausted"): 2,
+        },
         {("DS", "DS3"): 10, ("AI", "AI3"): 10},
     )
 
@@ -367,7 +431,7 @@ def test_unserved_slots_are_grouped_with_their_term() -> None:
 
 def test_an_unserved_slot_with_no_declared_term_still_reports() -> None:
     """ES15: a slot absent from the plan reports with no term rather than vanishing."""
-    rows = _summarise_unserved_slots([(1, "DS9", "courses_exhausted")], ds, {})
+    rows = _summarise_unserved_slots({("DS", "DS9", "courses_exhausted"): 1}, {})
 
     assert rows == [
         {
@@ -382,7 +446,19 @@ def test_an_unserved_slot_with_no_declared_term_still_reports() -> None:
 
 def test_nothing_unserved_reports_nothing() -> None:
     """ES16: a clean run carries an empty report, not a missing key."""
-    assert _summarise_unserved_slots([], ds, {}) == []
+    assert _summarise_unserved_slots({}, {}) == []
+
+
+def test_only_a_slot_whose_courses_are_not_known_yet_is_no_row() -> None:
+    """ES16b: an unpublished slot is on the timetable under its own name, so it is
+    not unserved. A publication that is not valid has to be corrected: a row."""
+    rows = _summarise_unserved_slots(
+        {("DS", "DS1", "not_published"): 3, ("DS", "DS3", "invalid_mapping"): 2}, {}
+    )
+
+    assert [(row["slot"], row["reason"], row["students"]) for row in rows] == [
+        ("DS3", "invalid_mapping", 2)
+    ]
 
 
 # ── end to end ──────────────────────────────────────────────────────────
@@ -711,7 +787,7 @@ def test_an_unfillable_slot_is_reported_by_generate(monkeypatch) -> None:
     monkeypatch.setattr(
         "core.services.recommender_batch.batch_recommend",
         # Each owes BOTH slots, and DS482 is the only course mapped to either.
-        lambda student_ids, _program, _year, _term: {
+        lambda student_ids, _program, _year, _term, **_kw: {
             sid: ["DS451", "DS1", "DS3"] for sid in student_ids
         },
     )

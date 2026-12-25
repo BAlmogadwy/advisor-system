@@ -1501,6 +1501,7 @@ def _exec_graduation_shortfall(
         "ok": True,
         "programs": list(programs),
         "section": section,
+        "min_credits": report.get("min_credits"),
         "total_students": report.get("total_students"),
         "shortfall_count": report.get("shortfall_count"),
         "ok_count": report.get("ok_count"),

@@ -120,7 +120,7 @@ async function classic(t, { arabic = false, answer = () => undefined, budget = (
     return { ok: !body.httpError, status: body.httpError || 200, json: async () => body };
   };
   d.getElementById('twYear').value = '1448'; d.getElementById('twTerm').value = '1';
-  for (const file of ['timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark',
+  for (const file of ['timetable-request-failure', 'timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark',
     'timetable-room-choice', 'timetable-hotspots', 'ux-controls']) w.eval(read(`static/js/${file}.js`));
   w.eval(read('static/js/page-timetable-workspace.js'));
   await wait(() => d.getElementById('twScenario').options.length === 2);
@@ -355,7 +355,7 @@ async function split(t, { arabic = false, answer = () => undefined } = {}) {
     }
     return { ok: !body.httpError, status: body.httpError || 200, json: async () => body };
   };
-  for (const file of ['timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark']) w.eval(read(`static/js/${file}.js`));
+  for (const file of ['timetable-request-failure', 'timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher', 'timetable-programme-mark']) w.eval(read(`static/js/${file}.js`));
   w.eval(`${read('static/js/page-timetable-workspace-split.js')}\n;globalThis.__splitAudit = { S };`);
   await settle();
   const { S: state } = w.__splitAudit;
@@ -451,14 +451,14 @@ test('split: Undo of a Remove whose label another section took meanwhile keeps t
   assert.deepEqual([h.state.undoStack.length, h.state.redoStack.length], [1, 0], 'back on its stack');
 });
 
-test('split: a refusal the page does not word stays out of the toasts, as before', async t => {
+test('split: a refusal the page does not word is said once, in the server’s words, and nothing is read again', async t => {
   const h = await split(t, { answer: url => (url === '/ops/tw/placements/create-planned/'
     ? { httpError: 400, error: { code: 'VALIDATION_PLANNED_PATTERN', message: 'Invalid planned meeting time.' } } : undefined) });
   const budgets = h.budgetReads();
   const toasts = h.notices.length;
   assert.equal(await h.w.createPlannedPlacementFromCell(0, h.cell(), splitPayload()), null);
   for (let i = 0; i < 6; i++) await settle();
-  assert.deepEqual([h.notices.slice(toasts), h.budgetReads()], [[], budgets]);
+  assert.deepEqual([h.notices.slice(toasts), h.budgetReads()], [[{ kind: 'error', message: 'Invalid planned meeting time.' }], budgets]);
 });
 
 /* ── One set of words on both pages ── */

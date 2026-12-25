@@ -27,6 +27,7 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from datetime import UTC, datetime
+from typing import Unpack
 
 from core.models import (
     CourseInstructor,
@@ -248,67 +249,6 @@ def elective_placeholder_report(snapshot: Snapshot, academic_year: str, term: in
     return sorted(rows, key=lambda r: (r["status"], r["placeholder"]))
 
 
-def _one_elective_per_slot(
-    recommended: dict[int, list[str]],
-    academic_year: str,
-    term: int,
-    program_set: frozenset[str],
-) -> dict[int, list[str]]:
-    """Give each student ONE elective per placeholder slot, spread across the options.
-
-    After placeholders are expanded, a student eligible for all three of CS403,
-    CS468 and CS487 is recommended all three — but they will register for one.
-    Counting all three triples that course's demand and therefore its section
-    count, and sections are the scarce resource that decides whether a cohort can
-    be scheduled at all.
-
-    **This duplicates a rule that already exists** in the project, and the two
-    have now DIVERGED. It is reimplemented rather than imported because the old
-    engine lives in `core.services.timetable_generate`, and this subsystem is
-    forbidden — by a test, not merely by convention — from importing it. That
-    isolation is the entire basis on which this subsystem was allowed to exist,
-    so it is not worth spending to save twenty lines.
-
-    What the old engine now does and this does not (its
-    `_resolve_elective_slots`, which replaced `_limit_electives_per_placeholder`):
-    it resolves the slots a student still OWES rather than inferring them from
-    the courses they were expanded into, so a course is credited to the slot it
-    was picked for; it never lets one course fill two of a student's slots (the
-    `filled |= slots` below does exactly that, which under-counts demand by one
-    course per extra slot); it excludes courses already passed or being studied;
-    and it reports slots nothing could fill. Bringing this in line is its own
-    change — the rule here still needs it.
-    """
-    mappings: dict[str, set[str]] = defaultdict(set)
-    for mapping in ElectiveTermMapping.objects.filter(
-        academic_year=str(academic_year), term=int(term), programme__in=program_set
-    ).select_related("elective"):
-        mappings[str(mapping.elective.course_code).strip().upper()].add(
-            str(mapping.placeholder_code).strip().upper()
-        )
-    if not mappings:
-        return recommended
-
-    taken: Counter[str] = Counter()
-    out: dict[int, list[str]] = {}
-    for student_id in sorted(recommended):
-        codes = [str(c).strip().upper() for c in recommended[student_id]]
-        regular = [c for c in codes if c not in mappings]
-        electives = [c for c in codes if c in mappings]
-
-        kept: list[str] = []
-        filled: set[str] = set()
-        for code in sorted(electives, key=lambda c: (taken[c], c)):
-            slots = mappings[code] - filled
-            if not slots:
-                continue  # this student already has a course for every slot it fills
-            filled |= slots
-            kept.append(code)
-            taken[code] += 1
-        out[student_id] = regular + kept
-    return out
-
-
 def compile_requirements(
     credit_hours: int, *, is_online: bool, meeting_pattern: str = ""
 ) -> tuple[MeetingRequirement, ...]:
@@ -444,18 +384,19 @@ def build_snapshot(
 
     # ── students (single gender, D1) ──
     #
-    # Withdrawn students are excluded. They will not attend, so counting them
-    # inflates demand, which inflates the section count, which is the pressure
-    # that makes a cohort infeasible: sections of one course may never overlap,
-    # so every extra section consumes one of the week's 25 non-overlapping cells.
+    # Students who left and students whose status says WITHDRAWN are excluded.
+    # They will not attend, so counting them inflates demand, which inflates the
+    # section count, which is the pressure that makes a cohort infeasible:
+    # sections of one course may never overlap, so every extra section consumes
+    # one of the week's 25 non-overlapping cells.
     #
-    # Nothing else in the project filters on status -- `recommender_batch` and
-    # `timetable_workspace` both take whatever student set the caller hands them
-    # -- so this is not an established rule being followed but an absent one
-    # being written down. It is therefore narrow on purpose: only statuses that
-    # explicitly say WITHDRAWN are dropped. "Visitor" is kept, because whether a
-    # visiting student needs a seat is a policy question, not a technical one,
-    # and the count is reported rather than silently applied.
+    # Who left is the project's own rule (`counts_as_demand`), the same as in
+    # Section Planning and Generate. A student on leave (EXCUSED WITHDRAWN,
+    # WITHDRAWN SEMESTER) still counts there but not here. "Visitor" is kept,
+    # because whether a visiting student needs a seat is a policy question, not a
+    # technical one, and the count is reported rather than silently applied.
+    from core.services.reporting import counts_as_demand, resolve_elective_recommendations
+
     student_rows = list(
         Student.objects.filter(program__in=program_set, section__iexact=gender).values_list(
             "student_id", "program", "status"
@@ -464,7 +405,7 @@ def build_snapshot(
     students = [
         (sid, prog)
         for sid, prog, status in student_rows
-        if "WITHDRAWN" not in str(status or "").upper()
+        if counts_as_demand(status) and "WITHDRAWN" not in str(status or "").upper()
     ]
     excluded_withdrawn = len(student_rows) - len(students)
     if not students:
@@ -477,24 +418,32 @@ def build_snapshot(
     # `compute_section_plan` and `ScenarioSectionBudget` are built on. Consumed,
     # never restated: the display code is not an identifier.
     from core.services.course_identity import planner_course_key
-    from core.services.recommender_batch import batch_recommend
-    from core.services.reporting import resolve_elective_recommendations
+    from core.services.recommender_batch import BatchOptions, batch_recommend
 
-    recommended: dict[int, list[str]] = {}
-    by_program: dict[str, list[int]] = defaultdict(list)
-    for sid, prog in program_by_student.items():
-        by_program[prog].append(sid)
-    for prog, sids in sorted(by_program.items()):
-        recommended.update(batch_recommend(sids, prog, int(academic_year), int(term)) or {})
+    def recommend(
+        student_ids: Iterable[int], **options: Unpack[BatchOptions]
+    ) -> dict[int, list[str]]:
+        by_program: dict[str, list[int]] = defaultdict(list)
+        for sid in student_ids:
+            by_program[program_by_student[sid]].append(sid)
+        lists: dict[int, list[str]] = {}
+        for prog, sids in sorted(by_program.items()):
+            lists.update(
+                batch_recommend(sids, prog, int(academic_year), int(term), **options) or {}
+            )
+        return lists
 
     # The recommender deliberately emits plan PLACEHOLDERS (CS1, DS2). Timetabling
-    # a placeholder schedules a course nobody can enrol in, so they are expanded
-    # into the real electives the term mapping assigns to them — using the
-    # project's own resolver, not a second opinion about it.
+    # a placeholder schedules a course nobody can enrol in, so each becomes the one
+    # real elective this student takes for it — using the project's own resolver,
+    # not a second opinion about it.
     recommended = resolve_elective_recommendations(
-        recommended, year=int(academic_year), semester=int(term), program=sorted(program_set)
+        recommend(program_by_student),
+        year=int(academic_year),
+        semester=int(term),
+        program=sorted(program_set),
+        recommend_again=recommend,
     )
-    recommended = _one_elective_per_slot(recommended, academic_year, term, program_set)
 
     # Which placeholder(s) each catalogue elective stands in for, and the
     # catalogue rows themselves. Built once: the demand side needs it to give a

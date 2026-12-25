@@ -12,7 +12,7 @@ from django.http import HttpRequest
 
 from core.models import AdvisorEscalation, TimetableFeedback
 from core.services.access import menu
-from core.services.access.catalogue import REQUESTS_VIEW
+from core.services.access.catalogue import REQUESTS_VIEW, STUDENTS_VIEW
 from core.services.access.display import role_list
 from core.services.access.refusals import is_arabic
 from core.services.access.resolver import access_of, enabled
@@ -53,8 +53,10 @@ def get_sidebar_context(request: HttpRequest) -> dict[str, object]:
     access = access_of(request.user) if enabled() else None
     answers_students = role in _FEEDBACK_STAFF_ROLES
     reads_cases = role in _INBOX_ROLES
+    moves_students = role in {ROLE_SUPER_ADMIN, ROLE_GENERAL_ADVISOR}
     if access is not None:
         answers_students = reads_cases = access.has(REQUESTS_VIEW)
+        moves_students = access.has_area(STUDENTS_VIEW)
     feedback_staff = (
         answers_students and bool(settings.TIMETABLE_FEEDBACK_ENABLED) and url_name != MRI_VIEW_NAME
     )
@@ -85,6 +87,8 @@ def get_sidebar_context(request: HttpRequest) -> dict[str, object]:
         "can_exam_timetable": role in {ROLE_SUPER_ADMIN, ROLE_EXAM_COMMITTEE},
         "can_delete_exam_timetable": role == ROLE_SUPER_ADMIN,
         "can_section_planning": role in {ROLE_SUPER_ADMIN, ROLE_GENERAL_ADVISOR},
+        # Pages that came after the MRI page, which draws no link of theirs.
+        "can_section_moves": moves_students and url_name != MRI_VIEW_NAME,
         "can_timetable_feedback": timetable_feedback,
         # One indexed query, for that student only, behind the same setting.
         "timetable_feedback_unread": (

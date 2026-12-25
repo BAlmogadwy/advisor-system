@@ -4,8 +4,8 @@
   female section (F), never both together. Generate and Export require it
   (400 ``section_required`` / ``section_invalid``); a plan is that section's
   alone, a student of the other section never changes it, and students with no
-  recorded section are only counted, never pooled. No row, summary or export
-  column carries M, F or a Total of the two.
+  recorded section, and those who left the university, are only counted, never
+  pooled. No row, summary or export column carries M, F or a Total of the two.
 - The page's plan for a section is the builder's sizing of that section, per
   programme and pooled.
 - Declared limits hold in every view: the all-programmes view sizes a course
@@ -272,6 +272,28 @@ def test_a_plan_is_the_chosen_sections_alone(
     )
     (ai,) = summary["departments"]
     assert (ai["courses"], ai["sections"], ai["students"]) == (1, sections, students)
+
+
+@pytest.mark.parametrize("program", ["AI", None, "AI,DS"])
+def test_students_who_left_are_counted_and_in_no_plan(
+    planner: Client, mixed_sections, program
+) -> None:
+    """Two of the 12 men, one woman and one of the 3 with no recorded section left."""
+    left = [461000001, 461000002, 462000001, 463000001]
+    Student.objects.filter(student_id__in=left).update(status="DISMISSED DUE TO ABSENCE")
+    Student.objects.filter(student_id=461000003).update(status="EXCUSED WITHDRAWN")  # on leave
+
+    men = _generate(planner, "M", **({"program": program} if program else {}))
+    women = _generate(planner, "F", **({"program": program} if program else {}))
+
+    for data, students, gone in ((men, 10, 3), (women, 29, 2)):
+        assert (data["student_count"], data["no_section"], data["left_students"]) == (
+            students,
+            2,
+            gone,
+        )
+        (row,) = data.get("plan") or data["combined_plan"]
+        assert (row["course_code"], row["total_students"]) == ("AI331", students)
 
 
 @pytest.mark.parametrize("section", ["m", " F ", "f"])
@@ -692,6 +714,22 @@ def test_the_export_is_the_chosen_sections_plan(
     assert other not in words and "gender" not in words.lower()
 
 
+def test_the_export_says_how_many_students_left(planner: Client, mixed_sections) -> None:
+    """In the sentence that names the students with no recorded section, on both sheets."""
+    Student.objects.filter(student_id=461000001).update(status="FINAL WITHDRAWN")
+    one = "1 student has left the university and is not in this plan."
+
+    for program in ("AI", "AI,DS"):  # AI,DS: the pooled sheets, then each programme's
+        _response, workbook = _export(planner, "M", program=program)
+        for sheet, row in ((workbook.worksheets[0], 1), (workbook.worksheets[1], 5)):
+            said = sheet.cell(row=row, column=1).value
+            assert said.endswith(
+                f" 3 students have no recorded section and are not in this plan. {one}"
+            ), said
+    assert workbook["Sections-AI"].cell(row=1, column=1).value.endswith(one)
+    assert "left the university" not in workbook["Sections-DS"].cell(row=1, column=1).value
+
+
 def _excel_fill(row: dict, index: int) -> str:
     """A Sections-sheet row's Fill % as Excel computes its formulas.
 
@@ -943,6 +981,33 @@ def test_slot_demand_that_becomes_no_course_is_reported_for_its_section(
 
     assert data["electives"] == {"dropped": [dropped], "dropped_total": dropped["students"]}
     assert {row["course_code"] for row in data["plan"]} == {"AI463"}
+
+
+def test_a_slot_whose_only_course_fills_the_students_other_slot_is_reported(
+    planner: Client, electives, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nobody takes one course for two slots: 70 men need AI1 and AI4, and both offer AI463."""
+    _slot("AI", "AI4", None)
+    ElectiveTermMapping.objects.create(
+        academic_year="1448",
+        term=1,
+        programme="AI",
+        placeholder_code="AI4",
+        elective=ElectiveCourse.objects.get(course_code="AI463"),
+    )
+    _recommend_each(monkeypatch, {sid: ["AI1", "AI4"] for sid in range(501000001, 501000071)})
+
+    data = _generate(planner, "M", program="AI")
+
+    assert _row(data["plan"], "AI463")["total_students"] == 70
+    assert data["electives"]["dropped"] == [
+        {"program": "AI", "slot": "AI4", "reason": "courses_exhausted", "students": 70}
+    ]
+    note = _export(planner, "M", program="AI")[1].worksheets[1].cell(row=6, column=1).value
+    assert note == (
+        "Elective-slot demand that became no course: 70 — AI AI4: its courses already fill"
+        " the student's other slots (70)"
+    )
 
 
 def test_the_panel_lists_the_elective_under_its_slot(planner: Client, electives) -> None:

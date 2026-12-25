@@ -1,0 +1,1 @@
+{# What gets better, or worse, in a student's week: one cell of the list. Takes: lines, label, kind, t. #}<td role="cell" data-label="{{ label }}">{% if lines %}<ul class="mv-{{ kind }}" role="list">{% for line in lines %}<li>{{ line }}</li>{% endfor %}</ul>{% else %}<span class="mv-nothing">{{ t.nothing }}</span>{% endif %}</td>

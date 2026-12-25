@@ -1,6 +1,7 @@
 from django.contrib.auth.decorators import login_required
 from django.urls import path, re_path
 
+from . import section_move_views as section_moves
 from . import staff_timetable_feedback_views as staff_feedback
 from . import staff_timetable_request_views as staff_requests
 from .advisor_conversation_views import (
@@ -202,7 +203,7 @@ from .sections_import_views import (
     sections_import_page,
     sections_import_preview_view,
 )
-from .services.rbac import ROLE_ADVISOR
+from .services.rbac import ROLE_ADVISOR, ROLE_GENERAL_ADVISOR
 from .settings_views import defaults_settings_view
 from .student_auth_views import (
     student_advisor_view,
@@ -662,6 +663,22 @@ urlpatterns = [
         r"^ops/timetable-requests/(?P<reference>TTR-[0-9]{4}-[0-9]{5,})/action/$",
         login_required(role_required(ROLE_ADVISOR)(staff_requests.action_view), login_url="login"),
         name="staff_timetable_request_action",
+    ),
+    # Who would be better off in another section. For a head of department and the system
+    # administrator; both pages only look.
+    path(
+        "ops/section-moves/",
+        login_required(
+            role_required(ROLE_GENERAL_ADVISOR)(section_moves.list_view), login_url="login"
+        ),
+        name="section_moves",
+    ),
+    path(
+        "ops/section-moves/<int:section_id>/",
+        login_required(
+            role_required(ROLE_GENERAL_ADVISOR)(section_moves.section_view), login_url="login"
+        ),
+        name="section_move",
     ),
     path("", login_required(dashboard, login_url="login"), name="dashboard"),
     path("health/", health, name="health"),

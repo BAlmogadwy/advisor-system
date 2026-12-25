@@ -57,6 +57,7 @@ STAFF_LINKS = (
     ("/#student", None),
     ("/virtual-advisor/", None),
     ("/ops/timetable-requests/", "can_timetable_requests_staff"),
+    ("/ops/section-moves/", "can_section_moves"),
     ("/ops/timetable-feedback/", "can_timetable_feedback_staff"),
     ("/ops/advisor-cases/", "can_advisor_inbox"),
     ("/#batch", "can_db_admin"),
@@ -178,6 +179,7 @@ def _render(partial: Template, **flags) -> str:
     context["can_timetable_feedback"] = False
     context["can_timetable_feedback_staff"] = False
     context["can_timetable_requests_staff"] = False
+    context["can_section_moves"] = False
     context["can_advisor_inbox"] = False
     context.update(flags)
     return partial.render(Context(context))
@@ -195,8 +197,9 @@ def _expected(links, flags) -> list[str]:
 @pytest.mark.parametrize("feedback", [False, True])
 @pytest.mark.parametrize("inbox", [False, True])
 @pytest.mark.parametrize("requests", [False, True])
+@pytest.mark.parametrize("moves", [False, True])
 def test_a_staff_role_sees_exactly_the_links_its_flags_allow(
-    partial, role, feedback, inbox, requests
+    partial, role, feedback, inbox, requests, moves
 ) -> None:
     """Every combination of the six flags the staff branch branches on — not
     only the ones core/sidebar_context.py produces today, so granting a flag to
@@ -205,6 +208,7 @@ def test_a_staff_role_sees_exactly_the_links_its_flags_allow(
         flags = dict(zip(STAFF_FLAGS, bits, strict=True))
         flags["can_timetable_feedback_staff"] = feedback
         flags["can_timetable_requests_staff"] = requests
+        flags["can_section_moves"] = moves
         flags["can_advisor_inbox"] = inbox
         html = _render(partial, role=role, **flags)
         assert _hrefs(html) == _expected(STAFF_LINKS, flags), (role, flags)
@@ -234,6 +238,7 @@ def test_the_exam_committee_sees_only_the_exam_timetable(partial) -> None:
         role="EXAM_COMMITTEE",
         can_timetable_feedback_staff=True,
         can_timetable_requests_staff=True,
+        can_section_moves=True,
         can_advisor_inbox=True,
         **flags,
     )
@@ -348,6 +353,7 @@ def test_every_link_sits_in_a_named_group(partial, role) -> None:
         can_timetable_feedback=True,
         can_timetable_feedback_staff=True,
         can_timetable_requests_staff=True,
+        can_section_moves=True,
         can_advisor_inbox=True,
         **flags,
     )
@@ -373,6 +379,7 @@ def test_the_partial_leaves_no_template_syntax_in_the_page(partial, language) ->
             can_timetable_feedback_staff=True,
             can_timetable_requests_staff=True,
             timetable_requests_staff_count=3,
+            can_section_moves=True,
             can_advisor_inbox=True,
             advisor_inbox_waiting=3,
             advising_waiting=6,

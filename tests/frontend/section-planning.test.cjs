@@ -540,7 +540,7 @@ for (const [code, words] of [
 }
 
 /* A plan as the server answers it for one section (section_plan_pipeline). */
-function sectionPlan(section = 'F', { noSection = 0 } = {}) {
+function sectionPlan(section = 'F', { noSection = 0, left = 0 } = {}) {
   const plan = [
     planRow('AI331', { total_students: 30, num_sections: 2, max_per_section: 25, credit_hours: 4 }),
     planRow('MATH203', { total_students: 12, num_sections: 1, max_per_section: 50 }),
@@ -548,6 +548,7 @@ function sectionPlan(section = 'F', { noSection = 0 } = {}) {
   const data = generated(plan, section);
   data.student_count = 42;
   data.no_section = noSection;
+  data.left_students = left;
   data.summary = summaryOf(plan);
   return data;
 }
@@ -646,6 +647,32 @@ for (const [n, en, ar] of [
   });
 }
 
+for (const [n, en, ar] of [
+  [1, '1 student has left the university and is not in this plan.', '1 طالب غادر الجامعة، فهو خارج هذه الخطة.'],
+  [2, '2 students have left the university and are not in this plan.', '2 طالبان غادرا الجامعة، فهما خارج هذه الخطة.'],
+  [3, '3 students have left the university and are not in this plan.', '3 طلاب غادروا الجامعة، فهم خارج هذه الخطة.'],
+  [41, '41 students have left the university and are not in this plan.', '41 طالباً غادروا الجامعة، فهم خارج هذه الخطة.'],
+]) {
+  test(`${n} student(s) who left are said to be in no plan, in the same place`, async t => {
+    const ui = await page(t, { generate: body => answer(sectionPlan(body.section, { left: n })) });
+    ui.$('spGenerate').click();
+    await settle();
+    assert.ok(!ui.$('spNoSectionNote').classList.contains('d-none'));
+    assert.equal(ui.text('spNoSectionNote'), say(en, ar));
+    assert.equal(ui.text('spKpiStudents'), '42', 'and in no count');
+  });
+}
+
+test('students with no recorded section and students who left are said one after the other', async t => {
+  const ui = await page(t, { generate: body => answer(sectionPlan(body.section, { noSection: 3, left: 1 })) });
+  ui.$('spGenerate').click();
+  await settle();
+  assert.equal(ui.text('spNoSectionNote'), say(
+    '3 students have no recorded section and are not in this plan. 1 student has left the university and is not in this plan.',
+    '3 طلاب بلا شطر مسجَّل، فهم خارج هذه الخطة. 1 طالب غادر الجامعة، فهو خارج هذه الخطة.',
+  ));
+});
+
 test('with every student\'s section recorded there is no note', async t => {
   const ui = await page(t, { generate: body => answer(sectionPlan(body.section)) });
   ui.$('spGenerate').click();
@@ -681,9 +708,10 @@ test('a resolved elective names its slot and where its limit comes from', async 
   const data = generated([planRow('AI463', {
     num_sections: 3, total_students: 70, max_per_section: 30, limit_source: 'slot', slots: ['AI1'], is_external: true,
   })]);
-  data.electives = { dropped_total: 8, dropped: [
+  data.electives = { dropped_total: 10, dropped: [
     { program: 'AI', slot: 'AI2', reason: 'not_published', students: 5 },
     { program: 'AI', slot: 'AI3', reason: 'no_eligible_course', students: 3 },
+    { program: 'AI', slot: 'AI4', reason: 'courses_exhausted', students: 2 },
   ] };
   const ui = await page(t, { generate: () => answer(data) });
   ui.$('spGenerate').click();
@@ -695,8 +723,8 @@ test('a resolved elective names its slot and where its limit comes from', async 
   assert.equal(slot.title, say('Fills elective slot AI1', 'يملأ الخانة الاختيارية AI1'));
   assert.equal(tr.querySelector('.sp-limit-src').textContent, say('AI1 limit', 'حد AI1'));
   assert.equal(ui.text('spElectiveNote'), say(
-    '8 elective-slot requests became no course and are not in the plan: AI AI2 — not published for this term (5); AI AI3 — no course the student is eligible for (3).',
-    '8 طلب لخانة اختيارية لم يصبح مقرراً وليس في الخطة: AI AI2 — غير منشورة لهذا الفصل (5); AI AI3 — لا مقرر مؤهَّل له الطالب (3).',
+    '10 elective-slot requests became no course and are not in the plan: AI AI2 — not published for this term (5); AI AI3 — no course the student is eligible for (3); AI AI4 — its courses already fill the student\'s other slots (2).',
+    '10 طلب لخانة اختيارية لم يصبح مقرراً وليس في الخطة: AI AI2 — غير منشورة لهذا الفصل (5); AI AI3 — لا مقرر مؤهَّل له الطالب (3); AI AI4 — مقرراتها تملأ خانات الطالب الأخرى (2).',
   ));
 });
 

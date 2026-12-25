@@ -128,7 +128,8 @@ def export_batch_recommender_xlsx(
     from core.services.recommender_batch import batch_recommend, batch_recommend_multi_program
     from core.services.reporting import get_student_ids
 
-    scoped_sids = get_student_ids(program=program, section=section)
+    # The students the counts come from (build_aggregate_counts).
+    scoped_sids = get_student_ids(program=program, section=section, demand_only=True)
     if program and "," not in (program or ""):
         all_recs = batch_recommend(
             scoped_sids,
