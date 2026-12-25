@@ -11,7 +11,7 @@ and gives every teacher's name its person (``core.services.people_names``).
 - A meeting whose day and times stay keeps its row, and so its room.
 - A row without a time, a teacher and a registered student is no section yet: skipped, counted.
   Where we do have times for it, the registrar has closed it since: named for the reader, and
-  left as it is.
+  its times stay.
 - A section we have and the page does not is counted for the reader and never touched: with it
   would go the registrations of its students.
 - Programmes come from the study plans, for a section that has none. The page has no such column.

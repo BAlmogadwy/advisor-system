@@ -245,6 +245,16 @@ def test_a_closed_section_that_still_has_its_teacher_is_named_too():
     assert [one["section"] for one in result["page"]["closed"]] == ["M1"]
 
 
+def test_the_heading_row_of_the_table_is_no_unreadable_row():
+    names = "المسجل المتاح الخميس الاربعاء الثلاثاء الاثنين الاحد الأستاذ الشعبة الاسم الرمز م"
+    cells = names.split()
+    assert len(cells) == 12
+    heading = "<tr>" + "".join(f"<th>{one}</th>" for one in cells) + "</tr>"
+    assert college_page.preview(page(heading, section()))["page"]["unreadable_rows"] == 0
+    damaged = heading.replace("th>", "td>")  # as wide, but a row of the table
+    assert college_page.preview(page(damaged, section()))["page"]["unreadable_rows"] == 1
+
+
 def test_a_page_of_one_department_says_which():
     one = college_page.preview(page(section(), header=head(department="علوم الحاسب")))
     assert one["page"]["department"] == "علوم الحاسب"

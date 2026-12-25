@@ -297,8 +297,9 @@ def _parse_rows(soup: Any) -> ParseResult:
         if len(cells) != _CELL_COUNT:
             # A row that is nearly the right width is a damaged data row (a
             # colspan collapses 13 cells to 12); count it.  Anything far off is
-            # page chrome and is not worth reporting.
-            if _NEAR_MISS_MIN <= len(cells) <= _NEAR_MISS_MAX:
+            # page chrome and is not worth reporting.  So is the page's own heading
+            # row: 12 cells, all of them <th>.
+            if _NEAR_MISS_MIN <= len(cells) <= _NEAR_MISS_MAX and tr.find("td", recursive=False):
                 skipped += 1
             continue
         if any(_HEADER_MARKER in c for c in cells):
