@@ -7,7 +7,7 @@
 {% block main_padding %}p-0{% endblock %}
 
 {% block extra_css %}
-<link href="{% static 'css/timetable-workspace-split.css' %}?v=17" rel="stylesheet">
+<link href="{% static 'css/timetable-workspace-split.css' %}?v=18" rel="stylesheet">
 <link href="{% static 'css/timetable-meeting-policy.css' %}?v=4" rel="stylesheet">
 {% endblock %}
 
@@ -77,8 +77,8 @@
               </div>
               <div class="menu-row">
                 <span class="menu-label">{% if LANGUAGE_CODE == 'ar' %}العدسة{% else %}Lens{% endif %}</span>
-                <div class="tws-plan-lens" id="twsPlanLens" aria-label="Plan lens">
-                  <button type="button" class="tws-plan-chip on" data-plan="ALL">All</button>
+                <div class="tws-plan-lens" id="twsPlanLens" role="group" aria-label="{% if LANGUAGE_CODE == 'ar' %}عدسة الخطط{% else %}Plan lens{% endif %}">
+                  <button type="button" class="tws-plan-chip on" data-plan="ALL">{% if LANGUAGE_CODE == 'ar' %}الكل{% else %}All{% endif %}</button>
                 </div>
               </div>
               <div class="menu-row">
@@ -104,8 +104,8 @@
             <div class="tws-more-menu">
               <button class="tws-btn" id="twsNewScenario" type="button" aria-label="{% if LANGUAGE_CODE == 'ar' %}سيناريو فارغ{% else %}Create empty scenario{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}سيناريو فارغ{% else %}Create empty scenario{% endif %}">+ {% if LANGUAGE_CODE == 'ar' %}سيناريو{% else %}Scenario{% endif %}</button>
               <button class="tws-btn" id="twsNewBoard" type="button" disabled aria-label="{% if LANGUAGE_CODE == 'ar' %}لوحة جديدة{% else %}New board{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}لوحة جديدة{% else %}New board{% endif %}">+ {% if LANGUAGE_CODE == 'ar' %}لوحة{% else %}Board{% endif %}</button>
-              <button class="tws-btn" id="twsUndo" type="button" disabled aria-label="Undo" title="Undo (Ctrl+Z)">↶ {% if LANGUAGE_CODE == 'ar' %}تراجع{% else %}Undo{% endif %}</button>
-              <button class="tws-btn" id="twsRedo" type="button" disabled aria-label="Redo" title="Redo (Ctrl+Shift+Z)">↷ {% if LANGUAGE_CODE == 'ar' %}إعادة{% else %}Redo{% endif %}</button>
+              <button class="tws-btn" id="twsUndo" type="button" disabled aria-label="{% if LANGUAGE_CODE == 'ar' %}تراجع{% else %}Undo{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}تراجع{% else %}Undo{% endif %} (Ctrl+Z)">↶ {% if LANGUAGE_CODE == 'ar' %}تراجع{% else %}Undo{% endif %}</button>
+              <button class="tws-btn" id="twsRedo" type="button" disabled aria-label="{% if LANGUAGE_CODE == 'ar' %}إعادة{% else %}Redo{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}إعادة{% else %}Redo{% endif %} (Ctrl+Shift+Z)">↷ {% if LANGUAGE_CODE == 'ar' %}إعادة{% else %}Redo{% endif %}</button>
               <button class="tws-btn" id="twsSlots" type="button" disabled aria-label="{% if LANGUAGE_CODE == 'ar' %}تعديل الفترات{% else %}Edit time slots{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}تعديل الفترات{% else %}Edit time slots{% endif %}">⏰ {% if LANGUAGE_CODE == 'ar' %}الفترات{% else %}Slots{% endif %}</button>
               <button class="tws-btn" id="twsElectives" type="button" disabled aria-label="{% if LANGUAGE_CODE == 'ar' %}ربط الاختيارية{% else %}Map electives{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}ربط الاختيارية{% else %}Map electives{% endif %}">📚 {% if LANGUAGE_CODE == 'ar' %}اختيارية{% else %}Electives{% endif %}</button>
               <span class="tws-split-action" style="position:relative">
@@ -297,6 +297,8 @@
         <div class="tws-rpanel-body" id="twsRpanelBody" role="tabpanel"></div>
       </aside>
       </div><!-- /.tws-body -->
+      {# The keys of the timetables, shown while the keyboard is in one (timetable-split-keys.js); #twsGridSaid says what it is doing. #}
+      <p id="twsGridKeys" class="ux-keys" hidden><b id="twsGridSaid" role="status"></b> {% if LANGUAGE_CODE == 'ar' %}الأسهم: الأيام والأوقات · <bdi>Page Up/Down</bdi>: الجدول التالي · <bdi>Enter</bdi>: التحديد، ومرة أخرى للنقل · <bdi>Esc</bdi>: إلغاء · <bdi>L</bdi>: القفل · <bdi>Delete</bdi>: الإزالة{% else %}Arrows: days and times · Page Up/Down: next table · Enter: select, again to move · Esc: cancel · L: lock · Delete: remove{% endif %}</p>
 
       <div class="tws-bpanel collapsed" id="twsBpanel">
         <div class="tws-bpanel-handle" id="twsBpanelHandle">
@@ -311,21 +313,24 @@
       </div>
 
       <div class="tws-status">
-        <span id="twsStatusLayout">Layout 2×2</span>
-        <span id="twsStatusSync">Sync on</span>
-        <span id="twsStatusHover">Hovered —</span>
+        <span id="twsStatusLayout">{% if LANGUAGE_CODE == 'ar' %}التخطيط{% else %}Layout{% endif %} <bdi dir="ltr">2×2</bdi></span>
+        <span id="twsStatusSync">{% if LANGUAGE_CODE == 'ar' %}المزامنة مفعّلة{% else %}Sync on{% endif %}</span>
+        <span id="twsStatusHover">{% if LANGUAGE_CODE == 'ar' %}المؤشر: —{% else %}Hovered —{% endif %}</span>
         <span class="sp"></span>
         <details class="tws-shortcuts">
           <summary>{% if LANGUAGE_CODE == 'ar' %}الاختصارات{% else %}Shortcuts{% endif %}</summary>
           <div class="tws-shortcuts-menu">
-            <span class="hint">ESC · close</span>
-            <span class="hint">1–4 · focus pane</span>
-            <span class="hint">L · cycle layout</span>
-            <span class="hint">dbl-click · details</span>
-            <span class="hint">DEL · remove</span>
-            <span class="hint">I · inspector</span>
-            <span class="hint">D · demand</span>
-            <span class="hint">S · sections</span>
+            <span class="hint"><bdi>ESC</bdi> · {% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}close{% endif %}</span>
+            <span class="hint"><bdi>1–4</bdi> · {% if LANGUAGE_CODE == 'ar' %}إظهار اللوحة{% else %}focus pane{% endif %}</span>
+            <span class="hint"><bdi>↑ ↓ ← →</bdi> · {% if LANGUAGE_CODE == 'ar' %}الأيام والأوقات{% else %}days and times{% endif %}</span>
+            <span class="hint"><bdi>Enter</bdi> · {% if LANGUAGE_CODE == 'ar' %}التحديد ثم النقل{% else %}select, then move{% endif %}</span>
+            <span class="hint"><bdi>L</bdi> · {% if LANGUAGE_CODE == 'ar' %}قفل الشعبة{% else %}lock{% endif %}</span>
+            <span class="hint"><bdi>Shift+L</bdi> · {% if LANGUAGE_CODE == 'ar' %}تبديل التخطيط{% else %}cycle layout{% endif %}</span>
+            <span class="hint">{% if LANGUAGE_CODE == 'ar' %}نقر مزدوج{% else %}dbl-click{% endif %} · {% if LANGUAGE_CODE == 'ar' %}التفاصيل{% else %}details{% endif %}</span>
+            <span class="hint"><bdi>DEL</bdi> · {% if LANGUAGE_CODE == 'ar' %}إزالة{% else %}remove{% endif %}</span>
+            <span class="hint"><bdi>I</bdi> · {% if LANGUAGE_CODE == 'ar' %}المفتش{% else %}inspector{% endif %}</span>
+            <span class="hint"><bdi>D</bdi> · {% if LANGUAGE_CODE == 'ar' %}طلب المقررات{% else %}demand{% endif %}</span>
+            <span class="hint"><bdi>S</bdi> · {% if LANGUAGE_CODE == 'ar' %}الشعب{% else %}sections{% endif %}</span>
           </div>
         </details>
       </div>
@@ -399,6 +404,7 @@
   const DEFAULT_YEAR = "{{ default_year|default:''|escapejs }}";
   const DEFAULT_TERM = "{{ default_term|default:''|escapejs }}";
 </script>
+<script src="{% static 'js/timetable-request-failure.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-meeting-policy.js' %}?v=4"></script>
 <script src="{% static 'js/timetable-slot-config.js' %}?v=5"></script>
 <script src="{% static 'js/timetable-section-teacher.js' %}?v=3"></script>
@@ -407,5 +413,6 @@
 <script src="{% static 'js/timetable-course-editor.js' %}?v=3"></script>
 <script src="{% static 'js/timetable-lane-groups.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-group-week.js' %}?v=2"></script>
-<script src="{% static 'js/page-timetable-workspace-split.js' %}?v=164"></script>
+<script src="{% static 'js/timetable-split-keys.js' %}?v=1"></script>
+<script src="{% static 'js/page-timetable-workspace-split.js' %}?v=165"></script>
 {% endblock %}

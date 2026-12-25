@@ -166,6 +166,16 @@ body.tws-root [tabindex]:focus-visible {
   border-radius: 4px;
 }
 
+/* The class or the time that has the keyboard (timetable-split-keys.js): ink
+   on the card's own colour, so it reads over every course colour and beside
+   the teal of the selected class, in both themes. A time without a suggestion
+   is not pale while the keyboard is on it, and the day names never cover it. */
+body.tws-root .tws-pane .block-grid .cell:focus-visible {
+  outline: 2px solid var(--ink) !important; outline-offset: -2px !important;
+  box-shadow: inset 0 0 0 4px var(--card) !important;
+  opacity: 1 !important; scroll-margin-top: 26px;
+}
+
 body.tws-root .sidebar,
 body.tws-root .page-header,
 body.tws-root .page-intro,
@@ -668,6 +678,8 @@ html body.tws-root .tws-topbar .metric:nth-child(3) { color: var(--t3) !importan
   content: ''; position: absolute; inset: 2px; border-radius: 3px;
   border: 1px solid rgba(255,255,255,.45); pointer-events: none;
 }
+/* The time that is tried says "Confirm" in place of its mark, not over it. */
+.tws-pane .block-grid .cell.assist-preview .slot-assist-badge { visibility: hidden; }
 .tws-pane .block-grid .cell.assist-preview {
   outline: 2px solid var(--ink); outline-offset: -2px;
   box-shadow: inset 0 0 0 999px var(--tws-wash-3), 0 0 0 2px rgba(46,201,160,.42), 0 0 18px rgba(46,201,160,.55);
@@ -732,7 +744,9 @@ body.tws-block-mode .tws-pane .block-grid .cell:not(.filled):hover {
   outline: 2px dashed rgba(244, 114, 114, 0.7); outline-offset: -2px;
 }
 /* In block mode a day name blocks its whole day and a period number its whole
-   period: both are toggle buttons then (syncBlockHeads). */
+   period: both are toggle buttons then (syncBlockHeads), each in a heading
+   that takes no place of its own (timetable-split-keys.js). */
+.tws-pane .block-grid .tws-head { display: contents; }
 body.tws-block-mode .tws-pane .block-grid [data-block-day],
 body.tws-block-mode .tws-pane .block-grid [data-block-start] { cursor: pointer; }
 body.tws-block-mode .tws-pane .block-grid [data-block-day]:hover,
@@ -2178,11 +2192,14 @@ html[dir="rtl"] .tws-pane .cell .cid {
   direction: ltr; unicode-bidi: isolate;
 }
 html[dir="rtl"] .tws-pane .block-head .note { text-align: end; }
-/* The group tab ("G1 6c . 50 st") is all Latin: read it left to right, and a
-   status count ("79+61 st") takes the direction of its first letter. */
-html[dir="rtl"] .tws-pane .pane-hd .gtab { direction: ltr; unicode-bidi: isolate; }
+/* A lane's tab ("AI2 4") is all Latin: read it left to right, and a status
+   count ("79+61 st") takes the direction of its first letter. */
+html[dir="rtl"] .tws-pane .pane-hd .gtab-lane { direction: ltr; unicode-bidi: isolate; }
 html[dir="rtl"] .tws-pane .pane-status > span { unicode-bidi: plaintext; }
 html[dir="rtl"] .tws-drawer .field .value.mono { direction: ltr; unicode-bidi: isolate; }
+/* The mark of a time is put in the middle from the left. */
+html[dir="rtl"] .tws-pane .block-grid .cell .slot-assist-badge { left: 50%; right: auto; }
+html[dir="rtl"] .tws-pane .block-grid .cell.assist-preview::after { content: 'تأكيد'; }
 
 /* The candidate-comparison table in the Optimise result colours its clash count
    inline (#F06060, or var(--teal) when there are none). That expression is
@@ -2308,6 +2325,12 @@ html[dir="rtl"] .tws-pane .week-grid .cell.locked > .cid { padding-inline: 18px 
 /* Two classes of the group at the same time. */
 .tws-pane .week-grid .cell.week-clash { box-shadow: inset 0 0 0 2px var(--tws-warn); }
 .tws-pane .week-grid .cell.away.week-clash { box-shadow: inset 0 0 0 2px var(--tws-warn-ink); }
+/* Moving from the keyboard: the row the class would take inside a longer one
+   (over that class, under the day names). */
+.tws-pane .week-grid .carry-row {
+  z-index: 1; margin: 5px; border: 2px solid var(--ink); border-radius: 4px; outline: 1px solid var(--card);
+  background: color-mix(in srgb, var(--card) 55%, transparent); pointer-events: none; scroll-margin-top: 26px;
+}
 /* The lab times stay beside the week for placing and blocking them. */
 .tws-pane .lab-block.week-labs.collapsed { min-height: 0; max-height: none; }
 .tws-pane .week-labs .lab-tag { white-space: nowrap; }

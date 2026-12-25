@@ -682,9 +682,12 @@ async function twFetch(url, opts = {}) {
       if (e?.code === 'SCENARIO_BUSY' && e.details?.active_job) {
         announcePlannerJob(e.details.active_job, e.details.scenario_id, e.details.active_job.job_id);
       }
+      // The end of the session is said by its own notice, inside an open
+      // dialog too; the caller hears of it like any failure.
+      const failure = window.TimetableRequestFailure?.read(response, d);
       // Publish lists the server's blockers; a dialog keeps the refusal inside itself.
       if (handled(d, response.status)) return null;
-      if (_quiet) return null;
+      if (_quiet || failure?.ended) return null;
       // A rule's refusal the page words itself is a warning (B1); any other
       // failure is the server's own message.
       const worded = serverRefusalWords(e);
@@ -692,7 +695,7 @@ async function twFetch(url, opts = {}) {
         notify.warning(worded);
         return null;
       }
-      let msg = (e && typeof e === 'object') ? (e.message || e.code || JSON.stringify(e)) : (e || d?.message || `${response.status}`);
+      let msg = (e && typeof e === 'object') ? (e.message || e.code || JSON.stringify(e)) : (e || d?.message || failure?.text || `${response.status}`);
       const seedLabel = runSeedText(e?.details || d);
       if (seedLabel) msg += ` · ${seedLabel}`;
       notify.error(msg);
@@ -707,8 +710,9 @@ async function twFetch(url, opts = {}) {
     // redirect, so a session that expired mid-request lands here with the
     // login page's HTML under a 200. Either way there is no refusal to hand
     // over, and _onError(null, 0) is the intended answer.
+    const failure = window.TimetableRequestFailure?.read(null, null, err);
     if (handled(null, 0)) return null;
-    if (!_quiet) notify.error(err.message || String(err));
+    if (!_quiet && !failure?.ended) notify.error(failure?.text || err.message || String(err));
     return null;
   } finally {
     if (writes) { TW_ACTIVITY.writes--; syncWorkspaceControls(); }
@@ -727,13 +731,16 @@ async function pollPlannerJob(jobId, onTick, { intervalMs = 2000, maxMs = 180000
   let consecutiveErrors = 0;
   while (Date.now() - start < maxMs) {
     let job = null;
+    let failure = null;
     try {
       const r = await fetch(`/planner-jobs/${jobId}/`, { credentials: 'same-origin' });
       if (r.ok) job = await r.json();
-    } catch { /* transient — tolerate below */ }
+      else failure = window.TimetableRequestFailure?.read(r, await r.json().catch(() => null));
+    } catch (error) { failure = window.TimetableRequestFailure?.read(null, null, error); /* transient — tolerate below */ }
     if (!job) {
-      if (++consecutiveErrors >= maxConsecutiveErrors) {
-        const unknown = { job_id: jobId, status: 'unknown', error_message: 'Connection lost; planner status is unconfirmed.' };
+      // An ended session does not come back by itself: no further poll.
+      if (failure?.ended || ++consecutiveErrors >= maxConsecutiveErrors) {
+        const unknown = { job_id: jobId, status: 'unknown', error_message: failure?.ended ? failure.text : 'Connection lost; planner status is unconfirmed.' };
         announcePlannerJob(unknown, scenarioId, jobId);
         return unknown;
       }

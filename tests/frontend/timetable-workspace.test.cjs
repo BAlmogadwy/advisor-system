@@ -56,6 +56,7 @@ async function harness(t, intercept = () => undefined, extra = {}, arabic = fals
   };
   d.getElementById('twYear').value = '1448'; d.getElementById('twTerm').value = '1';
   // The page loads the meeting policy and the shared slot-column module before its own script.
+  w.eval(fs.readFileSync(path.join(root, 'static/js/timetable-request-failure.js'), 'utf8'));
   w.eval(fs.readFileSync(path.join(root, 'static/js/timetable-meeting-policy.js'), 'utf8'));
   w.eval(fs.readFileSync(path.join(root, 'static/js/timetable-slot-config.js'), 'utf8'));
   w.eval(fs.readFileSync(path.join(root, 'static/js/timetable-section-teacher.js'), 'utf8'));
@@ -156,6 +157,35 @@ test('unconfirmed polling keeps ownership protection without inventing a failed 
   assert.equal(h.requests.some(r => r.url.includes('/cancel/')), false);
 });
 
+for (const [what, answer] of [
+  ['the sign-in page', () => new Response('<!DOCTYPE html>', { status: 200, headers: { 'Content-Type': 'text/html' } })],
+  ['a 401', () => new Response('{"ok": false}', { status: 401 })],
+]) test(`polling that is answered by ${what} ends at once: the session has ended, and the run stays unconfirmed`, async t => {
+  const h = await harness(t, url => url.startsWith('/planner-jobs/') ? answer() : undefined);
+  await h.select();
+  const told = [];
+  h.w.addEventListener('tw:planner-job', event => told.push([event.detail.jobId, event.detail.job.status]));
+  const job = await h.w.pollPlannerJob('long', null, { intervalMs: 1 });
+  assert.deepEqual({ ...job }, { job_id: 'long', status: 'unknown', error_message: 'Your session has ended. Sign in again.' });
+  assert.deepEqual(told, [['long', 'unknown']]);
+  assert.deepEqual(h.requests.filter(r => r.url.startsWith('/planner-jobs/')).map(r => r.url), ['/planner-jobs/long/'], 'asked once, and nothing is cancelled');
+  assert.equal(h.d.querySelectorAll('#twSessionEnded').length, 1);
+  assert.equal(h.d.getElementById('twPublish').disabled, true, 'edits still wait for the run');
+});
+
+test('polling goes on through every other failure', async t => {
+  const failures = [
+    () => new Response('<html>Bad gateway</html>', { status: 502 }), () => { throw new TypeError('Failed to fetch'); },
+    () => new Response('{"error": {"message": "Not yours"}}', { status: 403 }), () => ({ httpError: 503 }),
+  ];
+  const h = await harness(t, url => url.startsWith('/planner-jobs/') ? (failures.shift() || (() => ({ job_id: 'long', status: 'succeeded' })))() : undefined);
+  await h.select();
+  const job = await h.w.pollPlannerJob('long', null, { intervalMs: 1 });
+  assert.equal(job.status, 'succeeded');
+  assert.equal(h.requests.filter(r => r.url === '/planner-jobs/long/').length, 5);
+  assert.deepEqual([h.d.querySelector('#twSessionEnded'), h.notices], [null, []]);
+});
+
 test('published scenario stays read only while all read views and exports remain accessible', async t => {
   const h = await harness(t, undefined, { status: 'published' }); await h.select();
   for (const id of ['twOptimise', 'twPublish', 'twNewBoard']) assert.equal(h.d.getElementById(id).disabled, true, id);
@@ -186,6 +216,7 @@ test('failed Undo and Redo retain original history and never create an inverse a
    seen), so twFetch hands every failure the server or the network gives to
    the caller's handler, and still announces a planner job that holds the
    scenario whoever takes the refusal. */
+const NO_ANSWER = 'The server could not be reached. Check your connection, then try again.';
 const MOVE_URL = '/ops/tw/placements/10/move/';
 const ROOMS_URL = '/ops/tw/placements/10/room-candidates/';
 
@@ -210,7 +241,7 @@ test('F1 a busy refusal the caller takes still announces the planner job, and ed
   assert.equal(h.notices.length, toasts);
 });
 
-test('F2 an answer that is not JSON, or no answer, reaches the handler with no body; otherwise the toast reads as before', async t => {
+test('F2 an answer that is not JSON, or no answer, reaches the handler with no body; otherwise a toast says it in a sentence', async t => {
   let fail = null;
   const h = await harness(t, url => (url === MOVE_URL && fail ? fail() : undefined));
   await h.select();
@@ -225,12 +256,12 @@ test('F2 an answer that is not JSON, or no answer, reaches the handler with no b
   assert.deepEqual(told, [[null, 502], [null, 0]]);
   assert.equal(h.notices.length, toasts, 'the handler took both: no toast');
   // A handler that does not take them (Publish's, for anything but its own
-  // refusal) leaves the toasts as they were.
+  // refusal) leaves them to the toasts (timetable-request-failure.js).
   fail = proxyPage;
   assert.equal(await post(false), null);
   fail = offline;
   assert.equal(await post(false), null);
-  assert.deepEqual(h.notices.slice(toasts), [{ type: 'error', text: '502' }, { type: 'error', text: 'Failed to fetch' }]);
+  assert.deepEqual(h.notices.slice(toasts), [{ type: 'error', text: 'The server answered with error 502. Try again.' }, { type: 'error', text: NO_ANSWER }]);
   assert.equal(h.d.getElementById('twOptimise').disabled, false, 'every failed write lets go of the page');
 });
 
@@ -249,8 +280,8 @@ test('F3 a handler that throws has not taken the failure: it is asked once, and 
   fail = () => { throw new TypeError('Failed to fetch'); };
   assert.equal(await post(false), null, 'a handler that throws on a lost answer still lets twFetch answer null');
   assert.deepEqual(told, [['VALIDATION_PLACEMENT', 409], [null, 0]], 'each failure is told once, never again as a network failure');
-  assert.deepEqual(h.notices.slice(toasts), [{ type: 'error', text: 'Refused by the server' }, { type: 'error', text: 'Failed to fetch' }],
-    'the server’s message (or the network’s), never the handler’s exception');
+  assert.deepEqual(h.notices.slice(toasts), [{ type: 'error', text: 'Refused by the server' }, { type: 'error', text: NO_ANSWER }],
+    'the server’s message (or that no answer came), never the handler’s exception');
   assert.deepEqual(slips, ['a handler bug', 'a handler bug'], 'the slip is not lost: it is logged');
   // A quiet request stays quiet when its handler throws.
   fail = () => ({ httpError: 409, error: { code: 'VALIDATION_PLACEMENT', message: 'Refused by the server' } });
