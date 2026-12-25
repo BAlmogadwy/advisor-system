@@ -17,7 +17,8 @@ that walk through its folders, its pages or its tables, or have a script do it.
 
 "Uses" is read from the files as they are, so there is no list to keep up to date.  What
 cannot be read that way needs the whole suite: the tables, the packages, the policies, the
-settings that Django reads itself, these scripts, or a file that no test knows.
+settings that Django reads itself, the set-up of the tests, these scripts, or a file that no
+test knows.
 
 This choice can miss a test, and then the mistake shows the next night.  That is why a pull
 request gets the whole suite, too, while the last full run on ``master`` is red, too old or
@@ -71,7 +72,6 @@ EVERYTHING = (
     "*/middleware.py",
     "*/__init__.py",
     "policies/*.yaml",
-    "tests/conftest.py",
 )
 # Programs only speak of these, in their comments. A test that reads one names it itself.
 NOTHING = ("*.md", ".gitignore", ".gitattributes", ".git-blame-ignore-revs")
@@ -346,6 +346,18 @@ class Project:
         return found
 
     @cached_property
+    def set_up(self) -> set[str]:
+        """What every test gets, whether it says so or not: tests/conftest.py and its helpers."""
+        seen: set[str] = set()
+        todo = ["tests/conftest.py"]
+        while todo:
+            path = todo.pop()
+            seen.add(path)
+            used = self.uses.get(path, set()) - seen
+            todo += [other for other in used if other.startswith("tests/") and not is_test(other)]
+        return seen
+
+    @cached_property
     def page_tests(self) -> set[str]:
         openers = {path for path, own in self.facts.items() if own.opens_a_page}
         openers = {path for path in openers if path.startswith("tests/") or is_test(path)}
@@ -410,7 +422,7 @@ def choose(
                 hits = tests_of_settings(project, old.get(path, ""), new.get(path, ""))
             elif matches(path, URLS) and path != ROOT_URLS:
                 hits = tests_of_routes(project, path, old.get(path, ""), new.get(path, ""))
-            elif matches(path, EVERYTHING):
+            elif matches(path, EVERYTHING) or path in project.set_up:
                 raise NeedsEverything("can change the result of any test")
             elif matches(path, NOTHING):
                 hits = {test for test in project.tests if path in project.uses[test]}
