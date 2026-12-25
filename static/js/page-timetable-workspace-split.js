@@ -3428,6 +3428,9 @@ async function loadSplitScenarios(preferredScenarioId = null) {
     await onScenarioChange();
     if (reason) showSplitLoadFailure(IS_AR ? 'تعذر فتح السيناريو المحدد.' : 'The requested scenario could not be opened.', reason,
       () => loadScenarios(requested));
+  } else {
+    // This term has none: a failure the panes still say is over.
+    for (let i = 0; i < paneCount(); i++) renderPaneEmpty(i);
   }
 }
 
@@ -3768,12 +3771,15 @@ function renderPaneFailure(idx, message, retry, spoken = true) {
   const again = document.createElement('button');
   again.type = 'button';
   again.className = 'tws-btn';
-  again.textContent = IS_AR ? 'حاول مرة أخرى' : 'Try again';
+  const words = IS_AR ? 'حاول مرة أخرى' : 'Try again';
+  again.textContent = words;
   again.addEventListener('click', async () => {
     if (again.getAttribute('aria-busy') === 'true') return;
     again.setAttribute('aria-busy', 'true');
     again.textContent = IS_AR ? 'جارٍ التحميل…' : 'Loading…';
     await retry();
+    // Not asked for while a save runs (onScenarioChange): the button waits.
+    if (again.isConnected) { again.removeAttribute('aria-busy'); again.textContent = words; return; }
     // The button went with the redraw: its keyboard goes on in the same pane.
     const active = document.activeElement;
     if (active && active !== document.body) return;
@@ -11274,18 +11280,17 @@ const SPLIT_KEYS = window.TimetableSplitKeys?.start({
 
     if (typing) return;
 
-    // Placement-level shortcuts — target is the drawer's placement if open,
-    // else the class the keyboard is on, else the currently selected cell's
-    // placement.
-    const held = DRAWER.placementId == null ? SPLIT_KEYS?.target(e) : null;
-    const pid = DRAWER.placementId != null ? DRAWER.placementId : held ? held.id : S.selectedPlacementId;
-    const pidx = DRAWER.placementId != null ? DRAWER.paneIdx : held ? held.idx : S.selectedPaneIdx;
+    // Placement-level shortcuts — target is the time the keyboard is on and
+    // nothing else, whatever is selected; away from the grids the drawer's
+    // placement if open, else the currently selected cell's placement.
+    const held = SPLIT_KEYS?.target(e);
+    const pid = held ? held.id : DRAWER.placementId != null ? DRAWER.placementId : S.selectedPlacementId;
+    const pidx = held ? held.idx : DRAWER.placementId != null ? DRAWER.paneIdx : S.selectedPaneIdx;
     const removes = e.key === 'Delete' || e.key === 'Backspace';
-    const locks = e.key === 'l' || held?.lock;
-    if (held?.away && (removes || locks)) {
-      // Taught on another board: says where to change it, as a click does.
+    const locks = held ? held.lock : e.key === 'l';
+    if (held?.refuse && (removes || locks)) {
       e.preventDefault();
-      held.cell.click();
+      held.refuse();
       return;
     }
     if (removes && pid != null) {

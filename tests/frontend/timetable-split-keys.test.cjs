@@ -190,6 +190,10 @@ test('the arrow keys go through days and times, and Enter selects a class as a c
   assert.deepEqual(shown(byKeys), shown(byMouse));
   assert.deepEqual(chosen(h), ['15,true'], 'a screen reader hears which class is selected');
   assert.equal(h.d.activeElement, card(h, 15), 'the keyboard stays on the class');
+  // The time the keyboard goes on to is explained below, as one under the mouse is.
+  press(h, 'ArrowRight');
+  assert.match(h.d.getElementById('twsStatusHover').textContent, / TUE 13:00-14:15: /);
+  press(h, 'ArrowLeft');
   // Escape ends it, as before, and nothing says it is selected any more.
   press(h, 'Escape');
   assert.deepEqual([chosen(h), h.state.selectedPlacementId, said(h), card(h, 15).hasAttribute('aria-current')], [[], null, '', false]);
@@ -221,6 +225,61 @@ test('L locks and Delete removes the class that has the keyboard, and the keyboa
   assert.equal(here(h), 'Sunday 09:00–10:15, free', 'the time that class had');
 });
 
+test('on a time without a class L and Delete do nothing and say so, whatever is selected', async t => {
+  const h = await splitView(t);
+  h.state.scenarioMeta.blocked_slots = [{ day: 'MON', start: '10:30' }];
+  h.w.renderPane(0);
+  tabTo(h, card(h, 10));
+  await keys(h, 'Enter', 'ArrowRight');
+  for (const time of ['Monday 09:00–10:15, free', 'Monday 10:30–11:45, blocked']) {
+    assert.deepEqual([here(h), chosen(h)], [time, ['10,true']]);
+    for (const key of ['l', 'Delete', 'Backspace']) {
+      let used = null;
+      assert.deepEqual(await sent(h, () => { used = !press(h, key); }), [], key);
+      assert.deepEqual([used, said(h)], [true, 'No class at this time.'], `${key}: ${time}`);
+    }
+    // (The browser's own Ctrl+L is left to it.)
+    assert.deepEqual([press(h, 'l', { ctrlKey: true }), h.asked, h.toasts], [true, [], []]);
+    press(h, 'ArrowDown');
+    assert.equal(said(h), '', 'said only there');
+  }
+  await idle(h);
+  assert.deepEqual(h.writes, []);
+});
+
+test('a class removed while another is selected leaves the keyboard at its time, and a second Delete does nothing', async t => {
+  const h = await splitView(t);
+  click(h, card(h, 11));
+  tabTo(h, card(h, 10));
+  assert.deepEqual(await sent(h, () => press(h, 'Delete')), ['POST placements/10/remove/ {}']);
+  assert.deepEqual([here(h), h.state.selectedPlacementId], ['Sunday 09:00–10:15, free', 11]);
+  assert.deepEqual(await sent(h, () => keys(h, 'Delete', 'l')), []);
+  assert.deepEqual([h.asked, said(h)], [['Remove CS112 S1?'], 'No class at this time.']);
+});
+
+test('a class that is carried is neither locked nor removed on the way, and is still carried', async t => {
+  const h = await splitView(t);
+  tabTo(h, card(h, 10));
+  await keys(h, 'Enter', 'Enter');
+  for (const step of ['', 'ArrowRight', 'ArrowRight']) {
+    if (step) press(h, step);
+    assert.deepEqual(await sent(h, () => keys(h, 'l', 'Delete')), [], here(h));
+    assert.match(said(h), /^Moving CS112 S1/);
+  }
+  assert.deepEqual([h.d.activeElement, h.asked, h.toasts], [card(h, 11), [], []]);
+  press(h, 'ArrowDown');
+  assert.deepEqual((await sent(h, () => press(h, 'Enter')))[0], 'POST placements/10/move/ {"day":"TUE","start_time":"10:30","end_time":"11:45"}');
+});
+
+test('the keys mean the class at the keyboard’s time also while the details of another are open', async t => {
+  const h = await splitView(t);
+  h.w.openDrawer(0, 10);
+  tabTo(h, card(h, 11));
+  assert.deepEqual(await sent(h, () => press(h, 'l')), ['POST placements/11/lock/ {}']);
+  h.d.activeElement.blur();
+  assert.deepEqual(await sent(h, () => press(h, 'l')), ['POST placements/10/lock/ {}'], 'away from the grids: the one with its details open');
+});
+
 test('with the mouse the keys act on the class selected, as before', async t => {
   const h = await splitView(t);
   click(h, card(h, 10));
@@ -229,6 +288,9 @@ test('with the mouse the keys act on the class selected, as before', async t => 
   click(h, card(h, 80));
   assert.deepEqual(h.toasts.at(-1), ['info', 'This class is on Term 8; change it on that board.']);
   assert.deepEqual(await sent(h, () => press(h, 'l')), ['POST placements/10/lock/ {}']);
+  // So after a click on a free time, and still after the redraw the first key brings.
+  click(h, cellAt(h, 'THU', '10:30'));
+  for (const time of ['first', 'second']) assert.deepEqual(await sent(h, () => press(h, 'l')), ['POST placements/10/lock/ {}'], time);
   // Once the selection is gone the keys do nothing for a class that was only clicked.
   const again = await splitView(t);
   click(again, card(again, 10));

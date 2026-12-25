@@ -22,6 +22,7 @@ window.TimetableSplitKeys = (() => {
       carried: name => `Moving ${name}: choose a time with the arrow keys. Enter: put it there. Esc: leave it where it is.`,
       left: name => `${name} stays where it is.`,
       isLocked: name => `${name} is locked. Press L to unlock it, then move it.`,
+      nobody: 'No class at this time.',
     },
     ar: {
       days: ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس'], comma: '، ',
@@ -31,6 +32,7 @@ window.TimetableSplitKeys = (() => {
       carried: name => `نقل ${name}: اختر الوقت بالأسهم، ثم Enter لوضعها فيه، أو Esc لتبقى في مكانها.`,
       left: name => `بقيت ${name} في مكانها.`,
       isLocked: name => `${name} مقفلة. اضغط L لفتح القفل، ثم انقلها.`,
+      nobody: 'لا توجد شعبة في هذا الوقت.',
     },
   };
 
@@ -209,7 +211,8 @@ window.TimetableSplitKeys = (() => {
     document.addEventListener('focusin', event => {
       const pane = event.target.closest('.tws-pane');
       const cell = event.target.closest('.tws-pane .block-grid .cell');
-      last = pane && { node: event.target, pane, typed };
+      // (A redraw that gives the keyboard back does not change what brought it here.)
+      last = pane && { node: event.target, pane, typed: last?.pane === pane && !last.node.isConnected ? last.typed : typed };
       if (carried ? !cell : said?.textContent) letGo();
       if (cell && typed) page.describe(cell);
     });
@@ -224,14 +227,21 @@ window.TimetableSplitKeys = (() => {
       if (event.target.closest?.('[data-action="toggle-lab"], #twsLabToggle, #twsBlockMode')) navs.forEach((_nav, pane) => dress(Number(pane.dataset.idx)));
     });
 
-    /* The class the keyboard is on, for the page's keys (L, Delete); null when
-       a click brought it there, or a class is carried: the one selected is
-       meant then, as before. `lock`: the L key, by its place on an Arabic one. */
+    /* What the page's keys (L, Delete) mean once a key brought the keyboard to a
+       time of a grid: the class at that time and no other. null elsewhere, or
+       when a click brought it there: the class selected is meant then.
+       `refuse`: nothing there to lock or remove (no class, one of another
+       board, or a class is carried). `lock`: the L key, by its place on an
+       Arabic keyboard. */
     function target(event) {
-      const cell = last?.typed && !lifted() && !event.ctrlKey && !event.altKey && !event.metaKey
-        ? document.activeElement?.closest('.tws-pane .cell.filled') : null;
-      return cell ? { cell, id: idOf(cell), idx: idxOf(cell), away: cell.classList.contains('away'),
-        lock: event.key !== 'L' && !event.shiftKey && window.UXControls.letterOf(event) === 'L' } : null;
+      const cell = last?.typed ? document.activeElement?.closest('.tws-pane .block-grid .cell') : null;
+      if (!cell) return null;
+      let refuse = null;
+      if (lifted()) refuse = () => {}; // what is said already says what to do
+      else if (!idOf(cell)) refuse = () => say(W.nobody);
+      else if (cell.classList.contains('away')) refuse = () => cell.click(); // says where to change it
+      return { id: idOf(cell), idx: idxOf(cell), refuse,
+        lock: event.key !== 'L' && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey && window.UXControls.letterOf(event) === 'L' };
     }
 
     return { dress, mark, target, putDown, letGo };

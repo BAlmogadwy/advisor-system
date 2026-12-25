@@ -201,6 +201,38 @@ for (const lang of ['en', 'ar']) test(`split (${lang}): the list of scenarios th
   assert.ok(h.pane(1).contains(h.d.activeElement), 'the keyboard goes on in the pane it was in');
 });
 
+test('split: “Try again” that finds no scenario in the term leaves every pane in its empty state', async t => {
+  let list = () => page(500);
+  const h = await split(t, { answer: url => (url.startsWith('/ops/tw/scenarios/?') ? list() : undefined) });
+  await wait(() => h.again(3), 'the failure is shown');
+  list = () => ({ scenarios: [] });
+  h.again(1).focus();
+  h.again(1).click();
+  await wait(() => !h.again(1), 'the answer is shown');
+  await settle();
+  assert.deepEqual([0, 1, 2, 3].map(h.told), Array(4).fill({ text: WORDS.en.select, button: undefined }));
+  assert.deepEqual([h.picker.options.length, h.toasts(), h.pane(1).contains(h.d.activeElement)], [1, [], true]);
+});
+
+test('split: “Try again” pressed while a save runs waits for the next press', async t => {
+  let down = false, saved = null;
+  const h = await split(t, { answer: url => (url === '/ops/tw/save/' ? new Promise(done => { saved = done; }) : down && url === '/ops/tw/scenarios/7/' ? page(500) : undefined) });
+  await loaded(h);
+  down = true;
+  h.picker.value = '7';
+  await h.w.onScenarioChange();
+  down = false;
+  const save = h.w.api('/ops/tw/save/', { method: 'POST' });
+  h.again(0).click();
+  await settle();
+  assert.deepEqual([h.again(0).textContent, h.again(0).getAttribute('aria-busy'), h.cards()], ['Try again', null, []]);
+  saved({ ok: true });
+  await save;
+  h.again(0).click();
+  await loaded(h);
+  assert.equal(h.state.scenarioId, 7);
+});
+
 for (const [what, broken] of [['a scenario', url => url === '/ops/tw/scenarios/7/'], ['a scenario’s boards', url => url.startsWith('/ops/tw/boards/?')]]) {
   test(`split: ${what} that failed to load is said in the panes, and “Try again” opens it`, async t => {
     let down = false;
