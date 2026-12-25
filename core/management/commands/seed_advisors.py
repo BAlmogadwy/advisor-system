@@ -236,8 +236,11 @@ class Command(BaseCommand):
             "--same",
             action="append",
             default=[],
-            metavar="NAME",
-            help="This name of a question is the person who already has it (repeatable)",
+            metavar="NAME[=PERSON]",
+            help=(
+                "This name of a question is the person who already has it (repeatable; with the "
+                "number of the person where several have it)"
+            ),
         )
         parser.add_argument(
             "--another",
@@ -489,14 +492,10 @@ class Command(BaseCommand):
                 "gets the advisor number."
             )
         for one in self.questions:
-            who = "; ".join(
-                f"{have.name} (person {have.person_id}, "
-                f"{'/'.join(sorted(have.sides)) or 'side unknown'})"
-                for have in one.candidates
-            )
             self._show(
-                f"ASK: {one.name} - the name is already here ({one.why}): {who}. The same "
-                "person? Without an answer this advisor is not made now.",
+                f"ASK: {one.name} - the name is already here ({one.why}): "
+                f"{people_names.who_has_it(one.candidates)}. The same person? Without an answer this "
+                "advisor is not made now.",
                 self.style.WARNING,
             )
         if missing:
@@ -701,14 +700,13 @@ class Command(BaseCommand):
 
     def _answers(self, opts: dict[str, Any]) -> dict[str, str]:
         """The usable answers, by key: one of the people the question named, or another."""
-        given = dict(opts.get("answers") or {})
-        for name in opts.get("same") or []:
-            key = people_names.name_key(name)
-            people = [who for one in self.questions if one.key == key for who in one.candidates]
-            if len(people) == 1:
-                given[key] = str(people[0].person_id)
-        for name in opts.get("another") or []:
-            given[people_names.name_key(name)] = people_names.ANOTHER
+        try:
+            typed = people_names.typed_answers(
+                self.questions, opts.get("same") or [], opts.get("another") or []
+            )
+        except ValueError as exc:
+            raise CommandError(str(exc)) from exc
+        given = {**(opts.get("answers") or {}), **typed}
         return {
             one.key: given[one.key]
             for one in self.questions

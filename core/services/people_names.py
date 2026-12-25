@@ -102,6 +102,8 @@ class Incoming:
     sides: frozenset[str] = frozenset()
     #: Programme codes: compared by the department they belong to.
     programmes: frozenset[str] = frozenset()
+    #: What else its source calls this person. It counts only when nobody has the name.
+    spellings: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -132,8 +134,9 @@ class Found:
     #: The row of the asked kind with this name that is older than the list: no person yet.
     old_row: AcademicAdvisor | Instructor | None = None
     similar: tuple[str, ...] = ()
-    #: Why it is a question: "side", "department", "several", or where a screen asks for
-    #: reasons of its own "taken" (``rename``) and "account" (``seed_advisors``).
+    #: Why it is a question: "side", "department", "several", "screen" (only the teacher
+    #: screen has the name), or where a screen asks for reasons of its own "taken"
+    #: (``rename``) and "account" (``seed_advisors``).
     why: str = ""
 
 
@@ -159,8 +162,12 @@ class NameUsed(Exception):
 # ── Asking ───────────────────────────────────────────────────────
 
 
-def check(incoming: Iterable[Incoming], kind: str) -> dict[str, Found]:
-    """What the list says about each name, by its key. Writes nothing."""
+def check(incoming: Iterable[Incoming], kind: str, *, unseen: bool = False) -> dict[str, Found]:
+    """What the list says about each name, by its key. Writes nothing.
+
+    ``unseen``: whoever has the name only on the teacher screen is asked about
+    (``_people_named``).
+    """
     wanted: dict[str, Incoming] = {}
     for one in incoming:
         key = name_key(one.name)
@@ -169,30 +176,50 @@ def check(incoming: Iterable[Incoming], kind: str) -> dict[str, Found]:
         before = wanted.get(key)
         if before is not None:
             sides, programmes = before.sides | one.sides, before.programmes | one.programmes
-            one = Incoming(before.name, sides, programmes)
+            spellings = before.spellings + one.spellings
+            one = Incoming(before.name, sides, programmes, spellings)
         wanted[key] = one
     if not wanted:
         return {}
-    named = _people_named(wanted)
+    others = {key: {name_key(text) for text in one.spellings} - {""} for key, one in wanted.items()}
+    every = {*wanted, *(key for keys in others.values() for key in keys)}
+    named = _people_named(every)
+    sure = _people_named(every, unseen=True) if unseen else named
     people = _candidates({one for ids in named.values() for one in ids})
     department_of = _departments()
     found: dict[str, Found] = {}
     for key, one in wanted.items():
         name = clean_name(one.name)
-        candidates = tuple(people[pk] for pk in sorted(named.get(key, ())))
+        keys = {key} if key in named else others[key] & named.keys()
+        ids = {person_id for at in keys for person_id in named[at]}
+        candidates = tuple(people[pk] for pk in sorted(ids))
         found[key] = _judge(name, key, one, kind, candidates, department_of)
+        if found[key].status != KNOWN:
+            continue
+        if key not in named and len(candidates) > 1:
+            found[key] = Found(name, key, QUESTION, None, candidates, why="several")
+        elif all(found[key].person_id not in sure.get(at, ()) for at in keys):
+            found[key] = Found(name, key, QUESTION, None, candidates, why="screen")
     _old_rows(found, kind)
     _hints(found)
     return found
 
 
-def _people_named(keys: Collection[str]) -> dict[str, set[int]]:
+def _people_named(keys: Collection[str], *, unseen: bool = False) -> dict[str, set[int]]:
     """Who has each name: in a spelling on file or on their own row. A row counts also when
-    whoever wrote it did not tell the list."""
+    whoever wrote it did not tell the list.
+
+    ``unseen``: nobody looks at the answer, as in a scrape. What only the teacher screen
+    knows does not count then: a head of department writes there, and what they write must
+    not hand out students by itself.
+    """
     named: dict[str, set[int]] = defaultdict(set)
-    for key, person_id in PersonName.objects.filter(key__in=keys).values_list("key", "person_id"):
+    spelled = PersonName.objects.filter(key__in=keys)
+    if unseen:
+        spelled = spelled.exclude(source=TEACHER_SCREEN)
+    for key, person_id in spelled.values_list("key", "person_id"):
         named[key].add(person_id)
-    for model in (AcademicAdvisor, Instructor):
+    for model in (AcademicAdvisor,) if unseen else (AcademicAdvisor, Instructor):
         rows = model.objects.filter(person__isnull=False).values_list("full_name", "person_id")
         for full_name, person_id in rows:
             key = name_key(full_name)
@@ -341,6 +368,36 @@ def describe(found: Found) -> dict[str, Any]:
     }
 
 
+def who_has_it(people: Iterable[Candidate]) -> str:
+    """The people of a question in one line, for a command."""
+    return "; ".join(
+        f"{who.name} (person {who.person_id}, {'/'.join(sorted(who.sides)) or 'side unknown'})"
+        for who in people
+    )
+
+
+def typed_answers(
+    questions: Iterable[Found], same: Iterable[str], another: Iterable[str]
+) -> dict[str, str]:
+    """The answers of a command, for ``settle``: the names that are the person who has them
+    (``NAME=12`` where several have it) and those that are another person. One that answers
+    no question is a ``ValueError``: nobody should think it counted.
+    """
+    asked = {one.key: one for one in questions}
+    answers: dict[str, str] = {}
+    for text, answer in [*((one, "") for one in same), *((one, ANOTHER) for one in another)]:
+        name, _, number = text.partition("=")
+        one = asked.get(name_key(name))
+        if one is None or one.key in answers:
+            raise ValueError(f"No question is open about this name: {name}")
+        people = [str(who.person_id) for who in one.candidates]
+        answer = answer or number.strip() or (people[0] if len(people) == 1 else "")
+        if answer not in {ANOTHER, *people}:
+            raise ValueError(f"Say which person, as {name}=NUMBER: {who_has_it(one.candidates)}")
+        answers[one.key] = answer
+    return answers
+
+
 # ── Writing ──────────────────────────────────────────────────────
 
 
@@ -363,6 +420,7 @@ def settle(
     source: str,
     by: str = "",
     answers: Mapping[str, str] | None = None,
+    unseen: bool = False,
 ) -> Settled:
     """The person of each name. A name nobody has gets a new person.
 
@@ -373,7 +431,7 @@ def settle(
     hold_the_list()
     answers = answers or {}
     settled = Settled()
-    for key, found in check(incoming, kind).items():
+    for key, found in check(incoming, kind, unseen=unseen).items():
         answer, person_id = str(answers.get(key, "")), found.person_id
         if answer == ANOTHER:
             person_id = None
@@ -637,20 +695,12 @@ def rename(
 
 
 def advisor_ids_named(name: object, *, unseen: bool = False) -> list[str]:
-    """The numbered advisors who have this name, on their row or in any spelling on file.
-
-    ``unseen``: nobody looks at the answer, as in a scrape. A spelling that only the teacher
-    screen knows does not count then: a head of department writes there, and what they write
-    must not hand out students by itself.
-    """
+    """The numbered advisors who have this name, on their row or in any spelling on file
+    (``unseen``: ``_people_named``)."""
     key = name_key(name)
     if not key:
         return []
-    if unseen:
-        spelled = PersonName.objects.filter(key=key).exclude(source=TEACHER_SCREEN)
-        people = set(spelled.values_list("person_id", flat=True))
-    else:
-        people = _people_named({key}).get(key, set())
+    people = _people_named({key}, unseen=unseen).get(key, set())
     rows = AcademicAdvisor.objects.values_list("advisor_id", "full_name", "person_id")
     ids = {
         advisor_id.strip()

@@ -120,8 +120,8 @@ def test_two_savers_of_one_new_name_make_one_person(monkeypatch):
     # time: without one lock for the list, both would read that nobody has the name.
     met, check = threading.Barrier(2), people_names.check
 
-    def after_both_read(incoming, kind):
-        found = check(incoming, kind)
+    def after_both_read(*args, **options):
+        found = check(*args, **options)
         with contextlib.suppress(threading.BrokenBarrierError):
             met.wait(1.0)
         return found

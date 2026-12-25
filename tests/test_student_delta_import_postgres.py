@@ -15,6 +15,7 @@ import pytest
 from django.db import DatabaseError, connection, connections, transaction
 
 from core.models import Student
+from core.services import people_names
 from core.services import student_delta_import as importer
 from core.services.student_delta import StudentDeltaError
 
@@ -61,6 +62,24 @@ def test_the_import_lock_blocks_a_concurrent_student_write():
         importer._take_database_import_lock()
         assert isinstance(_in_thread(insert), DatabaseError)
     assert not Student.objects.filter(pk=1234567).exists()
+
+
+def test_the_import_and_a_change_of_the_list_of_people_wait_for_each_other(monkeypatch):
+    monkeypatch.setattr(importer, "_POSTGRES_LOCK_TIMEOUT", "500ms")
+
+    def add() -> None:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT set_config('lock_timeout', '500ms', true)")
+        people_names.settle([people_names.Incoming("Dr New")], people_names.TEACHER, source="tests")
+
+    with transaction.atomic():
+        importer._take_database_import_lock()
+        assert isinstance(_in_thread(add), DatabaseError)
+    with transaction.atomic():
+        people_names.hold_the_list()
+        outcome = _in_thread(importer._take_database_import_lock)
+        assert isinstance(outcome, StudentDeltaError) and "Could not acquire" in str(outcome)
+    assert _in_thread(add) is None
 
 
 def test_the_baseline_command_runs_in_a_read_only_repeatable_read_snapshot(tmp_path):

@@ -12,10 +12,16 @@ then recomputes every touched student's canonical record from production:
 
 It never deletes a student, never touches an account or a user scope, never
 changes an existing course or advisor row, and leaves a stored advisor id alone
-unless that student's advisor actually changes. Advisors are matched by full
-name; a name production does not know gets a NEW id above every numeric id that
-production stores anywhere (advisor rows, students, user scopes), so it can
-never inherit an existing account's students.
+unless that student's advisor actually changes.
+
+Whose name each advisor's is, production's own list of people says
+(``core.services.people_names``), in any spelling. Every record is then read with
+the full name that advisor has here, and so are the target fingerprints. A name
+nobody has is a new person. Whoever is no advisor yet, also a teacher who is
+already here, gets a NEW id above every numeric id that production stores anywhere
+(advisor rows, students, user scopes), so it can never inherit an existing
+account's students. Where something does not fit, nothing is written before the
+operator has said whether it is the same person.
 """
 
 from __future__ import annotations
@@ -30,8 +36,20 @@ from typing import Any
 from django.contrib.auth import get_user_model
 from django.db import DatabaseError, connection, transaction
 
-from core.models import AcademicAdvisor, Course, Student, StudentCourse, UserScope
+from core.models import (
+    AcademicAdvisor,
+    Course,
+    Instructor,
+    Person,
+    PersonName,
+    Student,
+    StudentCourse,
+    UserScope,
+)
+from core.services import people_names
+from core.services.advisor_names import advisor_display_name
 from core.services.advisors import upsert_academic_advisor
+from core.services.people_names import ADVISOR, ANOTHER, QUESTION, name_key
 from core.services.section_snapshot_guard import section_snapshot_operation_guard
 from core.services.student_delta import (
     CANONICALIZATION_VERSION,
@@ -72,6 +90,7 @@ EXPECTED_OPERATION_KEYS = (
     "student_courses_deleted",
     "courses_created",
     "advisors_created",
+    "people_created",
     "students_advisor_changed",
     "students_advisor_without_account",
 )
@@ -277,13 +296,18 @@ def _validate_advisors(advisors: object, referenced: set[str]) -> None:
         raise StudentDeltaError("delta.advisors must be a list.")
     previous = ""
     for row in advisors:
-        row = exact_keys(row, ("full_name", "department"), "A delta advisor")
+        row = exact_keys(row, ("full_name", "department", "sides", "spellings"), "A delta advisor")
         name = row["full_name"]
-        if not isinstance(name, str) or not name or name != name.strip() or name <= previous:
+        if not isinstance(name, str) or not name_key(name) or name != name.strip():
+            raise StudentDeltaError("A delta advisor's name must be text without padding.")
+        if name <= previous:
             raise StudentDeltaError("Delta advisor names must be non-blank, unique, sorted.")
         previous = name
         if not isinstance(row["department"], str):
             raise StudentDeltaError("A delta advisor's department must be text.")
+        for texts in (row["sides"], row["spellings"]):
+            if not isinstance(texts, list) or not all(isinstance(one, str) for one in texts):
+                raise StudentDeltaError("A delta advisor's sides and spellings must be text.")
     if {row["full_name"] for row in advisors} != referenced:
         raise StudentDeltaError("delta.advisors must list exactly the advisors its records name.")
 
@@ -305,7 +329,7 @@ def load_student_delta(path: str | Path) -> LoadedStudentDelta:
 def _take_database_import_lock() -> None:
     if connection.vendor != "postgresql":
         return
-    models = (Student, StudentCourse, Course, AcademicAdvisor, UserScope)
+    models = (Student, StudentCourse, Course, AcademicAdvisor, UserScope, Person, PersonName)
     tables = sorted({model._meta.db_table for model in models} | {"django_migrations"})
     quoted = ", ".join(connection.ops.quote_name(name) for name in tables)
     try:
@@ -314,6 +338,7 @@ def _take_database_import_lock() -> None:
             if not bool(cursor.fetchone()[0]):
                 raise StudentDeltaError("Another student-delta import holds the transaction lock.")
             cursor.execute("SELECT set_config('lock_timeout', %s, true)", [_POSTGRES_LOCK_TIMEOUT])
+            people_names.hold_the_list()  # everybody else takes it before a row
             # Identifiers come only from installed model metadata and are quoted
             # above; no artifact or operator text enters this SQL.
             cursor.execute(f"LOCK TABLE {quoted} IN SHARE ROW EXCLUSIVE MODE")  # nosec B608
@@ -336,6 +361,123 @@ def _lock_touched_students(student_ids: list[int]) -> None:
             .order_by("student_id")
             .values_list("student_id", flat=True)
         )
+
+
+# --------------------------------------------------------------------------- whose names
+
+
+@dataclass
+class _NewAdvisor:
+    """Somebody who has students from now on and has no number here yet."""
+
+    programmes: set[str]
+    #: Who they are already, a teacher, say.
+    who: people_names.Candidate | None
+    similar: tuple[str, ...]
+
+
+class _Advisors:
+    """Whose the advisor names of the delta are in this database."""
+
+    def __init__(self, rows: list[dict[str, Any]], answers: Mapping[str, str]) -> None:
+        #: What ``people_names`` is told about them.
+        self.incoming = [
+            people_names.Incoming(
+                row["full_name"],
+                frozenset(row["sides"]),
+                people_names.programmes_in(row["department"]),
+                tuple(row["spellings"]),
+            )
+            for row in rows
+        ]
+        self.answers = dict(answers)
+        self.questions: list[people_names.Found] = []
+        #: The delta's name -> the full name here, also of an advisor still to be made.
+        self.names: dict[str, str] = {}
+        #: By their full name here: the numbers there are, and who gets one.
+        self.ids: dict[str, str] = {}
+        self.new: dict[str, _NewAdvisor] = {}
+
+    def lines(self) -> list[str]:
+        """What the operator reads before they agree. No student is named."""
+        result = []
+        for name, one in self.new.items():
+            if one.who is not None:
+                result.append(f"BECOMES AN ADVISOR: {name} = {people_names.who_has_it([one.who])}")
+            else:
+                near = f" (nearly the same name: {', '.join(one.similar)})" if one.similar else ""
+                result.append(f"NEW PERSON: {name}{near}")
+        for asked in self.questions:
+            result.append(
+                f"ASK: {asked.name} - the name is already here ({asked.why}): "
+                f"{people_names.who_has_it(asked.candidates)}. The same person?"
+            )
+        return result
+
+
+def _advisors_here(rows: list[dict[str, Any]], answers: Mapping[str, str]) -> _Advisors:
+    here = _Advisors(rows, answers)
+    found = people_names.check(here.incoming, ADVISOR, unseen=True)
+    numbered: dict[int, tuple[str, str]] = {}
+    called: dict[str, list[int]] = defaultdict(list)
+    for advisor_id, full_name, person_id in AcademicAdvisor.objects.values_list(
+        "advisor_id", "full_name", "person_id"
+    ):
+        if person_id is not None and is_numeric_advisor_id(advisor_id.strip()):
+            numbered[person_id] = advisor_id, advisor_display_name(full_name)
+            called[name_key(full_name)].append(person_id)
+    first: dict[int | str, str] = {}
+    for one in here.incoming:
+        name, asked = one.name, found[name_key(one.name)]
+        person_id = asked.person_id
+        if asked.status == QUESTION:
+            # An advisor with this full name is meant before one who was called so once.
+            answer = str(called[asked.key][0]) if asked.key in called else ""
+            answer = answer or here.answers.get(asked.key, "")
+            if not answer:
+                here.questions.append(asked)
+                continue
+            here.answers[asked.key] = answer
+            person_id = None if answer == ANOTHER else int(answer)
+        if person_id in numbered:
+            advisor_id, full_name = numbered[person_id]
+            if len(called[name_key(full_name)]) > 1:
+                raise StudentDeltaError(
+                    f"{len(called[name_key(full_name)])} production advisor rows share one full "
+                    f"name the delta means ({full_name}); change one of the names before importing."
+                )
+            here.names[name], here.ids[full_name] = full_name, advisor_id
+            continue
+        who = next((have for have in asked.candidates if have.person_id == person_id), None)
+        if who is not None and who.advises:
+            raise StudentDeltaError(
+                f"{name} is an advisor here whose number is not made of digits, so no student "
+                "can get it. Give this advisor another number before importing."
+            )
+        # Two names of one person are one advisor, by the first of them.
+        full_name = first.setdefault(
+            asked.key if person_id is None else person_id, people_names.clean_name(name)
+        )
+        here.names[name] = full_name
+        new = here.new.setdefault(full_name, _NewAdvisor(set(), who, asked.similar))
+        new.programmes |= one.programmes
+    return here
+
+
+def _with_names_here(
+    students: list[dict[str, Any]], names: Mapping[str, str]
+) -> list[dict[str, Any]]:
+    """The delta's students as production will hold them after the import."""
+    result = []
+    for item in students:
+        record, advisor = item["record"], item["record"]["student"]["advisor"]
+        if names.get(advisor, advisor) != advisor:
+            student = {**record["student"], "advisor": names[advisor]}
+            record = {**record, "student": student}
+            fingerprint = record_fingerprint(record)
+            item = {**item, "record": record, "target_fingerprint": fingerprint}
+        result.append(item)
+    return result
 
 
 # --------------------------------------------------------------------------- plan
@@ -377,6 +519,7 @@ def _stored_advisor_ids(student_ids: list[int]) -> dict[int, str]:
 def _build_plan(
     document: Mapping[str, Any],
     current: Mapping[int, dict[str, Any]],
+    advisors: _Advisors,
 ) -> _Plan:
     students = document["students"]
     ids = [item["student_id"] for item in students]
@@ -386,31 +529,9 @@ def _build_plan(
         if item["student_id"] not in current
         or current[item["student_id"]]["student"]["advisor"] != item["record"]["student"]["advisor"]
     )
-    needed = sorted(
-        {
-            item["record"]["student"]["advisor"]
-            for item in students
-            if item["student_id"] in writes_advisor and item["record"]["student"]["advisor"]
-        }
-    )
-    ids_by_name: dict[str, list[str]] = defaultdict(list)
-    for advisor_id, full_name in AcademicAdvisor.objects.values_list("advisor_id", "full_name"):
-        ids_by_name[str(full_name or "").strip()].append(str(advisor_id))
-    advisor_ids: dict[str, str] = {}
-    new_advisors: dict[str, str] = {}
     next_id = _max_numeric_advisor_id() + 1
-    for name in needed:
-        known = ids_by_name.get(name, [])
-        if len(known) > 1:
-            raise StudentDeltaError(
-                f"{len(known)} production advisor rows share one full name the delta names; "
-                "merge them before importing."
-            )
-        if known:
-            advisor_ids[name] = known[0]
-        else:
-            advisor_ids[name] = new_advisors[name] = str(next_id)
-            next_id += 1
+    new_advisors = {name: str(next_id + index) for index, name in enumerate(sorted(advisors.new))}
+    advisor_ids = {**advisors.ids, **new_advisors}
     emails = [f"advisor{new_id}@placeholder.local" for new_id in new_advisors.values()]
     if emails and AcademicAdvisor.objects.filter(email__in=emails).exists():
         raise StudentDeltaError("A new advisor's placeholder email is already in use.")
@@ -457,6 +578,7 @@ def _build_plan(
             counts["students_advisor_without_account"] += 1
     counts["courses_created"] = len(new_courses)
     counts["advisors_created"] = len(new_advisors)
+    counts["people_created"] = sum(one.who is None for one in advisors.new.values())
     return _Plan(
         operations=counts,
         advisor_ids=advisor_ids,
@@ -500,16 +622,24 @@ def _validate_expectations(
 # --------------------------------------------------------------------------- apply
 
 
-def _apply(document: Mapping[str, Any], plan: _Plan) -> None:
+def _apply(document: Mapping[str, Any], plan: _Plan, advisors: _Advisors) -> None:
     students = document["students"]
     ids = [item["student_id"] for item in students]
-    departments = {row["full_name"]: row["department"] for row in document["advisors"]}
+    # Whoever is here already is known by the delta's name, too, from now on.
+    settled = people_names.settle(
+        advisors.incoming,
+        ADVISOR,
+        source=people_names.PORTAL,
+        answers=advisors.answers,
+        unseen=True,
+    )
     for name, new_id in sorted(plan.new_advisors.items(), key=lambda pair: int(pair[1])):
         upsert_academic_advisor(
             advisor_id=new_id,
             full_name=name,
             email=f"advisor{new_id}@placeholder.local",
-            department=departments[name],
+            department=";".join(sorted(advisors.new[name].programmes)),
+            person=settled.people[name_key(name)],
         )
     if plan.new_courses:
         Course.objects.bulk_create([Course(**row) for row in plan.new_courses], batch_size=500)
@@ -523,7 +653,8 @@ def _apply(document: Mapping[str, Any], plan: _Plan) -> None:
         student_id = item["student_id"]
         part = item["record"]["student"]
         values = {field: part[field] for field in STUDENT_FIELDS}
-        advisor = plan.advisor_ids[part["advisor"]] if part["advisor"] else ""
+        moves = student_id in plan.writes_advisor
+        advisor = plan.advisor_ids[part["advisor"]] if moves and part["advisor"] else ""
         existing = stored.get(student_id)
         if existing is None:
             created.append(Student(student_id=student_id, advisor_id=advisor, **values))
@@ -533,7 +664,7 @@ def _apply(document: Mapping[str, Any], plan: _Plan) -> None:
             if getattr(existing, field) != value:
                 setattr(existing, field, value)
                 changed = True
-        if student_id in plan.writes_advisor and existing.advisor_id != advisor:
+        if moves and existing.advisor_id != advisor:
             existing.advisor_id = advisor
             changed = True
         if changed:
@@ -598,6 +729,7 @@ def _assert_postconditions(
         counts["students"] != before["students"] + plan.operations["students_created"]
         or counts["courses"] != before["courses"] + plan.operations["courses_created"]
         or counts["advisors"] != before["advisors"] + plan.operations["advisors_created"]
+        or counts["people"] != before["people"] + plan.operations["people_created"]
         or counts["user_scopes"] != before["user_scopes"]
         or counts["users"] != before["users"]
         or counts["student_courses"]
@@ -613,6 +745,7 @@ def _row_counts() -> dict[str, int]:
         "students": Student.objects.count(),
         "courses": Course.objects.count(),
         "advisors": AcademicAdvisor.objects.count(),
+        "people": Person.objects.count(),
         "student_courses": StudentCourse.objects.count(),
         "user_scopes": UserScope.objects.count(),
         "users": get_user_model().objects.count(),
@@ -629,8 +762,14 @@ def import_student_delta_artifact(
     expected_artifact_sha256: str | None = None,
     expected_base_state_sha256: str | None = None,
     expected_operations: Mapping[str, int] | None = None,
+    same: Iterable[str] = (),
+    another: Iterable[str] = (),
 ) -> dict[str, Any]:
-    """Preview or atomically apply a student delta; returns counts only."""
+    """Preview or atomically apply a student delta; returns counts, and under "names" the
+    lines about advisors who are new here or asked about.
+
+    ``same``, ``another``: the answers to those questions (``people_names.typed_answers``).
+    """
 
     if not isinstance(apply, bool):
         raise StudentDeltaError("apply must be a boolean.")
@@ -652,6 +791,15 @@ def import_student_delta_artifact(
                     "Production's core migrations differ from the baseline; export a new "
                     "baseline and delta."
                 )
+            if any(
+                name_key(name)
+                for model in (AcademicAdvisor, Instructor)
+                for name in model.objects.filter(person=None).values_list("full_name", flat=True)
+            ):
+                raise StudentDeltaError(
+                    "Some advisors or teachers are not on the list of people yet: run "
+                    "people_convert first."
+                )
             current = dict(iter_database_records(ids))
             fingerprints = {sid: record_fingerprint(record) for sid, record in current.items()}
             current_base = base_state_sha256((sid, fingerprints.get(sid)) for sid in ids)
@@ -663,21 +811,21 @@ def import_student_delta_artifact(
                 "export_summary": dict(document["summary"]),
                 "excluded_payloads": list(document["excluded_payloads"]),
             }
-            if current_base != artifact_base:
-                if any(
-                    fingerprints.get(item["student_id"]) != item["target_fingerprint"]
-                    for item in students
-                ):
-                    stale = sum(
-                        1
-                        for item in students
-                        if fingerprints.get(item["student_id"]) != item["base_fingerprint"]
-                    )
-                    raise StudentDeltaError(
-                        f"Production changed since the baseline export: {stale} touched "
-                        "student(s) no longer match it. Export a new baseline and delta; "
-                        "nothing was written."
-                    )
+            # Only an advisor somebody still gets is looked up: one with students already is.
+            given = {
+                item["record"]["student"]["advisor"]
+                for item in students
+                if item["student_id"] not in current
+                or current[item["student_id"]]["student"]["advisor"]
+                != item["record"]["student"]["advisor"]
+            }
+            rows = [row for row in document["advisors"] if row["full_name"] in given]
+            advisors = _advisors_here(rows, {})
+            students = _with_names_here(document["students"], advisors.names)
+            if all(
+                fingerprints.get(item["student_id"]) == item["target_fingerprint"]
+                for item in students
+            ):
                 _validate_expectations(
                     loaded=loaded,
                     base_state=artifact_base,
@@ -692,8 +840,40 @@ def import_student_delta_artifact(
                     "mode": "already_applied",
                     "writes_performed": False,
                     "operations": dict.fromkeys(EXPECTED_OPERATION_KEYS, 0),
+                    "names": [],
                 }
-            plan = _build_plan(document, current)
+            if current_base != artifact_base:
+                stale = sum(
+                    1
+                    for item in students
+                    if fingerprints.get(item["student_id"]) != item["base_fingerprint"]
+                )
+                raise StudentDeltaError(
+                    f"Production changed since the baseline export: {stale} touched "
+                    "student(s) no longer match it. Export a new baseline and delta; "
+                    "nothing was written."
+                )
+            try:
+                answers = people_names.typed_answers(advisors.questions, same, another)
+            except ValueError as exc:
+                raise StudentDeltaError(str(exc)) from exc
+            advisors = _advisors_here(rows, answers)
+            if advisors.questions:
+                if apply:
+                    raise StudentDeltaError(
+                        f"{len(advisors.questions)} advisor name(s) wait for an answer; "
+                        "nothing was written."
+                    )
+                return {
+                    **summary,
+                    "mode": "questions",
+                    "writes_performed": False,
+                    "operations": {},
+                    "names": advisors.lines(),
+                }
+            students = _with_names_here(document["students"], advisors.names)
+            document = {**document, "students": students}
+            plan = _build_plan(document, current, advisors)
             _validate_expectations(
                 loaded=loaded,
                 base_state=current_base,
@@ -705,11 +885,12 @@ def import_student_delta_artifact(
             )
             if apply:
                 before = _row_counts()
-                _apply(document, plan)
+                _apply(document, plan, advisors)
                 _assert_postconditions(document, plan, before)
             return {
                 **summary,
                 "mode": "applied" if apply else "dry_run",
                 "writes_performed": apply,
                 "operations": plan.operations,
+                "names": advisors.lines(),
             }

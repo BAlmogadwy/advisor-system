@@ -10,6 +10,7 @@ the delta into it.
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from io import StringIO
 from pathlib import Path
@@ -21,7 +22,18 @@ from django.core.management.base import CommandError
 from django.db import connection
 
 from core.management.commands import export_student_delta as export_command
-from core.models import AcademicAdvisor, Course, Student, StudentCourse, UserScope
+from core.models import (
+    AcademicAdvisor,
+    Course,
+    Instructor,
+    Person,
+    PersonName,
+    SectionInstructor,
+    Student,
+    StudentCourse,
+    UserScope,
+)
+from core.services import people_names
 from core.services import student_delta_import as importer
 from core.services.student_delta import (
     StudentDeltaError,
@@ -73,10 +85,33 @@ def _row(student_id: int, code: str, **overrides) -> StudentCourse:
     return StudentCourse.objects.create(student_id=student_id, course=_course(code), **values)
 
 
-def _advisor(advisor_id: str, name: str) -> AcademicAdvisor:
-    return AcademicAdvisor.objects.create(
+def _advisor(advisor_id: str, name: str, *others: str, source: str = "portal") -> AcademicAdvisor:
+    """An advisor of the list of people; ``others`` are the other spellings on file."""
+    row = AcademicAdvisor.objects.create(
         advisor_id=advisor_id, full_name=name, email=f"a{advisor_id}@x.test", department="AI"
     )
+    if people_names.name_key(name):
+        # A second one with the same name is somebody else, as after the answer "another".
+        person = people_names._new_person(name, source="portal")
+        people_names._link(row, person)
+        for one in others:
+            people_names.add_spelling(person, one, source=source)
+    return row
+
+
+def _teacher(name: str, side: str = "", source: str = "college_page") -> Instructor:
+    one = people_names.Incoming(name)
+    settled = people_names.settle([one], people_names.TEACHER, source=source)
+    row, _made = people_names.teacher_of(settled.people[people_names.name_key(name)])
+    if side:
+        SectionInstructor.objects.create(course_key="AI101", section=f"{side}1", instructor=row)
+    return row
+
+
+def _empty() -> None:
+    """The other database: nobody has a name there yet."""
+    for model in (StudentCourse, Student, SectionInstructor, AcademicAdvisor, Instructor, Person):
+        model.objects.all().delete()
 
 
 def _account(username: str, advisor_id: str) -> None:
@@ -121,9 +156,7 @@ def _local_ahead_of_production(tmp_path: Path) -> Path:
 
     # Production numbers its advisors differently: "Dr X" is 9 there, and 40 is an
     # account's id with no advisor row at all.
-    StudentCourse.objects.all().delete()
-    Student.objects.all().delete()
-    AcademicAdvisor.objects.all().delete()
+    _empty()
     Course.objects.filter(course_code="NEW200").delete()
     _advisor("9", "Dr X")
     _advisor("7", "Dr Z")
@@ -154,6 +187,7 @@ def test_end_to_end_publishes_changes_and_leaves_everything_else(tmp_path):
         "student_courses_deleted": 1,
         "courses_created": 1,
         "advisors_created": 1,
+        "people_created": 1,
         "students_advisor_changed": 2,
         "students_advisor_without_account": 1,
     }
@@ -166,7 +200,8 @@ def test_end_to_end_publishes_changes_and_leaves_everything_else(tmp_path):
     assert (a.gpa, a.advisor_id) == (3.9, "9")  # same advisor by name: id left alone
     assert c.advisor_id == "9"  # "Dr X" resolves to production's 9, never local 5
     assert b.advisor_id == "41"  # above every numeric id, including the account's 40
-    assert AcademicAdvisor.objects.get(pk="41").full_name == "Dr Y"
+    new = AcademicAdvisor.objects.get(pk="41")
+    assert (new.full_name, new.person.name, new.person.user) == ("Dr Y", "Dr Y", None)
     assert sorted(
         StudentCourse.objects.filter(student_id=A).values_list("course__course_code", "grade")
     ) == [("AI101", "A"), ("AI102", "")]
@@ -318,9 +353,8 @@ def test_an_ambiguous_production_advisor_name_is_refused(tmp_path):
     _advisor("5", "Dr X")
     _student(A, advisor_id="5")
     target = _snapshot(tmp_path / "target.sqlite3")
-    Student.objects.all().delete()
-    AcademicAdvisor.objects.all().delete()
-    _advisor("8", "Dr X")
+    _empty()
+    _advisor("8", "Dr X", "Dr Ex")
     _advisor("9", "Dr X")
     artifact, _document = _export(tmp_path, target)
     with pytest.raises(StudentDeltaError, match="share one full name"):
@@ -333,4 +367,314 @@ def test_import_command_prints_counts_and_the_dry_run_notice(tmp_path, capsys):
     call_command("import_student_delta", str(artifact))
     output = capsys.readouterr().out
     assert "DRY RUN ONLY" in output and '"students_created": 1' in output
-    assert str(A) not in output and "Dr Y" not in output
+    assert "NEW PERSON: Dr Y\n" in output and "Dr Z" not in output
+    assert not {str(one) for one in (A, B, C)} & set(re.findall(r"\d+", output))
+
+
+# ── Whose name an advisor's is ───────────────────────────────────
+
+
+def _published(tmp_path: Path, target: Path, **answers) -> dict:
+    """The dry run, then the real one with everything it printed; the summary of the dry run."""
+    artifact, _document = _export(tmp_path, target)
+    dry = importer.import_student_delta_artifact(artifact, **answers)
+    done = importer.import_student_delta_artifact(artifact, apply=True, **_pins(dry), **answers)
+    assert (dry["mode"], done["mode"], done["operations"]) == (
+        "dry_run",
+        "applied",
+        dry["operations"],
+    )
+    # The same file again changes nothing, also without the answers.
+    again = importer.import_student_delta_artifact(artifact, apply=True, **_pins(dry))
+    assert (again["mode"], again["names"]) == ("already_applied", [])
+    return dry
+
+
+def _made(summary: dict) -> tuple[int, int]:
+    return summary["operations"]["advisors_created"], summary["operations"]["people_created"]
+
+
+def _advisor_of(student_id: int) -> str:
+    return Student.objects.get(pk=student_id).advisor_id
+
+
+def _spellings(advisor_id: str) -> set[str]:
+    names = PersonName.objects.filter(person__advisor__advisor_id=advisor_id)
+    return set(names.values_list("spelling", flat=True))
+
+
+def test_marks_that_change_leave_the_advisor_alone(tmp_path):
+    _advisor("5", "Dr X")
+    _student(A, "5", gpa=3.9)
+    target = _snapshot(tmp_path / "target.sqlite3")
+    _empty()
+    _advisor("9", "Dr X")
+    _student(A, "9", gpa=3.1)
+    dry = _published(tmp_path, target)
+    assert (_made(dry), dry["operations"]["students_advisor_changed"]) == ((0, 0), 0)
+    assert (Student.objects.get(pk=A).gpa, _advisor_of(A)) == (3.9, "9")
+
+
+@pytest.mark.parametrize(
+    "here",
+    [
+        ("Dr  X",),  # two spaces
+        ("Dr Xavier", "Dr X"),  # renamed there, the old name is still known
+        ("Dr Ex",),  # known there only by the other spelling of the local list
+    ],
+)
+def test_an_advisor_of_another_spelling_is_the_one_who_is_there(tmp_path, here):
+    _advisor("5", "Dr X", "Dr Ex")
+    _student(A, "5")
+    _student(B, "5")
+    target = _snapshot(tmp_path / "target.sqlite3")
+    _empty()
+    _advisor("9", *here)
+    _student(A, "9")
+    dry = _published(tmp_path, target)
+    assert (_made(dry), dry["operations"]["students_advisor_changed"]) == ((0, 0), 1)
+    assert (_advisor_of(A), _advisor_of(B)) == ("9", "9")
+    row = AcademicAdvisor.objects.get()
+    assert row.full_name == here[0]
+    assert people_names.advisor_ids_named("Dr X", unseen=True) == ["9"]  # for the next update
+
+
+def test_a_former_name_of_somebody_else_does_not_count_against_a_name(tmp_path):
+    _advisor("5", "Dr X", "Dr Ex")
+    _advisor("6", "Dr Z", "Dr X", "Dr Zed")
+    _student(A, "5")
+    target = _snapshot(tmp_path / "target.sqlite3")
+    _empty()
+    _advisor("9", "Dr X")
+    _advisor("7", "Dr Ex", "Dr X")
+    _student(A)
+    artifact, document = _export(tmp_path, target)
+    assert [one["spellings"] for one in document["advisors"]] == [["Dr Ex"]]
+    _published(tmp_path, target)
+    assert _advisor_of(A) == "9"
+
+
+def test_an_advisor_whom_nobody_gets_now_is_not_asked_about(tmp_path):
+    _student(A, "Dr Y", gpa=3.9)
+    target = _snapshot(tmp_path / "target.sqlite3")
+    _empty()
+    _teacher("Dr Y", "F")
+    _student(A, "Dr Y", gpa=3.1)  # the name itself, as the scraper leaves it
+    dry = _published(tmp_path, target)
+    assert (_made(dry), dry["names"], _advisor_of(A)) == ((0, 0), [], "Dr Y")
+
+
+def test_one_person_too_many_rolls_everything_back(tmp_path, monkeypatch):
+    target = _local_ahead_of_production(tmp_path)
+    artifact, _document = _export(tmp_path, target)
+    pins = _pins(importer.import_student_delta_artifact(artifact))
+    settle = people_names.settle
+
+    def one_more(*args, **options):
+        people_names._new_person("Dr Extra", source="tests")
+        return settle(*args, **options)
+
+    monkeypatch.setattr(people_names, "settle", one_more)
+    with pytest.raises(StudentDeltaError, match="row-count postcondition"):
+        importer.import_student_delta_artifact(artifact, apply=True, **pins)
+    assert not Person.objects.filter(name__in=["Dr Extra", "Dr Y"]).exists()
+
+
+def test_an_advisor_renamed_only_online_keeps_the_name(tmp_path):
+    _advisor("5", "Dr X")
+    _student(A, "5")
+    target = _snapshot(tmp_path / "target.sqlite3")
+    _empty()
+    _advisor("9", "Dr Xavier", "Dr X")
+    _student(A, "9")
+    artifact, document = _export(tmp_path, target)
+    assert document["summary"]["students_changed"] == 1  # the names differ
+    assert importer.import_student_delta_artifact(artifact)["mode"] == "already_applied"
+
+
+def test_two_names_of_one_person_there_are_one_advisor(tmp_path):
+    _advisor("5", "Dr X")
+    _advisor("6", "Dr Ex")
+    _student(A, "5")
+    _student(B, "6", program="CS", section="F")
+    target = _snapshot(tmp_path / "target.sqlite3")
+    _empty()
+    person = _teacher("Dr X").person
+    people_names.add_spelling(person, "Dr Ex", source="college_page")
+    dry = _published(tmp_path, target)
+    assert (_made(dry), dry["names"]) == (
+        (1, 0),
+        [f"BECOMES AN ADVISOR: Dr Ex = Dr X (person {person.pk}, side unknown)"],
+    )
+    row = AcademicAdvisor.objects.get()
+    assert (row.person, row.full_name, row.department) == (person, "Dr Ex", "AI,CS")
+    assert _advisor_of(A) == _advisor_of(B) == row.advisor_id
+    assert not UserScope.objects.exists() and Instructor.objects.count() == 1
+
+
+def test_two_raw_spellings_of_one_new_name_are_one_person(tmp_path):
+    _student(A, "Dr  Y")
+    _student(B, "Dr Y")
+    target = _snapshot(tmp_path / "target.sqlite3")
+    _empty()
+    dry = _published(tmp_path, target)
+    assert (_made(dry), dry["names"]) == ((1, 1), ["NEW PERSON: Dr Y"])
+    assert _advisor_of(A) == _advisor_of(B) == AcademicAdvisor.objects.get(full_name="Dr Y").pk
+
+
+def test_a_nearly_equal_name_is_shown_beside_a_new_person(tmp_path):
+    near = chr(0x623) + "حمد فهد", chr(0x627) + "حمد فهد"  # with and without a hamza
+    _student(A, near[0])
+    target = _snapshot(tmp_path / "target.sqlite3")
+    _empty()
+    _advisor("9", near[1])
+    dry = _published(tmp_path, target)
+    assert dry["names"] == [f"NEW PERSON: {near[0]} (nearly the same name: {near[1]})"]
+    assert _made(dry) == (1, 1)
+
+
+@pytest.mark.parametrize(("answer", "made"), [("same", (1, 0)), ("another", (1, 1))])
+def test_a_name_that_does_not_fit_waits_for_an_answer(tmp_path, answer, made):
+    _advisor("5", "Dr X")
+    _student(A, "5", section="F")
+    target = _snapshot(tmp_path / "target.sqlite3")
+    _empty()
+    teacher = _teacher("Dr X", "M")  # teaches only men, and the advisor has only women
+    _student(P)
+    artifact, _document = _export(tmp_path, target)
+    asked = importer.import_student_delta_artifact(artifact)
+    who = f"Dr X (person {teacher.person_id}, M)"
+    assert (asked["mode"], asked["operations"], asked["names"]) == (
+        "questions",
+        {},
+        [f"ASK: Dr X - the name is already here (side): {who}. The same person?"],
+    )
+    pins = {
+        **_pins(asked),
+        "expected_operations": dict.fromkeys(importer.EXPECTED_OPERATION_KEYS, 0),
+    }
+    with pytest.raises(StudentDeltaError, match="wait for an answer"):
+        importer.import_student_delta_artifact(artifact, apply=True, **pins)
+    assert not Student.objects.filter(pk=A).exists()
+
+    dry = _published(tmp_path, target, **{answer: ["Dr X"]})
+    assert _made(dry) == made
+    row = AcademicAdvisor.objects.get(pk=_advisor_of(A))
+    assert (row.person == teacher.person) == (answer == "same")
+
+
+def test_an_answer_nobody_asked_for_is_refused(tmp_path):
+    target = _local_ahead_of_production(tmp_path)
+    artifact, _document = _export(tmp_path, target)
+    for wrong in ("Dr X", "Dr Y", "Nobody"):
+        with pytest.raises(StudentDeltaError, match="No question is open about this name"):
+            importer.import_student_delta_artifact(artifact, same=[wrong])
+
+
+def test_of_several_people_the_number_says_who_is_meant(tmp_path):
+    _advisor("5", "Dr New", "Dr X", "Dr Ex")
+    _student(A, "5")
+    target = _snapshot(tmp_path / "target.sqlite3")
+    _empty()
+    people = _teacher("Dr X").person, _advisor("9", "Dr Ex").person
+    artifact, _document = _export(tmp_path, target)
+    # Two people there have the other spellings, so neither is taken, not even the advisor.
+    assert importer.import_student_delta_artifact(artifact)["mode"] == "questions"
+    with pytest.raises(StudentDeltaError, match="Say which person"):
+        importer.import_student_delta_artifact(artifact, same=["Dr New"])
+    dry = _published(tmp_path, target, same=[f"Dr New={people[1].pk}"])
+    assert (_made(dry), _advisor_of(A), _spellings("9")) == ((0, 0), "9", {"Dr Ex", "Dr New"})
+
+
+@pytest.mark.parametrize("advises", [False, True])
+def test_what_only_the_teacher_screen_calls_somebody_gives_no_students(tmp_path, advises):
+    _advisor("5", "Dr X")
+    _student(A, "5")
+    target = _snapshot(tmp_path / "target.sqlite3")
+    _empty()
+    if advises:
+        person = _advisor("9", "Dr Z", "Dr X", source="teacher_screen").person
+    else:
+        person = _teacher("Dr X", source="teacher_screen").person
+    artifact, _document = _export(tmp_path, target)
+    asked = importer.import_student_delta_artifact(artifact)
+    assert asked["mode"] == "questions" and "(screen)" in asked["names"][0]
+    _published(tmp_path, target, same=["Dr X"])
+    assert AcademicAdvisor.objects.get(pk=_advisor_of(A)).person == person
+    # The operator has said so: the next update asks nothing.
+    assert PersonName.objects.get(person=person, spelling="Dr X").source == "portal"
+
+
+def test_the_export_leaves_out_what_only_the_teacher_screen_or_somebody_else_has(tmp_path):
+    advisor = _advisor("5", "Dr X", "Dr Ex", "Dr Shared")
+    people_names.add_spelling(advisor.person, "Dr Screen", source="teacher_screen")
+    _teacher("Dr Other")
+    people_names.add_spelling(
+        Person.objects.get(name="Dr Other"), "Dr Shared", source="college_page"
+    )
+    _student(A, "5", program="CS")
+    _student(B, "5", section="F")
+    _student(C, "Dr Ex")  # the scraper's raw name, older than the spelling
+    target = _snapshot(tmp_path / "target.sqlite3")
+    _empty()
+    _artifact, document = _export(tmp_path, target)
+    assert document["advisors"] == [
+        {"full_name": "Dr X", "department": "AI;CS", "sides": ["F", "M"], "spellings": ["Dr Ex"]}
+    ]
+
+
+@pytest.mark.parametrize("raw", [False, True])
+def test_the_export_refuses_two_local_advisors_with_one_name(tmp_path, raw):
+    _advisor("5", "Dr X", *(["Dr Y"] if raw else []))
+    _advisor("6", "Dr Z" if raw else "Dr X", *(["Dr Y"] if raw else []))
+    _student(A, "Dr Y" if raw else "6")
+    target = _snapshot(tmp_path / "target.sqlite3")
+    with pytest.raises(CommandError, match="Advisors 5 and 6 share one name"):
+        _export(tmp_path, target)
+
+
+def test_a_database_whose_people_are_not_listed_yet_is_refused(tmp_path):
+    target = _local_ahead_of_production(tmp_path)
+    artifact, _document = _export(tmp_path, target)
+    old = Instructor.objects.create(full_name="Dr Old", normalised_name="dr old")
+    with pytest.raises(StudentDeltaError, match="people_convert first"):
+        importer.import_student_delta_artifact(artifact)
+    Instructor.objects.filter(pk=old.pk).update(full_name="null")  # a row that names nobody
+    assert importer.import_student_delta_artifact(artifact)["mode"] == "dry_run"
+
+
+def test_an_advisor_whose_number_has_letters_gets_no_students(tmp_path):
+    _advisor("5", "Dr X")
+    _student(A, "5")
+    target = _snapshot(tmp_path / "target.sqlite3")
+    _empty()
+    _advisor("A002", "Dr X")
+    artifact, _document = _export(tmp_path, target)
+    with pytest.raises(StudentDeltaError, match="not made of digits"):
+        importer.import_student_delta_artifact(artifact)
+
+
+def test_a_file_of_the_older_kind_is_refused(tmp_path):
+    target = _local_ahead_of_production(tmp_path)
+    artifact, document = _export(tmp_path, target)
+    document["schema_version"] = "academic_student_delta.v1"
+    artifact.write_bytes(canonical_bytes(document) + b"\n")
+    with pytest.raises(StudentDeltaError, match="unsupported version"):
+        importer.load_student_delta(artifact)
+
+
+def test_the_command_asks_and_takes_the_answer(tmp_path, capsys):
+    _advisor("5", "Dr X")
+    _student(A, "5", section="F")
+    target = _snapshot(tmp_path / "target.sqlite3")
+    _empty()
+    _teacher("Dr X", "M")
+    artifact, _document = _export(tmp_path, target)
+    call_command("import_student_delta", str(artifact))
+    output = capsys.readouterr().out
+    assert "ASK: Dr X - the name is already here (side)" in output and "ANSWER FIRST" in output
+    call_command("import_student_delta", str(artifact), same=["Dr X"])
+    output = capsys.readouterr().out
+    assert "BECOMES AN ADVISOR: Dr X = Dr X" in output and "and the same answers." in output
+    with pytest.raises(CommandError, match="No question is open"):
+        call_command("import_student_delta", str(artifact), another=["Dr Q"])

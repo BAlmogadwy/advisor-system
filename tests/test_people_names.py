@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 from django.contrib.auth.models import User
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.db import connection
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
@@ -389,6 +390,37 @@ def test_an_unanswered_name_stays_on_its_students_and_is_asked_again():
     assert (Person.objects.count(), User.objects.count()) == (2, 1)
     seed(same=[SALEM])
     assert row.person.advisor.advisor_id == Student.objects.get(pk=1).advisor_id
+
+
+def test_a_typed_answer_counts_only_for_an_open_question():
+    who = teacher(SALEM, "F").person
+    student(4100001, SALEM)
+    for wrong in (
+        {"same": [NOURA]},
+        {"another": [NOURA]},
+        {"same": [SALEM], "another": [SALEM]},
+        {"same": [f"{SALEM}={who.pk + 1}"]},
+    ):
+        with pytest.raises(CommandError, match="No question is open|Say which person"):
+            seed(**wrong)
+    assert Student.objects.get().advisor_id == SALEM
+    seed(same=[f"{SALEM_LONG}={who.pk}"])
+    assert AcademicAdvisor.objects.get().person == who
+
+
+def test_another_spelling_counts_only_for_a_name_nobody_has():
+    known, other = teacher(SALEM).person, teacher(AHMAD).person
+
+    def found(name: str, *spellings: str) -> tuple[str, int | None]:
+        ((_, one),) = names.check([Incoming(name, spellings=spellings)], ADVISOR).items()
+        return one.status, one.person_id
+
+    assert found(SALEM, AHMAD) == (names.KNOWN, known.pk)
+    assert found(NOURA, AHMAD) == (names.KNOWN, other.pk)
+    assert found(NOURA, SALEM, AHMAD) == (names.QUESTION, None)
+    # A name of nothing is nobody's, also where a row lost its own.
+    Instructor.objects.filter(person=other).update(full_name="null")
+    assert found(NOURA, "null", NO_NAME) == (names.NEW, None)
 
 
 def test_two_spellings_on_the_students_are_one_advisor():

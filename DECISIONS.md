@@ -125,7 +125,7 @@
 
 ## ADR-008: Publish scraped student records with a guarded student delta
 - **Decision:** Publish locally scraped student records (the `students` row and
-  the complete transcript) through `academic_student_delta.v1`: a production
+  the complete transcript) through `academic_student_delta.v2`: a production
   fingerprint baseline, a delta exported from a frozen local copy, and a
   dry-run-first import pinned to the artifact SHA, the base-state digest and every
   count. Advisors are matched by full name.
@@ -144,6 +144,12 @@
   the whole import. A new advisor gets no account; the dry-run counts the students
   whose advisor no active account holds, and `seed_advisors`, run in production
   after the import, gives each of those advisors one sign-in (ADR-009).
+- **Addendum (2026-12-25, whose name it is):** an exact full name was not enough.
+  One more space in it made a second advisor without a sign-in and moved the
+  students there. The file (now v2) also carries the other spellings the local list
+  of people has and the sides of the advisor's students, and production's own list
+  says who is meant. A name that does not fit is a question for the operator; while
+  one is open nothing is written. A file of the older version is refused.
 
 ## ADR-009: Every scrape takes the portal's advisor; seeded advisor accounts set their own password
 - **Decision:** `scrape_students` stores the advisor the portal shows on every run.

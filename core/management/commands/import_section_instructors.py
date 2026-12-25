@@ -28,6 +28,7 @@ from typing import Any
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
+from core.management.console import console_safe
 from core.models import Instructor, SectionInstructor, TermSection
 from core.services import people_names
 from core.services.college_page import link_teacher, teachers_named
@@ -37,26 +38,6 @@ from core.services.faculty_sections_import import (
     summarise,
 )
 from core.services.student_sections import section_gender
-
-
-def _console_safe(text: str, stream: Any) -> str:
-    """Make ``text`` writable to ``stream``.
-
-    The registrar's files have Arabic names and the Windows console defaults to
-    cp1252, so printing a path would raise ``UnicodeEncodeError`` and abort an
-    otherwise valid import.  Degrade the display instead of failing the run.
-    """
-    encoding = getattr(stream, "encoding", None) or "utf-8"
-    try:
-        text.encode(encoding)
-    except UnicodeEncodeError:
-        return text.encode(encoding, errors="replace").decode(encoding, errors="replace")
-    except LookupError:
-        # The stream names a codec that does not exist, so it cannot be used for
-        # the fallback either.  Drop to ASCII rather than re-raising the same
-        # error the guard was written to absorb.
-        return text.encode("ascii", errors="replace").decode("ascii")
-    return text
 
 
 class Command(BaseCommand):
@@ -107,9 +88,9 @@ class Command(BaseCommand):
                 # FileNotFoundError, IsADirectoryError and PermissionError are all
                 # OSError; a saved page's sibling "_files" directory hits the last.
                 raise CommandError(
-                    f"Cannot read {_console_safe(path, self.stdout._out)}: {exc}"
+                    f"Cannot read {console_safe(path, self.stdout._out)}: {exc}"
                 ) from exc
-            self.stdout.write(_console_safe(path, self.stdout._out))
+            self.stdout.write(console_safe(path, self.stdout._out))
             for label, value in summarise(result).items():
                 self.stdout.write(f"    {label}: {value}")
             if result.duplicates:
@@ -132,7 +113,7 @@ class Command(BaseCommand):
                 elif row.has_instructor and row.instructor != previous.instructor:
                     cross_file_conflicts.append(
                         f"{row.course_key}/{row.section}: "
-                        f"{previous.instructor!r} ({_console_safe(source_of[key], self.stdout._out)})"
+                        f"{previous.instructor!r} ({console_safe(source_of[key], self.stdout._out)})"
                         f" -> {row.instructor!r}"
                     )
                     rows_by_key[key] = row
@@ -211,7 +192,7 @@ class Command(BaseCommand):
                 self.style.WARNING(
                     f"  questions, left out here      : {len(questions)} (somebody already has "
                     "the name and something does not fit; answer them on the upload page): "
-                    + _console_safe("; ".join(one.name for one in questions), self.stdout._out)
+                    + console_safe("; ".join(one.name for one in questions), self.stdout._out)
                 )
             )
 

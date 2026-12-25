@@ -902,7 +902,8 @@ existing course and advisor rows are never changed. See ADR-008.
    ```
 
    It refuses when the core migrations differ, when an in-scope student names an
-   advisor id that no advisor row carries, or when nothing changed.
+   advisor id that no advisor row carries, when two local advisors of students
+   share one name, or when nothing changed.
 3. Review the printed counts and the SHA-256 sidecar. The artifact holds student
    records: keep it out of Git, obtain operator approval before sending it to
    production, and take a fresh production backup before applying.
@@ -914,7 +915,18 @@ existing course and advisor rows are never changed. See ADR-008.
 
    `students_advisor_without_account` counts touched students whose advisor no
    active account holds: their timetable feedback reaches super admins only.
-5. Apply by repeating every printed value:
+
+   Below the counts it names the advisors who get a number here, and no student:
+   - `NEW PERSON`: nobody here has this name. When it adds "nearly the same name",
+     compare the two first. One person: stop, press "The same person" on the local
+     People page and export again, so the file brings both spellings.
+   - `BECOMES AN ADVISOR`: somebody who is already here, a teacher, say.
+   - `ASK`: somebody has the name, but something does not fit (they teach only the
+     other side, another department, several people have it, or only the teacher
+     screen calls them so). There are no counts and `--apply` refuses until every
+     such line has its answer: `--same NAME`, `--same NAME=PERSON` with the number
+     from the line where several people have the name, or `--another NAME`.
+5. Apply by repeating every printed value, and the answers when there were any:
 
    ```text
    python manage.py import_student_delta <delta.json> --apply \
@@ -927,6 +939,7 @@ existing course and advisor rows are never changed. See ADR-008.
      --expect-count student_courses_deleted=<n> \
      --expect-count courses_created=<n> \
      --expect-count advisors_created=<n> \
+     --expect-count people_created=<n> \
      --expect-count students_advisor_changed=<n> \
      --expect-count students_advisor_without_account=<n>
    ```
@@ -958,9 +971,12 @@ existing course and advisor rows are never changed. See ADR-008.
    - Each new sign-in costs one password hash (about 0.3 s) inside the request,
      so use the terminal for 100 or more new advisors.
 
-Advisors are matched by full name, because each database numbers its own. A name
-production does not know gets a new id above every numeric id stored in advisor
-rows, students or user scopes, and no account. A stored advisor id changes only
+Advisors are matched by name, because each database numbers its own: production's
+list of people says whose name it is, in any spelling it or the file knows. Whoever
+is no advisor there yet gets a new id above every numeric id stored in advisor
+rows, students or user scopes, and no account. An advisor renamed only online keeps
+that name; the students of this advisor are then in every export, and the import
+finds nothing to change for them. A stored advisor id changes only
 when that student's advisor changes. The local copy is authoritative: a touched
 student's advisor becomes the local one even when the student was touched for an
 unrelated reason (a new GPA, say), so an advisor reassigned online and not locally
