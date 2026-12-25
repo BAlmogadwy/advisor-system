@@ -65,7 +65,7 @@ from core.models import (
     TimetableRequestMessage,
     TimetableScenario,
 )
-from core.services import llm_backend
+from core.services import llm_backend, people_names
 from core.services.rbac import (
     ROLE_ADVISOR,
     ROLE_GENERAL_ADVISOR,
@@ -330,6 +330,8 @@ def world(settings, monkeypatch) -> SimpleNamespace:
         "asset_path": ["card.css"],
         # The people pages (person_page and its actions).
         "user_id": [User.objects.create_user(username="somebody").id],
+        # Their names (person_names and its repairs).
+        "person_id": [people_names.new_person("Somebody Else", source="tests").pk],
     }
     return SimpleNamespace(values=values)
 

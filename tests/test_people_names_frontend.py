@@ -22,8 +22,8 @@ ROOT = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.django_db
 
 
-def run(script: str, pages: dict[str, str], language: str, folder: Path, **told: str) -> None:
-    """Run ``script`` on ``pages`` as their real views render them for the superuser."""
+def run(suite: str, pages: dict[str, str], language: str, folder: Path, **told: str) -> None:
+    """Run ``suite`` on ``pages`` as their real views render them for the superuser."""
     node = shutil.which("node")
     if not node or not (ROOT / "node_modules/jsdom/package.json").is_file():
         pytest.skip("the page tests need Node.js and the locked npm ci dependencies")
@@ -34,7 +34,7 @@ def run(script: str, pages: dict[str, str], language: str, folder: Path, **told:
         assert answer.status_code == 200
         (folder / f"{name}.html").write_text(answer.content.decode(), encoding="utf-8")
     result = subprocess.run(
-        [node, "--test", f"tests/frontend/{script}"],
+        [node, "--test", f"tests/frontend/{suite}.test.cjs"],
         cwd=ROOT,
         env={
             **os.environ,
@@ -59,7 +59,7 @@ def test_the_question_about_a_name(language: str, settings, tmp_path: Path) -> N
         "people": reverse("user_management_page"),
     }
     create = reverse("person_create")
-    run("name-question.test.cjs", pages, language, tmp_path, NAMES_TEST_CREATE_URL=create)
+    run("name-question", pages, language, tmp_path, NAMES_TEST_CREATE_URL=create)
 
 
 @pytest.mark.parametrize("language", ["en", "ar"])
@@ -73,4 +73,4 @@ def test_the_names_of_one_person(language: str, settings, tmp_path: Path) -> Non
         people_names.add_spelling(one, name, source=source)
     alike = entry("احمد فهد").name
     pages = {"person-names": reverse("person_names", args=[one.pk])}
-    run("person-names.test.cjs", pages, language, tmp_path, NAMES_TEST_ALIKE=alike)
+    run("person-names", pages, language, tmp_path, NAMES_TEST_ALIKE=alike)

@@ -7,7 +7,7 @@
 {% endcomment %}
 
 {% block title %}{{ person_name|default:person.username }}{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-people.css' %}?v=2">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-people.css' %}?v=3">{% endblock %}
 {% block page_heading %}<bdi>{{ person_name|default:person.username }}</bdi>{% endblock %}
 {% block page_chips %}
           {% if person_name %}<span class="ph-chip ph-chip-gray"><bdi dir="ltr">{{ person.username }}</bdi></span>{% endif %}

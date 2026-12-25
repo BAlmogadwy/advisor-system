@@ -25,7 +25,8 @@ ROOT = Path(__file__).resolve().parents[1]
 #: Everything that may name a request: its own modules, the pages that show one, the menu's
 #: counts, the allowances, and the command that replaces the database for a release. The pages
 #: about moving a student (section_moves) say a change in the words of a request, and check the
-#: student's record by the same rules. They read no request.
+#: student's record by the same rules. They read no request. Neither does the repair of two
+#: entries for one advisor (people_repair): it gives their requests the number that stays.
 READERS = {
     "core/management/commands/deployment_cutover.py",
     "core/migrations/0092_timetable_requests.py",
@@ -35,6 +36,7 @@ READERS = {
     "core/planner_draft_views.py",
     # The addresses of the staff pages, with the role each one needs.
     "core/services/access/routes.py",
+    "core/services/people_repair.py",
     "core/services/rate_limit.py",
     "core/services/section_moves.py",
     "core/services/section_moves_copy.py",
