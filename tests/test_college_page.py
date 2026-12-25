@@ -38,14 +38,14 @@ SALEM, AHMAD, HUDA = "سالم ناصر علي الغانم", "أحمد فهد �
 OLD_COURSE, NEW_COURSE = "برمجة (1)", "أساسيات البرمجة"
 
 
-def head(side: str = "M", year: str = "1448 هـ", term: str = "الأول") -> str:
+def head(side: str = "M", year: str = "1448 هـ", term: str = "الأول", department: str = "") -> str:
     who = {"M": "طلاب", "F": "طالبات"}.get(side, "")
     pairs = (
         (f"انتظام - {who}", ":نوع الدراسة"),
         ("علوم وهندسة الحاسب الآلي", ":الكلية"),
         (term, ":الفصل الدراسي"),
         (year, ":السنة الدراسية"),
-    )
+    ) + (((department, ":القسم"),) if department else ())
     return "<tr>" + "".join(f"<td>{v}</td><td>{n}</td>" for v, n in pairs) + "</tr>"
 
 
@@ -194,6 +194,71 @@ def test_an_empty_cell_changes_nothing_and_a_missing_section_stays():
     assert held.instructor.full_name == SALEM
     assert TermSection.objects.get(section="M1").registered_count == 7
     assert (TermSection.objects.count(), result["page"]["not_on_page"]) == (2, 1)
+
+
+def bare(label: str, serial: str = "9", **cells) -> str:
+    """A row as the page prints a closed section: no time, no teacher, nobody registered."""
+    return section(label, "", serial=serial, **{"sun": "", "wed": "", "registered": "0", **cells})
+
+
+def test_a_section_the_page_closed_is_named_and_left_as_it_is():
+    read(page(section(), section("M2", AHMAD, serial="2"), section("M4", HUDA, serial="4")))
+    two = TermSection.objects.get(section="M2")
+    TermSection.objects.create(
+        course_code="CS", course_number="111", course_key="CS111", section="M5"
+    )
+    for number, source, year, term in (
+        (4400001, "scraper_timetable", "1448", "1"),
+        (4400002, "registration_plan_1448_t1", "1448", "1"),  # a plan is no registration
+        (4400003, "scraper_timetable", "1448", "2"),  # another term
+        (4400004, "scraper_timetable", "1447", "1"),  # another year
+    ):
+        StudentTermSection.objects.create(
+            student_id=number, academic_year=year, term=term, term_section=two, source=source
+        )
+    result = read(
+        page(
+            section(registered="0"),  # has its times: open, and nobody there yet
+            bare("M2", "2"),
+            bare("M3", "3"),  # not known here
+            bare("M4", "4", registered="?"),  # does not say that nobody is there
+            bare("M5", "5"),  # known here, but without a time
+        )
+    )
+    assert result["page"]["closed"] == [
+        {"course_key": "CS111", "course_name": NEW_COURSE, "section": "M2", "students": 1}
+    ]
+    assert result["page"]["not_on_page"] == 0  # a closed section is on the page
+    assert times("M2") == {("SUN", "10:30", "11:45", ""), ("WED", "10:30", "11:45", "")}
+    assert SectionInstructor.objects.get(section="M2").instructor.full_name == AHMAD
+
+
+def test_a_section_without_a_time_that_has_students_is_not_closed():
+    read(page(section()))
+    result = read(page(section(teacher="", sun="", wed="", registered="7")))
+    assert result["page"]["closed"] == []
+
+
+def test_a_closed_section_that_still_has_its_teacher_is_named_too():
+    read(page(section()))
+    result = read(page(section(sun="", wed="", registered="0")))
+    assert [one["section"] for one in result["page"]["closed"]] == ["M1"]
+
+
+def test_the_heading_row_of_the_table_is_no_unreadable_row():
+    names = "المسجل المتاح الخميس الاربعاء الثلاثاء الاثنين الاحد الأستاذ الشعبة الاسم الرمز م"
+    cells = names.split()
+    assert len(cells) == 12
+    heading = "<tr>" + "".join(f"<th>{one}</th>" for one in cells) + "</tr>"
+    assert college_page.preview(page(heading, section()))["page"]["unreadable_rows"] == 0
+    damaged = heading.replace("th>", "td>")  # as wide, but a row of the table
+    assert college_page.preview(page(damaged, section()))["page"]["unreadable_rows"] == 1
+
+
+def test_a_page_of_one_department_says_which():
+    one = college_page.preview(page(section(), header=head(department="علوم الحاسب")))
+    assert one["page"]["department"] == "علوم الحاسب"
+    assert college_page.preview(page(section()))["page"]["department"] == ""
 
 
 def test_another_teacher_on_the_page_replaces_the_first():

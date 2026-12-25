@@ -62,21 +62,25 @@
       : `The college's page is ready: ${sections} sections and ${meetings} meetings. Check the names, then confirm Insert.`,
     collegePage: (page) => {
       const side = page.side === 'M' ? (IS_AR ? 'طلاب' : 'men') : (IS_AR ? 'طالبات' : 'women');
-      return IS_AR ? `صفحة الكلية · ${page.year}/${page.term} · ${side}` : `College page · ${page.year}/${page.term} · ${side}`;
+      const when = `${page.year}/${page.term} · ${side}`;
+      if (page.department) return IS_AR ? `صفحة قسم واحد · ${when} · ${page.department}` : `Page of one department · ${when} · ${page.department}`;
+      return IS_AR ? `صفحة الكلية · ${when}` : `College page · ${when}`;
     },
     collegeDetails: (page, impact) => {
       const parts = IS_AR
         ? [`صفوف فارغة تُركت: ${page.empty_rows}`, `شعب تتغير أوقاتها: ${page.times_changed}`, `شعب يتغير أستاذها: ${page.teachers_replaced}`,
-          `شعب بلا أستاذ في الصفحة: ${page.without_teacher}`, `شعب عندنا وليست في الصفحة (تبقى كما هي): ${page.not_on_page}`,
+          `شعب بلا أستاذ في الصفحة: ${page.without_teacher}`, `${page.department ? 'شعب من هذه المقررات عندنا وليست في الصفحة (الصفحة لقسم واحد، فتبقى كما هي)' : 'شعب عندنا وليست في الصفحة (تبقى كما هي)'}: ${page.not_on_page}`,
           `شعب مقررها ليس في أي خطة: ${impact.predicted_fully_unassigned_sections}`]
         : [`empty rows left out: ${page.empty_rows}`, `sections whose times change: ${page.times_changed}`, `sections whose teacher changes: ${page.teachers_replaced}`,
-          `sections without a teacher on the page: ${page.without_teacher}`, `sections we have that are not on the page (they stay): ${page.not_on_page}`,
+          `sections without a teacher on the page: ${page.without_teacher}`, `${page.department ? 'sections of these courses that are not on the page (it is one department\'s page, so they stay)' : 'sections we have that are not on the page (they stay)'}: ${page.not_on_page}`,
           `sections of a course in no study plan: ${impact.predicted_fully_unassigned_sections}`];
       if (page.unreadable_rows) parts.push(IS_AR ? `صفوف لم تُقرأ: ${page.unreadable_rows}` : `rows that could not be read: ${page.unreadable_rows}`);
       if (page.other_side_rows) parts.push(IS_AR ? `صفوف من الشطر الآخر تُركت: ${page.other_side_rows}` : `rows of the other side left out: ${page.other_side_rows}`);
       if (page.contradictions) parts.push(IS_AR ? `شعب طُبعت مرتين باختلاف (تُؤخذ الأولى): ${page.contradictions}` : `sections printed twice in two ways (the first is taken): ${page.contradictions}`);
       return parts.join(' · ');
     },
+    closedTitle: (count) => IS_AR ? `شعب مغلقة في الصفحة وما زالت لها أوقات عندنا (${count})` : `Closed on the page, but they still have times here (${count})`,
+    closedStudents: (count) => IS_AR ? ` · طلاب مسجلون عندنا: ${count}` : ` · students registered here: ${count}`,
     namesSummary: (known, fresh, questions) => IS_AR
       ? `معروفون: ${known} · جدد: ${fresh} · أسئلة: ${questions}`
       : `Known: ${known} · new: ${fresh} · questions: ${questions}`,
@@ -209,6 +213,7 @@
     q('effectivePrograms').textContent = T.noPreview;
     q('previewPanel').classList.remove('has-preview', 'has-risk');
     q('namesPanel').hidden = true;
+    q('closedBox').hidden = true;
   }
 
   function emptyTable(title, hint) {
@@ -334,6 +339,23 @@
   }
 
   /* The teachers of the college's page: how many we know, the new names, the questions. */
+  function renderClosed(closed) {
+    q('closedTitle').textContent = T.closedTitle(closed.length);
+    q('closedList').replaceChildren(...closed.map((one) => {
+      const item = document.createElement('li');
+      const code = document.createElement('bdi');
+      code.textContent = `${one.course_key} ${one.section}`;
+      const course = document.createElement('bdi');
+      course.textContent = one.course_name;
+      const more = document.createElement('small');
+      more.append(' ', course, one.students ? T.closedStudents(one.students) : '');
+      item.append(code, more);
+      return item;
+    }));
+    q('closedBox').hidden = closed.length === 0;
+    q('closedBox').open = closed.length > 0;
+  }
+
   function renderNames(names) {
     const fresh = Array.isArray(names.new) ? names.new : [];
     const questions = Array.isArray(names.questions) ? names.questions : [];
@@ -372,6 +394,7 @@
     q('previewPanel').classList.remove('has-risk');
     q('effectivePrograms').textContent = T.collegePage(data.page);
     q('impactDetails').textContent = T.collegeDetails(data.page, impact);
+    renderClosed(data.page.closed || []);
     renderNames(data.names);
     updateSelectionStatus();
     renderCurrentRows();

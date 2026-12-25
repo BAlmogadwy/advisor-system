@@ -55,7 +55,7 @@ const question = (key, name, why, people) => ({ key, name, why, people });
 const person = (id, name, extra = {}) => (
   { id, name, teaches: false, advises: false, signs_in: false, sides: [], programmes: [], ...extra });
 
-async function college(t, insert) {
+async function college(t, insert, said = {}) {
   const names = {
     known: 1,
     new: [{ name: MARKUP, similar: [] }, { name: 'Ahmed', similar: ['Ahmad'] }],
@@ -68,7 +68,7 @@ async function college(t, insert) {
   const preview = {
     kind: 'college_page', token: 'signed', can_import: true, confirmation_phrase: 'IMPORT 2', total_rows: 0, preview_rows: [],
     impact: { sections_unique: 2, meeting_rows_unique: 3, sections_new: 2, predicted_fully_unassigned_sections: 0 },
-    page: { year: 1448, term: 1, side: 'M', empty_rows: 5, times_changed: 0, teachers_replaced: 0, without_teacher: 0, not_on_page: 0 },
+    page: { year: 1448, term: 1, side: 'M', empty_rows: 5, times_changed: 0, teachers_replaced: 0, without_teacher: 0, not_on_page: 4, department: '', closed: [], ...said },
     names,
   };
   const ui = await page(t, 'sections-import', ['page-sections-import.js'], {
@@ -102,6 +102,34 @@ test('the college page needs no programme; it shows the known, the new and the q
   ]);
   assert.equal(sam.querySelector('select').value, '', 'nothing is chosen for the reader');
   assert.equal(kim.querySelectorAll('option').length, 4);
+});
+
+test('the sections the page closed are named, with the students we still have there', async t => {
+  const closed = [
+    { course_key: 'CS113', course_name: MARKUP, section: 'M33', students: 0 },
+    { course_key: 'DS433', course_name: 'Mining', section: 'M4', students: 12 },
+  ];
+  const ui = await college(t, DONE, { closed });
+  assert.equal(ui.$('closedBox').hidden, false);
+  assert.equal(ui.$('closedBox').open, true);
+  assert.match(ui.$('closedTitle').textContent, say(/^Closed on the page.*\(2\)$/, /^شعب مغلقة في الصفحة.*\(2\)$/));
+  assert.deepEqual([...ui.$('closedList').children].map(one => one.textContent), [
+    `CS113 M33 ${MARKUP}`,
+    say('DS433 M4 Mining · students registered here: 12', 'DS433 M4 Mining · طلاب مسجلون عندنا: 12'),
+  ]);
+  assert.equal(ui.$('closedBox').querySelector('img'), null, 'a course name is text, never markup');
+  ui.$('oracleFile').dispatchEvent(new ui.window.Event('change', { bubbles: true }));
+  assert.equal(ui.$('closedBox').hidden, true, 'another file: the old list goes');
+});
+
+test('no closed section, no list; a page of one department says so and why sections are missing', async t => {
+  const whole = await college(t, DONE);
+  assert.equal(whole.$('closedBox').hidden, true);
+  assert.equal(whole.$('effectivePrograms').textContent, say('College page · 1448/1 · men', 'صفحة الكلية · 1448/1 · طلاب'));
+  assert.match(whole.$('impactDetails').textContent, say(/sections we have that are not on the page \(they stay\): 4/, /شعب عندنا وليست في الصفحة \(تبقى كما هي\): 4/));
+  const one = await college(t, DONE, { department: MARKUP });
+  assert.equal(one.$('effectivePrograms').textContent, say(`Page of one department · 1448/1 · men · ${MARKUP}`, `صفحة قسم واحد · 1448/1 · طلاب · ${MARKUP}`));
+  assert.match(one.$('impactDetails').textContent, say(/it is one department's page, so they stay\): 4/, /الصفحة لقسم واحد، فتبقى كما هي\): 4/));
 });
 
 test('only the answers that were given are sent, and the open names are counted', async t => {
