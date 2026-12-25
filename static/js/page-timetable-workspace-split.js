@@ -11324,7 +11324,9 @@ const SPLIT_KEYS = window.TimetableSplitKeys?.start({
     if (!cell.closest('.week-grid')) return Number(cell.dataset.placementId) === id ? null : cell.dataset;
     const assist = S.slotAssist;
     const suggested = assist.active && String(assist.placementId) === String(id) && assist.candidates.get(cell.dataset.slotAssistKey);
-    return weekDropTime(idx, cell.dataset.day, { start, end }, placement, suggested, true);
+    const time = weekDropTime(idx, cell.dataset.day, { start, end }, placement, suggested, true);
+    // A row beside a lab's own can give it the time it has: nothing to move.
+    return time && cell.dataset.day === placement?.day && time.start === placement.start_time ? null : time;
   },
 });
 

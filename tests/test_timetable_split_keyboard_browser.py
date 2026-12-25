@@ -100,6 +100,12 @@ ROW = r"""() => {
     return box.top >= row.top - 1 && box.bottom <= row.bottom + 1;
   });
   if (box.height < 8 || box.width < 20) bad.push(`only ${Math.round(box.width)} x ${Math.round(box.height)}`);
+  // Its line, over the class.
+  const style = getComputedStyle(spot);
+  if (style.borderTopStyle !== 'solid' || parseFloat(style.borderTopWidth) < 2 || style.borderTopColor !== getComputedStyle(document.body).color) bad.push('no line');
+  spot.style.pointerEvents = 'auto';
+  if (document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) !== spot) bad.push('under something');
+  spot.style.pointerEvents = '';
   if (box.left < cell.left - 1 || box.right > cell.right + 1 || box.top < cell.top - 1 || box.bottom > cell.bottom + 1) bad.push('not inside the class');
   if (box.top < days.bottom - 1 || box.bottom > body.bottom + 1) bad.push('out of sight');
   return [beside.map(label => label.dataset.blockStart).join(), bad];
@@ -378,7 +384,8 @@ class SplitKeyboardBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase)
         }
         for language, theme, width, height in (
             ("en", "light", 1440, 900),
-            ("ar", "dark", 1366, 650),
+            # Here the pane is lower than the English class.
+            ("ar", "dark", 1366, 540),
         ):
             page, _sent, errors = self._open(language, theme, width, height)
             self._into_the_timetable(page)

@@ -174,6 +174,10 @@ test('in Arabic the names are Arabic, with codes and times isolated, and the arr
   assert.equal(h.d.activeElement, card(h, 10));
   press(h, 'Enter');
   assert.equal(said(h), 'CS112 S1 مقفلة. اضغط L لفتح القفل، ثم انقلها.');
+  // Also with a class: the day on the left is the next one.
+  tabTo(h, card(h, 11));
+  await keys(h, 'Enter', 'Enter', 'ArrowLeft');
+  assert.deepEqual([h.d.activeElement.dataset.day, said(h)], ['WED', 'نقل CS112 S1 إلى الأربعاء 09:00–10:15. اضغط Enter لوضعها فيه.']);
 });
 
 test('the arrow keys go through days and times, and Enter selects a class as a click does', async t => {
@@ -371,12 +375,29 @@ test('a carried class goes through every row of a longer class, and drops at tha
     ['ENG102', 'Monday 14:30–15:45', '5/3'],
   ]);
   assert.equal(week(h).querySelector('.carry-row').getAttribute('aria-hidden'), 'true');
+  // Another key than the arrows leaves the long class: the time is the one of the cell it comes to.
+  press(h, 'End');
+  assert.deepEqual(at(), ['Thursday 13:00–14:15, free', 'Thursday 13:00–14:15', undefined]);
+  await keys(h, 'ArrowLeft', 'ArrowLeft', 'ArrowLeft', 'ArrowDown');
+  assert.deepEqual(at(), way.at(-1));
   const typed = await sent(h, () => press(h, 'Enter'));
   assert.deepEqual([h.d.activeElement, said(h), spot()], [card(h, 11), '', undefined]);
 
   const byDrag = await splitView(t);
   const dragged = await sent(byDrag, () => drag(byDrag, 11, card(byDrag, 15), '14:30'));
-  assert.deepEqual([typed, dragged], Array(2).fill(['POST placements/11/move/ {"day":"MON","start_time":"14:30","end_time":"15:45"}']));
+  const request = ['POST placements/11/move/ {"day":"MON","start_time":"14:30","end_time":"15:45"}'];
+  assert.deepEqual([typed, dragged], [request, request]);
+
+  // A class that shares its place with the longer one goes to a later row of that place.
+  const change = boards => { Object.assign(boards[2].find(row => row.id === 11), { day: 'MON', start_time: '13:00', end_time: '14:15' }); };
+  const shared = await splitView(t, { change }), mouse = await splitView(t, { change });
+  tabTo(shared, card(shared, 11));
+  await keys(shared, 'Enter', 'Enter', 'ArrowDown');
+  assert.deepEqual([shared.d.activeElement, said(shared)], [card(shared, 11), 'Moving CS112 S1 to Monday 14:30–15:45. Enter: put it there.']);
+  await keys(shared, 'Escape');
+  assert.equal(week(shared).querySelector('.carry-row'), null, 'put back: no row is shown');
+  await keys(shared, 'Enter', 'ArrowDown');
+  assert.deepEqual([await sent(shared, () => press(shared, 'Enter')), await sent(mouse, () => drag(mouse, 11, card(mouse, 11), '14:30'))], [request, request]);
 });
 
 test('the sentence says the time the drop uses: a lab’s own in that row, none where the class stands', async t => {
@@ -396,10 +417,35 @@ test('the sentence says the time the drop uses: a lab’s own in that row, none 
   const byDrag = await splitView(t);
   const dragged = await sent(byDrag, () => drag(byDrag, 14, card(byDrag, 15)));
   assert.deepEqual([typed, dragged], Array(2).fill(['POST placements/14/move/ {"day":"MON","start_time":"13:00","end_time":"14:40"}']));
+  // A row with evening times only takes no lab: said by the drop, not on the way.
+  h.state.panes[0].boardData.lab_slot_config = LABS.filter(slot => slot.online_only || slot.start === '09:00');
+  h.w.renderPane(0);
+  h.toasts.length = 0;
+  tabTo(h, card(h, 14));
+  await keys(h, 'Enter', 'Enter', 'ArrowRight');
+  assert.deepEqual([own.test(said(h)), h.toasts], [true, []]);
+  assert.deepEqual(await sent(h, () => press(h, 'Enter')), []);
+  assert.deepEqual([h.d.activeElement, h.toasts], [card(h, 14), [['warning', 'The evening times in this row are for online classes only. Drop the class on another row.']]]);
   // An English class is asked for its pattern after the drop: no time is promised.
   tabTo(h, card(h, 15));
   await keys(h, 'Enter', 'Enter', 'ArrowDown');
   assert.match(said(h), /^Moving ENG102 S1: choose a time/);
+});
+
+test('a row that would give a lab the time it has names no time; nothing is sent there, as by a drag', async t => {
+  const h = await splitView(t), byDrag = await splitView(t); // GS104: Wednesday 14:45–16:25, in the row of 14:45
+  tabTo(h, card(h, 14));
+  await keys(h, 'Enter', 'Enter', 'ArrowUp');
+  assert.equal(here(h), 'Wednesday 14:30–15:45, free');
+  assert.match(said(h), /^Moving GS104 S1: choose a time/);
+  assert.deepEqual(await sent(h, () => press(h, 'Enter')), []);
+  assert.deepEqual([h.d.activeElement, h.toasts], [card(h, 14), []]);
+  assert.deepEqual(await sent(byDrag, () => drag(byDrag, 14, week(byDrag).querySelector('[data-day="WED"][data-start="14:30"]'))), []);
+  // It is still selected. That row gives it the same time on another day, and the next row up another time on its own day.
+  await keys(h, 'Enter', 'ArrowUp', 'ArrowLeft');
+  assert.equal(said(h), 'Moving GS104 S1 to Tuesday 14:45–16:25. Enter: put it there.');
+  await keys(h, 'ArrowRight', 'ArrowUp');
+  assert.equal(said(h), 'Moving GS104 S1 to Wednesday 13:00–14:40. Enter: put it there.');
 });
 
 test('Escape puts a carried class back and sends nothing; so does Enter on its own place', async t => {
