@@ -186,6 +186,7 @@ def records(person_ids: Sequence[int], *, arabic: bool) -> dict[int, list[dict[s
     advised = Student.objects.filter(advisor_id__in=[row.advisor_id for row in advisors])
     counts = dict(advised.values_list("advisor_id").annotate(Count("pk")))
     for row in advisors:
+        assert row.person_id is not None  # they were found by it
         students = counts.get(row.advisor_id, 0)
         words = f"الطلاب: {students}" if arabic else f"{students} student{'s'[: students != 1]}"
         name = f"مرشد رقم {row.advisor_id}" if arabic else f"Advisor no. {row.advisor_id}"
@@ -195,10 +196,11 @@ def records(person_ids: Sequence[int], *, arabic: bool) -> dict[int, list[dict[s
     teachers = Instructor.objects.filter(person_id__in=person_ids).annotate(
         real=Count("section_links", filter=Q(section_links__scenario__isnull=True))
     )
-    for row in teachers:
-        words = f"الشعب: {row.real}" if arabic else f"{row.real} section{'s'[: row.real != 1]}"
+    for one in teachers:
+        assert one.person_id is not None
+        words = f"الشعب: {one.real}" if arabic else f"{one.real} section{'s'[: one.real != 1]}"
         name = "أستاذ مقرر" if arabic else "Teacher"
-        found.setdefault(row.person_id, []).append(
+        found.setdefault(one.person_id, []).append(
             {"kind": people_names.TEACHER, "name": name, "places": [words]}
         )
     return found
@@ -496,11 +498,15 @@ def names_of(person: Person, *, arabic: bool) -> list[dict[str, Any]]:
 
 
 def username_of(person: Person) -> str:
+    if person.user_id is None:
+        return ""
     users = User.objects.filter(pk=person.user_id)
     return users.values_list("username", flat=True).first() or ""
 
 
-def who_they_are(people: Sequence[Person], *, arabic: bool) -> list[dict[str, Any]]:
+def who_they_are(
+    people: Sequence[Person] | QuerySet[Person], *, arabic: bool
+) -> list[dict[str, Any]]:
     """People to choose from, each with what they are here."""
     found = records([one.pk for one in people], arabic=arabic)
     account = "حساب" if arabic else "Account"

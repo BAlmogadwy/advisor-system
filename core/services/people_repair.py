@@ -242,8 +242,8 @@ def _against(stays: _Entry, goes: _Entry, told: Outcome) -> None:
                 f"تحقق مرة أخرى: {first} و{second} في وقت واحد، ويدرّس كل منهما واحدة.",
             )
     about = people_names.about({stays.person.pk, goes.person.pk})
-    first, second = about[stays.person.pk].sides, about[goes.person.pk].sides
-    if first and second and not first & second:
+    ours, theirs = about[stays.person.pk].sides, about[goes.person.pk].sides
+    if ours and theirs and not ours & theirs:
         told.warn(
             "Look again: one of the two has only men, the other only women.",
             "تحقق مرة أخرى: أحدهما لديه طلاب فقط، والآخر طالبات فقط.",
@@ -481,7 +481,7 @@ def _sign_in(
         gets = _advising(leaves, numbers) if leaves is not None else None
         _linked(actor, keeps, number, numbers, gets, told)
         record["account"] = _username(keeps)
-    if leaves is not None:
+    if leaves is not None and keeps is not None:
         record["switched_off"] = _username(leaves)
         _switched_off(actor, leaves, numbers, User.objects.get(pk=keeps), confirmed, told)
     return record
@@ -514,7 +514,7 @@ def _which_account(
     return keeps, second if keeps == first else first
 
 
-def _username(user_id: int | None) -> str:
+def _username(user_id: int) -> str:
     return User.objects.values_list("username", flat=True).get(pk=user_id)
 
 
@@ -563,11 +563,15 @@ def _one_advisor(
         if ids:
             moved[f"{table}.{column}"] = ids
             rows.update(**{column: new})
-    linked = UserScope.objects.exclude(user_id=leaves).order_by("user_id")
+    linked = UserScope.objects.order_by("user_id")
+    if leaves is not None:
+        linked = linked.exclude(user_id=leaves)
     too = User.objects.filter(is_active=True, userscope__in=linked.filter(advisor_id=new))
+    if keeps is not None:
+        too = too.exclude(pk=keeps)
     too_names = [
         user.username
-        for user in too.exclude(pk=keeps).order_by("pk")
+        for user in too.order_by("pk")
         if any(one.role == Role.ADVISOR for one in _roles(user.pk))
     ]
     others = []
@@ -830,6 +834,7 @@ def _own_names(entry: _Entry) -> dict[str, str]:
     names = {}
     for part in _present(entry):
         if part == ACCOUNT:
+            assert entry.person.user_id is not None  # the part is there
             name = User.objects.get(pk=entry.person.user_id).get_full_name()
         else:
             row = entry.advisor if part == ADVISOR else entry.teacher

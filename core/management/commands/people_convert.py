@@ -138,7 +138,11 @@ class _Conversion:
         return dict(Person.objects.filter(user__isnull=False).values_list("user_id", "pk"))
 
     def _what_to_look_at(self) -> None:
-        for what, model in (("advisor", AcademicAdvisor), ("teacher", Instructor)):
+        kinds: tuple[tuple[str, type[AcademicAdvisor | Instructor]], ...] = (
+            ("advisor", AcademicAdvisor),
+            ("teacher", Instructor),
+        )
+        for what, model in kinds:
             older = {row.pk for row in people_names.older_rows(model)}
             rows = model.objects.filter(person__isnull=True).exclude(pk__in=older)
             for row in rows.order_by("pk"):

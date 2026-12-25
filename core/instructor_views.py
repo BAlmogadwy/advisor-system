@@ -246,7 +246,7 @@ def _text(value: object) -> str:
 def _asked(request: HttpRequest, asked: people_names.NameAsked) -> JsonResponse:
     text = in_language(request, asked.text)
     question = asked.question()
-    details = {"question": question} if question else None
+    details: dict[str, object] | None = {"question": question} if question else None
     return _err(text, code=asked.code, status=409, details=details)
 
 

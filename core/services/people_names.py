@@ -24,7 +24,7 @@ import unicodedata
 from collections import defaultdict
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
-from typing import Any, TypeVar
+from typing import Any, TypeVar, cast
 
 from django.db import connection, transaction
 
@@ -323,19 +323,20 @@ def _sides(advisors: Mapping[str, int], teachers: Mapping[int, int]) -> dict[int
     return defaultdict(frozenset, {pk: frozenset(have & {"M", "F"}) for pk, have in sides.items()})
 
 
-Row = TypeVar("Row", AcademicAdvisor, Instructor)
+Row = TypeVar("Row", bound=AcademicAdvisor | Instructor)
 
 
 def older_rows(model: type[Row]) -> list[Row]:
     """The rows older than the list that still need a person (``people_convert`` gives them
     one). A row without a name is nobody, and an advisor row that still carries a name as its
     number is no advisor yet."""
-    return [
+    rows = [
         row
         for row in model.objects.filter(person__isnull=True).order_by("pk")
         if name_key(row.full_name)
         and (model is Instructor or is_numeric_advisor_id(str(row.pk).strip()))
     ]
+    return cast("list[Row]", rows)
 
 
 def _old_rows(found: dict[str, Found], kind: str) -> None:
@@ -348,7 +349,8 @@ def _old_rows(found: dict[str, Found], kind: str) -> None:
     if not keys or kind == ACCOUNT:
         return
     by_key: dict[str, list[AcademicAdvisor | Instructor]] = defaultdict(list)
-    for row in older_rows(Instructor if kind == TEACHER else AcademicAdvisor):
+    model: type[AcademicAdvisor | Instructor] = Instructor if kind == TEACHER else AcademicAdvisor
+    for row in older_rows(model):
         by_key[name_key(row.full_name)].append(row)
     for key in keys:
         rows = by_key.get(key, [])
@@ -551,13 +553,13 @@ def person_of_row(
             rows = [other for other in older_rows(type(row)) if name_key(other.full_name) == key]
             if len(rows) > 1 or len(one.candidates) > 1:
                 one = replace(one, status=QUESTION, person_id=None, why="several")
-            if answer in map(str, free):
+            if answer is not None and answer in map(str, free):
                 person_id = int(answer)
             elif one.person_id in free:
                 person_id = one.person_id
             elif free and answer == "":
                 raise NameAsked(one, free)
-        person = Person.objects.filter(pk=person_id).first()
+        person = None if person_id is None else Person.objects.filter(pk=person_id).first()
         person = person or new_person(row.full_name, source=source)
         _link(row, person)
         add_spelling(person, row.full_name, source=source)
@@ -588,6 +590,7 @@ def teacher_of(person: Person, **details: object) -> tuple[Instructor, bool]:
         name = person.name = _with_a_number(name)
         person.save(update_fields=["name"])
     normalised = normalise_instructor(name)
+    assert normalised is not None  # a person has a name
     return (
         Instructor.objects.create(
             person=person, full_name=name, normalised_name=normalised, **details
@@ -628,28 +631,30 @@ def link_account(user_id: int, advisor_id: str) -> None:
     A person has one account at most: with a second one the first stays.
     """
     person = Person.objects.filter(advisor__advisor_id=advisor_id).first() if advisor_id else None
-    gets = person is not None and person.user_id is None
+    gets = person if person is not None and person.user_id is None else None
     before = Person.objects.filter(user_id=user_id).first()
     if before is not None and before != person:
         row = AcademicAdvisor.objects.filter(person=before).first()
-        if row is not None or gets:
+        if row is not None or gets is not None:
             Person.objects.filter(pk=before.pk).update(user=None)
         if row is not None:
             next_account(row.advisor_id, gone=user_id)
-        elif gets and not hasattr(before, "teacher"):
+        elif gets is not None and not hasattr(before, "teacher"):
             # Known until now only as somebody who signs in: the link says who that is.
             for one in before.names.all():
-                add_spelling(person, one.spelling, source=one.source, by=one.confirmed_by)
+                add_spelling(gets, one.spelling, source=one.source, by=one.confirmed_by)
             before.delete()
-    if gets:
-        Person.objects.filter(pk=person.pk).update(user_id=user_id)
+    if gets is not None:
+        Person.objects.filter(pk=gets.pk).update(user_id=user_id)
 
 
 def next_account(advisor_id: str, *, gone: int | None = None) -> None:
     """An advisor without an account has the first one of their number, now that ``gone`` is not
     theirs. Not one that is somebody's: here nobody is asked whether the two are one."""
     logins = UserScope.objects.filter(advisor_id=advisor_id, user__person__isnull=True)
-    login = logins.exclude(user_id=gone).order_by("user_id").first()
+    if gone is not None:
+        logins = logins.exclude(user_id=gone)
+    login = logins.order_by("user_id").first()
     if login is not None:
         link_account(login.user_id, advisor_id)
 
@@ -729,7 +734,7 @@ def typed(
         person = Person.objects.get(pk=free[answer])
     elif answer == ANOTHER or found.status == NEW:
         return new_person(name, source=source, by=by)
-    elif found.status == KNOWN and not here:
+    elif found.status == KNOWN and found.person_id is not None and not here:
         person = Person.objects.get(pk=found.person_id)
     else:
         raise NameAsked(found, free.values())

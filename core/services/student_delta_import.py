@@ -424,12 +424,12 @@ def _advisors_here(rows: list[dict[str, Any]], answers: Mapping[str, str]) -> _A
     found = people_names.check(here.incoming, ADVISOR, unseen=True)
     numbered: dict[int, tuple[str, str]] = {}
     called: dict[str, list[int]] = defaultdict(list)
-    for advisor_id, full_name, person_id in AcademicAdvisor.objects.values_list(
+    for advisor_id, full_name, holder in AcademicAdvisor.objects.values_list(
         "advisor_id", "full_name", "person_id"
     ):
-        if person_id is not None and is_numeric_advisor_id(advisor_id.strip()):
-            numbered[person_id] = advisor_id, advisor_display_name(full_name)
-            called[name_key(full_name)].append(person_id)
+        if holder is not None and is_numeric_advisor_id(advisor_id.strip()):
+            numbered[holder] = advisor_id, advisor_display_name(full_name)
+            called[name_key(full_name)].append(holder)
     first: dict[int | str, str] = {}
     for one in here.incoming:
         name, asked = one.name, found[name_key(one.name)]
@@ -799,7 +799,8 @@ def import_student_delta_artifact(
                     "Production's core migrations differ from the baseline; export a new "
                     "baseline and delta."
                 )
-            if any(map(people_names.older_rows, (AcademicAdvisor, Instructor))):
+            older = people_names.older_rows
+            if any((older(AcademicAdvisor), older(Instructor))):
                 raise StudentDeltaError(
                     "Some advisors or teachers are not on the list of people yet: run "
                     "people_convert first."
