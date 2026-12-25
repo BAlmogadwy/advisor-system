@@ -31,8 +31,12 @@ each thread has a connection of its own.
 connections it has taken and not finished with, and the requests inside the
 application. While its threads share a connection it lets the requests into the
 application one at a time, in the order they came. A test does nothing for this,
-but a view that a test holds back holds back every request after it. Two ways to
-use the counts:
+but it has to know two things. What holds one request back holds back every one
+after it: a view that the test stops, or a client that does not read its answer.
+And the answers come in the order of the requests: a test that needs another
+order makes it in the browser, with `page.route`.
+
+Two ways to use the counts:
 
 * At the end of a test, its pages closed: `wait_for_live_server()` opens one
   more connection and waits for the server to close it. The server takes
@@ -123,6 +127,7 @@ class IdleTrackingWSGIServer(ThreadedWSGIServer):
         return counted
 
     def _enter(self) -> None:
+        self._leave()  # or it would wait for itself, if its last answer was never closed
         place = object()
         with self._changed:
             self._at_the_door.append(place)

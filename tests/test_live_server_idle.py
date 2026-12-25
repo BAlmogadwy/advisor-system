@@ -17,6 +17,8 @@ from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
+from django.core.handlers.wsgi import WSGIHandler
+from django.core.servers.basehttp import ServerHandler
 from django.db import transaction
 from django.db.backends.base.base import BaseDatabaseWrapper
 from django.http import HttpRequest, HttpResponse, StreamingHttpResponse
@@ -33,7 +35,7 @@ from tests.live_server_idle import (
 # The views: each says it was reached, then answers once the test releases it.
 REACHED = threading.Event()
 RELEASE = threading.Event()
-# What the numbered view did, in order: each number as it goes in and as it comes out.
+# The numbered requests, in order: each as its view begins and as its answer is closed.
 STEPS: list[tuple[str, int]] = []
 
 
@@ -59,10 +61,14 @@ def _streamed(request: HttpRequest) -> StreamingHttpResponse:
 
 
 def _numbered(request: HttpRequest, number: int) -> HttpResponse:
+    def closed() -> None:
+        time.sleep(0.05)
+        STEPS.append(("out", number))
+
     STEPS.append(("in", number))
-    time.sleep(0.05)
-    STEPS.append(("out", number))
-    return HttpResponse(b"answered")
+    response = HttpResponse(b"answered")
+    response._resource_closers.append(closed)
+    return response
 
 
 def _saved(request: HttpRequest, name: str) -> HttpResponse:
@@ -122,6 +128,13 @@ class LiveServerIdleTests(LiveServerTestCase):
 
         threading.Thread(target=ask, daemon=True).start()
         return answered
+
+    def _open_connection(self) -> http.client.HTTPConnection:
+        """One that the server keeps for the next request, as a browser's."""
+        host, port = self.server_thread.httpd.socket.getsockname()[:2]
+        connection = http.client.HTTPConnection(host, port, timeout=10)
+        self.addCleanup(connection.close)
+        return connection
 
     def _in_background(self, wait: Any) -> threading.Event:
         """Run a wait on a thread; the event is set once it has returned without error."""
@@ -240,9 +253,7 @@ class LiveServerIdleTests(LiveServerTestCase):
         # A browser keeps its connections between requests: once its answer is
         # closed, a request is out, though its connection stays open.
         RELEASE.set()
-        host, port = self.server_thread.httpd.socket.getsockname()[:2]
-        connection = http.client.HTTPConnection(host, port, timeout=10)
-        self.addCleanup(connection.close)
+        connection = self._open_connection()
         connection.request("GET", "/held/")
         response = connection.getresponse()
         self.assertEqual(response.read(), b"answered")
@@ -295,6 +306,39 @@ class LiveServerIdleTests(LiveServerTestCase):
         waiting.set()
         self.assertTrue(finished.wait(10))
         self.assertEqual(STEPS, [("in", 1), ("out", 1), ("in", 2)])
+
+    def test_an_application_that_fails_keeps_nobody_out(self) -> None:
+        RELEASE.set()
+        connection = self._open_connection()  # and it stays open
+        with mock.patch.object(WSGIHandler, "__call__", side_effect=RuntimeError("no answer")):
+            connection.request("GET", "/held/")
+            self.assertEqual(connection.getresponse().status, 500)
+        self.assertTrue(self._ask_in_background().wait(10))
+
+    def _connection_with_an_answer_never_closed(self) -> http.client.HTTPConnection:
+        """The server gives an answer up like this when it cannot read the rest of a request."""
+        RELEASE.set()
+        given_up = threading.Event()
+
+        def close(handler: ServerHandler) -> None:
+            given_up.set()
+            raise ConnectionResetError
+
+        connection = self._open_connection()
+        with mock.patch.object(ServerHandler, "close", close):
+            connection.request("GET", "/held/")
+            self.assertEqual(connection.getresponse().read(), b"answered")
+            self.assertTrue(given_up.wait(10))
+        return connection
+
+    def test_a_connection_does_not_wait_for_its_own_last_request(self) -> None:
+        connection = self._connection_with_an_answer_never_closed()
+        connection.request("GET", "/held/")
+        self.assertEqual(connection.getresponse().read(), b"answered")
+
+    def test_an_answer_never_closed_holds_the_others_only_until_its_connection_ends(self) -> None:
+        self._connection_with_an_answer_never_closed().close()
+        self.assertTrue(self._ask_in_background().wait(10))
 
     def test_a_save_sent_while_another_request_commits_is_kept(self) -> None:
         committing = threading.Event()
