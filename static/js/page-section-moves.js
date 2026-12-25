@@ -42,9 +42,11 @@
     }
   }
 
+  const bringCurrent = () => bring(root.querySelector('.mv-ways a[aria-current]'));
+
   function draw() {
     drawWeeks();
-    bring(root.querySelector('.mv-ways a[aria-current]'));
+    bringCurrent();
   }
 
   function formAddress() {
@@ -216,4 +218,6 @@
   });
 
   draw();
+  // Firefox gives the strip its full width only after the page's scripts have run.
+  window.addEventListener('load', bringCurrent);
 })();

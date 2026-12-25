@@ -25,7 +25,7 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import AuditLog, Student, StudentTermSection
+from core.models import AuditLog, ProgrammeRequirement, Student, StudentTermSection
 from core.services import section_moves as moves
 from core.services import section_moves_copy as copy
 from core.services import student_otp
@@ -354,14 +354,32 @@ def test_the_list_says_only_what_there_is_to_say(people):
 
 def test_two_courses_with_one_code_are_two_rows(world, people):
     """A course is its code and its name: CS112 is two of them."""
+    ProgrammeRequirement.objects.create(
+        program=mv.OTHER,
+        course_code="CS901",
+        course_name="GARDENS",
+        type="Mandatory",
+        programme_term=3,
+        credit_hours=3,
+    )
+    mv.add_student(4789601, mv.OTHER)
     for label in ("M21", "M22"):
         row = mv.add_section(
             f"CS901 {label}",
             "FRI 08:00-09:00",
-            course_key="CS901::SHAPES OF SOUND",
-            course_name="SHAPES OF SOUND",
+            course_key="CS901::الحدائق",
+            course_name="الحدائق",
         )
-        mv.register(mv.NEW, row)
+        mv.register(4789601, row)
+
+    def names(language: str, typed: str) -> list[str]:
+        page = read(people.admin, LIST, language, q=typed, side="M")
+        return [words(row.small) for row in page.select(".mv-courses tbody tr")]
+
+    # Each by the name of its own, and found by it in either language.
+    assert names("en", "cs901") == ["SHAPES OF DATA", "GARDENS"]
+    assert names("ar", "cs901") == ["أشكال البيانات", "الحدائق"]
+    assert names("en", "الحدائق") == ["GARDENS"] and names("ar", "gardens") == ["الحدائق"]
     page = read(people.admin, LIST, q="cs901", side="M")
     assert [sections for _course, sections in rows(page)] == [
         {"M1": 9, "M2": 2, "M3": 1, "M11": 1},
@@ -854,6 +872,16 @@ def test_a_long_list_of_clashes_is_cut_with_a_word_about_the_rest(world, people,
     assert len(page.select(".mv-list .mv-why")[0].select("li")) == 6
 
 
+def test_that_nothing_fits_is_said_only_where_everything_was_compared(world, people, m1):
+    def said_beside_it() -> list[str]:
+        page = read(people.head, m1, student=mv.CLASH)
+        return [words(note) for note in page.select("#mvCard .mv-why ~ .ttr-note")]
+
+    assert said_beside_it() == [copy.strings("en")["order_cannot"]]
+    world.sections["CS901 M11"].meetings.update(start_time="")
+    assert said_beside_it() == []
+
+
 @LANGUAGES
 def test_what_cannot_be_checked_here_is_said(people, m1, language):
     page = read(people.head, m1, language, student=mv.BY_HAND)
@@ -1176,6 +1204,16 @@ def test_what_the_answer_leaves_open_is_said_under_it(world, people, m1):
     assert cells(there, mv.FITS_M2)[0].startswith("Registered on the other side of the college")
     row = there.select_one(f"#mvStudent-{mv.FITS_M2}").find_parent("tr")
     assert words(row.select_one(".ttf-tag")) == copy.strings("en")["by_hand"]
+    # It is the reason there, and is not said a second time as a remark.
+    assert words(there.select_one("#mvCard")).count("other side of the college") == 1
+
+
+def test_who_is_registered_on_the_other_side_only_is_not_said_to_have_nothing(world, people, m1):
+    nothing = copy.strings("en")["need_no_registration"]
+    assert notes(read(people.head, m1, need=mv.NEW))[1:] == [nothing]
+    mv.register(mv.NEW, mv.add_section("CS908 F1", "FRI 08:00-09:00"))
+    (note,) = notes(read(people.head, m1, need=mv.NEW))[1:]
+    assert note.startswith("Registered on the other side of the college: CS908 F1.")
 
 
 def test_a_record_without_a_side_is_named_as_the_reason(people, m1):
@@ -1197,6 +1235,8 @@ def test_a_section_of_the_other_course_with_this_code_is_no_place_for_them(world
         " please check that this is the one in their plan."
     )
     # Who sits in the other has a place under the code, and is followed there.
+    # Who sits in this one is in the right one.
+    assert not notes(read(people.head, m1, need=mv.GAIN))
     page = read(people.head, m1, need=mv.NEW)
     assert "has a place in CS901 already, in section M20" in said(page) and notes(page)
     (link,) = page.select("#mvSay a")
@@ -1306,10 +1346,11 @@ def test_the_last_step_counts_who_still_has_to_leave_and_names_the_second_change
         page = read(people.head, url, language, show="leave", **query)
         return words(page.select(".mv-steps li")[-1])
 
-    # Nine students where seven may sit: when one has left there is no place yet.
-    assert last(m1, need=mv.FITS_M1, limit=7, student=mv.GAIN) == (
-        f"Still to leave CS901 M1 before there is a place for SAMPLE {mv.FITS_M1}: 2 students."
-    )
+    # Nine students where eight or seven may sit: when one has left there is no place yet.
+    for limit, students in ((8, "1 student"), (7, "2 students")):
+        assert last(m1, need=mv.FITS_M1, limit=limit, student=mv.GAIN) == (
+            f"Still to leave CS901 M1 before there is a place for SAMPLE {mv.FITS_M1}: {students}."
+        )
     m2, asked = mv.url(world.sections["CS901 M2"]), {"need": mv.CHANGES, "limit": 2}
     assert last(m2, student=mv.M2_TOO, **asked) == (
         f"Change CS902 of SAMPLE {mv.CHANGES} from M2 to M1 and register them in CS901 M2, both at"
@@ -1369,6 +1410,15 @@ def test_who_is_seated_is_followed_to_the_section_they_are_in(world, people, m1)
     here = read(people.head, link["href"])
     assert words(here.select_one("#mvCardTitle")) == f"SAMPLE {mv.GAIN}"
     assert words(link) == "See their week, and where they could go"
+    # Of two sections it is the one that is open.
+    m11 = world.sections["CS901 M11"]
+    (link,) = read(people.head, mv.url(m11), need=mv.LAB).select("#mvSay a")
+    assert link["href"].startswith(mv.url(m11))
+    # Nobody is asked to go where the class times cannot be read.
+    m11.meetings.update(start_time="")
+    (link,) = read(people.head, mv.url(m11), need=mv.SEATED).select("#mvSay a")
+    assert link["href"].startswith(mv.url(world.sections["CS901 M2"]))
+    assert "to" not in asked_by(link)
 
 
 # ── typed text, languages and cost ───────────────────────────────

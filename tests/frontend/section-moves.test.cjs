@@ -245,6 +245,20 @@ test('what is to be heard is said again when it is the same as before', async (t
   assert.deepEqual(said, ['', page.text('#mvGroup-lose')]);
 });
 
+test('the way that is looked at is brought into sight once the page has its shape', async (t) => {
+  const page = await open(t, `?limit=2&need=${R.needs.any}`);
+  const strip = page.$('.mv-ways');
+  const box = (left, right) => () => ({ left, right, top: 0, bottom: 90 });
+  strip.getBoundingClientRect = box(14, 376);
+  const way = page.$('.mv-ways a[aria-current]').closest('li');
+  way.getBoundingClientRect = box(20, 246);
+  page.window.dispatchEvent(new page.window.Event('load'));
+  assert.equal(strip.scrollLeft, 0, 'it is in sight already');
+  way.getBoundingClientRect = box(692, 918);
+  page.window.dispatchEvent(new page.window.Event('load'));
+  assert.equal(strip.scrollLeft, 610, 'now it stands in the middle');
+});
+
 // ── a link to anywhere else ──────────────────────────────────────────────
 
 test('another tab, another window and another page are the browser’s own', async (t) => {
@@ -393,6 +407,29 @@ test('back is the page as it was, and at the place where it was left', async (t)
   await page.travel(() => page.window.history.forward());
   assert.equal(page.$('.mv-list table').dataset.group, 'lose');
   assert.equal(page.window.history.length, length + 1, 'going back and forward adds nothing');
+});
+
+test('on the way back what was typed stays behind', async (t) => {
+  const page = await open(t);
+  page.$('#mvNeedField').focus();
+  page.$('#mvNeedField').value = 'x';
+  page.$('#mvForm').requestSubmit();
+  await settle();
+  assert.deepEqual([page.here(), page.$('#mvNeedField').value], [`${R.section}?need=x`, 'x']);
+  await page.travel(() => page.window.history.back());
+  assert.deepEqual([page.here(), page.focused(), page.$('#mvNeedField').value], [R.section, 'mvNeedField', '']);
+});
+
+test('the page stays where it is, although the browser goes to the top of a short one', async (t) => {
+  const page = await open(t, `?limit=2&need=${R.needs.any}`);
+  const root = page.$('#mvRoot');
+  const scroller = root.closest('main');
+  const { replaceChildren } = root;
+  // The weeks are not drawn yet, so there is nothing to scroll for a moment.
+  root.replaceChildren = (...nodes) => { replaceChildren.apply(root, nodes); scroller.scrollTop = 0; };
+  scroller.scrollTop = 640;
+  await page.press(page.$('#mvWay-3'));
+  assert.deepEqual([page.focused(), scroller.scrollTop], ['mvWay-3', 640]);
 });
 
 test('the same address twice is one step back, and a place on the page is none to load', async (t) => {

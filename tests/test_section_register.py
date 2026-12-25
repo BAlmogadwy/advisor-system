@@ -143,7 +143,12 @@ def test_a_section_with_half_its_times_is_not_compared_but_takes_the_time_it_has
     assert not found.readable and not found.complete
     assert found.meets_with([mv.in_memory("MON 11:00-12:00")])
     assert not found.meets_with([mv.in_memory("WED 10:00-11:15")])
-    row.meetings.filter(day="MON").delete()
+    # What comes after it on record is read as well.
+    TermSectionMeeting.objects.create(
+        term_section=row, day="THU", start_time="10:00", end_time="11:15", building="B1"
+    )
+    assert [m["day"] for m in mv.the_register().section(row.pk).times] == ["MON", "THU"]
+    row.meetings.filter(day__in=["MON", "THU"]).delete()
     found = mv.the_register().section(row.pk)
     assert found.times == [] and not found.readable and not found.complete
     # Without any class on record nothing is unreadable, and there is still nothing to compare.
@@ -343,6 +348,8 @@ def test_nobody_is_named_after_an_empty_name(world):
     _in_plan(mv.OWN, "CS951", "WEATHER")
     assert mv.the_register().names_of("CS951") == ("WEATHER", "")
     mv.register(mv.OUTSIDE, row)
+    # Whoever is there twice on record is still one of them.
+    mv.register(mv.NEW, row, source="fallback_studying")
     assert mv.the_register().names_of("CS951") == ("RAIN", ""), "one each: the shorter name"
     mv.register(mv.GAIN, row)
     assert mv.the_register().names_of("CS951") == ("WEATHER", ""), "what most of them call it"

@@ -13,6 +13,8 @@ The term, its students and the staff are made up (tests/section_moves_support.py
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from core.models import Student
@@ -154,7 +156,7 @@ class AVisitTests(_Browsers):
         self._tab_to(page, "mvSearch")
         page.keyboard.type("cs901 m11")
         page.keyboard.press("Enter")
-        page.wait_for_url("**?q=cs901*")
+        page.wait_for_url(re.compile(r"\?q=cs901"))
         expect(page.locator(".mv-courses tbody tr")).to_have_count(1)
         page.locator(".mv-courses tbody a").first.focus()
         page.keyboard.press("Enter")
@@ -229,10 +231,16 @@ class AVisitTests(_Browsers):
         for language in ("en", "ar"):
             page = self._page(self.people.head, language, viewport=shared.PHONE)
             self._go(page, f"{self.m1}?limit=2&need={mv.FITS_ANY}&way=4#mvWays")
+            stands = "document.querySelector('main').scrollTop"
+            before = page.evaluate(stands)
+            self.assertGreater(before, 100)
             for number in (4, 3):
                 way = page.locator(f"#mvWay-{number}")
                 expect(way).to_have_attribute("aria-current", "true")
                 expect(way).to_be_in_viewport(ratio=1)
+                self._drawn(page)
+                # The eye is on the ways, so the page stays where it is.
+                self.assertAlmostEqual(page.evaluate(stands), before, delta=2)
                 page.locator("#mvWay-3").click()
         self.assertEqual(self.trouble, [])
 

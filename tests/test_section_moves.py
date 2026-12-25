@@ -688,7 +688,9 @@ def test_the_hours_count_everything_that_is_registered(world):
     # What it is called beside its code changes nothing about its hours or what it needs.
     two = mv.add_section("CS904 M9", "FRI 12:00-13:00", course_name="ANOTHER COURSE")
     mv.register(mv.NEW, two)
-    assert _record(mv.FITS_M1) == _record(mv.FITS_M1, course="CS901::SHAPES")
+    assert _record(mv.FITS_ANY).problems and _record(mv.FITS_ANY) == _record(
+        mv.FITS_ANY, course="CS901::SHAPES"
+    )
     assert _record(mv.FITS_M1).hours_after == 21
     # No limit is known here for a summer term.
     save_defaults(1448, 3, 1448, 3)
