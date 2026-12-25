@@ -55,17 +55,22 @@ _SLOT_STATUS_TEXT = {
 }
 
 
-def _build_credit_map(programs: list[str]) -> dict[str, int]:
-    """Build course_code → credit_hours lookup from Course table + ProgrammeRequirement."""
+def _build_credit_maps(programs: list[str]) -> tuple[dict[str, int], dict[str, dict[str, int]]]:
+    """Build course_code → credit_hours from Course table + ProgrammeRequirement.
+
+    Returns ``(all, own)``. Plans may disagree about a course: ``own[program]`` has the
+    hours of that programme's plan, and those of ``all`` for a course it gives none.
+    """
     credit_map: dict[str, int] = {}
     for c in Course.objects.all():
         if c.credit_hours:
             credit_map[c.course_code] = c.credit_hours
     # ProgrammeRequirement may have different credits per program — override
+    plans: dict[str, dict[str, int]] = {program: {} for program in programs}
     for pr in ProgrammeRequirement.objects.filter(program__in=programs):
         if pr.credit_hours:
-            credit_map[pr.course_code] = pr.credit_hours
-    return credit_map
+            credit_map[pr.course_code] = plans[pr.program][pr.course_code] = pr.credit_hours
+    return credit_map, {program: {**credit_map, **plan} for program, plan in plans.items()}
 
 
 def _get_student_courses(student_id: int) -> tuple[set[str], set[str]]:
@@ -111,6 +116,7 @@ def analyse_student_shortfall(
 ) -> dict | None:
     """Analyse a single student's credit shortfall.
 
+    ``credit_map`` has the hours of the student's own plan (``_build_credit_maps``),
     ``selection`` holds the programme's elective publications for the term
     (``_published_electives``), ``slot_of`` the slot each recommended elective
     fills (``ElectiveTrace``).
@@ -298,7 +304,7 @@ def run_shortfall_analysis(
             for sid in prog_sids:
                 student_program_map[sid] = prog
 
-    credit_map = _build_credit_map(programs)
+    credit_map, own_credit_maps = _build_credit_maps(programs)
     selections = {prog: _published_electives(prog, year, semester) for prog in programs}
 
     # Analyse each student
@@ -320,7 +326,7 @@ def run_shortfall_analysis(
             student_id=sid,
             program=prog,
             recommendations=recs,
-            credit_map=credit_map,
+            credit_map=own_credit_maps[prog],
             selection=selections[prog],
             slot_of=trace.slot_of.get(sid, {}),
             min_credits=min_credits,

@@ -11,8 +11,8 @@
   the same courses in Section Planning and in the draft.
 - A list holds 18 hours at most, in the summer term 9.
 - A student who left is no demand; whoever lists students still names them.
-- The shortfall report reads the elective publications of its own year and term, and
-  counts no hours for a slot the student has no course for.
+- The shortfall report reads the elective publications of its own year and term, counts
+  no hours for a slot the student has no course for, and the hours of the student's plan.
 
 The programme QX, its courses and its students are invented.
 """
@@ -788,6 +788,20 @@ def test_the_report_counts_an_elective_with_the_hours_of_its_slot() -> None:
     assert student["recommended_credits"] == 10
     assert student["recommended_courses"] == ["QX481", "QX301", "QX302"]
     assert (student["blocked_courses"], student["recoverable_courses"]) == ([], [])
+
+
+def test_the_report_counts_the_hours_of_each_students_own_plan() -> None:
+    """The three courses have 4 hours each in QX's plan, a full list, and 3 in QZ's."""
+    courses = ["QX301", "QX302", "QX303"]
+    _plan(courses=courses)
+    ProgrammeRequirement.objects.update(credit_hours=4)
+    _plan(courses=courses, program="QZ")
+    _student()
+    other = _student(SID + 1, program="QZ")
+
+    short = run_shortfall_analysis(YEAR, 1, ["QX", "QZ"])["shortfall_students"]
+
+    assert [(s["student_id"], s["recommended_credits"]) for s in short] == [(other, 9)]
 
 
 def test_a_full_summer_list_is_no_shortfall() -> None:
