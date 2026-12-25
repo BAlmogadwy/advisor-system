@@ -687,7 +687,10 @@ test('the labs’ heading and a lane’s tab are pressed from the keyboard', asy
 });
 
 /* Somebody whose roles only view this timetable goes through it with the same keys
-   and starts no change: no class is picked up, and the page says why. */
+   and starts no change: no class is picked up, and the page says why. Nor does it take
+   back a move made before the role ended. */
+const undoOf = id => ({ type: 'move', placement_id: Number(id), old_day: 'THU', old_start: '13:00', old_end: '14:15', old_room: 'R1', new_day: 'SUN', new_start: '09:00', new_end: '10:15', new_room: 'R1' });
+const undo = h => h.d.dispatchEvent(new h.w.KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }));
 for (const arabic of [false, true]) {
   test(`who may only view a timetable reads it from the keyboard and changes nothing (${arabic ? 'Arabic' : 'English'})`, async t => {
     const h = await splitView(t, { arabic, viewOnly: true });
@@ -704,9 +707,10 @@ for (const arabic of [false, true]) {
       assert.ok(!h.d.querySelector('.carry-row'));
       card(h, id).focus();
       await keys(h, 'l', 'Delete', 'Backspace');
-      h.d.dispatchEvent(new h.w.KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }));
+      h.state.undoStack.push(undoOf(id));
+      undo(h);
     });
-    assert.deepEqual(sends, []);
+    assert.deepEqual([sends, h.state.undoStack.length], [[], 1]);
     assert.ok(card(h, id) && !card(h, id).classList.contains('locked'));
     assert.deepEqual([...new Set(h.toasts.map(([kind, text]) => `${kind}: ${text}`))], [`warning: ${WHY}`]);
     assert.deepEqual(h.asked, []);
@@ -716,8 +720,10 @@ for (const arabic of [false, true]) {
   });
 }
 
-test('who may change a timetable has every key named', async t => {
+test('who may change a timetable has every key named, and takes a move back', async t => {
   const h = await splitView(t);
   const named = [...h.d.querySelectorAll('[data-changes]')];
   assert.ok(named.length >= 5 && named.every(node => !node.hidden));
+  const sends = await sent(h, () => { h.state.undoStack.push(undoOf(10)); undo(h); });
+  assert.equal(sends.filter(line => line.startsWith('POST placements/10/move/ ')).length, 1, String(sends));
 });
