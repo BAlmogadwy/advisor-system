@@ -69,11 +69,11 @@ from core.services.exam_student_export import (
     _department,
     _selected,
     all_sittings,
+    arabic_exam_names,
     available_programs,
     parse_export_options,
     scope_value,
 )
-from core.services.student_sections import arabic_term_section_course_names
 
 ROSTER_VIEW_TTL_SECONDS = 60
 # A whole-run model is a few MB; two runs cover two people comparing two saves
@@ -165,7 +165,7 @@ def exam_facts(exam: ExamFacts, arabic_names: dict[str, str]) -> dict[str, Any]:
         "code": exam.code,
         "course_code": exam.source_code,
         "name": exam.name,
-        "name_ar": arabic_names.get(exam.source_code) or None,
+        "name_ar": arabic_names.get(exam.code) or None,
         "day": exam.day if exam.scheduled else None,
         "day_no": exam.day_no,
         "period": exam.period or None,
@@ -312,9 +312,6 @@ def build_roster_view(run: ExamTimetableRun, *, built: float) -> RosterView:
         by_student[sitting.student_id].append(sitting)
         if sitting.basis in SEATED and sitting.part is not None:
             by_room[(sitting.exam.slot_index, sitting.part.room_code)].append(sitting)
-    arabic_names = arabic_term_section_course_names(
-        sorted({exam.source_code for exam in model.exams.values()})
-    )
     view = RosterView(
         model=model,
         sittings=sittings,
@@ -324,7 +321,7 @@ def build_roster_view(run: ExamTimetableRun, *, built: float) -> RosterView:
         search_names={
             sid: normalise_search_text(facts.name) for sid, facts in model.students.items()
         },
-        arabic_names=arabic_names,
+        arabic_names=arabic_exam_names(model),
         navigator={},
         built=built,
     )

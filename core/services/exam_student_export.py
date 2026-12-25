@@ -65,6 +65,7 @@ from openpyxl.worksheet.hyperlink import Hyperlink
 from openpyxl.worksheet.properties import PageSetupProperties
 from openpyxl.worksheet.table import Table, TableStyleInfo
 
+from core.services.course_identity import SharedCodes, name_in_arabic
 from core.services.exam_department_export import (
     _DEPARTMENTS,
     ExamDateError,
@@ -1312,11 +1313,25 @@ class _Context:
 
     def course_name(self, exam: ExamFacts) -> str:
         if self.lang == "ar":
-            return self.arabic_names.get(exam.source_code) or exam.name
+            return self.arabic_names.get(exam.code) or exam.name
         return exam.name
 
     def date(self, exam: ExamFacts) -> date | None:
         return self.options.dates.get(exam.day) if exam.scheduled else None
+
+
+def arabic_exam_names(model: RosterModel) -> dict[str, str]:
+    """Each exam to the Arabic name of its course, where one is on file.
+
+    Where a code is the code of two courses, as CS111, each has a name of its own.
+    """
+    codes = sorted({exam.source_code for exam in model.exams.values()})
+    by_code, shared = arabic_term_section_course_names(codes), SharedCodes(codes)
+    names = {}
+    for exam in model.exams.values():
+        own = name_in_arabic(exam.name) if exam.source_code in shared else ""
+        names[exam.code] = own or by_code.get(exam.source_code, "")
+    return {code: name for code, name in names.items() if name}
 
 
 def _context(model: RosterModel, options: ExportOptions) -> _Context:
@@ -1337,11 +1352,7 @@ def _context(model: RosterModel, options: ExportOptions) -> _Context:
                 ] += 1
             elif basis == BASIS_UNASSIGNED and exam.scheduled and part is not None:
                 unassigned_now[(exam.slot_index, group.gender)] += 1
-    arabic_names = (
-        arabic_term_section_course_names(sorted({e.source_code for e in model.exams.values()}))
-        if options.language == "ar"
-        else {}
-    )
+    arabic_names = arabic_exam_names(model) if options.language == "ar" else {}
     return _Context(
         model=model,
         options=options,
