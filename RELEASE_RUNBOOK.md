@@ -414,8 +414,9 @@ sudo docker compose exec -T advisor-web python manage.py access convert
   no account keeps an older group wider than its present roles.
 - **After `import_release_seed`** nobody holds a role: the import empties these
   tables, and the roles are not in its file. Keep the list of `access who`
-  from before it, run `access convert` (the older groups are in the file), and
-  give the roles that are missing by hand.
+  from before it and run `access convert`. The older groups it reads are those
+  of the database the file was made from, so compare `access who` with the kept
+  list: add what is missing and take away what was not there.
 - **Nobody can manage the roles any more?** `access restore-superuser USERNAME`.
 
 ### Disk and pruning
