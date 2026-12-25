@@ -206,9 +206,11 @@ def test_fewer_than_one_in_ten_across_are_an_exception(at_home, across, still_an
     assert open_to(OLD) == ({"M1", "M2"} if still_another else MARKED)
 
 
-def test_a_student_in_two_sections_of_a_course_is_one_student():
-    """A lecture with its lab."""
+@pytest.mark.parametrize("name", [OWN_AR, f" {OWN_AR}."])
+def test_a_student_in_two_sections_of_a_course_is_one_student(name):
+    """A lecture with its lab, however each is spelled."""
     sections = build(old=9)
+    TermSection.objects.filter(pk=sections["M2"].pk).update(course_name=name)
     for row in StudentTermSection.objects.filter(term_section=sections["M1"]):
         row.pk, row.term_section = None, sections["M2"]
         row.save(force_insert=True)
@@ -233,6 +235,18 @@ def test_a_course_the_registrar_has_two_names_for_is_one_course(sections):
     seat(OLD, 10, sections["M11"])
     seat(NEW, 10, sections["M1"])
     assert SharedCodes().others(OLD) == SharedCodes().others(NEW) == frozenset()
+    assert open_to(OLD) == MARKED
+
+
+def test_each_code_is_judged_by_its_own_students():
+    """CS112 is called in the new plans what CS111 is called in the old ones."""
+    build(old=9)
+    sp.add_course("SP212", name=OWN, program=NEW)
+    for program, label, name in ((OLD, "M8", "الإحصاء"), (NEW, "M9", OWN_AR)):
+        section = sp.add_section("SP212", label, sp.MON_WED_9, programs=(OLD, NEW))
+        TermSection.objects.filter(pk=section.pk).update(course_name=name)
+        seat(program, 12, section)
+    assert SharedCodes(["SP212"]).others(OLD)
     assert open_to(OLD) == MARKED
 
 
@@ -269,7 +283,10 @@ def test_the_evidence_is_read_once_for_any_number_of_questions(sections, django_
                 section_is_open_to(section, cohort="M", program=program, shared=shared)
 
 
-def test_where_no_two_courses_share_a_code_one_read_says_so(sections, django_assert_num_queries):
+def test_a_code_with_one_name_is_not_looked_into(sections, django_assert_num_queries):
+    TermSection.objects.filter(course_name=THEIRS_AR).update(course_name=OWN_AR)
+    with django_assert_num_queries(2):
+        assert SharedCodes().others(OLD) == frozenset()
     ProgrammeRequirement.objects.filter(program=NEW, course_code="SP211").update(course_name=OWN)
     with django_assert_num_queries(1):
         assert SharedCodes().others(OLD) == frozenset()
@@ -413,10 +430,9 @@ def test_a_list_of_requests_reads_the_evidence_once(sections, settings, monkeypa
     assert [report.problems for report in found.values()] == [(), ()]
 
 
-def test_the_page_about_moving_students_reads_the_evidence_once(sections, monkeypatch):
-    bring_your_own(monkeypatch)
+def open_in_the_register() -> dict[int, set[str]]:
     register = Register(sp.YEAR, sp.TERM)
-    open_to_them = {
+    return {
         sid: {
             section.label
             for course in register.courses
@@ -425,7 +441,19 @@ def test_the_page_about_moving_students_reads_the_evidence_once(sections, monkey
         }
         for sid, person in register.people([OLD_STUDENT, NEW_STUDENT]).items()
     }
-    assert open_to_them == {OLD_STUDENT: {"M1", "M2"}, NEW_STUDENT: {"M11", "M12", "M13"}}
+
+
+def test_the_page_about_moving_students_reads_the_evidence_once(sections, monkeypatch):
+    bring_your_own(monkeypatch)
+    own = {OLD_STUDENT: {"M1", "M2"}, NEW_STUDENT: {"M11", "M12", "M13"}}
+    assert open_in_the_register() == own
+
+
+def test_the_page_about_moving_students_goes_by_its_own_term(sections):
+    """It shows the running term until somebody has registered for the one being planned."""
+    save_defaults(1448, 2, 1448, 1)
+    own = {OLD_STUDENT: {"M1", "M2"}, NEW_STUDENT: {"M11", "M12", "M13"}}
+    assert open_in_the_register() == own
 
 
 # ---------------------------------------------------------------------------

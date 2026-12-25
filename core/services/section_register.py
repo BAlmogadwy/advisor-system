@@ -238,7 +238,7 @@ class Register:
         self._names: dict[str, tuple[str, str]] = {}
         self._tied: dict[str, bool] = {}
         self._open: dict[tuple[int, str, str], bool] = {}
-        self._shared = SharedCodes()
+        self._shared = SharedCodes(term=(self.academic_year, self.term))
 
     # -- sections ---------------------------------------------------------------
 
