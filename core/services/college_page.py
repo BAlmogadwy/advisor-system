@@ -5,6 +5,8 @@ no rooms; those come with the students' own timetables. One reading makes or ren
 and gives every teacher's name its person (``core.services.people_names``).
 
 - What the page says wins; an empty cell changes nothing.
+- Of two classes on one day it often prints only one: ours beside a printed one stays. A
+  section known only from the page may lack such a class until its students are read.
 - A meeting whose day and times stay keeps its row, and so its room.
 - A row without a time, a teacher and a registered student is no section yet: skipped, counted.
 - A section we have and the page does not is counted for the reader and never touched: with it
@@ -158,6 +160,12 @@ def _times(row: FacultySectionRow) -> tuple[Time, ...]:
     return tuple(sorted(found))
 
 
+def _with_left_out(times: tuple[Time, ...], had: tuple[Time, ...]) -> tuple[Time, ...]:
+    """The page's times, and ours on a day where it prints another class that we have."""
+    days = {one[0] for one in had if one in times}
+    return tuple(sorted({*times, *(one for one in had if one[0] in days)}))
+
+
 # ── Comparing it with what we have ───────────────────────────────
 
 
@@ -222,7 +230,7 @@ def _compare(page: CollegePage) -> _Plan:
         lines.append(
             _Line(
                 row=row,
-                times=_times(row),
+                times=_with_left_out(_times(row), had),
                 section=section,
                 had=had,
                 links=have,

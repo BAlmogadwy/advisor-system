@@ -168,6 +168,22 @@ def test_a_kept_time_keeps_its_room_and_a_changed_one_is_replaced():
     assert (result["page"]["times_changed"], StudentTermSection.objects.count()) == (1, 1)
 
 
+def test_a_second_class_on_one_day_that_the_page_leaves_out_stays():
+    sunday, wednesday = ("SUN", "10:30", "11:45", ""), ("WED", "10:30", "11:45", "")
+    monday = {("MON", "08:00", "09:15", ""), ("MON", "10:30", "11:45", "")}
+    read(page(section(mon="08:00-09:15 10:30-11:45")))
+    one_left_out = page(section(mon="10:30-11:45"))
+    assert college_page.preview(one_left_out)["page"]["times_changed"] == 0
+    read(one_left_out)
+    assert times() == {sunday, wednesday, *monday}
+    # Neither does it go when another day has really changed.
+    read(page(section(mon="10:30-11:45", sun="12:00-13:15")))
+    assert times() == {("SUN", "12:00", "13:15", ""), wednesday, *monday}
+    # A day with none of our classes has changed, and one the page leaves empty has none.
+    read(page(section(mon="13:00-14:15", wed="")))
+    assert times() == {sunday, ("MON", "13:00", "14:15", "")}
+
+
 def test_an_empty_cell_changes_nothing_and_a_missing_section_stays():
     read(page(section(), section("M2", AHMAD, serial="2")))
     result = read(page(section(teacher="", sun="", wed="", registered="7")))
