@@ -679,16 +679,21 @@ def test_the_export_refuses_two_local_advisors_with_one_name(tmp_path, raw):
         _export(tmp_path, target)
 
 
-def test_a_database_whose_people_are_not_listed_yet_is_refused(tmp_path):
+@pytest.mark.parametrize("what", ["advisor", "teacher"])
+def test_a_database_whose_people_are_not_listed_yet_is_refused(tmp_path, what):
     target = _local_ahead_of_production(tmp_path)
     artifact, _document = _export(tmp_path, target)
-    old = Instructor.objects.create(full_name="Dr Old", normalised_name="dr old")
+    old = (
+        AcademicAdvisor.objects.create(advisor_id="77", full_name="Dr Old", email="old@x.test")
+        if what == "advisor"
+        else Instructor.objects.create(full_name="Dr Old", normalised_name="dr old")
+    )
     with pytest.raises(StudentDeltaError, match="people_convert first"):
         importer.import_student_delta_artifact(artifact)
     call_command("people_convert", "--apply")
     assert importer.import_student_delta_artifact(artifact)["mode"] == "dry_run"
     # Rows that name nobody get no person, and nothing waits for them.
-    Instructor.objects.filter(pk=old.pk).update(full_name="null", person=None)
+    type(old).objects.filter(pk=old.pk).update(full_name="null", person=None)
     AcademicAdvisor.objects.create(advisor_id="Dr Q", full_name="Dr Q", email="q@x.test")
     assert importer.import_student_delta_artifact(artifact)["mode"] == "dry_run"
 
