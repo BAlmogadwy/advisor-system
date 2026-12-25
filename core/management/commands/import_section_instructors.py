@@ -9,8 +9,8 @@ Reads ``facultySectionsAvilableSeats.do`` (the only source that names an
 instructor per section) and writes ``SectionInstructor`` rows keyed on the global
 natural key ``(course_key, section)``.
 
-This command is **additive and inert**: it creates ``Instructor`` and
-``SectionInstructor`` rows only.  It never touches ``TermSectionMeeting.instructor``
+This command is **additive and inert**: it creates people (``core.services.people_names``),
+their ``Instructor`` rows and ``SectionInstructor`` rows only.  It never touches ``TermSectionMeeting.instructor``
 and never touches ``CourseInstructor``, so no planner, clash, cap, compaction or
 export behaviour changes as a result of running it.
 
@@ -29,14 +29,14 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from core.models import Instructor, SectionInstructor, TermSection
+from core.services import people_names
+from core.services.college_page import link_teacher, teachers_named
 from core.services.faculty_sections_import import (
     ParseResult,
     parse_faculty_sections_file,
     summarise,
 )
-from core.services.timetable_pr4_instructor import normalise_instructor
-
-SOURCE = "registrar_faculty_sections"
+from core.services.student_sections import section_gender
 
 
 def _console_safe(text: str, stream: Any) -> str:
@@ -183,22 +183,16 @@ class Command(BaseCommand):
             if not assignable:
                 raise CommandError("No assignment matched a local section; nothing to import.")
 
-        # Key people by the normalised id, not the raw string: two spellings of
-        # one person are one creation, and previewing them as two made --dry-run
-        # disagree with the run it was previewing.  The raw name is kept only as
-        # the display value for a newly created row.
-        display_by_norm: dict[str, str] = {}
-        for row in assignable:
-            norm = normalise_instructor(row.instructor)
-            if norm is not None:
-                display_by_norm.setdefault(norm, row.instructor)
-        names = sorted(display_by_norm)
-        existing = set(
-            Instructor.objects.filter(normalised_name__in=names).values_list(
-                "normalised_name", flat=True
+        # Whose names these are: two spellings of one person are one person.
+        incoming = [
+            people_names.Incoming(
+                row.instructor, frozenset({section_gender(row.section)}) & {"M", "F"}
             )
-        )
-        new_names = [n for n in names if n not in existing]
+            for row in assignable
+        ]
+        found = people_names.check(incoming, people_names.TEACHER)
+        new_names = [key for key, one in found.items() if one.status == people_names.NEW]
+        questions = [one for one in found.values() if one.status == people_names.QUESTION]
 
         self.stdout.write("")
         self.stdout.write(f"sections carrying an instructor : {len(assignable)}")
@@ -208,87 +202,38 @@ class Command(BaseCommand):
             f"{0 if only_known else len(assignable) - len(matched)}"
             f"{' (dropped)' if only_known else ' (kept anyway)'}"
         )
-        self.stdout.write(f"distinct instructors            : {len(names)}")
-        self.stdout.write(f"  already known                 : {len(names) - len(new_names)}")
+        known_names = len(found) - len(new_names) - len(questions)
+        self.stdout.write(f"distinct instructors            : {len(found)}")
+        self.stdout.write(f"  already known                 : {known_names}")
         self.stdout.write(f"  to be created                 : {len(new_names)}")
+        if questions:
+            self.stdout.write(
+                self.style.WARNING(
+                    f"  questions, left out here      : {len(questions)} (somebody already has "
+                    "the name and something does not fit; answer them on the upload page): "
+                    + _console_safe("; ".join(one.name for one in questions), self.stdout._out)
+                )
+            )
 
         if dry_run:
             self.stdout.write(self.style.WARNING("\n--dry-run: nothing written."))
             return
 
-        created_people, created_links, updated_links, unchanged = 0, 0, 0, 0
+        links = {"created": 0, "updated": 0, "unchanged": 0}
         with transaction.atomic():
-            people: dict[str, Instructor] = {}
-            for norm in names:
-                display = display_by_norm[norm]
-                person, was_created = Instructor.objects.get_or_create(
-                    normalised_name=norm,
-                    defaults={
-                        "full_name": display,
-                        # The report is Arabic, so the display name IS the Arabic
-                        # name; record it in both so the roster reads correctly
-                        # whichever field a screen prefers.
-                        "full_name_ar": display,
-                        "is_active": True,
-                    },
-                )
-                created_people += int(was_created)
-                people[norm] = person
-
+            people, _settled, created_people = teachers_named(
+                incoming, source="teacher_import", by=""
+            )
             for row in assignable:
-                norm = normalise_instructor(row.instructor)
-                assigned = people.get(norm) if norm else None
-                if assigned is None:
-                    continue
-                section_rows = SectionInstructor.objects.filter(
-                    scenario__isnull=True,
-                    course_key=row.course_key,
-                    section=row.section,
-                )
-                # Probe by the identity the unique index actually enforces —
-                # (course_key, section, instructor), which carries no role.  A
-                # probe on role instead cannot see the row it is about to collide
-                # with, so a second run with a different --role, or a registrar
-                # promoting an existing co-instructor, raised IntegrityError and
-                # rolled back the entire import.
-                held_by_assigned = section_rows.filter(instructor=assigned).first()
-                holder_of_role = section_rows.filter(role=role).first()
-
-                if held_by_assigned is not None:
-                    if held_by_assigned.role == role:
-                        unchanged += 1
-                        continue
-                    # Promote or demote the person already linked to this section.
-                    # Free the target role first: the one-primary partial index
-                    # permits only one holder at a time.
-                    if holder_of_role is not None and holder_of_role.pk != held_by_assigned.pk:
-                        holder_of_role.delete()
-                    held_by_assigned.role = role
-                    held_by_assigned.source = SOURCE
-                    held_by_assigned.save(update_fields=["role", "source", "updated_at"])
-                    updated_links += 1
-                elif holder_of_role is not None:
-                    # The registrar reassigned the section to someone new.
-                    holder_of_role.instructor = assigned
-                    holder_of_role.source = SOURCE
-                    holder_of_role.save(update_fields=["instructor", "source", "updated_at"])
-                    updated_links += 1
-                else:
-                    SectionInstructor.objects.create(
-                        scenario=None,
-                        course_key=row.course_key,
-                        section=row.section,
-                        instructor=assigned,
-                        role=role,
-                        source=SOURCE,
-                    )
-                    created_links += 1
+                assigned = people.get(people_names.name_key(row.instructor))
+                if assigned is not None:
+                    links[link_teacher(row.course_key, row.section, assigned, role)] += 1
 
         self.stdout.write("")
         self.stdout.write(self.style.SUCCESS(f"instructors created : {created_people}"))
-        self.stdout.write(self.style.SUCCESS(f"assignments created : {created_links}"))
-        self.stdout.write(self.style.SUCCESS(f"assignments updated : {updated_links}"))
-        self.stdout.write(f"assignments unchanged: {unchanged}")
+        self.stdout.write(self.style.SUCCESS(f"assignments created : {links['created']}"))
+        self.stdout.write(self.style.SUCCESS(f"assignments updated : {links['updated']}"))
+        self.stdout.write(f"assignments unchanged: {links['unchanged']}")
         self.stdout.write(
             f"\nsection_instructors total: {SectionInstructor.objects.count()}"
             f"   instructors total: {Instructor.objects.count()}"

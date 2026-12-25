@@ -32,6 +32,7 @@ from core.models import (
     RoleAssignment,
     UserScope,
 )
+from core.services import people_names
 from core.services.access import catalogue
 from core.services.access.resolver import today
 from core.services.audit import audited_transaction, record_audit_event
@@ -389,6 +390,8 @@ def _apply(
     scope.staff_account = scope.staff_account or bool(wanted)
     scope.advisor_id = linked
     scope.save(update_fields=["access_version", "staff_account", "advisor_id"])
+    if link or linked:
+        people_names.link_account(user.pk, linked)
     if Role.SUPERUSER not in wanted and user.is_superuser:
         user.is_superuser = False
         user.save(update_fields=["is_superuser"])

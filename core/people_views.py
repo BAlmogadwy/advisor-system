@@ -25,6 +25,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from core.authz import role_required
 from core.models import AcademicAdvisor, Student, UserScope
+from core.services import people_names
 from core.services.access import people, writer
 from core.services.access.display import role_name
 from core.services.access.refusals import in_language, is_arabic
@@ -194,7 +195,10 @@ def people_page(request: HttpRequest) -> HttpResponse:
     """Every staff account with its roles. ``user_management_page`` answers with it."""
     arabic = is_arabic(request)
     wanted = people.Filters.of(request.GET)
-    page = Paginator(people.accounts(wanted), PEOPLE_PER_PAGE).get_page(request.GET.get("page"))
+    persons = wanted.state == people.WITHOUT_ACCOUNT
+    rows = people.without_account(wanted.text) if persons else people.accounts(wanted)
+    page = Paginator(rows, PEOPLE_PER_PAGE).get_page(request.GET.get("page"))
+    line = people.people_lines if persons else people.lines
     query = request.GET.copy()
     query.pop("page", None)
     return render(
@@ -202,7 +206,8 @@ def people_page(request: HttpRequest) -> HttpResponse:
         "core/people.html",
         {
             **get_sidebar_context(request),
-            "people": people.lines(list(page.object_list), arabic=arabic),
+            "people": line(list(page.object_list), arabic=arabic),
+            "without_account": people.without_account().count(),
             "page": page,
             "query": query.urlencode(),
             "wanted": wanted,
@@ -243,7 +248,21 @@ def person_create(request: HttpRequest, payload: dict[str, Any]) -> HttpResponse
     weak = _weak(request, password, User(username=username))
     if weak:
         return weak
+    name = people_names.clean_name(_text(payload.get("name"), 200))
+    answer = _text(payload.get("person"), 20)
+    asked = people_names.would_ask(name, people_names.ACCOUNT, answer=answer) if name else None
+    if asked:
+        text = in_language(request, asked.text)
+        body = {"error": text, "code": asked.code, "question": asked.question()}
+        return JsonResponse(body, status=409)
     user_id = writer.create_account(_actor(request), username, password)
+    if name:
+        person = people_names.give_account(
+            name, user_id, by=request.user.get_username(), answer=answer
+        )
+        record = AcademicAdvisor.objects.filter(person=person).first()
+        if record is not None:
+            writer.link_advisor(_actor(request), user_id, record.advisor_id)
     return JsonResponse({"ok": True, "url": reverse("person_page", args=[user_id])})
 
 

@@ -72,6 +72,17 @@ class FacultySectionRow:
 
 
 @dataclass(frozen=True)
+class PageHeader:
+    """What the page says of itself; None or "" where it does not say it in the known words."""
+
+    year: int | None = None
+    term: int | None = None
+    #: "M" or "F"
+    side: str = ""
+    college: str = ""
+
+
+@dataclass(frozen=True)
 class ParseResult:
     rows: tuple[FacultySectionRow, ...]
     skipped: int
@@ -219,9 +230,49 @@ def parse_faculty_sections(raw: bytes) -> ParseResult:
     instructor, course name or meeting pattern, which is a registrar-side
     contradiction the caller must see.
     """
+    return _parse_rows(_soup(raw))
+
+
+def parse_college_page(raw: bytes) -> tuple[PageHeader, ParseResult]:
+    """The rows of the page and what it says of itself."""
+    soup = _soup(raw)
+    return _parse_header(soup), _parse_rows(soup)
+
+
+def _soup(raw: bytes) -> Any:
     from bs4 import BeautifulSoup  # imported lazily: only the importer needs it
 
-    soup = BeautifulSoup(_decode(raw), "html.parser")
+    return BeautifulSoup(_decode(raw), "html.parser")
+
+
+#: The labels of the page's header. The value stands in the cell before its label.
+_YEAR_LABEL, _TERM_LABEL = "السنة الدراسية", "الفصل الدراسي"
+_SIDE_LABEL, _COLLEGE_LABEL = "نوع الدراسة", "الكلية"
+_TERMS = {"الأول": 1, "الثاني": 2, "الصيفي": 3, "الثالث": 3}
+_YEAR_RE = re.compile(r"^(1[45][0-9]{2})(?:\s|$)")
+
+
+def _parse_header(soup: Any) -> PageHeader:
+    said: dict[str, str] = {}
+    for tr in soup.find_all("tr"):
+        cells = [
+            _clean(c.get_text(" ", strip=True)) for c in tr.find_all(["th", "td"], recursive=False)
+        ]
+        for value, label in zip(cells, cells[1:], strict=False):
+            if label.startswith(":"):
+                said.setdefault(label.lstrip(": "), value)
+    year = _YEAR_RE.match(said.get(_YEAR_LABEL, ""))
+    # "regular - men" / "regular - women"
+    side = {"طلاب": "M", "طالبات": "F"}.get(said.get(_SIDE_LABEL, "").rpartition("-")[2].strip())
+    return PageHeader(
+        year=int(year.group(1)) if year else None,
+        term=_TERMS.get(said.get(_TERM_LABEL, "")),
+        side=side or "",
+        college=said.get(_COLLEGE_LABEL, ""),
+    )
+
+
+def _parse_rows(soup: Any) -> ParseResult:
     # ``dict`` preserves insertion order, so it is both the dedupe index and the
     # ordered result — no separate list to keep in step with it.
     seen: dict[tuple[str, str], FacultySectionRow] = {}

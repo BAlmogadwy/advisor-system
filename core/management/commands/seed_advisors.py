@@ -23,6 +23,12 @@ after a student-delta publish, which creates advisor rows but never accounts
 (ADR-008). An id no advisor row carries, a row without a usable name and a name
 two advisor rows share are reported and skipped.
 
+Every new name is compared with the list of people (``core.services.people_names``): a
+teacher who already has the name becomes that advisor, the same person. When something does
+not fit - they teach only women and these students are men, say - the preview asks. The answer
+comes from the page (``answers``) or from ``--same`` / ``--another``; without one the name
+stays on its students and the next run asks again.
+
 Placeholder values such as ``null`` are not names: they are reported and left
 alone (the next scrape clears them). A name two advisor rows share is skipped
 until those rows are merged.
@@ -61,6 +67,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from core.models import AcademicAdvisor, Student, UserScope
+from core.services import people_names
 from core.services.access import writer
 from core.services.access.catalogue import Role
 from core.services.access.resolver import enabled
@@ -71,6 +78,7 @@ from core.services.rbac import (
     ensure_role_groups,
     set_user_scope,
 )
+from core.services.student_sections import cohort_of_student_section
 
 
 def _is_integer_id(value: object) -> bool:
@@ -175,12 +183,15 @@ class Command(BaseCommand):
 
     # The Seed Advisors button's confirm only (call_command, never the command
     # line): the fingerprint of the preview the page showed.
-    stealth_options = ("expect_preview",)
+    # ``answers``: the replies to its questions about names, by the name's key.
+    stealth_options = ("expect_preview", "answers")
 
     #: SHA-256 of the preview this run printed; None when there is nothing to do.
     preview_fingerprint: str | None = None
     #: Advisor sign-ins this run creates (a dry run: would create).
     new_accounts: int = 0
+    #: The names somebody else already has and something does not fit.
+    questions: list[people_names.Found]
 
     def add_arguments(self, parser: Any) -> None:
         parser.add_argument(
@@ -206,6 +217,21 @@ class Command(BaseCommand):
             ),
         )
 
+        parser.add_argument(
+            "--same",
+            action="append",
+            default=[],
+            metavar="NAME",
+            help="This name of a question is the person who already has it (repeatable)",
+        )
+        parser.add_argument(
+            "--another",
+            action="append",
+            default=[],
+            metavar="NAME",
+            help="This name of a question is another person with the same name (repeatable)",
+        )
+
     def handle(self, *args: Any, **opts: Any) -> None:
         # Force UTF-8 stdout on Windows to handle Arabic names
         # Skip when called via call_command() with StringIO (no buffer attribute)
@@ -224,6 +250,7 @@ class Command(BaseCommand):
         self._preview = hashlib.sha256()
         self.preview_fingerprint = None
         self.new_accounts = 0
+        self.questions = []
 
         # 1. Every distinct advisor value on a student
         all_advisor_values = list(
@@ -243,12 +270,16 @@ class Command(BaseCommand):
         values_by_id: dict[str, list[str]] = defaultdict(list)
         placeholders: list[str] = []
         raw_by_name: dict[str, list[str]] = defaultdict(list)
+        first_spelling: dict[str, str] = {}
         for val in all_advisor_values:
             if _is_integer_id(val):
                 existing_int_ids.append(int(val))
                 values_by_id[str(val).strip()].append(val)
             elif clean_advisor_name(val):
-                raw_by_name[clean_advisor_name(val)].append(val)
+                name = clean_advisor_name(val)
+                raw_by_name[first_spelling.setdefault(people_names.name_key(name), name)].append(
+                    val
+                )
             else:
                 placeholders.append(val)
 
@@ -263,8 +294,11 @@ class Command(BaseCommand):
                 self.style.WARNING,
             )
 
-        # 3. The numbered advisor rows: the name each carries, and the ids per name
+        # 3. The numbered advisor rows: the name each carries, and the ids per name,
+        #    in any spelling the list of people has for them
         ids_by_name: dict[str, set[str]] = defaultdict(set)
+        for name in raw_by_name:
+            ids_by_name[name].update(people_names.advisor_ids_named(name))
         name_by_row_id: dict[str, str] = {}
         for adv_id, full_name in AcademicAdvisor.objects.values_list("advisor_id", "full_name"):
             if not _is_integer_id(adv_id):
@@ -295,6 +329,24 @@ class Command(BaseCommand):
             if _is_integer_id(value)
         ]
         next_id = max(known_ids, default=0) + 1
+        # Whose name it is: a new advisor may already be here as a teacher.
+        found = people_names.check(
+            (self._incoming(name, raw_by_name[name]) for name in arabic_names),
+            people_names.ADVISOR,
+        )
+        joined = {
+            name
+            for name in arabic_names
+            if not ids_by_name.get(name)
+            and found[people_names.name_key(name)].person_id is not None
+        }
+        self.questions = [
+            found[people_names.name_key(name)]
+            for name in arabic_names
+            if not ids_by_name.get(name)
+            and found[people_names.name_key(name)].status == people_names.QUESTION
+        ]
+        asked = {one.key for one in self.questions}
         id_map: dict[str, str] = {}
         reused: set[str] = set()
         for name in arabic_names:
@@ -357,6 +409,10 @@ class Command(BaseCommand):
             self._show("-" * 115)
             for idx, name in enumerate(arabic_names, 1):
                 status = "reuse" if name in reused else "NEW"
+                if name in joined:
+                    status = "teacher"
+                elif people_names.name_key(name) in asked:
+                    status = "ASK"
                 account = username_map.get(name) or "keeps " + ", ".join(
                     username for _user_id, username in accounts[name]
                 )
@@ -364,6 +420,22 @@ class Command(BaseCommand):
                     f"{idx:>3}  {id_map[name]:<6} {status:<8} {account:<30} "
                     f"{dept_map[name]:<15} {student_counts[name]:>8}  {name}"
                 )
+        if joined:
+            self._show(
+                f"\n{len(joined)} of them already teach here (teacher): the same person gets "
+                "the advisor number."
+            )
+        for one in self.questions:
+            who = "; ".join(
+                f"{have.name} (person {have.person_id}, "
+                f"{'/'.join(sorted(have.sides)) or 'side unknown'})"
+                for have in one.candidates
+            )
+            self._show(
+                f"ASK: {one.name} - the name is already here ({one.why}): {who}. The same "
+                "person? Without an answer this advisor is not made now.",
+                self.style.WARNING,
+            )
         if missing:
             self._show(f"\nAdvisor ids on students with no sign-in yet ({len(missing)}):")
             self._show(
@@ -376,11 +448,13 @@ class Command(BaseCommand):
                     f"{item.departments:<15} {item.students:>8}  {item.full_name}"
                 )
 
-        new_accounts = len(needs_account) + len(missing)
+        new_accounts = len(needs_account) + len(missing) - len(self.questions)
         self._show(
             f"\nTotal: {len(arabic_names)} advisor name(s) to process "
             f"({sum(student_counts.values())} student(s) to renumber), "
-            f"{len(missing)} advisor id(s) without a sign-in, {new_accounts} new account(s)\n"
+            f"{len(missing)} advisor id(s) without a sign-in, {new_accounts} new account(s)"
+            + (f", {len(self.questions)} question(s)" if self.questions else "")
+            + "\n"
         )
         self.new_accounts = new_accounts
         self.preview_fingerprint = self._preview.hexdigest()
@@ -389,6 +463,25 @@ class Command(BaseCommand):
         if dry_run:
             self.stdout.write(self.style.WARNING("Dry run -- no changes made."))
             return
+
+        # 8b. The answers. A question without one leaves its name on the students.
+        answers = self._answers(opts)
+        waiting = [
+            name
+            for name in arabic_names
+            if people_names.name_key(name) in asked and people_names.name_key(name) not in answers
+        ]
+        if waiting:
+            arabic_names = [name for name in arabic_names if name not in waiting]
+            needs_account = [name for name in needs_account if name not in waiting]
+            self.stdout.write(
+                self.style.WARNING(
+                    f"{len(waiting)} name(s) wait for an answer and stay on their students: "
+                    + "; ".join(waiting)
+                )
+            )
+
+        new_accounts = self.new_accounts = len(needs_account) + len(missing)
 
         # 9. The shared first password, only when an account is created
         password = self._first_password(opts) if new_accounts else ""
@@ -400,6 +493,17 @@ class Command(BaseCommand):
         kept = 0
 
         with transaction.atomic():
+            settled = people_names.settle(
+                (self._incoming(name, raw_by_name[name]) for name in arabic_names),
+                people_names.ADVISOR,
+                source="portal",
+                answers=answers,
+            )
+            if settled.open:
+                raise StalePreviewError(
+                    "The names changed after the preview. Preview it again. Nothing was changed."
+                )
+
             # 10a. Delete old AcademicAdvisor records whose PK is a name
             #      (they are recreated with integer IDs below).
             name_keys = {raw for name in arabic_names for raw in (name, *raw_by_name[name])}
@@ -425,6 +529,7 @@ class Command(BaseCommand):
                     full_name=name,
                     email=email or f"advisor{adv_id}@placeholder.local",
                     department=dept,
+                    person=settled.people[people_names.name_key(name)],
                 )
 
                 # 10c. Replace the name with the integer ID on every student
@@ -468,6 +573,34 @@ class Command(BaseCommand):
                 f"{renamed}"
             )
         )
+
+    @staticmethod
+    def _incoming(name: str, values: list[str]) -> people_names.Incoming:
+        """The name with what its students tell of the advisor: their side and programmes."""
+        students = Student.objects.filter(advisor_id__in=values).values_list("section", "program")
+        rows = list(students.distinct())
+        return people_names.Incoming(
+            name,
+            frozenset(cohort_of_student_section(side) for side, _program in rows) - {""},
+            frozenset(str(program or "").strip().upper() for _side, program in rows) - {""},
+        )
+
+    def _answers(self, opts: dict[str, Any]) -> dict[str, str]:
+        """The usable answers, by key: one of the people the question named, or another."""
+        given = dict(opts.get("answers") or {})
+        for name in opts.get("same") or []:
+            key = people_names.name_key(name)
+            people = [who for one in self.questions if one.key == key for who in one.candidates]
+            if len(people) == 1:
+                given[key] = str(people[0].person_id)
+        for name in opts.get("another") or []:
+            given[people_names.name_key(name)] = people_names.ANOTHER
+        return {
+            one.key: given[one.key]
+            for one in self.questions
+            if given.get(one.key)
+            in {people_names.ANOTHER, *(str(who.person_id) for who in one.candidates)}
+        }
 
     def _missing_sign_ins(
         self,

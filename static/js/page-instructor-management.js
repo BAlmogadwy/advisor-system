@@ -191,7 +191,9 @@ async function imApiCall(endpoint, options = {}) {
       // the status.
       let body = null;
       try { body = await response.json(); } catch (_) { body = null; }
-      throw new Error(body?.error?.message || `HTTP ${response.status}`);
+      const refusal = new Error(body?.error?.message || `HTTP ${response.status}`);
+      refusal.question = body?.error?.details?.question;
+      throw refusal;
     }
 
     return await response.json();
@@ -406,6 +408,7 @@ function imPickAdvisor(idx) {
   const a = imAdvisors[idx];
   if (!a) return;
   $('imInstructorName').value = a.full_name || '';
+  imNames().clear();
   if (imField(a.email)) $('imInstructorEmail').value = a.email;
   if (imField(a.department)) $('imInstructorDepartment').value = a.department;
   if (imField(a.full_name_ar)) $('imInstructorNameAr').value = a.full_name_ar;
@@ -421,6 +424,7 @@ function imEditInstructor(instructorId) {
   isEditMode = true;
   $('imInstructorModalLabel').textContent = T.editTitle;
   imSayInForm('');
+  imNames().clear();
   const seed = $('imAdvisorSeedGroup');
   if (seed) seed.hidden = true;
 
@@ -449,6 +453,7 @@ function imClearInstructorForm() {
   $('imInstructorDepartment').value = '';
   $('imInstructorMaxHours').value = '';
   $('imInstructorActive').checked = true;
+  imNames().clear();
   imSayInForm('');
 }
 
@@ -472,6 +477,13 @@ function imSayInForm(text) {
   line.hidden = !text;
 }
 
+/* "Is it the same person?", asked inside the form. */
+let imNameQuestion = null;
+function imNames() {
+  imNameQuestion ||= window.NameQuestion.forInput($('imInstructorName'), $('imNameQuestion'));
+  return imNameQuestion;
+}
+
 async function imSaveInstructor() {
   const name = $('imInstructorName').value.trim();
   if (!name) {
@@ -491,6 +503,7 @@ async function imSaveInstructor() {
     department: $('imInstructorDepartment').value.trim() || null,
     max_weekly_hours: parseInt($('imInstructorMaxHours').value) || null,
     is_active: $('imInstructorActive').checked,
+    person: imNames().answer(),
   };
 
   if (isEditMode) {
@@ -513,6 +526,7 @@ async function imSaveInstructor() {
     }
   } catch (error) {
     imSayInForm(error.message);
+    if (error.question) imNames().ask(error.question);
   }
 }
 

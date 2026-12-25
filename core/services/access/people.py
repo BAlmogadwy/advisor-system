@@ -8,14 +8,18 @@ from dataclasses import dataclass
 from typing import Any
 
 from django.contrib.auth.models import User
-from django.db.models import Exists, OuterRef, Prefetch, Q, QuerySet
+from django.db.models import Count, Exists, OuterRef, Prefetch, Q, QuerySet
 
 from core.models import (
     AcademicAdvisor,
     Department,
+    Instructor,
+    Person,
+    PersonName,
     Programme,
     RoleArea,
     RoleAssignment,
+    Student,
     UserScope,
 )
 from core.services.access import catalogue, writer
@@ -34,6 +38,7 @@ from core.services.access.targets import codes_of
 from core.services.access.writer import AreaSpec, RoleSpec
 from core.services.rbac import ROLE_STUDENT
 
+WITHOUT_ACCOUNT = "person"
 #: What the list can be narrowed to: (value, English, Arabic).
 STATES = (
     ("", "All staff accounts", "كل حسابات المنسوبين"),
@@ -43,6 +48,7 @@ STATES = (
     ("ended", "A role has ended", "انتهى أحد أدواره"),
     ("never", "Never signed in", "لم يدخل بعد"),
     ("students", "Student accounts", "حسابات الطلاب"),
+    (WITHOUT_ACCOUNT, "People without an account", "أشخاص بلا حساب"),
 )
 _ORDER = {str(role): number for number, role in enumerate(catalogue.BUNDLES)}
 _HISTORY_ROWS = 100
@@ -138,10 +144,53 @@ def accounts(wanted: Filters) -> QuerySet[User]:
             | Q(last_name__icontains=wanted.text)
             | Q(email__icontains=wanted.text)
             | Q(userscope__advisor_id__in=[one for one in named if one])
+            | Q(pk__in=_called(wanted.text).filter(user__isnull=False).values("user_id"))
         )
     if wanted.role or wanted.department or wanted.side:
         users = users.filter(_with_role(wanted, current.filter(_live())))
     return users
+
+
+def _called(text: str) -> QuerySet[Person]:
+    """The people with this text in any spelling of their name."""
+    spelt = PersonName.objects.filter(spelling__icontains=text).values("person_id")
+    return Person.objects.filter(Q(pk__in=spelt) | Q(name_en__icontains=text))
+
+
+def without_account(text: str = "") -> QuerySet[Person]:
+    """The people on the list who cannot sign in, by name."""
+    people = _called(text) if text else Person.objects.all()
+    return people.filter(user__isnull=True).order_by("name", "pk")
+
+
+def people_lines(people: Sequence[Person], *, arabic: bool) -> list[dict[str, Any]]:
+    """``lines`` for people without an account."""
+    details = _details([one.pk for one in people], arabic=arabic)
+    return [
+        {"id": None, "username": "", "name": one.name, "details": details.get(one.pk, [])}
+        for one in people
+    ]
+
+
+def _details(person_ids: Sequence[int], *, arabic: bool) -> dict[int, list[dict[str, Any]]]:
+    """What each person is here besides an account: an advisor, a teacher."""
+    found: dict[int, list[dict[str, Any]]] = {}
+    advisors = list(AcademicAdvisor.objects.filter(person_id__in=person_ids))
+    advised = Student.objects.filter(advisor_id__in=[row.advisor_id for row in advisors])
+    counts = dict(advised.values_list("advisor_id").annotate(Count("pk")))
+    for row in advisors:
+        students = counts.get(row.advisor_id, 0)
+        words = f"الطلاب: {students}" if arabic else f"{students} student{'s'[: students != 1]}"
+        name = f"مرشد رقم {row.advisor_id}" if arabic else f"Advisor no. {row.advisor_id}"
+        found.setdefault(row.person_id, []).append({"name": name, "places": [words]})
+    teachers = Instructor.objects.filter(person_id__in=person_ids).annotate(
+        real=Count("section_links", filter=Q(section_links__scenario__isnull=True))
+    )
+    for row in teachers:
+        words = f"الشعب: {row.real}" if arabic else f"{row.real} section{'s'[: row.real != 1]}"
+        name = "أستاذ مقرر" if arabic else "Teacher"
+        found.setdefault(row.person_id, []).append({"name": name, "places": [words]})
+    return found
 
 
 def _with_role(wanted: Filters, current: QuerySet[RoleAssignment]) -> Q:
@@ -187,10 +236,12 @@ def advisor_names(ids: Iterable[str]) -> dict[str, str]:
 
 
 def lines(users: Sequence[User], *, arabic: bool) -> list[dict[str, Any]]:
-    """One line of the list for each of ``users``: three queries, however many."""
+    """One line of the list for each of ``users``."""
     ids = [user.pk for user in users]
     scopes = {row.user_id: row for row in UserScope.objects.filter(user_id__in=ids)}
     names = advisor_names(row.advisor_id for row in scopes.values())
+    person_of = {one.user_id: one for one in Person.objects.filter(user_id__in=ids)}
+    details = _details([one.pk for one in person_of.values()], arabic=arabic)
     held: dict[int, list[dict[str, Any]]] = {}
     rows = RoleAssignment.objects.filter(user_id__in=ids, ended_at__isnull=True)
     for row in sorted(rows.prefetch_related(_areas()), key=lambda one: _ORDER[one.role]):
@@ -199,6 +250,7 @@ def lines(users: Sequence[User], *, arabic: bool) -> list[dict[str, Any]]:
     found = []
     for user in users:
         scope = scopes.get(user.pk)
+        person = person_of.get(user.pk)
         roles = held.get(user.pk, [])
         if user.is_superuser and all(one["role"] != superuser for one in roles):
             name = role_name(superuser, arabic=arabic)
@@ -207,8 +259,11 @@ def lines(users: Sequence[User], *, arabic: bool) -> list[dict[str, Any]]:
             {
                 "id": user.pk,
                 "username": user.username,
-                "name": names.get(scope.advisor_id if scope else "", "") or user.get_full_name(),
+                "name": names.get(scope.advisor_id if scope else "", "")
+                or (person.name if person else "")
+                or user.get_full_name(),
                 "roles": roles,
+                "details": details.get(person.pk, []) if person else [],
                 "active": user.is_active,
                 "last_login": user.last_login,
             }

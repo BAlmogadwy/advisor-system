@@ -342,12 +342,74 @@ class ElectiveMappingScope(models.Model):
         return f"Elective mappings: {self.programme} {self.academic_year}/{self.term}"
 
 
+class Person(models.Model):
+    """One real person: the single list of everybody the system knows by name.
+
+    ``AcademicAdvisor`` and ``Instructor`` hold the details of a person who advises or
+    teaches, and ``user`` the account of one who signs in. This row gives no access: that
+    comes from the roles and from ``UserScope.advisor_id``. Rows are made only by
+    ``core.services.people_names``.
+    """
+
+    name = models.TextField()
+    name_en = models.TextField(blank=True, default="")
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name="person",
+        null=True,
+        blank=True,
+    )
+    created_from = models.CharField(max_length=32)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "people"
+
+    def __str__(self) -> str:
+        return f"Person({self.pk})"
+
+
+class PersonName(models.Model):
+    """One spelling of a person's name. A name that comes in is compared with ``key``.
+
+    Two people may share a spelling, so ``key`` alone is not unique.
+    """
+
+    person = models.ForeignKey(Person, on_delete=models.CASCADE, related_name="names")
+    key = models.TextField()
+    spelling = models.TextField()
+    source = models.CharField(max_length=32)
+    #: The username of whoever agreed that this spelling is this person; "" = the system.
+    confirmed_by = models.CharField(max_length=150, blank=True, default="")
+    confirmed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "person_names"
+        constraints = [
+            models.UniqueConstraint(fields=["person", "key"], name="uq_person_name_key"),
+            models.CheckConstraint(condition=~models.Q(key=""), name="ck_person_name_key"),
+        ]
+        indexes = [models.Index(fields=["key"], name="idx_person_names_key")]
+
+    def __str__(self) -> str:
+        return f"PersonName({self.pk}->{self.person_id})"
+
+
 class AcademicAdvisor(models.Model):
     advisor_id = models.TextField(primary_key=True)
     full_name = models.TextField()
     email = models.TextField(unique=True)
     department = models.TextField()
     created_at = models.TextField(blank=True, default="")
+    #: Empty only on rows older than the list of people.
+    person = models.OneToOneField(
+        Person,
+        on_delete=models.PROTECT,
+        related_name="advisor",
+        null=True,
+        blank=True,
+    )
 
     class Meta:
         db_table = "academic_advisors"
@@ -377,6 +439,14 @@ class Instructor(models.Model):
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+    #: Empty only on rows older than the list of people.
+    person = models.OneToOneField(
+        Person,
+        on_delete=models.PROTECT,
+        related_name="teacher",
+        null=True,
+        blank=True,
+    )
 
     class Meta:
         db_table = "instructors"

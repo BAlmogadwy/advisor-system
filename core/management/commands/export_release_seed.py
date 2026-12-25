@@ -75,7 +75,12 @@ FILTER_DESCRIPTIONS = (
     "Remove STUDENT-role UserScope rows that do not resolve to an exported Student.",
     "Remove non-staff student accounts left unscoped solely by that invalid scope.",
     "Export only global registrar SectionInstructor rows (scenario is null).",
+    "Write an advisor's and a teacher's link to the list of people as empty.",
 )
+
+#: The list of people (core.services.people_names) is outside the profile, so a link to it
+#: would dangle in the target. Its rows are made again there, from the names.
+PEOPLE_LINKS = {"core.academicadvisor": "person", "core.instructor": "person"}
 
 SQLITE_SNAPSHOT_ALIAS = "release_seed_frozen_snapshot"
 
@@ -454,6 +459,9 @@ def _serialise_records(using: str) -> tuple[list[dict[str, Any]], dict[str, Any]
             cls=ReleaseSeedJSONEncoder,
         )
         model_records = json.loads(stream.getvalue())
+        if label in PEOPLE_LINKS:
+            for record in model_records:
+                record["fields"][PEOPLE_LINKS[label]] = None
         records.extend(model_records)
         model_counts[label] = {
             "source": source_count,
