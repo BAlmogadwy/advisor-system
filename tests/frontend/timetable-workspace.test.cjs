@@ -157,6 +157,35 @@ test('unconfirmed polling keeps ownership protection without inventing a failed 
   assert.equal(h.requests.some(r => r.url.includes('/cancel/')), false);
 });
 
+for (const [what, answer] of [
+  ['the sign-in page', () => new Response('<!DOCTYPE html>', { status: 200, headers: { 'Content-Type': 'text/html' } })],
+  ['a 401', () => new Response('{"ok": false}', { status: 401 })],
+]) test(`polling that is answered by ${what} ends at once: the session has ended, and the run stays unconfirmed`, async t => {
+  const h = await harness(t, url => url.startsWith('/planner-jobs/') ? answer() : undefined);
+  await h.select();
+  const told = [];
+  h.w.addEventListener('tw:planner-job', event => told.push([event.detail.jobId, event.detail.job.status]));
+  const job = await h.w.pollPlannerJob('long', null, { intervalMs: 1 });
+  assert.deepEqual({ ...job }, { job_id: 'long', status: 'unknown', error_message: 'Your session has ended. Sign in again.' });
+  assert.deepEqual(told, [['long', 'unknown']]);
+  assert.deepEqual(h.requests.filter(r => r.url.startsWith('/planner-jobs/')).map(r => r.url), ['/planner-jobs/long/'], 'asked once, and nothing is cancelled');
+  assert.equal(h.d.querySelectorAll('#twSessionEnded').length, 1);
+  assert.equal(h.d.getElementById('twPublish').disabled, true, 'edits still wait for the run');
+});
+
+test('polling goes on through every other failure', async t => {
+  const failures = [
+    () => new Response('<html>Bad gateway</html>', { status: 502 }), () => { throw new TypeError('Failed to fetch'); },
+    () => new Response('{"error": {"message": "Not yours"}}', { status: 403 }), () => ({ httpError: 503 }),
+  ];
+  const h = await harness(t, url => url.startsWith('/planner-jobs/') ? (failures.shift() || (() => ({ job_id: 'long', status: 'succeeded' })))() : undefined);
+  await h.select();
+  const job = await h.w.pollPlannerJob('long', null, { intervalMs: 1 });
+  assert.equal(job.status, 'succeeded');
+  assert.equal(h.requests.filter(r => r.url === '/planner-jobs/long/').length, 5);
+  assert.deepEqual([h.d.querySelector('#twSessionEnded'), h.notices], [null, []]);
+});
+
 test('published scenario stays read only while all read views and exports remain accessible', async t => {
   const h = await harness(t, undefined, { status: 'published' }); await h.select();
   for (const id of ['twOptimise', 'twPublish', 'twNewBoard']) assert.equal(h.d.getElementById(id).disabled, true, id);

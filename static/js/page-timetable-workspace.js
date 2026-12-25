@@ -742,13 +742,16 @@ async function pollPlannerJob(jobId, onTick, { intervalMs = 2000, maxMs = 180000
   let consecutiveErrors = 0;
   while (Date.now() - start < maxMs) {
     let job = null;
+    let failure = null;
     try {
       const r = await fetch(`/planner-jobs/${jobId}/`, { credentials: 'same-origin' });
       if (r.ok) job = await r.json();
-    } catch { /* transient — tolerate below */ }
+      else failure = window.TimetableRequestFailure?.read(r, await r.json().catch(() => null));
+    } catch (error) { failure = window.TimetableRequestFailure?.read(null, null, error); /* transient — tolerate below */ }
     if (!job) {
-      if (++consecutiveErrors >= maxConsecutiveErrors) {
-        const unknown = { job_id: jobId, status: 'unknown', error_message: 'Connection lost; planner status is unconfirmed.' };
+      // An ended session does not come back by itself: no further poll.
+      if (failure?.ended || ++consecutiveErrors >= maxConsecutiveErrors) {
+        const unknown = { job_id: jobId, status: 'unknown', error_message: failure?.ended ? failure.text : 'Connection lost; planner status is unconfirmed.' };
         announcePlannerJob(unknown, scenarioId, jobId);
         return unknown;
       }
