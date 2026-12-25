@@ -382,24 +382,27 @@ def who_has_it(people: Iterable[Candidate]) -> str:
 
 def typed_answers(
     questions: Iterable[Found], same: Iterable[str], another: Iterable[str]
-) -> dict[str, str]:
+) -> tuple[dict[str, str], str]:
     """The answers of a command, for ``settle``: the names that are the person who has them
-    (``NAME=12`` where several have it) and those that are another person. One that answers
-    no question is a ``ValueError``: nobody should think it counted.
+    (``NAME=12`` where several have it) and those that are another person. Beside them, what
+    is wrong with one that answers no question: nobody should think it counted.
     """
     asked = {one.key: one for one in questions}
     answers: dict[str, str] = {}
+    wrong = ""
     for text, answer in [*((one, "") for one in same), *((one, ANOTHER) for one in another)]:
         name, _, number = text.partition("=")
         one = asked.get(name_key(name))
         if one is None or one.key in answers:
-            raise ValueError(f"No question is open about this name: {name}")
+            wrong = f"No question is open about this name: {name}"
+            continue
         people = [str(who.person_id) for who in one.candidates]
         answer = answer or number.strip() or (people[0] if len(people) == 1 else "")
         if answer not in {ANOTHER, *people}:
-            raise ValueError(f"Say which person, as {name}=NUMBER: {who_has_it(one.candidates)}")
+            wrong = f"Say which person, as {name}=NUMBER: {who_has_it(one.candidates)}"
+            continue
         answers[one.key] = answer
-    return answers
+    return answers, wrong
 
 
 # ── Writing ──────────────────────────────────────────────────────

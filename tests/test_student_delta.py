@@ -610,15 +610,18 @@ def test_of_several_people_the_number_says_who_is_meant(tmp_path):
     assert (_made(dry), _advisor_of(A), _spellings("9")) == ((0, 0), "9", {"Dr Ex", "Dr New"})
 
 
-def test_a_delta_that_needed_an_answer_is_applied_already_with_the_same_answer(tmp_path):
+def test_a_delta_that_needed_answers_is_applied_already_with_the_same_answers(tmp_path):
     _advisor("5", "Dr X")
+    _advisor("6", "Dr Y")
     _student(A, "5")
+    _student(B, "6", section="F")
     target = _snapshot(tmp_path / "target.sqlite3")
     _empty()
     person = _advisor("9", "Dr P", "Dr X").person
-    _advisor("7", "Dr Q", "Dr X")  # the name stays a question, whatever is answered once
+    _advisor("7", "Dr Q", "Dr X")  # this name stays a question, whatever is answered once
+    _teacher("Dr Y", "M")  # and this one is none any more after the answer
     artifact, _document = _export(tmp_path, target)
-    same = [f"Dr X={person.pk}"]
+    same = ["Dr Y", f"Dr X={person.pk}"]
     dry = importer.import_student_delta_artifact(artifact, same=same)
     importer.import_student_delta_artifact(artifact, apply=True, **_pins(dry), same=same)
     assert _advisor_of(A) == "9"

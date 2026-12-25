@@ -700,12 +700,11 @@ class Command(BaseCommand):
 
     def _answers(self, opts: dict[str, Any]) -> dict[str, str]:
         """The usable answers, by key: one of the people the question named, or another."""
-        try:
-            typed = people_names.typed_answers(
-                self.questions, opts.get("same") or [], opts.get("another") or []
-            )
-        except ValueError as exc:
-            raise CommandError(str(exc)) from exc
+        typed, wrong = people_names.typed_answers(
+            self.questions, opts.get("same") or [], opts.get("another") or []
+        )
+        if wrong:
+            raise CommandError(wrong)
         given = {**(opts.get("answers") or {}), **typed}
         return {
             one.key: given[one.key]

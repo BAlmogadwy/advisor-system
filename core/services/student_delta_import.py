@@ -833,13 +833,9 @@ def import_student_delta_artifact(
                 != item["record"]["student"]["advisor"]
             }
             rows = [row for row in document["advisors"] if row["full_name"] in given]
-            advisors, wrong = _advisors_here(rows, {}), ""
-            try:
-                answers = people_names.typed_answers(advisors.questions, same, another)
-            except ValueError as exc:
-                wrong = str(exc)  # no fault where this delta is applied already
-            else:
-                advisors = _advisors_here(rows, answers)
+            advisors = _advisors_here(rows, {})
+            answers, wrong = people_names.typed_answers(advisors.questions, same, another)
+            advisors = _advisors_here(rows, answers)
             students = _with_names_here(document["students"], advisors.names)
             if all(
                 fingerprints.get(item["student_id"]) == item["target_fingerprint"]
@@ -877,7 +873,7 @@ def import_student_delta_artifact(
                     "student(s) no longer match it. Export a new baseline and delta; "
                     f"nothing was written.{again}"
                 )
-            if wrong:
+            if wrong:  # after an import not all of its questions are still open
                 raise StudentDeltaError(wrong)
             if advisors.questions:
                 if apply:
