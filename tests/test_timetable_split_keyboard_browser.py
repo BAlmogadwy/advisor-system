@@ -12,7 +12,9 @@ Term 2 and shows one student group's week, pane B holds Term 8.
   pane, on a cell that is bright, in sight and under nothing, on every cell of
   the week while a class is selected, in both themes and on a short screen.
 * A class moved from the keyboard sends the requests Chromium's own drag sends,
-  and saves the same: a lecture, and a lab that takes the lab time of its row.
+  and saves the same: a lecture, one into a later row of a longer class, and a
+  lab that takes the lab time of its row. The row it would take inside a longer
+  class is drawn there, at the height of its time, in sight.
 * L locks and Delete removes the class that has the keyboard; the keyboard stays
   on it, or at the time it left. A class that was only clicked has no ring, and
   the keys act on the one selected.
@@ -24,6 +26,7 @@ Term 2 and shows one student group's week, pane B holds Term 8.
 from __future__ import annotations
 
 import os
+import re
 
 os.environ.setdefault("DJANGO_ALLOW_ASYNC_UNSAFE", "1")
 
@@ -81,6 +84,23 @@ SEEN = r"""() => {
   const inside = y => document.elementFromPoint(box.left + box.width / 2, y);
   if (!tall && [box.top + 3, box.bottom - 3].some(y => !at.contains(inside(y)))) bad.push('under something');
   return bad.map(one => `${at.dataset.day} ${at.dataset.start}: ${one}`);
+}"""
+
+#: The row a carried class would take inside a longer one: the time beside it,
+#: and why it cannot be seen well.
+ROW = r"""() => {
+  const spot = document.querySelector('.carry-row'), at = document.activeElement, bad = [];
+  if (!spot) return ['', ['not drawn']];
+  const box = spot.getBoundingClientRect(), cell = at.getBoundingClientRect(), body = at.closest('.pane-body').getBoundingClientRect();
+  const days = at.closest('.block-grid').querySelector('.pane-ruler').getBoundingClientRect();
+  const beside = [...at.closest('.week-rows').querySelectorAll('.slbl')].filter(label => {
+    const row = label.getBoundingClientRect();
+    return box.top >= row.top - 1 && box.bottom <= row.bottom + 1;
+  });
+  if (box.height < 8 || box.width < 20) bad.push(`only ${Math.round(box.width)} x ${Math.round(box.height)}`);
+  if (box.left < cell.left - 1 || box.right > cell.right + 1 || box.top < cell.top - 1 || box.bottom > cell.bottom + 1) bad.push('not inside the class');
+  if (box.top < days.bottom - 1 || box.bottom > body.bottom + 1) bad.push('out of sight');
+  return [beside.map(label => label.dataset.blockStart).join(), bad];
 }"""
 
 WORDS = {
@@ -198,15 +218,46 @@ class SplitKeyboardBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase)
             ("gridcell", "AI201 S1, Sunday 16:00–17:15, on Term 8"),
         ):
             self.assertIn((role, name), nodes)
+        # In block mode a day's or a period's name is a button inside its heading,
+        # which stands where it stood.
+        places = """() => [...document.querySelectorAll('.tws-pane .block-grid :is(.dh, .slbl)')].map(head => {
+          const box = head.getBoundingClientRect();
+          return [head.textContent.trim(), box.x, box.y, box.width, box.height].join(' ');
+        })"""
+        # (The lab times open beside the week in block mode: opened before too.)
+        page.locator(f'{PANE} [data-action="toggle-lab"][aria-expanded="false"]').click()
+        before = page.evaluate(places)
+        page.evaluate("document.getElementById('twsBlockMode').click()")
+        self.assertEqual(page.evaluate(places), before)
+        nodes = cdp.send("Accessibility.getFullAXTree")["nodes"]
+        parts = {node["nodeId"]: node for node in nodes}
+        found = {
+            (
+                node["role"]["value"],
+                node["name"]["value"],
+                part["role"]["value"],
+                part["name"]["value"],
+            )
+            for node in nodes
+            if node.get("role", {}).get("value") in ("columnheader", "rowheader")
+            for part in (parts[child] for child in node["childIds"])
+        }
+        for role, name in (
+            ("columnheader", "Whole day: Sun"),
+            ("rowheader", "Whole period: 09:00–10:15"),
+        ):
+            self.assertIn((role, name, "button", name), found)
         self.assertEqual((sent, errors), ([], []))
 
     def test_what_has_the_keyboard_is_seen_on_every_cell(self) -> None:
         problems: dict[str, list] = {}
-        for language, theme, width, height in (
-            ("en", "light", 1440, 900),
-            ("en", "dark", 1440, 900),
-            ("ar", "light", 1366, 650),
-            ("ar", "dark", 1366, 650),
+        lecture = SectionPlacement.objects.get(term_section=self.cs112["S1"], day="SUN")
+        lab = SectionPlacement.objects.get(term_section=self.gs104["S1"])
+        for language, theme, width, height, selected in (
+            ("en", "light", 1440, 900, lecture),
+            ("en", "dark", 1440, 900, lab),
+            ("ar", "light", 1366, 650, lab),
+            ("ar", "dark", 1366, 650, lecture),
         ):
             page, _sent, errors = self._open(language, theme, width, height)
             page.evaluate(
@@ -214,8 +265,12 @@ class SplitKeyboardBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase)
             )
             self._into_the_timetable(page)
             found = page.evaluate(SEEN)
+            page.evaluate("css => document.querySelector(css).focus()", self._card(selected))
             page.keyboard.press("Enter")
             self._rest(page)
+            pale = "[...document.querySelectorAll('.week-grid .cell')].some(cell => getComputedStyle(cell).opacity < 1)"
+            self.assertEqual(page.evaluate(pale), selected == lab, "times without a suggestion")
+            page.evaluate("css => document.querySelector(css).focus()", self._card(lecture))
             on = "ArrowLeft" if language == "ar" else "ArrowRight"
             back = "ArrowRight" if language == "ar" else "ArrowLeft"
             # Every class and every time of the week.
@@ -253,16 +308,21 @@ class SplitKeyboardBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase)
                     SectionPlacement.objects.filter(id=row["id"]).update(**row)
             return state
 
+        right, down, left = ["ArrowRight"], ["ArrowDown"], ["ArrowLeft"]
+        # The cell, the row it is let go over, and the time that means.
         moves = (
-            # To another day, and down one row; the lab's row of 16:00 is its lab time 16:30.
-            ("en", lecture, ("WED", "10:30"), ["ArrowRight"] * 3 + ["ArrowDown"], "10:30 11:45"),
-            ("ar", lab, ("THU", "16:00"), ["ArrowDown"] + ["ArrowLeft"] * 2, "16:30 18:10"),
+            # To another day, and down one row.
+            ("en", lecture, ("WED", "10:30"), "10:30", right * 3 + down, "10:30 11:45"),
+            # Into the English class of 13:00 to 16:00, at the height of its last row.
+            ("en", lecture, ("MON", "13:00"), "14:45", right + down * 5, "14:45 16:00"),
+            # The lab's row of 16:00 is its lab time 16:30.
+            ("ar", lab, ("THU", "16:00"), "16:00", down + left * 2, "16:30 18:10"),
         )
-        for language, placement, (day, row), arrows, time in moves:
+        for language, placement, (day, start), row, arrows, time in moves:
             moved = "([css, day]) => document.querySelector(css)?.dataset.day === day"
             page, _sent, errors = self._open(language, height=1300)
             target = page.locator(
-                f'{PANE} .week-grid .cell[data-day="{day}"][data-start="{row}"]'
+                f'{PANE} .week-grid .cell[data-day="{day}"][data-start="{start}"]'
             ).first
             _drop(page, page.locator(self._card(placement)), target, row)
             page.wait_for_function(moved, arg=[self._card(placement), day])
@@ -275,20 +335,54 @@ class SplitKeyboardBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase)
             page.evaluate("css => document.querySelector(css).focus()", self._card(placement))
             for key in ["Enter", "Enter", *arrows]:
                 page.keyboard.press(key)
-            self.assertEqual(page.evaluate(AT)["time"], f"{day} {row}", language)
+            self.assertEqual(page.evaluate(AT)["time"], f"{day} {start}", language)
             page.keyboard.press("Enter")
             page.wait_for_function(moved, arg=[self._card(placement), day])
             self._rest(page)
             at = page.evaluate(AT)
-            self.assertEqual((at["time"], at["ring"]), (f"{day} {row}", True))
+            self.assertEqual((at["time"], at["ring"]), (f"{day} {start}", True))
             self.assertIn(placement.term_section.course_code, at["name"])
             typed = (page.saves, saved(placement), errors)
             page.context.close()
 
-            self.assertEqual(typed, dragged, language)
-            start, end = time.split()
-            self.assertEqual(typed[1:], ((day, start, end), []))
+            self.assertEqual(typed, dragged, f"{language} {day} {row}")
+            self.assertEqual(typed[1:], ((day, *time.split()), []))
             self.assertEqual(typed[0][0][0], f"placements/{placement.id}/move/")
+
+    def test_the_row_inside_a_longer_class_is_drawn_at_the_height_of_its_time(self) -> None:
+        lecture = SectionPlacement.objects.get(term_section=self.cs112["S1"], day="SUN")
+        sentence = {
+            "en": "Moving CS112 S1 to Monday {}. Enter: put it there.",
+            "ar": "نقل CS112 S1 إلى الاثنين {}. اضغط Enter لوضعها فيه.",
+        }
+        for language, theme, width, height in (
+            ("en", "light", 1440, 900),
+            ("ar", "dark", 1366, 650),
+        ):
+            page, _sent, errors = self._open(language, theme, width, height)
+            self._into_the_timetable(page)
+            page.evaluate("css => document.querySelector(css).focus()", self._card(lecture))
+            for key in ("Enter", "Enter", "ArrowLeft" if language == "ar" else "ArrowRight"):
+                page.keyboard.press(key)
+            for _ in range(2):
+                page.keyboard.press("ArrowDown")
+            self.assertEqual(page.locator(".carry-row").count(), 0, "only inside a longer class")
+            way = []
+            for key in ("ArrowDown", "ArrowDown", "ArrowDown", "ArrowUp"):
+                page.keyboard.press(key)
+                said = page.locator("#twsGridSaid")
+                self.assertTrue(said.is_visible())
+                way.append([page.evaluate(AT)["time"], said.text_content(), *page.evaluate(ROW)])
+            times = ("13:00–14:15", "14:30–15:45", "14:45–16:00", "14:30–15:45")
+            self.assertEqual(
+                [[at, re.sub("[\u2066-\u2069]", "", text), *drawn] for at, text, *drawn in way],
+                [["MON 13:00", sentence[language].format(t), t[:5], []] for t in times],
+                f"{language} {theme} {width}x{height}",
+            )
+            page.keyboard.press("Escape")
+            self.assertEqual(page.locator(".carry-row").count(), 0)
+            self.assertEqual((page.saves, errors), ([], []))
+            page.context.close()
 
     def test_the_keys_act_on_the_class_that_has_the_keyboard(self) -> None:
         first, second = SectionPlacement.objects.filter(term_section=self.cs112["S1"]).order_by(

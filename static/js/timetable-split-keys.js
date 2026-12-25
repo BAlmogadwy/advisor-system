@@ -20,6 +20,7 @@ window.TimetableSplitKeys = (() => {
       room: room => `room ${room}`, locked: 'locked', clash: 'clash', free: 'free', blocked: 'blocked',
       selected: name => `${name} is selected. Enter again: move it.`,
       carried: name => `Moving ${name}: choose a time with the arrow keys. Enter: put it there. Esc: leave it where it is.`,
+      aimed: (name, time) => `Moving ${name} to ${time}. Enter: put it there.`,
       left: name => `${name} stays where it is.`,
       isLocked: name => `${name} is locked. Press L to unlock it, then move it.`,
       nobody: 'No class at this time.',
@@ -30,6 +31,7 @@ window.TimetableSplitKeys = (() => {
       room: room => `قاعة ${room}`, locked: 'مقفلة', clash: 'فيها تعارض', free: 'وقت خالٍ', blocked: 'وقت محجوب',
       selected: name => `تم تحديد ${name}. اضغط Enter مرة أخرى لنقلها.`,
       carried: name => `نقل ${name}: اختر الوقت بالأسهم، ثم Enter لوضعها فيه، أو Esc لتبقى في مكانها.`,
+      aimed: (name, time) => `نقل ${name} إلى ${time}. اضغط Enter لوضعها فيه.`,
       left: name => `بقيت ${name} في مكانها.`,
       isLocked: name => `${name} مقفلة. اضغط L لفتح القفل، ثم انقلها.`,
       nobody: 'لا توجد شعبة في هذا الوقت.',
@@ -47,7 +49,7 @@ window.TimetableSplitKeys = (() => {
     const navs = new Map(); // a pane's element → its stops
     let typed = false; // the last input was a key
     let last = null; // what had the keyboard last, and in which pane
-    let carried = null; // the class picked up: { id, name, pane }
+    let carried = null; // the class picked up: { id, name, pane, row } (row: of a week, where it would go)
 
     const paneOf = cell => cell.closest('.tws-pane');
     const idxOf = cell => Number(paneOf(cell).dataset.idx);
@@ -82,8 +84,19 @@ window.TimetableSplitKeys = (() => {
       const pane = page.pane(idx);
       if (!pane) return;
       const about = pane.querySelector('.pane-status > span:nth-child(2)')?.textContent;
-      // (In block mode a day's or a period's name is a button already.)
-      const role = (selector, name) => pane.querySelectorAll(`.block-grid ${selector}:not([role])`).forEach(node => node.setAttribute('role', name));
+      const role = (selector, name) => pane.querySelectorAll(`.block-grid ${selector}`).forEach(node => node.setAttribute('role', name));
+      // A day's or a period's name; in block mode it is a button (syncBlockHeads), inside its heading then.
+      const heading = (selector, name) => pane.querySelectorAll(`.block-grid ${selector}`).forEach(head => {
+        const button = head.getAttribute('role') === 'button';
+        if (button && !head.closest('.tws-head')) {
+          const box = document.createElement('div');
+          box.className = 'tws-head';
+          head.replaceWith(box);
+          box.append(head);
+        }
+        head.closest('.tws-head')?.setAttribute('role', button ? name : 'none');
+        if (!button) head.setAttribute('role', name);
+      });
       pane.querySelectorAll('.block-grid').forEach(grid => {
         grid.setAttribute('role', 'grid');
         grid.setAttribute('aria-label', [about, W[kindOf(grid)]].filter(Boolean).join(' · '));
@@ -94,8 +107,8 @@ window.TimetableSplitKeys = (() => {
       role('.pane-ruler', 'row');
       role('.slot-row', 'row');
       role('.cor', 'columnheader');
-      role('.dh', 'columnheader');
-      role('.slbl', 'rowheader');
+      heading('.dh', 'columnheader');
+      heading('.slbl', 'rowheader');
       const keys = new Set();
       pane.querySelectorAll('.block-grid .cell').forEach(cell => {
         // Classes that share a place of the week are stops inside its one cell.
@@ -154,7 +167,7 @@ window.TimetableSplitKeys = (() => {
 
     function activate(cell) {
       if (lifted()) {
-        if (idOf(cell) === carried.id) putDown();
+        if (idOf(cell) === carried.id && !timeAt(cell)) putDown();
         else drop(cell);
       } else if (cell.classList.contains('selected')) {
         pickUp(cell);
@@ -170,13 +183,54 @@ window.TimetableSplitKeys = (() => {
     // Nothing is carried or said any more: the page calls it when the selection ends.
     function letGo() {
       carried = null;
+      spot.remove();
       say('');
       mark();
     }
     function pickUp(cell) {
       if (cell.classList.contains('locked')) { notify.warning(W.isLocked(labelOf(cell))); return; }
-      carried = { id: idOf(cell), name: labelOf(cell), pane: paneOf(cell) };
-      say(W.carried(carried.name));
+      carried = { id: idOf(cell), name: labelOf(cell), pane: paneOf(cell), row: page.weekRow(idxOf(cell), idOf(cell)) };
+      aim(cell);
+    }
+    /* A long class covers several rows of a week as one cell. A carried class
+       can go to each of them, as under the pointer: `carried.row` is the one
+       meant, said below the panes and shown inside the long class. */
+    const spot = document.createElement('i');
+    spot.className = 'carry-row';
+    spot.setAttribute('aria-hidden', 'true');
+    const rowsOf = cell => [...(cell.closest('.week-rows')?.querySelectorAll('.slot-row') || [])];
+    const lineAt = cell => rowsOf(cell)[carried.row] || cell.closest('.slot-row');
+    // The time the drop would use there; null: none (it stands there), or not known yet.
+    const timeAt = cell => page.dropTime(idxOf(cell), cell, lineAt(cell).querySelector('.slbl').dataset, carried.id);
+    function aim(cell) {
+      const first = rowsOf(cell).indexOf(cell.closest('.slot-row'));
+      const span = cell.closest('.week-slot')?.dataset.covers.split(' ').length || 1;
+      const day = page.days.indexOf(cell.dataset.day);
+      if (carried.row < first || carried.row >= first + span) carried.row = first;
+      const time = timeAt(cell);
+      say(time ? W.aimed(carried.name, `${W.days[day]} ${isolate(`${time.start}–${time.end}`)}`) : W.carried(carried.name));
+      spot.remove();
+      if (span < 2) return;
+      spot.style.gridArea = `${carried.row + 1} / ${day + 2}`;
+      cell.closest('.week-rows').append(spot);
+      spot.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    }
+    // The arrows go through a week as a plain table then, each day's every row.
+    function carryOn(event) {
+      const [down, along] = { ArrowDown: [1, 0], ArrowUp: [-1, 0], ArrowRight: [0, 1], ArrowLeft: [0, -1] }[event.key] || [];
+      const cell = document.activeElement?.closest('.week-rows .cell');
+      if (down === undefined || !cell || !lifted() || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
+      const rows = rowsOf(cell);
+      const row = carried.row + down;
+      const day = page.days[page.days.indexOf(cell.dataset.day) + (AR ? -along : along)];
+      // (A long class stands in the first of its rows.)
+      const next = rows[row] && day && rows.slice(0, row + 1).reverse().map(line => line.querySelector(`.cell[data-day="${day}"]`)).find(Boolean);
+      if (!next) return; // the week's edge: on as without a class
+      event.preventDefault();
+      event.stopPropagation();
+      carried.row = row;
+      if (next === cell) aim(cell);
+      else navs.get(paneOf(cell)).active(next.dataset.focusKey, { focus: true });
     }
     function putDown() {
       if (!lifted()) return false;
@@ -189,9 +243,10 @@ window.TimetableSplitKeys = (() => {
     async function drop(cell) {
       const { id, pane } = carried;
       const idx = idxOf(pane);
+      const line = lineAt(cell);
       letGo();
       // The drop reads the pointer's height in a week (weekRowAt): this row's.
-      const row = cell.closest('.slot-row').querySelector('.slbl').getBoundingClientRect();
+      const row = line.querySelector('.slbl').getBoundingClientRect();
       await page.drop(idx, cell, {
         preventDefault() {},
         clientY: row.top + row.height / 2,
@@ -202,7 +257,7 @@ window.TimetableSplitKeys = (() => {
     }
 
     /* ── Who has the keyboard ── */
-    document.addEventListener('keydown', () => { typed = true; }, true);
+    document.addEventListener('keydown', event => { typed = true; if (carried) carryOn(event); }, true);
     document.addEventListener('pointerdown', () => {
       typed = false;
       last = null;
@@ -215,6 +270,7 @@ window.TimetableSplitKeys = (() => {
       last = pane && { node: event.target, pane, typed: last?.pane === pane && !last.node.isConnected ? last.typed : typed };
       if (carried ? !cell : said?.textContent) letGo();
       if (cell && typed) page.describe(cell);
+      if (cell && carried) aim(cell);
     });
     document.addEventListener('keydown', event => {
       const head = event.target.closest?.('.tws-pane [data-action="toggle-lab"], .tws-pane span.gtab[data-group]');

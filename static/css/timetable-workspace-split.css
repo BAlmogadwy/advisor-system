@@ -772,7 +772,9 @@ body.tws-block-mode .tws-pane .block-grid .cell:not(.filled):hover {
   outline: 2px dashed rgba(244, 114, 114, 0.7); outline-offset: -2px;
 }
 /* In block mode a day name blocks its whole day and a period number its whole
-   period: both are toggle buttons then (syncBlockHeads). */
+   period: both are toggle buttons then (syncBlockHeads), each in a heading
+   that takes no place of its own (timetable-split-keys.js). */
+.tws-pane .block-grid .tws-head { display: contents; }
 body.tws-block-mode .tws-pane .block-grid [data-block-day],
 body.tws-block-mode .tws-pane .block-grid [data-block-start] { cursor: pointer; }
 body.tws-block-mode .tws-pane .block-grid [data-block-day]:hover,
@@ -2353,6 +2355,12 @@ html[dir="rtl"] .tws-pane .week-grid .cell.locked > .cid { padding-inline: 18px 
 /* Two classes of the group at the same time. */
 .tws-pane .week-grid .cell.week-clash { box-shadow: inset 0 0 0 2px var(--tws-warn); }
 .tws-pane .week-grid .cell.away.week-clash { box-shadow: inset 0 0 0 2px var(--tws-warn-ink); }
+/* Moving from the keyboard: the row the class would take inside a longer one
+   (over that class, under the day names). */
+.tws-pane .week-grid .carry-row {
+  z-index: 1; margin: 5px; border: 2px solid var(--ink); border-radius: 4px; outline: 1px solid var(--card);
+  background: color-mix(in srgb, var(--card) 55%, transparent); pointer-events: none; scroll-margin-top: 26px;
+}
 /* The lab times stay beside the week for placing and blocking them. */
 .tws-pane .lab-block.week-labs.collapsed { min-height: 0; max-height: none; }
 .tws-pane .week-labs .lab-tag { white-space: nowrap; }

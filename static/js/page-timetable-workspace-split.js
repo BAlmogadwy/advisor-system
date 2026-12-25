@@ -1362,8 +1362,8 @@ function weekRowAt(cell, event) {
 }
 /* The time a drop on a row of a week means: the row's, and for a lab a lab time
    of that row, the one suggested there first. Null: nothing to move, as when
-   the class is let go over a row it is drawn in. */
-function weekDropTime(paneIdx, day, row, placement, suggested) {
+   the class is let go over a row it is drawn in. `quiet`: only asked. */
+function weekDropTime(paneIdx, day, row, placement, suggested, quiet = false) {
   if (!placement) return row;
   const is = one => slot => slot.start === one?.start && slot.end === one?.end;
   const slots = boardLectureSlots(S.panes[paneIdx].boardData);
@@ -1371,7 +1371,7 @@ function weekDropTime(paneIdx, day, row, placement, suggested) {
   if (day === placement.day && slots.slice(from, to + 1).some(is(row))) return null;
   if (!isLabPlacement(placement) || !boardLabSlots(S.panes[paneIdx].boardData).length) return row;
   const times = weekLabTimes(paneIdx, row, placement);
-  if (!times.length) { notify.warning(SPLIT_WEEK_WORDS.eveningOnly); return null; }
+  if (!times.length) { if (!quiet) notify.warning(SPLIT_WEEK_WORDS.eveningOnly); return null; }
   return times.find(is(suggested)) || times[0];
 }
 /* A pane shows one group at a time: before some classes are pointed at, a pane
@@ -11118,6 +11118,17 @@ const SPLIT_KEYS = window.TimetableSplitKeys?.start({
   state: S, days: DAYS, isolate: ltrIsolate, pane: paneEl, focusPane, describe: showSlotAssistCellStatus, drop: onCellDrop,
   row: (idx, id) => (S.panes[idx].boardData?.placements || []).find(p => p.id === id)
     || splitStudentGroups(S.panes[idx].boardId)?.elsewhere.find(p => p.id === id),
+  weekRow: (idx, id) => weekRowsOf(boardLectureSlots(S.panes[idx].boardData), findPlacement(id).placement)[0],
+  // The time onCellDrop would use for the class on that cell, at that row's
+  // height; null where it stands, or when an English class asks for its pattern.
+  dropTime: (idx, cell, { blockStart: start, blockEnd: end }, id) => {
+    const placement = findPlacement(id)?.placement;
+    if (globalThis.TimetableMeetingPolicy?.isEnglish(placement) && !cell.closest('.english-grid')) return null;
+    if (!cell.closest('.week-grid')) return Number(cell.dataset.placementId) === id ? null : cell.dataset;
+    const assist = S.slotAssist;
+    const suggested = assist.active && String(assist.placementId) === String(id) && assist.candidates.get(cell.dataset.slotAssistKey);
+    return weekDropTime(idx, cell.dataset.day, { start, end }, placement, suggested, true);
+  },
 });
 
 /* ── Init ── */
