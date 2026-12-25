@@ -471,7 +471,7 @@ def resolve_elective_recommendations(
 
     passed: dict[int, set[str]] = defaultdict(set)
     studying: dict[int, set[str]] = defaultdict(set)
-    # Values, not objects: a whole college has some 200,000 rows here.
+    # Values, not objects: these are all the courses of all the students asked for.
     for sid, code, status in StudentCourse.objects.filter(student_id__in=student_ids).values_list(
         "student_id", "course__course_code", "status"
     ):
