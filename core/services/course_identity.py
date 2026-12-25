@@ -28,6 +28,30 @@ def registrar_course_name(value: object | None) -> str:
     return "".join(filter(str.isalnum, normalise(str(value or "")).upper()))
 
 
+#: The courses that share their code with another, as the plans and as the registrar's lists call
+#: them: CS111, CS112 and PHYS103 are two courses each. Nothing else on file translates a name.
+#: All 1,965 registrations of 1448/1 in courses of these names were in sections called as here.
+#: CYB386, AI492 and DS492 will be two courses each when the new plans get that far, from 1449/2
+#: on: their names belong here as soon as the registrar's lists have them.
+_IN_ARABIC = {
+    normalize_course_name(name): arabic
+    for name, arabic in (
+        ("PROGRAMMING I", "برمجة (1)"),
+        ("PROGRAMMING II", "برمجة (2)"),
+        ("FUNDAMENTALS OF PROGRAMMING", "أساسيات البرمجة"),
+        ("PHYSICS I", "فيزياء (1)"),
+        ("PHYSICS", "مقدمة في الفيزياء"),
+    )
+}
+_IN_PLANS = {registrar_course_name(arabic): name for name, arabic in _IN_ARABIC.items()}
+
+
+def name_in_arabic(name: object | None) -> str:
+    """What the registrar calls the course that the plans call so, or nothing if that is not one
+    of those that share their code."""
+    return _IN_ARABIC.get(normalize_course_name(name), "")
+
+
 def planner_course_key(course_code: object | None, course_name: object | None = None) -> str:
     """Build the internal identity used by timetable planning.
 
@@ -132,15 +156,19 @@ class SharedCodes:
     """Which section of the registrar's is which course, where one code is the code of two.
 
     In 1448 CS111 is PROGRAMMING I in the old plans and FUNDAMENTALS OF PROGRAMMING in the new
-    ones. The plans say it in English and the registrar's sections in Arabic, and nothing on file
-    translates the one into the other. The students do. As in the exam timetable, the plan of a
-    registered student names the course they sit in: a name of the registrar's is another course
-    than a plan's when others are registered under it, and the students of that plan elsewhere.
-    Where they sit under both names, as with two spellings of one course, both are theirs. So is
-    every section as long as too few have registered to say otherwise.
+    ones. The plans say it in English and the registrar's sections in Arabic. As in the exam
+    timetable, the plan of a registered student names the course they sit in: a name of the
+    registrar's is another course than a plan's when others are registered under it, and the
+    students of that plan elsewhere. Where they sit under both names, as with two spellings of one
+    course, both are theirs.
+
+    Students plan before they register. Until enough of them have, the names decide where both, the
+    plan's and the section's, are known in two languages (`name_in_arabic`). Where one is not, it
+    may be another spelling of the same course, and every section is theirs.
 
     The programmes a section is marked for cannot tell. They come from lists made before anybody
-    registered, and one of those marked the sections of the new CS111 for the old plans too.
+    registered, one of which marked the sections of the new CS111 for the old plans too, and from
+    the students who sat in a section of that number, in another term as well.
 
     Only registrations of the sections' own term count. The next term's sections take over their
     rows, whichever course those were, and the students of the last term stay on them.
@@ -170,7 +198,7 @@ class SharedCodes:
 
     @cached_property
     def _sections(self) -> dict[tuple[str, str], list[int]]:
-        """Code and registrar's name to its sections, for the codes with two such names as well."""
+        """Code and registrar's name to its sections, where it can be told what course that is."""
         from core.models import TermSection
 
         found: dict[tuple[str, str], list[int]] = defaultdict(list)
@@ -180,7 +208,11 @@ class SharedCodes:
             if name := registrar_course_name(raw):
                 found[normalize_code(code), name].append(section)
         names = Counter(code for code, _name in found)
-        return {key: sections for key, sections in found.items() if names[key[0]] > 1}
+        return {
+            (code, name): sections
+            for (code, name), sections in found.items()
+            if names[code] > 1 or name in _IN_PLANS
+        }
 
     @cached_property
     def _students(self) -> dict[tuple[str, str], Counter[str]]:
@@ -209,17 +241,36 @@ class SharedCodes:
                 found[keys[n]][in_plan] += students
         return found
 
+    def __contains__(self, code: object) -> bool:
+        """Whether the plans have two courses under this code."""
+        return normalize_code(code) in self._plans
+
     def others(self, program: object) -> frozenset[int]:
         """The sections that share their code with a course of this programme's plan and are
         another course."""
         found: set[int] = set()
         for (code, name), sections in self._sections.items():
             own = self._plans[code].get(normalize_code(program), "")
-            of_the_plan = sum(
-                seats[own] for (same, _name), seats in self._students.items() if same == code
-            )
-            there = self._students[code, name]
-            known = min(of_the_plan, there.total())
-            if known >= _ENOUGH and there[own] * _ONE_IN < known:
+            if self._is_another(code, name, own):
                 found.update(sections)
         return frozenset(found)
+
+    def _is_another(self, code: str, name: str, own: str) -> bool:
+        """Whether the registrar's ``name`` is not the course that a plan calls ``own``."""
+        there = self._students[code, name]
+        of_the_plan = sum(
+            seats[own] for (same, _name), seats in self._students.items() if same == code
+        )
+        known = min(of_the_plan, there.total())
+        if known >= _ENOUGH:
+            return there[own] * _ONE_IN < known
+        in_plans = _IN_PLANS.get(name, own)
+        return own in _IN_ARABIC and in_plans != own and in_plans in self._plans[code].values()
+
+    def in_arabic(self, program: object) -> dict[str, str]:
+        """What the registrar calls the course in this programme's plan, by code, where known."""
+        names = {
+            code: name_in_arabic(plans.get(normalize_code(program)))
+            for code, plans in self._plans.items()
+        }
+        return {code: name for code, name in names.items() if name}
