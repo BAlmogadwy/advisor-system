@@ -179,9 +179,11 @@ def test_a_second_class_on_one_day_that_the_page_leaves_out_stays():
     # Neither does it go when another day has really changed.
     read(page(section(mon="10:30-11:45", sun="12:00-13:15")))
     assert times() == {("SUN", "12:00", "13:15", ""), wednesday, *monday}
-    # A day with none of our classes has changed, and one the page leaves empty has none.
-    read(page(section(mon="13:00-14:15", wed="")))
-    assert times() == {sunday, ("MON", "13:00", "14:15", "")}
+    # A day with a new time is as the page prints it, and a day it leaves empty has no class.
+    read(page(section(mon="10:30-11:45 13:00-14:15", wed="")))
+    assert times() == {sunday, ("MON", "10:30", "11:45", ""), ("MON", "13:00", "14:15", "")}
+    read(page(section(mon="10:30-11:45 13:00-14:50", wed="")))
+    assert times() == {sunday, ("MON", "10:30", "11:45", ""), ("MON", "13:00", "14:50", "")}
 
 
 def test_an_empty_cell_changes_nothing_and_a_missing_section_stays():
