@@ -445,7 +445,9 @@ sudo docker compose exec -T advisor-web python manage.py people_convert
   on the People page, save, and set it again.
 - `NOT LINKED TO THE NUMBER` is an advisor's own account that does not show their students.
   Link it on the People page. Where an older release linked another account in its place,
-  save this link and take it away again: the advisor then has the other one.
+  save this link and take it away again: the advisor then has the first account of the
+  number that is nobody's. Look which one that is: where it is a deputy's, do with it what
+  the line above says.
 - It writes `people`, `person_names` and the column `person_id` of the advisors and
   the teachers. It stops, and undoes everything, before any other statement.
 - **After `import_release_seed`** the list is empty, because it is not in that file:
