@@ -86,8 +86,8 @@ def assess(snapshot: Snapshot) -> ReadinessReport:
                 Severity.INFO,
                 "WITHDRAWN_STUDENTS_EXCLUDED",
                 f"{snapshot.excluded_withdrawn} student(s) were left out of demand "
-                f"because their status says WITHDRAWN. They will not attend, and "
-                f"counting them would inflate the section count.",
+                f"because their status says WITHDRAWN or that they left. They will not "
+                f"attend, and counting them would inflate the section count.",
                 {"excluded": snapshot.excluded_withdrawn},
             )
         )

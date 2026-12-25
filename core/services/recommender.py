@@ -1,3 +1,6 @@
+from collections import Counter
+from collections.abc import Collection, Iterable, Mapping
+
 from core.models import ProgrammeRequirement
 from core.services.credit_policy import RECOMMENDED_MAX_CREDITS
 from core.services.eligibility import (
@@ -16,6 +19,18 @@ from core.services.student_helpers import (
 # which is higher. See core/services/credit_policy.py for why the two must stay apart.
 # Re-exported under the old name so existing callers keep working.
 MAX_CREDITS = RECOMMENDED_MAX_CREDITS
+
+
+def recommended_credit_limit(semester: int) -> int:
+    """The credit hours a recommendation may fill in this term.
+
+    Our own advisory cap, or the term's ceiling where that is lower: the summer
+    term. Semester 0 means no term has been chosen yet, so only the cap applies.
+    """
+    # Imported when asked: the planner's drafts read this module.
+    from core.services.planner_drafts import credit_ceiling
+
+    return min(MAX_CREDITS, credit_ceiling(semester)) if semester else MAX_CREDITS
 
 
 def calculate_real_student_term(
@@ -46,14 +61,17 @@ def get_all_department_courses(program: str) -> list[dict]:
     return [{"code": normalize_code(r[0]), "term": r[1], "credits": r[2]} for r in rows]
 
 
-def _count_unlocks_from_prereqs(
-    course_code: str,
-    all_prereq_codes: list[str],
-) -> int:
-    """Replicate ``__contains`` semantics: count how many prerequisite rows
-    have *course_code* as a substring of their ``prerequisite_course_code``
-    value.  This matches the original per-candidate DB query exactly."""
-    return sum(1 for p in all_prereq_codes if course_code in p)
+def count_unlocks(prereqs_by_course: Mapping[str, Iterable[str]]) -> Counter[str]:
+    """How many courses of a plan ask for each code as a prerequisite.
+
+    Whole codes only: the elective slot ``CS1`` is not the course ``CS111``, and a
+    slot must never be ranked by the courses whose codes start like its own. Both
+    recommenders rank with this one count (``recommender_batch`` too).
+    """
+    unlocks: Counter[str] = Counter()
+    for prerequisites in prereqs_by_course.values():
+        unlocks.update(set(prerequisites))
+    return unlocks
 
 
 def _next_term_candidates(
@@ -91,7 +109,7 @@ def _next_term_candidates(
     prereqs_by_course = (
         prerequisite_map if prerequisite_map is not None else get_program_prerequisites(program)
     )
-    all_prereq_codes = [",".join(values) for values in prereqs_by_course.values() if values]
+    unlocks = count_unlocks(prereqs_by_course)
 
     # Resolved ONCE per request. The gate is a property of the student, not of
     # the candidate course, so calling hour_gate() inside prereqs_ok re-queried
@@ -127,10 +145,9 @@ def _next_term_candidates(
         if c["term"] > target_programme_term:
             continue
 
-        unlock = _count_unlocks_from_prereqs(code, all_prereq_codes)
         is_past = c["term"] < target_programme_term
         cc = dict(c)
-        cc["_unlock"] = unlock
+        cc["_unlock"] = unlocks[code]
         cc["_past_rank"] = 0 if is_past else 1
         cc["_gs_rank"] = 1 if is_gs_course(code) else 0
         candidates.append(cc)
@@ -141,10 +158,14 @@ def _next_term_candidates(
     return candidates
 
 
-def _select_within_credit_cap(candidates: list[dict], max_credits: int) -> list[str]:
+def _select_within_credit_cap(
+    candidates: list[dict], max_credits: int, leave_out: Collection[str] = ()
+) -> list[str]:
     recommendations: list[str] = []
     total_credits = 0
     for course in candidates:
+        if course["code"] in leave_out:
+            continue
         credits = int(course.get("credits") or 0)
         if total_credits + credits <= max_credits:
             recommendations.append(course["code"])
@@ -226,6 +247,10 @@ def recommend_next_courses(
     flag.  In strict mode, only passed courses satisfy course prerequisites and only
     earned credits satisfy hour gates; courses already being studied remain excluded
     from the candidate list in both modes.
+
+    With ``resolve_electives`` every elective slot becomes a course this student can
+    take, and a slot that cannot leaves its hours to the next course in line.
+    Without it the list keeps the plan's slots by name.
     """
     program = get_student_program(student_id)
     if not program:
@@ -242,7 +267,8 @@ def recommend_next_courses(
         strict_passed_only=strict_passed_only,
     )
 
-    recommended_codes = _select_within_credit_cap(candidates, MAX_CREDITS)
+    limit = recommended_credit_limit(current_semester)
+    recommended_codes = _select_within_credit_cap(candidates, limit)
     if not resolve_electives:
         return recommended_codes
 
@@ -254,5 +280,8 @@ def recommend_next_courses(
         semester=current_semester,
         program=program,
         strict_passed_only=strict_passed_only,
+        recommend_again=lambda student_ids, leave_out: {
+            sid: _select_within_credit_cap(candidates, limit, leave_out[sid]) for sid in student_ids
+        },
     )
     return resolved.get(int(student_id), recommended_codes)

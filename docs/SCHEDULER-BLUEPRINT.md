@@ -43,7 +43,7 @@ Demand is **already derived per run**, from institutional data, by
 3. exclude courses already passed or currently being studied;
 4. require all prerequisites satisfied;
 5. rank by unlock-count, past-due priority, term order, GS de-prioritisation;
-6. greedily fill to the 18-credit cap.
+6. greedily fill to the 18-credit cap, in the summer term to its own lower ceiling.
 
 `scenario_student_course_requests` is a **materialised cache** of that
 computation (`sync_scenario_student_course_requests`), not the source of truth.

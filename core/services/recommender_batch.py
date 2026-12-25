@@ -23,22 +23,34 @@ Algorithm (per student)
 5. Rank remaining candidates by: unlock count (courses this course is a
    prerequisite for), past-due priority, term order, and GS-prefix
    deprioritisation.
-6. Greedily fill up to ``MAX_CREDITS`` (18) credit hours.
+6. Greedily fill up to ``recommended_credit_limit`` credit hours (18, and the
+   summer term's own ceiling in summer).
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Collection, Mapping
+from typing import TypedDict
 
 from core.models import Prerequisite, ProgrammeRequirement, Student, StudentCourse
 from core.services.credit_policy import RECOMMENDED_MAX_CREDITS
 from core.services.eligibility import effective_credits, prereq_satisfied
+from core.services.recommender import count_unlocks, recommended_credit_limit
 from core.services.student_helpers import normalize_code
 
 # The ADVISORY cap this system fills up to — NOT the number of hours a student
 # may register, which is higher. Was a duplicated literal; now shared so the two
 # recommenders cannot drift apart. See core/services/credit_policy.py.
 MAX_CREDITS = RECOMMENDED_MAX_CREDITS
+
+
+class BatchOptions(TypedDict, total=False):
+    """What both batch recommenders take by name, for a caller that passes it on."""
+
+    strict_passed_only: bool
+    leave_out: Mapping[int, Collection[str]] | None
+    put_last: Mapping[int, Collection[str]] | None
 
 
 def calculate_real_student_term(
@@ -83,6 +95,8 @@ def batch_recommend(
     current_semester: int,
     *,
     strict_passed_only: bool = False,
+    leave_out: Mapping[int, Collection[str]] | None = None,
+    put_last: Mapping[int, Collection[str]] | None = None,
 ) -> dict[int, list[str]]:
     """Recommend next-semester courses for all students in a programme.
 
@@ -114,6 +128,15 @@ def batch_recommend(
         gates; strict accepts only what is already passed/earned. The rule
         itself lives in ``core.services.eligibility`` so both screens agree.
 
+    leave_out : mapping of student_id -> plan codes, optional
+        Elective slots no course can fill for that student: they are not
+        recommended and their hours go to the next course in line (see
+        ``core.services.elective_slots``).
+
+    put_last : mapping of student_id -> plan codes, optional
+        Elective slots nothing is published for: they rank after every other
+        course of that student, so they take only the hours the courses leave.
+
     Business Rules
     ---------------
     * Courses already passed or being studied are excluded (in either mode —
@@ -126,10 +149,11 @@ def batch_recommend(
     * Within a priority tier, courses that unlock the most downstream courses
       are ranked higher.
     * General Studies (``GS`` prefix) courses are deprioritised.
-    * Total recommended credits never exceed ``MAX_CREDITS`` (18).
+    * Total recommended credits never exceed ``recommended_credit_limit``.
     """
     if not student_ids:
         return {}
+    credit_limit = recommended_credit_limit(current_semester)
 
     # ── Query 1: Programme requirements (courses for this program) ───
     dept_courses_raw = list(
@@ -153,7 +177,6 @@ def batch_recommend(
 
     prereq_map: dict[str, list[str]] = defaultdict(list)
     hour_prereq_map: dict[str, int] = {}  # course_code -> required hours
-    all_prereq_codes: list[str] = []
     _hour_pattern = re.compile(r"^(\d+)\s*\(?\s*HOURS?\s*\)?$", re.IGNORECASE)
     for course_code, prereq_code in prereq_rows:
         cc = normalize_code(course_code)
@@ -166,7 +189,6 @@ def batch_recommend(
                 pn = normalize_code(p)
                 if pn:
                     prereq_map[cc].append(pn)
-        all_prereq_codes.append(prereq_code or "")
 
     # ── Query 3: All student courses (passed + studying) ─────────────
     sc_rows = list(
@@ -198,8 +220,7 @@ def batch_recommend(
     # "Unlock count" = how many other courses list this course as a
     # prerequisite.  Higher unlock count means the course is more
     # strategically important (unblocks more of the curriculum).
-    def count_unlocks(code: str) -> int:
-        return sum(1 for p in all_prereq_codes if code in p)
+    unlocks = count_unlocks(prereq_map)
 
     # ── Process each student in-memory ───────────────────────────────
     results: dict[int, list[str]] = {}
@@ -207,6 +228,8 @@ def batch_recommend(
     for sid in student_ids:
         passed = student_passed.get(sid, set())
         studying = student_studying.get(sid, set())
+        left_out = leave_out.get(sid, ()) if leave_out else ()
+        last = put_last.get(sid, ()) if put_last else ()
 
         student_real_term = calculate_real_student_term(
             sid, current_academic_year, current_semester
@@ -242,6 +265,8 @@ def batch_recommend(
             code = c["code"]
             if code in passed or code in studying:
                 continue  # already completed or in-progress
+            if code in left_out:
+                continue  # an elective slot nothing can fill for this student
             if not prereqs_ok(code):
                 continue  # missing prerequisites
             if c["term"] is None:
@@ -251,10 +276,9 @@ def batch_recommend(
             if c["term"] > next_term:
                 continue  # course is for a future term the student hasn't reached
 
-            unlock = count_unlocks(code)
             is_past = c["term"] < next_term  # past-due course from an earlier term
             cc = dict(c)
-            cc["_unlock"] = unlock  # higher = unblocks more courses
+            cc["_unlock"] = unlocks[code]  # higher = unblocks more courses
             cc["_past_rank"] = 0 if is_past else 1  # 0 = past-due (prioritised)
             cc["_gs_rank"] = 1 if normalize_code(code).startswith("GS") else 0  # deprioritise GS
             candidates.append(cc)
@@ -265,15 +289,23 @@ def batch_recommend(
         #   3. Earlier programme term first
         #   4. Non-GS courses first (0 < 1)
         #   5. Alphabetical by code (tie-breaker for determinism)
+        # Slots to be put last come after every other course, in the same order.
         candidates.sort(
-            key=lambda x: (-x["_unlock"], x["_past_rank"], x["term"], x["_gs_rank"], x["code"])
+            key=lambda x: (
+                x["code"] in last,
+                -x["_unlock"],
+                x["_past_rank"],
+                x["term"],
+                x["_gs_rank"],
+                x["code"],
+            )
         )
 
         # Greedy knapsack: take courses in priority order until credit cap
         recs: list[str] = []
         total_credits = 0
         for course in candidates:
-            if total_credits + (course["credits"] or 0) <= MAX_CREDITS:
+            if total_credits + (course["credits"] or 0) <= credit_limit:
                 recs.append(course["code"])
                 total_credits += course["credits"] or 0
 
@@ -293,6 +325,8 @@ def batch_recommend_multi_program(
     current_semester: int,
     *,
     strict_passed_only: bool = False,
+    leave_out: Mapping[int, Collection[str]] | None = None,
+    put_last: Mapping[int, Collection[str]] | None = None,
 ) -> dict[int, list[str]]:
     """Recommend courses for students across ALL programmes.
 
@@ -347,6 +381,8 @@ def batch_recommend_multi_program(
             current_academic_year,
             current_semester,
             strict_passed_only=strict_passed_only,
+            leave_out=leave_out,
+            put_last=put_last,
         )
         results.update(prog_results)
 

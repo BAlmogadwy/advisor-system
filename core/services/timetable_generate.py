@@ -6,7 +6,8 @@ This module is the main entry point for creating a fully scaffolded
 TimetableScenario from scratch.  The pipeline:
 
   1. Run the batch recommender for every student in the target program(s)
-     to determine which courses each student should take next semester.
+     to determine which courses each student should take next semester, and
+     turn elective slots into courses as Section Planning does.
   2. Filter out non-schedulable courses (capstone, training, free electives).
   3. Classify each student by their "primary term" — the curriculum term
      (e.g. Term 3, Term 5) where the majority of their recommended courses
@@ -27,6 +28,7 @@ The single public function is ``generate_workspace_scenario()``.
 
 Dependencies:
   - core.services.recommender_batch  (batch_recommend, batch_recommend_multi_program)
+  - core.services.reporting          (get_student_ids, resolve_elective_recommendations)
   - core.services.section_planning   (capacity rules, section plan computation)
   - core.services.timetable_autoplace (auto_place_scenario, get_meeting_pattern)
   - core.services.timetable_workspace (compute_scenario_budget)
@@ -35,7 +37,8 @@ Dependencies:
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
+from typing import Unpack
 
 from core.models import (
     BoardStudentLink,
@@ -49,7 +52,11 @@ from core.models import (
 )
 from core.services.course_identity import planner_course_key
 from core.services.programme_meeting_patterns import budget_value, normalise_key, pre_key
-from core.services.reporting import get_student_ids
+from core.services.reporting import (
+    ElectiveTrace,
+    get_student_ids,
+    resolve_elective_recommendations,
+)
 from core.services.section_planning import (
     DEFAULT_MAX_EXTERNAL,
     DEFAULT_MAX_LOCAL_4CR,
@@ -161,181 +168,15 @@ def _department_meeting_patterns(
     return patterns, report
 
 
-def _resolve_elective_slots(
-    all_recs: dict[int, list[str]],
-    elective_map: Mapping[tuple[str, str], list],
-    programme_of: Callable[[int], str],
-    passed: Mapping[int, set[str]],
-    studying: Mapping[int, set[str]],
-) -> tuple[dict[int, list[str]], list[tuple[int, str, str]], list[tuple[int, str, str]]]:
-    """Turn each student's elective placeholders into the real courses they take.
-
-    The recommender returns plan codes as they stand (``DS1``, ``AI2``). A
-    placeholder is a *slot*: one course the student must pick from the list the
-    department mapped onto it. This resolves every slot a student still owes and
-    reports the ones that cannot be filled.
-
-    Two rules, and the second is why this is one function rather than two:
-
-    * **One course per slot.** A student eligible for 13 electives needs one of
-      them, not 13.
-    * **A course fills the slot it was picked for.** Expanding first and
-      assigning afterwards loses which slots the student owed, so a course that
-      several slots offer was credited to the lowest-numbered one — a student who
-      had passed ``DS1`` and owed only ``DS3`` had their course booked against
-      ``DS1``, at ``DS1``'s term. The slot decides the section's size
-      (:func:`slot_declared_limits`) and its term, so that was wrong twice over.
-
-    A student is never given one course for two of their own slots: nobody clears
-    two requirements by sitting one class, and a course they have passed or are
-    sitting now fills nothing. A slot left with no course of its own stays
-    **unserved** and is returned with the reason, because the alternative is what
-    used to happen — it vanished, and with it the demand, the sections and any
-    sign that something was missing. Demand is one count per owed slot, so a
-    student owing two gets two courses. The slots are matched to courses as a
-    whole (:func:`_match_slots_to_courses`) rather than one at a time, so a slot
-    is called unserved only when no assignment could have filled it.
-
-    Students are spread across the courses a slot offers, least-used first, so
-    demand does not pile onto whichever course happens to sort first.
-
-    Args:
-        all_recs: student id -> recommended codes, placeholders included.
-        elective_map: (programme, placeholder) -> the mapped elective rows.
-            Keyed by programme as well as slot: ``AI3`` is term 10 in the AI plan
-            and term 9 in AI2, and the two plans may offer different courses.
-        programme_of: a student's programme code.
-        passed: student id -> normalised codes already passed.
-        studying: student id -> normalised codes being taken now.
-
-    Returns:
-        ``(recs, picks, unserved)``. ``recs`` is ``all_recs`` with each
-        placeholder replaced by the course picked for it; ``picks`` is one
-        ``(student, slot, course)`` per filled slot; ``unserved`` is one
-        ``(student, slot, reason)`` per slot no course could fill, the reason
-        being ``no_eligible_course`` or ``courses_exhausted``.
-    """
-    picks: list[tuple[int, str, str]] = []
-    unserved: list[tuple[int, str, str]] = []
-    if not elective_map:
-        return all_recs, picks, unserved
-
-    slots_by_programme: dict[str, set[str]] = defaultdict(set)
-    for programme, slot in elective_map:
-        slots_by_programme[programme].add(slot)
-
-    # Global tally, so the first student takes the first course, the second the
-    # next, and no single course absorbs a whole cohort.
-    assigned_count: Counter[str] = Counter()
-
-    for sid, recs in all_recs.items():
-        programme = programme_of(int(sid))
-        owned_slots = slots_by_programme.get(programme)
-        if not owned_slots:
-            continue
-
-        kept: list[str] = []
-        owed: list[str] = []
-        for code in recs:
-            norm = normalize_code(code)
-            if norm in owned_slots:
-                if norm not in owed:
-                    owed.append(norm)
-            else:
-                kept.append(code)
-        if not owed:
-            continue
-
-        student_passed = set(passed.get(int(sid), ()))
-        student_studying = set(studying.get(int(sid), ()))
-        already_done = student_passed | student_studying
-
-        # What each owed slot could be filled with, least-used course first so
-        # demand spreads. Sorted slots keep a rebuild of the same data stable.
-        candidates: dict[str, list[str]] = {}
-        for slot in sorted(owed):
-            eligible = [
-                code
-                for code in dict.fromkeys(
-                    normalize_code(ec.course_code)
-                    for ec in elective_map.get((programme, slot), ())
-                    if all(
-                        p in student_passed or p in student_studying
-                        for p in (
-                            normalize_code(p) for p in ec.prerequisites_csv.split(",") if p.strip()
-                        )
-                    )
-                )
-                # A course already passed, or being taken right now, cannot fill
-                # a slot: the student would be sitting it twice.
-                if code not in already_done
-            ]
-            candidates[slot] = sorted(eligible, key=lambda c: (assigned_count[c], c))
-
-        matched = _match_slots_to_courses(candidates)
-        for slot in sorted(owed):
-            pick = matched.get(slot)
-            if pick is None:
-                # Said apart so the report can tell "nothing this student can
-                # take" from "a course existed but their other slots took it".
-                reason = "courses_exhausted" if candidates[slot] else "no_eligible_course"
-                unserved.append((int(sid), slot, reason))
-                continue
-            assigned_count[pick] += 1
-            picks.append((int(sid), slot, pick))
-            kept.append(pick)
-
-        all_recs[sid] = kept
-
-    return all_recs, picks, unserved
-
-
-def _match_slots_to_courses(candidates: Mapping[str, list[str]]) -> dict[str, str]:
-    """Give as many of one student's slots as possible a course of their own.
-
-    Taking each slot's best course in turn can strand a later slot whose only
-    course an earlier one took, when the earlier slot had another course it
-    could just as well have had: ``DS1`` offering A and B and ``DS3`` offering
-    only A is served in full by DS1->B, DS3->A, but handing A to DS1 first
-    leaves DS3 with nothing. That mattered little while an unfillable slot was
-    dropped in silence; now that it is reported, a greedy pass would send the
-    department looking for a course to map that it does not actually need.
-
-    So this is a maximum bipartite matching (Kuhn's algorithm) over a handful of
-    slots, which is exact. Each slot's list is already in preference order, and
-    augmenting paths are followed in that order, so the result stays stable and
-    still favours the least-used courses.
-    """
-    course_of_slot: dict[str, str] = {}
-    slot_of_course: dict[str, str] = {}
-
-    def augment(slot: str, seen: set[str]) -> bool:
-        for course in candidates.get(slot, ()):
-            if course in seen:
-                continue
-            seen.add(course)
-            holder = slot_of_course.get(course)
-            if holder is None or augment(holder, seen):
-                slot_of_course[course] = slot
-                course_of_slot[slot] = course
-                return True
-        return False
-
-    for slot in sorted(candidates):
-        augment(slot, set())
-    return course_of_slot
-
-
 def _summarise_unserved_slots(
-    unserved: list[tuple[int, str, str]],
-    programme_of: Callable[[int], str],
+    dropped: Mapping[tuple[str, str, str], int],
     placeholder_terms: Mapping[tuple[str, str], int],
 ) -> list[dict]:
-    """Group unfilled elective slots into one row per (programme, slot, reason).
+    """One row per (programme, slot, reason) of ``ElectiveTrace.dropped``.
 
     Each row carries the term the slot sits at, so a reader can see which board
-    will have nothing for it, and why — the two reasons call for different
-    answers and must not be read as one number:
+    will have nothing for it, and why — the reasons call for different answers
+    and must not be read as one number:
 
     ``no_eligible_course``
         This student can take none of the courses the slot offers: they have not
@@ -345,10 +186,12 @@ def _summarise_unserved_slots(
         The slot's courses all went to other slots the same student owes. One
         course cannot clear two requirements, so the department has to map a
         further course onto the slot before anyone can be given it.
+    ``invalid_mapping``
+        What is published for the slot is not valid and has to be corrected.
+
+    A slot nothing is published for is no row: it is on the timetable under its
+    own name wherever a student has the hours for it.
     """
-    counts: Counter[tuple[str, str, str]] = Counter()
-    for sid, slot, reason in unserved:
-        counts[(programme_of(int(sid)), slot, reason)] += 1
     return [
         {
             "programme": programme,
@@ -357,7 +200,8 @@ def _summarise_unserved_slots(
             "reason": reason,
             "students": n,
         }
-        for (programme, slot, reason), n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+        for (programme, slot, reason), n in sorted(dropped.items(), key=lambda kv: (-kv[1], kv[0]))
+        if reason not in ("not_published", "no_term_scope")
     ]
 
 
@@ -452,7 +296,11 @@ def generate_workspace_scenario(
     # The batch variants pre-load shared data (prerequisites, programme
     # requirements) once, avoiding N+1 queries.
 
-    from core.services.recommender_batch import batch_recommend, batch_recommend_multi_program
+    from core.services.recommender_batch import (
+        BatchOptions,
+        batch_recommend,
+        batch_recommend_multi_program,
+    )
 
     # Normalize ``program`` to a list so the rest of the function can
     # treat single-program and multi-program cases uniformly.
@@ -462,14 +310,15 @@ def generate_workspace_scenario(
     student_ids = get_student_ids(
         program=programs if len(programs) > 1 else programs[0],
         section=section,
+        demand_only=True,
     )
 
-    # Single-program uses a faster code path; multi-program must resolve
-    # each student's individual programme before recommending.
-    if len(programs) == 1:
-        all_recs = batch_recommend(student_ids, programs[0], year, semester)
-    else:
-        all_recs = batch_recommend_multi_program(student_ids, year, semester)
+    def _recommend(ids: list[int], **options: Unpack[BatchOptions]) -> dict[int, list[str]]:
+        # Single-program uses a faster code path; multi-program must resolve
+        # each student's individual programme before recommending.
+        if len(programs) == 1:
+            return batch_recommend(ids, programs[0], year, semester, **options)
+        return batch_recommend_multi_program(ids, year, semester, **options)
 
     from core.models import Course, Student
 
@@ -534,33 +383,32 @@ def generate_workspace_scenario(
         return meta
 
     # ── Step 1b: Replace elective placeholders with real courses ──
-    # batch_recommend() returns plan codes as-is (AI1, CS1). Here we resolve
-    # them to real elective courses based on student eligibility.
-    from core.models import ElectiveTermMapping, StudentCourse
+    # batch_recommend() returns plan codes as-is (AI1, CS1). The resolver Section
+    # Planning uses turns each slot into the course a student takes for it, so both
+    # plan the same courses for every student. A slot nothing is published for goes
+    # on the timetable under its own name, in the hours the courses leave.
+    trace = ElectiveTrace()
+    all_recs = resolve_elective_recommendations(
+        _recommend(student_ids),
+        year=year,
+        semester=semester,
+        program=programs[0] if len(programs) == 1 else programs,
+        trace=trace,
+        recommend_again=_recommend,
+        unpublished_by_name=True,
+    )
 
-    etm_qs = ElectiveTermMapping.objects.filter(
-        academic_year=str(year),
-        term=semester,
-        programme__in=programs,
-    ).select_related("elective")
-
-    # Keyed by (programme, placeholder), never the bare placeholder code: a plan
-    # names its own slots and may offer its own courses for them, and the same
-    # code sits at different terms in different plans (``AI3`` is term 10 in AI
-    # and term 9 in AI2). One shared key let the first plan loaded decide both
-    # the course list and the term for every other plan.
-    elective_map: dict[tuple[str, str], list] = defaultdict(list)
-    for m in etm_qs:
-        elective_map[(str(m.programme), normalize_code(m.placeholder_code))].append(m.elective)
-
-    # Each slot's own term, from the plan that declares it. One query, not one
-    # per mapping row.
+    # Each slot's own term, from the plan that declares it. Keyed by (programme,
+    # placeholder), never the bare placeholder code: the same code sits at
+    # different terms in different plans (``AI3`` is term 10 in AI and term 9 in
+    # AI2). One query, not one per slot.
+    slots = {(prog, slot) for prog, slot, _ in (*trace.picks, *trace.dropped)}
     placeholder_terms: dict[tuple[str, str], int] = {}
-    if elective_map:
+    if slots:
         for prog, code, pt in (
             ProgrammeRequirement.objects.filter(
-                program__in=sorted({p for p, _ in elective_map}),
-                course_code__in=sorted({s for _, s in elective_map}),
+                program__in=sorted({p for p, _ in slots}),
+                course_code__in=sorted({s for _, s in slots}),
                 # A term of 0 is not a term; the old lookup rejected it too.
                 programme_term__gte=1,
             )
@@ -571,40 +419,17 @@ def generate_workspace_scenario(
         ):
             placeholder_terms.setdefault((str(prog), normalize_code(code)), int(pt))
 
-    slot_picks: list[tuple[int, str, str]] = []
-    unserved_slots: list[tuple[int, str, str]] = []
-    if elective_map:
-        # Load passed/studying courses for eligibility checking
-        sc_qs = StudentCourse.objects.filter(
-            student_id__in=list(all_recs.keys()),
-        ).select_related("course")
-        stu_passed: dict[int, set[str]] = defaultdict(set)
-        stu_studying: dict[int, set[str]] = defaultdict(set)
-        for sc in sc_qs:
-            code = normalize_code(sc.course.course_code)
-            if sc.status == "passed":
-                stu_passed[sc.student_id].add(code)
-            elif sc.status == "studying":
-                stu_studying[sc.student_id].add(code)
-
-        all_recs, slot_picks, unserved_slots = _resolve_elective_slots(
-            all_recs,
-            elective_map,
-            _student_program,
-            stu_passed,
-            stu_studying,
-        )
-
     # The term a resolved elective counts at is its SLOT's term, per student.
     # One course may fill slots at two different terms (DS482 is offered for
     # both DS1 at term 8 and DS3 at term 10), and a single course->term map
     # cannot hold that: whichever slot was written last won, so the course was
     # budgeted at one arbitrary term and the other term got nothing.
     elective_pick_terms: dict[tuple[int, str], int] = {}
-    for pick_sid, pick_slot, pick_course in slot_picks:
-        pick_term = placeholder_terms.get((_student_program(int(pick_sid)), pick_slot))
-        if pick_term is not None:
-            elective_pick_terms[(int(pick_sid), normalize_code(pick_course))] = pick_term
+    for pick_sid, slot_of in trace.slot_of.items():
+        for pick_course, pick_slot in slot_of.items():
+            pick_term = placeholder_terms.get((_student_program(pick_sid), pick_slot))
+            if pick_term is not None:
+                elective_pick_terms[(pick_sid, pick_course)] = pick_term
 
     # Filter out non-schedulable courses (capstone, training, etc.) and
     # build three structures:
@@ -754,9 +579,9 @@ def generate_workspace_scenario(
     # A resolved elective is taught for its slot: AI463 filling AI's AI1 slot
     # (30 seats) is sized at 30, not by its own rule. Section Planning applies
     # the same two functions, so its numbers are the sections built here.
-    if aggregate and slot_picks:
+    if aggregate and trace.picks:
         slot_limits = slot_declared_limits(
-            ((_student_program(int(sid)), slot, course, 1) for sid, slot, course in slot_picks),
+            ((prog, slot, course, n) for (prog, slot, course), n in trace.picks.items()),
             norm_overrides or {},
         )
         fold_slot_limits(programme_capacities, course_metadata, slot_limits, norm_overrides or {})
@@ -1053,14 +878,12 @@ def generate_workspace_scenario(
             "cross_term": cross_term,
             "by_term": dict(term_student_counts),
         },
-        # Elective slots no course could fill, per (programme, slot, reason).
-        # Nothing is scheduled for these, so they are reported rather than
-        # dropped. Only ``courses_exhausted`` asks anything of the department (a
-        # further course mapped onto the slot); ``no_eligible_course`` means the
-        # students themselves are not ready for what it already offers.
-        "unserved_elective_slots": _summarise_unserved_slots(
-            unserved_slots, _student_program, placeholder_terms
-        ),
+        # Elective slots no course could fill, per (programme, slot, reason):
+        # reported rather than dropped. ``courses_exhausted`` asks the department
+        # for a further course on the slot and ``invalid_mapping`` for a corrected
+        # publication; ``no_eligible_course`` means the students themselves are not
+        # ready for what the slot already offers.
+        "unserved_elective_slots": _summarise_unserved_slots(trace.dropped, placeholder_terms),
         # The courses the scenario's programmes voted on, what they decided and
         # what each budget got (empty when no programme has set anything). The
         # pages show the same from the budget rows; this is the record of what

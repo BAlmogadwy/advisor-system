@@ -7,13 +7,21 @@ Finds students whose recommended course load is below a threshold (default
   - Blocked courses: prerequisites not yet passed/studying
   - Recoverable courses: prerequisites met but not recommended (could be added)
 
+A student's hours are those of the list a timetable is generated from: an elective slot
+counts through the course the student takes for it, and a slot nothing is published for
+under its own name. A slot that is published but has no course for this student counts
+nothing and is named with the reason. Slots beyond the list are recoverable only through
+a course published for them in the year and term of the report.
+
 Ported from taibahScraping/utils/analyse_live_shortfall.py to use Django models.
 """
 
 from __future__ import annotations
 
 import logging
-from collections import Counter
+from collections import Counter, defaultdict
+from collections.abc import Mapping
+from functools import partial
 
 from core.models import (
     Course,
@@ -23,8 +31,16 @@ from core.models import (
     StudentCourse,
 )
 from core.services.credit_policy import REGULATORY_MIN_CREDITS
+from core.services.elective_slots import courses_open_to_student
+from core.services.elective_validation import ElectiveMappingError, ElectiveSelection
+from core.services.recommender import recommended_credit_limit
 from core.services.recommender_batch import batch_recommend
-from core.services.reporting import get_student_ids
+from core.services.reporting import (
+    ElectiveTrace,
+    get_student_ids,
+    resolve_elective_recommendations,
+)
+from core.services.student_helpers import is_elective_slot
 
 logger = logging.getLogger(__name__)
 
@@ -32,115 +48,130 @@ logger = logging.getLogger(__name__)
 # has exactly one definition. See core/services/credit_policy.py.
 MIN_CREDITS = REGULATORY_MIN_CREDITS
 
+#: Why no course can fill a slot, where a course says which prerequisite is missing.
+_SLOT_STATUS_TEXT = {
+    "NOT_PUBLISHED": "not published for this term",
+    "INVALID_MAPPING": "mapping is invalid",
+}
 
-def _build_credit_map(programs: list[str]) -> dict[str, int]:
-    """Build course_code → credit_hours lookup from Course table + ProgrammeRequirement."""
+
+def _build_credit_maps(programs: list[str]) -> tuple[dict[str, int], dict[str, dict[str, int]]]:
+    """Build course_code → credit_hours from Course table + ProgrammeRequirement.
+
+    Returns ``(all, own)``. Plans may disagree about a course: ``own[program]`` has the
+    hours of that programme's plan, and those of ``all`` for a course it gives none.
+    """
     credit_map: dict[str, int] = {}
     for c in Course.objects.all():
         if c.credit_hours:
             credit_map[c.course_code] = c.credit_hours
     # ProgrammeRequirement may have different credits per program — override
+    plans: dict[str, dict[str, int]] = {program: {} for program in programs}
     for pr in ProgrammeRequirement.objects.filter(program__in=programs):
         if pr.credit_hours:
-            credit_map[pr.course_code] = pr.credit_hours
-    return credit_map
+            credit_map[pr.course_code] = plans[pr.program][pr.course_code] = pr.credit_hours
+    return credit_map, {program: {**credit_map, **plan} for program, plan in plans.items()}
 
 
-def _get_student_courses(student_id: int) -> tuple[set[str], set[str]]:
-    """Return (passed_codes, studying_codes) for a student."""
-    passed = set(
-        StudentCourse.objects.filter(student_id=student_id, status="passed")
-        .select_related("course")
-        .values_list("course__course_code", flat=True)
-    )
-    studying = set(
-        StudentCourse.objects.filter(student_id=student_id, status="studying")
-        .select_related("course")
-        .values_list("course__course_code", flat=True)
-    )
-    return passed, studying
+def _get_student_courses(student_ids: list[int]) -> dict[int, tuple[set[str], set[str]]]:
+    """Return {student_id: (passed_codes, studying_codes)}."""
+    courses: dict[int, tuple[set[str], set[str]]] = {sid: (set(), set()) for sid in student_ids}
+    for sid, code, status in StudentCourse.objects.filter(
+        student_id__in=student_ids, status__in=("passed", "studying")
+    ).values_list("student_id", "course__course_code", "status"):
+        passed, studying = courses[sid]
+        (passed if status == "passed" else studying).add(code)
+    return courses
 
 
-def _get_prerequisites(course_code: str, program: str) -> list[str]:
-    """Return list of prerequisite course codes for a course in a program."""
-    return list(
-        Prerequisite.objects.filter(course_code=course_code, program=program).values_list(
-            "prerequisite_course_code", flat=True
-        )
-    )
+def _get_plan_types(programs: list[str]) -> dict[str, dict[str, str]]:
+    """Return {program: {course_code: type}} with all courses of each programme's plan."""
+    types: dict[str, dict[str, str]] = {program: {} for program in programs}
+    for program, code, kind in ProgrammeRequirement.objects.filter(
+        program__in=programs
+    ).values_list("program", "course_code", "type"):
+        types[program][code] = kind
+    return types
+
+
+def _get_prerequisites(programs: list[str]) -> dict[str, dict[str, list[str]]]:
+    """Return {program: {course_code: prerequisite course codes}}."""
+    prerequisites: dict[str, dict[str, list[str]]] = {p: defaultdict(list) for p in programs}
+    for program, code, needed in (
+        Prerequisite.objects.filter(program__in=programs)
+        .order_by("prerequisite_course_code")
+        .values_list("program", "course_code", "prerequisite_course_code")
+    ):
+        prerequisites[program][code].append(needed)
+    return prerequisites
+
+
+def _published_electives(program: str, year: int, semester: int) -> ElectiveSelection | None:
+    """The programme's elective publications for the term; None while no term is chosen."""
+    try:
+        return ElectiveSelection(program, str(year), semester)
+    except ElectiveMappingError:
+        return None
 
 
 def analyse_student_shortfall(
-    student_id: int,
+    student: Student,
     program: str,
     recommendations: list[str],
-    credit_map: dict[str, int],
-    min_credits: int = MIN_CREDITS,
-) -> dict | None:
-    """Analyse a single student's credit shortfall.
+    on_the_plan: list[str],
+    total_credits: int,
+    passed: set[str],
+    studying: set[str],
+    plan_types: Mapping[str, str],
+    prerequisites: Mapping[str, list[str]],
+    selection: ElectiveSelection | None,
+) -> dict:
+    """Analyse the credit shortfall of one student below the minimum.
 
-    Returns None if the student has enough credits (>= min_credits).
-    Otherwise returns a dict with shortfall details.
+    Asks nothing of the database: a report can name thousands of students, so the
+    caller reads everything once for all of them. ``on_the_plan`` is the list with
+    each elective under the name of its slot, ``total_credits`` its hours.
+    ``plan_types`` and ``prerequisites`` are those of the programme's plan,
+    ``selection`` holds its elective publications for the term
+    (``_published_electives``).
     """
-    total_credits = sum(credit_map.get(c, 3) for c in recommendations)
-
-    if total_credits >= min_credits:
-        return None
-
-    passed, studying = _get_student_courses(student_id)
-
     # All courses in this student's programme plan
-    plan_courses = set(
-        ProgrammeRequirement.objects.filter(program=program).values_list("course_code", flat=True)
-    )
+    plan_courses = set(plan_types)
 
     # Courses remaining: not passed, not studying, not recommended
-    remaining = plan_courses - passed - studying - set(recommendations)
-
-    # Resolve elective placeholders to real courses using ElectiveTermMapping.
-    # If a student still needs IS3 (placeholder), check if they can take
-    # any of the mapped elective courses (IS481, IS486, IS411).
-    from core.models import ElectiveTermMapping
-
-    elective_mappings: dict[str, list[str]] = {}
-    for m in ElectiveTermMapping.objects.filter(programme=program).select_related("elective"):
-        elective_mappings.setdefault(m.placeholder_code, []).append(m.elective.course_code)
+    remaining = plan_courses - passed - studying - {*recommendations, *on_the_plan}
 
     # Student credit hours for hour-based prerequisites like "80(HOURS)"
     import re
 
     _hour_pattern = re.compile(r"^(\d+)\s*\(?\s*HOURS?\s*\)?$", re.IGNORECASE)
-    student = Student.objects.filter(student_id=student_id).first()
-    student_earned = (student.total_earned_credits or 0) if student else 0
-    student_current = (student.current_registered_credits or 0) if student else 0
+    student_earned = student.total_earned_credits or 0
+    student_current = student.current_registered_credits or 0
 
     blocked: list[tuple[str, str]] = []
     recoverable: list[str] = []
 
     for code in sorted(remaining):
-        # If this is an elective placeholder, check mapped courses instead
-        if code in elective_mappings:
-            eligible_electives = []
-            for elec_code in elective_mappings[code]:
-                if elec_code in passed or elec_code in studying:
-                    continue  # already taken this elective
-                # Check elective prerequisites
-                from core.models import ElectiveCourse
-
-                ec = ElectiveCourse.objects.filter(course_code=elec_code).first()
-                if ec and ec.prerequisites_csv:
-                    prereqs = [p.strip() for p in ec.prerequisites_csv.split(",") if p.strip()]
-                    if all(p in passed or p in studying for p in prereqs):
-                        eligible_electives.append(elec_code)
-                else:
-                    eligible_electives.append(elec_code)  # no prereqs
-
+        # If this is an elective placeholder (IS3), check the courses published
+        # for it (IS481, IS486, IS411) instead.
+        if is_elective_slot(plan_types[code]):
+            status, options, _ = selection.resolve(code) if selection else ("NOT_PUBLISHED", [], [])
+            eligible_electives = courses_open_to_student(
+                options,
+                passed,
+                studying,
+                on_the_list=recommendations,
+                earned_credits=student_earned,
+                registered_credits=student_current,
+            )
             if eligible_electives:
                 recoverable.append(f"{code} ({'/'.join(eligible_electives)})")
             else:
-                blocked.append((code, "no eligible elective courses"))
+                blocked.append(
+                    (code, _SLOT_STATUS_TEXT.get(status, "no eligible elective courses"))
+                )
         else:
-            prereqs = _get_prerequisites(code, program)
+            prereqs = prerequisites.get(code, [])
             missing = []
             for p in prereqs:
                 # Handle hour-based prerequisites like "80(HOURS)"
@@ -178,11 +209,8 @@ def analyse_student_shortfall(
         else:
             graduation_status = "still_needs"
 
-    # Student metadata
-    student = Student.objects.filter(student_id=student_id).first()
-
     return {
-        "student_id": student_id,
+        "student_id": student.student_id,
         "program": program,
         "recommended_credits": total_credits,
         "recommended_courses": recommendations,
@@ -191,8 +219,8 @@ def analyse_student_shortfall(
         "graduation_status": graduation_status,
         "remaining_courses": remaining_courses,
         "studying_courses": studying_courses,
-        "gpa": student.gpa if student else None,
-        "earned_credits": student.total_earned_credits if student else None,
+        "gpa": student.gpa,
+        "earned_credits": student.total_earned_credits,
     }
 
 
@@ -201,7 +229,7 @@ def run_shortfall_analysis(
     semester: int,
     programs: list[str],
     section: str | None = None,
-    min_credits: int = MIN_CREDITS,
+    min_credits: int | None = None,
 ) -> dict:
     """Run credit shortfall analysis for a set of programs.
 
@@ -215,8 +243,9 @@ def run_shortfall_analysis(
         Program codes to analyse (e.g. ["IS", "IS2"]).
     section : str | None
         Optional section filter ("M", "F", or None for all).
-    min_credits : int
-        Minimum recommended credits threshold (default 12).
+    min_credits : int | None
+        Minimum recommended credits threshold. By default 12, or in the summer
+        term the most a list may hold: a full summer list is no shortfall.
 
     Returns
     -------
@@ -226,6 +255,8 @@ def run_shortfall_analysis(
         top_recoverable (list of (course_code, count, credits)),
         summary_by_program (dict of program → counts)
     """
+    if min_credits is None:
+        min_credits = min(MIN_CREDITS, recommended_credit_limit(semester))
     student_ids = get_student_ids(
         program=programs if len(programs) > 1 else programs[0],
         section=section,
@@ -239,22 +270,50 @@ def run_shortfall_analysis(
     )
 
     # Get recommendations per program
+    trace = ElectiveTrace()
     all_recs: dict[int, list[str]] = {}
+    students: dict[int, Student] = {}
     student_program_map: dict[int, str] = {}
 
     for prog in programs:
-        prog_sids = list(
-            Student.objects.filter(student_id__in=student_ids, program=prog).values_list(
-                "student_id", flat=True
-            )
-        )
+        prog_students = Student.objects.filter(student_id__in=student_ids, program=prog)
+        prog_sids = [student.student_id for student in prog_students]
         if prog_sids:
-            recs = batch_recommend(prog_sids, prog, year, semester)
+            recommend = partial(
+                batch_recommend,
+                program=prog,
+                current_academic_year=year,
+                current_semester=semester,
+            )
+            recs = resolve_elective_recommendations(
+                recommend(prog_sids),
+                year=year,
+                semester=semester,
+                program=prog,
+                trace=trace,
+                recommend_again=recommend,
+                unpublished_by_name=True,
+            )
             all_recs.update(recs)
-            for sid in prog_sids:
-                student_program_map[sid] = prog
+            for student in prog_students:
+                students[student.student_id] = student
+                student_program_map[student.student_id] = prog
 
-    credit_map = _build_credit_map(programs)
+    credit_map, own_credit_maps = _build_credit_maps(programs)
+    plan_types = _get_plan_types(programs)
+    prerequisites = _get_prerequisites(programs)
+    selections = {prog: _published_electives(prog, year, semester) for prog in programs}
+
+    # The hours of every list. The plan knows an elective by its slot.
+    on_the_plan: dict[int, list[str]] = {}
+    total_credits: dict[int, int] = {}
+    for sid, prog in student_program_map.items():
+        slot_of = trace.slot_of.get(sid, {})
+        on_the_plan[sid] = [slot_of.get(c, c) for c in all_recs.get(sid, [])]
+        total_credits[sid] = sum(own_credit_maps[prog].get(c, 3) for c in on_the_plan[sid])
+    student_courses = _get_student_courses(
+        [sid for sid, credits in total_credits.items() if credits < min_credits]
+    )
 
     # Analyse each student
     shortfall_students: list[dict] = []
@@ -269,17 +328,21 @@ def run_shortfall_analysis(
             continue
 
         program_counts[prog]["total"] += 1
-        recs = all_recs.get(sid, [])
 
-        result = analyse_student_shortfall(
-            student_id=sid,
-            program=prog,
-            recommendations=recs,
-            credit_map=credit_map,
-            min_credits=min_credits,
-        )
-
-        if result:
+        if total_credits[sid] < min_credits:
+            passed, studying = student_courses[sid]
+            result = analyse_student_shortfall(
+                student=students[sid],
+                program=prog,
+                recommendations=all_recs.get(sid, []),
+                on_the_plan=on_the_plan[sid],
+                total_credits=total_credits[sid],
+                passed=passed,
+                studying=studying,
+                plan_types=plan_types[prog],
+                prerequisites=prerequisites[prog],
+                selection=selections[prog],
+            )
             shortfall_students.append(result)
             program_counts[prog]["shortfall"] += 1
             for code in result["recoverable_courses"]:
