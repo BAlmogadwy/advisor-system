@@ -23,13 +23,18 @@ from tests import timetable_request_support as tr
 
 ROOT = Path(__file__).resolve().parents[1]
 #: Everything that may name a request: its own modules, the pages that show one, the menu's
-#: counts, the allowances, and the command that replaces the database for a release.
+#: counts, the allowances, and the command that replaces the database for a release. The pages
+#: about moving a student (section_moves) say a change in the words of a request, and check the
+#: student's record by the same rules. They read no request.
 READERS = {
     "core/management/commands/deployment_cutover.py",
     "core/migrations/0092_timetable_requests.py",
     "core/models.py",
     "core/planner_draft_views.py",
     "core/services/rate_limit.py",
+    "core/services/section_moves.py",
+    "core/services/section_moves_copy.py",
+    "core/services/section_moves_page.py",
     "core/services/timetable_request.py",
     "core/services/timetable_request_checks.py",
     "core/services/timetable_request_copy.py",

@@ -76,6 +76,9 @@ def get_sidebar_context(request: HttpRequest) -> dict[str, object]:
         "can_exam_timetable": role in {ROLE_SUPER_ADMIN, ROLE_EXAM_COMMITTEE},
         "can_delete_exam_timetable": role == ROLE_SUPER_ADMIN,
         "can_section_planning": role in {ROLE_SUPER_ADMIN, ROLE_GENERAL_ADVISOR},
+        # Pages that came after the MRI page, which draws no link of theirs.
+        "can_section_moves": role in {ROLE_SUPER_ADMIN, ROLE_GENERAL_ADVISOR}
+        and url_name != MRI_VIEW_NAME,
         "can_timetable_feedback": timetable_feedback,
         # One indexed query, for that student only, behind the same setting.
         "timetable_feedback_unread": (

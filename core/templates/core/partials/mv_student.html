@@ -1,0 +1,57 @@
+{% comment %}
+  The chosen student beside the list: the week now, the week after, the two in numbers, other
+  ways, and what to do if they agree. For who cannot move, the week now with what is in the way.
+  Takes: card, t.
+{% endcomment %}<aside class="ttr-card mv-card" id="mvCard" aria-labelledby="mvCardTitle">
+  <div class="mv-card-h">
+    <h2 id="mvCardTitle" tabindex="-1"><a href="{{ card.url }}"><bdi>{{ card.name|default:card.id }}</bdi></a></h2>
+    <span><bdi dir="ltr">{{ card.id }}</bdi>{% if card.programme %} · <bdi dir="ltr">{{ card.programme }}</bdi>{% endif %}</span>
+    {% if card.standing %}<span class="ttf-tag"><bdi>{{ card.standing }}</bdi></span>{% endif %}
+  </div>
+  {% if card.changes %}{% include "core/partials/mv_changes.html" with changes=card.changes %}{% endif %}
+  {% for note in card.notes %}<p class="stp-same">{% include "core/partials/stp_icon.html" with name="info" size=14 %}<span>{{ note }}</span></p>{% endfor %}
+  <div class="mv-weeks">
+    <div>
+      <h3 class="mv-wh">{{ t.week_now }}<span>{{ card.free_now }}</span></h3>
+      {% include "core/partials/mv_week.html" with week=card.now size="mini" %}
+    </div>
+    {% if card.after %}
+    <div>
+      <h3 class="mv-wh">{{ t.week_after }}<span>{{ card.free_after }}</span></h3>
+      {% include "core/partials/mv_week.html" with week=card.after size="mini" %}
+    </div>
+    {% endif %}
+  </div>
+  <div class="mv-told">
+  <div>
+  {% if card.compare %}
+  <table class="mv-cmp">
+    <thead><tr><th scope="col">{{ t.cmp_label }}</th><th scope="col">{{ t.cmp_now }}</th><th scope="col">{{ t.cmp_after }}</th></tr></thead>
+    <tbody>
+      {% for line in card.compare %}
+      <tr><th scope="row">{{ line.label }}</th><td>{{ line.now }}</td><td{% if line.state %} data-r="{{ line.state }}"{% endif %}><span>{% if line.state == "up" %}{% include "core/partials/stp_icon.html" with name="check" size=13 weight=2.6 %}{% elif line.state == "down" %}{% include "core/partials/stp_icon.html" with name="warn" size=13 weight=2.2 %}{% endif %}{{ line.after }}{% if line.state == "up" %}<span class="visually-hidden"> {{ t.said_better }}</span>{% elif line.state == "down" %}<span class="visually-hidden"> {{ t.said_worse }}</span>{% endif %}</span></td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  {% if card.in_the_way %}<p class="mv-key" aria-hidden="true"><span><i class="plb-sw" data-hue="3"></i><bdi dir="ltr">{{ card.code }}</bdi></span><span><i class="plb-sw" data-hue="1"></i>{{ t.key_in_the_way }}</span></p>{% endif %}
+  <ul class="mv-why" role="list">{% for line in card.why %}<li>{{ line }}</li>{% endfor %}</ul>
+  {% if card.note %}<p class="ttr-note">{{ card.note }}</p>{% endif %}
+  {% endif %}
+  </div>
+  {% if card.others or card.steps %}<div>
+  {% if card.others %}
+  <h3>{{ t.other_ways }}</h3>
+  <ul class="mv-else" role="list">
+    {% for other in card.others %}
+    <li><a href="{{ other.url }}">{% include "core/partials/mv_changes_line.html" with changes=other.changes %}</a><small>{% for fact in other.facts %}{% if not forloop.first %} · {% endif %}{{ fact }}{% endfor %}</small></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if card.steps %}
+  <h3>{{ t.steps_title }}</h3>
+  <ol class="mv-steps">{% for step in card.steps %}<li>{{ step }}</li>{% endfor %}</ol>
+  {% endif %}
+  </div>{% endif %}
+  </div>
+</aside>
