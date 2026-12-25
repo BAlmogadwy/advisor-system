@@ -461,6 +461,30 @@ def test_insert_rejects_database_fingerprint_change_and_retains_token(
     assert (Path(settings.BASE_DIR) / "tmp" / "sections_import" / f"{token}.csv").exists()
 
 
+@pytest.mark.parametrize("now", [{"can_import": False}, {"impact": {"sections_unique": 0}}])
+def test_insert_refuses_what_the_fresh_preview_blocks_and_retains_token(
+    admin_client: Client,
+    import_harness: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    now: dict[str, Any],
+) -> None:
+    preview = _post_preview(admin_client, programs=["AI", "DS"])
+    token = preview.json()["token"]
+    blocked = _preview_payload(
+        default_programs=["AI", "DS"], source_tag="department", fingerprint=_fingerprint("stable")
+    )
+    monkeypatch.setattr(
+        "core.sections_import_views.preview_term_sections_from_csv", lambda *_a, **_k: blocked | now
+    )
+
+    response = _insert(admin_client, token)
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "preview_stale"
+    assert import_harness["backup_calls"] == 0 and import_harness["import_calls"] == []
+    assert (Path(settings.BASE_DIR) / "tmp" / "sections_import" / f"{token}.csv").exists()
+
+
 def test_insert_rejects_file_fingerprint_change(
     admin_client: Client,
     import_harness: dict[str, Any],

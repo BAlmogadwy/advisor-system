@@ -63,14 +63,14 @@
           <span class="dba-risk-badge risk-safe">{% if LANGUAGE_CODE == 'ar' %}آمن{% else %}Safe{% endif %}</span>
         </button>
 
-        <button class="dba-nav-item" data-panel="termsections" type="button">
+        <a class="dba-nav-item" href="{% url 'sections_import_page' %}">
           <span class="dba-nav-icon icon-safe"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></span></span>
           <span class="dba-nav-text">
-            <span class="dba-nav-name">{% if LANGUAGE_CODE == 'ar' %}استيراد الشعب الحالية{% else %}Import Current Sections{% endif %}</span>
-            <span class="dba-nav-desc">{% if LANGUAGE_CODE == 'ar' %}دمج CSV في اللقطة الحالية{% else %}Merge CSV into current snapshot{% endif %}</span>
+            <span class="dba-nav-name">{% if LANGUAGE_CODE == 'ar' %}استيراد الشعب{% else %}Sections Import{% endif %} <span aria-hidden="true">↗</span></span>
+            <span class="dba-nav-desc">{% if LANGUAGE_CODE == 'ar' %}رفع تقرير Oracle في صفحته{% else %}Upload the Oracle report on its own page{% endif %}</span>
           </span>
           <span class="dba-risk-badge risk-safe">{% if LANGUAGE_CODE == 'ar' %}آمن{% else %}Safe{% endif %}</span>
-        </button>
+        </a>
 
         <button class="dba-nav-item" data-panel="oracleplan" type="button">
           <span class="dba-nav-icon icon-safe"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg></span></span>
@@ -348,137 +348,6 @@
           </div>
 
           <pre id="iOut" class="dba-output" aria-live="polite">{% if LANGUAGE_CODE == 'ar' %}لا يوجد إجراء بعد.{% else %}No action yet.{% endif %}</pre>
-        </div>
-
-        <!-- ══ PANEL: Import Current Sections ════════════════ -->
-        <div class="dba-panel" id="panel-termsections">
-          <div class="dba-panel-header">
-            <div class="dba-panel-icon icon-safe"><span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></span></div>
-            <div>
-              <div class="dba-panel-title">{% if LANGUAGE_CODE == 'ar' %}استيراد الشعب الحالية{% else %}Import Current Sections{% endif %}</div>
-              <div class="dba-panel-subtitle">{% if LANGUAGE_CODE == 'ar' %}يدمج ملف CSV محفوظاً على الخادم في لقطة الشعب الحالية الوحيدة. تُحدَّث الشعب المطابقة وتُضاف الشعب الجديدة دون حذف بقية اللقطة.{% else %}Merges a server-local CSV into the single current section snapshot. Matching sections are updated and new sections are added without deleting the rest of the snapshot.{% endif %}</div>
-            </div>
-          </div>
-
-          <div class="dba-current-import-route">
-            <div>
-              <strong>{% if LANGUAGE_CODE == 'ar' %}هل بياناتك من تصدير Oracle HTML؟{% else %}Importing an Oracle HTML export?{% endif %}</strong>
-              <span>{% if LANGUAGE_CODE == 'ar' %}استخدم شاشة استيراد شعب Oracle المخصصة للتحليل المرئي والمراجعة القابلة للتصفية.{% else %}Use the dedicated Oracle Sections Import screen for visual parsing and filterable review.{% endif %}</span>
-            </div>
-            <a class="btn btn-outline-primary" href="{% url 'sections_import_page' %}">{% if LANGUAGE_CODE == 'ar' %}فتح استيراد شعب Oracle ↗{% else %}Open Oracle Sections Import ↗{% endif %}</a>
-          </div>
-
-          <!-- Step indicator -->
-          <div class="dba-steps">
-            <span class="dba-step active" id="tStep1">{% if LANGUAGE_CODE == 'ar' %}١ إعداد المصدر{% else %}1 Configure source{% endif %}</span>
-            <span class="dba-step-arrow">›</span>
-            <span class="dba-step" id="tStep2">{% if LANGUAGE_CODE == 'ar' %}٢ معاينة الأثر{% else %}2 Review impact{% endif %}</span>
-            <span class="dba-step-arrow">›</span>
-            <span class="dba-step" id="tStep3">{% if LANGUAGE_CODE == 'ar' %}٣ تأكيد الدمج{% else %}3 Confirm merge{% endif %}</span>
-          </div>
-
-          <div class="dba-section">
-            <div class="dba-section-title">{% if LANGUAGE_CODE == 'ar' %}مصدر CSV الحالي{% else %}Current CSV source{% endif %}</div>
-            <div class="row g-3 align-items-start">
-              <div class="col-lg-7">
-                <label class="form-label" for="tCsvPath">{% if LANGUAGE_CODE == 'ar' %}مسار ملف CSV على الخادم{% else %}Server-local CSV path{% endif %}</label>
-                <input id="tCsvPath" class="form-control" autocomplete="off" placeholder="data/current_sections.csv">
-                <div class="form-text">{% if LANGUAGE_CODE == 'ar' %}يجب أن يكون الملف داخل مجلد <code>data/</code> في الخادم. لا يتم رفع ملف من جهاز المتصفح هنا.{% else %}The file must be inside the server's <code>data/</code> directory. This field does not upload a browser file.{% endif %}</div>
-              </div>
-              <div class="col-lg-5">
-                <fieldset>
-                  <legend class="form-label">{% if LANGUAGE_CODE == 'ar' %}نوع المصدر{% else %}Source type{% endif %}</legend>
-                  <div class="dba-source-choice" role="radiogroup">
-                    <label>
-                      <input class="form-check-input" type="radio" name="tSourceTag" value="department" checked>
-                      <span><strong>{% if LANGUAGE_CODE == 'ar' %}القسم{% else %}Department{% endif %}</strong><small>{% if LANGUAGE_CODE == 'ar' %}شعب تابعة للقسم{% else %}Department-owned sections{% endif %}</small></span>
-                    </label>
-                    <label>
-                      <input class="form-check-input" type="radio" name="tSourceTag" value="other">
-                      <span><strong>{% if LANGUAGE_CODE == 'ar' %}أخرى{% else %}Other{% endif %}</strong><small>{% if LANGUAGE_CODE == 'ar' %}شعب من مصدر خارجي{% else %}External or other source{% endif %}</small></span>
-                    </label>
-                  </div>
-                </fieldset>
-              </div>
-            </div>
-
-            <fieldset class="dba-default-programmes">
-              <legend>{% if LANGUAGE_CODE == 'ar' %}البرامج الافتراضية للصفوف غير الموسومة{% else %}Default programmes for untagged rows{% endif %}</legend>
-              <p>{% if LANGUAGE_CODE == 'ar' %}تُطبَّق هذه البرامج فقط عندما لا يحدد CSV أي برنامج للشعبة. قيم <code>programmes</code> الموجودة في CSV لها الأولوية دائماً.{% else %}These defaults apply only when the CSV does not identify a programme for a section. CSV <code>programmes</code> values always take precedence.{% endif %}</p>
-              <div class="dba-programme-selector">
-                {% for program in section_program_options %}
-                  <label class="dba-programme-option"><input class="form-check-input t-default-program" type="checkbox" value="{{ program|escape }}"><span>{{ program }}</span></label>
-                {% empty %}
-                  <span class="text-secondary small">{% if LANGUAGE_CODE == 'ar' %}لا توجد رموز برامج مهيأة. أضف متطلبات برنامج أولاً قبل استيراد الشعب.{% else %}No programme codes are configured. Configure programme requirements before importing sections.{% endif %}</span>
-                {% endfor %}
-              </div>
-            </fieldset>
-
-            <div class="dba-current-import-actions">
-              <button id="tPreview" class="btn btn-outline-primary" type="button">{% if LANGUAGE_CODE == 'ar' %}تحليل ومعاينة الأثر{% else %}Parse and preview impact{% endif %}</button>
-              <span>{% if LANGUAGE_CODE == 'ar' %}هذه العملية دمج فقط. للاستبدال، استخدم «مسح لقطة الشعب الحالية» أولاً ثم استورد الملف الجديد.{% else %}This operation only merges. To replace the snapshot, use “Clear Current Sections” first, then import the new file.{% endif %}</span>
-            </div>
-          </div>
-
-          <section id="tPreviewWrap" class="d-none" aria-labelledby="tPreviewTitle">
-            <div class="dba-section">
-              <div class="dba-current-import-preview-head">
-                <div>
-                  <div class="dba-section-title" id="tPreviewTitle">{% if LANGUAGE_CODE == 'ar' %}أثر الدمج المتوقع{% else %}Predicted merge impact{% endif %}</div>
-                  <p id="tPreviewStatus" class="mb-0"></p>
-                </div>
-                <span id="tCanImportBadge" class="dba-preview-ready"></span>
-              </div>
-
-              <div class="dba-current-import-metrics">
-                <div class="dba-current-import-metric"><span>{% if LANGUAGE_CODE == 'ar' %}الشعب في الملف{% else %}Sections in file{% endif %}</span><strong id="tMetricSections">0</strong></div>
-                <div class="dba-current-import-metric"><span>{% if LANGUAGE_CODE == 'ar' %}صفوف المواعيد{% else %}Meeting rows{% endif %}</span><strong id="tMetricMeetings">0</strong></div>
-                <div class="dba-current-import-metric is-new"><span>{% if LANGUAGE_CODE == 'ar' %}شعب جديدة{% else %}New sections{% endif %}</span><strong id="tMetricNew">0</strong></div>
-                <div class="dba-current-import-metric"><span>{% if LANGUAGE_CODE == 'ar' %}شعب موجودة{% else %}Existing sections{% endif %}</span><strong id="tMetricExisting">0</strong></div>
-                <div class="dba-current-import-metric"><span>{% if LANGUAGE_CODE == 'ar' %}تعيينات البرامج{% else %}Programme assignments{% endif %}</span><strong id="tMetricAssignments">0</strong></div>
-                <div class="dba-current-import-metric is-add"><span>{% if LANGUAGE_CODE == 'ar' %}روابط ستُضاف{% else %}Links to add{% endif %}</span><strong id="tMetricAdd">0</strong></div>
-                <div class="dba-current-import-metric is-remove"><span>{% if LANGUAGE_CODE == 'ar' %}روابط ستُزال{% else %}Links to remove{% endif %}</span><strong id="tMetricRemove">0</strong></div>
-                <div class="dba-current-import-metric"><span>{% if LANGUAGE_CODE == 'ar' %}تغييرات مصدر الارتباط{% else %}Membership source changes{% endif %}</span><strong id="tMetricSourceChanges">0</strong></div>
-                <div class="dba-current-import-metric is-warning"><span>{% if LANGUAGE_CODE == 'ar' %}غير معيّنة بعد الدمج{% else %}Predicted unassigned{% endif %}</span><strong id="tMetricUnassigned">0</strong></div>
-              </div>
-
-              <div id="tProgrammeStatus" class="dba-current-import-programme-status"></div>
-
-              <div id="tTableWrap" class="d-none mt-3">
-                <div class="dba-current-import-table-head">
-                  <strong>{% if LANGUAGE_CODE == 'ar' %}عينة الصفوف المطبّعة{% else %}Normalised row sample{% endif %}</strong>
-                  <span id="tSampleCaption"></span>
-                </div>
-                <div class="table-responsive dba-current-import-table-wrap">
-                  <table class="table table-sm align-middle mb-0 dba-current-import-table">
-                    <thead><tr>
-                      <th scope="col">{% if LANGUAGE_CODE == 'ar' %}المقرر{% else %}Course{% endif %}</th>
-                      <th scope="col">{% if LANGUAGE_CODE == 'ar' %}الشعبة{% else %}Section{% endif %}</th>
-                      <th scope="col">{% if LANGUAGE_CODE == 'ar' %}اليوم{% else %}Day{% endif %}</th>
-                      <th scope="col">{% if LANGUAGE_CODE == 'ar' %}الوقت{% else %}Time{% endif %}</th>
-                      <th scope="col">{% if LANGUAGE_CODE == 'ar' %}القاعة{% else %}Room{% endif %}</th>
-                      <th scope="col">{% if LANGUAGE_CODE == 'ar' %}البرامج{% else %}Programmes{% endif %}</th>
-                      <th scope="col">{% if LANGUAGE_CODE == 'ar' %}مصدر التعيين{% else %}Assignment source{% endif %}</th>
-                    </tr></thead>
-                    <tbody id="tTableBody"></tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-
-            <div class="dba-current-import-confirm">
-              <div>
-                <strong>{% if LANGUAGE_CODE == 'ar' %}راجع الأثر قبل الدمج{% else %}Review the impact before merging{% endif %}</strong>
-                <span>{% if LANGUAGE_CODE == 'ar' %}يتحقق الخادم من المعاينة مرة أخرى عند التأكيد. لا تُحذف أي شعبة خارج الملف.{% else %}The server recalculates the preview when you confirm. No section outside this file is deleted.{% endif %}</span>
-              </div>
-              <button id="tImport" class="btn btn-success" type="button" disabled aria-disabled="true">{% if LANGUAGE_CODE == 'ar' %}دمج الشعب الحالية{% else %}Merge current sections{% endif %}</button>
-            </div>
-          </section>
-
-          <details class="dba-output-wrap" open>
-            <summary>{% if LANGUAGE_CODE == 'ar' %}التفاصيل التقنية{% else %}Technical details{% endif %}</summary>
-            <pre id="tOut" class="dba-output" aria-live="polite">{% if LANGUAGE_CODE == 'ar' %}لا يوجد إجراء بعد. ابدأ بمعاينة الأثر.{% else %}No action yet. Start by previewing the impact.{% endif %}</pre>
-          </details>
         </div>
 
         <!-- ══ PANEL: Import Oracle Plan ═════════════════════ -->
@@ -787,5 +656,5 @@
 <script>
   const LANGUAGE_CODE = "{{ LANGUAGE_CODE|default:'en' }}";
 </script>
-<script src="{% static 'js/page-db-admin.js' %}?v=9"></script>
+<script src="{% static 'js/page-db-admin.js' %}?v=10"></script>
 {% endblock %}

@@ -109,7 +109,6 @@
     },
     "page-db-admin.js": {
       "actionLabel": 1,
-      "assignmentKey": 1,
       "c.course_id": 1,
       "c.credit_hours||0": 1,
       "c.student_count||0": 1,
@@ -123,13 +122,7 @@
       "k.color": 1,
       "oracleTypeSelect(row.type || 'Mandatory')": 1,
       "programmeHtml": 1,
-      "renderTermPrograms(effectivePrograms)": 1,
       "rows": 1,
-      "state.meetings": 2,
-      "state.membershipAdds": 2,
-      "state.membershipRemoves": 2,
-      "state.membershipSourceChanges": 2,
-      "state.sections": 2,
       "unchangedNote": 1
     },
     "page-exam-timetable.js": {
