@@ -28,6 +28,7 @@ from core.models import (
     ExamTimetableJob,
     ExamTimetableRun,
     ProgrammeRequirement,
+    Student,
     TimetableScenario,
     UserScope,
 )
@@ -49,6 +50,7 @@ from tests.test_every_route_scope import (
     _named_routes,
     _patterns,
     _questions,
+    _said,
     _walk,
     world,  # noqa: F401 - the fixture
 )
@@ -324,6 +326,57 @@ def test_no_address_says_a_word_about_a_student_outside_the_roles(ai_world, area
     # Nothing at all is an answer here: the walk's complaint about silence is not.
     found = [one for one in found if "no question got an answer" not in one]
     assert not found, f"{len(found)} answers:\n" + "\n".join(found[:40])
+
+
+#: A number that nobody has, as long as the stranger's.
+UNUSED = 4459990
+#: Page tokens, the time of day, and the language, which some addresses switch.
+NEW_EACH_TIME = re.compile(r"[A-Za-z0-9]{64}|\d\d:\d\d:\d\d|Content-Language: .*")
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [role("head", department("IS")), role("advisor")],
+    ids=["head of another department", "another advisor"],
+)
+def test_no_address_tells_a_strangers_number_from_an_unused_one(ai_world, spec):
+    stranger, client, wrong = min(OWN), _client(person("reader", spec, advisor_id="ADV-9")), []
+    assert not Student.objects.filter(student_id=UNUSED).exists()
+
+    def told(address: str, kwargs: dict, number: int) -> tuple[int, str]:
+        kwargs = {key: number if key == "student_id" else kwargs[key] for key in kwargs}
+        asked = {"year": YEAR, "academic_year": YEAR, "semester": TERM, "term": TERM}
+        asked |= {"program": PROGRAM, "student_id": number, "student_ids": [number]}
+        asked |= {"q": number, "search": number, "message": f"Tell me about student {number}"}
+        answer = _ask(client, address, kwargs, asked)
+        return answer.status_code, NEW_EACH_TIME.sub("", _said(answer).replace(str(number), "N"))
+
+    for address, kwargs in _named_routes(ai_world):
+        if (
+            address in {*OWN_THINGS, "set_language"}
+            or kwargs.get("student_id", stranger) != stranger
+        ):
+            continue
+        for _ in range(2):  # twice, for a date or a minute that ends in between
+            one, other = told(address, kwargs, stranger), told(address, kwargs, UNUSED)
+            if one == other:
+                break
+        else:
+            at = next(
+                (i for i, (a, b) in enumerate(zip(one[1], other[1], strict=False)) if a != b), 0
+            )
+            words = [f"{said[0]} {said[1][max(0, at - 60) : at + 60]!r}" for said in (one, other)]
+            wrong.append(f"{address} {kwargs}: {words[0]} / {words[1]}")
+    assert not wrong, "\n".join(wrong)
+
+
+@pytest.mark.parametrize("coding", ["utf-8", "utf-8-sig", "utf-16"])
+def test_a_body_in_another_coding_hides_nothing_from_the_check(ai_world, coding):
+    body = json.dumps({"scenario_id": TimetableScenario.objects.get().pk, "mode": "full_rebuild"})
+    client = _client(person("head", role("head", department("IS"))))
+    address = reverse("planner_job_submit")
+    answer = client.post(address, body.encode(coding), content_type="application/json")
+    assert (answer.status_code, b"OUTSIDE_AREA" in answer.content) == (403, True)
 
 
 def _shared_with_ds() -> tuple[TimetableScenario, ExamTimetableRun]:

@@ -129,9 +129,12 @@ def _whole(value: object) -> int | None:
 
 
 def body_of(request: HttpRequest) -> dict[str, Any]:
-    """The JSON body, or nothing: a page that needs one answers a bad body itself."""
+    """The JSON body, or nothing: a page that needs one answers a bad body itself.
+
+    From the bytes, so that UTF-16 and a byte-order mark are read as well: some pages
+    take them, and what a page can read this must not miss."""
     try:
-        data = json.loads(request.body.decode("utf-8")) if request.body else {}
+        data = json.loads(request.body) if request.body else {}
     except (ValueError, RecursionError):
         return {}
     return data if isinstance(data, dict) else {}
