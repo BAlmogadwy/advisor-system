@@ -334,13 +334,9 @@ UNUSED = 4459990
 NEW_EACH_TIME = re.compile(r"[A-Za-z0-9]{64}|\d\d:\d\d:\d\d|Content-Language: .*")
 
 
-@pytest.mark.parametrize(
-    "spec",
-    [role("head", department("IS")), role("advisor")],
-    ids=["head of another department", "another advisor"],
-)
-def test_no_address_tells_a_strangers_number_from_an_unused_one(ai_world, spec):
-    stranger, client, wrong = min(OWN), _client(person("reader", spec, advisor_id="ADV-9")), []
+def _told_apart(client: Client, ai) -> dict[str, str]:
+    """The addresses that answer differently about a student and about an unused number."""
+    stranger, apart = min(OWN), {}
     assert not Student.objects.filter(student_id=UNUSED).exists()
 
     def told(address: str, kwargs: dict, number: int) -> tuple[int, str]:
@@ -351,7 +347,7 @@ def test_no_address_tells_a_strangers_number_from_an_unused_one(ai_world, spec):
         answer = _ask(client, address, kwargs, asked)
         return answer.status_code, NEW_EACH_TIME.sub("", _said(answer).replace(str(number), "N"))
 
-    for address, kwargs in _named_routes(ai_world):
+    for address, kwargs in _named_routes(ai):
         if (
             address in {*OWN_THINGS, "set_language"}
             or kwargs.get("student_id", stranger) != stranger
@@ -366,8 +362,33 @@ def test_no_address_tells_a_strangers_number_from_an_unused_one(ai_world, spec):
                 (i for i, (a, b) in enumerate(zip(one[1], other[1], strict=False)) if a != b), 0
             )
             words = [f"{said[0]} {said[1][max(0, at - 60) : at + 60]!r}" for said in (one, other)]
-            wrong.append(f"{address} {kwargs}: {words[0]} / {words[1]}")
-    assert not wrong, "\n".join(wrong)
+            apart[address] = f"{kwargs}: {words[0]} / {words[1]}"
+    return apart
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [role("head", department("IS")), role("advisor")],
+    ids=["head of another department", "another advisor"],
+)
+def test_no_address_tells_a_strangers_number_from_an_unused_one(ai_world, spec):
+    apart = _told_apart(_client(person("reader", spec, advisor_id="ADV-9")), ai_world)
+    assert not apart, "\n".join(f"{name} {words}" for name, words in apart.items())
+
+
+def test_the_same_questions_do_reach_a_student_of_ones_own(ai_world):
+    """Else the test above would pass where nothing answers."""
+    apart = _told_apart(_client(person("reader", role("head", department("AIDS")))), ai_world)
+    assert {
+        "admin_graduation_planning_page",
+        "admin_graduation_student_page",
+        "group_availability_compute",
+        "missing_high_priority_view",
+        "planner_context",
+        "recommend",
+        "student_plan_view",
+        "virtual_advisor_chat",
+    } <= set(apart), sorted(apart)
 
 
 @pytest.mark.parametrize("coding", ["utf-8", "utf-8-sig", "utf-16"])
