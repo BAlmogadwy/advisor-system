@@ -1,0 +1,125 @@
+{% extends "core/base.html" %}
+{% load i18n static %}{% get_current_language as LANGUAGE_CODE %}
+
+{% comment %}
+  One entry of the list of people: what this person is here, the names they are known by, and
+  the two repairs, "same person" and "two people in one entry" (core/people_views.py).
+{% endcomment %}
+
+{% block title %}{{ person.name }}{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-people.css' %}?v=2"><link rel="stylesheet" href="{% static 'css/name-question.css' %}?v=1">{% endblock %}
+{% block page_heading %}<bdi>{{ person.name }}</bdi>{% endblock %}
+{% block page_header_right %}
+      {% if username %}<a class="btn btn-neutral" href="{% url 'person_page' person.user_id %}">{% if LANGUAGE_CODE == 'ar' %}الأدوار والحساب{% else %}Roles and account{% endif %}</a>{% endif %}
+      <a class="btn btn-neutral" href="{% url 'user_management_page' %}">{% if LANGUAGE_CODE == 'ar' %}كل الحسابات{% else %}All people{% endif %}</a>
+{% endblock %}
+
+{% block content %}
+  {{ page_data|json_script:"pnData" }}
+  {% if joined %}<p class="pp-saved" role="status">{% if LANGUAGE_CODE == 'ar' %}أصبح السجلان شخصًا واحدًا.{% else %}The two entries are one person now.{% endif %}</p>{% endif %}
+  {% if made %}<p class="pp-saved" role="status">{% if LANGUAGE_CODE == 'ar' %}تم الفصل. الشخص الآخر:{% else %}Taken apart. The other person:{% endif %} <a href="{% url 'person_names' made.pk %}"><bdi>{{ made.name }}</bdi></a></p>{% endif %}
+
+  <section class="pp-panel" aria-labelledby="pnNamesTitle">
+    <h2 class="pp-title" id="pnNamesTitle">{% if LANGUAGE_CODE == 'ar' %}الأسماء{% else %}Names{% endif %}</h2>
+    <p class="pp-lead">{% if LANGUAGE_CODE == 'ar' %}كل اسم من هذه يعني هذا الشخص أينما ورد.{% else %}Wherever one of these names comes in, this person is meant.{% endif %}</p>
+    <p>
+      {% for one in records %}<span class="pp-chip"><strong>{{ one.name }}</strong>{% for place in one.places %}<span>{{ place }}</span>{% endfor %}</span>{% endfor %}
+      {% if username %}<span class="pp-chip"><strong>{% if LANGUAGE_CODE == 'ar' %}حساب{% else %}Account{% endif %}</strong><bdi dir="ltr">{{ username }}</bdi></span>{% endif %}
+    </p>
+    <div class="table-wrap pp-list">
+      <table class="pp-table">
+        <caption class="sr-only">{% if LANGUAGE_CODE == 'ar' %}أسماء هذا الشخص{% else %}The names of this person{% endif %}</caption>
+        <thead>
+          <tr>
+            <th scope="col">{% if LANGUAGE_CODE == 'ar' %}الاسم{% else %}Name{% endif %}</th>
+            <th scope="col">{% if LANGUAGE_CODE == 'ar' %}المصدر{% else %}Came from{% endif %}</th>
+            <th scope="col">{% if LANGUAGE_CODE == 'ar' %}منذ{% else %}Since{% endif %}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for one in names %}
+          <tr>
+            <th scope="row"><bdi class="pp-name">{{ one.name }}</bdi></th>
+            <td>{{ one.from }}{% if one.by %} <span class="pp-by">{% if LANGUAGE_CODE == 'ar' %}أكّده{% else %}agreed by{% endif %} <bdi>{{ one.by }}</bdi></span>{% endif %}</td>
+            <td class="pp-when"><bdi dir="ltr">{{ one.since|date:"Y-m-d" }}</bdi></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="pp-panel" aria-labelledby="pnSameTitle">
+    <h2 class="pp-title" id="pnSameTitle">{% if LANGUAGE_CODE == 'ar' %}هل للشخص نفسه سجل آخر؟{% else %}Is this person on the list twice?{% endif %}</h2>
+    <p class="pp-lead">{% if LANGUAGE_CODE == 'ar' %}ابحث عن السجل الآخر وادمجه. يبقى السجل المفتوح هنا وينتقل إليه كل ما في الآخر.{% else %}Find the other entry and join the two. The entry that is open here stays and gets all that the other one has.{% endif %}</p>
+    <div class="ux-field">
+      <label class="ux-field-label" for="pnSearch">{% if LANGUAGE_CODE == 'ar' %}البحث عن السجل الآخر{% else %}Find the other entry{% endif %}</label>
+      <input id="pnSearch" class="form-control" type="search" maxlength="100" autocomplete="off" placeholder="{% if LANGUAGE_CODE == 'ar' %}الاسم أو اسم المستخدم أو رقم المرشد{% else %}Name, username or advisor number{% endif %}">
+    </div>
+    <p class="pp-lead" id="pnFoundNote" role="status"></p>
+    <ul class="pp-actions" id="pnFound"></ul>
+    <noscript><p class="pp-note">{% if LANGUAGE_CODE == 'ar' %}تحتاج هذه الصفحة إلى تفعيل JavaScript.{% else %}This page needs JavaScript.{% endif %}</p></noscript>
+  </section>
+
+  {% if parts %}
+  <section class="pp-panel" aria-labelledby="pnApartTitle">
+    <h2 class="pp-title" id="pnApartTitle">{% if LANGUAGE_CODE == 'ar' %}هل هذا السجل لشخصين؟{% else %}Is this entry really two people?{% endif %}</h2>
+    <p class="pp-lead">{% if LANGUAGE_CODE == 'ar' %}افصل أحدهما في سجل مستقل. تبقى الأدوار والطلاب والجداول كما هي.{% else %}Give one of them an entry of their own. Roles, students and timetables stay as they are.{% endif %}</p>
+    <form class="pp-form" id="pnApart" novalidate>
+      <div class="ux-field">
+        <label class="ux-field-label" for="pnPart">{% if LANGUAGE_CODE == 'ar' %}الشخص الآخر هو{% else %}The other person is{% endif %}</label>
+        <select id="pnPart" class="form-select">{% for one in parts %}<option value="{{ one.part }}">{{ one.words }}</option>{% endfor %}</select>
+      </div>
+      <fieldset class="ux-field">
+        <legend class="ux-field-label">{% if LANGUAGE_CODE == 'ar' %}لمن كل اسم؟{% else %}Whose name is each of these?{% endif %}</legend>
+        {% for one in names %}
+        <div class="nq-row">
+          <strong><bdi id="pnName{{ forloop.counter }}">{{ one.name }}</bdi></strong>
+          <select class="form-select form-select-sm" data-key="{{ one.key }}" aria-labelledby="pnName{{ forloop.counter }}">
+            <option value="stays">{% if LANGUAGE_CODE == 'ar' %}لمن يبقى هنا{% else %}Of the one who stays here{% endif %}</option>
+            <option value="goes">{% if LANGUAGE_CODE == 'ar' %}للشخص الآخر{% else %}Of the other person{% endif %}</option>
+            <option value="both">{% if LANGUAGE_CODE == 'ar' %}لكليهما{% else %}Of both{% endif %}</option>
+          </select>
+        </div>
+        {% endfor %}
+      </fieldset>
+      <button type="submit" class="btn btn-neutral" id="pnApartGo">{% if LANGUAGE_CODE == 'ar' %}فصل…{% else %}Take apart…{% endif %}</button>
+    </form>
+  </section>
+  {% endif %}
+
+  <dialog id="pnDialog" class="ux-dialog ux-dialog-scroll" aria-labelledby="pnTitle">
+    <form method="dialog" id="pnForm" novalidate>
+      <div class="ux-dialog-head">
+        <div>
+          <h2 class="ux-dialog-title" id="pnTitle"></h2>
+          <p class="ux-dialog-sub">{% if LANGUAGE_CODE == 'ar' %}لم يتغير شيء بعد. هذا ما سيحدث:{% else %}Nothing has changed yet. This would happen:{% endif %}</p>
+        </div>
+      </div>
+      <div class="ux-dialog-body">
+        <ul class="pp-warnings" id="pnWarnings" hidden></ul>
+        <ul class="pp-changes" id="pnLines"></ul>
+        <div class="ux-field" id="pnAccountField" hidden>
+          <label class="ux-field-label" for="pnAccount">{% if LANGUAGE_CODE == 'ar' %}الحساب الذي يبقى{% else %}The account that stays{% endif %}</label>
+          <select id="pnAccount" class="form-select"></select>
+          <p class="ux-field-hint">{% if LANGUAGE_CODE == 'ar' %}لكل منهما حساب. اختر الحساب الذي يستعمله هذا الشخص.{% else %}Both sign in. Choose the account this person uses.{% endif %}</p>
+        </div>
+        <div class="ux-field" id="pnPasswordField" hidden>
+          <label class="ux-field-label" for="pnPassword">{% if LANGUAGE_CODE == 'ar' %}كلمة مرورك أنت{% else %}Your own password{% endif %}</label>
+          <input id="pnPassword" class="form-control" type="password" dir="ltr" maxlength="4096" autocomplete="current-password" aria-describedby="pnPasswordHint">
+          <p class="ux-field-hint" id="pnPasswordHint">{% if LANGUAGE_CODE == 'ar' %}تُطلب لأن الحساب الذي يُوقف حساب مدير نظام.{% else %}Asked because the account that is switched off is a superuser's.{% endif %}</p>
+        </div>
+        <p class="ux-field-error" id="pnError" role="alert" hidden></p>
+      </div>
+      <div class="ux-dialog-foot">
+        <button type="button" class="btn btn-neutral" id="pnBack" data-dialog-close>{% if LANGUAGE_CODE == 'ar' %}رجوع{% else %}Back{% endif %}</button>
+        <button type="submit" class="btn btn-primary" id="pnYes"></button>
+      </div>
+    </form>
+  </dialog>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/people-forms.js' %}?v=1"></script>
+<script src="{% static 'js/page-person-names.js' %}?v=1"></script>
+{% endblock %}

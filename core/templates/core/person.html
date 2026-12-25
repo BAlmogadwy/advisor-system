@@ -16,6 +16,7 @@
           {% if is_own_account %}<span class="ph-chip ph-chip-role">{% if LANGUAGE_CODE == 'ar' %}حسابك{% else %}Your account{% endif %}</span>{% endif %}
 {% endblock %}
 {% block page_header_right %}
+      {% if names_of %}<a class="btn btn-neutral" href="{% url 'person_names' names_of.pk %}">{% if LANGUAGE_CODE == 'ar' %}الأسماء{% else %}Names{% endif %}</a>{% endif %}
       <a class="btn btn-neutral" href="{% url 'user_management_page' %}">{% if LANGUAGE_CODE == 'ar' %}كل الحسابات{% else %}All people{% endif %}</a>
 {% endblock %}
 {% block page_intro %}

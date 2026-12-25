@@ -22,6 +22,7 @@ from core.models import (
     Student,
     UserScope,
 )
+from core.services import people_names
 from core.services.access import catalogue, writer
 from core.services.access.display import place_in_words, role_name
 from core.services.access.refusals import describe
@@ -165,14 +166,20 @@ def without_account(text: str = "") -> QuerySet[Person]:
 
 def people_lines(people: Sequence[Person], *, arabic: bool) -> list[dict[str, Any]]:
     """``lines`` for people without an account."""
-    details = _details([one.pk for one in people], arabic=arabic)
+    details = records([one.pk for one in people], arabic=arabic)
     return [
-        {"id": None, "username": "", "name": one.name, "details": details.get(one.pk, [])}
+        {
+            "id": None,
+            "person": one.pk,
+            "username": "",
+            "name": one.name,
+            "details": details.get(one.pk, []),
+        }
         for one in people
     ]
 
 
-def _details(person_ids: Sequence[int], *, arabic: bool) -> dict[int, list[dict[str, Any]]]:
+def records(person_ids: Sequence[int], *, arabic: bool) -> dict[int, list[dict[str, Any]]]:
     """What each person is here besides an account: an advisor, a teacher."""
     found: dict[int, list[dict[str, Any]]] = {}
     advisors = list(AcademicAdvisor.objects.filter(person_id__in=person_ids))
@@ -182,14 +189,18 @@ def _details(person_ids: Sequence[int], *, arabic: bool) -> dict[int, list[dict[
         students = counts.get(row.advisor_id, 0)
         words = f"الطلاب: {students}" if arabic else f"{students} student{'s'[: students != 1]}"
         name = f"مرشد رقم {row.advisor_id}" if arabic else f"Advisor no. {row.advisor_id}"
-        found.setdefault(row.person_id, []).append({"name": name, "places": [words]})
+        found.setdefault(row.person_id, []).append(
+            {"kind": people_names.ADVISOR, "name": name, "places": [words]}
+        )
     teachers = Instructor.objects.filter(person_id__in=person_ids).annotate(
         real=Count("section_links", filter=Q(section_links__scenario__isnull=True))
     )
     for row in teachers:
         words = f"الشعب: {row.real}" if arabic else f"{row.real} section{'s'[: row.real != 1]}"
         name = "أستاذ مقرر" if arabic else "Teacher"
-        found.setdefault(row.person_id, []).append({"name": name, "places": [words]})
+        found.setdefault(row.person_id, []).append(
+            {"kind": people_names.TEACHER, "name": name, "places": [words]}
+        )
     return found
 
 
@@ -241,7 +252,7 @@ def lines(users: Sequence[User], *, arabic: bool) -> list[dict[str, Any]]:
     scopes = {row.user_id: row for row in UserScope.objects.filter(user_id__in=ids)}
     names = advisor_names(row.advisor_id for row in scopes.values())
     person_of = {one.user_id: one for one in Person.objects.filter(user_id__in=ids)}
-    details = _details([one.pk for one in person_of.values()], arabic=arabic)
+    details = records([one.pk for one in person_of.values()], arabic=arabic)
     held: dict[int, list[dict[str, Any]]] = {}
     rows = RoleAssignment.objects.filter(user_id__in=ids, ended_at__isnull=True)
     for row in sorted(rows.prefetch_related(_areas()), key=lambda one: _ORDER[one.role]):
@@ -407,6 +418,12 @@ def _whole_words(spec: RoleSpec, *, arabic: bool) -> str:
     return text
 
 
+def spec_words(spec: RoleSpec, *, arabic: bool) -> str:
+    """``Head of department: CS department, until 2027-01-31``."""
+    name, where = role_name(spec.role, arabic=arabic), _whole_words(spec, arabic=arabic)
+    return f"{name}: {where}" if where else name
+
+
 def _place_words(area: AreaSpec, *, arabic: bool) -> str:
     return place_in_words(area.kind, area.code, area.side, arabic=arabic)
 
@@ -449,6 +466,67 @@ def history(user_id: int, *, arabic: bool) -> list[dict[str, Any]]:
             "note": row.note,
         }
         for row in rows
+    ]
+
+
+#: Where a name came from: (English, Arabic).
+_FROM = {
+    people_names.PORTAL: ("Student portal", "بوابة الطلاب"),
+    people_names.ADVISOR_SCREEN: ("Advisor Admin", "إدارة المرشدين"),
+    people_names.TEACHER_SCREEN: ("Instructors", "هيئة التدريس"),
+    people_names.ACCOUNT: ("New account", "حساب جديد"),
+    "college_page": ("College page", "صفحة الكلية"),
+    "teacher_import": ("File of teachers", "ملف الأساتذة"),
+    "apart": ("People and roles", "الحسابات والأدوار"),
+}
+
+
+def names_of(person: Person, *, arabic: bool) -> list[dict[str, Any]]:
+    """Every name this person is known by, the oldest first."""
+    return [
+        {
+            "key": one.key,
+            "name": one.spelling,
+            "from": _FROM.get(one.source, (one.source, one.source))[int(arabic)],
+            "by": one.confirmed_by,
+            "since": one.confirmed_at,
+        }
+        for one in person.names.order_by("pk")
+    ]
+
+
+def username_of(person: Person) -> str:
+    users = User.objects.filter(pk=person.user_id)
+    return users.values_list("username", flat=True).first() or ""
+
+
+def who_they_are(people: Sequence[Person], *, arabic: bool) -> list[dict[str, Any]]:
+    """People to choose from, each with what they are here."""
+    found = records([one.pk for one in people], arabic=arabic)
+    account = "حساب" if arabic else "Account"
+    return [
+        {
+            "id": one.pk,
+            "name": one.name,
+            "is": [
+                *(f"{row['name']} ({row['places'][0]})" for row in found.get(one.pk, [])),
+                *([f"{account} {username_of(one)}"] if one.user_id else []),
+            ],
+        }
+        for one in people
+    ]
+
+
+def account_choices(user_ids: Iterable[int], *, arabic: bool) -> list[dict[str, Any]]:
+    """Accounts to choose from, each with its roles."""
+    users = User.objects.in_bulk(list(user_ids))
+    return [
+        {
+            "id": user.pk,
+            "username": user.username,
+            "roles": [spec_words(spec, arabic=arabic) for spec in writer.held_by(user)],
+        }
+        for user in users.values()
     ]
 
 

@@ -79,7 +79,7 @@
         {% for one in people %}
         <tr>
           <th scope="row" class="pp-who">
-            {% if one.id %}<a class="pp-open" href="{% url 'person_page' one.id %}"><bdi>{{ one.name|default:one.username }}</bdi></a>{% else %}<bdi class="pp-name">{{ one.name }}</bdi>{% endif %}
+            {% if one.id %}<a class="pp-open" href="{% url 'person_page' one.id %}"><bdi>{{ one.name|default:one.username }}</bdi></a>{% else %}<a class="pp-open" href="{% url 'person_names' one.person %}"><bdi>{{ one.name }}</bdi></a>{% endif %}
             {% if one.name and one.username %}<bdi class="pp-username" dir="ltr">{{ one.username }}</bdi>{% endif %}
           </th>
           <td class="pp-held">

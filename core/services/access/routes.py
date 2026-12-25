@@ -126,6 +126,7 @@ _DATABASE = (
 _USERS = (
     "user_management_page person_create person_page person_preview person_save "
     "person_set_password person_set_active person_delete "
+    "person_names person_search person_same person_apart "
     "users_list users_create users_update_role users_set_password "
     "users_set_active users_delete advisor_upsert ensure_students_advisor_column "
     "assign_students_advisors seed_advisors seed_advisors_preview dev_role_switch"

@@ -31,8 +31,9 @@ from core.models import (
     ProgrammeRequirement,
     RoleArea,
     RoleAssignment,
+    Student,
 )
-from core.services import audit, people_names
+from core.services import audit, people_names, people_repair
 from core.services.access import writer
 from core.services.access.structure import ensure_structure
 from core.services.access.write_guard import WriteGuard
@@ -214,6 +215,84 @@ def test_a_refused_rename_and_the_seed_never_wait_for_each_other(monkeypatch):
         return client.post(url, body, content_type="application/json").status_code
 
     assert at_once(seed=as_the_seed, rename=rename) == {"seed": None, "rename": 403}
+
+
+# ── A repair of the list of people beside a save ─────────────────
+
+
+@pytest.fixture
+def two_entries() -> tuple[int, int]:
+    """Two entries of one advisor, the second with a student."""
+    ensure_structure()
+    ids = []
+    for number in ("7", "9"):
+        entry = people_names.new_person(f"Advisor {number}", source="tests")
+        AcademicAdvisor.objects.create(
+            advisor_id=number, full_name=entry.name, email=f"{number}@x.test", person=entry
+        )
+        ids.append(entry.pk)
+    student(1, advisor_id="9")
+    return ids[0], ids[1]
+
+
+def test_a_repair_lets_go_when_a_save_holds_what_it_needs(monkeypatch, two_entries):
+    """The save holds a student and then waits for the audit trail. The repair holds that and
+    waits for the student: if neither gave up, both would wait for ever."""
+    seen = people_repair.same(ACTOR, *two_entries).seen
+    holds, needs, join = threading.Event(), threading.Event(), people_repair._one_advisor
+
+    def announce(*args):
+        needs.set()
+        return join(*args)
+
+    monkeypatch.setattr(people_repair, "_one_advisor", announce)
+
+    def save():
+        with transaction.atomic():
+            Student.objects.filter(pk=1).update(name="Saved")
+            holds.set()
+            assert needs.wait(WAIT)
+            audit.record_audit_event(
+                actor_username="other",
+                actor_role="",
+                action="tests.save",
+                endpoint="",
+                method="",
+                status="ok",
+            )
+
+    def repair():
+        assert holds.wait(WAIT)
+        people_repair.same(ACTOR, *two_entries, seen=seen)
+
+    assert at_once(save=save, repair=repair) == {"save": None, "repair": None}
+    row = Student.objects.get(pk=1)
+    assert (row.name, row.advisor_id) == ("Saved", "7")
+    assert Person.objects.count() == 1
+
+
+def test_a_repair_that_waited_long_enough_says_so_and_changed_nothing(monkeypatch, two_entries):
+    monkeypatch.setattr(writer, "_PATIENCE_S", 0)
+    seen = people_repair.same(ACTOR, *two_entries).seen
+    holds, answered = threading.Event(), threading.Event()
+
+    def save():
+        with transaction.atomic():
+            Student.objects.filter(pk=1).update(name="Saved")
+            holds.set()
+            assert answered.wait(WAIT)
+
+    def repair():
+        assert holds.wait(WAIT)
+        try:
+            people_repair.same(ACTOR, *two_entries, seen=seen)
+        except RoleChangeRefused as refused:
+            return refused.code
+        finally:
+            answered.set()
+
+    assert at_once(save=save, repair=repair) == {"save": None, "repair": "BUSY"}
+    assert (Person.objects.count(), Student.objects.get(pk=1).advisor_id) == (2, "9")
 
 
 # ── A save and the end of the role that allowed it ───────────────

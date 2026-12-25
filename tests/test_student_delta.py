@@ -92,7 +92,7 @@ def _advisor(advisor_id: str, name: str, *others: str, source: str = "portal") -
     )
     if people_names.name_key(name):
         # A second one with the same name is somebody else, as after the answer "another".
-        person = people_names._new_person(name, source="portal")
+        person = people_names.new_person(name, source="portal")
         people_names._link(row, person)
         for one in others:
             people_names.add_spelling(person, one, source=source)
@@ -449,7 +449,7 @@ def test_an_advisor_whose_full_name_somebody_else_has_there_is_asked_about(tmp_p
     _empty()
     advisor = _advisor("9", "Dr Ex").person
     other = (
-        _teacher("Dr X").person if teaches else people_names._new_person("Dr X", source="account")
+        _teacher("Dr X").person if teaches else people_names.new_person("Dr X", source="account")
     )
     artifact, _document = _export(tmp_path, target)
     asked = importer.import_student_delta_artifact(artifact)
@@ -492,7 +492,7 @@ def test_one_person_too_many_rolls_everything_back(tmp_path, monkeypatch):
     settle = people_names.settle
 
     def one_more(*args, **options):
-        people_names._new_person("Dr Extra", source="tests")
+        people_names.new_person("Dr Extra", source="tests")
         return settle(*args, **options)
 
     monkeypatch.setattr(people_names, "settle", one_more)

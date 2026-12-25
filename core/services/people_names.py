@@ -2,7 +2,8 @@
 
 A name comes from the student portal, from the college's page of sections, or from somebody
 who types it. ``check`` says whose name it is, and ``settle`` gives each name its person:
-the one who already has it, or a new one. Nothing else makes a ``Person``.
+the one who already has it, or a new one. Nothing else makes a ``Person``; where the list is
+wrong about somebody, ``people_repair`` puts it right.
 
 Three answers are possible:
 
@@ -186,7 +187,7 @@ def check(incoming: Iterable[Incoming], kind: str, *, unseen: bool = False) -> d
     every = {*wanted, *(key for keys in others.values() for key in keys)}
     named = _people_named(every)
     sure = _people_named(every, unseen=True) if unseen else named
-    people = _candidates({one for ids in named.values() for one in ids})
+    people = about({one for ids in named.values() for one in ids})
     department_of = _departments()
     found: dict[str, Found] = {}
     for key, one in wanted.items():
@@ -266,7 +267,8 @@ def programmes_in(text: object) -> frozenset[str]:
     return frozenset(re.findall(r"[A-Z0-9]+", str(text or "").upper()))
 
 
-def _candidates(ids: set[int]) -> dict[int, Candidate]:
+def about(ids: set[int]) -> dict[int, Candidate]:
+    """What the system knows of these people."""
     if not ids:
         return {}
     people = Person.objects.filter(pk__in=ids).select_related("advisor", "teacher")
@@ -449,7 +451,7 @@ def settle(
             person_id = int(answer)
         row = found.old_row
         if person_id is None:
-            person = _new_person(row.full_name if row else found.name, source=source, by=by)
+            person = new_person(row.full_name if row else found.name, source=source, by=by)
             settled.made += 1
         else:
             person = Person.objects.get(pk=person_id)
@@ -461,8 +463,11 @@ def settle(
     return settled
 
 
-def _new_person(name: str, *, source: str, by: str = "") -> Person:
+def new_person(name: str, *, source: str, by: str = "", known: Iterable[PersonName] = ()) -> Person:
+    """A new entry. ``known``: spellings of somebody else that are theirs as well."""
     person = Person.objects.create(name=clean_name(name), created_from=source)
+    for one in known:
+        add_spelling(person, one.spelling, source=one.source, by=one.confirmed_by)
     add_spelling(person, name, source=source, by=by)
     return person
 
@@ -510,7 +515,7 @@ def person_of_row(row: AcademicAdvisor | Instructor, *, source: str) -> Person:
         person = None
         if one is not None and not any(who.has(kind) for who in one.candidates):
             person = Person.objects.filter(pk=one.person_id).first()
-        person = person or _new_person(name, source=source)
+        person = person or new_person(name, source=source)
         _link(row, person)
         add_spelling(person, name, source=source)
     assert row.person is not None
@@ -672,7 +677,7 @@ def typed(
     if answer in free:
         person = Person.objects.get(pk=free[answer])
     elif answer == ANOTHER or found.status == NEW:
-        return _new_person(name, source=source, by=by)
+        return new_person(name, source=source, by=by)
     elif found.status == KNOWN and not here:
         person = Person.objects.get(pk=found.person_id)
     else:
@@ -690,7 +695,7 @@ def rename(
     key = name_key(name)
     others = _people_named({key}).get(key, set())
     if others and person.pk not in others:
-        candidates = tuple(_candidates(others).values())
+        candidates = tuple(about(others).values())
         found = Found(clean_name(name), key, QUESTION, None, candidates, why="taken")
         hidden = _hidden(found, sees)
         if hidden or answer != ANOTHER:
@@ -699,6 +704,21 @@ def rename(
 
 
 # ── Reading ──────────────────────────────────────────────────────
+
+
+def called(text: str) -> set[int]:
+    """The people with this text in a name, however it is written: with or without a hamza, an
+    article, vowel marks or spaces."""
+    part = _loose(name_key(text))
+    spelled = PersonName.objects.values_list("key", "person_id")
+    return {person_id for key, person_id in spelled if part and part in _loose(key)}
+
+
+def alike(person: Person) -> set[int]:
+    """The others with nearly the same name (a hint, as in ``Found.similar``)."""
+    own = {_loose(key) for key in person.names.values_list("key", flat=True)}
+    spelled = PersonName.objects.exclude(person=person).values_list("key", "person_id")
+    return {person_id for key, person_id in spelled if _loose(key) in own}
 
 
 def advisor_ids_named(name: object, *, unseen: bool = False) -> list[str]:
