@@ -3,13 +3,16 @@
 manage.py people_convert                                      looks only
 manage.py people_convert --apply [--same NAME] [--another NAME]
 
-Once in each database, after its update. Every advisor is one person, together with the account
-linked to their number. A teacher with the name of one of them is the same person; where
-something speaks against that, it is asked, and nothing is written before every question has
-its answer. The answers go by name: people have other numbers in each database.
+Once in each database, after its update. Every advisor is one person. A teacher with the name of
+one of them is the same person; where something speaks against that, it is asked, and nothing is
+written before every question has its answer. The answers go by name: people have other numbers
+in each database.
 
-Run it again after a time on older code, which does not know the list. Rows made meanwhile get
-their person, and an account that was linked to another number follows. Else nothing changes.
+An advisor without an account gets the first one of their number that is nobody's. No account is
+taken from anybody: one that is linked to another advisor is named, for a look at the People page.
+
+Run it again after a time on older code, which does not know the list: the rows and accounts made
+meanwhile get their person. Else nothing changes.
 
 It writes the list and the links to it, nothing else (``_nothing_else``). What it prints holds
 names: keep it in a private file.
@@ -23,10 +26,9 @@ from typing import Any
 
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection
-from django.db.models import F
 
 from core.management.console import console_safe
-from core.models import AcademicAdvisor, Instructor, Person, UserScope
+from core.models import AcademicAdvisor, Instructor, Person
 from core.services import people_names
 from core.services.access import people, writer
 from core.services.access.writer import RoleChangeRefused
@@ -43,7 +45,7 @@ from core.services.people_names import (
 _SAME = "same"
 _MAY = re.compile(
     "SELECT |(RELEASE |ROLLBACK TO )?SAVEPOINT "
-    '|(INSERT INTO|UPDATE|DELETE FROM) "(people|person_names)" '
+    '|(INSERT INTO|UPDATE) "(people|person_names)" '
     '|UPDATE "(academic_advisors|instructors)" SET "person_id" = %s WHERE '
 )
 
@@ -76,16 +78,12 @@ class _Conversion:
         self.counts: dict[str, dict[str, int]] = {}
         accounts, everybody = self._accounts(), Person.objects.count()
         with connection.execute_wrapper(_nothing_else):
-            # Older code links an account to another advisor without a word to the list.
-            Person.objects.filter(
-                advisor__isnull=False, user__userscope__advisor_id__gt=""
-            ).exclude(user__userscope__advisor_id=F("advisor__advisor_id")).update(user=None)
             advisors = sorted(people_names.older_rows(AcademicAdvisor), key=lambda row: int(row.pk))
             self._rows("advisors", AcademicAdvisor, advisors, ADVISOR_SCREEN)
             self._rows("teachers", Instructor, people_names.older_rows(Instructor), TEACHER_SCREEN)
-            linked = UserScope.objects.exclude(advisor_id="").order_by("user_id")
-            for user_id, advisor_id in list(linked.values_list("user_id", "advisor_id")):
-                people_names.link_account(user_id, advisor_id)
+            without = AcademicAdvisor.objects.filter(person__user=None)
+            for advisor_id in list(without.values_list("pk", flat=True)):
+                people_names.next_account(advisor_id)
         for key, (name, _answer) in answers.items():
             if key not in self.asked:
                 raise CommandError(f"No question is open about this name: {name}")
@@ -114,14 +112,6 @@ class _Conversion:
         )
 
     def _person_of(self, row: Any, source: str) -> Person | None:
-        if isinstance(row, AcademicAdvisor):
-            # Whoever signs in with the (first) account of this number is this advisor.
-            linked = UserScope.objects.filter(advisor_id=row.advisor_id).order_by("user_id")
-            user_ids = linked.values_list("user_id", flat=True)[:1]
-            theirs = Person.objects.filter(user_id__in=list(user_ids)).first()
-            if theirs is not None:
-                people_names.give_row(row, theirs, source=source)
-                return theirs
         try:
             return people_names.person_of_row(row, source=source, answer="")
         except NameAsked as asked:
@@ -155,10 +145,16 @@ class _Conversion:
                 self.lines.append(f"LEFT OUT: {what} {row.pk}: {row.full_name}")
         for ids in people_names.namesakes():
             self.lines.append(f"ONE NAME, OR NEARLY: {' | '.join(_who(ids).values())}")
-        nobodys = people.accounts(people.Filters()).filter(person__isnull=True)
-        for username, number in nobodys.values_list("username", "userscope__advisor_id"):
+        accounts = people.accounts(people.Filters()).values_list(
+            "username", "userscope__advisor_id", "person", "person__advisor"
+        )
+        for username, number, person_id, own in accounts:
             linked = f", linked to advisor no. {number}" if number else ""
-            self.lines.append(f"NOBODY'S ACCOUNT: {username}{linked}")
+            if person_id is None:
+                self.lines.append(f"NOBODY'S ACCOUNT: {username}{linked}")
+            elif number and number != own:
+                who = _who([person_id])[person_id]
+                self.lines.append(f"A DEPUTY'S ACCOUNT? {username}{linked}, is of {who}")
 
 
 class _LookedOnly(Exception):

@@ -42,6 +42,7 @@ from core.services.people_names import (
     TEACHER_SCREEN,
     Incoming,
 )
+from core.services.rbac import set_user_scope
 from core.services.timetable_pr4_instructor import normalise_instructor
 from tests.access_kit import ACTOR, department, person, role
 
@@ -1095,6 +1096,22 @@ def test_a_save_of_roles_does_not_change_whose_an_account_is(roles_on):
     writer.set_roles(ACTOR, deputy.user_id, [role("head", department("CS"))])
     accounts = dict(Person.objects.values_list("pk", "user"))
     assert (accounts[advisor.pk], accounts[deputy.pk]) == (None, deputy.user_id)
+
+
+def test_the_older_roles_do_not_change_it_either():
+    """With the older roles each save, and each run of Seed Advisors, writes the link again."""
+    first, second = (names.new_person(name, source=ADVISOR) for name in (AHMAD, SALEM))
+    names.write_advisor("77", AHMAD, "a@x.test", "CS", first)
+    names.write_advisor("78", SALEM, "b@x.test", "CS", second)
+    user = User.objects.create_user("ahmad")
+    set_user_scope(user.pk, advisor_id="77")
+    UserScope.objects.filter(user=user).update(advisor_id="78")  # before the list
+    set_user_scope(user.pk, advisor_id="78 ", departments="CS")
+    assert dict(Person.objects.values_list("pk", "user")) == {first.pk: user.pk, second.pk: None}
+    set_user_scope(user.pk, advisor_id="")
+    assert not Person.objects.filter(user=user).exists()
+    set_user_scope(user.pk, advisor_id="78")
+    assert dict(Person.objects.values_list("pk", "user")) == {first.pk: None, second.pk: user.pk}
 
 
 def test_the_people_page_shows_who_has_no_account(boss, roles_on, django_assert_num_queries):

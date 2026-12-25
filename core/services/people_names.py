@@ -521,12 +521,6 @@ def _link(row: AcademicAdvisor | Instructor, person: Person) -> None:
         next_account(row.advisor_id)
 
 
-def give_row(row: AcademicAdvisor | Instructor, person: Person, *, source: str) -> None:
-    """The row is this person's, and its name one of theirs."""
-    _link(row, person)
-    add_spelling(person, row.full_name, source=source)
-
-
 def told_by(row: AcademicAdvisor | Instructor) -> Incoming:
     """What a row says about its person."""
     if isinstance(row, Instructor):
@@ -564,7 +558,9 @@ def person_of_row(
             elif free and answer == "":
                 raise NameAsked(one, free)
         person = Person.objects.filter(pk=person_id).first()
-        give_row(row, person or new_person(row.full_name, source=source), source=source)
+        person = person or new_person(row.full_name, source=source)
+        _link(row, person)
+        add_spelling(person, row.full_name, source=source)
     assert row.person is not None
     return row.person
 

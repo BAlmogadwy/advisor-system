@@ -669,7 +669,7 @@ def _switched_off(
     roles = _roles(user_id)
     link = _link_of(user_id)
     name, stays = _b(user.username), _b(keeps.username)
-    if link in numbers:  # that number has one account now
+    if link:  # it is nobody's now, and no advisor is to have one that is switched off
         writer.link_advisor(actor, user_id, "")
     if user.is_active:
         told.needs_password = any(one.role == Role.SUPERUSER for one in roles)

@@ -133,6 +133,7 @@ def set_user_scope(
     copy of who they are, and the symptom is that every adviser request 403s with
     nothing to say why. Pass `student_id=None` explicitly to clear it.
     """
+    link = UserScope.objects.filter(user_id=user_id).values_list("advisor_id", flat=True).first()
     defaults: dict[str, Any] = {
         "advisor_id": advisor_id.strip(),
         "departments": departments.strip(),
@@ -141,7 +142,7 @@ def set_user_scope(
     if student_id is not _KEEP:
         defaults["student_id"] = student_id
     UserScope.objects.update_or_create(user_id=user_id, defaults=defaults)
-    if student_id is _KEEP:
+    if student_id is _KEEP and defaults["advisor_id"] != (link or "").strip():
         from core.services.people_names import link_account
 
         link_account(user_id, defaults["advisor_id"])

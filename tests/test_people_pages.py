@@ -12,7 +12,14 @@ from django.core.management import CommandError, call_command
 from django.test import Client
 from django.urls import reverse
 
-from core.models import AcademicAdvisor, AuditLog, Programme, RoleAssignment, UserScope
+from core.models import (
+    AcademicAdvisor,
+    AuditLog,
+    Person,
+    Programme,
+    RoleAssignment,
+    UserScope,
+)
 from core.services.access import writer
 from core.services.access.resolver import today
 from core.services.access.structure import ensure_structure
@@ -171,6 +178,16 @@ def test_a_page_of_the_list_reads_the_same_number_of_times(staff, boss, django_a
     one = [User.objects.get(username="advisor.cs"), User.objects.get(username="exam.two")]
     with django_assert_num_queries(5):
         people.lines(one, arabic=True)
+
+
+def test_the_account_of_a_deputy_has_its_own_name(boss):
+    """It is linked to the number of another advisor, and still this person's."""
+    AcademicAdvisor.objects.create(advisor_id="7", full_name="Sami Alpha", department="CS")
+    deputy = person("mona", role("advisor"), advisor_id="7")
+    Person.objects.create(name="Mona Beta", user=deputy)
+    page = boss.get(f"{reverse('user_management_page')}?q=mona")
+    assert [one["name"] for one in page.context["people"]] == ["Mona Beta"]
+    assert boss.get(reverse("person_page", args=[deputy.pk])).context["person_name"] == "Mona Beta"
 
 
 def test_an_ended_role_is_shown_as_ended(staff, boss):

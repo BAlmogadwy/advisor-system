@@ -27,10 +27,10 @@ from core.models import (
     Student,
     UserScope,
 )
-from core.services import people_names
+from core.services import people_names, people_repair
 from core.services.access import writer
 from core.services.people_names import ACCOUNT, ADVISOR_SCREEN, TEACHER_SCREEN
-from tests.access_kit import department, keep_superuser, person, role
+from tests.access_kit import ACTOR, department, keep_superuser, person, role
 from tests.test_people_repair import everything, spellings, students
 
 pytestmark = pytest.mark.django_db
@@ -179,6 +179,16 @@ def test_a_row_made_by_older_code_meanwhile_gets_its_person():
     assert (one.advisor.pk, one.teacher.full_name, one.user.username) == ("7", MONA, "mona")
 
 
+def test_a_name_that_only_a_record_had_becomes_known():
+    """Older code gave the teacher this name, and then made an advisor with it."""
+    row = teacher(SAMI)
+    convert()
+    Instructor.objects.filter(pk=row.pk).update(full_name=MONA)
+    advisor("8", MONA)
+    assert "now joined with somebody who is there 1" in convert()
+    assert spellings(Person.objects.get()) == [MONA, SAMI]
+
+
 def test_a_row_that_names_nobody_stays_out():
     advisor("7", "null")
     advisor(SAMI, SAMI)  # the name as its number
@@ -284,51 +294,88 @@ def test_people_with_nearly_one_name_are_told():
 # ── The accounts ─────────────────────────────────────────────────
 
 
+def signs_in(*names: str) -> list[str | None]:
+    """The username each of these advisors has."""
+    users = [person_of(AcademicAdvisor, name).user for name in names]
+    return [user and user.username for user in users]
+
+
 @pytest.mark.parametrize("teaches", [False, True])
-def test_whoever_signs_in_with_the_account_of_the_number_is_the_advisor(teaches):
-    advisor("7", SAMI_LONG)
-    user = account("sami", role("advisor"), link="7")
-    known = people_names.new_person(SAMI, source=ACCOUNT)
-    Person.objects.filter(pk=known.pk).update(user=user)
+def test_two_names_are_not_one_person_because_of_an_account(teaches):
+    """Mona may only stand in for Sami."""
+    advisor("7", SAMI)
+    mona = people_names.new_person(MONA, source=ACCOUNT)
+    Person.objects.filter(pk=mona.pk).update(user=account("mona", link="7"))
     if teaches:
-        Instructor.objects.filter(pk=teacher(SAMI).pk).update(person=known)
+        Instructor.objects.filter(pk=teacher(MONA).pk).update(person=mona)
     said = convert()
-    one = Person.objects.get()
-    assert (one.pk, one.user, one.advisor.pk) == (known.pk, user, "7")
-    assert spellings(one) == [SAMI, SAMI_LONG]
-    assert "now a new person 0, now joined with somebody who is there 1" in said
-
-
-def test_an_account_that_older_code_linked_to_another_number_is_followed():
-    first, second, third = (
-        advisor(number, name) for number, name in zip("789", (SAMI, MONA, NOOR), strict=True)
+    assert (signs_in(SAMI), Person.objects.get(user__username="mona")) == ([None], mona)
+    assert (spellings(mona), hasattr(mona, "advisor")) == ([MONA], False)
+    what = "Teacher (0 sections), " if teaches else ""
+    assert (
+        "A DEPUTY'S ACCOUNT? mona, linked to advisor no. 7, is of Mona Beta: "
+        f"{what}Account mona\n" in said
     )
-    one, two = (account(f"user{link}", role("advisor"), link=link) for link in "78")
-    convert()
 
-    def signs_in() -> list[str | None]:
-        rows = (AcademicAdvisor.objects.get(pk=row.pk) for row in (first, second, third))
-        return [row.person.user and row.person.user.username for row in rows]
 
-    assert signs_in() == ["user7", "user8", None]
-    older_link(one, "8")
-    older_link(two, "7")
-    before = without_the_list(everything())
-    convert()
-    assert signs_in() == ["user8", "user7", None]
-    assert without_the_list(everything()) == before
-    older_link(two, "9")
-    convert()
-    assert signs_in() == [None, "user7", "user8"]
-    assert last_audit()["advisors"] == {"new": 0, "joined": 0, "asked": 0}
-    # Linked to nobody it is still theirs, also when another account has the number.
-    older_link(one, "")
-    assert "All was done." in convert()
-    older_link(two, "8")
+def test_an_account_that_older_code_linked_to_another_advisor_is_told():
+    advisor("7", SAMI)
+    advisor("8", MONA)
+    sami, mona = (account(f"user{link}", role("advisor"), link=link) for link in "78")
+    assert "A DEPUTY'S ACCOUNT?" not in convert()
+    older_link(sami, "8")
+    older_link(mona, "7")
     said = convert()
-    assert signs_in() == [None, "user7", None]
-    assert "NOBODY'S ACCOUNT: user8, linked to advisor no. 8\n" in said
-    assert "with an account: 2 before, 1 now" in said
+    assert "All was done." in said
+    assert signs_in(SAMI, MONA) == ["user7", "user8"]
+    assert "A DEPUTY'S ACCOUNT? user7, linked to advisor no. 8, is of Sami Alpha: Advisor" in said
+    assert "A DEPUTY'S ACCOUNT? user8, linked to advisor no. 7, is of Mona Beta: Advisor" in said
+    # What the runbook says about it: take the links away, save, and set them again.
+    for number in ("", "8"):
+        writer.link_advisor(ACTOR, sami.pk, number)
+    for number in ("", "7"):
+        writer.link_advisor(ACTOR, mona.pk, number)
+    assert signs_in(SAMI, MONA) == ["user8", "user7"]
+    assert "A DEPUTY'S ACCOUNT?" not in convert()
+
+
+def test_an_account_that_older_code_made_is_its_advisors():
+    advisor("7", SAMI)
+    convert()
+    older_link(account("sami", role("advisor")), "7")
+    said = convert()
+    assert signs_in(SAMI) == ["sami"]
+    assert "with an account: 0 before, 1 now" in said
+    assert last_audit()["advisors"] == {"new": 0, "joined": 0, "asked": 0}
+
+
+@pytest.mark.parametrize("teaches", [False, True])
+def test_a_deputy_keeps_their_account_when_the_advisors_own_is_deleted(teaches):
+    advisor("7", SAMI)
+    if teaches:
+        teacher(MONA)
+    own = account("sami", role("advisor"), link="7")
+    convert()
+    deputy = account("mona", role("advisor"))
+    mona = Person.objects.filter(name=MONA).first() or people_names.new_person(MONA, source=ACCOUNT)
+    Person.objects.filter(pk=mona.pk).update(user=deputy)
+    writer.link_advisor(ACTOR, deputy.pk, "7")
+    writer.delete_account(ACTOR, own.pk, confirmed=True)
+    assert "All was done." in convert()
+    assert (signs_in(SAMI), Person.objects.get(user=deputy)) == ([None], mona)
+    assert not people_names.advisor_ids_named(MONA)
+
+
+def test_a_deputy_who_becomes_an_advisor_keeps_their_account():
+    advisor("7", SAMI)
+    account("sami", role("advisor"), link="7")
+    convert()
+    deputy = account("mona", role("advisor"), link="7")
+    mona = people_names.new_person(MONA, source=ACCOUNT)
+    Person.objects.filter(pk=mona.pk).update(user=deputy)
+    people_names.write_advisor("8", MONA, "8@x.test", "CS", mona)
+    assert "All was done." in convert()
+    assert signs_in(SAMI, MONA) == ["sami", "mona"]
 
 
 def test_a_second_account_that_older_code_linked_does_not_push_out_the_first():
@@ -347,7 +394,8 @@ def test_a_head_who_advises_keeps_their_own_account():
     Person.objects.filter(pk=known.pk).update(user=head)
     advisor("7", SAMI)
     convert()
-    assert "All was done." in convert()
+    said = convert()
+    assert "All was done." in said and "A DEPUTY'S ACCOUNT?" not in said
     assert (Person.objects.get().user, person_of(AcademicAdvisor, SAMI)) == (head, known)
 
 
@@ -358,11 +406,23 @@ def test_an_account_that_older_code_moved_to_an_advisor_it_made(beside_another):
     convert()
     advisor("8", MONA)
     if beside_another:
-        older_link(account("deputy"), "8")
+        older_link(account("nobodys"), "8")
     older_link(user, "8")
+    assert "A DEPUTY'S ACCOUNT? sami, linked to advisor no. 8, is of Sami Alpha" in convert()
+    assert signs_in(SAMI, MONA) == ["sami", "nobodys" if beside_another else None]
+
+
+def test_the_switched_off_account_of_a_deputy_is_not_given_to_the_advisor():
+    advisor("7", SAMI)
     convert()
-    assert person_of(AcademicAdvisor, SAMI).user is None
-    assert person_of(AcademicAdvisor, MONA).user == user
+    mona, noor = (people_names.new_person(name, source=ACCOUNT) for name in (MONA, NOOR))
+    for username, one in (("mona", mona), ("noor", noor)):
+        Person.objects.filter(pk=one.pk).update(user=account(username, role("advisor")))
+    older_link(User.objects.get(username="noor"), "7")
+    told = people_repair.same(ACTOR, mona.pk, noor.pk)
+    people_repair.same(ACTOR, mona.pk, noor.pk, seen=told.seen, confirmed=True)
+    assert "All was done." in convert()
+    assert (signs_in(SAMI), Person.objects.get(pk=mona.pk).user.username) == ([None], "mona")
 
 
 def test_the_first_account_of_the_number_counts_also_when_only_the_second_is_on_the_list():
@@ -402,6 +462,7 @@ def test_of_two_accounts_with_one_number_the_first_is_the_advisors(later):
         lambda: Student.objects.update(advisor_id="8"),
         lambda: AcademicAdvisor.objects.update(department="IS"),
         lambda: Instructor.objects.all().delete(),
+        lambda: connection.cursor().execute('DELETE FROM "person_names" WHERE id > 0'),
         lambda: User.objects.create(username="somebody"),
         lambda: connection.cursor().execute("with one as (select 1) update people set name = ''"),
     ],

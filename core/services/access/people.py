@@ -270,8 +270,8 @@ def lines(users: Sequence[User], *, arabic: bool) -> list[dict[str, Any]]:
             {
                 "id": user.pk,
                 "username": user.username,
-                "name": names.get(scope.advisor_id if scope else "", "")
-                or (person.name if person else "")
+                "name": (person.name if person else "")
+                or names.get(scope.advisor_id if scope else "", "")
                 or user.get_full_name(),
                 "roles": roles,
                 "details": details.get(person.pk, []) if person else [],

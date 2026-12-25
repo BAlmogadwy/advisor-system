@@ -308,6 +308,7 @@ def person_page(request: HttpRequest, user_id: int) -> HttpResponse:
     student = writer.is_student(user, scope)
     held = () if student else writer.held_by(user)
     link = (scope.advisor_id or "").strip()
+    named = Person.objects.filter(user_id=user_id).first()
     editor = {
         "version": scope.access_version,
         "held": people.as_payload(held),
@@ -331,7 +332,9 @@ def person_page(request: HttpRequest, user_id: int) -> HttpResponse:
         {
             **get_sidebar_context(request),
             "person": user,
-            "person_name": people.advisor_names([link]).get(link, "") or user.get_full_name(),
+            "person_name": (named.name if named else "")
+            or people.advisor_names([link]).get(link, "")
+            or user.get_full_name(),
             "is_student_account": student,
             "is_own_account": user.pk == request.user.pk,
             "waits_for_password": scope.password_change_required,
@@ -339,7 +342,7 @@ def person_page(request: HttpRequest, user_id: int) -> HttpResponse:
             "editor": editor,
             "can": people.what_they_can_do(people.access_of_specs(held, link), arabic=arabic),
             "history": [] if student else people.history(user_id, arabic=arabic),
-            "names_of": Person.objects.filter(user_id=user_id).first(),
+            "names_of": named,
         },
     )
 
