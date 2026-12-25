@@ -116,7 +116,7 @@ def test_the_numbers_in_the_sentences_are_the_ones_the_pages_go_by():
     assert moves.CLEAR_WAITING == 30, "the words say half an hour"
     assert "half an hour" in copy.STRINGS["order_same"][0]
     assert str(pages._MAX_LIMIT) in copy.STRINGS["limit_wrong"][0]
-    assert "one other course" in copy.STRINGS["order_cannot"][0]
+    assert "one other course" in copy.STRINGS["nothing_fits"][0]
 
 
 # ---------------------------------------------------------------------------

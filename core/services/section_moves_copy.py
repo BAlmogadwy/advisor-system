@@ -169,28 +169,41 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         " leave.",
         "لا يُعرف وجود مقعد شاغر إلا من البوابة. وإن لم يوجد، فلا بد أن يترك أحد مقعده.",
     ),
-    "need_here": ("{name} fits only in {section}.", "لا تناسب {name} إلا الشعبة {section}."),
+    # {compared} is `of_compared` where a section is left that could not be compared.
+    "need_here": (
+        "{name} fits only in {section}{compared}.",
+        "لا تناسب {name} إلا الشعبة {section}{compared}.",
+    ),
     # From here on {students} is "3 students have" wherever "to leave" follows (`have_to_leave`).
     "need_here_full": (
         "It is full, so {students} to leave it.",
         "وهي ممتلئة، فلا بد أن يتركها {students}.",
     ),
     "need_all_full": (
-        "{name} fits only in {sections}, and all of them are full.",
-        "لا تناسب {name} إلا الشعب {sections}، وكلها ممتلئة.",
+        "{name} fits only in {sections}{compared}, and all of them are full.",
+        "لا تناسب {name} إلا الشعب {sections}{compared}، وكلها ممتلئة.",
     ),
     "need_all_full_note": (
         "So {students} to leave one of them.",
         "فلا بد أن يترك {students} إحداها.",
     ),
     "need_not_here": ("{name} does not fit in {section}.", "الشعبة {section} لا تناسب {name}."),
+    "need_closed_here": (
+        "{section} is not open to {name}.",
+        "الشعبة {section} غير متاحة لـ{name}.",
+    ),
     "need_elsewhere_full": (
-        "Only {sections} would do, and it is full, so {students} to leave it.",
-        "لا تناسب إلا {sections}، وهي ممتلئة، فلا بد أن يتركها {students}.",
+        "Only {sections} would do{compared}, and it is full, so {students} to leave it.",
+        "لا تناسب إلا {sections}{compared}، وهي ممتلئة، فلا بد أن يتركها {students}.",
     ),
     "need_elsewhere_all_full": (
-        "Only {sections} would do, and all of them are full, so {students} to leave one of them.",
-        "لا تناسب إلا {sections}، وكلها ممتلئة، فلا بد أن يترك {students} إحداها.",
+        "Only {sections} would do{compared}, and all of them are full, so {students} to leave one"
+        " of them.",
+        "لا تناسب إلا {sections}{compared}، وكلها ممتلئة، فلا بد أن يترك {students} إحداها.",
+    ),
+    "of_compared": (
+        ", of the sections that could be compared",
+        "، من بين الشعب التي أمكنت مقارنتها",
     ),
     "at_least": ("at least {students}", "{students} على الأقل"),
     "need_even_if": (
@@ -341,6 +354,10 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "يسوء أسبوعهم بالانتقال، لذا لا تقترحهم الصفحة.",
     ),
     "order_cannot": (
+        "The page found no move for them. The reason is beside each name.",
+        "لم تجد الصفحة لهم نقلًا ممكنًا، والسبب موضّح أمام كل اسم.",
+    ),
+    "nothing_fits": (
         "Nothing fits, even if one other course changes its section too.",
         "لا تناسبهم أي شعبة، حتى إذا تغيّرت معها شعبة مقرر آخر.",
     ),

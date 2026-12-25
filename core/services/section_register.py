@@ -85,6 +85,11 @@ def code_of(course: str) -> str:
     return course.partition("::")[0]
 
 
+def _folded(name: object) -> str:
+    """A course's name as it is compared: its letters and digits, however they are written."""
+    return "".join(filter(str.isalnum, normalise(str(name or "")).upper()))
+
+
 def label_order(label: object) -> tuple[Any, ...]:
     """M2 before M11."""
     return tuple(
@@ -283,11 +288,14 @@ class Register:
             "id", "course_key", "course_code", "course_number", "course_name"
         ):
             if row.pk in running and (key := section_course_key(row)):
-                named[key][normalize_code(normalise(row.course_name))].append(row.pk)
+                named[key][_folded(row.course_name)].append(row.pk)
         found: dict[int, str] = {}
         for key, names in named.items():
-            # A section without a name tells nothing apart.
-            several = sum(1 for name in names if name) > 1
+            # No name tells nothing apart, and an English one cannot be held against an Arabic one.
+            several = any(
+                sum(1 for name in names if name and name.isascii() is english) > 1
+                for english in (True, False)
+            )
             for name, ids in names.items():
                 found.update(dict.fromkeys(ids, f"{key}::{name}" if several else key))
         return found
@@ -419,6 +427,15 @@ class Register:
         return tuple(found)
 
     # -- students ---------------------------------------------------------------
+
+    def is_held_twice(self, course: str, side: str) -> bool:
+        """Whether somebody sits in two sections of the course, as in a lecture and its lab."""
+        ids = [section.id for section in self.sections_of(course, side)]
+        held = registered_rows(self.academic_year, self.term).filter(term_section_id__in=ids)
+        by_student = held.order_by().values("student_id")
+        return (
+            by_student.annotate(n=Count("term_section_id", distinct=True)).filter(n__gt=1).exists()
+        )
 
     def student_ids(self, section: Section) -> list[int]:
         rows = registered_rows(self.academic_year, self.term).filter(term_section_id=section.id)

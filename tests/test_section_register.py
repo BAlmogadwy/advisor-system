@@ -276,7 +276,7 @@ def two_courses(world):
     world.gardens = [
         mv.add_section("CS901 M20", "THU 12:00-13:00", course_name="الحدائق"),
         mv.add_section(
-            "CS901 M21", "THU 13:00-14:00", course_name="الحدائق ", programmes=(mv.OTHER,)
+            "CS901 M21", "THU 13:00-14:00", course_name="(الحدائق). ", programmes=(mv.OTHER,)
         ),
         mv.add_section(
             "CS901 M22", "THU 14:00-15:00", course_name=" الحدايق", programmes=(mv.OTHER,)
@@ -314,6 +314,28 @@ def test_two_courses_with_one_code_are_told_apart_by_the_registrars_name(two_cou
     # The record knows one code, and what it says is studied has its section.
     mv.record(mv.GAIN, "CS901", "studying")
     assert mv.the_register().people([mv.GAIN])[mv.GAIN].untimed == ()
+
+
+@pytest.mark.django_db
+def test_an_english_name_among_arabic_ones_makes_no_second_course(world):
+    """Nobody can hold the one against the other."""
+
+    def with_name(label: str, name: str) -> register.Register:
+        row = world.sections[f"CS901 {label}"]
+        TermSection.objects.filter(pk=row.pk).update(course_name=name)
+        return mv.the_register()
+
+    with_name("M3", "")
+    found = with_name("M2", "Shapes of Data")
+    assert [s.label for s in found.sections_of("CS901", "M")] == ["M1", "M2", "M3", "M11"]
+    # Two English names are two courses, and then nobody knows which of them the others are.
+    found = with_name("M3", "Gardens")
+    mine = [c for c in found.courses if register.code_of(c) == "CS901"]
+    assert sorted([s.label for s in found.sections_of(c, "M")] for c in mine) == [
+        ["M1", "M11"],
+        ["M2"],
+        ["M3"],
+    ]
 
 
 def person_course(person: register.Person) -> str:
@@ -488,6 +510,13 @@ def test_a_lecture_and_its_lab_are_two_sections_of_one_course(world):
     assert {course: [s.label for s in own] for course, own in held.items()} == {
         "CS901": ["M1", "M11"]
     }
+    # Of the men's sections, that is, and of this course.
+    mv.register(mv.IN_F1, world.sections["CS901 F1"], source="fallback_studying")
+    found = mv.the_register()
+    held = [
+        found.is_held_twice(*asked) for asked in (("CS901", "M"), ("CS901", "F"), ("CS902", "M"))
+    ]
+    assert held == [True, False, False]
 
 
 @pytest.mark.django_db

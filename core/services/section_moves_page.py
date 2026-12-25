@@ -519,18 +519,12 @@ class Page:
             return [*notes, copy.other_side(person, self.language)] if person.misplaced else notes
         if need.unknown:
             notes.append(copy.not_compared(need.unknown, self.language))
-        if need.ways and self.held_twice:
+        if need.ways and self.register.is_held_twice(self.section.course, self.section.side):
             notes.append(t("need_two_sections", course=course))
         notes += copy.by_hand(person, self.language)
         if not person.week and not person.misplaced:
             notes.append(t("need_no_registration"))
         return notes
-
-    @cached_property
-    def held_twice(self) -> bool:
-        """Whether a student of this section sits in a second one of the course."""
-        people = (self._found[sid] for sid in self._ids if sid in self._found)
-        return any(len(person.week.get(self.section.course, ())) > 1 for person in people)
 
     def _answer(self, need: moves.Need) -> tuple[SafeString, list[SafeString]]:
         t = self._text
@@ -578,15 +572,20 @@ class Page:
         every = [*alone, *moved]
         leaving = {self.search.must_leave(section) for section in every}
         students = copy.have_to_leave(min(leaving), self.language, at_least=len(leaving) > 1)
-        if self.outcome == moves.HERE:
+        compared = t("of_compared") if need.unknown else ""
+        # Of this section nothing is claimed when it is one that could not be compared.
+        if self.outcome == moves.HERE or self.section in need.unknown:
             if len(every) == 1:
                 note = t("need_here_full", students=students)
-                return t("need_here", name=name, section=here), [note, *even_if]
-            lead = t("need_all_full", name=name, sections=either(every, "and"))
+                lead = t("need_here", name=name, section=either(every), compared=compared)
+                return lead, [note, *even_if]
+            lead = t("need_all_full", name=name, sections=either(every, "and"), compared=compared)
             return lead, [t("need_all_full_note", students=students), *even_if]
         key = "need_elsewhere_full" if len(every) == 1 else "need_elsewhere_all_full"
-        lead = t("need_not_here", name=name, section=here)
-        return lead, [t(key, sections=either(every, "and"), students=students), *even_if]
+        clashes = any(self.section == blocked.section for blocked in need.blocked)
+        lead = t("need_not_here" if clashes else "need_closed_here", name=name, section=here)
+        sections = either(every, "and")
+        return lead, [t(key, sections=sections, students=students, compared=compared), *even_if]
 
     def _need_links(self, need: moves.Need) -> list[dict[str, str]]:
         t = self._text
@@ -868,7 +867,7 @@ class Page:
                 "code": self.code,
                 "in_the_way": bool(in_the_way),
                 "why": why,
-                "note": t("order_cannot") if verdict.why_not == moves.CLASHES else "",
+                "note": t("nothing_fits") if verdict.why_not == moves.CLASHES else "",
             }
             return card
         hues = {change.course: hue for change, hue in zip(way.changes, HUES, strict=False)}
@@ -900,23 +899,24 @@ class Page:
     def _steps(self, way: moves.Way) -> list[SafeString]:
         """What to do once the student agrees, in the order it has to happen."""
         t = self._text
+        needed = self.need.ways if self.need is not None else ()
+        ways_in = [way_in for way_in in needed if way_in.changes[0].new == self.section]
+        # Whoever takes the place may need a seat in another course as well.
+        beside = [change for way_in in ways_in for change in way_in.changes[1:]]
         seats = [
             t(
                 "step_section",
                 section=copy.bdi(f"{code_of(change.course)} {change.new.label}"),
                 students=copy.students_text(change.new.students, self.language),
             )
-            for change in way.changes
+            for change in (*way.changes, *beside)
         ]
         steps = [
             t("step_ask"),
             t("step_look", sections=copy.joined(seats, self.language)),
             t("step_change_two" if len(way.changes) > 1 else "step_change_one"),
         ]
-        for way_in in self.need.ways if self.need is not None else ():
-            if way_in.changes[0].new == self.section:
-                steps.append(self._step_for_who_needs_it(way_in))
-        return steps
+        return [*steps, *(self._step_for_who_needs_it(way_in) for way_in in ways_in)]
 
     def _step_for_who_needs_it(self, way_in: moves.Way) -> SafeString:
         """What the leaving was for: a place for somebody, with what has to change for them.
