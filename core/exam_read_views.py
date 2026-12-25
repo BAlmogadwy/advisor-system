@@ -30,7 +30,7 @@ from core.services.exam_department_export import (
     department_export_options,
 )
 from core.services.exam_run_schema import ExamRunDisplayPayload, load_normalised_run
-from core.services.student_sections import arabic_term_section_course_names
+from core.services.exam_student_export import arabic_names_of
 from core.sidebar_context import get_sidebar_context
 
 RUNS_PER_PAGE = 15
@@ -124,8 +124,13 @@ def _exams(
     schedule = [row for row in result.get("schedule") or [] if isinstance(row, dict)]
     names: dict[str, str] = {}
     if arabic:
-        names = arabic_term_section_course_names(
-            sorted({str(row.get("source_course_code") or "") for row in schedule})
+        names = arabic_names_of(
+            (
+                str(row.get("course_code") or ""),
+                str(row.get("source_course_code") or ""),
+                str(row.get("course_name") or ""),
+            )
+            for row in schedule
         )
     exams = []
     for row in schedule:
@@ -144,7 +149,7 @@ def _exams(
             "day": str(row.get("day") or ""),
             "period": str(row.get("period") or ""),
             "code": str(row.get("course_code") or ""),
-            "name": names.get(str(row.get("source_course_code"))) or row.get("course_name") or "",
+            "name": names.get(str(row.get("course_code"))) or row.get("course_name") or "",
             "online": bool(row.get("is_online")),
             "rooms": [code for _building, code in sorted(rooms)],
             "mine": is_mine,

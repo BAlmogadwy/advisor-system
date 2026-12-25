@@ -16,7 +16,13 @@ import pytest
 from django.test import Client
 from django.urls import reverse
 
-from core.models import AuditLog, ExamTimetableJob, ExamTimetableRun
+from core.models import (
+    AuditLog,
+    ExamTimetableJob,
+    ExamTimetableRun,
+    ProgrammeRequirement,
+    TermSection,
+)
 from core.services import exam_jobs
 from core.services import exam_roster_view as rv
 from core.services.access import writer
@@ -409,3 +415,27 @@ def test_a_refusal_and_an_opened_list_are_both_in_the_history(run):
 def test_these_lists_name_the_students_of_the_fixture():
     """The groups above are what the fixture says they are."""
     assert set(ALL_IDS) == {*MALE_CS, *MALE_IS, *MALE_AI, *FEMALE_CS2, *FEMALE_IS, NO_COHORT}
+
+
+def test_the_reading_page_names_the_two_courses_of_one_code():
+    """PHYS103 is PHYSICS in the plan of IS and PHYSICS I in the plan of CS."""
+    build_population()
+    for program, name, label, arabic in (
+        ("IS", "PHYSICS", "M5", "مقدمة في الفيزياء"),
+        ("CS", "PHYSICS I", "M4", "فيزياء (1)"),
+    ):
+        ProgrammeRequirement.objects.filter(program=program, course_code="PHYS103").update(
+            course_name=name
+        )
+        TermSection.objects.filter(course_key="PHYS103", section=label).update(course_name=arabic)
+    run = build_saved_run()
+    dean = client_of(person("dean-reads", role("vice_dean", college())))
+
+    def names(language):
+        dean.cookies["advisor_language"] = language
+        days = get(dean, "exam_read_run", run.pk).context["days"]
+        return {exam["code"]: exam["name"] for day in days for exam in day["exams"]}
+
+    in_english, in_arabic = names("en"), names("ar")
+    assert (in_english["PHYS103 (1)"], in_arabic["PHYS103 (1)"]) == ("PHYSICS", "مقدمة في الفيزياء")
+    assert (in_english["PHYS103 (2)"], in_arabic["PHYS103 (2)"]) == ("PHYSICS I", "فيزياء (1)")

@@ -1346,16 +1346,22 @@ class _Context:
 
 
 def arabic_exam_names(model: RosterModel) -> dict[str, str]:
-    """Each exam to the Arabic name of its course, where one is on file.
+    """Each exam to the Arabic name of its course, where one is on file."""
+    return arabic_names_of((e.code, e.source_code, e.name) for e in model.exams.values())
+
+
+def arabic_names_of(exams: Iterable[tuple[str, str, str]]) -> dict[str, str]:
+    """The same for exams given as (code of the exam, code of the course, name).
 
     Where a code is the code of two courses, as CS111, each has a name of its own.
     """
-    codes = sorted({exam.source_code for exam in model.exams.values()})
+    listed = list(exams)
+    codes = sorted({source_code for _code, source_code, _name in listed})
     by_code, shared = arabic_term_section_course_names(codes), SharedCodes(codes)
     names = {}
-    for exam in model.exams.values():
-        own = name_in_arabic(exam.name) if exam.source_code in shared else ""
-        names[exam.code] = own or by_code.get(exam.source_code, "")
+    for code, source_code, name in listed:
+        own = name_in_arabic(name) if source_code in shared else ""
+        names[code] = own or by_code.get(source_code, "")
     return {code: name for code, name in names.items() if name}
 
 
