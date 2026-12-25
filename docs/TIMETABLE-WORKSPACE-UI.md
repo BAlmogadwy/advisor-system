@@ -472,7 +472,7 @@ findings changed the plan:
 |---|---|---|---|
 | 1 | Sections stacked in one cell with no server clash | **Not an issue**: no ring, no row | Red without a reason was the defect; parallel sections for other cohorts share times all the time |
 | 2 | Empty room (`''`) | **Warning**, "Room not assigned yet" | Quality and the stat strip already count it; a neutral card would disagree with them |
-| 3 | A room double-booked with another board | **Warning** | Not a publish blocker today; the page must not invent one |
+| 3 | A room double-booked with another board | **Warning** | Not a publish blocker; the publish check warns about it (`cross_board_room_conflicts`), and about a section at different times on two boards (`cross_board_section_times`) |
 | 4 | Meetings outside the grid's columns | **Warning**, and drawn in a parking strip under their table | Blocking would make scenarios unpublishable at once (online meetings saved through the old editors) |
 | 5 | Filter and programme lens | The **text filter** collapses tables without a match and dims inside the rest; the **lens** dims | Finding things needs fewer tables; a view never hides a clash |
 | 6 | Course hue | **Keep the tint, make it deterministic** (from the course key, not visit order), plus a same-course echo on focus or selection | The 10-hue palette is a weak signal; the bug is the visit order |

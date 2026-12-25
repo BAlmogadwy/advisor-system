@@ -10,7 +10,11 @@ packed by time (no student demand is stored) and as the level's student groups.
 * XT2 no class is left out: one that no column or day row can hold is listed,
   with its room, in the note under its grid;
 * XT3 the side lists start after the timetable's own last column;
-* XT4 a class its column does describe looks as it always did.
+* XT4 a class its column does describe looks as it always did;
+* XT5 a class that holds no room itself prints the room of its own meeting, not
+  of another one its section has that day;
+* XT6 the name of a room can be read on its table: a lab's is dark on its light
+  fill, a lecture room's white on its green.
 """
 
 from __future__ import annotations
@@ -27,7 +31,7 @@ from core.services.timetable_autoplace import DEFAULT_SLOTS
 from core.services.timetable_export import export_scenario_xlsx, export_section_teachers
 from core.services.timetable_per_plan_export import export_scenario_per_plan
 from tests.student_groups_support import GroupScenario, lines
-from tests.timetable_workbook_reader import Report, check_combined, check_per_plan
+from tests.timetable_workbook_reader import Report, check_combined, check_per_plan, read_grids
 
 pytestmark = pytest.mark.django_db
 
@@ -446,6 +450,136 @@ def test_an_english_lecture_as_long_as_one_column_leaves_the_heading_to_speak() 
     [cell] = _day_cells(_workbook(made, WHOLE)[SHEET], "Sunday").values()
     [(text, _colour)] = _runs(cell)
     assert text.endswith("\n---\nCS111 S1\nDr A\nR2")
+
+
+# ── XT5: its own room ────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "classes",  # as they stand now, in the order they were made, each with its own room
+    (
+        "SUN 09:00 R1, SUN 10:30 R2, TUE 09:00 R3",
+        "SUN 14:45 R1, SUN 10:30 R2, TUE 09:00 R3",
+        "SUN 13:00 R1, SUN 14:45 R2, TUE 09:00 R3",
+        "SUN 09:00 R1, SUN 10:30 R2, SUN 14:45 R3",
+        "SUN 10:30 R2, TUE 14:45 R3, SUN 14:45 R1",
+        "TUE 14:45 R3",
+    ),
+    ids=(
+        "as made",
+        "one moved within its day",
+        "two moved within one day",
+        "one moved to another day",
+        "two moved, one of them put back after the other was made",
+        "one moved, the others removed",
+    ),
+)
+@every_export
+def test_a_class_without_a_room_shows_the_room_of_its_own_meeting(kind, classes) -> None:
+    made = _timetable(
+        {"CS111 S1": "SUN 09:00-10:15 R1, SUN 10:30-11:45 R2, TUE 09:00-10:15 R3"},
+        grouped=kind == BY_GROUP,
+    )
+    for placement in SectionPlacement.objects.all():
+        at = {"day": placement.day, "start_time": placement.start_time}
+        TermSectionMeeting.objects.filter(**at).update(room=placement.room)
+    # A hand edit changes the classes, never the section's meeting rows.
+    SectionPlacement.objects.all().delete()
+    ends = {"09:00": "10:15", "10:30": "11:45", "13:00": "14:15", "14:45": "16:00"}
+    for one in classes.split(", "):
+        day, start, _room = one.split()
+        made.place(2, TermSection.objects.get(), f"{day} {start}-{ends[start]}")
+
+    grids = read_grids(_workbook(made, kind), {"R1", "R2", "R3"})
+    [week] = [grid.shown for grid in grids if grid.sheet == SHEET]
+    assert sorted(f"{one.day} {one.start} {one.room}" for one in week) == sorted(
+        classes.split(", ")
+    )
+
+
+@pytest.mark.parametrize(
+    ("rows", "classes"),  # {a class: the row whose room it shows}; both in the order made
+    (
+        (["SUN 08:00", "MON 08:00"], {"MON 10:00": "MON 08:00", "SUN 10:00": "SUN 08:00"}),
+        (["MON 08:00", "SUN 08:00"], {"SUN 10:00": "SUN 08:00"}),
+        (["SUN 08:00", "SUN 10:00"], {"SUN 13:00": "SUN 08:00", "SUN 15:00": "SUN 10:00"}),
+        (["SUN 08:00", "SUN 10:00"], {"SUN 15:00": "SUN 08:00", "SUN 13:00": "SUN 10:00"}),
+        (
+            ["MON 08:00", "SUN 08:00", "SUN 10:00"],
+            {"SUN 13:00": "SUN 08:00", "SUN 15:00": "SUN 10:00"},
+        ),
+        (["SUN 08:00", "SUN 10:00", "SUN 13:00"], {"SUN 15:00": "SUN 08:00"}),
+        (["SUN 08:00", "TUE 08:00"], {"SUN 08:00": "SUN 08:00", "SUN 10:00": "TUE 08:00"}),
+        (["SUN 08:00", "TUE 08:00"], {"TUE 13:00": "SUN 08:00", "TUE 10:00": "TUE 08:00"}),
+        (["SUN 08:00", "SUN 10:00"], {"TUE 08:00": "", "SUN 13:00": "SUN 10:00"}),
+        (
+            ["SUN 08:00", "SUN 10:00"],
+            {"TUE 08:00": "", "SUN 13:00": "SUN 10:00", "SUN 15:00": "SUN 08:00"},
+        ),
+        (["SUN 08:00"], {"SUN 08:00": "SUN 08:00", "SUN 10:00": "SUN 08:00"}),
+        (
+            ["SUN 08:00", "SUN 10:00"],
+            {"SUN 08:00": "SUN 08:00", "SUN 10:00": "SUN 10:00", "SUN 13:00": "SUN 08:00"},
+        ),
+        (["SUN 08:00"], {"SUN 08:00": "SUN 08:00", "TUE 08:00": ""}),
+    ),
+    ids=(
+        "each moved within its day",
+        "the row of a class not placed was made first",
+        "two moved within one day",
+        "two moved within one day, past each other",
+        "two moved within one day, the class of an older row not placed",
+        "one moved within its day, the others not placed: the first room of the day",
+        "one moved to another day",
+        "one moved to the day another moved within",
+        "one left the day, the other moved within it",
+        "one left the day, the other moved within it, a third added since",
+        "no row left: the first room of its day",
+        "no row left on a day of two rooms: the first of them",
+        "a day without a row: no room",
+    ),
+)
+def test_the_row_a_class_moved_by_hand_has_its_room_from(rows, classes) -> None:
+    from core.services.timetable_export import meeting_room
+
+    def made(model, slots):
+        for number, slot in enumerate(slots, start=1):
+            day, start = slot.split()
+            yield model(id=number, day=day, start_time=start)
+
+    meetings, placements = (
+        list(made(TermSectionMeeting, rows)),
+        list(made(SectionPlacement, classes)),
+    )
+    for meeting in meetings:
+        meeting.room = f"{meeting.day} {meeting.start_time}"
+    # The order they come in does not count, the order they were made does.
+    shown = {
+        f"{one.day} {one.start_time}": meeting_room(meetings, one, reversed(placements))
+        for one in placements
+    }
+    assert shown == classes
+
+
+# ── XT6: the name of a room ──────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("kind", (WHOLE, BY_TIME))
+def test_the_name_of_a_lab_and_of_a_lecture_room_can_be_read(kind) -> None:
+    made = _timetable({"CS111 S1": "SUN 09:00-10:15 R1, TUE 10:45-12:25 LAB1"})
+    Room.objects.update(capacity=30)
+    sheet = _workbook(made, kind)["Rooms"]
+
+    names = {row[0].value: row[0] for row in sheet.iter_rows(max_col=1) if row[0].value}
+    looks = {
+        room: (cell.font.color.rgb, cell.fill.start_color.rgb, cell.font.b, cell.font.sz)
+        for room in ("R1", "LAB1")
+        for cell in (names[f"{room} (30)"],)
+    }
+    assert looks == {
+        "R1": ("00FFFFFF", "000A8E6E", True, 10),
+        "LAB1": ("00066450", "00E8F8F5", True, 10),
+    }
 
 
 # ── the reader itself ────────────────────────────────────────────────────────

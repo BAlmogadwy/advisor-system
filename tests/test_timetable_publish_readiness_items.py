@@ -20,14 +20,17 @@ from django.test.utils import CaptureQueriesContext
 
 from core.models import (
     DeliveryBoard,
+    ProgrammeRequirement,
     ScenarioSectionBudget,
     ScenarioStudentCourseRequest,
     SectionPlacement,
+    Student,
     TermSection,
     TermSectionMeeting,
     TimetableScenario,
 )
 from core.services import section_teacher_assignment as sta
+from core.services import timetable_cross_board_checks
 from core.services import timetable_workspace as workspace
 from core.services.rbac import ROLE_SUPER_ADMIN, ensure_role_groups
 from core.services.timetable_overlap import HARD_OVERLAP_THRESHOLD
@@ -75,6 +78,14 @@ def _place(
     )
     return SectionPlacement.objects.create(
         board=board, term_section=ts, day=day, start_time=start, end_time=end, room=room
+    )
+
+
+def _copy(placement: SectionPlacement, board: DeliveryBoard, **changes) -> SectionPlacement:
+    """The same class on another board, there at another time or in another room."""
+    fields = ("term_section", "day", "start_time", "end_time", "room")
+    return SectionPlacement.objects.create(
+        board=board, **{name: getattr(placement, name) for name in fields} | changes
     )
 
 
@@ -336,6 +347,211 @@ def test_cross_board_overlap_warns_from_the_threshold(students, flagged):
     assert readiness["ready"] is True
 
 
+# Two boards that contradict each other: warnings, never blockers.
+
+
+def _two_boards(scenario: TimetableScenario) -> tuple[DeliveryBoard, DeliveryBoard]:
+    return _board(scenario, "Term 1", 1, 1), _board(scenario, "Term 5", 5, 2)
+
+
+def _codes(readiness) -> list[str]:
+    assert len(readiness["warnings"]) == len(readiness["warning_items"])
+    return [item["code"] for item in readiness["warning_items"]]
+
+
+def test_a_section_at_other_times_on_another_board_is_a_warning():
+    scenario = _scenario()
+    term_1, term_5 = _two_boards(scenario)
+    _copy(_place(term_1, NETS, day="SUN"), term_5)
+    moved = _copy(_place(term_1, NETS, day="MON"), term_5, start_time="13:00", end_time="14:15")
+
+    sunday = {"day": "SUN", "start": "09:00", "end": "10:15"}
+    _assert_exactly(
+        check_publish_readiness(scenario.id),
+        [],
+        [],
+        [
+            "1 section at different days or times on different boards: AI201 S1 "
+            "(Term 1: SUN 09:00-10:15, MON 09:00-10:15 / Term 5: SUN 09:00-10:15, MON 13:00-14:15)"
+        ],
+        [
+            _item(
+                "cross_board_section_times",
+                count=1,
+                examples=[
+                    {
+                        "course_code": "AI201",
+                        "section": "S1",
+                        "boards": [
+                            {
+                                "board_label": "Term 1",
+                                "meetings": [sunday, {**sunday, "day": "MON"}],
+                            },
+                            {
+                                "board_label": "Term 5",
+                                "meetings": [
+                                    sunday,
+                                    {"day": "MON", "start": "13:00", "end": "14:15"},
+                                ],
+                            },
+                        ],
+                    }
+                ],
+                more=0,
+            )
+        ],
+    )
+
+    # One class shown twice is nothing to warn about, and another room is no other time.
+    moved.start_time, moved.end_time, moved.room = "09:00", "10:15", "R2"
+    moved.save(update_fields=["start_time", "end_time", "room"])
+    _assert_exactly(check_publish_readiness(scenario.id), [], [])
+
+
+def test_the_first_three_sections_are_named_and_the_others_counted():
+    scenario = _scenario()
+    term_1, term_5 = _two_boards(scenario)
+    # Made in another order than they are read: by course, then S2 before S10.
+    for key, label, start, end in (
+        (ALGEBRA, "S1", "14:45", "16:00"),
+        (NETS, "S10", "13:00", "14:15"),
+        (NETS, "S2", "10:30", "11:45"),
+        (NETS, "S1", "09:00", "10:15"),
+    ):
+        _copy(_place(term_1, key, label, "SUN", start, end), term_5, day="MON")
+
+    readiness = check_publish_readiness(scenario.id)
+
+    assert readiness["ready"] is True
+    assert _codes(readiness) == ["cross_board_section_times"]
+    [item] = readiness["warning_items"]
+    assert (item["count"], item["params"]["more"]) == (4, 1)
+    assert [(e["course_code"], e["section"]) for e in item["params"]["examples"]] == [
+        ("AI201", "S1"),
+        ("AI201", "S2"),
+        ("AI201", "S10"),
+    ]
+    [text] = readiness["warnings"]
+    assert text.startswith("4 sections at different days or times on different boards: AI201 S1 (")
+    assert text.endswith("(Term 1: SUN 13:00-14:15 / Term 5: MON 13:00-14:15) +1 more")
+
+
+def test_a_room_two_boards_use_at_one_time_is_a_warning_the_quality_panel_counts_too(http):
+    scenario = _scenario()
+    term_1, term_5 = _two_boards(scenario)
+    _place(term_5, ALGEBRA, start="10:00", end="11:15", room="r1")  # rooms compare in any case
+    _place(term_1, NETS, start="09:00", end="10:15", room="R1")
+    _place(term_5, "AI202::VISION", day="MON", room="R1")  # another day
+    _place(term_1, "AI203::NLP", start="10:00", end="11:15", room="R2")  # another room
+    _place(term_1, "AI204::ROBOTS", start="11:15", end="12:30", room="R1")  # right after it
+
+    _assert_exactly(
+        check_publish_readiness(scenario.id),
+        [],
+        [],
+        [
+            "2 meetings in a room also booked on another board at that time: R1 SUN 10:00-10:15 "
+            "(AI201 S1 on Term 1, MATH201 S1 on Term 5)"
+        ],
+        [
+            _item(
+                "cross_board_room_conflicts",
+                count=2,
+                examples=[
+                    {
+                        "room": "R1",
+                        "day": "SUN",
+                        "start": "10:00",
+                        "end": "10:15",
+                        "sections": [
+                            {
+                                "course_code": "AI201",
+                                "section": "S1",
+                                "board_labels": ["Term 1"],
+                            },
+                            {
+                                "course_code": "MATH201",
+                                "section": "S1",
+                                "board_labels": ["Term 5"],
+                            },
+                        ],
+                    }
+                ],
+                more=0,
+            )
+        ],
+    )
+    quality = http.get(f"/ops/tw/scenarios/{scenario.id}/quality/").json()
+    assert quality["rooms"]["clashes"] == 2
+
+
+def test_a_room_one_board_books_twice_stays_that_boards_blocker(http):
+    scenario = _scenario()
+    term_1, term_5 = _two_boards(scenario)
+    _place(term_1, NETS)
+    _place(term_1, ALGEBRA)
+    _place(term_5, "AI202::VISION")
+
+    readiness = check_publish_readiness(scenario.id)
+
+    assert readiness["blockers"] == ["Board 'Term 1': 1 room conflicts"]
+    [item] = readiness["warning_items"]
+    assert (item["code"], item["count"]) == ("cross_board_room_conflicts", 3)
+    pairs = [
+        {s["course_code"]: s["board_labels"] for s in example["sections"]}
+        for example in item["params"]["examples"]
+    ]
+    # Term 5's class with each of Term 1's, never Term 1's two with each other.
+    assert sorted(pairs, key=str) == [
+        {"AI201": ["Term 1"], "AI202": ["Term 5"]},
+        {"MATH201": ["Term 1"], "AI202": ["Term 5"]},
+    ]
+    quality = http.get(f"/ops/tw/scenarios/{scenario.id}/quality/").json()
+    assert quality["rooms"]["clashes"] == 3
+
+
+def test_a_shared_class_an_online_class_and_one_without_a_room_share_no_room(caplog):
+    scenario = _scenario(gender="M", programs=["AI"])
+    term_1, term_5 = _two_boards(scenario)
+    _copy(_place(term_1, NETS, room="R1"), term_5)  # one class, shown on both boards
+    ProgrammeRequirement.objects.create(
+        program="AI", course_code="GS104", course_name="ONLINE", programme_term=1, is_online=True
+    )
+    _place(term_1, "GS104", day="MON", room="R2")
+    _place(term_5, ALGEBRA, day="MON", room="R2")
+    for key, board in (("AI202::VISION", term_1), ("AI203::NLP", term_5)):
+        _place(board, key, day="TUE", room="")
+    # An English lecture is held without a room of ours, whatever its row says.
+    english = TermSection.objects.create(
+        scenario=scenario, course_code="ENG101", course_key="ENG101", section="M1"
+    )
+    create_policy_section_bundle(term_1, english, day="SUN", start_time="09:00", end_time="12:00")
+    SectionPlacement.objects.filter(term_section=english).update(room="R3")
+    _place(term_5, "AI204::ROBOTS", day="WED", room="R3")
+
+    assert "cross_board_room_conflicts" not in _codes(check_publish_readiness(scenario.id))
+    assert "Could not compare" not in caplog.text  # compared, and nothing found
+
+
+def test_a_comparison_that_fails_warns_nothing_and_stops_nothing(monkeypatch, caplog):
+    scenario = _scenario()
+    term_1, term_5 = _two_boards(scenario)
+    _copy(_place(term_1, NETS, day="SUN"), term_5, day="MON")
+    _place(term_1, ALGEBRA, day="TUE")
+    _place(term_5, "AI202::VISION", day="TUE")
+
+    def broken(_scenario_id):
+        raise RuntimeError("cannot compare")
+
+    monkeypatch.setattr(timetable_cross_board_checks, "analyze_shared_sections", broken)
+
+    readiness = check_publish_readiness(scenario.id)
+
+    assert readiness["ready"] is True
+    assert _codes(readiness) == ["cross_board_room_conflicts"]
+    assert f"Could not compare the boards of scenario {scenario.id}" in caplog.text
+
+
 def test_items_stay_parallel_to_the_strings_across_every_stage():
     scenario = _scenario(blocked_slots=[{"day": "WED", "start": "09:00"}])
     empty = _board(scenario, "Empty", 1, 1)
@@ -440,6 +656,41 @@ def test_workspace_reads_student_demand_once_per_request(http: Client) -> None:
     ).update(status=ScenarioStudentCourseRequest.STATUS_CANCELLED)
     [conflict] = read(conflicts_url)["cross_board_conflicts"]
     assert conflict["affected_student_ids"] == list(range(2, HARD_OVERLAP_THRESHOLD + 1))
+
+
+def test_the_queries_for_cross_board_conflicts_do_not_grow_with_the_conflicts():
+    """Each pair names its first 12 students, whoever they are; all are read together."""
+    scenario = _scenario()
+    term_1, term_5 = _two_boards(scenario)
+
+    def with_pairs(numbers: range) -> tuple[int, list[dict]]:
+        for number in numbers:
+            keys = (f"AI{300 + number}", f"CS{300 + number}")
+            for board, key in zip((term_1, term_5), keys, strict=True):
+                _place(board, key, room=f"{key} room")
+            # A pair's students are its own: 14 of them, the third without a record.
+            for sid in range(1000 * number + 1, 1000 * number + 15):
+                if sid % 1000 != 3:
+                    Student.objects.create(student_id=sid, name=f"Student {sid}", program="AI")
+                for key in keys:
+                    ScenarioStudentCourseRequest.objects.create(
+                        scenario=scenario, student_id=sid, course_key=key, course_code=key
+                    )
+        with CaptureQueriesContext(connection) as queries:
+            conflicts = workspace.detect_cross_board_conflicts(scenario.id)
+        return len(queries), conflicts
+
+    few, conflicts = with_pairs(range(1))
+    assert len(conflicts) == 1
+    many, conflicts = with_pairs(range(1, 6))
+    assert len(conflicts) == 6
+    assert many == few
+    for conflict in conflicts:
+        first = conflict["affected_student_ids"][0]
+        assert conflict["affected_student_ids"] == list(range(first, first + 14))
+        assert [(row["student_id"], row["name"]) for row in conflict["affected_students"]] == [
+            (sid, "" if sid % 1000 == 3 else f"Student {sid}") for sid in range(first, first + 12)
+        ]
 
 
 def test_workspace_loads_each_boards_placements_once_per_request(http: Client) -> None:

@@ -69,7 +69,7 @@ unrelated to prayer.)
 | **SA evaluator gate** | `optimize_and_persist_board` (`timetable_local_search.py`) | SA rolls back any strict regression of the canonical student-assignment score vs the greedy/CP-SAT baseline — it can never persist a worse student outcome by chasing its private gap-cost |
 | Persist-what-you-evaluated | `optimise_scenario_timetable_v2` step 5 | the evaluated winner's sections are persisted verbatim (atomic), so the saved board cannot drift from the reported `final_score` |
 | Safety-regression rollback | V2 view | snapshots placements and rolls back a candidate that worsens the student outcome or hard operational constraints |
-| Publish readiness | `check_publish_readiness` (`timetable_workspace.py`) | blocks publish on: no boards / empty board / critical conflicts (overlap, instructor) / room clashes / `UNASSIGNED` rooms / **placements on blocked slots** |
+| Publish readiness | `check_publish_readiness` (`timetable_workspace.py`) | blocks publish on: no boards / empty board / critical conflicts (overlap, instructor) / room clashes / `UNASSIGNED` rooms / **placements on blocked slots**; warns, never blocks, on a section at different times on two boards and a room two boards use at the same time |
 
 ## Flags (config/settings.py)
 
