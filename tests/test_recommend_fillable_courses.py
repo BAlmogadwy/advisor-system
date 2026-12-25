@@ -13,6 +13,7 @@
 - A student who left is no demand; whoever lists students still names them.
 - The shortfall report reads the elective publications of its own year and term, counts
   no hours for a slot the student has no course for, and the hours of the student's plan.
+  It reads the database once for all its students.
 
 The programme QX, its courses and its students are invented.
 """
@@ -23,6 +24,8 @@ from collections import Counter
 from collections.abc import Iterable
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 
 from core.models import (
     Course,
@@ -90,9 +93,9 @@ def _plan(
     )
 
 
-def _needs(course: str, *prerequisites: str) -> None:
+def _needs(course: str, *prerequisites: str, program: str = "QX") -> None:
     Prerequisite.objects.create(
-        program="QX", course_code=course, prerequisite_course_code=",".join(prerequisites)
+        program=program, course_code=course, prerequisite_course_code=",".join(prerequisites)
     )
 
 
@@ -802,6 +805,81 @@ def test_the_report_counts_the_hours_of_each_students_own_plan() -> None:
     short = run_shortfall_analysis(YEAR, 1, ["QX", "QZ"])["shortfall_students"]
 
     assert [(s["student_id"], s["recommended_credits"]) for s in short] == [(other, 9)]
+
+
+def test_the_report_tells_each_student_of_their_own_plan_and_courses() -> None:
+    """QX301 needs two courses in QX's plan and another one in QZ's, which alone has QX303.
+    Each programme publishes a course of its own for the slot."""
+    _plan(courses=["QX301", "QX302", "QX304"])
+    _plan(courses=["QX301", "QX303"], program="QZ")
+    for program, elective in (("QX", "QX481"), ("QZ", "QX482")):
+        _plan(slots=["QX1"], term=6, program=program)
+        _publish("QX1", elective, program=program)
+    _needs("QX301", "QX102")
+    _needs("QX301", "QX101")
+    _needs("QX302", "90 (HOURS)")
+    _needs("QX301", "QX103", program="QZ")
+    one = _student(passed=["QX304"], earned=30)
+    two = _student(SID + 1, studying=["QX102", "QX304"], earned=60)
+    three = _student(SID + 2, program="QZ", passed=["QX101"], earned=95)
+    failed = Course.objects.get(course_code="QX102")
+    StudentCourse.objects.create(student_id=one, course=failed, status="failed")
+
+    short = run_shortfall_analysis(YEAR, 1, ["QX", "QZ"])["shortfall_students"]
+
+    assert {s["student_id"]: (s["program"], s["earned_credits"]) for s in short} == {
+        one: ("QX", 30),
+        two: ("QX", 60),
+        three: ("QZ", 95),
+    }
+    assert {s["student_id"]: s["blocked_courses"] for s in short} == {
+        one: [("QX301", "QX101, QX102"), ("QX302", "90 (HOURS) (have 30+0)")],
+        two: [("QX301", "QX101"), ("QX302", "90 (HOURS) (have 60+0)")],
+        three: [("QX301", "QX103")],
+    }
+    assert {s["student_id"]: s["recommended_courses"] for s in short} == {
+        one: [],
+        two: [],
+        three: ["QX303"],
+    }
+    assert {s["student_id"]: s["studying_courses"] for s in short if s["studying_courses"]} == {
+        two: ["QX304"]
+    }
+    assert {s["student_id"]: s["recoverable_courses"] for s in short} == {
+        one: ["QX1 (QX481)"],
+        two: ["QX1 (QX481)"],
+        three: ["QX1 (QX482)"],
+    }
+
+
+def test_the_report_asks_the_database_no_more_for_more_students() -> None:
+    """Two students or six, in the same two programmes. Everybody is recommended a course
+    and an elective, and has two courses and two slots that are blocked."""
+    for program in ("QX", "QZ"):
+        _plan(slots=["QX1"], courses=["QX303"], program=program)
+        _publish("QX1", "QX481", program=program)
+        _plan(slots=["QX2", "QX3"], courses=["QX301", "QX302"], program=program, term=6)
+        _publish("QX2", "QX482", program=program, needs="QX999")
+        _needs("QX301", "QX101", program=program)
+        _needs("QX302", "90 (HOURS)", program=program)
+
+    def queries(students: int) -> int:
+        with CaptureQueriesContext(connection) as asked:
+            report = run_shortfall_analysis(YEAR, 1, ["QX", "QZ"])
+        found = [
+            (len(s["recommended_courses"]), len(s["blocked_courses"]))
+            for s in report["shortfall_students"]
+        ]
+        assert found == [(2, 4)] * students
+        return len(asked)
+
+    for n, program in enumerate(("QX", "QZ")):
+        _student(SID + n, program=program, passed=["QX102"], studying=["QX103"])
+    two = queries(2)
+    for n, program in enumerate(("QX", "QZ") * 2, start=2):
+        _student(SID + n, program=program, passed=["QX102"], studying=["QX103"])
+
+    assert queries(6) == two
 
 
 def test_a_full_summer_list_is_no_shortfall() -> None:
