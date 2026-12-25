@@ -125,6 +125,17 @@ class PlannerBoardPhoneTests(PlannerBoardCase):
             self.assertGreaterEqual(pb["width"], lb["width"] - 2, msg=language)
             self.assertLessEqual(page.evaluate(PAGE_OVERFLOW), 0, msg=language)
 
+    def test_a_class_in_the_week_opens_its_panel_whichever_list_is_shown(self) -> None:
+        page, _fake = self._phone(built=True)
+        self.assertEqual(page.locator("#plbZoneCourses").get_attribute("data-tab"), "avail")
+        block = page.locator("#plbWeek .wk-b[data-act='week-open'][data-code='AI331']").first
+        block.click()
+        expect(page.locator("#plbPop")).to_be_in_viewport()
+        expect(page.locator("#plbDetailTitle")).to_contain_text("AI331")
+        page.keyboard.press("Escape")
+        expect(page.locator("#plbPop")).to_be_hidden()
+        expect(block).to_be_focused()
+
     # ── no page overflow: tabs scroll, the week fits ──────────────────────────────────────────
     def test_the_tabs_scroll_inside_their_box_and_the_week_fits(self) -> None:
         for language in ("en", "ar"):

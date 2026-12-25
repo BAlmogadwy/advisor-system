@@ -4444,7 +4444,9 @@
       weekAt: fromBlock ? weekBlocksOf(fromBlock.dataset.code).indexOf(fromBlock) : -1,
       weekCode: fromBlock ? fromBlock.dataset.code : '',
     };
-    // From the week the planned row is brought into view first: the popover hangs under its button.
+    // From the week the planned row is brought into view first: the popover hangs under its button,
+    // in the list that a phone may not be showing.
+    if (fromBlock) setPickTab('plan', false);
     const row = document.querySelector(`#plbPlanList .plb-prow[data-code="${CSS.escape(key)}"]`);
     if (fromBlock && row) row.scrollIntoView({ block: 'nearest' });
     if (converted) {
