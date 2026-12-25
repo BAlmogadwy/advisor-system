@@ -143,6 +143,17 @@ KNOWN: tuple[tuple[str, tuple[str, ...]], ...] = (
         ),
     ),
     (
+        "the pages about moving a student say who is not named by the roles, not by the "
+        "programmes of the account; test_access_moves.py has the new words, by side too",
+        (
+            r"test_section_moves_pages\.py::test_a_head_without_a_programme_is_told_why",
+            r"test_section_moves_pages\.py::test_a_head_reads_the_names_of_their_own_students",
+            r"test_section_moves_pages\.py::test_a_section_with_none_of_their_students_names",
+            r"test_section_moves_pages\.py::test_a_student_who_is_not_theirs_is_answered_like",
+            r"test_section_moves_pages\.py::test_a_number_that_cannot_be_one_is_said_in_the",
+        ),
+    ),
+    (
         "a general advisor works in their own programmes; without any they see nobody",
         (
             r"test_group_availability\.py::test_a_head_of_department_still_finds_everyone",
