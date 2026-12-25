@@ -480,6 +480,31 @@ def test_an_advisor_whose_number_has_letters_is_left_out(boss):
     assert (AcademicAdvisor.objects.count(), Person.objects.count()) == (2, 2)
 
 
+def test_an_older_row_with_a_name_for_a_number_gets_its_number():
+    """Also when it was saved on the advisor screen since, which gave it its person."""
+    AcademicAdvisor.objects.create(advisor_id=SALEM, full_name=SALEM, email="a@x.test")
+    names.person_of_row(AcademicAdvisor.objects.get(), source="advisor_screen")
+    student(1, SALEM)
+    seed()
+    advisor = AcademicAdvisor.objects.get()
+    assert advisor.advisor_id.isdigit() and advisor.advisor_id == Student.objects.get().advisor_id
+    assert advisor.person == Person.objects.get()
+
+
+def test_an_answer_for_somebody_with_two_older_rows_waits_as_they_do():
+    row = teacher(SALEM)
+    for name in (AHMAD, NOURA):
+        names.add_spelling(row.person, name, source="college_page")
+    for number, name in (("7", SALEM), ("8", AHMAD)):
+        AcademicAdvisor.objects.create(advisor_id=number, full_name=name, email=f"{number}@x.test")
+    student(1, SALEM)
+    student(2, AHMAD)
+    student(3, NOURA, side="F")
+    assert f"Skipped {NOURA}: the same person as" in seed(same=[NOURA])
+    on_students = Student.objects.order_by("pk").values_list("advisor_id", flat=True)
+    assert (list(on_students), AcademicAdvisor.objects.count()) == ([SALEM, AHMAD, NOURA], 2)
+
+
 def test_an_advisor_renamed_past_the_list_does_not_stop_the_seed():
     teacher(SALEM, side="F")
     student(1, AHMAD)

@@ -319,12 +319,15 @@ class Command(BaseCommand):
             ids_by_name[name].update(people_names.advisor_ids_named(name))
         name_by_row_id: dict[str, str] = {}
         person_by_row_id: dict[str, int | None] = {}
-        lettered: dict[int, str] = {}  # "A002" is no number a student can hold
+        # "A002" is no number a student can hold. A row with one of these names for a number is
+        # an old one, and gets its number below (10a).
+        lettered: dict[int, str] = {}
+        on_students = {*raw_by_name, *(raw for values in raw_by_name.values() for raw in values)}
         for adv_id, full_name, person_id in AcademicAdvisor.objects.values_list(
             "advisor_id", "full_name", "person_id"
         ):
             if not _is_integer_id(adv_id):
-                if person_id is not None:
+                if person_id is not None and adv_id not in on_students:
                     lettered[person_id] = str(adv_id)
                 continue
             name = clean_advisor_name(full_name)
@@ -443,8 +446,8 @@ class Command(BaseCommand):
         if not arabic_names and not missing:
             self.stdout.write(
                 self.style.SUCCESS(
-                    "Every advisor on a student already has an integer ID and a sign-in. "
-                    "Nothing to do."
+                    "Nothing to do. Every advisor who is not named above has an integer ID and "
+                    "a sign-in."
                 )
             )
             self._check_preview(opts)
@@ -536,7 +539,15 @@ class Command(BaseCommand):
             first = same_person(name, int(answer))
             if first is not None:
                 merged.append(name)
-                dept_map[first] = _programmes([*raw_by_name[first], id_map[first]])
+                if first in id_map:
+                    dept_map[first] = _programmes([*raw_by_name[first], id_map[first]])
+                else:
+                    self.stdout.write(
+                        self.style.WARNING(
+                            f"Skipped {name}: the same person as {first}, whose advisor rows are "
+                            "to be merged first."
+                        )
+                    )
             elif enabled():
                 accounts[name] = list(
                     User.objects.filter(person=int(answer)).values_list("pk", "username")
