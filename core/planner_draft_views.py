@@ -73,21 +73,23 @@ def _request_prefers_arabic(request: HttpRequest) -> bool:
     return str(getattr(request, "LANGUAGE_CODE", "") or "").lower().startswith("ar")
 
 
-def _names(codes: set[str], *, prefer_arabic_names: bool = False) -> dict[str, str]:
+def _names(codes: set[str], program: str, *, prefer_arabic_names: bool = False) -> dict[str, str]:
     """Course titles, from the resolver the adviser already uses.
 
     It searches four places — the course table, the programme plan, the elective
     catalogue and the live offerings — because a resolved elective can exist in
     only the last of them. A second, simpler lookup here would show a bare code
     for exactly the courses an elective slot was opened to offer.
+
+    The student's ``program`` says which course a code is, where two courses share it.
     """
     from .services.virtual_advisor import _course_names
 
-    names = _course_names(codes)
+    names = _course_names(codes, program=program)
     if prefer_arabic_names:
         from .services.student_sections import arabic_term_section_course_names
 
-        names.update(arabic_term_section_course_names(codes))
+        names.update(arabic_term_section_course_names(codes, program=program))
     return names
 
 
@@ -359,6 +361,7 @@ def _draft_json(draft: Any, *, prefer_arabic_names: bool = False) -> dict[str, A
         | {row["course_code"] for row in courses}
         | {str(item.get("course_code") or "") for item in unplaced}
         | {course["course_code"] for option in compared for course in option["courses"]},
+        plan.program,
         prefer_arabic_names=prefer_arabic_names,
     )
 

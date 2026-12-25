@@ -5,7 +5,7 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable
 from copy import deepcopy
 
-from django.db.models import Q
+from django.db.models import Q, QuerySet
 
 from core.models import (
     Course,
@@ -17,7 +17,7 @@ from core.models import (
     StudentTermSection,
     TermSection,
 )
-from core.services.course_identity import planner_course_key
+from core.services.course_identity import SharedCodes, planner_course_key
 from core.services.elective_validation import programme_variants
 from core.services.section_programmes import (
     normalize_section_program,
@@ -55,7 +55,9 @@ _ARABIC_PLAN_NAME_BY_ENGLISH = {
 }
 
 
-def arabic_term_section_course_names(course_codes: object) -> dict[str, str]:
+def arabic_term_section_course_names(
+    course_codes: object, *, program: object = ""
+) -> dict[str, str]:
     """Return Arabic course names observed in authoritative section data.
 
     ``Course.description`` is retained as the catalogue's original-language
@@ -63,6 +65,9 @@ def arabic_term_section_course_names(course_codes: object) -> dict[str, str]:
     either table or making an English response lose its English name.  When
     several sections carry spelling variants, the name used by the most sections
     wins; ties are deterministic.
+
+    With the ``program`` of a student, the sections of another course that only
+    shares its code are left aside (`SharedCodes`): their own has its own name.
     """
     codes = {
         normalize_code(value)
@@ -76,11 +81,12 @@ def arabic_term_section_course_names(course_codes: object) -> dict[str, str]:
     for code in sorted(codes):
         predicate |= Q(course_key__iexact=code)
 
+    sections = TermSection.objects.filter(predicate, scenario__isnull=True)
+    if program:
+        sections = sections.exclude(pk__in=SharedCodes(codes).others(program))
+
     candidates: dict[str, Counter[str]] = defaultdict(Counter)
-    for raw_code, raw_name in TermSection.objects.filter(
-        predicate,
-        scenario__isnull=True,
-    ).values_list("course_key", "course_name"):
+    for raw_code, raw_name in sections.values_list("course_key", "course_name"):
         code = normalize_code(raw_code)
         name = " ".join(str(raw_name or "").split())
         if code in codes and name and _ARABIC_LETTER_RE.search(name):
@@ -94,18 +100,27 @@ def arabic_term_section_course_names(course_codes: object) -> dict[str, str]:
 
 
 def prefer_arabic_timetable_course_names(rows: list[dict]) -> list[dict]:
-    """Copy timetable rows, preferring Arabic names without mutating stored data."""
+    """Copy timetable rows, preferring Arabic names without mutating stored data.
+
+    A row whose own section has an Arabic name keeps it. What the other sections of its code are
+    called may be the name of another course.
+    """
+
+    def code_of(row: dict) -> str:
+        return normalize_code(row.get("course_key") or row.get("course_code") or "")
+
+    def own(row: dict) -> str:
+        return str(row.get("course_name") or "")
+
     names = arabic_term_section_course_names(
-        [row.get("course_key") or row.get("course_code") or "" for row in rows]
+        [code_of(row) for row in rows if not _ARABIC_LETTER_RE.search(own(row))]
     )
     return [
         {
             **row,
-            "course_name": names.get(
-                normalize_code(row.get("course_key") or row.get("course_code") or "")
-            )
-            or row.get("course_name")
-            or "",
+            "course_name": own(row)
+            if _ARABIC_LETTER_RE.search(own(row))
+            else names.get(code_of(row)) or own(row),
         }
         for row in rows
     ]
@@ -133,8 +148,8 @@ def prefer_arabic_course_names_in_payload(payload: dict) -> dict:
                 collect(child)
 
     collect(copied)
-    names = arabic_term_section_course_names(codes)
     program = str(copied.get("program") or "").strip()
+    names = arabic_term_section_course_names(codes, program=program)
     if program:
         for raw_code, raw_name in ProgrammeRequirement.objects.filter(
             program__iexact=program,
@@ -194,6 +209,16 @@ def snapshot_class_filter(snapshot_class: SnapshotClass) -> Q:
     if snapshot_class is SnapshotClass.REGISTRAR:
         return registrar & ~expected
     return Q(source__isnull=True) | (~expected & ~registrar)
+
+
+def registered_rows(academic_year: str, term: str) -> QuerySet[StudentTermSection]:
+    """What the registrar recorded for the term, and nothing else."""
+    return StudentTermSection.objects.filter(
+        snapshot_class_filter(SnapshotClass.REGISTRAR),
+        academic_year=str(academic_year),
+        term=str(term),
+        term_section__scenario__isnull=True,
+    )
 
 
 # Sections at the student's branch are gender-segregated and labelled with a
@@ -287,7 +312,7 @@ def gender_section_filter(gender: str) -> Q:
     return (Q(section__istartswith=g) | ~gendered) & ~other_branch
 
 
-def section_is_available_to_student(section: object, *, student_id: int | str) -> bool:
+def section_is_available_to_student(section: TermSection, *, student_id: int | str) -> bool:
     """Whether this student's cohort may take this section.
 
     THE canonical per-section answer, and the one every surface must call — the
@@ -311,9 +336,12 @@ def section_is_available_to_student(section: object, *, student_id: int | str) -
     return section_is_open_to(section, cohort=required, program=student_program)
 
 
-def section_is_open_to(section: object, *, cohort: str, program: object) -> bool:
+def section_is_open_to(
+    section: TermSection, *, cohort: str, program: object, shared: SharedCodes | None = None
+) -> bool:
     """The rule of `section_is_available_to_student`, for a caller that has read the student
-    already and asks of many sections. The section's programme links are read as prefetched.
+    already and asks of many sections. The section's programme links are read as prefetched, and
+    ``shared`` is read once for all of them.
     """
     allowed = section_gender(getattr(section, "section", "") or "")
     if allowed and allowed != cohort:
@@ -333,7 +361,13 @@ def section_is_open_to(section: object, *, cohort: str, program: object) -> bool
     # Known-programme students fail closed: an unassigned global section must
     # not leak into their choices merely because its course code is familiar.
     links = getattr(section, "program_links", None)
-    return bool(links) and any(link.program == wanted for link in links.all())
+    if not links or all(link.program != wanted for link in links.all()):
+        return False
+
+    # Nor merely because it was marked for them: the code may be the code of two courses, and
+    # this section one of the other.
+    shared = shared or SharedCodes([section_course_key(section)])
+    return section.pk not in shared.others(wanted)
 
 
 def student_gender_strict(student_id: int | str) -> str:

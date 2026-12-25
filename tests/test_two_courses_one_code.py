@@ -1,0 +1,603 @@
+"""Two courses under one code: each student is offered, and told the name of, their own.
+
+In 1448 CS111 is PROGRAMMING I in the old plans and FUNDAMENTALS OF PROGRAMMING in the new ones.
+The plans have the names in English and the registrar's sections in Arabic, and the programmes a
+section is marked for come from a list that was wrong about some of them: ten students of the old
+plans were offered sections of the new course, and everybody read one name for both.
+`course_identity.SharedCodes` tells the sections apart by the plans of the students registered in
+them. These tests are about that rule and about each page that has to follow it.
+
+The term is the one of `tests/student_planner_support.py`, where SP211 is ALGORITHMS II of the
+plan SPT, with M1 and M2. Here the plan SPN has the same code for ADVANCED ALGORITHMS, with M11,
+M12, M13 and F11, and all of those but M13 are marked for SPT as well. More sections have the
+other name, so "the name most sections have" is the wrong one for every student of SPT, and the
+course table has the SPT name, which is the wrong one for every student of SPN.
+"""
+
+from __future__ import annotations
+
+from itertools import count, cycle
+from typing import Any
+
+import pytest
+from django.conf import settings as django_settings
+from django.test import Client
+from django.urls import reverse
+from django.utils import timezone
+
+from core.models import (
+    ProgrammeRequirement,
+    Student,
+    StudentTermSection,
+    TermSection,
+    TimetableRequest,
+    TimetableScenario,
+)
+from core.services import timetable_request_checks as checks
+from core.services.academic_settings import save_defaults
+from core.services.advisor_graduation_optimization import build_optimized_current_offerings_report
+from core.services.advisor_principal import AdvisorPrincipal
+from core.services.course_identity import (
+    SharedCodes,
+    programme_course_names,
+    registrar_course_name,
+)
+from core.services.planner_builder import _catalog_for_courses
+from core.services.planner_graduation import compare_planner_graduation
+from core.services.rbac import ROLE_STUDENT, ROLE_SUPER_ADMIN
+from core.services.section_programmes import filter_sections_for_program
+from core.services.section_register import Register
+from core.services.student_advisor_v2 import answer_student_advisor_v2, execute_student_v2_tool
+from core.services.student_graduation import _programme_plan_rows
+from core.services.student_sections import (
+    arabic_term_section_course_names,
+    gender_section_filter,
+    prefer_arabic_course_names_in_payload,
+    prefer_arabic_timetable_course_names,
+    section_is_open_to,
+)
+from core.services.student_term_timetable import read_student_term_timetable
+from core.services.student_unlock import build_unlock_report
+from core.services.timetable_feedback import seen_sections
+from core.services.virtual_advisor import _course_names
+from tests import student_planner_support as sp
+from tests import timetable_request_support as support
+from tests.test_student_advisor_v2 import FakeClient, _answer_turn, _tool_turn
+from tests.test_student_plan import catalogue_of, open_page
+
+pytestmark = pytest.mark.django_db
+
+#: The plan of the made-up term, and the one that has SP211 for another course.
+OLD, NEW = sp.PROGRAM, "SPN"
+OWN, OWN_AR = sp.COURSES["SP211"][:2]
+THEIRS, THEIRS_AR = "ADVANCED ALGORITHMS", "الخوارزميات المتقدمة"
+#: A student of each plan who has not taken SP211.
+OLD_STUDENT, NEW_STUDENT = sp.OTHER_SID, 4777100
+#: What each is to be told in each language, whatever the other is told.
+NAMES = {
+    (OLD_STUDENT, "en"): OWN,
+    (OLD_STUDENT, "ar"): OWN_AR,
+    (NEW_STUDENT, "en"): THEIRS,
+    (NEW_STUDENT, "ar"): THEIRS_AR,
+}
+EVERYBODY = pytest.mark.parametrize(("sid", "language"), list(NAMES))
+_numbers = count(4778001)
+
+
+def seat(
+    program: str,
+    students: int,
+    *sections: TermSection,
+    source: str = sp.REGISTERED,
+    term: str = sp.TERM,
+) -> list[int]:
+    """More students of that plan, each in one of those sections."""
+    now = timezone.now().isoformat()
+    sids = [next(_numbers) for _ in range(students)]
+    Student.objects.bulk_create(
+        Student(student_id=sid, name=f"SAMPLE {sid}", program=program, section="M", status="ACTIVE")
+        for sid in sids
+    )
+    StudentTermSection.objects.bulk_create(
+        StudentTermSection(
+            student_id=sid,
+            academic_year=sp.YEAR,
+            term=term,
+            term_section=section,
+            source=source,
+            created_at=now,
+            updated_at=now,
+        )
+        for sid, section in zip(sids, cycle(sections), strict=False)
+    )
+    return sids
+
+
+def build(*, old: int = 12, new: int = 20) -> dict[str, TermSection]:
+    """The term, with that many students of each plan registered in their own SP211."""
+    world = sp.build_world()
+    found = {label: world.sections["SP211", label] for label in ("M1", "M2")}
+    sp.add_course("SP211", name=THEIRS, program=NEW)
+    for label, day, marked in (
+        ("M11", "SUN", (NEW, OLD)),
+        ("M12", "MON", (NEW, OLD)),
+        ("M13", "TUE", (NEW,)),
+        ("F11", "SUN", (NEW, OLD)),
+    ):
+        section = sp.add_section("SP211", label, ((day, "16:00", "17:15"),), programs=marked)
+        section.course_name = THEIRS_AR
+        section.save(update_fields=["course_name"])
+        found[label] = section
+    # A timetable somebody is making has the course too. Nobody can register there.
+    draft = TimetableScenario.objects.create(academic_year=sp.YEAR, term=sp.TERM, name="DRAFT")
+    in_draft = sp.add_section("SP211", "M14", (("MON", "16:00", "17:15"),), programs=(OLD,))
+    in_draft.course_name, in_draft.scenario = THEIRS_AR, draft
+    in_draft.save(update_fields=["course_name", "scenario"])
+    seat(OLD, old, found["M1"], found["M2"])
+    seat(NEW, new, found["M11"], found["M12"], found["M13"])
+    sp.add_student(NEW_STUDENT)
+    Student.objects.filter(pk=NEW_STUDENT).update(program=NEW)
+    return found
+
+
+@pytest.fixture
+def sections() -> dict[str, TermSection]:
+    return build()
+
+
+def open_to(program: str, side: str = "M") -> set[str]:
+    """The sections of SP211 a student of that plan may take. The two ways of asking agree."""
+    every = TermSection.objects.filter(scenario__isnull=True, course_key="SP211")
+    listed = filter_sections_for_program(every, program).filter(gender_section_filter(side))
+    asked = {
+        section.section
+        for section in every.prefetch_related("program_links")
+        if section_is_open_to(section, cohort=side, program=program)
+    }
+    assert asked == {section.section for section in listed}
+    return asked
+
+
+#: By their marks alone, as before anybody has registered.
+MARKED = {"M1", "M2", "M11", "M12"}
+
+
+# ---------------------------------------------------------------------------
+# Which sections are whose
+# ---------------------------------------------------------------------------
+
+
+def test_a_student_is_offered_the_sections_of_their_own_course(sections):
+    assert open_to(OLD) == {"M1", "M2"}
+    assert open_to(NEW) == {"M11", "M12", "M13"}
+    # The only section marked for the women of the old plan is of the other course.
+    assert open_to(OLD, "F") == set()
+    assert open_to(NEW, "F") == {"F11"}
+
+
+def test_the_marks_decide_until_students_have_registered(sections):
+    StudentTermSection.objects.filter(term_section__course_key="SP211").delete()
+    assert open_to(OLD) == MARKED
+    assert open_to(OLD, "F") == {"F11"}
+
+
+def test_seats_the_department_only_planned_say_nothing(sections):
+    # A plan made from the wrong list puts the old plan's students in the other course.
+    seat(OLD, 12, sections["M11"], source=sp.FORECAST)
+    assert open_to(OLD) == {"M1", "M2"}
+    # And planned seats alone are no registration.
+    StudentTermSection.objects.update(source=sp.FORECAST)
+    assert open_to(OLD) == MARKED
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "known"), [(10, 20, True), (9, 20, False), (12, 10, True), (12, 9, False)]
+)
+def test_fewer_than_ten_students_on_either_side_prove_nothing(old, new, known):
+    build(old=old, new=new)
+    assert open_to(OLD) == ({"M1", "M2"} if known else MARKED)
+
+
+@pytest.mark.parametrize(
+    ("at_home", "across", "still_another"), [(12, 1, True), (10, 1, True), (9, 1, False)]
+)
+def test_fewer_than_one_in_ten_across_are_an_exception(at_home, across, still_another):
+    seat(OLD, across, build(old=at_home)["M11"])
+    assert open_to(OLD) == ({"M1", "M2"} if still_another else MARKED)
+
+
+def test_a_student_in_two_sections_of_a_course_is_one_student():
+    """A lecture with its lab."""
+    sections = build(old=9)
+    for row in StudentTermSection.objects.filter(term_section=sections["M1"]):
+        row.pk, row.term_section = None, sections["M2"]
+        row.save(force_insert=True)
+    assert open_to(OLD) == MARKED
+
+
+def test_only_the_registrations_of_the_planned_term_count(sections):
+    """The next term uses the rows again: there M1 and M2 are of the new course, M11 of the old."""
+    save_defaults(1448, 2, 1448, 1)
+    for labels, name in ((("M1", "M2"), THEIRS_AR), (("M11", "M12", "M13", "F11"), OWN_AR)):
+        rows = [sections[label].pk for label in labels]
+        TermSection.objects.filter(pk__in=rows).update(course_name=name)
+    assert open_to(OLD) == MARKED
+    seat(OLD, 12, sections["M11"], term="2")
+    assert open_to(OLD) == MARKED
+    seat(NEW, 12, sections["M1"], term="2")
+    assert open_to(OLD) == {"M11", "M12"}
+
+
+def test_a_course_the_registrar_has_two_names_for_is_one_course(sections):
+    # As FE1 is: the students of both plans sit under both names.
+    seat(OLD, 10, sections["M11"])
+    seat(NEW, 10, sections["M1"])
+    assert SharedCodes().others(OLD) == SharedCodes().others(NEW) == frozenset()
+    assert open_to(OLD) == MARKED
+
+
+def test_two_spellings_are_one_name(sections):
+    TermSection.objects.filter(course_name=THEIRS_AR).update(course_name="الخوارزميّات (٢)")
+    assert registrar_course_name("الخوارزميّات (٢)") == registrar_course_name(f" {OWN_AR} ")
+    assert open_to(OLD) == MARKED
+
+
+@pytest.mark.parametrize("name", [OWN, "Algorithms  II.", ""])
+def test_a_code_the_plans_have_one_name_for_is_left_as_it_is(sections, name):
+    ProgrammeRequirement.objects.filter(program=NEW, course_code="SP211").update(course_name=name)
+    assert open_to(OLD) == MARKED
+
+
+def test_a_plan_without_the_course_has_no_other_course(sections):
+    assert SharedCodes().others("ELSE") == frozenset()
+    assert SharedCodes().others("") == frozenset()
+
+
+def test_only_the_codes_asked_about_are_looked_at(sections):
+    of_the_new_plan = {sections[label].pk for label in ("M11", "M12", "M13", "F11")}
+    assert SharedCodes(["SP211"]).others(OLD) == of_the_new_plan
+    assert SharedCodes(["sp 211", None]).others(f" {OLD.lower()} ") == of_the_new_plan
+    assert SharedCodes(["SP212"]).others(OLD) == SharedCodes([]).others(OLD) == frozenset()
+
+
+def test_the_evidence_is_read_once_for_any_number_of_questions(sections, django_assert_num_queries):
+    every = list(TermSection.objects.prefetch_related("program_links"))
+    with django_assert_num_queries(4):
+        shared = SharedCodes()
+        for program in (OLD, NEW, "ELSE"):
+            for section in every:
+                section_is_open_to(section, cohort="M", program=program, shared=shared)
+
+
+def test_where_no_two_courses_share_a_code_one_read_says_so(sections, django_assert_num_queries):
+    ProgrammeRequirement.objects.filter(program=NEW, course_code="SP211").update(course_name=OWN)
+    with django_assert_num_queries(1):
+        assert SharedCodes().others(OLD) == frozenset()
+
+
+def test_a_section_the_student_is_in_stays_in_their_catalogue(sections):
+    def listed(*held: str) -> set[str]:
+        found = _catalog_for_courses(
+            sp.YEAR,
+            sp.TERM,
+            ["SP211"],
+            "M",
+            OLD,
+            extra_section_ids={sections[label].pk for label in held},
+        )
+        return {row["section"] for row in found["SP211"]}
+
+    assert listed() == {"M1", "M2"}
+    assert listed("M11") == {"M1", "M2", "M11"}
+
+
+# ---------------------------------------------------------------------------
+# What a course is called
+# ---------------------------------------------------------------------------
+
+
+def test_a_code_is_called_what_the_plan_asked_about_calls_it(sections):
+    assert arabic_term_section_course_names(["SP211"], program=OLD) == {"SP211": OWN_AR}
+    assert arabic_term_section_course_names(["SP211"], program=NEW) == {"SP211": THEIRS_AR}
+    assert _course_names({"SP211"}, program=OLD) == {"SP211": OWN}
+    assert _course_names({"SP211"}, program=NEW) == {"SP211": THEIRS}
+
+
+def test_without_a_plan_a_code_is_called_what_it_was(sections):
+    """The name of most sections, and the course table's."""
+    assert arabic_term_section_course_names(["SP211"]) == {"SP211": THEIRS_AR}
+    assert _course_names({"SP211"}) == {"SP211": OWN}
+
+
+def test_a_course_the_plan_does_not_name_still_has_a_name(sections):
+    ProgrammeRequirement.objects.filter(program=OLD, course_code="SP212").update(course_name=" ")
+    assert programme_course_names(OLD, ["SP211", "SP212", "ZZ999"]) == {"SP211": OWN}
+    assert _course_names({"SP212"}, program=OLD) == {"SP212": "STATISTICS"}
+    # Not in the new plan at all.
+    assert _course_names({"SP212"}, program=NEW) == {"SP212": "STATISTICS"}
+
+
+def test_a_timetable_calls_each_section_what_it_is(sections):
+    def called(name: str) -> str:
+        (row,) = prefer_arabic_timetable_course_names(
+            [{"course_key": "SP211", "course_name": name}]
+        )
+        return row["course_name"]
+
+    assert called(OWN_AR) == OWN_AR
+    assert called(THEIRS_AR) == THEIRS_AR
+    # A row that has no Arabic name of its own is called what its code is called elsewhere.
+    assert called(OWN) == THEIRS_AR
+
+
+@pytest.mark.parametrize(("program", "name"), [(OLD, OWN_AR), (NEW, THEIRS_AR)])
+def test_a_report_about_a_student_uses_the_names_of_its_plan(sections, program, name):
+    report = {"program": program, "rows": [{"code": "SP211", "name": "?", "course_name": "?"}]}
+    (row,) = prefer_arabic_course_names_in_payload(report)["rows"]
+    assert row == {"code": "SP211", "name": name, "course_name": name}
+
+
+# ---------------------------------------------------------------------------
+# The student's planner and the request to the advisor
+# ---------------------------------------------------------------------------
+
+
+def in_language(client: Client, language: str) -> Client:
+    client.cookies[django_settings.LANGUAGE_COOKIE_NAME] = language
+    return client
+
+
+@EVERYBODY
+def test_the_planner_offers_and_names_the_students_own_course(sections, sid, language):
+    page = open_page(sid)
+    in_language(page.client, language)
+    row = catalogue_of(page.read())["SP211"]
+    assert row["course_name"] == NAMES[sid, language]
+    assert {section["label"] for section in row["sections"]} == (
+        {"M1", "M2"} if sid == OLD_STUDENT else {"M11", "M12", "M13"}
+    )
+
+
+def test_the_planner_builds_with_the_students_own_course(sections):
+    page = open_page(OLD_STUDENT)
+    page.save("SP211")
+    options = page.build()["alternatives"]
+    assert options
+    assert {course["section"] for option in options for course in option["courses"]} <= {"M1", "M2"}
+
+
+def test_a_section_of_the_other_course_cannot_be_pinned(sections):
+    page = open_page(OLD_STUDENT)
+    refused = page.post(
+        "planner_draft_edit",
+        {"course_codes": ["SP211"], "fixed_sections": {"SP211": sections["M11"].pk}},
+    )
+    assert refused.status_code == 400, refused.content
+
+
+@pytest.mark.parametrize("sid", [OLD_STUDENT, NEW_STUDENT])
+def test_the_advisor_reads_the_name_of_the_students_course(sections, settings, sid):
+    support.switch_on(settings)
+    case = support.sent_request("SP211", sid=sid)
+    names = (NAMES[sid, "en"], NAMES[sid, "ar"])
+    (change,) = case.changes.all()
+    assert (change.course_name, change.course_name_ar) == names
+    (course,) = case.asked["courses"]
+    assert (course["name"], course["name_ar"]) == names
+
+
+def test_a_request_for_the_other_course_is_reported_to_the_advisor(sections, settings):
+    """A section asked for while its marks were all there was to go by."""
+    support.switch_on(settings)
+    registered = StudentTermSection.objects.filter(term_section__course_key="SP211")
+    kept = list(registered)
+    registered.delete()
+    page, body = support.plan("SP211", sid=OLD_STUDENT)
+    case = support.send(page, body, support.option_with(body, SP211="M11"), sid=OLD_STUDENT)
+    assert checks.check(case).problems == ()
+    StudentTermSection.objects.bulk_create(kept)
+    assert [problem.code for problem in checks.check(case).problems] == [checks.SECTION_NOT_OPEN]
+
+
+def bring_your_own(monkeypatch: pytest.MonkeyPatch) -> None:
+    """From here on the evidence is not read for one section: who asks of many brings it."""
+    monkeypatch.setattr("core.services.student_sections.SharedCodes", None)
+
+
+def test_a_list_of_requests_reads_the_evidence_once(sections, settings, monkeypatch):
+    support.switch_on(settings)
+    for sid in (OLD_STUDENT, NEW_STUDENT):
+        support.sent_request("SP211", sid=sid)
+    bring_your_own(monkeypatch)
+    found = checks.check_many(TimetableRequest.objects.prefetch_related("changes"))
+    assert [report.problems for report in found.values()] == [(), ()]
+
+
+def test_the_page_about_moving_students_reads_the_evidence_once(sections, monkeypatch):
+    bring_your_own(monkeypatch)
+    register = Register(sp.YEAR, sp.TERM)
+    open_to_them = {
+        sid: {
+            section.label
+            for course in register.courses
+            for section in register.open_sections(course, person)
+            if section.course.startswith("SP211")
+        }
+        for sid, person in register.people([OLD_STUDENT, NEW_STUDENT]).items()
+    }
+    assert open_to_them == {OLD_STUDENT: {"M1", "M2"}, NEW_STUDENT: {"M11", "M12", "M13"}}
+
+
+# ---------------------------------------------------------------------------
+# The student's other pages
+# ---------------------------------------------------------------------------
+
+
+@EVERYBODY
+def test_the_home_page_names_the_students_own_course(sections, sid, language):
+    page = in_language(sp.student_client(sid), language).get(reverse("student_home"))
+    recommended = {row["code"]: row["name"] for row in page.context["recommendations"]}
+    assert recommended["SP211"] == NAMES[sid, language]
+
+
+@EVERYBODY
+def test_the_page_of_a_course_names_the_students_own(sections, sid, language):
+    client = in_language(sp.student_client(sid), language)
+    course = client.get(reverse("student_course_detail", args=["SP211"])).json()
+    assert course["course_name"] == NAMES[sid, language]
+
+
+def test_what_a_course_opens_is_named_by_the_students_plan(sections):
+    client = in_language(sp.student_client(OLD_STUDENT), "ar")
+    opened = client.get(reverse("student_course_detail", args=["SP101"])).json()["unlocks"]
+    assert {row["course_code"]: row["course_name"] for row in opened}["SP211"] == OWN_AR
+
+
+@EVERYBODY
+def test_the_report_of_what_is_open_names_the_students_own(sections, sid, language):
+    report = build_unlock_report(sid, 1448, 1, prefer_arabic_names=language == "ar")
+    names = {row["code"]: row["name"] for row in report["open_courses"]}
+    assert names["SP211"] == NAMES[sid, language]
+
+
+def test_two_reports_that_share_their_names_agree(sections):
+    """They keep the names of a plan under one key, and either may come first."""
+
+    def unlock(cache: dict[object, object]) -> str:
+        report = build_unlock_report(NEW_STUDENT, 1448, 1, _query_cache=cache)
+        return {row["code"]: row["name"] for row in report["open_courses"]}["SP211"]
+
+    def graduation(cache: dict[object, object]) -> str:
+        return _programme_plan_rows(NEW, cache)["SP211"]["name"]
+
+    for readers in ((unlock, graduation), (graduation, unlock)):
+        cache: dict[object, object] = {}
+        assert [reader(cache) for reader in readers] == [THEIRS, THEIRS]
+
+
+def test_the_feedback_form_calls_a_section_what_the_timetable_calls_it(sections):
+    sp.hold(sections["M1"], sid=OLD_STUDENT, source=sp.FORECAST)
+    timetable = read_student_term_timetable(OLD_STUDENT, sp.YEAR, sp.TERM)
+    (seen,) = seen_sections(timetable, programme=OLD, language="ar")
+    assert (seen.displayed_course_name, seen.stored_course_name) == (OWN_AR, OWN_AR)
+
+
+# ---------------------------------------------------------------------------
+# The adviser chat
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("sid", [OLD_STUDENT, NEW_STUDENT])
+@pytest.mark.parametrize(
+    ("question", "turns"),
+    [
+        ("ما المقررات المتاحة لي؟", [_tool_turn("recommend_courses", {}), _answer_turn("تمام")]),
+        ("ماذا لو حذفت مقرر SP201 متى أتخرج؟", [_answer_turn("تمام")]),
+        ("ما المقررات المتاحة لي؟", [_answer_turn("")]),
+    ],
+    ids=["looked up by the model", "looked up before it is asked", "after it has said nothing"],
+)
+def test_the_chat_is_told_the_students_own_course_in_arabic(
+    sections, monkeypatch, question, turns, sid
+):
+    monkeypatch.setattr(
+        "core.services.student_advisor_v2.execute_student_v2_tool",
+        lambda name, arguments, **kwargs: {
+            "ok": True,
+            "tool": name,
+            "what_if": {},
+            "recommendations": [{"course_code": "SP211", "course_name": "NAME ON FILE"}],
+        },
+    )
+    model = FakeClient(*turns, *turns[-1:] * 5)
+    answer_student_advisor_v2(
+        question=question,
+        principal=AdvisorPrincipal(role=ROLE_STUDENT, student_id=sid),
+        academic_year=1448,
+        term=1,
+        llm_client=model,
+    )
+    told = [
+        message["content"]
+        for message in model.messages[-1]
+        if '"course_name"' in str(message["content"])
+    ]
+    assert told
+    assert all(NAMES[sid, "ar"] in text and "NAME ON FILE" not in text for text in told)
+
+
+@pytest.mark.parametrize("sid", [OLD_STUDENT, NEW_STUDENT])
+def test_a_timetable_the_chat_builds_is_of_the_students_own_course(sections, sid):
+    built = execute_student_v2_tool(
+        "build_timetable_proposal",
+        {"mode": "from_scratch", "course_codes": ["SP211"]},
+        principal=AdvisorPrincipal(role=ROLE_STUDENT, student_id=sid),
+        context={"academic_year": 1448, "term": 1},
+    )
+    placed = [
+        course
+        for option in built["alternatives"]
+        for course in option["courses"]
+        if course["course_code"] == "SP211"
+    ]
+    assert {course["course_name"] for course in placed} == {NAMES[sid, "en"]}
+    assert {course["section"] for course in placed} <= (
+        {"M1", "M2"} if sid == OLD_STUDENT else {"M11", "M12", "M13"}
+    )
+
+
+# ---------------------------------------------------------------------------
+# The advisor's pages about one student
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("sid", [OLD_STUDENT, NEW_STUDENT])
+def test_the_advisors_board_names_the_students_own_course(sections, sid):
+    advisor = support.client_of(support.staff_user("two-courses-admin", ROLE_SUPER_ADMIN))
+    answer = advisor.post(
+        reverse("planner_context"),
+        {"student_id": sid, "academic_year": sp.YEAR, "term": sp.TERM},
+        content_type="application/json",
+    ).json()
+    names = {row["course_code"]: row["course_name"] for row in answer["recommendations"]}
+    assert names["SP211"] == NAMES[sid, "en"]
+
+
+def offered(sid: int) -> dict[str, Any]:
+    report = build_optimized_current_offerings_report(
+        sid, 1448, 1, section_snapshot_academic_year=1448, section_snapshot_term=1
+    )
+    return report["offering_optimization"]
+
+
+def test_the_best_next_term_counts_only_the_students_own_course(sections):
+    assert "SP211" in offered(OLD_STUDENT)["selected_plan_codes"]
+    # For a woman the only section marked for the plan is of the other course.
+    sp.add_section("SP212", "F1", sp.MON_WED_9)
+    Student.objects.filter(pk=OLD_STUDENT).update(section="F")
+    assert "SP211" not in offered(OLD_STUDENT)["selected_plan_codes"]
+    StudentTermSection.objects.filter(term_section__course_key="SP211").delete()
+    assert "SP211" in offered(OLD_STUDENT)["selected_plan_codes"]
+
+
+def test_no_forecast_is_made_from_a_section_of_the_other_course(sections):
+    def forecast(label: str) -> str:
+        section = sections[label]
+        result = compare_planner_graduation(
+            student_id=OLD_STUDENT,
+            year=1448,
+            term=1,
+            options=[
+                {
+                    "name": "A",
+                    "mappings": [{"term_section_id": section.pk, "course_key": section.course_key}],
+                }
+            ],
+        )
+        return result["options"]["A"]["status"]
+
+    assert forecast("M1") == "complete"
+    assert forecast("M11") == "unavailable"
+    # Unless they are registered in it: what the registrar accepted is taken at its word.
+    sp.hold(sections["M11"], sid=OLD_STUDENT)
+    assert forecast("M11") == "complete"

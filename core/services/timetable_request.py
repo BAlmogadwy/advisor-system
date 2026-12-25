@@ -237,7 +237,7 @@ def _spend(budget: str, student_id: int, now: datetime) -> None:
         raise RequestRefused("RATE_LIMITED", status=429, retry_after=decision.retry_after)
 
 
-def _names(codes: Iterable[str]) -> tuple[dict[str, str], dict[str, str]]:
+def _names(codes: Iterable[str], programme: str) -> tuple[dict[str, str], dict[str, str]]:
     """The courses' names in English and in Arabic, from the planner's own two sources.
 
     Both are kept: the student and the advisor may read the request in different languages.
@@ -246,7 +246,10 @@ def _names(codes: Iterable[str]) -> tuple[dict[str, str], dict[str, str]]:
     from core.services.virtual_advisor import _course_names
 
     wanted = {code for code in codes if code}
-    return _course_names(wanted), arabic_term_section_course_names(wanted)
+    return (
+        _course_names(wanted, program=programme),
+        arabic_term_section_course_names(wanted, program=programme),
+    )
 
 
 def _times(meetings: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
@@ -517,7 +520,7 @@ def send(
             _spend(rate_limit.TIMETABLE_REQUEST, student_id, now)
             _spend(rate_limit.TIMETABLE_REQUEST_DAILY, student_id, now)
             _replace_finished(student_id, year, term, now)
-            names, names_ar = _names(placed | set(plan.held))
+            names, names_ar = _names(placed | set(plan.held), programme)
             held_times = held_meetings(plan)
             case = TimetableRequest.objects.create(
                 student_id=student_id,
