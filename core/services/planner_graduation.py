@@ -12,7 +12,7 @@ from core.models import (
     TermSection,
     TermSectionProgram,
 )
-from core.services.course_identity import normalize_course_name
+from core.services.course_identity import SharedCodes, normalize_course_name
 from core.services.eligibility import (
     evaluate_prerequisites,
     scenario_effective_credits,
@@ -351,6 +351,8 @@ def compare_planner_graduation(
         [section for sid, section in sections.items() if sid not in registered_ids],
         {code: metadata[code][0] for code in codes & metadata.keys()},
     )
+    # The programme links vouched for the Arabic names among them, and a link can be wrong.
+    unsafe_ids |= SharedCodes(codes).others(program) & (sections.keys() - registered_ids)
     selected_names = {
         option["name"]: _option_names(option, sections, unsafe_ids) for option in options
     }

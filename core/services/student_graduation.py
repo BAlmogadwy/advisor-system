@@ -507,6 +507,16 @@ def _programme_plan_rows(program: str, query_cache: dict[object, object] | None)
                 "course_code", "description"
             )
         }
+        # A display code is not a globally unique course identity.  The same
+        # code can name different courses in different programmes (AI492 is
+        # Graduation Project II in AI but Cooperative Training in AI2), so
+        # the selected programme plan is authoritative for this scenario.
+        # ``student_unlock`` keeps the same names under the same key.
+        names |= {
+            normalize_code(row["course_code"]): name
+            for row in requirements
+            if (name := str(row.get("course_name") or "").strip())
+        }
         if query_cache is not None:
             query_cache[names_key] = names
     plan_rows: dict[str, dict] = {}
@@ -514,11 +524,7 @@ def _programme_plan_rows(program: str, query_cache: dict[object, object] | None)
         code = normalize_code(requirement["course_code"])
         plan_rows[code] = {
             "code": code,
-            # A display code is not a globally unique course identity.  The same
-            # code can name different courses in different programmes (AI492 is
-            # Graduation Project II in AI but Cooperative Training in AI2), so
-            # the selected programme plan is authoritative for this scenario.
-            "name": str(requirement.get("course_name") or "").strip() or names.get(code, ""),
+            "name": names.get(code, ""),
             "credits": int(requirement.get("credit_hours") or 0),
             "term": int(requirement.get("programme_term") or 0),
             "type": str(requirement.get("type") or ""),

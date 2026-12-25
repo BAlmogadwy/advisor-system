@@ -36,6 +36,7 @@ from core.models import (
     TimetableRequest,
     TimetableRequestChange,
 )
+from core.services.course_identity import SharedCodes
 from core.services.credit_policy import MAIN_TERMS
 from core.services.student_plan import (
     ONLINE_BUILDING,
@@ -132,6 +133,8 @@ class _Student:
 
     programme: str = ""
     cohort: str = ""
+    #: One for all of them, so it is read once.
+    shared: SharedCodes | None = None
 
     def may_be_in(self, sections: Iterable[TermSection]) -> bool:
         """Whether those sections are open to the student. A record that does not say who the
@@ -139,7 +142,9 @@ class _Student:
         if not (self.programme and self.cohort):
             return True
         return all(
-            section_is_open_to(section, cohort=self.cohort, program=self.programme)
+            section_is_open_to(
+                section, cohort=self.cohort, program=self.programme, shared=self.shared
+            )
             for section in sections
         )
 
@@ -151,8 +156,11 @@ def check(case: TimetableRequest) -> Report:
 def check_many(cases: Iterable[TimetableRequest]) -> dict[uuid.UUID, Report]:
     """A report for each request, by its id. Their ``changes`` are read as prefetched."""
     cases = list(cases)
+    shared = SharedCodes()
     students = {
-        int(student_id): _Student(str(programme or "").strip(), cohort_of_student_section(side))
+        int(student_id): _Student(
+            str(programme or "").strip(), cohort_of_student_section(side), shared
+        )
         for student_id, programme, side in Student.objects.filter(
             student_id__in={case.student_id for case in cases}
         ).values_list("student_id", "program", "section")

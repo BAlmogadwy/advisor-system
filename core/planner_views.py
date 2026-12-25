@@ -442,11 +442,14 @@ def _planner_context_inner(
     recommendations: list[dict[str, object]] = []
     # Build credit map for the program
     pr_credit_map: dict[str, int] = {}
+    # What the plan itself calls the course: two courses can have one code.
+    pr_name_map: dict[str, str] = {}
     if program:
-        for pr_cc, pr_ch in ProgrammeRequirement.objects.filter(
+        for pr_cc, pr_ch, pr_name in ProgrammeRequirement.objects.filter(
             program__iexact=program
-        ).values_list("course_code", "credit_hours"):
+        ).values_list("course_code", "credit_hours", "course_name"):
             pr_credit_map[normalize_code(pr_cc)] = pr_ch or 0
+            pr_name_map[normalize_code(pr_cc)] = str(pr_name or "").strip()
 
     # Pre-build normalized-code → Course dict — only load courses matching rec_codes
     _needed_codes = {normalize_code(c) for c in rec_codes if c}
@@ -499,7 +502,7 @@ def _planner_context_inner(
         recommendations.append(
             {
                 "course_code": info[0] or code,
-                "course_name": info[1] or "",
+                "course_name": pr_name_map.get(code_n) or info[1] or "",
                 "credits": int(info[2] or 0),
                 "priority": "High" if idx <= 3 else ("Med" if idx <= 7 else "Low"),
                 "score": max(0, 100 - idx * 3),

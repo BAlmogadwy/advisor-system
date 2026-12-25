@@ -5,6 +5,7 @@ from collections.abc import Iterable
 from django.db.models import Q, QuerySet
 
 from core.models import Student, StudentTermSection, TermSection, TermSectionProgram
+from core.services.course_identity import SharedCodes
 
 
 def normalize_section_program(value: object) -> str:
@@ -23,6 +24,9 @@ def filter_sections_for_program(
 ) -> QuerySet:
     """Filter sections using exact normalized programme membership.
 
+    A section marked for the programme is still left out when it only shares its code with the
+    course in the programme's plan (`SharedCodes`): the new CS111 is no section of the old one.
+
     Unassigned sections fail closed by default. Staff-only diagnostic callers
     may opt into them explicitly with ``include_unassigned=True``.
     """
@@ -35,7 +39,8 @@ def filter_sections_for_program(
     membership = Q(program_links__program=normalized)
     if include_unassigned:
         membership |= Q(program_links__isnull=True)
-    return queryset.filter(membership).distinct()
+    others = SharedCodes().others(normalized)
+    return queryset.filter(membership).exclude(pk__in=others).distinct()
 
 
 def filter_sections_for_delivery_board(
