@@ -514,21 +514,26 @@ def add_spelling(person: Person, spelling: str, *, source: str, by: str = "") ->
 
 
 def _link(row: AcademicAdvisor | Instructor, person: Person) -> None:
-    """The row is this person's from now on, and with an advisor's row its login, unless that
-    account is somebody's already: here nobody is asked whether the two are one."""
+    """The row is this person's from now on, and with an advisor's row its login."""
     row.person = person
     row.save(update_fields=["person"])
     if isinstance(row, AcademicAdvisor):
-        logins = UserScope.objects.filter(advisor_id=row.advisor_id, user__person__isnull=True)
-        login = logins.order_by("user_id").first()
-        if login is not None:
-            link_account(login.user_id, row.advisor_id)
+        next_account(row.advisor_id)
 
 
 def give_row(row: AcademicAdvisor | Instructor, person: Person, *, source: str) -> None:
     """The row is this person's, and its name one of theirs."""
     _link(row, person)
     add_spelling(person, row.full_name, source=source)
+
+
+def told_by(row: AcademicAdvisor | Instructor) -> Incoming:
+    """What a row says about its person."""
+    if isinstance(row, Instructor):
+        sides = _sides({}, {row.pk: 0})[0]
+    else:
+        sides = _sides({row.pk: 0}, {})[0]
+    return Incoming(row.full_name, sides, programmes_in(row.department))
 
 
 @transaction.atomic
@@ -544,13 +549,9 @@ def person_of_row(
     """
     if row.person is None:
         hold_the_list()
-        if isinstance(row, Instructor):
-            kind, sides = TEACHER, _sides({}, {row.pk: 0})[0]
-        else:
-            kind, sides = ADVISOR, _sides({row.pk: 0}, {})[0]
-        incoming = Incoming(row.full_name, sides, programmes_in(row.department))
+        kind = TEACHER if isinstance(row, Instructor) else ADVISOR
         person_id = None
-        for key, one in _compared([incoming], kind).items():
+        for key, one in _compared([told_by(row)], kind).items():
             # Whoever has a row of this kind is somebody else with the same name.
             free = {who.person_id for who in one.candidates if not who.has(kind)}
             rows = [other for other in older_rows(type(row)) if name_key(other.full_name) == key]
@@ -631,22 +632,30 @@ def link_account(user_id: int, advisor_id: str) -> None:
     A person has one account at most: with a second one the first stays.
     """
     person = Person.objects.filter(advisor__advisor_id=advisor_id).first() if advisor_id else None
-    held = Person.objects.filter(user_id=user_id, advisor__isnull=False)
-    if person is not None:
-        held = held.exclude(pk=person.pk)
-    held.update(user=None)
-    if person is None or person.user_id is not None:
-        return
+    gets = person is not None and person.user_id is None
     before = Person.objects.filter(user_id=user_id).first()
-    if before is not None:
-        before.user = None
-        before.save(update_fields=["user"])
-        if not hasattr(before, "teacher"):
+    if before is not None and before != person:
+        row = AcademicAdvisor.objects.filter(person=before).first()
+        if row is not None or gets:
+            Person.objects.filter(pk=before.pk).update(user=None)
+        if row is not None:
+            next_account(row.advisor_id, gone=user_id)
+        elif gets and not hasattr(before, "teacher"):
             # Known until now only as somebody who signs in: the link says who that is.
             for one in before.names.all():
                 add_spelling(person, one.spelling, source=one.source, by=one.confirmed_by)
             before.delete()
-    Person.objects.filter(pk=person.pk).update(user_id=user_id)
+    if gets:
+        Person.objects.filter(pk=person.pk).update(user_id=user_id)
+
+
+def next_account(advisor_id: str, *, gone: int | None = None) -> None:
+    """An advisor without an account has the first one of their number, now that ``gone`` is not
+    theirs. Not one that is somebody's: here nobody is asked whether the two are one."""
+    logins = UserScope.objects.filter(advisor_id=advisor_id, user__person__isnull=True)
+    login = logins.exclude(user_id=gone).order_by("user_id").first()
+    if login is not None:
+        link_account(login.user_id, advisor_id)
 
 
 class NameAsked(Exception):

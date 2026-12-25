@@ -887,6 +887,19 @@ def test_of_three_that_are_one_each_can_be_the_other():
     assert (one.user_id, one.teacher.full_name) == (user.pk, SAMI)
 
 
+@pytest.mark.parametrize("part", [ADVISOR, ACCOUNT])
+def test_the_advisor_who_loses_the_account_has_the_next_one_of_the_number(part):
+    one = advisor("7", SAMI)
+    teacher(SAMI, of=one)
+    head = account("head", role("head", department("CS")), of=one)
+    other = account("sami7", role("advisor"), link="7")
+    made, told = split(one, part)
+    advises, signs_in = (made, one) if part == ADVISOR else (one, made)
+    assert (advises.advisor.pk, advises.user, signs_in.user) == ("7", other, head)
+    assert "Advisor no. 7 (0 students)" in english(told)
+    assert f"account {other.username}. Names: {SAMI}." in english(told)
+
+
 @pytest.mark.parametrize("part", [ADVISOR, TEACHER, ACCOUNT, "", "x"])
 def test_one_record_alone_cannot_be_two_people(part):
     one = advisor("7", SAMI)

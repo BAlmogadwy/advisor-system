@@ -27,6 +27,7 @@ from django.db.models import Q, QuerySet
 from django.utils import timezone
 
 from core.models import (
+    AcademicAdvisor,
     AccessLock,
     Department,
     Programme,
@@ -418,7 +419,7 @@ def _apply(
     scope.staff_account = scope.staff_account or bool(wanted)
     scope.advisor_id = linked
     scope.save(update_fields=["access_version", "staff_account", "advisor_id"])
-    if link or linked:
+    if linked != link:
         people_names.link_account(user.pk, linked)
     if Role.SUPERUSER not in wanted and user.is_superuser:
         user.is_superuser = False
@@ -590,11 +591,14 @@ def delete_account(actor: Actor, user_id: int, *, confirmed: bool = False) -> No
         if _superuser_part(roles):
             _needs_password(actor, confirmed)
         details = {"username": user.username, "roles": [spec.words() for spec in roles]}
+        advisor = AcademicAdvisor.objects.filter(person__user=user).first()
         user.delete()
+        if advisor is not None:
+            people_names.next_account(advisor.advisor_id)
         _one_superuser_stays(superusers)
         audit(actor, "user.delete", details)
 
-    alone(work)
+    alone(work, names=True)
 
 
 def restore_superuser(user_id: int, *, actor: Actor = SERVER) -> RoleChange:

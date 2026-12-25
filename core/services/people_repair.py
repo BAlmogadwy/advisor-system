@@ -840,9 +840,11 @@ def _record_goes(entry: _Entry, part: str, made: Person) -> None:
     if row is not None:
         row.person = made
         row.save(update_fields=["person"])
-        return
-    Person.objects.filter(pk=entry.person.pk).update(user=None)
-    Person.objects.filter(pk=made.pk).update(user_id=entry.person.user_id)
+    else:
+        Person.objects.filter(pk=entry.person.pk).update(user=None)
+        Person.objects.filter(pk=made.pk).update(user_id=entry.person.user_id)
+    if entry.advisor is not None:
+        people_names.next_account(entry.advisor.advisor_id)
 
 
 def _describe(person: Person, told: Outcome, english: str, arabic: str) -> None:

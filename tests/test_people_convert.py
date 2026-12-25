@@ -192,6 +192,16 @@ def test_a_row_that_names_nobody_stays_out():
 # ── A question ───────────────────────────────────────────────────
 
 
+def test_a_question_about_an_advisor_says_whom_they_have():
+    teacher(SAMI, "F")
+    convert()
+    advisor("7", SAMI, "M", "IS,AI")
+    assert (
+        f"ASK: {SAMI} - the name is already here (side): {SAMI}: Teacher (1 section), F, CS. "
+        "This one: an advisor, M, AI, IS. The same person?\n"
+    ) in look()
+
+
 def test_nothing_is_written_before_every_question_has_its_answer():
     advisor("7", SAMI, "M")
     teacher(SAMI, "F")
@@ -200,8 +210,14 @@ def test_nothing_is_written_before_every_question_has_its_answer():
     said = look()
     assert look() == said
     here = "the name is already here"
-    assert f"ASK: {SAMI} - {here} (side): {SAMI}: Advisor no. 7 (1 student). The same" in said
-    assert f"ASK: {MONA} - {here} (department): {MONA}: Advisor no. 8 (0 students). " in said
+    assert (
+        f"ASK: {SAMI} - {here} (side): {SAMI}: Advisor no. 7 (1 student), M, CS. "
+        "This one: a teacher, F, CS. The same person?\n"
+    ) in said
+    assert (
+        f"ASK: {MONA} - {here} (department): {MONA}: Advisor no. 8 (0 students), side unknown, IS. "
+        "This one: a teacher, side unknown, CS. The same person?\n"
+    ) in said
     assert "to be asked 2" in said and "LEFT OUT" not in said
     refused("Answer every ASK line first", "--apply")
     refused("Answer every ASK line first", "--apply", "--same", SAMI)
@@ -301,13 +317,38 @@ def test_an_account_that_older_code_linked_to_another_number_is_followed():
     convert()
     assert signs_in() == ["user8", "user7", None]
     assert without_the_list(everything()) == before
-    older_link(one, "")
     older_link(two, "9")
-    said = convert()
-    assert signs_in() == [None, None, "user8"]
-    assert "NOBODY'S ACCOUNT: user7\n" in said
-    assert "with an account: 2 before, 1 now" in said
+    convert()
+    assert signs_in() == [None, "user7", "user8"]
     assert last_audit()["advisors"] == {"new": 0, "joined": 0, "asked": 0}
+    # Linked to nobody it is still theirs, also when another account has the number.
+    older_link(one, "")
+    assert "All was done." in convert()
+    older_link(two, "8")
+    said = convert()
+    assert signs_in() == [None, "user7", None]
+    assert "NOBODY'S ACCOUNT: user8, linked to advisor no. 8\n" in said
+    assert "with an account: 2 before, 1 now" in said
+
+
+def test_a_second_account_that_older_code_linked_does_not_push_out_the_first():
+    lower, theirs = account("a", role("advisor")), account("b", role("advisor"), link="7")
+    advisor("7", SAMI)
+    convert()
+    older_link(lower, "7")
+    assert "All was done." in convert()
+    assert Person.objects.get().user == theirs
+
+
+def test_a_head_who_advises_keeps_their_own_account():
+    """Not linked to the number does not say that it is somebody else's."""
+    head = account("head", role("head", department("CS")))
+    known = people_names.new_person(SAMI, source=ACCOUNT)
+    Person.objects.filter(pk=known.pk).update(user=head)
+    advisor("7", SAMI)
+    convert()
+    assert "All was done." in convert()
+    assert (Person.objects.get().user, person_of(AcademicAdvisor, SAMI)) == (head, known)
 
 
 @pytest.mark.parametrize("beside_another", [False, True])

@@ -1037,6 +1037,66 @@ def test_a_second_account_of_an_advisor_does_not_push_out_the_first(roles_on):
     assert advisor.person.user == first
 
 
+def _advisor_and_deputy() -> tuple[Person, Person]:
+    """Salem advises; Noura, a teacher with an account of her own, is linked to his number."""
+    student(1, SALEM)
+    seed()
+    advisor, deputy = Person.objects.get(), teacher(NOURA).person
+    Person.objects.filter(pk=deputy.pk).update(user=person("noura"))
+    deputy.refresh_from_db()
+    writer.link_advisor(ACTOR, deputy.user_id, advisor.advisor.advisor_id)
+    return advisor, deputy
+
+
+@pytest.mark.parametrize("goes", ["deleted", "linked to nobody", "linked to another"])
+def test_the_next_account_of_an_advisor_is_theirs_when_the_first_goes(roles_on, goes):
+    advisor, deputy = _advisor_and_deputy()
+    first, number = advisor.user, advisor.advisor.advisor_id
+    second, _third = (person(one, role("advisor"), advisor_id=number) for one in ("b", "c"))
+    names.write_advisor("77", AHMAD, "a@x.test", "CS", names.new_person(AHMAD, source=ADVISOR))
+    if goes == "deleted":
+        writer.delete_account(ACTOR, first.pk)
+    else:
+        writer.link_advisor(ACTOR, first.pk, "77" if goes == "linked to another" else "")
+    accounts = dict(Person.objects.values_list("pk", "user"))
+    # Not the account of Noura, which is somebody's.
+    assert (accounts[advisor.pk], accounts[deputy.pk]) == (second.pk, deputy.user_id)
+    assert User.objects.filter(pk=first.pk, person__isnull=True).exists() == (
+        goes == "linked to nobody"
+    )
+
+
+def test_the_account_with_the_number_is_theirs_when_the_one_without_it_is_deleted(roles_on):
+    advisor = names.new_person(AHMAD, source=ADVISOR)
+    names.write_advisor("77", AHMAD, "a@x.test", "CS", advisor)
+    head = person("head", role("head", department("CS")))
+    Person.objects.filter(pk=advisor.pk).update(user=head)
+    other = person("ahmad", role("advisor"), advisor_id="77")
+    assert Person.objects.get().user == head
+    writer.delete_account(ACTOR, head.pk)
+    assert Person.objects.get().user == other
+
+
+def test_the_link_says_whose_the_account_of_a_teacher_is(roles_on):
+    """Where the advisor has none; the teacher stays, with what they teach."""
+    deputy = teacher(NOURA).person
+    user = person("noura", role("advisor"))
+    Person.objects.filter(pk=deputy.pk).update(user=user)
+    advisor = names.new_person(AHMAD, source=ADVISOR)
+    names.write_advisor("77", AHMAD, "a@x.test", "CS", advisor)
+    writer.link_advisor(ACTOR, user.pk, "77")
+    accounts = dict(Person.objects.values_list("pk", "user"))
+    assert accounts == {deputy.pk: None, advisor.pk: user.pk}
+
+
+def test_a_save_of_roles_does_not_change_whose_an_account_is(roles_on):
+    advisor, deputy = _advisor_and_deputy()
+    writer.delete_account(ACTOR, advisor.user_id)
+    writer.set_roles(ACTOR, deputy.user_id, [role("head", department("CS"))])
+    accounts = dict(Person.objects.values_list("pk", "user"))
+    assert (accounts[advisor.pk], accounts[deputy.pk]) == (None, deputy.user_id)
+
+
 def test_the_people_page_shows_who_has_no_account(boss, roles_on, django_assert_num_queries):
     from core.services.access import people
 

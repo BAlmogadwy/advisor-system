@@ -30,7 +30,15 @@ from core.models import AcademicAdvisor, Instructor, Person, UserScope
 from core.services import people_names
 from core.services.access import people, writer
 from core.services.access.writer import RoleChangeRefused
-from core.services.people_names import ADVISOR_SCREEN, ANOTHER, TEACHER_SCREEN, NameAsked, name_key
+from core.services.people_names import (
+    ADVISOR_SCREEN,
+    ANOTHER,
+    TEACHER_SCREEN,
+    Candidate,
+    Incoming,
+    NameAsked,
+    name_key,
+)
 
 _SAME = "same"
 _MAY = re.compile(
@@ -46,10 +54,15 @@ def _nothing_else(execute: Any, sql: str, params: Any, many: bool, context: Any)
     return execute(sql, params, many, context)
 
 
-def _who(ids: Iterable[int]) -> str:
+def _who(ids: Iterable[int]) -> dict[int, str]:
     """What these people are here. Not their numbers: those of a look are gone after it."""
     told = people.who_they_are(Person.objects.filter(pk__in=ids).order_by("pk"), arabic=False)
-    return " | ".join(f"{one['name']}: {', '.join(one['is'])}" for one in told)
+    return {one["id"]: f"{one['name']}: {', '.join(one['is'])}" for one in told}
+
+
+def _whose(one: Candidate | Incoming) -> str:
+    """Whom they have: "F, IS"."""
+    return ", ".join(["/".join(sorted(one.sides)) or "side unknown", *sorted(one.programmes)])
 
 
 class _Conversion:
@@ -64,9 +77,9 @@ class _Conversion:
         accounts, everybody = self._accounts(), Person.objects.count()
         with connection.execute_wrapper(_nothing_else):
             # Older code links an account to another advisor without a word to the list.
-            Person.objects.filter(advisor__isnull=False, user__isnull=False).exclude(
-                user__userscope__advisor_id=F("advisor__advisor_id")
-            ).update(user=None)
+            Person.objects.filter(
+                advisor__isnull=False, user__userscope__advisor_id__gt=""
+            ).exclude(user__userscope__advisor_id=F("advisor__advisor_id")).update(user=None)
             advisors = sorted(people_names.older_rows(AcademicAdvisor), key=lambda row: int(row.pk))
             self._rows("advisors", AcademicAdvisor, advisors, ADVISOR_SCREEN)
             self._rows("teachers", Instructor, people_names.older_rows(Instructor), TEACHER_SCREEN)
@@ -116,7 +129,10 @@ class _Conversion:
         self.asked.add(found.key)
         name, answer = self.answers.get(found.key, ("", ""))
         if not answer:
-            who = _who(one.person_id for one in found.candidates)
+            here = {one.person_id: _whose(one) for one in found.candidates}
+            who = " | ".join(f"{text}, {here[pk]}" for pk, text in _who(here).items())
+            what = "an advisor" if isinstance(row, AcademicAdvisor) else "a teacher"
+            who += f". This one: {what}, {_whose(people_names.told_by(row))}"
             self.open.append(people_names.asked_line(found, who))
             return None
         if answer == _SAME:
@@ -138,7 +154,7 @@ class _Conversion:
             for row in rows.order_by("pk"):
                 self.lines.append(f"LEFT OUT: {what} {row.pk}: {row.full_name}")
         for ids in people_names.namesakes():
-            self.lines.append(f"ONE NAME, OR NEARLY: {_who(ids)}")
+            self.lines.append(f"ONE NAME, OR NEARLY: {' | '.join(_who(ids).values())}")
         nobodys = people.accounts(people.Filters()).filter(person__isnull=True)
         for username, number in nobodys.values_list("username", "userscope__advisor_id"):
             linked = f", linked to advisor no. {number}" if number else ""
