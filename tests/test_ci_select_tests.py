@@ -256,6 +256,25 @@ def test_what_can_change_anything_gets_the_whole_suite(changed) -> None:
     assert choice.everything == [f"{changed} can change the result of any test"]
 
 
+def test_the_helpers_of_the_set_up_that_all_tests_share_get_the_whole_suite() -> None:
+    new = {
+        "tests/conftest.py": """
+'''What test_quiet.py says of it is no part of it.'''
+from core.services import seats
+from tests import server
+""",
+        "tests/server.py": "from tests.clock import now\n",
+        "tests/clock.py": "",
+        "tests/test_server.py": "from tests import server\n",
+    }
+    for changed in ("tests/server.py", "tests/clock.py"):
+        choice = _choose([changed], new)
+        assert choice.everything == [f"{changed} can change the result of any test"]
+    # The set-up only uses these: they get their own tests, as ever.
+    assert _names(_choose(["tests/test_quiet.py"], new)) == {"quiet"}
+    assert _names(_choose(["core/services/seats.py"], new)) == SEATS | BOARD_VIEWS
+
+
 @pytest.mark.parametrize("changed", ["core/services/unknown.py", "data/new.yaml", "Dockerfile"])
 def test_a_file_that_no_test_knows_gets_the_whole_suite(changed) -> None:
     choice = _choose(["tests/test_quiet.py", changed])
@@ -491,6 +510,12 @@ def test_the_tests_of_this_project_are_known_as_what_they_are(this_project) -> N
     # They start a script that lists all files.
     for rule in ("source_hygiene", "css_collision_gate"):
         assert this_project.rules_of(f"tests/test_{rule}.py") == {"*"}
+
+
+def test_the_set_up_of_the_tests_of_this_project_is_known(this_project) -> None:
+    helpers = {"tests/browser_isolation.py", "tests/live_server_idle.py"}
+    assert this_project.set_up >= {"tests/conftest.py", *helpers}
+    assert not any(map(select.is_test, this_project.set_up))
 
 
 @pytest.mark.parametrize(
