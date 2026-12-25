@@ -123,6 +123,11 @@
       <article class="si-impact-card is-warning"><span>{% if LANGUAGE_CODE == 'ar' %}شعب بلا برنامج بعد الدمج{% else %}Unassigned after merge{% endif %}</span><strong id="kUnassigned">0</strong></article>
     </div>
     <p id="impactDetails" class="si-impact-details">{% if LANGUAGE_CODE == 'ar' %}شغّل المعاينة لرؤية الشعب الجديدة والموجودة وتغييرات ارتباط البرامج.{% else %}Run Preview to see new and existing sections and programme membership changes.{% endif %}</p>
+    <details id="closedBox" class="si-names-new" hidden>
+      <summary id="closedTitle"></summary>
+      <p class="si-help-text">{% if LANGUAGE_CODE == 'ar' %}تطبعها الصفحة بلا وقت وبلا أي طالب. هذا الاستيراد لا يغيّرها: تبقى أوقاتها هنا كما هي.{% else %}The page prints them without a time and without a student. This import does not change them: their times here stay as they are.{% endif %}</p>
+      <ul id="closedList"></ul>
+    </details>
   </section>
 
   <section id="namesPanel" class="si-panel si-names-panel" aria-labelledby="namesTitle" hidden>
@@ -182,5 +187,5 @@
   };
 </script>
 <script src="{% static 'js/name-question.js' %}?v=1"></script>
-<script src="{% static 'js/page-sections-import.js' %}?v=6"></script>
+<script src="{% static 'js/page-sections-import.js' %}?v=7"></script>
 {% endblock %}

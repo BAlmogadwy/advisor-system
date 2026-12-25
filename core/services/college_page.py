@@ -10,6 +10,8 @@ and gives every teacher's name its person (``core.services.people_names``).
   are read.
 - A meeting whose day and times stay keeps its row, and so its room.
 - A row without a time, a teacher and a registered student is no section yet: skipped, counted.
+  Where we do have times for it, the registrar has closed it since: named for the reader, and
+  left as it is.
 - A section we have and the page does not is counted for the reader and never touched: with it
   would go the registrations of its students.
 - Programmes come from the study plans, for a section that has none. The page has no such column.
@@ -21,7 +23,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -34,6 +36,7 @@ from core.models import (
     Instructor,
     ProgrammeRequirement,
     SectionInstructor,
+    StudentTermSection,
     TermSection,
     TermSectionMeeting,
     TermSectionProgram,
@@ -51,6 +54,7 @@ from core.services.section_programmes import normalize_section_program
 from core.services.section_snapshot_guard import section_snapshot_operation_guard
 from core.services.student_helpers import normalize_code
 from core.services.student_sections import section_gender
+from core.services.timetable_snapshots import REGISTRAR_SOURCES
 
 SOURCE_TAG = "college_page"
 #: The mark of a teacher the registrar named; the timetable engine never overwrites it.
@@ -74,7 +78,7 @@ class CollegePage:
     rows: tuple[FacultySectionRow, ...]
     #: Rows that are no section: without time, teacher and students / unreadable / of the
     #: other side / printed twice in two ways.
-    empty: int
+    empty: tuple[FacultySectionRow, ...]
     unreadable: int
     other_side: int
     contradictions: int
@@ -104,6 +108,9 @@ class _Plan:
     lines: list[_Line]
     names: dict[str, Found] = field(default_factory=dict)
     not_on_page: int = 0
+    #: No time and no student on the page, and times here: the row, and how many students the
+    #: registrar's own records have there.
+    closed: list[tuple[FacultySectionRow, int]] = field(default_factory=list)
 
 
 # ── Reading the file ─────────────────────────────────────────────
@@ -140,15 +147,17 @@ def read_page(raw: bytes) -> CollegePage:
             f"الصفحة للفصل {page} والفصل الحالي هنا هو {ours}. لم يُقرأ شيء.",
             "OTHER_TERM",
         )
-    rows, empty, other_side = [], 0, 0
+    rows, empty, other_side = [], [], 0
     for row in parsed.rows:
         if section_gender(row.section) not in ("", header.side):
             other_side += 1
         elif not row.meetings and not row.has_instructor and not row.registered:
-            empty += 1
+            empty.append(row)
         else:
             rows.append(row)
-    return CollegePage(header, tuple(rows), empty, parsed.skipped, other_side, parsed.duplicates)
+    return CollegePage(
+        header, tuple(rows), tuple(empty), parsed.skipped, other_side, parsed.duplicates
+    )
 
 
 def _times(row: FacultySectionRow) -> tuple[Time, ...]:
@@ -242,14 +251,43 @@ def _compare(page: CollegePage) -> _Plan:
         )
     plan = _Plan(page, lines)
     plan.names = people_names.check(_incoming(plan), TEACHER)
-    on_page = {(row.course_key, row.section) for row in page.rows}
+    printed = (*page.rows, *page.empty)
+    on_page = {(row.course_key, row.section) for row in printed}
     courses = {row.course_key for row in page.rows}
     plan.not_on_page = sum(
         1
         for key, label in ours
         if key in courses and section_gender(label) == side and (key, label) not in on_page
     )
+    plan.closed = _closed(printed, ours, times, page.header)
     return plan
+
+
+def _closed(
+    printed: Iterable[FacultySectionRow],
+    ours: Mapping[tuple[str, str], TermSection],
+    times: Mapping[int, set[Time]],
+    header: PageHeader,
+) -> list[tuple[FacultySectionRow, int]]:
+    """The sections the page prints without a time and with 0 students, and we have times for."""
+    found = {}
+    for row in printed:
+        section = ours.get((row.course_key, row.section))
+        # A number that could not be read is None: it does not say that nobody is there.
+        if section and times.get(section.pk) and not row.meetings and row.registered == 0:
+            found[section.pk] = row
+    students = Counter(
+        StudentTermSection.objects.filter(
+            term_section__in=found,
+            source__in=REGISTRAR_SOURCES,
+            academic_year=str(header.year),
+            term=str(header.term),
+        ).values_list("term_section_id", flat=True)
+    )
+    return sorted(
+        ((row, students[pk]) for pk, row in found.items()),
+        key=lambda one: (one[0].course_key, one[0].section),
+    )
 
 
 def _incoming(plan: _Plan) -> list[Incoming]:
@@ -335,7 +373,8 @@ def _summary(plan: _Plan) -> dict[str, Any]:
             "term": page.header.term,
             "side": page.header.side,
             "college": page.header.college,
-            "empty_rows": page.empty,
+            "department": page.header.department,
+            "empty_rows": len(page.empty),
             "unreadable_rows": page.unreadable,
             "other_side_rows": page.other_side,
             "contradictions": page.contradictions,
@@ -345,6 +384,15 @@ def _summary(plan: _Plan) -> dict[str, Any]:
             "teachers_replaced": sum(_other_teacher(line, plan.names) for line in lines),
             "without_teacher": sum(not line.key for line in lines),
             "not_on_page": plan.not_on_page,
+            "closed": [
+                {
+                    "course_key": row.course_key,
+                    "course_name": row.course_name,
+                    "section": row.section,
+                    "students": students,
+                }
+                for row, students in plan.closed
+            ],
         },
         "names": {
             "known": sum(one.status == KNOWN for one in plan.names.values()),

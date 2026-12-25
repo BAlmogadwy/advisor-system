@@ -80,6 +80,8 @@ class PageHeader:
     #: "M" or "F"
     side: str = ""
     college: str = ""
+    #: Only a page of one department names it.
+    department: str = ""
 
 
 @dataclass(frozen=True)
@@ -248,6 +250,7 @@ def _soup(raw: bytes) -> Any:
 #: The labels of the page's header. The value stands in the cell before its label.
 _YEAR_LABEL, _TERM_LABEL = "السنة الدراسية", "الفصل الدراسي"
 _SIDE_LABEL, _COLLEGE_LABEL = "نوع الدراسة", "الكلية"
+_DEPARTMENT_LABEL = "القسم"
 _TERMS = {"الأول": 1, "الثاني": 2, "الصيفي": 3, "الثالث": 3}
 _YEAR_RE = re.compile(r"^(1[45][0-9]{2})(?:\s|$)")
 
@@ -269,6 +272,7 @@ def _parse_header(soup: Any) -> PageHeader:
         term=_TERMS.get(said.get(_TERM_LABEL, "")),
         side=side or "",
         college=said.get(_COLLEGE_LABEL, ""),
+        department=said.get(_DEPARTMENT_LABEL, ""),
     )
 
 
