@@ -695,6 +695,8 @@ html body.tws-root .tws-topbar .metric:nth-child(3) { color: var(--t3) !importan
   content: ''; position: absolute; inset: 2px; border-radius: 3px;
   border: 1px solid rgba(255,255,255,.45); pointer-events: none;
 }
+/* The time that is tried says "Confirm" in place of its mark, not over it. */
+.tws-pane .block-grid .cell.assist-preview .slot-assist-badge { visibility: hidden; }
 .tws-pane .block-grid .cell.assist-preview {
   outline: 2px solid var(--ink); outline-offset: -2px;
   box-shadow: inset 0 0 0 999px var(--tws-wash-3), 0 0 0 2px rgba(46,201,160,.42), 0 0 18px rgba(46,201,160,.55);
@@ -2225,11 +2227,14 @@ html[dir="rtl"] .tws-pane .cell .cid {
   direction: ltr; unicode-bidi: isolate;
 }
 html[dir="rtl"] .tws-pane .block-head .note { text-align: end; }
-/* The group tab ("G1 6c . 50 st") is all Latin: read it left to right, and a
-   status count ("79+61 st") takes the direction of its first letter. */
-html[dir="rtl"] .tws-pane .pane-hd .gtab { direction: ltr; unicode-bidi: isolate; }
+/* A lane's tab ("AI2 4") is all Latin: read it left to right, and a status
+   count ("79+61 st") takes the direction of its first letter. */
+html[dir="rtl"] .tws-pane .pane-hd .gtab-lane { direction: ltr; unicode-bidi: isolate; }
 html[dir="rtl"] .tws-pane .pane-status > span { unicode-bidi: plaintext; }
 html[dir="rtl"] .tws-drawer .field .value.mono { direction: ltr; unicode-bidi: isolate; }
+/* The mark of a time is put in the middle from the left. */
+html[dir="rtl"] .tws-pane .block-grid .cell .slot-assist-badge { left: 50%; right: auto; }
+html[dir="rtl"] .tws-pane .block-grid .cell.assist-preview::after { content: 'تأكيد'; }
 
 /* The candidate-comparison table in the Optimise result colours its clash count
    inline (#F06060, or var(--teal) when there are none). That expression is

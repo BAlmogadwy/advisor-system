@@ -6,6 +6,9 @@
  * sends nothing. L and Delete act on the class that has the keyboard, which
  * stays on it through a redraw. With the mouse nothing is different.
  *
+ * And the words of that way, in both languages: the line at the foot of the
+ * page, the marks in the cells and the ribbon over the table.
+ *
  * The real page, its template, the shared controls and the timetable of the
  * student groups' suites (student-groups-harness.cjs); controlled HTTP. The
  * drawn page: tests/test_timetable_split_keyboard_browser.py. */
@@ -75,7 +78,7 @@ async function splitView(t, { arabic = false, change = () => {} } = {}) {
   };
   for (const name of NAMES) w.eval(read(`static/js/${name}.js`));
   const h = { w, d, writes, toasts, asked, agrees: true, refusal: null, busy: () => busy };
-  w.eval(`${read('static/js/page-timetable-workspace-split.js').replace('PREVIEW_DEBOUNCE_MS = 280', 'PREVIEW_DEBOUNCE_MS = 10')}\n;globalThis.__split = { S, DRAWER };`);
+  w.eval(`${read('static/js/page-timetable-workspace-split.js').replace('PREVIEW_DEBOUNCE_MS = 280', 'PREVIEW_DEBOUNCE_MS = 10')}\n;globalThis.__split = { S, DRAWER, SPLIT_MOVE_WORDS };`);
   h.state = w.__split.S;
   await wait(() => h.state.panes[1].boardData && h.state.planLens.loaded && h.state.studentGroups.held, 'both boards are drawn');
   await idle(h);
@@ -476,6 +479,147 @@ test('a redraw gives the keyboard back to what had it: a class, a time, a tab, a
   h.w.renderPane(0);
   await settle();
   assert.equal(h.d.activeElement, h.d.body);
+});
+
+/* What an Arabic reader reads in Latin letters. Codes, times and the server's
+   own words stand apart (U+2066 … U+2069, here < and >) and do not count. */
+const apart = text => text.replace(/\u2066/g, '<').replace(/\u2069/g, '>');
+const latin = text => apart(text).replace(/<[^>]*>/g, '').match(/[A-Za-z]+/g) || [];
+const numbers = text => (text.match(/\d+/g) || []).sort();
+/* All that the line at the foot of the page says, also what it says for a moment. */
+function footLines(h) {
+  const foot = h.d.getElementById('twsStatusHover'), lines = [];
+  const text = Object.getOwnPropertyDescriptor(h.w.Node.prototype, 'textContent');
+  Object.defineProperty(foot, 'textContent', { get() { return text.get.call(this); }, set(value) { lines.push(apart(value)); text.set.call(this, value); } });
+  return lines;
+}
+const WAY = {
+  en: {
+    lines: [
+      'Selected CS112 S1',
+      'Selected CS112 S1 | solving actual student repair | exact repair running for 28 slots | wait for exact repair results',
+      'Selected CS112 S1 | 24 clean | recommended manual review SUN 10:30-11:45 | pair S2 before 09:00-10:15 | student-aware 0 total pressure | Click a highlighted empty slot to preview; click again to move',
+      'Hovered THU/09:00',
+      'Bundle THU 09:00-10:15: STAT103 S3 already uses THU 09:00-10:15 | signals: Bundle; S2 after 10:30-11:45 (1 pair conflicts)',
+      'Preview move CS112 S1 -> THU 09:00-10:15: STAT103 S3 already uses THU 09:00-10:15 | signals: Bundle; S2 after 10:30-11:45 (1 pair conflicts). Click same slot again to apply.',
+      'Moving to THU 09:00-10:15...',
+      'Dragging CS112 S1 | 25 clean | recommended manual review TUE 10:30-11:45 | pair S2 before 09:00-10:15 | drop on a highlighted slot',
+    ],
+    marks: ['+1', 'Block', 'OK'],
+    ribbon: ['SUN 10:30-11:45 · + CS112 S2', 'OK', 'Risk', 'Block'],
+    title: 'MON 10:50-12:05 | 1 conflict | CS112 S2 already uses MON 10:30-11:45 | signals: 1 issue',
+  },
+  ar: {
+    lines: [
+      'تم تحديد <CS112 S1>',
+      'تم تحديد <CS112 S1> | يُحسب الإصلاح الفعلي للطلاب | يُحسب الإصلاح الدقيق، الخانات: 28 | انتظر نتائج الإصلاح الدقيق',
+      'تم تحديد <CS112 S1> | الخانات السليمة: 24 | الموصى به: الأحد <10:30–11:45> (يحتاج إلى مراجعة) | المرافقة <S2> قبلها <09:00–10:15> | مجموع الطلاب المتأثرين في الخانات كلها: 0 | انقر خانة فارغة مضاءة للمعاينة، ثم انقرها مرة أخرى للنقل',
+      'المؤشر: الخميس 09:00',
+      'الخميس <09:00–10:15> | حزمة متتالية | <STAT103 S3> تشغل الخميس <09:00–10:15> | إشارات: حزمة متتالية؛ المرافقة <S2> بعدها <10:30–11:45> (تعارضاتها 1)',
+      'معاينة نقل <CS112 S1> إلى الخميس <09:00–10:15>: <STAT103 S3> تشغل الخميس <09:00–10:15> | إشارات: حزمة متتالية؛ المرافقة <S2> بعدها <10:30–11:45> (تعارضاتها 1). انقر الخانة نفسها مرة أخرى للتطبيق.',
+      'جارٍ النقل إلى الخميس <09:00–10:15>…',
+      'جارٍ سحب <CS112 S1> | الخانات السليمة: 25 | الموصى به: الثلاثاء <10:30–11:45> (يحتاج إلى مراجعة) | المرافقة <S2> قبلها <09:00–10:15> | أفلت الشعبة على خانة مضاءة',
+    ],
+    marks: ['<+1>', 'تعارض', 'مناسب'],
+    ribbon: ['الأحد <10:30–11:45> · + <CS112 S2>', 'مناسبة', 'مخاطرة', 'تعارض'],
+    title: 'الاثنين <10:50–12:05> | التعارضات: 1 | <CS112 S2> تشغل الاثنين <10:30–11:45> | إشارات: مشكلات 1',
+  },
+};
+
+test('selecting, trying a time and moving are told in the reader’s language', async t => {
+  for (const [language, says] of Object.entries(WAY)) {
+    const h = await splitView(t, { arabic: language === 'ar' });
+    const lines = footLines(h), free = () => cellAt(h, 'THU', '09:00');
+    click(h, card(h, 10));
+    await idle(h);
+    const all = (selector, text) => [...pane(h).querySelectorAll(selector)].map(node => apart(text(node)));
+    const marks = all('.week-grid .slot-assist-badge', mark => mark.textContent), titles = all('.week-grid [data-slot-assist-key]', cell => cell.title);
+    assert.deepEqual([...new Set(marks)].sort(), says.marks, language);
+    assert.deepEqual(all('.tws-assist-main span, .tws-assist-counts em', node => node.textContent), says.ribbon, language);
+    assert.ok(titles.includes(says.title), titles.join('\n'));
+    if (language === 'ar') assert.deepEqual(titles.flatMap(latin), []);
+    free().dispatchEvent(new h.w.MouseEvent('mouseenter'));
+    click(h, free());
+    await idle(h);
+    click(h, free());
+    await idle(h);
+    await drag(h, 11, free());
+    await idle(h);
+    assert.deepEqual(h.writes.map(([url]) => url), ['/ops/tw/placements/10/move/', '/ops/tw/placements/11/move/']);
+    assert.deepEqual(lines, says.lines, language);
+  }
+});
+
+/* What a time would mean: the tone, the time as the page or the server found it,
+   and the English label, mark and detail. */
+const pair = { companion: { course_code: 'CS112', section: 'S2' }, relation: 'after', start: '10:30', end: '11:45' };
+const exact = more => ({ exact_repair: { enabled: true, solver_status: 'optimal', ...more } });
+const TIMES = [
+  ['clean', { rank: 1 }, 'Best', 'Best', 'No local clash'],
+  ['clean', { rank: 2 }, 'Clean', 'OK', 'No local clash'],
+  ['avoid', { rank: 1, critical: 2 }, 'Least bad', 'Block', '2 conflict | signals: 2 issue'],
+  ['risky', { warning: 1 }, '1 warning', 'Risk', '1 warning | signals: 1 warn'],
+  ['clean', { pair }, 'Bundle', '+1', 'No local clash | signals: Bundle; S2 after 10:30-11:45 (pair clean)'],
+  ['avoid', { pair: { ...pair, relation: 'before', critical: 1 } }, 'Bundle', 'Block', 'No local clash | signals: Bundle; S2 before 10:30-11:45 (1 pair conflicts)'],
+  ['clean', { pair: { ...pair, warning: 2 } }, 'Bundle', '+1', 'No local clash | signals: Bundle; S2 after 10:30-11:45 (2 pair warnings)'],
+  ['risky', { pair: { ...pair, protected: ['…'] } }, 'Clean', 'Pair', 'No local clash | signals: Pair blocked; pair blocked (…)'],
+  ['risky', { badge: '3 students', studentAware: true, student_affected_count: 3, evidence: [{ kind: 'room', title: 'Room B12 is busy', detail: 'CS113 S1' }] },
+    '3 students', 'Room', '3 affected students | Room B12 is busy | CS113 S1 | signals: Room busy, Students 3'],
+  ['avoid', { badge: 'Avoid', critical: 1, evidence: [{ kind: 'instructor', title: 'Same teacher' }] }, 'Avoid', 'Inst', 'Same teacher | signals: Instructor'],
+  ['avoid', { critical_count: 2, student_outcome: { before: {}, after: {} }, evidence: [{ kind: 'same_course', title: 'Same course' }] }, 'Clean', 'Course', 'No local clash | signals: Same course'],
+  ['clean', { rank: 2, studentAware: true, impact_improvement: 4, student_improvement: 3, current_impact_score: 9, current_student_affected_count: 5, student_affected_count: 2, current_critical_count: 2, critical_count: 1, current_warning_count: 3, warning_count: 1,
+    student_outcome: { before: { blocked_students: 6, unresolved_courses: 7, all_clash: 3, mixed_blockers: 2 }, after: { blocked_students: 4, unresolved_courses: 5, all_clash: 1, mixed_blockers: 1 }, all_clash_delta: -2, mixed_blockers_delta: -1, improved_student_count: 4, worsened_student_count: 1 } },
+    'Save 3', 'Ready', 'outcome blocked 6->4 | courses 7->5 | all_clash 3->1 | mixed 2->1 | students 4 better/1 worse | cross risk 5->2 | save 3 | critical 2->1 | warnings 3->1 | 2 affected students | signals: Students 2'],
+  ['avoid', { studentAware: true, current_impact_score: 1, student_improvement: -2, student_affected_count: 4, critical_count: 3 },
+    '4 students', 'Stu', 'cross risk 0->4 | 2 more | +3 critical | 4 affected students | signals: Students 4'],
+  ['clean', exact({ blocked_recovered: 2, unresolved_blocked: 1, students_moved: 3, cascade: { requires_multi_course_cascade: true, touched_course_count: 4 } }),
+    '2 blocked students recovered', 'Repair 2', 'exact repair recovered 2 | unresolved 1 | lost 0 | moved 3 | cascade 4 courses | No local clash | signals: 2 blocked students recovered'],
+  ['avoid', exact({ existing_lost: 1 }), 'Would lose 1 existing course', 'Lost 1', 'exact repair recovered 0 | unresolved 0 | lost 1 | moved 0 | No local clash | signals: Would lose 1 existing course'],
+  ['risky', exact({ unresolved_blocked: 5 }), '5 blocked students remain', 'Unres 5', 'exact repair recovered 0 | unresolved 5 | lost 0 | moved 0 | No local clash | signals: 5 blocked students remain'],
+  ['clean', exact({ requested_courses_recovered: 1, students_moved: 2 }), '1 requested course served', 'Move 2', 'exact repair recovered 0 | unresolved 0 | lost 0 | moved 2 | No local clash | signals: 1 requested course served'],
+  ['risky', exact(), 'Exact repair: no change', 'Exact', 'exact repair recovered 0 | unresolved 0 | lost 0 | moved 0 | No local clash | signals: Exact repair: no change'],
+  ['avoid', exact({ solver_status: 'infeasible' }), 'No exact repair solution', 'No solve', 'exact repair recovered 0 | unresolved 0 | lost 0 | moved 0 | No local clash | signals: No exact repair solution'],
+  ['avoid', { deepRepair: true, status: 'rejected_before_solver' }, 'No exact repair solution', 'Reject', 'exact repair rejected_before_solver (not_run) | No local clash | signals: No exact repair solution'],
+  // While the repair is still being solved.
+  ['risky', { solving: true }, 'Exact student repair running', 'Solving', 'exact student repair running | No local clash | signals: Exact student repair running'],
+];
+
+test('what a time would mean is said in both languages, with the same numbers', async t => {
+  const says = async arabic => {
+    const h = await splitView(t, { arabic });
+    const words = TIMES.map(([tone, candidate]) => {
+      h.state.slotAssist.deepRepairLoading = Boolean(candidate.solving);
+      return [h.w.splitSlotLabel(candidate), h.w.candidateGridBadge(candidate, tone), h.w.splitSlotDetail(candidate)];
+    });
+    h.state.slotAssist.deepRepairLoading = false;
+    return [h, words];
+  };
+  const [english, before] = await says(false), [h, words] = await says(true);
+  assert.deepEqual(before, TIMES.map(row => row.slice(2)));
+  words.forEach((texts, i) => texts.forEach((text, j) => {
+    assert.deepEqual([latin(text), numbers(text)], [[], numbers(before[i][j])], text);
+    assert.doesNotMatch(text, /undefined|NaN|\[object|=>/);
+  }));
+  // The server's evidence is said as it comes; so is a word of its own that the page does not know.
+  assert.match(apart(words[8][2]), /<Room B12 is busy \| CS113 S1>/);
+  for (const badge of ['Best', 'Least bad', 'Clean', 'Risky', 'Avoid', 'Pending', 'No change', '12 students', '+2 clash', '3 unblocked', '4 helped', '+5 blocked', '+6 students']) {
+    const word = h.w.splitSlotLabel({ badge });
+    assert.deepEqual([/[\u0600-\u06FF]/.test(word), latin(word), numbers(word)], [true, [], numbers(badge)], badge);
+    assert.equal(english.w.splitSlotLabel({ badge }), badge);
+  }
+  assert.equal(apart(h.w.splitSlotLabel({ badge: 'Best pattern' })), '<Best pattern>');
+  // One table, the same entries in both languages.
+  const entries = table => Object.entries(table).flatMap(([key, word]) => (typeof word === 'object' ? entries(word).map(one => `${key}.${one}`) : `${key}: ${typeof word}`));
+  assert.deepEqual(entries(h.w.__split.SPLIT_MOVE_WORDS), entries(english.w.__split.SPLIT_MOVE_WORDS));
+});
+
+test('the tab of a group of sections counts its courses and students in the reader’s language', async t => {
+  for (const [arabic, says] of [[false, ['G1 3c · 30 st', 'G2 1c · 30 st', 'G3 1c · 30 st']], [true, ['G1 3 مقررات · 30 طالباً', 'G2 مقرر واحد · 30 طالباً', 'G3 مقرر واحد · 30 طالباً']]]) {
+    const h = await splitView(t, { arabic });
+    click(h, h.d.querySelector('[data-group-by="section"]'));
+    await idle(h);
+    assert.deepEqual([...pane(h).querySelectorAll('.gtab')].map(tab => plain(tab.textContent)), says);
+  }
 });
 
 test('the labs’ heading and a lane’s tab are pressed from the keyboard', async t => {

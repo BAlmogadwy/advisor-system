@@ -18,6 +18,8 @@ Term 2 and shows one student group's week, pane B holds Term 8.
 * L locks and Delete removes the class that has the keyboard; the keyboard stays
   on it, or at the time it left. A class that was only clicked has no ring, and
   the keys act on the one selected.
+* The mark of each time of a selected class lies whole in the middle of its cell,
+  in both languages; on the time that is tried the word to confirm takes its place.
 * The list of timetables answered with an error: the panes say so, and "Try
   again" loads it. After the end of the session both pages say so once, with a
   link that comes back to the page.
@@ -101,6 +103,25 @@ ROW = r"""() => {
   if (box.left < cell.left - 1 || box.right > cell.right + 1 || box.top < cell.top - 1 || box.bottom > cell.bottom + 1) bad.push('not inside the class');
   if (box.top < days.bottom - 1 || box.bottom > body.bottom + 1) bad.push('out of sight');
   return [beside.map(label => label.dataset.blockStart).join(), bad];
+}"""
+
+#: The marks of the times of the selected class that are cut or not in the middle
+#: of their cell: those drawn, and every mark there is, drawn in the first cell.
+MARKS = r"""() => {
+  const marks = [...document.querySelectorAll('.tws-pane .cell:not(.filled) .slot-assist-badge')], bad = [];
+  const look = mark => {
+    const box = mark.getBoundingClientRect(), cell = mark.closest('.cell').getBoundingClientRect();
+    if (box.left < cell.left || box.right > cell.right || mark.scrollWidth > mark.clientWidth) bad.push(`${mark.textContent}: cut`);
+    if (Math.abs(box.left + box.right - cell.left - cell.right) > 2) bad.push(`${mark.textContent}: not in the middle`);
+  };
+  marks.forEach(look);
+  const [first] = marks, drawn = first.textContent;
+  for (const word of Object.values(SPLIT_MOVE_WORDS.mark)) {
+    first.textContent = typeof word === 'function' ? word(12) : word;
+    look(first);
+  }
+  first.textContent = drawn;
+  return [marks.length > 10, bad];
 }"""
 
 WORDS = {
@@ -382,6 +403,23 @@ class SplitKeyboardBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase)
             page.keyboard.press("Escape")
             self.assertEqual(page.locator(".carry-row").count(), 0)
             self.assertEqual((page.saves, errors), ([], []))
+            page.context.close()
+
+    def test_the_marks_of_the_times_are_whole_in_both_languages(self) -> None:
+        lecture = SectionPlacement.objects.get(term_section=self.cs112["S1"], day="SUN")
+        for language, confirm in (("en", "Confirm"), ("ar", "تأكيد")):
+            page, _sent, errors = self._open(language, width=1280)
+            page.locator(self._card(lecture)).click()
+            page.wait_for_selector(f"{PANE} .tws-assist-summary:not(.loading)")
+            self._rest(page)
+            self.assertEqual(page.evaluate(MARKS), [True, []], language)
+            tried = page.locator(f'{PANE} .week-grid .cell[data-day="THU"][data-start="09:00"]')
+            tried.click()
+            self._rest(page)
+            shown = """cell => [getComputedStyle(cell, '::after').content,
+              getComputedStyle(cell.querySelector('.slot-assist-badge')).visibility]"""
+            self.assertEqual(tried.evaluate(shown), [f'"{confirm}"', "hidden"])
+            self.assertEqual(errors, [])
             page.context.close()
 
     def test_the_keys_act_on_the_class_that_has_the_keyboard(self) -> None:

@@ -1112,6 +1112,200 @@ const SPLIT_WEEK_WORDS = IS_AR ? {
   changeThere: board => `This class is on ${board}; change it on that board.`,
   eveningOnly: 'The evening times in this row are for online classes only. Drop the class on another row.',
 };
+
+/* Selecting a class, trying a time and moving it there: the line at the foot of
+   the page, the ribbon over a table and the marks in its cells. The server's
+   evidence is said as it comes. */
+const SPLIT_MOVE_WORDS = IS_AR ? {
+  when: (day, start, end) => `${DAY_LABELS[DAYS.indexOf(day)] || day} ${ltrIsolate(`${start}–${end}`)}`,
+  beside: (relation, start, end) => `${relation === 'before' ? 'قبلها' : 'بعدها'} ${ltrIsolate(`${start}–${end}`)}`,
+  name: text => ltrIsolate(text),
+  evidence: text => (!text || /[\u0600-\u06FF]/.test(text) ? text : ltrIsolate(text)),
+  uses: (other, when) => `${ltrIsolate(other)} تشغل ${when}`,
+  teaches: (teacher, one, other) => `${ltrIsolate(one)} و${ltrIsolate(other)} للمدرس نفسه (${teacher})`,
+  occupied: room => `القاعة ${ltrIsolate(room)} مشغولة`,
+  // The line at the foot
+  selected: name => `تم تحديد ${ltrIsolate(name)}`,
+  dragging: name => `جارٍ سحب ${ltrIsolate(name)}`,
+  theClass: 'الشعبة المحددة',
+  solving: 'يُحسب الإصلاح الفعلي للطلاب',
+  counted: (clean, best) => `الخانات السليمة: ${clean} | الموصى به: ${best}`,
+  bestTime: (when, safe) => `${when} (${safe ? 'تم التحقق منه' : 'يحتاج إلى مراجعة'})`,
+  none: 'لا يوجد',
+  withPair: (section, beside) => ` | المرافقة ${ltrIsolate(section)} ${beside}`,
+  exactOn: n => ` | يُحسب الإصلاح الدقيق، الخانات: ${n}`,
+  exactFound: (helps, worsens) => ` | الإصلاح الدقيق: خانات تفيد ${helps}، وخانات لا تصلح ${worsens}`,
+  pressure: n => ` | مجموع الطلاب المتأثرين في الخانات كلها: ${n}`,
+  waitExact: 'انتظر نتائج الإصلاح الدقيق',
+  pickExact: 'انقر خانة عليها «يُصلح» لاعتماد الإصلاح الدقيق للطلاب وتطبيقه',
+  pick: 'انقر خانة فارغة مضاءة للمعاينة، ثم انقرها مرة أخرى للنقل',
+  dropOn: 'أفلت الشعبة على خانة مضاءة',
+  noSlots: 'لا توجد في هذه اللوحة خانات فارغة مرشحة',
+  slot: (label, when, detail) => `${when} | ${label} | ${detail}`,
+  preview: (name, when, detail, bundle) => `معاينة نقل ${name} إلى ${when}: ${detail}.${bundle} انقر الخانة نفسها مرة أخرى للتطبيق.`,
+  bundleWith: (name, beside) => ` حزمة مع ${ltrIsolate(name)} ${beside}.`,
+  moving: when => `جارٍ النقل إلى ${when}…`,
+  // What a time would mean, in a word or two
+  bundle: 'حزمة متتالية',
+  save: n => `يخفّض المتأثرين بمقدار ${n}`,
+  improve: 'تحسين',
+  leastBad: 'الأقل ضرراً',
+  best: 'الأفضل',
+  students: n => `الطلاب المتأثرون: ${n}`,
+  conflicts: n => `التعارضات: ${n}`,
+  warnings: n => `التحذيرات: ${n}`,
+  clean: 'سليم',
+  // The server's own word for a time (timetable_workspace.py, outcome_badge).
+  badge: text => {
+    const words = {
+      Best: 'الأفضل', 'Least bad': 'الأقل ضرراً', Clean: 'سليم', Risky: 'فيه مخاطرة', Avoid: 'يُفضَّل تجنّبه', Pending: 'لم يُحسب بعد', 'No change': 'بلا تغيير',
+      '# students': 'الطلاب المتأثرون: #', '+# clash': 'تعارضات زائدة: #', '# unblocked': 'طلبات لم تعد عالقة: #', '# helped': 'طلاب لم يعودوا عالقين: #',
+      '+# blocked': 'طلبات عالقة زائدة: #', '+# students': 'طلاب عالقون زائدون: #',
+    }[text.replace(/\d+/, '#')];
+    return words ? words.replace('#', /\d+/.exec(text)?.[0]) : ltrIsolate(text);
+  },
+  // And in detail
+  exactRunning: 'يُحسب الإصلاح الدقيق للطلاب',
+  exactIsRunning: 'يُحسب الإصلاح الدقيق للطلاب',
+  exactRunningNow: 'يُحسب الإصلاح الدقيق للطلاب',
+  wouldLose: n => `مقررات حالية تُفقد: ${n}`,
+  noExact: 'لا حل بالإصلاح الدقيق',
+  recovered: n => `طلاب لم يعودوا عالقين: ${n}`,
+  remain: n => `طلاب ما زالوا عالقين: ${n}`,
+  served: n => `مقررات مطلوبة تحققت: ${n}`,
+  exactSame: 'الإصلاح الدقيق: بلا تغيير',
+  exactRecovered: n => `الإصلاح الدقيق: طلاب لم يعودوا عالقين ${n}`,
+  exactUnresolved: n => `ما زالوا عالقين ${n}`,
+  exactLost: n => `مقررات تُفقد ${n}`,
+  exactMoved: n => `طلاب يُنقلون ${n}`,
+  cascade: n => `مقررات تتأثر بالتتابع ${n}`,
+  exactStatus: (status, solver) => `الإصلاح الدقيق: ${ltrIsolate(`${status} (${solver})`)}`,
+  outcome: text => `النتيجة: ${text}`,
+  from: (what, before, after) => `${{
+    blocked: 'الطلاب العالقون', courses: 'طلبات المقررات غير المحلولة', all_clash: 'مقررات تتعارض كل شعبها', mixed: 'عوائق مختلطة',
+    'cross risk': 'الطلاب المتأثرون', critical: 'التعارضات الحرجة', warnings: 'التحذيرات',
+  }[what]} من ${before} إلى ${after}`,
+  better: (better, worse) => `طلاب يتحسّن وضعهم: ${better}، ويسوء وضعهم: ${worse}`,
+  fewer: n => `أقل بمقدار ${n}`,
+  more: n => `أكثر بمقدار ${n}`,
+  moreCritical: n => `تعارضات حرجة زائدة ${n}`,
+  quality: (label, n) => `${label ? ltrIsolate(label) : 'الجودة'} ${n}`,
+  affected: n => `الطلاب المتأثرون ${n}`,
+  noLocal: 'لا تعارض في هذه اللوحة',
+  signals: tags => `إشارات: ${tags.join('، ')}`,
+  pairHeld: reasons => `؛ المرافقة محمية (${reasons.join('، ')})`,
+  pairAt: (section, beside, status) => `؛ المرافقة ${section ? `${ltrIsolate(section)} ` : ''}${beside} (${status})`,
+  pairConflicts: n => `تعارضاتها ${n}`,
+  pairWarnings: n => `تحذيراتها ${n}`,
+  pairClean: 'سليمة',
+  tagRoom: 'القاعة مشغولة',
+  tagStudents: n => `الطلاب ${n}`,
+  tagInstructor: 'المدرس',
+  tagCourse: 'المقرر نفسه',
+  tagPair: 'المرافقة محمية',
+  tagBundle: 'حزمة متتالية',
+  tagIssues: n => `مشكلات ${n}`,
+  tagWarnings: n => `تحذيرات ${n}`,
+  // The marks in the cells: short
+  mark: {
+    lost: n => `يُفقد ${n}`, noSolve: 'لا حل', repair: n => `يُصلح ${n}`, unresolved: n => `يبقى ${n}`, move: n => `يُنقل ${n}`, exact: 'دقيق',
+    reject: 'مرفوض', solving: 'يُحسب', instructor: 'المدرس', course: 'المقرر', room: 'القاعة', check: 'راجِع', pending: 'معلّق', ready: 'جاهز',
+    bundle: ltrIsolate('+1'), pair: 'المرافقة', saved: n => ltrIsolate(`-${n}`), best: 'الأفضل', ok: 'مناسب', students: 'طلاب', block: 'تعارض', risk: 'مخاطرة',
+  },
+  // The ribbon
+  exactSlots: n => `يُحسب الإصلاح الدقيق للطلاب، الخانات المرشحة: ${n}`,
+  ribbon: { done: 'تم', help: 'تفيد', ok: 'مناسبة', solving: 'تُحسب', neutral: 'محايدة', risk: 'مخاطرة', rejected: 'مرفوضة', worse: 'أسوأ', block: 'تعارض' },
+  // The tab of a group of sections: its courses and its students
+  tab: (courses, students) => [
+    pluralAr(courses, { one: 'مقرر واحد', two: 'مقرران', few: '{n} مقررات', many: '{n} مقرراً', other: '{n} مقرر' }),
+    students ? pluralAr(students, { one: 'طالب واحد', two: 'طالبان', few: '{n} طلاب', many: '{n} طالباً', other: '{n} طالب' }) : '',
+  ].filter(Boolean).join(' · '),
+} : {
+  when: (day, start, end) => `${day} ${start}-${end}`,
+  beside: (relation, start, end) => `${relation} ${start}-${end}`,
+  name: text => text,
+  evidence: text => text,
+  uses: (other, when) => `${other} already uses ${when}`,
+  teaches: (teacher, one, other) => `${teacher} teaches ${one} and ${other}`,
+  occupied: room => `${room} is already occupied`,
+  selected: name => `Selected ${name}`,
+  dragging: name => `Dragging ${name}`,
+  theClass: 'Selection',
+  solving: 'solving actual student repair',
+  counted: (clean, best) => `${clean} clean | recommended ${best}`,
+  bestTime: (when, safe) => `${safe ? 'validated ' : 'manual review '}${when}`,
+  none: 'none',
+  withPair: (section, beside) => ` | pair ${section} ${beside}`,
+  exactOn: n => ` | exact repair running for ${n} slots`,
+  exactFound: (helps, worsens) => ` | exact repair ${helps} recover / ${worsens} blocked`,
+  pressure: n => ` | student-aware ${n} total pressure`,
+  waitExact: 'wait for exact repair results',
+  pickExact: 'Click a Repair/Help slot to approve and apply the exact student repair',
+  pick: 'Click a highlighted empty slot to preview; click again to move',
+  dropOn: 'drop on a highlighted slot',
+  noSlots: 'No empty candidate slots visible in this pane',
+  slot: (label, when, detail) => `${label} ${when}: ${detail}`,
+  preview: (name, when, detail, bundle) => `Preview move ${name} -> ${when}: ${detail}.${bundle} Click same slot again to apply.`,
+  bundleWith: (name, beside) => ` Bundle ${name} ${beside}.`,
+  moving: when => `Moving to ${when}...`,
+  bundle: 'Bundle',
+  save: n => `Save ${n}`,
+  improve: 'Improve',
+  leastBad: 'Least bad',
+  best: 'Best',
+  students: n => `${n} students`,
+  conflicts: n => `${n} conflict`,
+  warnings: n => `${n} warning`,
+  clean: 'Clean',
+  badge: text => text,
+  exactRunning: 'Exact student repair running',
+  exactIsRunning: 'Exact student repair is running',
+  exactRunningNow: 'exact student repair running',
+  wouldLose: n => `Would lose ${n} existing course${n === 1 ? '' : 's'}`,
+  noExact: 'No exact repair solution',
+  recovered: n => `${n} blocked student${n === 1 ? '' : 's'} recovered`,
+  remain: n => `${n} blocked student${n === 1 ? '' : 's'} remain`,
+  served: n => `${n} requested course${n === 1 ? '' : 's'} served`,
+  exactSame: 'Exact repair: no change',
+  exactRecovered: n => `exact repair recovered ${n}`,
+  exactUnresolved: n => `unresolved ${n}`,
+  exactLost: n => `lost ${n}`,
+  exactMoved: n => `moved ${n}`,
+  cascade: n => `cascade ${n} courses`,
+  exactStatus: (status, solver) => `exact repair ${status} (${solver})`,
+  outcome: text => `outcome ${text}`,
+  from: (what, before, after) => `${what} ${before}->${after}`,
+  better: (better, worse) => `students ${better} better/${worse} worse`,
+  fewer: n => `save ${n}`,
+  more: n => `${n} more`,
+  moreCritical: n => `+${n} critical`,
+  quality: (label, n) => `${label || 'Quality'} ${n}`,
+  affected: n => `${n} affected students`,
+  noLocal: 'No local clash',
+  signals: tags => `signals: ${tags.join(', ')}`,
+  pairHeld: reasons => `; pair blocked (${reasons.join(', ')})`,
+  pairAt: (section, beside, status) => `; ${section || 'pair'} ${beside} (${status})`,
+  pairConflicts: n => `${n} pair conflicts`,
+  pairWarnings: n => `${n} pair warnings`,
+  pairClean: 'pair clean',
+  tagRoom: 'Room busy',
+  tagStudents: n => `Students ${n}`,
+  tagInstructor: 'Instructor',
+  tagCourse: 'Same course',
+  tagPair: 'Pair blocked',
+  tagBundle: 'Bundle',
+  tagIssues: n => `${n} issue`,
+  tagWarnings: n => `${n} warn`,
+  mark: {
+    lost: n => `Lost ${n}`, noSolve: 'No solve', repair: n => `Repair ${n}`, unresolved: n => `Unres ${n}`, move: n => `Move ${n}`, exact: 'Exact',
+    reject: 'Reject', solving: 'Solving', instructor: 'Inst', course: 'Course', room: 'Room', check: 'Check', pending: 'Pending', ready: 'Ready',
+    bundle: '+1', pair: 'Pair', saved: n => `-${n}`, best: 'Best', ok: 'OK', students: 'Stu', block: 'Block', risk: 'Risk',
+  },
+  exactSlots: n => `Exact student repair running for ${n} candidate slot${n === 1 ? '' : 's'}`,
+  ribbon: { done: 'Done', help: 'Help', ok: 'OK', solving: 'Solving', neutral: 'Neutral', risk: 'Risk', rejected: 'Rejected', worse: 'Worse', block: 'Block' },
+  tab: (courses, students) => `${courses}c${students ? ` · ${students} st` : ''}`,
+};
+
 function noSplitGroups() {
   return { held: null, latest: null, failed: false, renew: false, data: 0, version: -1 };
 }
@@ -1639,18 +1833,18 @@ function classifySplitTargets(boardData, targets) {
     const otherId = otherPlacement.id || `target-${otherPlacement.course_code}-${otherPlacement.section}`;
     const targetName = placementShortLabel(target.placement);
     const otherName = placementShortLabel(otherPlacement);
-    const otherSlot = `${other.day || otherPlacement.day} ${other.start_time || other.start}-${other.end_time || other.end}`;
+    const otherSlot = SPLIT_MOVE_WORDS.when(other.day || otherPlacement.day, other.start_time || other.start, other.end_time || other.end);
 
     if (add('time', target.placement.id, otherId)) {
       critical += 1;
-      evidence.push(`${otherName} already uses ${otherSlot}`);
+      evidence.push(SPLIT_MOVE_WORDS.uses(otherName, otherSlot));
     }
 
     const instructor = placementInstructor(target.placement).trim().toUpperCase();
     const otherInstructor = placementInstructor(otherPlacement).trim().toUpperCase();
     if (instructor && otherInstructor && instructor === otherInstructor && add('instructor', target.placement.id, otherId)) {
       critical += 1;
-      evidence.push(`${placementInstructor(target.placement)} teaches ${targetName} and ${otherName}`);
+      evidence.push(SPLIT_MOVE_WORDS.teaches(placementInstructor(target.placement), targetName, otherName));
     }
 
     const room = String(target.placement.room || '').trim().toUpperCase();
@@ -1658,7 +1852,7 @@ function classifySplitTargets(boardData, targets) {
     if (!globalThis.TimetableMeetingPolicy?.isEnglish(target.placement) && !globalThis.TimetableMeetingPolicy?.isEnglish(otherPlacement)
       && room && otherRoom && room !== 'UNASSIGNED' && room === otherRoom && add('room', target.placement.id, otherId)) {
       warning += 1;
-      evidence.push(`${target.placement.room} is already occupied`);
+      evidence.push(SPLIT_MOVE_WORDS.occupied(target.placement.room));
     }
   }
 
@@ -1792,7 +1986,7 @@ function candidateQualitySignal(candidate) {
   const reasons = Array.isArray(quality.reasons) ? quality.reasons : [];
   const top = reasons.find(row => Number(row.penalty || 0) > 0);
   if (!top) return '';
-  return `${String(top.label || top.component || 'Quality')} ${Number(top.penalty || 0)}`;
+  return SPLIT_MOVE_WORDS.quality(String(top.label || top.component || ''), Number(top.penalty || 0));
 }
 
 function compareScoreLists(a = [], b = []) {
@@ -1852,15 +2046,15 @@ function candidateOutcomeSignal(candidate) {
     const recovered = Number(exact.blocked_recovered || 0);
     const requested = Number(exact.requested_courses_recovered || 0);
     const unresolved = Number(exact.unresolved_blocked || 0);
-    if (lost > 0) return `Would lose ${lost} existing course${lost === 1 ? '' : 's'}`;
-    if (!candidateExactRepairSolved(candidate)) return 'No exact repair solution';
-    if (recovered > 0) return `${recovered} blocked student${recovered === 1 ? '' : 's'} recovered`;
-    if (unresolved > 0) return `${unresolved} blocked student${unresolved === 1 ? '' : 's'} remain`;
-    if (requested > 0) return `${requested} requested course${requested === 1 ? '' : 's'} served`;
-    return 'Exact repair: no change';
+    if (lost > 0) return SPLIT_MOVE_WORDS.wouldLose(lost);
+    if (!candidateExactRepairSolved(candidate)) return SPLIT_MOVE_WORDS.noExact;
+    if (recovered > 0) return SPLIT_MOVE_WORDS.recovered(recovered);
+    if (unresolved > 0) return SPLIT_MOVE_WORDS.remain(unresolved);
+    if (requested > 0) return SPLIT_MOVE_WORDS.served(requested);
+    return SPLIT_MOVE_WORDS.exactSame;
   }
-  if (candidateHasDeepRepair(candidate)) return 'No exact repair solution';
-  if (slotAssistExactRepairLoading(candidate)) return 'Exact student repair running';
+  if (candidateHasDeepRepair(candidate)) return SPLIT_MOVE_WORDS.noExact;
+  if (slotAssistExactRepairLoading(candidate)) return SPLIT_MOVE_WORDS.exactRunning;
   return '';
 }
 
@@ -1870,16 +2064,16 @@ function candidateOutcomeImpact(candidate) {
   const before = outcome.before || {};
   const after = outcome.after || {};
   const bits = [
-    `blocked ${Number(before.blocked_students || 0)}->${Number(after.blocked_students || 0)}`,
-    `courses ${Number(before.unresolved_courses || 0)}->${Number(after.unresolved_courses || 0)}`,
+    SPLIT_MOVE_WORDS.from('blocked', Number(before.blocked_students || 0), Number(after.blocked_students || 0)),
+    SPLIT_MOVE_WORDS.from('courses', Number(before.unresolved_courses || 0), Number(after.unresolved_courses || 0)),
   ];
   const allClashDelta = Number(outcome.all_clash_delta || 0);
   const mixedDelta = Number(outcome.mixed_blockers_delta || 0);
-  if (allClashDelta) bits.push(`all_clash ${Number(before.all_clash || 0)}->${Number(after.all_clash || 0)}`);
-  if (mixedDelta) bits.push(`mixed ${Number(before.mixed_blockers || 0)}->${Number(after.mixed_blockers || 0)}`);
+  if (allClashDelta) bits.push(SPLIT_MOVE_WORDS.from('all_clash', Number(before.all_clash || 0), Number(after.all_clash || 0)));
+  if (mixedDelta) bits.push(SPLIT_MOVE_WORDS.from('mixed', Number(before.mixed_blockers || 0), Number(after.mixed_blockers || 0)));
   const improved = Number(outcome.improved_student_count || 0);
   const worsened = Number(outcome.worsened_student_count || 0);
-  if (improved || worsened) bits.push(`students ${improved} better/${worsened} worse`);
+  if (improved || worsened) bits.push(SPLIT_MOVE_WORDS.better(improved, worsened));
   return bits.join(' | ');
 }
 
@@ -2035,40 +2229,40 @@ function splitSlotLabel(candidate) {
   if (!candidate) return '';
   const outcomeSignal = candidateOutcomeSignal(candidate);
   if (outcomeSignal) return outcomeSignal;
-  if (candidate.pair && !candidate.pair.protected) return 'Bundle';
+  if (candidate.pair && !candidate.pair.protected) return SPLIT_MOVE_WORDS.bundle;
   const improvement = Number(candidate.impact_improvement || 0);
   const savedStudents = Number(candidate.student_improvement || 0);
-  if (improvement > 0 && savedStudents > 0) return `Save ${savedStudents}`;
-  if (improvement > 0) return 'Improve';
-  if (candidate.badge) return candidate.badge;
-  if (candidate.rank === 1) return candidate.critical ? 'Least bad' : 'Best';
+  if (improvement > 0 && savedStudents > 0) return SPLIT_MOVE_WORDS.save(savedStudents);
+  if (improvement > 0) return SPLIT_MOVE_WORDS.improve;
+  if (candidate.badge) return SPLIT_MOVE_WORDS.badge(String(candidate.badge));
+  if (candidate.rank === 1) return candidate.critical ? SPLIT_MOVE_WORDS.leastBad : SPLIT_MOVE_WORDS.best;
   const students = Number(candidate.student_affected_count || candidate.studentAffected || 0);
-  if (students) return `${students} students`;
-  if (candidate.critical) return `${candidate.critical} conflict`;
-  if (candidate.warning) return `${candidate.warning} warning`;
-  return 'Clean';
+  if (students) return SPLIT_MOVE_WORDS.students(students);
+  if (candidate.critical) return SPLIT_MOVE_WORDS.conflicts(candidate.critical);
+  if (candidate.warning) return SPLIT_MOVE_WORDS.warnings(candidate.warning);
+  return SPLIT_MOVE_WORDS.clean;
 }
 
 function candidateImpactSummary(candidate) {
   const exact = candidateExactRepair(candidate);
   if (exact?.enabled) {
     const bits = [];
-    bits.push(`exact repair recovered ${Number(exact.blocked_recovered || 0)}`);
-    bits.push(`unresolved ${Number(exact.unresolved_blocked || 0)}`);
-    bits.push(`lost ${Number(exact.existing_lost || 0)}`);
-    bits.push(`moved ${Number(exact.students_moved || 0)}`);
+    bits.push(SPLIT_MOVE_WORDS.exactRecovered(Number(exact.blocked_recovered || 0)));
+    bits.push(SPLIT_MOVE_WORDS.exactUnresolved(Number(exact.unresolved_blocked || 0)));
+    bits.push(SPLIT_MOVE_WORDS.exactLost(Number(exact.existing_lost || 0)));
+    bits.push(SPLIT_MOVE_WORDS.exactMoved(Number(exact.students_moved || 0)));
     const cascade = exact.cascade || {};
     if (cascade.requires_multi_course_cascade) {
-      bits.push(`cascade ${Number(cascade.touched_course_count || 0)} courses`);
+      bits.push(SPLIT_MOVE_WORDS.cascade(Number(cascade.touched_course_count || 0)));
     }
     return bits.join(' | ');
   }
   if (candidateHasDeepRepair(candidate)) {
     const status = candidate.status || 'not_solved';
     const solver = candidate.solver_status || 'not_run';
-    return `exact repair ${status} (${solver})`;
+    return SPLIT_MOVE_WORDS.exactStatus(status, solver);
   }
-  if (slotAssistExactRepairLoading(candidate)) return 'exact student repair running';
+  if (slotAssistExactRepairLoading(candidate)) return SPLIT_MOVE_WORDS.exactRunningNow;
   if (!candidate || candidate.current_impact_score == null) return '';
   const outcomeImpact = candidateOutcomeImpact(candidate);
   const beforeStudents = Number(candidate.current_student_affected_count || 0);
@@ -2081,15 +2275,15 @@ function candidateImpactSummary(candidate) {
   const afterWarning = Number(candidate.warning_count || candidate.warning || 0);
   const warningDelta = Number(candidate.warning_improvement || (beforeWarning - afterWarning));
   const bits = [];
-  if (outcomeImpact) bits.push(`outcome ${outcomeImpact}`);
+  if (outcomeImpact) bits.push(SPLIT_MOVE_WORDS.outcome(outcomeImpact));
   const qualitySignal = candidateQualitySignal(candidate);
   if (qualitySignal) bits.push(qualitySignal);
-  bits.push(`cross risk ${beforeStudents}->${afterStudents}`);
-  if (studentDelta > 0) bits.push(`save ${studentDelta}`);
-  else if (studentDelta < 0) bits.push(`${Math.abs(studentDelta)} more`);
-  if (criticalDelta > 0) bits.push(`critical ${beforeCritical}->${afterCritical}`);
-  else if (criticalDelta < 0) bits.push(`+${Math.abs(criticalDelta)} critical`);
-  if (warningDelta > 0) bits.push(`warnings ${beforeWarning}->${afterWarning}`);
+  bits.push(SPLIT_MOVE_WORDS.from('cross risk', beforeStudents, afterStudents));
+  if (studentDelta > 0) bits.push(SPLIT_MOVE_WORDS.fewer(studentDelta));
+  else if (studentDelta < 0) bits.push(SPLIT_MOVE_WORDS.more(Math.abs(studentDelta)));
+  if (criticalDelta > 0) bits.push(SPLIT_MOVE_WORDS.from('critical', beforeCritical, afterCritical));
+  else if (criticalDelta < 0) bits.push(SPLIT_MOVE_WORDS.moreCritical(Math.abs(criticalDelta)));
+  if (warningDelta > 0) bits.push(SPLIT_MOVE_WORDS.from('warnings', beforeWarning, afterWarning));
   return bits.join(' | ');
 }
 
@@ -2200,13 +2394,13 @@ function candidateSignalTags(candidate) {
   if (candidate.teacher_rule_blocked) add(TEACHER_RULE_KIND);
   if (outcomeSignal) add(outcomeSignal);
   if (qualitySignal) add(qualitySignal);
-  if (candidateHasEvidence(candidate, ['cross_board_room', 'room'])) add('Room busy');
-  if (studentCount > 0) add(`Students ${studentCount}`);
-  if (candidateHasEvidence(candidate, ['instructor'])) add('Instructor');
-  if (candidateHasEvidence(candidate, ['same_course'])) add('Same course');
-  if (candidate.pair) add(candidate.pair.protected ? 'Pair blocked' : 'Bundle');
-  if (!tags.length && (candidate.critical || candidate.critical_count)) add(`${candidate.critical || candidate.critical_count} issue`);
-  if (!tags.length && (candidate.warning || candidate.warning_count)) add(`${candidate.warning || candidate.warning_count} warn`);
+  if (candidateHasEvidence(candidate, ['cross_board_room', 'room'])) add(SPLIT_MOVE_WORDS.tagRoom);
+  if (studentCount > 0) add(SPLIT_MOVE_WORDS.tagStudents(studentCount));
+  if (candidateHasEvidence(candidate, ['instructor'])) add(SPLIT_MOVE_WORDS.tagInstructor);
+  if (candidateHasEvidence(candidate, ['same_course'])) add(SPLIT_MOVE_WORDS.tagCourse);
+  if (candidate.pair) add(candidate.pair.protected ? SPLIT_MOVE_WORDS.tagPair : SPLIT_MOVE_WORDS.tagBundle);
+  if (!tags.length && (candidate.critical || candidate.critical_count)) add(SPLIT_MOVE_WORDS.tagIssues(candidate.critical || candidate.critical_count));
+  if (!tags.length && (candidate.warning || candidate.warning_count)) add(SPLIT_MOVE_WORDS.tagWarnings(candidate.warning || candidate.warning_count));
   return tags;
 }
 
@@ -2225,41 +2419,42 @@ function candidateSlotSignalLine(candidate, tone) {
 
 function candidateGridBadge(candidate, tone) {
   if (!candidate) return '';
+  const { mark } = SPLIT_MOVE_WORDS;
   const exact = candidateExactRepair(candidate);
   if (exact?.enabled) {
     const lost = Number(exact.existing_lost || 0);
     const recovered = Number(exact.blocked_recovered || 0);
     const unresolved = Number(exact.unresolved_blocked || 0);
     const moved = Number(exact.students_moved || 0);
-    if (lost > 0) return `Lost ${lost}`;
-    if (!candidateExactRepairSolved(candidate)) return 'No solve';
-    if (recovered > 0) return `Repair ${recovered}`;
-    if (unresolved > 0) return `Unres ${unresolved}`;
-    if (moved > 0) return `Move ${moved}`;
-    return 'Exact';
+    if (lost > 0) return mark.lost(lost);
+    if (!candidateExactRepairSolved(candidate)) return mark.noSolve;
+    if (recovered > 0) return mark.repair(recovered);
+    if (unresolved > 0) return mark.unresolved(unresolved);
+    if (moved > 0) return mark.move(moved);
+    return mark.exact;
   }
   if (candidateHasDeepRepair(candidate)) {
-    return String(candidate.status || '').toLowerCase() === 'rejected_before_solver' ? 'Reject' : 'No solve';
+    return String(candidate.status || '').toLowerCase() === 'rejected_before_solver' ? mark.reject : mark.noSolve;
   }
-  if (slotAssistExactRepairLoading(candidate)) return 'Solving';
+  if (slotAssistExactRepairLoading(candidate)) return mark.solving;
   const outcome = candidateOutcome(candidate);
   if (outcome) {
-    if (tone === 'avoid' && candidateHasEvidence(candidate, ['instructor'])) return 'Inst';
-    if (tone === 'avoid' && candidateHasEvidence(candidate, ['same_course'])) return 'Course';
-    if (tone === 'avoid' && candidateHasEvidence(candidate, ['cross_board_room', 'room'])) return 'Room';
-    return tone === 'avoid' ? 'Check' : tone === 'risky' ? 'Pending' : 'Ready';
+    if (tone === 'avoid' && candidateHasEvidence(candidate, ['instructor'])) return mark.instructor;
+    if (tone === 'avoid' && candidateHasEvidence(candidate, ['same_course'])) return mark.course;
+    if (tone === 'avoid' && candidateHasEvidence(candidate, ['cross_board_room', 'room'])) return mark.room;
+    return tone === 'avoid' ? mark.check : tone === 'risky' ? mark.pending : mark.ready;
   }
-  if (canBundleCandidate(candidate)) return '+1';
-  if (candidate?.pair?.protected?.length) return 'Pair';
+  if (canBundleCandidate(candidate)) return mark.bundle;
+  if (candidate?.pair?.protected?.length) return mark.pair;
   const savedStudents = Number(candidate.student_improvement || 0);
-  if (savedStudents > 0) return `-${savedStudents}`;
-  if (tone === 'clean') return candidate.rank === 1 ? 'Best' : 'OK';
-  if (candidateHasEvidence(candidate, ['cross_board_room', 'room'])) return 'Room';
-  if (candidateHasEvidence(candidate, ['instructor'])) return 'Inst';
+  if (savedStudents > 0) return mark.saved(savedStudents);
+  if (tone === 'clean') return candidate.rank === 1 ? mark.best : mark.ok;
+  if (candidateHasEvidence(candidate, ['cross_board_room', 'room'])) return mark.room;
+  if (candidateHasEvidence(candidate, ['instructor'])) return mark.instructor;
   const students = Number(candidate.student_affected_count || candidate.studentAffected || 0);
-  if (students || candidateHasEvidence(candidate, ['students', 'cross_board_students'])) return 'Stu';
-  if (tone === 'avoid') return 'Block';
-  return 'Risk';
+  if (students || candidateHasEvidence(candidate, ['students', 'cross_board_students'])) return mark.students;
+  if (tone === 'avoid') return mark.block;
+  return mark.risk;
 }
 
 function renderSlotAssistSummary(pane, placement, candidates, opts = {}) {
@@ -2278,17 +2473,18 @@ function renderSlotAssistSummary(pane, placement, candidates, opts = {}) {
   }, { clean: 0, risky: 0, avoid: 0 });
   const best = actionable.find(candidate => slotAssistTone(candidate) === 'clean') || actionable[0] || candidates[0];
   const bestText = exactLoading
-    ? `Exact student repair running for ${actionable.length} candidate slot${actionable.length === 1 ? '' : 's'}`
-    : (best ? `${best.day} ${best.start}-${best.end}` : 'none');
+    ? SPLIT_MOVE_WORDS.exactSlots(actionable.length)
+    : (best ? SPLIT_MOVE_WORDS.when(best.day, best.start, best.end) : SPLIT_MOVE_WORDS.none);
   const detail = !exactLoading && best && canBundleCandidate(best)
-    ? `+ ${placementShortLabel(best.pair.companion)}`
+    ? `+ ${SPLIT_MOVE_WORDS.name(placementShortLabel(best.pair.companion))}`
     : '';
   const summary = document.createElement('div');
   summary.className = `tws-assist-summary${exactLoading ? ' loading' : ''}`;
   summary.setAttribute('role', 'status');
-  const cleanLabel = exactLoading ? 'Done' : (hasOutcome ? 'Help' : 'OK');
-  const riskyLabel = exactLoading ? 'Solving' : (hasOutcome ? 'Neutral' : 'Risk');
-  const avoidLabel = exactLoading ? 'Rejected' : (hasOutcome ? 'Worse' : 'Block');
+  const { ribbon } = SPLIT_MOVE_WORDS;
+  const cleanLabel = exactLoading ? ribbon.done : (hasOutcome ? ribbon.help : ribbon.ok);
+  const riskyLabel = exactLoading ? ribbon.solving : (hasOutcome ? ribbon.neutral : ribbon.risk);
+  const avoidLabel = exactLoading ? ribbon.rejected : (hasOutcome ? ribbon.worse : ribbon.block);
   const cleanCount = exactLoading ? 0 : counts.clean;
   const riskyCount = exactLoading ? actionable.length : counts.risky;
   const avoidCount = exactLoading ? 0 : counts.avoid;
@@ -2298,9 +2494,9 @@ function renderSlotAssistSummary(pane, placement, candidates, opts = {}) {
       <span>${esc(bestText)}${detail ? ` · ${esc(detail)}` : ''}</span>
     </div>
     <div class="tws-assist-counts" aria-label="${esc(IS_AR ? 'ملخص النقلات' : 'Move summary')}">
-      <span class="clean"><em>${cleanLabel}</em>${cleanCount}</span>
-      <span class="risky"><em>${riskyLabel}</em>${riskyCount}</span>
-      <span class="avoid"><em>${avoidLabel}</em>${avoidCount}</span>
+      <span class="clean"><em>${esc(cleanLabel)}</em>${cleanCount}</span>
+      <span class="risky"><em>${esc(riskyLabel)}</em>${riskyCount}</span>
+      <span class="avoid"><em>${esc(avoidLabel)}</em>${avoidCount}</span>
     </div>
     <button type="button" class="tws-assist-clear" aria-label="${esc(IS_AR ? 'إلغاء التحديد' : 'Clear selection')}" title="${esc(IS_AR ? 'إلغاء التحديد' : 'Clear selection')}">×</button>
   `;
@@ -2695,27 +2891,28 @@ function splitSlotDetail(candidate) {
   if (!candidate) return '';
   const students = Number(candidate.student_affected_count || candidate.studentAffected || 0);
   const impact = candidateImpactSummary(candidate);
-  const evidenceText = candidateEvidenceText(candidatePrimaryEvidence(candidate));
+  const evidenceText = SPLIT_MOVE_WORDS.evidence(candidateEvidenceText(candidatePrimaryEvidence(candidate)));
   const tags = candidateSignalTags(candidate);
-  const signals = tags.length ? `signals: ${tags.join(', ')}` : '';
+  const signals = tags.length ? SPLIT_MOVE_WORDS.signals(tags) : '';
   const main = students
-    ? `${students} affected students${evidenceText ? ` | ${evidenceText}` : ''}`
+    ? `${SPLIT_MOVE_WORDS.affected(students)}${evidenceText ? ` | ${evidenceText}` : ''}`
     : candidate.critical
-      ? (evidenceText || `${candidate.critical} conflict`)
+      ? (evidenceText || SPLIT_MOVE_WORDS.conflicts(candidate.critical))
       : candidate.warning
-        ? (evidenceText || `${candidate.warning} warning`)
-        : (candidate.studentAware ? '0 affected students' : 'No local clash');
+        ? (evidenceText || SPLIT_MOVE_WORDS.warnings(candidate.warning))
+        : (candidate.studentAware ? SPLIT_MOVE_WORDS.affected(0) : SPLIT_MOVE_WORDS.noLocal);
   const mainWithImpact = [impact, main, signals].filter(Boolean).join(' | ');
   if (!candidate.pair) return mainWithImpact;
   if (candidate.pair.protected) {
-    return `${mainWithImpact}; pair blocked (${candidate.pair.protected.join(', ')})`;
+    return `${mainWithImpact}${SPLIT_MOVE_WORDS.pairHeld(candidate.pair.protected)}`;
   }
   const pairStatus = candidate.pair.critical
-    ? `${candidate.pair.critical} pair conflicts`
+    ? SPLIT_MOVE_WORDS.pairConflicts(candidate.pair.critical)
     : candidate.pair.warning
-      ? `${candidate.pair.warning} pair warnings`
-      : 'pair clean';
-  return `${mainWithImpact}; ${candidate.pair.companion.section || 'pair'} ${candidate.pair.relation} ${candidate.pair.start}-${candidate.pair.end} (${pairStatus})`;
+      ? SPLIT_MOVE_WORDS.pairWarnings(candidate.pair.warning)
+      : SPLIT_MOVE_WORDS.pairClean;
+  const beside = SPLIT_MOVE_WORDS.beside(candidate.pair.relation, candidate.pair.start, candidate.pair.end);
+  return `${mainWithImpact}${SPLIT_MOVE_WORDS.pairAt(candidate.pair.companion.section || '', beside, pairStatus)}`;
 }
 
 function slotAssistTone(candidate) {
@@ -2855,7 +3052,7 @@ function showSlotAssistCellStatus(cell) {
   if (!S.slotAssist.active || !cell?.dataset.slotAssistKey) return;
   const candidate = S.slotAssist.candidates.get(cell.dataset.slotAssistKey);
   if (!candidate) return;
-  $('twsStatusHover').textContent = `${splitSlotLabel(candidate)} ${candidate.day} ${candidate.start}-${candidate.end}: ${splitSlotDetail(candidate)}`;
+  $('twsStatusHover').textContent = SPLIT_MOVE_WORDS.slot(splitSlotLabel(candidate), SPLIT_MOVE_WORDS.when(candidate.day, candidate.start, candidate.end), splitSlotDetail(candidate));
 }
 
 function slotCellForCandidate(paneIdx, candidate, kind = null) {
@@ -2928,6 +3125,15 @@ function paneHasPlacementAtSlot(paneIdx, kind, day, start) {
   );
 }
 
+/* The line at the foot while a time is tried for the class selected. */
+function sayMovePreview(located, { day, start, end }, candidate) {
+  const label = located ? SPLIT_MOVE_WORDS.name(placementShortLabel(located.placement)) : SPLIT_MOVE_WORDS.theClass;
+  const pairText = canBundleCandidate(candidate)
+    ? SPLIT_MOVE_WORDS.bundleWith(placementShortLabel(candidate.pair.companion), SPLIT_MOVE_WORDS.beside(candidate.pair.relation, candidate.pair.start, candidate.pair.end))
+    : '';
+  $('twsStatusHover').textContent = SPLIT_MOVE_WORDS.preview(label, SPLIT_MOVE_WORDS.when(day, start, end), splitSlotDetail(candidate), pairText);
+}
+
 function restorePendingMovePreview() {
   const pending = S.slotAssist.pendingMove;
   if (!pending || String(pending.placementId) !== String(S.slotAssist.placementId)) return;
@@ -2937,13 +3143,7 @@ function restorePendingMovePreview() {
     cell.classList.add('assist-preview');
     const candidate = S.slotAssist.candidates.get(key);
     const located = findPlacement(pending.placementId);
-    const label = located ? placementShortLabel(located.placement) : 'Selection';
-    if (candidate) {
-      const pairText = canBundleCandidate(candidate)
-        ? ` Bundle ${placementShortLabel(candidate.pair.companion)} ${candidate.pair.relation} ${candidate.pair.start}-${candidate.pair.end}.`
-        : '';
-      $('twsStatusHover').textContent = `Preview move ${label} -> ${pending.day} ${pending.start}-${pending.end}: ${splitSlotDetail(candidate)}.${pairText} Click same slot again to apply.`;
-    }
+    if (candidate) sayMovePreview(located, pending, candidate);
   }
 }
 
@@ -2969,9 +3169,10 @@ function paintSlotAssistCandidates(paneIdx, placement, candidates, opts = {}) {
     cell.dataset.slotAssistKey = key;
     cell.dataset.slotAssistTitle = splitSlotDetail(candidate);
     const exactLoading = slotAssistExactRepairLoading(candidate);
+    const when = SPLIT_MOVE_WORDS.when(candidate.day, candidate.start, candidate.end);
     cell.title = exactLoading
-      ? `${candidate.day} ${candidate.start}-${candidate.end} | Exact student repair is running`
-      : `${candidate.day} ${candidate.start}-${candidate.end} | ${splitSlotLabel(candidate)} | ${splitSlotDetail(candidate)}`;
+      ? `${when} | ${SPLIT_MOVE_WORDS.exactIsRunning}`
+      : `${when} | ${splitSlotLabel(candidate)} | ${splitSlotDetail(candidate)}`;
     const tone = slotAssistTone(candidate);
     if (tone === 'avoid') cell.classList.add('assist-avoid');
     else if (tone === 'risky') cell.classList.add('assist-risky');
@@ -3013,26 +3214,27 @@ function paintSlotAssistCandidates(paneIdx, placement, candidates, opts = {}) {
     || actionable.find(candidate => slotAssistTone(candidate) === 'risky')
     || actionable[0]
     || candidates[0];
-  const bestText = best ? `${bestSafe ? 'validated ' : 'manual review '}${best.day} ${best.start}-${best.end}` : 'none';
-  const pairText = best?.pair ? ` | pair ${best.pair.companion.section || ''} ${best.pair.relation} ${best.pair.start}-${best.pair.end}` : '';
+  const bestText = best ? SPLIT_MOVE_WORDS.bestTime(SPLIT_MOVE_WORDS.when(best.day, best.start, best.end), bestSafe) : SPLIT_MOVE_WORDS.none;
+  const pairText = best?.pair ? SPLIT_MOVE_WORDS.withPair(best.pair.companion.section || '', SPLIT_MOVE_WORDS.beside(best.pair.relation, best.pair.start, best.pair.end)) : '';
   const exactLoading = slotAssistExactRepairLoading();
   const source = exactLoading
-    ? ` | exact repair running for ${actionable.length} slots`
+    ? SPLIT_MOVE_WORDS.exactOn(actionable.length)
     : deepRows.length
-    ? ` | exact repair ${helps} recover / ${worsens} blocked`
+    ? SPLIT_MOVE_WORDS.exactFound(helps, worsens)
     : outcomeRows.length
     ? ''
-    : (opts.studentAware ? ` | student-aware ${affected} total pressure` : '');
+    : (opts.studentAware ? SPLIT_MOVE_WORDS.pressure(affected) : '');
   const actionText = emptyHighlighted
     ? (exactLoading
-      ? 'wait for exact repair results'
+      ? SPLIT_MOVE_WORDS.waitExact
       : exactRows.length
-      ? 'Click a Repair/Help slot to approve and apply the exact student repair'
-      : (opts.sticky ? 'Click a highlighted empty slot to preview; click again to move' : 'drop on a highlighted slot'))
-    : 'No empty candidate slots visible in this pane';
+      ? SPLIT_MOVE_WORDS.pickExact
+      : (opts.sticky ? SPLIT_MOVE_WORDS.pick : SPLIT_MOVE_WORDS.dropOn))
+    : SPLIT_MOVE_WORDS.noSlots;
+  const held = SPLIT_MOVE_WORDS[opts.sticky ? 'selected' : 'dragging'](placementShortLabel(placement));
   const statusLead = exactLoading
-    ? `${opts.sticky ? 'Selected' : 'Dragging'} ${placementShortLabel(placement)} | solving actual student repair`
-    : `${opts.sticky ? 'Selected' : 'Dragging'} ${placementShortLabel(placement)} | ${clean} clean | recommended ${bestText}${pairText}`;
+    ? `${held} | ${SPLIT_MOVE_WORDS.solving}`
+    : `${held} | ${SPLIT_MOVE_WORDS.counted(clean, bestText)}${pairText}`;
   $('twsStatusHover').textContent = `${statusLead}${source} | ${actionText}`;
   restorePendingMovePreview();
 }
@@ -3865,7 +4067,7 @@ function renderPane(idx) {
     );
     return `
       <span class="gtab${gi === p.group ? ' on' : ''}" data-group="${gi}">
-        G${gi + 1} <span class="cx">${courses}c${stu ? ' · ' + stu + ' st' : ''}</span>${groupHasClash[gi] ? '<span class="clash-dot"></span>' : ''}
+        G${gi + 1} <span class="cx">${esc(SPLIT_MOVE_WORDS.tab(courses, stu))}</span>${groupHasClash[gi] ? '<span class="clash-dot"></span>' : ''}
       </span>
     `;
   }).join('');
@@ -4213,7 +4415,7 @@ function bindPaneControls(idx) {
         selectCells(idx, cell.dataset.placementId);
         S.selectedPaneIdx = idx;
         S.selectedPlacementId = parseInt(cell.dataset.placementId);
-        $('twsStatusHover').textContent = `Selected ${cell.querySelector('.cid')?.textContent}`;
+        $('twsStatusHover').textContent = SPLIT_MOVE_WORDS.selected(cell.querySelector('.cid')?.textContent);
         beginSlotAssist(idx, S.selectedPlacementId, { sticky: true });
         // Conflicted cells open directly into evidence so the marker is actionable.
         if (cell.classList.contains('clash')) openSelectionInspector();
@@ -4669,7 +4871,7 @@ function previewSelectedMoveToSlot(paneIdx, cell) {
   ) {
     if (pending.applying) return true;
     pending.applying = true;
-    $('twsStatusHover').textContent = `Moving to ${day} ${start}-${end}...`;
+    $('twsStatusHover').textContent = SPLIT_MOVE_WORDS.moving(SPLIT_MOVE_WORDS.when(day, start, end));
     applyCandidateMove({
       placementId: S.selectedPlacementId,
       targetPaneIdx: paneIdx,
@@ -4689,12 +4891,7 @@ function previewSelectedMoveToSlot(paneIdx, cell) {
   S.slotAssist.pendingMove = { placementId: S.selectedPlacementId, paneIdx, day, start, end };
   const located = findPlacement(S.selectedPlacementId);
   if (located) loadPendingMoveBest(S.slotAssist.pendingMove, located.placement, candidate);
-  const label = located ? placementShortLabel(located.placement) : 'Selection';
-  const pairText = canBundleCandidate(candidate)
-    ? ` Bundle ${placementShortLabel(candidate.pair.companion)} ${candidate.pair.relation} ${candidate.pair.start}-${candidate.pair.end}.`
-    : '';
-  const actionText = 'Click same slot again to apply.';
-  $('twsStatusHover').textContent = `Preview move ${label} -> ${day} ${start}-${end}: ${splitSlotDetail(candidate)}.${pairText} ${actionText}`;
+  sayMovePreview(located, S.slotAssist.pendingMove, candidate);
   if (RP.open && RP.tab === 'selection') renderRpanel();
   return true;
 }
