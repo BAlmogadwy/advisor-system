@@ -368,7 +368,7 @@ def instructors_create_view(request: HttpRequest) -> HttpResponse:
     payload, err = _safe_json(request)
     if err:
         return err
-    full_name = str(payload.get("full_name", "")).strip()
+    full_name = people_names.clean_name(payload.get("full_name"))
     norm = normalise_instructor(full_name)
     if not norm:
         return _err("full_name is required", code="VALIDATION", status=400)
@@ -382,7 +382,7 @@ def instructors_create_view(request: HttpRequest) -> HttpResponse:
             person = people_names.typed(
                 full_name,
                 people_names.TEACHER,
-                source="teacher_screen",
+                source=people_names.TEACHER_SCREEN,
                 by=request.user.get_username(),
                 answer=_text(payload.get("person")),
                 programmes=_programmes(payload.get("department")),
@@ -418,6 +418,10 @@ def instructors_update_view(request: HttpRequest) -> HttpResponse:
         return err
     try:
         with transaction.atomic():
+            if "full_name" in payload:
+                # Before the row: whoever reads a page of names holds the list, and then
+                # needs the rows of its teachers.
+                people_names.hold_the_list()
             # The row lock makes the department checked here the one this save
             # replaces, even if someone else is moving the instructor right now.
             instructor = Instructor.objects.select_for_update().filter(pk=payload.get("id")).first()
@@ -434,15 +438,15 @@ def instructors_update_view(request: HttpRequest) -> HttpResponse:
                     return refused
             fields: list[str] = []
             if "full_name" in payload:
-                full_name = str(payload.get("full_name", "")).strip()
+                full_name = people_names.clean_name(payload.get("full_name"))
                 norm = normalise_instructor(full_name)
                 if not norm:
                     return _err("full_name cannot be empty", code="VALIDATION", status=400)
-                person = people_names.person_of_row(instructor, source="teacher_screen")
+                source = people_names.TEACHER_SCREEN
                 people_names.rename(
-                    person,
+                    people_names.person_of_row(instructor, source=source),
                     full_name,
-                    source="teacher_screen",
+                    source=source,
                     by=request.user.get_username(),
                     answer=_text(payload.get("person")),
                     sees=_sees(request),

@@ -22,7 +22,7 @@ import re
 import unicodedata
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from django.db import connection, transaction
@@ -46,6 +46,8 @@ TEACHER, ADVISOR, ACCOUNT = "teacher", "advisor", "account"
 KNOWN, QUESTION, NEW = "known", "question", "new"
 #: The answer to a question that says: nobody of those, somebody else with the same name.
 ANOTHER = "another"
+#: Sources of a spelling that other rules ask for by name.
+PORTAL, ADVISOR_SCREEN, TEACHER_SCREEN = "portal", "advisor_screen", "teacher_screen"
 
 _TATWEEL = chr(0x640)
 #: Letters that are written in more than one way: hamza on alef, ta marbuta, final ya.
@@ -72,12 +74,17 @@ def clean_name(raw: object) -> str:
         for one in text
         if one.isspace() or unicodedata.category(one) not in {"Cf", "Cc"}
     )
-    return clean_advisor_name(text)
+    text = clean_advisor_name(text)
+    return text if _fold(text) else ""
 
 
 def name_key(raw: object) -> str:
     """What two spellings of one name share. Marks and the lengthening stroke do not count."""
-    text = unicodedata.normalize("NFD", clean_name(raw).replace(_TATWEEL, "").casefold())
+    return _fold(clean_name(raw))
+
+
+def _fold(name: str) -> str:
+    text = unicodedata.normalize("NFD", name.replace(_TATWEEL, "").casefold())
     # Only the vowel marks go. A hamza is a letter: with and without it are two spellings.
     text = "".join(one for one in text if not 0x64B <= ord(one) <= 0x652)
     return " ".join(unicodedata.normalize("NFC", text).split())
@@ -122,10 +129,11 @@ class Found:
     status: str
     person_id: int | None = None
     candidates: tuple[Candidate, ...] = ()
-    #: Known by a row that is older than the list and still has no person.
+    #: The row of the asked kind with this name that is older than the list: no person yet.
     old_row: AcademicAdvisor | Instructor | None = None
     similar: tuple[str, ...] = ()
-    #: Why it is a question: "side", "department" or "several".
+    #: Why it is a question: "side", "department", "several", or where a screen asks for
+    #: reasons of its own "taken" (``rename``) and "account" (``seed_advisors``).
     why: str = ""
 
 
@@ -179,9 +187,8 @@ def check(incoming: Iterable[Incoming], kind: str) -> dict[str, Found]:
         name = clean_name(one.name)
         candidates = tuple(people[pk] for pk in by_key.get(key, ()))
         found[key] = _judge(name, key, one, kind, candidates, department_of)
-    unknown = [key for key, one in found.items() if one.status == NEW]
-    _old_rows(found, unknown, kind)
-    _hints(found, [key for key in unknown if found[key].status == NEW])
+    _old_rows(found, kind)
+    _hints(found)
     return found
 
 
@@ -224,21 +231,10 @@ def _candidates(ids: set[int]) -> dict[int, Candidate]:
         return {}
     people = Person.objects.filter(pk__in=ids).select_related("advisor", "teacher")
     rows = {one.pk: one for one in people}
-    advisors = {one.advisor.advisor_id: one.pk for one in rows.values() if hasattr(one, "advisor")}
-    teachers = {one.teacher.pk: one.pk for one in rows.values() if hasattr(one, "teacher")}
-    sides: dict[int, set[str]] = defaultdict(set)
-    for advisor_id, side in (
-        Student.objects.filter(advisor_id__in=advisors).values_list("advisor_id", "section")
-    ).distinct():
-        sides[advisors[advisor_id]].add(cohort_of_student_section(side))
-    for teacher_id, label in (
-        SectionInstructor.objects.filter(instructor_id__in=teachers, scenario__isnull=True)
-    ).values_list("instructor_id", "section"):
-        sides[teachers[teacher_id]].add(section_gender(label))
-    for teacher_id, side in (
-        CourseInstructor.objects.filter(instructor_id__in=teachers)
-    ).values_list("instructor_id", "section"):
-        sides[teachers[teacher_id]].add(cohort_of_student_section(side))
+    sides = _sides(
+        {one.advisor.advisor_id: one.pk for one in rows.values() if hasattr(one, "advisor")},
+        {one.teacher.pk: one.pk for one in rows.values() if hasattr(one, "teacher")},
+    )
     return {
         pk: Candidate(
             person_id=pk,
@@ -246,7 +242,7 @@ def _candidates(ids: set[int]) -> dict[int, Candidate]:
             teaches=hasattr(one, "teacher"),
             advises=hasattr(one, "advisor"),
             signs_in=one.user_id is not None,
-            sides=frozenset(sides[pk] & {"M", "F"}),
+            sides=sides[pk],
             programmes=(
                 (programmes_in(one.advisor.department) if hasattr(one, "advisor") else frozenset())
                 | (
@@ -260,8 +256,32 @@ def _candidates(ids: set[int]) -> dict[int, Candidate]:
     }
 
 
-def _old_rows(found: dict[str, Found], keys: list[str], kind: str) -> None:
-    """A row of the same kind that is older than the list is known by its own name."""
+def _sides(advisors: Mapping[str, int], teachers: Mapping[int, int]) -> dict[int, frozenset[str]]:
+    """Men, women or both: whom these advisors (by number) and teachers (by id) have. The
+    result goes by the number each of them is mapped to."""
+    sides: dict[int, set[str]] = {one: set() for one in (*advisors.values(), *teachers.values())}
+    for advisor_id, side in (
+        Student.objects.filter(advisor_id__in=advisors).values_list("advisor_id", "section")
+    ).distinct():
+        sides[advisors[advisor_id]].add(cohort_of_student_section(side))
+    for teacher_id, label in (
+        SectionInstructor.objects.filter(instructor_id__in=teachers, scenario__isnull=True)
+    ).values_list("instructor_id", "section"):
+        sides[teachers[teacher_id]].add(section_gender(label))
+    for teacher_id, side in (
+        CourseInstructor.objects.filter(instructor_id__in=teachers)
+    ).values_list("instructor_id", "section"):
+        sides[teachers[teacher_id]].add(cohort_of_student_section(side))
+    return defaultdict(frozenset, {pk: frozenset(have & {"M", "F"}) for pk, have in sides.items()})
+
+
+def _old_rows(found: dict[str, Found], kind: str) -> None:
+    """A row of the asked kind that is older than the list is known by its own name.
+
+    Its person is the one ``_judge`` found. Where that is a question it is not asked for the
+    row's sake: the row stays somebody of its own.
+    """
+    keys = [key for key, one in found.items() if not any(who.has(kind) for who in one.candidates)]
     if not keys or kind == ACCOUNT:
         return
     model = Instructor if kind == TEACHER else AcademicAdvisor
@@ -273,12 +293,13 @@ def _old_rows(found: dict[str, Found], keys: list[str], kind: str) -> None:
     for key in keys:
         rows = by_key.get(key, [])
         if len(rows) == 1:
-            found[key] = Found(found[key].name, key, KNOWN, old_row=rows[0])
+            found[key] = replace(found[key], status=KNOWN, old_row=rows[0], why="")
         elif rows:
-            found[key] = Found(found[key].name, key, QUESTION, why="several")
+            found[key] = replace(found[key], status=QUESTION, person_id=None, why="several")
 
 
-def _hints(found: dict[str, Found], keys: list[str]) -> None:
+def _hints(found: dict[str, Found]) -> None:
+    keys = [key for key, one in found.items() if one.status == NEW]
     if not keys:
         return
     near: dict[str, set[str]] = defaultdict(set)
@@ -287,7 +308,7 @@ def _hints(found: dict[str, Found], keys: list[str]) -> None:
     for key in keys:
         similar = near.get(_loose(key))
         if similar:
-            found[key] = Found(found[key].name, key, NEW, similar=tuple(sorted(similar)))
+            found[key] = replace(found[key], similar=tuple(sorted(similar)))
 
 
 def describe(found: Found) -> dict[str, Any]:
@@ -344,47 +365,78 @@ def settle(
     answers = answers or {}
     settled = Settled()
     for key, found in check(incoming, kind).items():
-        person_id = found.person_id
-        if found.status == QUESTION:
-            answer = str(answers.get(key, ""))
-            allowed = {str(who.person_id): who.person_id for who in found.candidates}
-            if answer in allowed:
-                person_id = allowed[answer]
-            elif answer != ANOTHER:
+        answer, person_id = str(answers.get(key, "")), found.person_id
+        if answer == ANOTHER:
+            person_id = None
+        elif found.status == QUESTION:
+            if answer not in {str(who.person_id) for who in found.candidates}:
                 settled.open.append(found)
                 continue
-        elif found.status == KNOWN and answers.get(key) == ANOTHER:
-            # Whoever types a name can say that it is another person after all.
-            person_id = None
-            found = Found(found.name, key, NEW)
-        if found.old_row is not None:
-            person = person_of_row(found.old_row, source=source)
-            settled.made += 1
-        elif person_id is None:
-            person = Person.objects.create(name=found.name, created_from=source)
+            person_id = int(answer)
+        row = found.old_row
+        if person_id is None:
+            person = _new_person(row.full_name if row else found.name, source=source, by=by)
             settled.made += 1
         else:
             person = Person.objects.get(pk=person_id)
+        if row is not None:
+            _link(row, person)
         add_spelling(person, found.name, source=source, by=by)
         settled.people[key] = person
     return settled
 
 
+def _new_person(name: str, *, source: str, by: str = "") -> Person:
+    person = Person.objects.create(name=clean_name(name), created_from=source)
+    add_spelling(person, name, source=source, by=by)
+    return person
+
+
 def add_spelling(person: Person, spelling: str, *, source: str, by: str = "") -> None:
-    PersonName.objects.get_or_create(
+    key = name_key(spelling)
+    if not key:
+        return
+    one, made = PersonName.objects.get_or_create(
         person=person,
-        key=name_key(spelling),
+        key=key,
         defaults={"spelling": clean_name(spelling), "source": source, "confirmed_by": by},
     )
+    if not made and one.source == TEACHER_SCREEN and source in {PORTAL, ADVISOR_SCREEN}:
+        # The superuser has now said so as well (``advisor_ids_named``).
+        one.source, one.confirmed_by = source, by
+        one.save(update_fields=["source", "confirmed_by"])
 
 
+def _link(row: AcademicAdvisor | Instructor, person: Person) -> None:
+    """The row is this person's from now on, and with an advisor's row its login."""
+    row.person = person
+    row.save(update_fields=["person"])
+    if isinstance(row, AcademicAdvisor):
+        held = UserScope.objects.filter(advisor_id=row.advisor_id).order_by("user_id").first()
+        if held is not None:
+            link_account(held.user_id, row.advisor_id)
+
+
+@transaction.atomic
 def person_of_row(row: AcademicAdvisor | Instructor, *, source: str) -> Person:
-    """The person of a row, made when the row is older than the list."""
+    """The person of a row. One that is older than the list gets them now by its own name, as
+    a new row would; where that is a question, it stays somebody of its own."""
     if row.person is None:
-        person = Person.objects.create(name=clean_name(row.full_name), created_from=source)
-        add_spelling(person, row.full_name, source=source)
-        row.person = person
-        row.save(update_fields=["person"])
+        hold_the_list()
+        if isinstance(row, Instructor):
+            kind, sides = TEACHER, _sides({}, {row.pk: 0})[0]
+        else:
+            kind, sides = ADVISOR, _sides({row.pk: 0}, {})[0]
+        name = row.full_name
+        found = check([Incoming(name, sides, programmes_in(row.department))], kind)
+        one = found.get(name_key(name))
+        person = None
+        if one is not None and not any(who.has(kind) for who in one.candidates):
+            person = Person.objects.filter(pk=one.person_id).first()
+        person = person or _new_person(name, source=source)
+        _link(row, person)
+        add_spelling(person, name, source=source)
+    assert row.person is not None
     return row.person
 
 
@@ -396,8 +448,12 @@ def teacher_of(person: Person, **details: object) -> tuple[Instructor, bool]:
         return row, False
     name = str(details.pop("full_name", "") or person.name)
     normalised = normalise_instructor(name)
-    if Instructor.objects.filter(normalised_name=normalised).exists():
-        raise NameUsed(name)
+    row = Instructor.objects.filter(normalised_name=normalised).first()
+    if row is not None:
+        if row.person_id is not None:
+            raise NameUsed(name)
+        _link(row, person)  # older than the list, under another spelling of this person
+        return row, False
     return (
         Instructor.objects.create(
             person=person, full_name=name, normalised_name=normalised, **details
@@ -419,11 +475,7 @@ def write_advisor(
         defaults={"full_name": full_name, "email": email, "department": department},
     )
     if person is not None and row.person_id is None:
-        row.person = person
-        row.save(update_fields=["person"])
-        linked = UserScope.objects.filter(advisor_id=advisor_id).order_by("user_id").first()
-        if linked is not None:
-            link_account(linked.user_id, advisor_id)
+        _link(row, person)
     return row
 
 
@@ -452,16 +504,19 @@ def link_account(user_id: int, advisor_id: str) -> None:
 
 
 class NameAsked(Exception):
-    """A typed name belongs to somebody already, and only a person can say who is meant."""
+    """A typed name belongs to somebody already, and only a person can say who is meant.
 
-    def __init__(self, found: Found, *, same_allowed: bool = True, hidden: bool = False) -> None:
-        self.found, self.same_allowed, self.hidden = found, same_allowed, hidden
+    ``free``: who of them may be meant. The others already have what is being made.
+    """
+
+    def __init__(self, found: Found, free: Iterable[int] = (), *, hidden: bool = False) -> None:
+        self.found, self.free, self.hidden = found, frozenset(free), hidden
         if hidden:
             self.text = (
                 "This name is already in use. The superuser decides whether it is the same person.",
                 "هذا الاسم مستعمل. يقرّر مدير النظام هل هو الشخص نفسه.",
             )
-        elif same_allowed:
+        elif self.free:
             self.text = (
                 "Somebody already has this name. Say whether it is the same person, then save.",
                 "هذا الاسم موجود. حدّد هل هو الشخص نفسه ثم احفظ.",
@@ -482,15 +537,17 @@ class NameAsked(Exception):
         """For the screen; whoever may not see the people of the name gets none."""
         if self.hidden:
             return None
-        return {**describe(self.found), "same_allowed": self.same_allowed}
+        asked = describe(self.found)
+        for who in asked["people"]:
+            who["same_allowed"] = who["id"] in self.free
+        return asked
 
 
 Sees = Callable[[Candidate], bool]
 
 
-def _ask(found: Found, sees: Sees | None, *, same_allowed: bool) -> NameAsked:
-    hidden = sees is not None and not all(sees(who) for who in found.candidates)
-    return NameAsked(found, same_allowed=same_allowed, hidden=hidden)
+def _hidden(found: Found, sees: Sees | None) -> bool:
+    return sees is not None and not all(sees(who) for who in found.candidates)
 
 
 @transaction.atomic
@@ -506,23 +563,27 @@ def typed(
 ) -> Person:
     """The person of a name typed for a NEW row of this kind, or ``NameAsked``.
 
-    ``answer`` is the reply to the question of the try before. ``sees`` says whom the writer may
-    see: a name of somebody else is the superuser's to decide, and nothing is told about them.
+    ``answer`` is the reply to the question of the try before. Whoever already has a row of
+    this kind cannot be meant: a second one is for somebody else with the same name. ``sees``
+    says whom the writer may see: a name of somebody else is the superuser's to decide,
+    whatever the answer, and nothing is told about them.
     """
     hold_the_list()
-    one = Incoming(name, programmes=programmes)
-    ((key, found),) = check([one], kind).items()
-    here = found.old_row is not None or any(
-        who.person_id == found.person_id and who.has(kind) for who in found.candidates
-    )
-    if here and answer != ANOTHER:
-        raise _ask(found, sees, same_allowed=False)
-    if sees is not None and not all(sees(who) for who in found.candidates):
-        raise _ask(found, sees, same_allowed=False)
-    settled = settle([one], kind, source=source, by=by, answers={key: answer} if answer else None)
-    if key not in settled.people:
-        raise _ask(found, sees, same_allowed=True)
-    return settled.people[key]
+    ((_key, found),) = check([Incoming(name, programmes=programmes)], kind).items()
+    if _hidden(found, sees):
+        raise NameAsked(found, hidden=True)
+    free = {str(who.person_id): who.person_id for who in found.candidates if not who.has(kind)}
+    here = found.old_row is not None or len(free) < len(found.candidates)
+    if answer in free:
+        person = Person.objects.get(pk=free[answer])
+    elif answer == ANOTHER or found.status == NEW:
+        return _new_person(name, source=source, by=by)
+    elif found.status == KNOWN and not here:
+        person = Person.objects.get(pk=found.person_id)
+    else:
+        raise NameAsked(found, free.values())
+    add_spelling(person, name, source=source, by=by)
+    return person
 
 
 @transaction.atomic
@@ -532,50 +593,36 @@ def rename(
     """Another spelling for a person we have. Both are known from then on."""
     hold_the_list()
     key = name_key(name)
-    if person.names.filter(key=key).exists():
-        return
-    others = set(
-        PersonName.objects.filter(key=key)
-        .exclude(person=person)
-        .values_list("person_id", flat=True)
-    )
-    if others and answer != ANOTHER:
+    others = set(PersonName.objects.filter(key=key).values_list("person_id", flat=True))
+    if others and person.pk not in others:
         candidates = tuple(_candidates(others).values())
         found = Found(clean_name(name), key, QUESTION, None, candidates, why="taken")
-        raise _ask(found, sees, same_allowed=False)
+        hidden = _hidden(found, sees)
+        if hidden or answer != ANOTHER:
+            raise NameAsked(found, hidden=hidden)
     add_spelling(person, name, source=source, by=by)
-
-
-def would_ask(name: str, kind: str, *, answer: str = "") -> NameAsked | None:
-    """The question ``typed`` would ask now, if any. Writes nothing."""
-    try:
-        with transaction.atomic():
-            typed(name, kind, source="", by="", answer=answer)
-            transaction.set_rollback(True)
-    except NameAsked as asked:
-        return asked
-    return None
-
-
-@transaction.atomic
-def give_account(name: str, user_id: int, *, by: str, answer: str = "") -> Person:
-    """The person whose new account this is."""
-    person = typed(name, ACCOUNT, source="account", by=by, answer=answer)
-    person.user_id = user_id
-    person.save(update_fields=["user"])
-    return person
 
 
 # ── Reading ──────────────────────────────────────────────────────
 
 
-def advisor_ids_named(name: object) -> list[str]:
-    """The numbered advisors who have this name in any spelling on file."""
+def advisor_ids_named(name: object, *, unseen: bool = False) -> list[str]:
+    """The numbered advisors who have this name in any spelling on file.
+
+    ``unseen``: nobody looks at the answer, as in a scrape. A spelling that only the teacher
+    screen knows does not count then: a head of department writes there, and what they write
+    must not hand out students by itself.
+    """
     key = name_key(name)
     if not key:
         return []
+    spelled = PersonName.objects.filter(key=key)
+    if unseen:
+        spelled = spelled.exclude(source=TEACHER_SCREEN)
     ids = set(
-        AcademicAdvisor.objects.filter(person__names__key=key).values_list("advisor_id", flat=True)
+        AcademicAdvisor.objects.filter(person__in=spelled.values("person")).values_list(
+            "advisor_id", flat=True
+        )
     )
     ids |= {
         advisor_id

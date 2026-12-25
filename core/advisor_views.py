@@ -86,14 +86,15 @@ def _person_of_advisor(
         return people_names.typed(
             full_name,
             people_names.ADVISOR,
-            source="advisor_screen",
+            source=people_names.ADVISOR_SCREEN,
             by=by,
             answer=answer,
             programmes=people_names.programmes_in(department),
         )
-    person = people_names.person_of_row(row, source="advisor_screen")
-    people_names.rename(person, full_name, source="advisor_screen", by=by, answer=answer)
-    person.name = people_names.clean_name(full_name)
+    source = people_names.ADVISOR_SCREEN
+    person = people_names.person_of_row(row, source=source)
+    people_names.rename(person, full_name, source=source, by=by, answer=answer)
+    person.name = full_name
     person.save(update_fields=["name"])
     return person
 
@@ -106,7 +107,7 @@ def advisor_upsert_view(request: HttpRequest) -> JsonResponse:
         return err
 
     advisor_id = str(payload.get("advisor_id", "")).strip()
-    full_name = str(payload.get("full_name", "")).strip()
+    full_name = people_names.clean_name(payload.get("full_name"))
     email = str(payload.get("email", "")).strip()
     department = str(payload.get("department", "")).strip()
 

@@ -48,13 +48,14 @@ def test_advisor_upsert_endpoint(monkeypatch: MonkeyPatch) -> None:
     _login_superadmin()
     monkeypatch.setattr(
         "core.advisor_views.upsert_academic_advisor",
-        lambda advisor_id, full_name, email, department: {
+        lambda advisor_id, full_name, email, department, person: {
             "ok": True,
             "advisor": {
                 "advisor_id": advisor_id,
                 "full_name": full_name,
                 "email": email,
                 "department": department,
+                "person": person.name,
             },
         },
     )
@@ -69,6 +70,7 @@ def test_advisor_upsert_endpoint(monkeypatch: MonkeyPatch) -> None:
     payload = response.json()
     assert payload["ok"] is True
     assert payload["advisor"]["advisor_id"] == "A002"
+    assert payload["advisor"]["person"] == "Dr. Two"
 
 
 def test_ensure_students_advisor_column_endpoint(monkeypatch: MonkeyPatch) -> None:
@@ -112,7 +114,7 @@ def test_assign_students_advisors_endpoint(monkeypatch: MonkeyPatch) -> None:
 def test_advisor_upsert_duplicate_email_error(monkeypatch: MonkeyPatch) -> None:
     _login_superadmin()
 
-    def _boom(advisor_id: str, full_name: str, email: str, department: str) -> None:
+    def _boom(advisor_id: str, full_name: str, email: str, department: str, person: object) -> None:
         raise Exception("UNIQUE constraint failed: academic_advisors.email")
 
     monkeypatch.setattr("core.advisor_views.upsert_academic_advisor", _boom)

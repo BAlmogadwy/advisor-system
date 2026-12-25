@@ -5,28 +5,6 @@ from django.conf import settings
 from django.db import migrations, models
 
 
-def _user_key(rule):
-    """PostgreSQL itself empties ``people.user_id`` when an account goes, as in 0095: after a
-    way back by code only, the older version does not know the table."""
-
-    def work(apps, schema_editor):
-        connection = schema_editor.connection
-        if connection.vendor != "postgresql":
-            return
-        quote = connection.ops.quote_name
-        with connection.cursor() as cursor:
-            found = connection.introspection.get_constraints(cursor, "people")
-        for name, one in found.items():
-            if one["foreign_key"] and one["columns"] == ["user_id"]:
-                schema_editor.execute(f"ALTER TABLE people DROP CONSTRAINT {quote(name)}")
-                schema_editor.execute(
-                    f"ALTER TABLE people ADD CONSTRAINT {quote(name)} FOREIGN KEY (user_id) "
-                    f"REFERENCES auth_user (id) {rule} DEFERRABLE INITIALLY DEFERRED"
-                )
-
-    return work
-
-
 class Migration(migrations.Migration):
     dependencies = [
         ("core", "0095_user_types_database_cascade"),
@@ -128,5 +106,4 @@ class Migration(migrations.Migration):
                 ],
             },
         ),
-        migrations.RunPython(_user_key("ON DELETE SET NULL"), _user_key("")),
     ]

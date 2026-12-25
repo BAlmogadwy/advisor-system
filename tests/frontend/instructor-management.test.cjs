@@ -274,11 +274,11 @@ test('a refusal is said in the server’s words; legacy "None" never returns to 
 });
 
 test('a name somebody has is asked about in the form; the answer goes with the next save, and a new name forgets it', async t => {
-  const person = { id: 9, name: 'Sam Lee', teaches: false, advises: true, signs_in: true, sides: ['M'], programmes: ['CS'] };
+  const person = { id: 9, name: 'Sam Lee', teaches: false, advises: true, signs_in: true, sides: ['M'], programmes: ['CS'], same_allowed: true };
   let asked = 0;
   const h = await page(t, { answer: url => (url === '/ops/instructors/create/' && asked++ === 0 ? {
     httpError: 409, ok: false,
-    error: { code: 'NAME_QUESTION', message: 'Say who it is', details: { question: { key: 'sam lee', name: 'Sam Lee', why: 'department', same_allowed: true, people: [person] } } },
+    error: { code: 'NAME_QUESTION', message: 'Say who it is', details: { question: { key: 'sam lee', name: 'Sam Lee', why: 'department', people: [person] } } },
   } : undefined) });
   const save = async () => {
     h.$('imInstructorForm').requestSubmit(h.$('imInstructorSave'));

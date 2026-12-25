@@ -249,9 +249,10 @@ def stored_advisor_for_portal_name(portal_name: object, current: object = "") ->
     a reassignment at the university reaches this database without a wipe:
 
     - a name exactly one numbered advisor carries, in any spelling the list of
-      people has for them -> that advisor's id, so the advisor keeps (or starts)
-      seeing the student. Only numbered rows count: seed_advisors and the student
-      delta read any other value as a name;
+      people has for them (but one only the teacher screen knows) -> that
+      advisor's id, so the advisor keeps (or starts) seeing the student. Only
+      numbered rows count: seed_advisors and the student delta read any other
+      value as a name;
     - an unknown name -> the name, until ``seed_advisors`` creates its advisor;
     - a blank or a placeholder such as ``null`` -> ``""`` (no advisor);
     - a name two or more advisor rows share -> never a guess between them: the
@@ -261,7 +262,7 @@ def stored_advisor_for_portal_name(portal_name: object, current: object = "") ->
     if not name:
         return ""
     current_value = str(current if current is not None else "").strip()
-    ids = people_names.advisor_ids_named(name)
+    ids = people_names.advisor_ids_named(name, unseen=True)
     if not ids:
         return name
     if len(ids) == 1:

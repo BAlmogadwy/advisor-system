@@ -1,8 +1,9 @@
 /* "Is this the same person?": the one way every screen asks about a name.
 
    A question comes from core.services.people_names:
-   { key, name, why, same_allowed, people: [{ id, name, teaches, advises, signs_in, sides, programmes }] }
-   Its answer is the number of one of those people, or 'another'. */
+   { key, name, why, people: [{ id, name, teaches, advises, signs_in, sides, programmes, same_allowed }] }
+   Its answer is the number of one of those people, or 'another'. Somebody with same_allowed false
+   is named only: they already have what is being made. */
 (() => {
   'use strict';
   const IS_AR = document.documentElement.lang === 'ar';
@@ -13,6 +14,7 @@
       department: IS_AR ? 'الاسم موجود لشخص في قسم آخر.' : 'Somebody in another department already has this name.',
       several: IS_AR ? 'أكثر من شخص يحمل هذا الاسم.' : 'More than one person has this name.',
       taken: IS_AR ? 'الاسم موجود لشخص مسجّل.' : 'Somebody already has this name.',
+      account: IS_AR ? 'الاسم موجود لشخص له حساب دخول.' : 'Somebody with an account already has this name.',
     },
     same: IS_AR ? 'الشخص نفسه' : 'The same person',
     another: IS_AR ? 'شخص آخر بالاسم نفسه' : 'Another person with the same name',
@@ -57,7 +59,7 @@
     choice.setAttribute('aria-label', T.answerFor(question.name));
     choice.append(new Option(first, ''));
     question.people.forEach(person => {
-      if (question.same_allowed === false) about.append(element('small', described(person)));
+      if (person.same_allowed === false) about.append(element('small', described(person)));
       else choice.append(new Option(`${T.same}: ${described(person)}`, String(person.id)));
     });
     choice.append(new Option(T.another, 'another'));

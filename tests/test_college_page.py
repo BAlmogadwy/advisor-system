@@ -264,6 +264,16 @@ def test_nothing_is_written_when_something_changed_after_the_preview(monkeypatch
     with pytest.raises(college_page.PageChanged):
         college_page.store(raw, expected_fingerprint=shown["preview_fingerprint"], by="tester")
 
+    def somebody_saves_meanwhile() -> dict:
+        TermSection.objects.all().delete()
+        return {"ok": True}
+
+    shown = college_page.preview(raw)
+    monkeypatch.setattr(db_admin_ops, "create_backup_snapshot", somebody_saves_meanwhile)
+    with pytest.raises(college_page.PageChanged):
+        college_page.store(raw, expected_fingerprint=shown["preview_fingerprint"], by="tester")
+    assert not TermSection.objects.exists()
+
 
 # ── The upload page ──────────────────────────────────────────────
 

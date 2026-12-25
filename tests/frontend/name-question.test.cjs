@@ -117,10 +117,12 @@ test('only the answers that were given are sent, and the open names are counted'
   assert.equal(ui.$('insertBtn').disabled, true);
 });
 
-test('a new account: a name that is taken is asked about, and only "another person" goes on', async t => {
+test('a new account: whoever has one already is named, and only the others can be chosen', async t => {
   const taken = {
     error: 'taken', code: 'NAME_QUESTION',
-    question: { ...question('sam', 'Sam', '', [person(4, 'Sam', { signs_in: true })]), same_allowed: false },
+    question: question('sam', 'Sam', '', [
+      person(4, 'Sam', { signs_in: true, same_allowed: false }), person(8, 'Sam', { teaches: true, same_allowed: true }),
+    ]),
   };
   const ui = await page(t, 'people', ['people-forms.js', 'page-people.js'], {
     [`POST ${process.env.NAMES_TEST_CREATE_URL}`]: [[taken, 409], [{ error: 'no' }, 400]],
@@ -135,7 +137,7 @@ test('a new account: a name that is taken is asked about, and only "another pers
   };
   await save();
   const choice = ui.$('ppNameQuestion').querySelector('select');
-  assert.deepEqual([...choice.options].map(one => one.value), ['', 'another']);
+  assert.deepEqual([...choice.options].map(one => one.value), ['', '8', 'another']);
   assert.match(ui.$('ppNameQuestion').textContent, say(/Sam \(has an account\)/, /Sam \(له حساب دخول\)/));
   choice.value = 'another';
   await save();

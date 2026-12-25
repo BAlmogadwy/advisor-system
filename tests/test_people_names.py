@@ -14,7 +14,9 @@ from pathlib import Path
 import pytest
 from django.contrib.auth.models import User
 from django.core.management import call_command
+from django.db import connection
 from django.test import Client
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from core.models import (
@@ -27,17 +29,27 @@ from core.models import (
     UserScope,
 )
 from core.services import people_names as names
+from core.services.access import writer
 from core.services.access.structure import ensure_structure
+from core.services.access.writer import RoleChangeRefused
 from core.services.advisors import stored_advisor_for_portal_name
-from core.services.people_names import ACCOUNT, ADVISOR, ANOTHER, TEACHER, Incoming
+from core.services.people_names import (
+    ACCOUNT,
+    ADVISOR,
+    ANOTHER,
+    TEACHER,
+    TEACHER_SCREEN,
+    Incoming,
+)
 from core.services.timetable_pr4_instructor import normalise_instructor
-from tests.access_kit import department, person, role
+from tests.access_kit import ACTOR, department, person, role
 
 pytestmark = pytest.mark.django_db
 
 SALEM = "سالم ناصر علي الغانم"
 SALEM_LONG = "سـالم  ناصر علي الغانم"  # a lengthened letter and two spaces
 AHMAD, AHMAD_PLAIN = "أحمد فهد سعد الراشد", "احمد فهد سعد الراشد"
+NO_NAME = chr(0x640) * 3  # only the lengthening stroke
 PASSWORD = "SharedFirst!48213"
 
 
@@ -95,7 +107,8 @@ def test_marks_lengthening_and_spaces_do_not_make_another_name():
     for spelling in (SALEM_LONG, f"  {SALEM} ", invisible, SALEM.replace("س", "سَ", 1)):
         assert names.name_key(spelling) == key
     assert names.name_key("Sam  LEE") == names.name_key("sam lee")
-    assert names.name_key("null") == names.name_key("  ") == ""
+    for nothing in ("null", "  ", NO_NAME, None):
+        assert (names.clean_name(nothing), names.name_key(nothing)) == ("", "")
 
 
 def test_a_nearly_equal_name_is_a_hint_and_never_a_match():
@@ -169,6 +182,83 @@ def test_a_row_older_than_the_list_is_known_by_its_name():
     assert (old.person.name, Instructor.objects.count()) == (SALEM, 1)
 
 
+def test_an_older_teacher_is_the_advisor_who_already_has_the_name():
+    old = Instructor.objects.create(full_name=SALEM, normalised_name=SALEM)
+    student(1, SALEM)
+    seed()
+    advisor = AcademicAdvisor.objects.get()
+    assert teacher(SALEM_LONG) == old
+    old.refresh_from_db()
+    assert (old.person, Person.objects.count()) == (advisor.person, 1)
+
+
+def test_an_older_teacher_is_found_by_another_spelling_of_the_person():
+    old = Instructor.objects.create(full_name=SALEM, normalised_name=SALEM)
+    student(1, SALEM)
+    seed()
+    advisor = AcademicAdvisor.objects.get()
+    names.add_spelling(advisor.person, AHMAD, source="advisor_screen")
+    assert teacher(AHMAD) == old
+    old.refresh_from_db()
+    assert (old.person, Instructor.objects.count()) == (advisor.person, 1)
+
+
+def test_an_older_advisor_whom_the_name_does_not_fit_stays_somebody_else():
+    row = teacher(SALEM, side="F")
+    AcademicAdvisor.objects.create(advisor_id="7", full_name=SALEM, email="a@x.test")
+    student(1, "7")
+    student(2, SALEM)
+    seed()
+    advisor = AcademicAdvisor.objects.get()
+    assert set(Student.objects.values_list("advisor_id", flat=True)) == {"7"}
+    assert advisor.person_id not in {None, row.person_id}
+
+
+def test_the_advisor_screen_does_not_join_them_either(boss):
+    row = teacher(SALEM, side="F")
+    AcademicAdvisor.objects.create(advisor_id="7", full_name=SALEM, email="a@x.test")
+    student(1, "7")
+    typed = {"advisor_id": "7", "full_name": AHMAD, "email": "a@x.test", "department": "CS"}
+    assert post(boss, "advisor_upsert", typed).status_code == 200
+    assert AcademicAdvisor.objects.get().person_id not in {None, row.person_id}
+
+
+def test_two_older_rows_with_one_name_are_a_question(boss):
+    for number in ("7", "8"):
+        AcademicAdvisor.objects.create(advisor_id=number, full_name=SALEM, email=f"{number}@x.test")
+    assert (ask(SALEM, ADVISOR).status, ask(SALEM, ADVISOR).why) == (names.QUESTION, "several")
+    typed = {"advisor_id": "9", "full_name": SALEM, "email": "9@x.test", "department": "CS"}
+    assert post(boss, "advisor_upsert", typed).status_code == 409
+    AcademicAdvisor.objects.filter(advisor_id="8").delete()
+    refused = post(boss, "advisor_upsert", typed)  # one older row: already here as well
+    assert (refused.status_code, refused.json()["question"]["people"]) == (409, [])
+    assert post(boss, "advisor_upsert", {**typed, "person": ANOTHER}).status_code == 200
+
+
+def test_an_older_row_that_is_no_advisor_yet_and_one_without_a_name(boss):
+    AcademicAdvisor.objects.create(advisor_id=SALEM, full_name=SALEM, email="a@x.test")
+    typed = {"advisor_id": "7", "full_name": SALEM, "email": "b@x.test", "department": "CS"}
+    assert post(boss, "advisor_upsert", typed).status_code == 200
+    AcademicAdvisor.objects.create(advisor_id="8", full_name="null", email="c@x.test")
+    named = {**typed, "advisor_id": "8", "full_name": AHMAD, "email": "c@x.test"}
+    assert post(boss, "advisor_upsert", named).status_code == 200
+    assert not PersonName.objects.filter(key="").exists()
+
+
+def test_a_row_never_moves_to_another_person():
+    row = teacher(SALEM)
+    names.write_advisor("7", SALEM, "a@x.test", "CS", row.person)
+    other = names.settle(
+        [Incoming(SALEM)], ACCOUNT, source="portal", answers={names.name_key(SALEM): ANOTHER}
+    ).people[names.name_key(SALEM)]
+    names.write_advisor("7", SALEM, "a@x.test", "IS", other)
+    assert AcademicAdvisor.objects.get().person == row.person
+    with pytest.raises(names.NameUsed):
+        names.teacher_of(other)
+    row.refresh_from_db()
+    assert row.person != other
+
+
 # ── The portal and the advisors ──────────────────────────────────
 
 
@@ -180,6 +270,21 @@ def test_the_portals_name_finds_the_advisor_in_any_known_spelling():
     assert stored_advisor_for_portal_name(AHMAD) == AHMAD
     names.add_spelling(row.person, AHMAD, source="advisor_screen")
     assert stored_advisor_for_portal_name(AHMAD) == row.advisor_id
+
+
+def test_a_spelling_of_the_teacher_screen_gives_no_students_by_itself(boss):
+    student(1, SALEM)
+    seed()
+    post(boss, "instructors_create", {"full_name": SALEM, "department": "CS"})
+    row = Instructor.objects.get()
+    assert post(boss, "instructors_update", {"id": row.pk, "full_name": AHMAD}).status_code == 200
+    assert stored_advisor_for_portal_name(AHMAD) == AHMAD
+    student(2, AHMAD)
+    assert f"{AHMAD} = {SALEM}" in seed(dry_run=True)  # the superuser sees whose name it is
+    seed()
+    advisor = AcademicAdvisor.objects.get()
+    assert (advisor.full_name, User.objects.filter(is_superuser=False).count()) == (SALEM, 1)
+    assert stored_advisor_for_portal_name(AHMAD) == advisor.advisor_id
 
 
 def test_an_advisor_older_than_the_list_is_found_by_the_portals_name():
@@ -227,6 +332,64 @@ def test_two_spellings_on_the_students_are_one_advisor():
     assert (Person.objects.count(), User.objects.count()) == (1, 1)
 
 
+def test_what_the_superuser_writes_for_an_advisor_is_sure(boss):
+    """The same spelling was known from the teacher screen only."""
+    teacher_typed = {"full_name": SALEM, "department": "CS"}
+    post(boss, "instructors_create", teacher_typed)
+    AcademicAdvisor.objects.create(advisor_id="7", full_name=SALEM, email="a@x.test")
+    typed = {"advisor_id": "7", "full_name": f"{SALEM} X", "email": "a@x.test", "department": "CS"}
+    assert post(boss, "advisor_upsert", typed).status_code == 200
+    assert stored_advisor_for_portal_name(SALEM) == "7"
+    row = Instructor.objects.get()
+    post(boss, "instructors_update", {"id": row.pk, "full_name": AHMAD})
+    assert stored_advisor_for_portal_name(AHMAD) == AHMAD
+    assert post(boss, "advisor_upsert", {**typed, "full_name": AHMAD}).status_code == 200
+    assert stored_advisor_for_portal_name(AHMAD) == "7"
+    assert Person.objects.count() == 1
+
+
+def test_two_names_of_one_teacher_are_one_advisor():
+    row = teacher(AHMAD)
+    names.add_spelling(row.person, SALEM, source=TEACHER_SCREEN)
+    student(1, SALEM)
+    student(2, AHMAD, program="IS")
+    assert " 1 new account(s)" in seed(dry_run=True)
+    seed()
+    advisor = AcademicAdvisor.objects.get()
+    assert stored_advisor_for_portal_name(SALEM) == advisor.advisor_id
+    assert set(Student.objects.values_list("advisor_id", flat=True)) == {advisor.advisor_id}
+    assert (advisor.person, advisor.department) == (row.person, "CS,IS")
+    assert (Person.objects.count(), User.objects.count()) == (1, 1)
+
+
+def test_an_older_advisor_under_the_second_name_is_that_one_advisor():
+    row = teacher(AHMAD)
+    names.add_spelling(row.person, SALEM, source="college_page")
+    AcademicAdvisor.objects.create(advisor_id="7", full_name=SALEM, email="a@x.test")
+    student(1, SALEM)
+    student(2, AHMAD)
+    seed()
+    assert AcademicAdvisor.objects.get().person == row.person
+    assert set(Student.objects.values_list("advisor_id", flat=True)) == {"7"}
+
+
+def test_two_answers_for_one_person_make_one_advisor():
+    row = teacher(SALEM, side="F")
+    names.add_spelling(row.person, AHMAD, source="college_page")
+    student(1, SALEM)
+    student(2, AHMAD, program="IS")
+    seed(same=[SALEM])
+    advisor = AcademicAdvisor.objects.get()
+    assert (advisor.person, advisor.department) == (row.person, "CS")
+    assert Student.objects.get(pk=2).advisor_id == AHMAD
+    AcademicAdvisor.objects.all().delete()
+    Student.objects.filter(pk=1).update(advisor_id=SALEM)
+    seed(same=[SALEM, AHMAD])
+    advisor = AcademicAdvisor.objects.get()
+    assert set(Student.objects.values_list("advisor_id", flat=True)) == {advisor.advisor_id}
+    assert (advisor.person, advisor.department) == (row.person, "CS,IS")
+
+
 def test_another_person_with_the_teachers_name_becomes_the_advisor():
     row = teacher(SALEM, side="F")
     student(1, SALEM)
@@ -267,9 +430,8 @@ def test_an_advisor_typed_as_a_teacher_is_the_same_person(boss):
     Instructor.objects.update(full_name=AHMAD, normalised_name=AHMAD)
     (shown,) = boss.get(reverse("instructor_advisors")).json()["advisors"]
     assert shown["already_instructor"] is True  # the same person, whatever the spelling
-    Instructor.objects.update(
-        full_name=SALEM_LONG, normalised_name=normalise_instructor(SALEM_LONG)
-    )
+    typed = names.clean_name(SALEM_LONG)
+    Instructor.objects.update(full_name=typed, normalised_name=normalise_instructor(typed))
     again = post(boss, "instructors_create", {"full_name": SALEM_LONG, "department": "CS"})
     assert (again.status_code, again.json()["error"]["code"]) == (409, "DUPLICATE")
     respelt = post(boss, "instructors_create", {"full_name": SALEM, "department": "CS"})
@@ -286,7 +448,7 @@ def test_a_teacher_of_another_department_is_asked_about(boss):
     error = refused.json()["error"]
     question = error["details"]["question"]
     assert (refused.status_code, error["code"]) == (409, "NAME_QUESTION")
-    assert (question["why"], question["same_allowed"]) == ("department", True)
+    assert (question["why"], question["people"][0]["same_allowed"]) == ("department", True)
     assert not Instructor.objects.exists()
     same = post(boss, "instructors_create", {**typed, "person": str(advisor.person_id)})
     assert (same.status_code, Instructor.objects.get().person) == (201, advisor.person)
@@ -304,6 +466,42 @@ def test_a_head_learns_nothing_about_a_person_outside_the_department(settings):
         assert (refused.status_code, error["code"]) == (409, "NAME_IN_USE")
         assert "details" not in error
     assert not Instructor.objects.exists()
+    own, _ = names.teacher_of(
+        names.typed(AHMAD, TEACHER, source="teacher_screen", by="head.is"), department="IS"
+    )
+    for answer in ("", ANOTHER):
+        renamed = {"id": own.pk, "full_name": SALEM, "person": answer}
+        refused = post(head, "instructors_update", renamed)
+        error = refused.json()["error"]
+        assert (refused.status_code, error["code"]) == (409, "NAME_IN_USE")
+        assert "details" not in error
+    assert not own.person.names.filter(key=names.name_key(SALEM)).exists()
+
+
+def test_a_name_of_marks_only_is_no_name(boss):
+    for typed in (NO_NAME, "null", None):
+        refused = post(boss, "instructors_create", {"full_name": typed, "department": "CS"})
+        assert refused.status_code == 400
+    advisor = {"advisor_id": "7", "full_name": NO_NAME, "email": "a@x.test", "department": "CS"}
+    assert "required" in post(boss, "advisor_upsert", advisor).json()["error"]
+    student(1, NO_NAME)
+    assert "Skipped placeholder" in seed(dry_run=True)
+    assert not Person.objects.exists()
+
+
+def test_a_rename_takes_the_list_before_the_teachers_row(boss, monkeypatch):
+    """A page of names holds the list and then needs the rows of its teachers."""
+    row, hold, before = teacher(SALEM), names.hold_the_list, []
+
+    def held() -> None:
+        ran = connection.queries[captured.initial_queries :]
+        before.append([one for one in ran if "instructors" in one["sql"]])
+        hold()
+
+    monkeypatch.setattr(names, "hold_the_list", held)
+    with CaptureQueriesContext(connection) as captured:
+        post(boss, "instructors_update", {"id": row.pk, "full_name": AHMAD})
+    assert before[0] == []
 
 
 def test_a_renamed_teacher_is_known_by_both_names_and_the_advisor_stays(boss):
@@ -322,8 +520,10 @@ def test_a_rename_to_somebody_elses_name_is_asked_about(boss):
     renamed = {"id": row.pk, "full_name": AHMAD.replace("ا", "ـا")}
     refused = post(boss, "instructors_update", renamed)
     question = refused.json()["error"]["details"]["question"]
-    assert (refused.status_code, question["same_allowed"]) == (409, False)
-    assert [who["id"] for who in question["people"]] == [other.person_id]
+    assert refused.status_code == 409
+    assert [(who["id"], who["same_allowed"]) for who in question["people"]] == [
+        (other.person_id, False)
+    ]
     assert post(boss, "instructors_update", {**renamed, "person": ANOTHER}).status_code == 200
     assert Instructor.objects.get(pk=row.pk).person_id == row.person_id
 
@@ -346,6 +546,53 @@ def test_the_advisor_screen_compares_the_name_too(boss):
     assert known == {SALEM, AHMAD}
 
 
+def test_whoever_already_has_such_a_row_cannot_be_meant(boss):
+    typed = {"full_name": SALEM, "email": "a@x.test", "department": "CS"}
+    assert post(boss, "advisor_upsert", {**typed, "advisor_id": "7"}).status_code == 200
+    double = {**typed, "advisor_id": "8", "email": "b@x.test"}
+    assert post(boss, "advisor_upsert", {**double, "person": ANOTHER}).status_code == 200
+    third = {**typed, "advisor_id": "9", "email": "c@x.test"}
+    for person_id in ("", *map(str, Person.objects.values_list("pk", flat=True))):
+        refused = post(boss, "advisor_upsert", {**third, "person": person_id})
+        people = refused.json()["question"]["people"]
+        assert [who["same_allowed"] for who in people] == [False, False]
+    assert (Person.objects.count(), AcademicAdvisor.objects.count()) == (2, 2)
+
+
+def test_of_two_people_only_the_one_who_does_not_teach_yet_can_be_the_new_teacher(boss):
+    teaches = teacher(SALEM)
+    advises = AcademicAdvisor.objects.create(advisor_id="7", full_name=SALEM, email="a@x.test")
+    key = names.name_key(SALEM)
+    settled = names.settle([Incoming(SALEM)], ADVISOR, source="portal", answers={key: ANOTHER})
+    advises.refresh_from_db()
+    assert advises.person == settled.people[key] != teaches.person
+    typed = {"full_name": SALEM_LONG, "department": "CS"}
+    refused = post(boss, "instructors_create", typed)
+    people = refused.json()["error"]["details"]["question"]["people"]
+    assert [(who["id"], who["same_allowed"]) for who in people] == [
+        (teaches.person_id, False),
+        (advises.person_id, True),
+    ]
+    again = post(boss, "instructors_create", {**typed, "person": str(teaches.person_id)})
+    assert (again.status_code, Instructor.objects.count()) == (409, 1)
+    made = post(boss, "instructors_create", {**typed, "person": str(advises.person_id)})
+    assert (made.status_code, advises.person.teacher.full_name) == (
+        201,
+        SALEM_LONG.replace("  ", " "),
+    )
+
+
+def test_saving_an_older_advisor_finds_the_teacher_and_the_login(boss):
+    row = teacher(SALEM)
+    AcademicAdvisor.objects.create(advisor_id="7", full_name=SALEM, email="a@x.test")
+    account = User.objects.create(username="old.login")
+    UserScope.objects.create(user=account, advisor_id="7")
+    typed = {"advisor_id": "7", "full_name": SALEM, "email": "a@x.test", "department": "CS"}
+    assert post(boss, "advisor_upsert", typed).status_code == 200
+    assert AcademicAdvisor.objects.get().person == row.person
+    assert Person.objects.get().user == account
+
+
 # ── Accounts ─────────────────────────────────────────────────────
 
 
@@ -364,12 +611,78 @@ def test_a_new_account_belongs_to_the_person_whose_name_was_typed(boss, roles_on
     assert post(boss, "person_create", account).json()["ok"] is True
     user = User.objects.get(username="salem.g")
     assert (Person.objects.get().user, user.userscope.advisor_id) == (user, advisor.advisor_id)
-    refused = post(boss, "person_create", {**account, "username": "salem.2"})
-    assert (refused.status_code, refused.json()["question"]["same_allowed"]) == (409, False)
+    second = {**account, "username": "salem.2"}
+    for answer in ("", str(advisor.person_id)):  # one account each
+        refused = post(boss, "person_create", {**second, "person": answer})
+        (who,) = refused.json()["question"]["people"]
+        assert (refused.status_code, who["same_allowed"]) == (409, False)
     assert not User.objects.filter(username="salem.2").exists()
+    assert Person.objects.get().user == user
     fresh = {**account, "name": AHMAD, "username": "ahmad.r"}
     assert post(boss, "person_create", fresh).json()["ok"] is True
     assert Person.objects.get(user__username="ahmad.r").name == AHMAD
+
+
+def test_a_new_account_and_its_person_are_made_together_or_not_at_all(boss, roles_on, monkeypatch):
+    student(1, SALEM)
+    seed()
+    User.objects.filter(is_superuser=False).delete()
+
+    def busy(*_args: object) -> None:
+        raise RoleChangeRefused("BUSY", "Try again.", "حاول مرة أخرى.")
+
+    monkeypatch.setattr(writer, "link_advisor", busy)
+    account = {"name": SALEM, "username": "salem.g", "first_password": PASSWORD}
+    assert post(boss, "person_create", account).json()["code"] == "BUSY"
+    assert not User.objects.filter(username="salem.g").exists()
+    assert Person.objects.get().user is None
+
+
+def test_an_account_somebody_has_gets_their_students_only_after_a_yes(roles_on):
+    row = teacher(SALEM)
+    head = person("salem.g", role("head", department("CS")))
+    Person.objects.filter(pk=row.person_id).update(user=head)
+    student(1, SALEM)
+    accounts = User.objects.count()
+    output = seed()
+    assert ("ASK" in output, "(account)" in output) == (True, True)
+    assert (Student.objects.get().advisor_id, AcademicAdvisor.objects.count()) == (SALEM, 0)
+    seed(same=[SALEM])
+    advisor = AcademicAdvisor.objects.get()
+    assert (advisor.person, Student.objects.get().advisor_id) == (row.person, advisor.advisor_id)
+    head.userscope.refresh_from_db()
+    assert head.userscope.advisor_id == advisor.advisor_id
+    assert {one.role for one in writer.specs_of(head.pk)} == {"head", "advisor"}
+    assert User.objects.count() == accounts
+
+
+def test_an_account_without_the_advisor_role_stays_the_only_one(roles_on):
+    student(1, SALEM)
+    seed()
+    advisor = AcademicAdvisor.objects.get()
+    user = advisor.person.user
+    writer.set_roles(ACTOR, user.pk, [role("head", department("CS"))])
+    accounts = User.objects.count()
+    student(2, SALEM)
+    assert f"keeps {user.username} (no advisor role)" in seed(dry_run=True)
+    seed()
+    assert Student.objects.get(pk=2).advisor_id == advisor.advisor_id
+    student(3, AHMAD)
+    assert f"{user.username} is this person's account and has no advisor role" in seed()
+    assert User.objects.count() == accounts + 1  # the one of the new advisor
+    assert {one.role for one in writer.specs_of(user.pk)} == {"head"}
+
+
+def test_another_advisor_with_the_name_of_an_account_gets_their_own(roles_on):
+    row = teacher(SALEM)
+    head = person("salem.g", role("head", department("CS")))
+    Person.objects.filter(pk=row.person_id).update(user=head)
+    student(1, SALEM)
+    seed(another=[SALEM])
+    advisor = AcademicAdvisor.objects.get()
+    assert advisor.person_id != row.person_id
+    assert advisor.person.user_id not in {None, head.pk}
+    assert {one.role for one in writer.specs_of(head.pk)} == {"head"}
 
 
 def test_an_account_follows_its_advisor_link(roles_on):

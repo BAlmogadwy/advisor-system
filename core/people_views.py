@@ -31,7 +31,7 @@ from core.services.access.display import role_name
 from core.services.access.refusals import in_language, is_arabic
 from core.services.access.resolver import enabled
 from core.services.access.writer import AreaSpec, RoleChangeRefused, RoleSpec
-from core.services.audit import audit_actor
+from core.services.audit import audit_actor, audited_transaction
 from core.services.password_limits import admit, password_was_right, refusal_text
 from core.services.rbac import ROLE_SUPER_ADMIN
 from core.sidebar_context import get_sidebar_context
@@ -249,21 +249,31 @@ def person_create(request: HttpRequest, payload: dict[str, Any]) -> HttpResponse
     if weak:
         return weak
     name = people_names.clean_name(_text(payload.get("name"), 200))
-    answer = _text(payload.get("person"), 20)
-    asked = people_names.would_ask(name, people_names.ACCOUNT, answer=answer) if name else None
-    if asked:
+    try:
+        with audited_transaction():  # the account and whose it is, or neither
+            user_id = _new_account(
+                request, username, password, name, _text(payload.get("person"), 20)
+            )
+    except people_names.NameAsked as asked:
         text = in_language(request, asked.text)
         body = {"error": text, "code": asked.code, "question": asked.question()}
         return JsonResponse(body, status=409)
-    user_id = writer.create_account(_actor(request), username, password)
-    if name:
-        person = people_names.give_account(
-            name, user_id, by=request.user.get_username(), answer=answer
-        )
-        record = AcademicAdvisor.objects.filter(person=person).first()
-        if record is not None:
-            writer.link_advisor(_actor(request), user_id, record.advisor_id)
     return JsonResponse({"ok": True, "url": reverse("person_page", args=[user_id])})
+
+
+def _new_account(request: HttpRequest, username: str, password: str, name: str, answer: str) -> int:
+    """The account, and with a name the person it belongs to and their advisor record."""
+    if not name:
+        return writer.create_account(_actor(request), username, password)
+    by = request.user.get_username()
+    person = people_names.typed(name, people_names.ACCOUNT, source="account", by=by, answer=answer)
+    user_id = writer.create_account(_actor(request), username, password)
+    person.user_id = user_id
+    person.save(update_fields=["user"])
+    record = AcademicAdvisor.objects.filter(person=person).first()
+    if record is not None:
+        writer.link_advisor(_actor(request), user_id, record.advisor_id)
+    return user_id
 
 
 def _weak(request: HttpRequest, password: str, user: User) -> JsonResponse | None:

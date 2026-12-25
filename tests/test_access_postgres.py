@@ -8,30 +8,36 @@ where a skip is a failure. Each interleaving is forced with events, not hoped fo
 from __future__ import annotations
 
 import contextlib
+import io
 import json
 import os
 import threading
+import time
 from collections.abc import Callable
 
 import pytest
 from django.contrib.auth.models import User
+from django.core.management import call_command
 from django.db import connection, connections, transaction
 from django.test import Client
 from django.urls import reverse
 
 from core.models import (
+    AcademicAdvisor,
     CourseInstructor,
     ExamRunArea,
     Instructor,
+    Person,
     ProgrammeRequirement,
     RoleArea,
     RoleAssignment,
 )
+from core.services import audit, people_names
 from core.services.access import writer
 from core.services.access.structure import ensure_structure
 from core.services.access.write_guard import WriteGuard
 from core.services.access.writer import RoleChangeRefused
-from tests.access_kit import ACTOR, department, exam_run, person, role
+from tests.access_kit import ACTOR, department, exam_run, person, role, student
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -104,6 +110,76 @@ def test_two_superusers_removing_each_other_at_once_leave_one(monkeypatch):
     refused = [found for found in outcomes.values() if isinstance(found, RoleChangeRefused)]
     assert len(refused) == 1, outcomes
     assert RoleAssignment.objects.filter(role="superuser", ended_at__isnull=True).count() == 1
+
+
+# ── One name from two screens ────────────────────────────────────
+
+
+def test_two_savers_of_one_new_name_make_one_person(monkeypatch):
+    # Each is held after it has read the list until the other is as far, or has waited its
+    # time: without one lock for the list, both would read that nobody has the name.
+    met, check = threading.Barrier(2), people_names.check
+
+    def after_both_read(incoming, kind):
+        found = check(incoming, kind)
+        with contextlib.suppress(threading.BrokenBarrierError):
+            met.wait(1.0)
+        return found
+
+    monkeypatch.setattr(people_names, "check", after_both_read)
+    new = [people_names.Incoming("A New Name")]
+    outcomes = at_once(
+        page=lambda: people_names.settle(new, people_names.TEACHER, source="tests").made,
+        seed=lambda: people_names.settle(new, people_names.ADVISOR, source="tests").made,
+    )
+    assert (set(outcomes.values()), Person.objects.count()) == ({0, 1}, 1), outcomes
+
+
+# ── The seed of the advisors beside other work ───────────────────
+
+
+@pytest.mark.parametrize("beside", ["an audit row", "a new account"])
+def test_the_seed_and_work_beside_it_never_wait_for_each_other(monkeypatch, beside):
+    """Until it commits the seed keeps the last audit row and the list of people, and every
+    account needs the audit lock of the program. Whoever held that lock and waited for one of
+    the two would never get it, and the seed would never go on."""
+    boss = person("boss", role("superuser"))
+    for number, name in enumerate(("First Advisor", "Second Advisor"), 1):
+        student(number, advisor_id=name)
+    client, url = Client(), reverse("person_create")
+    client.force_login(boss)
+    client.get(url)  # loads the site now: the other must be there within the second below
+    one_made, create, lock = threading.Event(), writer.create_account, audit._AUDIT_WRITE_LOCK
+
+    def then_let_the_other_ask(*args):
+        made = create(*args)
+        if threading.current_thread().name == "seed" and not one_made.is_set():
+            one_made.set()
+            until = time.monotonic() + 1
+            while time.monotonic() < until and lock.acquire(blocking=False):
+                lock.release()  # nobody else has it yet
+                time.sleep(0.02)
+        return made
+
+    monkeypatch.setattr(writer, "create_account", then_let_the_other_ask)
+
+    def other() -> None:
+        assert one_made.wait(WAIT)
+        with connection.cursor() as cursor:
+            cursor.execute("SET lock_timeout = '5s'")  # a fault is an error then, not a hang
+        if beside == "an audit row":
+            audit.record_audit_event(
+                actor_username="", actor_role="", action="t", endpoint="t", method="T", status="ok"
+            )
+            return
+        body = {"name": "Third Name", "username": "third", "first_password": "SharedFirst!48213"}
+        answer = client.post(url, json.dumps(body), content_type="application/json")
+        assert answer.json().get("ok") is True, answer.content
+
+    seed = {"password": "SharedFirst!48213", "stdout": io.StringIO()}
+    outcomes = at_once(seed=lambda: call_command("seed_advisors", **seed), other=other)
+    assert outcomes == {"seed": None, "other": None}
+    assert AcademicAdvisor.objects.count() == 2
 
 
 # ── A save and the end of the role that allowed it ───────────────
@@ -199,6 +275,7 @@ def test_the_database_clears_what_an_older_version_does_not_know(head):
     given = writer.Actor(boss.pk, "boss", "SUPERUSER", "tests", "TEST")
     kept = person("kept")
     writer.set_roles(given, kept.pk, [role("head", department("CS"))])
+    Person.objects.create(name="A Name", user=head, created_from="tests")
     with transaction.atomic(), connection.cursor() as cursor:
         cursor.execute("DELETE FROM exam_timetable_runs WHERE id = %s", [run.pk])
         for user in (head, boss):
@@ -208,3 +285,4 @@ def test_the_database_clears_what_an_older_version_does_not_know(head):
     assert not ExamRunArea.objects.exists()
     assert list(RoleAssignment.objects.values_list("user_id", "granted_by_id")) == [(kept.pk, None)]
     assert RoleArea.objects.count() == 1
+    assert Person.objects.get().user_id is None
