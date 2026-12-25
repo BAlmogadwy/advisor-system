@@ -66,8 +66,9 @@ def arabic_term_section_course_names(
     several sections carry spelling variants, the name used by the most sections
     wins; ties are deterministic.
 
-    With the ``program`` of a student, the sections of another course that only
-    shares its code are left aside (`SharedCodes`): their own has its own name.
+    With the ``program`` of a student, a code is the course in that plan
+    (`SharedCodes`): the sections of another one with the same code are left
+    aside, and a name known in both languages needs no section at all.
     """
     codes = {
         normalize_code(value)
@@ -82,8 +83,11 @@ def arabic_term_section_course_names(
         predicate |= Q(course_key__iexact=code)
 
     sections = TermSection.objects.filter(predicate, scenario__isnull=True)
+    known: dict[str, str] = {}
     if program:
-        sections = sections.exclude(pk__in=SharedCodes(codes).others(program))
+        shared = SharedCodes(codes)
+        sections = sections.exclude(pk__in=shared.others(program))
+        known = shared.in_arabic(program)
 
     candidates: dict[str, Counter[str]] = defaultdict(Counter)
     for raw_code, raw_name in sections.values_list("course_key", "course_name"):
@@ -96,7 +100,7 @@ def arabic_term_section_course_names(
         code: sorted(counts, key=lambda name: (-counts[name], len(name), name))[0]
         for code, counts in candidates.items()
         if counts
-    }
+    } | known
 
 
 def prefer_arabic_timetable_course_names(rows: list[dict]) -> list[dict]:

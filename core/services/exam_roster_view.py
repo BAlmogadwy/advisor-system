@@ -70,11 +70,11 @@ from core.services.exam_student_export import (
     _department,
     _selected,
     all_sittings,
+    arabic_exam_names,
     available_programs,
     parse_export_options,
     scope_value,
 )
-from core.services.student_sections import arabic_term_section_course_names
 
 ROSTER_VIEW_TTL_SECONDS = 60
 # A whole-run model is a few MB; two runs cover two people comparing two saves
@@ -166,7 +166,7 @@ def exam_facts(exam: ExamFacts, arabic_names: dict[str, str]) -> dict[str, Any]:
         "code": exam.code,
         "course_code": exam.source_code,
         "name": exam.name,
-        "name_ar": arabic_names.get(exam.source_code) or None,
+        "name_ar": arabic_names.get(exam.code) or None,
         "day": exam.day if exam.scheduled else None,
         "day_no": exam.day_no,
         "period": exam.period or None,
@@ -304,10 +304,7 @@ class RosterView:
 def build_roster_view(run: ExamTimetableRun, *, built: float) -> RosterView:
     """Gates and the live rebuild (phase 1), then the screen's indexes."""
     model = build_roster_model(run)
-    arabic_names = arabic_term_section_course_names(
-        sorted({exam.source_code for exam in model.exams.values()})
-    )
-    return _view_of(model, arabic_names, built)
+    return _view_of(model, arabic_exam_names(model), built)
 
 
 def limited_view(view: RosterView, only: frozenset[tuple[str, str]]) -> RosterView:

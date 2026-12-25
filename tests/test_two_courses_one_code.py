@@ -17,6 +17,7 @@ course table has the SPT name, which is the wrong one for every student of SPN.
 from __future__ import annotations
 
 from itertools import count, cycle
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -26,6 +27,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import (
+    Course,
     ProgrammeRequirement,
     Student,
     StudentTermSection,
@@ -33,15 +35,20 @@ from core.models import (
     TimetableRequest,
     TimetableScenario,
 )
+from core.services import section_moves_page
 from core.services import timetable_request_checks as checks
 from core.services.academic_settings import save_defaults
 from core.services.advisor_graduation_optimization import build_optimized_current_offerings_report
 from core.services.advisor_principal import AdvisorPrincipal
 from core.services.course_identity import (
+    _IN_ARABIC,
+    _IN_PLANS,
     SharedCodes,
     programme_course_names,
     registrar_course_name,
 )
+from core.services.exam_roster_view import build_roster_view
+from core.services.exam_student_export import arabic_exam_names
 from core.services.planner_builder import _catalog_for_courses
 from core.services.planner_graduation import compare_planner_graduation
 from core.services.rbac import ROLE_STUDENT, ROLE_SUPER_ADMIN
@@ -62,6 +69,8 @@ from core.services.timetable_feedback import seen_sections
 from core.services.virtual_advisor import _course_names
 from tests import student_planner_support as sp
 from tests import timetable_request_support as support
+from tests.exam_student_export_fixture import build_population, build_saved_run
+from tests.test_exam_student_export import AR, SHEETS, _book, _export, _rows
 from tests.test_student_advisor_v2 import FakeClient, _answer_turn, _tool_turn
 from tests.test_student_plan import catalogue_of, open_page
 
@@ -306,6 +315,193 @@ def test_a_section_the_student_is_in_stays_in_their_catalogue(sections):
 
     assert listed() == {"M1", "M2"}
     assert listed("M11") == {"M1", "M2", "M11"}
+
+
+# ---------------------------------------------------------------------------
+# Before anybody has registered: names known in both languages
+# ---------------------------------------------------------------------------
+
+#: SP211 as CS112 is from the second term of 1448 on: in the plans, and in the registrar's list.
+KNOWN = {OLD: ("PROGRAMMING II", "برمجة (2)"), NEW: ("PROGRAMMING I", "برمجة (1)")}
+
+
+def call(course_name: str, *labels: str) -> None:
+    TermSection.objects.filter(course_key="SP211", section__in=labels).update(
+        course_name=course_name
+    )
+
+
+def in_the_plans(names: dict[str, tuple[str, str]]) -> None:
+    for program, (name, _arabic) in names.items():
+        ProgrammeRequirement.objects.filter(program=program, course_code="SP211").update(
+            course_name=name
+        )
+
+
+def begin_next_term(names: dict[str, tuple[str, str]]) -> None:
+    """Students plan the next term. Its list took over the rows of this one, with their marks and
+    their students: M1 and M2 are now of the new course, M11, M12 and F11 of the old one."""
+    save_defaults(1448, 2, 1448, 1)
+    in_the_plans(names)
+    call(names[OLD][1], "M11", "M12", "F11")
+    call(names[NEW][1], "M1", "M2", "M13")
+
+
+@pytest.fixture
+def next_term(sections) -> dict[str, TermSection]:
+    begin_next_term(KNOWN)
+    return sections
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (("PROGRAMMING I", "برمجة (1)"), ("FUNDAMENTALS OF PROGRAMMING", "أساسيات البرمجة")),
+        (KNOWN[OLD], KNOWN[NEW]),
+        (("PHYSICS I", "فيزياء (1)"), ("PHYSICS", "مقدمة في الفيزياء")),
+    ],
+    ids=["CS111", "CS112", "PHYS103"],
+)
+def test_known_names_decide_before_anybody_has_registered(sections, old, new):
+    begin_next_term({OLD: old, NEW: new})
+    assert open_to(OLD) == {"M11", "M12"}
+    assert open_to(NEW) == {"M13"}
+    assert open_to(OLD, "F") == {"F11"}
+    assert open_to(NEW, "F") == set()
+
+
+@pytest.mark.parametrize("spelled", ["بَرمجـــة(١)", " برمجه  ( 1 ). "])
+def test_a_known_name_is_known_however_it_is_spelled(next_term, spelled):
+    call(spelled, "M1", "M2", "M13")
+    assert open_to(OLD) == {"M11", "M12"}
+    assert open_to(NEW) == {"M13"}
+
+
+def test_a_course_that_does_not_run_is_not_offered_as_the_other(next_term):
+    call(KNOWN[NEW][1], "M11", "M12", "F11")
+    assert open_to(OLD) == open_to(OLD, "F") == set()
+    assert open_to(NEW) == {"M11", "M12", "M13"}
+
+
+@pytest.mark.parametrize("name", ["مبادئ البرمجة", "فيزياء (1)", ""])
+def test_a_name_that_no_plan_has_for_the_code_leaves_it_to_the_marks(next_term, name):
+    call(name, "M1", "M2")
+    assert open_to(OLD) == MARKED
+    # What the registrar calls the old course is no less known for that.
+    assert open_to(NEW) == {"M13"}
+
+
+@pytest.mark.parametrize("new", [KNOWN[NEW][0], KNOWN[OLD][0]], ids=["two courses", "one"])
+def test_a_plan_that_spells_its_course_its_own_way_loses_no_section(next_term, new):
+    """What the old plan calls PROGRAMMING 2, a third plan calls PROGRAMMING II."""
+    rows = ProgrammeRequirement.objects.filter(course_code="SP211")
+    third = rows.get(program=OLD)
+    third.pk, third.program = None, "SPX"
+    third.save()
+    rows.filter(program=OLD).update(course_name="PROGRAMMING 2")
+    rows.filter(program=NEW).update(course_name=new)
+    assert open_to(OLD) == MARKED
+
+
+@pytest.mark.parametrize(("students", "allowed"), [(10, True), (9, False)])
+def test_what_enough_students_registered_for_weighs_more_than_a_name(next_term, students, allowed):
+    """The registrar gives the old plan the new course in place of its own."""
+    seat(OLD, students, next_term["M1"], term="2")
+    seat(NEW, 10, next_term["M13"], term="2")
+    assert open_to(OLD) == (MARKED if allowed else {"M11", "M12"})
+
+
+def test_the_planner_goes_by_the_known_names(next_term):
+    row = catalogue_of(open_page(OLD_STUDENT).read())["SP211"]
+    assert row["course_name"] == KNOWN[OLD][0]
+    assert {section["label"] for section in row["sections"]} == {"M11", "M12"}
+
+
+def test_a_course_has_its_arabic_name_while_only_the_other_one_is_on_file(next_term):
+    """As CS112 of the new plans in the first term of 1448."""
+    for program, (_name, arabic) in KNOWN.items():
+        assert arabic_term_section_course_names(["SP211"], program=program) == {"SP211": arabic}
+    call(KNOWN[OLD][1], "M1", "M2", "M13")
+    assert arabic_term_section_course_names(["SP211"], program=NEW) == {"SP211": KNOWN[NEW][1]}
+    page = in_language(sp.student_client(NEW_STUDENT), "ar")
+    course = page.get(reverse("student_course_detail", args=["SP211"])).json()
+    assert course["course_name"] == KNOWN[NEW][1]
+
+
+def test_a_known_name_comes_before_the_one_that_most_sections_have(next_term):
+    call("مبادئ البرمجة", "M1", "M11", "M12", "F11")
+    assert arabic_term_section_course_names(["SP211"]) == {"SP211": "مبادئ البرمجة"}
+    assert arabic_term_section_course_names(["SP211"], program=NEW) == {"SP211": KNOWN[NEW][1]}
+
+
+def test_only_the_plans_that_have_the_code_have_a_known_name_for_it(next_term):
+    assert SharedCodes().in_arabic(f" {OLD.lower()} ") == {"SP211": KNOWN[OLD][1]}
+    assert SharedCodes(["SP212"]).in_arabic(OLD) == SharedCodes().in_arabic("ELSE") == {}
+    assert SharedCodes().others("ELSE") == SharedCodes().others("") == frozenset()
+    assert " sp211 " in SharedCodes()
+    assert "SP212" not in SharedCodes()
+
+
+def test_a_course_that_runs_alone_is_called_what_its_own_students_call_it(sections):
+    """On the page about moving students, where the course table has the other name."""
+    in_the_plans(KNOWN)
+    call(KNOWN[OLD][1], "M1", "M2", "M12", "M13", "F11")
+    call(KNOWN[NEW][1], "M11")
+    StudentTermSection.objects.exclude(term_section=sections["M11"]).delete()
+    register = Register(sp.YEAR, sp.TERM)
+    assert register.courses == ("SP211",)
+    called = [
+        section_moves_page.called(
+            register, "SP211", section_moves_page.course_names(["SP211"], language), language
+        )
+        for language in ("en", "ar")
+    ]
+    assert called == list(KNOWN[NEW])
+
+
+def test_no_two_known_courses_have_one_name():
+    """The second would silently take the place of the first."""
+    assert len(_IN_ARABIC) == len(_IN_PLANS)
+
+
+def test_each_exam_of_a_code_has_the_arabic_name_of_its_own_course():
+    """PHYS103 (1) is PHYSICS and PHYS103 (2) is PHYSICS I, as their students' plans have it."""
+    build_population()
+    for program, name, label, arabic in (
+        ("IS", "PHYSICS", "M5", "مقدمة في الفيزياء"),
+        ("CS", "PHYSICS I", "M4", "فيزياء (1)"),
+    ):
+        ProgrammeRequirement.objects.filter(program=program, course_code="PHYS103").update(
+            course_name=name
+        )
+        TermSection.objects.filter(course_key="PHYS103", section=label).update(course_name=arabic)
+    TermSection.objects.filter(course_key="MATH101").update(course_name="تفاضل وتكامل (1)")
+    ProgrammeRequirement.objects.filter(course_code="IS201").update(course_name="PROGRAMMING I")
+    Course.objects.filter(course_code="IS201").update(description="PROGRAMMING I")
+    run = build_saved_run()
+    own = {
+        "PHYS103 (1)": ("PHYSICS", "مقدمة في الفيزياء"),
+        "PHYS103 (2)": ("PHYSICS I", "فيزياء (1)"),
+        "MATH101": ("CALCULUS I", "تفاضل وتكامل (1)"),
+        # The code of one course: only its own sections could say what that is in Arabic.
+        "IS201": ("PROGRAMMING I", None),
+    }
+    on_screen = {
+        exam["code"]: (exam["name"], exam["name_ar"])
+        for exam in build_roster_view(run, built=0.0).navigator["exams"]
+    }
+    assert {code: on_screen[code] for code in own} == own
+    header, rows = _rows(_book(_export(run, language="ar")[0]), SHEETS["ar"][1], "StudentExams")
+    assert header == AR["StudentExams"]
+    in_file = {(row[header.index("الاختبار")], row[header.index("اسم المقرر")]) for row in rows}
+    assert {(code, arabic or name) for code, (name, arabic) in own.items()} <= in_file
+
+
+def test_an_exam_that_has_the_code_to_itself_has_its_own_name_too(next_term):
+    """In a run of the old plans only there is no SP211 (2)."""
+    exam = SimpleNamespace(code="SP211", source_code="SP211", name=KNOWN[OLD][0])
+    assert arabic_term_section_course_names(["SP211"]) == {"SP211": KNOWN[NEW][1]}
+    assert arabic_exam_names(SimpleNamespace(exams={"SP211": exam})) == {"SP211": KNOWN[OLD][1]}
 
 
 # ---------------------------------------------------------------------------

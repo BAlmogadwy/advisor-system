@@ -32,6 +32,7 @@ from core.services import section_moves as moves
 from core.services import section_moves_copy as copy
 from core.services import timetable_request_copy as requests_copy
 from core.services.access.catalogue import STUDENTS_VIEW
+from core.services.course_identity import name_in_arabic
 from core.services.exam_roster_view import normalise_search_text
 from core.services.rbac import ROLE_GENERAL_ADVISOR
 from core.services.section_planning import LOCAL_DEPARTMENTS
@@ -178,9 +179,10 @@ def course_names(courses: Iterable[str], language: str) -> dict[str, str]:
 
 def called(register: Register, course: str, names: Mapping[str, str], language: str) -> str:
     """What a course is called. ``names`` is by code (`course_names`), so where a code is the
-    code of two courses each is called what its own plans, or the registrar, call it."""
+    code of two courses each is called what its own plans, or the registrar, call it. So is one
+    of them that runs alone."""
     in_plans, on_record = register.names_of(course)
-    if course == code_of(course):
+    if course == code_of(course) and not name_in_arabic(in_plans):
         return names.get(course) or on_record
     return (on_record or in_plans) if language == "ar" else (in_plans or on_record)
 
