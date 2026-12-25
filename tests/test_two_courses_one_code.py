@@ -391,12 +391,16 @@ def test_a_name_that_no_plan_has_for_the_code_leaves_it_to_the_marks(next_term, 
     assert open_to(NEW) == {"M13"}
 
 
-def test_the_other_course_is_known_even_when_the_students_own_is_not(next_term):
-    ProgrammeRequirement.objects.filter(program=OLD, course_code="SP211").update(
-        course_name="PROGRAMMING, PART TWO"
-    )
-    call("البرمجة، الجزء الثاني", "M11", "M12", "F11")
-    assert open_to(OLD) == {"M11", "M12"}
+@pytest.mark.parametrize("new", [KNOWN[NEW][0], KNOWN[OLD][0]], ids=["two courses", "one"])
+def test_a_plan_that_spells_its_course_its_own_way_loses_no_section(next_term, new):
+    """What the old plan calls PROGRAMMING 2, a third plan calls PROGRAMMING II."""
+    rows = ProgrammeRequirement.objects.filter(course_code="SP211")
+    third = rows.get(program=OLD)
+    third.pk, third.program = None, "SPX"
+    third.save()
+    rows.filter(program=OLD).update(course_name="PROGRAMMING 2")
+    rows.filter(program=NEW).update(course_name=new)
+    assert open_to(OLD) == MARKED
 
 
 @pytest.mark.parametrize(("students", "allowed"), [(10, True), (9, False)])

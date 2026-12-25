@@ -162,8 +162,9 @@ class SharedCodes:
     students of that plan elsewhere. Where they sit under both names, as with two spellings of one
     course, both are theirs.
 
-    Students plan before they register. Until enough of them have, the names decide that are known
-    in both languages (`name_in_arabic`), and where one is not known, every section is theirs.
+    Students plan before they register. Until enough of them have, the names decide where both, the
+    plan's and the section's, are known in two languages (`name_in_arabic`). Where one is not, it
+    may be another spelling of the same course, and every section is theirs.
 
     The programmes a section is marked for cannot tell. They come from lists made before anybody
     registered, one of which marked the sections of the new CS111 for the old plans too, and from
@@ -249,8 +250,8 @@ class SharedCodes:
         another course."""
         found: set[int] = set()
         for (code, name), sections in self._sections.items():
-            own = self._plans[code].get(normalize_code(program))
-            if own and self._is_another(code, name, own):
+            own = self._plans[code].get(normalize_code(program), "")
+            if self._is_another(code, name, own):
                 found.update(sections)
         return frozenset(found)
 
@@ -264,7 +265,7 @@ class SharedCodes:
         if known >= _ENOUGH:
             return there[own] * _ONE_IN < known
         in_plans = _IN_PLANS.get(name, own)
-        return in_plans != own and in_plans in self._plans[code].values()
+        return own in _IN_ARABIC and in_plans != own and in_plans in self._plans[code].values()
 
     def in_arabic(self, program: object) -> dict[str, str]:
         """What the registrar calls the course in this programme's plan, by code, where known."""

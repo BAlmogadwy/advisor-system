@@ -312,6 +312,7 @@ def build_roster_view(run: ExamTimetableRun, *, built: float) -> RosterView:
         by_student[sitting.student_id].append(sitting)
         if sitting.basis in SEATED and sitting.part is not None:
             by_room[(sitting.exam.slot_index, sitting.part.room_code)].append(sitting)
+    arabic_names = arabic_exam_names(model)
     view = RosterView(
         model=model,
         sittings=sittings,
@@ -321,7 +322,7 @@ def build_roster_view(run: ExamTimetableRun, *, built: float) -> RosterView:
         search_names={
             sid: normalise_search_text(facts.name) for sid, facts in model.students.items()
         },
-        arabic_names=arabic_exam_names(model),
+        arabic_names=arabic_names,
         navigator={},
         built=built,
     )
