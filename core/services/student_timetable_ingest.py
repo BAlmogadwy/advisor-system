@@ -488,6 +488,10 @@ def _ensure_term_section(
     if meetings is None:
         return int(ts.id)
 
+    if meetings and ts.closed:
+        # A student's own timetable has it with times: the registrar opened it again.
+        TermSection.objects.filter(pk=ts.pk).update(closed=False, updated_at=now_str)
+
     desired = {meeting_key(meeting): meeting for meeting in meetings}
     existing = list(TermSectionMeeting.objects.filter(term_section=ts))
     stale_ids = [meeting.pk for meeting in existing if meeting_key(meeting) not in desired]

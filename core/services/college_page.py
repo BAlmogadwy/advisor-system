@@ -10,8 +10,8 @@ and gives every teacher's name its person (``core.services.people_names``).
   are read.
 - A meeting whose day and times stay keeps its row, and so its room.
 - A row without a time, a teacher and a registered student is no section yet: skipped, counted.
-  Where we do have times for it, the registrar has closed it since: named for the reader, and
-  its times stay.
+  Where we do have times for it, the registrar has closed it since: it is marked closed, and
+  offered to nobody until it has a time or a student again. Its times and rooms stay.
 - A section we have and the page does not is counted for the reader and never touched: with it
   would go the registrations of its students.
 - Programmes come from the study plans, for a section that has none. The page has no such column.
@@ -82,6 +82,8 @@ class CollegePage:
     unreadable: int
     other_side: int
     contradictions: int
+    #: Printed twice in two ways, by course and label: not known to be closed.
+    disputed: frozenset[tuple[str, str]] = frozenset()
 
 
 @dataclass
@@ -102,15 +104,25 @@ class _Line:
         return bool(self.times) and self.times != self.had
 
 
+@dataclass(frozen=True)
+class _Closed:
+    """A real section with times here that the page prints without a time and a student."""
+
+    row: FacultySectionRow
+    section: TermSection
+    #: How many students the registrar's own records have there; they keep it.
+    students: int
+
+
 @dataclass
 class _Plan:
     page: CollegePage
     lines: list[_Line]
     names: dict[str, Found] = field(default_factory=dict)
     not_on_page: int = 0
-    #: No time and no student on the page, and times here: the row, and how many students the
-    #: registrar's own records have there.
-    closed: list[tuple[FacultySectionRow, int]] = field(default_factory=list)
+    closed: list[_Closed] = field(default_factory=list)
+    #: Closed here, and the page has a time or a student for it again.
+    opened: list[TermSection] = field(default_factory=list)
 
 
 # ── Reading the file ─────────────────────────────────────────────
@@ -156,7 +168,13 @@ def read_page(raw: bytes) -> CollegePage:
         else:
             rows.append(row)
     return CollegePage(
-        header, tuple(rows), tuple(empty), parsed.skipped, other_side, parsed.duplicates
+        header,
+        tuple(rows),
+        tuple(empty),
+        parsed.skipped,
+        other_side,
+        parsed.duplicates,
+        parsed.disputed,
     )
 
 
@@ -259,34 +277,42 @@ def _compare(page: CollegePage) -> _Plan:
         for key, label in ours
         if key in courses and section_gender(label) == side and (key, label) not in on_page
     )
-    plan.closed = _closed(printed, ours, times, page.header)
+    plan.closed = _closed(page, ours, times)
+    plan.opened = [
+        section
+        for row in printed
+        if (section := ours.get((row.course_key, row.section)))
+        and section.closed
+        and (_times(row) or row.registered)
+    ]
     return plan
 
 
 def _closed(
-    printed: Iterable[FacultySectionRow],
+    page: CollegePage,
     ours: Mapping[tuple[str, str], TermSection],
     times: Mapping[int, set[Time]],
-    header: PageHeader,
-) -> list[tuple[FacultySectionRow, int]]:
-    """The sections the page prints without a time and with 0 students, and we have times for."""
+) -> list[_Closed]:
     found = {}
-    for row in printed:
-        section = ours.get((row.course_key, row.section))
+    for row in (*page.rows, *page.empty):
+        key = (row.course_key, row.section)
+        section = ours.get(key)
+        if section is None or key in page.disputed:
+            continue
         # A number that could not be read is None: it does not say that nobody is there.
-        if section and times.get(section.pk) and not row.meetings and row.registered == 0:
-            found[section.pk] = row
+        if times.get(section.pk) and not row.meetings and row.registered == 0:
+            found[section.pk] = (row, section)
     students = Counter(
         StudentTermSection.objects.filter(
             term_section__in=found,
             source__in=REGISTRAR_SOURCES,
-            academic_year=str(header.year),
-            term=str(header.term),
+            academic_year=str(page.header.year),
+            term=str(page.header.term),
         ).values_list("term_section_id", flat=True)
     )
     return sorted(
-        ((row, students[pk]) for pk, row in found.items()),
-        key=lambda one: (one[0].course_key, one[0].section),
+        (_Closed(row, section, students[pk]) for pk, (row, section) in found.items()),
+        key=lambda one: (one.row.course_key, one.row.section),
     )
 
 
@@ -332,7 +358,9 @@ def _fingerprint(plan: _Plan) -> str:
         for key, one in sorted(plan.names.items())
     ]
     header = plan.page.header
-    whole = [header.year, header.term, header.side, said, names]
+    closed = [[one.section.pk, one.section.closed] for one in plan.closed]
+    opened = [section.pk for section in plan.opened]
+    whole = [header.year, header.term, header.side, said, names, closed, opened]
     return hashlib.sha256(json.dumps(whole, ensure_ascii=True).encode()).hexdigest()
 
 
@@ -386,12 +414,20 @@ def _summary(plan: _Plan) -> dict[str, Any]:
             "not_on_page": plan.not_on_page,
             "closed": [
                 {
-                    "course_key": row.course_key,
-                    "course_name": row.course_name,
-                    "section": row.section,
-                    "students": students,
+                    "course_key": one.row.course_key,
+                    "course_name": one.row.course_name,
+                    "section": one.row.section,
+                    "students": one.students,
                 }
-                for row, students in plan.closed
+                for one in plan.closed
+            ],
+            "opened": [
+                {
+                    "course_key": section.course_key,
+                    "course_name": section.course_name,
+                    "section": section.section,
+                }
+                for section in plan.opened
             ],
         },
         "names": {
@@ -537,6 +573,8 @@ def store(
             teachers, settled, made = teachers_named(
                 _incoming(plan), source=SOURCE_TAG, by=by, answers=answers
             )
+            _mark([one.section for one in plan.closed if not one.section.closed], closed=True)
+            _mark(plan.opened, closed=False)
             counts = {"created": 0, "updated": 0, "unchanged": 0}
             for line in plan.lines:
                 _write_section(line, page.header)
@@ -559,6 +597,12 @@ def store(
             "sections_waiting": sum(line.key in waiting for line in plan.lines),
         },
     }
+
+
+def _mark(sections: Iterable[TermSection], *, closed: bool) -> None:
+    TermSection.objects.filter(pk__in=[one.pk for one in sections]).update(
+        closed=closed, updated_at=datetime.now(UTC).isoformat()
+    )
 
 
 def _write_section(line: _Line, header: PageHeader) -> None:

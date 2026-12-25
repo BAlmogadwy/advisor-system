@@ -79,7 +79,8 @@
       if (page.contradictions) parts.push(IS_AR ? `شعب طُبعت مرتين باختلاف (تُؤخذ الأولى): ${page.contradictions}` : `sections printed twice in two ways (the first is taken): ${page.contradictions}`);
       return parts.join(' · ');
     },
-    closedTitle: (count) => IS_AR ? `شعب مغلقة في الصفحة وما زالت لها أوقات عندنا (${count})` : `Closed on the page, but they still have times here (${count})`,
+    closedTitle: (count) => IS_AR ? `شعب مغلقة في الصفحة: لا تُعرض في التخطيط (${count})` : `Closed on the page: the planners do not show them (${count})`,
+    openedTitle: (count) => IS_AR ? `شعب عادت مفتوحة في الصفحة: تُعرض في التخطيط من جديد (${count})` : `Open again on the page: the planners show them again (${count})`,
     closedStudents: (count) => IS_AR ? ` · طلاب مسجلون عندنا: ${count}` : ` · students registered here: ${count}`,
     namesSummary: (known, fresh, questions) => IS_AR
       ? `معروفون: ${known} · جدد: ${fresh} · أسئلة: ${questions}`
@@ -92,9 +93,11 @@
         ? safeHtml`سيُدخل <strong>${sections}</strong> شعبة ويُضاف <strong>${people}</strong> شخصًا جديدًا.${wait}<br><br>اكتب <code dir="ltr">${phrase}</code> تمامًا للمتابعة.`
         : safeHtml`This writes <strong>${sections}</strong> sections and adds <strong>${people}</strong> new people.${wait}<br><br>Type <code>${phrase}</code> exactly to continue.`;
     },
-    collegeInserted: (impact, people) => IS_AR
+    collegeInserted: (impact, people, page) => (IS_AR
       ? `تم: ${impact.sections_new} شعبة جديدة و${impact.sections_existing} موجودة، و${people.teachers} أستاذًا، منهم ${people.new_people} أشخاص جدد.${people.waiting.length ? ` أسماء تنتظر جوابًا: ${people.waiting.length}.` : ''}`
-      : `Done: ${impact.sections_new} new sections and ${impact.sections_existing} existing ones, ${people.teachers} teachers, ${people.new_people} of them new people.${people.waiting.length ? ` Names still waiting for an answer: ${people.waiting.length}.` : ''}`,
+      : `Done: ${impact.sections_new} new sections and ${impact.sections_existing} existing ones, ${people.teachers} teachers, ${people.new_people} of them new people.${people.waiting.length ? ` Names still waiting for an answer: ${people.waiting.length}.` : ''}`)
+      + (page.closed.length ? ` ${T.closedTitle(page.closed.length)}.` : '')
+      + (page.opened.length ? ` ${T.openedTitle(page.opened.length)}.` : ''),
     unexpectedHtml: IS_AR
       ? 'أعاد الخادم صفحة HTML بدلاً من البيانات المطلوبة. قد تكون الجلسة منتهية؛ حدّث الصفحة وسجّل الدخول مجددًا.'
       : 'The server returned an HTML page instead of the requested data. Your session may have expired; refresh and sign in again.',
@@ -214,6 +217,7 @@
     q('previewPanel').classList.remove('has-preview', 'has-risk');
     q('namesPanel').hidden = true;
     q('closedBox').hidden = true;
+    q('openedBox').hidden = true;
   }
 
   function emptyTable(title, hint) {
@@ -338,10 +342,10 @@
     q('previewPanel').classList.toggle('has-risk', unassigned > 0);
   }
 
-  /* The teachers of the college's page: how many we know, the new names, the questions. */
-  function renderClosed(closed) {
-    q('closedTitle').textContent = T.closedTitle(closed.length);
-    q('closedList').replaceChildren(...closed.map((one) => {
+  /* A named list of sections: the `closed` ones of the page, or the ones `opened` again. */
+  function renderSections(kind, title, sections) {
+    q(`${kind}Title`).textContent = title(sections.length);
+    q(`${kind}List`).replaceChildren(...sections.map((one) => {
       const item = document.createElement('li');
       const code = document.createElement('bdi');
       code.textContent = `${one.course_key} ${one.section}`;
@@ -352,10 +356,11 @@
       item.append(code, more);
       return item;
     }));
-    q('closedBox').hidden = closed.length === 0;
-    q('closedBox').open = closed.length > 0;
+    q(`${kind}Box`).hidden = sections.length === 0;
+    q(`${kind}Box`).open = sections.length > 0;
   }
 
+  /* The teachers of the college's page: how many we know, the new names, the questions. */
   function renderNames(names) {
     const fresh = Array.isArray(names.new) ? names.new : [];
     const questions = Array.isArray(names.questions) ? names.questions : [];
@@ -394,7 +399,8 @@
     q('previewPanel').classList.remove('has-risk');
     q('effectivePrograms').textContent = T.collegePage(data.page);
     q('impactDetails').textContent = T.collegeDetails(data.page, impact);
-    renderClosed(data.page.closed || []);
+    renderSections('closed', T.closedTitle, data.page.closed);
+    renderSections('opened', T.openedTitle, data.page.opened);
     renderNames(data.names);
     updateSelectionStatus();
     renderCurrentRows();
@@ -531,7 +537,7 @@
       notify.warning(T.exactConfirmation(phrase));
       return;
     }
-    await sendInsert({ token: state.token, confirmation, answers }, (data) => T.collegeInserted(data.impact, data.people));
+    await sendInsert({ token: state.token, confirmation, answers }, (data) => T.collegeInserted(data.impact, data.people, data.page));
   }
 
   async function insertPreview() {

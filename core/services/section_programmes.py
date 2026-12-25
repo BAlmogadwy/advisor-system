@@ -26,6 +26,7 @@ def filter_sections_for_program(
 
     A section marked for the programme is still left out when it only shares its code with the
     course in the programme's plan (`SharedCodes`): the new CS111 is no section of the old one.
+    So is one the registrar has closed; a caller adds the sections the student holds.
 
     Unassigned sections fail closed by default. Staff-only diagnostic callers
     may opt into them explicitly with ``include_unassigned=True``.
@@ -33,14 +34,16 @@ def filter_sections_for_program(
     normalized = normalize_section_program(program)
     if not normalized:
         return (
-            queryset.filter(program_links__isnull=True) if include_unassigned else queryset.none()
+            queryset.filter(program_links__isnull=True, closed=False)
+            if include_unassigned
+            else queryset.none()
         )
 
     membership = Q(program_links__program=normalized)
     if include_unassigned:
         membership |= Q(program_links__isnull=True)
     others = SharedCodes().others(normalized)
-    return queryset.filter(membership).exclude(pk__in=others).distinct()
+    return queryset.filter(membership, closed=False).exclude(pk__in=others).distinct()
 
 
 def filter_sections_for_delivery_board(
@@ -54,12 +57,14 @@ def filter_sections_for_delivery_board(
     Scenario-owned sections remain private to their own scenario. Global
     current-snapshot sections require an explicit membership in the board's
     programme; an incomplete board programme therefore exposes no globals.
+    One the registrar has closed is not offered; on a board already, it stays.
     """
     normalized = normalize_section_program(program)
     allowed = Q(scenario_id=scenario_id)
     if normalized:
         allowed |= Q(
             scenario__isnull=True,
+            closed=False,
             program_links__program=normalized,
         )
     return queryset.filter(allowed).distinct()

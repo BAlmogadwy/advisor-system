@@ -201,7 +201,11 @@ def bare(label: str, serial: str = "9", **cells) -> str:
     return section(label, "", serial=serial, **{"sun": "", "wed": "", "registered": "0", **cells})
 
 
-def test_a_section_the_page_closed_is_named_and_left_as_it_is():
+def closed_here() -> set[str]:
+    return set(TermSection.objects.filter(closed=True).values_list("section", flat=True))
+
+
+def test_a_section_the_page_closed_is_named_and_marked_and_keeps_what_it_has():
     read(page(section(), section("M2", AHMAD, serial="2"), section("M4", HUDA, serial="4")))
     two = TermSection.objects.get(section="M2")
     TermSection.objects.create(
@@ -229,8 +233,10 @@ def test_a_section_the_page_closed_is_named_and_left_as_it_is():
         {"course_key": "CS111", "course_name": NEW_COURSE, "section": "M2", "students": 1}
     ]
     assert result["page"]["not_on_page"] == 0  # a closed section is on the page
+    assert closed_here() == {"M2"}
     assert times("M2") == {("SUN", "10:30", "11:45", ""), ("WED", "10:30", "11:45", "")}
     assert SectionInstructor.objects.get(section="M2").instructor.full_name == AHMAD
+    assert StudentTermSection.objects.filter(term_section=two).count() == 4
 
 
 def test_a_section_without_a_time_that_has_students_is_not_closed():
@@ -243,6 +249,56 @@ def test_a_closed_section_that_still_has_its_teacher_is_named_too():
     read(page(section()))
     result = read(page(section(sun="", wed="", registered="0")))
     assert [one["section"] for one in result["page"]["closed"]] == ["M1"]
+    assert closed_here() == {"M1"}
+
+
+@pytest.mark.parametrize(
+    "again",
+    [
+        section(registered="0"),
+        section(teacher="", sun="", wed="", registered="3"),
+    ],
+    ids=["a time", "a student"],
+)
+def test_a_closed_section_opens_again_with_a_time_or_a_student(again):
+    read(page(section()))
+    closing = page(bare("M1", "1"))
+    read(closing)
+    row = TermSection.objects.values().get()
+    still = read(closing)  # printed the same once more: nothing is new, and it is still named
+    assert [one["section"] for one in still["page"]["closed"]] == ["M1"]
+    assert (still["page"]["opened"], TermSection.objects.values().get()) == ([], row)
+    result = read(page(again))
+    assert result["page"]["opened"] == [
+        {"course_key": "CS111", "course_name": NEW_COURSE, "section": "M1"}
+    ]
+    assert (result["page"]["closed"], closed_here()) == ([], set())
+    assert times() == {("SUN", "10:30", "11:45", ""), ("WED", "10:30", "11:45", "")}
+    assert read(page(again))["page"]["opened"] == []
+
+
+def test_a_page_without_the_section_leaves_the_mark_as_it_is():
+    read(page(section(), section("M2", AHMAD, serial="2")))
+    read(page(section(), bare("M2", "2")))
+    read(page(section()))
+    assert closed_here() == {"M2"}
+
+
+def test_a_section_printed_twice_in_two_ways_is_not_closed():
+    read(page(section()))
+    twice = read(page(bare("M1", "1"), section(registered="4", serial="2")))
+    assert twice["page"]["contradictions"] == 1
+    assert (twice["page"]["closed"], closed_here()) == ([], set())
+
+
+def test_a_mark_changed_after_the_preview_asks_for_a_new_one():
+    read(page(section()))
+    for raw, mark in ((page(bare("M1", "1")), True), (page(section()), True)):
+        shown = college_page.preview(raw)["preview_fingerprint"]
+        TermSection.objects.update(closed=mark)
+        with pytest.raises(college_page.PageChanged):
+            college_page.store(raw, expected_fingerprint=shown, by="tester")
+        TermSection.objects.update(closed=False)
 
 
 def test_the_heading_row_of_the_table_is_no_unreadable_row():

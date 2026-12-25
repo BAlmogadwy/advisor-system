@@ -267,15 +267,17 @@ def _catalog_for_courses(
     if not course_codes:
         return {}
     wanted = {str(c).replace(" ", "").upper() for c in course_codes}
-    qs = TermSection.objects.filter(scenario__isnull=True, course_key__in=wanted)
+    # The sections the student already holds stay in the catalogue whatever the programme
+    # filter says: a registration the registrar accepted is never "outside the programme"
+    # for the student who holds it (one live student does, 1448/1), and never closed to them.
+    held = {int(sid) for sid in extra_section_ids or () if int(sid) > 0}
+    qs = TermSection.objects.filter(
+        Q(closed=False) | Q(id__in=held), scenario__isnull=True, course_key__in=wanted
+    )
     # ``None`` means an intentionally unscoped staff build. A supplied blank
     # value came from a student profile and must fail closed.
     if program is not None:
         in_programme = filter_sections_for_program(qs, program)
-        # The sections the student already holds stay in the catalogue whatever the programme
-        # filter says: a registration the registrar accepted is never "outside the programme"
-        # for the student who holds it (one live student does, 1448/1).
-        held = {int(sid) for sid in extra_section_ids or () if int(sid) > 0}
         qs = (
             qs.filter(Q(id__in=in_programme.values("id")) | Q(id__in=held))
             if held

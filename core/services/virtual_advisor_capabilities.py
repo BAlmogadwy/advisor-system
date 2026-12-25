@@ -2687,6 +2687,7 @@ def _student_sections_context(
     global_section_counts = {
         code: TermSection.objects.filter(
             scenario__isnull=True,
+            closed=False,
             course_key=code,
         ).count()
         for code in codes

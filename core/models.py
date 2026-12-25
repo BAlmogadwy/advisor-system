@@ -761,10 +761,18 @@ class TermSection(models.Model):
     # scenario's own section can carry one (CHECK below). It never costs a seat:
     # see ``timetable_student_assignment._group_by_programme``.
     preferred_programme = models.CharField(max_length=32, blank=True, default="")
+    # The registrar's page prints this real section without a time and without a student: it is
+    # offered to nobody (``filter_sections_for_program``, ``section_is_open_to``) until the
+    # portal gives it times again. Its times and its students' registrations stay.
+    closed = models.BooleanField(default=False, db_default=False)
 
     class Meta:
         db_table = "term_sections"
         constraints = [
+            models.CheckConstraint(
+                condition=models.Q(closed=False) | models.Q(scenario__isnull=True),
+                name="ck_term_sections_closed_real_only",
+            ),
             # Scenario-owned sections: unique per (scenario, course_key, section)
             models.UniqueConstraint(
                 fields=["scenario", "course_key", "section"],

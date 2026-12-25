@@ -89,6 +89,8 @@ class ParseResult:
     rows: tuple[FacultySectionRow, ...]
     skipped: int
     duplicates: int
+    #: The sections those duplicates disagree about, by course and label.
+    disputed: frozenset[tuple[str, str]] = frozenset()
 
     @property
     def with_instructor(self) -> tuple[FacultySectionRow, ...]:
@@ -282,6 +284,7 @@ def _parse_rows(soup: Any) -> ParseResult:
     seen: dict[tuple[str, str], FacultySectionRow] = {}
     skipped = 0
     duplicates = 0
+    disputed = set()
 
     # Walk rows ONCE.  ``find_all`` is recursive and the report nests tables four
     # deep, so iterating tables and then their rows visited every row four times —
@@ -316,10 +319,16 @@ def _parse_rows(soup: Any) -> ParseResult:
         merged = _merge_repeat(previous, row)
         if merged is None:
             duplicates += 1
+            disputed.add(key)
         else:
             seen[key] = merged
 
-    return ParseResult(rows=tuple(seen.values()), skipped=skipped, duplicates=duplicates)
+    return ParseResult(
+        rows=tuple(seen.values()),
+        skipped=skipped,
+        duplicates=duplicates,
+        disputed=frozenset(disputed),
+    )
 
 
 def parse_faculty_sections_file(path: str) -> ParseResult:

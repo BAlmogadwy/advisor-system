@@ -351,6 +351,10 @@ def section_is_open_to(
     if allowed and allowed != cohort:
         return False
 
+    # The registrar has closed it: nobody new can be in it.
+    if getattr(section, "closed", False):
+        return False
+
     # Scenario-owned sections belong to the planner scenario. Programme links
     # describe only the shared, current global section snapshot.
     if getattr(section, "scenario_id", None) is not None:

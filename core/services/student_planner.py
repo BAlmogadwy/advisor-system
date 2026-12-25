@@ -1072,6 +1072,8 @@ def validate_draft_selection(
             raise DraftRejected(
                 f"الشعبة المحددة للمقرر {code} مدرجة في بيانات النظام تحت المقرر {actual}."
             )
+        if section.closed:
+            raise DraftRejected(f"الشعبة {section.section} من {code} مغلقة في بوابة الجامعة.")
         # THE canonical answer, shared with every other surface. Spelling the rule
         # out here — "the label starts with M" — would mean a change to section
         # coding splitting the planner and the chat apart without a failing test.
@@ -1197,6 +1199,12 @@ def resolve_section_label_pins(
             )
 
         section = matches[0]
+        if section.closed:
+            raise SectionPinResolutionError(
+                course_code=code,
+                section_label=label,
+                reason=f"The university has closed {code} section {label}.",
+            )
         try:
             # Reuse the existing authority boundary instead of duplicating the
             # plan, exact-course, programme and cohort rules here.
