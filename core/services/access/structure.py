@@ -89,7 +89,9 @@ def after_migrate(
 ) -> None:
     """Django calls this after a migration and after a flush."""
     try:
-        models = [apps.get_model("core", n) for n in ("Department", "Programme", "AccessLock")]
+        departments = apps.get_model("core", "Department")
+        programmes = apps.get_model("core", "Programme")
+        locks = apps.get_model("core", "AccessLock")
     except LookupError:
         return  # migrated back to before these tables
-    ensure_structure(*models, using=using)
+    ensure_structure(departments, programmes, locks, using=using)
