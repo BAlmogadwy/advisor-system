@@ -34,7 +34,7 @@
     q('pnLines').innerHTML = String(safeHtml`${answer.lines.map(text => safeHtml`<li class="pp-change">${text}</li>`)}`);
     q('pnWarnings').innerHTML = String(safeHtml`${answer.warnings.map(text => safeHtml`<li>${text}</li>`)}`);
     q('pnWarnings').hidden = !answer.warnings.length;
-    account.replaceChildren(...answer.accounts.map(one => new Option([one.username, ...one.roles].join(' · '), one.id)));
+    account.replaceChildren(...answer.accounts.map(one => new Option([one.username, ...one.is].join(' · '), one.id)));
     account.value = String(answer.account);
     q('pnAccountField').hidden = !answer.accounts.length;
     q('pnPasswordField').hidden = !answer.needs_password;

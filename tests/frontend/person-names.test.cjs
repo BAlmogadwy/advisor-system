@@ -68,7 +68,7 @@ async function open(t, answer) {
 const preview = extra => ({
   ok: true, lines: ['One.', MARKUP], warnings: [], accounts: [], account: null, needs_password: false, seen: 'first', ...extra,
 });
-const BOTH = [{ id: 5, username: 'five', roles: ['Advisor'] }, { id: 6, username: 'six', roles: [] }];
+const BOTH = [{ id: 5, username: 'five', is: ['Advisor'] }, { id: 6, username: 'six', is: [] }];
 
 /* A search waits a quarter of a second for the next letter. */
 const pause = () => new Promise(resolve => { setTimeout(resolve, 300); });

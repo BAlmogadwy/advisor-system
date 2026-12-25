@@ -518,13 +518,17 @@ def who_they_are(people: Sequence[Person], *, arabic: bool) -> list[dict[str, An
 
 
 def account_choices(user_ids: Iterable[int], *, arabic: bool) -> list[dict[str, Any]]:
-    """Accounts to choose from, each with its roles."""
+    """Accounts to choose from, each with its roles and whether it is off."""
     users = User.objects.in_bulk(list(user_ids))
+    off = "موقوف" if arabic else "switched off"
     return [
         {
             "id": user.pk,
             "username": user.username,
-            "roles": [spec_words(spec, arabic=arabic) for spec in writer.held_by(user)],
+            "is": [
+                *(spec_words(spec, arabic=arabic) for spec in writer.held_by(user)),
+                *([] if user.is_active else [off]),
+            ],
         }
         for user in users.values()
     ]

@@ -3,7 +3,8 @@
 ``same``: two entries are one person. ``apart``: one entry is two people. Each does all of its
 work in one transaction. A preview does it too and lets none of it stand, so what it says is
 what would happen; the yes names the preview it answers (``Outcome.seen``) and is refused when
-something has changed since.
+something has changed since. (Before two teachers are joined, planner jobs that died long ago
+are marked as failed, as every change of a timetable does. That stands.)
 """
 
 from __future__ import annotations
@@ -159,6 +160,10 @@ class _Entry:
             Instructor.objects.select_for_update().filter(person=person).first(),
         )
 
+    def is_a(self) -> set[str]:
+        have = {ADVISOR: self.advisor, TEACHER: self.teacher, ACCOUNT: self.person.user_id}
+        return {kind for kind, there in have.items() if there is not None}
+
 
 def _b(text: object) -> str:
     """A name or a number inside a sentence that may run the other way."""
@@ -191,6 +196,7 @@ def same(
 
     def work() -> Outcome:
         stays, goes = _Entry.held(stays_id), _Entry.held(goes_id)
+        first, second = stays.is_a(), goes.is_a()
         told = Outcome()
         name, other = _b(stays.person.name), _b(goes.person.name)
         if stays.person.name == goes.person.name:
@@ -216,6 +222,8 @@ def same(
         if goes.person.name_en and not stays.person.name_en:
             Person.objects.filter(pk=stays_id).update(name_en=goes.person.name_en)
         goes.person.delete()
+        if _for_good(first, second, _Entry.held(stays_id)):
+            told.warn("This cannot be taken back.", "لا يمكن التراجع عن هذا.")
         writer.audit(actor, "people.same", {key: one for key, one in record.items() if one})
         return told
 
@@ -223,7 +231,7 @@ def same(
 
 
 def _against(stays: _Entry, goes: _Entry, told: Outcome) -> None:
-    """What speaks against one person, and what cannot be taken back."""
+    """What speaks against one person."""
     if stays.teacher is not None and goes.teacher is not None:
         classes = _at_the_same_time(stays.teacher, goes.teacher)
         if classes is not None:
@@ -240,8 +248,14 @@ def _against(stays: _Entry, goes: _Entry, told: Outcome) -> None:
             "Look again: one of the two has only men, the other only women.",
             "تحقق مرة أخرى: أحدهما لديه طلاب فقط، والآخر طالبات فقط.",
         )
-    if (stays.teacher and goes.teacher) or (stays.advisor and goes.advisor):
-        told.warn("This cannot be taken back.", "لا يمكن التراجع عن هذا.")
+
+
+def _for_good(first: set[str], second: set[str], now: _Entry) -> bool:
+    """Whether ``apart`` could not make the two entries again: both had a record of one kind,
+    one had nothing but names, or the account of one is that of the other's number now."""
+    one_number = {ADVISOR, ACCOUNT} <= now.is_a() and not _has_own_account(now)
+    mixed = one_number and (ADVISOR in first) != (ACCOUNT in first)
+    return bool(first & second) or not first or not second or mixed
 
 
 def _at_the_same_time(first: Instructor, second: Instructor) -> tuple[str, str] | None:
@@ -444,7 +458,7 @@ def _sign_in(
     numbers = {row.advisor_id for row in (stays.advisor, goes.advisor) if row is not None}
     row = stays.advisor or goes.advisor
     number = row.advisor_id if row is not None else ""
-    keeps, leaves = _which_account(actor, stays, goes, wanted, told)
+    keeps, leaves = _which_account(actor, stays, goes, wanted, numbers, told)
     Person.objects.filter(pk=goes.person.pk).update(user=None)
     Person.objects.filter(pk=stays.person.pk).update(user_id=keeps)
     if goes.advisor is not None and stays.advisor is None:
@@ -456,7 +470,8 @@ def _sign_in(
         )
         record["advisor"] = {"id": number}
     elif goes.advisor is not None and stays.advisor is not None:
-        record["advisor"] = _one_advisor(actor, goes.advisor, stays.advisor, leaves, told)
+        rows = (goes.advisor, stays.advisor)
+        record["advisor"] = _one_advisor(actor, *rows, keeps, leaves, told)
     if keeps is not None:
         if keeps == goes.person.user_id and leaves is None:
             told.say(
@@ -468,22 +483,29 @@ def _sign_in(
         record["account"] = _username(keeps)
     if leaves is not None:
         record["switched_off"] = _username(leaves)
-        _switched_off(actor, leaves, numbers, _username(keeps), confirmed, told)
+        _switched_off(actor, leaves, numbers, User.objects.get(pk=keeps), confirmed, told)
     return record
 
 
 def _which_account(
-    actor: Actor, stays: _Entry, goes: _Entry, wanted: int | None, told: Outcome
+    actor: Actor,
+    stays: _Entry,
+    goes: _Entry,
+    wanted: int | None,
+    numbers: set[str],
+    told: Outcome,
 ) -> tuple[int | None, int | None]:
     """The account that stays and the one that is switched off."""
     first, second = stays.person.user_id, goes.person.user_id
     if first is None or second is None:
         return (second if first is None else first), None
-    keeps = wanted
-    if keeps is None:
-        # Nobody switches their own account off, and one that is off already says little.
-        off = not User.objects.get(pk=first).is_active
-        keeps = second if actor.user_id == second or (off and actor.user_id != first) else first
+
+    def less(user_id: int) -> tuple[bool, bool, bool]:
+        """Nobody switches their own account off; then the one that can stay, and that is on."""
+        on = User.objects.get(pk=user_id).is_active
+        return user_id != actor.user_id, bool(_of_somebody_else(user_id, numbers)), not on
+
+    keeps = min((first, second), key=less) if wanted is None else wanted
     if keeps not in (first, second):
         raise RoleChangeRefused(
             "ACCOUNT_UNKNOWN", "Choose one of the two accounts.", "اختر أحد الحسابين.", status=400
@@ -499,6 +521,14 @@ def _username(user_id: int | None) -> str:
 def _link_of(user_id: int) -> str:
     link = UserScope.objects.filter(user_id=user_id).values_list("advisor_id", flat=True).first()
     return (link or "").strip()
+
+
+def _of_somebody_else(user_id: int, numbers: set[str]) -> str:
+    """The number this account is linked to where it is no number of this person."""
+    link = _link_of(user_id)
+    if link in {"", *numbers}:
+        return ""
+    return link if AcademicAdvisor.objects.filter(advisor_id=link).exists() else ""
 
 
 def _live(roles: Iterable[RoleSpec]) -> list[RoleSpec]:
@@ -517,7 +547,12 @@ def _advising(user_id: int, numbers: set[str]) -> RoleSpec | None:
 
 
 def _one_advisor(
-    actor: Actor, goes: AcademicAdvisor, stays: AcademicAdvisor, leaves: int | None, told: Outcome
+    actor: Actor,
+    goes: AcademicAdvisor,
+    stays: AcademicAdvisor,
+    keeps: int | None,
+    leaves: int | None,
+    told: Outcome,
 ) -> dict[str, Any]:
     """Whoever has the first number gets the second, and the first is deleted."""
     old, new = goes.advisor_id, stays.advisor_id
@@ -528,9 +563,11 @@ def _one_advisor(
         if ids:
             moved[f"{table}.{column}"] = ids
             rows.update(**{column: new})
-    linked = UserScope.objects.filter(advisor_id=old).exclude(user_id=leaves)
+    linked = UserScope.objects.exclude(user_id=leaves).order_by("user_id")
+    too = linked.filter(advisor_id=new).exclude(user_id=keeps)
+    too_names = list(too.values_list("user__username", flat=True))
     others = []
-    for user_id in list(linked.order_by("user_id").values_list("user_id", flat=True)):
+    for user_id in list(linked.filter(advisor_id=old).values_list("user_id", flat=True)):
         writer.link_advisor(actor, user_id, new)
         others.append(_username(user_id))
     details = {
@@ -559,6 +596,12 @@ def _one_advisor(
             f"Linked to no. {_b(new)} instead of {_b(old)}: {english}.",
             f"يُربط بالرقم {_b(new)} بدلًا من {_b(old)}: {arabic}.",
         )
+    if too_names:
+        english, arabic = _list(too_names)
+        told.warn(
+            f"Other accounts linked to no. {_b(new)}, which get these students too: {english}.",
+            f"حسابات أخرى مرتبطة بالرقم {_b(new)} وتعرض هؤلاء الطلاب أيضًا: {arabic}.",
+        )
     return {"from": old, "to": new, "row": details, "moved": moved, "accounts": others}
 
 
@@ -572,20 +615,25 @@ def _linked(
     """The account sees the students of the person's number, as far as its roles let it."""
     if not number:
         return
-    link = _link_of(user_id)
-    if link not in {"", *numbers} and AcademicAdvisor.objects.filter(advisor_id=link).exists():
-        name = _b(_username(user_id))
+    link, name = _link_of(user_id), _b(_username(user_id))
+    if other := _of_somebody_else(user_id, numbers):
         raise RoleChangeRefused(
             "LINKED_ELSEWHERE",
-            f"The account {name} is linked to advisor no. {_b(link)}, who is somebody else. "
+            f"The account {name} is linked to advisor no. {_b(other)}, who is somebody else. "
             "Change that on the account's page first.",
-            f"الحساب {name} مرتبط بالمرشد رقم {_b(link)}، وهو شخص آخر. "
+            f"الحساب {name} مرتبط بالمرشد رقم {_b(other)}، وهو شخص آخر. "
             "غيّر ذلك في صفحة الحساب أولًا.",
         )
     roles = writer.held_by(User.objects.get(pk=user_id))
-    advises = any(one.role == Role.ADVISOR for one in _live(roles))
-    name = _b(_username(user_id))
+    advises = next((one for one in _live(roles) if one.role == Role.ADVISOR), None)
     if advises or gets is None:
+        if advises and gets and _longer(gets, advises):
+            told.warn(
+                f"The role Advisor of {name} ends on {_b(advises.ends_on)}. The other account "
+                "had it longer. Change that on the account's page if needed.",
+                f"ينتهي دور المرشد للحساب {name} في {_b(advises.ends_on)}، وكان للحساب الآخر "
+                "مدة أطول. غيّر ذلك في صفحة الحساب إن لزم.",
+            )
         if link != number:
             writer.set_roles(actor, user_id, roles, advisor_id=number)
             told.say(
@@ -606,13 +654,17 @@ def _linked(
     )
 
 
+def _longer(one: RoleSpec, other: RoleSpec) -> bool:
+    return other.ends_on is not None and (one.ends_on is None or one.ends_on > other.ends_on)
+
+
 def _switched_off(
-    actor: Actor, user_id: int, numbers: set[str], keeps: str, confirmed: bool, told: Outcome
+    actor: Actor, user_id: int, numbers: set[str], keeps: User, confirmed: bool, told: Outcome
 ) -> None:
     user = User.objects.get(pk=user_id)
     roles = _roles(user_id)
     link = _link_of(user_id)
-    name, stays = _b(user.username), _b(keeps)
+    name, stays = _b(user.username), _b(keeps.username)
     if link in numbers:  # that number has one account now
         writer.link_advisor(actor, user_id, "")
     if user.is_active:
@@ -621,6 +673,17 @@ def _switched_off(
         told.say(
             f"The account {name} is switched off. {stays} stays.",
             f"يُوقف الحساب {name} ويبقى {stays}.",
+        )
+        if not keeps.is_active:
+            told.warn(
+                f"{stays} is switched off too, so this person cannot sign in. Switch it on on "
+                "its page if needed.",
+                f"الحساب {stays} موقوف أيضًا، فلا يستطيع هذا الشخص الدخول. شغّله من صفحته إن لزم.",
+            )
+    else:
+        told.say(
+            f"The account {name} is switched off already. {stays} stays.",
+            f"الحساب {name} موقوف من قبل، ويبقى {stays}.",
         )
     rest = [one for one in roles if not (one.role == Role.ADVISOR and link in numbers)]
     if rest:
@@ -662,7 +725,8 @@ def parts(person: Person) -> list[str]:
 
 def begins(person: Person, part: str) -> dict[str, str]:
     """Where the choice for each name starts when ``part`` goes, by its key: a name goes with
-    the record it stands on, any other with the record its source speaks of."""
+    the record it stands on, any other with the record its source speaks of. Where none would
+    go (an account has no record with a name), two people have the name of the entry."""
     leaving, staying = _own_keys(_Entry.of(person), part)
     found = {}
     for key, source in person.names.values_list("key", "source"):
@@ -671,6 +735,9 @@ def begins(person: Person, part: str) -> dict[str, str]:
         else:
             goes = key == leaving or _OF.get(source, TEACHER) == part
             found[key] = GOES if goes else STAYS
+    if set(found.values()) == {STAYS}:
+        own = name_key(person.name)
+        found[own if own in found else next(iter(found))] = BOTH
     return found
 
 

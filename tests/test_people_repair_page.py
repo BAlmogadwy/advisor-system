@@ -236,7 +236,7 @@ def test_the_account_that_stays_is_chosen_and_a_superusers_needs_the_password(bo
         (first.pk, "first"),
         (second.pk, "second"),
     ]
-    assert preview["accounts"][1]["roles"] == ["Head of department: CS department"]
+    assert preview["accounts"][1]["is"] == ["Head of department: CS department"]
     assert not preview["needs_password"]
     body = {"other": two.pk, "account": second.pk}
     preview = told(boss, "same", one.pk, body)

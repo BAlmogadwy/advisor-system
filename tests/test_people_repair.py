@@ -9,12 +9,14 @@ from __future__ import annotations
 import json
 import re
 from datetime import timedelta
+from itertools import combinations, product
 from typing import Any
 from uuid import uuid4
 
 import pytest
 from django.apps import apps
 from django.contrib.auth.models import User
+from django.db import transaction
 from django.utils import timezone
 
 from core.models import (
@@ -38,7 +40,7 @@ from core.models import (
     UserScope,
 )
 from core.services import people_names, people_repair
-from core.services.access import writer
+from core.services.access import people, writer
 from core.services.access.resolver import today
 from core.services.access.writer import RoleChangeRefused
 from core.services.people_names import ACCOUNT, ADVISOR, TEACHER, Incoming
@@ -167,11 +169,17 @@ def last_audit(action: str) -> dict[str, Any]:
 
 
 def test_no_table_with_an_advisors_or_a_teachers_number_is_forgotten():
-    """A new table with such a column makes this fail: say there what happens to it."""
+    """A new column that speaks of an advisor or a teacher makes this fail: say there what
+    happens to it. (A number inside JSON is not seen here. There is none.)"""
     elsewhere = {
         ("core.AcademicAdvisor", "advisor_id"),  # the record itself
         ("core.UserScope", "advisor_id"),  # the writer changes it
         ("core.TimetableFeedbackEvent", "actor_advisor_id"),  # what was, stays
+        ("core.TermSectionMeeting", "instructor"),  # a name: _timetables_show
+        ("core.AdvisorEscalation", "adviser_notes"),  # words
+        ("scheduler.SchedulerPlan", "instructor_days"),  # these three count
+        ("scheduler.SchedulerPlan", "instructor_days_floor"),
+        ("scheduler.SchedulerPlan", "instructor_idle_minutes"),
     }
     numbers, links = set(), set()
     for model in apps.get_models(include_auto_created=True):
@@ -180,7 +188,7 @@ def test_no_table_with_an_advisors_or_a_teachers_number_is_forgotten():
             if column.is_relation:
                 if column.related_model in (Person, Instructor, AcademicAdvisor):
                     links.add((column.related_model.__name__, *at))
-            elif re.search(r"(advis[eo]r|instructor|teacher|person)s?_?(id|no|number)s?$", at[1]):
+            elif re.search(r"advis|instructor|teacher|lecturer|person", at[1]):
                 numbers.add(at)
     assert numbers - elsewhere == {*people_repair.NUMBERS, people_repair.PLANS}
     assert elsewhere <= numbers
@@ -478,7 +486,7 @@ def test_an_account_and_the_advisor_it_did_not_know():
     assert (stays.user_id, stays.advisor.pk) == (user.pk, "7")
     assert UserScope.objects.get(user=user).advisor_id == "7"
     assert "sami is linked to advisor no. 7." in english(told)
-    assert told.warnings == []
+    assert told.warnings == [("This cannot be taken back.", "لا يمكن التراجع عن هذا.")]
     assert (told.accounts, told.account, told.needs_password) == ((), None, False)
 
 
@@ -555,6 +563,34 @@ def test_an_advisor_role_for_somebody_elses_students_does_not_go_along():
     assert "s.alpha also had: Advisor." in said
 
 
+def test_other_accounts_that_get_the_students_are_named():
+    stays, goes = advisor("7", SAMI), advisor("9", SAMI_LONG)
+    account("sami", role("advisor"), link="7", of=stays)
+    account("s.alpha", role("advisor"), link="9", of=goes)
+    account("office", role("advisor"), link="7")
+    account("office.9", role("advisor"), link="9")
+    said = english(join(stays, goes))
+    assert "Other accounts linked to no. 7, which get these students too: office." in said
+    assert "Linked to no. 7 instead of 9: office.9." in said
+
+
+@pytest.mark.parametrize(
+    ("own", "other", "told"),
+    [(2, None, True), (2, 5, True), (2, 2, False), (5, 2, False), (None, 2, False)],
+)
+def test_an_advisor_role_that_ends_sooner_than_the_others_is_told(own, other, told):
+    def until(days: int | None) -> Any:
+        return role("advisor", ends_on=days and today() + timedelta(days=days))
+
+    stays, goes = advisor("7", SAMI), advisor("9", SAMI_LONG)
+    first = account("sami", until(own), link="7", of=stays)
+    account("s.alpha", until(other), link="9", of=goes)
+    said = english(join(stays, goes))
+    ends = today() + timedelta(days=2)
+    assert (f"The role Advisor of sami ends on {ends}. The other account had" in said) is told
+    assert [one.ends_on for one in writer.specs_of(first.pk)] == [until(own).ends_on]
+
+
 def test_the_other_account_can_be_the_one_that_stays():
     stays, first, goes, second = _both_sign_in()
     told = join(stays, goes, account=second.pk)
@@ -568,7 +604,7 @@ def test_the_other_account_can_be_the_one_that_stays():
 
 
 def test_which_account_is_proposed():
-    """The open person's, unless it is off already or the other one is one's own."""
+    """The open person's, unless it cannot stay, is off already or the other is one's own."""
     stays, first, goes, second = _both_sign_in()
 
     def proposed(user_id: int | None = None) -> int | None:
@@ -580,14 +616,36 @@ def test_which_account_is_proposed():
     User.objects.filter(pk=first.pk).update(is_active=False)
     assert proposed() == second.pk
     assert proposed(first.pk) == first.pk
+    User.objects.filter(pk=second.pk).update(is_active=False)
+    assert proposed() == first.pk
+    # Linked to somebody else's number, it would only be refused.
+    advisor("5", MONA)
+    UserScope.objects.filter(user=first).update(advisor_id="5")
+    User.objects.filter(pk=first.pk).update(is_active=True)
+    assert proposed() == second.pk
 
 
 def test_an_account_that_is_off_already_is_not_switched_off_again():
-    stays, _first, goes, second = _both_sign_in()
+    stays, first, goes, second = _both_sign_in()
     User.objects.filter(pk=second.pk).update(is_active=False)
-    told = join(stays, goes)
-    assert "switched off" not in english(told)
+    said = english(join(stays, goes))
+    assert "The account s.alpha is switched off already. sami stays." in said
+    assert "switched off too" not in said
     assert UserScope.objects.get(user=second).advisor_id == ""
+    assert User.objects.get(pk=first.pk).is_active
+
+
+def test_it_is_said_when_the_account_that_stays_is_off():
+    stays, first, goes, second = _both_sign_in()
+    User.objects.filter(pk=second.pk).update(is_active=False)
+    choices = people.account_choices([first.pk, second.pk], arabic=False)
+    assert [one["is"] for one in choices] == [
+        ["Head of department: CS department"],
+        ["Advisor", "switched off"],
+    ]
+    said = english(join(stays, goes, account=second.pk))
+    assert "The account sami is switched off. s.alpha stays." in said
+    assert "s.alpha is switched off too, so this person cannot sign in." in said
 
 
 def test_a_superusers_account_goes_only_with_the_password():
@@ -606,6 +664,55 @@ def test_an_account_of_neither_cannot_be_chosen():
     stays, _first, goes, _second = _both_sign_in()
     stranger = account("stranger")
     refused("ACCOUNT_UNKNOWN", people_repair.same, stays.pk, goes.pk, account=stranger.pk)
+
+
+# ── What cannot be taken back ────────────────────────────────────
+
+
+KINDS = [set(some) for size in range(4) for some in combinations((ADVISOR, TEACHER, ACCOUNT), size)]
+
+
+def _made_of(kinds: set[str], number: str) -> Person:
+    one = entry(f"Person {number}", ACCOUNT if kinds == {ACCOUNT} else "college_page")
+    if ADVISOR in kinds:
+        advisor(number, one.name, of=one)
+    if TEACHER in kinds:
+        teacher(one.name, of=one)
+    if ACCOUNT in kinds:
+        advises = ADVISOR in kinds
+        has = role("advisor") if advises else role("head", department("CS"))
+        account(f"user{number}", has, link=number if advises else "", of=one)
+    return one
+
+
+def _who_has_what() -> list[list[tuple[str, Any]]]:
+    """The records of each entry: an advisor's, a teacher's, an account."""
+    kinds = {ADVISOR: "advisor__pk", TEACHER: "teacher__pk", ACCOUNT: "user_id"}
+    rows = Person.objects.exclude(user__username="the-superuser").values(*kinds.values())
+    return sorted([(kind, row[at]) for kind, at in kinds.items() if row[at]] for row in rows)
+
+
+def test_what_cannot_be_taken_back_is_said():
+    """Every pair of entries is joined, and then really taken apart again where that is offered."""
+    wrong = []
+    for first, second in product(KINDS, KINDS):
+        with transaction.atomic():
+            stays, goes = _made_of(first, "7"), _made_of(second, "9")
+            before = _who_has_what()
+            told = people_repair.same(ACTOR, stays.pk, goes.pk)
+            people_repair.same(ACTOR, stays.pk, goes.pk, seen=told.seen, confirmed=True)
+            stays.refresh_from_db()
+            again = False
+            for part in people_repair.parts(stays):
+                with transaction.atomic():
+                    preview = people_repair.apart(ACTOR, stays.pk, part, {})
+                    people_repair.apart(ACTOR, stays.pk, part, {}, seen=preview.seen)
+                    again |= _who_has_what() == before
+                    transaction.set_rollback(True)
+            if again == ("This cannot be taken back." in english(told)):
+                wrong.append((first, second))
+            transaction.set_rollback(True)
+    assert not wrong
 
 
 # ── What both repairs refuse ─────────────────────────────────────
@@ -716,6 +823,19 @@ def test_where_the_choice_for_each_name_starts():
     assert people_repair.begins(one, TEACHER)[people_names.name_key(SAMI)] == BOTH
 
 
+@pytest.mark.parametrize("name", [MONA, "A Name With A Number (2)"])
+def test_an_account_without_a_name_of_its_own_starts_with_the_name_of_the_entry(name):
+    one = teacher(SAMI)
+    people_names.add_spelling(one, MONA, source="college_page")
+    Person.objects.filter(pk=one.pk).update(name=name)
+    account("sami", role("head", department("CS")), of=one)
+    first, second = map(people_names.name_key, (SAMI, MONA))
+    begins = {MONA: {first: STAYS, second: BOTH}}.get(name, {first: BOTH, second: STAYS})
+    assert people_repair.begins(one, ACCOUNT) == begins
+    made, _told = split(one, ACCOUNT)
+    assert (made.user.username, len(spellings(made)), len(spellings(one))) == ("sami", 1, 2)
+
+
 def test_the_one_that_stays_has_a_name_of_their_own_afterwards():
     """The entry had the teacher's name; the advisor's is another one."""
     one = teacher(SAMI)
@@ -741,7 +861,8 @@ def test_an_account_that_belongs_to_somebody_else():
 def test_an_account_can_only_leave_with_a_name():
     one = teacher(SAMI)
     account("mona", of=one)
-    refused("NAME_MISSING", people_repair.apart, one.pk, ACCOUNT, {})
+    choices = {people_names.name_key(SAMI): STAYS}
+    refused("NAME_MISSING", people_repair.apart, one.pk, ACCOUNT, choices)
 
 
 def test_of_three_that_are_one_each_can_be_the_other():
