@@ -32,6 +32,7 @@ import re
 
 os.environ.setdefault("DJANGO_ALLOW_ASYNC_UNSAFE", "1")
 
+from time import monotonic
 from unittest import mock
 from urllib.parse import parse_qs, urlsplit
 
@@ -168,6 +169,15 @@ class SplitKeyboardBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase)
         SectionPlacement.objects.filter(term_section=self.cs112["S1"]).update(room="B12")
         self.path = f"/timetable-workspace/split/?scenario={fx.scenario.id}"
 
+    def _load(self, *args, **kwargs):
+        page, sent, errors = super()._load(*args, **kwargs)
+        # What the page asked for and has no answer to (see `_rest`).
+        page.asked = set()
+        page.on("request", lambda request: page.asked.add(request))
+        for answered in ("requestfinished", "requestfailed"):
+            page.on(answered, lambda request: page.asked.discard(request))
+        return page, sent, errors
+
     def _open(self, language: str = "en", theme: str = "light", width: int = 1440, height=900):
         page, sent, errors = self._load(language, theme, width, height, ready=READY)
         # The saves, with what they send.
@@ -188,8 +198,15 @@ class SplitKeyboardBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase)
         return page.evaluate(AT)
 
     def _rest(self, page) -> None:
-        """Every read an edit or a selection asked for is answered."""
+        """Every read an edit or a selection asked for is answered, and those that follow
+        them: five times in a row the page has nothing on its way. (Playwright remembers
+        "networkidle": it only waits for the reads of the page's start.)"""
         page.wait_for_load_state("networkidle")
+        quiet, end = 0, monotonic() + 30
+        while quiet < 5:
+            self.assertLess(monotonic(), end, "the page never comes to rest")
+            page.evaluate("new Promise(done => requestAnimationFrame(() => setTimeout(done, 40)))")
+            quiet = 0 if page.asked else quiet + 1
 
     def _card(self, placement) -> str:
         return f'{PANE} .week-grid .cell[data-placement-id="{placement.id}"]'
@@ -510,14 +527,14 @@ class SplitKeyboardBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase)
             ):
                 self.path = path
                 page, _sent, errors = self._load(language, "light", 1440, 900, ready=ready)
-                page.wait_for_load_state("networkidle")
+                self._rest(page)
                 page.context.clear_cookies()
                 page.keyboard.press("Tab")
                 page.evaluate("css => document.querySelector(css).focus()", target)
                 page.keyboard.press(key)
                 notice = page.locator("#twSessionEnded")
                 notice.wait_for()
-                page.wait_for_load_state("networkidle")
+                self._rest(page)
                 self.assertEqual(notice.count(), 1, path)
                 self.assertEqual(
                     notice.locator(".ux-toast-title").inner_text(), WORDS[language]["ended"]
