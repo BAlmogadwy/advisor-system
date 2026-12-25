@@ -34,9 +34,9 @@ Called from ``timetable_workspace_views.tw_scenario_export_view``.
 
 from __future__ import annotations
 
-import tempfile
 from collections import defaultdict
 from collections.abc import Iterable
+from itertools import product
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -50,6 +50,7 @@ from core.models import (
 )
 from core.services.instructor_availability import to_minutes
 from core.services.natural_order import natural_key
+from core.services.temp_files import save_to_temp
 from core.services.timetable_autoplace import DEFAULT_SLOTS, get_meeting_pattern
 from core.services.timetable_course_policy import get_course_meeting_policy
 from core.services.timetable_demand import load_scenario_course_demands
@@ -218,6 +219,54 @@ _DAY_NAMES = {
 }
 
 
+Slot = tuple[str, int | None]  # a day and a start in minutes
+
+
+def meeting_room(
+    meetings: Iterable[TermSectionMeeting],
+    placement: SectionPlacement,
+    placements: Iterable[SectionPlacement],
+) -> str:
+    """The room of a class whose placement holds none, from its section's own rows
+    of ``meetings``: the row at the class's day and time, for a section may meet
+    twice in one day, in two rooms.
+
+    A class moved by hand since has no row there. It shows the room of a row none of
+    its section's classes (``placements``) stands at any more: a row of its own day
+    before one of another day, and of several the nearest in the order the classes
+    and the rows were made. With no such row it shows the first room of its day, and
+    on a day its section has no row for, none."""
+
+    def slot(one: SectionPlacement | TermSectionMeeting) -> Slot:
+        return one.day.strip().upper()[:3], to_minutes(one.start_time)
+
+    rooms: dict[Slot, str] = {}
+    for meeting in meetings:
+        rooms.setdefault(slot(meeting), meeting.room)
+    here = slot(placement)
+    of_day = [row for row in rooms if row[0] == here[0]]
+    if here in rooms or not of_day:
+        return rooms.get(here, "")
+
+    classes = [slot(one) for one in sorted(placements, key=lambda one: one.id)]
+    moved = [at for at in dict.fromkeys(classes) if at not in rooms]
+    left = [row for row in rooms if row not in classes]
+    # Not every class need be placed: with ``spare`` rows too many, the rows i to
+    # i + spare suit the class made i-th equally well.
+    spare = max(len(left) - len(moved), 0)
+
+    def apart(pair: tuple[Slot, Slot]) -> tuple[bool, int]:
+        at, row = pair
+        ahead = left.index(row) - moved.index(at)
+        return at[0] != row[0], max(-ahead, ahead - spare, 0)
+
+    row_of: dict[Slot, Slot] = {}
+    for at, row in sorted(product(moved, left), key=apart):
+        if at not in row_of and row not in row_of.values():
+            row_of[at] = row
+    return rooms[row_of.get(here, of_day[0])]
+
+
 def off_grid_text(label: str, placement, room: str = "") -> str:
     """A class no column or day row of its grid can hold, as the note under the
     grid lists it: section, day, time and, where the grid's cells say it, room."""
@@ -277,24 +326,19 @@ TEACHER_UNKNOWN = "\u2014"
 _NO_TEACHER = frozenset({"", TEACHER_UNKNOWN})
 
 
-def section_teacher_texts(scenario_id: int) -> dict[int, str] | None:
+def export_section_teachers(scenario_id: int) -> tuple[dict[int, str] | None, list[dict]]:
     """One teacher per section: ``{term_section_id: teacher name}``, read once
     per export from the map the engine charges, so the export agrees with the
-    drawer and the engine before any reconcile.
+    drawer and the engine before any reconcile; and the sections it could not
+    name (``unknown_teacher_sections``), from the same read.
 
     ``engine``, ``pinned`` and ``frozen`` sections give their teacher's name; a
     section to be decided gives ``""`` (the grid prints ``TEACHER_TBD``, the
     Instructors sheet leaves it out); an unknown one (an English section
     without one complete weekly pattern) gives ``TEACHER_UNKNOWN``, left out
     of the Instructors sheet too. No-links and unknown frozen sections are
-    absent and keep their meeting name. None with the rule off.
+    absent and keep their meeting name. ``(None, [])`` with the rule off.
     """
-    return export_section_teachers(scenario_id)[0]
-
-
-def export_section_teachers(scenario_id: int) -> tuple[dict[int, str] | None, list[dict]]:
-    """``section_teacher_texts`` and the sections it could not name
-    (``unknown_teacher_sections``), from one read of the map."""
     from core.services.timetable_flags import is_one_teacher_active
 
     if not is_one_teacher_active():
@@ -802,16 +846,17 @@ def export_scenario_xlsx(scenario_id: int) -> Path:
                             s_idx = start_column(slot_config, pp)
 
                         ts = pp.term_section
-                        meeting = TermSectionMeeting.objects.filter(
-                            term_section=ts, day=day
-                        ).first()
+                        ts_meetings = list(
+                            TermSectionMeeting.objects.filter(term_section=ts).order_by("id")
+                        )
+                        meeting = next((one for one in ts_meetings if one.day == day), None)
                         instructor = meeting.instructor if meeting else ""
                         if teachers is not None and ts.id in teachers:
                             instructor = teachers[ts.id] or TEACHER_TBD
                         room = (
                             "No room required"
                             if _english_lecture(pp)
-                            else pp.room or (meeting.room if meeting else "")
+                            else pp.room or meeting_room(ts_meetings, pp, ts_placements)
                         )
                         text = f"{ts.course_code} {ts.section}"
                         if day not in grid or s_idx is None:
@@ -1196,6 +1241,8 @@ def export_scenario_xlsx(scenario_id: int) -> Path:
                 start_color="0A8E6E", end_color="0A8E6E", fill_type="solid"
             )
             room_name_font = Font(name="Calibri", bold=True, color="FFFFFF", size=10)
+            # A lab's light fill needs a dark name: white cannot be read on it.
+            lab_name_font = Font(name="Calibri", bold=True, color="066450", size=10)
 
             current_row = 1
 
@@ -1226,7 +1273,7 @@ def export_scenario_xlsx(scenario_id: int) -> Path:
                     start_row=row, start_column=1, end_row=row, end_column=1 + len(slots)
                 )
                 rc = ws.cell(row=row, column=1, value=f"{room_code} ({cap})")
-                rc.font = room_name_font
+                rc.font = lab_name_font if is_lab else room_name_font
                 rc.fill = lab_room_fill if is_lab else room_name_fill
                 rc.alignment = Alignment(horizontal="left", vertical="center")
                 for c in range(2, 2 + len(slots)):
@@ -1338,10 +1385,7 @@ def export_scenario_xlsx(scenario_id: int) -> Path:
     write_teacher_notice(wb, unknown_teachers)
 
     # ── Save ─────────────────────────────────────────────────────
-    tmp = tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False)
-    wb.save(tmp.name)
-    tmp.close()
-    return Path(tmp.name)
+    return save_to_temp(wb.save)
 
 
 def _render_instructors_sheet(wb, scenario, fill_for, *, teachers=None) -> None:
@@ -1351,7 +1395,7 @@ def _render_instructors_sheet(wb, scenario, fill_for, *, teachers=None) -> None:
     Only instructors actually assigned in the current timetable appear — the
     instructor name is read from ``TermSectionMeeting.instructor`` (the planner
     write-through fans the primary's name into every meeting of a section).
-    With one teacher per section, ``teachers`` (``section_teacher_texts``)
+    With one teacher per section, ``teachers`` (``export_section_teachers``)
     overrides it: each section under its own teacher, a section to be decided
     left out, a no-links section kept under its meeting name.
     ``fill_for(course_code)`` supplies the per-course cell colour so the palette

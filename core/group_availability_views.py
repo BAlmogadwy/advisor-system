@@ -42,11 +42,12 @@ def _parse_student_ids(raw: Any) -> list[int]:
         for value in raw:
             try:
                 ids.append(int(value))
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 continue
         return ids
     if isinstance(raw, str | int):
-        return [int(tok) for tok in re.findall(r"\d+", str(raw))]
+        # ``int`` refuses a run of thousands of digits, which is nobody's number.
+        return [int(tok) for tok in re.findall(r"\d+", str(raw)) if len(tok) <= 100]
     return []
 
 

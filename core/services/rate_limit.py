@@ -38,6 +38,8 @@ from core.services.caretaker_marks import PREFIX as CARETAKER
 
 #: Logical budgets. Every endpoint that spends the same resource shares one.
 GENERATION = "advisor_generation"
+GENERATION_DAILY = "advisor_generation_day"
+GENERATION_DAILY_ALL = "advisor_generation_day_all"
 PLANNING = "planner_generation"
 PLANNER_EDIT = "planner_edit"
 CONVERSATION = "advisor_conversation"
@@ -56,6 +58,7 @@ TIMETABLE_FEEDBACK_REPLY = "timetable_feedback_reply"
 TIMETABLE_REQUEST = "timetable_request"
 TIMETABLE_REQUEST_DAILY = "timetable_request_daily"
 TIMETABLE_REQUEST_REPLY = "timetable_request_reply"
+WHATSAPP_LINK = "whatsapp_link"
 
 #: (max_calls, window_seconds), justified where they are used.
 LIMITS: dict[str, tuple[int, int]] = {
@@ -64,6 +67,15 @@ LIMITS: dict[str, tuple[int, int]] = {
     # duration or a patient serial sender is never limited at all — the timestamp
     # is taken before the ninety seconds are spent, not after.
     GENERATION: (6, 600),
+    # One student, one day. Each question is several paid model calls; forty is far
+    # more than an advising day needs. `ADVISOR_DAILY_QUESTIONS` changes it.
+    # The bucket counts by window, not by the time of each question, so this is
+    # not exact: around a window's change almost twice as many can pass within 24
+    # hours. The same holds for the limit below.
+    GENERATION_DAILY: (40, 86_400),
+    # Everybody together, one day: the ceiling on what a day of model calls can
+    # cost, however many students ask. `ADVISOR_DAILY_QUESTIONS_ALL` changes it.
+    GENERATION_DAILY_ALL: (3000, 86_400),
     # Creating a conversation generates nothing, so it must NOT draw on the budget
     # above: the client creates one on its way to asking, so charging both made the
     # real ceiling three questions per ten minutes against a limit that reads as
@@ -142,7 +154,35 @@ LIMITS: dict[str, tuple[int, int]] = {
     TIMETABLE_REQUEST_DAILY: (10, 86_400),
     # A reply, a message, a withdrawal, a confirmation or "still a problem".
     TIMETABLE_REQUEST_REPLY: (10, 3600),
+    # A request for a WhatsApp link code, which sends an email. Spent once for the
+    # sender and once for the university ID asked for.
+    WHATSAPP_LINK: (5, 3600),
 }
+
+
+#: The limits a deployment may resize without a release.
+_SETTABLE = {
+    GENERATION_DAILY: "ADVISOR_DAILY_QUESTIONS",
+    GENERATION_DAILY_ALL: "ADVISOR_DAILY_QUESTIONS_ALL",
+}
+
+
+def limit_of(budget: str) -> tuple[int, int]:
+    """(max_calls, window_seconds) in force now.
+
+    A value that is not a positive whole number keeps the default: a typing
+    mistake must neither switch a limit off nor refuse everybody.
+    """
+    max_calls, window_seconds = LIMITS[budget]
+    setting = _SETTABLE.get(budget)
+    if setting:
+        try:
+            configured = int(getattr(settings, setting, ""))
+        except (TypeError, ValueError):
+            configured = 0
+        if configured > 0:
+            max_calls = configured
+    return max_calls, window_seconds
 
 
 @dataclass(frozen=True)
@@ -159,13 +199,16 @@ def consume(budget: str, student_id: int | str, *, now=None) -> Decision:
     true sliding window: one row, one lock, and the error is bounded by the window
     itself.
     """
-    max_calls, window_seconds = LIMITS[budget]
+    max_calls, window_seconds = limit_of(budget)
     return consume_configured(
         budget,
         student_id,
         max_calls=max_calls,
         window_seconds=window_seconds,
         now=now,
+        # A day limit tells the student how many hours to wait, so it has to be
+        # the real figure and not the rest of the window.
+        exact_retry=budget in _SETTABLE,
     )
 
 
@@ -176,6 +219,7 @@ def consume_configured(
     max_calls: int,
     window_seconds: int,
     now=None,
+    exact_retry: bool = False,
 ) -> Decision:
     """Spend from an explicitly sized durable, cross-process budget."""
 
@@ -212,7 +256,12 @@ def consume_configured(
         overlap = (window_seconds - age) / window_seconds
         estimate = bucket.previous_count * overlap + bucket.count
         if estimate >= max_calls:
-            return Decision(allowed=False, retry_after=_retry_after(bucket, window_seconds, age))
+            wait = _retry_after(bucket, window_seconds, age)
+            if exact_retry and bucket.previous_count and bucket.count < max_calls:
+                # Room opens as the previous window slides out, before this one ends.
+                free_at = window_seconds * (1 - (max_calls - bucket.count) / bucket.previous_count)
+                wait = min(wait, max(1, int(free_at - age) + 1))
+            return Decision(allowed=False, retry_after=wait)
 
         bucket.count += 1
         bucket.save(update_fields=["count"])
@@ -241,11 +290,16 @@ def release(budget: str, student_id: int) -> None:
     A failed GENERATION is deliberately NOT refunded: the model was called and a
     worker was occupied, which is the resource being rationed.
     """
+    release_configured(budget, student_id)
+
+
+def release_configured(budget: str, identity: int | str) -> None:
+    """`release` for a bucket that is not one student's, as `consume_configured` is."""
     if budget not in LIMITS:
         return
     with transaction.atomic():
         RateLimitBucket.objects.select_for_update().filter(
-            key=f"{budget}:{student_id}", count__gt=0
+            key=f"{budget}:{identity}", count__gt=0
         ).update(count=F("count") - 1)
 
 

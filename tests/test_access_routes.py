@@ -71,6 +71,7 @@ OWN_THINGS = {"admin:logout", "logout", "profile_change_username", "profile_chan
 @pytest.fixture(autouse=True)
 def _on(settings):
     settings.ACCESS_ROLES_ENABLED = True
+    settings.TIMETABLE_REPAIR_WORKER = True  # else its addresses only say that none runs
 
 
 @pytest.fixture

@@ -50,7 +50,6 @@ from __future__ import annotations
 
 import logging
 import re
-import tempfile
 import zipfile
 from collections import defaultdict
 from dataclasses import dataclass
@@ -67,6 +66,7 @@ from core.models import (
     TimetableScenario,
 )
 from core.services.course_identity import display_course_label
+from core.services.temp_files import save_to_temp
 from core.services.timetable_autoplace import DEFAULT_LAB_SLOTS, DEFAULT_SLOTS
 from core.services.timetable_demand import load_scenario_course_demands
 from core.services.timetable_plan_lens import build_scenario_plan_lens
@@ -475,41 +475,41 @@ def export_scenario_per_plan(
     course_keys = scenario_course_keys(scenario)
 
     workbook_paths: list[tuple[str, Path]] = []  # (filename, on-disk path)
-    for prog in selected_programs:
-        plan_map, elective_terms, elective_fills = programme_context(prog, scenario, course_keys)
-        wb_path = _build_program_workbook(
-            scenario,
-            prog,
-            plan_map,
-            plan_lens=plan_lens,
-            export_filter=export_filter,
-            elective_fills=elective_fills,
-            elective_terms=elective_terms,
-            teachers=teachers,
-            unknown_teachers=unknown_teachers,
-            student_groups=student_groups,
-        )
-        filename = f"{_slugify(prog)}.xlsx"
-        workbook_paths.append((filename, wb_path))
+    try:
+        for prog in selected_programs:
+            plan_map, elective_terms, elective_fills = programme_context(
+                prog, scenario, course_keys
+            )
+            wb_path = _build_program_workbook(
+                scenario,
+                prog,
+                plan_map,
+                plan_lens=plan_lens,
+                export_filter=export_filter,
+                elective_fills=elective_fills,
+                elective_terms=elective_terms,
+                teachers=teachers,
+                unknown_teachers=unknown_teachers,
+                student_groups=student_groups,
+            )
+            filename = f"{_slugify(prog)}.xlsx"
+            workbook_paths.append((filename, wb_path))
 
-    if len(workbook_paths) == 1:
-        only_filename, only_path = workbook_paths[0]
-        return only_path, only_filename, False
+        if len(workbook_paths) == 1:
+            # Taken off the list, so that it is not removed below.
+            only_filename, only_path = workbook_paths.pop()
+            return only_path, only_filename, False
 
-    # Bundle into a zip
-    tmp = tempfile.NamedTemporaryFile(suffix=".zip", delete=False)
-    tmp.close()
-    zip_path = Path(tmp.name)
-    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
-        for filename, path in workbook_paths:
-            zf.write(path, arcname=filename)
+        def bundle(target: str) -> None:
+            with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as zf:
+                for filename, path in workbook_paths:
+                    zf.write(path, arcname=filename)
 
-    # Clean up individual workbook tempfiles after they're inside the zip
-    for _, path in workbook_paths:
-        try:
-            path.unlink()
-        except OSError:
-            pass
+        zip_path = save_to_temp(bundle, ".zip")
+    finally:
+        # They are inside the zip by now, or the export failed.
+        for _, path in workbook_paths:
+            path.unlink(missing_ok=True)
 
     suggested = f"{safe_name}{filter_suffix}__per_plan.zip"
     return zip_path, suggested, True
@@ -537,9 +537,9 @@ def _build_program_workbook(
     it this term and ``elective_terms`` the slot terms each of those courses may
     sit on (see :func:`get_plan_elective_terms`). A slot row is judged against
     its own term; a course is in place on any of its slots' terms.
-    ``teachers`` (``timetable_export.section_teacher_texts``, one teacher per
+    ``teachers`` (``timetable_export.export_section_teachers``, one teacher per
     section only) names each section's teacher in the grid and the Instructors
-    sheet; ``unknown_teachers`` (``export_section_teachers``) are the sections
+    sheet; ``unknown_teachers`` (from the same call) are the sections
     it prints a dash for, named on a notice sheet put first. ``student_groups``
     are the whole timetable's groups, drawn on this program's term sheets;
     ``None`` packs each sheet's sections by time.
@@ -948,10 +948,7 @@ def _build_program_workbook(
     write_teacher_notice(wb, unknown_teachers or [])
 
     # Save
-    tmp = tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False)
-    wb.save(tmp.name)
-    tmp.close()
-    return Path(tmp.name)
+    return save_to_temp(wb.save)
 
 
 # ── per-term sheet renderer ──────────────────────────────────────────────────
@@ -1023,6 +1020,8 @@ def _render_plan_rooms_sheet(
     lab_room_fill = PatternFill(start_color="E8F8F5", end_color="E8F8F5", fill_type="solid")
     room_name_fill = PatternFill(start_color="0A8E6E", end_color="0A8E6E", fill_type="solid")
     room_name_font = Font(name="Calibri", bold=True, color="FFFFFF", size=10)
+    # A lab's light fill needs a dark name: white cannot be read on it.
+    lab_name_font = Font(name="Calibri", bold=True, color="066450", size=10)
 
     def _slot_rows(slots: list[dict]) -> list[dict]:
         return [{"start": _norm(s.get("start")), "end": _norm(s.get("end"))} for s in slots]
@@ -1052,7 +1051,7 @@ def _render_plan_rooms_sheet(
 
         ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=end_col)
         cell = ws.cell(row=row, column=1, value=f"{room_code} ({capacity})")
-        cell.font = room_name_font
+        cell.font = lab_name_font if is_lab else room_name_font
         cell.fill = lab_room_fill if is_lab else room_name_fill
         cell.alignment = Alignment(horizontal="left", vertical="center")
         for col in range(2, end_col + 1):
@@ -1151,6 +1150,7 @@ def _render_plan_term_grids(
         _merge_english_spans,
         english_columns,
         fit_timed_row,
+        meeting_room,
         off_grid_text,
         own_time,
         start_column,
@@ -1252,15 +1252,15 @@ def _render_plan_term_grids(
                 best_idx = i
         return best_idx
 
-    # One meeting read per section and day, however many groups repeat it.
-    meetings: dict[tuple[int, str], TermSectionMeeting | None] = {}
+    # One read of a section's meeting rows, however many groups repeat it.
+    meetings: dict[int, list[TermSectionMeeting]] = {}
 
-    def _meeting(ts: Any, day: str) -> TermSectionMeeting | None:
-        if (ts.id, day) not in meetings:
-            meetings[(ts.id, day)] = TermSectionMeeting.objects.filter(
-                term_section=ts, day=day
-            ).first()
-        return meetings[(ts.id, day)]
+    def _meetings(section_id: int) -> list[TermSectionMeeting]:
+        if section_id not in meetings:
+            meetings[section_id] = list(
+                TermSectionMeeting.objects.filter(term_section_id=section_id).order_by("id")
+            )
+        return meetings[section_id]
 
     def _group_heading(row: int, text: str) -> int:
         ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=1 + num_slots)
@@ -1317,8 +1317,9 @@ def _render_plan_term_grids(
                     idx = start_column(slot_config, pp)
 
                 ts = pp.term_section
-                meeting = _meeting(ts, day)
-                room = pp.room or (meeting.room if meeting else "")
+                rows = _meetings(ts.id)
+                meeting = next((one for one in rows if one.day == day), None)
+                room = pp.room or meeting_room(rows, pp, ts_placements)
                 if day not in grid or idx is None:
                     label = _section_cell_label(ts, duplicate_course_codes)
                     off_grid[off_grid_text(label, pp, room)] = None

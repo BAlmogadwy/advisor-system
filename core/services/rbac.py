@@ -59,7 +59,8 @@ def get_assigned_role(user: Any) -> str | None:
         return {"student": ROLE_STUDENT, "staff": ROLE_STAFF}.get(access.kind)
     if user.is_superuser:
         return ROLE_SUPER_ADMIN
-    group_names = set(user.groups.values_list("name", flat=True))
+    # ``.all()`` rather than ``values_list``, so that a list of accounts can prefetch.
+    group_names = {group.name for group in user.groups.all()}
     if ROLE_SUPER_ADMIN in group_names:
         return ROLE_SUPER_ADMIN
     # Committee membership must not inherit access from leftover advisor groups.
@@ -84,8 +85,12 @@ def get_user_role(user: Any) -> str:
     return get_assigned_role(user) or ("" if enabled() else ROLE_ADVISOR)
 
 
-def get_user_scope(user: Any) -> dict[str, Any]:
-    scope = UserScope.objects.filter(user_id=user.id).first()
+_UNREAD = object()
+
+
+def get_user_scope(user: Any, row: Any = _UNREAD) -> dict[str, Any]:
+    """``row`` is the account's ``UserScope`` (or ``None``) when the caller has read it."""
+    scope = UserScope.objects.filter(user_id=user.id).first() if row is _UNREAD else row
 
     advisor_id = str(scope.advisor_id).strip() if scope and scope.advisor_id else ""
     deps_text = str(scope.departments).strip() if scope and scope.departments else ""

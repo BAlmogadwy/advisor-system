@@ -285,13 +285,6 @@ lost just because a more severe one took the headline.
   with safe defaults, but the registrar is told the signal is partial.
 """
 
-# Backwards-compatible aliases retained for any consumer that imported
-# pre-rename names. Internally everything uses ``ExamRunPrimaryStatus``.
-# ``RegistrarPrimaryStatus`` was the v2 working name; ``RegistrarRunStatus``
-# was the pre-flag-system enum name.
-RegistrarPrimaryStatus = ExamRunPrimaryStatus
-RegistrarRunStatus = ExamRunPrimaryStatus
-
 STATUS_DERIVATION_VERSION: int = 3
 """Version of the rules used to derive ``primary_status`` and
 ``status_flags`` from a payload. Bump when the rules change so a
@@ -491,8 +484,7 @@ def _migrate_v1_to_v2(payload: dict[str, Any]) -> dict[str, Any]:
       measurement).
     - ``approved_thin_conflicts``: from ``qa.thin_clash_risk``
     - ``multi_sitting_required``: from assign_rooms entries with
-      split-section markers (sections containing ``/`` from
-      ``_split_oversized_sections``)
+      split-section markers (sections containing ``/``)
 
     Migrator runs at read time for legacy v1 rows. New v2 builds
     populate these directly at write time so the migrator is a no-op

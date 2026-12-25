@@ -280,11 +280,6 @@ def _variants(token: str) -> set[str]:
     return {_SYNONYMS.get(v, v) for v in out}
 
 
-def _alias_words(alias: str) -> list[set[str]]:
-    """One variant set per content word of an alias."""
-    return [_variants(token) for token in content_tokens(alias)]
-
-
 def expand_tokens(text: str) -> set[str]:
     """Content tokens plus their variants, for both queries and records."""
     expanded: set[str] = set()
@@ -870,10 +865,3 @@ def get_policy_store(*, refresh: bool = False) -> PolicyStore:
         if _cache is None or refresh:
             _cache = PolicyStore.load()
         return _cache
-
-
-def reset_policy_store_cache() -> None:
-    """Drop the cache. For tests that point ``POLICY_STORE_ROOT`` elsewhere."""
-    global _cache
-    with _lock:
-        _cache = None

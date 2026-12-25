@@ -145,9 +145,9 @@ def _recent_audit_activity(role: str, username: str) -> list[dict[str, str]]:
     The audit page is for SUPER_ADMIN only, and the same rule holds here: every
     other role reads its own actions. Entries without a signed-in person have a
     blank name, and the alerts the system writes itself have the role SYSTEM:
-    neither is anybody's own.
+    neither is anybody's own. Sign-ins are left out, so that changes stay in sight.
     """
-    entries = AuditLog.objects.all()
+    entries = AuditLog.objects.exclude(action__startswith="auth.")
     if role != ROLE_SUPER_ADMIN:
         entries = entries.exclude(actor_username="").exclude(actor_role="SYSTEM")
         entries = entries.filter(actor_username=username)

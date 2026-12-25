@@ -2102,13 +2102,6 @@ main.exam-builder-page .et-change-times {
 }
 
 /* ── 13. Board grid ────────────────────────────────────────────────────── */
-main.exam-builder-page :is(.table, .et-grid) {
-  --bs-table-color: var(--et-text);
-  --bs-table-bg: var(--et-surface);
-  --bs-table-border-color: var(--et-border);
-  --bs-table-hover-bg: var(--et-subtle);
-  --bs-table-hover-color: var(--et-text);
-}
 main.exam-builder-page :is(.et-grid, .table) th {
   color: var(--et-muted);
   background: var(--et-subtle);

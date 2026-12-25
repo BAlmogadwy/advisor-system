@@ -29,7 +29,6 @@ const T = {
   checking: IS_AR ? 'جارٍ التحقق…' : 'Checking…',
 };
 
-const CSRF = document.querySelector('[name=csrfmiddlewaretoken]')?.value || 'djCsrfToken';
 const $ = id => document.getElementById(id);
 
 const DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU'];
@@ -668,7 +667,7 @@ async function twFetch(url, opts = {}) {
     return null;
   }
   if (writes) { TW_ACTIVITY.writes++; syncWorkspaceControls(); }
-  // Wrap safeFetch with better error extraction for our {ok, error: {code, message}} format
+  // The error words come from our {ok, error: {code, message}} format
   try {
     let response = await fetch(url, _injectCsrf(requestOptions));
     let busyBody = null;
@@ -734,16 +733,6 @@ const _sleep = ms => new Promise(r => setTimeout(r, ms));
    long solve. Calls onTick(job, elapsedMs) each poll for progress UI. */
 /* Losing contact does not prove a job failed. Keep its write guard in place
    until a later poll confirms its terminal status; the card keeps monitoring. */
-async function cancelPlannerJob(jobId) {
-  try {
-    await fetch(`/planner-jobs/${jobId}/cancel/`, {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'X-CSRFToken': CSRF },
-    });
-  } catch { /* best-effort */ }
-}
-
 async function pollPlannerJob(jobId, onTick, { intervalMs = 2000, maxMs = 1800000, maxConsecutiveErrors = 8, scenarioId = TW.scenarioId } = {}) {
   const start = Date.now();
   let consecutiveErrors = 0;
@@ -2134,7 +2123,6 @@ function renderBudgetSidebar() {
       const remaining = c.remaining_sections || 0;
       const used = c.used_sections || 0;
       const planned = c.planned_sections || 0;
-      const isFullyUsed = remaining <= 0;
 
       // One card per remaining section
       const count = Math.max(remaining, 0);
@@ -2365,6 +2353,26 @@ const READINESS_ITEM_TEXT = {
       ? `تجتمع ${name} بواقع ${placed}، لكن المقرر مضبوط على ${expected}. انقل لقاءاتها إلى أعمدة مدتها ١٠٠ دقيقة، أو احذفها ثم شغّل «تحسين».`
       : `${name} meets ${placed} but the course is set to ${expected}. Move its meetings into 100-minute columns, or remove it and run Optimise.`;
   },
+  // One section at different days or times on two boards, and one room two
+  // boards use at the same time: warnings, never blockers. A manual move that
+  // causes either is saved, and said here. Each name, room and time is
+  // isolated, so Arabic never reverses them.
+  cross_board_section_times: p => {
+    const n = Number(p.count) || 0;
+    const named = readinessExamples(p, one => `${isolatedText(`${one.course_code} ${one.section}`)} (${(one.boards || [])
+      .map(board => `${isolatedText(board.board_label)}: ${(board.meetings || []).map(meetingTimeText).join(IS_AR ? '، ' : ', ')}`).join(' / ')})`);
+    return IS_AR
+      ? `${pluralAr(n, { one: 'شعبة واحدة', two: 'شعبتان', few: '{n} شعب', many: '{n} شعبةً', other: '{n} شعبة' })} في أيام أو أوقات مختلفة بين اللوحات: ${named}.`
+      : `${plural(n, 'section', 'sections')} at different days or times on different boards: ${named}.`;
+  },
+  cross_board_room_conflicts: p => {
+    const n = Number(p.count) || 0;
+    const named = readinessExamples(p, one => `${isolatedText(one.room)} ${meetingTimeText(one)} (${(one.sections || [])
+      .map(s => `${isolatedText(`${s.course_code} ${s.section}`)} ${IS_AR ? 'على' : 'on'} ${(s.board_labels || []).map(isolatedText).join(' + ')}`).join(IS_AR ? '، ' : ', ')})`);
+    return IS_AR
+      ? `${pluralAr(n, { one: 'لقاء واحد', two: 'لقاءان', few: '{n} لقاءات', many: '{n} لقاءً', other: '{n} لقاء' })} في قاعة محجوزة في لوحة أخرى في الوقت نفسه: ${named}.`
+      : `${plural(n, 'meeting', 'meetings')} in a room also booked on another board at that time: ${named}.`;
+  },
   // A meeting at a time its teacher's rules forbid: a warning, never a blocker.
   board_teacher_rule_violations: p => {
     const names = (p.teachers || []).map(isolatedText).join(IS_AR ? '، ' : ', ');
@@ -2383,6 +2391,13 @@ const READINESS_ITEM_TEXT = {
       : `${course} is set to ${expected}, but this scenario has no 100-minute column for in-person classes. Use Edit time slots… to add one.`;
   },
 };
+/* The examples a readiness item names, and how many it does not. */
+function readinessExamples(p, words) {
+  const named = (p.examples || []).map(words).join(IS_AR ? '؛ ' : '; ');
+  const more = Number(p.more) || 0;
+  return more > 0 ? `${named}${IS_AR ? ` و${more} غيرها` : ` +${more} more`}` : named;
+}
+const meetingTimeText = m => `${dayText(m.day)} ${isolatedText(`${m.start}–${m.end}`)}`;
 /* Meeting lengths in words, shortest first: "2 × 75 min" when they are one
    length, else "75 + 100 min"; in Arabic in the digits the server's shape
    labels use ("٢ × ١٠٠ دقيقة", core/services/timetable_meeting_shape.py), so
@@ -2973,9 +2988,8 @@ function courseColorKey(code) {
    the same on every board and every visit — it used to depend on the order
    courses were first drawn — and most often different for two courses
    sharing a code (20 colours: two courses on a board can share one, so the
-   colour helps find a course; it does not identify it). Not shared-utils'
-   colorForCourse: that returns a per-theme colour at call time, while a card
-   keeps one pastel token that its CSS mixes for the dark theme. */
+   colour helps find a course; it does not identify it). A card keeps one
+   pastel token, which its CSS mixes for the dark theme. */
 function courseColor(identity) {
   const key = courseColorKey(identity);
   let hash = 0x811c9dc5;

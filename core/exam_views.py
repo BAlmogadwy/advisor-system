@@ -796,23 +796,6 @@ def _server_error(action: str, mode: str) -> tuple[int, dict]:
     }
 
 
-def _saved_enrollment_scope(payload: dict) -> tuple[list[str], list[str]]:
-    """Use the saved run's scope, never the page's possibly changed filter chips."""
-    try:
-        run_id = int(payload.get("previous_run_id") or "")
-        run = ExamTimetableRun.objects.get(pk=run_id)
-    except (TypeError, ValueError, ExamTimetableRun.DoesNotExist) as exc:
-        raise ValueError("Reload the saved timetable before editing it.") from exc
-    scope = load_normalised_run(run).get("enrollment_scope")
-    if not isinstance(scope, dict) or any(
-        not isinstance(scope.get(key), list)
-        or any(not isinstance(value, str) for value in scope[key])
-        for key in ("programs", "sections")
-    ):
-        raise ValueError("The timetable's enrollment scope is invalid. Build a new timetable.")
-    return scope["programs"], scope["sections"]
-
-
 #: Keys _loaded_request_context carries about the SOURCE run rather than about
 #: the evaluation. Every consumer splats the rest straight into an evaluator, so
 #: they must come out first - popping each one by hand at each call site is how a
@@ -2678,6 +2661,8 @@ def exam_timetable_delete_view(request: HttpRequest, run_id: int) -> JsonRespons
         payload = json.loads(request.body.decode("utf-8")) if request.body else {}
     except (json.JSONDecodeError, UnicodeDecodeError):
         return JsonResponse({"ok": False, "error": "Invalid JSON"}, status=400)
+    if not isinstance(payload, dict):
+        return JsonResponse({"ok": False, "error": "Expected a JSON object."}, status=400)
     confirm = str(payload.get("confirm", ""))
     if confirm != "DELETE":
         log_audit_event(

@@ -167,32 +167,3 @@ def assign_instructors(snapshot: Snapshot, *, daily_cap: int = 3) -> Snapshot:
         snapshot,
         sections=tuple(replace(s, instructor_id=assigned.get(s.id)) for s in snapshot.sections),
     )
-
-
-def instructor_report(snapshot: Snapshot, *, daily_cap: int = 3) -> list[dict]:
-    """Per-instructor load and proven floor. Always published with its coverage."""
-    offerings = snapshot.offerings_by_id
-    by_instructor: dict[int, list] = {}
-    for section in snapshot.sections:
-        if section.instructor_id is not None:
-            by_instructor.setdefault(section.instructor_id, []).append(section)
-
-    names = {i.id: i.name for i in snapshot.instructors}
-    rows = []
-    for instructor_id, sections in sorted(by_instructor.items()):
-        sessions = 0
-        largest = 0
-        for section in sections:
-            offering = offerings[section.offering_id]
-            sessions += sum(r.count_per_week for r in offering.requirements)
-            largest = max(largest, section_min_days(offering))
-        rows.append(
-            {
-                "instructor_id": instructor_id,
-                "name": names.get(instructor_id, str(instructor_id)),
-                "sections": len(sections),
-                "sessions": sessions,
-                "floor_days": instructor_floor_days(sessions, largest, daily_cap),
-            }
-        )
-    return rows

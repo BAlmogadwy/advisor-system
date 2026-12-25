@@ -22,12 +22,6 @@ logger = logging.getLogger(__name__)
 _AUDIT_WRITE_LOCK = RLock()
 
 
-def ensure_audit_schema() -> None:
-    # Schema is managed by Django migrations (core/migrations/0001_core_scope_and_audit.py).
-    # Keep this function as a compatibility no-op for existing call sites.
-    return
-
-
 def _compute_entry_hash(
     *,
     ts_utc: str,
@@ -94,18 +88,6 @@ def _compute_legacy_entry_hash(
         ]
     )
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-
-
-def _parse_ts(raw: str) -> datetime | None:
-    if not raw:
-        return None
-    try:
-        dt = datetime.fromisoformat(raw)
-        if dt.tzinfo is None:
-            return dt.replace(tzinfo=UTC)
-        return dt.astimezone(UTC)
-    except Exception:
-        return None
 
 
 def _emit_security_alert(
@@ -348,6 +330,10 @@ def log_audit_event(
     """Record an audit row; never raises (audit must not break business endpoints)."""
     try:
         actor_username, actor_role = audit_actor(request)
+        if actor_username:
+            # The id stays when the account is renamed. "actor", because a row can be
+            # about another account.
+            details = {"actor_user_id": request.user.pk, **(details or {})}
         _append_audit_row(
             actor_username=actor_username,
             actor_role=actor_role,
@@ -420,6 +406,13 @@ def query_audit_logs(
     return items
 
 
+def _as_text(cell: Any) -> Any:
+    """A spreadsheet runs a cell that starts like a formula; an apostrophe keeps it text."""
+    if isinstance(cell, str) and cell.startswith(("=", "+", "-", "@", "\t", "\r")):
+        return f"'{cell}"
+    return cell
+
+
 def export_audit_logs_csv(rows: list[dict[str, Any]]) -> str:
     out = StringIO()
     writer = csv.writer(out)
@@ -443,7 +436,8 @@ def export_audit_logs_csv(rows: list[dict[str, Any]]) -> str:
     for row in rows:
         details = row.get("details") or {}
         writer.writerow(
-            [
+            _as_text(cell)
+            for cell in [
                 row.get("id", ""),
                 row.get("ts_utc", ""),
                 row.get("actor_username", ""),

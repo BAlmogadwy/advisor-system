@@ -33,6 +33,8 @@
     pgBackwardWarn: n => (IS_AR ? `علاقات يظهر فيها المتطلب السابق بعد المقرر الذي يعتمد عليه: ${n}.` : `${n} prerequisite(s) after their course`),
   };
 
+  /* Credit-hour gates ("144(HOURS)") are stored in the prerequisite table as if
+     they were courses. They are not courses and carry no programme term. */
   const PG_GATE_RE = /^\s*(\d+)\s*\(\s*HOURS?\s*\)\s*$/i;
 
   function pgEsc(s) {

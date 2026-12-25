@@ -425,7 +425,10 @@ def test_a_username_that_nobody_has_looks_like_one_that_somebody_has():
         RateLimitBucket.objects.all().delete()
         for password in ("", *["wrong"] * 6):
             answer = _sign_in(Client(), username, password)
-            keys = RateLimitBucket.objects.values_list("key", flat=True)
+            # The count of audit rows for names nobody has is no limit, and no answer shows it.
+            keys = RateLimitBucket.objects.exclude(key__contains="signin-unknown").values_list(
+                "key", flat=True
+            )
             yield (
                 answer.status_code,
                 re.sub(r'value="\w{64}"', "", answer.content.decode()),  # the CSRF token

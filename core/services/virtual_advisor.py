@@ -214,49 +214,6 @@ SYSTEM_PROMPT_AGENT = SYSTEM_PROMPT_AGENT_TEMPLATE.format(POLICY_RULES=POLICY_RU
 SYSTEM_PROMPT = SYSTEM_PROMPT_TEMPLATE.format(POLICY_RULES=POLICY_RULES_SEEDED)
 
 
-ADVISOR_TOOL_SCHEMAS: list[dict[str, Any]] = [
-    {
-        "type": "function",
-        "function": {
-            "name": "find_students",
-            "description": (
-                "Find students from verified university records using safe filters such as "
-                "earned credits, GPA, program, advisor, and course status."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "min_earned_credits": {"type": "integer"},
-                    "max_earned_credits": {"type": "integer"},
-                    "min_gpa": {"type": "number"},
-                    "max_gpa": {"type": "number"},
-                    "program": {"type": "string"},
-                    "section": {"type": "string"},
-                    "sections": {"type": "array", "items": {"type": "string"}},
-                    "advisor_id": {"type": "string"},
-                    "passed_courses": {"type": "array", "items": {"type": "string"}},
-                    "studying_courses": {"type": "array", "items": {"type": "string"}},
-                    "course_status_any": {
-                        "type": "array",
-                        "items": {
-                            "type": "object",
-                            "properties": {
-                                "course_code": {"type": "string"},
-                                "statuses": {"type": "array", "items": {"type": "string"}},
-                            },
-                            "required": ["course_code", "statuses"],
-                        },
-                    },
-                    "missing_courses": {"type": "array", "items": {"type": "string"}},
-                    "limit": {"type": "integer", "minimum": 1, "maximum": _MAX_TOOL_ROWS},
-                },
-                "additionalProperties": False,
-            },
-        },
-    }
-]
-
-
 def _course_names(codes: set[str]) -> dict[str, str]:
     if not codes:
         return {}

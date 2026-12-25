@@ -56,6 +56,7 @@ from core.services.access.refusals import CHANGED
 from core.services.access.write_guard import AccessRevoked, WriteGuard
 from core.services.advisor_principal import AdvisorPrincipal
 from core.services.instructor_availability import rules_revision
+from core.services.policy import require_student_scope
 from core.services.timetable_feedback_copy import REPLY_TEMPLATES
 from core.services.timetable_feedback_staff import REDACTION_MARKER as REDACTED
 from tests.access_kit import (
@@ -462,6 +463,31 @@ def test_the_ai_adviser_answers_about_the_students_of_the_role_only(place, found
     scope = AdvisorPrincipal.for_staff(request).as_scope()
     student_id, why = capabilities._resolve_scoped_student_id({"student_id": MAN}, scope)
     assert (student_id, bool(why)) == (found, found is None)
+
+
+@pytest.mark.parametrize(
+    "spec, alike",
+    [
+        (role("head", department("CS")), True),
+        (role("vice_dean", college("M")), True),
+        (role("advisor"), True),
+        (role("vice_dean", college()), False),
+    ],
+    ids=["head of CS", "vice dean of the men", "advisor", "vice dean"],
+)
+def test_only_who_sees_everybody_is_told_that_a_student_number_is_unused(spec, alike):
+    """Everybody else gets one answer for it and for a student who is not theirs."""
+    request = RequestFactory().get("/")
+    request.user = person("reader", spec, advisor_id="77")
+    scope = AdvisorPrincipal.for_staff(request).as_scope()
+    told = []
+    for number in (WOMAN, 4469999):
+        refused = require_student_scope(request, number)
+        page = (refused.status_code, refused.content.decode()) if refused else (200, "")
+        spoken = capabilities._resolve_scoped_student_id({"student_id": number}, scope)[1]
+        told.append(str((*page, spoken)).replace(str(number), "N"))
+    assert (told[0] == told[1]) is alike
+    assert ("not found" in told[1]) is not alike
 
 
 @each_change

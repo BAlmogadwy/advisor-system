@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import gc
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import replace
+from itertools import combinations
 from typing import Any
 
 from core.models import ScenarioSectionBudget, SectionPlacement
@@ -43,6 +44,21 @@ def _overlap(left: MeetingDemand, right: MeetingDemand) -> bool:
 
 def _hhmm(minutes: int) -> str:
     return f"{minutes // 60:02d}:{minutes % 60:02d}"
+
+
+def room_clash_pairs(
+    demands: Iterable[MeetingDemand],
+) -> Iterator[tuple[MeetingDemand, MeetingDemand]]:
+    """Every two meetings held in one room at the same time.
+
+    The one rule behind the quality panel's ``clashes`` (the meetings in these
+    pairs) and the publish check's ``cross_board_room_conflicts``.
+    """
+    demands = tuple(demands)
+    rooms = {d.demand_id: actual_rooms(d.incumbent_rooms) for d in demands}
+    for left, right in combinations(demands, 2):
+        if _overlap(left, right) and rooms[left.demand_id] & rooms[right.demand_id]:
+            yield left, right
 
 
 class RecoveryRoomEvaluator:
@@ -100,9 +116,7 @@ class RecoveryRoomEvaluator:
             "unsuitable": unsuitable,
             "incompatible": incompatible,
         }
-        rooms_by_demand = {}
         for d in self.demands:
-            rooms_by_demand[d.demand_id] = actual_rooms(d.incumbent_rooms)
             # The audit's one verdict (timetable_room_audit); "split" is reported
             # as unsuitable and incompatible.
             verdict = meeting_room_verdict(
@@ -114,12 +128,8 @@ class RecoveryRoomEvaluator:
             for name, demand_ids in flagged.items():
                 if name in verdict:
                     demand_ids.add(d.demand_id)
-        for i, left in enumerate(self.demands):
-            for right in self.demands[i + 1 :]:
-                if _overlap(left, right) and (
-                    rooms_by_demand[left.demand_id] & rooms_by_demand[right.demand_id]
-                ):
-                    conflicts.update((left.demand_id, right.demand_id))
+        for left, right in room_clash_pairs(self.demands):
+            conflicts.update((left.demand_id, right.demand_id))
         return {
             "original_room_shortages": len(missing | incompatible | conflicts),
             "original_unassigned_count": len(missing),

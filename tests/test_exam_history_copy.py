@@ -5,6 +5,7 @@ from datetime import timedelta
 from io import BytesIO
 
 import pytest
+from django.contrib.auth.models import User
 from django.db import connection
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
@@ -89,6 +90,7 @@ def test_copy_creates_an_independent_history_row_preserving_raw_snapshot(copy_ad
     assert audit.status == "success"
     assert audit.method == "POST"
     assert json.loads(audit.details_json) == {
+        "actor_user_id": User.objects.get(username="copy-admin").pk,
         "source_run_id": copy_source.pk,
         "run_id": copied.pk,
         "label": "Working copy",
@@ -118,6 +120,20 @@ def test_editing_and_deleting_a_copy_leaves_the_original_unchanged(copy_admin, c
     assert not ExamTimetableRun.objects.filter(pk=copied.pk).exists()
     copy_source.refresh_from_db()
     assert (copy_source.label, copy_source.result_json, copy_source.created_at) == original
+
+
+@pytest.mark.parametrize("body", [b"[1]", b'"DELETE"', b"null", b"true", b"5"])
+def test_a_delete_request_that_is_not_an_object_returns_400_and_keeps_the_run(
+    copy_admin, copy_source, body
+):
+    response = copy_admin.post(
+        reverse("exam_timetable_delete", args=[copy_source.pk]),
+        data=body,
+        content_type="application/json",
+    )
+    assert response.status_code == 400
+    assert response.json() == {"ok": False, "error": "Expected a JSON object."}
+    assert ExamTimetableRun.objects.filter(pk=copy_source.pk).exists()
 
 
 def test_duplicate_names_are_allowed_and_copies_appear_newest_first(copy_admin, copy_source):

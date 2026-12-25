@@ -62,12 +62,6 @@ class EffectiveProgramAssignment(TypedDict):
     assignment_source: str
 
 
-def ensure_term_sections_schema() -> None:
-    # Schema is managed by Django migrations.
-    # Keep this function as a compatibility no-op for existing call sites.
-    return
-
-
 def _parse_programs(row: dict[str, str]) -> list[str]:
     by_normalized_header = {
         str(header or "").strip().lower(): value for header, value in row.items()
