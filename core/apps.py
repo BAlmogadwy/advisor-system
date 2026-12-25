@@ -25,6 +25,12 @@ class CoreConfig(AppConfig):
 
         user_logged_in.connect(mark_session_on_login, dispatch_uid="core.password_change_required")
 
+        from django.db.models.signals import post_migrate
+
+        from core.services.access.structure import after_migrate
+
+        post_migrate.connect(after_migrate, sender=self, dispatch_uid="core.access_structure")
+
         from core.services import sign_in_records
 
         sign_in_records.connect()

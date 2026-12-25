@@ -11,10 +11,13 @@ from datetime import timedelta
 
 import pytest
 from django.contrib.auth.models import User
+from django.core.management.sql import emit_post_migrate_signal
 from django.db import IntegrityError, transaction
 from django.test import RequestFactory
 
 from core.models import (
+    AccessLock,
+    Department,
     ExamRunArea,
     ExamTimetableRun,
     Programme,
@@ -26,6 +29,7 @@ from core.models import (
 from core.services.access import catalogue as can
 from core.services.access import targets, writer
 from core.services.access.resolver import pairs_of, resolve, today
+from core.services.access.structure import after_migrate
 from core.services.access.writer import RoleChangeRefused
 from tests.access_kit import (
     ACTOR,
@@ -424,6 +428,34 @@ def test_the_database_refuses_an_area_of_the_wrong_shape():
         RoleArea.objects.create(assignment=assignment, kind="college", department_id=1)
     with pytest.raises(IntegrityError), transaction.atomic():
         RoleArea.objects.create(assignment=assignment, kind="programme")
+
+
+# ── Emptied tables ───────────────────────────────────────────────
+
+
+def test_departments_and_locks_come_back_after_the_tables_were_emptied():
+    """As a flush and the import of a release do: without them nobody could get a role."""
+    Department.objects.filter(code="CS").update(name="Computing")
+    kept = Department.objects.get(code="CS")
+    Programme.objects.all().delete()
+    Department.objects.exclude(pk=kept.pk).delete()
+    AccessLock.objects.all().delete()
+
+    emit_post_migrate_signal(verbosity=0, interactive=False, db="default")
+
+    assert (Department.objects.count(), Programme.objects.count()) == (5, 12)
+    assert Department.objects.get(pk=kept.pk).name == "Computing"
+    user = User.objects.create_user(username="later")
+    writer.set_roles(writer.SERVER, user.pk, [role("head", department("CS"))])
+    assert resolve(User.objects.get(pk=user.pk)).covers(can.STUDENTS_VIEW, {("CS", "M")})
+
+
+def test_nothing_is_added_before_these_tables_exist():
+    class Older:
+        def get_model(self, app: str, name: str):
+            raise LookupError(name)
+
+    after_migrate(apps=Older())
 
 
 # ── R11: one superuser always stays ──────────────────────────────
