@@ -24,7 +24,7 @@ import unicodedata
 from collections import defaultdict
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
-from typing import Any
+from typing import Any, TypeVar
 
 from django.db import connection, transaction
 
@@ -170,6 +170,14 @@ def check(incoming: Iterable[Incoming], kind: str, *, unseen: bool = False) -> d
     ``unseen``: whoever has the name only on the teacher screen is asked about
     (``_people_named``).
     """
+    found = _compared(incoming, kind, unseen=unseen)
+    _old_rows(found, kind)
+    _hints(found)
+    return found
+
+
+def _compared(incoming: Iterable[Incoming], kind: str, *, unseen: bool = False) -> dict[str, Found]:
+    """``check`` with the people alone: without the rows that have no person yet."""
     wanted: dict[str, Incoming] = {}
     for one in incoming:
         key = name_key(one.name)
@@ -205,8 +213,6 @@ def check(incoming: Iterable[Incoming], kind: str, *, unseen: bool = False) -> d
         who = found[key].person_id
         if who is not None and all(who not in sure.get(at, ()) for at in {key, *others[key]}):
             found[key] = Found(name, key, QUESTION, None, candidates, why="screen")
-    _old_rows(found, kind)
-    _hints(found)
     return found
 
 
@@ -317,6 +323,21 @@ def _sides(advisors: Mapping[str, int], teachers: Mapping[int, int]) -> dict[int
     return defaultdict(frozenset, {pk: frozenset(have & {"M", "F"}) for pk, have in sides.items()})
 
 
+Row = TypeVar("Row", AcademicAdvisor, Instructor)
+
+
+def older_rows(model: type[Row]) -> list[Row]:
+    """The rows older than the list that still need a person (``people_convert`` gives them
+    one). A row without a name is nobody, and an advisor row that still carries a name as its
+    number is no advisor yet."""
+    return [
+        row
+        for row in model.objects.filter(person__isnull=True).order_by("pk")
+        if name_key(row.full_name)
+        and (model is Instructor or is_numeric_advisor_id(str(row.pk).strip()))
+    ]
+
+
 def _old_rows(found: dict[str, Found], kind: str) -> None:
     """A row of the asked kind that is older than the list is known by its own name.
 
@@ -326,12 +347,9 @@ def _old_rows(found: dict[str, Found], kind: str) -> None:
     keys = [key for key, one in found.items() if not any(who.has(kind) for who in one.candidates)]
     if not keys or kind == ACCOUNT:
         return
-    model = Instructor if kind == TEACHER else AcademicAdvisor
     by_key: dict[str, list[AcademicAdvisor | Instructor]] = defaultdict(list)
-    for row in model.objects.filter(person__isnull=True):
-        # An advisor row that still carries a name as its number is no advisor yet.
-        if kind == TEACHER or is_numeric_advisor_id(row.pk.strip()):
-            by_key[name_key(row.full_name)].append(row)
+    for row in older_rows(Instructor if kind == TEACHER else AcademicAdvisor):
+        by_key[name_key(row.full_name)].append(row)
     for key in keys:
         rows = by_key.get(key, [])
         if len(rows) == 1:
@@ -379,6 +397,14 @@ def who_has_it(people: Iterable[Candidate]) -> str:
     return "; ".join(
         f"{who.name} (person {who.person_id}, {'/'.join(sorted(who.sides)) or 'side unknown'})"
         for who in people
+    )
+
+
+def asked_line(found: Found) -> str:
+    """The question in one line, for a command."""
+    return (
+        f"ASK: {found.name} - the name is already here ({found.why}): "
+        f"{who_has_it(found.candidates)}. The same person?"
     )
 
 
@@ -499,25 +525,40 @@ def _link(row: AcademicAdvisor | Instructor, person: Person) -> None:
             link_account(login.user_id, row.advisor_id)
 
 
+def give_row(row: AcademicAdvisor | Instructor, person: Person, *, source: str) -> None:
+    """The row is this person's, and its name one of theirs."""
+    _link(row, person)
+    add_spelling(person, row.full_name, source=source)
+
+
 @transaction.atomic
-def person_of_row(row: AcademicAdvisor | Instructor, *, source: str) -> Person:
+def person_of_row(
+    row: AcademicAdvisor | Instructor, *, source: str, answer: str | None = None
+) -> Person:
     """The person of a row. One that is older than the list gets them now by its own name, as
-    a new row would; where that is a question, it stays somebody of its own."""
+    a new row would.
+
+    Where that is a question and nobody can be asked (``answer`` is None), the row stays
+    somebody of its own. Else it is asked (``NameAsked``) until ``answer`` is one of the people
+    it names or ``ANOTHER``.
+    """
     if row.person is None:
         hold_the_list()
         if isinstance(row, Instructor):
             kind, sides = TEACHER, _sides({}, {row.pk: 0})[0]
         else:
             kind, sides = ADVISOR, _sides({row.pk: 0}, {})[0]
-        name = row.full_name
-        found = check([Incoming(name, sides, programmes_in(row.department))], kind)
-        one = found.get(name_key(name))
-        person = None
-        if one is not None and not any(who.has(kind) for who in one.candidates):
-            person = Person.objects.filter(pk=one.person_id).first()
-        person = person or new_person(name, source=source)
-        _link(row, person)
-        add_spelling(person, name, source=source)
+        incoming = Incoming(row.full_name, sides, programmes_in(row.department))
+        person_id = None
+        for one in _compared([incoming], kind).values():
+            # Whoever has a row of this kind is somebody else with the same name.
+            free = {who.person_id for who in one.candidates if not who.has(kind)}
+            if one.person_id in free or answer in map(str, free):
+                person_id = int(answer) if answer in map(str, free) else one.person_id
+            elif free and answer == "":
+                raise NameAsked(one, free)
+        person = Person.objects.filter(pk=person_id).first()
+        give_row(row, person or new_person(row.full_name, source=source), source=source)
     assert row.person is not None
     return row.person
 
@@ -719,6 +760,14 @@ def alike(person: Person) -> set[int]:
     own = {_loose(key) for key in person.names.values_list("key", flat=True)}
     spelled = PersonName.objects.exclude(person=person).values_list("key", "person_id")
     return {person_id for key, person_id in spelled if _loose(key) in own}
+
+
+def namesakes() -> list[tuple[int, ...]]:
+    """The people who have one name, or nearly (as in ``alike``)."""
+    groups: dict[str, set[int]] = defaultdict(set)
+    for key, person_id in PersonName.objects.values_list("key", "person_id"):
+        groups[_loose(key)].add(person_id)
+    return sorted({tuple(sorted(ids)) for ids in groups.values() if len(ids) > 1})
 
 
 def advisor_ids_named(name: object, *, unseen: bool = False) -> list[str]:

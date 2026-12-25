@@ -416,12 +416,7 @@ class _Advisors:
             else:
                 near = f" (nearly the same name: {', '.join(one.similar)})" if one.similar else ""
                 result.append(f"NEW PERSON: {name}{near}")
-        for asked in self.questions:
-            result.append(
-                f"ASK: {asked.name} - the name is already here ({asked.why}): "
-                f"{people_names.who_has_it(asked.candidates)}. The same person?"
-            )
-        return result
+        return result + [people_names.asked_line(one) for one in self.questions]
 
 
 def _advisors_here(rows: list[dict[str, Any]], answers: Mapping[str, str]) -> _Advisors:
@@ -804,11 +799,7 @@ def import_student_delta_artifact(
                     "Production's core migrations differ from the baseline; export a new "
                     "baseline and delta."
                 )
-            if any(
-                name_key(name)
-                for model in (AcademicAdvisor, Instructor)
-                for name in model.objects.filter(person=None).values_list("full_name", flat=True)
-            ):
+            if any(map(people_names.older_rows, (AcademicAdvisor, Instructor))):
                 raise StudentDeltaError(
                     "Some advisors or teachers are not on the list of people yet: run "
                     "people_convert first."

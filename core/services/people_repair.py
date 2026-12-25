@@ -564,8 +564,12 @@ def _one_advisor(
             moved[f"{table}.{column}"] = ids
             rows.update(**{column: new})
     linked = UserScope.objects.exclude(user_id=leaves).order_by("user_id")
-    too = linked.filter(advisor_id=new).exclude(user_id=keeps)
-    too_names = list(too.values_list("user__username", flat=True))
+    too = User.objects.filter(is_active=True, userscope__in=linked.filter(advisor_id=new))
+    too_names = [
+        user.username
+        for user in too.exclude(pk=keeps).order_by("pk")
+        if any(one.role == Role.ADVISOR for one in _roles(user.pk))
+    ]
     others = []
     for user_id in list(linked.filter(advisor_id=old).values_list("user_id", flat=True)):
         writer.link_advisor(actor, user_id, new)
@@ -674,16 +678,16 @@ def _switched_off(
             f"The account {name} is switched off. {stays} stays.",
             f"يُوقف الحساب {name} ويبقى {stays}.",
         )
-        if not keeps.is_active:
-            told.warn(
-                f"{stays} is switched off too, so this person cannot sign in. Switch it on on "
-                "its page if needed.",
-                f"الحساب {stays} موقوف أيضًا، فلا يستطيع هذا الشخص الدخول. شغّله من صفحته إن لزم.",
-            )
     else:
         told.say(
             f"The account {name} is switched off already. {stays} stays.",
             f"الحساب {name} موقوف من قبل، ويبقى {stays}.",
+        )
+    if not keeps.is_active:
+        told.warn(
+            f"{stays} is switched off too, so this person cannot sign in. Switch it on on its "
+            "page if needed.",
+            f"الحساب {stays} موقوف أيضًا، فلا يستطيع هذا الشخص الدخول. شغّله من صفحته إن لزم.",
         )
     rest = [one for one in roles if not (one.role == Role.ADVISOR and link in numbers)]
     if rest:

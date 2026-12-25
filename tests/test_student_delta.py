@@ -685,7 +685,11 @@ def test_a_database_whose_people_are_not_listed_yet_is_refused(tmp_path):
     old = Instructor.objects.create(full_name="Dr Old", normalised_name="dr old")
     with pytest.raises(StudentDeltaError, match="people_convert first"):
         importer.import_student_delta_artifact(artifact)
-    Instructor.objects.filter(pk=old.pk).update(full_name="null")  # a row that names nobody
+    call_command("people_convert", "--apply")
+    assert importer.import_student_delta_artifact(artifact)["mode"] == "dry_run"
+    # Rows that name nobody get no person, and nothing waits for them.
+    Instructor.objects.filter(pk=old.pk).update(full_name="null", person=None)
+    AcademicAdvisor.objects.create(advisor_id="Dr Q", full_name="Dr Q", email="q@x.test")
     assert importer.import_student_delta_artifact(artifact)["mode"] == "dry_run"
 
 

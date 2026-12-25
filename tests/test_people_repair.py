@@ -569,6 +569,9 @@ def test_other_accounts_that_get_the_students_are_named():
     account("s.alpha", role("advisor"), link="9", of=goes)
     account("office", role("advisor"), link="7")
     account("office.9", role("advisor"), link="9")
+    account("sees.nobody", role("head", department("CS")), link="7")
+    off = account("off", role("advisor"), link="7")
+    User.objects.filter(pk=off.pk).update(is_active=False)
     said = english(join(stays, goes))
     assert "Other accounts linked to no. 7, which get these students too: office." in said
     assert "Linked to no. 7 instead of 9: office.9." in said
@@ -646,6 +649,14 @@ def test_it_is_said_when_the_account_that_stays_is_off():
     said = english(join(stays, goes, account=second.pk))
     assert "The account sami is switched off. s.alpha stays." in said
     assert "s.alpha is switched off too, so this person cannot sign in." in said
+
+
+def test_it_is_said_when_both_accounts_were_off():
+    stays, first, goes, second = _both_sign_in()
+    User.objects.filter(pk__in=[first.pk, second.pk]).update(is_active=False)
+    said = english(join(stays, goes))
+    assert "The account s.alpha is switched off already. sami stays." in said
+    assert "sami is switched off too, so this person cannot sign in." in said
 
 
 def test_a_superusers_account_goes_only_with_the_password():
