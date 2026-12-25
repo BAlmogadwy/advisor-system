@@ -20,21 +20,27 @@
           <strong>{{ command_center.kpis.students }}</strong>
           <span class="dcc-kpi-note">{% if LANGUAGE_CODE == 'ar' %}مرتبطون بمرشد: {{ command_center.kpis.mapped_students }}{% else %}{{ command_center.kpis.mapped_students }} advisor-mapped{% endif %}</span>
         </a>
+        {% if not roles_decide or nav_reports %}
         <a class="dcc-kpi" href="#highpriority" onclick="event.preventDefault();activatePanel('highpriority');history.pushState(null,'','#highpriority')">
           <span class="dcc-kpi-label">{% if LANGUAGE_CODE == 'ar' %}قائمة الإجراءات{% else %}Action queue{% endif %}</span>
           <strong>{{ command_center.kpis.urgent }}</strong>
           <span class="dcc-kpi-note">{% if LANGUAGE_CODE == 'ar' %}مؤشرات المخاطر وانعدام العبء والتدقيق والجداول{% else %}risk, zero-load, audit, and timetable signals{% endif %}</span>
         </a>
+        {% endif %}
+        {% if not roles_decide or nav_timetables %}
         <a class="dcc-kpi" href="/timetable-workspace/split/?scenario={{ command_center.timetable.scenario_id }}">
           <span class="dcc-kpi-label">{% if LANGUAGE_CODE == 'ar' %}أحدث جدول{% else %}Latest timetable{% endif %}</span>
           <strong>{{ command_center.timetable.cross_board_affected_students }}</strong>
           <span class="dcc-kpi-note">{% if LANGUAGE_CODE == 'ar' %}تعارضات شعب بين اللوحات: {{ command_center.timetable.cross_board_clashes }}{% else %}{{ command_center.timetable.cross_board_clashes }} cross-board section clashes{% endif %}</span>
         </a>
+        {% endif %}
+        {% if not roles_decide or nav_eligibility %}
         <a class="dcc-kpi" href="#eligibility" onclick="event.preventDefault();activatePanel('eligibility');history.pushState(null,'','#eligibility')">
           <span class="dcc-kpi-label">{% if LANGUAGE_CODE == 'ar' %}85+ ساعة مكتسبة{% else %}85+ earned credits{% endif %}</span>
           <strong>{{ command_center.kpis.near_graduation }}</strong>
           <span class="dcc-kpi-note">{% if LANGUAGE_CODE == 'ar' %}طلاب قاربوا التخرج{% else %}near-graduation students{% endif %}</span>
         </a>
+        {% endif %}
       </section>
 
       <section class="dcc-grid" aria-label="{% if LANGUAGE_CODE == 'ar' %}اللوحات التشغيلية{% else %}Operational panels{% endif %}">
@@ -44,7 +50,9 @@
               <div class="dcc-panel-kicker">{% if LANGUAGE_CODE == 'ar' %}من أين تبدأ{% else %}Where to work first{% endif %}</div>
               <h3>{% if LANGUAGE_CODE == 'ar' %}الفرز التشغيلي{% else %}Operational Triage{% endif %}</h3>
             </div>
+            {% if not roles_decide or nav_audit %}
             <a href="/audit-explorer/" class="dcc-link">{% if LANGUAGE_CODE == 'ar' %}فتح سجل التدقيق{% else %}Open Audit{% endif %}</a>
+            {% endif %}
           </div>
           <div class="dcc-triage">
             {% comment %}
@@ -53,6 +61,7 @@
               what carries the rank: the dot alone said nothing to a reader who
               cannot separate the hues, and nothing about ordering to anyone.
             {% endcomment %}
+            {% if not roles_decide or nav_audit %}
             <a class="dcc-triage-row {% if command_center.audit.ok %}is-clean{% else %}is-danger{% endif %}" href="/audit-explorer/">
               <span class="dcc-triage-dot">{% if command_center.audit.ok %}{% if LANGUAGE_CODE == 'ar' %}سليم{% else %}Clear{% endif %}{% else %}{% if LANGUAGE_CODE == 'ar' %}يُعيق{% else %}Blocks{% endif %}{% endif %}</span>
               <span>
@@ -64,6 +73,7 @@
                 {% endif %}
               </span>
             </a>
+            {% endif %}
             <a class="dcc-triage-row {% if command_center.kpis.low_gpa %}is-warning{% else %}is-clean{% endif %}" href="/advisor-portfolio/">
               <span class="dcc-triage-dot">{% if command_center.kpis.low_gpa %}{% if LANGUAGE_CODE == 'ar' %}للمتابعة{% else %}Watch{% endif %}{% else %}{% if LANGUAGE_CODE == 'ar' %}سليم{% else %}Clear{% endif %}{% endif %}</span>
               <span>
@@ -71,6 +81,7 @@
                 <small>{% if LANGUAGE_CODE == 'ar' %}طلاب معدلهم أقل من 2.0 ضمن نطاق صلاحياتك الحالي.{% else %}Students below GPA 2.0 inside the current role scope.{% endif %}</small>
               </span>
             </a>
+            {% if not roles_decide or nav_batch %}
             <a class="dcc-triage-row {% if command_center.kpis.zero_load %}is-warning{% else %}is-clean{% endif %}" href="#debug" onclick="event.preventDefault();activatePanel('debug');history.pushState(null,'','#debug')">
               <span class="dcc-triage-dot">{% if command_center.kpis.zero_load %}{% if LANGUAGE_CODE == 'ar' %}للمتابعة{% else %}Watch{% endif %}{% else %}{% if LANGUAGE_CODE == 'ar' %}سليم{% else %}Clear{% endif %}{% endif %}</span>
               <span>
@@ -78,6 +89,8 @@
                 <small>{% if LANGUAGE_CODE == 'ar' %}طلاب لا توجد لهم ساعات مسجلة في الفصل الحالي.{% else %}Students with no current registered credits recorded.{% endif %}</small>
               </span>
             </a>
+            {% endif %}
+            {% if not roles_decide or nav_timetables %}
             <a class="dcc-triage-row {% if command_center.timetable.unassigned_rooms %}is-warning{% else %}is-clean{% endif %}" href="{{ command_center.timetable.split_url }}">
               <span class="dcc-triage-dot">{% if command_center.timetable.unassigned_rooms %}{% if LANGUAGE_CODE == 'ar' %}للمتابعة{% else %}Watch{% endif %}{% else %}{% if LANGUAGE_CODE == 'ar' %}سليم{% else %}Clear{% endif %}{% endif %}</span>
               <span>
@@ -85,6 +98,7 @@
                 <small>{% if LANGUAGE_CODE == 'ar' %}<bdi>{% if command_center.timetable.has_scenario %}{{ command_center.timetable.name }}{% else %}لا يوجد سيناريو{% endif %}</bdi> · الشعب المجدولة: {{ command_center.timetable.placements }}{% else %}{{ command_center.timetable.name }} has {{ command_center.timetable.placements }} placed sections.{% endif %}</small>
               </span>
             </a>
+            {% endif %}
           </div>
         </div>
 
@@ -113,6 +127,7 @@
           </div>
         </div>
 
+        {% if not roles_decide or nav_timetables %}
         <div class="dcc-panel">
           <div class="dcc-panel-head">
             <div>
@@ -137,6 +152,7 @@
             <a href="{{ command_center.timetable.graph_url }}">{% if LANGUAGE_CODE == 'ar' %}فتح الرسم البياني{% else %}Open Graph{% endif %}</a>
           </div>
         </div>
+        {% endif %}
 
         <div class="dcc-panel">
           <div class="dcc-panel-head">
@@ -144,17 +160,20 @@
               <div class="dcc-panel-kicker">{% if LANGUAGE_CODE == 'ar' %}العمليات{% else %}Operations{% endif %}</div>
               <h3>{% if LANGUAGE_CODE == 'ar' %}جاهزية النظام{% else %}System Readiness{% endif %}</h3>
             </div>
-            <a href="/user-management/" class="dcc-link">{% if LANGUAGE_CODE == 'ar' %}المستخدمون{% else %}Users{% endif %}</a>
+            {% if command_center.operations.users is not None %}<a href="/user-management/" class="dcc-link">{% if LANGUAGE_CODE == 'ar' %}المستخدمون{% else %}Users{% endif %}</a>{% endif %}
           </div>
           <div class="dcc-readiness-list">
+            {% if command_center.operations.users is not None %}
             <div><span>{% if LANGUAGE_CODE == 'ar' %}المرشدون{% else %}Advisors{% endif %}</span><strong>{{ command_center.operations.advisors }}</strong></div>
             <div><span>{% if LANGUAGE_CODE == 'ar' %}المستخدمون{% else %}Users{% endif %}</span><strong>{{ command_center.operations.users }}</strong></div>
+            {% endif %}
             <div><span>{% if LANGUAGE_CODE == 'ar' %}السيناريوهات{% else %}Scenarios{% endif %}</span><strong>{{ command_center.operations.scenarios }}</strong></div>
             <div><span>{% if LANGUAGE_CODE == 'ar' %}مهام المخطط قيد التنفيذ{% else %}Planner jobs running{% endif %}</span><strong>{{ command_center.operations.running_jobs }}</strong></div>
             <div><span>{% if LANGUAGE_CODE == 'ar' %}مهام المخطط المتعثرة{% else %}Planner jobs failed{% endif %}</span><strong>{{ command_center.operations.failed_jobs }}</strong></div>
           </div>
         </div>
 
+        {% if not roles_decide or nav_audit %}
         <div class="dcc-panel dcc-panel-wide">
           <div class="dcc-panel-head">
             <div>
@@ -176,16 +195,29 @@
             {% endfor %}
           </div>
         </div>
+        {% endif %}
       </section>
 
       <section class="dcc-launcher" aria-label="{% if LANGUAGE_CODE == 'ar' %}إجراءات سريعة{% else %}Fast actions{% endif %}">
         <a href="#student" onclick="event.preventDefault();activatePanel('student');history.pushState(null,'','#student')">{% if LANGUAGE_CODE == 'ar' %}خطة الطالب{% else %}Student plan{% endif %}</a>
         <a href="/virtual-advisor/">{% if LANGUAGE_CODE == 'ar' %}المرشد الافتراضي{% else %}Virtual advisor{% endif %}</a>
+        {% if not roles_decide or nav_batch %}
         <a href="#batch" onclick="event.preventDefault();activatePanel('batch');history.pushState(null,'','#batch')">{% if LANGUAGE_CODE == 'ar' %}الطلب المجمّع{% else %}Batch demand{% endif %}</a>
+        {% endif %}
+        {% if not roles_decide or nav_sections %}
         <a href="/section-planning/">{% if LANGUAGE_CODE == 'ar' %}تخطيط الشعب{% else %}Section planning{% endif %}</a>
+        {% endif %}
+        {% if not roles_decide or nav_timetables %}
         <a href="/timetable-workspace/">{% if LANGUAGE_CODE == 'ar' %}مساحة عمل الجداول{% else %}Timetable workspace{% endif %}</a>
+        {% endif %}
+        {% if not roles_decide or nav_timetables %}
         <a href="{{ command_center.timetable.graph_url }}">{% if LANGUAGE_CODE == 'ar' %}المخطط الشبكي{% else %}Graph twin{% endif %}</a>
+        {% endif %}
+        {% if not roles_decide or can_exam_timetable %}
         <a href="/exam-timetable/">{% if LANGUAGE_CODE == 'ar' %}جدول الاختبارات{% else %}Exam timetable{% endif %}</a>
+        {% endif %}
+        {% if not roles_decide or can_db_admin %}
         <a href="/db-admin/">{% if LANGUAGE_CODE == 'ar' %}وحدة البيانات{% else %}Data console{% endif %}</a>
+        {% endif %}
       </section>
     </div>

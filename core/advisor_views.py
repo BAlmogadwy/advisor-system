@@ -10,6 +10,9 @@ from django.views.decorators.http import require_GET, require_POST
 from core.authz import role_required
 from core.management.commands.seed_advisors import Command as SeedAdvisorsCommand
 from core.management.commands.seed_advisors import StalePreviewError
+from core.services.access import guards
+from core.services.access.catalogue import STUDENTS_VIEW
+from core.services.access.resolver import enabled
 from core.services.advisors import (
     EMPTY_CASELOAD,
     advisor_caseloads,
@@ -26,9 +29,28 @@ from core.services.rbac import ROLE_ADVISOR, ROLE_GENERAL_ADVISOR, ROLE_SUPER_AD
 from core.utils import parse_json_body as _parse_json_body
 
 
+def _advisors_by_roles(request: HttpRequest) -> JsonResponse:
+    """The person themselves, the advisors of their programmes, and whoever advises one
+    of their students; each with the numbers of those students only."""
+    mine = guards.access(request)
+    caseloads = advisor_caseloads(mine.students(STUDENTS_VIEW))
+    programmes = mine.programmes(STUDENTS_VIEW)
+    items = [
+        {**advisor, **caseloads.get(advisor["advisor_id"], EMPTY_CASELOAD)}
+        for advisor in list_academic_advisors()["items"]
+        if programmes is None
+        or advisor["advisor_id"] in caseloads
+        or advisor["advisor_id"] == mine.advisor_id
+        or programmes & set(advisor["departments"])
+    ]
+    return JsonResponse({"count": len(items), "items": items})
+
+
 @role_required(ROLE_GENERAL_ADVISOR)
 @require_GET
 def advisors_list_view(request: HttpRequest) -> JsonResponse:
+    if enabled():
+        return _advisors_by_roles(request)
     payload = list_academic_advisors()
     scope = get_user_scope(request.user)
     role = str(scope.get("role", ""))

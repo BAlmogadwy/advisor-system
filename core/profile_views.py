@@ -17,6 +17,9 @@ from django.shortcuts import render
 from django.views.decorators.http import require_GET, require_POST
 
 from core.models import Student
+from core.services.access.display import role_list
+from core.services.access.refusals import is_arabic
+from core.services.access.resolver import access_of, enabled
 from core.services.audit import log_audit_event
 from core.services.password_change import SESSION_KEY as PASSWORD_CHANGE_SESSION_KEY
 from core.services.password_change import clear_password_change_required
@@ -85,6 +88,11 @@ def profile_me_view(request: HttpRequest) -> JsonResponse:
                 "role": get_user_role(request.user),
                 "advisor_id": scope.get("advisor_id", ""),
                 "departments": scope.get("departments", []),
+                **(
+                    {"roles": role_list(access_of(request.user), arabic=is_arabic(request))}
+                    if enabled()
+                    else {}
+                ),
             },
         }
     )

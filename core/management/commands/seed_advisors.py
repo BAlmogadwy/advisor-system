@@ -61,6 +61,9 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from core.models import AcademicAdvisor, Student, UserScope
+from core.services.access import writer
+from core.services.access.catalogue import Role
+from core.services.access.resolver import enabled
 from core.services.advisor_names import clean_advisor_name, is_numeric_advisor_id
 from core.services.advisors import transliterate_arabic, upsert_academic_advisor
 from core.services.rbac import (
@@ -107,12 +110,12 @@ def _build_username_map(advisor_names: list[str], taken: set[str] | None = None)
 
 def _advisor_accounts(advisor_id: str) -> list[tuple[int, str]]:
     """(user id, username) of every ADVISOR account scoped to *advisor_id*."""
-    return list(
-        UserScope.objects.filter(advisor_id=advisor_id, user__groups__name=ROLE_ADVISOR)
-        .order_by("user_id")
-        .values_list("user_id", "user__username")
-        .distinct()
-    )
+    accounts = UserScope.objects.filter(advisor_id=advisor_id)
+    if enabled():
+        accounts = accounts.filter(user_id__in=writer.holding(Role.ADVISOR))
+    else:
+        accounts = accounts.filter(user__groups__name=ROLE_ADVISOR)
+    return list(accounts.order_by("user_id").values_list("user_id", "user__username").distinct())
 
 
 def _programmes(advisor_values: list[str]) -> str:
@@ -434,7 +437,10 @@ class Command(BaseCommand):
                 # 10d. An advisor that already has an account keeps it
                 if accounts[name]:
                     for user_id, _username in accounts[name]:
-                        set_user_scope(user_id, advisor_id=adv_id, departments=dept)
+                        if enabled():
+                            writer.link_advisor(writer.SERVER, user_id, adv_id)
+                        else:
+                            set_user_scope(user_id, advisor_id=adv_id, departments=dept)
                     kept += 1
                     continue
 
@@ -551,6 +557,11 @@ class Command(BaseCommand):
         username: str, password: str, advisor_id: str, departments: str, group: Group
     ) -> None:
         """One ADVISOR sign-in that must replace the shared first password."""
+        if enabled():
+            user_id = writer.create_account(writer.SERVER, username, password)
+            advisor = writer.RoleSpec(Role.ADVISOR, (), None)
+            writer.set_roles(writer.SERVER, user_id, [advisor], advisor_id=advisor_id)
+            return
         user = User.objects.create_user(username=username, password=password)
         user.groups.add(group)
         set_user_scope(user.id, advisor_id=advisor_id, departments=departments)

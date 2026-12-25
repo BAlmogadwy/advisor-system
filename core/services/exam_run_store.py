@@ -30,6 +30,7 @@ from django.db.models import F
 from django.utils import timezone
 
 from core.models import ExamTimetableRun
+from core.services.access.exam_area import record_exam_area
 from core.services.audit import AuditUnavailable, record_audit_event
 
 logger = logging.getLogger(__name__)
@@ -136,6 +137,7 @@ def overwrite_run(target: RunTarget, *, label: str, result_json: str) -> Overwri
             "not saved over it. Open it again from Saved timetables to see the latest "
             "version, then make your changes again."
         )
+    record_exam_area(target.run_id, result_json)
     return Overwrite(
         run_id=target.run_id,
         label=label,

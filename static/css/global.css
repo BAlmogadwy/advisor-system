@@ -13148,6 +13148,12 @@ body:has(.login-wrap) {
 }
 .pf-badge-role { background: #ecf9f4; color: var(--text-brand); border: 1px solid #a8e6d4; }
 .pf-badge-dept { background: #eef2ff; color: #3b3fa0; border: 1px solid #c7d2fe; }
+/* "My roles": every role the person holds, with where it works. */
+.pf-card-roles { grid-column: 1 / -1; }
+.pf-roles { margin: 0 0 0.75rem; }
+.pf-roles > div { display: flex; flex-wrap: wrap; gap: 0.15rem 1rem; padding: 0.5rem 0; border-block-start: 1px solid var(--rule); }
+.pf-roles dt { flex: 0 1 15rem; color: var(--ink); font-size: var(--text-sm); font-weight: 600; }
+.pf-roles dd { flex: 1 1 12rem; margin: 0; color: var(--t2); font-size: var(--text-sm); }
 
 /* Form cards */
 .pf-card {

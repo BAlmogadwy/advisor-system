@@ -314,8 +314,25 @@ const failureWords = answer => [answer.error?.message, answer.error, answer.mess
 // source during a save so its completion updates the correct board and undo history.
 const COPY_ACTIVITY = { pending: null, writes: 0, loading: 0, optimising: false,
   copiedScenarioId: window.history.state?.timetableCopiedScenario || null };
+/* Published, or a timetable this person may only view (timetable-access.js). */
+function splitViewOnly() {
+  return Boolean(globalThis.TimetableAccess?.viewOnly(S.scenarioMeta));
+}
+function splitReadOnly() {
+  return S.scenarioMeta?.status === 'published' || splitViewOnly();
+}
+function splitReadOnlyWords() {
+  if (S.scenarioMeta?.status !== 'published' && splitViewOnly()) return globalThis.TimetableAccess.viewOnlyWords();
+  return IS_AR ? 'السيناريو منشور' : 'Published scenarios are read-only';
+}
+/* A change is not even started on a timetable this person may only view: says why. */
+function heldBack() {
+  if (!splitViewOnly()) return false;
+  notify.warning(splitReadOnlyWords());
+  return true;
+}
 function splitCanCopyScenario() {
-  return Boolean(S.scenarioId && S.scenarioMeta && String($('twsScenario')?.value) === String(S.scenarioId)
+  return Boolean(S.scenarioId && S.scenarioMeta && !splitViewOnly() && String($('twsScenario')?.value) === String(S.scenarioId)
     && !COPY_ACTIVITY.pending && !COPY_ACTIVITY.writes && !COPY_ACTIVITY.loading && !COPY_ACTIVITY.optimising
     && !pendingLockPlacements.size && !$('twsGenSubmit')?.disabled);
 }
@@ -388,6 +405,12 @@ async function previewFetch(url, options, { kind = '', debounce = false } = {}) 
    it by hand. The end of the session is always said, with the way back in. */
 async function api(url, opts = {}, onError = null) {
   const { _copyToken, _preview, _worded, ...requestOptions } = opts;
+  const writes = !['GET', 'HEAD'].includes((opts.method || 'GET').toUpperCase());
+  const held = writes ? globalThis.TimetableAccess?.holdsBack(S.scenarioMeta, url) : '';
+  if (held) {
+    if (onError) onError(held); else notify.warning(held);
+    return null;
+  }
   if (_preview) {
     // A preview reads: it neither waits for nor blocks a scenario copy.
     const o = Object.assign({ credentials: 'same-origin', headers: {} }, requestOptions);
@@ -415,7 +438,6 @@ async function api(url, opts = {}, onError = null) {
       return null;
     }
   }
-  const writes = !['GET', 'HEAD'].includes((opts.method || 'GET').toUpperCase());
   if (writes && COPY_ACTIVITY.pending && _copyToken !== COPY_ACTIVITY.pending) {
     const message = IS_AR ? 'انتظر انتهاء نسخ السيناريو.' : 'Wait for the scenario copy to finish.';
     if (onError) onError(message); else notify.warning(message);
@@ -3478,6 +3500,8 @@ async function refreshDeepRepairSlotAssist(placementId, token, opts = {}) {
 }
 
 function beginSlotAssist(paneIdx, placementId, opts = {}) {
+  // The other times of a lesson are for whoever may move it.
+  if (splitViewOnly()) return;
   clearCreateSectionAssist();
   const located = findPlacement(placementId);
   if (!located) return;
@@ -3603,12 +3627,13 @@ async function loadSplitScenarios(preferredScenarioId = null) {
   sel.innerHTML = `<option value="">${T.selectScenario}</option>`;
   S.scenarios.forEach(s => {
     const opt = document.createElement('option');
-    opt.value = s.id; opt.textContent = `${s.name} (${s.status})`;
+    const text = `${s.name} (${s.status})`;
+    opt.value = s.id; opt.textContent = globalThis.TimetableAccess?.optionText(s, text) || text;
     sel.appendChild(opt);
   });
   const want = requested
     ? (S.scenarios.some(scenario => String(scenario.id) === String(requested)) ? String(requested) : '')
-    : (S.scenarios.length > 0 ? String(S.scenarios[0].id) : '');
+    : String(S.scenarios.find(scenario => !scenario.part_url)?.id || '');
   if (want) {
     sel.value = want;
     await onScenarioChange();
@@ -3628,6 +3653,7 @@ async function onScenarioChange(copyToken = null) {
     $('twsScenario').value = String(S.scenarioId || '');
     return false;
   }
+  if (globalThis.TimetableAccess?.openPart(S.scenarios, $('twsScenario').value)) return false;
   COPY_ACTIVITY.loading++;
   syncCopyScenarioControl();
   try {
@@ -3742,7 +3768,10 @@ async function loadSplitScenario() {
 
 function syncSplitScenarioActions() {
   const loaded = Boolean(S.scenarioId);
-  const editable = loaded && S.scenarioMeta.status !== 'published';
+  const editable = loaded && !splitReadOnly();
+  if ($('twsViewOnly')) $('twsViewOnly').hidden = !(loaded && splitViewOnly());
+  // Nor are the keys that change something named to who may only view.
+  document.querySelectorAll('[data-changes]').forEach(key => { key.hidden = splitViewOnly(); });
   for (const id of ['twsPublish', 'twsGlobalRepairPlan', 'twsNewBoard', 'twsSlots', 'twsBlockMode']) {
     if ($(id)) $(id).disabled = !editable;
   }
@@ -3750,7 +3779,7 @@ function syncSplitScenarioActions() {
     if ($(id)) $(id).disabled = !loaded;
   }
   for (const id of ['twsOptimise', 'twsOptimiseMenu']) {
-    if ($(id)) $(id).disabled = !loaded || COPY_ACTIVITY.optimising;
+    if ($(id)) $(id).disabled = !loaded || COPY_ACTIVITY.optimising || splitViewOnly();
   }
   if (!editable && S.blockMode) setBlockMode(false);
   // Nor are there hover block toggles then: the ones drawn go (splitBlockToggleHtml).
@@ -4215,7 +4244,7 @@ function splitCardHtml(placement, day, slot, issueMap, toggle, inWeek = null) {
   const title = inWeek ? [what, evidence].filter(Boolean).join(' · ') : evidence || what;
   const accent = courseColorBorder(placement.course_code);
   const colour = board ? `border-color:${accent}` : `background:${courseColor(placement.course_code)};border-inline-start-color:${accent}`;
-  return safeHtml`<div class="cell filled${issues.length ? ` clash clash-${tone}` : ''}${placement.is_locked ? ' locked' : ''}${board ? ' away' : ''}${inWeek?.sameTime ? ' week-clash' : ''}" data-day="${day}" data-start="${slot.start}" data-end="${slot.end}" title="${title}" data-placement-id="${placement.id}" draggable="${placement.is_locked || board ? 'false' : 'true'}" style="${inWeek?.style || ''}${colour}"><span class="cid">${placement.course_code} ${placement.section || ''}</span>${
+  return safeHtml`<div class="cell filled${issues.length ? ` clash clash-${tone}` : ''}${placement.is_locked ? ' locked' : ''}${board ? ' away' : ''}${inWeek?.sameTime ? ' week-clash' : ''}" data-day="${day}" data-start="${slot.start}" data-end="${slot.end}" title="${title}" data-placement-id="${placement.id}" draggable="${placement.is_locked || board || splitViewOnly() ? 'false' : 'true'}" style="${inWeek?.style || ''}${colour}"><span class="cid">${placement.course_code} ${placement.section || ''}</span>${
     inWeek?.ownTime ? safeHtml`<bdi class="ctime" dir="ltr">${time}</bdi>` : ''}${
     english ? safeHtml`<span class="tw-pattern-label">${TimetableMeetingPolicy.label(placement, IS_AR)}</span>` : ''}<span class="cmeta">${room}${seats ? `·${seats}` : ''}</span>${
     board ? safeHtml`<span class="cboard">${board}</span>` : planLensBadgesHtml(placement)}${toggle}</div>`;
@@ -4250,7 +4279,7 @@ function splitBlockContext(columns) {
    no hover: the stylesheet hides them there, and Block slots mode blocks by
    tapping. A published scenario draws none. */
 function splitBlockTogglesDrawn() {
-  return Boolean(S.scenarioId && S.scenarioMeta && S.scenarioMeta.status !== 'published');
+  return Boolean(S.scenarioId && S.scenarioMeta && !splitReadOnly());
 }
 
 function splitBlockToggleHtml(kind, day, start, end, pressed, style = '') {
@@ -6627,7 +6656,7 @@ function renderRpanelIssues(body) {
   if (total === 0) {
     body.innerHTML = `<div id="twsReadinessConsole">${readinessConsoleHtml(RP.builder.readiness)}</div>
       <div class="tws-fix-actions">
-        <button class="tws-mini-action" id="twsBulkCleanRooms" type="button">${IS_AR ? 'Assign clean rooms' : 'Assign clean rooms'}</button>
+        <button class="tws-mini-action" id="twsBulkCleanRooms" type="button"${splitViewOnly() ? ' disabled' : ''}>${IS_AR ? 'Assign clean rooms' : 'Assign clean rooms'}</button>
       </div>
       <div class="section-head fix">${IS_AR ? 'الخطوات التالية' : 'Next best actions'}<span class="n" id="twsNextActionsCount">...</span></div>
       <div id="twsNextActions" class="tws-builder-actions">${renderBuilderActionsHtml(RP.builder.actions.length ? RP.builder.actions : null)}</div>
@@ -6702,8 +6731,8 @@ function renderRpanelIssues(body) {
     <div id="twsNextActions" class="tws-builder-actions">${renderBuilderActionsHtml(RP.builder.actions.length ? RP.builder.actions : null)}</div>
     <div class="section-head fix">${IS_AR ? 'قائمة الإصلاح' : 'Fix queue'}<span class="n" id="twsFixQueueCount">...</span></div>
     <div class="tws-fix-actions">
-      <button class="tws-mini-action" id="twsAutoFixBoard" type="button">${IS_AR ? 'إصلاح لوحة واحدة' : 'Auto-fix one board'}</button>
-      <button class="tws-mini-action" id="twsBulkCleanRooms" type="button">${IS_AR ? 'Assign clean rooms' : 'Assign clean rooms'}</button>
+      <button class="tws-mini-action" id="twsAutoFixBoard" type="button"${splitViewOnly() ? ' disabled' : ''}>${IS_AR ? 'إصلاح لوحة واحدة' : 'Auto-fix one board'}</button>
+      <button class="tws-mini-action" id="twsBulkCleanRooms" type="button"${splitViewOnly() ? ' disabled' : ''}>${IS_AR ? 'Assign clean rooms' : 'Assign clean rooms'}</button>
       <button class="tws-mini-action" id="twsClearProtections" type="button">${IS_AR ? 'مسح الحماية' : 'Clear protections'}</button>
     </div>
     <div id="twsFixQueueBody" class="tws-fix-queue">
@@ -7896,7 +7925,7 @@ function confirmRepairAction(opts) {
 }
 
 async function runRepairAnalysisFromPanel() {
-  if (!S.selectedPlacementId) return;
+  if (!S.selectedPlacementId || heldBack()) return;
   const placementId = S.selectedPlacementId;
   const text = $('twsRepairBlockedIds')?.value || '';
   RP.repair.blockedIdsText = text;
@@ -8879,7 +8908,7 @@ function renderRpanelSelection(body) {
     <div class="tws-protect-panel">
       <div class="tws-protect-title">${IS_AR ? 'حماية التحريك التلقائي' : 'Move protection'}</div>
       <div class="tws-protect-grid">
-        <button class="tws-protect-btn${p.is_locked ? ' on' : ''}" data-protect="section" data-lock-placement-id="${p.id}" title="${esc(LOCK_HELP)}" ${pendingLockPlacements.has(String(p.id)) ? 'disabled aria-busy="true"' : ''}>${p.is_locked ? (IS_AR ? 'فتح الشعبة' : 'Unlock section') : (IS_AR ? 'قفل الشعبة' : 'Lock section')}</button>
+        <button class="tws-protect-btn${p.is_locked ? ' on' : ''}" data-protect="section" data-lock-placement-id="${p.id}" title="${esc(LOCK_HELP)}" ${pendingLockPlacements.has(String(p.id)) ? 'disabled aria-busy="true"' : splitViewOnly() ? 'disabled' : ''}>${p.is_locked ? (IS_AR ? 'فتح الشعبة' : 'Unlock section') : (IS_AR ? 'قفل الشعبة' : 'Lock section')}</button>
         <button class="tws-protect-btn${instructorProtected ? ' on' : ''}" data-protect="instructor" ${instructorKey ? '' : 'disabled'}>${IS_AR ? 'حماية المدرس' : 'Protect instructor'}</button>
         <button class="tws-protect-btn${roomProtected ? ' on' : ''}" data-protect="room" ${roomKey && roomKey !== 'UNASSIGNED' ? '' : 'disabled'}>${IS_AR ? 'حماية القاعة' : 'Protect room'}</button>
         <button class="tws-protect-btn${timeProtected ? ' on' : ''}" data-protect="time">${IS_AR ? 'حماية الوقت' : 'Protect time'}</button>
@@ -8890,7 +8919,7 @@ function renderRpanelSelection(body) {
     <div class="tws-sel-action">
       ${pending
         ? `<b>${IS_AR ? 'معاينة النقل' : 'Move preview'}:</b> ${esc(pending.day)} ${esc(pending.start)}-${esc(pending.end)} · ${esc(splitSlotDetail(pendingCandidate))}${pendingBest ? `<br><span class="tws-move-best" title="${esc(pendingBest.title)}">${esc(pendingBest.text)}</span>` : ''}<br>${IS_AR ? 'انقر نفس الخلية مرة أخرى للتطبيق.' : 'Click the same highlighted slot again to apply.'}`
-        : `<b>${IS_AR ? 'إجراء سريع' : 'Quick action'}:</b> ${IS_AR ? 'بعد تحديد الشعبة، انقر خانة مضاءة للمعاينة ثم انقرها مرة ثانية للنقل.' : 'After selecting this section, click a highlighted empty slot to preview, then click it again to move.'}`}
+        : splitViewOnly() ? esc(splitReadOnlyWords()) : `<b>${IS_AR ? 'إجراء سريع' : 'Quick action'}:</b> ${IS_AR ? 'بعد تحديد الشعبة، انقر خانة مضاءة للمعاينة ثم انقرها مرة ثانية للنقل.' : 'After selecting this section, click a highlighted empty slot to preview, then click it again to move.'}`}
     </div>
     <div class="tws-builder-panel">
       <div class="tws-builder-title">${IS_AR ? 'وضع القاعة' : 'Room assignment mode'}</div>
@@ -8902,7 +8931,7 @@ function renderRpanelSelection(body) {
     </div>
     <div style="display:flex;gap:6px;margin-top:12px">
       <button class="tws-btn" id="twsSelOpen" style="flex:1">${IS_AR ? 'عرض التفاصيل' : 'Open drawer'}</button>
-      <button class="tws-btn primary" id="twsSelRepair" style="flex:1">${IS_AR ? 'إصلاح' : 'Repair'}</button>
+      ${splitViewOnly() ? '' : `<button class="tws-btn primary" id="twsSelRepair" style="flex:1">${IS_AR ? 'إصلاح' : 'Repair'}</button>`}
     </div>
   `;
   renderSelectionProgramme();
@@ -8969,7 +8998,7 @@ function toggleSidebar(force) {
 function openSplitCourseEditor(courseKey = '') {
   const scenarioId = S.scenarioId;
   TimetableCourseEditor.open({
-    scenarioId: S.scenarioId, published: S.scenarioMeta?.status === 'published',
+    scenarioId: S.scenarioId, published: splitReadOnly(), viewOnly: splitViewOnly() ? splitReadOnlyWords() : '',
     budget: SB.budget || [], arabic: IS_AR, courseKey,
     // The line is drawn again when a save changes what it says: the keyboard
     // goes back to the same course there, else to the sidebar's filter.
@@ -9025,7 +9054,7 @@ function renderSplitMeetingSummary() {
   PROGRAMME_DEFAULTS.drawnFor = drawn ? SB.budgetFor : null;
   editor.renderMeetingSummary(box, drawn ? SB.budget || [] : [], {
     arabic: IS_AR, applyClass: 'tws-btn',
-    disabled: PROGRAMME_DEFAULTS.running || COPY_ACTIVITY.optimising || S.scenarioMeta?.status === 'published',
+    disabled: PROGRAMME_DEFAULTS.running || COPY_ACTIVITY.optimising || splitReadOnly(),
     onOpen: courseKey => openSplitCourseEditor(courseKey),
     onApply: rows => applySplitProgrammeDefaults(rows),
     fallback: $('twsSectionSearch'),
@@ -9137,7 +9166,7 @@ function renderSidebar() {
     // Store payload as an id; the real object lives in a side map so we
     // don't have to round-trip JSON through a double-quoted attribute,
     // which would mis-escape any single-quote character in the string.
-    return `<div class="tws-sec-item${exhausted ? ' exhausted' : ''}" draggable="${exhausted ? 'false' : 'true'}" data-key="${esc(key)}" data-code="${esc(b.course_code)}" data-used="${used}" title="${esc(b.department || b.course_code)} · ${b.credit_hours || 0}h">
+    return `<div class="tws-sec-item${exhausted ? ' exhausted' : ''}" draggable="${exhausted || splitViewOnly() ? 'false' : 'true'}" data-key="${esc(key)}" data-code="${esc(b.course_code)}" data-used="${used}" title="${esc(b.department || b.course_code)} · ${b.credit_hours || 0}h">
       <div class="code">
         <span>${esc(b.course_code)}</span>
         <span class="count${exhausted ? ' exhausted' : ''}"><span class="used">${used}</span>/${planned}</span>
@@ -9275,6 +9304,13 @@ function confirmCloseSplitWorkspace() {
 
 /* ── Generate Scenario (inline) ──────────────────────────────────── */
 async function openGenerateModal() {
+  // With roles, only the person's own programmes and sides are accepted: say them.
+  const access = globalThis.TimetableAccess?.asksForArea() ? globalThis.TimetableAccess : null;
+  const codes = access ? access.programmes() : [];
+  const sides = access ? access.sides() : [];
+  const sectionHint = access
+    ? (IS_AR ? `برامجك: ${codes.join('، ')}. الشعبة: ${sides.join(' أو ')}.` : `Your programmes: ${codes.join(', ')}. Section: ${sides.join(' or ')}.`)
+    : (IS_AR ? 'يمكن تحديد عدة برامج بفصلها بفاصلة (مثال: AI,DS)' : 'Multiple programs may be comma-separated (e.g. AI,DS). Leave section blank for all sections.');
   const body = `
     <div class="tws-form-grid">
       <div><label for="twsGenYear">${IS_AR ? 'السنة' : 'Year'}</label>
@@ -9282,9 +9318,9 @@ async function openGenerateModal() {
       <div><label for="twsGenSem">${IS_AR ? 'فصل' : 'Sem'}</label>
         <input id="twsGenSem" type="text" inputmode="numeric" value="${DEFAULT_TERM || '1'}"></div>
       <div style="grid-column:span 2"><label for="twsGenProgram">${IS_AR ? 'البرنامج' : 'Program'} (AI, DS, COE…)</label>
-        <input id="twsGenProgram" type="text" placeholder="AI,DS" autocapitalize="characters"></div>
+        <input id="twsGenProgram" type="text" placeholder="AI,DS" value="${codes.length === 1 ? esc(codes[0]) : ''}" autocapitalize="characters"></div>
       <div><label for="twsGenSection">${IS_AR ? 'شعبة' : 'Section'}</label>
-        <input id="twsGenSection" type="text" placeholder="M" autocapitalize="characters"></div>
+        <input id="twsGenSection" type="text" placeholder="M" value="${sides.length === 1 ? esc(sides[0]) : ''}" autocapitalize="characters"></div>
       <div class="full"><label for="twsGenEngine">${IS_AR ? 'المحرك' : 'Engine'}</label>
         <select id="twsGenEngine">
           <option value="classic">${IS_AR ? 'المولد الحالي · مقارنة 7 استراتيجيات' : 'Classic · portfolio of 7 strategies'}</option>
@@ -9294,7 +9330,7 @@ async function openGenerateModal() {
         <select id="twsGenStrategy">
           <option value="compact">${IS_AR ? 'المولد الحالي: مقارنة 7 استراتيجيات' : 'Classic: compare 7 strategies'}</option>
         </select></div>
-      <div class="hint">${IS_AR ? 'يمكن تحديد عدة برامج بفصلها بفاصلة (مثال: AI,DS)' : 'Multiple programs may be comma-separated (e.g. AI,DS). Leave section blank for all sections.'}</div>
+      <div class="hint">${esc(sectionHint)}</div>
       <div id="twsGenStatus" class="full" style="color:var(--t4);font-size:var(--text-xs);min-height:16px"></div>
     </div>
   `;
@@ -9475,6 +9511,7 @@ async function openNewScenarioModal() {
         <input id="twsSNSem" type="text" inputmode="numeric" value="${DEFAULT_TERM || '1'}"></div>
       <div class="full"><label for="twsSNName">${IS_AR ? 'الاسم' : 'Name'}</label>
         <input id="twsSNName" type="text" placeholder="${IS_AR ? 'مثال: سيناريو أ' : 'e.g. Scenario A'}"></div>
+      ${globalThis.TimetableAccess?.asksForArea() ? '<div class="full" id="twsSNArea"></div>' : ''}
       <div class="hint">${IS_AR ? 'يُنشئ سيناريو فارغ بدون أي لوحات. أضف لوحات بعد الإنشاء.' : 'Creates an empty scenario with no boards. Add boards after creation.'}</div>
     </div>
   `;
@@ -9489,9 +9526,12 @@ async function openNewScenarioModal() {
         const raw = (document.getElementById('twsSNName').value || '').trim();
         const name = raw || `Scenario ${new Date().toISOString().slice(0, 10)}`;
         if (!year || !term) { notify.error(IS_AR ? 'أدخل السنة والفصل' : 'Enter year and semester'); return false; }
+        const access = globalThis.TimetableAccess;
+        const area = access?.asksForArea() ? access.areaValues('twsSN') : {};
+        if (access?.asksForArea() && !area.program) { notify.error(access.chooseProgramme()); return false; }
         const data = await api('/ops/tw/scenarios/create/', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ academic_year: year, term, name }),
+          body: JSON.stringify({ academic_year: year, term, name, ...area }),
         });
         if (!data) return false;
         notify.success(IS_AR ? 'تم الإنشاء' : 'Scenario created');
@@ -9501,8 +9541,13 @@ async function openNewScenarioModal() {
       } },
     ],
   });
+  const access = globalThis.TimetableAccess;
+  if (access?.asksForArea()) access.drawArea(document.getElementById('twsSNArea'), 'twsSN');
 }
 
+globalThis.TimetableAccess?.applyTo({
+  make: ['twsGenerate', 'twsNewScenario'], electives: ['twsElectives'],
+});
 async function openNewBoardModal() {
   if (!S.scenarioId) { notify.error(IS_AR ? 'اختر سيناريو أولاً' : 'Select a scenario first'); return; }
   const body = `
@@ -9550,7 +9595,7 @@ async function openNewBoardModal() {
 /* ── Slot editor ─────────────────────────────────────────────────── */
 function openSlotEditorModal() {
   if (!S.scenarioId || !S.scenarioMeta) { notify.error(IS_AR ? 'اختر سيناريو أولاً' : 'Select a scenario first'); return; }
-  if (S.scenarioMeta.status === 'published') { notify.error(IS_AR ? 'السيناريو منشور' : 'Published scenarios are read-only'); return; }
+  if (splitReadOnly()) { notify.error(splitReadOnlyWords()); return; }
   const SC = window.TimetableSlotConfig;
   const lectureSlots = boardLectureSlots(S.scenarioMeta);
   const labSlots = boardLabSlots(S.scenarioMeta);
@@ -9950,7 +9995,7 @@ function openDrawer(paneIdx, placementId) {
     <div class="field"><span class="label">${IS_AR ? 'الوقت' : 'Time'}</span><span class="value mono">${esc(p.start_time)}–${esc(p.end_time)}</span></div>
     <div class="field"><span class="label">${IS_AR ? 'القاعة' : 'Room'}</span><span class="value mono">${esc(globalThis.TimetableMeetingPolicy?.roomLabel(p, IS_AR) || p.room || '—')}</span></div>
     <div class="field"><span class="label">${IS_AR ? 'المدرسون' : 'Instructors'}</span><span class="value" id="twsDrawerInstrChips"></span></div>
-    ${(S.scenarioMeta && S.scenarioMeta.status === 'published') || hasSectionTeacher(p) ? '' : `
+    ${splitReadOnly() || hasSectionTeacher(p) ? '' : `
     <div class="tws-drawer-instr-edit">
       <input id="twsDrawerInstrInput" list="twsDrawerInstrList" autocomplete="off" placeholder="${IS_AR ? 'أضف مدرساً بالاسم…' : 'Add instructor by name…'}">
       <datalist id="twsDrawerInstrList"></datalist>
@@ -9960,7 +10005,7 @@ function openDrawer(paneIdx, placementId) {
     <div class="field"><span class="label">${IS_AR ? 'المسجلون' : 'Registered'}</span><span class="value mono">${p.registered_count || '—'}</span></div>
     <div class="field"><span class="label">${IS_AR ? 'الحالة' : 'Status'}</span><span class="value">${statusPill}</span></div>
     <div class="section-title">${IS_AR ? 'جميع اللقاءات' : 'All meetings'}</div>
-    ${globalThis.TimetableMeetingPolicy?.isEnglish(p) ? `<div class="tw-pattern-label">${esc(TimetableMeetingPolicy.label(p, IS_AR))} · SUN / MON / WED / THU</div><button type="button" class="tw-pattern-action" id="twsDrawerEnglishPattern">${IS_AR ? 'تغيير نمط الشعبة' : 'Change section pattern'}</button>` : ''}
+    ${globalThis.TimetableMeetingPolicy?.isEnglish(p) ? `<div class="tw-pattern-label">${esc(TimetableMeetingPolicy.label(p, IS_AR))} · SUN / MON / WED / THU</div>${splitViewOnly() ? '' : `<button type="button" class="tw-pattern-action" id="twsDrawerEnglishPattern">${IS_AR ? 'تغيير نمط الشعبة' : 'Change section pattern'}</button>`}` : ''}
     ${meetings}
   `;
 
@@ -9969,7 +10014,7 @@ function openDrawer(paneIdx, placementId) {
   $('twsDrawerEnglishPattern')?.addEventListener('click', () => switchEnglishSplitPattern(p.id));
   // primary name through to the meeting rows so clash badges recompute on reload.
   drawerRenderInstructorChips(p);
-  if (!(S.scenarioMeta && S.scenarioMeta.status === 'published') && !hasSectionTeacher(p)) {
+  if (!splitReadOnly() && !hasSectionTeacher(p)) {
     drawerLoadInstructorOptions();
     const instrAdd = $('twsDrawerInstrAdd');
     const instrInput = $('twsDrawerInstrInput');
@@ -9983,6 +10028,7 @@ function openDrawer(paneIdx, placementId) {
   const lockBtn = $('twsDrawerLock');
   lockBtn.dataset.lockPlacementId = String(p.id);
   syncPlacementLockControls(p.id);
+  $('twsDrawerRemove').disabled = splitViewOnly();
   const lockLbl = lockBtn.querySelector('.lbl');
   if (lockLbl) {
     lockLbl.textContent = p.is_locked
@@ -10041,7 +10087,7 @@ function programmeTradeHtml(grouping) {
 }
 
 function programmeMarkInnerHtml(p, view) {
-  const published = S.scenarioMeta && S.scenarioMeta.status === 'published';
+  const published = splitReadOnly();
   const pending = PROGRAMME_MARK.pending.has(String(p.term_section_id));
   const disabled = published || p.preferred_programme_editable === false || pending;
   const options = PM.optionsHtml(p, S.planLens.plans);
@@ -10183,7 +10229,7 @@ function drawerRenderInstructorChips(p) {
     return;
   }
   const list = p.instructors || [];
-  const published = S.scenarioMeta && S.scenarioMeta.status === 'published';
+  const published = splitReadOnly();
   if (!list.length) {
     host.innerHTML = `<span class="tws-instr-none">${IS_AR ? 'لا يوجد' : 'None'}</span>`;
     return;
@@ -10253,7 +10299,7 @@ function syncPlacementLockControls(placementId) {
   const placement = findPlacement(placementId)?.placement;
   document.querySelectorAll('[data-lock-placement-id]').forEach(button => {
     if (button.dataset.lockPlacementId !== key) return;
-    button.disabled = pending;
+    button.disabled = pending || splitViewOnly();
     button.setAttribute('aria-busy', String(pending));
     if (!placement) return;
     if (button.dataset.protect === 'section') {
@@ -10273,7 +10319,7 @@ async function doToggleLock(placementId, paneIdx, activation) {
   // response is fast enough to finish before the repeated activation arrives.
   if (activation?.detail > 1 || activation?.repeat) return;
   const key = String(placementId);
-  if (pendingLockPlacements.has(key)) return;
+  if (pendingLockPlacements.has(key) || heldBack()) return;
   const located = findPlacement(placementId);
   if (!located) { notify.error(IS_AR ? 'غير موجود' : 'Placement not found'); return; }
   pendingLockPlacements.add(key);
@@ -10330,7 +10376,7 @@ function setBlockMode(on) {
 
 function toggleBlockMode() {
   if (!S.scenarioMeta) { notify.error(IS_AR ? 'اختر سيناريو أولاً' : 'Select a scenario first'); return; }
-  if (S.scenarioMeta.status === 'published') { notify.error(IS_AR ? 'السيناريو منشور' : 'Published scenarios are read-only'); return; }
+  if (splitReadOnly()) { notify.error(splitReadOnlyWords()); return; }
   setBlockMode(!S.blockMode);
   const hint = $('twsStatusHover');
   if (hint) {
@@ -10449,7 +10495,7 @@ const BLOCK_SCOPES_PENDING = new Set();
 async function doBlockScope(head) {
   if (!head) return;
   if (!S.scenarioId || !S.scenarioMeta) { notify.error(IS_AR ? 'اختر سيناريو أولاً' : 'Select a scenario first'); return; }
-  if (S.scenarioMeta.status === 'published') { notify.error(IS_AR ? 'السيناريو منشور' : 'Published scenarios are read-only'); return; }
+  if (splitReadOnly()) { notify.error(splitReadOnlyWords()); return; }
   const day = head.dataset.blockDay;
   const start = head.dataset.blockStart;
   if (!day && !start) return;
@@ -10492,7 +10538,7 @@ async function doBlockScope(head) {
    moves one, and the publish check flags each while its cell is blocked. */
 async function doToggleBlockedSlot(day, start) {
   if (!S.scenarioId || !S.scenarioMeta) { notify.error(IS_AR ? 'اختر سيناريو أولاً' : 'Select a scenario first'); return; }
-  if (S.scenarioMeta.status === 'published') { notify.error(IS_AR ? 'السيناريو منشور' : 'Published scenarios are read-only'); return; }
+  if (splitReadOnly()) { notify.error(splitReadOnlyWords()); return; }
   if (!day || !start) return;
   const scenarioId = S.scenarioId;
   const data = await postBlockedSlots({ day, start });
@@ -10528,7 +10574,7 @@ async function switchEnglishSplitPattern(placementId, patternId = null, replay =
   const { room, refresh = true, clearAssist = true, notifyResult = true, recordUndo = true, reportBackstop = true, allowProtected = false } = opts;
   const located = findPlacement(placementId);
   if (!located || !globalThis.TimetableMeetingPolicy?.isEnglish(located.placement) || S.englishPicker) return null;
-  if (S.scenarioMeta?.status === 'published') { notify.warning(IS_AR ? 'السيناريو منشور' : 'Published scenarios are read-only'); return null; }
+  if (splitReadOnly()) { notify.warning(splitReadOnlyWords()); return null; }
   S.englishPicker = true;
   const target = englishPatternTarget(located.paneIdx);
   try {
@@ -10562,7 +10608,7 @@ async function switchEnglishSplitPattern(placementId, patternId = null, replay =
 }
 async function chooseEnglishSplitCreate(payload, paneIdx = null) {
   if (S.englishPicker) return null;
-  if (S.scenarioMeta?.status === 'published') { notify.warning(IS_AR ? 'السيناريو منشور' : 'Published scenarios are read-only'); return null; }
+  if (splitReadOnly()) { notify.warning(splitReadOnlyWords()); return null; }
   const indices = Number.isFinite(paneIdx) ? [paneIdx] : createAssistTargetPanes(payload).map(({ idx }) => idx);
   const targets = indices.map(englishPatternTarget).filter(target => target.isCurrent());
   if (!targets.length) { notify.warning(IS_AR ? 'اختر لوحة أولاً.' : 'Select a board first.'); return null; }
@@ -10589,6 +10635,7 @@ async function chooseEnglishSplitCreate(payload, paneIdx = null) {
 
 /* ── Remove + undo ── */
 async function doRemove(placementId, paneIdx) {
+  if (heldBack()) return;
   const located = findPlacement(placementId);
   if (!located) { notify.error(IS_AR ? 'غير موجود' : 'Placement not found'); return; }
   const p = located.placement;
@@ -11232,9 +11279,11 @@ function initDismissibleDetailsMenus() {
 }
 
 /* The timetables from the keyboard (timetable-split-keys.js). `row`: a class
-   drawn in a pane, its board's own or one taught on another board. */
+   drawn in a pane, its board's own or one taught on another board. `fixed`: why
+   no class here can be picked up by this person, or ''. */
 const SPLIT_KEYS = window.TimetableSplitKeys?.start({
   state: S, days: DAYS, isolate: ltrIsolate, pane: paneEl, focusPane, describe: showSlotAssistCellStatus, drop: onCellDrop,
+  fixed: () => (splitViewOnly() ? splitReadOnlyWords() : ''),
   row: (idx, id) => (S.panes[idx].boardData?.placements || []).find(p => p.id === id)
     || splitStudentGroups(S.panes[idx].boardId)?.elsewhere.find(p => p.id === id),
   weekRow: (idx, id) => weekRowsOf(boardLectureSlots(S.panes[idx].boardData), findPlacement(id).placement)[0],

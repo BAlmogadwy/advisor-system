@@ -23,13 +23,24 @@ from django.views.decorators.http import require_POST
 
 from core.exam_views import _require_exam_access
 from core.models import ExamTimetableRun
+from core.services.access import guards
+from core.services.access.catalogue import EXAMS_ROSTERS
+from core.services.access.display import role_for
+from core.services.access.resolver import enabled, pairs_of
 from core.services.audit import (
     AuditUnavailable,
     audit_actor,
     log_audit_event,
     record_audit_event,
 )
-from core.services.exam_rosters import ExportRefused, ListsTermMismatch, build_roster_model
+from core.services.exam_rosters import (
+    ExportRefused,
+    ListsTermMismatch,
+    RosterModel,
+    build_roster_model,
+    limited_to,
+    programme_sides,
+)
 from core.services.exam_student_export import (
     ExportOptionsError,
     parse_export_options,
@@ -65,6 +76,23 @@ EXPORT_SLOT_WAIT_SECONDS = 20
 
 class ExportSlotBusy(Exception):
     pass
+
+
+def own_students(request: HttpRequest, model: RosterModel) -> frozenset[tuple[str, str]] | None:
+    """The (programme, group) pairs of this run whose students this person may see;
+    None when that is everyone. Asked of the run's own students every time: neither its
+    saved area nor who opened it before them decides."""
+    if not enabled():
+        return None
+    mine = guards.access(request)
+    every = programme_sides(model)
+    own = frozenset(
+        (program, gender)
+        for program, gender in every
+        if mine.covers(EXAMS_ROSTERS, pairs_of([program], gender))
+    )
+    guards.partial_built(request)
+    return None if own == every else own
 
 
 @contextmanager
@@ -149,10 +177,12 @@ def exam_student_export_preflight_view(request: HttpRequest, run_id: int) -> Jso
         run = ExamTimetableRun.objects.get(pk=run_id)
         with _export_slot(wait=False):
             model = build_roster_model(run)
-            options = parse_export_options(payload, model, require_scope=False)
+            only = own_students(request, model)
+            options = parse_export_options(payload, model, require_scope=False, only=only)
             body = preflight_summary(
                 model,
                 options,
+                mine=None if only is None else limited_to(model, only),
                 pickers=payload.get("pickers") if isinstance(payload, dict) else None,
                 known_choices=payload.get("known_choices") if isinstance(payload, dict) else None,
             )
@@ -178,13 +208,15 @@ def exam_student_export_view(request: HttpRequest, run_id: int):
         run = ExamTimetableRun.objects.get(pk=run_id)
         with _export_slot(wait=True):
             model = build_roster_model(run)
-            options = parse_export_options(payload, model)
+            options = parse_export_options(payload, model, only=own_students(request, model))
             actor, role = audit_actor(request)
             prepared = prepare_export(
                 model,
                 options,
                 generated_by=actor,
-                generated_role=get_user_role(request.user),
+                generated_role=role_for(guards.access(request), EXAMS_ROSTERS)
+                if enabled()
+                else get_user_role(request.user),
             )
             try:
                 entry_hash = record_audit_event(

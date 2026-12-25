@@ -811,7 +811,7 @@ function renderTable(rows) {
   if (!rows.length) {
     /* Nobody assigned is not nobody matching. */
     if (allStudents.length) showTableState('apTable', 'search', T.noStudentsMatch);
-    else showTableState('apTable', 'person', USER_ROLE === 'GENERAL_ACADEMIC_ADVISOR' ? T.noStudentsOfYours : T.noStudentsAssigned);
+    else showTableState('apTable', 'person', (USER_ROLE === 'GENERAL_ACADEMIC_ADVISOR' || USER_ROLE === 'STAFF') ? T.noStudentsOfYours : T.noStudentsAssigned);
     return;
   }
   const tbody = q('apTable').querySelector('tbody');

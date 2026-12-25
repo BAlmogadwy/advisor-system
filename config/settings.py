@@ -89,6 +89,8 @@ MIDDLEWARE = [
     "core.middleware.PasswordChangeRequiredMiddleware",
     "core.middleware.RoleRequiredMiddleware",
     "core.middleware.ExamCommitteeAccessMiddleware",
+    # While ACCESS_ROLES_ENABLED: every address asks one table what it needs.
+    "core.services.access.gate.AccessMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -1598,3 +1600,8 @@ EXAM_OPTIMISE_ROUNDS = _rounds_env("EXAM_OPTIMISE_ROUNDS", 500)
 EXAM_OPTIMISE_SYNC_ROUNDS = _rounds_env("EXAM_OPTIMISE_SYNC_ROUNDS", 50)
 # Tests run a job on the submitting thread instead of its own.
 EXAM_JOBS_RUN_INLINE = False
+
+# Several roles per person, each with its own departments, programmes and side
+# (core/services/access). Off: the older single role decides, exactly as before, and
+# nobody is given a new role. Turning it on needs `manage.py access convert` first.
+ACCESS_ROLES_ENABLED = os.getenv("ACCESS_ROLES_ENABLED", "false").lower() == "true"

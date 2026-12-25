@@ -6,7 +6,9 @@ templates and classes for the drawn weeks (`static/js/plan-week.js`). Every sent
 `section_moves_copy`. Nothing here writes.
 
 WHO IS NAMED. A head of department reads the names of the students of their own programmes. The
-others in a section are counted and nothing more.
+others in a section are counted and nothing more. With the roles (``ACCESS_ROLES_ENABLED``) the
+students are those of the programmes and the side that the person's roles cover, and somebody
+who is only an advisor of single students does not come here (`may_look`).
 """
 
 from __future__ import annotations
@@ -19,21 +21,28 @@ from functools import cached_property
 from typing import Any
 from urllib.parse import urlencode
 
+from django.db.models import QuerySet
 from django.http import QueryDict
 from django.urls import reverse
 from django.utils.html import format_html_join
 from django.utils.safestring import SafeString
 
-from core.models import TimetableRequestChange
+from core.models import Student, TimetableRequestChange
 from core.services import section_moves as moves
 from core.services import section_moves_copy as copy
 from core.services import timetable_request_copy as requests_copy
+from core.services.access.catalogue import STUDENTS_VIEW
 from core.services.course_identity import name_in_arabic
 from core.services.exam_roster_view import normalise_search_text
 from core.services.rbac import ROLE_GENERAL_ADVISOR
 from core.services.section_planning import LOCAL_DEPARTMENTS
 from core.services.section_register import Person, Register, Section, code_of
-from core.services.timetable_feedback_staff import Staff, may_open_student_record
+from core.services.timetable_feedback_staff import (
+    Staff,
+    bare,
+    may_open_student_record,
+    students_in,
+)
 
 Kind = TimetableRequestChange.Kind
 
@@ -50,6 +59,28 @@ MANY_SECTIONS = 9
 #: The largest number the student field and an id can hold: asked for more, a database refuses.
 _MAX_STUDENT, _MAX_ID = 2**31 - 1, 2**63 - 1
 _MAX_LIMIT = 999
+
+
+def may_look(staff: Staff | None) -> bool:
+    """Whether these pages are for ``staff``: somebody in charge of programmes."""
+    if staff is None:
+        return False
+    return staff.access is None or staff.access.has_area(STUDENTS_VIEW)
+
+
+def looks_at_everybody(staff: Staff) -> bool:
+    if staff.access is not None:
+        return staff.access.covers_student(STUDENTS_VIEW, {}, in_area=True)
+    return staff.role != ROLE_GENERAL_ADVISOR
+
+
+def students_of(staff: Staff) -> QuerySet[Student]:
+    """The students of a ``staff`` who does not look at everybody."""
+    if staff.access is not None:
+        return Student.objects.filter(
+            staff.access.students(STUDENTS_VIEW, in_area=True, spelt=bare)
+        )
+    return students_in(staff.departments)
 
 
 def _typed(value: object) -> str:
@@ -274,7 +305,10 @@ class Page:
         return self.register.sections_of(self.section.course, self.section.side)
 
     def may_see(self, person: Person) -> bool:
-        return may_open_student_record(self.staff, {"program": person.programme})
+        student = {"program": person.programme, "section": person.side}
+        if self.staff.access is not None:
+            return self.staff.access.covers_student(STUDENTS_VIEW, student, in_area=True)
+        return may_open_student_record(self.staff, student)
 
     @cached_property
     def _found(self) -> dict[int, Person]:
@@ -473,11 +507,11 @@ class Page:
         if self.needy is None:
             if not (self.asked.need.isascii() and self.asked.need.isdigit()):
                 key = "need_not_number"
-            elif self.staff.role == ROLE_GENERAL_ADVISOR:
-                # The same words for a number nobody has and for somebody else's student.
-                key = "need_not_yours"
-            else:
+            elif looks_at_everybody(self.staff):
                 key = "need_unknown"
+            else:
+                # The same words for a number nobody has and for somebody else's student.
+                key = "need_not_yours" if self.staff.access is None else "need_not_covered"
             view["error"] = self._text(key)
             return view
         assert self.need is not None
@@ -749,7 +783,10 @@ class Page:
             )
             if self.here and self.section.readable
             else "",
-            "others": t("leave_others", students=copy.students_text(others, self.language))
+            "others": t(
+                "leave_others" if self.staff.access is None else "leave_not_covered",
+                students=copy.students_text(others, self.language),
+            )
             if others and self.here
             else "",
             "targets": [
@@ -768,7 +805,8 @@ class Page:
             view["problem"] = t("no_times_here", section=label)
             return view
         if not self.here:
-            view["problem"] = t("none_of_yours", section=label)
+            key = "none_of_yours" if self.staff.access is None else "none_covered"
+            view["problem"] = t(key, section=label)
             return view
         found = self.verdicts[self.group]
         at = found.index(self.chosen) if self.chosen in found else 0

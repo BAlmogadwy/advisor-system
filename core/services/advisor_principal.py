@@ -39,7 +39,15 @@ from typing import Any
 
 from django.http import HttpRequest
 
-from .rbac import ROLE_STUDENT, get_user_scope
+from .access.catalogue import STUDENTS_VIEW
+from .access.resolver import Access, access_of, enabled
+from .rbac import (
+    ROLE_ADVISOR,
+    ROLE_GENERAL_ADVISOR,
+    ROLE_STUDENT,
+    ROLE_SUPER_ADMIN,
+    get_user_scope,
+)
 
 
 class IdentityError(Exception):
@@ -63,6 +71,9 @@ class AdvisorPrincipal:
     student_id: int | None
     advisor_id: str = ""
     departments: tuple[str, ...] = field(default_factory=tuple)
+    #: What the person's roles allow, while the roles decide. ``role`` is then the older
+    #: name of the nearest thing: which tools exist for them, never whose records.
+    access: Access | None = None
 
     def __post_init__(self) -> None:
         """A student principal must name a student.
@@ -108,6 +119,16 @@ class AdvisorPrincipal:
             # `for_student` is the constructor that clamps them to themselves.
             raise IdentityError("Students must use the student adviser.")
         subject = None if subject_student_id in (None, "") else _student_id(subject_student_id)
+        if enabled():
+            access = access_of(request.user)
+            if not access.has(STUDENTS_VIEW):
+                raise IdentityError("This request carries no role for student records.")
+            return cls(
+                role=_nearest_role(access),
+                student_id=subject,
+                advisor_id=access.advisor_id,
+                access=access,
+            )
         return cls(
             role=role,
             student_id=subject,
@@ -131,7 +152,14 @@ class AdvisorPrincipal:
             "advisor_id": self.advisor_id,
             "departments": list(self.departments),
             "student_id": None,
+            **({"access": self.access} if self.access is not None else {}),
         }
+
+
+def _nearest_role(access: Access) -> str:
+    if access.is_superuser:
+        return ROLE_SUPER_ADMIN
+    return ROLE_GENERAL_ADVISOR if access.has_area(STUDENTS_VIEW) else ROLE_ADVISOR
 
 
 def _student_id(raw: Any) -> int:

@@ -14,7 +14,7 @@ from core.services.advisor_principal import AdvisorPrincipal, IdentityError
 from core.services.audit import log_audit_event
 from core.services.local_llm import LocalLLMError, check_local_llm_health
 from core.services.policy import require_student_scope
-from core.services.rbac import ROLE_ADVISOR, ROLE_STUDENT, get_user_scope
+from core.services.rbac import ROLE_ADVISOR, ROLE_STUDENT, get_user_role
 from core.services.virtual_advisor import answer_virtual_advisor, run_planned_tools
 from core.sidebar_context import get_sidebar_context
 
@@ -121,7 +121,13 @@ def virtual_advisor_tool_preview_view(request: HttpRequest) -> JsonResponse:
     if len(question) > 4000:
         return _localised(request, JsonResponse({"error": "message is too long"}, status=400))
 
-    results = run_planned_tools(question, scope=get_user_scope(request.user))
+    try:
+        scope = AdvisorPrincipal.for_staff(request).as_scope()
+    except IdentityError as exc:
+        return _exception_error(
+            request, {"error": str(exc)}, 403, {"error_display": copy.IDENTITY_REFUSED}
+        )
+    results = run_planned_tools(question, scope=scope)
     return JsonResponse({"ok": True, "tool_results": results})
 
 
@@ -146,8 +152,7 @@ def virtual_advisor_chat_view(request: HttpRequest) -> JsonResponse:
     if len(question) > 4000:
         return _localised(request, JsonResponse({"error": "message is too long"}, status=400))
 
-    scope = get_user_scope(request.user)
-    if str(scope.get("role", "")) == ROLE_STUDENT:
+    if get_user_role(request.user) == ROLE_STUDENT:
         # A student's identity is never taken from the request: their own principal
         # forces their own id and ignores whatever the payload claims.
         try:

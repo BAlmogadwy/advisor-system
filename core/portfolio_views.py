@@ -16,6 +16,9 @@ from django.views.decorators.http import require_GET
 from core.authz import role_required
 from core.models import ProgrammeRequirement, Student
 from core.services.academic_settings import load_defaults
+from core.services.access import guards
+from core.services.access.catalogue import STUDENTS_VIEW
+from core.services.access.resolver import enabled
 from core.services.advisor_graduation_optimization import (
     OPTIMIZED_CURRENT_OFFERINGS,
     OptimizedGraduationUnavailable,
@@ -59,8 +62,13 @@ def advisor_portfolio_page(request: HttpRequest) -> HttpResponse:
     # `role == 'ADVISOR'` while the JS decided to skip it on
     # `role === 'ADVISOR' && USER_ADVISOR_ID`. Two conditions, one of them wrong
     # whenever the id was blank, and no way for either to notice.
+    own_list_only = (
+        not guards.access(request).has_area(STUDENTS_VIEW)
+        if enabled()
+        else context.get("role") == ROLE_ADVISOR
+    )
     context["hide_advisor_picker"] = bool(
-        context.get("role") == ROLE_ADVISOR and str(context.get("user_advisor_id") or "").strip()
+        own_list_only and str(context.get("user_advisor_id") or "").strip()
     )
     return render(request, "core/advisor_portfolio.html", context)
 
@@ -289,6 +297,26 @@ def _admin_graduation_search_context(
         "graduation_search_error_code": error_code,
         "graduation_export_href": "",
     }
+
+
+def _admin_no_student(
+    request: HttpRequest, student_id: int, asked: str, *, saved: bool
+) -> HttpResponse | None:
+    """The search page with the reason when no student opens under this number. Who sees
+    only some students reads the same for a stranger's number and for one nobody has."""
+    problem, status = ("", 200) if saved else ("STUDENT_NOT_FOUND", 404)
+    if enabled():
+        refused = require_student_scope(request, student_id)
+        if refused is not None and refused.status_code != 404:
+            problem, status = "STUDENT_NOT_YOURS", refused.status_code
+    if not problem:
+        return None
+    return render(
+        request,
+        "core/advisor_student_graduation.html",
+        _admin_graduation_search_context(request, student_id_query=asked, error_code=problem),
+        status=status,
+    )
 
 
 def _parse_admin_student_id(raw_value: str) -> int | None:
@@ -644,17 +672,9 @@ def admin_graduation_planning_page(request: HttpRequest) -> HttpResponse:
             ),
             status=400,
         )
-    if not Student.objects.filter(student_id=student_id).exists():
-        return render(
-            request,
-            "core/advisor_student_graduation.html",
-            _admin_graduation_search_context(
-                request,
-                student_id_query=student_id_query,
-                error_code="STUDENT_NOT_FOUND",
-            ),
-            status=404,
-        )
+    saved = Student.objects.filter(student_id=student_id).exists()
+    if none := _admin_no_student(request, student_id, student_id_query, saved=saved):
+        return none
     return redirect("admin_graduation_student_page", student_id=student_id)
 
 
@@ -675,19 +695,13 @@ def admin_graduation_student_page(request: HttpRequest, student_id: int) -> Http
             status=400,
         )
     student = Student.objects.filter(student_id=student_id).first()
-    if student is None:
-        return render(
-            request,
-            "core/advisor_student_graduation.html",
-            _admin_graduation_search_context(
-                request,
-                student_id_query=str(student_id),
-                error_code="STUDENT_NOT_FOUND",
-            ),
-            status=404,
-        )
+    none = _admin_no_student(request, student_id, str(student_id), saved=student is not None)
+    if none is not None:
+        return none
+    assert student is not None  # nosec B101 - without one the line above answered
 
-    scope_error = require_student_scope(request, student_id)
+    # With the roles on the line above has asked already.
+    scope_error = None if enabled() else require_student_scope(request, student_id)
     if scope_error:
         return scope_error
     payload, error, status = _advisor_student_graduation_payload(request, student_id)

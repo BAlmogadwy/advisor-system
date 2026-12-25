@@ -131,6 +131,13 @@ const T = {
 };
 
 // ── CSRF Token helper ──
+/* What the person's roles allow here; the server checks every save again. A teacher
+   shared with another department is shown, and changed only by a role for all of
+   their programmes. */
+const IM_ACCESS = JSON.parse(document.getElementById('imAccess')?.textContent || '{}');
+const imMayAssign = () => IM_ACCESS.can_assign !== false;
+const imMayChange = instructor => IM_ACCESS.can_edit !== false && instructor.can_manage !== false;
+
 function getCsrfToken() {
   return djCsrfToken || document.querySelector('[name=csrfmiddlewaretoken]')?.value || '';
 }
@@ -258,12 +265,12 @@ function imRenderInstructorTable(instructors = null) {
       <td>${rules ? rules.pill(instructor.time_rules) : dash}</td>
       <td><span class="pill-status ${instructor.is_active ? 'pill-g' : 'pill-muted'}">${instructor.is_active ? T.active : T.inactive}</span></td>
       <td>
-        <div class="im-row-actions">
+        ${imMayChange(instructor) ? safeHtml`<div class="im-row-actions">
           <button type="button" class="btn btn-sm btn-neutral" data-im-edit="${id}" aria-label="${T.edit} — ${name}">${T.edit}</button>
           <button type="button" class="btn btn-sm btn-neutral" data-im-rules="${id}" aria-label="${T.teachingTimes} — ${name}">${T.times}</button>
           <button type="button" class="btn btn-sm btn-neutral" data-im-active="${id}" data-im-to="${instructor.is_active ? '0' : '1'}"
                   aria-label="${action} — ${name}">${action}</button>
-        </div>
+        </div>` : dash}
       </td>
     </tr>`);
   }).join('');
@@ -808,12 +815,17 @@ const ca = {
       // disabled — assigning there would recreate the very orphan this fix
       // removes. Existing assignments stay clearable via the chip's × button.
       const unschedulable = course.is_placeholder || course.is_orphan;
+      const mayAssign = imMayAssign();
       const unschedulableHint = course.is_placeholder ? T.slotHint : T.orphanHint;
       let assignmentCell;
       // Codes travel in data attributes (escaped), never inside inline script.
       const code = escapeHtml(course.course_code);
       const teachers = this.teachersOf(course);
-      if (teachers.length) {
+      if (!mayAssign) {
+        assignmentCell = teachers.length
+          ? String(safeHtml`<div class="ca-teachers">${teachers.map(t => safeHtml`<div class="ca-teacher"><span class="ca-teacher-name">${t.full_name}</span></div>`)}</div>`)
+          : '<span class="im-none" aria-label="—">—</span>';
+      } else if (teachers.length) {
         // Every linked teacher with an optional limit; one teacher's × clears the
         // course, with several it removes only that teacher.
         const single = teachers.length === 1;
@@ -863,7 +875,7 @@ const ca = {
       const cr = (course.credit_hours === null || course.credit_hours === undefined) ? '—' : course.credit_hours;
 
       // Un-schedulable rows can't be assigned, so they can't be bulk-selected either.
-      const cbDisabled = unschedulable ? 'disabled aria-disabled="true"' : '';
+      const cbDisabled = unschedulable || !mayAssign ? 'disabled aria-disabled="true"' : '';
 
       return `<tr data-course="${code}">
         <td><input type="checkbox" ${checked} ${cbDisabled} data-ca-course="${code}" aria-label="${code}"></td>
@@ -1405,6 +1417,8 @@ if ($('caPopSearch')) {
 
 // ── Initialization ──
 function imWire() {
+  if (IM_ACCESS.can_edit === false) document.getElementById('imCreateInstructor').hidden = true;
+  if (!imMayAssign()) document.getElementById('caSelectAll').hidden = true;
   $$('.im-tabs [data-im-tab]').forEach(btn => btn.addEventListener('click', () => imSwitchTab(btn.dataset.imTab)));
 
   // Assignments

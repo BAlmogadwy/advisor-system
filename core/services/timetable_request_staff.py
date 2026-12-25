@@ -49,6 +49,7 @@ from core.models import (
     TimetableRequestMessage,
 )
 from core.services import timetable_request as requests
+from core.services.access.catalogue import REQUESTS_ANSWER, REQUESTS_VIEW
 from core.services.rbac import ROLE_ADVISOR, ROLE_GENERAL_ADVISOR, ROLE_SUPER_ADMIN
 from core.services.timetable_feedback_staff import (
     STAFF_TEXT_MAX_CHARS,
@@ -56,13 +57,15 @@ from core.services.timetable_feedback_staff import (
     Staff,
     active_advisor_ids,
     bare,
+    check_may_act,
     clean_staff_text,
+    of_students,
     staff_of,
     students_advised_by,
     students_in,
     why_nothing_is_visible,
 )
-from core.services.timetable_feedback_workflow import student_visible_at, visible
+from core.services.timetable_feedback_workflow import WorkflowRefused, student_visible_at, visible
 from core.services.timetable_request import RequestRefused
 
 S = TimetableRequest.Status
@@ -90,6 +93,8 @@ def visible_to(staff: Staff | None) -> QuerySet[TimetableRequest]:
     cases = TimetableRequest.objects.all()
     if staff is None:
         return cases.none()
+    if staff.access is not None:
+        return cases.filter(of_students(staff.access.students(REQUESTS_VIEW, spelt=bare)))
     if staff.role == ROLE_SUPER_ADMIN:
         return cases
     if staff.role == ROLE_GENERAL_ADVISOR and staff.departments:
@@ -164,12 +169,18 @@ def needs_action_q(staff: Staff) -> Q:
 
     An advisor: their students' requests, unless the department took one up itself. The
     department: those passed to it, those it took up, whichever of its accounts did, and those
-    with no advisor to see them.
+    with no advisor to see them. One person in both places: either.
     """
     waiting = Q(status__in=WAITING_ON_STAFF)
-    if staff.is_department:
-        return Q(status=S.FORWARDED) | (waiting & _departments_own_q())
-    return waiting & (_free_q() | Q(handled_advisor_id=staff.advisor_id))
+    for_department = Q(status=S.FORWARDED) | (waiting & _departments_own_q())
+    for_advisor = waiting & (_free_q() | Q(handled_advisor_id=staff.advisor_id))
+    if staff.access is None:
+        return for_department if staff.is_department else for_advisor
+    in_area = staff.access.students(REQUESTS_ANSWER, in_area=True)
+    found = of_students(in_area) & for_department
+    if staff.advisor_id:
+        found |= of_students(Q(advisor_id=staff.advisor_id)) & for_advisor
+    return found
 
 
 def waits_on(staff: Staff, case: TimetableRequest) -> bool:
@@ -238,14 +249,14 @@ def _check_move(to_status: str) -> Callable[[Staff, TimetableRequest], None]:
 
 
 def _check_forward(staff: Staff, case: TimetableRequest) -> None:
-    if staff.is_department:
+    if staff.has_department_powers(case):
         # It is already with them.
         raise RequestRefused("NOT_ALLOWED")
     _check_move(S.FORWARDED)(staff, case)
 
 
 def _check_give_back(staff: Staff, case: TimetableRequest) -> None:
-    if not staff.is_department or case.status != S.FORWARDED:
+    if not staff.has_department_powers(case) or case.status != S.FORWARDED:
         raise RequestRefused("NOT_ALLOWED")
 
 
@@ -271,8 +282,9 @@ def offered(staff: Staff, case: TimetableRequest) -> dict[str, bool]:
     found = {}
     for action, check in _CHECKS.items():
         try:
+            check_may_act(staff, case)
             check(staff, case)
-        except RequestRefused:
+        except WorkflowRefused:
             found[action] = False
         else:
             found[action] = True
@@ -284,9 +296,11 @@ def offered(staff: Staff, case: TimetableRequest) -> dict[str, bool]:
 # ---------------------------------------------------------------------------
 
 
-def _locked(staff: Staff, reference: object, version: object, action: str) -> TimetableRequest:
+def _locked(
+    staff: Staff, reference: object, version: object, action: str
+) -> tuple[TimetableRequest, Staff]:
     """The request by its reference, under its row lock, through ``staff``'s scope, as the
-    page that sent this showed it."""
+    page that sent this showed it; and ``staff`` in the capacity they act in on it."""
     wanted = requests.request_reference(reference)
     case = (
         visible_to(staff).select_for_update(of=("self",)).filter(reference=wanted).first()
@@ -297,8 +311,9 @@ def _locked(staff: Staff, reference: object, version: object, action: str) -> Ti
         raise RequestRefused("CASE_NOT_FOUND", status=404)
     if not requests.as_shown(case, version):
         raise RequestRefused("CASE_CHANGED")
+    check_may_act(staff, case)
     _CHECKS[action](staff, case)
-    return case
+    return case, staff.on(case)
 
 
 def _handled_by(staff: Staff | None) -> dict[str, Any]:
@@ -446,7 +461,7 @@ def save(
     """Keep the marks as they are now. The first one begins the request."""
     now = now or timezone.now()
     with transaction.atomic():
-        case = _locked(staff, reference, version, "save")
+        case, staff = _locked(staff, reference, version, "save")
         changes = list(case.changes.all())
         if all(_wanted(c, marks) == (c.answer, c.answer_reason) for c in changes):
             return case
@@ -472,7 +487,7 @@ def ask(
     ask."""
     now = now or timezone.now()
     with transaction.atomic():
-        case = _locked(staff, reference, version, "ask")
+        case, staff = _locked(staff, reference, version, "ask")
         text = clean_staff_text(message)
         before = case.status
         _claim(
@@ -511,7 +526,7 @@ def finish(
     """Tell the student the answer to every change, all at once."""
     now = now or timezone.now()
     with transaction.atomic():
-        case = _locked(staff, reference, version, "finish")
+        case, staff = _locked(staff, reference, version, "finish")
         text = clean_staff_text(message) if visible(str(message or "")) else ""
         changes = list(case.changes.all())
         for change in changes:
@@ -570,7 +585,7 @@ def _hand_over(
 ) -> TimetableRequest:
     """Move the request between the advisor and the department, with a note only staff read."""
     with transaction.atomic():
-        case = _locked(staff, reference, version, action)
+        case, staff = _locked(staff, reference, version, action)
         text = clean_staff_text(note)
         before = case.status
         # Given back, it is the advisor's who passed it on, or else that of whoever advises the
@@ -647,7 +662,7 @@ def change_answers(
     ones they were told until it is finished again."""
     now = now or timezone.now()
     with transaction.atomic():
-        case = _locked(staff, reference, version, "change")
+        case, staff = _locked(staff, reference, version, "change")
         # It waits on whoever opened it again, not on whoever finished it.
         _claim(staff, case, now, to_status=S.IN_REVIEW, handler=_handled_by(staff))
         _event(case, staff, Event.CHANGED_ANSWERS, from_value=S.FINISHED, to_value=S.IN_REVIEW)

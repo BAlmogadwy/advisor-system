@@ -3,6 +3,8 @@ core/exam_views.py
 Exam Timetable Builder — page view + API endpoints.
 
 Super Admins and Exam Committee users share exam access; deletion is Super Admin only.
+With ``ACCESS_ROLES_ENABLED`` the gate decides (core.services.access), and this page is
+the editor: who may only look reads on core.exam_read_views.
 
 Endpoints:
     GET  exam_timetable_page          – render the single-page builder UI
@@ -33,8 +35,10 @@ from typing import Any
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import QuerySet
 from django.http import FileResponse, HttpRequest, HttpResponse, HttpResponseBase, JsonResponse
-from django.shortcuts import render
+from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
@@ -42,6 +46,11 @@ from core.authz import throttle
 from core.models import ExamTimetableRun, Student
 from core.services import exam_add_courses as adding
 from core.services import exam_jobs
+from core.services.access.catalogue import EXAMS_DELETE, EXAMS_EDIT, EXAMS_VIEW
+from core.services.access.gate import passed
+from core.services.access.resolver import access_of, enabled
+from core.services.access.targets import exam_run_area, exam_run_areas, runs_touched
+from core.services.access.write_guard import AccessRevoked
 from core.services.audit import audit_actor, log_audit_event
 from core.services.exam_add_courses import AddCoursesError
 from core.services.exam_evaluation import (
@@ -130,6 +139,8 @@ logger = logging.getLogger(__name__)
 
 def _require_super_admin(request: HttpRequest) -> JsonResponse | None:
     """Guard: returns a 403 JsonResponse if user is not SUPER_ADMIN, else None."""
+    if enabled():
+        return None if passed(request) else JsonResponse({"error": "Not included."}, status=403)
     if get_user_role(request.user) != ROLE_SUPER_ADMIN:
         return JsonResponse({"error": "SUPER_ADMIN access required"}, status=403)
     return None
@@ -146,6 +157,8 @@ def _exam_role(request: HttpRequest) -> str:
 
 def _require_exam_access(request: HttpRequest) -> JsonResponse | None:
     """Exam runs are shared; access depends on role, never their creator."""
+    if enabled():
+        return None if passed(request) else JsonResponse({"error": "Not included."}, status=403)
     if _exam_role(request) not in {ROLE_SUPER_ADMIN, ROLE_EXAM_COMMITTEE}:
         return JsonResponse({"error": "Exam Committee or SUPER_ADMIN access required"}, status=403)
     return None
@@ -163,12 +176,33 @@ def exam_timetable_page(request: HttpRequest) -> HttpResponse:
     deny = _require_exam_access(request)
     if deny:
         return deny
+    if enabled():
+        elsewhere = _read_page_instead(request)
+        if elsewhere:
+            return redirect(elsewhere)
+        mine = access_of(request.user)
+        may_delete, may_edit = mine.has(EXAMS_DELETE), mine.has(EXAMS_EDIT)
+    else:
+        may_delete = get_user_role(request.user) == ROLE_SUPER_ADMIN
+        may_edit = _require_exam_access(request) is None
     context = get_sidebar_context(request)
-    context["can_delete_exam_timetable"] = get_user_role(request.user) == ROLE_SUPER_ADMIN
+    context["can_delete_exam_timetable"] = may_delete
     # Who may change a saved timetable - lock or unlock a day or period among
     # it - is who may Save: the rule every build and save endpoint applies.
-    context["can_edit_exam_timetable"] = _require_exam_access(request) is None
+    context["can_edit_exam_timetable"] = may_edit
     return render(request, "core/exam_timetable.html", context)
+
+
+def _read_page_instead(request: HttpRequest) -> str:
+    """This page is the editor. Somebody who may change no exam timetable, or asks for
+    one they may not change, reads on the page made for that (``exam_read_views``)."""
+    mine = access_of(request.user)
+    asked = request.GET.get("run", "")
+    if re.fullmatch(r"[0-9]{1,18}", asked):
+        area = exam_run_area(int(asked))
+        if area and not mine.covers(EXAMS_EDIT, area) and mine.touches(EXAMS_VIEW, area):
+            return reverse("exam_read_run", args=[int(asked)])
+    return "" if mine.has(EXAMS_EDIT) else reverse("exam_read_page")
 
 
 @require_GET
@@ -178,17 +212,19 @@ def exam_timetable_filters_view(request: HttpRequest) -> JsonResponse:
     if deny:
         return deny
 
+    students = Student.objects.all()
+    if enabled():
+        # What a new timetable may be built for: only where this person may change one.
+        students = students.filter(access_of(request.user).students(EXAMS_EDIT))
     programs = sorted(
         p
-        for p in Student.objects.exclude(program__isnull=True)
+        for p in students.exclude(program__isnull=True)
         .exclude(program="")
         .values_list("program", flat=True)
         .distinct()
         if p is not None
     )
-    sections = sorted(
-        Student.objects.exclude(section="").values_list("section", flat=True).distinct()
-    )
+    sections = sorted(students.exclude(section="").values_list("section", flat=True).distinct())
     return JsonResponse({"ok": True, "programs": programs, "sections": sections})
 
 
@@ -639,7 +675,7 @@ def execute_exam_action(payload: dict, *, save: RunSaver = _save_run) -> tuple[i
             return 410, {"ok": False, "error_code": exc.code, "error": str(exc)}
         except ValueError as exc:
             return _validation_error(exc)
-        except JobCancelled:
+        except (JobCancelled, AccessRevoked):
             raise
         except Exception:
             return _server_error("loaded timetable action", mode)
@@ -705,6 +741,8 @@ def execute_exam_action(payload: dict, *, save: RunSaver = _save_run) -> tuple[i
             )
         except ValueError as exc:
             return _validation_error(exc)
+        except AccessRevoked:
+            raise
         except Exception:
             return _server_error("multistart build", mode)
 
@@ -738,7 +776,7 @@ def execute_exam_action(payload: dict, *, save: RunSaver = _save_run) -> tuple[i
         return 200, {"ok": True, **result}
     except ValueError as exc:
         return _validation_error(exc)
-    except JobCancelled:
+    except (JobCancelled, AccessRevoked):
         raise
     except Exception:
         return _server_error("build", mode)
@@ -2346,6 +2384,8 @@ def _job_response(status: int, body: dict) -> JsonResponse:
 
 
 def _is_superadmin(request: HttpRequest) -> bool:
+    if enabled():
+        return access_of(request.user).is_superuser
     return _exam_role(request) == ROLE_SUPER_ADMIN
 
 
@@ -2415,6 +2455,28 @@ def exam_timetable_job_cancel_view(request: HttpRequest, job_id) -> JsonResponse
     return _job_response(status, body)
 
 
+def _runs_in_view(request: HttpRequest) -> QuerySet[ExamTimetableRun]:
+    """The saved runs this person may open, whole or in part, last saved first."""
+    runs = ExamTimetableRun.objects.order_by("-saved_at", "-id")
+    return runs.filter(runs_touched(access_of(request.user), EXAMS_VIEW)) if enabled() else runs
+
+
+def _with_access(request: HttpRequest, rows: list[Any]) -> list[Any]:
+    """Say on each row what this person may do with it. One they may not change opens
+    on the reading page."""
+    if not enabled():
+        return rows
+    mine = access_of(request.user)
+    areas = exam_run_areas(row["id"] for row in rows)
+    for row in rows:
+        area = areas[row["id"]]
+        row["can_edit"] = mine.covers(EXAMS_EDIT, area)
+        row["can_delete"] = mine.covers(EXAMS_DELETE, area)
+        if not row["can_edit"]:
+            row["read_url"] = reverse("exam_read_run", args=[row["id"]])
+    return rows
+
+
 @require_GET
 def exam_timetable_list_view(request: HttpRequest) -> JsonResponse:
     """Return a paginated list of saved exam-timetable runs (newest first)."""
@@ -2429,15 +2491,13 @@ def exam_timetable_list_view(request: HttpRequest) -> JsonResponse:
         page = 1
 
     # Last saved first: Save changes rewrites a run in place and moves it up.
-    qs = ExamTimetableRun.objects.order_by("-saved_at", "-id").values(
-        "id", "label", "created_at", "saved_at"
-    )
+    qs = _runs_in_view(request).values("id", "label", "created_at", "saved_at")
     total = qs.count()
     total_pages = max(1, -(-total // PAGE_SIZE))  # ceil division
     page = min(page, total_pages)
 
     start = (page - 1) * PAGE_SIZE
-    runs = list(qs[start : start + PAGE_SIZE])
+    runs = _with_access(request, list(qs[start : start + PAGE_SIZE]))
     for r in runs:
         r["created_at"] = r["created_at"].isoformat() if r["created_at"] else ""  # type: ignore[typeddict-item]
         r["saved_at"] = r["saved_at"].isoformat() if r["saved_at"] else ""  # type: ignore[typeddict-item]
@@ -2479,6 +2539,9 @@ def exam_timetable_detail_view(request: HttpRequest, run_id: int) -> JsonRespons
     result["saved_at"] = run.saved_at.isoformat() if run.saved_at else ""
     # Sent back with Save changes: the version these changes are made on.
     result["run_revision"] = run.revision
+    if enabled() and not access_of(request.user).covers(EXAMS_EDIT, exam_run_area(run.id)):
+        # Not theirs to change: the editor sends them to the page for reading.
+        result["read_url"] = reverse("exam_read_run", args=[run.id])
 
     return JsonResponse({"ok": True, **result})
 

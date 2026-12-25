@@ -34,6 +34,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from core.services.access.catalogue import STUDENTS_VIEW
+from core.services.access.resolver import ANY_PROGRAMME, SIDES, pairs_of
 from core.services.rbac import (
     ROLE_ADVISOR,
     ROLE_GENERAL_ADVISOR,
@@ -150,11 +152,18 @@ def _resolve_scoped_student_id(
 
     row = (
         Student.objects.filter(student_id=requested)
-        .values("student_id", "program", "advisor_id")
+        .values("student_id", "program", "section", "advisor_id")
         .first()
     )
     # A role that sees only some students gets one answer for every other number,
     # recorded or not.
+    access = (scope or {}).get("access")
+    if access is not None:
+        # Without a row only a role over the whole college covers it.
+        if not access.covers_student(STUDENTS_VIEW, row or {}):
+            return None, "This student is outside your area."
+        return (requested, None) if row else (None, f"Student not found: {requested}")
+
     if role == ROLE_ADVISOR:
         advisor_id = str(scope.get("advisor_id") or "").strip()
         if not row or not advisor_id or str(row.get("advisor_id") or "").strip() != advisor_id:
@@ -180,6 +189,15 @@ def _resolve_scoped_student_id(
     return None, "This request carries no authority to read a student record."
 
 
+def _requested_programs(args: dict[str, Any]) -> list[str]:
+    raw = args.get("programs") if args.get("programs") not in (None, "") else args.get("program")
+    if isinstance(raw, list):
+        return [str(item).strip().upper() for item in raw if str(item).strip()]
+    if raw not in (None, ""):
+        return [part.strip().upper() for part in str(raw).split(",") if part.strip()]
+    return []
+
+
 def _resolve_scoped_programs(
     args: dict[str, Any], scope: dict[str, Any] | None
 ) -> tuple[list[str], str | None]:
@@ -188,13 +206,7 @@ def _resolve_scoped_programs(
     General advisors are restricted (and defaulted) to their departments;
     super admins must name programs explicitly or pass none for "all".
     """
-    raw = args.get("programs") if args.get("programs") not in (None, "") else args.get("program")
-    requested: list[str] = []
-    if isinstance(raw, list):
-        requested = [str(item).strip().upper() for item in raw if str(item).strip()]
-    elif raw not in (None, ""):
-        requested = [part.strip().upper() for part in str(raw).split(",") if part.strip()]
-
+    requested = _requested_programs(args)
     role = _scope_role(scope)
     if role == ROLE_GENERAL_ADVISOR:
         departments = _scope_departments(scope)
@@ -209,6 +221,35 @@ def _resolve_scoped_programs(
     if role in {ROLE_ADVISOR, ROLE_SUPER_ADMIN}:
         return requested, None
     return [], "This request carries no authority to aggregate over programmes."
+
+
+def _resolve_cohort(
+    args: dict[str, Any], scope: dict[str, Any] | None
+) -> tuple[list[str], str | None, str | None]:
+    """``(programs, section, error)`` for a tool that counts over whole programmes."""
+    section = _clean_section(args.get("section"))
+    access = (scope or {}).get("access")
+    if access is None:
+        programs, error = _resolve_scoped_programs(args, scope)
+        return programs, section, error
+    held = access.programmes(STUDENTS_VIEW)
+    asked = _requested_programs(args)
+    if asked:
+        programs = asked
+    elif held is None:
+        programs = []  # every programme
+    else:
+        programs = sorted(held)
+        if not programs:
+            return [], None, "Your roles cover no programmes."
+    # A role for one side counts that side only, whichever way it was asked.
+    codes = programs or [ANY_PROGRAMME]
+    sides = [section] if section else sorted(SIDES)
+    covered = [side for side in sides if access.covers_each(STUDENTS_VIEW, pairs_of(codes, side))]
+    if not covered:
+        outside = ", ".join(programs) or "all programmes"
+        return [], None, f"Your roles do not cover {outside} on one side. Ask about one at a time."
+    return programs, section if len(covered) == len(sides) else covered[0], None
 
 
 def _clean_section(value: Any) -> str | None:
@@ -1011,17 +1052,15 @@ def _exec_course_eligibility(
     course_code = normalize_code(args.get("course_code"))
     if not course_code:
         return {"ok": False, "error": "course_code is required."}
-    section = _clean_section(args.get("section"))
-    programs, error = _resolve_scoped_programs(args, scope)
+    programs, section, error = _resolve_cohort(args, scope)
     if error:
         return {"ok": False, "error": error}
 
     # The underlying service accepts one program (or None for all).
-    role = _scope_role(scope)
     program_args: list[str | None]
     if programs:
         program_args = list(programs)
-    elif role == ROLE_SUPER_ADMIN:
+    elif _scope_role(scope) == ROLE_SUPER_ADMIN or scope.get("access") is not None:
         program_args = [None]
     else:
         return {"ok": False, "error": "No programs resolved for your scope."}
@@ -1436,7 +1475,7 @@ def _exec_graduation_shortfall(
 ) -> dict[str, Any]:
     from core.services.credit_shortfall_analysis import run_shortfall_analysis
 
-    programs, error = _resolve_scoped_programs(args, scope)
+    programs, section, error = _resolve_cohort(args, scope)
     if error:
         return {"ok": False, "error": error}
     if not programs:
@@ -1444,7 +1483,6 @@ def _exec_graduation_shortfall(
     year, term, error = _ctx_year_term(args, ctx)
     if error:
         return {"ok": False, "error": error}
-    section = _clean_section(args.get("section"))
 
     def _coerce_min(value: Any) -> int | None:
         try:
@@ -1486,14 +1524,28 @@ def _exec_graduation_shortfall(
 def _exec_portfolio_triage(
     args: dict[str, Any], scope: dict[str, Any], ctx: dict[str, Any]
 ) -> dict[str, Any]:
-    from core.services.advisors import list_students_by_advisor
+    from core.services.advisors import ProgrammeFilter, list_students_by_advisor
 
     role = _scope_role(scope)
     requested = str(args.get("advisor_id") or "").strip()
     forced: str | None = None
-    allowed_departments: list[str] | None = None
+    allowed_departments: ProgrammeFilter = None
 
-    if role == ROLE_ADVISOR:
+    access = scope.get("access")
+    if access is not None:
+        advisor_id = requested or access.advisor_id
+        if not advisor_id:
+            return {
+                "ok": False,
+                "error": (
+                    "advisor_id is required. To search students by name across "
+                    "programs, use find_students with name_contains instead."
+                ),
+            }
+        if not access.has_area(STUDENTS_VIEW) and advisor_id != access.advisor_id:
+            return {"ok": False, "error": "You can only access your own students."}
+        allowed_departments = access.students(STUDENTS_VIEW)
+    elif role == ROLE_ADVISOR:
         own = str(scope.get("advisor_id") or "").strip()
         if not own:
             return {"ok": False, "error": "No advisor identity is linked to this session."}
@@ -1564,13 +1616,12 @@ def _exec_aggregate_demand(
     from core.services.reporting import build_aggregate_counts
     from core.services.virtual_advisor import _course_names
 
-    programs, error = _resolve_scoped_programs(args, scope)
+    programs, section, error = _resolve_cohort(args, scope)
     if error:
         return {"ok": False, "error": error}
     year, term, error = _ctx_year_term(args, ctx)
     if error:
         return {"ok": False, "error": error}
-    section = _clean_section(args.get("section"))
 
     program_arg: str | list[str] | None
     if not programs:

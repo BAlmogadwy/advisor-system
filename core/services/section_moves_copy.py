@@ -307,6 +307,10 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     ),
     "see_leave": ("See who could leave {section}", "عرض من يمكنه ترك {section}"),
     "see_ways": ("See the week with this place", "عرض الأسبوع مع هذا المقعد"),
+    "need_not_covered": (
+        "None of the students your roles cover has this number.",
+        "لا يوجد طالب بهذا الرقم ضمن من تشملهم أدوارك.",
+    ),
     # Who could leave
     "leave_title": ("Who could leave {section}?", "من يمكنه ترك الشعبة {section}؟"),
     "leave_checked": (
@@ -316,6 +320,14 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "leave_others": (
         "Not shown, because they are of other programmes: {students}",
         "لا تظهر أسماء طلاب البرامج الأخرى: {students}",
+    ),
+    "leave_not_covered": (
+        "Not shown, because your roles do not cover them: {students}",
+        "لا تظهر أسماء من لا تشملهم أدوارك: {students}",
+    ),
+    "none_covered": (
+        "Your roles cover no student in {section}.",
+        "لا يوجد في الشعبة {section} طالب تشمله أدوارك.",
     ),
     "none_of_yours": (
         "No student of your programmes is in {section}.",

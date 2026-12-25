@@ -8,6 +8,8 @@
 {% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}الملف الشخصي{% else %}My Profile{% endif %}{% endblock %}
 
 {% block page_chips %}
+          {% if my_roles %}{% for one in my_roles %}<span class="ph-chip ph-chip-role">{{ one.name }}</span>
+          {% endfor %}{% else %}
           <span class="ph-chip ph-chip-role">
             {% if LANGUAGE_CODE == 'ar' %}
               {% if role == "STUDENT" %}طالب
@@ -23,6 +25,7 @@
             {% elif role == "EXAM_COMMITTEE" %}Exam Committee
             {% else %}{{ role }}{% endif %}
           </span>
+          {% endif %}
 {% endblock %}
 
 {% block page_intro %}
@@ -43,6 +46,9 @@
     <div class="pf-details">
       <div class="pf-username" id="pfDisplayName">{{ user.username }}</div>
       <div class="pf-meta">
+        {% if my_roles %}
+        {% for one in my_roles %}<span class="pf-badge pf-badge-role">{{ one.name }}</span>{% endfor %}
+        {% else %}
         <span class="pf-badge pf-badge-role" id="pfRoleBadge">
           {% if LANGUAGE_CODE == 'ar' and role == "STUDENT" %}طالب
           {% elif LANGUAGE_CODE == 'ar' and role == "SUPER_ADMIN" %}مدير النظام
@@ -56,12 +62,26 @@
           {% elif role == "STUDENT" %}Student
           {% else %}{{ role }}{% endif %}
         </span>
+        {% endif %}
         {% if user_advisor_id %}
         <span class="pf-badge pf-badge-dept" title="{% if LANGUAGE_CODE == 'ar' %}معرف المرشد{% else %}Advisor ID{% endif %}">{{ user_advisor_id }}</span>
         {% endif %}
       </div>
     </div>
   </div>
+
+  {% if my_roles %}
+  <section class="pf-card pf-card-roles" aria-labelledby="pfRolesTitle">
+    <div class="pf-card-title" id="pfRolesTitle">
+      <span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span>
+      {% if LANGUAGE_CODE == 'ar' %}أدواري{% else %}My roles{% endif %}
+    </div>
+    <dl class="pf-roles">
+      {% for one in my_roles %}<div><dt>{{ one.name }}</dt><dd>{{ one.where }}</dd></div>{% endfor %}
+    </dl>
+    <p class="pf-hint mb-0">{% if LANGUAGE_CODE == 'ar' %}يمنح مدير النظام الأدوار ويغيّرها. إن وجدت خطأً، فتواصل معه.{% else %}The superuser gives and changes roles. If something here is wrong, contact them.{% endif %}</p>
+  </section>
+  {% endif %}
 
   {% if role == "STUDENT" %}
   <section class="pf-card" aria-labelledby="pfStudentAccessTitle">

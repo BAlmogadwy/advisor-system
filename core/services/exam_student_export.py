@@ -65,6 +65,7 @@ from openpyxl.worksheet.hyperlink import Hyperlink
 from openpyxl.worksheet.properties import PageSetupProperties
 from openpyxl.worksheet.table import Table, TableStyleInfo
 
+from core.services.access.catalogue import ROLE_TEXT
 from core.services.course_identity import SharedCodes, name_in_arabic
 from core.services.exam_department_export import (
     _DEPARTMENTS,
@@ -801,6 +802,15 @@ class ExportOptions:
     language: str = "ar"
     dates: dict[str, date] = field(default_factory=dict)
     prepared_for: str = ""
+    #: The (programme, group) pairs whose students the reader may see; None is all.
+    #: Never sent by the page: the view names them.
+    only: frozenset[tuple[str, str]] | None = None
+
+    def takes(self, program: str, gender: str) -> bool:
+        """Whether this programme's students of this group belong in the file."""
+        if self.only is not None and (program, gender) not in self.only:
+            return False
+        return not self.programs or program in self.programs
 
 
 _OPTION_KEYS = {
@@ -872,9 +882,17 @@ def _scope_values(raw: object, kind: str, model: RosterModel) -> dict[str, Any]:
 
 
 def parse_export_options(
-    payload: object, model: RosterModel, *, require_scope: bool = True
+    payload: object,
+    model: RosterModel,
+    *,
+    require_scope: bool = True,
+    only: frozenset[tuple[str, str]] | None = None,
 ) -> ExportOptions | None:
-    """Validate a request body. Only IDs of timetable facts travel; never students."""
+    """Validate a request body. Only IDs of timetable facts travel; never students.
+
+    ``only``: the reader's own programmes and groups. The file then always names its
+    programmes, so nobody takes it for the whole timetable's.
+    """
     if not isinstance(payload, dict):
         raise ExportOptionsError("Export options must be an object.", field="body")
     unknown = set(payload) - _OPTION_KEYS
@@ -892,6 +910,10 @@ def parse_export_options(
 
     programs = payload.get("programs", [])
     available = set(available_programs(model))
+    sides: tuple[str, ...] = GENDERS
+    if only is not None:
+        available &= {program for program, _gender in only}
+        sides = tuple(g for g in GENDERS if any(gender == g for _program, gender in only))
     if (
         not isinstance(programs, list)
         or any(not isinstance(program, str) or program not in available for program in programs)
@@ -902,11 +924,13 @@ def parse_export_options(
         )
     if set(programs) == available:
         programs = []
-    groups = payload.get("groups", list(GENDERS))
+    if only is not None and not programs:
+        programs = list(available)
+    groups = payload.get("groups", list(sides))
     if (
         not isinstance(groups, list)
         or not groups
-        or any(not isinstance(group, str) or group not in GENDERS for group in groups)
+        or any(not isinstance(group, str) or group not in sides for group in groups)
         or len(set(groups)) != len(groups)
     ):
         raise ExportOptionsError("Tick at least one group.", field="groups")
@@ -955,6 +979,7 @@ def parse_export_options(
         language=language,
         dates=dates,
         prepared_for=" ".join(prepared_for.split()),
+        only=only,
     )
 
 
@@ -1036,7 +1061,7 @@ def _selected(
         return False
     if check_groups and sitting.group.gender not in options.groups:
         return False
-    if options.programs and model.students[sitting.student_id].program not in options.programs:
+    if not options.takes(model.students[sitting.student_id].program, sitting.group.gender):
         return False
     return not (options.rows == "flagged" and not model.flags.flagged(sitting.student_id))
 
@@ -1321,16 +1346,22 @@ class _Context:
 
 
 def arabic_exam_names(model: RosterModel) -> dict[str, str]:
-    """Each exam to the Arabic name of its course, where one is on file.
+    """Each exam to the Arabic name of its course, where one is on file."""
+    return arabic_names_of((e.code, e.source_code, e.name) for e in model.exams.values())
+
+
+def arabic_names_of(exams: Iterable[tuple[str, str, str]]) -> dict[str, str]:
+    """The same for exams given as (code of the exam, code of the course, name).
 
     Where a code is the code of two courses, as CS111, each has a name of its own.
     """
-    codes = sorted({exam.source_code for exam in model.exams.values()})
+    listed = list(exams)
+    codes = sorted({source_code for _code, source_code, _name in listed})
     by_code, shared = arabic_term_section_course_names(codes), SharedCodes(codes)
     names = {}
-    for exam in model.exams.values():
-        own = name_in_arabic(exam.name) if exam.source_code in shared else ""
-        names[exam.code] = own or by_code.get(exam.source_code, "")
+    for code, source_code, name in listed:
+        own = name_in_arabic(name) if source_code in shared else ""
+        names[code] = own or by_code.get(source_code, "")
     return {code: name for code, name in names.items() if name}
 
 
@@ -1480,8 +1511,14 @@ def _changed_in_file(
         return False
     if group.gender not in file_groups or not _group_in_scope(group, options, model):
         return False
+    return _counts_in_file(group, options)
+
+
+def _counts_in_file(group: SectionGroup, options: ExportOptions) -> bool:
+    """Whether the file's programmes had or have students in this section."""
     return not options.programs or any(
-        group.saved_program_counts.get(program) or group.live_program_counts.get(program)
+        (group.saved_program_counts.get(program) or group.live_program_counts.get(program))
+        and options.takes(program, group.gender)
         for program in options.programs
     )
 
@@ -1678,7 +1715,7 @@ def _section_rows(
         selected_saved = sum(
             count
             for program, count in group.saved_program_counts.items()
-            if not options.programs or program in options.programs
+            if options.takes(program, group.gender)
         )
         rows.append(
             (
@@ -2131,7 +2168,7 @@ def _check_rows(
                 and group.gender in file_groups
                 and _group_in_scope(group, options, model)
                 for program, count in group.saved_program_counts.items()
-                if not options.programs or program in options.programs
+                if options.takes(program, group.gender)
             )
     rows.append(
         (
@@ -2316,7 +2353,10 @@ def _change_rows(context: _Context, groups: list[SectionGroup]) -> list[tuple]:
         )
     for code in model.missing_exams:
         if not any(
-            _group_in_scope(group, options, model) for group in model.groups if group.exam == code
+            _group_in_scope(group, options, model)
+            and (options.only is None or _counts_in_file(group, options))
+            for group in model.groups
+            if group.exam == code
         ):
             continue
         saved = sum(group.saved_count for group in model.groups if group.exam == code)
@@ -2944,7 +2984,11 @@ def _confidential(lang: str) -> str:
 def _generated_line(render: _Render) -> str:
     lang = render.lang
     when = timezone.localtime(render.prepared.generated_at).strftime("%Y-%m-%d %H:%M")
-    role = _ROLE_NAMES.get(render.prepared.generated_role, (render.prepared.generated_role,) * 2)
+    code = render.prepared.generated_role
+    if code in ROLE_TEXT:
+        role = (ROLE_TEXT[code].name, ROLE_TEXT[code].name_ar)
+    else:
+        role = _ROLE_NAMES.get(code, (code, code))
     who = render.prepared.generated_by
     return _pick(
         lang,
@@ -3489,6 +3533,7 @@ def preflight_summary(
     *,
     pickers: object = None,
     known_choices: object = None,
+    mine: RosterModel | None = None,
 ) -> dict:
     """The dialog's check panel, pickers and counts. No student ID or name.
 
@@ -3498,10 +3543,13 @@ def preflight_summary(
     ``known_choices`` digest the dialog already holds; ``choices_digest`` is
     always sent. The choices do not depend on the options, only on the run and
     the lists, so a dialog re-pricing its options gets counts alone.
+
+    ``mine``: the same run limited to the reader's own programmes, which the choices
+    and the check then speak of.
     """
     saved = model.saved
     sittings = all_sittings(model)
-    choices = export_choices(model, sittings)
+    choices = export_choices(model, sittings) if mine is None else export_choices(mine)
     digest = choices_digest(choices)
     body: dict[str, Any] = {
         "ok": True,
@@ -3512,7 +3560,7 @@ def preflight_summary(
             "academic_year": saved.academic_year,
             "term": saved.term,
         },
-        "check": _check_summary(model),
+        "check": _check_summary(mine or model),
         "choices_digest": digest,
         "mode": "sync",
     }
@@ -3529,7 +3577,7 @@ def preflight_summary(
         else:
             fields = {name: values.get(name) for name in _SCOPE_FIELDS[kind]}
         try:
-            _scope_values(fields, kind, model)
+            _scope_values(fields, kind, mine or model)
         except ExportOptionsError:
             continue
         probe = ExportOptions(
@@ -3537,6 +3585,7 @@ def preflight_summary(
             programs=options.programs,
             groups=options.groups,
             rows=options.rows,
+            only=options.only,
             **fields,
         )
         scope_rows[kind] = sum(1 for s in sittings if _selected(s, probe, model))

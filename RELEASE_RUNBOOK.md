@@ -390,6 +390,35 @@ additive change, provided the AddField trap above was handled. Restoring the
 database from `private/advisor-before-<TAG>.pgdump` throws away every write
 since the dump: it is a separate step that needs the owner's yes.
 
+### Roles of the staff accounts
+
+With `ACCESS_ROLES_ENABLED=true` the roles given on the People pages decide what
+a staff account opens and saves; without it the older user groups do, exactly as
+before. One command prepares each direction. It runs in the web container, and
+`plan`, `who` and `old-groups` without `--apply` only show:
+
+```sh
+sudo docker compose exec -T advisor-web python manage.py access plan
+sudo docker compose exec -T advisor-web python manage.py access convert
+```
+
+- **Each time the roles are switched on**, run `access convert` with the new
+  release already running and the switch still off, then switch on. Do it again
+  when they were on before and an older release ran in between. It gives a role
+  to the accounts that never held one, by their older group, and leaves the
+  others as they are; a line that `asks` needs a role given by hand. It also
+  reads again whom each saved exam timetable covers, which older code does not
+  keep: `access exam-areas` does that part alone.
+- **Each time they are switched off**, or before a rollback to a release without
+  them, run `access old-groups`, read the list, then `access old-groups --apply`:
+  no account keeps an older group wider than its present roles.
+- **After `import_release_seed`** nobody holds a role: the import empties these
+  tables, and the roles are not in its file. Keep the list of `access who`
+  from before it and run `access convert`. The older groups it reads are those
+  of the database the file was made from, so compare `access who` with the kept
+  list: add what is missing and take away what was not there.
+- **Nobody can manage the roles any more?** `access restore-superuser USERNAME`.
+
 ### Disk and pruning
 
 Each release adds an image (a build added about 3.8 GB on 2026-12-03). The

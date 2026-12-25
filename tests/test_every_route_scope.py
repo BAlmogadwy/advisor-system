@@ -328,6 +328,8 @@ def world(settings, monkeypatch) -> SimpleNamespace:
         "placement_id": [placement.id],
         "token": ["a-token"],
         "asset_path": ["card.css"],
+        # The people pages (person_page and its actions).
+        "user_id": [User.objects.create_user(username="somebody").id],
     }
     return SimpleNamespace(values=values)
 

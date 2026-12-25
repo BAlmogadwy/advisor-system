@@ -17,6 +17,7 @@ from core.models import (
     StudentTermSection,
     TermSection,
 )
+from core.services.access.catalogue import STUDENTS_VIEW
 from core.services.advisor_actions import handoff_for, handoff_for_question
 from core.services.advisor_clarification import clarification_for
 from core.services.advisor_intent import (
@@ -367,6 +368,13 @@ def _apply_student_scope(
     # dropped keyword argument away.
     role = str(scope.get("role") or "")
     applied: dict[str, Any] = {"role": role}
+    access = scope.get("access")
+    if access is not None:
+        covered = access.students(STUDENTS_VIEW)
+        applied["scope"] = "all_students" if covered == Q() else "own_area"
+        if not access.has_area(STUDENTS_VIEW):
+            applied["advisor_id"] = access.advisor_id
+        return qs.filter(covered), applied
     if role == ROLE_STUDENT:
         # NOT clamped to a minimum of 1. The WhatsApp gateway signals "no student
         # here" with -1, and `max(1, -1)` turned that refusal into student number 1

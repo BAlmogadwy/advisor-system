@@ -101,6 +101,8 @@
               <p class="admin-grad-search-error" id="adminGraduationSearchError" role="alert">
                 {% if graduation_search_error_code == 'STUDENT_NOT_FOUND' %}
                   {% if LANGUAGE_CODE == 'ar' %}لا يوجد طالب محفوظ بهذا الرقم الجامعي.{% else %}No saved student was found with this Student ID.{% endif %}
+                {% elif graduation_search_error_code == 'STUDENT_NOT_YOURS' %}
+                  {% if LANGUAGE_CODE == 'ar' %}لا يوجد بين الطلاب الذين يشملهم دورك طالب بهذا الرقم الجامعي.{% else %}None of the students your role covers has this Student ID.{% endif %}
                 {% else %}
                   {% if LANGUAGE_CODE == 'ar' %}أدخل رقمًا جامعيًا صحيحًا وموجبًا باستخدام الأرقام فقط.{% else %}Enter a valid positive Student ID using digits only.{% endif %}
                 {% endif %}

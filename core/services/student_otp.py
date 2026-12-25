@@ -25,7 +25,7 @@ from django.db.models import F, QuerySet
 from django.http import HttpRequest
 from django.utils import timezone
 
-from core.models import Student, StudentLoginOTP
+from core.models import Student, StudentLoginOTP, UserScope
 from core.services.rbac import ROLE_NAMES, ROLE_STUDENT, ensure_role_groups, set_user_scope
 from core.services.student_identity import normalize_student_id, student_email
 from core.services.transactional_email import send_transactional_email
@@ -459,6 +459,7 @@ def provision_student_user(student_id: int | str) -> User:
                 or user.is_superuser
                 or user.has_usable_password()
                 or user.groups.filter(name__in=ROLE_NAMES).exists()
+                or UserScope.objects.filter(user=user, staff_account=True).exists()
             )
             if privileged:
                 raise OTPError("account_conflict")

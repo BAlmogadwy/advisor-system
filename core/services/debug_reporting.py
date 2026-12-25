@@ -2,7 +2,7 @@ from collections import defaultdict
 from collections.abc import Iterable
 
 from core.models import Prerequisite, Student, StudentCourse
-from core.services.policy import students_of_advisor
+from core.services.policy import StudentFilter, students_of_advisor
 from core.services.recommender import calculate_real_student_term
 from core.services.recommender_batch import batch_recommend, batch_recommend_multi_program
 from core.services.student_helpers import (
@@ -14,7 +14,7 @@ def _build_students_query(
     section: str | None,
     program: str | None,
     join_prefixes: Iterable[str] | None,
-    advisor_id: str | None,
+    advisor_id: StudentFilter,
 ) -> list[int]:
     qs = students_of_advisor(Student.objects.all(), advisor_id)
     if section:
@@ -48,7 +48,7 @@ def build_recommendation_debug_report(
     join_year_prefixes: list[str] | None = None,
     limit: int = 150,
     strict_passed_only: bool = False,
-    advisor_id: str | None = None,
+    advisor_id: StudentFilter = None,
 ) -> dict:
     """Per-student recommendation trace for the debug screen.
 

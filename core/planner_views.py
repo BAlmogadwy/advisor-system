@@ -27,6 +27,9 @@ from core.models import (
     TermSectionMeeting,
 )
 from core.services.academic_settings import load_defaults
+from core.services.access.catalogue import STUDENTS_ADVISE
+from core.services.access.gate import passed
+from core.services.access.resolver import access_of, enabled
 from core.services.credit_policy import (
     RECOMMENDED_MAX_CREDITS,
     REGULATORY_MAX_CREDITS,
@@ -91,6 +94,13 @@ def _internal_error(exc: Exception) -> JsonResponse:
 
 
 def _require_staff(request: HttpRequest) -> JsonResponse | None:
+    if enabled():
+        # The gate decided; `require_student_scope` decides about the student.
+        return (
+            None
+            if passed(request)
+            else _err("Your roles do not include this.", code="STAFF_ROLE_REQUIRED", status=403)
+        )
     role = get_user_role(request.user)
     if role not in {ROLE_SUPER_ADMIN, ROLE_GENERAL_ADVISOR, ROLE_ADVISOR}:
         return _err("Staff role required", code="STAFF_ROLE_REQUIRED", status=403)
@@ -261,6 +271,7 @@ def planner_page(request: HttpRequest) -> HttpResponse:
         **get_sidebar_context(request),
         "default_year": _defs["currentYear"],
         "default_term": _defs["currentTerm"],
+        "can_save_sections": not enabled() or access_of(request.user).has(STUDENTS_ADVISE),
     }
     # The board is the only planner page (the old page was retired 2026-11-25); ?layout= changes nothing.
     return render(request, "core/planner_board.html", ctx)

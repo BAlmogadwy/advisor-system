@@ -84,7 +84,7 @@ a desk, nothing is hidden.{% endcomment %}
   <div class="ttfs-filter-checks">
     <label class="ttfs-check"><input type="checkbox" name="new" value="1"{% if filters.new %} checked{% endif %}> <span dir="auto">{{ t.filter_new }}</span></label>
     <label class="ttfs-check"><input type="checkbox" name="graduating" value="1"{% if filters.graduating %} checked{% endif %}> <span dir="auto">{{ t.filter_graduating }}</span></label>
-    {% if staff.is_department %}<label class="ttfs-check"><input type="checkbox" name="unrouted" value="1"{% if filters.unrouted %} checked{% endif %}> <span dir="auto">{{ t.filter_unrouted }}</span></label>{% endif %}
+    {% if staff.sees_department %}<label class="ttfs-check"><input type="checkbox" name="unrouted" value="1"{% if filters.unrouted %} checked{% endif %}> <span dir="auto">{{ t.filter_unrouted }}</span></label>{% endif %}
   </div>
   <div class="ttfs-row-actions">
     <button class="btn btn-primary" type="submit">{{ t.filter_apply }}</button>
@@ -98,9 +98,9 @@ a desk, nothing is hidden.{% endcomment %}
   <div class="card p-0 mb-3">
     {% comment %}Select-all comes with the page script, above the list and in words,
     so it shows whichever shape the list takes, a table or cards.{% endcomment %}
-    <div class="ttfs-queue-tools" id="ttfsQueueTools" hidden>
+    {% if staff.may_act %}<div class="ttfs-queue-tools" id="ttfsQueueTools" hidden>
       <label class="ttfs-check"><input type="checkbox" id="ttfsSelectAll"> <span dir="auto">{{ t.select_all }}</span></label>
-    </div>
+    </div>{% endif %}
     {% comment %}No height of its own: a page of cases scrolls with the page, never
     inside it.{% endcomment %}
     <div class="table-wrap ttfs-queue-wrap">
@@ -112,7 +112,7 @@ a desk, nothing is hidden.{% endcomment %}
         <caption class="visually-hidden">{{ t.queue_title }}</caption>
         <thead role="rowgroup">
           <tr role="row">
-            <th role="columnheader" scope="col" class="ttfs-select"><span class="visually-hidden">{{ t.col_select }}</span></th>
+            {% if staff.may_act %}<th role="columnheader" scope="col" class="ttfs-select"><span class="visually-hidden">{{ t.col_select }}</span></th>{% endif %}
             <th role="columnheader" scope="col">{{ t.col_reference }}</th>
             <th role="columnheader" scope="col">{{ t.col_days }}</th>
             <th role="columnheader" scope="col">{{ t.col_student }}</th>
@@ -125,7 +125,7 @@ a desk, nothing is hidden.{% endcomment %}
         <tbody role="rowgroup">
           {% for row in rows %}
           <tr role="row">
-            <td role="cell" class="ttfs-select"><input type="checkbox" name="pick" value="{{ row.reference }}@{{ row.version }}" aria-label="{{ row.select_label }}"></td>
+            {% if staff.may_act %}<td role="cell" class="ttfs-select"><input type="checkbox" name="pick" value="{{ row.reference }}@{{ row.version }}" aria-label="{{ row.select_label }}"></td>{% endif %}
             <th role="rowheader" scope="row" class="ttfs-ref-cell"><a href="{% url 'staff_timetable_feedback_case' row.reference %}"><bdi dir="ltr" class="ttf-ref">{{ row.reference }}</bdi></a></th>
             <td role="cell" class="ttfs-days-cell" data-label="{{ t.col_days }}"><bdi dir="ltr">{{ row.days }}</bdi></td>
             <td role="cell" class="ttfs-student-cell">
@@ -139,7 +139,7 @@ a desk, nothing is hidden.{% endcomment %}
             <td role="cell" class="ttfs-activity-cell" data-label="{{ t.col_activity }}"><bdi dir="ltr">{{ row.activity }}</bdi></td>
           </tr>
           {% empty %}
-          <tr role="row"><td role="cell" colspan="8" class="ttfs-empty" id="ttfsEmpty"><span dir="auto">{{ empty_list }}</span>{% if empty_narrowed %} <a href="?tab={{ filters.tab }}">{{ t.filter_clear }}</a>{% endif %}</td></tr>
+          <tr role="row"><td role="cell" colspan="{% if staff.may_act %}8{% else %}7{% endif %}" class="ttfs-empty" id="ttfsEmpty"><span dir="auto">{{ empty_list }}</span>{% if empty_narrowed %} <a href="?tab={{ filters.tab }}">{{ t.filter_clear }}</a>{% endif %}</td></tr>
           {% endfor %}
         </tbody>
       </table>
@@ -154,7 +154,7 @@ a desk, nothing is hidden.{% endcomment %}
   </nav>
   {% endif %}
 
-  {% if rows %}
+  {% if rows and staff.may_act %}
   {% comment %}Without JavaScript the bulk actions always show under the list. With
   it they wait until a case is ticked, then stay in view at the foot of the page
   with how many are ticked.{% endcomment %}

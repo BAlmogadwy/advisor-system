@@ -67,6 +67,10 @@ EMERGENCY_FENCE_RESTORE_GUIDANCE = (
 POSTGRES_ADVISORY_LOCK_KEY = 7_214_718_837_332_451_921
 
 REGENERATED_MODELS = {
+    # core.services.access.structure.after_migrate
+    "core.accesslock",
+    "core.department",
+    "core.programme",
     "auth.permission",
     "contenttypes.contenttype",
 }

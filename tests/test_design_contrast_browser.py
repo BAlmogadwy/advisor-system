@@ -43,10 +43,11 @@ import pytest
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
-from django.test import Client
+from django.test import Client, override_settings
 
 from core.models import SectionPlacement
 from core.services.timetable_section_policy import create_policy_section_bundle
+from tests import access_kit
 from tests import one_teacher_support as fx
 from tests.live_server_idle import live_server_paused
 from tests.test_exam_rosters_browser import WIDE_FONT
@@ -72,6 +73,13 @@ SIGNED_OUT = {"login": "/login/", "student-login": "/student/login/"}
 #: Signed in as a student: the portal (light by default, with its own toggle).
 STUDENT = {"student-home": "/student/", "student-advisor": "/student/advisor/"}
 STUDENT_ID = 4410001
+#: With ACCESS_ROLES_ENABLED: the people pages, and the two pages that say no.
+ROLE_PAGES = {
+    "people": "/user-management/",
+    "person": "/user-management/{person}/",
+    "no-access": "/db-admin/",
+    "no-role": "/",
+}
 
 # Shared by every measurement: parse a computed colour, composite a translucent
 # one over what is under it, and the WCAG contrast of two colours. The
@@ -233,6 +241,7 @@ class ContrastAndTypeFloorBrowserTests(StaticLiveServerTestCase):
         )
         self.cards = SectionPlacement.objects.filter(board=board).count()
         self.scenario = sc
+        self.person = 0
 
     def _student_session(self) -> str:
         """A signed-in student, provisioned as the OTP sign-in does."""
@@ -302,8 +311,8 @@ class ContrastAndTypeFloorBrowserTests(StaticLiveServerTestCase):
         page = context.new_page()
         errors: list[str] = []
         page.on("pageerror", lambda e: errors.append(str(e)))
-        path = {**PAGES, **SIGNED_OUT, **STUDENT}[name]
-        page.goto(self.live_server_url + path.format(sc=self.scenario.id))
+        path = {**PAGES, **SIGNED_OUT, **STUDENT, **ROLE_PAGES}[name]
+        page.goto(self.live_server_url + path.format(sc=self.scenario.id, person=self.person))
         page.add_style_tag(
             content="*, *::before, *::after { transition: none !important; animation: none !important; }"
         )
@@ -449,6 +458,53 @@ class ContrastAndTypeFloorBrowserTests(StaticLiveServerTestCase):
                     ratio = self._forced(page, ".dlg-footer .btn-confirm.primary", state)
                     self.assertIsNotNone(ratio)
                     self.assertGreaterEqual(ratio, 4.5)
+
+    # ── the roles of the staff accounts ─────────────────────────────────────
+
+    EVERY_TEXT = (
+        "() => {"
+        + MEASURE
+        + r"""
+  const low = []; let seen = 0;
+  for (const el of document.querySelectorAll('main *, dialog[open] *, .login-card *')) {
+    if (!ownText(el) || !shown(el) || el.closest('script, style, svg, :disabled')) continue;
+    const ratio = contrastOf(el); if (ratio === null) continue;
+    seen++; if (ratio < 4.5) low.push(`${label(el)} ${ratio}:1`);
+  }
+  return {low, seen};
+}"""
+    )
+
+    @override_settings(ACCESS_ROLES_ENABLED=True)
+    def test_every_text_of_the_role_pages_reads(self) -> None:
+        roles = [access_kit.role("head", access_kit.department("CS")), access_kit.role("advisor")]
+        head = access_kit.person("contrast-head", *roles, advisor_id="77")
+        nobody = access_kit.person("contrast-nobody")
+        self.person, sessions = head.pk, {"people": self.session, "person": self.session}
+        for name, user in (("no-access", head), ("no-role", nobody)):
+            client = Client()
+            client.force_login(user)
+            sessions[name] = client.cookies[settings.SESSION_COOKIE_NAME].value
+        for name, self.session in sessions.items():
+            for theme in THEMES:
+                with self.subTest(page=name, theme=theme):
+                    page = self._open(name, theme)
+                    states = [page.evaluate(self.EVERY_TEXT)]
+                    self._assert_primaries_keep_the_pair_in_every_state(name, page)
+                    if name == "person":
+                        page.click("#ppNewPassword")
+                        page.wait_for_selector("#ppAccountDialog[open]")
+                        states.append(page.evaluate(self.EVERY_TEXT))
+                        page.keyboard.press("Escape")
+                        page.check("[data-role=exam_committee] .pp-switch")
+                        committee = page.locator("[data-role=exam_committee]")
+                        committee.locator("select:has([value=college])").select_option("college")
+                        page.click("#ppReview")
+                        page.wait_for_selector("#ppReviewDialog[open]")
+                        states.append(page.evaluate(self.EVERY_TEXT))
+                    for state in states:
+                        self.assertEqual(state["low"], [])
+                        self.assertGreater(state["seen"], 2)
 
     # ── the student portal ──────────────────────────────────────────────────
 

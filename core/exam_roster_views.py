@@ -31,16 +31,23 @@ from django.shortcuts import render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
-from core.exam_student_export_views import _error, _handled, _private
+from core.exam_student_export_views import _error, _handled, _private, own_students
 from core.exam_views import _require_exam_access
 from core.models import ExamTimetableRun
+from core.services.access import guards
+from core.services.access.catalogue import EXAMS_ROSTERS
+from core.services.access.refusals import describe, is_arabic
+from core.services.access.resolver import enabled
+from core.services.access.targets import exam_run_area, runs_touched
 from core.services.audit import AuditUnavailable, audit_actor, record_audit_event
 from core.services.exam_roster_view import (
     ROSTER_VIEW_CACHE,
     RosterBusy,
     RosterRequestError,
+    RosterView,
     compact_check,
     freshness,
+    limited_view,
     lookup_audit_details,
     lookup_payload,
     lookup_sittings,
@@ -100,6 +107,13 @@ def _run(run_id: int) -> ExamTimetableRun:
     return ExamTimetableRun.objects.only("id", "label", "saved_at").get(pk=run_id)
 
 
+def _view(request: HttpRequest, run: ExamTimetableRun, *, refresh: bool) -> tuple[RosterView, bool]:
+    """The run's lists as this person may see them. The cache always holds the whole run."""
+    view, cached = ROSTER_VIEW_CACHE.get(run, refresh=refresh)
+    only = own_students(request, view.model)
+    return (view if only is None else limited_view(view, only)), cached
+
+
 def _answer(body: dict) -> JsonResponse:
     # Compact separators: a whole-run navigator is hundreds of rooms and exams.
     response = JsonResponse(body, json_dumps_params={"separators": (",", ":")})
@@ -156,6 +170,8 @@ def exam_rosters_page(request: HttpRequest) -> HttpResponse:
         return deny
     raw = request.GET.get("run", "")
     runs = ExamTimetableRun.objects.only("id", "label", "saved_at")
+    if enabled():
+        runs = runs.filter(runs_touched(guards.access(request), EXAMS_ROSTERS))
     status, state, run = 200, "ready", None
     if not raw:
         run = runs.order_by("-saved_at", "-id").first()
@@ -166,6 +182,12 @@ def exam_rosters_page(request: HttpRequest) -> HttpResponse:
         status, state = 404, "run_not_found"
     context = get_sidebar_context(request)
     context.update(roster_run=run, roster_state=state)
+    if run is not None and enabled():
+        mine, area = guards.access(request), exam_run_area(run.pk)
+        if not mine.covers(EXAMS_ROSTERS, area):
+            context["roster_only"] = describe(
+                mine.part_of(EXAMS_ROSTERS, area), arabic=is_arabic(request)
+            )
     return render(request, "core/exam_rosters.html", context, status=status)
 
 
@@ -180,7 +202,7 @@ def exam_roster_index_view(request: HttpRequest, run_id: int) -> JsonResponse:
         return deny
     try:
         run = _run(run_id)
-        view, cached = ROSTER_VIEW_CACHE.get(run, refresh=request.GET.get("refresh") == "1")
+        view, cached = _view(request, run, refresh=request.GET.get("refresh") == "1")
     except _REFUSALS as exc:
         return _refused(exc)
     return _answer({"ok": True, **freshness(view, cached), **view.navigator})
@@ -198,7 +220,7 @@ def exam_roster_detail_view(request: HttpRequest, run_id: int) -> JsonResponse:
     try:
         payload = _json_body(request)
         run = _run(run_id)
-        view, cached = ROSTER_VIEW_CACHE.get(run, refresh=payload.get("refresh") is True)
+        view, cached = _view(request, run, refresh=payload.get("refresh") is True)
         options = parse_view_scope(payload, view.model)
         sittings = select_scope(view, options)
     except _REFUSALS as exc:
@@ -233,7 +255,7 @@ def exam_roster_lookup_view(request: HttpRequest, run_id: int) -> JsonResponse:
         payload = _json_body(request)
         lookup = parse_lookup(payload)
         run = _run(run_id)
-        view, cached = ROSTER_VIEW_CACHE.get(run, refresh=payload.get("refresh") is True)
+        view, cached = _view(request, run, refresh=payload.get("refresh") is True)
     except _REFUSALS as exc:
         return _refused(exc)
     if lookup.mode == "student":

@@ -7,7 +7,7 @@
 {% block main_padding %}p-0{% endblock %}
 
 {% block extra_css %}
-<link href="{% static 'css/timetable-workspace-split.css' %}?v=18" rel="stylesheet">
+<link href="{% static 'css/timetable-workspace-split.css' %}?v=19" rel="stylesheet">
 <link href="{% static 'css/timetable-meeting-policy.css' %}?v=4" rel="stylesheet">
 {% endblock %}
 
@@ -36,6 +36,7 @@
           <select id="twsScenario" class="tws-select" aria-label="{% if LANGUAGE_CODE == 'ar' %}السيناريو{% else %}Scenario{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}السيناريو{% else %}Scenario{% endif %}">
             <option value="">{% if LANGUAGE_CODE == 'ar' %}اختر سيناريو{% else %}Select scenario{% endif %}</option>
           </select>
+          <span id="twsViewOnly" class="pill-status pill-n" hidden>{% if LANGUAGE_CODE == 'ar' %}عرض فقط{% else %}View only{% endif %}</span>
           <button class="tws-btn" id="twsCopyScenario" type="button" disabled>{% if LANGUAGE_CODE == 'ar' %}نسخ السيناريو{% else %}Copy scenario{% endif %}</button>
           <button class="tws-btn" id="twsGenerate" type="button" aria-label="{% if LANGUAGE_CODE == 'ar' %}توليد سيناريو جديد{% else %}Generate new scenario{% endif %}" title="{% if LANGUAGE_CODE == 'ar' %}توليد سيناريو جديد{% else %}Generate new scenario{% endif %}">▶ {% if LANGUAGE_CODE == 'ar' %}توليد{% else %}Generate{% endif %}</button>
           <button class="tws-btn primary" id="twsPublish" type="button" disabled aria-label="{% if LANGUAGE_CODE == 'ar' %}نشر السيناريو{% else %}Publish scenario{% endif %}">
@@ -298,7 +299,7 @@
       </aside>
       </div><!-- /.tws-body -->
       {# The keys of the timetables, shown while the keyboard is in one (timetable-split-keys.js); #twsGridSaid says what it is doing. #}
-      <p id="twsGridKeys" class="ux-keys" hidden><b id="twsGridSaid" role="status"></b> {% if LANGUAGE_CODE == 'ar' %}الأسهم: الأيام والأوقات · <bdi>Page Up/Down</bdi>: الجدول التالي · <bdi>Enter</bdi>: التحديد، ومرة أخرى للنقل · <bdi>Esc</bdi>: إلغاء · <bdi>L</bdi>: القفل · <bdi>Delete</bdi>: الإزالة{% else %}Arrows: days and times · Page Up/Down: next table · Enter: select, again to move · Esc: cancel · L: lock · Delete: remove{% endif %}</p>
+      <p id="twsGridKeys" class="ux-keys" hidden><b id="twsGridSaid" role="status"></b> {% if LANGUAGE_CODE == 'ar' %}الأسهم: الأيام والأوقات · <bdi>Page Up/Down</bdi>: الجدول التالي · <bdi>Enter</bdi>: التحديد<span data-changes>، ومرة أخرى للنقل</span> · <bdi>Esc</bdi>: إلغاء<span data-changes> · <bdi>L</bdi>: القفل · <bdi>Delete</bdi>: الإزالة</span>{% else %}Arrows: days and times · Page Up/Down: next table · Enter: select<span data-changes>, again to move</span> · Esc: cancel<span data-changes> · L: lock · Delete: remove</span>{% endif %}</p>
 
       <div class="tws-bpanel collapsed" id="twsBpanel">
         <div class="tws-bpanel-handle" id="twsBpanelHandle">
@@ -323,11 +324,11 @@
             <span class="hint"><bdi>ESC</bdi> · {% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}close{% endif %}</span>
             <span class="hint"><bdi>1–4</bdi> · {% if LANGUAGE_CODE == 'ar' %}إظهار اللوحة{% else %}focus pane{% endif %}</span>
             <span class="hint"><bdi>↑ ↓ ← →</bdi> · {% if LANGUAGE_CODE == 'ar' %}الأيام والأوقات{% else %}days and times{% endif %}</span>
-            <span class="hint"><bdi>Enter</bdi> · {% if LANGUAGE_CODE == 'ar' %}التحديد ثم النقل{% else %}select, then move{% endif %}</span>
-            <span class="hint"><bdi>L</bdi> · {% if LANGUAGE_CODE == 'ar' %}قفل الشعبة{% else %}lock{% endif %}</span>
+            <span class="hint"><bdi>Enter</bdi> · {% if LANGUAGE_CODE == 'ar' %}التحديد<span data-changes> ثم النقل</span>{% else %}select<span data-changes>, then move</span>{% endif %}</span>
+            <span class="hint" data-changes><bdi>L</bdi> · {% if LANGUAGE_CODE == 'ar' %}قفل الشعبة{% else %}lock{% endif %}</span>
             <span class="hint"><bdi>Shift+L</bdi> · {% if LANGUAGE_CODE == 'ar' %}تبديل التخطيط{% else %}cycle layout{% endif %}</span>
             <span class="hint">{% if LANGUAGE_CODE == 'ar' %}نقر مزدوج{% else %}dbl-click{% endif %} · {% if LANGUAGE_CODE == 'ar' %}التفاصيل{% else %}details{% endif %}</span>
-            <span class="hint"><bdi>DEL</bdi> · {% if LANGUAGE_CODE == 'ar' %}إزالة{% else %}remove{% endif %}</span>
+            <span class="hint" data-changes><bdi>DEL</bdi> · {% if LANGUAGE_CODE == 'ar' %}إزالة{% else %}remove{% endif %}</span>
             <span class="hint"><bdi>I</bdi> · {% if LANGUAGE_CODE == 'ar' %}المفتش{% else %}inspector{% endif %}</span>
             <span class="hint"><bdi>D</bdi> · {% if LANGUAGE_CODE == 'ar' %}طلب المقررات{% else %}demand{% endif %}</span>
             <span class="hint"><bdi>S</bdi> · {% if LANGUAGE_CODE == 'ar' %}الشعب{% else %}sections{% endif %}</span>
@@ -404,15 +405,17 @@
   const DEFAULT_YEAR = "{{ default_year|default:''|escapejs }}";
   const DEFAULT_TERM = "{{ default_term|default:''|escapejs }}";
 </script>
+{% if timetable_access %}{{ timetable_access|json_script:"timetableAccess" }}{% endif %}
+<script src="{% static 'js/timetable-access.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-request-failure.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-meeting-policy.js' %}?v=4"></script>
 <script src="{% static 'js/timetable-slot-config.js' %}?v=5"></script>
 <script src="{% static 'js/timetable-section-teacher.js' %}?v=3"></script>
 <script src="{% static 'js/timetable-programme-mark.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-hotspots.js' %}?v=1"></script>
-<script src="{% static 'js/timetable-course-editor.js' %}?v=3"></script>
+<script src="{% static 'js/timetable-course-editor.js' %}?v=4"></script>
 <script src="{% static 'js/timetable-lane-groups.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-group-week.js' %}?v=2"></script>
-<script src="{% static 'js/timetable-split-keys.js' %}?v=1"></script>
-<script src="{% static 'js/page-timetable-workspace-split.js' %}?v=165"></script>
+<script src="{% static 'js/timetable-split-keys.js' %}?v=2"></script>
+<script src="{% static 'js/page-timetable-workspace-split.js' %}?v=166"></script>
 {% endblock %}

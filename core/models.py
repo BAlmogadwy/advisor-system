@@ -871,9 +871,21 @@ class UserScope(models.Model):
     # password; PasswordChangeRequiredMiddleware holds such an account on its
     # profile page until it sets its own (owner 2026-12-03).
     password_change_required = models.BooleanField(default=False)
+    #: Raised by every change of this account's roles, areas or active state. A
+    #: write locks this row and decides again (core.services.access.write_guard).
+    access_version = models.PositiveIntegerField(default=0, db_default=0)
+    #: The account may hold staff roles. The constraint below keeps a student's
+    #: account out of them, whichever code writes the row.
+    staff_account = models.BooleanField(default=False, db_default=False)
 
     class Meta:
         db_table = "core_user_scope"
+        constraints = [
+            models.CheckConstraint(
+                condition=~models.Q(staff_account=True, student_id__isnull=False),
+                name="ck_user_scope_staff_or_student",
+            ),
+        ]
 
     def __str__(self) -> str:
         return f"Scope(user={self.user_id})"
@@ -990,6 +1002,44 @@ class ExamTimetableRun(models.Model):
     def __str__(self) -> str:
         return f"ExamTimetableRun({self.id}/{self.label})"
 
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        """Every new run records whom it covers, whichever code creates it."""
+        from core.services.access.exam_area import record_exam_area
+
+        fields = kwargs.get("update_fields")
+        with transaction.atomic(using=kwargs.get("using")):
+            super().save(*args, **kwargs)
+            if fields is None or "result_json" in fields:
+                record_exam_area(self.pk, self.result_json, using=self._state.db)
+
+
+class ExamRunArea(models.Model):
+    """One programme and side an exam timetable covers, read from its contents.
+
+    Pairs, never two lists: "CS men and IS women" is not "CS women". A run
+    without a row here is open to a superuser only (core.services.access).
+    ``programme`` ``*`` is the whole college.
+    """
+
+    WHOLE_COLLEGE = "*"
+
+    run = models.ForeignKey(ExamTimetableRun, on_delete=models.CASCADE, related_name="areas")
+    programme = models.CharField(max_length=32)
+    side = models.CharField(max_length=1, choices=[("M", "Men"), ("F", "Women")])
+
+    class Meta:
+        db_table = "exam_run_areas"
+        constraints = [
+            models.UniqueConstraint(fields=["run", "programme", "side"], name="ux_exam_run_area"),
+            models.CheckConstraint(
+                condition=models.Q(side__in=("M", "F")), name="ck_exam_run_area_side"
+            ),
+        ]
+        indexes = [models.Index(fields=["programme", "side"], name="ix_exam_run_area_place")]
+
+    def __str__(self) -> str:
+        return f"ExamRunArea({self.run_id}/{self.programme}/{self.side})"
+
 
 class ExamTimetableJob(models.Model):
     """One Build, Optimize, Fix or Save of the exam timetable, run in the background.
@@ -1047,6 +1097,9 @@ class ExamTimetableJob(models.Model):
     #: Echoed with a loaded board's result, so the page can tell it is for this edit.
     editor_revision = models.IntegerField(default=0)
     request_payload = models.JSONField(default=dict)
+    #: The programme and side pairs it was asked to work on, kept when the payload
+    #: is emptied: who may follow it is decided from them (core.services.access).
+    area = models.JSONField(null=True, blank=True, editable=False)
     progress_json = models.JSONField(default=dict)
     cancel_requested = models.BooleanField(default=False)
     #: Who asked to stop it. Its owner is told when that was someone else - a
@@ -3808,3 +3861,176 @@ def allocate_request_reference(*, year: int | None = None) -> str:
         counter.last_number += 1
         counter.save(update_fields=["last_number"])
         return f"TTR-{year}-{counter.last_number:05d}"
+
+
+# ── Departments, programmes and staff roles ─────────────────────
+#
+# Who may do what, and where: core.services.access is the only reader and
+# writer. A role is a fixed bundle of abilities (its catalogue); a person holds
+# any number of roles, each with its own areas.
+
+
+class Department(models.Model):
+    """A department of the college. Its id is permanent; its code and names may change."""
+
+    code = models.CharField(max_length=16, unique=True)
+    name = models.CharField(max_length=120)
+    name_ar = models.CharField(max_length=120)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        db_table = "college_departments"
+        ordering = ["code"]
+
+    def __str__(self) -> str:
+        return self.code
+
+
+class Programme(models.Model):
+    """A degree programme: the code students, plans and timetables carry."""
+
+    code = models.CharField(max_length=32, unique=True)
+    name = models.CharField(max_length=120)
+    name_ar = models.CharField(max_length=120)
+    department = models.ForeignKey(Department, on_delete=models.PROTECT, related_name="programmes")
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        db_table = "college_programmes"
+        ordering = ["code"]
+
+    def __str__(self) -> str:
+        return self.code
+
+
+class AccessLock(models.Model):
+    """The rows access changes are serialised on. ``version`` counts the changes."""
+
+    ADMIN = "admin"
+    STRUCTURE = "structure"
+
+    key = models.CharField(max_length=16, primary_key=True)
+    version = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = "access_locks"
+
+    def __str__(self) -> str:
+        return f"AccessLock({self.key}@{self.version})"
+
+
+class RoleAssignment(models.Model):
+    """One role a person holds, or held. A change ends this row and adds a new one,
+    so the history keeps the areas as they were."""
+
+    class Role(models.TextChoices):
+        ADVISOR = "advisor", "Advisor"
+        GENERAL_ADVISOR = "general_advisor", "General advisor"
+        TIMETABLE_COMMITTEE = "timetable_committee", "Timetable committee"
+        EXAM_COMMITTEE = "exam_committee", "Exam committee"
+        HEAD = "head", "Head of department"
+        VICE_DEAN = "vice_dean", "Vice Dean for Academic Affairs"
+        SUPERUSER = "superuser", "Superuser"
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="role_assignments"
+    )
+    role = models.CharField(max_length=24, choices=Role.choices)
+    #: The last day the role works, Asia/Riyadh, that day included.
+    ends_on = models.DateField(null=True, blank=True)
+    note = models.CharField(max_length=200, blank=True, default="")
+    granted_at = models.DateTimeField(default=timezone.now)
+    granted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+"
+    )
+    granted_by_username = models.CharField(max_length=150, blank=True, default="")
+    ended_at = models.DateTimeField(null=True, blank=True)
+    ended_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+"
+    )
+    ended_by_username = models.CharField(max_length=150, blank=True, default="")
+
+    class Meta:
+        db_table = "role_assignments"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "role"],
+                condition=models.Q(ended_at__isnull=True),
+                name="ux_role_assignment_current",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(
+                    role__in=(
+                        "advisor",
+                        "general_advisor",
+                        "timetable_committee",
+                        "exam_committee",
+                        "head",
+                        "vice_dean",
+                        "superuser",
+                    )
+                ),
+                name="ck_role_assignment_role",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"RoleAssignment({self.user_id}/{self.role})"
+
+
+class RoleArea(models.Model):
+    """Where one role works: the college, a department or a programme, and which side."""
+
+    class Kind(models.TextChoices):
+        COLLEGE = "college", "Whole college"
+        DEPARTMENT = "department", "Department"
+        PROGRAMME = "programme", "Programme"
+
+    class Side(models.TextChoices):
+        BOTH = "B", "Men and women"
+        MEN = "M", "Men"
+        WOMEN = "F", "Women"
+
+    assignment = models.ForeignKey(RoleAssignment, on_delete=models.CASCADE, related_name="areas")
+    kind = models.CharField(max_length=12, choices=Kind.choices)
+    department = models.ForeignKey(
+        Department, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    programme = models.ForeignKey(
+        Programme, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    side = models.CharField(max_length=1, choices=Side.choices, default=Side.BOTH)
+
+    class Meta:
+        db_table = "role_areas"
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(kind="college", department__isnull=True, programme__isnull=True)
+                    | models.Q(kind="department", department__isnull=False, programme__isnull=True)
+                    | models.Q(kind="programme", department__isnull=True, programme__isnull=False)
+                ),
+                name="ck_role_area_shape",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(side__in=("B", "M", "F")), name="ck_role_area_side"
+            ),
+            models.UniqueConstraint(
+                fields=["assignment"],
+                condition=models.Q(kind="college"),
+                name="ux_role_area_college",
+            ),
+            models.UniqueConstraint(
+                fields=["assignment", "department"],
+                condition=models.Q(kind="department"),
+                name="ux_role_area_department",
+            ),
+            models.UniqueConstraint(
+                fields=["assignment", "programme"],
+                condition=models.Q(kind="programme"),
+                name="ux_role_area_programme",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"RoleArea({self.assignment_id}/{self.kind}/{self.side})"

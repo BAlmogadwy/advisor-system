@@ -33,7 +33,7 @@
     </div>
     <div class="fb-search sp-fb-field sp-fb-grow">
       <label class="fb-lbl" for="spProgram">{% if LANGUAGE_CODE == 'ar' %}البرنامج{% else %}Program{% endif %}</label>
-      <input id="spProgram" autocomplete="off" spellcheck="false" class="sp-fb-input sp-fb-codes text-caps" placeholder="{% if LANGUAGE_CODE == 'ar' %}مثلاً AI,DS{% else %}e.g. AI,DS{% endif %}">
+      <input id="spProgram" value="{{ plan_access.programmes|join:',' }}" autocomplete="off" spellcheck="false" class="sp-fb-input sp-fb-codes text-caps" placeholder="{% if LANGUAGE_CODE == 'ar' %}مثلاً AI,DS{% else %}e.g. AI,DS{% endif %}">
     </div>
     {# One section per plan, M or F: native radios (one Tab stop; the arrows move the choice), none chosen until the user chooses. #}
     <div id="spSectionGroup" class="sp-seg-group" role="radiogroup" aria-labelledby="spSectionLbl" aria-required="true" aria-describedby="spSectionMsg">
@@ -88,7 +88,7 @@
              placeholder="{% if LANGUAGE_CODE == 'ar' %}بحث عن مقرر...{% else %}Search courses...{% endif %}">
       <span id="spAdvDrafts" class="sp-adv-drafts" role="status">{% if LANGUAGE_CODE == 'ar' %}لا توجد تعديلات غير محفوظة{% else %}No unsaved changes{% endif %}</span>
       <button id="spAdvReset" type="button" class="sp-adv-reset" disabled>{% if LANGUAGE_CODE == 'ar' %}تجاهل التعديلات{% else %}Discard changes{% endif %}</button>
-      <button id="spAdvSaveDb" type="button" class="btn btn-sm fs-sm u-cursor-pointer" style="padding:2px 10px; background:var(--btn-primary-bg); color:var(--btn-primary-ink); border:none; border-radius:4px" aria-disabled="true" aria-describedby="spAdvDrafts">{% if LANGUAGE_CODE == 'ar' %}حفظ الحدود…{% else %}Save limits…{% endif %}</button>
+      <button id="spAdvSaveDb" type="button"{% if not plan_access.can_edit %} hidden{% endif %} class="btn btn-sm fs-sm u-cursor-pointer" style="padding:2px 10px; background:var(--btn-primary-bg); color:var(--btn-primary-ink); border:none; border-radius:4px" aria-disabled="true" aria-describedby="spAdvDrafts">{% if LANGUAGE_CODE == 'ar' %}حفظ الحدود…{% else %}Save limits…{% endif %}</button>
       <span id="spAdvCount" class="sp-adv-count"></span>
     </div>
     <div class="sp-adv-note fs-sm text-t3">{% if LANGUAGE_CODE == 'ar' %}التعديلات مسودات تُستخدم في الحساب فقط، ولا تُحفظ إلا بعد الضغط على «حفظ الحدود» ومراجعتها. يُحفظ الحد للبرامج المعروضة، إلا إذا اخترت «كل البرامج» لمقرر بعينه.{% else %}Edits are drafts: Generate uses them, nothing is saved until you press Save limits and confirm. A limit is saved for the programmes on screen, unless you tick All programmes for that course.{% endif %}
@@ -103,7 +103,7 @@
             <th>{% if LANGUAGE_CODE == 'ar' %}خارجي{% else %}Ext{% endif %}</th>
             <th>{% if LANGUAGE_CODE == 'ar' %}الافتراضي{% else %}Default{% endif %}</th>
             <th>{% if LANGUAGE_CODE == 'ar' %}الحد{% else %}Limit{% endif %}</th>
-            <th>{% if LANGUAGE_CODE == 'ar' %}كل البرامج{% else %}All programmes{% endif %}</th>
+            <th{% if not plan_access.every_programme %} hidden{% endif %}>{% if LANGUAGE_CODE == 'ar' %}كل البرامج{% else %}All programmes{% endif %}</th>
             <th><span class="sr-only">{% if LANGUAGE_CODE == 'ar' %}إجراءات{% else %}Actions{% endif %}</span></th>
           </tr>
         </thead>
@@ -128,7 +128,7 @@
     <div class="sp-adv-header">
       <span id="spMeetDrafts" class="sp-adv-drafts" role="status">{% if LANGUAGE_CODE == 'ar' %}لا توجد تعديلات غير محفوظة{% else %}No unsaved changes{% endif %}</span>
       <button id="spMeetReset" type="button" class="sp-adv-reset" disabled>{% if LANGUAGE_CODE == 'ar' %}تجاهل التعديلات{% else %}Discard changes{% endif %}</button>
-      <button id="spMeetSaveDb" type="button" class="btn btn-primary btn-sm" aria-disabled="true" aria-describedby="spMeetDrafts">{% if LANGUAGE_CODE == 'ar' %}حفظ اللقاءات الأسبوعية…{% else %}Save weekly meetings…{% endif %}</button>
+      <button id="spMeetSaveDb" type="button"{% if not plan_access.can_edit %} hidden{% endif %} class="btn btn-primary btn-sm" aria-disabled="true" aria-describedby="spMeetDrafts">{% if LANGUAGE_CODE == 'ar' %}حفظ اللقاءات الأسبوعية…{% else %}Save weekly meetings…{% endif %}</button>
       <span id="spMeetCount" class="sp-adv-count"></span>
     </div>
     <p id="spMeetNote" class="sp-adv-note fs-sm text-t3">{% if LANGUAGE_CODE == 'ar' %}تُطبَّق على الجداول التي تُنشأ من الآن فصاعداً، للطلاب والطالبات على السواء. تحتفظ السيناريوهات المحفوظة بلقاءاتها الأسبوعية. إذا اختلفت البرامج في جدول واحد يبقى المقرر على «<bdi>{{ standard_meetings_label_ar }}</bdi>»، ولا يُحتسب برنامج لم يحدّد قيمة. تُضبط المقررات الاختيارية وخاناتها لكل جدول حالياً (<bdi>+ مقرر / شعبة</bdi> ← اللقاءات الأسبوعية).{% else %}Applies to timetables generated from now on, Male and Female alike. Saved scenarios keep their own weekly meetings. When programmes in one timetable disagree, the course keeps <bdi>{{ standard_meetings_label }}</bdi>; a programme that has not set it does not count. Electives and elective slots are set per timetable for now (+ Course / section → Weekly meetings).{% endif %}</p>
@@ -139,7 +139,7 @@
             <th>{% if LANGUAGE_CODE == 'ar' %}المقرر{% else %}Course{% endif %}</th>
             <th>{% if LANGUAGE_CODE == 'ar' %}البرامج المعروضة{% else %}Programmes on screen{% endif %}</th>
             <th>{% if LANGUAGE_CODE == 'ar' %}اللقاءات الأسبوعية{% else %}Weekly meetings{% endif %}</th>
-            <th>{% if LANGUAGE_CODE == 'ar' %}كل البرامج{% else %}All programmes{% endif %}</th>
+            <th{% if not plan_access.every_programme %} hidden{% endif %}>{% if LANGUAGE_CODE == 'ar' %}كل البرامج{% else %}All programmes{% endif %}</th>
           </tr>
         </thead>
         <tbody id="spMeetBody">
@@ -240,9 +240,10 @@
 
 {% block extra_js %}
 {{ local_departments|json_script:"spLocalDepartments" }}
+{{ plan_access|json_script:"spAccess" }}
 <script>
   const LANGUAGE_CODE = "{{ LANGUAGE_CODE|default:'en' }}";
   const djCsrfToken = "{{ csrf_token }}";
 </script>
-<script src="{% static 'js/page-section-planning.js' %}?v=17"></script>
+<script src="{% static 'js/page-section-planning.js' %}?v=18"></script>
 {% endblock %}

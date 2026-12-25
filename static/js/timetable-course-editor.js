@@ -298,7 +298,7 @@
     return [said, ...lines].join(' ');
   }
 
-  function open({ scenarioId, published, budget, request, onSaved, reread = null, arabic = false, courseKey = '', returnFocus = null }) {
+  function open({ scenarioId, published, viewOnly = '', budget, request, onSaved, reread = null, arabic = false, courseKey = '', returnFocus = null }) {
     const t = words(arabic);
     // The weekly patterns there are (core/services/timetable_meeting_shape.py):
     // '' is the credit hours' standard pattern, the server's default.
@@ -331,6 +331,7 @@
     dialog.append(title);
     const note = document.createElement('p');
     note.textContent = !scenarioId ? t('Select a scenario first.', 'اختر سيناريو أولاً.')
+      : viewOnly ? viewOnly
       : published ? t('Copy this published scenario into a draft to add courses or sections.', 'انسخ السيناريو المنشور إلى مسودة لإضافة مقررات أو شعب.')
         : t('Add to the required sections list, then choose a board and time to place each section.', 'أضف إلى قائمة الشعب المطلوبة، ثم اختر اللوحة والوقت لوضع كل شعبة.');
     dialog.append(note);

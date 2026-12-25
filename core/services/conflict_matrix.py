@@ -3,6 +3,7 @@ from __future__ import annotations
 from io import BytesIO
 
 from core.services.debug_reporting import _build_students_query
+from core.services.policy import StudentFilter
 from core.services.recommender_batch import batch_recommend, batch_recommend_multi_program
 
 
@@ -13,7 +14,7 @@ def build_conflict_matrix_report(
     program: str | None = None,
     join_year_prefixes: list[str] | None = None,
     limit: int = 150,
-    advisor_id: str | None = None,
+    advisor_id: StudentFilter = None,
 ) -> dict:
     """Build an NxN conflict matrix from recommended courses.
 
@@ -78,7 +79,7 @@ def export_conflict_matrix_xlsx(
     program: str | None = None,
     join_year_prefixes: list[str] | None = None,
     limit: int = 150,
-    advisor_id: str | None = None,
+    advisor_id: StudentFilter = None,
 ) -> BytesIO:
     """The conflict matrix as a styled XLSX workbook, in memory.
 

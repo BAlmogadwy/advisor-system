@@ -173,7 +173,7 @@ window.TimetableSplitKeys = (() => {
         pickUp(cell);
       } else {
         cell.click();
-        if (cell.classList.contains('selected')) say(W[cell.classList.contains('locked') ? 'isLocked' : 'selected'](labelOf(cell)));
+        if (cell.classList.contains('selected')) say(page.fixed() || W[cell.classList.contains('locked') ? 'isLocked' : 'selected'](labelOf(cell)));
       }
     }
 
@@ -188,6 +188,7 @@ window.TimetableSplitKeys = (() => {
       mark();
     }
     function pickUp(cell) {
+      if (page.fixed()) { notify.warning(page.fixed()); return; }
       if (cell.classList.contains('locked')) { notify.warning(W.isLocked(labelOf(cell))); return; }
       carried = { id: idOf(cell), name: labelOf(cell), pane: paneOf(cell), row: page.weekRow(idxOf(cell), idOf(cell)) };
       aim(cell);

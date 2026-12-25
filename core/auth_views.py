@@ -62,6 +62,7 @@ def login_view(request: HttpRequest) -> HttpResponse:
 
     destination = _safe_login_destination(request)
     if request.user.is_authenticated:
+        # While the roles decide, the dashboard itself sends each person to their page.
         if get_user_role(request.user) == ROLE_EXAM_COMMITTEE:
             return redirect("exam_timetable_page")
         return redirect(destination or "dashboard")

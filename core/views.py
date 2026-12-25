@@ -11,8 +11,11 @@ from django.views.decorators.http import require_POST
 from core.models import ProgrammeRequirement
 from core.services import caretaker_marks
 from core.services.academic_settings import load_defaults
+from core.services.access.display import home_of, roles_in_words
+from core.services.access.refusals import is_arabic
+from core.services.access.resolver import access_of, enabled
 from core.services.dashboard_command_center import build_dashboard_command_center
-from core.services.policy import require_student_scope
+from core.services.policy import allowed_programs_for_request, require_student_scope
 from core.services.rbac import (
     ROLE_ADVISOR,
     ROLE_EXAM_COMMITTEE,
@@ -49,6 +52,8 @@ def dev_role_switch_view(request: HttpRequest) -> JsonResponse:
     # This prevents accidental exposure if DEBUG is ever left on in production.
     if not settings.DEBUG or os.getenv("ALLOW_DEV_ROLE_SWITCH", "").lower() != "true":
         return JsonResponse({"error": "Not available outside DEBUG mode."}, status=403)
+    if enabled():
+        return JsonResponse({"error": "Roles are given on the people page."}, status=403)
 
     # Caller-role guard: students self-provision via the OTP portal, so without this
     # a student could POST their way to SUPER_ADMIN on any DEBUG/staging instance.
@@ -87,6 +92,9 @@ def dev_role_switch_view(request: HttpRequest) -> JsonResponse:
 def dashboard(request: HttpRequest) -> HttpResponse:
     if get_user_role(request.user) == ROLE_EXAM_COMMITTEE:
         return redirect("exam_timetable_page")
+    access = access_of(request.user) if enabled() else None
+    if access is not None and access.kind == "staff" and home_of(access) != "dashboard":
+        return redirect(home_of(access))
     student_id_raw = request.GET.get("student_id", "").strip()
     # Relaxed behavior is an explicit opt-in on the Student Recommender. Unknown
     # or missing values fail closed to strict instead of silently counting current
@@ -120,7 +128,13 @@ def dashboard(request: HttpRequest) -> HttpResponse:
 
     advisor_scope = str(scope.get("advisor_id", "")).strip()
     department_scope = [str(x).upper() for x in scope.get("departments", []) if str(x).strip()]
-    if role == ROLE_SUPER_ADMIN:
+    if access is not None:
+        role_scope_hint = roles_in_words(access, arabic=is_arabic(request))
+        scope = {**scope, "access": access}
+        theirs = allowed_programs_for_request(request)
+        if theirs is not None:
+            programs = [code for code in programs if str(code).strip().upper() in theirs]
+    elif role == ROLE_SUPER_ADMIN:
         role_scope_hint = "Full access across all programs and advisors."
     elif role == ROLE_GENERAL_ADVISOR:
         role_scope_hint = f"Department scope: {', '.join(department_scope) if department_scope else 'none assigned'}"

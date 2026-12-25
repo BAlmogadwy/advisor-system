@@ -20,6 +20,8 @@ import json
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.views.decorators.http import require_http_methods
 
+from core.services.access.gate import passed
+from core.services.access.resolver import enabled
 from core.services.planner_job_runner import (
     cancel_planner_job,
     dispatch_planner_job,
@@ -54,6 +56,10 @@ def _deny_unless_general_advisor(request: HttpRequest) -> HttpResponse | None:
     user = getattr(request, "user", None)
     if user is None or not user.is_authenticated:
         return JsonResponse({"detail": "authentication required"}, status=401)
+    if enabled():
+        if passed(request):
+            return None
+        return JsonResponse({"detail": "Your roles do not include this."}, status=403)
     if get_user_role(user) not in {ROLE_GENERAL_ADVISOR, ROLE_SUPER_ADMIN}:
         return JsonResponse({"detail": "General Advisor access required"}, status=403)
     return None

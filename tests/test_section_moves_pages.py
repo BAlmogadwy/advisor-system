@@ -197,6 +197,7 @@ def test_no_other_code_of_the_app_reads_what_the_pages_work_out():
     }
     assert named == {
         "core/section_move_views.py",
+        "core/services/access/routes.py",  # their addresses, in the table of all addresses
         "core/services/section_moves.py",
         "core/services/section_moves_copy.py",
         "core/services/section_moves_page.py",

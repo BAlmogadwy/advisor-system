@@ -1,0 +1,182 @@
+{% extends "core/base.html" %}
+{% load i18n static %}{% get_current_language as LANGUAGE_CODE %}
+
+{% comment %}
+  One person: their roles, what those allow, their account and the history
+  (core/people_views.py). The roles are drawn by page-person.js from #ppData.
+{% endcomment %}
+
+{% block title %}{{ person_name|default:person.username }}{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-people.css' %}?v=1">{% endblock %}
+{% block page_heading %}<bdi>{{ person_name|default:person.username }}</bdi>{% endblock %}
+{% block page_chips %}
+          {% if person_name %}<span class="ph-chip ph-chip-gray"><bdi dir="ltr">{{ person.username }}</bdi></span>{% endif %}
+          {% if is_student_account %}<span class="ph-chip ph-chip-gray">{% if LANGUAGE_CODE == 'ar' %}حساب طالب{% else %}Student account{% endif %}</span>{% endif %}
+          {% if not person.is_active %}<span class="ph-chip ph-chip-warn">{% if LANGUAGE_CODE == 'ar' %}موقوف{% else %}Switched off{% endif %}</span>{% endif %}
+          {% if is_own_account %}<span class="ph-chip ph-chip-role">{% if LANGUAGE_CODE == 'ar' %}حسابك{% else %}Your account{% endif %}</span>{% endif %}
+{% endblock %}
+{% block page_header_right %}
+      <a class="btn btn-neutral" href="{% url 'user_management_page' %}">{% if LANGUAGE_CODE == 'ar' %}كل الحسابات{% else %}All people{% endif %}</a>
+{% endblock %}
+{% block page_intro %}
+      <p class="panel-sub">{% if LANGUAGE_CODE == 'ar' %}آخر دخول:{% else %}Last sign-in:{% endif %} {% if person.last_login %}<bdi dir="ltr">{{ person.last_login|date:"Y-m-d H:i" }}</bdi>{% elif LANGUAGE_CODE == 'ar' %}لم يدخل بعد{% else %}never{% endif %}{% if waits_for_password %} · {% if LANGUAGE_CODE == 'ar' %}سيختار كلمة مروره عند الدخول التالي{% else %}will choose their own password at the next sign-in{% endif %}{% endif %}</p>
+{% endblock %}
+
+{% block content %}
+  {{ editor|json_script:"ppData" }}
+  <p class="pp-saved" id="ppSaved" role="status" hidden>{% if LANGUAGE_CODE == 'ar' %}حُفظت الأدوار، وتسري من النقرة التالية لهذا الشخص.{% else %}The roles are saved. They work from this person's next click.{% endif %}</p>
+
+  {% if is_student_account %}
+  <p class="pp-note">{% if LANGUAGE_CODE == 'ar' %}يدخل الطالب برقمه ورمز يصل إلى بريده الجامعي، ولا يمكن أن يحمل حسابه دورًا وظيفيًا.{% else %}A student signs in with their number and a code sent to their university e-mail. This account cannot hold a staff role.{% endif %}</p>
+  {% else %}
+  <div class="pp-person">
+    <section class="pp-panel" aria-labelledby="ppRolesTitle">
+      <h2 class="pp-title" id="ppRolesTitle">{% if LANGUAGE_CODE == 'ar' %}الأدوار{% else %}Roles{% endif %}</h2>
+      <p class="pp-lead">{% if LANGUAGE_CODE == 'ar' %}فعّل كل دور يقوم به هذا الشخص، ثم اختر نطاقه. الأدوار تتجمع، أما النطاقات فلا تختلط.{% else %}Switch on every role this person has, then choose where it works. Roles add up; their areas do not mix.{% endif %}</p>
+      <div class="pp-roles" id="ppRoles"></div>
+      <noscript><p class="pp-note">{% if LANGUAGE_CODE == 'ar' %}تحتاج هذه الصفحة إلى تفعيل JavaScript.{% else %}This page needs JavaScript.{% endif %}</p></noscript>
+    </section>
+
+    <aside class="pp-panel pp-can" aria-labelledby="ppCanTitle">
+      <h2 class="pp-title" id="ppCanTitle">{% if LANGUAGE_CODE == 'ar' %}ما يستطيع هذا الشخص فعله{% else %}What this person can do{% endif %}</h2>
+      <p class="pp-lead" id="ppCanLead" role="status">{% if LANGUAGE_CODE == 'ar' %}حسب الأدوار المحفوظة.{% else %}With the saved roles.{% endif %}</p>
+      <dl class="pp-can-list" id="ppCan">
+        {% for thing in can %}
+        <div class="pp-can-row{% if not thing.edit and not thing.view %} is-none{% endif %}">
+          <dt>{{ thing.name }}</dt>
+          <dd>
+            {% if thing.edit %}<span class="pp-level is-edit"><b>{% if LANGUAGE_CODE == 'ar' %}يعدّل{% else %}Changes{% endif %}</b> {{ thing.edit }}</span>{% endif %}
+            {% if thing.view %}<span class="pp-level is-view"><b>{% if LANGUAGE_CODE == 'ar' %}يطّلع{% else %}Views{% endif %}</b> {{ thing.view }}</span>{% endif %}
+            {% if not thing.edit and not thing.view %}<span class="pp-level">{% if LANGUAGE_CODE == 'ar' %}لا شيء{% else %}No access{% endif %}</span>{% endif %}
+          </dd>
+        </div>
+        {% endfor %}
+      </dl>
+    </aside>
+  </div>
+
+  <div class="pp-bar" id="ppBar" role="region" aria-label="{% if LANGUAGE_CODE == 'ar' %}تغييرات غير محفوظة{% else %}Unsaved changes{% endif %}" hidden>
+    <p id="ppBarText" role="status"></p>
+    <div class="pp-bar-actions">
+      <button type="button" class="btn btn-neutral" id="ppUndo">{% if LANGUAGE_CODE == 'ar' %}تجاهل{% else %}Discard{% endif %}</button>
+      <button type="button" class="btn btn-primary" id="ppReview">{% if LANGUAGE_CODE == 'ar' %}مراجعة وحفظ{% else %}Review and save{% endif %}</button>
+    </div>
+  </div>
+  {% endif %}
+
+  {% if not is_own_account %}
+  <section class="pp-panel" aria-labelledby="ppAccountTitle">
+    <h2 class="pp-title" id="ppAccountTitle">{% if LANGUAGE_CODE == 'ar' %}الحساب{% else %}Account{% endif %}</h2>
+    <ul class="pp-actions">
+      {% if not is_student_account %}
+      <li>
+        <p><strong>{% if LANGUAGE_CODE == 'ar' %}نسي كلمة المرور؟{% else %}Forgot the password?{% endif %}</strong> {% if LANGUAGE_CODE == 'ar' %}عيّن كلمة أولى جديدة، ويختار بعدها كلمته بنفسه.{% else %}Set a new first password; they choose their own after it.{% endif %}</p>
+        <button type="button" class="btn btn-neutral" id="ppNewPassword" data-pp-do="password">{% if LANGUAGE_CODE == 'ar' %}كلمة مرور جديدة{% else %}New password{% endif %}</button>
+      </li>
+      {% endif %}
+      <li>
+        {% if person.is_active %}
+        <p><strong>{% if LANGUAGE_CODE == 'ar' %}لم يعد يعمل هنا؟{% else %}No longer works here?{% endif %}</strong> {% if LANGUAGE_CODE == 'ar' %}أوقف الحساب. تبقى أدواره وسجله، ويمكنك إعادة تشغيله.{% else %}Switch the account off. Its roles and history stay, and you can switch it on again.{% endif %}</p>
+        <button type="button" class="btn btn-neutral" id="ppSwitchOff" data-pp-do="off">{% if LANGUAGE_CODE == 'ar' %}إيقاف الحساب{% else %}Switch off{% endif %}</button>
+        {% else %}
+        <p><strong>{% if LANGUAGE_CODE == 'ar' %}الحساب موقوف.{% else %}This account is switched off.{% endif %}</strong> {% if LANGUAGE_CODE == 'ar' %}عند تشغيله تعود أدواره كما هي.{% else %}Switched on, it has its roles again as they are above.{% endif %}</p>
+        <button type="button" class="btn btn-neutral" id="ppSwitchOn" data-pp-do="on">{% if LANGUAGE_CODE == 'ar' %}تشغيل الحساب{% else %}Switch on{% endif %}</button>
+        {% endif %}
+      </li>
+      <li>
+        <p><strong>{% if LANGUAGE_CODE == 'ar' %}أُنشئ بالخطأ؟{% else %}Created by mistake?{% endif %}</strong> {% if LANGUAGE_CODE == 'ar' %}احذفه نهائيًا مع سجل أدواره. لا يمكن التراجع.{% else %}Delete it for good, with the history of its roles. This cannot be undone.{% endif %}</p>
+        <button type="button" class="btn btn-danger" data-pp-do="delete">{% if LANGUAGE_CODE == 'ar' %}حذف الحساب{% else %}Delete{% endif %}</button>
+      </li>
+    </ul>
+  </section>
+  {% endif %}
+
+  {% if not is_student_account %}
+  <section class="pp-panel" aria-labelledby="ppHistoryTitle">
+    <h2 class="pp-title" id="ppHistoryTitle">{% if LANGUAGE_CODE == 'ar' %}سجل الأدوار{% else %}History of roles{% endif %}</h2>
+    {% if history %}
+    <div class="table-wrap pp-list">
+      <table class="pp-table pp-history">
+        <caption class="sr-only">{% if LANGUAGE_CODE == 'ar' %}كل دور منحه هذا الحساب{% else %}Every role this account was given{% endif %}</caption>
+        <thead>
+          <tr>
+            <th scope="col">{% if LANGUAGE_CODE == 'ar' %}الدور ونطاقه{% else %}Role and where it works{% endif %}</th>
+            <th scope="col">{% if LANGUAGE_CODE == 'ar' %}مُنح{% else %}Given{% endif %}</th>
+            <th scope="col">{% if LANGUAGE_CODE == 'ar' %}انتهى{% else %}Ended{% endif %}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for one in history %}
+          <tr>
+            <th scope="row"><span class="pp-chip{% if one.ended_at or one.ended %} is-ended{% endif %}"><strong>{{ one.name }}</strong>{% for place in one.places %}<span>{{ place }}</span>{% endfor %}</span>{% if one.note %}<span class="pp-remark"><bdi>{{ one.note }}</bdi></span>{% endif %}</th>
+            <td><bdi dir="ltr">{{ one.given_at|date:"Y-m-d H:i" }}</bdi>{% if one.given_by %} <span class="pp-by">{% if LANGUAGE_CODE == 'ar' %}من{% else %}by{% endif %} <bdi>{{ one.given_by }}</bdi></span>{% endif %}</td>
+            <td>{% if one.ended_at %}<bdi dir="ltr">{{ one.ended_at|date:"Y-m-d H:i" }}</bdi>{% if one.ended_by %} <span class="pp-by">{% if LANGUAGE_CODE == 'ar' %}من{% else %}by{% endif %} <bdi>{{ one.ended_by }}</bdi></span>{% endif %}{% elif one.until %}{% if one.ended %}<bdi dir="ltr">{{ one.until|date:"Y-m-d" }}</bdi>{% else %}{% if LANGUAGE_CODE == 'ar' %}ينتهي{% else %}ends{% endif %} <bdi dir="ltr">{{ one.until|date:"Y-m-d" }}</bdi>{% endif %}{% else %}{% if LANGUAGE_CODE == 'ar' %}سارٍ{% else %}Still held{% endif %}{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="pp-lead">{% if LANGUAGE_CODE == 'ar' %}لم يُمنح هذا الحساب أي دور بعد.{% else %}This account was not given a role yet.{% endif %}</p>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  <dialog id="ppReviewDialog" class="ux-dialog ux-dialog-scroll" aria-labelledby="ppReviewTitle">
+    <form method="dialog" id="ppReviewForm" novalidate>
+      <div class="ux-dialog-head">
+        <div>
+          <h2 class="ux-dialog-title" id="ppReviewTitle">{% if LANGUAGE_CODE == 'ar' %}حفظ هذه التغييرات؟{% else %}Save these changes?{% endif %}</h2>
+          <p class="ux-dialog-sub"><bdi>{{ person_name|default:person.username }}</bdi></p>
+        </div>
+      </div>
+      <div class="ux-dialog-body">
+        <ul class="pp-changes" id="ppChanges"></ul>
+        <ul class="pp-warnings" id="ppWarnings" hidden></ul>
+        <div class="ux-field" id="ppReviewPasswordField" hidden>
+          <label class="ux-field-label" for="ppReviewPassword">{% if LANGUAGE_CODE == 'ar' %}كلمة مرورك أنت{% else %}Your own password{% endif %}</label>
+          <input id="ppReviewPassword" class="form-control" type="password" dir="ltr" maxlength="4096" autocomplete="current-password" aria-describedby="ppReviewPasswordHint">
+          <p class="ux-field-hint" id="ppReviewPasswordHint">{% if LANGUAGE_CODE == 'ar' %}تُطلب لأن التغيير يمس دور مدير النظام.{% else %}Asked because this changes the superuser role.{% endif %}</p>
+        </div>
+        <p class="ux-field-error" id="ppReviewError" role="alert" hidden></p>
+      </div>
+      <div class="ux-dialog-foot">
+        <button type="button" class="btn btn-neutral" data-dialog-close>{% if LANGUAGE_CODE == 'ar' %}رجوع{% else %}Back{% endif %}</button>
+        <button type="submit" class="btn btn-primary" id="ppSave">{% if LANGUAGE_CODE == 'ar' %}حفظ{% else %}Save{% endif %}</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="ppAccountDialog" class="ux-dialog" aria-labelledby="ppAccountDialogTitle">
+    <form method="dialog" id="ppAccountForm" novalidate>
+      <div class="ux-dialog-head">
+        <div>
+          <h2 class="ux-dialog-title" id="ppAccountDialogTitle"></h2>
+          <p class="ux-dialog-sub" id="ppAccountDialogText"></p>
+        </div>
+      </div>
+      <div class="ux-dialog-body">
+        <div data-pp-part="password" hidden>{% include "core/partials/people_first_password.html" %}</div>
+        <div class="ux-field" data-pp-part="delete" hidden>
+          <label class="ux-field-label" for="ppTyped">{% if LANGUAGE_CODE == 'ar' %}اكتب اسم المستخدم للتأكيد:{% else %}Type the username to confirm:{% endif %} <bdi dir="ltr">{{ person.username }}</bdi></label>
+          <input id="ppTyped" class="form-control" type="text" dir="ltr" maxlength="150" autocomplete="off" autocapitalize="none" spellcheck="false">
+        </div>
+        <div class="ux-field" data-pp-part="own" hidden>
+          <label class="ux-field-label" for="ppOwnPassword">{% if LANGUAGE_CODE == 'ar' %}كلمة مرورك أنت{% else %}Your own password{% endif %}</label>
+          <input id="ppOwnPassword" class="form-control" type="password" dir="ltr" maxlength="4096" autocomplete="current-password" aria-describedby="ppOwnPasswordHint">
+          <p class="ux-field-hint" id="ppOwnPasswordHint">{% if LANGUAGE_CODE == 'ar' %}تُطلب لأن هذا حساب مدير نظام.{% else %}Asked because this is a superuser's account.{% endif %}</p>
+        </div>
+        <p class="ux-field-error" id="ppAccountError" role="alert" hidden></p>
+      </div>
+      <div class="ux-dialog-foot">
+        <button type="button" class="btn btn-neutral" data-dialog-close>{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button>
+        <button type="submit" class="btn btn-primary" id="ppAccountGo"></button>
+      </div>
+    </form>
+  </dialog>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/people-forms.js' %}?v=1"></script>
+<script src="{% static 'js/page-person.js' %}?v=1"></script>
+{% endblock %}

@@ -20,12 +20,14 @@ const { read, settle, plain, LECTURES, LABS, scenario, BOARDS, PLACEMENTS, GROUP
 const wait = async (condition, what = 'the page') => { for (let i = 0; i < 1500; i++) { if (condition()) return; await settle(); await new Promise(resolve => setTimeout(resolve, 2)); } assert.fail(`Did not settle: ${what}`); };
 // What the page asks for by POST to show it; nothing is saved by these.
 const ANALYSES = /\/repair\/analyse\/$|\/student-outcome-candidates\//;
-const NAMES = ['shared-utils', 'ux-controls', 'timetable-request-failure', 'timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher',
+const NAMES = ['shared-utils', 'ux-controls', 'timetable-access', 'timetable-request-failure', 'timetable-meeting-policy', 'timetable-slot-config', 'timetable-section-teacher',
   'timetable-programme-mark', 'timetable-lane-groups', 'timetable-group-week', 'timetable-split-keys'];
 
 /* Timetable 1 is open: Term 2 in pane A, by student groups, Term 8 in pane B,
-   by programme lanes. `change(boards)` edits the classes first. */
-async function splitView(t, { arabic = false, change = () => {} } = {}) {
+   by programme lanes. `change(boards)` edits the classes first. `viewOnly`: the
+   server says that this person may not change the timetable. */
+async function splitView(t, { arabic = false, change = () => {}, viewOnly = false } = {}) {
+  const shown = viewOnly ? { ...scenario, can_edit: false } : scenario;
   const html = read('core/templates/core/timetable_workspace_split.html')
     .replace(/<script[\s\S]*?<\/script>/g, '').replace(/{%[\s\S]*?%}/g, '').replace(/{{[\s\S]*?}}/g, '');
   const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://tw.test/timetable-workspace/split/', pretendToBeVisual: true });
@@ -63,8 +65,8 @@ async function splitView(t, { arabic = false, change = () => {} } = {}) {
       if (action === 'remove') held.splice(held.indexOf(row), 1);
       answer = h.refusal || { ok: true, placement: { ...row }, is_locked: row?.is_locked, removed_placements: [row] };
     } else if (url === '/ops/tw/scenarios/1/student-groups/') answer = { ok: true, student_groups: GROUPS({ boards }) };
-    else if (url.startsWith('/ops/tw/scenarios/?')) answer = { scenarios: [scenario] };
-    else if (url === '/ops/tw/scenarios/1/') answer = { scenario };
+    else if (url.startsWith('/ops/tw/scenarios/?')) answer = { scenarios: [shown] };
+    else if (url === '/ops/tw/scenarios/1/') answer = { scenario: shown };
     else if (url.startsWith('/ops/tw/boards/?')) answer = { boards: BOARDS };
     else if (/\/boards\/\d+\/$/.test(url)) {
       const board = Number(/(\d+)\/$/.exec(url)[1]);
@@ -682,4 +684,46 @@ test('the labs’ heading and a lane’s tab are pressed from the keyboard', asy
   tabTo(h, tabs()[1]);
   press(h, 'Enter');
   assert.deepEqual([tabs().map(tab => tab.getAttribute('aria-pressed')), h.d.activeElement === tabs()[1]], [['false', 'true'], true]);
+});
+
+/* Somebody whose roles only view this timetable goes through it with the same keys
+   and starts no change: no class is picked up, and the page says why. Nor does it take
+   back a move made before the role ended. */
+const undoOf = id => ({ type: 'move', placement_id: Number(id), old_day: 'THU', old_start: '13:00', old_end: '14:15', old_room: 'R1', new_day: 'SUN', new_start: '09:00', new_end: '10:15', new_room: 'R1' });
+const undo = h => h.d.dispatchEvent(new h.w.KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }));
+for (const arabic of [false, true]) {
+  test(`who may only view a timetable reads it from the keyboard and changes nothing (${arabic ? 'Arabic' : 'English'})`, async t => {
+    const h = await splitView(t, { arabic, viewOnly: true });
+    const WHY = arabic ? 'يمكنك عرض هذا الجدول، ولا تشمل أدوارك تعديله.' : 'You can view this timetable. Your roles do not include changing it.';
+    const first = week(h).querySelector('.cell.filled:not(.away)');
+    const id = first.dataset.placementId;
+    tabTo(h, first);
+    const sends = await sent(h, async () => {
+      await keys(h, 'Enter');
+      assert.deepEqual(chosen(h), [`${id},true`]);
+      assert.equal(said(h), WHY);
+      // Enter again picks nothing up: the arrows go on as before, and Enter there drops nothing.
+      await keys(h, 'Enter', 'ArrowDown', 'Enter');
+      assert.ok(!h.d.querySelector('.carry-row'));
+      card(h, id).focus();
+      await keys(h, 'l', 'Delete', 'Backspace');
+      h.state.undoStack.push(undoOf(id));
+      undo(h);
+    });
+    assert.deepEqual([sends, h.state.undoStack.length], [[], 1]);
+    assert.ok(card(h, id) && !card(h, id).classList.contains('locked'));
+    assert.deepEqual([...new Set(h.toasts.map(([kind, text]) => `${kind}: ${text}`))], [`warning: ${WHY}`]);
+    assert.deepEqual(h.asked, []);
+    // The keys that change something are not named.
+    const named = [...h.d.querySelectorAll('[data-changes]')];
+    assert.ok(named.length >= 5 && named.every(node => node.hidden), String(named.length));
+  });
+}
+
+test('who may change a timetable has every key named, and takes a move back', async t => {
+  const h = await splitView(t);
+  const named = [...h.d.querySelectorAll('[data-changes]')];
+  assert.ok(named.length >= 5 && named.every(node => !node.hidden));
+  const sends = await sent(h, () => { h.state.undoStack.push(undoOf(10)); undo(h); });
+  assert.equal(sends.filter(line => line.startsWith('POST placements/10/move/ ')).length, 1, String(sends));
 });

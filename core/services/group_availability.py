@@ -29,7 +29,7 @@ from collections import defaultdict
 from collections.abc import Iterable
 
 from core.models import Student, StudentTermSection
-from core.services.policy import students_of_advisor
+from core.services.policy import StudentFilter, students_of_advisor
 from core.services.student_sections import (
     OTHER_BRANCH_SECTION_COHORT,
     section_gender,
@@ -361,7 +361,7 @@ def compute_group_availability(
     academic_year: str | None = None,
     term: str | None = None,
     *,
-    advisor_id: str | None = None,
+    advisor_id: StudentFilter = None,
 ) -> dict:
     """Aggregate a group's weekly busy slots and the conflict-free candidates.
 

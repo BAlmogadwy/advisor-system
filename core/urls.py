@@ -61,6 +61,7 @@ from .db_admin_views import (
 )
 from .dev_student_advisor_lab_views import dev_student_advisor_v21_lab_view
 from .exam_department_views import exam_department_export_view, exam_department_options_view
+from .exam_read_views import exam_read_page, exam_read_run
 from .exam_roster_views import (
     exam_roster_detail_view,
     exam_roster_index_view,
@@ -110,6 +111,15 @@ from .instructor_views import (
     instructors_list_view,
     instructors_set_active_view,
     instructors_update_view,
+)
+from .people_views import (
+    person_create,
+    person_delete,
+    person_page,
+    person_preview,
+    person_save,
+    person_set_active,
+    person_set_password,
 )
 from .planner_draft_views import (
     draft_confirm_rebuild_view,
@@ -228,6 +238,7 @@ from .student_timetable_request_views import (
     request_view,
     request_withdraw_view,
 )
+from .timetable_part_views import timetable_part_page
 from .timetable_workspace_views import (
     timetable_workspace_graph_page,
     timetable_workspace_mri_page,
@@ -956,6 +967,15 @@ urlpatterns = [
     path("ops/settings/defaults/", defaults_settings_view, name="settings_defaults"),
     path("ops/users/list/", users_list_view, name="users_list"),
     path("user-management/", user_management_page, name="user_management_page"),
+    path("user-management/new/", person_create, name="person_create"),
+    path("user-management/<int:user_id>/", person_page, name="person_page"),
+    path("user-management/<int:user_id>/preview/", person_preview, name="person_preview"),
+    path("user-management/<int:user_id>/save/", person_save, name="person_save"),
+    path(
+        "user-management/<int:user_id>/password/", person_set_password, name="person_set_password"
+    ),
+    path("user-management/<int:user_id>/active/", person_set_active, name="person_set_active"),
+    path("user-management/<int:user_id>/delete/", person_delete, name="person_delete"),
     path("ops/users/create/", users_create_view, name="users_create"),
     path("ops/users/update-role/", users_update_role_view, name="users_update_role"),
     path("ops/users/set-password/", users_set_password_view, name="users_set_password"),
@@ -970,6 +990,8 @@ urlpatterns = [
         "ops/profile/change-password/", profile_change_password_view, name="profile_change_password"
     ),
     path("exam-timetable/", login_required(exam_timetable_page), name="exam_timetable_page"),
+    path("exam-timetable/read/", exam_read_page, name="exam_read_page"),
+    path("exam-timetable/read/<int:run_id>/", exam_read_run, name="exam_read_run"),
     # Student lists: routes carry the saved run id only - never a student.
     path(
         "exam-timetable/rosters/",
@@ -1094,6 +1116,11 @@ urlpatterns = [
     ),
     # ── Timetable Workspace ──
     path("timetable-workspace/", timetable_workspace_page, name="timetable_workspace_page"),
+    path(
+        "timetable-workspace/part/<int:scenario_id>/",
+        timetable_part_page,
+        name="timetable_part_page",
+    ),
     path(
         "timetable-workspace/split/",
         timetable_workspace_split_page,

@@ -353,6 +353,10 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "Counted over every case in your programmes: {programmes}.",
         "محسوب من جميع الحالات في برامجك: {programmes}.",
     ),
+    "report_scope_both": (
+        "Counted over every case in your programmes ({programmes}) and your own students' cases.",
+        "محسوب من جميع الحالات في برامجك ({programmes}) ومن حالات طلابك.",
+    ),
     "report_scope_admin": ("Counted over every case.", "محسوب من جميع الحالات."),
     "report_filters_title": ("Narrow the report", "تخصيص التقرير"),
     "report_term": ("Term", "الفصل الدراسي"),
@@ -743,6 +747,10 @@ REFUSAL: Mapping[str, tuple[str, str]] = {
         "يُرجى اختيار سبب الإغلاق.",
     ),
     "DEPARTMENT_ONLY": ("Only the department can do this.", "هذا الإجراء متاح للقسم فقط."),
+    "VIEWS_ONLY": (
+        "Your roles let you read this, not answer it.",
+        "أدوارك تتيح لك الاطلاع على هذه الحالة دون الرد عليها.",
+    ),
     "UNKNOWN_ADVISOR": (
         "No active account holds that advisor id.",
         "لا يوجد حساب نشط يحمل معرّف المرشد هذا.",

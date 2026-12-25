@@ -32,6 +32,15 @@ from django.utils.html import strip_tags
 
 PARTIAL = "core/templates/core/partials/sidebar.html"
 
+
+@pytest.fixture(autouse=True)
+def _in_english():
+    """No request sets the language here, and a page asked for in Arabic by an earlier
+    test leaves Arabic on."""
+    with translation.override("en"):
+        yield
+
+
 #: Every flag the staff branch of the partial reads.
 STAFF_FLAGS = (
     "can_db_admin",

@@ -29,8 +29,12 @@ ROOT = Path(__file__).resolve().parents[1]
 READERS = {
     "core/management/commands/deployment_cutover.py",
     "core/migrations/0092_timetable_requests.py",
+    # Its name alone: the migration after it.
+    "core/migrations/0093_user_types.py",
     "core/models.py",
     "core/planner_draft_views.py",
+    # The addresses of the staff pages, with the role each one needs.
+    "core/services/access/routes.py",
     "core/services/rate_limit.py",
     "core/services/section_moves.py",
     "core/services/section_moves_copy.py",

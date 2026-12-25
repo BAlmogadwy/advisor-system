@@ -37,6 +37,10 @@ from django.db.models import Case, Q, TextField, Value, When
 from django.utils import timezone
 
 from core.models import PlannerJob
+from core.services.access.catalogue import TIMETABLE_EDIT
+from core.services.access.resolver import enabled
+from core.services.access.targets import timetable
+from core.services.access.write_guard import REVOKED, AccessRevoked, confirm
 from core.services.job_runtime import HOLDER_PLANNER, SolverBusy, shutting_down, solver_slot
 from core.services.timetable_flags import is_one_teacher_active
 from core.services.timetable_run_seed import parse_run_seed, resolve_run_seed, seeded_timetable_run
@@ -609,6 +613,18 @@ def _execute_engine(job, progress=None):
     return result
 
 
+def _still_allowed(job: PlannerJob) -> bool:
+    """Whether the person who started it may still change this timetable. Their account
+    stays locked until the result is saved (``write_guard``)."""
+    if not enabled():
+        return True
+    try:
+        confirm(job.submitted_by_id, TIMETABLE_EDIT, lambda: timetable(job.scenario_id))
+    except AccessRevoked:
+        return False
+    return True
+
+
 def _run_planner_job(job_id: uuid.UUID | str) -> None:
     from core.services.planner_rebuild_workspace import rebuild_workspace
 
@@ -676,6 +692,8 @@ def _run_planner_job(job_id: uuid.UUID | str) -> None:
             error = result.get("error") if isinstance(result, dict) else None
             if error:
                 failure = _error_message(error)
+            if not failure and not terminal.cancel_requested and not _still_allowed(terminal):
+                failure, result = REVOKED, None
             if terminal.cancel_requested:
                 terminal.status = PlannerJob.STATUS_CANCELLED
                 terminal.result_json = None

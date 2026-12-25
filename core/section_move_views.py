@@ -4,10 +4,11 @@ THEY ONLY LOOK. Both are GET and change nothing. No student is moved, asked or t
 is where a section is changed, by the person who read the page.
 
 WHO. Both routes are wrapped in ``login_required(role_required(ROLE_GENERAL_ADVISOR))`` in
-urls.py: a head of department and the system administrator. A course is about every programme
-that takes it, so a head sees all its sections with their numbers, and the names and weeks of
-the students of their own programmes only. Each look at a section goes to the audit log with
-whose week was on the page.
+urls.py: a head of department and the system administrator. With the roles
+(``ACCESS_ROLES_ENABLED``) it is whoever has a role over programmes that shows them students. A
+course is about every programme that takes it, so a head sees all its sections with their
+numbers, and the names and weeks of the students of their own programmes only. Each look at a
+section goes to the audit log with whose week was on the page.
 """
 
 from __future__ import annotations
@@ -21,13 +22,14 @@ from django.views.decorators.http import require_GET
 
 from core.services import section_moves_copy as copy
 from core.services import section_moves_page as pages
+from core.services.access.gate import refuse
+from core.services.access.refusals import NO_ABILITY, in_language
+from core.services.access.resolver import enabled
 from core.services.audit import log_audit_event
-from core.services.rbac import ROLE_GENERAL_ADVISOR
 from core.services.section_register import Register, registered_term
 from core.services.timetable_feedback_staff import (
     Staff,
     staff_of,
-    students_in,
     why_nothing_is_visible,
 )
 from core.sidebar_context import get_sidebar_context
@@ -51,6 +53,14 @@ def _unavailable(request: HttpRequest, language: str, *, status: int) -> HttpRes
     return render(request, "core/section_move_unavailable.html", context, status=status)
 
 
+def _not_for_them(request: HttpRequest, language: str) -> HttpResponse:
+    """role_required has already let only staff through; this is its backstop. With the
+    roles it turns away an advisor, who has students and no programme."""
+    if enabled():
+        return refuse(request, in_language(request, NO_ABILITY))
+    return _unavailable(request, language, status=403)
+
+
 def _query(search: str, side: str) -> str:
     query = QueryDict(mutable=True)
     if search:
@@ -66,9 +76,8 @@ def list_view(request: HttpRequest) -> HttpResponse:
     """Every course with a choice of sections."""
     language = copy.language_of(getattr(request, "LANGUAGE_CODE", ""))
     staff = staff_of(request.user)
-    if staff is None:
-        # role_required has already let only staff through; this is its backstop.
-        return _unavailable(request, language, status=403)
+    if staff is None or not pages.may_look(staff):
+        return _not_for_them(request, language)
     t = copy.strings(language)
     search = " ".join(str(request.GET.get("q") or "").replace("\x00", "").split())[:_SEARCH_MAX]
     side = str(request.GET.get("side") or "")
@@ -117,10 +126,10 @@ def list_view(request: HttpRequest) -> HttpResponse:
 
 def _rows(staff: Staff, term: tuple[str, str], language: str) -> list[pages.CourseRow]:
     register = Register(*term)
-    if staff.role != ROLE_GENERAL_ADVISOR:
+    if pages.looks_at_everybody(staff):
         return pages.course_rows(register, language)
     # A head of department: the courses their own students take.
-    seen = register.students_of(students_in(staff.departments))
+    seen = register.students_of(pages.students_of(staff))
     return pages.course_rows(register, language, seen=seen)
 
 
@@ -130,8 +139,8 @@ def section_view(request: HttpRequest, section_id: int) -> HttpResponse:
     """One section: who could leave it, or how somebody who needs a place can have one."""
     language = copy.language_of(getattr(request, "LANGUAGE_CODE", ""))
     staff = staff_of(request.user)
-    if staff is None:
-        return _unavailable(request, language, status=403)
+    if staff is None or not pages.may_look(staff):
+        return _not_for_them(request, language)
     term = registered_term()
     register = Register(*term) if term else None
     section = register.section(section_id) if register else None

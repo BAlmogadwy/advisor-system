@@ -93,6 +93,24 @@ NEUTRAL_TEMPLATE_SITES = {
     ("core/templates/core/section_planning.html", "spDeptFilterClear"),
     ("core/templates/core/student_advisor.html", "saHistoryToggle"),
     ("core/templates/core/student_graduation.html", "link:student_advisor"),
+    # The people screens: the list's filters and pages, the new account's dialog ...
+    ("core/templates/core/people.html", "ppApply"),
+    ("core/templates/core/people.html", "link:user_management_page"),
+    ("core/templates/core/people.html", "ppPrevious"),
+    ("core/templates/core/people.html", "ppNext"),
+    ("core/templates/core/people.html", "data-dialog-close"),
+    ("core/templates/core/partials/people_first_password.html", "ppMake"),
+    # ... and one person: the way back, Discard, the account's own actions, and the
+    # controls of a role's fields, which the page's script builds.
+    ("core/templates/core/person.html", "link:user_management_page"),
+    ("core/templates/core/person.html", "ppUndo"),
+    ("core/templates/core/person.html", "ppNewPassword"),
+    ("core/templates/core/person.html", "ppSwitchOff"),
+    ("core/templates/core/person.html", "ppSwitchOn"),
+    ("core/templates/core/person.html", "data-dialog-close"),
+    ("static/js/page-person.js", '<button type="button" class="btn btn-neutral btn-icon" data-'),
+    ("static/js/page-person.js", '<button type="button" class="btn btn-neutral" data-part="unl'),
+    ("static/js/page-person.js", '<button type="button" class="btn btn-sm btn-neutral" data-pa'),
     # The planner job card's controls (shared partial; Cancel is outline-danger).
     ("core/templates/core/partials/pr8_async_job_card.html", "data-pr8-dismiss"),
     ("core/templates/core/partials/pr8_async_job_card.html", "submit"),

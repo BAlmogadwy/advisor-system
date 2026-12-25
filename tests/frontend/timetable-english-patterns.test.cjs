@@ -74,7 +74,7 @@ test('split renders all English meetings in continuous three-hour lecture cells'
     DAYS: ['SUN', 'MON', 'TUE', 'WED', 'THU'], DAY_LABELS: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu'], esc, safeHtml: loadSharedUtils().safeHtml,
     placementIssuesFromMap: () => [], courseColor: () => '#eee', courseColorBorder: () => '#bbb', planLensBadgesHtml: () => '',
     // The scenario's columns are unknown here: the grids' own stand in (splitScenarioColumns).
-    boardLectureSlots: () => [], boardLabSlots: () => [],
+    boardLectureSlots: () => [], boardLabSlots: () => [], splitViewOnly: () => false,
     placementShortLabel: p => `${p.course_code} ${p.section}`,
   });
   vm.runInContext(slice(split, 'function splitSeatLimit(', 'function splitBoardLanes('), context);
@@ -200,7 +200,7 @@ test('split whole-section create, switch and removal history survives undo/redo 
     findPlacement: id => { const placement = rows.find(row => row.id === id); return placement ? { placement, paneIdx: 0 } : null; },
     placementProtectionReasons: () => [], updateUndoRedoButtons: () => {}, paneCount: () => 1, loadAndRenderPane: refresh,
     refreshBoardsSummary: async () => {}, loadSidebarBudget: async () => {}, refreshEnglishSplit: refresh,
-    clearSlotAssist: () => {}, notifyInstructorClashBackstop: () => {},
+    clearSlotAssist: () => {}, notifyInstructorClashBackstop: () => {}, splitReadOnly: () => false,
     api: async (url, options) => {
       // The pattern read is a preview (a GET with only the `_preview` option).
       if (!options?.body) return { section_policy: { current_pattern_id: h.policy.identify(rows) }, candidates: h.policy.patterns };

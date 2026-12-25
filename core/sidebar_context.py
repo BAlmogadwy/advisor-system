@@ -11,6 +11,11 @@ from django.conf import settings
 from django.http import HttpRequest
 
 from core.models import AdvisorEscalation, TimetableFeedback
+from core.services.access import menu
+from core.services.access.catalogue import REQUESTS_VIEW, STUDENTS_VIEW
+from core.services.access.display import role_list
+from core.services.access.refusals import is_arabic
+from core.services.access.resolver import access_of, enabled
 from core.services.rbac import (
     ROLE_ADVISOR,
     ROLE_EXAM_COMMITTEE,
@@ -44,19 +49,25 @@ def get_sidebar_context(request: HttpRequest) -> dict[str, object]:
     # A setting, not a query: staff pages (the MRI page among them) pay nothing.
     timetable_feedback = role == ROLE_STUDENT and bool(settings.TIMETABLE_FEEDBACK_ENABLED)
     url_name = getattr(getattr(request, "resolver_match", None), "url_name", "")
+    # Who answers students: by the abilities, or by the older single role.
+    access = access_of(request.user) if enabled() else None
+    answers_students = role in _FEEDBACK_STAFF_ROLES
+    reads_cases = role in _INBOX_ROLES
+    moves_students = role in {ROLE_SUPER_ADMIN, ROLE_GENERAL_ADVISOR}
+    if access is not None:
+        answers_students = reads_cases = access.has(REQUESTS_VIEW)
+        moves_students = access.has_area(STUDENTS_VIEW)
     feedback_staff = (
-        role in _FEEDBACK_STAFF_ROLES
-        and bool(settings.TIMETABLE_FEEDBACK_ENABLED)
-        and url_name != MRI_VIEW_NAME
+        answers_students and bool(settings.TIMETABLE_FEEDBACK_ENABLED) and url_name != MRI_VIEW_NAME
     )
     # The timetables students send to their advisor: the same rules, their own switch.
     requests_on = bool(settings.TIMETABLE_REQUESTS_ENABLED)
-    requests_staff = role in _FEEDBACK_STAFF_ROLES and requests_on and url_name != MRI_VIEW_NAME
+    requests_staff = answers_students and requests_on and url_name != MRI_VIEW_NAME
     # The questions the virtual advisor passes to a person: their inbox, for the
     # roles that may open it, while students can send them (the same setting),
     # and never on the MRI page.
     advisor_inbox = (
-        role in _INBOX_ROLES
+        reads_cases
         and bool(getattr(settings, "STUDENT_ADVISOR_V2_ENABLED", False))
         and url_name != MRI_VIEW_NAME
     )
@@ -77,8 +88,7 @@ def get_sidebar_context(request: HttpRequest) -> dict[str, object]:
         "can_delete_exam_timetable": role == ROLE_SUPER_ADMIN,
         "can_section_planning": role in {ROLE_SUPER_ADMIN, ROLE_GENERAL_ADVISOR},
         # Pages that came after the MRI page, which draws no link of theirs.
-        "can_section_moves": role in {ROLE_SUPER_ADMIN, ROLE_GENERAL_ADVISOR}
-        and url_name != MRI_VIEW_NAME,
+        "can_section_moves": moves_students and url_name != MRI_VIEW_NAME,
         "can_timetable_feedback": timetable_feedback,
         # One indexed query, for that student only, behind the same setting.
         "timetable_feedback_unread": (
@@ -97,6 +107,8 @@ def get_sidebar_context(request: HttpRequest) -> dict[str, object]:
         # The three together, for where their links are hidden: the heading of the
         # closed "Advising" section and a phone's menu button.
         "advising_waiting": requests_waiting + feedback_waiting + cases_waiting,
+        **({} if access is None else menu.flags(access)),
+        "my_roles": [] if access is None else role_list(access, arabic=is_arabic(request)),
     }
 
 

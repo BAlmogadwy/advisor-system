@@ -698,3 +698,8 @@ class Command(BaseCommand):
                 f"Exported {len(records)} release records with an authenticated manifest."
             )
         )
+        if apps.get_model("core", "RoleAssignment").objects.exists():
+            self.stdout.write(
+                "The roles of staff accounts are not in it: after the import, run "
+                "manage.py access convert and give the other roles on the people page."
+            )

@@ -243,9 +243,8 @@ function activateListRow(cell) {
   }
   if (typeof cell._twEnglish === 'function') {
     if (!workspaceCanEdit()) {
-      announceBoard(TW.scenario?.status === 'published'
-        ? (IS_AR ? 'هذا السيناريو منشور ولا يمكن تعديله.' : 'This scenario is published and read-only.')
-        : (IS_AR ? 'انتظر انتهاء العملية الحالية.' : 'Wait for the current operation to finish.'));
+      announceBoard(TW.scenario?.status === 'published' ? REFUSAL.published
+        : viewOnlyScenario() ? REFUSAL.viewOnly : REFUSAL.busy);
       return;
     }
     // Back on the list after the chooser, unless the user went elsewhere.
@@ -274,6 +273,7 @@ function activateListRow(cell) {
    whatever answers to that key when it closes. */
 const REFUSAL = {
   published: IS_AR ? 'هذا السيناريو منشور ولا يمكن تعديله.' : 'This scenario is published and read-only.',
+  viewOnly: globalThis.TimetableAccess?.viewOnlyWords() || '',
   loading: IS_AR ? 'اللوحة ما زالت قيد التحميل.' : 'The board is still loading.',
   job: IS_AR ? 'مهمة المخطِّط قيد التشغيل؛ يمكن التعديل بعد انتهائها.' : 'A planner job is running; edits wait until it ends.',
   busy: IS_AR ? 'انتظر انتهاء العملية الحالية.' : 'Wait for the current operation to finish.',
@@ -334,6 +334,7 @@ const drawnMeetings = () => [...TW.placements, ...TW.away.values()];
 function cardActionRefusal(kind, p) {
   let code = '';
   if (TW.scenario?.status === 'published') code = 'published';
+  else if (viewOnlyScenario()) code = 'viewOnly';
   else if (!TW.boardId || TW.loadedBoardId !== TW.boardId) code = 'loading';
   else if (ACTIVE_PLANNER_STATUSES.has(TW.plannerJob?.status)) code = 'job';
   // A Shared section drawn in a programme lane for reference (With Shared):
@@ -402,6 +403,7 @@ function resolveOrigin(origin) {
 /* Why the page cannot write now, in the gate's words (a key of REFUSAL), or ''. */
 function writeHold() {
   if (TW.scenario?.status === 'published') return 'published';
+  if (viewOnlyScenario()) return 'viewOnly';
   if (ACTIVE_PLANNER_STATUSES.has(TW.plannerJob?.status)) return 'job';
   return workspaceCanEdit() ? '' : 'busy';
 }
@@ -509,14 +511,18 @@ function workspaceBusy() {
   return Boolean(TW_ACTIVITY.owner || TW_ACTIVITY.writes || TW_ACTIVITY.adapterPending
     || TW_ACTIVITY.refresh || TW_ACTIVITY.loading || TW_ACTIVITY.boardLoading || ACTIVE_PLANNER_STATUSES.has(TW.plannerJob?.status));
 }
+function viewOnlyScenario() {
+  return Boolean(globalThis.TimetableAccess?.viewOnly(TW.scenario));
+}
 function workspaceCanEdit() {
-  return Boolean(TW.scenarioId && TW.scenario?.status !== 'published' && !workspaceBusy());
+  return Boolean(TW.scenarioId && TW.scenario?.status !== 'published' && !viewOnlyScenario() && !workspaceBusy());
 }
 function syncWorkspaceControls() {
   const busy = workspaceBusy();
   TW.busy = busy;
   const editable = workspaceCanEdit();
-  if ($('twCopyScenario')) $('twCopyScenario').disabled = !TW.scenarioId || !TW.scenario || busy;
+  if ($('twCopyScenario')) $('twCopyScenario').disabled = !TW.scenarioId || !TW.scenario || busy || viewOnlyScenario();
+  if ($('twViewOnly')) $('twViewOnly').hidden = !viewOnlyScenario();
   // Suggest moves is a read, so it stays open on a published scenario. Its
   // menu's caret does too; the optimiser runs in that menu (.tw-opt-item,
   // below) and the Optimise button itself still need an editable scenario.
@@ -532,7 +538,7 @@ function syncWorkspaceControls() {
   });
   // Block mode ends with its scenario, or when the scenario is published (a
   // write in flight, its own included, only pauses the button).
-  if (TW.blockMode && (!TW.scenarioId || TW.scenario?.status === 'published')) setBlockMode(false, { redraw: false });
+  if (TW.blockMode && (!TW.scenarioId || TW.scenario?.status === 'published' || viewOnlyScenario())) setBlockMode(false, { redraw: false });
   // Nor are there hover block toggles then: the ones drawn go (addBlockToggle).
   if (!blockTogglesDrawn()) document.querySelectorAll('#twGrid .tw-block-toggle').forEach(toggle => toggle.remove());
   if ($('twUndo')) $('twUndo').disabled = !editable || !TW.undoStack.length;
@@ -653,6 +659,11 @@ async function twFetch(url, opts = {}) {
   const writes = !['GET', 'HEAD'].includes((opts.method || 'GET').toUpperCase());
   if (writes && workspaceBusy() && (!TW_ACTIVITY.owner || _workspaceToken !== TW_ACTIVITY.owner)) {
     notify.warning(IS_AR ? 'الجدول قيد التحديث؛ انتظر انتهاء العملية.' : 'The timetable is being updated; wait for the operation to finish.');
+    return null;
+  }
+  const held = writes ? globalThis.TimetableAccess?.holdsBack(TW.scenario, url) : '';
+  if (held) {
+    if (!handled({ error: { code: 'VIEW_ONLY', message: held } }, 403) && !_quiet) notify.warning(held);
     return null;
   }
   if (writes) { TW_ACTIVITY.writes++; syncWorkspaceControls(); }
@@ -1337,6 +1348,11 @@ function openGenerateDialog() {
   const gender = String(TW.scenario?.gender || '').trim().toUpperCase();
   const genderRadio = document.querySelector(`input[name="twGenSection"][value="${gender === 'M' || gender === 'F' ? gender : ''}"]`);
   if (genderRadio) genderRadio.checked = true;
+  // A person who works on one side is offered that side only.
+  if (!document.querySelector('input[name="twGenSection"]:checked')) {
+    const first = document.querySelector('input[name="twGenSection"]');
+    if (first) first.checked = true;
+  }
   // And its time slots: Custom, filled with its columns, when they are its
   // own; otherwise Default, with Custom filled from the defaults.
   const SC = window.TimetableSlotConfig;
@@ -1379,6 +1395,9 @@ function closeGenerateDialog() {
   if (typeof dialog.close === 'function') dialog.close();
   else dialog.removeAttribute('open');
 }
+globalThis.TimetableAccess?.applyTo({
+  make: ['twNewGroup', 'twEmptyGenerate'], electives: ['twMapElectives'], sideRadios: 'twGenSection',
+});
 function wireGenerateDialog() {
   const dialog = $('twGenerateDialog');
   if (!dialog) return;
@@ -1606,6 +1625,10 @@ function persistWorkspaceScenario(scenarioId, boardId = null) {
   else url.searchParams.delete('board');
   window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
 }
+function scenarioOptionText(scenario) {
+  const text = scenario.status === 'published' ? `${scenario.name} · ${T.published}` : scenario.name;
+  return globalThis.TimetableAccess?.optionText(scenario, text) || text;
+}
 async function loadScenarios() {
   if (workspaceBusy()) return;
   const revision = ++scenarioListRevision;
@@ -1618,10 +1641,11 @@ async function loadScenarios() {
 
   const sel = $('twScenario');
   sel.innerHTML = `<option value="">${T.selectScenario}</option>`;
-  (data.scenarios || []).forEach(s => {
+  TW.scenarioChoices = data.scenarios || [];
+  TW.scenarioChoices.forEach(s => {
     const opt = document.createElement('option');
     opt.value = s.id;
-    opt.textContent = s.status === 'published' ? `${s.name} · ${T.published}` : s.name;
+    opt.textContent = scenarioOptionText(s);
     sel.appendChild(opt);
   });
 
@@ -1643,10 +1667,11 @@ async function refreshScenarioOptions(selectedId) {
   if (!data || year !== $('twYear').value.trim() || term !== $('twTerm').value.trim()) return;
   const sel = $('twScenario');
   sel.innerHTML = `<option value="">${T.selectScenario}</option>`;
-  (data.scenarios || []).forEach(s => {
+  TW.scenarioChoices = data.scenarios || [];
+  TW.scenarioChoices.forEach(s => {
     const opt = document.createElement('option');
     opt.value = s.id;
-    opt.textContent = s.status === 'published' ? `${s.name} · ${T.published}` : s.name;
+    opt.textContent = scenarioOptionText(s);
     sel.appendChild(opt);
   });
   if (selectedId != null) sel.value = String(selectedId);
@@ -1656,6 +1681,7 @@ let scenarioLoadRevision = 0;
 async function onScenarioChange(requestedBoardId = null) {
   scenarioListRevision++;
   const sid = $('twScenario').value;
+  if (globalThis.TimetableAccess?.openPart(TW.scenarioChoices, sid)) return;
   const revision = ++scenarioLoadRevision;
   TW_ACTIVITY.loading = revision;
   // Any (re)load, after a planner job too, which changes the boards without
@@ -1793,13 +1819,26 @@ async function copyScenarioPrompt() {
 }
 
 async function createScenarioPrompt() {
-  const name = await dlg.confirm({
+  const access = globalThis.TimetableAccess;
+  const asksForArea = Boolean(access?.asksForArea());
+  let area = {};
+  const asked = dlg.confirm({
     title: T.createScenario,
+    ...(asksForArea ? { body: '<div id="twNewArea"></div>' } : {}),
     inputLabel: T.scenarioName,
     inputPlaceholder: 'Draft A',
     confirmText: IS_AR ? 'إنشاء' : 'Create',
   });
+  if (asksForArea) {
+    // The fields leave with the dialog, so what is chosen is kept as it changes.
+    const box = $('twNewArea');
+    access.drawArea(box, 'twNew');
+    area = access.areaValues('twNew', box);
+    box.addEventListener('change', () => { area = access.areaValues('twNew', box); });
+  }
+  const name = await asked;
   if (!name || name === true) return;
+  if (asksForArea && !area.program) { notify.error(access.chooseProgramme()); return; }
 
   const year = $('twYear').value;
   const term = $('twTerm').value;
@@ -1808,7 +1847,7 @@ async function createScenarioPrompt() {
   const data = await twFetch('/ops/tw/scenarios/create/', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ academic_year: year, term: term, name: name }),
+    body: JSON.stringify({ academic_year: year, term: term, name: name, ...area }),
   });
   if (!data) return;
 
@@ -1925,7 +1964,8 @@ async function createBoardPrompt() {
 function openCourseEditor(courseKey = '') {
   const scenarioId = TW.scenarioId;
   TimetableCourseEditor.open({
-    scenarioId: TW.scenarioId, published: TW.scenario?.status === 'published',
+    scenarioId: TW.scenarioId, published: TW.scenario?.status === 'published' || viewOnlyScenario(),
+    viewOnly: viewOnlyScenario() ? REFUSAL.viewOnly : '',
     budget: TW.sectionBudget || [], arabic: IS_AR, courseKey,
     // The line is drawn again when a save changes what it says: the keyboard
     // goes back to the same course there, else to the list.
@@ -2503,6 +2543,7 @@ function renderPublishState() {
   if (label) label.textContent = text;
   button.title = published
     ? (IS_AR ? 'هذا السيناريو منشور ولا يمكن تعديله.' : 'This scenario is published and read-only.')
+    : viewOnlyScenario() ? REFUSAL.viewOnly
     : TW.readinessLoading ? T.checking
     : known && blockers > 0 ? (IS_AR ? 'اعرض ما يمنع النشر' : 'See what blocks publishing')
     : (IS_AR ? 'نشر السيناريو: يصبح للقراءة فقط' : 'Publish the scenario: it becomes read-only');
@@ -2796,7 +2837,7 @@ function blockToggleIcon() {
 }
 
 function blockTogglesDrawn() {
-  return Boolean(TW.scenarioId && TW.scenario && TW.scenario.status !== 'published');
+  return Boolean(TW.scenarioId && TW.scenario && TW.scenario.status !== 'published' && !viewOnlyScenario());
 }
 
 /* One toggle: `{kind: 'cell', day, start, end}`, `{kind: 'day', day}` or
@@ -3516,7 +3557,7 @@ function renderLaneBar() {
       const clash = focus.clashes[index].length;
       return safeHtml`<button type="button" class="tw-lane-pick tw-group-pick" data-group-pick="${number}" data-focus-key="group-pick:${number}" aria-pressed="${TW.laneGroup === number ? 'true' : 'false'}" aria-label="${LANE_WORDS.groupLabel(number, clash)}">${LANE_WORDS.group(number)}${clash ? safeHtml` <span class="ux-tone-icon tw-group-clash" data-tone="warning" aria-hidden="true"></span>` : ''}</button>`;
     });
-    chipsHtml = safeHtml`${chipsHtml}<span class="tw-group-sep" aria-hidden="true"></span><button type="button" class="tw-lane-pick tw-group-pick" data-group-pick="0" data-focus-key="group-pick:0" aria-pressed="${TW.laneGroup ? 'false' : 'true'}">${LANE_WORDS.allGroups}</button>${picks}${focus.pinned.length ? safeHtml`<button type="button" class="btn btn-sm btn-neutral tw-group-reset" data-focus-key="group-reset">${LANE_WORDS.resetGroups}</button>` : ''}`;
+    chipsHtml = safeHtml`${chipsHtml}<span class="tw-group-sep" aria-hidden="true"></span><button type="button" class="tw-lane-pick tw-group-pick" data-group-pick="0" data-focus-key="group-pick:0" aria-pressed="${TW.laneGroup ? 'false' : 'true'}">${LANE_WORDS.allGroups}</button>${picks}${focus.pinned.length && !viewOnlyScenario() ? safeHtml`<button type="button" class="btn btn-sm btn-neutral tw-group-reset" data-focus-key="group-reset">${LANE_WORDS.resetGroups}</button>` : ''}`;
   } else TW.laneGroup = null;
   if (lanes && isProgrammeLane(TW.laneFocus) && sharedOverlay(TW.laneFocus, lanes).length) {
     chipsHtml = safeHtml`${chipsHtml}<span class="tw-group-sep" aria-hidden="true"></span><button type="button" class="tw-lane-pick tw-with-shared" data-with-shared data-focus-key="with-shared" aria-pressed="${TW.withShared ? 'true' : 'false'}" title="${LANE_WORDS.withSharedTitle(TW.laneFocus)}">${LANE_WORDS.withShared}</button>`;
@@ -7698,7 +7739,7 @@ function suggestRowHtml(row, group, list, index) {
     ? [`${W.t1} ${suggestCount(answer.goals?.t1)} ${arrow} ${suggestCount(row.goals?.t1)}`,
       `${W.t2} ${suggestCount(answer.goals?.t2_over)} ${arrow} ${suggestCount(row.goals?.t2_over)}`].join(' · ')
     : '';
-  const showOnly = row.locked || TW.scenario?.status === 'published';
+  const showOnly = row.locked || TW.scenario?.status === 'published' || viewOnlyScenario();
   const said = [`${id}-title`, `${id}-when`, counts ? `${id}-counts` : '', split ? `${id}-split` : ''].filter(Boolean).join(' ');
   // Every listed move was admitted, so it has a verdict, and its tone.
   return safeHtml`<div class="ux-choice ux-choice-static" data-tone="${tone}"><span class="ux-choice-title" id="${id}-title">${tone ? safeHtml`<span class="ux-tone-icon" data-tone="${tone}" aria-hidden="true"></span>` : ''}<bdi>${row.course_code} ${row.section}</bdi>${row.locked ? safeHtml`<span class="pill-status pill-b">${W.locked}</span>` : ''}<span class="tw-move-verdict">${moveVerdictWords(verdict)}</span></span><span class="ux-choice-desc" id="${id}-when">${when(row.from)} ${arrow} ${when(row.to)} · <bdi>${row.board_label || ''}</bdi></span>${counts ? safeHtml`<span class="ux-choice-desc" id="${id}-counts">${counts}</span>` : ''}${split ? safeHtml`<span class="ux-choice-desc" id="${id}-split">${split}</span>` : ''}${row.locked ? safeHtml`<span class="ux-choice-desc">${W.lockedNote}</span>` : ''}<p class="tw-move-action"><button type="button" class="btn btn-sm btn-neutral" data-tw-suggest-go data-group="${group}" data-list="${list}" data-index="${index}" data-focus-key="suggest-go:${group}:${list}:${index}" aria-describedby="${said}">${showOnly ? W.show : MOVE_WORDS.action}</button></p></div>`;
@@ -7801,7 +7842,7 @@ function openSuggestDialog() {
 async function goToSuggestion(row) {
   const dialog = $('twSuggestDialog');
   const scenarioId = TW.scenarioId;
-  const showOnly = Boolean(row.locked) || TW.scenario?.status === 'published';
+  const showOnly = Boolean(row.locked) || TW.scenario?.status === 'published' || viewOnlyScenario();
   window.UXControls.dialog.close(dialog, 'close');
   const onBoard = () => String(TW.boardId) === String(row.board_id) && String(TW.loadedBoardId) === String(row.board_id);
   if (!onBoard()) await selectBoard(row.board_id);
@@ -10094,6 +10135,10 @@ function openSlotDialog() {
   }
   if (TW.scenario.status === 'published') {
     notify.warning(REFUSAL.published);
+    return false;
+  }
+  if (viewOnlyScenario()) {
+    notify.warning(REFUSAL.viewOnly);
     return false;
   }
   const dialog = $('twSlotDialog');

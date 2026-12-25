@@ -24,10 +24,13 @@ from django.views.decorators.http import require_GET, require_POST
 
 from .models import AdvisorEscalation, AdvisorEscalationEvent, Student
 from .services import advisor_inbox_copy as copy
+from .services.access import guards
 from .services.advisor_inbox import (
     InboxError,
     adviser_label,
+    answerable_cases,
     check_transition,
+    may_act_on,
     may_transition,
     visible_cases,
 )
@@ -205,6 +208,7 @@ def inbox_case_view(request: HttpRequest, reference: str) -> HttpResponse:
         "reason_codes": evidence.get("reason_codes") or [],
         "events": events,
         "next_statuses": next_statuses,
+        "may_act": may_act_on(request.user, case),
         "status_label": copy.status_label(case.status, language),
         "reason_label": copy.reason_label(case.reason_code, language),
         "disposition_label": copy.disposition_label(evidence.get("final_disposition"), language),
@@ -246,9 +250,10 @@ def inbox_case_action_view(request: HttpRequest, reference: str) -> JsonResponse
     action = str(payload.get("action") or "").strip()
     language = _language(request)
 
+    guards.keep_same(request)
     with transaction.atomic():
         case = get_object_or_404(
-            visible_cases(request.user).select_for_update(),
+            answerable_cases(request.user).select_for_update(),
             reference=str(reference or "").strip().upper(),
         )
         scope = get_user_scope(request.user)

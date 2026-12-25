@@ -801,6 +801,8 @@ def test_every_page_that_checks_a_password_asks_the_limits_first():
 
     assert pages == {
         "core/auth_views.py": ["admit", "authenticate", "is_for", "password_was_right"],
+        # A superuser's own password, before a superuser's account changes.
+        "core/people_views.py": ["admit", "is_for", "check_password", "password_was_right"],
         "core/profile_views.py": ["admit", "is_for", "check_password", "password_was_right"],
     }
     assert djangos_own == set()
