@@ -931,6 +931,20 @@ def test_an_older_advisor_whose_name_has_an_account_gets_no_second_one(roles_on)
     assert {one.role for one in writer.specs_of(head.pk)} == {"head"}
 
 
+def test_an_advisor_typed_for_somebody_with_an_account_gets_no_second_one(roles_on):
+    """The row says whose number it is, also when another advisor has the name as well."""
+    row, other = teacher(SALEM), teacher(AHMAD)
+    head = person("salem.g", role("head", department("CS")))
+    Person.objects.filter(pk=row.person_id).update(user=head)
+    names.write_advisor("7", SALEM, "a@x.test", "CS", row.person)
+    names.write_advisor("8", AHMAD, "b@x.test", "CS", other.person)
+    names.add_spelling(other.person, SALEM, source="advisor_screen")
+    accounts = User.objects.count()
+    student(1, "7")
+    assert "salem.g is this person's account and has no advisor role" in seed()
+    assert User.objects.count() == accounts
+
+
 def test_another_advisor_with_the_name_of_an_account_gets_their_own(roles_on):
     row = teacher(SALEM)
     head = person("salem.g", role("head", department("CS")))
