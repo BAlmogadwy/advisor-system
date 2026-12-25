@@ -14,6 +14,7 @@ import pytest
 from django.contrib.auth.models import User
 from django.core.management import call_command
 from django.core.management.base import CommandError
+from django.db import connection
 
 from core.models import (
     AcademicAdvisor,
@@ -197,8 +198,10 @@ def test_nothing_is_written_before_every_question_has_its_answer():
     advisor("8", MONA, department="IS")
     teacher(MONA)
     said = look()
-    assert f"ASK: {SAMI} - the name is already here (side): {SAMI} (person " in said
-    assert f"ASK: {MONA} - the name is already here (department): {MONA} (person " in said
+    assert look() == said
+    here = "the name is already here"
+    assert f"ASK: {SAMI} - {here} (side): {SAMI}: Advisor no. 7 (1 student). The same" in said
+    assert f"ASK: {MONA} - {here} (department): {MONA}: Advisor no. 8 (0 students). " in said
     assert "to be asked 2" in said and "LEFT OUT" not in said
     refused("Answer every ASK line first", "--apply")
     refused("Answer every ASK line first", "--apply", "--same", SAMI)
@@ -231,6 +234,25 @@ def test_the_same_person_cannot_be_said_where_two_have_the_name():
         f"ONE NAME, OR NEARLY: {SAMI}: Advisor no. 7 (0 students) | "
         f"{SAMI}: Advisor no. 8 (0 students) | {SAMI}: Teacher (0 sections)\n"
     ) in said
+
+
+@pytest.mark.parametrize("there", ["teacher", "advisor"])
+def test_which_of_two_with_one_name_is_meant_is_asked(there):
+    """Not simply the first of them."""
+    first, second = (teacher, advisor) if there == "teacher" else (advisor, teacher)
+    arguments = {teacher: [(SAMI,), (SAMI_SPACED,)], advisor: [("7", SAMI), ("9", SAMI)]}
+    first(*arguments[first][0])
+    convert()
+    for one in arguments[second]:
+        second(*one)
+    assert look().count(f"ASK: {SAMI}") == 2
+    refused("Several people have the name", "--same", SAMI)
+    convert("--another", SAMI)
+    assert Person.objects.count() == 3
+    # One of the three can be meant by a new one, and that is still a question.
+    advisor("10", SAMI)
+    assert "the name is already here (several)" in look()
+    refused("Several people have the name", "--same", SAMI)
 
 
 def test_people_with_nearly_one_name_are_told():
@@ -288,15 +310,31 @@ def test_an_account_that_older_code_linked_to_another_number_is_followed():
     assert last_audit()["advisors"] == {"new": 0, "joined": 0, "asked": 0}
 
 
-def test_an_account_that_older_code_moved_to_an_advisor_it_made():
+@pytest.mark.parametrize("beside_another", [False, True])
+def test_an_account_that_older_code_moved_to_an_advisor_it_made(beside_another):
     advisor("7", SAMI)
     user = account("sami", role("advisor"), link="7")
     convert()
     advisor("8", MONA)
+    if beside_another:
+        older_link(account("deputy"), "8")
     older_link(user, "8")
     convert()
     assert person_of(AcademicAdvisor, SAMI).user is None
     assert person_of(AcademicAdvisor, MONA).user == user
+
+
+def test_the_first_account_of_the_number_counts_also_when_only_the_second_is_on_the_list():
+    advisor("7", SAMI)
+    first, second = account("sami"), account("deputy")
+    for user in (first, second):
+        older_link(user, "7")
+    deputy = people_names.new_person(MONA, source=ACCOUNT)
+    Person.objects.filter(pk=deputy.pk).update(user=second)
+    convert()
+    deputy.refresh_from_db()
+    assert (person_of(AcademicAdvisor, SAMI).user, deputy.user) == (first, second)
+    assert (spellings(deputy), hasattr(deputy, "advisor")) == ([MONA], False)
 
 
 @pytest.mark.parametrize("later", [False, True])
@@ -324,6 +362,7 @@ def test_of_two_accounts_with_one_number_the_first_is_the_advisors(later):
         lambda: AcademicAdvisor.objects.update(department="IS"),
         lambda: Instructor.objects.all().delete(),
         lambda: User.objects.create(username="somebody"),
+        lambda: connection.cursor().execute("with one as (select 1) update people set name = ''"),
     ],
 )
 def test_a_write_to_anything_else_undoes_all(write, monkeypatch):
@@ -331,7 +370,7 @@ def test_a_write_to_anything_else_undoes_all(write, monkeypatch):
     teacher(MONA)
     account("sami", role("advisor"), link="7")
     monkeypatch.setattr(people_names, "link_account", lambda *_args: write())
-    refused("Undone: it was about to write something else", "--apply")
+    refused("Undone: it was about to do something else", "--apply")
 
 
 def test_it_waits_for_nobody_for_long(monkeypatch):

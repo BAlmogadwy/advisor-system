@@ -400,11 +400,11 @@ def who_has_it(people: Iterable[Candidate]) -> str:
     )
 
 
-def asked_line(found: Found) -> str:
-    """The question in one line, for a command."""
+def asked_line(found: Found, who: str = "") -> str:
+    """The question in one line, for a command. ``who`` they are, in its own words."""
     return (
         f"ASK: {found.name} - the name is already here ({found.why}): "
-        f"{who_has_it(found.candidates)}. The same person?"
+        f"{who or who_has_it(found.candidates)}. The same person?"
     )
 
 
@@ -550,11 +550,16 @@ def person_of_row(
             kind, sides = ADVISOR, _sides({row.pk: 0}, {})[0]
         incoming = Incoming(row.full_name, sides, programmes_in(row.department))
         person_id = None
-        for one in _compared([incoming], kind).values():
+        for key, one in _compared([incoming], kind).items():
             # Whoever has a row of this kind is somebody else with the same name.
             free = {who.person_id for who in one.candidates if not who.has(kind)}
-            if one.person_id in free or answer in map(str, free):
-                person_id = int(answer) if answer in map(str, free) else one.person_id
+            rows = [other for other in older_rows(type(row)) if name_key(other.full_name) == key]
+            if len(rows) > 1 or len(one.candidates) > 1:
+                one = replace(one, status=QUESTION, person_id=None, why="several")
+            if answer in map(str, free):
+                person_id = int(answer)
+            elif one.person_id in free:
+                person_id = one.person_id
             elif free and answer == "":
                 raise NameAsked(one, free)
         person = Person.objects.filter(pk=person_id).first()

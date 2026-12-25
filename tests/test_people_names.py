@@ -287,6 +287,15 @@ def test_two_older_rows_with_one_name_are_a_question(boss):
     assert post(boss, "advisor_upsert", {**typed, "person": ANOTHER}).status_code == 200
 
 
+def test_neither_of_two_older_rows_with_one_name_is_joined_with_somebody(boss):
+    row = teacher(SALEM)
+    for number in ("7", "8"):
+        AcademicAdvisor.objects.create(advisor_id=number, full_name=SALEM, email=f"{number}@x.test")
+    typed = {"advisor_id": "7", "full_name": SALEM, "email": "7@x.test", "department": "CS"}
+    assert post(boss, "advisor_upsert", typed).status_code == 200
+    assert AcademicAdvisor.objects.get(pk="7").person_id not in {None, row.person_id}
+
+
 def test_an_older_row_that_is_no_advisor_yet_and_one_without_a_name(boss):
     AcademicAdvisor.objects.create(advisor_id=SALEM, full_name=SALEM, email="a@x.test")
     typed = {"advisor_id": "7", "full_name": SALEM, "email": "b@x.test", "department": "CS"}

@@ -33,17 +33,23 @@ from core.services.access.writer import RoleChangeRefused
 from core.services.people_names import ADVISOR_SCREEN, ANOTHER, TEACHER_SCREEN, NameAsked, name_key
 
 _SAME = "same"
-_WRITES = re.compile("INSERT|UPDATE|DELETE")
-_OURS = re.compile(
-    '(INSERT INTO|UPDATE|DELETE FROM) "(people|person_names)" '
+_MAY = re.compile(
+    "SELECT |(RELEASE |ROLLBACK TO )?SAVEPOINT "
+    '|(INSERT INTO|UPDATE|DELETE FROM) "(people|person_names)" '
     '|UPDATE "(academic_advisors|instructors)" SET "person_id" = %s WHERE '
 )
 
 
 def _nothing_else(execute: Any, sql: str, params: Any, many: bool, context: Any) -> Any:
-    if _WRITES.match(sql) and not _OURS.match(sql):
-        raise CommandError(f"Undone: it was about to write something else ({sql[:60]} ...).")
+    if not _MAY.match(sql):
+        raise CommandError(f"Undone: it was about to do something else ({sql[:60]} ...).")
     return execute(sql, params, many, context)
+
+
+def _who(ids: Iterable[int]) -> str:
+    """What these people are here. Not their numbers: those of a look are gone after it."""
+    told = people.who_they_are(Person.objects.filter(pk__in=ids).order_by("pk"), arabic=False)
+    return " | ".join(f"{one['name']}: {', '.join(one['is'])}" for one in told)
 
 
 class _Conversion:
@@ -57,10 +63,16 @@ class _Conversion:
         self.counts: dict[str, dict[str, int]] = {}
         accounts, everybody = self._accounts(), Person.objects.count()
         with connection.execute_wrapper(_nothing_else):
+            # Older code links an account to another advisor without a word to the list.
+            Person.objects.filter(advisor__isnull=False, user__isnull=False).exclude(
+                user__userscope__advisor_id=F("advisor__advisor_id")
+            ).update(user=None)
             advisors = sorted(people_names.older_rows(AcademicAdvisor), key=lambda row: int(row.pk))
             self._rows("advisors", AcademicAdvisor, advisors, ADVISOR_SCREEN)
             self._rows("teachers", Instructor, people_names.older_rows(Instructor), TEACHER_SCREEN)
-            self._follow_the_accounts()
+            linked = UserScope.objects.exclude(advisor_id="").order_by("user_id")
+            for user_id, advisor_id in list(linked.values_list("user_id", "advisor_id")):
+                people_names.link_account(user_id, advisor_id)
         for key, (name, _answer) in answers.items():
             if key not in self.asked:
                 raise CommandError(f"No question is open about this name: {name}")
@@ -90,39 +102,31 @@ class _Conversion:
 
     def _person_of(self, row: Any, source: str) -> Person | None:
         if isinstance(row, AcademicAdvisor):
-            # Whoever signs in with the account of this number is this advisor.
-            theirs = Person.objects.filter(
-                user__userscope__advisor_id=row.advisor_id, advisor__isnull=True
-            ).first()
+            # Whoever signs in with the (first) account of this number is this advisor.
+            linked = UserScope.objects.filter(advisor_id=row.advisor_id).order_by("user_id")
+            user_ids = linked.values_list("user_id", flat=True)[:1]
+            theirs = Person.objects.filter(user_id__in=list(user_ids)).first()
             if theirs is not None:
                 people_names.give_row(row, theirs, source=source)
                 return theirs
         try:
             return people_names.person_of_row(row, source=source, answer="")
         except NameAsked as asked:
-            found, free = asked.found, sorted(asked.free)
+            found, free = asked.found, asked.free
         self.asked.add(found.key)
         name, answer = self.answers.get(found.key, ("", ""))
         if not answer:
-            self.open.append(people_names.asked_line(found))
+            who = _who(one.person_id for one in found.candidates)
+            self.open.append(people_names.asked_line(found, who))
             return None
         if answer == _SAME:
-            if len(free) > 1:
+            if found.why == "several":
                 raise CommandError(
                     f"Several people have the name {name}. Answer --another, then join them on "
                     "the People page."
                 )
-            answer = str(free[0])
+            (answer,) = map(str, free)
         return people_names.person_of_row(row, source=source, answer=answer)
-
-    def _follow_the_accounts(self) -> None:
-        """Older code links an account to an advisor without a word to the list."""
-        Person.objects.filter(advisor__isnull=False, user__isnull=False).exclude(
-            user__userscope__advisor_id=F("advisor__advisor_id")
-        ).update(user=None)
-        linked = UserScope.objects.exclude(advisor_id="").order_by("user_id")
-        for user_id, advisor_id in list(linked.values_list("user_id", "advisor_id")):
-            people_names.link_account(user_id, advisor_id)
 
     def _accounts(self) -> dict[int, int]:
         return dict(Person.objects.filter(user__isnull=False).values_list("user_id", "pk"))
@@ -134,10 +138,7 @@ class _Conversion:
             for row in rows.order_by("pk"):
                 self.lines.append(f"LEFT OUT: {what} {row.pk}: {row.full_name}")
         for ids in people_names.namesakes():
-            several = Person.objects.filter(pk__in=ids).order_by("pk")
-            told = people.who_they_are(several, arabic=False)
-            words = " | ".join(f"{one['name']}: {', '.join(one['is'])}" for one in told)
-            self.lines.append(f"ONE NAME, OR NEARLY: {words}")
+            self.lines.append(f"ONE NAME, OR NEARLY: {_who(ids)}")
         nobodys = people.accounts(people.Filters()).filter(person__isnull=True)
         for username, number in nobodys.values_list("username", "userscope__advisor_id"):
             linked = f", linked to advisor no. {number}" if number else ""
