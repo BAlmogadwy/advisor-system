@@ -101,6 +101,17 @@ def test_a_course_is_listed_once_with_its_classes_and_a_second_section_apart():
     assert _week([_row("A", "MON", "09:00", "10:15")])["course_count"] == "1 course"
 
 
+def test_two_courses_of_one_code_are_two_courses():
+    view = _week(
+        [
+            _row("A", "MON", "09:00", "10:15", course_name="ONE"),
+            _row("A", "TUE", "09:00", "10:15", course_name="ANOTHER"),
+        ]
+    )
+    assert [c["name"] for c in view["courses"]] == ["ONE", "ANOTHER"]
+    assert view["course_count"] == "2 courses"
+
+
 def test_a_course_has_one_colour_in_all_the_timetables_of_the_page():
     hues: dict[str, int] = {}
 

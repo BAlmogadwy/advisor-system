@@ -461,6 +461,25 @@ class PlannerBoardPickerTests(PlannerBoardCase):
         expect(page.locator("#plbPop")).to_be_hidden()
         expect(block).to_be_focused()
 
+    def test_a_planned_block_opens_the_popover_when_its_ticked_sections_are_drawn_too(self) -> None:
+        page, fake = self._page()
+        self._rules(page, mode="ignore")
+        self._sections_pop(page, "AI331")
+        pop = page.locator("#plbPop")
+        for section in ("11", "12"):
+            pop.locator(f"input[name='plbOnly'][value='{section}']").check()
+        page.keyboard.press("Escape")
+        self._build(page, fake)
+        block = page.locator("#plbWeek .wk-b[data-act='week-open'][data-code='AI331']").first
+        # The press draws the week again, with the section it could have instead.
+        block.click()
+        expect(page.locator("#plbWeek .wk-b[data-kind='alt']").first).to_be_visible()
+        expect(pop).to_be_visible()
+        expect(page.locator("#plbDetailTitle")).to_contain_text("AI331")
+        page.keyboard.press("Escape")
+        expect(pop).to_be_hidden()
+        expect(block).to_be_focused()
+
     def test_removing_a_course_returns_it_to_its_source(self) -> None:
         page, fake = self._page()
         self._remove(page, "AI342")

@@ -57,17 +57,18 @@ def home_week(
         )
     classes.sort(key=_in_week)
 
-    courses: dict[tuple[str, str], dict[str, Any]] = {}
+    # Two courses can share a code; their names tell them apart.
+    courses: dict[tuple[str, str, str], dict[str, Any]] = {}
     for item in classes:
         item["hue"] = hues.setdefault(item["code"], len(hues) % HUES + 1)
         course = courses.setdefault(
-            (item["code"], item["section"]), {**item, "teachers": [], "classes": []}
+            (item["code"], item["name"], item["section"]), {**item, "teachers": [], "classes": []}
         )
         course["classes"].append({**item, "day": day_label(item["day"], language)})
         # A teacher is on file for each class, so a section can have more than one.
         if item["teacher"] and item["teacher"] not in course["teachers"]:
             course["teachers"].append(item["teacher"])
-    count = len({item["code"] for item in classes})
+    count = len({(item["code"], item["name"]) for item in classes})
     return {
         "week": {"key": key, "classes": classes},
         "courses": list(courses.values()),

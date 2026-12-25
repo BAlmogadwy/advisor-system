@@ -77,6 +77,19 @@ test('classes that overlap stand side by side, and the rest keep the whole day',
   assert.equal(box('C').dataset.clash, undefined);
 });
 
+test('a section in two rooms at one hour has one class, and no clash with itself', (t) => {
+  const { PlanWeek, host } = load(t);
+  const classes = ['A1', 'B2', 'A1'].map((room) => klass('A', 'SUN', '09:00', '10:15', { room }));
+  classes[2].section = 'M2';
+  assert.equal(words(PlanWeek.when(classes.slice(0, 2), 'en')), 'Sun 09:00–10:15');
+  PlanWeek.render(host, classes.slice(0, 2), { language: 'en' });
+  assert.deepEqual([...host.querySelectorAll('.wk-b')].map((box) => [box.querySelector('.wk-rm').textContent, box.dataset.clash]), [['A1 / B2', undefined]]);
+  assert.equal(host.querySelector('.wk-df').textContent, '1 classends 10:15');
+  // Two sections at one hour are two classes.
+  PlanWeek.render(host, classes, { language: 'en' });
+  assert.deepEqual([...host.querySelectorAll('.wk-b')].map((box) => box.dataset.clash), ['true', 'true']);
+});
+
 test('a class stands in its day, from its start to its end, five minutes a row', (t) => {
   const { PlanWeek, host } = load(t);
   const week = PlanWeek.render(host, [klass('A', 'TUE', '08:40', '10:20')], { language: 'en' });

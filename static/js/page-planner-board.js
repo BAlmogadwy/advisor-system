@@ -4670,8 +4670,9 @@
     $('plbFind').addEventListener('input', (event) => { state.pick.find = event.target.value; renderCourses(); });
     // The popover closes on a click outside it, once that click has done its work: closing on the
     // press could shift the page (the popover can reach below the plan) before the button is released.
+    // What was pressed may be out of the page by now: opening a panel can draw the week again.
     document.addEventListener('click', (event) => {
-      if (state.detail && !event.target.closest('#plbPop, .plb-secbtn, #plbWeek [data-act="week-open"]')) closeDetail(false);
+      if (state.detail && !event.target.closest('#plbPop, .plb-secbtn, [data-act="week-open"]')) closeDetail(false);
     });
     $('plbWeek').addEventListener('click', (event) => {
       const block = event.target.closest('[data-act="week-open"]');

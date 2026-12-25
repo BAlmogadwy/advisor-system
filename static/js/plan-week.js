@@ -169,10 +169,19 @@
     return match ? Number(match[1]) * 60 + Number(match[2]) : null;
   }
 
+  /* The classes with a day and a time, through the week. A section that has two rooms at one hour
+     has one class then. */
   function usable(classes) {
-    return (classes || []).map((item) => ({ ...item, from: minutes(item.start), to: minutes(item.end) }))
-      .filter((item) => DAYS.includes(item.day) && item.from !== null && item.to !== null && item.to > item.from)
-      .sort((a, b) => DAYS.indexOf(a.day) - DAYS.indexOf(b.day) || a.from - b.from || a.to - b.to);
+    const found = new Map();
+    for (const item of classes || []) {
+      const [from, to] = [minutes(item.start), minutes(item.end)];
+      if (!DAYS.includes(item.day) || from === null || to === null || to <= from) continue;
+      const id = [item.key || item.code, item.section, item.kind, item.day, from, to].join('|');
+      const first = found.get(id);
+      if (!first) found.set(id, { ...item, from, to });
+      else if (item.room !== first.room) first.room = [first.room, item.room].filter(Boolean).join(' / ');
+    }
+    return [...found.values()].sort((a, b) => DAYS.indexOf(a.day) - DAYS.indexOf(b.day) || a.from - b.from || a.to - b.to);
   }
 
   const range = (item) => `${item.start}–${item.end}`;
