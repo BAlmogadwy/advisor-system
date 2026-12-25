@@ -1,11 +1,14 @@
 """Filling a student's elective slots: the rules every caller shares.
 
 A plan row such as ``DS2`` is a *slot*: one course the student picks from the list the
-department published for it. Two resolvers turn slots into courses
-(``reporting.resolve_elective_recommendations`` and
-``timetable_generate._resolve_elective_slots``). What they have in common is here: which
-of a student's slots can have a course of their own, and what the student is recommended
-when one cannot.
+department published for it. ``reporting.resolve_elective_recommendations`` turns slots
+into courses for everybody who asks. The rules it follows are here:
+
+* The courses a student can really take come first.
+* A slot that is published but has no course for this student leaves its hours to the
+  next course in line.
+* A slot nothing is published for is unknown, not impossible. Where a slot may stand under
+  its own name, it takes the hours that are left after the courses.
 
 Pure: no query, so a caller loads its data once however often it asks.
 """
@@ -17,6 +20,10 @@ from typing import Any
 
 from core.services.eligibility import evaluate_prerequisites
 from core.services.student_helpers import normalize_code
+
+#: Why a published slot has no course for one student. Any other reason means that the
+#: slot's courses are not known.
+NO_COURSE_FOR_STUDENT = frozenset({"no_eligible_course", "courses_exhausted"})
 
 
 def courses_open_to_student(
@@ -106,8 +113,7 @@ def leave_out_unfillable_slots(
     ``unfilled(recs)`` says which slots stay without a course, and why:
     ``{student: {slot: reason}}``. ``recommend(student_ids, leave_out={student: slots})``
     is the recommender ``all_recs`` came from. The lists are replaced inside
-    ``all_recs``, so the students keep their order: the spread over a slot's courses
-    follows it.
+    ``all_recs``, so the students keep their order.
 
     Returns everything left out, in the shape ``unfilled`` answers in, for the caller to
     report: a slot must never vanish in silence.
@@ -129,3 +135,28 @@ def leave_out_unfillable_slots(
         }
         all_recs.update(pending)
     return left_out
+
+
+def add_unpublished_slots(
+    all_recs: dict[int, list[str]],
+    left_out: Mapping[int, Mapping[str, str]],
+    recommend: Callable[..., Mapping[int, list[str]]],
+) -> None:
+    """Put the slots whose courses are not known back, by name, after a student's courses.
+
+    They keep their rank among themselves and fill the hours the courses leave. One that
+    does not fit waits for a later term, like any course that does not fit. The courses
+    in ``all_recs`` stay exactly as ``leave_out_unfillable_slots`` settled them;
+    ``left_out`` is its answer and ``recommend`` the same recommender.
+    """
+    unknown: dict[int, set[str]] = {}
+    for sid, slots in left_out.items():
+        if names := {slot for slot, why in slots.items() if why not in NO_COURSE_FOR_STUDENT}:
+            unknown[sid] = names
+    if not unknown:
+        return
+    impossible = {sid: left_out[sid].keys() - names for sid, names in unknown.items()}
+    fresh = recommend(list(unknown), leave_out=impossible, put_last=unknown)
+    for sid, names in unknown.items():
+        by_name = [code for code in fresh.get(sid, ()) if normalize_code(code) in names]
+        all_recs[sid] = [*all_recs[sid], *by_name]

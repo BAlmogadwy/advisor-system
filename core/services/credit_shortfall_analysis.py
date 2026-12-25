@@ -7,8 +7,11 @@ Finds students whose recommended course load is below a threshold (default
   - Blocked courses: prerequisites not yet passed/studying
   - Recoverable courses: prerequisites met but not recommended (could be added)
 
-An elective slot counts as recoverable only through a course published for it in the
-year and term of the report.
+A student's hours are those of the list a timetable is generated from: an elective slot
+counts through the course the student takes for it, and a slot nothing is published for
+under its own name. A slot that is published but has no course for this student counts
+nothing and is named with the reason. Slots beyond the list are recoverable only through
+a course published for them in the year and term of the report.
 
 Ported from taibahScraping/utils/analyse_live_shortfall.py to use Django models.
 """
@@ -17,6 +20,8 @@ from __future__ import annotations
 
 import logging
 from collections import Counter
+from collections.abc import Mapping
+from functools import partial
 
 from core.models import (
     Course,
@@ -30,7 +35,11 @@ from core.services.elective_slots import courses_open_to_student
 from core.services.elective_validation import ElectiveMappingError, ElectiveSelection
 from core.services.recommender import recommended_credit_limit
 from core.services.recommender_batch import batch_recommend
-from core.services.reporting import get_student_ids
+from core.services.reporting import (
+    ElectiveTrace,
+    get_student_ids,
+    resolve_elective_recommendations,
+)
 from core.services.student_helpers import is_elective_slot
 
 logger = logging.getLogger(__name__)
@@ -97,16 +106,20 @@ def analyse_student_shortfall(
     recommendations: list[str],
     credit_map: dict[str, int],
     selection: ElectiveSelection | None,
+    slot_of: Mapping[str, str],
     min_credits: int = MIN_CREDITS,
 ) -> dict | None:
     """Analyse a single student's credit shortfall.
 
     ``selection`` holds the programme's elective publications for the term
-    (``_published_electives``).
+    (``_published_electives``), ``slot_of`` the slot each recommended elective
+    fills (``ElectiveTrace``).
     Returns None if the student has enough credits (>= min_credits).
     Otherwise returns a dict with shortfall details.
     """
-    total_credits = sum(credit_map.get(c, 3) for c in recommendations)
+    # The plan knows an elective by its slot.
+    on_the_plan = [slot_of.get(c, c) for c in recommendations]
+    total_credits = sum(credit_map.get(c, 3) for c in on_the_plan)
 
     if total_credits >= min_credits:
         return None
@@ -120,7 +133,7 @@ def analyse_student_shortfall(
     plan_courses = set(plan_types)
 
     # Courses remaining: not passed, not studying, not recommended
-    remaining = plan_courses - passed - studying - set(recommendations)
+    remaining = plan_courses - passed - studying - {*recommendations, *on_the_plan}
 
     # Student credit hours for hour-based prerequisites like "80(HOURS)"
     import re
@@ -255,6 +268,7 @@ def run_shortfall_analysis(
     )
 
     # Get recommendations per program
+    trace = ElectiveTrace()
     all_recs: dict[int, list[str]] = {}
     student_program_map: dict[int, str] = {}
 
@@ -265,7 +279,21 @@ def run_shortfall_analysis(
             )
         )
         if prog_sids:
-            recs = batch_recommend(prog_sids, prog, year, semester)
+            recommend = partial(
+                batch_recommend,
+                program=prog,
+                current_academic_year=year,
+                current_semester=semester,
+            )
+            recs = resolve_elective_recommendations(
+                recommend(prog_sids),
+                year=year,
+                semester=semester,
+                program=prog,
+                trace=trace,
+                recommend_again=recommend,
+                unpublished_by_name=True,
+            )
             all_recs.update(recs)
             for sid in prog_sids:
                 student_program_map[sid] = prog
@@ -294,6 +322,7 @@ def run_shortfall_analysis(
             recommendations=recs,
             credit_map=credit_map,
             selection=selections[prog],
+            slot_of=trace.slot_of.get(sid, {}),
             min_credits=min_credits,
         )
 

@@ -50,6 +50,7 @@ class BatchOptions(TypedDict, total=False):
 
     strict_passed_only: bool
     leave_out: Mapping[int, Collection[str]] | None
+    put_last: Mapping[int, Collection[str]] | None
 
 
 def calculate_real_student_term(
@@ -95,6 +96,7 @@ def batch_recommend(
     *,
     strict_passed_only: bool = False,
     leave_out: Mapping[int, Collection[str]] | None = None,
+    put_last: Mapping[int, Collection[str]] | None = None,
 ) -> dict[int, list[str]]:
     """Recommend next-semester courses for all students in a programme.
 
@@ -130,6 +132,10 @@ def batch_recommend(
         Elective slots no course can fill for that student: they are not
         recommended and their hours go to the next course in line (see
         ``core.services.elective_slots``).
+
+    put_last : mapping of student_id -> plan codes, optional
+        Elective slots nothing is published for: they rank after every other
+        course of that student, so they take only the hours the courses leave.
 
     Business Rules
     ---------------
@@ -223,6 +229,7 @@ def batch_recommend(
         passed = student_passed.get(sid, set())
         studying = student_studying.get(sid, set())
         left_out = leave_out.get(sid, ()) if leave_out else ()
+        last = put_last.get(sid, ()) if put_last else ()
 
         student_real_term = calculate_real_student_term(
             sid, current_academic_year, current_semester
@@ -282,8 +289,16 @@ def batch_recommend(
         #   3. Earlier programme term first
         #   4. Non-GS courses first (0 < 1)
         #   5. Alphabetical by code (tie-breaker for determinism)
+        # Slots to be put last come after every other course, in the same order.
         candidates.sort(
-            key=lambda x: (-x["_unlock"], x["_past_rank"], x["term"], x["_gs_rank"], x["code"])
+            key=lambda x: (
+                x["code"] in last,
+                -x["_unlock"],
+                x["_past_rank"],
+                x["term"],
+                x["_gs_rank"],
+                x["code"],
+            )
         )
 
         # Greedy knapsack: take courses in priority order until credit cap
@@ -311,6 +326,7 @@ def batch_recommend_multi_program(
     *,
     strict_passed_only: bool = False,
     leave_out: Mapping[int, Collection[str]] | None = None,
+    put_last: Mapping[int, Collection[str]] | None = None,
 ) -> dict[int, list[str]]:
     """Recommend courses for students across ALL programmes.
 
@@ -366,6 +382,7 @@ def batch_recommend_multi_program(
             current_semester,
             strict_passed_only=strict_passed_only,
             leave_out=leave_out,
+            put_last=put_last,
         )
         results.update(prog_results)
 

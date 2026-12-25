@@ -6,9 +6,13 @@
   wherever slots become courses, and is still reported.
 - Every slot gets a course of its own, never one the student has passed, is taking now
   or is recommended anyway.
+- A slot whose courses are not published stands under its own name in a timetable draft
+  and in the shortfall report, in the hours the student's courses leave. So a student has
+  the same courses in Section Planning and in the draft.
 - A list holds 18 hours at most, in the summer term 9.
 - A student who left is no demand; whoever lists students still names them.
-- The shortfall report reads the elective publications of its own year and term.
+- The shortfall report reads the elective publications of its own year and term, and
+  counts no hours for a slot the student has no course for.
 
 The programme QX, its courses and its students are invented.
 """
@@ -27,6 +31,7 @@ from core.models import (
     Prerequisite,
     ProgrammeRequirement,
     Room,
+    ScenarioStudentCourseRequest,
     Student,
     StudentCourse,
 )
@@ -118,9 +123,15 @@ def _student(
     status: str = "ACTIVE",
     passed: Iterable[str] = (),
     studying: Iterable[str] = (),
+    earned: int = 0,
 ) -> int:
     Student.objects.create(
-        student_id=sid, registration_no=str(sid), program=program, section=section, status=status
+        student_id=sid,
+        registration_no=str(sid),
+        program=program,
+        section=section,
+        status=status,
+        total_earned_credits=earned,
     )
     for state, codes in (("passed", passed), ("studying", studying)):
         for code in codes:
@@ -154,12 +165,33 @@ def _asked_for(snapshot) -> dict[int, set[str]]:
     return {int(d.student_id): {codes[o] for o in d.offering_ids} for d in snapshot.demand}
 
 
-def _generate(**scope) -> dict:
+def _generate(program: str | list[str] = "QX", section: str | None = "M") -> dict:
     from core.services.timetable_generate import generate_workspace_scenario
 
+    name = f"invented {program} {section}"
     return generate_workspace_scenario(
-        YEAR, 1, "QX", section="M", scenario_name="invented", run_autoplace=False, **scope
+        YEAR, 1, program, section=section, scenario_name=name, run_autoplace=False
     )
+
+
+def _seats(built: dict) -> dict[str, int]:
+    return {row["course_code"]: row["total_students"] for row in built["section_plan"]}
+
+
+def _unserved(built: dict) -> list[tuple[str, str, str, int]]:
+    """The slots the timetable builder reports, as Section Planning names them."""
+    keys = ("programme", "slot", "reason", "students")
+    return sorted(tuple(row[key] for key in keys) for row in built["unserved_elective_slots"])
+
+
+def _drafted(*built: dict) -> dict[int, list[str]]:
+    """What each student is down for in these timetable drafts."""
+    courses: dict[int, list[str]] = {}
+    for sid, code in ScenarioStudentCourseRequest.objects.filter(
+        scenario_id__in=[draft["scenario"]["id"] for draft in built]
+    ).values_list("student_id", "course_code"):
+        courses.setdefault(sid, []).append(code)
+    return {sid: sorted(codes) for sid, codes in courses.items()}
 
 
 # ── whole codes ─────────────────────────────────────────────────────────
@@ -261,16 +293,12 @@ def test_the_timetable_builder_plans_the_real_course_and_reports_both_slots(
     built = _generate()
     planned = build_planning_demand(YEAR, 1, program, section="M")
 
-    assert {row["course_code"] for row in built["section_plan"]} == {*FIRST, "QY401"}
-    dropped = [
-        (r["programme"], r["slot"], r["reason"], r["students"])
-        for r in built["unserved_elective_slots"]
-    ]
-    assert sorted(dropped) == [
+    assert set(_seats(built)) == {*FIRST, "QY401"}
+    assert _unserved(built) == [
         ("QX", "QX1", "no_eligible_course", 1),
         ("QX", "QX9", "no_eligible_course", 1),
     ]
-    assert planned.dropped_slots == tuple(sorted(dropped))
+    assert planned.dropped_slots == tuple(_unserved(built))
     assert set(planned.students[0].courses) == {*FIRST, "QY401"}
 
 
@@ -285,6 +313,16 @@ def test_the_batch_recommender_leaves_out_one_students_slots_only(two_empty_slot
 
     assert batch_recommend([SID, other], "QX", YEAR, 1, leave_out=leave_out) == wanted
     assert batch_recommend_multi_program([SID, other], YEAR, 1, leave_out=leave_out) == wanted
+
+
+def test_the_batch_recommender_puts_one_students_slots_last(two_empty_slots) -> None:
+    """The courses fill the hours of the first student; the second one's list stays."""
+    other = _student(SID + 1)
+    wanted = {SID: [*FIRST, "QY401"], other: ["QX1", *FIRST]}
+    put_last = {SID: {"QX1", "QX9"}}
+
+    assert batch_recommend([SID, other], "QX", YEAR, 1, put_last=put_last) == wanted
+    assert batch_recommend_multi_program([SID, other], YEAR, 1, put_last=put_last) == wanted
 
 
 def test_recommending_again_ends_even_if_the_slot_comes_back() -> None:
@@ -353,11 +391,7 @@ def test_a_slot_never_gives_a_course_the_student_is_recommended_anyway() -> None
     demand = build_planning_demand(YEAR, 1, "QX", section="M")
     assert demand.students[0].courses == ("QX482", "QX481")
     assert _asked_for(_snapshot()) == {SID: {"QX481", "QX482"}}
-    built = _generate()
-    assert {r["course_code"]: r["total_students"] for r in built["section_plan"]} == {
-        "QX481": 1,
-        "QX482": 1,
-    }
+    assert _seats(_generate()) == {"QX481": 1, "QX482": 1}
 
 
 def test_the_scheduler_counts_one_course_for_each_slot() -> None:
@@ -368,6 +402,133 @@ def test_the_scheduler_counts_one_course_for_each_slot() -> None:
     _student()
 
     assert _asked_for(_snapshot()) == {SID: {"QX481", "QX482"}}
+
+
+def test_the_order_students_come_in_changes_nobodys_course() -> None:
+    _plan(slots=["QX1"])
+    _publish("QX1", "QX481", "QX482")
+    lists = {_student(SID + n): ["QX1"] for n in range(2)}
+    wanted = {SID: ["QX481"], SID + 1: ["QX482"]}
+
+    for students in (list(lists), list(reversed(lists))):
+        resolved = resolve_elective_recommendations(
+            {sid: lists[sid] for sid in students}, year=YEAR, semester=1, program="QX"
+        )
+        assert resolved == wanted
+        assert list(resolved) == students, "and they stay in it"
+
+
+# ── a slot whose courses are not published ──────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("passed", "wanted"),
+    [
+        ([], [*FIRST, "QY401"]),
+        (["QY401", "QY402"], [*FIRST, "QX1"]),
+        (["QX305", "QY401", "QY402"], [*FIRST[:4], "QX1", "QX9"]),
+    ],
+)
+def test_a_draft_keeps_an_unpublished_slot_by_name_in_the_hours_left_over(
+    passed: list[str], wanted: list[str]
+) -> None:
+    """The courses the student can take come first, then the slots in their own rank."""
+    _plan(slots=["QX1", "QX9"], courses=[*FIRST, "QY401", "QY402"])
+    _student(passed=passed)
+
+    built = _generate()
+
+    assert _drafted(built) == {SID: sorted(wanted)}
+    assert _seats(built) == dict.fromkeys(wanted, 1)
+    assert _unserved(built) == [], "not known yet, so nothing is missing"
+
+
+def test_a_slot_with_an_invalid_publication_stands_by_name_and_is_reported() -> None:
+    _plan(slots=["QX1"], courses=["QX301"])
+    _publish("QX1", "QX481")
+    ElectiveCourse.objects.update(credit_hours=4)  # the slot has 3
+    _student()
+
+    built = _generate()
+
+    assert _seats(built) == {"QX1": 1, "QX301": 1}
+    assert _unserved(built) == [("QX", "QX1", "invalid_mapping", 1)]
+
+
+def test_a_draft_reads_the_base_programmes_publications() -> None:
+    _plan(slots=["QX1"], courses=["QX301"], program="QX2")
+    _publish("QX1", "QX481", program="QX")
+    _student(program="QX2")
+
+    assert _seats(_generate("QX2")) == {"QX301": 1, "QX481": 1}
+
+
+def test_a_draft_knows_the_hours_an_elective_asks_for() -> None:
+    """The slot is filled for the student with 90 hours; the other takes QY401 instead."""
+    _plan(slots=["QX1"], courses=[*FIRST, "QY401"])
+    _publish("QX1", "QX481", needs="90(HOURS)")
+    ready, early = _student(earned=90), _student(SID + 1, earned=89)
+
+    built = _generate()
+
+    assert _drafted(built) == {
+        ready: [*FIRST, "QX481"],
+        early: [*FIRST, "QY401"],
+    }
+    assert _unserved(built) == [("QX", "QX1", "no_eligible_course", 1)]
+
+
+def test_a_student_has_the_same_courses_in_section_planning_and_in_the_draft() -> None:
+    """QX1 has two courses, QX2 and QX3 one of these, QX4 one that needs QX999, QX5 one
+    that is not valid (4 hours, the slot has 3) and QX6 none. QX2's own plan has QX1 and
+    QX6, with what QX publishes for them."""
+    _plan(
+        slots=["QX1", "QX2", "QX3", "QX4", "QX5", "QX6"],
+        courses=["QX301", "QX302", "QY401", "QY402", "QY403"],
+    )
+    _plan(slots=["QX1", "QX6"], courses=["QX301"], program="QX2")
+    _publish("QX1", "QX481", "QX482")
+    for slot in ("QX2", "QX3"):
+        _publish(slot, "QX481")
+    _publish("QX4", "QX483", needs="QX999")
+    _publish("QX5", "QX484")
+    ElectiveCourse.objects.filter(course_code="QX484").update(credit_hours=4)
+    rows = [
+        # programme, section, passed, courses, slots by name
+        ("QX", "M", "", "QX301 QX302 QX481 QX482 QY401 QY402", ""),
+        ("QX", "M", "QY401 QY402", "QX301 QX302 QX481 QX482 QY403", "QX5"),
+        ("QX", "M", "QX482 QY401 QY402 QY403", "QX301 QX302 QX481", "QX5 QX6"),
+        ("QX", "F", "QX999 QY401 QY402 QY403", "QX301 QX302 QX481 QX482 QX483", "QX5"),
+        ("QX2", "M", "", "QX301 QX481", "QX6"),
+        ("QX2", "F", "", "QX301 QX481", "QX6"),
+        ("QX2", "M", "", "QX301 QX482", "QX6"),
+    ]
+    courses, drafted = {}, {}
+    for n, (program, section, passed, real, by_name) in enumerate(rows):
+        sid = _student(SID + n, program=program, section=section, passed=passed.split())
+        courses[sid] = real.split()
+        drafted[sid] = sorted([*real.split(), *by_name.split()])
+
+    def planned(*programs: str | None) -> dict[int, list[str]]:
+        return {
+            student.student_id: sorted(student.courses)
+            for program in programs
+            for section in "MF"
+            for student in build_planning_demand(YEAR, 1, program, section=section).students
+        }
+
+    assert planned("QX", "QX2") == courses
+    assert planned(None) == courses
+    men = _generate("QX", "M")
+    others = [_generate("QX", "F"), _generate("QX2", "M"), _generate("QX2", "F")]
+    assert _drafted(men, *others) == drafted
+    assert _drafted(_generate(["QX", "QX2"], None)) == drafted
+    assert _asked_for(_snapshot()) == {sid: set(courses[sid]) for sid in (SID, SID + 1, SID + 2)}
+    assert _unserved(men) == [
+        row
+        for row in build_planning_demand(YEAR, 1, "QX", section="M").dropped_slots
+        if row[2] != "not_published"
+    ]
 
 
 # ── the hours of a term ─────────────────────────────────────────────────
@@ -488,9 +649,7 @@ def test_the_timetable_builder_plans_no_seat_for_who_left(people) -> None:
     built = _generate()
 
     assert built["student_summary"]["total"] == 3
-    assert [(r["course_code"], r["total_students"]) for r in built["section_plan"]] == [
-        ("QX301", 3)
-    ]
+    assert _seats(built) == {"QX301": 3}
 
 
 def test_the_scheduler_leaves_out_who_left_and_who_is_on_leave(people) -> None:
@@ -593,8 +752,48 @@ def test_the_shortfall_report_offers_only_courses_open_to_the_student() -> None:
     assert _slot_in_report() == ([], [("QX1", "mapping is invalid")])
 
 
+def test_a_slot_without_a_course_for_the_student_is_no_hours_in_the_report() -> None:
+    """Three courses and the slot are the 12 hours of the minimum. In 1448/2 the slot's
+    only course is not open to the student; what 1448/1 publishes does not help."""
+    _plan(slots=["QX1"], courses=["QX301", "QX302", "QX303"], term=6)
+    _student()
+    _publish("QX1", "QX481", term=1)
+    _publish("QX1", "QX482", term=2, needs="QX999")
+
+    (student,) = run_shortfall_analysis(YEAR, 2, ["QX"])["shortfall_students"]
+
+    assert student["recommended_credits"] == 9
+    assert student["recommended_courses"] == ["QX301", "QX302", "QX303"]
+    assert student["blocked_courses"] == [("QX1", "no eligible elective courses")]
+    assert student["recoverable_courses"] == []
+
+    this_term = ElectiveTermMapping.objects.filter(term=2)
+    _publish("QX1", "QX483", term=2)
+    assert run_shortfall_analysis(YEAR, 2, ["QX"])["shortfall_count"] == 0, "a course of 3 hours"
+    this_term.delete()
+    assert run_shortfall_analysis(YEAR, 2, ["QX"])["shortfall_count"] == 0, "not known yet"
+
+
+def test_the_report_counts_an_elective_with_the_hours_of_its_slot() -> None:
+    """The slot has 4 hours. QX481 is a course of the plan as well, later and with 3."""
+    _plan(slots=["QX1"], courses=["QX301", "QX302"], term=6)
+    _plan(courses=["QX481"], term=8)
+    _publish("QX1", "QX481", term=2)
+    ProgrammeRequirement.objects.filter(course_code="QX1").update(credit_hours=4)
+    ElectiveCourse.objects.update(credit_hours=4)
+    _student()
+
+    (student,) = run_shortfall_analysis(YEAR, 2, ["QX"])["shortfall_students"]
+
+    assert student["recommended_credits"] == 10
+    assert student["recommended_courses"] == ["QX481", "QX301", "QX302"]
+    assert (student["blocked_courses"], student["recoverable_courses"]) == ([], [])
+
+
 def test_a_full_summer_list_is_no_shortfall() -> None:
-    _plan(courses=[f"QX30{n}" for n in range(1, 8)])
+    """The slot QX1 comes first; without a course it leaves its hours to the next one."""
+    _plan(slots=["QX1"], courses=[f"QX30{n}" for n in range(1, 8)])
+    _publish("QX1", "QX481", term=3, needs="QX999")
     _student()
 
     def short(semester: int, **kwargs) -> tuple[int, int]:

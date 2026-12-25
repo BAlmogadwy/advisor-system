@@ -7,6 +7,7 @@ from typing import Unpack
 from core.models import ProgrammeRequirement, Student, StudentCourse
 from core.services.course_identity import planner_course_key
 from core.services.elective_slots import (
+    add_unpublished_slots,
     courses_open_to_student,
     leave_out_unfillable_slots,
     match_slots_to_courses,
@@ -42,10 +43,12 @@ class ElectiveTrace:
     demands that became no course at all, and why (``not_published``,
     ``invalid_mapping``, ``no_eligible_course``, ``courses_exhausted`` when the
     student's other slots took every course it offers, ``no_term_scope``).
+    ``slot_of[student][course]`` is the slot that course fills for the student.
     """
 
     picks: Counter[tuple[str, str, str]] = field(default_factory=Counter)
     dropped: Counter[tuple[str, str, str]] = field(default_factory=Counter)
+    slot_of: dict[int, dict[str, str]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -388,6 +391,7 @@ def resolve_elective_recommendations(
     strict_passed_only: bool = False,
     trace: ElectiveTrace | None = None,
     recommend_again: Callable[..., Mapping[int, list[str]]] | None = None,
+    unpublished_by_name: bool = False,
 ) -> dict[int, list[str]]:
     """Replace mapped elective placeholders with eligible real electives.
 
@@ -402,6 +406,11 @@ def resolve_elective_recommendations(
     recommends and resolves passes it, so that a dropped slot leaves its hours
     to the next course the student can take (``leave_out_unfillable_slots``).
 
+    ``unpublished_by_name`` is for a timetable draft and a count of a student's
+    hours, where a slot may stand under its own name: the slots nothing valid is
+    published for come back after the courses, while they fit the term's hours
+    (``add_unpublished_slots``). The courses are the same with and without it.
+
     Pass ``trace`` to learn which slot each resolved elective fills and which
     slot demands were dropped (see ``ElectiveTrace``); the result is the same.
     """
@@ -410,18 +419,21 @@ def resolve_elective_recommendations(
 
     student_ids = list(all_recs.keys())
     student_programs: dict[int, str] = {}
+    student_cohorts: dict[int, str | None] = {}
     student_credits: dict[int, tuple[int, int]] = {}
-    for sid, prog, earned, registered in Student.objects.filter(
+    for sid, prog, section, earned, registered in Student.objects.filter(
         student_id__in=student_ids
     ).values_list(
         "student_id",
         "program",
+        "section",
         "total_earned_credits",
         "current_registered_credits",
     ):
         sid_int = int(sid)
         if prog:
             student_programs[sid_int] = str(prog)
+        student_cohorts[sid_int] = cohort_of_student_section(section)
         student_credits[sid_int] = (int(earned or 0), int(registered or 0))
 
     if isinstance(program, str):
@@ -457,15 +469,16 @@ def resolve_elective_recommendations(
                 if code and len(rows) == 1 and not is_elective_slot(rows[0]["type"])
             }
 
-    sc_qs = StudentCourse.objects.filter(student_id__in=student_ids).select_related("course")
     passed: dict[int, set[str]] = defaultdict(set)
     studying: dict[int, set[str]] = defaultdict(set)
-    for sc in sc_qs:
-        code = normalize_code(sc.course.course_code)
-        if sc.status == "passed":
-            passed[int(sc.student_id)].add(code)
-        elif sc.status == "studying":
-            studying[int(sc.student_id)].add(code)
+    # Values, not objects: a whole college has some 200,000 rows here.
+    for sid, code, status in StudentCourse.objects.filter(student_id__in=student_ids).values_list(
+        "student_id", "course__course_code", "status"
+    ):
+        if status == "passed":
+            passed[int(sid)].add(normalize_code(code))
+        elif status == "studying":
+            studying[int(sid)].add(normalize_code(code))
 
     def programme_of(sid: int) -> str:
         return str((program if isinstance(program, str) else student_programs.get(int(sid))) or "")
@@ -523,27 +536,35 @@ def resolve_elective_recommendations(
         return reasons
 
     settled = dict(all_recs)
-    dropped_slots = leave_out_unfillable_slots(
-        settled, unfilled, recommend_again or (lambda _student_ids, leave_out: all_recs)
-    )
+    recommend = recommend_again or (lambda _student_ids, **_options: all_recs)
+    dropped_slots = leave_out_unfillable_slots(settled, unfilled, recommend)
+    if unpublished_by_name:
+        add_unpublished_slots(settled, dropped_slots, recommend)
 
-    resolved: dict[int, list[str]] = {}
-    assignment_count: Counter[str] = Counter()
-    for sid, recs in settled.items():
+    # In the order of the student numbers, and counted for each programme and
+    # section on its own: a student's courses depend neither on the order the
+    # students come in nor on who else is planned in the same run.
+    picks_of: dict[int, dict[str, str]] = {}
+    assignment_count: Counter[tuple[str, str | None, str]] = Counter()
+    for sid in sorted(settled):
+        label, cohort = programme_of(sid), student_cohorts.get(sid)
         # Least-used course first, so a slot's students spread over its courses.
         picks = match_slots_to_courses(
             {
-                slot: sorted(courses, key=lambda c: (assignment_count[c], c))
+                slot: sorted(courses, key=lambda c: (assignment_count[label, cohort, c], c))
                 for slot, courses in eligible_courses[sid].items()
             }
         )
-        assignment_count.update(picks.values())
-        resolved[sid] = [picks.get(normalize_code(code), code) for code in recs]
+        assignment_count.update((label, cohort, course) for course in picks.values())
+        picks_of[sid] = picks
         if trace is not None:
-            label = programme_of(sid)
+            trace.slot_of[sid] = {course: slot for slot, course in picks.items()}
             trace.picks.update((label, slot, course) for slot, course in picks.items())
             trace.dropped.update(
                 (label, slot, reason) for slot, reason in dropped_slots.get(sid, {}).items()
             )
 
-    return resolved
+    return {
+        sid: [picks_of[sid].get(normalize_code(code), code) for code in recs]
+        for sid, recs in settled.items()
+    }

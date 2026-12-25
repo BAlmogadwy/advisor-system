@@ -39,6 +39,13 @@ planning year/term and reject missing owners, wrong owners, incompatible or
 unverified credits, and ambiguous normalized catalogue identities. Invalid slots
 withhold their actionable options.
 
+Course lists, Section Planning, timetable drafts, the scheduler's intake and the
+credit-shortfall report follow one rule on top of it (`core/services/elective_slots.py`).
+The courses a student can take come first. A published slot without a course for the
+student leaves its hours to the next course. A slot with no valid publication stands
+under its own name in a timetable draft and in the shortfall report, in the hours the
+courses leave. So a student has the same courses in Section Planning and in a draft.
+
 Supported versioned-programme fallback remains available, including AI2 to AI,
 with exact-programme precedence. Historical academic evidence and earned-credit
 recognition use their existing reader. Passed/studying placeholder handling is
