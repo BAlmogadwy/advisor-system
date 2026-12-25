@@ -9911,212 +9911,7 @@ html[data-theme="dark"] .trace-btn-copy { color: var(--t3) !important; }
     .dba-snapshot-actions span { color: var(--t3); font-size: var(--text-xs); }
     .dba-snapshot-actions .btn { flex: 0 0 auto; }
 
-    /* Current-section CSV merge workflow */
-    .dba-current-import-route,
-    .dba-current-import-actions,
-    .dba-current-import-preview-head,
-    .dba-current-import-table-head,
-    .dba-current-import-confirm {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 1rem;
-    }
-    .dba-current-import-route {
-      margin-bottom: 1rem;
-      padding: 0.8rem 0.9rem;
-      border: 1px solid var(--teal-border);
-      border-radius: var(--radius);
-      background: color-mix(in srgb, var(--teal) 5%, var(--card));
-    }
-    .dba-current-import-route > div,
-    .dba-current-import-confirm > div {
-      display: flex;
-      min-width: 0;
-      flex-direction: column;
-      gap: 0.15rem;
-    }
-    .dba-current-import-route strong,
-    .dba-current-import-confirm strong { color: var(--t1); font-size: var(--text-sm); }
-    .dba-current-import-route span,
-    .dba-current-import-confirm span { color: var(--t3); font-size: var(--text-xs); line-height: 1.5; }
-    .dba-current-import-route .btn { flex: 0 0 auto; }
-
-    .dba-source-choice {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 0.5rem;
-    }
-    .dba-source-choice > label {
-      display: flex;
-      min-height: 64px;
-      align-items: flex-start;
-      gap: 0.55rem;
-      padding: 0.65rem 0.7rem;
-      border: 1px solid var(--line);
-      border-radius: var(--radius);
-      cursor: pointer;
-      background: var(--glass-bg-data);
-    }
-    .dba-source-choice > label:has(input:checked) {
-      border-color: var(--teal);
-      box-shadow: 0 0 0 2px color-mix(in srgb, var(--teal) 9%, transparent);
-    }
-    .dba-source-choice input { margin-top: 0.15rem; }
-    .dba-source-choice label > span { display: flex; flex-direction: column; gap: 0.1rem; }
-    .dba-source-choice strong { color: var(--t1); font-size: var(--text-xs); }
-    .dba-source-choice small { color: var(--t3); font-size: var(--text-micro); line-height: 1.35; }
-
-    .dba-default-programmes {
-      margin-top: 1rem;
-      padding-top: 0.9rem;
-      border-top: 1px solid var(--line);
-    }
-    .dba-default-programmes legend {
-      width: auto;
-      margin-bottom: 0.15rem;
-      color: var(--t1);
-      font-size: var(--text-sm);
-      font-weight: 700;
-    }
-    .dba-default-programmes p {
-      margin-bottom: 0.55rem;
-      color: var(--t3);
-      font-size: var(--text-xs);
-      line-height: 1.5;
-    }
-    .dba-programme-selector { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
-    .dba-programme-option {
-      display: inline-flex;
-      min-height: 36px;
-      align-items: center;
-      gap: 0.4rem;
-      padding: 0.35rem 0.65rem;
-      border: 1px solid var(--line);
-      border-radius: var(--radius-pill);
-      cursor: pointer;
-      color: var(--t2);
-      background: var(--glass-bg-data);
-      font-size: var(--text-xs);
-      font-weight: 700;
-    }
-    .dba-programme-option:has(input:checked) {
-      border-color: var(--teal);
-      color: var(--text-brand);
-      background: color-mix(in srgb, var(--teal) 7%, var(--card));
-    }
-    .dba-programme-option input { margin: 0; }
-
-    .dba-current-import-actions {
-      align-items: flex-start;
-      margin-top: 1rem;
-    }
-    .dba-current-import-actions > span {
-      max-width: 54rem;
-      color: var(--t3);
-      font-size: var(--text-xs);
-      line-height: 1.55;
-    }
-    .dba-current-import-actions .btn { flex: 0 0 auto; }
-
-    .dba-current-import-preview-head { align-items: flex-start; }
-    .dba-current-import-preview-head p { color: var(--t3); font-size: var(--text-xs); }
-    .dba-preview-ready.is-blocked {
-      border-color: color-mix(in srgb, var(--danger) 28%, var(--line));
-      color: var(--danger);
-      background: color-mix(in srgb, var(--danger) 6%, var(--card));
-    }
-    .dba-current-import-metrics {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 0.55rem;
-      margin-top: 1rem;
-    }
-    .dba-current-import-metric {
-      display: flex;
-      min-height: 68px;
-      flex-direction: column;
-      justify-content: center;
-      gap: 0.2rem;
-      padding: 0.65rem 0.75rem;
-      border: 1px solid var(--line);
-      border-radius: var(--radius);
-      background: var(--glass-bg-data);
-    }
-    .dba-current-import-metric span { color: var(--t3); font-size: var(--text-micro); font-weight: 700; }
-    .dba-current-import-metric strong { color: var(--t1); font-size: var(--text-xl); line-height: 1; }
-    .dba-current-import-metric.is-new strong,
-    .dba-current-import-metric.is-add strong { color: var(--sev-ok); }
-    .dba-current-import-metric.is-remove strong { color: var(--royal); }
-    .dba-current-import-metric.is-warning strong { color: var(--sev-warning); }
-
-    .dba-current-import-programme-status {
-      margin-top: 0.7rem;
-      padding: 0.65rem 0.75rem;
-      border-inline-start: 3px solid var(--teal);
-      border-radius: var(--radius-sm);
-      color: var(--t2);
-      background: color-mix(in srgb, var(--teal) 5%, var(--card));
-      font-size: var(--text-xs);
-      line-height: 1.55;
-    }
-    .dba-current-import-table-head { margin-bottom: 0.45rem; }
-    .dba-current-import-table-head strong { color: var(--t2); font-size: var(--text-xs); }
-    .dba-current-import-table-head span { color: var(--t3); font-size: var(--text-xs); }
-    .dba-current-import-table-wrap {
-      max-height: 340px;
-      border: 1px solid var(--line);
-      border-radius: var(--radius);
-    }
-    .dba-current-import-table { color: var(--t2); font-size: var(--text-xs); }
-    .dba-current-import-table thead th {
-      position: sticky;
-      z-index: 1;
-      top: 0;
-      border-color: var(--line);
-      color: var(--t3);
-      background: var(--card);
-      font-size: var(--text-micro);
-      white-space: nowrap;
-    }
-    .dba-current-import-table td { border-color: var(--line); vertical-align: middle; }
-    .dba-current-import-table td:first-child small {
-      display: block;
-      max-width: 15rem;
-      overflow: hidden;
-      margin-top: 0.08rem;
-      color: var(--t3);
-      font-size: var(--text-micro);
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .dba-programme-unassigned { color: var(--sev-warning); font-size: var(--text-micro); font-weight: 700; }
-    .dba-assignment-source {
-      display: inline-flex;
-      padding: 0.16rem 0.4rem;
-      border: 1px solid var(--line);
-      border-radius: var(--radius-pill);
-      color: var(--t3);
-      background: var(--glass-bg-data);
-      font-size: var(--text-micro);
-      font-weight: 700;
-      white-space: nowrap;
-    }
-    .dba-assignment-source.is-csv { border-color: var(--teal-border); color: var(--text-brand); }
-    .dba-assignment-source.is-default { border-color: color-mix(in srgb, var(--royal) 28%, var(--line)); color: var(--royal); }
-    .dba-assignment-source.is-preserved { border-color: var(--line); color: var(--t2); }
-    .dba-assignment-source.is-mixed { border-color: color-mix(in srgb, var(--warning) 35%, var(--line)); color: var(--sev-warning); }
-    .dba-assignment-source.is-unassigned { border-color: color-mix(in srgb, var(--warning) 35%, var(--line)); color: var(--sev-warning); }
-
-    .dba-current-import-confirm {
-      padding: 0.9rem 1rem;
-      border: 1px solid var(--teal-border);
-      border-radius: var(--radius);
-      background: color-mix(in srgb, var(--teal) 4%, var(--card));
-    }
-    .dba-current-import-confirm .btn { flex: 0 0 auto; }
-
-    /* Step flow indicator (for term sections) */
+    /* Step flow indicator (Oracle plan import) */
     .dba-steps {
       display:      flex;
       align-items:  center;
@@ -10178,13 +9973,6 @@ html[data-theme="dark"] .trace-btn-copy { color: var(--t3) !important; }
       .dba-snapshot-preserved ul { grid-template-columns: 1fr; }
       .dba-snapshot-actions { align-items: stretch; flex-direction: column; }
       .dba-snapshot-actions .btn { width: 100%; }
-      .dba-current-import-route,
-      .dba-current-import-actions,
-      .dba-current-import-confirm { align-items: stretch; flex-direction: column; }
-      .dba-current-import-route .btn,
-      .dba-current-import-actions .btn,
-      .dba-current-import-confirm .btn { width: 100%; }
-      .dba-current-import-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
 
     /* ═══════════════════════════════════════════════════════════
@@ -10274,10 +10062,6 @@ html[data-theme="dark"] .trace-btn-copy { color: var(--t3) !important; }
       background: rgba(220,38,38,0.07);
     }
     html[data-theme="dark"] .dba-snapshot-note { background: rgba(245,158,11,0.07); }
-    html[data-theme="dark"] .dba-current-import-route,
-    html[data-theme="dark"] .dba-current-import-programme-status,
-    html[data-theme="dark"] .dba-current-import-confirm { background: rgba(10,142,110,0.07); }
-    html[data-theme="dark"] .dba-current-import-table thead th { background: var(--card); }
 
     /* Step indicators */
     html[data-theme="dark"] .dba-step {
@@ -17081,7 +16865,6 @@ html[data-theme="dark"] .student-timetable-calendar :is(.wg-h, .wg-cid, .wg-meta
 .audit-table th,
 #umTable thead th,
 .dba-snapshot-table thead th,
-.dba-current-import-table thead th,
 .ap-grad-term-table th,
 .ai-cases thead th {
   font-family: var(--font-body);
@@ -17096,7 +16879,6 @@ html[dir="rtl"] .tbl-card thead th,
 html[dir="rtl"] .audit-table th,
 html[dir="rtl"] #umTable thead th,
 html[dir="rtl"] .dba-snapshot-table thead th,
-html[dir="rtl"] .dba-current-import-table thead th,
 html[dir="rtl"] .ap-grad-term-table th,
 html[dir="rtl"] .ai-cases thead th {
   text-transform: none;
