@@ -76,7 +76,10 @@ def section_is_available_to_delivery_board(
     scenario_id: object,
     program: object,
 ) -> bool:
-    """Validate board eligibility again at the placement mutation boundary."""
+    """Validate board eligibility again at the placement mutation boundary.
+
+    A closed section is not refused: no list offers it, and taking one off a board can be undone.
+    """
     section_scenario_id = getattr(section, "scenario_id", None)
     if section_scenario_id is not None:
         return str(section_scenario_id) == str(scenario_id)

@@ -289,6 +289,21 @@ def test_a_section_printed_twice_in_two_ways_is_not_closed():
     twice = read(page(bare("M1", "1"), section(registered="4", serial="2")))
     assert twice["page"]["contradictions"] == 1
     assert (twice["page"]["closed"], closed_here()) == ([], set())
+    # A section closed here opens again by either printing.
+    TermSection.objects.update(closed=True)
+    twice = read(page(bare("M1", "1"), section(registered="4", serial="2")))
+    assert [one["section"] for one in twice["page"]["opened"]] == ["M1"]
+    assert closed_here() == set()
+    # Two ways that both say closed: only the teacher differs.
+    twice = read(page(bare("M1", "1"), section(sun="", wed="", registered="0", serial="2")))
+    assert (twice["page"]["contradictions"], closed_here()) == (1, {"M1"})
+
+
+def test_the_other_sides_rows_open_nothing():
+    read(page(section("F3", HUDA), header=head("F")))
+    TermSection.objects.update(closed=True)
+    twice = page(section(), section("F3", HUDA, serial="2"), section("F3", AHMAD, serial="3"))
+    assert (read(twice)["page"]["opened"], closed_here()) == ([], {"F3"})
 
 
 def test_a_mark_changed_after_the_preview_asks_for_a_new_one():

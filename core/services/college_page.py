@@ -82,8 +82,8 @@ class CollegePage:
     unreadable: int
     other_side: int
     contradictions: int
-    #: Printed twice in two ways, by course and label: not known to be closed.
-    disputed: frozenset[tuple[str, str]] = frozenset()
+    #: The second way, of the sections printed in two.
+    left_out: tuple[FacultySectionRow, ...] = ()
 
 
 @dataclass
@@ -174,7 +174,7 @@ def read_page(raw: bytes) -> CollegePage:
         parsed.skipped,
         other_side,
         parsed.duplicates,
-        parsed.disputed,
+        tuple(row for row in parsed.left_out if section_gender(row.section) in ("", header.side)),
     )
 
 
@@ -277,31 +277,32 @@ def _compare(page: CollegePage) -> _Plan:
         for key, label in ours
         if key in courses and section_gender(label) == side and (key, label) not in on_page
     )
-    plan.closed = _closed(page, ours, times)
-    plan.opened = [
-        section
-        for row in printed
-        if (section := ours.get((row.course_key, row.section)))
-        and section.closed
-        and (_times(row) or row.registered)
-    ]
+    plan.closed, plan.opened = _closed_and_opened(page, ours, times)
     return plan
 
 
-def _closed(
+def _closed_and_opened(
     page: CollegePage,
     ours: Mapping[tuple[str, str], TermSection],
     times: Mapping[int, set[Time]],
-) -> list[_Closed]:
-    found = {}
-    for row in (*page.rows, *page.empty):
-        key = (row.course_key, row.section)
+) -> tuple[list[_Closed], list[TermSection]]:
+    """The sections the page has closed, and those closed here that it has open again."""
+    printed = defaultdict(list)
+    for row in (*page.rows, *page.empty, *page.left_out):
+        printed[row.course_key, row.section].append(row)
+    found, opened = {}, []
+    for key, rows in printed.items():
         section = ours.get(key)
-        if section is None or key in page.disputed:
+        if section is None:
             continue
+        if any(_times(row) or row.registered for row in rows):
+            if section.closed:
+                opened.append(section)
         # A number that could not be read is None: it does not say that nobody is there.
-        if times.get(section.pk) and not row.meetings and row.registered == 0:
-            found[section.pk] = (row, section)
+        elif times.get(section.pk) and not any(
+            row.meetings or row.registered is None for row in rows
+        ):
+            found[section.pk] = (rows[0], section)
     students = Counter(
         StudentTermSection.objects.filter(
             term_section__in=found,
@@ -310,10 +311,11 @@ def _closed(
             term=str(page.header.term),
         ).values_list("term_section_id", flat=True)
     )
-    return sorted(
+    closed = sorted(
         (_Closed(row, section, students[pk]) for pk, (row, section) in found.items()),
         key=lambda one: (one.row.course_key, one.row.section),
     )
+    return closed, opened
 
 
 def _incoming(plan: _Plan) -> list[Incoming]:

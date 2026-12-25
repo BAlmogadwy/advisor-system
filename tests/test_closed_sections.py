@@ -16,16 +16,27 @@ import pytest
 from django.db import IntegrityError, transaction
 from django.urls import reverse
 
-from core.models import DeliveryBoard, Student, TermSection, TimetableScenario
+from core.models import (
+    DeliveryBoard,
+    PlannerDraft,
+    SectionPlacement,
+    Student,
+    StudentTermSection,
+    TermSection,
+    TimetableScenario,
+)
 from core.services import timetable_request_checks as checks
 from core.services.advisor_graduation_optimization import build_optimized_current_offerings_report
+from core.services.advisor_principal import AdvisorPrincipal
 from core.services.planner_builder import _catalog_for_courses
-from core.services.rbac import ROLE_SUPER_ADMIN
+from core.services.rbac import ROLE_STUDENT, ROLE_SUPER_ADMIN
 from core.services.section_programmes import (
     filter_sections_for_delivery_board,
     filter_sections_for_program,
 )
 from core.services.section_register import Register
+from core.services.student_advisor_v2 import execute_student_v2_tool
+from core.services.student_plan import read_plan
 from core.services.student_planner import (
     SectionLabelPin,
     SectionPinResolutionError,
@@ -35,6 +46,7 @@ from core.services.student_sections import section_is_open_to
 from core.services.student_timetable_ingest import _ensure_term_section
 from core.services.term_sections import import_term_sections_from_csv
 from core.services.timetable_feedback import catalogue_sections_for
+from core.services.timetable_scenario_copy import copy_timetable_scenario
 from core.services.virtual_advisor_capabilities import _student_sections_context
 from tests import student_planner_support as sp
 from tests import timetable_request_support as support
@@ -186,13 +198,31 @@ def test_a_choice_of_a_section_closed_since_is_told_as_gone(world):
     pin = {"SP211": world.sections["SP211", "M1"].pk}
     saved = page.post("planner_draft_edit", {"course_codes": ["SP211"], "fixed_sections": pin})
     assert saved.status_code == 200, saved.content
-    from core.models import PlannerDraft
-    from core.services.student_plan import read_plan
-
     draft = PlannerDraft.objects.get(student_id=SID)
     assert (read_plan(draft).pins, read_plan(draft).gone) == (pin, ())
     close(world, "M1")
     assert (read_plan(draft).pins, read_plan(draft).gone) == ({}, ("SP211",))
+
+
+def test_who_is_registered_in_it_may_fix_it_and_stays_in_a_week_built_anew(world):
+    page = open_page(SID)
+    pin = {"SP211": world.sections["SP211", "M1"].pk}
+    page.save("SP211", pins=pin)
+    close(world, "M1", "M2")
+    sp.hold(world.sections["SP211", "M1"], sid=SID)
+    assert read_plan(page.draft).gone == ()
+    # Fixed to where they are already: nothing to move, and no refusal.
+    page.save(pins=pin)
+    assert page.draft.fixed_sections == {}
+    anew = {"course_codes": ["SP211", "SP212"], "keep_current_sections": False}
+    page.post("planner_draft_edit", anew)
+    sure = page.post("planner_draft_confirm_rebuild").json()["confirmation"]
+    built = page.post("planner_draft_generate", {"confirmation": sure})
+    weeks = [
+        {course["course_code"]: course["section"] for course in option["courses"]}
+        for option in built.json()["alternatives"]
+    ]
+    assert {"SP211": "M1", "SP212": "M1"} in weeks
 
 
 def test_the_chat_says_that_it_is_closed_and_does_not_count_it(world):
@@ -219,6 +249,15 @@ def test_the_chat_says_that_it_is_closed_and_does_not_count_it(world):
     assert counted() == (1, 1)
     with pytest.raises(SectionPinResolutionError, match="has closed SP211 section M1"):
         pin()
+    # Expected there is not registered there; who is registered keeps it.
+    sp.hold(world.sections["SP211", "M1"], sid=SID, source="registration_plan_1448_t1")
+    assert counted() == (1, 1)
+    with pytest.raises(SectionPinResolutionError, match="has closed"):
+        pin()
+    StudentTermSection.objects.filter(student_id=SID).delete()
+    sp.hold(world.sections["SP211", "M1"], sid=SID)
+    assert counted() == (2, 2)
+    assert pin()
 
 
 def test_the_feedback_form_offers_it_as_no_alternative(world):
@@ -252,6 +291,27 @@ def test_the_page_about_moving_students_moves_nobody_into_it(world):
     assert open_to_them() == BOTH
     close(world, "M1")
     assert open_to_them() == {"M2"}
+
+
+def test_a_week_the_chat_builds_anew_keeps_who_is_registered_in_it(world):
+    def built() -> set[str]:
+        answer = execute_student_v2_tool(
+            "build_timetable_proposal",
+            {"mode": "from_scratch", "course_codes": ["SP211", "SP212"]},
+            principal=AdvisorPrincipal(role=ROLE_STUDENT, student_id=SID),
+            context={"academic_year": 1448, "term": 1},
+        )
+        return {
+            course["section"]
+            for option in answer["alternatives"]
+            for course in option["courses"]
+            if course["course_code"] == "SP211"
+        }
+
+    close(world, "M1", "M2")
+    assert built() == set()
+    sp.hold(world.sections["SP211", "M1"], sid=SID)
+    assert built() == {"M1"}
 
 
 # ---------------------------------------------------------------------------
@@ -323,6 +383,23 @@ def test_a_timetable_board_does_not_offer_it(world):
     assert offered() == BOTH
     close(world, "M1")
     assert offered() == {"M2"}
+
+
+def test_a_draft_with_a_closed_section_can_still_be_copied(world):
+    scenario = TimetableScenario.objects.create(name="Draft")
+    board = DeliveryBoard.objects.create(scenario=scenario, program=sp.PROGRAM)
+    SectionPlacement.objects.create(
+        board=board,
+        term_section=world.sections["SP211", "M1"],
+        day="SUN",
+        start_time="09:00",
+        end_time="10:15",
+    )
+    close(world, "M1")
+    copy = copy_timetable_scenario(scenario.pk, name="Copy", created_by="tester").scenario
+    (own,) = TermSection.objects.filter(scenario=copy)
+    assert (own.section, own.closed) == ("M1", False)
+    assert TermSection.objects.get(pk=world.sections["SP211", "M1"].pk).closed
 
 
 @pytest.mark.parametrize("programme", [sp.PROGRAM, ""], ids=["known", "not on file"])

@@ -431,6 +431,22 @@ def test_apply_replaces_only_touched_registrar_snapshot(delta_world):
     assert observed_c == {"AI", "DS"}, "registration-plan rows still support AI ownership"
 
 
+def test_new_times_open_a_closed_section_and_times_it_had_do_not(delta_world):
+    TermSection.objects.update(closed=True)
+    importer.import_timetable_delta_artifact(
+        delta_world["path"],
+        apply=True,
+        expected_artifact_sha256=delta_world["sha256"],
+        expected_base_state_sha256=delta_world["base_sha256"],
+        expected_operations=delta_world["operations"],
+    )
+    assert TermSection.objects.get(closed=True) == delta_world["section_c"]
+    TermSection.objects.update(closed=True)
+    document = json.loads(delta_world["path"].read_text(encoding="utf-8"))
+    importer._apply_meeting_targets(document, importer._current_section_index(), now="now")
+    assert TermSection.objects.filter(closed=True).count() == 3
+
+
 def test_repeated_apply_is_recognized_read_only_with_original_pins(delta_world):
     kwargs = {
         "apply": True,
