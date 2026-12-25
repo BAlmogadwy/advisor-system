@@ -418,13 +418,15 @@ def add_spelling(person: Person, spelling: str, *, source: str, by: str = "") ->
 
 
 def _link(row: AcademicAdvisor | Instructor, person: Person) -> None:
-    """The row is this person's from now on, and with an advisor's row its login."""
+    """The row is this person's from now on, and with an advisor's row its login, unless that
+    account is somebody's already: here nobody is asked whether the two are one."""
     row.person = person
     row.save(update_fields=["person"])
     if isinstance(row, AcademicAdvisor):
-        held = UserScope.objects.filter(advisor_id=row.advisor_id).order_by("user_id").first()
-        if held is not None:
-            link_account(held.user_id, row.advisor_id)
+        logins = UserScope.objects.filter(advisor_id=row.advisor_id, user__person__isnull=True)
+        login = logins.order_by("user_id").first()
+        if login is not None:
+            link_account(login.user_id, row.advisor_id)
 
 
 @transaction.atomic
@@ -452,24 +454,42 @@ def person_of_row(row: AcademicAdvisor | Instructor, *, source: str) -> Person:
 
 @transaction.atomic
 def teacher_of(person: Person, **details: object) -> tuple[Instructor, bool]:
-    """The person's teacher row, and whether it was made now. ``details`` fill a new row."""
+    """The person's teacher row, and whether it was made now. ``details`` fill a new row.
+
+    No two teachers have one full name: the timetable finds them by it. A typed one that
+    another teacher has is refused (``NameUsed``). A page cannot be asked for another name, so
+    there the person gets a number behind the name, which the teacher screen can change.
+    """
     row = Instructor.objects.filter(person=person).first()
     if row is not None:
         return row, False
-    name = str(details.pop("full_name", "") or person.name)
-    normalised = normalise_instructor(name)
-    row = Instructor.objects.filter(normalised_name=normalised).first()
-    if row is not None:
-        if row.person_id is not None:
-            raise NameUsed(name)
+    typed = str(details.pop("full_name", ""))
+    name = typed or person.name
+    row = Instructor.objects.filter(normalised_name=normalise_instructor(name)).first()
+    if row is not None and row.person_id is None:
         _link(row, person)  # older than the list, under another spelling of this person
         return row, False
+    if row is not None:
+        if typed:
+            raise NameUsed(name)
+        name = person.name = _with_a_number(name)
+        person.save(update_fields=["name"])
+    normalised = normalise_instructor(name)
     return (
         Instructor.objects.create(
             person=person, full_name=name, normalised_name=normalised, **details
         ),
         True,
     )
+
+
+def _with_a_number(name: str) -> str:
+    number = 2
+    while Instructor.objects.filter(
+        normalised_name=normalise_instructor(f"{name} ({number})")
+    ).exists():
+        number += 1
+    return f"{name} ({number})"
 
 
 @transaction.atomic
@@ -626,10 +646,11 @@ def advisor_ids_named(name: object, *, unseen: bool = False) -> list[str]:
     key = name_key(name)
     if not key:
         return []
-    spelled = PersonName.objects.filter(key=key)
     if unseen:
-        spelled = spelled.exclude(source=TEACHER_SCREEN)
-    people = set(spelled.values_list("person_id", flat=True))
+        spelled = PersonName.objects.filter(key=key).exclude(source=TEACHER_SCREEN)
+        people = set(spelled.values_list("person_id", flat=True))
+    else:
+        people = _people_named({key}).get(key, set())
     rows = AcademicAdvisor.objects.values_list("advisor_id", "full_name", "person_id")
     ids = {
         advisor_id.strip()

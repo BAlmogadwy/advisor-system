@@ -67,6 +67,7 @@ from django.contrib.auth.models import Group, User
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
+from django.db.models import Q
 
 from core.models import AcademicAdvisor, Student, UserScope
 from core.services import people_names
@@ -129,11 +130,14 @@ def _advisor_accounts(advisor_id: str) -> list[tuple[int, str]]:
     return list(accounts.order_by("user_id").values_list("user_id", "user__username").distinct())
 
 
-def _own_account(person_id: int | None) -> str:
-    """The username of this person, whatever its roles: their one account."""
-    if person_id is None or not enabled():
+def _own_account(advisor_id: str, person_id: int | None) -> str:
+    """The username of this advisor, whatever its roles: their one account."""
+    if not enabled():
         return ""
-    accounts = User.objects.filter(person=person_id)
+    theirs = Q(userscope__advisor_id=advisor_id)
+    if person_id is not None:
+        theirs |= Q(person=person_id)
+    accounts = User.objects.filter(theirs).order_by("pk")
     return accounts.values_list("username", flat=True).first() or ""
 
 
@@ -306,10 +310,8 @@ class Command(BaseCommand):
             )
 
         # 2b. Whose name it is: a new advisor may already be here as a teacher.
-        by_key = people_names.check(
-            (self._incoming(name, values) for name, values in raw_by_name.items()),
-            people_names.ADVISOR,
-        )
+        incoming = {name: self._incoming(name, values) for name, values in raw_by_name.items()}
+        by_key = people_names.check(incoming.values(), people_names.ADVISOR)
         found = {name: by_key[people_names.name_key(name)] for name in raw_by_name}
 
         # 3. The numbered advisor rows: the name each carries, and the ids per name,
@@ -319,15 +321,12 @@ class Command(BaseCommand):
             ids_by_name[name].update(people_names.advisor_ids_named(name))
         name_by_row_id: dict[str, str] = {}
         person_by_row_id: dict[str, int | None] = {}
-        # "A002" is no number a student can hold. A row with one of these names for a number is
-        # an old one, and gets its number below (10a).
-        lettered: dict[int, str] = {}
-        on_students = {*raw_by_name, *(raw for values in raw_by_name.values() for raw in values)}
+        lettered: dict[int, str] = {}  # "A002" is no number a student can hold
         for adv_id, full_name, person_id in AcademicAdvisor.objects.values_list(
             "advisor_id", "full_name", "person_id"
         ):
             if not _is_integer_id(adv_id):
-                if person_id is not None and adv_id not in on_students:
+                if person_id is not None:
                     lettered[person_id] = str(adv_id)
                 continue
             name = clean_advisor_name(full_name)
@@ -374,8 +373,8 @@ class Command(BaseCommand):
         ambiguous = sorted(name for name in raw_by_name if len(ids_by_name[name]) > 1)
         for name in ambiguous:
             self._show(
-                f"Skipped {name}: advisor rows {sorted(ids_by_name[name])} share this name; "
-                "merge them first.",
+                f"Skipped {' = '.join(spellings[name])}: advisor rows "
+                f"{sorted(ids_by_name[name])} share this name; merge them first.",
                 self.style.WARNING,
             )
         arabic_names = sorted(name for name in raw_by_name if name not in ambiguous)
@@ -420,7 +419,9 @@ class Command(BaseCommand):
         #    somebody took the advisor role from it. The seed never gives that back.
         accounts = {name: _advisor_accounts(id_map[name]) for name in arabic_names}
         without_role = {
-            name: _own_account(found[name].person_id) for name in reused if not accounts[name]
+            name: _own_account(id_map[name], found[name].person_id)
+            for name in reused
+            if not accounts[name]
         }
         needs_account = [
             name for name in arabic_names if not accounts[name] and not without_role.get(name)
@@ -582,11 +583,7 @@ class Command(BaseCommand):
         # this transaction, and both would wait for ever.
         with audited_transaction():
             settled = people_names.settle(
-                (
-                    self._incoming(spelling, raw_by_name[name])
-                    for name in arabic_names
-                    for spelling in spellings[name]
-                ),
+                (incoming[spelling] for name in arabic_names for spelling in spellings[name]),
                 people_names.ADVISOR,
                 source=people_names.PORTAL,
                 answers=answers,
@@ -631,13 +628,14 @@ class Command(BaseCommand):
                 if replaced:
                     self.stdout.write(f"  {name[:40]:<40} -> ID {adv_id} ({replaced} students)")
 
-                # 10d. An advisor that already has an account keeps it
+                # 10d. An advisor that already has an account keeps it. Only the account of
+                #      an answer has to become this advisor's.
                 if name not in needs_account:
                     for user_id, _username in accounts[name]:
-                        if enabled():
-                            self._make_advisor(user_id, adv_id)
-                        else:
+                        if not enabled():
                             set_user_scope(user_id, advisor_id=adv_id, departments=dept)
+                        elif name in asked:
+                            self._make_advisor(user_id, adv_id)
                     kept += 1
                     continue
 
@@ -746,7 +744,9 @@ class Command(BaseCommand):
                 reason = (
                     f"advisor rows {sorted(ids_by_name[name])} share its name; merge them first"
                 )
-            elif own := _own_account(person_by_row_id[advisor_id] or self._by_name(name, values)):
+            elif own := _own_account(
+                advisor_id, person_by_row_id[advisor_id] or self._by_name(name, values)
+            ):
                 reason = f"{own} is this person's account and has no advisor role"
             else:
                 missing.append(_MissingSignIn(advisor_id, name, _programmes(values), students))

@@ -305,9 +305,26 @@ def test_a_row_never_moves_to_another_person():
     names.write_advisor("7", SALEM, "a@x.test", "IS", other)
     assert AcademicAdvisor.objects.get().person == row.person
     with pytest.raises(names.NameUsed):
-        names.teacher_of(other)
+        names.teacher_of(other, full_name=SALEM)
     row.refresh_from_db()
     assert row.person != other
+
+
+def test_a_page_with_a_second_teacher_of_one_name_gives_them_a_number():
+    """The timetable finds a teacher by the full name, and a page cannot be changed."""
+    row, key = teacher(SALEM), names.name_key(SALEM)
+    for number in (2, 3):
+        settled = names.settle(
+            [Incoming(SALEM)], ACCOUNT, source="college_page", answers={key: ANOTHER}
+        )
+        second, made = names.teacher_of(settled.people[key])
+        assert made and second.full_name == second.person.name == f"{SALEM} ({number})"
+        assert second.normalised_name == normalise_instructor(second.full_name)
+        assert names.teacher_of(second.person) == (second, False)
+    row.refresh_from_db()
+    assert (row.full_name, row.person.name) == (SALEM, SALEM)
+    found = ask(SALEM)  # which of the three, the next time
+    assert (found.status, found.why, len(found.candidates)) == (names.QUESTION, "several", 3)
 
 
 # ── The portal and the advisors ──────────────────────────────────
@@ -467,28 +484,83 @@ def test_an_answer_counts_only_for_the_name_it_was_given_for(roles_on, side, ans
         assert somebody.person.user_id not in {None, head.pk}
 
 
-def test_an_advisor_whose_number_has_letters_is_left_out(boss):
+@pytest.mark.parametrize("number", ["A002", SALEM])
+def test_an_advisor_whose_number_has_letters_is_left_out(boss, number):
     """Students hold digits only: any other value on them is read as a name."""
-    typed = {"advisor_id": "A002", "full_name": SALEM, "email": "a@x.test", "department": "CS"}
+    typed = {"advisor_id": number, "full_name": SALEM, "email": "a@x.test", "department": "CS"}
     assert post(boss, "advisor_upsert", typed).status_code == 200
     student(1, SALEM)
     student(2, AHMAD)
-    assert f"Skipped {SALEM}: this advisor's number ['A002']" in seed(dry_run=True)
+    assert f"Skipped {SALEM}: this advisor's number ['{number}']" in seed(dry_run=True)
     seed()
     assert Student.objects.get(pk=1).advisor_id == SALEM
     assert Student.objects.get(pk=2).advisor_id.isdigit()
     assert (AcademicAdvisor.objects.count(), Person.objects.count()) == (2, 2)
 
 
-def test_an_older_row_with_a_name_for_a_number_gets_its_number():
-    """Also when it was saved on the advisor screen since, which gave it its person."""
-    AcademicAdvisor.objects.create(advisor_id=SALEM, full_name=SALEM, email="a@x.test")
-    names.person_of_row(AcademicAdvisor.objects.get(), source="advisor_screen")
-    student(1, SALEM)
-    seed()
+def test_an_answer_that_joins_two_spellings_asks_nothing_new(roles_on):
+    """Each spelling is judged by its own students, in the run as in the preview."""
+    row = teacher(SALEM)
+    names.add_spelling(row.person, AHMAD, source="college_page")
+    student(1, SALEM, side="")
+    student(2, AHMAD, side="F")
+    assert f"ASK: {AHMAD}" in seed(dry_run=True)
+    seed(same=[AHMAD])
     advisor = AcademicAdvisor.objects.get()
-    assert advisor.advisor_id.isdigit() and advisor.advisor_id == Student.objects.get().advisor_id
-    assert advisor.person == Person.objects.get()
+    assert set(Student.objects.values_list("advisor_id", flat=True)) == {advisor.advisor_id}
+    assert advisor.person == row.person
+
+
+def test_the_account_of_somebody_else_stays_theirs_when_an_older_row_gets_its_person(roles_on):
+    """The link of the two is older than the row's person; nobody has said that they are one."""
+    AcademicAdvisor.objects.create(advisor_id="7", full_name=SALEM, email="a@x.test")
+    user = person("ahmad.g", role("head", department("CS")))
+    head = names.typed(AHMAD, ACCOUNT, source="account", by="the.boss")
+    Person.objects.filter(pk=head.pk).update(user=user)
+    writer.link_advisor(ACTOR, user.pk, "7")
+    student(1, SALEM)
+    student(2, AHMAD)
+    seed(same=[AHMAD])
+    head.refresh_from_db()
+    assert (head.user, head.advisor.full_name) == (user, AHMAD)
+    older = AcademicAdvisor.objects.get(advisor_id="7")
+    assert older.person not in {None, head}
+    assert User.objects.get(pk=user.pk).userscope.advisor_id == head.advisor.advisor_id
+
+
+def test_a_second_sign_in_that_becomes_an_advisor_is_not_put_back(roles_on):
+    """The account opened another advisor's students until now; the answer says whose it is."""
+    first, second = "Alia Omar", "Basma Omar"
+    helper = person("alia", role("head", department("CS")))
+    known = names.typed(first, ACCOUNT, source="account", by="the.boss")
+    Person.objects.filter(pk=known.pk).update(user=helper)
+    student(1, second)
+    seed()
+    other = AcademicAdvisor.objects.get()
+    roles = (role("head", department("CS")), role("advisor"))
+    writer.set_roles(ACTOR, helper.pk, roles, advisor_id=other.pk)
+    student(2, first)
+    student(3, second)
+    seed(same=[first])
+    mine = AcademicAdvisor.objects.exclude(pk=other.pk).get()
+    known.refresh_from_db()
+    assert (known.user, known.advisor) == (helper, mine)
+    assert UserScope.objects.get(user=helper).advisor_id == mine.pk
+    assert Student.objects.get(pk=2).advisor_id == mine.pk
+    assert Student.objects.get(pk=3).advisor_id == other.pk
+
+
+def test_an_older_advisor_without_the_role_gets_no_second_account(roles_on):
+    AcademicAdvisor.objects.create(advisor_id="7", full_name=SALEM, email="a@x.test")
+    user = person("salem.g", role("advisor"), advisor_id="7")
+    writer.set_roles(ACTOR, user.pk, ())
+    student(1, SALEM)
+    accounts = User.objects.count()
+    assert "salem.g (no advisor role)" in seed(dry_run=True)
+    seed()
+    assert (Student.objects.get().advisor_id, User.objects.count()) == ("7", accounts)
+    assert "salem.g is this person's account and has no advisor role" in seed(dry_run=True)
+    assert AcademicAdvisor.objects.get().person.user == user
 
 
 def test_an_answer_for_somebody_with_two_older_rows_waits_as_they_do():
@@ -500,9 +572,26 @@ def test_an_answer_for_somebody_with_two_older_rows_waits_as_they_do():
     student(1, SALEM)
     student(2, AHMAD)
     student(3, NOURA, side="F")
-    assert f"Skipped {NOURA}: the same person as" in seed(same=[NOURA])
+    told = seed(same=[NOURA])
+    assert f"Skipped {AHMAD} = {SALEM}: advisor rows ['7', '8'] share" in told
+    assert f"Skipped {NOURA}: the same person as" in told
     on_students = Student.objects.order_by("pk").values_list("advisor_id", flat=True)
     assert (list(on_students), AcademicAdvisor.objects.count()) == ([SALEM, AHMAD, NOURA], 2)
+
+
+def test_a_teacher_renamed_past_the_list_is_still_the_advisor_they_are():
+    row = teacher(SALEM)
+    AcademicAdvisor.objects.create(
+        advisor_id="7", full_name=SALEM, email="a@x.test", person=row.person
+    )
+    Instructor.objects.filter(pk=row.pk).update(full_name=AHMAD)
+    student(1, AHMAD)
+    seed()
+    assert (Student.objects.get().advisor_id, AcademicAdvisor.objects.count()) == ("7", 1)
+    # A scrape, which nobody looks at, does not take the teacher screen's word for it.
+    assert stored_advisor_for_portal_name(NOURA) == NOURA
+    Instructor.objects.filter(pk=row.pk).update(full_name=NOURA)
+    assert stored_advisor_for_portal_name(NOURA) == NOURA
 
 
 def test_an_advisor_renamed_past_the_list_does_not_stop_the_seed():

@@ -440,8 +440,11 @@ def teachers_named(
     settled = people_names.settle(incoming, TEACHER, source=source, by=by, answers=answers)
     teachers, made = {}, 0
     for key, person in settled.people.items():
-        # The page is Arabic, so the name is the Arabic one as well.
-        teachers[key], new = people_names.teacher_of(person, full_name_ar=person.name)
+        teacher, new = people_names.teacher_of(person)
+        if new:
+            teacher.full_name_ar = teacher.full_name  # the page is Arabic
+            teacher.save(update_fields=["full_name_ar"])
+        teachers[key] = teacher
         made += new
     return teachers, settled, made
 

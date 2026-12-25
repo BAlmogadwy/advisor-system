@@ -100,6 +100,7 @@ def test_a_page_makes_sections_with_times_seats_and_teachers():
     assert times() == {("SUN", "10:30", "11:45", ""), ("WED", "10:30", "11:45", "")}
     held = SectionInstructor.objects.get(course_key="CS111", section="M1")
     assert (held.instructor.full_name, held.role, held.scenario) == (SALEM, "primary", None)
+    assert held.instructor.full_name_ar == SALEM  # the page is Arabic
     assert not TermSectionMeeting.objects.exclude(instructor="").exists()
     assert (result["impact"]["sections_new"], result["people"]["new_people"]) == (2, 2)
     assert not User.objects.exists()
