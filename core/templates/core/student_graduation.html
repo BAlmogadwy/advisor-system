@@ -135,7 +135,7 @@
           {% endif %}
         </span>
         <span class="student-grad-code-list">
-          {% for course in grad.planning_baseline_courses_assumed_passed %}<bdi dir="ltr">{{ course.code }}</bdi>{% endfor %}
+          {% for course in grad.planning_baseline_courses_assumed_passed %}{% include "core/partials/_course_code.html" with c=course only %}{% endfor %}
         </span>
       </div>
     {% endif %}
@@ -154,7 +154,7 @@
           {% for requirement in grad.unresolved_requirements %}
             <article class="student-grad-blocker">
               <div class="student-grad-blocker-title">
-                <bdi dir="ltr">{{ requirement.code }}</bdi>
+                {% include "core/partials/_course_code.html" with c=requirement only %}
                 <span dir="auto">{{ requirement.name }}</span>
               </div>
               {% if requirement.missing_course_prerequisites %}
@@ -233,7 +233,7 @@
         </div>
         <ul class="student-grad-term-courses">
           {% for course in grad.planning_baseline_courses_assumed_passed %}
-            <li><bdi dir="ltr">{{ course.code }}</bdi><span dir="auto">{{ course.name }}</span></li>
+            <li>{% include "core/partials/_course_code.html" with c=course only %}<span dir="auto">{{ course.name }}</span></li>
           {% endfor %}
         </ul>
         {% if grad.planning_baseline_kind != 'registered_timetable' %}
@@ -253,7 +253,7 @@
           </div>
           <ul class="student-grad-term-courses">
             {% for course in planned.courses %}
-              <li><bdi dir="ltr">{{ course.code }}</bdi><span dir="auto">{{ course.name }}</span>{% if course.elective_slot %}<small>{% if LANGUAGE_CODE == 'ar' %}متطلب اختياري{% else %}elective slot{% endif %}</small>{% endif %}</li>
+              <li>{% include "core/partials/_course_code.html" with c=course only %}<span dir="auto">{{ course.name }}</span>{% if course.elective_slot %}<small>{% if LANGUAGE_CODE == 'ar' %}متطلب اختياري{% if not course.electives %}، لم يحدد القسم مقرره بعد{% endif %}{% else %}elective{% if not course.electives %}, not named by the department yet{% endif %}{% endif %}</small>{% endif %}</li>
             {% endfor %}
           </ul>
         </article>
@@ -268,7 +268,7 @@
         </div>
         <ul class="student-grad-term-courses">
           {% for requirement in grad.unresolved_requirements %}
-            <li><bdi dir="ltr">{{ requirement.code }}</bdi><span dir="auto">{{ requirement.name }}</span></li>
+            <li>{% include "core/partials/_course_code.html" with c=requirement only %}<span dir="auto">{{ requirement.name }}</span></li>
           {% endfor %}
         </ul>
       </article>
@@ -311,7 +311,7 @@
 {% if graduation_presentation.graph.extraNodes %}
   {{ graduation_presentation|json_script:"studentGraduationPresentation" }}
   <script>window.__STUDENT_GRADUATION_PRESENTATION__ = JSON.parse(document.getElementById('studentGraduationPresentation').textContent);</script>
-  <script src="{% static 'js/prereq-graph.js' %}?v=8"></script>
-  <script src="{% static 'js/page-student-graduation.js' %}?v=8"></script>
+  <script src="{% static 'js/prereq-graph.js' %}?v=9"></script>
+  <script src="{% static 'js/page-student-graduation.js' %}?v=9"></script>
 {% endif %}
 {% endblock %}

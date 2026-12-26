@@ -34,6 +34,7 @@ def export_batch_recommender_xlsx(
         raise RuntimeError("openpyxl is required") from exc
 
     from core.models import Course, Prerequisite, Student, StudentCourse
+    from core.services.mapped_electives import mapped_electives
     from core.services.student_helpers import normalize_code
 
     # ── Styles ───────────────────────────────────────────────────
@@ -119,32 +120,25 @@ def export_batch_recommender_xlsx(
                     p = normalize_code(part)
                     if p and p not in prereq_map[cc_n]:
                         prereq_map[cc_n].append(p)
+            # A course that stands for an elective has its prerequisites with the elective.
+            for options in mapped_electives(prog, year, semester).values():
+                for option in options:
+                    if option["course_code"] in course_codes:
+                        needed = prereq_map[option["course_code"]]
+                        needed += [p for p in option["prerequisites"] if p not in needed]
 
     # ── Per-course prerequisite studying count ──────────────────
     # For each recommended course, count how many of the students who
     # NEED that course are currently studying each of its prerequisites.
     #
     # Step 1: Get per-student recommendations to know WHO needs WHAT
-    from core.services.recommender_batch import batch_recommend, batch_recommend_multi_program
-    from core.services.reporting import get_student_ids
+    from core.services.reporting import get_student_ids, recommend_named_courses
 
     # The students the counts come from (build_aggregate_counts).
     scoped_sids = get_student_ids(program=program, section=section, demand_only=True)
-    if program and "," not in (program or ""):
-        all_recs = batch_recommend(
-            scoped_sids,
-            program,
-            year,
-            semester,
-            strict_passed_only=strict_passed_only,
-        )
-    else:
-        all_recs = batch_recommend_multi_program(
-            scoped_sids,
-            year,
-            semester,
-            strict_passed_only=strict_passed_only,
-        )
+    all_recs = recommend_named_courses(
+        scoped_sids, program, year, semester, strict_passed_only=strict_passed_only
+    )
 
     # Build: course_code -> set of student_ids who need it
     course_to_students: dict[str, set[int]] = defaultdict(set)

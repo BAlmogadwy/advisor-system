@@ -1,0 +1,1 @@
+{# The code of a course; of an elective, the codes of the courses mapped to it (mapped_electives). #}<bdi{% if class %} class="{{ class }}"{% endif %} dir="ltr">{% for e in c.electives %}{% if not forloop.first %} / {% endif %}{{ e.course_code }}{% empty %}{{ c.code }}{% endfor %}</bdi>

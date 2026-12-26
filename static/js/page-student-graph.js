@@ -47,7 +47,7 @@
 
   /* ── mobile: one block per term, courses as coloured pills ── */
   function drawList() {
-    const termOf = payload.termOf || {}, statusOf = payload.statusOf || {}, nameOf = payload.nameOf || {};
+    const termOf = payload.termOf || {}, statusOf = payload.statusOf || {}, nameOf = payload.nameOf || {}, labelOf = payload.labelOf || {};
     const codes = (payload.extraNodes || []).slice();
     const byTerm = new Map();
     codes.forEach(c => {
@@ -66,7 +66,7 @@
         const st = statusOf[c] || 'locked';
         const title = nameOf[c] ? `${c} — ${nameOf[c]} (${T[st] || st})` : c;
         html += `<span class="${PILL[st] || PILL.locked}" title="${esc(title)}" dir="ltr" role="listitem">`
-          + `<span class="pill-dot" aria-hidden="true"></span>${esc(c)}</span> `;
+          + `<span class="pill-dot" aria-hidden="true"></span>${esc(labelOf[c] || c)}</span> `;
       });
       html += '</div></section>';
     });
@@ -94,6 +94,7 @@
     window.PrereqGraph.render(payload.items || [], host, {
       termOf: payload.termOf || {},
       nameOf: payload.nameOf || {},
+      labelOf: payload.labelOf || {},
       statusOf: payload.statusOf || {},
       extraNodes: payload.extraNodes || [],
       mode: mode,

@@ -199,6 +199,7 @@
     window.PrereqGraph.render(graph.items || [], host, {
       termOf: graph.termOf || {},
       nameOf: graph.nameOf || {},
+      labelOf: graph.labelOf || {},
       statusOf: graph.statusOf || {},
       extraNodes: graph.extraNodes || [],
       mode: mode,

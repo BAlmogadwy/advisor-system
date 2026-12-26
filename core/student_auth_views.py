@@ -26,6 +26,7 @@ from core.services.academic_settings import load_defaults
 from core.services.advisor_presentations import graduation_presentation_from_tool_results
 from core.services.client_address import client_address
 from core.services.course_identity import programme_course_names
+from core.services.mapped_electives import name_electives
 from core.services.rbac import ROLE_STUDENT, get_user_scope
 from core.services.strict_limit import Refusal, wait_text
 from core.services.student_code_limits import give_back, reserve_code
@@ -551,6 +552,9 @@ def student_courses_view(request: HttpRequest) -> HttpResponse:
             term,
             prefer_arabic_names=_request_prefers_arabic(request),
         )
+        report = name_electives(
+            report, student_id, year, term, arabic=_request_prefers_arabic(request)
+        )
     except Exception:  # noqa: BLE001 — the page must degrade, never 500
         logger.exception("unlock report failed for %s", student_id)
         report = None
@@ -605,6 +609,9 @@ def student_plan_map_view(request: HttpRequest) -> HttpResponse:
             term,
             prefer_arabic_names=_request_prefers_arabic(request),
         )
+        report = name_electives(
+            report, student_id, year, term, arabic=_request_prefers_arabic(request)
+        )
     except Exception:  # noqa: BLE001 — the page must degrade, never 500
         logger.exception("student plan map failed for %s", student_id)
         report = None
@@ -652,6 +659,7 @@ def student_graduation_view(request: HttpRequest) -> HttpResponse:
         )
         if grad and _request_prefers_arabic(request):
             grad = prefer_arabic_course_names_in_payload(grad)
+        grad = name_electives(grad, student_id, year, term, arabic=_request_prefers_arabic(request))
     except Exception:  # noqa: BLE001 — degrade, never 500
         logger.exception("graduation report failed for %s", student_id)
         grad = None

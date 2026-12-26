@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import csv
 import json
-from io import StringIO
+from copy import deepcopy
+from io import BytesIO, StringIO
 
+import openpyxl
 import pytest
 from django.contrib.auth.models import Group, User
 from django.test import Client
@@ -19,14 +21,21 @@ from core.models import (
     StudentCourse,
     TermSection,
     TermSectionProgram,
+    UserScope,
 )
+from core.services import reporting
 from core.services.academic_settings import save_defaults
+from core.services.advisor_presentations import graduation_presentation_from_tool_results
+from core.services.conflict_matrix import build_conflict_matrix_report
+from core.services.debug_reporting import build_recommendation_debug_report
 from core.services.mapped_electives import (
     elective_codes,
+    elective_label,
     electives_for_student,
     mapped_electives,
+    name_electives,
 )
-from core.services.rbac import ROLE_SUPER_ADMIN, ensure_role_groups
+from core.services.rbac import ROLE_STUDENT, ROLE_SUPER_ADMIN, ensure_role_groups
 
 pytestmark = pytest.mark.django_db
 
@@ -36,6 +45,7 @@ SID = 4_612_701
 @pytest.fixture(autouse=True)
 def plan() -> None:
     """MAP2, a newer plan of MAP. M1 is Q7 or Q8 in 1448/1, and Q9 in 1448/2; M2 is nothing."""
+    reporting._aggregate_cache.clear()  # the counts of the test before this one
     save_defaults(1448, 1, 1448, 1)
     for code, kind in (
         ("CORE1", "Mandatory"),
@@ -187,3 +197,184 @@ def test_the_whole_catalogue_does_not_offer_the_code_of_an_elective(staff: Clien
     assert listed() == listed(program_sections_only=False) == ["Q7"]
     # Asked for by name, it is there: a student can be registered in one.
     assert listed(course_codes=["M1", "Q7"]) == ["M1", "Q7"]
+
+
+# ── one student's report, on whichever page ───────────────────────────────
+
+
+@pytest.fixture
+def student() -> Client:
+    ensure_role_groups()
+    user = User.objects.create_user(username="mapped-electives-student")
+    user.groups.add(Group.objects.get(name=ROLE_STUDENT))
+    UserScope.objects.create(user=user, student_id=SID)
+    client = Client(SERVER_NAME="localhost")
+    client.force_login(user)
+    return client
+
+
+def _slot(code: str = "M1", **more: object) -> dict:
+    return {"code": code, "name": "Elective I", **more}
+
+
+def _named(row: dict) -> tuple[str, list[str]]:
+    return row["name"], [one["course_code"] for one in row["electives"]]
+
+
+def test_a_report_names_each_elective_by_the_mapping_of_its_term() -> None:
+    report = {
+        "open": [_slot(), _slot("M2"), _slot("CORE1")],
+        "done": [_slot(attempt_status="passed")],
+        "optimised": [_slot(offered_course_code="Q7")],
+        "term_plan": [
+            {"academic_year": 1448, "term": 2, "courses": [_slot()], "course_codes": ["M1"]},
+            {"academic_year": 1449, "term": 1, "courses": [_slot()]},
+        ],
+    }
+    before = deepcopy(report)
+    named = name_electives(report, SID, 1448, 1)
+
+    assert report == before
+    assert _named(named["open"][0]) == ("Q7 name / Q8 name (M1)", ["Q7", "Q8"])
+    assert _named(named["open"][1]) == ("Elective I", [])  # nothing mapped: it keeps its name
+    assert named["open"][2] == _slot("CORE1")
+    assert named["done"] == before["done"] and named["optimised"] == before["optimised"]
+    assert _named(named["term_plan"][0]["courses"][0]) == ("Q9 name (M1)", ["Q9"])
+    assert _named(named["term_plan"][1]["courses"][0]) == ("Elective I", [])
+    assert named["term_plan"][0]["course_codes"] == ["M1"]
+
+
+def test_an_elective_is_no_longer_what_the_student_has_passed() -> None:
+    _take("Q7", "passed")
+    assert _named(name_electives({"rows": [_slot()]}, SID, 1448, 1)["rows"][0])[1] == ["Q8"]
+    _take("Q8", "studying")
+    studied = name_electives({"rows": [_slot(status="studying")]}, SID, 1448, 1)["rows"][0]
+    assert _named(studied) == ("Q8 name (M1)", ["Q8"])
+
+
+def test_the_names_are_arabic_on_an_arabic_page() -> None:
+    arabic = "\u0627\u0633\u062a\u0631\u062c\u0627\u0639"
+    TermSection.objects.create(
+        course_code="Q7", course_number="Q7", course_key="Q7", section="M1", course_name=arabic
+    )
+    row = name_electives({"rows": [_slot()]}, SID, 1448, 1, arabic=True)["rows"][0]
+    assert row["name"] == f"{arabic} / Q8 name (M1)"
+
+
+def test_a_map_has_room_for_one_code() -> None:
+    options = mapped_electives("MAP2", 1448, 1)["M1"]
+    assert elective_label(options) == "Q7 +1"
+    assert elective_label(options[:1]) == "Q7"
+    assert elective_label([]) == ""
+
+    graph = {"nameOf": {"M1": "x"}, "statusOf": {"M1": "open", "M2": "open", "CORE1": "open"}}
+    named = name_electives({"graph": graph}, SID, 1448, 1)["graph"]
+    assert named["labelOf"] == {"M1": "Q7 +1"}
+    assert named["nameOf"] == {"M1": "Q7 name / Q8 name (M1)"}
+    passed = {"nameOf": {}, "statusOf": {"M1": "passed"}}
+    assert name_electives({"graph": passed}, SID, 1448, 1)["graph"] == passed
+
+
+def test_my_courses_lists_the_mapped_courses(student: Client) -> None:
+    page = student.get("/student/courses/", HTTP_ACCEPT_LANGUAGE="en").content.decode()
+    part = page[page.index('id="elective-courses"') : page.index('id="blocked-courses"')]
+    assert "Q7 name" in part and "Q8 name" in part and "Q9" not in part
+    assert part.count("Requirements met") == 1
+    assert "Needs" in part and "CORE1" in part
+    assert part.count("The department has not named the course yet") == 1  # M2
+
+    _take("M1", "studying")
+    page = student.get("/student/courses/", HTTP_ACCEPT_LANGUAGE="en").content.decode()
+    assert '<span class="badge text-bg-primary" dir="ltr">Q7 / Q8</span>' in page
+
+
+def test_the_plan_map_has_the_names(student: Client) -> None:
+    page = student.get("/student/plan-map/", HTTP_ACCEPT_LANGUAGE="en")
+    assert page.context["report"]["graph"]["labelOf"] == {"M1": "Q7 +1"}
+
+
+@pytest.mark.parametrize("language", ["en", "ar"])
+def test_the_graduation_page_names_them_in_the_path_and_on_the_map(
+    student: Client, language: str
+) -> None:
+    response = student.get("/student/graduation/", HTTP_ACCEPT_LANGUAGE=language)
+    page = response.content.decode()
+    assert '<bdi dir="ltr">Q7 / Q8</bdi>' in page
+    assert '<bdi dir="ltr">M1</bdi>' not in page
+    assert response.context["graduation_presentation"]["graph"]["labelOf"]["M1"] == "Q7 +1"
+
+
+def test_the_map_of_a_forecast_goes_by_the_term_each_course_stands_in() -> None:
+    report = name_electives(
+        {
+            "tool": "graduation_progress",
+            "ok": True,
+            "scenario_graph": {"items": [], "nameOf": {}, "statusOf": {}},
+            "planning_baseline_courses_assumed_passed": [_slot("CORE1")],
+            "term_plan": [
+                {"sequence": 1, "academic_year": 1448, "term": 2, "courses": [_slot()]},
+            ],
+        },
+        SID,
+        1448,
+        1,
+    )
+    graph = graduation_presentation_from_tool_results([report])["graph"]
+    assert graph["labelOf"] == {"M1": "Q9"}
+
+
+def test_the_staff_graduation_page_and_its_file(staff: Client) -> None:
+    address = f"/graduation-planning/students/{SID}/"
+    query = {"baseline": "recommended_current_term"}
+    page = staff.get(address, query, HTTP_ACCEPT_LANGUAGE="en").content.decode()
+    assert '<bdi class="ap-grad-course-code" dir="ltr">Q7 / Q8</bdi>' in page
+    assert "Q7 / Q8 · Q7 name / Q8 name (M1)" in " ".join(page.split())  # the list of the plan
+
+    book = openpyxl.load_workbook(BytesIO(staff.get(f"{address}export.xlsx", query).content))
+    cells = {cell.value for sheet in book for row in sheet.iter_rows() for cell in row}
+    assert "Q7 / Q8" in cells and "Q7 name / Q8 name (M1)" in cells
+
+
+# ── the reports of many students ──────────────────────────────────────────
+
+
+def test_the_group_reports_count_the_courses(staff: Client) -> None:
+    Student.objects.create(
+        student_id=SID + 1, name="Two", program="MAP2", section="M", status="ACTIVE"
+    )
+    scope = {"year": 1448, "semester": 1, "program": "MAP2"}
+    rows = {
+        row["course_code"]: (row["count"], row["course_name"])
+        for row in staff.get("/report/summary/", scope).json()["top_recommended_courses"]
+    }
+    # Q8 needs CORE1; nothing is mapped to M2, which keeps its own code.
+    assert rows["Q7"] == (2, "Q7 name") and rows["M2"][0] == 2
+    assert not {"M1", "Q8", "Q9"} & rows.keys()
+
+    listed = staff.get("/export/aggregate.csv", scope).content.decode("utf-8-sig")
+    assert ",Q7,Q7 name,2" in listed and ",M1," not in listed
+
+    matrix = build_conflict_matrix_report(1448, 1, program="MAP2")
+    assert "Q7" in matrix["courses"] and "M1" not in matrix["courses"]
+    assert (
+        build_conflict_matrix_report(1448, 1, program="MAP2,OTHER")["courses"]
+        == (matrix["courses"])
+    )
+
+
+def test_the_trace_shows_the_prerequisites_of_the_course(staff: Client) -> None:
+    _take("CORE1", "passed")
+    _take("Q7", "passed")
+    item = build_recommendation_debug_report(1448, 1, program="MAP2")["items"][0]
+    detail = {one["course_code"]: one for one in item["recommendation_details"]}
+    assert "M1" not in detail
+    assert detail["Q8"]["prerequisite_status"] == [{"prerequisite": "CORE1", "status": "PASSED"}]
+
+    scope = {"year": 1448, "semester": 1, "program": "MAP2"}
+    book = openpyxl.load_workbook(
+        BytesIO(b"".join(staff.get("/export/aggregate.xlsx", scope).streaming_content))
+    )
+    text = " ".join(
+        str(cell.value) for sheet in book for row in sheet.iter_rows() for cell in row if cell.value
+    )
+    assert "Q8 name" in text and "CORE1" in text and "M1" not in text.split()

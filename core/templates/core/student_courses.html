@@ -113,10 +113,34 @@
   {% endif %}
 
   {% if report.elective_slots %}
-    <div class="student-elective-note mt-3">
-      <strong>{% if LANGUAGE_CODE == 'ar' %}متطلبات اختيارية لم يُحدّد مقررها{% else %}Elective slots{% endif %}</strong>
-      <span>{% for e in report.elective_slots %}<span class="badge text-bg-secondary" dir="ltr">{{ e.code }}</span> {% endfor %}</span>
-      <span class="small text-secondary">{% if LANGUAGE_CODE == 'ar' %}حدّد المقرر الذي سيُحتسب لكل متطلب اختياري بالتنسيق مع مرشدك الأكاديمي.{% else %}Choose the actual course with your academic advisor.{% endif %}</span>
+    <div class="student-course-group mt-3" id="elective-courses">
+      <div class="student-course-group-head">
+        <h3>{% if LANGUAGE_CODE == 'ar' %}المقررات الاختيارية لهذا الفصل{% else %}Elective courses this term{% endif %}</h3>
+        <span class="badge text-bg-secondary">{{ report.elective_slots|length }}</span>
+      </div>
+      <p class="small text-secondary mb-2">{% if LANGUAGE_CODE == 'ar' %}هذه مقررات حددها القسم في هذا الفصل للمتطلبات الاختيارية في خطتك. اتفق مع مرشدك الأكاديمي على ما ستأخذه منها.{% else %}The courses the department has named this term for the electives of your plan. Agree with your academic advisor which of them to take.{% endif %}</p>
+      <div class="student-course-list" role="list">
+        {% for slot in report.elective_slots %}
+          {% for e in slot.electives %}
+            <a class="student-course-row" role="listitem" href="{% url 'student_course_detail_page' slot.code %}">
+              <span class="student-course-code" dir="ltr">{{ e.course_code }}</span>
+              <span class="student-course-name"><span dir="auto">{{ e.course_name|default:"—" }}</span> <small class="text-secondary">{% if LANGUAGE_CODE == 'ar' %}اختياري{% else %}elective{% endif %} <bdi dir="ltr">{{ slot.code }}</bdi></small></span>
+              <div class="student-course-credits">{% if LANGUAGE_CODE == 'ar' %}الساعات المعتمدة: <strong dir="ltr">{{ e.credit_hours }}</strong>{% else %}<strong dir="ltr">{{ e.credit_hours }}</strong> credits{% endif %}</div>
+              {% if e.status == 'studying' %}<span class="badge text-bg-primary student-course-status">{% if LANGUAGE_CODE == 'ar' %}قيد الدراسة{% else %}In progress{% endif %}</span>
+              {% elif e.status == 'passed' %}<span class="badge text-bg-success student-course-status">{% if LANGUAGE_CODE == 'ar' %}مجتاز{% else %}Passed{% endif %}</span>
+              {% elif e.can_register %}<span class="badge text-bg-primary student-course-status">{% if LANGUAGE_CODE == 'ar' %}متطلباته مستوفاة{% else %}Requirements met{% endif %}</span>
+              {% else %}<span class="student-course-status small text-secondary">{% if LANGUAGE_CODE == 'ar' %}يلزمه{% else %}Needs{% endif %} <bdi dir="ltr">{{ e.missing_prereqs|join:", " }}</bdi></span>{% endif %}
+            </a>
+          {% empty %}
+            <a class="student-course-row" role="listitem" href="{% url 'student_course_detail_page' slot.code %}">
+              <span class="student-course-code" dir="ltr">{{ slot.code }}</span>
+              <span class="student-course-name" dir="auto">{% if LANGUAGE_CODE == 'ar' %}مقرر اختياري في البرنامج{% else %}{{ slot.name|default:"—" }}{% endif %}</span>
+              <div class="student-course-credits">{% if LANGUAGE_CODE == 'ar' %}الساعات المعتمدة: <strong dir="ltr">{{ slot.credits|default_if_none:"—" }}</strong>{% else %}<strong dir="ltr">{{ slot.credits|default_if_none:"—" }}</strong> credits{% endif %}</div>
+              <span class="student-course-status small text-secondary">{% if LANGUAGE_CODE == 'ar' %}لم يحدد القسم المقرر بعد{% else %}The department has not named the course yet{% endif %}</span>
+            </a>
+          {% endfor %}
+        {% endfor %}
+      </div>
     </div>
   {% endif %}
 
@@ -199,7 +223,7 @@
     <div class="p-2">
       {% if report.in_progress %}
         <h3 class="card-heading">{% if LANGUAGE_CODE == 'ar' %}قيد الدراسة وفق السجل الأكاديمي{% else %}In progress{% endif %}</h3>
-        <div class="mb-2">{% for c in report.in_progress %}<span class="badge text-bg-primary" dir="ltr">{{ c.code }}</span> {% endfor %}</div>
+        <div class="mb-2">{% for c in report.in_progress %}<span class="badge text-bg-primary" dir="ltr">{% for e in c.electives %}{% if not forloop.first %} / {% endif %}{{ e.course_code }}{% empty %}{{ c.code }}{% endfor %}</span> {% endfor %}</div>
       {% endif %}
       {% if report.done %}
         <h3 class="card-heading">{% if LANGUAGE_CODE == 'ar' %}مجتازة{% else %}Passed{% endif %}</h3>
