@@ -1,0 +1,93 @@
+# What changed
+
+The newest week comes first. The number in brackets is the pull request: it holds the details
+and how each change was checked. How a change gets online is in
+[RELEASE_RUNBOOK.md](RELEASE_RUNBOOK.md); why something is the way it is, in
+[DECISIONS.md](DECISIONS.md).
+
+## 21 to 26 December 2026
+
+All of this is online since release **W1226** (26 December 2026, commit `7b9931f6`, last
+migration `0098`).
+
+### For students
+
+- **A new planner.** It starts from what is registered, says why a course cannot be added, and
+  compares whole timetables with each other (#381, #388).
+- **Send a timetable to the advisor.** The student reviews and sends it, the advisor registers it
+  in the university portal and answers each change, and the student confirms. On for every
+  student (#383, #384, #387, #388).
+- **One look for the week.** The home page, the planner, the requests, "Move students", the staff
+  planner, the chat and its Telegram picture show a student's week with one shared drawing.
+  Online classes no longer count as a day on campus (#416, #418).
+- **Closed sections are not offered.** Whoever is registered in one keeps it (#417).
+- **Two courses with one code are told apart** (CS111, CS112, PHYS103), also before anybody has
+  registered (#411, #413).
+- **Sign-in codes** are sent in the background and shared fairly between networks. The page says
+  when no code was sent (#377, #380).
+- **The AI adviser** answers one question at a time, has a limit for each day, and keeps whole
+  weeks within the credit limit (#403).
+
+### For advisors and heads of department
+
+- **Move students.** Open a section and see who would gain by leaving it, and why. The page only
+  looks; it moves nobody (#409).
+- **Advisor portfolio:** sorting, a phone view, and a directory to start from (#368). Every report
+  and tool works with the advisor's own students (#376).
+- **The menu shows what waits** for the staff, also while it is closed (#395).
+- **Recommended courses** are the same everywhere, and only those that a student can take. Only
+  students who will come count as demand (#408).
+- **A General Advisor** sees and changes only the instructors of their own department (#366).
+
+### For timetables
+
+- **Student groups.** The programme Excel, the workspace's boards and the split view show each
+  level as its groups, one full week each (#369, #371, #372).
+- **Repairs.** The analysis really tests its candidates, tries every pair of days, can move two
+  sections together, and builds a plan for the whole board. Rollback removes the seating that its
+  Apply saved (#360 to #365).
+- **Generate** keeps the English morning or afternoon arrangement with the best finished
+  timetable (#367).
+- **Optimise works on a private copy**, so a stopped job leaves the timetable as it was (#378).
+  Each job runs in a process of its own, so the site stays quick meanwhile (#374).
+- **Only possible days and times** can be saved. The check before publishing names boards that
+  disagree (#406). The Excel shows the right day, time and room of every class (#375, #406).
+- **The split view works with the keyboard** and says failures in words (#407). Timetables whose
+  teachers have time rules open faster (#373).
+
+### For the administrator
+
+- **Several roles for one person**, each with its own area. Accounts are managed on the People
+  page. Switched on online since 25 December (#412).
+- **One list of people.** Every name that comes in is compared with it, and a superuser is asked
+  when something does not fit (#415).
+- **Sections are imported in one place**, the Sections Import page (#414).
+- **A proven backup every night**, and a message when something is wrong (#394). Without a fresh
+  backup nothing is deleted or imported (#396).
+- **The audit log** also holds staff sign-ins and changes of the term (#402).
+- **The same password limits** on every page that checks a password (#379).
+- **A content policy** on every page, the Graph page in Arabic, and clear words when a list cannot
+  be loaded (#405). Smaller repairs of the accounts list, the reports, the exports and the
+  WhatsApp linking (#404).
+- **Safari, Firefox and Edge** behave as Chrome does (#370). Arabic page titles keep the dots
+  below their letters on a phone (#389).
+
+### For whoever works on the code
+
+- **Tests on GitHub.** A pull request runs the tests it needs; the whole suite runs every night
+  and before a release (#382, #386, #390, #397). The browser tests' server answers one request at
+  a time (#410).
+- **The security check is green**, so red means something new (#385). Every package has its
+  version, and type errors can only go down (#400).
+- **About 3,000 unused lines are gone** (#401), and so are the older drawings of a student's week
+  (#416, #418).
+- **The runbook** tells what to do when the caretaker writes (#398, #399).
+
+### Still open
+
+- The registrar's page has to be uploaded on the live Sections Import page. Until then no section
+  is marked as closed there.
+- The Telegram adviser is built and tested, and switched off online.
+- The new week was checked in browsers at phone width, not yet on a real phone. A long page is cut
+  after the first sheet when it is printed.
+- The older single-role code stays beside the new roles as the way back.

@@ -121,23 +121,24 @@ container.
 
 A release runs a guarded pair of scripts. They are not in this repository:
 after a release, its scripts go into its release directory, and the next
-release starts from the newest set there. O1210's directory,
-`advisor-master-adcc837d0ed2.O1210/`, holds `prod_deploy_o1210.sh` and
-`prod_release_o1210.sh`, with `preflight_o1210.sh`, `postcheck_o1210.sh`,
-`make_o1210.py` and the helpers of its local proof and disk prune
-(`smoke_part_local.py`, `prove_smoke.sh`, `prune_1210.sh`). The N1210 and S1210
-directories hold no scripts, so as of 2026-12-10 O1210's is the newest set on
-the VPS.
+release starts from the newest set there. As of 2026-12-26 that is W1226's,
+`advisor-master-7b9931f65684.W1226/`. It holds `prod_deploy_w1226.sh` and
+`prod_release_w1226.sh`, `preflight_w1226.sh`, `postcheck_w1226.sh`,
+`make_w1226.py`, the rehearsal (`early_build.sh`, `early_all.sh`,
+`rehearse_w1226.sh`) and the checks that they call.
 
 - **Local half**, from Git Bash:
   `bash prod_deploy_<tag>.sh <sha40> <TAG> <running-image>`. It checks that
   the login page serves the `global.css` `?v=` of the release now running,
-  that `origin/master` is `<sha40>`, and that the whole suite passed for it
-  (`scripts/ci_full_run.py`, see "Tests on GitHub" below; the pairs up to P1224
-  were made before that check, so add it). It then `git archive`s that commit to
-  `source.tar`, copies it into the new release directory, and feeds the server
-  half to `ssh <vps> sh -s <sha40> <TAG> <running-image>`. Last, it checks the
-  site from outside.
+  that `origin/master` is `<sha40>`, that the health page says that the caretaker
+  looks, and that the whole suite passed for the commit
+  (`scripts/ci_full_run.py`, see "Tests on GitHub" below). It then `git archive`s
+  that commit to `source.tar`, copies it into the new release directory, and starts
+  the server half there. Last, it checks the site from outside.
+- **The server half runs by itself on the server** since 25 December, and the local
+  half only follows it. When the connection is lost, follow it again and **never
+  start it twice**:
+  `bash run_on_server.sh advisor-master-<sha12>.<TAG> again release_<TAG>.out`.
 - **Server half**, `prod_release_<tag>.sh`: the steps under "What the server
   half does". Every failure before the switch prints `ABORT: ...` and leaves
   production as it was.
@@ -148,13 +149,12 @@ numbers, migration plan, smoke and outside checks. The local half's login-page
 check must expect the stylesheet link to stay the same when the release leaves
 `global.css` alone, and its hash to move when the release changes `global.css`.
 Rename both halves together.
-The local half feeds the server half **by name**, and a stale name would run
+The local half starts the server half **by name**, and a stale name would run
 the previous release's checks against the new tree. Re-make the preflight and
 postcheck the same way: both name this release's TAG, and the preflight also
 names the previous release's directory, `Dockerfile.production` and image,
-which must be the newest release's. A release without a migration starts from
-the newest set. A release with one also takes the migration steps of A1203's
-`prod_release.sh` (in `advisor-master-c8ef85864a70.A1203/`).
+which must be the newest release's. W1226 had one migration, so its set holds the
+steps for it; a release without one expects "No planned migration operations" instead.
 
 **Strip carriage returns before `ssh ... sh -s`.** A script saved on Windows
 has CRLF line ends, and the server's `sh` stops at once
@@ -176,7 +176,14 @@ ssh <vps> 'sh -n -s' < prod_release_<tag>.sh   # parses only, runs nothing
    gh workflow run ci.yml --ref master           # about 20 minutes
    python -m scripts.ci_full_run <sha40>         # must say YES
    ```
-2. Run the read-only preflight: `ssh <vps> sh -s < preflight_<tag>.sh`. It
+2. **Rehearse it.** `early_build.sh` builds the image beside the running site, and
+   `early_all.sh <sha40>` tries it on a copy of the newest backup: the migrations while
+   people work, the changed pages, the way back. Nothing of it reaches the live database.
+   Every new check has to be seen failing first, on the running release or on a broken copy.
+   The newest proven backup has to be less than 20 hours old when the release starts:
+   `sudo systemctl start advisor-backup.service` makes one. Keep away from 02:00 and 06:00
+   in Madinah, when the backup and the clean-up run.
+3. Run the read-only preflight: `ssh <vps> sh -s < preflight_<tag>.sh`. It
    shows the running image with its restarts and health, and **the number of
    `docker build` processes, which must be 0** (`pgrep -fc 'docker build'`).
    It also shows the disk and free memory, the newest release directories,
@@ -184,7 +191,7 @@ ssh <vps> 'sh -n -s' < prod_release_<tag>.sh   # parses only, runs nothing
    previous release's `Dockerfile.production` does. Other operators and Claude
    sessions deploy to the same box: tell them before you start, and wait while
    one of their builds or deploys runs.
-3. Note the running image: it is the third argument, the running-image guard.
+4. Note the running image: it is the third argument, the running-image guard.
    The preflight prints it (`running ...`). On the VPS:
 
    ```sh
@@ -193,7 +200,7 @@ ssh <vps> 'sh -n -s' < prod_release_<tag>.sh   # parses only, runs nothing
      --format '{{.Config.Image}}'
    ```
 
-4. Run the local half: `bash prod_deploy_<tag>.sh <sha40> <TAG> <running-image>`.
+5. Run the local half: `bash prod_deploy_<tag>.sh <sha40> <TAG> <running-image>`.
 
 ### What the server half does
 
@@ -228,8 +235,8 @@ IMG=ovh-advisor:master-<sha40>-<TAG>
      | grep -c 'TABLE DATA'
    ```
 
-   The count must reach the number of tables, or the release stops. It is 81
-   today: raise it when a migration adds a table. A1209's dump was 19 MB.
+   The count must reach the number of tables, or the release stops. It is 94
+   today: raise it when a migration adds a table.
 3. **Context.** Only what `Dockerfile.production` copies is unpacked from
    `source.tar` into `$REL/context`: `manage.py site_defaults.json
    requirements.txt config core scheduler telegram_gateway whatsapp_gateway
@@ -240,9 +247,7 @@ IMG=ovh-advisor:master-<sha40>-<TAG>
 4. **Dockerfile.** `Dockerfile.production` is not in the repository. The script
    copies it, with `sudo cp`, from the newest earlier release directory
    (`ls -1dt advisor-master-*`). Its start command must carry the same gunicorn
-   flags as the `web:` line of the `Procfile`: the first release with background
-   sign-in delivery must change `--threads 4` to `--threads 16` in its copy
-   before the build.
+   flags as the `web:` line of the `Procfile` (16 threads since F1223).
 5. **Build**, with the commit as the image's revision label:
 
    ```sh
@@ -357,8 +362,8 @@ The script pair prints all of these, and each must hold:
   0), and the disk use.
 
 Then copy the scripts, their outputs and the deploy log into the release
-directory: the next release starts from them. A release takes about 4 minutes
-end to end.
+directory: the next release starts from them. W1226's server half took 30 minutes,
+nearly all of it checks beside the running site. The rehearsal before it comes on top.
 
 ### Rollback
 
@@ -691,13 +696,11 @@ rows, Telegram tokens and sessions, prints one line for each step and ends with 
 
 ## Production web domains
 
-The Render web service accepts the direct Render hostname plus both custom-domain
-forms: `smartacademicadviser.online` and `www.smartacademicadviser.online`.
-Keep all three in `DJANGO_ALLOWED_HOSTS` and their HTTPS origins in
-`CSRF_TRUSTED_ORIGINS`. These exact values are pinned in `render.yaml` and its
-deployment-contract validator so a Blueprint sync cannot restore the old
-Render-only configuration. `TELEGRAM_PUBLIC_BASE_URL` intentionally remains the
-direct Render origin until Telegram is cut over separately.
+The site answers to `smartacademicadviser.online` and `www.smartacademicadviser.online`.
+Keep both in `DJANGO_ALLOWED_HOSTS` and their HTTPS origins in `CSRF_TRUSTED_ORIGINS`.
+The Telegram adviser is off in production; before it is switched on,
+`TELEGRAM_PUBLIC_BASE_URL` has to name this site. The values in `render.yaml` and its
+validator are history.
 
 ## Limits on password tries
 
@@ -711,23 +714,34 @@ this in `python manage.py shell`:
 `RateLimitBucket.objects.filter(key__startswith="password:").delete()` (from
 `core.models`).
 
-## Configure student OTP email with Twilio SendGrid
+## Student sign-in email
 
-Student verification email uses SendGrid only. In the Render **web service**:
+`STUDENT_OTP_EMAIL_PROVIDER` chooses who sends the codes: `brevo`, `brevo_ses` (Brevo,
+and Amazon SES behind it) or `sendgrid`, which is the default. **Production uses `brevo`.**
+It needs `BREVO_API_KEY` and `BREVO_FROM_EMAIL` (or `STUDENT_OTP_FROM_EMAIL`) and sends at
+most `BREVO_MAX_SUBMISSIONS` emails in a day, 300 by default and at the most. The caretaker's
+messages come out of the same 300 ("Backups and messages" above). Whichever provider sends:
+
+- A sign-in hands its email to a pool of eight threads in the web process and is answered
+  without waiting for the provider. When the server stops for a deploy it first sends the
+  codes already handed over, for as long as the container's stop grace period lasts
+  (Docker's default is 10 s).
+- Every sign-in response, for a registered ID or not, lasts at least
+  `STUDENT_OTP_BACKGROUND_FLOOR_SECONDS` (default 0.5).
+- `STUDENT_OTP_BACKGROUND_DELIVERY=false` makes the request send the email itself; the floor
+  is then `STUDENT_OTP_RESPONSE_FLOOR_SECONDS` (default 3.5), which must stay longer than the
+  provider takes.
+
+### With Twilio SendGrid
+
+Not in use since the move to the server. These steps were written for Render, where the
+"web service" is `advisor-web` today:
 
 1. Verify the sender identity in Twilio SendGrid.
 2. Set `SENDGRID_API_KEY` and `SENDGRID_FROM_EMAIL` as secret values.
 3. Confirm `SENDGRID_FROM_NAME=بوابة الطالب`, then set
    `STUDENT_OTP_SENDGRID_ENABLED=true` and restart the web service.
-4. Keep `SENDGRID_TIMEOUT_SECONDS=3`. A sign-in hands its email to a pool of
-   eight threads in the web process and is answered without waiting for the
-   provider. When the server stops for a deploy it first sends the codes already
-   handed over, for as long as the container's stop grace period lasts (Docker's
-   default is 10 s). Every sign-in response, for a registered ID or not, lasts at
-   least `STUDENT_OTP_BACKGROUND_FLOOR_SECONDS` (default 0.5).
-   `STUDENT_OTP_BACKGROUND_DELIVERY=false` makes the request send the email
-   itself; the floor is then `STUDENT_OTP_RESPONSE_FLOOR_SECONDS` (default 3.5),
-   which must stay longer than the provider takes.
+4. Keep `SENDGRID_TIMEOUT_SECONDS=3`.
 5. With Essentials 50K active, keep `SENDGRID_MAX_SUBMISSIONS=4700` and
    `SENDGRID_SUBMISSION_WINDOW_SECONDS=86400`. This covers up to three requests
    for each of the 1,527 current students plus a small operational reserve. The
@@ -914,9 +928,14 @@ returns `mode=already_applied` with zero writes; every other stale or partial
 state fails closed. Never change the original SHA or operation-count expectations
 to make a retry pass.
 
-After a successful apply, delete the staged restricted artifact, confirm `/health`
-on both production origins, inspect worker/cron health, and record counts only.
-Never put student IDs or artifact contents in tickets, logs, commits, or chat.
+After a successful apply, delete the staged restricted artifact, confirm `/health/`,
+and record counts only. Never put student IDs or artifact contents in tickets, logs,
+commits, or chat.
+
+**Closed sections do not travel with this update.** Which sections the registrar closed is
+known from the registrar's page alone. Upload it on the live site's Sections Import page
+(`/ops/sections-import/`) and read the preview, which names the sections it would close and
+open again, before storing. It needs a fresh backup, like every import there.
 
 ## Production-safe student delta sync
 

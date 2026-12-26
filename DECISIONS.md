@@ -5,6 +5,8 @@
 - **Status:** Accepted
 - **Date:** 2026-02-12
 - **Rationale:** Higher reliability and lower production risk through adversarial review and independent release gate.
+- **Addendum (2026-10-15):** the gate is one independent reviewer who reads the change and did
+  not write it. Later commits go back to the same reviewer.
 
 ## ADR-002: Backend framework
 - **Decision:** Django
@@ -240,3 +242,86 @@
   - Order of the locks: audit, list of people, access changes, then the rows.
   - The older section files (the Oracle report, the CSV) still bring a teacher as plain
     text beside the times. They do not ask the list yet.
+
+## ADR-011: Production runs on a server of its own, and a merge deploys nothing
+- **Decision:** The site runs in Docker on one OVH server with its own PostgreSQL. A release is
+  an image built there from one commit of `master` and switched in by hand, on the owner's yes
+  (`RELEASE_RUNBOOK.md`). `render.yaml` and its validator stay as history.
+- **Status:** Accepted
+- **Date:** 2026-11-28
+- **Consequences:** Where an older decision or document names Render, read the server. Its
+  settings live in files on the server, not in this repository.
+
+## ADR-012: Several roles for one person, each with its own area
+- **Decision:** An account holds any number of roles. Each has an area: the college, departments
+  or programmes, for men, women or both. What a role may do is one fixed list in the code
+  (`core/services/access/catalogue.py`). One table names every address and the ability it needs
+  (`core/services/access/routes.py`); an address that is not in it is refused. A save asks again
+  in its own transaction.
+- **Status:** Accepted; behind `ACCESS_ROLES_ENABLED`, on in production since 2026-12-25
+- **Date:** 2026-12-25
+- **Rationale:** The system is made ready for the whole college. One person can be an advisor, a
+  head of department and a member of a committee at once, and the older single role could not say
+  that. A new page that nobody thought of has to be closed, not open.
+- **Consequences:** Without the switch the older user groups decide, as before. The older code
+  stays as the way back. Each change of the switch needs its command first ("Roles of the staff
+  accounts" in the runbook). `tests/access_sweep.py` lists what differs on purpose.
+
+## ADR-013: A student's week is drawn in one place
+- **Decision:** `static/js/plan-week.js` and `static/css/plan-week.css` draw the week on every page
+  that shows one student's timetable, and in the picture for Telegram. A page has no drawing
+  and no style rules of its own for it.
+- **Status:** Accepted
+- **Date:** 2026-12-26
+- **Rationale:** There were several drawings that looked different, and each change had to be made
+  in each of them. The owner asked for one that is easy to change.
+- **Consequences:** `tests/test_plan_week_guard.py` refuses a second drawing. Only the server says
+  whether a class is online; it is never guessed from the hour. An online class takes its time
+  in the week and is no day on campus.
+
+## ADR-014: A closed section is offered to nobody
+- **Decision:** `TermSection.closed` marks a real section that the registrar closed. The import of
+  the registrar's page sets and clears it. No planner, picker or chat answer offers such a
+  section. Whoever is registered in it keeps it.
+- **Status:** Accepted
+- **Date:** 2026-12-26
+- **Rationale:** The registrar prints a closed section without times. The planners went on offering
+  it with the times it had before.
+- **Consequences:** The mark does not travel with the student or the timetable update, so the
+  registrar's page has to be uploaded on the live site too. Times, rooms and registrations of a
+  closed section stay as they are, and it opens again when the registrar shows a time or a
+  student for it.
+
+## ADR-015: A timetable job has a process of its own and works on a private copy
+- **Decision:** Generate, Rebuild and Optimise run as `manage.py run_planner_job <job id>`, a child
+  of the web process, on private copies of the timetable's tables. The result is published once,
+  in the transaction that finishes the job. `TIMETABLE_PLANNER_JOB_SUBPROCESS=false` puts the job
+  back on a thread of the web process.
+- **Status:** Accepted
+- **Date:** 2026-12-24
+- **Rationale:** The threads of one Python process take turns, so pages waited while the solver's
+  Python code ran. A job that was stopped part-way could leave a half-changed timetable.
+- **Consequences:** Exam jobs still run inside the web process (ADR-007). A job runs on after the
+  page is closed, and a release waits until none is running.
+
+## ADR-016: Nothing is deleted or imported without a fresh, proven backup
+- **Decision:** Every night the server copies the database, restores the copy into an empty one and
+  compares the rows of every table. Only a copy that came back whole counts. When the newest one
+  is older than 26 hours, DB Admin and the section import refuse every delete and import.
+- **Status:** Accepted
+- **Date:** 2026-12-24
+- **Rationale:** A backup that was never restored is a hope. The actions that can lose the most have
+  to depend on one that was.
+- **Consequences:** There is no switch for it: make a backup, and the site accepts it at once. What
+  people edit by hand does not ask. The caretaker has to run before a site with this check goes
+  live ("Backups and messages" in the runbook).
+
+## ADR-017: A pull request runs the tests it needs, the whole suite runs at night
+- **Decision:** `scripts/ci_select_tests.py` chooses the tests for a change; risky files run them
+  all. The whole suite runs every night on `master`, and it must have passed for exactly the
+  commit that is released.
+- **Status:** Accepted
+- **Date:** 2026-12-24
+- **Rationale:** The whole suite is too long to wait for with every change.
+- **Consequences:** The short run finds nearly every mistake, not every one. A red night is repaired
+  before anything else, and until then every pull request gets the whole suite.
