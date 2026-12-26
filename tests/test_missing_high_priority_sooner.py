@@ -9,6 +9,8 @@ from openpyxl import load_workbook
 
 from core.models import (
     Course,
+    ElectiveCourse,
+    ElectiveTermMapping,
     Prerequisite,
     ProgrammeRequirement,
     Student,
@@ -228,6 +230,54 @@ def test_the_course_needs_a_section_the_student_may_take(
     # Only this filter asks for a section.
     [everything] = _report(other_only_if_sooner=False)["items"]
     assert _codes(everything["missing_other"]) == ["Y2", "X2"]
+
+
+@pytest.mark.parametrize(("name", "offered"), [("برمجة (1)", True), ("أساسيات البرمجة", False)])
+def test_a_section_of_another_course_with_the_same_code_is_not_offered(
+    name: str, offered: bool
+) -> None:
+    """As CS111 is: one course in the old plans, another in the new ones."""
+    _plan(PLAN)
+    ProgrammeRequirement.objects.filter(course_code="X2").update(course_name="PROGRAMMING I")
+    ProgrammeRequirement.objects.create(
+        program="OTHER",
+        course_code="X2",
+        course_name="FUNDAMENTALS OF PROGRAMMING",
+        programme_term=2,
+        credit_hours=3,
+        type="Mandatory",
+    )
+    _student(("R3",))
+    _section("X2")
+    TermSection.objects.update(course_name=name)
+
+    [row] = _report()["items"]
+    assert _codes(row["missing_other"]) == (["X2"] if offered else [])
+
+
+@pytest.mark.parametrize(
+    ("term", "slot", "label", "offered"),
+    [(1, "E2", "M1", True), (1, "E2", "F1", False), (2, "E2", "M1", False), (1, "E9", "M1", False)],
+)
+def test_an_elective_is_open_when_a_course_approved_for_it_is(
+    term: int, slot: str, label: str, offered: bool
+) -> None:
+    _plan({"R3": (3, 3, None), "E2": (2, 3, None)})
+    ProgrammeRequirement.objects.filter(course_code="E2").update(type="Program Elective")
+    _student(("R3",))
+    elective = ElectiveCourse.objects.create(
+        programme="GAIN", course_code="Q7", course_name="Q7", credit_hours=3
+    )
+    ElectiveTermMapping.objects.create(
+        academic_year="1448", term=term, programme="GAIN", placeholder_code=slot, elective=elective
+    )
+    _section("Q7", label=label)
+
+    # Nothing rests on an elective: its score is 0.
+    [everything] = _report(other_only_if_sooner=False, min_score=0.0)["items"]
+    assert _codes(everything["missing_other"]) == ["E2"]
+    kept = [_codes(row["missing_other"]) for row in _report(min_score=0.0)["items"]]
+    assert kept == ([["E2"]] if offered else [])
 
 
 def test_a_section_of_a_timetable_being_built_is_not_offered() -> None:

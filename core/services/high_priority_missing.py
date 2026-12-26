@@ -19,6 +19,7 @@ from core.services.section_programmes import filter_sections_for_program
 from core.services.student_helpers import (
     normalize_code,
 )
+from core.services.student_plan_page import _elective_choices
 from core.services.student_sections import (
     cohort_of_student_section,
     gender_section_filter,
@@ -136,11 +137,12 @@ def _is_eligible(
     ).met
 
 
-def _codes_with_an_open_section(program: str, side: str) -> set[str]:
+def _codes_with_an_open_section(program: str, side: str, year: int, term: int) -> set[str]:
     """The courses with a section these students may take this term, as their planner says.
 
     For their programme and their side, not closed by the registrar, and with a day and a
-    time for every class. Nothing for a student whose side is not known.
+    time for every class. An elective of the plan is open when a course approved for it this
+    term is. Nothing for a student whose side is not known.
     """
     if not side:
         return set()
@@ -149,11 +151,13 @@ def _codes_with_an_open_section(program: str, side: str) -> set[str]:
         .filter(gender_section_filter(side))
         .prefetch_related("meetings")
     )
-    return {
+    found = {
         section_course_key(section).partition("::")[0]
         for section in sections
         if meetings_complete([(m.day, m.start_time, m.end_time) for m in section.meetings.all()])
     }
+    choices = _elective_choices(program, str(year), str(term))
+    return found.union(*(slots for course, slots in choices.items() if course in found))
 
 
 def run_missing_high_priority_report(
@@ -309,7 +313,7 @@ def run_missing_high_priority_report(
         if other_only_if_sooner and other:
             group = (student_program, _student_sides[sid])
             if group not in open_codes:
-                open_codes[group] = _codes_with_an_open_section(*group)
+                open_codes[group] = _codes_with_an_open_section(*group, year, semester)
             # This term's timetable takes only what passed courses open, whatever the
             # report's eligibility mode counts.
             open_now = [
