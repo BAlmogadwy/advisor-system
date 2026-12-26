@@ -2729,16 +2729,16 @@ def project_tool_result_for_remote(
 
 
 def _project_elective_courses(result: dict[str, Any]) -> dict[str, Any]:
-    """What the elective slots of an answer stand for: the catalogue's words, nobody's record."""
+    """What the elective slots of an answer stand for (``advisor_electives``)."""
     rows = [row for row in result.get("elective_courses") or [] if isinstance(row, dict)]
     if not rows:
         return {}
     return {
         "elective_courses": [
             {
-                **_keep(row, "elective", "academic_year", "term"),
+                **_keep(row, "elective", "academic_year", "term", "reason"),
                 "courses": _course_rows(
-                    row.get("courses"), "code", "name", "credits", "prerequisites"
+                    row.get("courses"), "code", "name", "credits", "status", "missing_prerequisites"
                 ),
             }
             for row in rows

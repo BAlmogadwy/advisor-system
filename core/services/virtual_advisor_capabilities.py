@@ -336,7 +336,7 @@ class AdvisorCapabilityRegistry:
             }
         result.setdefault("tool", name)
         result.setdefault("ok", True)
-        if result["ok"]:
+        if result["ok"] and name in _ANSWERS_WITH_ELECTIVES:
             try:
                 return _with_elective_courses(result, args, scope, ctx or {})
             except Exception:
@@ -344,86 +344,33 @@ class AdvisorCapabilityRegistry:
         return result
 
 
-ELECTIVE_COURSES_NOTE = (
-    "AI1, DS2 and the like are elective slots of the plan, not courses. `courses` are the ones "
-    "the department has mapped to the slot for that academic_year and term: name them instead "
-    "of the slot. An empty list means that the department has not named a course for it yet. "
-    "The list of one term says nothing about another term."
+#: The answers that go through a student's plan row by row, and so can name an elective of it.
+_ANSWERS_WITH_ELECTIVES = frozenset(
+    {
+        "get_student_context",
+        "graduation_progress",
+        "my_plan_by_term",
+        "my_progress",
+        "my_timetable",
+        "rank_current_course_drop_impact",
+        "recommend_courses",
+        "why_course_locked",
+    }
 )
 
 
 def _with_elective_courses(
     result: dict[str, Any], args: dict[str, Any], scope: dict[str, Any] | None, ctx: dict[str, Any]
 ) -> dict[str, Any]:
-    """An answer about one student, with the courses each elective slot in it stands for.
-
-    ``elective_courses`` has a row for every slot the answer mentions, for the running term, and
-    for every slot of a forecast's later term that the department has already mapped.
-    """
-    from core.models import Student
-    from core.services.mapped_electives import mapped_electives, name_electives
+    from core.services.advisor_electives import with_elective_courses
 
     student_id, error = _resolve_scoped_student_id(args, scope)
     year, term, no_term = _ctx_year_term(args, ctx)
-    if error or no_term or student_id is None:
+    if error or no_term or student_id is None or year is None or term is None:
         return result
-    plans = Student.objects.filter(student_id=student_id).values_list("program", flat=True)
-    program = str(plans.first() or "")
-    slots = mapped_electives(program, year, term)
-    forecast = result.get("term_plan")
-    later = [one for one in forecast if isinstance(one, dict)] if isinstance(forecast, list) else []
-
-    def mentioned(value: Any) -> set[str]:
-        if isinstance(value, dict):
-            return {slot for one in value.values() for slot in mentioned(one)}
-        if isinstance(value, list | tuple):
-            return {slot for one in value for slot in mentioned(one)}
-        code = normalize_code(value) if isinstance(value, str) else ""
-        return {code} if code in slots else set()
-
-    def rows(found: set[str], options: dict[str, Any], year: Any, term: Any) -> list[dict]:
-        return [
-            {
-                "elective": slot,
-                "academic_year": int(year),
-                "term": int(term),
-                "courses": [
-                    {
-                        "code": one["course_code"],
-                        "name": one["course_name"],
-                        "credits": one["credit_hours"],
-                        "prerequisites": one["prerequisites"],
-                    }
-                    for one in options.get(slot, ())
-                ],
-            }
-            for slot in sorted(found)
-        ]
-
-    named = rows(
-        mentioned({key: value for key, value in result.items() if key != "term_plan"}),
-        slots,
-        year,
-        term,
+    return with_elective_courses(
+        result, student_id, year, term, strict_passed_only=_strict_for(year, term)
     )
-    for one in later:
-        if found := mentioned(one.get("course_codes") or one.get("courses")):
-            options = mapped_electives(program, one.get("academic_year"), one.get("term"))
-            named += rows(
-                {slot for slot in found if options.get(slot)},
-                options,
-                one["academic_year"],
-                one["term"],
-            )
-    if not named:
-        return result
-    if later:
-        result = name_electives(result, student_id, year, term)
-    return {
-        **result,
-        "elective_courses": named,
-        "elective_courses_note": ELECTIVE_COURSES_NOTE,
-    }
 
 
 # ── Executors (lazy service imports; compact outputs) ────────────
