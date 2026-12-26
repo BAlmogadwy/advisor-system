@@ -1020,6 +1020,7 @@ def _prefer_arabic_course_names_in_payload(
 
     ``program`` is the student's: it says which course a code is, where two courses share it.
     """
+    from core.services.mapped_electives import elective_name
     from core.services.student_sections import arabic_term_section_course_names
 
     copied = copy.deepcopy(payload)
@@ -1061,10 +1062,13 @@ def _prefer_arabic_course_names_in_payload(
             if isinstance(name_map, dict):
                 for raw_code in list(name_map):
                     localised = arabic_names.get(normalize_code(raw_code), "")
-                    if localised:
+                    if localised and raw_code not in (value.get("labelOf") or {}):
                         name_map[raw_code] = localised
             for child in value.values():
                 apply(child)
+            if value.get("electives"):  # its name is that of its courses (`name_electives`)
+                for key in {"name", "course_name"} & set(value):
+                    value[key] = elective_name(code, value["electives"])
         elif isinstance(value, list):
             for child in value:
                 apply(child)

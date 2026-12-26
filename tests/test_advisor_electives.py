@@ -6,10 +6,20 @@ import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
+from core.models import (
+    ElectiveCourse,
+    ElectiveTermMapping,
+    ProgrammeRequirement,
+    Student,
+    StudentTermSection,
+    TermSection,
+)
 from core.services import advisor_electives
 from core.services.advisor_electives import with_elective_courses
+from core.services.answer_consistency import check_answer
 from core.services.llm_remote_privacy import RemoteIdentityMap, project_tool_result_for_remote
 from core.services.rbac import ROLE_STUDENT
+from core.services.student_advisor_v2 import _prefer_arabic_course_names_in_payload
 from core.services.virtual_advisor_capabilities import build_default_registry
 from tests.test_mapped_electives import SID, _take, make_plan
 
@@ -119,3 +129,123 @@ def test_a_failure_costs_the_names_and_not_the_answer(monkeypatch: pytest.Monkey
     monkeypatch.setattr(advisor_electives, "electives_of_plan", broken)
     result = _ask("my_progress")
     assert result["elective_slots"] == ["M1", "M2"] and "elective_courses" not in result
+
+
+def _real_codes() -> None:
+    """The same plan with codes the answer checker reads as courses: AI1 is AI463 or AI464."""
+    ProgrammeRequirement.objects.filter(course_code="CORE1").update(course_code="CS111")
+    ProgrammeRequirement.objects.filter(course_code="M1").update(course_code="AI1")
+    for old, new in (("Q7", "AI463"), ("Q8", "AI464")):
+        ElectiveCourse.objects.filter(course_code=old).update(course_code=new)
+    ElectiveCourse.objects.filter(course_code="AI464").update(prerequisites_csv="CS111")
+    ElectiveTermMapping.objects.update(placeholder_code="AI1")
+
+
+def _register(code: str) -> None:
+    """In a section of the registrar, with no course record yet."""
+    letters = code.rstrip("0123456789")
+    section = TermSection.objects.create(
+        course_code=letters, course_number=code[len(letters) :], course_key=code, section="M1"
+    )
+    StudentTermSection.objects.create(
+        student_id=SID,
+        academic_year="1448",
+        term="1",
+        term_section=section,
+        source="scraper_timetable",
+    )
+
+
+@pytest.mark.parametrize(
+    ("answer", "holds"),
+    [
+        ("For your first program elective, AI463 is open to you.", True),
+        ("AI464 is blocked for you.", True),
+        ("Courses with prerequisites met (open):\n- CS111\n- AI463", True),
+        ("AI464 is open to you.", False),
+        ("AI463 is blocked for you.", False),
+    ],
+)
+def test_the_answer_checker_knows_where_the_student_stands_in_them(
+    answer: str, holds: bool
+) -> None:
+    _real_codes()
+    problem = check_answer(
+        answer,
+        tool_results=[_ask("my_progress")],
+        question="what can I take?",
+        known_course_codes=frozenset({"CS111", "AI463", "AI464", "AI1"}),
+    )
+    assert (problem == []) == holds, problem
+
+
+@pytest.mark.parametrize(
+    "tool", ["my_progress", "my_plan_by_term", "get_student_context", "graduation_progress"]
+)
+def test_a_registration_without_a_course_record_counts(tool: str) -> None:
+    _real_codes()
+    _register("AI463")
+    assert _listed(_ask(tool))["AI1", 1448, 1] == [("AI463", "studying", [])]
+
+
+def test_a_registration_under_the_electives_own_code_offers_nothing() -> None:
+    _real_codes()
+    _register("AI1")
+    row = _ask("my_progress")["elective_courses"][0]
+    assert (row["elective"], row["courses"]) == ("AI1", [])
+    assert row["reason"].startswith("The student is already registered in this elective slot")
+
+
+def test_a_registration_counts_for_one_of_two_electives() -> None:
+    _real_codes()
+    ElectiveTermMapping.objects.create(
+        academic_year="1448",
+        term=1,
+        programme="MAP",
+        placeholder_code="M2",
+        elective=ElectiveCourse.objects.get(course_code="AI463"),
+    )
+    _register("AI463")
+    rows = {row["elective"]: row for row in _ask("my_progress")["elective_courses"]}
+    assert [one["code"] for one in rows["AI1"]["courses"]] == ["AI463"]
+    assert rows["M2"]["courses"] == [] and "passed or being taken" in rows["M2"]["reason"]
+
+
+def test_an_arabic_answer_keeps_the_names_of_the_courses() -> None:
+    _real_codes()
+    _take("AI1", "studying")
+    for code, name in (
+        ("AI1", "\u0645\u0642\u0631\u0631 \u0627\u062e\u062a\u064a\u0627\u0631\u064a"),
+        ("AI463", "\u0627\u0633\u062a\u0631\u062c\u0627\u0639"),
+    ):
+        TermSection.objects.create(
+            course_code="AI",
+            course_number=code[2:],
+            course_key=code,
+            section="M1",
+            course_name=name,
+        )
+    program = Student.objects.get(student_id=SID).program
+    answer = _prefer_arabic_course_names_in_payload(_ask("graduation_progress"), program=program)
+    row = next(one for one in answer["courses_in_progress"] if one["code"] == "AI1")
+    assert row["name"] == "\u0627\u0633\u062a\u0631\u062c\u0627\u0639 / Q8 name (AI1)"
+
+
+@pytest.mark.parametrize(
+    ("tool", "asked"),
+    [
+        ("get_student_context", {}),
+        ("graduation_progress", {}),
+        ("my_plan_by_term", {}),
+        ("my_progress", {}),
+        ("my_timetable", {}),
+        ("rank_current_course_drop_impact", {}),
+        ("recommend_courses", {}),
+        ("why_course_locked", {"course_code": "AI1"}),
+    ],
+)
+def test_every_answer_that_goes_by_the_plan_has_them(tool: str, asked: dict) -> None:
+    _real_codes()
+    _register("AI1")
+    result = _ask(tool, **asked)
+    assert "AI1" in {row["elective"] for row in result["elective_courses"]}

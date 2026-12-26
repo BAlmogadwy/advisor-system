@@ -2106,6 +2106,14 @@ def _progress_relation_mismatch(answer: str, rows: list[dict[str, Any]]) -> bool
                     code = _normalise_course_token(item.get("code") or item.get("course_code"))
                     if code:
                         facts.add((bucket, code))
+        # The courses an elective of the plan stands for are in no list of the plan's own rows.
+        for elective in row.get("elective_courses") or []:
+            for item in elective.get("courses") or [] if isinstance(elective, dict) else ():
+                if isinstance(item, dict) and item.get("status") == "not_taken":
+                    code = _normalise_course_token(item.get("code"))
+                    if code:
+                        locked = bool(item.get("missing_prerequisites"))
+                        facts.add(("LOCKED" if locked else "OPEN", code))
     if not facts:
         return False
     active_bucket = ""

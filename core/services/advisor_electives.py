@@ -8,9 +8,11 @@ mentions such a row therefore carries ``elective_courses``, by the rule all the 
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from typing import Any
 
 from core.models import Student
+from core.services.academic_state import AcademicStateUnavailable, build_student_academic_state
 from core.services.mapped_electives import electives_of_plan, name_electives
 from core.services.student_helpers import get_student_course_status_sets, normalize_code
 
@@ -24,6 +26,10 @@ NOTE = (
 )
 _UNNAMED = "The department has not named a course for it in this term yet."
 _USED = "Every course mapped to it is already passed or being taken."
+_HELD = (
+    "The student is already registered in this elective slot this term. The record does not say "
+    "in which of its courses, so none is offered for it."
+)
 
 
 def with_elective_courses(
@@ -47,6 +53,15 @@ def with_elective_courses(
     if student is None:
         return result
     passed, studying, _failed = get_student_course_status_sets(student_id)
+    # The registrar's sections can be ahead of the course records, as in the tools themselves. By
+    # their exact codes: a course mapped to two electives is a registration in one of them.
+    try:
+        registered = set(
+            build_student_academic_state(student_id, str(year), str(term)).registered_course_codes
+        )
+    except AcademicStateUnavailable:
+        registered = set()
+    studying = studying | registered
 
     def stands_for(when: tuple[int, int], *, later: bool) -> dict[str, dict[str, Any]]:
         return electives_of_plan(
@@ -62,7 +77,7 @@ def with_elective_courses(
     now = stands_for((year, term), later=False)
     if not now:
         return result
-    listed = _rows(result, now, (year, term), but="term_plan")
+    listed = _rows(result, now, (year, term), but="term_plan", held=studying)
     forecast = result.get("term_plan")
     for block in forecast if isinstance(forecast, list) else ():
         if not isinstance(block, dict) or not _mentioned(block, set(now)):
@@ -74,8 +89,8 @@ def with_elective_courses(
         listed += _rows(block, mapped, when)
     if not listed:
         return result
-    if forecast:
-        result = name_electives(result, student_id, year, term)
+    if isinstance(forecast, list):
+        result = name_electives(result, student_id, year, term, also_studying=registered)
     return {**result, "elective_courses": listed, "elective_courses_note": NOTE}
 
 
@@ -94,11 +109,15 @@ def _rows(
     when: tuple[int, int],
     *,
     but: str = "",
+    held: Collection[str] = (),
 ) -> list[dict[str, Any]]:
     looked_at = {key: value for key, value in answer.items() if key != but}
     rows = []
     for slot in sorted(_mentioned(looked_at, set(electives))):
         found = electives[slot]
+        options = found["electives"]
+        # Registered under the elective's own code, and in no course that is mapped to it.
+        unknown = slot in held and not any(one["status"] == "studying" for one in options)
         row: dict[str, Any] = {
             "elective": slot,
             "academic_year": when[0],
@@ -111,10 +130,12 @@ def _rows(
                     "status": option["status"],
                     "missing_prerequisites": option["missing_prereqs"],
                 }
-                for option in found["electives"]
+                for option in (() if unknown else options)
             ],
         }
-        if not found["electives"]:
+        if unknown:
+            row["reason"] = _HELD
+        elif not options:
             row["reason"] = _USED if found.get("electives_used") else _UNNAMED
         rows.append(row)
     return rows
