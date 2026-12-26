@@ -172,15 +172,36 @@ _SAYS_THERE_IS_NONE = re.compile(
     r"|(?:do|does|did|could|can)(?:n't| ?not) (?:find|see|cover|say|confirm|know|have|mention))",
     re.IGNORECASE,
 )
-#: «النظام يمنع ذلك», «لا يحق لك», «حسب الدليل»: a rule of the university.
+#: What a student does at a university, and a rule can allow or refuse.
+_ACT = (
+    r"(?:تسجيل|التسجيل|بالتسجيل|تسجل|حذف|الحذف|إضافة|الإضافة|انسحاب|الانسحاب|اعتذار|الاعتذار|تأجيل|التأجيل"
+    r"|تحويل|التحويل|الغياب|دخول\s+(?:شعب|الشعب|الاختبار)|إعادة\s+(?:المقرر|المادة|الاختبار))"
+)
+#: «النظام يمنع التسجيل», «لا يحق لك الحذف», «حسب الدليل»: a rule of the university.
 _TELLS_A_RULE = re.compile(
-    r"الدليل|دليل\s+(?:الإرشادي|الطالب)|لائحة|اللوائح|\b(?:guide|handbook|regulations?)\b|(?:النظام|الأنظمة|الجامعة|الكلية|العمادة|القسم)\s+(?:\S+\s+){0,2}?"
-    r"(?:[يت]منع|[يت]سمح|[يت]شترط|[يت]لزم|[يت]تيح|[يت]قبل|[يت]فرض)"
-    r"|(?:لا\s+)?يحق\s+لك|(?:غير\s+)?مسموح|ممنوع|لا\s+يمكنك\s+(?:التسجيل|الحذف|الإضافة|الانسحاب)"
+    r"(?<![\u0621-\u064a])(?:في|من|حسب|بحسب|وفق|وفقًا?\s+ل|ينص)\s*(?:ال)?دليل|دليل(?:ال)?\s+(?:الإرشادي|الطالب)"
+    r"|(?<![\u0621-\u064a])(?:ال)?(?:لائحة|لوائح)"
+    r"|(?:النظام|الأنظمة|الجامعة|الجامعي|الكلية|العمادة|القسم)\s+(?:\S+\s+){0,2}?"
+    r"(?:[يت]منع|[يت]سمح|[يت]شترط|[يت]لزم|[يت]تيح|[يت]قبل|[يت]فرض)(?!\s+لي(?![\u0621-\u064a]))[^.\n]{0,40}"
+    + _ACT
+    + r"|(?:يحق\s+لك|(?<!ال)مسموح|ممنوع|يمكنك)\s+[^.\n]{0,15}"
+    + _ACT
+    + r"|"
+    + _ACT
+    + r"[^.\n]{0,30}(?:النظام|الجامعة|الجامعي|العمادة)\s+(?:\S+\s+)?(?:[يت]منع|[يت]سمح|[يت]شترط)"
+    r"|\b(?:the|student) (?:student )?(?:guide|handbook)\b|\bregulations\b"
     r"|\b(?:university|college|system|department)\b[^.\n]{0,20}"
-    r"\b(?:allows?|permits?|requires?|prevents?|forbids?|accepts?)\b"
-    r"|\byou(?:'re| are) (?:not )?allowed|\byou can(?:not|'t) (?:register|enrol|withdraw|add|drop)",
+    r"\b(?:allows?|permits?|requires?|prevents?|forbids?|accepts?)\b(?! me\b)"
+    r"|\byou(?:'re| are) (?:not )?allowed to (?:register|enrol|withdraw|add|drop|transfer|defer)"
+    r"|\byou can(?:not|'t) (?:register|enrol|withdraw|(?:add|drop) (?:a |the |this |any )?(?:course|section))",
     re.IGNORECASE,
+)
+_LOOK_THE_RULE_UP = (
+    "The answer tells how the university works and names no rule that was looked up. Search the "
+    "rules with policy_lookup if you have not. Beside each statement of how the university works, "
+    "name the rule that says it, with its page. What no rule in the results says, leave out: do "
+    "not explain it from general knowledge. If no rule covers the question, say that the approved "
+    "rules you can see do not cover it, and who can answer."
 )
 _SOMEONE_ELSE = (
     "The question names the university number of somebody else. You have the record of the signed-in "
@@ -600,23 +621,16 @@ def answer_student_advisor_thinking(
                 )
             )
         names = {call["name"] for call in tools_called}
-        from_memory = not names and _TELLS_A_RULE.search(text)
-        unnamed = names == {"policy_lookup"} and not (
+        if not names:
+            found += [
+                Problem(line, UNSUPPORTED_ACADEMIC_FACT, _LOOK_THE_RULE_UP)
+                for line in text.splitlines()
+                if _TELLS_A_RULE.search(line)
+            ]
+        elif names == {"policy_lookup"} and not (
             _NAMES_ITS_RULE.search(text) or _SAYS_THERE_IS_NONE.search(text)
-        )
-        if from_memory or unnamed:
-            found.append(
-                Problem(
-                    "",
-                    UNSUPPORTED_ACADEMIC_FACT,
-                    "The answer tells how the university works and names no rule that was looked "
-                    "up. Search the rules with policy_lookup if you have not. Beside each "
-                    "statement of how the university works, name the rule that says it, with its "
-                    "page. What no rule in the results says, leave out: do not explain it from "
-                    "general knowledge. If no rule covers the question, say that the approved "
-                    "rules you can see do not cover it, and who can answer.",
-                )
-            )
+        ):
+            found.append(Problem("", UNSUPPORTED_ACADEMIC_FACT, _LOOK_THE_RULE_UP))
         if someone_else and not _ONLY_THIS_STUDENT.search(text):
             found.append(Problem("", UNSUPPORTED_ACADEMIC_FACT, _SOMEONE_ELSE))
         if v2._claims_portal_action(text):

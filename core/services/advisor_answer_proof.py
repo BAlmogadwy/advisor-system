@@ -1663,7 +1663,7 @@ _THE_SAME = re.compile(
     r"يختلف|فرق|مثل|نفس|يعادل|\b(?:same|differ\w*|like|equal\w*)\b", re.IGNORECASE
 )
 _ON_STUDYING = re.compile(
-    r"مذاكر|[تي]?ذاكر|تركيز|مراجعتك|النوم|\b(?:study(?:ing)?|focus|sleep|revis\w+)\b",
+    r"قلق|توتر|خوف|ضغط|أول\s+بأول|\b(?:nervous|anxious|anxiety|stress\w*|feel\w*|worr\w+)\b|مذاكر|[تي]?ذاكر|تركيز|مراجعتك|النوم|\b(?:study(?:ing)?|focus|sleep|revis\w+)\b",
     re.IGNORECASE,
 )
 _INCOMPLETE = re.compile(r"غير\s+مكتمل|\bIC\b|\bincomplete\b", re.IGNORECASE)

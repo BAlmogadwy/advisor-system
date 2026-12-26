@@ -783,3 +783,55 @@ def test_the_guide_is_not_spoken_for_without_a_look(results):
 def test_where_to_look_is_no_rule(results):
     kind = "أنا معك. راجع التقويم الأكاديمي في موقع الجامعة، ورتب وقتك من الآن."
     assert ask(Model(says(kind)), "أنا خايف من الاختبارات")["answer"] == kind
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "Hi! I am your academic adviser. I can guide you with courses and timetables.",
+        "لا، مو ممنوع تحس بالقلق، هذا طبيعي.",
+        "You are allowed to feel stressed. Take it one step at a time.",
+        "You can't add more worry to your plate.",
+        "لا يحق لك أن تيأس، أنت قادر.",
+        "القسم يتيح لك التواصل مع مرشدك في أي وقت.",
+        "النظام لا يسمح لي بالتسجيل بدلاً عنك.",
+        "أقدر أكون دليلك في اختيار المواد.",
+    ],
+)
+def test_an_ordinary_answer_is_no_rule(results, kind):
+    model = Model(says(kind))
+    assert ask(model, "أنا قلقان")["answer"] == kind
+    assert len(model.sent) == 1
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "لا يمكنك التسجيل في شعبة ممتلئة. النظام الجامعي يمنع ذلك.",
+        "النظام يمنع التسجيل في شعبة ممتلئة.",
+        "حسب الدليل لا يوجد اختبار معياري.",
+        "لا يحق لك الانسحاب الآن.",
+        "The university requires a standard test.",
+        "You are not allowed to withdraw now.",
+        "The student guide says so.",
+    ],
+)
+def test_only_the_line_with_the_rule_is_left_out(results, rule):
+    opening = "أنا معك، وسؤالك مهم."
+    ending = "اسأل مرشدك الأكاديمي عن ذلك."
+    model = Model(*[says(f"{opening}\n{rule}\n{ending}")] * 3)
+    answer = ask(model, "أقدر أدخل شعبة ممتلئة؟")["answer"]
+    assert opening in answer and ending in answer and rule not in answer
+
+
+def test_the_limit_of_the_record_is_no_rule_from_memory(results):
+    results["get_student_context"] = {
+        "tool": "get_student_context",
+        "ok": True,
+        "registered_credits": 14,
+        "maximum_credits": 19,
+        "remaining_credits": 5,
+    }
+    line = "الحد الأعلى المسموح لك 19 ساعة."
+    past = [{"role": "user", "content": "كم ساعة عندي؟"}, {"role": "assistant", "content": "14"}]
+    assert ask(Model(says(line)), "طيب كم الحد الأعلى؟", history=past)["answer"] == line
