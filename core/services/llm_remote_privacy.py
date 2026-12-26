@@ -2725,7 +2725,26 @@ def project_tool_result_for_remote(
         raise LLMPrivacyError(
             f"capability {tool_name!r} is marked {exposure.value} but has no projector."
         )
-    return projector(result, identities)
+    return {**projector(result, identities), **_project_elective_courses(result)}
+
+
+def _project_elective_courses(result: dict[str, Any]) -> dict[str, Any]:
+    """What the elective slots of an answer stand for (``advisor_electives``)."""
+    rows = [row for row in result.get("elective_courses") or [] if isinstance(row, dict)]
+    if not rows:
+        return {}
+    return {
+        "elective_courses": [
+            {
+                **_keep(row, "elective", "academic_year", "term", "reason"),
+                "courses": _course_rows(
+                    row.get("courses"), "code", "name", "credits", "status", "missing_prerequisites"
+                ),
+            }
+            for row in rows
+        ],
+        **_keep(result, "elective_courses_note"),
+    }
 
 
 def project_verified_context_for_remote(

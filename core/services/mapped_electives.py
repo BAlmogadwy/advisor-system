@@ -189,8 +189,20 @@ def elective_label(electives: list[dict[str, Any]]) -> str:
     return codes[0] + (f" +{len(codes) - 1}" if len(codes) > 1 else "") if codes else ""
 
 
+def elective_name(slot: str, electives: list[dict[str, Any]]) -> str:
+    """The names of the courses of one elective, with its own code behind them."""
+    names = [option["course_name"] or option["course_code"] for option in electives]
+    return f"{' / '.join(names)} ({slot})"
+
+
 def name_electives(
-    payload: dict[str, Any], student_id: int, year: object, term: object, *, arabic: bool = False
+    payload: dict[str, Any],
+    student_id: int,
+    year: object,
+    term: object,
+    *,
+    arabic: bool = False,
+    also_studying: Collection[str] = (),
 ) -> dict[str, Any]:
     """A copy of one student's report in which each elective is named by the courses mapped to it.
 
@@ -198,6 +210,7 @@ def name_electives(
     its name becomes the names of ``electives``, with the elective's own code behind them.
     ``code`` stays as it is: the reports, the maps and the links go by it. A block with a year, a
     term and courses of its own (``term_plan``) is named by the mapping of that term.
+    ``also_studying`` are courses the caller knows to be taken beyond the course records.
     """
     found = (
         Student.objects.filter(student_id=student_id)
@@ -210,7 +223,7 @@ def name_electives(
     passed, studying, _failed = get_student_course_status_sets(student_id)
     asked = (str(year), str(term))
     copied = deepcopy(payload)
-    studying = studying | _rows_in_progress(copied)
+    studying = studying | _rows_in_progress(copied) | set(also_studying)
     terms: dict[tuple[str, str], dict[str, dict[str, Any]]] = {}
 
     def electives(when: tuple[str, str]) -> dict[str, dict[str, Any]]:
@@ -226,10 +239,6 @@ def name_electives(
             if arabic:
                 _name_in_arabic(terms[when], program)
         return terms[when]
-
-    def name_of(slot: str, options: list[dict[str, Any]]) -> str:
-        names = [option["course_name"] or option["course_code"] for option in options]
-        return f"{' / '.join(names)} ({slot})"
 
     def walk(value: Any, when: tuple[str, str]) -> None:
         if isinstance(value, list):
@@ -247,13 +256,13 @@ def name_electives(
             if stands_for is not None:
                 value.update(stands_for)
                 if stands_for["electives"]:
-                    value[named] = name_of(slot, stands_for["electives"])
+                    value[named] = elective_name(slot, stands_for["electives"])
                 return
         if isinstance(value.get("nameOf"), dict) and isinstance(value.get("statusOf"), dict):
             for slot, stands_for in electives(when).items():
                 status = value["statusOf"].get(slot)
                 if stands_for["electives"] and status and status != "passed":
-                    value["nameOf"][slot] = name_of(slot, stands_for["electives"])
+                    value["nameOf"][slot] = elective_name(slot, stands_for["electives"])
                     value.setdefault("labelOf", {})[slot] = elective_label(stands_for["electives"])
             return
         for one in value.values():
