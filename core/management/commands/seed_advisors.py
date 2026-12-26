@@ -493,9 +493,7 @@ class Command(BaseCommand):
             )
         for one in self.questions:
             self._show(
-                f"ASK: {one.name} - the name is already here ({one.why}): "
-                f"{people_names.who_has_it(one.candidates)}. The same person? Without an answer this "
-                "advisor is not made now.",
+                f"{people_names.asked_line(one)} Without an answer this advisor is not made now.",
                 self.style.WARNING,
             )
         if missing:

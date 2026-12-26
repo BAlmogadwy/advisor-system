@@ -203,3 +203,40 @@
     the environment, a prompt or a generated one. The password rules are checked
     before any write. The view is `@sensitive_variables()`, and the password
     appears in no response, audit row or log line.
+
+## ADR-010: One list of people; every name that comes in is compared with it
+- **Decision:** `people` holds each real person once, with every spelling of the
+  name that is known (`person_names`). An advisor record, a teacher record and an
+  account point to their person, who has at most one of each. Whatever brings in a
+  name asks `core.services.people_names`: the college page, Seed Advisors, the
+  student update, the advisor and the teacher screen, a new account.
+  - A name that one person has is that person. A name that nobody has is a new
+    person. Where something does not fit (they advise only men and this name teaches
+    only women, another department, several people have the name), a superuser is
+    asked, and nothing is written for that name before the answer.
+  - A nearly equal name is a hint beside a new name, never a match.
+  - A person gives no access. That comes from the roles and from the advisor number
+    of the account.
+- **Status:** Accepted
+- **Date:** 2026-12-26
+- **Rationale:** One human who advises, teaches and signs in was three rows in three
+  tables, and each import compared names in a way of its own. Tried on a copy: a
+  second space in one name made a second, empty advisor and moved 28 students to
+  them. No source gives a number that is the same everywhere, so the owner chose the
+  name, one list, and a question where the name is not enough.
+- **Consequences:**
+  - An account that is linked to an advisor number is that advisor's. Of several, the
+    one the person has stays; when it goes, the next one of the number is theirs,
+    unless it is somebody's (`link_account`, `next_account`).
+  - Two repairs on the People page, for the superuser: two entries are one person,
+    and one entry is two people (`core.services.people_repair`). Each shows first what
+    it would do. `NUMBERS` there names every column that keeps an advisor number, and
+    a test fails when a new one is missing.
+  - Rows older than the list get their person from `people_convert`, once, and again
+    after a time on a release that does not know the list (`RELEASE_RUNBOOK.md`,
+    "The list of people").
+  - Advisor records and the advisor number of an account are only shown in the
+    built-in admin pages: a change there would pass the list by.
+  - Order of the locks: audit, list of people, access changes, then the rows.
+  - The older section files (the Oracle report, the CSV) still bring a teacher as plain
+    text beside the times. They do not ask the list yet.

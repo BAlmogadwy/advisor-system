@@ -419,6 +419,46 @@ sudo docker compose exec -T advisor-web python manage.py access convert
   list: add what is missing and take away what was not there.
 - **Nobody can manage the roles any more?** `access restore-superuser USERNAME`.
 
+### The list of people
+
+Every advisor and every teacher has one person on the list, with the account that is
+linked to the advisor (ADR-010). Rows older than the list get their person from one
+command. It runs in the web container of the new release, and without `--apply` it
+only looks:
+
+```sh
+sudo docker compose exec -T advisor-web python manage.py people_convert
+```
+
+- **Once after migrations 0096 and 0097**, and **again when an older release ran in
+  between**: older code does not know the list. A further run changes nothing.
+- **Its output names staff.** Send it to a file that only you can read, and delete
+  the file afterwards.
+- **`ASK`** lines: somebody has this name already, and something does not fit. Each
+  needs an answer, `--same NAME` or `--another NAME`, or `--apply` refuses. In doubt
+  answer `--another`: a superuser can join two entries on the People page at any time,
+  while two people who were joined have to be taken apart by hand.
+- `LEFT OUT`, `ONE NAME, OR NEARLY` and `NOBODY'S ACCOUNT` need no answer. They are worth
+  a look.
+- `A DEPUTY'S ACCOUNT?` is linked to an advisor while somebody else has it, which is right
+  for a deputy. Where an older release gave the advisor this account, take the link away
+  on the People page, save, and set it again.
+- `NOT LINKED TO THE NUMBER` is an advisor's own account that does not show their students.
+  Link it on the People page. Where an older release linked another account in its place,
+  save this link and take it away again: the advisor then has the first account of the
+  number that is nobody's. Look which one that is: where it is a deputy's, do with it what
+  the line above says.
+- It writes `people`, `person_names` and the column `person_id` of the advisors and
+  the teachers. It stops, and undoes everything, before any other statement.
+- **After `import_release_seed`** the list is empty, because it is not in that file:
+  run the command again, with the same answers. What was joined or taken apart on the
+  People page is lost with it, so repeat that as well.
+- **Way back:** code only. An older release ignores the two tables and the column.
+
+When a superuser joins two teachers on production's People page, their name inside the
+timetables changes with them. Make the same repair in the usual local database: the next
+timetable update from there would bring the old name back.
+
 ### Disk and pruning
 
 Each release adds an image (a build added about 3.8 GB on 2026-12-03). The

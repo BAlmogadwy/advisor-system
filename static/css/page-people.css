@@ -1,5 +1,6 @@
-/* The people screens: the list of accounts (people.html) and one person's roles
-   (person.html). Every rule is these pages' own (pp-); colours are the app's tokens. */
+/* The people screens: the list of accounts (people.html), one account's roles (person.html)
+   and one person's names (person_names.html). Every rule is these pages' own (pp-); colours
+   are the app's tokens. */
 
 .pp-panel {
   margin-block-end: 20px;
@@ -148,3 +149,7 @@
 .pp-warnings li { padding: 10px 12px; border-radius: var(--radius); background: color-mix(in srgb, var(--sev-warning) 8%, var(--card)); color: var(--sev-warning); font-size: var(--text-sm); font-weight: 500; }
 
 .pp-without { margin-block: 0 0.75rem; color: var(--t2); font-size: var(--text-sm); }
+
+/* ── One person's names ── */
+.pp-form { display: grid; gap: 16px; }
+.pp-form > .btn { justify-self: start; }

@@ -111,11 +111,15 @@ from .instructor_views import (
     instructors_update_view,
 )
 from .people_views import (
+    person_apart,
     person_create,
     person_delete,
+    person_names,
     person_page,
     person_preview,
+    person_same,
     person_save,
+    person_search,
     person_set_active,
     person_set_password,
 )
@@ -966,6 +970,10 @@ urlpatterns = [
     ),
     path("user-management/<int:user_id>/active/", person_set_active, name="person_set_active"),
     path("user-management/<int:user_id>/delete/", person_delete, name="person_delete"),
+    path("user-management/people/<int:person_id>/", person_names, name="person_names"),
+    path("user-management/people/<int:person_id>/search/", person_search, name="person_search"),
+    path("user-management/people/<int:person_id>/same/", person_same, name="person_same"),
+    path("user-management/people/<int:person_id>/apart/", person_apart, name="person_apart"),
     path("ops/users/create/", users_create_view, name="users_create"),
     path("ops/users/update-role/", users_update_role_view, name="users_update_role"),
     path("ops/users/set-password/", users_set_password_view, name="users_set_password"),

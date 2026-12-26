@@ -92,7 +92,7 @@ def _advisor(advisor_id: str, name: str, *others: str, source: str = "portal") -
     )
     if people_names.name_key(name):
         # A second one with the same name is somebody else, as after the answer "another".
-        person = people_names._new_person(name, source="portal")
+        person = people_names.new_person(name, source="portal")
         people_names._link(row, person)
         for one in others:
             people_names.add_spelling(person, one, source=source)
@@ -449,7 +449,7 @@ def test_an_advisor_whose_full_name_somebody_else_has_there_is_asked_about(tmp_p
     _empty()
     advisor = _advisor("9", "Dr Ex").person
     other = (
-        _teacher("Dr X").person if teaches else people_names._new_person("Dr X", source="account")
+        _teacher("Dr X").person if teaches else people_names.new_person("Dr X", source="account")
     )
     artifact, _document = _export(tmp_path, target)
     asked = importer.import_student_delta_artifact(artifact)
@@ -492,7 +492,7 @@ def test_one_person_too_many_rolls_everything_back(tmp_path, monkeypatch):
     settle = people_names.settle
 
     def one_more(*args, **options):
-        people_names._new_person("Dr Extra", source="tests")
+        people_names.new_person("Dr Extra", source="tests")
         return settle(*args, **options)
 
     monkeypatch.setattr(people_names, "settle", one_more)
@@ -679,13 +679,22 @@ def test_the_export_refuses_two_local_advisors_with_one_name(tmp_path, raw):
         _export(tmp_path, target)
 
 
-def test_a_database_whose_people_are_not_listed_yet_is_refused(tmp_path):
+@pytest.mark.parametrize("what", ["advisor", "teacher"])
+def test_a_database_whose_people_are_not_listed_yet_is_refused(tmp_path, what):
     target = _local_ahead_of_production(tmp_path)
     artifact, _document = _export(tmp_path, target)
-    old = Instructor.objects.create(full_name="Dr Old", normalised_name="dr old")
+    old = (
+        AcademicAdvisor.objects.create(advisor_id="77", full_name="Dr Old", email="old@x.test")
+        if what == "advisor"
+        else Instructor.objects.create(full_name="Dr Old", normalised_name="dr old")
+    )
     with pytest.raises(StudentDeltaError, match="people_convert first"):
         importer.import_student_delta_artifact(artifact)
-    Instructor.objects.filter(pk=old.pk).update(full_name="null")  # a row that names nobody
+    call_command("people_convert", "--apply")
+    assert importer.import_student_delta_artifact(artifact)["mode"] == "dry_run"
+    # Rows that name nobody get no person, and nothing waits for them.
+    type(old).objects.filter(pk=old.pk).update(full_name="null", person=None)
+    AcademicAdvisor.objects.create(advisor_id="Dr Q", full_name="Dr Q", email="q@x.test")
     assert importer.import_student_delta_artifact(artifact)["mode"] == "dry_run"
 
 

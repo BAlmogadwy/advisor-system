@@ -200,6 +200,7 @@ def _with_left_out(times: tuple[Time, ...], had: tuple[Time, ...]) -> tuple[Time
 def _programmes_of(header: PageHeader, codes: Iterable[str]) -> Mapping[str, list[tuple[str, str]]]:
     """Course code to (programme, the course's name there): the study plans, and the electives
     of this term."""
+    assert header.term is not None  # a page without its term is refused before
     wanted = set(codes)
     found: dict[str, list[tuple[str, str]]] = defaultdict(list)
     for program, code, name in ProgrammeRequirement.objects.values_list(
@@ -627,7 +628,7 @@ def _write_section(line: _Line, header: PageHeader) -> None:
             updated_at=now,
         )
     else:
-        changed = {}
+        changed: dict[str, Any] = {}
         if row.capacity is not None and row.capacity != section.available_capacity:
             changed["available_capacity"] = row.capacity
         if row.registered is not None and row.registered != section.registered_count:

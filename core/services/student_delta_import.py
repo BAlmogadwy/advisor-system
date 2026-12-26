@@ -416,12 +416,7 @@ class _Advisors:
             else:
                 near = f" (nearly the same name: {', '.join(one.similar)})" if one.similar else ""
                 result.append(f"NEW PERSON: {name}{near}")
-        for asked in self.questions:
-            result.append(
-                f"ASK: {asked.name} - the name is already here ({asked.why}): "
-                f"{people_names.who_has_it(asked.candidates)}. The same person?"
-            )
-        return result
+        return result + [people_names.asked_line(one) for one in self.questions]
 
 
 def _advisors_here(rows: list[dict[str, Any]], answers: Mapping[str, str]) -> _Advisors:
@@ -429,12 +424,12 @@ def _advisors_here(rows: list[dict[str, Any]], answers: Mapping[str, str]) -> _A
     found = people_names.check(here.incoming, ADVISOR, unseen=True)
     numbered: dict[int, tuple[str, str]] = {}
     called: dict[str, list[int]] = defaultdict(list)
-    for advisor_id, full_name, person_id in AcademicAdvisor.objects.values_list(
+    for advisor_id, full_name, holder in AcademicAdvisor.objects.values_list(
         "advisor_id", "full_name", "person_id"
     ):
-        if person_id is not None and is_numeric_advisor_id(advisor_id.strip()):
-            numbered[person_id] = advisor_id, advisor_display_name(full_name)
-            called[name_key(full_name)].append(person_id)
+        if holder is not None and is_numeric_advisor_id(advisor_id.strip()):
+            numbered[holder] = advisor_id, advisor_display_name(full_name)
+            called[name_key(full_name)].append(holder)
     first: dict[int | str, str] = {}
     for one in here.incoming:
         name, asked = one.name, found[name_key(one.name)]
@@ -804,11 +799,8 @@ def import_student_delta_artifact(
                     "Production's core migrations differ from the baseline; export a new "
                     "baseline and delta."
                 )
-            if any(
-                name_key(name)
-                for model in (AcademicAdvisor, Instructor)
-                for name in model.objects.filter(person=None).values_list("full_name", flat=True)
-            ):
+            older = people_names.older_rows
+            if any((older(AcademicAdvisor), older(Instructor))):
                 raise StudentDeltaError(
                     "Some advisors or teachers are not on the list of people yet: run "
                     "people_convert first."

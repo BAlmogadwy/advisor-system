@@ -7,7 +7,7 @@
 {% endcomment %}
 
 {% block title %}{% if LANGUAGE_CODE == 'ar' %}الحسابات والأدوار{% else %}People and roles{% endif %}{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-people.css' %}?v=2"><link rel="stylesheet" href="{% static 'css/name-question.css' %}?v=1">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-people.css' %}?v=3"><link rel="stylesheet" href="{% static 'css/name-question.css' %}?v=1">{% endblock %}
 {% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}الحسابات والأدوار{% else %}People and roles{% endif %}{% endblock %}
 {% block page_chips %}
           <span class="ph-chip ph-chip-gray">{% if wanted.state == 'person' %}{% if LANGUAGE_CODE == 'ar' %}عدد الأشخاص: {{ page.paginator.count }}{% else %}{{ page.paginator.count }} {{ page.paginator.count|pluralize:"person,people" }}{% endif %}{% elif LANGUAGE_CODE == 'ar' %}عدد الحسابات: {{ page.paginator.count }}{% else %}{{ page.paginator.count }} account{{ page.paginator.count|pluralize }}{% endif %}</span>
@@ -79,7 +79,7 @@
         {% for one in people %}
         <tr>
           <th scope="row" class="pp-who">
-            {% if one.id %}<a class="pp-open" href="{% url 'person_page' one.id %}"><bdi>{{ one.name|default:one.username }}</bdi></a>{% else %}<bdi class="pp-name">{{ one.name }}</bdi>{% endif %}
+            {% if one.id %}<a class="pp-open" href="{% url 'person_page' one.id %}"><bdi>{{ one.name|default:one.username }}</bdi></a>{% else %}<a class="pp-open" href="{% url 'person_names' one.person %}"><bdi>{{ one.name }}</bdi></a>{% endif %}
             {% if one.name and one.username %}<bdi class="pp-username" dir="ltr">{{ one.username }}</bdi>{% endif %}
           </th>
           <td class="pp-held">

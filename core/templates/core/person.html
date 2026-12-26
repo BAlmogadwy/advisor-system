@@ -7,7 +7,7 @@
 {% endcomment %}
 
 {% block title %}{{ person_name|default:person.username }}{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-people.css' %}?v=2">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-people.css' %}?v=3">{% endblock %}
 {% block page_heading %}<bdi>{{ person_name|default:person.username }}</bdi>{% endblock %}
 {% block page_chips %}
           {% if person_name %}<span class="ph-chip ph-chip-gray"><bdi dir="ltr">{{ person.username }}</bdi></span>{% endif %}
@@ -16,6 +16,7 @@
           {% if is_own_account %}<span class="ph-chip ph-chip-role">{% if LANGUAGE_CODE == 'ar' %}حسابك{% else %}Your account{% endif %}</span>{% endif %}
 {% endblock %}
 {% block page_header_right %}
+      {% if names_of %}<a class="btn btn-neutral" href="{% url 'person_names' names_of.pk %}">{% if LANGUAGE_CODE == 'ar' %}الأسماء{% else %}Names{% endif %}</a>{% endif %}
       <a class="btn btn-neutral" href="{% url 'user_management_page' %}">{% if LANGUAGE_CODE == 'ar' %}كل الحسابات{% else %}All people{% endif %}</a>
 {% endblock %}
 {% block page_intro %}

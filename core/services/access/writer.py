@@ -7,11 +7,13 @@ without an end date always remains.
 Locks: the audit log's lock of this process first, then the rows without waiting. A
 save that holds the account's row may itself be waiting for the audit log, so waiting
 here for its row would stop both for ever; instead everything is let go and tried
-again.
+again. Work that also changes rows which are written without this lock (``alone`` with
+``names``) waits for each of them a second at most, for the same reason.
 """
 
 from __future__ import annotations
 
+import threading
 import time
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
@@ -20,11 +22,12 @@ from typing import Any, TypeVar
 
 from django.contrib.auth.hashers import make_password
 from django.contrib.auth.models import Group, User
-from django.db import OperationalError
+from django.db import OperationalError, connection
 from django.db.models import Q, QuerySet
 from django.utils import timezone
 
 from core.models import (
+    AcademicAdvisor,
     AccessLock,
     Department,
     Programme,
@@ -35,11 +38,12 @@ from core.models import (
 from core.services import people_names
 from core.services.access import catalogue
 from core.services.access.resolver import today
-from core.services.audit import audited_transaction, record_audit_event
+from core.services.audit import AuditUnavailable, audited_transaction, record_audit_event
 
 Role = RoleAssignment.Role
 T = TypeVar("T")
-_TRIES, _PAUSE_S = 200, 0.05
+_PATIENCE_S, _PAUSE_S = 10, 0.05
+_inside = threading.local()
 
 _NOTE_LENGTH = 200
 
@@ -124,25 +128,50 @@ class RoleChange:
         return self.before != self.after
 
 
-def _alone(work: Callable[[], T]) -> T:
-    """Run ``work`` in one transaction that holds the lock of all access changes."""
-    for _ in range(_TRIES):
+def alone(work: Callable[[], T], *, names: bool = False) -> T:
+    """Run ``work`` in one transaction that holds the lock of all access changes, and with
+    ``names`` the lock of the list of people too.
+
+    Called inside another ``alone`` it is a part of that one, which holds the locks and which
+    alone may let them go to try again.
+    """
+    if getattr(_inside, "alone", False):
+        return work()
+    until = time.monotonic() + _PATIENCE_S
+    while True:
         try:
             with audited_transaction():
+                if names:
+                    _wait_a_second_at_most()
+                    people_names.hold_the_list()
                 AccessLock.objects.select_for_update(nowait=True).get(pk=AccessLock.ADMIN)
-                return work()
-        except OperationalError as exc:
+                _inside.alone = True
+                try:
+                    return work()
+                finally:
+                    _inside.alone = False
+        except (OperationalError, AuditUnavailable) as exc:
             if not _is_busy(exc):
                 raise
+        if time.monotonic() > until:
+            raise _refused(
+                "BUSY",
+                "Other work is changing the same records. Try again in a moment.",
+                "عمل آخر يغيّر السجلات نفسها الآن. حاول مرة أخرى بعد قليل.",
+            )
         time.sleep(_PAUSE_S)
-    raise _refused(
-        "BUSY",
-        "This account is in use by running work. Try again in a moment.",
-        "هذا الحساب مشغول بعمل قيد التنفيذ. حاول مرة أخرى بعد قليل.",
-    )
 
 
-def _is_busy(exc: OperationalError) -> bool:
+def _wait_a_second_at_most() -> None:
+    """From here to the end of the transaction no lock is waited for longer."""
+    if connection.vendor == "postgresql":
+        with connection.cursor() as cursor:
+            cursor.execute("SET LOCAL lock_timeout = '1s'")
+
+
+def _is_busy(exc: BaseException) -> bool:
+    if isinstance(exc, AuditUnavailable):
+        exc = exc.__cause__ or exc
     # Each PostgreSQL driver has a name of its own for the code.
     state = getattr(exc.__cause__, "sqlstate", "") or getattr(exc.__cause__, "pgcode", "")
     return state in {"55P03", "40P01"} or "locked" in str(exc).lower()
@@ -350,7 +379,7 @@ def _give(
     )
 
 
-def _audit(actor: Actor, action: str, details: dict[str, Any]) -> None:
+def audit(actor: Actor, action: str, details: dict[str, Any]) -> None:
     record_audit_event(
         actor_username=actor.username,
         actor_role=actor.role,
@@ -370,7 +399,7 @@ def _apply(
     *,
     advisor_id: str | None = None,
 ) -> RoleChange:
-    """Make the account hold exactly ``specs``. Inside ``_alone``, the row held."""
+    """Make the account hold exactly ``specs``. Inside ``alone``, the row held."""
     held = {spec.role: spec for spec in specs_of(user.pk)}
     wanted = _checked(specs, held)
     departments, programmes = _places(
@@ -390,7 +419,7 @@ def _apply(
     scope.staff_account = scope.staff_account or bool(wanted)
     scope.advisor_id = linked
     scope.save(update_fields=["access_version", "staff_account", "advisor_id"])
-    if link or linked:
+    if linked != link:
         people_names.link_account(user.pk, linked)
     if Role.SUPERUSER not in wanted and user.is_superuser:
         user.is_superuser = False
@@ -461,7 +490,7 @@ def set_roles(
         change = _apply(user, scope, specs, actor, advisor_id=advisor_id)
         _one_superuser_stays(superusers)
         if change.changed or change.details:
-            _audit(
+            audit(
                 actor,
                 "access.roles",
                 {
@@ -473,13 +502,28 @@ def set_roles(
             )
         return change
 
-    return _alone(work)
+    return alone(work)
 
 
 def link_advisor(actor: Actor, user_id: int, advisor_id: str) -> RoleChange:
     """The same roles, for the students of this advisor record."""
     user = User.objects.get(pk=user_id)
     return set_roles(actor, user_id, held_by(user), advisor_id=advisor_id)
+
+
+def renumber_advisor(actor: Actor, user_id: int, advisor_id: str) -> None:
+    """The advisor this account is linked to has another number now. Unlike a new link
+    (``people_names.link_account``) this says nothing about whose account it is."""
+
+    def work() -> None:
+        user, scope = _hold(user_id)
+        link, scope.advisor_id = scope.advisor_id, advisor_id
+        scope.access_version += 1
+        scope.save(update_fields=["access_version", "advisor_id"])
+        details = {"username": user.username, "advisor_link": [link, advisor_id]}
+        audit(actor, "access.roles", details)
+
+    alone(work)
 
 
 def holding(role: str) -> QuerySet[RoleAssignment, Any]:
@@ -507,10 +551,10 @@ def create_account_with(actor: Actor, username: str, secret: str) -> int:
             )
         user = User.objects.create(username=username, password=secret)
         UserScope.objects.create(user_id=user.pk, staff_account=True, password_change_required=True)
-        _audit(actor, "user.create", {"username": username})
+        audit(actor, "user.create", {"username": username})
         return user.pk
 
-    return _alone(work)
+    return alone(work)
 
 
 def set_first_password(
@@ -529,9 +573,9 @@ def set_first_password(
         user.save(update_fields=["password"])
         scope.password_change_required = True
         scope.save(update_fields=["password_change_required"])
-        _audit(actor, "user.set_password", {"username": user.username})
+        audit(actor, "user.set_password", {"username": user.username})
 
-    _alone(work)
+    alone(work)
 
 
 def set_active(actor: Actor, user_id: int, active: bool, *, confirmed: bool = False) -> None:
@@ -548,9 +592,9 @@ def set_active(actor: Actor, user_id: int, active: bool, *, confirmed: bool = Fa
         scope.access_version += 1
         scope.save(update_fields=["access_version"])
         _one_superuser_stays(superusers)
-        _audit(actor, "user.set_active", {"username": user.username, "is_active": active})
+        audit(actor, "user.set_active", {"username": user.username, "is_active": active})
 
-    _alone(work)
+    alone(work)
 
 
 def delete_account(actor: Actor, user_id: int, *, confirmed: bool = False) -> None:
@@ -562,11 +606,14 @@ def delete_account(actor: Actor, user_id: int, *, confirmed: bool = False) -> No
         if _superuser_part(roles):
             _needs_password(actor, confirmed)
         details = {"username": user.username, "roles": [spec.words() for spec in roles]}
+        advisor = AcademicAdvisor.objects.filter(person__user=user).first()
         user.delete()
+        if advisor is not None:
+            people_names.next_account(advisor.advisor_id)
         _one_superuser_stays(superusers)
-        _audit(actor, "user.delete", details)
+        audit(actor, "user.delete", details)
 
-    _alone(work)
+    alone(work, names=True)
 
 
 def restore_superuser(user_id: int, *, actor: Actor = SERVER) -> RoleChange:
@@ -580,14 +627,14 @@ def restore_superuser(user_id: int, *, actor: Actor = SERVER) -> RoleChange:
         user.is_active = True
         user.save(update_fields=["is_active"])
         change = _apply(user, scope, [*kept, RoleSpec(Role.SUPERUSER)], actor)
-        _audit(
+        audit(
             actor,
             "access.superuser_restored",
             {"username": user.username, "before": list(change.before)},
         )
         return change
 
-    return _alone(work)
+    return alone(work)
 
 
 def move_programme(actor: Actor, programme_code: str, department_code: str) -> list[str]:
@@ -618,7 +665,7 @@ def move_programme(actor: Actor, programme_code: str, department_code: str) -> l
         programme.save(update_fields=["department"])
         structure.version += 1
         structure.save(update_fields=["version"])
-        _audit(
+        audit(
             actor,
             "access.programme_moved",
             {
@@ -630,7 +677,7 @@ def move_programme(actor: Actor, programme_code: str, department_code: str) -> l
         )
         return affected
 
-    return _alone(work)
+    return alone(work)
 
 
 def whose_access_moves(*departments: Department) -> list[str]:
@@ -690,6 +737,8 @@ __all__ = [
     "RoleChange",
     "RoleChangeRefused",
     "RoleSpec",
+    "alone",
+    "audit",
     "create_account",
     "delete_account",
     "held_by",
@@ -700,6 +749,7 @@ __all__ = [
     "move_programme",
     "old_group_for",
     "permanent_superusers",
+    "renumber_advisor",
     "restore_superuser",
     "review",
     "set_active",
