@@ -26,6 +26,8 @@ from core.services.advisor_graduation_optimization import (
 )
 from core.services.advisor_presentations import graduation_presentation_from_tool_results
 from core.services.graduation_export import build_graduation_xlsx
+from core.services.mapped_electives import name_electives
+from core.services.planner_drafts import planning_term
 from core.services.policy import require_student_scope
 from core.services.rbac import ROLE_ADVISOR, ROLE_SUPER_ADMIN
 from core.services.student_graduation import (
@@ -150,6 +152,9 @@ def _advisor_student_graduation_payload(
             )
         if report and _request_prefers_arabic(request):
             report = prefer_arabic_course_names_in_payload(report)
+        report = name_electives(
+            report, student_id, academic_year, term, arabic=_request_prefers_arabic(request)
+        )
     except OptimizedGraduationUnavailable as exc:
         return (
             None,
@@ -419,6 +424,9 @@ def _admin_graduation_plan_options(
     student: Student,
     baseline_report: dict | None,
     must_have_courses: list[str],
+    when: tuple[object, object],
+    *,
+    arabic: bool,
 ) -> tuple[list[dict], dict[str, dict], list[dict]]:
     """Return authoritative programme-plan choices plus request validation."""
     requirements = list(
@@ -439,7 +447,6 @@ def _admin_graduation_plan_options(
         if isinstance(course, dict)
     }
     options: list[dict] = []
-    by_code: dict[str, dict] = {}
     for row in requirements:
         code = normalize_code(row.get("course_code"))
         if not code:
@@ -464,7 +471,10 @@ def _admin_graduation_plan_options(
             "selectable": status == "available",
         }
         options.append(option)
-        by_code[code] = option
+    options = name_electives({"plan": options}, int(student.student_id), *when, arabic=arabic)[
+        "plan"
+    ]
+    by_code = {option["code"]: option for option in options}
 
     errors: list[dict] = []
     for code in must_have_courses:
@@ -513,6 +523,8 @@ def _admin_graduation_scenario(
         student,
         baseline_report,
         must_have_courses,
+        (payload["academic_year"], payload["term"]) if payload else planning_term(),
+        arabic=_request_prefers_arabic(request),
     )
     errors = [*parse_errors, *setting_errors, *plan_errors]
     raw_must_have_requested = any(
@@ -543,6 +555,13 @@ def _admin_graduation_scenario(
             )
             if scenario_report and _request_prefers_arabic(request):
                 scenario_report = prefer_arabic_course_names_in_payload(scenario_report)
+            scenario_report = name_electives(
+                scenario_report,
+                int(student.student_id),
+                int(payload["academic_year"]),
+                int(payload["term"]),
+                arabic=_request_prefers_arabic(request),
+            )
             what_if = (
                 scenario_report.get("what_if")
                 if isinstance(scenario_report, dict)

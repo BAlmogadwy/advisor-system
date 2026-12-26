@@ -416,7 +416,12 @@ def build_graduation_xlsx(
         return key.replace("_", " ").title() or "Unresolved"
 
     def exported_course_code(course: dict[str, Any]) -> object:
-        return course.get("offered_course_code") or course.get("code", "")
+        electives = course.get("electives") or ()
+        return (
+            course.get("offered_course_code")
+            or " / ".join(option["course_code"] for option in electives)
+            or course.get("code", "")
+        )
 
     def exported_course_name(course: dict[str, Any]) -> str:
         name = str(course.get("offered_course_name") or course.get("name") or "")
@@ -1082,7 +1087,7 @@ def build_graduation_xlsx(
             effective = gate.get("effective_in_scenario", gate.get("effective"))
             remaining = gate.get("remaining")
             values: tuple[object, ...] = (
-                blocker.get("code", ""),
+                exported_course_code(blocker),
                 blocker.get("name", ""),
                 int(blocker.get("credits") or 0),
                 blocker.get("requirement_type", ""),

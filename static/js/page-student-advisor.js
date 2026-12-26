@@ -1389,7 +1389,7 @@
       const status = (graph.statusOf && graph.statusOf[code]) || 'locked';
       const item = el('span', 'sa-grad-course ' + (statusClass[status] || 'is-locked'));
       item.title = ((graph.nameOf && graph.nameOf[code]) || code) + ' — ' + (statusText[status] || status);
-      item.appendChild(ltrNode('bdi', null, code));
+      item.appendChild(ltrNode('bdi', null, (graph.labelOf && graph.labelOf[code]) || code));
       host.appendChild(item);
     };
     Array.from(byTerm.keys()).sort(function (a, b) { return a - b; }).forEach(function (term) {
@@ -1563,6 +1563,7 @@
       window.PrereqGraph.render(graph.items || [], desktop, {
         termOf: graph.termOf || {},
         nameOf: graph.nameOf || {},
+        labelOf: graph.labelOf || {},
         statusOf: graph.statusOf || {},
         extraNodes: graph.extraNodes || [],
         mode: mode,

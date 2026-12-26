@@ -99,6 +99,8 @@ const IS_AR = document.documentElement.lang === 'ar';
     prerequisites: IS_AR ? 'المتطلبات' : 'Prerequisites',
     missing: IS_AR ? 'ناقصة' : 'Missing',
     unlocks: IS_AR ? 'يفتح' : 'Unlocks',
+    electiveUnnamed: IS_AR ? 'لم يحدد القسم المقرر بعد' : 'not named by the department yet',
+    electiveUsed: IS_AR ? 'مقرراته مجتازة أو قيد الدراسة' : 'its courses are all passed or being taken',
     noDownstream: IS_AR ? 'لا توجد مقررات لاحقة تعتمد عليه.' : 'No direct downstream courses found.',
     topImportance: IS_AR ? 'الأعلى أهمية' : 'TOP IMPORTANCE',
     actionPlan: IS_AR ? 'خطة العمل' : 'Action Plan',
@@ -1006,6 +1008,13 @@ const IS_AR = document.documentElement.lang === 'ar';
     return best;
   }
 
+  /* A course of the plan; an elective of it is named by the courses mapped to it this term. */
+  function planCode(c) {
+    if (!c.electives) return c.course_code;
+    const codes = c.electives.map((e) => e.course_code).join(' / ');
+    return codes ? `${codes} (${c.course_code})` : `${c.course_code}: ${c.electives_used ? T.electiveUsed : T.electiveUnnamed}`;
+  }
+
   function renderCourseDrawer() {
     const drawer = q('studentCourseDrawer');
     if (!drawer) return;
@@ -1043,13 +1052,13 @@ const IS_AR = document.documentElement.lang === 'ar';
     drawer.innerHTML = `
       <div class="cp-h">
         <span class="i i-faint"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></span>
-        <div class="cp-t">${c.course_code}</div>
+        <div class="cp-t">${esc(planCode(c))}</div>
         ${statusPill}
       </div>
       <div class="cp-b">
         <div class="rec" style="cursor:default;margin-bottom:12px">
           <div>
-            <div class="rec-code">${c.course_code}</div>
+            <div class="rec-code">${esc(planCode(c))}</div>
             <div class="rec-pre">${T.creditsLbl}: ${c.credit_hours ?? '-'} &middot; ${T.termWord} ${c.programme_term ?? '-'} &middot; ${T.importance} ${Number(c.importance_score || 0).toFixed(2)}</div>
           </div>
         </div>
@@ -1105,7 +1114,7 @@ const IS_AR = document.documentElement.lang === 'ar';
       .sort((a, b) => Number(b.importance_score || 0) - Number(a.importance_score || 0))
       .slice(0, 5);
     topImportant.innerHTML = topImportantCourses.length
-      ? `<div class="fs-11 fw-semibold text-t3 font-mono" style="margin-bottom:6px; letter-spacing:0.04em">${T.topImportance}</div><div class="d-flex flex-wrap" style="gap:6px">${topImportantCourses.map((c, i) => `<span class="pill-status ${i === 0 ? 'pill-g' : 'pill-b'} font-mono fs-11"><span class="pill-dot"></span>${c.course_code} <span style="opacity:0.6">${Number(c.importance_score || 0).toFixed(1)}</span></span>`).join('')}</div>`
+      ? `<div class="fs-11 fw-semibold text-t3 font-mono" style="margin-bottom:6px; letter-spacing:0.04em">${T.topImportance}</div><div class="d-flex flex-wrap" style="gap:6px">${topImportantCourses.map((c, i) => `<span class="pill-status ${i === 0 ? 'pill-g' : 'pill-b'} font-mono fs-11"><span class="pill-dot"></span>${esc(planCode(c))} <span style="opacity:0.6">${Number(c.importance_score || 0).toFixed(1)}</span></span>`).join('')}</div>`
       : '';
 
     const targetCredits = Number(q('spTargetCredits')?.value || 18);
@@ -1119,7 +1128,7 @@ const IS_AR = document.documentElement.lang === 'ar';
     const usedCredits = planResult.usedCredits || 0;
 
     actionPlan.innerHTML = selected.length
-      ? `<div class="cpanel mb-0"><div class="cp-h"><span class="cp-t">${T.actionPlan}</span><span class="pill-status pill-g fs-10"><span class="pill-dot"></span>${strategy === 'balanced' ? T.balanced : T.maxImp} • ${usedCredits}/${targetCredits} ${T.ch}</span></div><div class="cp-b" style="padding:8px 12px">${selected.map((c, i) => `<div class="plan-item"><div><div class="title">${c.course_code}</div><div class="sub">${T.impShort} ${Number(c.importance_score || 0).toFixed(1)} • ${T.termShort}${c.programme_term ?? '-'} • ${c.credit_hours ?? '-'} ${T.ch}</div></div><span class="pill-status pill-g fs-10"><span class="pill-dot"></span>#${i + 1}</span></div>`).join('')}</div></div>`
+      ? `<div class="cpanel mb-0"><div class="cp-h"><span class="cp-t">${T.actionPlan}</span><span class="pill-status pill-g fs-10"><span class="pill-dot"></span>${strategy === 'balanced' ? T.balanced : T.maxImp} • ${usedCredits}/${targetCredits} ${T.ch}</span></div><div class="cp-b" style="padding:8px 12px">${selected.map((c, i) => `<div class="plan-item"><div><div class="title">${esc(planCode(c))}</div><div class="sub">${T.impShort} ${Number(c.importance_score || 0).toFixed(1)} • ${T.termShort}${c.programme_term ?? '-'} • ${c.credit_hours ?? '-'} ${T.ch}</div></div><span class="pill-status pill-g fs-10"><span class="pill-dot"></span>#${i + 1}</span></div>`).join('')}</div></div>`
       : '';
 
     container.innerHTML = terms.map((termObj) => {
@@ -1168,6 +1177,7 @@ const IS_AR = document.documentElement.lang === 'ar';
             const prereqCell = missingText ? `${prereqText}<div class="missing-prereq mt-1">${T.missing}: ${missingText}</div>` : prereqText;
             const rowPayload = encodeURIComponent(JSON.stringify({
               course_code: c.course_code,
+              electives: c.electives,
               credit_hours: c.credit_hours,
               programme_term: c.programme_term,
               status: c.status,
@@ -1176,7 +1186,7 @@ const IS_AR = document.documentElement.lang === 'ar';
               missing_prereqs: c.missing_prereqs || [],
               importance_score: c.importance_score || 0,
             }));
-            return `<tr class="cr-row ${cls} course-row" data-course-json="${rowPayload}"><td><span class="cr-id">${c.course_code}</span></td><td class="font-mono" style="font-size:12px">${c.credit_hours ?? '-'}</td><td>${statusBadge}</td><td class="fs-11">${prereqCell}</td><td class="${impClass}">${importance}</td></tr>`;
+            return `<tr class="cr-row ${cls} course-row" data-course-json="${rowPayload}"><td><span class="cr-id">${esc(planCode(c))}</span></td><td class="font-mono" style="font-size:12px">${c.credit_hours ?? '-'}</td><td>${statusBadge}</td><td class="fs-11">${prereqCell}</td><td class="${impClass}">${importance}</td></tr>`;
           }).join('')
         : `<tr><td colspan="5" class="empty-note">${T.noCoursesThisTerm}</td></tr>`;
 

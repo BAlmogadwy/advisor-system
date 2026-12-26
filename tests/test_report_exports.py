@@ -87,7 +87,10 @@ def test_report_summary_json(monkeypatch: MonkeyPatch) -> None:
         section: str | None = None,
         *,
         strict_passed_only: bool = False,
+        resolve_electives: bool = False,
+        unpublished_by_name: bool = False,
     ) -> tuple[int, Counter[str]]:
+        assert resolve_electives and unpublished_by_name
         assert year == 1448
         assert semester == 0
         assert program == "CS"
@@ -123,7 +126,10 @@ def test_report_summary_relaxed_mode_is_explicit(monkeypatch: MonkeyPatch) -> No
         section: str | None = None,
         *,
         strict_passed_only: bool = False,
+        resolve_electives: bool = False,
+        unpublished_by_name: bool = False,
     ) -> tuple[int, Counter[str]]:
+        assert resolve_electives and unpublished_by_name
         strict_values.append(strict_passed_only)
         return 1, Counter({"AI201": 1})
 
@@ -185,7 +191,10 @@ def test_export_aggregate_csv(monkeypatch: MonkeyPatch) -> None:
         section: str | None = None,
         *,
         strict_passed_only: bool = False,
+        resolve_electives: bool = False,
+        unpublished_by_name: bool = False,
     ) -> tuple[int, Counter[str]]:
+        assert resolve_electives and unpublished_by_name
         assert strict_passed_only is True
         return 3, Counter({"CS323": 2, "CS451": 1})
 
@@ -288,7 +297,10 @@ def test_batch_course_rows_split_same_code_different_plan_names(
         section: str | None = None,
         *,
         strict_passed_only: bool = False,
+        resolve_electives: bool = False,
+        unpublished_by_name: bool = False,
     ) -> tuple[int, Counter[str]]:
+        assert resolve_electives and unpublished_by_name
         assert year == 1448
         assert semester == 1
         assert section == "M"
@@ -350,7 +362,10 @@ def test_batch_course_rows_merge_same_code_same_plan_name(
         section: str | None = None,
         *,
         strict_passed_only: bool = False,
+        resolve_electives: bool = False,
+        unpublished_by_name: bool = False,
     ) -> tuple[int, Counter[str]]:
+        assert resolve_electives and unpublished_by_name
         assert strict_passed_only is True
         if program == "AI":
             return 4, Counter({"CS111": 4})

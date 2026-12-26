@@ -13,6 +13,7 @@ import re
 from typing import Any
 
 from core.services.advisor_graduation_optimization import OPTIMIZED_CURRENT_OFFERINGS
+from core.services.mapped_electives import elective_label
 from core.services.student_graduation import (
     MAX_SIMULATED_TERMS,
     RECOMMENDED_CURRENT_TERM,
@@ -427,10 +428,12 @@ def _normalise_graduation_presentation(payload: dict[str, Any]) -> dict[str, Any
 
     raw_terms = graph.get("termOf") if isinstance(graph.get("termOf"), dict) else {}
     raw_names = graph.get("nameOf") if isinstance(graph.get("nameOf"), dict) else {}
+    raw_labels_of = graph.get("labelOf") if isinstance(graph.get("labelOf"), dict) else {}
     raw_status = graph.get("statusOf") if isinstance(graph.get("statusOf"), dict) else {}
     statuses = {"passed", "studying", "open", "locked"}
     term_of: dict[str, int] = {}
     name_of: dict[str, str] = {}
+    label_of: dict[str, str] = {}
     status_of: dict[str, str] = {}
     for code in nodes:
         term_value = _optional_number(raw_terms.get(code))
@@ -439,6 +442,9 @@ def _normalise_graduation_presentation(payload: dict[str, Any]) -> dict[str, Any
         name = _text(raw_names.get(code))
         if name:
             name_of[code] = name
+        label = _text(raw_labels_of.get(code), 32)
+        if label:
+            label_of[code] = label
         status = "open" if code in hypothetical_codes else _text(raw_status.get(code), 16).lower()
         if status in statuses:
             status_of[code] = status
@@ -524,6 +530,7 @@ def _normalise_graduation_presentation(payload: dict[str, Any]) -> dict[str, Any
             "items": items,
             "termOf": term_of,
             "nameOf": name_of,
+            **({"labelOf": label_of} if label_of else {}),
             "statusOf": status_of,
             "extraNodes": nodes,
         },
@@ -640,11 +647,8 @@ def normalise_presentation(payload: Any) -> dict[str, Any]:
         removed = _replacement_course(raw_replacement.get("remove_course"))
         added = _replacement_course(raw_replacement.get("add_course"))
         if removed and added:
-            improvement = (
-                raw_replacement.get("academic_improvement")
-                if isinstance(raw_replacement.get("academic_improvement"), dict)
-                else {}
-            )
+            raw_improvement = raw_replacement.get("academic_improvement")
+            improvement = raw_improvement if isinstance(raw_improvement, dict) else {}
             replacement = {
                 "remove_course": removed,
                 "add_course": added,
@@ -1138,6 +1142,20 @@ def graduation_presentation_from_tool_results(
         }
         name_of.update({row["code"]: row["name"] for row in current_rows if row["name"]})
         name_of.update(future_names)
+        # An elective says the course it can be in the term it stands in (`name_electives`).
+        label_of = {
+            _text(row.get("code"), 32).upper(): elective_label(row["electives"])
+            for rows in (
+                raw_current_rows,
+                *(
+                    planned.get("courses")
+                    for planned in _items(result.get("term_plan"), MAX_SIMULATED_TERMS)
+                    if isinstance(planned, dict)
+                ),
+            )
+            for row in _items(rows, _MAX_GRAPH_NODES)
+            if isinstance(row, dict) and row.get("electives")
+        }
 
         edges = []
         for row in _items(source_graph.get("items"), _MAX_GRAPH_EDGES):
@@ -1180,6 +1198,7 @@ def graduation_presentation_from_tool_results(
                 "items": edges,
                 "termOf": term_of,
                 "nameOf": name_of,
+                "labelOf": label_of,
                 "statusOf": status_of,
                 "extraNodes": sorted(visible),
             },

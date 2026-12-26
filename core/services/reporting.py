@@ -223,7 +223,13 @@ def build_aggregate_counts(
     *,
     resolve_electives: bool = False,
     strict_passed_only: bool = False,
+    unpublished_by_name: bool = False,
 ) -> tuple[int, Counter[str]]:
+    """How many students are recommended each course.
+
+    ``resolve_electives`` counts an elective as the course it becomes, and with
+    ``unpublished_by_name`` the ones nothing is published for are counted by their own code.
+    """
     # Normalize comma-separated program string into a list
     if isinstance(program, str) and "," in program:
         program = [p.strip() for p in program.split(",") if p.strip()]
@@ -240,6 +246,7 @@ def build_aggregate_counts(
         str(section),
         bool(resolve_electives),
         bool(strict_passed_only),
+        bool(unpublished_by_name),
     )
     cached = _aggregate_cache.get(cache_key)
     if cached and (time.time() - cached[0]) < _AGGREGATE_CACHE_TTL:
@@ -260,6 +267,7 @@ def build_aggregate_counts(
             program=program,
             strict_passed_only=strict_passed_only,
             recommend_again=recommend,
+            unpublished_by_name=unpublished_by_name,
         )
 
     for recs in all_recs.values():
@@ -380,6 +388,33 @@ def _recommender(
         return batch_recommend_multi_program(student_ids, year, semester, **options)
 
     return recommend
+
+
+def recommend_named_courses(
+    student_ids: list[int],
+    program: str | None,
+    year: int,
+    semester: int,
+    *,
+    strict_passed_only: bool = False,
+) -> dict[int, list[str]]:
+    """What many students are recommended, for a screen or a file that lists it.
+
+    Each elective is the course it becomes (``resolve_elective_recommendations``); one nothing is
+    published for this term keeps its own code. ``program`` may name several, with commas.
+    """
+    programmes = [one.strip() for one in str(program or "").split(",") if one.strip()]
+    scope = programmes[0] if len(programmes) == 1 else programmes or None
+    recommend = _recommender(scope, year, semester, strict_passed_only=strict_passed_only)
+    return resolve_elective_recommendations(
+        recommend(student_ids),
+        year=year,
+        semester=semester,
+        program=scope,
+        strict_passed_only=strict_passed_only,
+        recommend_again=recommend,
+        unpublished_by_name=True,
+    )
 
 
 def resolve_elective_recommendations(

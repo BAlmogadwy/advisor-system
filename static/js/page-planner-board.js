@@ -116,6 +116,12 @@
     overLimitN: (n) => (IS_AR ? `${n} ${T.creditUnit(n)} فوق الحد` : `${n} cr over the limit`),
     tagRecommended: IS_AR ? 'مقترح' : 'Recommended',
     tagCompare: IS_AR ? 'للمقارنة فقط' : 'Compare only',
+    // A course mapped this term to an elective of the plan, and an elective nothing is mapped to.
+    electiveOf: (slots) => [IS_AR ? 'اختياري ' : 'Elective ', ...slots.flatMap((slot, i) => (i ? [IS_AR ? '، ' : ', ', bdi(slot)] : [bdi(slot)]))],
+    canBe: (codes) => [...(codes.length > 1 ? [IS_AR ? 'أحد هذه: ' : 'One of: '] : []), ...codes.flatMap((code, i) => (i ? [IS_AR ? '، ' : ', ', bdi(code)] : [bdi(code)]))],
+    electiveChip: IS_AR ? 'اختياري' : 'Elective',
+    electiveUnnamed: IS_AR ? 'لم يحدد القسم المقرر بعد' : 'the department has not named the course yet',
+    electiveUsed: IS_AR ? 'مقرراته مجتازة أو قيد الدراسة' : 'its courses are all passed or being taken',
     // An open elective row a registered course outside the plan is counted for (an assumption).
     filledBy: (code) => (IS_AR
       ? [bdi(code), ' (مسجّل) يُحتسب له على الأرجح']
@@ -2192,6 +2198,15 @@
     return cell;
   }
 
+  // A row registered under an elective's own code (AI1): the courses it can be this term.
+  function canBeNode(code) {
+    const row = (state.planCourses || []).find((c) => c.code === norm(code));
+    return row && row.canBe && row.canBe.length ? el('span', 'plb-flag plb-flag--elective', ...T.canBe(row.canBe)) : null;
+  }
+  // An elective of the plan that has no course to offer: nothing is mapped to it this term, or
+  // the student has or takes every course that is.
+  const noCourseReason = (why) => el('span', 'plb-sc plb-sc--blocked', el('span', 'plb-chip', T.electiveChip), ' ', why);
+
   /* ── Courses: the picker (zone 02) ─────────────────────────────────────── */
   const AVAIL_CAP = 40;
   const SOURCES = ['recommended', 'plan', 'eligible', 'all'];
@@ -2234,7 +2249,7 @@
         if (!free(c.code)) continue;
         if (!(c.status === 'not_taken' || (ignoring && c.status === 'studying'))) continue;
         if (c.canRegister) push(out.avail, fromPlan(c));
-        else push(out.blocked, { ...fromPlan(c), reason: blockedReason({ missing_prerequisites: [] }) });
+        else push(out.blocked, { ...fromPlan(c), reason: c.noCourse ? noCourseReason(c.noCourse) : blockedReason({ missing_prerequisites: c.missing || [] }) });
       }
     } else if (src === 'eligible') {
       for (const c of planPool()) push(out.avail, fromPlan(c));
@@ -2397,10 +2412,15 @@
     if (known) metaText.push(sections.length ? T.sectionWord(sections.length) : T.noSections);
     const tags = [];
     if (entry.rec) tags.push(tagNode(T.tagRecommended, ''));
+    const canBe = canBeNode(code);
+    if (canBe) tags.push(canBe);
+    if (entry.plan && entry.plan.slots) tags.push(el('span', 'plb-flag plb-flag--elective', ...T.electiveOf(entry.plan.slots)));
     // An open elective row a registered course outside the plan likely counts for says so, while
     // that course is still a row of Your plan (in either mode: removed, it counts for nothing). It
     // stays addable (an assumption; the adviser may know better).
-    const filledRow = filledByOf(code);
+    // A course mapped to electives says so when each of them has its course already.
+    const rows = entry.plan && entry.plan.slots ? entry.plan.slots : [code];
+    const filledRow = rows.every(filledByOf) ? filledByOf(rows[0]) : null;
     const filled = filledRow && planRowCodes().some((key) => shownCode(key) === norm(filledRow.course_code)) ? filledRow : null;
     if (filled) {
       const tag = el('span', 'plb-flag plb-flag--filled', ...T.filledBy(filled.course_code));
@@ -2564,7 +2584,8 @@
     const regTag = item.origin === 'registered'
       ? el('span', 'plb-flag plb-reg-tag', ...T.regTagSec(regWord(held), (item.registered_section && item.registered_section.section) || ''))
       : null;
-    const sub = el('span', 'plb-sl', credits, ...present(regTag ? ' ' : null, regTag),
+    const canBe = canBeNode(code);
+    const sub = el('span', 'plb-sl', credits, ...present(regTag ? ' ' : null, regTag, canBe ? ' ' : null, canBe),
       ...(opt ? [el('span', `plb-sc${miss ? ' plb-sc--miss' : ''}`, ...parts)] : []),
       ...present(opt ? effectNode(code, 'new') : null));
     const open = !!state.detail && state.detail.code === key;
@@ -2615,7 +2636,8 @@
     box.setAttribute('aria-label', T.tickPlanned(code));
     const loadOnly = !keep || !held.complete;
     const tag = el('span', 'plb-flag plb-reg-tag', regWord(held));
-    const sub = el('span', 'plb-sl', el('span', 'plb-cr', regCredits(held)), ' ', tag,
+    const canBe = canBeNode(code);
+    const sub = el('span', 'plb-sl', el('span', 'plb-cr', regCredits(held)), ' ', tag, ...present(canBe ? ' ' : null, canBe),
       ...(loadOnly ? [' ', el('span', 'plb-load-note', T.loadOnlyNote)] : []));
     const parts = [box, el('span', 'plb-code', swatch(key), bdi(code)),
       el('span', 'plb-pmain', nameNode('plb-nm plb-nm--wrap', key, held.name), sub)];
@@ -2950,12 +2972,14 @@
     renderCourses();
     try {
       const url = `/report/student-plan/?student_id=${encodeURIComponent(state.ctx.studentId)}`
-        + `&eligibility_mode=${encodeURIComponent(state.rules.eligibility)}`;
+        + `&eligibility_mode=${encodeURIComponent(state.rules.eligibility)}`
+        + `&year=${encodeURIComponent(state.ctx.year)}&term=${encodeURIComponent(state.ctx.term)}`;
       const response = await fetch(url);
       const data = await response.json();
       if (run !== state.gen) return;
       if (!response.ok || !data || data.error) throw new Error('plan');
       const courses = [];
+      const electives = [];
       let creditsDone = 0;
       let creditsAll = 0;
       for (const term of data.terms || []) {
@@ -2966,11 +2990,39 @@
           if (String(c.status || '') === 'passed') creditsDone += hours;
           const code = norm(c.course_code);
           if (!code) continue;
-          courses.push({
+          const row = {
             code, name: String(c.course_name || c.description || ''),
             credits: Number(c.credit_hours) || 0, importance: Number(c.importance_score) || 0,
             status: String(c.status || ''), canRegister: !!c.can_register,
-          });
+          };
+          const mapped = Array.isArray(c.electives) ? c.electives : null;
+          if (!mapped) courses.push(row);
+          // Registered under the elective's own code: nothing says which of the courses it is.
+          else if (row.status === 'studying' && !mapped.some((e) => e.status === 'studying')) courses.push({ ...row, canBe: mapped.map((e) => norm(e.course_code)) });
+          else if (!mapped.length) courses.push({ ...row, canRegister: false, noCourse: c.electives_used ? T.electiveUsed : T.electiveUnnamed });
+          // While one of them is being taken for it, the others stay on offer, and say so.
+          else electives.push([row, row.canRegister ? [...mapped, ...(c.other_electives || [])] : mapped]);
+        }
+      }
+      // An elective of the plan (AI1) is no course: the courses mapped to it this term are listed
+      // in its place, each once however many electives it can be.
+      const byCode = new Map(courses.map((c) => [c.code, c]));
+      for (const [slot, mapped] of electives) {
+        for (const e of mapped) {
+          const code = norm(e.course_code);
+          const open = slot.canRegister && !!e.can_register;
+          const known = byCode.get(code);
+          if (known) {
+            if (known.slots) { known.slots.push(slot.code); known.canRegister = known.canRegister || open; }
+            continue;
+          }
+          const course = {
+            code, name: String(e.course_name || ''), credits: Number(e.credit_hours) || slot.credits,
+            importance: slot.importance, status: String(e.status || ''), canRegister: open,
+            slots: [slot.code], missing: Array.isArray(e.missing_prereqs) ? e.missing_prereqs : [],
+          };
+          byCode.set(code, course);
+          courses.push(course);
         }
       }
       state.planCourses = courses;

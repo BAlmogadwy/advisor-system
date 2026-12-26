@@ -40,6 +40,7 @@
       )),
       termOf: pick(source.termOf),
       nameOf: pick(source.nameOf),
+      labelOf: pick(source.labelOf),
       statusOf: pick(statuses),
       extraNodes: Array.from(kept),
     };
@@ -199,6 +200,7 @@
     window.PrereqGraph.render(graph.items || [], host, {
       termOf: graph.termOf || {},
       nameOf: graph.nameOf || {},
+      labelOf: graph.labelOf || {},
       statusOf: graph.statusOf || {},
       extraNodes: graph.extraNodes || [],
       mode: mode,

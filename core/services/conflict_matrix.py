@@ -4,7 +4,7 @@ from io import BytesIO
 
 from core.services.debug_reporting import _build_students_query
 from core.services.policy import StudentFilter
-from core.services.recommender_batch import batch_recommend, batch_recommend_multi_program
+from core.services.reporting import recommend_named_courses
 
 
 def build_conflict_matrix_report(
@@ -28,16 +28,13 @@ def build_conflict_matrix_report(
     """
     student_ids = _build_students_query(section, program, join_year_prefixes, advisor_id)[:limit]
 
-    # Build course→students mapping using batch recommender when possible
+    # Build course→students mapping
     course_to_students: dict[str, set[int]] = {}
     student_rows: list[dict] = []
 
-    if program and "," not in program:
-        all_recs = batch_recommend(student_ids, program, current_academic_year, current_semester)
-    else:
-        all_recs = batch_recommend_multi_program(
-            student_ids, current_academic_year, current_semester
-        )
+    all_recs = recommend_named_courses(
+        student_ids, program, current_academic_year, current_semester
+    )
 
     for sid, recs in all_recs.items():
         student_rows.append({"student_id": sid, "recommended_courses": recs})
