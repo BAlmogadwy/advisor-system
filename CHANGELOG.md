@@ -7,13 +7,11 @@ and how each change was checked. How a change gets online is in
 
 ## Waiting for the next release
 
-- **Missing High Priority names the courses of an elective in every list** and in its Excel file,
-  not only under "Shortens graduation". An elective shows there only when the minimum score is
-  set to 0.
+Nothing yet.
 
 ## 21 to 26 December 2026
 
-All of this is online since release **S1226** (26 December 2026, commit `b13e8523`, last
+All of this is online since release **M1226** (26 December 2026, commit `3ae22149`, last
 migration `0098`).
 
 ### For students
@@ -72,7 +70,9 @@ migration `0098`).
   forecast of the student's own graduation page and the sections of the student planner. An
   elective of the plan counts only through the courses mapped to it this term, and is named by
   them. A course that no longer fits in the 19 hours is kept only if it still helps in the place
-  of another course, and is marked. The Excel file follows the filter (#426).
+  of another course, and is marked. The Excel file follows the filter (#426). Every list and the
+  Excel file name the courses of an elective, which shows only when the minimum score is set to 0
+  (#430).
 - **The MRI page is deleted**, with the MRI tab of the Timetable Workspace and every link to them.
   No saved timetable changes, and the conflict lists, the graph and the split view stay. The two
   error pages now use the same Arabic font as the rest of the site (#425).
