@@ -10,7 +10,8 @@
 /* ── FONTS — Taibah University brand ─────────────────────── */
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=DM+Serif+Display:ital@0;1&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
 
-/* Arabic (loads only when page lang=ar) */
+/* Arabic (loads only when page lang=ar). Comments below that name Noto Kufi
+   record what was measured on the Arabic face before this one; nothing loads it. */
 @import url('https://fonts.googleapis.com/css2?family=Noto+Naskh+Arabic:wght@400;500;600;700&display=swap');
 
 /* ============================================================

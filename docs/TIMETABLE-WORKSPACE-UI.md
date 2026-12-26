@@ -1928,7 +1928,7 @@ findings changed the plan:
    (without `invalid` the answer is as before: SC1 and split view's test;
    a fourth answer that the list changed again is never shown, since no
    send would follow a yes to it: three reviews, then "The timetable kept
-   changing…", for split view and MRI too), the reading of a typed time
+   changing…", for split view too), the reading of a typed time
    (`typedTime`: an Arabic-Indic (U+0660–0669) or Eastern Arabic-Indic
    (U+06F0–06F9) digit, as an Arabic keyboard types it, is its 0–9; used by
    `lengthText` and by `rowsToPayload` for start and end, never for a label)

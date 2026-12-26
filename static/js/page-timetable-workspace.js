@@ -8720,7 +8720,7 @@ function renderRightPanel(tab) {
     }
     if (TW.quality && !TW.quality.rooms?.assessed) notes += note(IS_AR ? 'صلاحية القاعات لم تُقيّم بعد.' : 'Room suitability has not been assessed yet.');
 
-    const listed = model.rows.filter(row => !row.quiet);
+    const listed = model.rows;
     if (!listed.length) {
       draw(model.known.conflicts
         ? `<div class="tw-empty tw-empty-sm"><span class="ux-tone-icon" data-tone="ok" aria-hidden="true"></span><p>${IS_AR ? 'لا مشاكل في هذه اللوحة' : 'No issues on this board'}</p></div>${notes}`
@@ -9355,7 +9355,8 @@ const ISSUE_KINDS = {
   crossBoard:      { tone: 'warning',  en: 'Overlap with another board',         ar: 'تداخل مع لوحة أخرى' },
   offGrid:         { tone: 'warning',  en: 'Outside the grid’s columns',         ar: 'خارج أعمدة الجدول' },
   crossBoardMinor: { tone: 'info',     en: 'Possible overlap with another board', ar: 'تداخل محتمل مع لوحة أخرى' },
-  // The Move dialog's verdict only (5e): the board's model has no such row.
+  // The Move dialog's verdict only (5e), as softOverlap, crossBoard and
+  // crossBoardMinor are: the board's model has no such row.
   instructorElsewhere: { tone: 'warning', en: 'Teacher also teaching on another board', ar: 'المدرّس يدرّس في لوحة أخرى في الوقت نفسه' },
 };
 const ISSUE_KIND_ORDER = Object.keys(ISSUE_KINDS);
