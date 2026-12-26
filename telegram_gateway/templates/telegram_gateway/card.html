@@ -6,9 +6,10 @@
   <title>card</title>
   {% comment %} The SAME semantic component and base stylesheet the thread uses. The
      scoped rules below change only density and contrast for a static Telegram
-     image; timetable geometry remains in the shared WeekGrid renderer. {% endcomment %}
-  <link href="/telegram/card-assets/css/global.css?v=93" rel="stylesheet">
+     image; what a week looks like is plan-week.css, as on every page. {% endcomment %}
+  <link href="/telegram/card-assets/css/global.css?v=94" rel="stylesheet">
   <link href="/telegram/card-assets/css/bootstrap-compat.css?v=3" rel="stylesheet">
+  <link href="/telegram/card-assets/css/plan-week.css?v=1" rel="stylesheet">
   <style>
     /* This is a Telegram artifact, not the desktop chat panel. At DPR 2 the
        720 CSS-pixel root becomes a sharp 1440-pixel image without shrinking the
@@ -79,103 +80,7 @@
       background: #fff7e6;
       color: #92530b;
     }
-    #sa-card-root .sa-tt-option-body { padding: 0 10px 10px; }
-    #sa-card-root .sa-tt-option-body > .sa-tt-subtitle:first-child { display: none; }
-
-    /* Keep the shared five-minute geometry, but give its card-only presentation
-       enough contrast to survive Telegram compression. */
-    #sa-card-root .sa-tt-grid-blocks { margin-top: 2px; }
-    #sa-card-root .sa-tt-grid-blocks .wg-blocks {
-      overflow: hidden;
-      border: 1px solid #c7dcd7;
-      border-radius: 10px;
-      background: #f7faf9;
-      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .65);
-    }
-    #sa-card-root .wg-blocks .wg-h {
-      border-color: #d4e3df;
-      background: #eaf4f1;
-      color: #23394c;
-      font-size: 12px;
-      font-weight: 800;
-    }
-    #sa-card-root .wg-blocks .wg-t {
-      background: #f3f8f6;
-      color: #52677a;
-      font-size: 10px;
-      font-weight: 700;
-    }
-    #sa-card-root .wg-blocks .wg-cell { background: #fbfdfc; }
-    #sa-card-root .wg-blocks .wg-filled {
-      justify-content: center;
-      gap: 4px;
-      padding: 5px 6px;
-      border: 1px solid var(--sa-card-accent, #079678);
-      border-inline-start-width: 4px;
-      border-radius: 7px;
-      box-shadow: 0 2px 6px rgba(29, 55, 66, .12);
-    }
-    #sa-card-root .wg-blocks .wg-filled .wg-cid {
-      color: #13263a;
-      font-size: 12px;
-      line-height: 1.15;
-      text-align: start;
-    }
-    #sa-card-root .wg-blocks .wg-filled .wg-meta {
-      display: block;
-      overflow: visible;
-      color: #304b60;
-      font-size: 10px;
-      font-weight: 700;
-      line-height: 1.15;
-      text-align: start;
-      text-overflow: clip;
-      white-space: nowrap;
-    }
-    #sa-card-root .sa-card-palette-0 { --sa-card-bg: #dff4ee; --sa-card-accent: #07866d; }
-    #sa-card-root .sa-card-palette-1 { --sa-card-bg: #e4efff; --sa-card-accent: #3578c8; }
-    #sa-card-root .sa-card-palette-2 { --sa-card-bg: #f0e8ff; --sa-card-accent: #7656b7; }
-    #sa-card-root .sa-card-palette-3 { --sa-card-bg: #fff0d8; --sa-card-accent: #bd7415; }
-    #sa-card-root .sa-card-palette-4 { --sa-card-bg: #ffe8ec; --sa-card-accent: #bb5265; }
-    #sa-card-root .sa-card-palette-5 { --sa-card-bg: #ddf3f7; --sa-card-accent: #23849a; }
-
-    /* Long names belong once in a compact legend, not in every meeting block. */
-    #sa-card-root .sa-card-course-legend {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 6px;
-      margin-top: 7px;
-    }
-    #sa-card-root .sa-card-course-row {
-      display: grid;
-      grid-template-columns: 4px auto minmax(0, 1fr);
-      align-items: center;
-      gap: 7px;
-      min-width: 0;
-      padding: 6px 8px;
-      border: 1px solid color-mix(in srgb, var(--sa-card-accent) 32%, #dce7e5);
-      border-radius: 8px;
-      background: color-mix(in srgb, var(--sa-card-bg) 72%, #ffffff);
-    }
-    #sa-card-root .sa-card-course-swatch {
-      align-self: stretch;
-      min-height: 27px;
-      border-radius: 99px;
-      background: var(--sa-card-accent);
-    }
-    #sa-card-root .sa-card-course-key {
-      color: #162c40;
-      font-size: 11px;
-      font-weight: 800;
-      white-space: nowrap;
-    }
-    #sa-card-root .sa-card-course-name {
-      min-width: 0;
-      color: #42596c;
-      font-size: 10.5px;
-      line-height: 1.25;
-      text-align: start;
-    }
+    #sa-card-root .sa-tt-body { padding: 0 10px 10px; }
 
     /* Missing catalogue data is a warning, not a destructive error. Preserve
        every reason, but keep each course on one compact, bidi-safe row. */
@@ -212,10 +117,6 @@
       color: #566878;
       line-height: 1.35;
       text-align: start;
-    }
-    #sa-card-root .sa-tt-current-list[data-grid-fallback='1'] {
-      gap: 5px;
-      padding: 7px 0 0;
     }
 
     /* Telegram scales a photo to the chat width. Keep the prerequisite tree, but
@@ -301,29 +202,15 @@
     urls: {}
   };
 </script>
-{% comment %} The shared week-grid and prerequisite-graph primitives. `base.html`
-   normally supplies them, but this chrome-less page names its exact dependencies
-   through the private, allowlisted asset route. {% endcomment %}
-<script src="/telegram/card-assets/js/shared-timetable.js?v=3"></script>
+{% comment %} The shared week and prerequisite-graph primitives. The adviser page loads them
+   itself; this chrome-less page names its exact dependencies through the private,
+   allowlisted asset route. {% endcomment %}
+<script src="/telegram/card-assets/js/plan-week.js?v=1"></script>
 <script src="/telegram/card-assets/js/prereq-graph.js?v=7"></script>
-<script src="/telegram/card-assets/js/page-student-advisor.js?v=29"></script>
+<script src="/telegram/card-assets/js/page-student-advisor.js?v=30"></script>
 <script>
   (function () {
     var IS_AR = {% if language == 'ar' %}true{% else %}false{% endif %};
-    var DAY_LABELS = IS_AR
-      ? {SUN: 'الأحد', MON: 'الاثنين', TUE: 'الثلاثاء', WED: 'الأربعاء', THU: 'الخميس',
-         FRI: 'الجمعة', SAT: 'السبت'}
-      : {SUN: 'Sun', MON: 'Mon', TUE: 'Tue', WED: 'Wed', THU: 'Thu', FRI: 'Fri', SAT: 'Sat'};
-    var COURSE_PALETTE = [
-      {background: '#dff4ee', accent: '#07866d'},
-      {background: '#e4efff', accent: '#3578c8'},
-      {background: '#f0e8ff', accent: '#7656b7'},
-      {background: '#fff0d8', accent: '#bd7415'},
-      {background: '#ffe8ec', accent: '#bb5265'},
-      {background: '#ddf3f7', accent: '#23849a'}
-    ];
-    var paletteByCourse = Object.create(null);
-    var nextPalette = 0;
     var root = document.getElementById('sa-card-root');
     var data = JSON.parse(document.getElementById('sa-card-data').textContent);
     var render = data.kind === 'graduation_scenario'
@@ -349,7 +236,8 @@
          with only the first open, which is right on a screen you can click but
          wrong in a picture: the other options would be reduced to a closed
          summary bar. So each render shows exactly one option, fully expanded,
-         and hides the rest — while keeping the shared heading, the constraints
+         and hides the rest, with the closed list of what stays when the option's
+         own week draws it — while keeping the shared heading, the constraints
          and the «مقترحات للتخطيط فقط» disclaimer in EVERY image, so no single
          picture can be forwarded without its caveat. */
       /* A JS comment, not a `{# #}` one. Django template comments are
@@ -359,11 +247,11 @@
 
          And the value is unfiltered on purpose. `|default:"-1"` was wrong and
          wrong quietly: Django's `default` fires on any FALSY value, and option
-         zero IS 0 — so the first option of every answer fell back to -1, showed
-         every option with the first merely open, and never reached the grid,
-         while options 1 and 2 rendered correctly. The view always supplies an
-         int, so no filter is needed. */
+         zero IS 0 — so the first option of every answer fell back to -1 and showed
+         every option with the first merely open, while options 1 and 2 rendered
+         correctly. The view always supplies an int, so no filter is needed. */
       var wanted = {{ option_index }};
+      var retained = root.querySelector('details.sa-tt-current');
       if (wanted >= 0) {
         var options = root.querySelectorAll('details.sa-tt-option');
         if (wanted >= options.length) {
@@ -372,191 +260,22 @@
         for (var i = 0; i < options.length; i++) {
           if (i === wanted) {
             options[i].open = true;
-            gridify(options[i], (data.alternatives || [])[i]);
+            enhanceOption(options[i], (data.alternatives || [])[i] || {});
           } else {
             options[i].hidden = true;
             options[i].style.display = 'none';
           }
         }
+        /* An option that adds no course has no week: what stays is then the picture. */
+        if (retained) {
+          retained.open = !root.querySelector('details.sa-tt-option:not([hidden]) .wk');
+          retained.hidden = !retained.open;
+        }
       } else if (!(data.alternatives || []).length) {
         /* A current/expected baseline is the whole answer when there are no
            alternatives. On the interactive screen it is a collapsed <details>,
-           but a screenshot cannot be clicked: expand it and draw its canonical
-           meeting strings with the same WeekGrid used for proposal options. */
-        var retained = root.querySelector('details.sa-tt-current');
-        if (retained) {
-          retained.open = true;
-          gridifyBaseline(retained, data.baseline_sections || []);
-        }
-      }
-
-      /* Swap the meetings list for the shared week grid — IN THE IMAGE ONLY.
-         Same `meetings` array, same `WeekGrid.renderWeekGrid` the planner and the
-         student timetable use, so this is not a fifth bespoke rendering of a
-         week. If the primitive is missing the list simply stays, which is a
-         readable picture rather than an empty one. */
-      function gridify(details, option) {
-        var list = details.querySelector('ul.sa-tt-meetings');
-        var meetings = (option && option.meetings) || [];
-        replaceWithGrid(list, meetings);
-        enhanceOption(details, option || {});
-      }
-
-      function gridifyBaseline(details, sections) {
-        var list = details.querySelector('.sa-tt-current-list');
-        var meetings = [];
-        var parsedBySection = [];
-        (sections || []).forEach(function (course) {
-          var parsed = [];
-          (course.meetings || []).forEach(function (raw) {
-            var match = String(raw || '').match(
-              /^\s*(SUN|MON|TUE|WED|THU|FRI|SAT)\s+(\d{1,2}:\d{2})\s*[-\u2013\u2014]\s*(\d{1,2}:\d{2})\s*$/i
-            );
-            parsed.push(Boolean(match));
-            if (!match) return;
-            meetings.push({
-              course_code: course.course_code || '',
-              course_name: course.course_name || '',
-              section: course.section || '',
-              day: match[1].toUpperCase(),
-              start: match[2],
-              end: match[3]
-            });
-          });
-          parsedBySection.push(parsed);
-        });
-        replaceWithGrid(list, meetings, function () {
-          retainUnmappedBaselineRows(list, parsedBySection);
-        });
-      }
-
-      /* WeekGrid can only place canonical DAY HH:MM-HH:MM meetings. Keep a
-         compact row under the visual grid for every baseline section without a
-         meeting and for every legacy meeting string it could not parse. A
-         partial parse keeps only the unparsed strings, avoiding a duplicate of
-         the meetings already visible in the grid. */
-      function retainUnmappedBaselineRows(list, parsedBySection) {
-        var rows = Array.prototype.slice.call(list.querySelectorAll('.sa-tt-current-row'));
-        rows.forEach(function (row, sectionIndex) {
-          var parsed = parsedBySection[sectionIndex] || [];
-          if (!parsed.length) return;
-          if (parsed.every(Boolean)) {
-            row.remove();
-            return;
-          }
-          var meetingNodes = row.querySelectorAll('.sa-tt-current-meeting');
-          for (var i = 0; i < meetingNodes.length; i++) {
-            if (parsed[i]) meetingNodes[i].remove();
-          }
-        });
-        if (list.children.length) {
-          list.setAttribute('data-grid-fallback', '1');
-        } else {
-          list.remove();
-        }
-      }
-
-      function replaceWithGrid(list, meetings, retainFallbacks) {
-        if (!list || !meetings.length || !window.WeekGrid) return;
-
-        var html = window.WeekGrid.renderWeekGrid({
-          blocks: meetings,
-          /* Five-minute block geometry preserves the real end boundary. The
-             table renderer rounds a 75/100-minute meeting up to 90/120. */
-          mode: 'blocks',
-          step: 5,
-          labelStep: 30,
-          padMinutes: 0,
-          majorHeight: 32,
-          dir: IS_AR ? 'rtl' : 'ltr',
-          dayLabels: DAY_LABELS,
-          timeLabel: IS_AR ? 'الوقت' : 'Time',
-          bg: function (m) { return paletteFor(m).background; },
-          accent: function (m) { return paletteFor(m).accent; },
-          cellClass: function (m) {
-            return 'sa-card-course-block sa-card-palette-' + paletteFor(m).index;
-          },
-          cellHtml: function (m) {
-            /* Escaped: these are database values, and this is the one place on
-               the card that builds HTML from a string rather than DOM nodes. */
-            var code = esc(m.course_code || '');
-            var sec = m.section ? ' · ' + esc(m.section) : '';
-            var time = esc(m.start || '') + '–' + esc(m.end || '');
-            return '<span class="wg-cid sa-card-block-key" data-course-code="' + code +
-              '" dir="ltr">' + code + sec + '</span>' +
-              '<span class="wg-meta sa-card-block-time" dir="ltr">' + time + '</span>';
-          }
-        });
-        if (html) {
-          var holder = document.createElement('div');
-          holder.className = 'sa-tt-grid sa-tt-grid-blocks';
-          holder.innerHTML = html;
-          var legend = buildCourseLegend(meetings);
-          if (typeof retainFallbacks === 'function') {
-            list.parentNode.insertBefore(holder, list);
-            if (legend) list.parentNode.insertBefore(legend, list);
-            retainFallbacks();
-          } else {
-            list.parentNode.replaceChild(holder, list);
-            if (legend) holder.parentNode.insertBefore(legend, holder.nextSibling);
-          }
-        }
-      }
-
-      function paletteFor(meeting) {
-        var key = String((meeting && meeting.course_code) || (meeting && meeting.course_name) || '?');
-        if (paletteByCourse[key] == null) {
-          paletteByCourse[key] = nextPalette % COURSE_PALETTE.length;
-          nextPalette += 1;
-        }
-        var index = paletteByCourse[key];
-        return {
-          index: index,
-          background: COURSE_PALETTE[index].background,
-          accent: COURSE_PALETTE[index].accent
-        };
-      }
-
-      function buildCourseLegend(meetings) {
-        var seen = Object.create(null);
-        var rows = [];
-        (meetings || []).forEach(function (meeting) {
-          var code = String((meeting && meeting.course_code) || '');
-          var section = String((meeting && meeting.section) || '');
-          var name = String((meeting && meeting.course_name) || '');
-          var key = code + '\u0000' + section;
-          if (seen[key] || (!code && !name)) return;
-          seen[key] = true;
-          rows.push({course_code: code, section: section, course_name: name});
-        });
-        if (!rows.length) return null;
-
-        var legend = document.createElement('div');
-        legend.className = 'sa-card-course-legend';
-        rows.forEach(function (course) {
-          var palette = paletteFor(course);
-          var row = document.createElement('div');
-          row.className = 'sa-card-course-row sa-card-palette-' + palette.index;
-          row.setAttribute('data-course-code', course.course_code);
-
-          var swatch = document.createElement('span');
-          swatch.className = 'sa-card-course-swatch';
-          row.appendChild(swatch);
-
-          var key = document.createElement('bdi');
-          key.className = 'sa-card-course-key';
-          key.setAttribute('dir', 'ltr');
-          key.textContent = course.course_code + (course.section ? ' · ' + course.section : '');
-          row.appendChild(key);
-
-          var name = document.createElement('span');
-          name.className = 'sa-card-course-name';
-          name.setAttribute('dir', 'auto');
-          name.textContent = course.course_name;
-          row.appendChild(name);
-          legend.appendChild(row);
-        });
-        return legend;
+           but a screenshot cannot be clicked. */
+        if (retained) retained.open = true;
       }
 
       function enhanceOption(details, option) {
@@ -701,12 +420,6 @@
             : omittedPassed + ' completed courses unrelated to the remaining path are hidden for clarity.';
           panel.appendChild(summary);
         }
-      }
-
-      function esc(value) {
-        var d = document.createElement('div');
-        d.appendChild(document.createTextNode(String(value == null ? '' : value)));
-        return d.innerHTML;
       }
     } else {
       root.setAttribute('data-card-error', 'nothing-to-render');

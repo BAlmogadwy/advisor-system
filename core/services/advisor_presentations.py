@@ -580,6 +580,10 @@ def normalise_presentation(payload: Any) -> dict[str, Any]:
                     "meetings": [
                         _text(item, 80) for item in _items(row.get("meetings"), _MAX_MEETINGS)
                     ],
+                    "online_meetings": [
+                        _text(item, 80)
+                        for item in _items(row.get("online_meetings"), _MAX_MEETINGS)
+                    ],
                 }
             )
         return rows
@@ -673,6 +677,7 @@ def normalise_presentation(payload: Any) -> dict[str, Any]:
                 "day": _text(meeting.get("day"), 12).upper(),
                 "start": _text(meeting.get("start"), 12),
                 "end": _text(meeting.get("end"), 12),
+                "online": meeting.get("online") is True,
             }
             for meeting in _items(row.get("meetings"), _MAX_MEETINGS)
             if isinstance(meeting, dict)
@@ -897,6 +902,7 @@ def replacement_timetable_presentation_from_tool_results(
                     "day": row.get("day"),
                     "start": row.get("start"),
                     "end": row.get("end"),
+                    "online": row.get("online"),
                 }
                 for row in _items(option.get("meetings"), _MAX_MEETINGS)
                 if isinstance(row, dict)

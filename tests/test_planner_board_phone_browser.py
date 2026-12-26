@@ -1,6 +1,7 @@
 """The planner screen on phones (<= 768 px), in a real browser: the picker's two-tab switch, the "+"
 on every available row, the section popover as a sheet, the summary line and the full-width Build,
-the option tabs and the week scrolling inside their own boxes, and 44 px targets - at 390 and 360,
+the option tabs scrolling inside their own box, the week fitting its frame, and 44 px targets - at
+390 and 360,
 English and Arabic. Same synthetic student and fakes as the other board tests.
 """
 
@@ -124,8 +125,19 @@ class PlannerBoardPhoneTests(PlannerBoardCase):
             self.assertGreaterEqual(pb["width"], lb["width"] - 2, msg=language)
             self.assertLessEqual(page.evaluate(PAGE_OVERFLOW), 0, msg=language)
 
-    # ── scrolling inside boxes, no page overflow ──────────────────────────────────────────
-    def test_the_tabs_and_the_week_scroll_inside_their_boxes(self) -> None:
+    def test_a_class_in_the_week_opens_its_panel_whichever_list_is_shown(self) -> None:
+        page, _fake = self._phone(built=True)
+        self.assertEqual(page.locator("#plbZoneCourses").get_attribute("data-tab"), "avail")
+        block = page.locator("#plbWeek .wk-b[data-act='week-open'][data-code='AI331']").first
+        block.click()
+        expect(page.locator("#plbPop")).to_be_in_viewport()
+        expect(page.locator("#plbDetailTitle")).to_contain_text("AI331")
+        page.keyboard.press("Escape")
+        expect(page.locator("#plbPop")).to_be_hidden()
+        expect(block).to_be_focused()
+
+    # ── no page overflow: tabs scroll, the week fits ──────────────────────────────────────────
+    def test_the_tabs_scroll_inside_their_box_and_the_week_fits(self) -> None:
         for language in ("en", "ar"):
             for width in SIZES:
                 page, _fake = self._phone(width=width, language=language, built=True)
@@ -142,11 +154,22 @@ class PlannerBoardPhoneTests(PlannerBoardCase):
                 )
                 self.assertGreater(box[0], box[1], msg=msg)
                 self.assertEqual(box[2], "auto", msg=msg)
-                wk = page.locator("#plbWeek .plb-wkwrap").first.evaluate(
-                    "n => [n.scrollWidth, n.clientWidth]"
+                grid, frame = page.evaluate(
+                    "() => { const g = document.querySelector('#plbWeek .wk-grid');"
+                    " const f = document.getElementById('plbWeek');"
+                    " return [[g.scrollWidth, g.clientWidth, g.getBoundingClientRect().width],"
+                    " f.clientWidth]; }"
                 )
-                self.assertGreater(wk[0], wk[1], msg=msg)
-                self.assertLessEqual(wk[1], width, msg=msg)
+                self.assertLessEqual(grid[0], grid[1], msg=msg)  # no sideways scroll
+                self.assertLessEqual(grid[2], frame + 0.5, msg=msg)
+                outside = page.eval_on_selector_all(
+                    "#plbWeek *",
+                    "ns => ns.filter(n => !n.closest('.sr-only'))"
+                    ".map(n => [n.getAttribute('class'), n.getBoundingClientRect()])"
+                    ".filter(([, r]) => r.width && (r.left < -0.5 || r.right > innerWidth + 0.5))"
+                    ".map(([name]) => name)",
+                )
+                self.assertEqual(outside, [], msg=msg)
                 page.click("#plbPickTabPlan")
                 self.assertLessEqual(page.evaluate(PAGE_OVERFLOW), 0, msg=msg)
 
@@ -191,7 +214,7 @@ class PlannerBoardPhoneTests(PlannerBoardCase):
           const controls = document.querySelectorAll(
             sel.split(', ').map((z) => z + ' button, ' + z + ' input, ' + z + ' select, ' + z + ' summary, ' + z + ' [role=tab]').join(', '));
           for (const c of controls) {
-            if (c.closest('.plb-b, .plb-gb, [hidden], .sr-only')) continue;      // a block of the week is a picture
+            if (c.closest('.wk-b, [hidden], .sr-only')) continue;      // a block of the week is a picture
             if (c.type === 'hidden') continue;
             const target = c.tagName === 'INPUT' ? (c.closest('label') || c) : c;
             const r = target.getBoundingClientRect();

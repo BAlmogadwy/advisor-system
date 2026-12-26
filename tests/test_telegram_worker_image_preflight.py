@@ -326,7 +326,7 @@ def test_origin_probe_uses_private_header_no_proxy_and_bounded_timeout(monkeypat
 
     worker_command._probe_worker_card_origin("http://127.0.0.1:43210/")
 
-    assert opened == ["http://127.0.0.1:43210/telegram/card-assets/js/shared-timetable.js"]
+    assert opened == ["http://127.0.0.1:43210/telegram/card-assets/js/plan-week.js"]
 
 
 @pytest.mark.parametrize(

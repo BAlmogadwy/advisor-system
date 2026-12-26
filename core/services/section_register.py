@@ -37,7 +37,7 @@ from core.models import (
 )
 from core.services.course_identity import SharedCodes, registrar_course_name
 from core.services.student_helpers import is_elective_slot, normalize_code
-from core.services.student_plan import ONLINE_BUILDING, current_courses_will_be_done
+from core.services.student_plan import current_courses_will_be_done, is_online
 from core.services.student_sections import (
     OTHER_BRANCH_SECTION_COHORT,
     cohort_of_student_section,
@@ -180,7 +180,7 @@ def _meetings_of(row: TermSection) -> tuple[tuple[Meeting, ...], bool]:
         if day is None or start is None or end is None or end <= start:
             complete = False
             continue
-        found.add(Meeting(day, start, end, str(m.building or "").strip() == ONLINE_BUILDING))
+        found.add(Meeting(day, start, end, is_online(m.building)))
     return tuple(sorted(found)), complete
 
 

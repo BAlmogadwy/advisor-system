@@ -539,7 +539,7 @@ def test_what_was_asked_is_drawn_from_the_request_and_not_from_todays_sections(k
     stays = "".join(node.text() for node in screen.root.all(class_="stp-same"))
     for course in case.asked["courses"]:
         assert (course["code"] in stays) == (course["code"] not in changed)
-    drawn = json.loads("".join(map(str, screen.id("ttrWeekData").children)))
+    drawn = json.loads("".join(map(str, screen.id("ttrWeek").children)))
     assert {item["code"] for item in drawn} == {m["code"] for m in case.asked["meetings"]}
     assert screen.said("ttrWeekTitle") == words["week_asked"]
 
@@ -1715,7 +1715,7 @@ def test_names_labels_and_messages_are_shown_as_text(language):
         written = screen.root.all(class_="ttf-text")
         assert [node.text() for node in written] == [f"{NASTY}\n\nlast line", f"{NASTY}\nand this"]
         assert {node.attrs["dir"] for node in written} == {"auto"}
-        drawn = json.loads("".join(map(str, screen.id("ttrWeekData").children)))
+        drawn = json.loads("".join(map(str, screen.id("ttrWeek").children)))
         assert {(c["name"], c["section"]) for c in drawn if c["code"] == "SP211"} == {
             (NASTY, label)
         }

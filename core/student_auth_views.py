@@ -33,6 +33,7 @@ from core.services.student_code_limits import give_back, reserve_code
 from core.services.student_graduation import RECOMMENDED_CURRENT_TERM, build_graduation_report
 from core.services.student_helpers import normalize_code
 from core.services.student_home_cards import build_student_home_cards, progress_buckets
+from core.services.student_home_week import home_week
 from core.services.student_identity import normalize_student_id, student_email
 from core.services.student_otp import (
     CHANNEL_SENDGRID,
@@ -524,35 +525,6 @@ def student_otp_verify_view(request: HttpRequest) -> HttpResponse:
     )
 
 
-# The stored day labels are 3-letter upper codes (SUN, MON, ...); normalise on the
-# first three characters so full names ("Sunday") sort into the same week order.
-_DAY_ORDER = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"]
-
-
-def _weekly_timetable(rows: list[dict]) -> tuple[list[dict], list[dict]]:
-    """Group the student's registered meetings into week-ordered days. Rows with no
-    time are returned separately (unscheduled/unmapped sections)."""
-    by_day: dict[str, list[dict]] = {}
-    unscheduled: list[dict] = []
-    for r in rows:
-        day = str(r.get("day") or "").strip()
-        if day and str(r.get("start_time") or "").strip():
-            by_day.setdefault(day[:3].upper(), []).append(r)
-        else:
-            unscheduled.append(r)
-
-    def block(code: str) -> dict:
-        return {
-            "code": code,
-            "meetings": sorted(by_day[code], key=lambda m: str(m.get("start_time") or "")),
-        }
-
-    ordered = [block(c) for c in _DAY_ORDER if c in by_day]
-    # any unrecognised label still shows, after the known week
-    ordered += [block(c) for c in sorted(by_day) if c not in _DAY_ORDER]
-    return ordered, unscheduled
-
-
 @never_cache
 @login_required
 def student_courses_view(request: HttpRequest) -> HttpResponse:
@@ -856,40 +828,22 @@ def student_home_view(request: HttpRequest) -> HttpResponse:
                     panel_registered_rows = fallback.registered_rows
                     panel_expected_rows = fallback.forecast_rows
 
-    def _panel(kind: str, panel_rows: list[dict]) -> dict:
-        """One card: its own grid, its own agenda table, its own provenance.
+    hues: dict[str, int] = {}
 
-        Each meeting carries the class of the rows it was built from. The previous
-        payload stamped every meeting with the kind of the WHOLE snapshot, so in a
-        term holding both, a genuinely registered lecture and a merely planned one
-        were both labelled "mixed" and the grid could not tell them apart. A panel
-        is built from one class, so its label is a fact about every cell in it.
-        """
-        panel_timetable, panel_unscheduled = _weekly_timetable(panel_rows)
+    def _panel(kind: str, panel_rows: list[dict]) -> dict:
+        """One card, built from the rows of ONE class, so that what its heading says of a
+        class (registered, or only planned) is true of every class in it."""
         return {
             "kind": kind,
-            "dom_id": f"studentHomeTimetable-{kind}",
-            "data_id": f"studentHomeTimetableData-{kind}",
             "academic_year": tt_year,
             "term": tt_term,
             "is_fallback": tt_fallback,
-            "timetable": panel_timetable,
-            "unscheduled": panel_unscheduled,
-            "meetings": [
-                {
-                    "course_code": meeting.get("course_code") or "",
-                    "course_name": meeting.get("course_name") or "",
-                    "section": meeting.get("section") or "",
-                    "day": day["code"],
-                    "start_time": meeting.get("start_time") or "",
-                    "end_time": meeting.get("end_time") or "",
-                    "room": meeting.get("room") or "",
-                    "instructor": meeting.get("instructor") or "",
-                    "source": "planned" if kind == "expected" else "current",
-                }
-                for day in panel_timetable
-                for meeting in day["meetings"]
-            ],
+            **home_week(
+                panel_rows,
+                key=f"studentHomeWeek-{kind}",
+                hues=hues,
+                language="ar" if _request_prefers_arabic(request) else "en",
+            ),
         }
 
     # Registered first: it is what is true. The expected plan follows as the

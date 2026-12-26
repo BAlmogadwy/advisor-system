@@ -5,7 +5,8 @@
 
 {% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}بوابة الطالب{% else %}Student Portal{% endif %}{% endblock %}
 
-{% block extra_css %}{% if feedback_entry or request_entry %}<link rel="stylesheet" href="{% static 'css/page-student-feedback.css' %}?v=7">{% endif %}{% endblock %}
+{% block extra_css %}{% if feedback_entry or request_entry %}<link rel="stylesheet" href="{% static 'css/page-student-feedback.css' %}?v=7">{% endif %}
+{% include "core/partials/week_files.html" %}{% endblock %}
 
 {% block page_chips %}
   <span class="ph-chip ph-chip-page">{% if LANGUAGE_CODE == 'ar' %}الرقم الجامعي{% else %}University ID{% endif %}: <bdi dir="ltr">{{ student_id }}</bdi></span>
@@ -244,63 +245,26 @@ feedback, so it shows whatever the flags say about sending more.{% endcomment %}
   {% if panel.is_fallback %}
     <p class="small text-secondary"><span dir="auto">{% if LANGUAGE_CODE == 'ar' %}لا تتوفر بيانات للفصل الحالي (<bdi dir="ltr">{{ academic_year }}/{{ term }}</bdi>)؛ لذلك يظهر آخر جدول متاح في بياناتك.{% else %}No data is available for the current term (<bdi dir="ltr">{{ academic_year }}/{{ term }}</bdi>), so this is your schedule from the most recently published timetable.{% endif %}</span></p>
   {% endif %}
-  {% if panel.timetable %}
-    <div
-      class="student-timetable-host"
-      id="{{ panel.dom_id }}"
-      data-meetings-id="{{ panel.data_id }}"
-      dir="{% if LANGUAGE_CODE == 'ar' %}rtl{% else %}ltr{% endif %}"
-      data-language="{{ LANGUAGE_CODE|default:'en' }}"
-      data-time-label="{% if LANGUAGE_CODE == 'ar' %}الوقت{% else %}Time{% endif %}"
-      data-empty-message="{% if LANGUAGE_CODE == 'ar' %}لا تتوفر مواعيد دراسية لعرضها في هذا الجدول.{% else %}No meeting times to show.{% endif %}"
-      data-agenda-label="{% if LANGUAGE_CODE == 'ar' %}{% if panel.kind == 'expected' %}الجدول المتوقع حسب اليوم{% else %}الجدول المسجّل فعليًا حسب اليوم{% endif %}{% else %}My {% if panel.kind == 'expected' %}expected{% else %}registered{% endif %} timetable by day{% endif %}"
-      aria-label="{% if LANGUAGE_CODE == 'ar' %}{% if panel.kind == 'expected' %}الجدول المتوقع حسب اليوم والوقت{% else %}الجدول المسجّل فعليًا حسب اليوم والوقت{% endif %}{% else %}My {% if panel.kind == 'expected' %}expected{% else %}registered{% endif %} timetable by day and time{% endif %}"
-    ></div>
-    {{ panel.meetings|json_script:panel.data_id }}
-
-    <details class="student-timetable-exact mt-3">
-      <summary>{% if LANGUAGE_CODE == 'ar' %}{% if panel.kind == 'expected' %}تفاصيل الجدول المتوقع{% else %}تفاصيل الجدول المسجّل فعليًا{% endif %}{% else %}My {% if panel.kind == 'expected' %}expected{% else %}registered{% endif %} timetable in detail{% endif %}</summary>
-      <div class="student-timetable-table-scroll" dir="{% if LANGUAGE_CODE == 'ar' %}rtl{% else %}ltr{% endif %}" tabindex="0" role="region" aria-label="{% if LANGUAGE_CODE == 'ar' %}{% if panel.kind == 'expected' %}تفاصيل الجدول المتوقع{% else %}تفاصيل الجدول المسجّل فعليًا{% endif %}{% else %}My {% if panel.kind == 'expected' %}expected{% else %}registered{% endif %} timetable details{% endif %}">
-        <table class="student-timetable-table" dir="{% if LANGUAGE_CODE == 'ar' %}rtl{% else %}ltr{% endif %}">
-          <caption class="sr-only">{% if LANGUAGE_CODE == 'ar' %}{% if panel.kind == 'expected' %}مقررات الجدول المتوقع{% else %}مقررات الجدول المسجّل فعليًا{% endif %} مع اليوم ووقت البداية والنهاية{% else %}Your {% if panel.kind == 'expected' %}expected{% else %}registered{% endif %} courses with day, start time, and end time{% endif %}</caption>
-          <thead>
-            <tr>
-              <th scope="col">{% if LANGUAGE_CODE == 'ar' %}المقرر{% else %}Course{% endif %}</th>
-              <th scope="col">{% if LANGUAGE_CODE == 'ar' %}الشعبة{% else %}Section{% endif %}</th>
-              <th scope="col">{% if LANGUAGE_CODE == 'ar' %}اليوم{% else %}Day{% endif %}</th>
-              <th scope="col">{% if LANGUAGE_CODE == 'ar' %}من{% else %}From{% endif %}</th>
-              <th scope="col">{% if LANGUAGE_CODE == 'ar' %}إلى{% else %}To{% endif %}</th>
-              <th scope="col">{% if LANGUAGE_CODE == 'ar' %}المكان{% else %}Room{% endif %}</th>
-              <th scope="col">{% if LANGUAGE_CODE == 'ar' %}عضو هيئة التدريس{% else %}Instructor{% endif %}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for day in panel.timetable %}
-              {% for m in day.meetings %}
-                <tr>
-                  <td><strong><bdi dir="ltr">{{ m.course_code }}</bdi></strong>{% if m.course_name %}<span dir="auto"> — {{ m.course_name }}</span>{% endif %}</td>
-                  <td><bdi dir="ltr">{{ m.section|default:"—" }}</bdi></td>
-                  <td>
-                    {% if day.code == 'SUN' %}{% if LANGUAGE_CODE == 'ar' %}الأحد{% else %}Sunday{% endif %}
-                    {% elif day.code == 'MON' %}{% if LANGUAGE_CODE == 'ar' %}الاثنين{% else %}Monday{% endif %}
-                    {% elif day.code == 'TUE' %}{% if LANGUAGE_CODE == 'ar' %}الثلاثاء{% else %}Tuesday{% endif %}
-                    {% elif day.code == 'WED' %}{% if LANGUAGE_CODE == 'ar' %}الأربعاء{% else %}Wednesday{% endif %}
-                    {% elif day.code == 'THU' %}{% if LANGUAGE_CODE == 'ar' %}الخميس{% else %}Thursday{% endif %}
-                    {% elif day.code == 'FRI' %}{% if LANGUAGE_CODE == 'ar' %}الجمعة{% else %}Friday{% endif %}
-                    {% elif day.code == 'SAT' %}{% if LANGUAGE_CODE == 'ar' %}السبت{% else %}Saturday{% endif %}
-                    {% else %}{{ day.code }}{% endif %}
-                  </td>
-                  <td><bdi dir="ltr">{{ m.start_time }}</bdi></td>
-                  <td><bdi dir="ltr">{{ m.end_time }}</bdi></td>
-                  <td dir="auto">{{ m.room|default:"—" }}</td>
-                  <td dir="auto">{{ m.instructor|default:"—" }}</td>
-                </tr>
+  {% if panel.courses %}
+    <div class="wk-pair">
+      {% include "core/partials/week.html" with week=panel.week %}
+      <div class="wk-list">
+        <h3>{% if LANGUAGE_CODE == 'ar' %}مقرراتك وقاعاتها{% else %}Your courses and rooms{% endif %} <span>{{ panel.course_count }}</span></h3>
+        <ul role="list">
+          {% for course in panel.courses %}
+            <li>
+              <i class="wk-sw" data-hue="{{ course.hue }}" aria-hidden="true"></i>
+              <strong><bdi dir="ltr">{{ course.code }} {{ course.section }}</bdi></strong>
+              {% if course.name %}<span><bdi>{{ course.name }}</bdi></span>{% endif %}
+              {% for teacher in course.teachers %}<span><bdi>{{ teacher }}</bdi></span>{% endfor %}
+              {% for class in course.classes %}
+                <span class="wk-when"><span>{{ class.day }} <bdi dir="ltr">{{ class.start }}–{{ class.end }}</bdi></span> <b>{% if class.online %}{% if LANGUAGE_CODE == 'ar' %}عن بُعد{% else %}Online{% endif %}{% else %}<bdi>{{ class.room|default:"—" }}</bdi>{% endif %}</b></span>
               {% endfor %}
-            {% endfor %}
-          </tbody>
-        </table>
+            </li>
+          {% endfor %}
+        </ul>
       </div>
-    </details>
+    </div>
   {% endif %}
 
   {% if panel.unscheduled %}
@@ -403,8 +367,4 @@ a timetable of their own has already told their advisor what they want.{% endcom
 </section>
 
 {% endif %}{# /unlinked #}
-{% endblock %}
-
-{% block extra_js %}
-<script src="{% static 'js/page-student-home.js' %}?v=3" defer></script>
 {% endblock %}

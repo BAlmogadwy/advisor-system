@@ -454,28 +454,23 @@ chrome-less page calls it with the stored presentation; Playwright screenshots
 
 A Pillow or matplotlib drawing routine was rejected for two reasons:
 
-- **It would be a second renderer.** The lecture grid is already duplicated in
-  four places in this codebase, and three cohort classifiers already disagree
-  about `" M1"`. A fifth drawing of a week would drift from the screen the image
-  links to, and a student comparing them would find them different.
+- **It would be a second renderer.** Every page draws a student's week with the
+  one file `static/js/plan-week.js`. A second drawing of a week would drift from
+  the screen the image links to, and a student comparing them would find them
+  different.
 - **It would re-open Arabic shaping.** Pillow does no shaping, so «الأحد» comes
   out as disconnected letters in reverse. A screenshot leaves shaping to the
   browser, and inherits the bidi fixes from #66 for free.
 
-Inside the picture the meetings list is swapped for
-`WeekGrid.renderWeekGrid({mode: 'blocks', step: 5})` — the same primitive the
-planner and student timetable use, with exact five-minute geometry so a
-09:00–10:15 meeting does not appear to end at 10:30. Each block prints its exact
-start/end time with the course code and section. A deterministic high-contrast
-palette distinguishes courses; each full course name appears once in a compact
-legend instead of being repeated inside every meeting. The card uses a 720 CSS
-pixel root at device scale 2 (a 1440-pixel PNG), removes the grid's outer time
-padding, and uses a compact 32-pixel half-hour height for Telegram readability.
-Unplaced courses keep their full reason in compact bidi-safe warning rows rather
-than large red paragraphs. For a baseline card,
-sections without meetings and unparseable legacy meeting strings stay in a
-compact fallback list below the grid rather than disappearing. **Image only**:
-the interactive chat thread keeps its semantic list.
+The picture shows what the chat shows: the week as `plan-week.js` draws it on
+every page, and under it the list of the courses with their full names and times.
+A section without class times, and an old line about its times that cannot be
+read, stay in that list. The card uses a 720 CSS pixel root at device scale 2 (a
+1440-pixel PNG). **Image only**: one option is shown, open; the closed list of the
+sections that stay is left out, because the option's week draws them (an option that
+adds no course has no week, so there the list is shown, open); and unplaced courses
+keep their full reason in compact bidi-safe warning rows rather than large red
+paragraphs.
 
 ### The card URL is signed, not session-authenticated
 

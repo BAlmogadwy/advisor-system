@@ -3,10 +3,9 @@
 The staff page (with marks, without, and finished) and the student's request page are rendered
 by their views in English and Arabic, and the replies come from the action endpoint. Then
 ``tests/frontend/staff-timetable-request.test.cjs`` runs
-``static/js/page-staff-timetable-request.js``, ``page-timetable-request.js`` and
-``plan-week.js`` unmodified in jsdom. What the script posts there is posted back to the real
-endpoint, with CSRF enforced. The planner's "send" dialog is in
-``tests/test_student_planner_frontend.py``. Nobody in it exists. No browser, server or network
+``static/js/page-staff-timetable-request.js`` and ``plan-week.js`` unmodified in jsdom. What the
+script posts there is posted back to the real endpoint, with CSRF enforced. The planner's "send"
+dialog is in ``tests/test_student_planner_frontend.py``. Nobody in it exists. No browser, server or network
 is used. Install the locked development dependencies with ``npm ci`` first.
 """
 
@@ -75,8 +74,8 @@ def _html(client: Client, name: str, case: TimetableRequest, language: str) -> s
     assert response.status_code == 200
     html = response.content.decode("utf-8")
     assert f'lang="{language}"' in html
-    # The page runs the scripts this suite runs, the week's drawing before what calls it.
-    assert html.index("js/plan-week.js") < html.index("js/page-timetable-request.js")
+    # The page runs the scripts this suite runs, and draws its week without one of its own.
+    assert html.count("js/plan-week.js") == 1 and 'data-week="ttrWeek"' in html
     return html
 
 

@@ -615,12 +615,13 @@ class TestChanges(RegisteredRowsCase):
             "Changes: CS301 §M1 › §M2 · CS330 not placed · LO101 dropped · +AI331",
         )
         # The section the student holds is marked in the week, in words too.
-        own = page.locator("#plbWeek .plb-b[data-code='CS322']").first
-        self.assertEqual(own.get_attribute("data-own"), "true")
+        own = page.locator("#plbWeek .wk-b[data-code='CS322']").first
+        self.assertEqual(own.get_attribute("data-kind"), "same")
         self.assertIn("registered section", own.get_attribute("aria-label"))
-        self.assertIsNone(
-            page.locator("#plbWeek .plb-b[data-code='CS301']").first.get_attribute("data-own")
-        )
+        # A course moved to another section is marked as changed, an added one as new.
+        for code, kind in (("CS301", "chg"), ("AI331", "new")):
+            block = page.locator(f"#plbWeek .wk-b[data-code='{code}']").first
+            self.assertEqual(block.get_attribute("data-kind"), kind, code)
         # Not "not placed" for a load-only course; the option's load counts what is kept.
         self.assertEqual(self._text(page, "#plbApplyStatus"), "1 not placed: CS330")
 
@@ -790,10 +791,14 @@ class TestWeekAndBar(RegisteredRowsCase):
 
     def test_the_registered_week_has_no_lock_in_ignore(self) -> None:
         page = self._reg()
-        locks = "#plbWeek .plb-b[data-kind='reg'] svg"
+        locks = "#plbWeek .wk-b[data-kind='own'] .wk-b1 svg"
         self.assertGreater(page.locator(locks).count(), 0)
+        classes = page.locator("#plbWeek .wk-b").count()
         page.click("#plbRegIgnore")
-        self.assertEqual(page.locator(locks).count(), 0)
+        # The same classes, with no lock and nothing said of them.
+        expect(page.locator("#plbWeek .wk-b[data-kind]")).to_have_count(0)
+        self.assertEqual(page.locator("#plbWeek .wk-b").count(), classes)
+        self.assertEqual(page.locator("#plbWeek .wk-b1 svg").count(), 0)
         self.assertEqual(page.locator("#plbLegend svg").count(), 0)
 
     def test_the_elective_row_tag_follows_its_course(self) -> None:

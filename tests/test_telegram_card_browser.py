@@ -2,9 +2,9 @@
 
 These are intentionally narrower than the adviser browser suite: the card is a
 private, JavaScript-rendered document and the output students receive is a PNG.
-An HTTP assertion can prove the data reached the page, but not that WeekGrid
-actually retained the meeting boundaries or that baseline-only rows survived
-the conversion from the semantic list to the visual grid.
+An HTTP assertion can prove the data reached the page, but not that every class
+is whole in the week, or that a section without a time is still said. The week
+is the one all pages draw; tests/test_plan_week_browser.py measures it alone.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ from django.test import LiveServerTestCase, override_settings
 from core.models import AdvisorConversation, AdvisorMessage
 from core.services.advisor_presentations import KIND_GRADUATION, KIND_TIMETABLE
 from telegram_gateway.cards import sign_card, sign_renderer_request
+from tests.week_support import WEEK_FAULTS
 
 if TYPE_CHECKING:
     from playwright.sync_api import Browser, Page, Playwright
@@ -108,7 +109,7 @@ class TelegramCardBrowserTests(LiveServerTestCase):
         self.assertIsNone(page.get_attribute("#sa-card-root", "data-card-error"))
         return page
 
-    def test_option_grid_preserves_75_and_100_minute_boundaries(self) -> None:
+    def test_an_option_is_whole_with_its_courses_and_what_was_left_out(self) -> None:
         presentation = {
             "kind": KIND_TIMETABLE,
             "baseline_kind": "EMPTY",
@@ -160,78 +161,22 @@ class TelegramCardBrowserTests(LiveServerTestCase):
 
         page = self._open_card(presentation, option_index=0)
 
-        blocks = page.locator(".wg-blocks .wg-filled")
+        self.assertEqual(page.evaluate(WEEK_FAULTS, "#sa-card-root"), {"weeks": 1, "faults": []})
+        blocks = page.locator(".sa-tt-option .wk-b")
         self.assertEqual(blocks.count(), 2)
-        seventy_five = page.locator(".wg-filled[data-start-minute='540'][data-end-minute='615']")
-        one_hundred = page.locator(".wg-filled[data-start-minute='540'][data-end-minute='640']")
-        self.assertEqual(seventy_five.count(), 1)
-        self.assertEqual(one_hundred.count(), 1)
-        seventy_five_style = seventy_five.get_attribute("style")
-        one_hundred_style = one_hundred.get_attribute("style")
-        assert seventy_five_style is not None
-        assert one_hundred_style is not None
-        self.assertIn("span 15", seventy_five_style)
-        self.assertIn("span 20", one_hundred_style)
-        self.assertIn("09:00–10:15", seventy_five.inner_text())
-        self.assertIn("09:00–10:40", one_hundred.inner_text())
-
-        for block in (seventy_five, one_hundred):
-            time_node = block.locator(".sa-card-block-time")
-            self.assertTrue(time_node.is_visible())
-            block_box = block.bounding_box()
-            time_box = time_node.bounding_box()
-            assert block_box is not None
-            assert time_box is not None
-            self.assertGreaterEqual(time_box["x"], block_box["x"] - 1)
-            self.assertGreaterEqual(time_box["y"], block_box["y"] - 1)
-            self.assertLessEqual(
-                time_box["x"] + time_box["width"],
-                block_box["x"] + block_box["width"] + 1,
-            )
-            self.assertLessEqual(
-                time_box["y"] + time_box["height"],
-                block_box["y"] + block_box["height"] + 1,
-            )
-
-        minute_values = page.locator(".wg-blocks .wg-cell[data-minute]").evaluate_all(
-            "nodes => nodes.map(node => Number(node.dataset.minute))"
+        self.assertIn("09:00–10:15", blocks.nth(0).inner_text())
+        self.assertIn("09:00–10:40", blocks.nth(1).inner_text())
+        colours = blocks.evaluate_all(
+            "nodes => nodes.map(node => getComputedStyle(node).backgroundColor)"
         )
-        self.assertEqual(min(minute_values), 540)
-        self.assertEqual(max(minute_values), 655)
+        self.assertEqual(len({*colours, "rgba(0, 0, 0, 0)"}), 3)
 
-        legend = page.locator(".sa-card-course-legend")
-        self.assertEqual(legend.count(), 1)
-        legend_rows = legend.locator(".sa-card-course-row")
-        self.assertEqual(legend_rows.count(), 2)
-        self.assertEqual(
-            legend.locator("[data-course-code='AI331']")
-            .inner_text()
-            .count("Applied Machine Learning and Intelligent Systems"),
-            1,
-        )
+        courses = page.locator(".sa-tt-option .wk-list li")
+        self.assertEqual(courses.count(), 2)
         self.assertIn(
-            "Software Engineering Principles and Practice",
-            legend.locator("[data-course-code='CS285']").inner_text(),
+            "Applied Machine Learning and Intelligent Systems", courses.nth(0).inner_text()
         )
-
-        filled_styles = blocks.evaluate_all(
-            """nodes => nodes.map(node => {
-              const style = getComputedStyle(node);
-              return {
-                background: style.backgroundColor,
-                accent: style.borderInlineStartColor,
-                classes: node.className
-              };
-            })"""
-        )
-        empty_background = page.locator(".wg-blocks .wg-cell:not(.wg-filled)").first.evaluate(
-            "node => getComputedStyle(node).backgroundColor"
-        )
-        self.assertNotEqual(filled_styles[0]["background"], empty_background)
-        self.assertNotEqual(filled_styles[1]["background"], empty_background)
-        self.assertNotEqual(filled_styles[0]["background"], filled_styles[1]["background"])
-        self.assertNotIn("rgba(0, 0, 0, 0)", {row["accent"] for row in filled_styles})
-        self.assertNotEqual(filled_styles[0]["classes"], filled_styles[1]["classes"])
+        self.assertIn("Software Engineering Principles and Practice", courses.nth(1).inner_text())
 
         unplaced = page.locator(".sa-tt-unplaced")
         unplaced_rows = unplaced.locator(".sa-card-unplaced-row")
@@ -255,8 +200,8 @@ class TelegramCardBrowserTests(LiveServerTestCase):
             "#sa-card-root",
             ".sa-timetable",
             ".sa-tt-option:not([hidden])",
-            ".sa-tt-grid-blocks",
-            ".sa-card-course-legend",
+            ".sa-tt-option .wk",
+            ".sa-tt-option .wk-list",
             ".sa-tt-unplaced",
         ):
             dimensions = page.locator(selector).evaluate(
@@ -269,8 +214,8 @@ class TelegramCardBrowserTests(LiveServerTestCase):
         self.assertEqual(root_box["width"], 720)
         for selector in (
             ".sa-tt-option:not([hidden])",
-            ".sa-tt-grid-blocks",
-            ".sa-card-course-legend",
+            ".sa-tt-option .wk",
+            ".sa-tt-option .wk-list",
             ".sa-tt-unplaced",
         ):
             box = page.locator(selector).bounding_box()
@@ -283,7 +228,7 @@ class TelegramCardBrowserTests(LiveServerTestCase):
         png = page.locator("#sa-card-root").screenshot(type="png")
         png_width, png_height = struct.unpack(">II", png[16:24])
         self.assertEqual(png_width, 1440)
-        self.assertLess(png_height, 1300)
+        self.assertLess(png_height, 1800)
 
     def test_graduation_card_renders_a_readable_prerequisite_tree_and_marks_itself_ready(
         self,
@@ -449,7 +394,7 @@ class TelegramCardBrowserTests(LiveServerTestCase):
             1,
         )
 
-    def test_baseline_grid_keeps_unscheduled_and_legacy_meeting_rows(self) -> None:
+    def test_a_baseline_alone_is_open_and_says_what_has_no_time(self) -> None:
         presentation = {
             "kind": KIND_TIMETABLE,
             "baseline_kind": "REGISTERED",
@@ -485,39 +430,97 @@ class TelegramCardBrowserTests(LiveServerTestCase):
         page = self._open_card(presentation)
 
         self.assertEqual(page.locator("details.sa-tt-current[open]").count(), 1)
-        self.assertEqual(page.locator(".wg-blocks .wg-filled").count(), 2)
-        grid_text = page.locator(".wg-blocks").inner_text()
-        self.assertIn("AI331", grid_text)
-        self.assertIn("DS225", grid_text)
+        drawn = page.locator(".wk-b").evaluate_all("nodes => nodes.map(n => n.dataset.code)")
+        self.assertEqual(drawn, ["AI331", "DS225"])
+        rows = [" ".join(row.split()) for row in page.locator(".wk-list li").all_inner_texts()]
+        self.assertEqual(
+            rows,
+            [
+                "AI331 M2 Machine Learning Sun 09:00–10:15",
+                "CS999 M1 Training no class times",
+                "STAT307 M4 Statistics Sunday at 11",
+                "DS225 M1 Data Mining Mon 09:00–10:40 legacy Tuesday slot",
+            ],
+        )
 
-        fallback = page.locator(".sa-tt-current-list[data-grid-fallback='1']")
-        self.assertEqual(fallback.count(), 1)
-        fallback_text = fallback.inner_text()
-        self.assertIn("CS999", fallback_text)
-        self.assertIn("STAT307", fallback_text)
-        self.assertIn("Sunday at 11", fallback_text)
-        self.assertIn("DS225", fallback_text)
-        self.assertIn("legacy Tuesday slot", fallback_text)
-        self.assertNotIn("SUN 09:00-10:15", fallback_text)
-        self.assertNotIn("MON 09:00-10:40", fallback_text)
+    def test_an_option_picture_draws_what_stays_and_leaves_its_closed_list_out(self) -> None:
+        def option(code: str) -> dict[str, Any]:
+            return {
+                "scheduled_courses": 1,
+                "target_courses": 1,
+                "courses": [{"course_code": code, "section": "M3"}],
+                "meetings": [
+                    {
+                        "course_code": code,
+                        "section": "M3",
+                        "day": "MON",
+                        "start": "10:30",
+                        "end": "11:45",
+                    }
+                ],
+            }
 
+        presentation = {
+            "kind": KIND_TIMETABLE,
+            "mode": "around_current",
+            "baseline_kind": "REGISTERED",
+            "baseline_sections": [
+                {
+                    "course_code": "AI331",
+                    "section": "M2",
+                    "meetings": ["SUN 09:00-10:15", "THU 19:00-20:40"],
+                    "online_meetings": ["THU 19:00-20:40"],
+                }
+            ],
+            "alternatives": [option("CS285"), option("CS211")],
+        }
+        for content, stays in (
+            ("Two timetables for you.", "as registered now"),
+            ("هذان جدولان مقترحان لك.", "كما هو مسجّل"),
+        ):
+            with self.subTest(content):
+                page = self._open_card(presentation, option_index=1, content=content)
+                self.assertFalse(page.locator(".sa-tt-current").is_visible())
+                self.assertEqual(
+                    page.evaluate(WEEK_FAULTS, "#sa-card-root"), {"weeks": 1, "faults": []}
+                )
+                shown = page.locator(".sa-tt-option:not([hidden])")
+                self.assertEqual(shown.count(), 1)
+                self.assertEqual(
+                    shown.locator(".wk-b").evaluate_all(
+                        "nodes => nodes.map(n => [n.dataset.code, n.dataset.kind])"
+                    ),
+                    [["AI331", "own"], ["CS211", "new"], ["AI331", "own"]],
+                )
+                self.assertEqual(shown.locator(".wk-onc .wk-b").count(), 1)
+                self.assertIn(stays, shown.locator(".wk-lg").inner_text())
 
-def test_card_source_selects_exact_shared_blocks_and_retains_grid_fallbacks() -> None:
-    from pathlib import Path
+    def test_the_picture_of_an_option_without_additions_shows_what_stays(self) -> None:
+        presentation = {
+            "kind": KIND_TIMETABLE,
+            "mode": "around_current",
+            "baseline_kind": "REGISTERED",
+            "baseline_sections": [
+                {"course_code": "AI331", "section": "M2", "meetings": ["SUN 09:00-10:15"]}
+            ],
+            "alternatives": [
+                {
+                    "scheduled_courses": 0,
+                    "target_courses": 1,
+                    "courses": [],
+                    "meetings": [],
+                    "unplaced_courses": [
+                        {"course_code": "CS285", "reason": "Every section clashes."}
+                    ],
+                }
+            ],
+        }
 
-    source = Path("telegram_gateway/templates/telegram_gateway/card.html").read_text(
-        encoding="utf-8"
-    )
+        page = self._open_card(presentation, option_index=0)
 
-    assert "window.WeekGrid.renderWeekGrid" in source
-    assert "mode: 'blocks'" in source
-    assert "step: 5" in source
-    assert "padMinutes: 0" in source
-    assert "majorHeight: 32" in source
-    assert "sa-card-course-legend" in source
-    assert "sa-card-unplaced-row" in source
-    assert "data-grid-fallback" in source
-    assert "retainUnmappedBaselineRows" in source
+        self.assertEqual(page.evaluate(WEEK_FAULTS, "#sa-card-root"), {"weeks": 1, "faults": []})
+        self.assertTrue(page.locator(".sa-tt-current .wk-b[data-code='AI331']").is_visible())
+        self.assertIn("Every section clashes.", page.locator(".sa-tt-option").inner_text())
 
 
 @override_settings(TELEGRAM_ADVISOR_ENABLED=True)

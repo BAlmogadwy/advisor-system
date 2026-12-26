@@ -39,6 +39,7 @@ SHEETS = (
     "page-student-feedback.css",
     "page-staff-feedback.css",
     "page-student-planner.css",
+    "plan-week.css",
     "page-timetable-request.css",
     "page-section-moves.css",
     "timetable-workspace.css",

@@ -1,15 +1,11 @@
-"""The week's colours and its short classes, in a real browser (slice S6, items C and D).
+"""The student's week on the staff planner, in a real browser: its colours, and that it is whole.
 
-C. One colour per course, really. Registered courses have been coloured since PR #301, so with six
-hues a seventh course repeated one (live: IS482 planned and STAT301 registered, both amber, in one
-week). Ten hues now, assigned first-free; past ten the least-used hue is shared. The registered
-rows of "at a glance" carry their swatch too.
+static/js/plan-week.js draws the week on every page (tests/test_plan_week_browser.py measures the
+drawing by itself). Asked here is what this page gives it and where it puts it.
 
-D. A block too short for two lines (a 50-minute class; a 60-minute one that starts at :15) was cut
-mid-line. Such a block now reads on one line (code · time · §section); whether it is short is
-decided from the block's own geometry, so no block of the week, or of the Current timetable, ever
-holds more than it shows. What a narrow column cuts off a code or a section label is its end, in
-both languages: in Arabic the ellipsis took the start ("…E124" for COE124, "…1" for §M1).
+One colour per course. Registered courses are coloured too, and there are ten hues, assigned
+first-free; past ten the least-used hue is shared. A course has its colour in the plan, in the week
+and in the rows of "at a glance".
 
 The board fakes answer every request (tests/planner_board_support.py).
 """
@@ -19,6 +15,7 @@ from __future__ import annotations
 import copy
 
 from tests.planner_board_support import (
+    BASELINE,
     STUDENT_ID,
     STUDENT_PLAN,
     BuildFake,
@@ -32,35 +29,8 @@ from tests.planner_board_support import (
     context_for,
     expect,
 )
-
-# OKLab from an sRGB colour the browser resolved, and the least distance between any two.
-OKLAB_MIN = """(tokens) => {
-  const cv = document.createElement('canvas'); cv.width = cv.height = 1;
-  const cx = cv.getContext('2d', { willReadFrequently: true });
-  const probe = document.createElement('span');
-  document.querySelector('.plb').append(probe);
-  const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
-  const lab = (token) => {
-    probe.style.background = `var(${token})`;
-    cx.clearRect(0, 0, 1, 1); cx.fillStyle = getComputedStyle(probe).backgroundColor; cx.fillRect(0, 0, 1, 1);
-    const [r, g, b] = [...cx.getImageData(0, 0, 1, 1).data].slice(0, 3).map(lin);
-    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
-    const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
-    const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
-    return [0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
-      1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
-      0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s];
-  };
-  const points = tokens.map(lab);
-  probe.remove();
-  let least = Infinity;
-  for (let i = 0; i < points.length; i += 1) for (let j = i + 1; j < points.length; j += 1) {
-    least = Math.min(least, Math.hypot(...points[i].map((v, k) => v - points[j][k])));
-  }
-  return least;
-}"""
-EDGES = [f"--plb-c{i}" for i in range(1, 11)]
-TINTS = [f"--plb-c{i}-t" for i in range(1, 11)]
+from tests.test_student_planner_browser import SETTLED, WIDE_FONTS
+from tests.week_support import WEEK_FAULTS
 
 # Six registered courses (the owner's student had six), two of them 50 and 60 minutes long.
 SIX = [
@@ -105,21 +75,13 @@ class PlannerBoardWeekColourTests(PlannerBoardCase):
             selector,
         )
 
-    def test_ten_hues_stay_apart_in_both_themes(self) -> None:
-        page = self._open(BuildFake())
-        for theme, edge, tint in (("light", 0.12, 0.05), ("dark", 0.11, 0.05)):
-            page.evaluate(f"document.documentElement.setAttribute('data-theme', '{theme}')")
-            page.wait_for_function("() => document.getAnimations().length === 0")
-            self.assertGreaterEqual(page.evaluate(OKLAB_MIN, EDGES), edge, theme)
-            self.assertGreaterEqual(page.evaluate(OKLAB_MIN, TINTS), tint, theme)
-
     def test_six_registered_and_three_planned_courses_have_nine_colours(self) -> None:
         page = self._open(six_fake(), plan=False)
-        week = self._hues(page, "#plbWeek .plb-b")
+        week = self._hues(page, "#plbWeek .wk-b")
         self.assertEqual(sorted(week), sorted(SIX_CODES))
         self._plan_recommended(page)
         self._add(page, "STAT305")
-        rows = self._hues(page, "#plbPlanList .plb-prow .plb-code .plb-sw")
+        rows = self._hues(page, "#plbPlanList .plb-prow .plb-code .wk-sw")
         colours = {**week, **rows}
         self.assertEqual(len(colours), 9)
         self.assertEqual(len(set(colours.values())), 9, colours)  # IS482 and STAT301 included
@@ -127,10 +89,10 @@ class PlannerBoardWeekColourTests(PlannerBoardCase):
 
     def test_the_registered_rows_at_a_glance_carry_their_week_colour(self) -> None:
         page = self._open(six_fake())
-        week = self._hues(page, "#plbWeek .plb-b")
-        glance = self._hues(page, "#plbSecs .plb-sr--kept .plb-sw")
+        week = self._hues(page, "#plbWeek .wk-b")
+        glance = self._hues(page, "#plbSecs .plb-sr--kept .wk-sw")
         self.assertEqual(glance, week)
-        expect(page.locator("#plbSecs .plb-sr--kept .plb-sw[data-hue]")).to_have_count(6)
+        expect(page.locator("#plbSecs .plb-sr--kept .wk-sw[data-hue]")).to_have_count(6)
 
     def test_past_ten_courses_the_least_used_hue_is_shared(self) -> None:
         plan = copy.deepcopy(STUDENT_PLAN)
@@ -151,7 +113,7 @@ class PlannerBoardWeekColourTests(PlannerBoardCase):
         for n in range(1, 13):
             page.check(f"#plbAvailList .plb-arow[data-code='EL{n:03d}'] input[data-act='tick']")
         page.click("#plbXAdd")
-        hues = self._hues(page, "#plbPlanList .plb-prow .plb-code .plb-sw")
+        hues = self._hues(page, "#plbPlanList .plb-prow .plb-code .wk-sw")
         # Ten distinct, first-free; the eleventh and twelfth share the least-used ones.
         self.assertEqual(
             [hues[f"EL{n:03d}"] for n in range(1, 13)], [*map(str, range(1, 11)), "1", "2"]
@@ -161,211 +123,80 @@ class PlannerBoardWeekColourTests(PlannerBoardCase):
         self._remove(page, "EL001")
         page.select_option("#plbSource", "plan")
         self._add(page, "EL013", source="plan")
-        self.assertEqual(self._hues(page, "#plbPlanList .plb-prow .plb-code .plb-sw")["EL013"], "1")
+        self.assertEqual(self._hues(page, "#plbPlanList .plb-prow .plb-code .wk-sw")["EL013"], "1")
 
 
-# Whether a block shows more than it holds, and whether its lines are whole.
-CLIPPED = """() => {
-  const bad = [];
-  for (const b of document.querySelectorAll('.plb-b, .plb-gb')) {
-    if (!b.getClientRects().length) continue;
-    const where = `${b.closest('#plbCurTTWeek') ? 'current' : 'week'} ${b.dataset.code} ${b.dataset.fit || '-'}`;
-    if (b.scrollHeight > b.clientHeight + 1 || b.scrollWidth > b.clientWidth + 1)
-      bad.push(`${where}: ${b.scrollWidth}x${b.scrollHeight} > ${b.clientWidth}x${b.clientHeight}`);
-    // A part may end in an ellipsis sideways, never be cut in height: each is at least one whole
-    // line tall (a squeezed grid row would clip it mid-line) and ends inside the block.
-    const own = getComputedStyle(b);
-    const floor = b.getBoundingClientRect().bottom - parseFloat(own.borderBottomWidth) - parseFloat(own.paddingBottom);
-    for (const part of b.children) {
-      const line = parseFloat(getComputedStyle(part).lineHeight);
-      if (part.clientHeight + 1 < line)
-        bad.push(`${where} ${part.className}: less than a line, ${part.clientHeight} < ${line}`);
-      if (part.getBoundingClientRect().bottom > floor + 1)
-        bad.push(`${where} ${part.className}: below the block`);
-    }
-  }
-  return bad;
-}"""
-FITS = """() => Object.fromEntries([...document.querySelectorAll('#plbWeek .plb-b')]
-  .map((b) => [b.dataset.code + ' ' + b.style.gridRow, b.dataset.fit || '-']))"""
-# Every code and section label a block cuts: [where, part, label, whether what shows is its start].
-# A label reads left to right in both languages, so what shows of a cut one must begin at the left
-# edge of what can be seen of it (inside every box between it and the block that clips).
-CUT_LABELS = """() => {
-  const out = [];
-  for (const b of document.querySelectorAll('.plb-b, .plb-gb')) {
-    if (!b.getClientRects().length) continue;
-    const where = `${b.closest('#plbCurTTWeek') ? 'current' : 'week'} ${b.dataset.code}`;
-    for (const part of b.querySelectorAll(':scope > .plb-cd, :scope > .plb-bs')) {
-      const text = part.querySelector('bdi').firstChild;
-      let left = -Infinity, right = Infinity;
-      for (let n = text.parentElement; ; n = n.parentElement) {
-        const s = getComputedStyle(n);
-        if (s.overflowX !== 'visible' && s.display !== 'inline') {
-          const r = n.getBoundingClientRect();
-          left = Math.max(left, r.left + parseFloat(s.borderLeftWidth));
-          right = Math.min(right, r.right - parseFloat(s.borderRightWidth));
-        }
-        if (n === b) break;
-      }
-      const range = document.createRange();
-      range.selectNodeContents(text);
-      const whole = range.getBoundingClientRect();
-      if (whole.left >= left - 0.5 && whole.right <= right + 0.5) continue;
-      range.setStart(text, 0);
-      range.setEnd(text, 1);
-      out.push([where, part.className, text.data, range.getBoundingClientRect().left >= left - 0.5]);
-    }
-  }
-  return out;
-}"""
-# Which side of its code each registered block's lock is on.
-LOCK_SIDES = """() => [...document.querySelectorAll('.plb-b .plb-cd')].filter((cd) => cd.querySelector('svg'))
-  .map((cd) => cd.querySelector('svg').getBoundingClientRect().left
-    < cd.querySelector('bdi').getBoundingClientRect().left ? 'left' : 'right')"""
-
-
-class PlannerBoardShortClassTests(PlannerBoardCase):
+class PlannerBoardWeekLayoutTests(PlannerBoardCase):
     start_on = "B1"
 
     @staticmethod
     def _add_any(page, code: str) -> None:
-        """Add a course from the eligible list: the arrow on a wide screen, the row's + on a phone."""
+        """Add a course from the eligible list."""
         page.select_option("#plbSource", "eligible")
-        if page.locator("#plbXAdd").is_visible():
-            page.check(f"#plbAvailList .plb-arow[data-code='{code}'] input[data-act='tick']")
-            page.click("#plbXAdd")
-        else:
-            page.click(f"#plbAvailList button[data-act='add'][data-code='{code}']")
+        page.check(f"#plbAvailList .plb-arow[data-code='{code}'] input[data-act='tick']")
+        page.click("#plbXAdd")
         expect(page.locator(f"#plbPlanList .plb-prow[data-code='{code}']")).to_be_attached()
 
-    def _week(self, language, width, theme="light"):
-        page, _ = self._built(six_fake([SHORT_WEEK]), language=language, width=width)
-        self._add_any(page, "STAT305")  # the option places it: draw it planned, not "not in build"
-        page.click("#plbBuild")
-        expect(page.locator("#plbBuild")).to_be_enabled()
-        self._start(page)
-        if theme == "dark":
-            page.evaluate("document.documentElement.setAttribute('data-theme', 'dark')")
-        page.click("#plbCurTT > summary")
-        expect(page.locator("#plbCurTTWeek .plb-b").first).to_be_visible()
-        return page
-
-    def test_no_block_holds_more_than_it_shows_at_three_widths_in_both_languages(self) -> None:
+    def test_no_class_is_cut_at_three_widths_in_both_languages(self) -> None:
+        """In an option's week and in the current timetable, also in fonts as wide as CI's."""
         for language in ("en", "ar"):
-            for width in (1440, 1152, 390):
-                with self.subTest(language=language, width=width):
-                    page = self._week(language, width)
-                    self.assertEqual(page.evaluate(CLIPPED), [])
-                    page.context.close()
-
-    def test_a_block_too_short_for_two_lines_reads_on_one_line(self) -> None:
-        page = self._week("en", 1440)
-        fits = page.evaluate(FITS)
-        # 50 minutes (11:50-12:40) and 60 minutes from :15 (14:15-15:15) span four rows: one line.
-        self.assertEqual(fits["IS482 17 / 21"], "one")
-        self.assertEqual(fits["STAT301 27 / 31"], "one")
-        self.assertEqual(fits["AI331 17 / 21"], "one")
-        # 75 minutes: two lines; 150 minutes: room for the section on a line of its own.
-        self.assertEqual(fits["CS205 2 / 7"], "two")
-        self.assertEqual(fits["AI342 10 / 15"], "two")
-        self.assertEqual(fits["STAT305 10 / 20"], "-")
-        # One line: code, then the time, then the section; the time is whole here.
-        block = "#plbWeek .plb-b[data-code='IS482']"
-        # One line: every part overlaps every other vertically (they sit on one baseline).
-        boxes = page.eval_on_selector_all(
-            f"{block} > span",
-            "ns => ns.map(n => { const r = n.getBoundingClientRect(); return [r.top, r.bottom]; })",
-        )
-        self.assertLess(max(top for top, _ in boxes), min(bottom for _, bottom in boxes), boxes)
-        order = page.eval_on_selector_all(
-            f"{block} > span",
-            "ns => ns.map(n => [n.className, Math.round(n.getBoundingClientRect().left)])"
-            ".sort((a, b) => a[1] - b[1]).map(x => x[0])",
-        )
-        self.assertEqual(order, ["plb-cd", "plb-bt", "plb-bs"])
-        self.assertEqual(self._text(page, f"{block} .plb-bt"), "11:50-12:40")
-        # ... and whole on screen, in the week beside the glance and in the Current timetable: on
-        # one line the section gives way first, the time only in a column too narrow for it.
-        # What gives way first is the section, then the time; the code last. STAT301 with its lock
-        # is the widest code of the week: whole too.
-        # Measured to the sub-pixel: an ellipsis is drawn for a fraction of a pixel too.
-        cut = (
-            "n => { const r = document.createRange(); r.selectNodeContents(n);"
-            " return r.getBoundingClientRect().width - n.getBoundingClientRect().width; }"
-        )
-        for where in ("#plbWeek", "#plbCurTTWeek"):
-            for part in ("[data-code='IS482'] .plb-bt", "[data-code='STAT301'] .plb-cd"):
-                self.assertLessEqual(
-                    page.eval_on_selector(f"{where} .plb-b{part}", cut), 0.01, (where, part)
-                )
-        # The Current timetable draws the same week with the same rule.
-        current = page.evaluate(
-            "() => [...document.querySelectorAll('#plbCurTTWeek .plb-b')]"
-            ".map(b => b.dataset.code + ':' + (b.dataset.fit || '-')).sort()"
-        )
-        self.assertIn("IS482:one", current)
-        self.assertIn("STAT301:one", current)
-        self.assertIn("CS205:two", current)
-
-    def test_in_arabic_the_one_line_order_mirrors(self) -> None:
-        page = self._week("ar", 1440)
-        block = "#plbWeek .plb-b[data-code='IS482']"
-        order = page.eval_on_selector_all(
-            f"{block} > span",
-            "ns => ns.map(n => [n.className, Math.round(n.getBoundingClientRect().right)])"
-            ".sort((a, b) => b[1] - a[1]).map(x => x[0])",
-        )
-        self.assertEqual(order, ["plb-cd", "plb-bt", "plb-bs"])
-        self.assertEqual(page.evaluate(CLIPPED), [])
-        # Arabic type is a step larger: STAT301's code and time do not both fit its column. The time
-        # gives way (an ellipsis); the code stays whole.
-        code = page.eval_on_selector(
-            "#plbWeek .plb-b[data-code='STAT301'] .plb-cd",
-            "n => { const r = document.createRange(); r.selectNodeContents(n);"
-            " return r.getBoundingClientRect().width - n.getBoundingClientRect().width; }",
-        )
-        self.assertLessEqual(code, 0.01)
-        # The time that gave way keeps its start hour: the ellipsis takes the end of the range.
-        first = page.eval_on_selector(
-            "#plbWeek .plb-b[data-code='STAT301'] .plb-bt",
-            "n => { const text = n.querySelector('bdi').firstChild; const r = document.createRange();"
-            " r.setStart(text, 0); r.setEnd(text, 1); const box = n.getBoundingClientRect();"
-            " const ch = r.getBoundingClientRect(); return [ch.left - box.left, box.right - ch.right]; }",
-        )
-        self.assertGreaterEqual(min(first), -0.5, first)
-        # ... and a whole time sits at the start edge of its line, as Arabic reads.
-        whole = page.eval_on_selector(
-            "#plbWeek .plb-b[data-code='STAT305']",
-            "b => b.getBoundingClientRect().right - b.querySelector('.plb-bt bdi').getBoundingClientRect().right",
-        )
-        self.assertLess(whole, 12)
-
-    def test_a_cut_code_or_section_shows_its_start_in_both_languages(self) -> None:
-        # A phone's week has 78 px columns. In Arabic the ellipsis took the START of a code
-        # ("…E124" for COE124, "…L214" for ENGL214) and of a section ("…1" beside AI342): a tail
-        # that reads as another code, or as section 1.
-        for language, width in (("ar", 390), ("ar", 1152), ("en", 390)):
-            with self.subTest(language=language, width=width):
-                page = self._week(language, width)
-                cut = page.evaluate(CUT_LABELS)
-                self.assertEqual([c for c in cut if not c[3]], [])
-                if (language, width) == ("ar", 390):
-                    shown = {(where, label) for where, _part, label, _start in cut}
-                    for where in ("week", "current"):
-                        self.assertIn((f"{where} COE124", "COE124"), shown)
-                        self.assertIn((f"{where} ENGL214", "ENGL214"), shown)
-                    self.assertIn(("week AI342", "§M1"), shown)
-                # The lock keeps the start edge of its code: on the right in Arabic.
-                self.assertEqual(
-                    set(page.evaluate(LOCK_SIDES)), {"right" if language == "ar" else "left"}
-                )
-                self.assertEqual(page.evaluate(CLIPPED), [])
+            for fonts in ("", WIDE_FONTS):
+                page, _ = self._built(six_fake([SHORT_WEEK]), language=language)
+                page.evaluate(fonts)
+                self._add_any(page, "STAT305")  # the option places it
+                page.click("#plbBuild")
+                expect(page.locator("#plbBuild")).to_be_enabled()
+                self._start(page)
+                page.click("#plbCurTT > summary")
+                expect(page.locator("#plbCurTTWeek .wk-b")).to_have_count(6)
+                for width in (1440, 1152, 390):
+                    with self.subTest(language=language, wide=bool(fonts), width=width):
+                        page.set_viewport_size({"width": width, "height": 900})
+                        page.wait_for_function(SETTLED, arg=width)
+                        self.assertEqual(
+                            page.evaluate(WEEK_FAULTS, "#plbRoot"), {"weeks": 2, "faults": []}
+                        )
                 page.context.close()
 
-    def test_dark_theme_and_a_phone_keep_every_line_whole(self) -> None:
-        for language in ("en", "ar"):
-            with self.subTest(language=language):
-                page = self._week(language, 390, theme="dark")
-                self.assertEqual(page.evaluate(CLIPPED), [])
-                page.context.close()
+    def test_an_online_class_has_a_row_of_its_own_and_makes_no_campus_day(self) -> None:
+        """Nobody comes to the campus for it, waits for it there, or goes home after it."""
+        fake = BuildFake()
+        online = [
+            {**_row("GS104", "Skills", "M7", 2, day, start, end, 70), "online": True}
+            for day, start, end in (("SUN", "19:00", "20:40"), ("THU", "18:00", "19:40"))
+        ]
+        fake.context_answer = lambda body: (
+            200,
+            {**context_for(str(body["student_id"])), "baseline": [*BASELINE, *online]},
+        )
+        page = self._open(fake)
+        evening = page.locator("#plbWeek .wk-onc .wk-b")
+        expect(evening).to_have_count(2)
+        self.assertEqual(self._text(page, "#plbWeek .wk-onl"), "Online")
+        feet = page.locator("#plbWeek .wk-df").all_inner_texts()
+        self.assertEqual(
+            [" ".join(foot.split()) for foot in feet],
+            [
+                "2 classes ends 11:15",
+                "1 class ends 14:00",
+                "2 classes ends 11:15",
+                "1 class ends 14:00",
+                "Online only",
+            ],
+        )
+        # The tab's facts: Thursday is no campus day, and it is not free either.
+        self.assertEqual(self._text(page, "#plbTabFacts1"), "4 days · no free day")
+        self.assertEqual(self._text(page, "#plbTabFacts2"), "ends 14:00 · gap 45 min")
+
+    def test_an_option_is_named_for_its_classes_on_campus(self) -> None:
+        """An online evening is no afternoon, or the name says more days than the facts under it."""
+        evening = _mapping("AI331", "M1", 11, ["THU"], "18:00", "19:40")
+        evening["meetings"][0]["online"] = True
+        fake = BuildFake()
+        fake.build_answer = lambda body: (200, build_reply([_option("B1", [evening])]))
+        page, _ = self._built(fake)
+        tab = self._text(page, "#plbTab_B1")
+        self.assertIn("Two afternoons", tab)
+        self.assertIn("4 days · no free day", tab)
+        self.assertIn("ends 14:00", tab)
+        expect(page.locator("#plbWeek .wk-onc .wk-b[data-code='AI331']")).to_have_count(1)

@@ -7214,18 +7214,17 @@ html[data-theme="dark"] .sp-adv-wrap {
 
 
 /* ============================================================
-   PLANNER — shared palette and week-grid base
+   PLANNER — shared palette
    ------------------------------------------------------------
    The old planner page was retired on 2026-11-25; its rules went with it
    (the board's are below, prefix plb-). What stays is shared: the --pl-*
-   palette and the WeekGrid base rules student-timetable.js draws with.
+   palette.
    Introduces --pl-overlay-* / --pl-danger-* / --pl-warn-* /
    --pl-ok-* / --pl-conflict-cell CSS custom properties for
    this feature's overlay palette. Dark variants at the bottom.
    ============================================================ */
 
 :root {
-  --pl-overlay-1:     rgba(17,17,68,0.03);
   --pl-overlay-2:     rgba(17,17,68,0.04);
   --pl-overlay-3:     rgba(17,17,68,0.05);
   --pl-overlay-4:     rgba(17,17,68,0.06);
@@ -7237,86 +7236,6 @@ html[data-theme="dark"] .sp-adv-wrap {
   --pl-conflict-cell: #fecaca;
 }
 
-/* ------------------------------------------------------------
-   Shared WeekGrid — "blocks" mode (split-screen look)
-   Themed CSS-grid emitted by WeekGrid.renderWeekGrid({mode:'blocks'}).
-   A cell's background and accent border, when the caller gives them,
-   arrive inline, so this owns only layout, grid lines, headers, and
-   status markers — light + dark both work via design tokens.
-   ------------------------------------------------------------ */
-.wg-blocks {
-  display:          grid;
-  grid-template-columns: 50px repeat(var(--wg-days, 5), minmax(0, 1fr));
-  grid-auto-rows:   21px;
-  gap:              1px;
-  background:       var(--line);
-  border:           1px solid var(--line);
-  border-radius:    var(--radius);
-  overflow:         hidden;
-}
-.wg-blocks .wg-h {
-  display:          flex;
-  align-items:      center;
-  justify-content:  center;
-  background:       var(--card);
-  font-size:        var(--text-micro);
-  font-weight:      700;
-  color:            var(--t3);
-  text-transform:   uppercase;
-  letter-spacing:   0.03em;
-  position:         sticky;
-  top:              0;
-  z-index:          3;
-}
-.wg-blocks .wg-cor { color: var(--t4); }
-.wg-blocks .wg-t {
-  display:          flex;
-  align-items:      center;
-  justify-content:  center;
-  background:       var(--card);
-  font-family:      var(--font-mono, monospace);
-  font-size:        var(--text-micro);
-  color:            var(--t4);
-}
-.wg-blocks .wg-cell {
-  background:       var(--pl-overlay-1);
-  min-width:        0;
-  overflow:         hidden;
-}
-.wg-blocks .wg-filled {
-  position:             relative;
-  display:              flex;
-  flex-direction:       column;
-  justify-content:      center;
-  gap:                  1px;
-  padding:              2px 5px;
-  overflow:             hidden;
-  border-inline-start:  3px solid var(--teal);
-  border-radius:        3px;
-  z-index:              1;
-}
-.wg-blocks .wg-filled .wg-cid {
-  font-family:      var(--font-mono, monospace);
-  font-weight:      700;
-  font-size:        var(--text-xs);
-  line-height:      1.1;
-  color:            var(--ink);
-  white-space:      nowrap;
-  overflow:         hidden;
-  text-overflow:    ellipsis;
-}
-.wg-blocks .wg-filled .wg-meta {
-  font-size:        var(--text-micro);
-  line-height:      1.15;
-  color:            var(--t3);   /* --t4 was 4.2:1 on the block's tint */
-  white-space:      nowrap;
-  overflow:         hidden;
-  text-overflow:    ellipsis;
-}
-/* In dark the block tints are deep course hues: --t3 was 3.6:1 on them, --t1 is
-   5.8:1 on the darkest. */
-html[data-theme="dark"] .wg-blocks .wg-filled .wg-meta { color: var(--t1); }
-
 /* Details chevron */
 details[open] > summary .i                  { transform: rotate(90deg); }
 details > summary::-webkit-details-marker   { display: none; }
@@ -7327,7 +7246,6 @@ details > summary::-webkit-details-marker   { display: none; }
 
 /* Dark-mode overrides — planner */
 html[data-theme="dark"] {
-  --pl-overlay-1:     rgba(255,255,255,0.03);
   --pl-overlay-2:     rgba(255,255,255,0.04);
   --pl-overlay-3:     rgba(255,255,255,0.06);
   --pl-overlay-4:     rgba(255,255,255,0.06);
@@ -7351,36 +7269,10 @@ html[data-theme="dark"] {
 .plb {
   container: plb / inline-size;
   --plb-gap: 28px;
-  --plb-row: 8px;
   --plb-reg: hsl(232 70% 93%);
   --plb-reg-edge: hsl(232 50% 62%);
   --plb-new: hsl(162 60% 90%);
   --plb-new-edge: hsl(162 60% 32%);
-  /* One colour per course, ten of them (S6): an edge/swatch colour and the tint a week block
-     sits on. Chosen in OKLCH, 36 degrees apart with the lightness alternating round the wheel,
-     and numbered so that consecutive numbers (first-free assignment) are 108 degrees apart.
-     Least pairwise OKLab distance: edges 0.139, tints 0.061 (light); 0.124 and 0.062 (dark).
-     --ink and --t2 on every tint are at least 6.8:1 (light) and 6.1:1 (dark). */
-  --plb-c1: #c95f47;
-  --plb-c1-t: #feded6;
-  --plb-c2: #26731f;
-  --plb-c2-t: #bee1ba;
-  --plb-c3: #3587d3;
-  --plb-c3-t: #d4e9ff;
-  --plb-c4: #9b3660;
-  --plb-c4-t: #fbc5d6;
-  --plb-c5: #8e8700;
-  --plb-c5-t: #ebeab8;
-  --plb-c6: #016c7e;
-  --plb-c6-t: #a4e2f0;
-  --plb-c7: #a964b4;
-  --plb-c7-t: #fad9ff;
-  --plb-c8: #865400;
-  --plb-c8-t: #f2cfa8;
-  --plb-c9: #029983;
-  --plb-c9-t: #b8f5e6;
-  --plb-c10: #5c50ab;
-  --plb-c10-t: #d2d1fe;
   display: flex; flex-direction: column; gap: 8px;
   font-size: var(--text-sm); line-height: 18px; color: var(--t2);
   font-variant-numeric: tabular-nums;
@@ -7390,26 +7282,6 @@ html[data-theme="dark"] .plb {
   --plb-reg-edge: hsl(232 55% 66%);
   --plb-new: hsl(162 45% 18%);
   --plb-new-edge: hsl(162 60% 52%);
-  --plb-c1: #feb19f;
-  --plb-c1-t: #592e24;
-  --plb-c2: #74b46d;
-  --plb-c2-t: #1a3717;
-  --plb-c3: #9cccff;
-  --plb-c3-t: #1f3e5c;
-  --plb-c4: #dd80a1;
-  --plb-c4-t: #48202f;
-  --plb-c5: #d1cc6b;
-  --plb-c5-t: #403e0f;
-  --plb-c6: #1eb4cf;
-  --plb-c6-t: #01363f;
-  --plb-c7: #ecadf6;
-  --plb-c7-t: #4c3050;
-  --plb-c8: #d19345;
-  --plb-c8-t: #432801;
-  --plb-c9: #60e1c7;
-  --plb-c9-t: #01473c;
-  --plb-c10: #9b96e9;
-  --plb-c10-t: #2d294e;
 }
 .plb-status { margin: 0; min-height: 18px; font-size: var(--text-xs); color: var(--t3); }
 .plb-status[data-kind="error"] { color: var(--sev-critical); font-weight: 600; }
@@ -7503,7 +7375,7 @@ html[data-theme="dark"] .plb {
   display: grid; column-gap: var(--plb-gap); row-gap: 12px;
 }
 .plb-band { grid-template-columns: minmax(0, 1fr); }
-.plb-grad, .plb-guide, .plb-week { min-width: 0; }
+.plb-grad, .plb-guide { min-width: 0; }
 .plb-grad { display: flex; flex-direction: column; gap: 4px; }
 /* The old heading row holds only the visually hidden title and the "why" button: with the
    button hidden it must take no height (the header above already says it all). */
@@ -7771,7 +7643,7 @@ html[dir="rtl"] .plb-xb[data-side="plan-to-list"] .plb-dir { transform: none; }
    section) a note where the section control would be; its remove button keeps the last column. */
 .plb-flag.plb-reg-tag { background: var(--line); color: var(--t2); }
 /* A tag under a name never reaches past the name's cell: a narrow pane ends it in an ellipsis. */
-.plb-sl > .plb-flag { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plb-sl > .plb-flag { min-width: 0; max-width: 100%; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; }
 .plb-load-note { font-size: var(--text-xs); line-height: 16px; color: var(--t3); }
 .plb-prow--load > .plb-ib { grid-column: 6; }
 .plb-pmain { display: flex; flex-direction: column; min-width: 0; }
@@ -7781,7 +7653,7 @@ html[dir="rtl"] .plb-xb[data-side="plan-to-list"] .plb-dir { transform: none; }
   background: transparent; box-shadow: inset 0 0 0 1px var(--control-edge); cursor: pointer; white-space: nowrap;
   max-width: 220px; min-width: 0; font: inherit; font-size: var(--text-xs); font-weight: 600; color: var(--t2);
 }
-.plb-secbtn-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plb-secbtn-t { min-width: 0; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; }
 .plb-secbtn[data-limited="true"] { background: var(--brand-soft); color: var(--text-brand); box-shadow: inset 0 0 0 1px var(--teal-border); }
 .plb-secbtn[aria-expanded="true"] svg { transform: rotate(180deg); }
 .plb-req {
@@ -7815,87 +7687,9 @@ html[dir="rtl"] .plb-xb[data-side="plan-to-list"] .plb-dir { transform: none; }
   font-size: var(--text-micro); font-weight: 700; line-height: 16px; background: var(--sev-critical-bg); color: var(--sev-critical);
 }
 
-/* week */
-.plb-lg { display: inline-flex; align-items: center; gap: 12px; margin-inline-start: auto; font-size: var(--text-xs); line-height: 16px; color: var(--t3); white-space: nowrap; }
-.plb-lg-i { display: inline-flex; align-items: center; gap: 5px; }
-.plb-k { flex: none; width: 11px; height: 16px; border-radius: 2px; background: var(--plb-reg); border-inline-start: 3px solid var(--plb-reg-edge); }
-.plb-k--new { background: var(--plb-new); border-inline-start-color: var(--plb-new-edge); }
-.plb-wkwrap { overflow-x: auto; }
-.plb-wk {
-  display: grid; min-width: 440px;
-  grid-template-columns: 50px repeat(var(--plb-days, 5), minmax(0, 1fr));
-  grid-template-rows: 22px repeat(var(--plb-rows, 28), var(--plb-row)) auto;
-}
-.plb-dh { align-self: center; padding-inline-start: 8px; font-size: var(--text-micro); font-weight: 700; line-height: 14px; letter-spacing: .04em; text-transform: uppercase; color: var(--t3); }
-.plb-dh:lang(ar) { letter-spacing: 0; }
-.plb-tm { grid-column: 1; margin-top: -7px; padding-inline-end: 8px; text-align: end; font-family: var(--font-mono); font-size: var(--text-micro); line-height: 14px; color: var(--t4); }
-.plb-hl { grid-column: 2 / -1; height: 1px; align-self: start; background: var(--rule); }
-.plb-vl { grid-row: 1 / -1; width: 1px; justify-self: start; background: var(--rule); }
-.plb-b {
-  margin: 1px; padding-block: 2px; padding-inline: 5px 4px; border-radius: 3px; overflow: hidden;
-  display: flex; flex-wrap: wrap; align-content: flex-start; column-gap: 6px; min-width: 0;
-  border-inline-start: 3px solid var(--plb-reg-edge); background: var(--plb-reg);
-}
-.plb-b[data-kind="new"] { border-inline-start-color: var(--plb-new-edge); background: var(--plb-new); }
-.plb-b[data-clash="true"] { outline: 2px solid var(--sev-critical); outline-offset: -2px; }
-/* An option's class at the section the student holds (an edited plan): a bar along its foot. */
-.plb-b[data-own="true"], .plb-k--own { box-shadow: inset 0 -3px 0 var(--t3); }
-/* A block's lines are whole lines: the code, the section and the time never break inside, and
-   what a column is too narrow for ends in an ellipsis instead of half a line. */
-.plb-bt { flex: 1 0 100%; min-width: 0; font-size: var(--text-micro); line-height: 14px; color: var(--t2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* A time reads left to right in both languages, so the ellipsis it may end in takes the end of the
-   range, never the start hour (in a right-to-left box it would cut "11:" off the front). */
-.plb-bt { direction: ltr; }
-html[dir="rtl"] .plb-bt { text-align: right; }
-.plb-b .plb-cd { min-width: 0; max-width: 100%; overflow: hidden; }
-.plb-bs { margin-inline-start: auto; max-width: 100%; overflow: hidden; font-family: var(--font-mono); font-size: var(--text-micro); font-weight: 700; line-height: 14px; color: var(--t2); white-space: nowrap; }
-/* A code and a section label read left to right in both languages (each is a <bdi dir="ltr">), so
-   the ellipsis either may end in is the label's own and takes its end: on the code's or the
-   section's box, in a right-to-left block, it took the START ("…E124" for COE124, "…1" for §M1).
-   Each box is a row of its parts and only the label is cut; the lock and the word "alt" keep the
-   box's start edge, and the word (a phone does not show it at all) gives way before the label. */
-.plb-b .plb-cd, .plb-gb .plb-cd, .plb-bs { display: flex; align-items: baseline; }
-.plb-b .plb-cd > bdi, .plb-gb .plb-cd > bdi, .plb-bs > bdi { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.plb-bs > .plb-alt-w { flex: 0 1000000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
-/* How many lines a block holds is decided by the script from the block's own geometry (its rows
-   x --plb-row against these line heights): "two" = code and section, then the time; "one" = a
-   block too short for two lines, code · time · §section. Whatever a column is too narrow for
-   gives way in this order: the section, then the time; the code last. One line is a flex row, and
-   the order is its shrink weights: each is a million times the next, so a part takes no share of
-   the shortfall (not even the sub-pixel that would end it in an ellipsis) until the one before it
-   is gone. */
-.plb-b[data-fit="two"], .plb-gb[data-fit="two"] {
-  display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); grid-template-areas: "cd bs" "bt bt";
-  align-content: start; column-gap: 6px;
-}
-.plb-b[data-fit="two"] > .plb-cd, .plb-gb[data-fit="two"] > .plb-cd { grid-area: cd; }
-.plb-b[data-fit="two"] > .plb-bs, .plb-gb[data-fit="two"] > .plb-bs { grid-area: bs; justify-self: end; }
-.plb-b[data-fit="two"] > .plb-bt, .plb-gb[data-fit="two"] > .plb-bt { grid-area: bt; }
-.plb-b[data-fit="one"], .plb-gb[data-fit="one"] { flex-wrap: nowrap; align-items: baseline; column-gap: 5px; }
-.plb-b[data-fit="one"] > .plb-cd, .plb-gb[data-fit="one"] > .plb-cd { order: 0; flex: 0 1 auto; }
-.plb-b[data-fit="one"] > .plb-bt, .plb-gb[data-fit="one"] > .plb-bt { order: 1; flex: 0 1000000 auto; }
-.plb-b[data-fit="one"] > .plb-bs, .plb-gb[data-fit="one"] > .plb-bs { order: 2; flex: 0 1000000000000 auto; min-width: 0; }
-/* An alternative: a section the adviser allowed, drawn dashed under the open course. Not a control. */
-.plb-gb {
-  margin: 1px; padding-block: 2px; padding-inline: 5px 4px; border-radius: 3px; overflow: hidden; pointer-events: none;
-  display: flex; flex-wrap: wrap; align-content: flex-start; column-gap: 6px; min-width: 0;
-  background: transparent; border: 1px dashed var(--t4); border-inline-start: 3px dashed var(--t4);
-}
-.plb-gb .plb-cd { min-width: 0; max-width: 100%; overflow: hidden; color: var(--t3); }
-.plb-gb .plb-bs, .plb-gb .plb-bt { color: var(--t3); }
-.plb-k--alt { background: transparent; border: 1px dashed var(--t4); border-inline-start: 3px dashed var(--t4); }
+/* week: plan-week.css */
+.plb-ph > .wk-lg { margin: 0; margin-inline-start: auto; }
 .plb-or { color: var(--t3); font-weight: 400; }
-/* The lock is a part of the code's row (above): its foot on the code's baseline, then 1px lower,
-   where it sat as an inline icon. */
-.plb-b .plb-cd > svg { flex: none; position: relative; top: 1px; margin-inline-end: 3px; opacity: .75; }
-/* On a phone a week column is too narrow for the word "alt": the dashed edge and the legend say it. */
-@media (max-width: 768px) { .plb-gb .plb-alt-w { display: none; } }
-.plb-free {
-  display: flex; justify-content: center; padding-top: 94px; margin-inline-start: 1px;
-  background: color-mix(in srgb, var(--ink) 3%, transparent); font-size: var(--text-xs); font-weight: 600; color: var(--t3);
-}
-.plb-df { display: flex; flex-direction: column; padding: 5px 8px 0; font-size: var(--text-xs); line-height: 16px; color: var(--t3); }
-.plb-df b { font-weight: 600; color: var(--ink); }
 
 /* edit rules */
 .plb-check { display: flex; align-items: center; gap: 8px; min-height: var(--control-h-sm); font-size: var(--text-sm); font-weight: 600; color: var(--t1); cursor: pointer; }
@@ -7991,14 +7785,6 @@ html[dir="rtl"] .plb-view svg { transform: scaleX(-1); }
 .plb-dep { display: block; }
 .plb-dep bdi { font-weight: 700; color: var(--ink); }
 .plb-dt-fx { margin: 2px 0 0; }
-/* A planned block is a real control; a registered one stays a picture. */
-button.plb-b {
-  width: auto; height: auto; align-self: stretch; justify-self: stretch;
-  border-block: 0; border-inline-end: 0; font: inherit; text-align: start; color: inherit; cursor: pointer;
-}
-button.plb-b:hover { filter: brightness(.97); }
-button.plb-b:focus-visible { outline: 2px solid var(--text-brand); outline-offset: 1px; z-index: 1; }
-.plb-b[data-open="true"] { box-shadow: inset 0 0 0 2px var(--text-brand); }
 
 /* projected graduation: the runway. One DOM, two layouts. The stacked layout is the default (a
    wrapping flex row per line: label and landing, then the ticks under them, one axis for both
@@ -8242,15 +8028,8 @@ html[data-theme="dark"] .plb-req[aria-pressed="true"] { background: rgba(46,201,
   .plb-xb[data-side="list-to-plan"] .plb-dir, html[dir="rtl"] .plb-xb[data-side="list-to-plan"] .plb-dir { transform: rotate(90deg); }
   .plb-xb[data-side="plan-to-list"] .plb-dir, html[dir="rtl"] .plb-xb[data-side="plan-to-list"] .plb-dir { transform: rotate(-90deg); }
 }
-/* Zone 03, one colour per course (--plb-c1..10 and their tints, light and dark above) */
-.plb-sw { display: inline-block; flex: none; inline-size: 10px; block-size: 10px; border-radius: 3px; background: var(--t4); }
-.plb-sw[data-hue="1"] { background: var(--plb-c1); } .plb-sw[data-hue="2"] { background: var(--plb-c2); }
-.plb-sw[data-hue="3"] { background: var(--plb-c3); } .plb-sw[data-hue="4"] { background: var(--plb-c4); }
-.plb-sw[data-hue="5"] { background: var(--plb-c5); } .plb-sw[data-hue="6"] { background: var(--plb-c6); }
-.plb-sw[data-hue="7"] { background: var(--plb-c7); } .plb-sw[data-hue="8"] { background: var(--plb-c8); }
-.plb-sw[data-hue="9"] { background: var(--plb-c9); } .plb-sw[data-hue="10"] { background: var(--plb-c10); }
-.plb-sw:not([data-hue]) { display: none; }
-.plb-prow .plb-code:has(> .plb-sw) { display: inline-flex; align-items: center; gap: 6px; }
+/* Zone 03. The colour of a course beside its code (.wk-sw) is plan-week.css */
+.plb-prow .plb-code:has(> .wk-sw) { display: inline-flex; align-items: center; gap: 6px; }
 /* Each row is its own grid. Where the list has room (600px: a screen about 1550px wide or more), the code
    cell is as wide as a 7-letter code (and its swatch) in every row, so the names start on one line
    down the list; a longer code still widens its own row. A narrower list keeps each row's own code
@@ -8264,18 +8043,6 @@ html[data-theme="dark"] .plb-req[aria-pressed="true"] { background: rgba(46,201,
   .plb-prow > .plb-code { min-inline-size: calc(7ch + 18px); }
   .plb-ar-main > .plb-code { min-inline-size: 7ch; }
 }
-.plb-b[data-hue="1"] { --h: var(--plb-c1); --ht: var(--plb-c1-t); }
-.plb-b[data-hue="2"] { --h: var(--plb-c2); --ht: var(--plb-c2-t); }
-.plb-b[data-hue="3"] { --h: var(--plb-c3); --ht: var(--plb-c3-t); }
-.plb-b[data-hue="4"] { --h: var(--plb-c4); --ht: var(--plb-c4-t); }
-.plb-b[data-hue="5"] { --h: var(--plb-c5); --ht: var(--plb-c5-t); }
-.plb-b[data-hue="6"] { --h: var(--plb-c6); --ht: var(--plb-c6-t); }
-.plb-b[data-hue="7"] { --h: var(--plb-c7); --ht: var(--plb-c7-t); }
-.plb-b[data-hue="8"] { --h: var(--plb-c8); --ht: var(--plb-c8-t); }
-.plb-b[data-hue="9"] { --h: var(--plb-c9); --ht: var(--plb-c9-t); }
-.plb-b[data-hue="10"] { --h: var(--plb-c10); --ht: var(--plb-c10-t); }
-.plb-b[data-hue] { background: var(--ht); border: 1px solid var(--h); border-inline-start: 3px solid var(--h); }
-
 /* the options zone: week and the "at a glance" aside */
 .plb-ow { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--plb-gap); align-items: start; }
 .plb-ow:has(> .plb-glance[hidden]) { grid-template-columns: minmax(0, 1fr); }
@@ -8288,7 +8055,7 @@ html[data-theme="dark"] .plb-req[aria-pressed="true"] { background: rgba(46,201,
 .plb-fv { margin: 0; font-family: var(--font-serif); font-size: var(--text-lg); font-weight: 400; line-height: 1.2; color: var(--ink); overflow-wrap: anywhere; }
 .plb-secs { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
 .plb-sr { display: flex; align-items: center; gap: 8px; min-width: 0; padding-block: 6px; border-block-start: 1px solid var(--rule); }
-.plb-sr .plb-sw { margin-inline-end: -2px; }
+.plb-sr .wk-sw { margin-inline-end: -2px; }
 .plb-sr .plb-code { flex: none; }
 .plb-sr .plb-nm { flex: 1 1 auto; min-width: 0; white-space: normal; overflow-wrap: anywhere; font-size: var(--text-xs); color: var(--t2); }
 .plb-sch { flex: none; padding: 0 6px; border: 1px solid var(--rule-strong); border-radius: var(--radius-pill); font-family: var(--font-mono); font-size: var(--text-micro); font-weight: 700; line-height: 16px; color: var(--t2); }
@@ -8305,7 +8072,7 @@ html[data-theme="dark"] .plb-req[aria-pressed="true"] { background: rgba(46,201,
 .plb-gterm { font-family: var(--font-serif); font-size: var(--text-xl); font-weight: 400; line-height: 1.1; color: var(--ink); overflow-wrap: anywhere; }
 .plb-gpill { padding: 2px 10px; border-radius: var(--radius-pill); font-size: var(--text-xs); font-weight: 700; line-height: 18px; color: var(--ink); background: var(--plb-reg); border: 1px solid var(--plb-reg-edge); }
 .plb-gpill[data-result="sooner"] { background: var(--plb-new); border-color: var(--plb-new-edge); }
-.plb-gpill[data-result="later"] { background: var(--plb-c8-t); border-color: var(--plb-c8); }
+.plb-gpill[data-result="later"] { background: var(--wk-c8-t); border-color: var(--wk-c8); }
 
 /* the apply bar's status */
 .plb-acts-st { margin: 0; display: flex; align-items: center; gap: 6px; font-size: var(--text-sm); font-weight: 700; line-height: 20px; color: var(--ink); }
@@ -8417,12 +8184,11 @@ html[data-theme="dark"] .plb-req[aria-pressed="true"] { background: rgba(46,201,
   .plb-phsum[data-over="true"] { color: var(--sev-warning-ink); }
   .plb-buildrow { flex-direction: column; align-items: stretch; }
   .plb-buildrow .btn, .plb-applybar .btn { width: 100%; }
-  /* options: the tabs scroll sideways in their own row; the week scrolls inside its box */
+  /* options: the tabs scroll sideways in their own row */
   .plb-tablist { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; padding-inline-end: 2px; scrollbar-width: thin; }
   .plb-tab { flex: 0 0 200px; max-width: none; }
   .plb-more { flex: 1 1 100%; }
   .plb-more-btn { width: 100%; justify-content: center; }
-  .plb-wkwrap, .plb-curtt-body { overflow-x: auto; max-width: 100%; }
   .plb-applybar { flex-direction: column; align-items: stretch; }
   .plb-applynotes, .plb-buildnotes { flex: 0 0 auto; }
 }
@@ -14755,7 +14521,7 @@ main[data-page="student-advisor"] > .content-wrap > .page-intro {
   display: grid;
   height: 100%;
   min-width: 0;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
   overflow: hidden;
   padding: 0;
 }
@@ -14770,6 +14536,9 @@ main[data-page="student-advisor"] > .content-wrap > .page-intro {
 }
 .sa-workspace-identity,
 .sa-workspace-actions { display: flex; align-items: center; gap: .65rem; min-width: 0; }
+/* The title gives way to the buttons, and ends in dots. */
+.sa-workspace-identity > div { min-width: 0; }
+.sa-workspace-actions { flex: none; }
 .sa-workspace-mark,
 .sa-empty-mark {
   display: grid;
@@ -15154,9 +14923,6 @@ main[data-page="student-advisor"] > .content-wrap > .page-intro {
 .sa-tt-constraints .sa-tt-subtitle { margin-top: 0; color: var(--brand-strong); }
 .sa-tt-constraint-chips { display: flex; flex-wrap: wrap; gap: .35rem; }
 .sa-tt-constraint-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: .2rem;
   min-width: 0;
   padding: .24rem .5rem;
   border: 1px solid var(--teal-border);
@@ -15213,17 +14979,6 @@ main[data-page="student-advisor"] > .content-wrap > .page-intro {
 .sa-tt-option[open] > .sa-tt-summary::before { transform: rotate(90deg); }
 .sa-tt-current > summary:focus-visible,
 .sa-tt-summary:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
-.sa-tt-current-list { display: grid; gap: .4rem; padding: 0 .65rem .65rem; }
-.sa-tt-current-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: .12rem .65rem;
-  padding: .42rem .5rem;
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
-}
-.sa-tt-course-name { min-width: 0; color: var(--t2); font-size: var(--text-sm); }
-.sa-tt-current-meeting { grid-column: 2; color: var(--t2); font-size: var(--text-xs); }
 .sa-tt-options { display: grid; gap: .5rem; }
 .sa-tt-option[open] { border-color: var(--teal-border); box-shadow: inset 3px 0 0 var(--brand); }
 .sa-tt-option-name { min-width: 0; overflow-wrap: anywhere; }
@@ -15235,25 +14990,10 @@ main[data-page="student-advisor"] > .content-wrap > .page-intro {
   gap: .3rem;
   margin-inline-start: auto;
 }
-.sa-tt-option-body { padding: 0 .65rem .65rem; }
+.sa-tt-body { padding: 0 .65rem .65rem; }
 .sa-tt-subtitle { margin: .1rem 0 .35rem; color: var(--t2); font-size: var(--text-xs); }
-.sa-tt-meetings,
 .sa-tt-unplaced { display: grid; gap: .32rem; margin: 0; padding: 0; list-style: none; }
-.sa-tt-meeting {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: .5rem;
-  padding: .42rem .5rem;
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
-}
-.sa-tt-meeting-course { display: flex; min-width: 0; flex-direction: column; }
-.sa-tt-meeting-course small { overflow: hidden; color: var(--t2); text-overflow: ellipsis; white-space: nowrap; }
 .sa-tt-course-key { color: var(--t1); font-size: var(--text-sm); }
-.sa-tt-when { display: flex; align-items: center; gap: .45rem; white-space: nowrap; }
-.sa-tt-day { color: var(--t2); font-size: var(--text-sm); }
-.sa-tt-time { color: var(--t1); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 .sa-tt-empty { margin: .1rem 0 0; color: var(--t2); font-size: var(--text-sm); }
 .sa-tt-unplaced-title { margin-top: .65rem; color: var(--danger); }
 .sa-tt-unplaced li {
@@ -15266,11 +15006,7 @@ main[data-page="student-advisor"] > .content-wrap > .page-intro {
 
 @media (max-width: 520px) {
   .sa-tt-summary { align-items: flex-start; flex-wrap: wrap; }
-  .sa-tt-summary-meta { width: 100%; margin-inline-start: 1.7rem; justify-content: flex-start; }
-  .sa-tt-current-row,
-  .sa-tt-meeting { grid-template-columns: 1fr; }
-  .sa-tt-current-meeting { grid-column: 1; }
-  .sa-tt-when { justify-content: space-between; }
+  .sa-tt-summary-meta { width: calc(100% - 1.7rem); margin-inline-start: 1.7rem; justify-content: flex-start; }
 }
 
 /* Graduation scenarios reuse the shared prerequisite SVG, but the vertical
@@ -15700,9 +15436,7 @@ html.sa-overlay-open { overflow: hidden; }
   }
   .sa-workspace-head { padding: .65rem .7rem; }
   .sa-workspace-kicker { display: none; }
-  /* 34vw (132px at 390) was fitted to 13px: the Arabic title was cut beside
-     150px of empty header */
-  .sa-workspace-head h2 { max-width: 56vw; font-size: var(--text-sm); }
+  .sa-workspace-head h2 { max-width: none; font-size: var(--text-sm); }
   .sa-workspace-actions { gap: .35rem; }
   .sa-workspace-actions .btn { padding-inline: .55rem; }
   .sa-history-toggle span:last-child,
@@ -15711,6 +15445,8 @@ html.sa-overlay-open { overflow: hidden; }
   .sa-main .va-message-user { max-width: 90%; }
   .sa-main .va-message-assistant { gap: .45rem; }
   .sa-main .va-avatar { width: 1.65rem; height: 1.65rem; }
+  /* A week needs the width under that picture too. */
+  .sa-main .sa-timetable { max-width: none; margin-inline-start: -2.1rem; }
   .sa-main .va-examples { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sa-main .va-examples button { min-height: 3.5rem; }
   .sa-empty-state { padding-block: 1rem; }
@@ -15928,277 +15664,7 @@ a.cd-code:focus-visible { text-decoration: underline; text-underline-offset: 2px
   color: var(--text-brand);
 }
 
-.student-timetable-host { min-width: 0; }
-.student-timetable-calendar {
-  overflow-x: auto;
-  scrollbar-width: thin;
-}
-.student-timetable-calendar:focus-visible {
-  outline: 2px solid var(--teal);
-  outline-offset: 3px;
-}
-.student-timetable-calendar .wg-blocks {
-  min-width: 720px;
-  border-color: var(--line-strong);
-  border-radius: var(--radius);
-  background: color-mix(in srgb, var(--line) 82%, var(--t3) 18%);
-  box-shadow: 0 5px 16px rgba(17, 17, 68, .06);
-}
-.student-timetable-calendar .wg-segmented {
-  display: grid;
-  gap: .35rem;
-  min-width: 720px;
-}
-.student-timetable-calendar .wg-segmented .wg-blocks {
-  width: 100%;
-  min-width: 0;
-}
-.student-timetable-calendar .wg-blocks .wg-h {
-  background: var(--glass-bg-header);
-  color: var(--t1);
-  font-size: var(--text-xs);
-  font-weight: 700;
-  letter-spacing: .015em;
-}
-.student-timetable-calendar .wg-blocks .wg-cor { color: var(--t2); }
-.student-timetable-calendar .wg-blocks .wg-t {
-  background: var(--glass-bg-header);
-  color: var(--t2);
-  font-size: var(--text-micro);
-  font-weight: 700;
-}
-.student-timetable-calendar .wg-blocks .wg-cell {
-  background: color-mix(in srgb, var(--glass-bg-data) 94%, var(--t2) 6%);
-}
-.student-timetable-calendar .wg-time-break {
-  display: grid;
-  grid-template-columns: minmax(24px, 1fr) auto auto minmax(24px, 1fr);
-  align-items: center;
-  gap: .55rem;
-  min-height: 42px;
-  padding: .3rem .6rem;
-  color: var(--t2);
-  font-size: var(--text-xs);
-  font-weight: 700;
-  line-height: 1.35;
-  text-align: center;
-}
-.student-timetable-calendar .wg-time-break::before,
-.student-timetable-calendar .wg-time-break::after {
-  content: "";
-  height: 1px;
-  background: repeating-linear-gradient(90deg, var(--line-strong) 0 6px, transparent 6px 11px);
-}
-.student-timetable-calendar .wg-time-break-label { white-space: nowrap; }
-.student-timetable-calendar .wg-time-break-range {
-  padding: .15rem .4rem;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-pill);
-  background: var(--glass-bg-header);
-  color: var(--t1);
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.student-timetable-calendar .wg-filled.student-timetable-block {
-  justify-content: flex-start;
-  gap: .14rem;
-  padding: .34rem .42rem;
-  border: 1px solid var(--line-strong);
-  border-inline-start-width: 4px;
-  border-radius: var(--radius-sm);
-  box-shadow: 0 3px 10px rgba(17, 17, 68, .10);
-}
-.student-timetable-calendar .student-timetable-block--current {
-  border-color: color-mix(in srgb, var(--teal) 42%, var(--line));
-  border-inline-start-color: var(--teal);
-  background: color-mix(in srgb, var(--surface) 82%, var(--teal) 18%);
-}
-.student-timetable-calendar .student-timetable-block--proposed {
-  border-color: color-mix(in srgb, var(--t3) 40%, var(--line));
-  border-inline-start-color: var(--t3);
-  border-inline-start-style: dashed;
-  background: color-mix(in srgb, var(--surface) 91%, var(--t2) 9%);
-}
-/* The student portal's own weighting. It used to hang off #studentHomeTimetable,
-   which no longer exists: the portal now renders one host per snapshot
-   (#studentHomeTimetable-registered / -expected). Left orphaned, the registered
-   grid fell through to the neutral grey `--current` rule while the expected grid
-   kept the brand accent — the emphasis exactly inverted, with the forecast
-   looking like the fact. Keyed on the card class so it survives the next rename. */
-.student-home-timetable-card .student-timetable-block--current {
-  border-color: color-mix(in srgb, var(--teal) 46%, var(--line));
-  border-inline-start-color: var(--teal);
-  background: color-mix(in srgb, var(--surface) 80%, var(--teal) 20%);
-}
-/* The forecast reads as secondary: dashed edge, no brand fill. Colour is not the
-   only carrier — the card heading and its "not an actual registration" line say
-   it in words, and the agenda table repeats it for anyone who cannot see either. */
-.student-home-timetable-card .student-timetable-block--proposed {
-  border-inline-start-color: var(--t3);
-  border-inline-start-style: dashed;
-  background: color-mix(in srgb, var(--surface) 92%, var(--t2) 8%);
-}
-.student-timetable-block-section {
-  flex: 0 0 auto;
-  padding: .08rem .28rem;
-  border: 1px solid color-mix(in srgb, var(--t3) 30%, var(--line));
-  border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--surface) 78%, transparent);
-  color: var(--t2);
-  font-family: var(--font-mono);
-  font-size: var(--text-micro);
-  font-weight: 700;
-  line-height: 1.2;
-}
-.student-timetable-block-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: .3rem;
-  min-width: 0;
-}
-.student-timetable-calendar .student-timetable-block > .wg-meta {
-  display: block;
-  color: var(--t1);
-  font-size: var(--text-micro);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  text-align: start;
-}
-.student-timetable-calendar .student-timetable-block .wg-cid {
-  color: var(--t1);
-  font-size: var(--text-sm);
-  font-weight: 700;
-}
-/* Dark: the blocks are light washes over a light segment, so the grey text on
-   them was 3.6-4.1:1; the brightest ink gives 4.8:1 or better. */
-html[data-theme="dark"] .student-timetable-calendar :is(.wg-h, .wg-cid, .wg-meta,
-  .student-timetable-block-name, .student-timetable-block-time) { color: var(--t0); }
-.student-timetable-block-name {
-  display: -webkit-box;
-  overflow: hidden;
-  color: var(--t2);
-  font-size: var(--text-micro);
-  font-weight: 600;
-  line-height: 1.25;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-.student-timetable-block-source {
-  overflow: hidden;
-  color: var(--t2);
-  font-size: var(--text-micro);
-  font-weight: 700;
-  line-height: 1.1;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.student-timetable-agenda {
-  position: absolute !important;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  clip-path: inset(50%);
-  border: 0;
-  white-space: nowrap;
-}
-.student-timetable-day {
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--glass-bg-data);
-}
-.student-timetable-day-title {
-  margin: 0;
-  padding: .55rem .7rem;
-  border-block-end: 1px solid var(--line);
-  background: color-mix(in srgb, var(--teal) 5%, var(--glass-bg-header));
-  color: var(--t1);
-  font-size: var(--text-sm);
-  font-weight: 700;
-}
-.student-timetable-list {
-  display: grid;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.student-timetable-meeting {
-  border-block-end: 1px solid var(--line);
-}
-.student-timetable-meeting:last-child { border-block-end: 0; }
-.student-timetable-meeting > article {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: .18rem .65rem;
-  padding: .65rem .7rem;
-}
-.student-timetable-meeting--proposed > article {
-  box-shadow: inset 3px 0 0 var(--brand);
-}
-[dir="rtl"] .student-timetable-meeting--proposed > article {
-  box-shadow: inset -3px 0 0 var(--brand);
-}
-.student-timetable-meeting-head {
-  display: flex;
-  align-items: center;
-  gap: .4rem;
-  min-width: 0;
-}
-.student-timetable-code {
-  color: var(--text-brand);
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
-  font-weight: 700;
-}
-.student-timetable-section,
-.student-timetable-source {
-  padding: .08rem .36rem;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-pill);
-  color: var(--t3);
-  font-size: var(--text-micro);
-  font-weight: 700;
-  line-height: 1.35;
-}
-.student-timetable-source--proposed {
-  border-color: var(--teal-border);
-  color: var(--text-brand);
-  background: var(--teal-dim);
-}
-.student-timetable-time {
-  color: var(--t2);
-  font-size: var(--text-xs);
-  font-weight: 700;
-  white-space: nowrap;
-}
-.student-timetable-name,
-.student-timetable-meta {
-  grid-column: 1 / -1;
-  line-height: 1.45;
-}
-.student-timetable-name { color: var(--t1); font-size: var(--text-sm); overflow-wrap: anywhere; }
-.student-timetable-meta { color: var(--t3); font-size: var(--text-xs); }
-.student-timetable-empty {
-  margin: 0;
-  padding: .75rem;
-  border: 1px dashed var(--line);
-  border-radius: var(--radius);
-  background: var(--glass-bg-data);
-  color: var(--t2);
-  font-size: var(--text-sm);
-}
-.student-timetable-exact {
-  border-top: 1px solid var(--line);
-  padding-top: .7rem;
-}
-.student-disclosure > summary,
-.student-timetable-exact > summary {
+.student-disclosure > summary {
   display: inline-flex;
   align-items: center;
   gap: .45rem;
@@ -16212,56 +15678,19 @@ html[data-theme="dark"] .student-timetable-calendar :is(.wg-h, .wg-cid, .wg-meta
   font-weight: 700;
   list-style: none;
 }
-.student-disclosure > summary::after,
-.student-timetable-exact > summary::after {
+.student-disclosure > summary::after {
   content: "⌄";
   display: inline-block;
   color: currentColor;
   font-size: .95rem;
   transition: transform .15s ease;
 }
-.student-disclosure[open] > summary::after,
-.student-timetable-exact[open] > summary::after { transform: rotate(180deg); }
-.student-disclosure > summary:focus-visible,
-.student-timetable-exact > summary:focus-visible {
+.student-disclosure[open] > summary::after { transform: rotate(180deg); }
+.student-disclosure > summary:focus-visible {
   border-radius: var(--radius-sm);
   outline: 2px solid var(--teal);
   outline-offset: 2px;
 }
-.student-timetable-exact[open] > summary { margin-bottom: .65rem; }
-.student-timetable-table-scroll {
-  overflow-x: auto;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  scrollbar-width: thin;
-}
-.student-timetable-table-scroll:focus-visible {
-  outline: 2px solid var(--teal);
-  outline-offset: 3px;
-}
-.student-timetable-table {
-  width: 100%;
-  min-width: 680px;
-  border-collapse: collapse;
-  color: var(--t1);
-  font-size: var(--text-sm);
-}
-.student-timetable-table th,
-.student-timetable-table td {
-  padding: .5rem .6rem;
-  border-block-end: 1px solid var(--line);
-  text-align: start;
-  vertical-align: top;
-}
-.student-timetable-table thead th {
-  background: var(--glass-bg-header);
-  color: var(--t2);
-  font-size: var(--text-xs);
-  font-weight: 700;
-  white-space: nowrap;
-}
-.student-timetable-table tbody tr:last-child > * { border-block-end: 0; }
-.student-timetable-table td:nth-child(n + 2) { white-space: nowrap; }
 .student-home-subtitle {
   margin-bottom: .5rem;
   color: var(--t2);
@@ -16520,21 +15949,6 @@ html[data-theme="dark"] .student-timetable-calendar :is(.wg-h, .wg-cid, .wg-meta
   .student-home-section-head { align-items: flex-start; }
   .student-timetable-comparison-card .student-home-section-head { flex-wrap: wrap; }
   .student-summary-advisor { min-height: 44px; padding: .45rem .7rem; font-size: var(--text-xs); }
-  .student-timetable-calendar { display: none; }
-  .student-timetable-agenda {
-    position: static !important;
-    display: grid;
-    width: auto;
-    height: auto;
-    padding: 0;
-    margin: 0;
-    overflow: visible;
-    clip: auto;
-    clip-path: none;
-    border: 0;
-    gap: .65rem;
-    white-space: normal;
-  }
   .student-course-jumps { gap: .35rem; }
   .student-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .student-kpi-grid .kpi { padding: .55rem; }
@@ -16895,7 +16309,7 @@ html[dir="rtl"] .ai-cases thead th {
 html[dir="rtl"] *:not(code, kbd, samp, pre, [dir="ltr"], [dir="ltr"] *) {
   letter-spacing: normal;
 }
-html[dir="rtl"] :is(th, label, legend, .form-label, .pf-label, .wg-h, .card-heading,
+html[dir="rtl"] :is(th, label, legend, .form-label, .pf-label, .card-heading,
     [class*="label"], [class*="lbl"], [class*="kicker"], [class*="eyebrow"],
     [class*="badge"], [role="tab"], [id^="lbl-"], [id^="tab-"], [id$="Badge"]) {
   text-transform: none;
@@ -16903,8 +16317,6 @@ html[dir="rtl"] :is(th, label, legend, .form-label, .pf-label, .wg-h, .card-head
 html[dir="rtl"] :is(.empty-note, .um-time-never, .ap-grad-wait-text, .sa-status-pending) {
   font-style: normal;
 }
-/* a rule with three classes outranks the universal one above */
-html[dir="rtl"] .student-timetable-calendar .wg-blocks .wg-h { letter-spacing: 0; }
 /* Nor a Latin face. JetBrains Mono has no Arabic, so an Arabic label set in it
    is drawn in Noto Kufi, but its spaces stay the mono's: 0.6em against Kufi's
    0.34em, so the words of a kicker stood almost twice as far apart. Labels
@@ -16944,7 +16356,7 @@ html[dir="rtl"] body:not(.twm-root):not(.tws-root) .badge:not(.tw-mri *, .sideba
   padding-block: 0;  /* the pill keeps its height: 0.25em + 1 + 0.25em before */
 }
 html[dir="rtl"] :is(.ux-toast-title, .dba-nav-name, .admin-grad-journey strong, .admin-grad-eyebrow,
-    .student-timetable-comparison-scope, .student-timetable-state, .student-timetable-block-name) {
+    .student-timetable-comparison-scope, .student-timetable-state) {
   line-height: 1.5;
 }
 html[dir="rtl"] :is(.dcc-triage-row small, .admin-grad-journey small) { line-height: 1.6; }

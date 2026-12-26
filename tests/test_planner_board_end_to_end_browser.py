@@ -81,14 +81,14 @@ class PlannerBoardEndToEndTests(StaticLiveServerTestCase):
     @staticmethod
     def _week(page) -> list[str]:
         return page.eval_on_selector_all(
-            "#plbWeek .plb-b",
+            "#plbWeek .wk-b:not([data-kind='alt'])",
             "bs => bs.map(b => [...b.children].map(c => c.textContent.trim()).join(' ')).sort()",
         )
 
     def _week_after_reload(self, page) -> list[str]:
         page.reload()
         expect(page.locator("#plbRoot")).to_have_attribute("data-loaded", "true")
-        expect(page.locator("#plbWeek .plb-b").first).to_be_visible()
+        expect(page.locator("#plbWeek .wk-b:not([data-kind='alt'])").first).to_be_visible()
         return self._week(page)
 
     def test_load_build_pick_a_section_rebuild_apply_and_read_back(self) -> None:
@@ -177,5 +177,5 @@ class PlannerBoardEndToEndTests(StaticLiveServerTestCase):
         before = self._week(page)
         week = self._week_after_reload(page)
         self.assertEqual(week, before)
-        self.assertIn("AI331 §M2 11:00-12:15", week)
-        self.assertNotIn("AI331 §M1 09:00-10:15", week)
+        self.assertIn("AI331 M2 11:00–12:15", week)
+        self.assertNotIn("AI331 M1 09:00–10:15", week)

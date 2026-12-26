@@ -1,0 +1,237 @@
+"""The one drawing of a student's week, measured in a real browser.
+
+static/js/plan-week.js draws it and static/css/plan-week.css says what it looks like, for every page
+that shows a student's week. Here it stands on a page of its own, with the classes that are hardest
+to draw: the shortest, the longest codes, every mark, two at the same hour, a week of seven days.
+A change to the drawing is tried here first; the pages' own checks ask what each puts in it.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from tests.test_design_contrast_browser import MEASURE
+from tests.test_student_planner_browser import WIDE_FONTS
+from tests.week_support import WEEK_FAULTS
+
+sync_playwright = pytest.importorskip("playwright.sync_api").sync_playwright
+
+STATIC = Path(__file__).resolve().parents[1] / "static"
+SITE = "http://localhost/"
+PAGE = """<!doctype html><html lang="{language}" dir="{direction}"><head><meta charset="utf-8">
+<link rel="stylesheet" href="/css/global.css"><link rel="stylesheet" href="/css/bootstrap-compat.css">
+<link rel="stylesheet" href="/css/plan-week.css">
+<script src="/js/plan-week.js"></script></head><body></body></html>"""
+
+#: The width of a week: beside a list on a computer, in Telegram's picture and in the chat, about
+#: each step at which its layout changes, in a page of a phone, and on the narrowest phone there is,
+#: in a page and in the chat.
+WIDTHS = (1100, 760, 740, 674, 632, 570, 550, 360, 344, 338, 322, 318, 290, 288, 282, 259)
+#: A small one stands beside another, or alone on a phone.
+SMALL_WIDTHS = (420, 340, 314, 308, 294, 288)
+
+
+def _class(code, day, start, end, kind=None, *, section="M28", online=False, room="172GBCL001"):
+    return {
+        "code": code,
+        "section": section,
+        "day": day,
+        "start": start,
+        "end": end,
+        "kind": kind,
+        "online": online,
+        "room": room,
+        "name": "PROBABILITY AND STATISTICS FOR ENGINEERS",
+    }
+
+
+#: The longest codes have seven letters, the longest section three, the shortest class 50 minutes.
+WEEK = [
+    _class("STAT201", "SUN", "08:00", "08:50", "own"),
+    _class("ENGL214", "SUN", "09:00", "10:00", "new"),
+    _class("MATH101", "SUN", "10:15", "11:30", "chg"),
+    _class("CS322", "SUN", "11:45", "13:25", "same", section="M1"),
+    _class("ENGL214", "MON", "11:50", "12:40", "chg"),
+    _class("STAT201", "MON", "12:40", "13:30", "new"),
+    _class("PHYS103", "MON", "13:30", "16:00", "own"),
+    _class("ENGL214", "TUE", "09:00", "10:15", "alt"),
+    _class("STAT201", "TUE", "12:00", "12:50", "alt"),
+    _class("GS104", "TUE", "17:40", "19:20", "own", online=True),
+    _class("ISLS101", "TUE", "19:30", "21:10", "new", online=True),
+    _class("COE1241", "WED", "09:05", "09:55"),
+    _class("AI342", "WED", "10:00", "11:15", section="F9"),
+    _class("ENGL214", "THU", "13:00", "14:40", "own"),
+]
+#: Two at one hour stand side by side, half a day each. A real code has room there on a computer.
+CLASH = [
+    _class("AI331", "MON", "09:00", "10:15", "own", section="M6"),
+    _class("CS301", "MON", "09:30", "11:10", "new", section="M2"),
+]
+#: Friday and Saturday are drawn only for a week that has them. No student's has one today, so the
+#: seven days are asked of a computer alone.
+SEVEN = [*WEEK, _class("AI331", "FRI", "09:00", "10:15", section="M6")]
+SEVEN += [_class("AI331", "SAT", "13:10", "14:25", section="M6")]
+
+DRAW = """(weeks) => document.body.replaceChildren(...weeks.map(([width, classes, options]) => {
+  const host = document.createElement('div');
+  host.style.cssText = `inline-size: ${width}px; margin-block-end: 24px`;
+  document.body.append(host);
+  PlanWeek.render(host, classes.map((item, i) => ({ ...item, hue: i % 10 + 1 })),
+    { language: document.documentElement.lang, ...options });
+  return host;
+}))"""
+
+UNREADABLE = (
+    "() => {"
+    + MEASURE
+    + r"""
+  const weak = new Set(); let checked = 0;
+  for (const el of document.querySelectorAll('.wk-grid *')) {
+    if (!ownText(el) || !shown(el)) continue;
+    checked += 1;
+    const found = contrastOf(el);
+    if (found === null || found < 4.5) weak.add(`${label(el)}: ${found}:1`);
+  }
+  return { weak: [...weak], checked };
+}"""
+)
+
+# OKLab from an sRGB colour the browser resolved, and the least distance between any two.
+OKLAB_MIN = """(tokens) => {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 1;
+  const cx = cv.getContext('2d', { willReadFrequently: true });
+  const probe = document.createElement('span');
+  document.body.append(probe);
+  const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+  const lab = (token) => {
+    probe.style.background = `var(${token})`;
+    cx.clearRect(0, 0, 1, 1); cx.fillStyle = getComputedStyle(probe).backgroundColor; cx.fillRect(0, 0, 1, 1);
+    const [r, g, b] = [...cx.getImageData(0, 0, 1, 1).data].slice(0, 3).map(lin);
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+    const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+    const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    return [0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+      1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+      0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s];
+  };
+  const points = tokens.map(lab);
+  probe.remove();
+  let least = Infinity;
+  for (let i = 0; i < points.length; i += 1) for (let j = i + 1; j < points.length; j += 1) {
+    least = Math.min(least, Math.hypot(...points[i].map((v, k) => v - points[j][k])));
+  }
+  return least;
+}"""
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        yield browser
+        browser.close()
+
+
+@pytest.fixture
+def open_page(browser):
+    contexts = []
+
+    def _open(language="en", *, wide=False, theme="light"):
+        context = browser.new_context(viewport={"width": 1200, "height": 900}, color_scheme=theme)
+        contexts.append(context)
+
+        def answer(route):
+            path = STATIC / route.request.url.removeprefix(SITE)
+            if path == STATIC:
+                direction = "rtl" if language == "ar" else "ltr"
+                html = PAGE.format(language=language, direction=direction)
+                route.fulfill(content_type="text/html", body=html)
+            else:
+                route.fulfill(path=path)
+
+        page = context.new_page()
+        page.route(f"{SITE}**", answer)
+        if wide:
+            page.add_init_script(WIDE_FONTS)
+        page.goto(SITE)
+        page.evaluate("(theme) => { document.documentElement.dataset.theme = theme; }", theme)
+        return page
+
+    yield _open
+    for context in contexts:
+        context.close()
+
+
+@pytest.mark.parametrize("wide", [False, True], ids=["fonts", "wide-fonts"])
+@pytest.mark.parametrize("language", ["en", "ar"])
+def test_every_class_is_whole_at_every_width(open_page, language, wide):
+    page = open_page(language, wide=wide)
+    weeks = [[width, WEEK, {}] for width in WIDTHS]
+    weeks += [[width, WEEK, {"size": "mini"}] for width in SMALL_WIDTHS]
+    weeks += [[1100, CLASH, {}], [740, CLASH, {}], [1100, SEVEN, {}]]
+    page.evaluate(DRAW, weeks)
+    found = page.evaluate(WEEK_FAULTS)
+    assert found["weeks"] == len(weeks)
+    assert found["faults"] == [], json.dumps(found["faults"], ensure_ascii=False, indent=1)
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_every_word_can_be_read_on_every_colour(open_page, theme):
+    page = open_page(theme=theme)
+    # Each class in each of the ten colours.
+    weeks = [[1100, WEEK[i:] + WEEK[:i], {}] for i in range(10)]
+    page.evaluate(DRAW, [*weeks, [360, WEEK, {}], [1100, CLASH, {}]])
+    found = page.evaluate(UNREADABLE)
+    assert found["checked"] > 500
+    assert found["weak"] == []
+
+
+@pytest.mark.parametrize(("theme", "edges"), [("light", 0.12), ("dark", 0.11)])
+def test_the_ten_colours_are_told_apart(open_page, theme, edges):
+    page = open_page(theme=theme)
+    ten = [f"--wk-c{number}" for number in range(1, 11)]
+    assert page.evaluate(OKLAB_MIN, ten) >= edges
+    assert page.evaluate(OKLAB_MIN, [f"{token}-t" for token in ten]) >= 0.05
+
+
+def test_a_class_stands_at_its_hour_and_the_days_run_the_readers_way(open_page):
+    for language in ("en", "ar"):
+        page = open_page(language)
+        page.evaluate(DRAW, [[1100, WEEK, {}], [360, WEEK, {}]])
+        for week in range(2):
+            place = page.evaluate(
+                """(i) => {
+                  const grid = document.querySelectorAll('.wk-grid')[i];
+                  const at = (node) => node.getBoundingClientRect();
+                  const box = (code, start) => [...grid.querySelectorAll(`[data-code="${code}"]`)]
+                    .find((node) => node.textContent.includes(start));
+                  const [eight, nine] = [...grid.querySelectorAll('.wk-hl')].map((node) => at(node).top);
+                  const minute = (nine - eight) / 60;
+                  const one = at(box('CS322', '11:45'));
+                  return {
+                    top: one.top - (eight + 225 * minute), long: one.height - 100 * minute,
+                    days: [...grid.querySelectorAll('.wk-dh')].map((node) => Math.round(at(node).left)),
+                    axis: at(grid.querySelector('.wk-tm')).left,
+                  };
+                }""",
+                week,
+            )
+            # A class leaves a pixel free above and below it.
+            assert place["top"] == pytest.approx(1, abs=0.5), (language, week, place)
+            assert place["long"] == pytest.approx(-2, abs=0.5), (language, week, place)
+            days = place["days"] if language == "en" else place["days"][::-1]
+            assert days == sorted(days) and len(days) == 5, (language, week, place)
+            assert (place["axis"] < min(days)) == (language == "en"), (language, week, place)
+
+
+def test_a_mark_is_a_word_where_a_day_has_room_and_else_a_sign(open_page):
+    page = open_page()
+    page.evaluate(DRAW, [[1100, WEEK, {}], [740, WEEK, {}], [360, WEEK, {}]])
+    marks = """() => [...document.querySelectorAll('.wk-grid')].map((grid) => {
+      const first = grid.querySelector('.wk-b[data-kind="new"] .wk-b1');
+      return [first.querySelector('.wk-mk'), first.querySelector('svg')].map((n) => n.checkVisibility());
+    })"""
+    assert page.evaluate(marks) == [[True, False], [False, True], [False, True]]

@@ -14,6 +14,7 @@ never a bill, a real message, or a request to Alibaba.
 from __future__ import annotations
 
 import json
+import re
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -2301,7 +2302,6 @@ def test_structured_record_values_cannot_bypass_the_output_boundary(
 
 def test_credentials_live_only_in_the_environment():
     """No bot token and no webhook secret may be committed."""
-    import re
     from pathlib import Path
 
     settings_source = Path("config/settings.py").read_text(encoding="utf-8")
@@ -3435,21 +3435,21 @@ def test_card_assets_are_exactly_allowlisted_renderer_only_and_no_store(
     """Screenshots use source assets, not a possibly stale collected manifest."""
 
     with override_settings(STATIC_ROOT=tmp_path / "stale-static-root"):
-        response = _card_asset_request(client, "js/shared-timetable.js")
+        response = _card_asset_request(client, "js/plan-week.js")
         graph_response = _card_asset_request(client, "js/prereq-graph.js")
 
     assert response.status_code == 200
-    assert b"WeekGrid" in response.content
+    assert b"PlanWeek" in response.content
     assert response["Content-Type"].startswith("text/javascript")
     assert response["Cache-Control"] == "no-store, private"
     assert response["X-Content-Type-Options"] == "nosniff"
     assert graph_response.status_code == 200
     assert b"PrereqGraph" in graph_response.content
 
-    assert client.get("/telegram/card-assets/js/shared-timetable.js").status_code == 404
+    assert client.get("/telegram/card-assets/js/plan-week.js").status_code == 404
     assert (
         client.get(
-            "/telegram/card-assets/js/shared-timetable.js",
+            "/telegram/card-assets/js/plan-week.js",
             HTTP_X_TELEGRAM_CARD_RENDERER="forged",
         ).status_code
         == 404
@@ -3473,9 +3473,13 @@ def test_card_html_loads_only_the_private_source_asset_route(client: Client) -> 
     body = _card_request(client, sign_card(message_id=message.pk)).content.decode("utf-8")
     assert "/telegram/card-assets/css/global.css" in body
     assert "/telegram/card-assets/js/page-student-advisor.js" in body
-    assert "/telegram/card-assets/js/prereq-graph.js" in body
     assert 'href="/static/' not in body
     assert 'src="/static/' not in body
+    # Every file the page asks for is one the route serves.
+    named = re.findall(r'(?:href|src)="/telegram/card-assets/([^"?]+)', body)
+    assert len(named) == 6
+    for asset in named:
+        assert _card_asset_request(client, asset).status_code == 200, asset
 
 
 @CHANNEL_ON
@@ -3758,7 +3762,7 @@ def test_option_zero_is_not_swallowed_by_a_falsy_default(client):
         ("EXPECTED_PLAN", "expected_plan_sections"),
     ],
 )
-def test_a_baseline_only_card_expands_and_gridifies_every_supported_baseline_shape(
+def test_a_baseline_only_card_is_open_for_every_supported_baseline_shape(
     client: Client,
     baseline_kind: str,
     section_field: str,
@@ -3782,7 +3786,7 @@ def test_a_baseline_only_card_expands_and_gridifies_every_supported_baseline_sha
         "alternatives": [],
     }
     normalised = normalise_presentation(presentation)
-    assert normalised["baseline_sections"] == [section]
+    assert normalised["baseline_sections"] == [{**section, "online_meetings": []}]
 
     conversation = AdvisorConversation.objects.create(student_id=MINE)
     assistant = AdvisorMessage.objects.create(
@@ -3801,12 +3805,6 @@ def test_a_baseline_only_card_expands_and_gridifies_every_supported_baseline_sha
     assert "AI331" in body and "SUN 09:00-10:15" in body
     assert "var retained = root.querySelector('details.sa-tt-current');" in body
     assert "retained.open = true;" in body
-    assert "gridifyBaseline(retained, data.baseline_sections || []);" in body
-    assert "function gridifyBaseline(details, sections)" in body
-    assert "course_code: course.course_code" in body
-    assert "course_name: course.course_name" in body
-    assert "section: course.section" in body
-    assert "window.WeekGrid.renderWeekGrid" in body
 
 
 @IMAGES_ON
@@ -3835,47 +3833,18 @@ def test_the_card_page_leaks_no_template_comments(client):
 
     assert "{#" not in body and "#}" not in body
     # And the internal commentary itself never reaches the wire.
-    for phrase in ("Card-only page", "refuses to initialise", "shared week-grid"):
+    for phrase in ("Card-only page", "refuses to initialise", "prerequisite-graph primitives"):
         assert phrase not in body, f"template commentary leaked: {phrase!r}"
 
 
 def test_the_card_template_has_no_multiline_django_comments():
     """The source-level guard for the same trap, across every gateway template."""
-    import re
     from pathlib import Path
 
     pattern = re.compile(r"\{#(?:(?!#\})[\s\S])*\n(?:(?!#\})[\s\S])*#\}")
     for path in Path("telegram_gateway/templates").rglob("*.html"):
         found = pattern.findall(path.read_text(encoding="utf-8"))
         assert not found, f"{path} has a multi-line {{# #}} comment; use {{% comment %}}"
-
-
-@IMAGES_ON
-def test_the_image_uses_the_shared_week_grid_not_a_new_one(client):
-    """The picture reuses `WeekGrid.renderWeekGrid` — the same primitive the
-    planner and the student timetable use — rather than becoming a fifth bespoke
-    rendering of a week. The chat thread keeps its meetings list, which is the
-    right shape for a narrow bubble."""
-    from pathlib import Path
-
-    from telegram_gateway.cards import sign_card
-
-    conversation = AdvisorConversation.objects.create(student_id=MINE)
-    m = AdvisorMessage.objects.create(
-        conversation=conversation,
-        role=AdvisorMessage.ROLE_ASSISTANT,
-        content="x",
-        presentation=_timetable_presentation(),
-        status=AdvisorMessage.STATUS_COMPLETED,
-    )
-    body = _card_request(client, sign_card(message_id=m.pk)).content.decode("utf-8")
-
-    assert "shared-timetable.js" in body, "the card page does not load WeekGrid"
-    assert "WeekGrid.renderWeekGrid" in body
-
-    # The web thread is untouched: no grid call was added to the adviser module.
-    js = Path("static/js/page-student-advisor.js").read_text(encoding="utf-8")
-    assert "renderWeekGrid" not in js, "option 1 was 'image only'; the screen changed too"
 
 
 # ── housekeeping: the tables nobody reads once they have done their job ──

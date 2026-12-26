@@ -243,32 +243,34 @@ class PlannerBoardBuildBrowserTests(PlannerBoardCase):
     def test_the_week_follows_the_selected_tab(self) -> None:
         page, _ = self._built()
         # C1, the first of the order, is selected: six registered blocks and three planned ones.
-        self.assertEqual(len(self._blocks(page, "reg")), 6)
+        self.assertEqual(len(self._blocks(page, "own")), 6)
         self.assertEqual(sorted(self._blocks(page, "new")), ["AI331 new", "AI331 new", "AI342 new"])
         self.assertEqual(self._text(page, "#plbWeekName"), "Option C1 · Four afternoons")
-        self.assertEqual(self._text(page, "#plbLegend"), "Registered Planned")
+        # One entry for each mark the week has; a new class is marked "New" and keyed "added".
+        legend = page.locator("#plbLegend > span")
+        self.assertEqual(legend.all_text_contents(), ["Newadded", "registered"])
         footers = page.eval_on_selector_all(
-            "#plbWeek .plb-df", "fs => fs.map(f => f.innerText.replace(/\\s+/g, ' ').trim())"
+            "#plbWeek .wk-df", "fs => fs.map(f => f.innerText.replace(/\\s+/g, ' ').trim())"
         )
         self.assertEqual(footers[0], "3 classes ends 13:15")
-        self.assertEqual(footers[4], "No classes day off")
+        self.assertEqual(footers[4], "Free")
         page.click("#plbTab_B1")
         footers = page.eval_on_selector_all(
-            "#plbWeek .plb-df", "fs => fs.map(f => f.innerText.replace(/\\s+/g, ' ').trim())"
+            "#plbWeek .wk-df", "fs => fs.map(f => f.innerText.replace(/\\s+/g, ' ').trim())"
         )
         self.assertEqual(footers[0], "3 classes ends 14:15")
         self._pick(page, "B3")
-        self.assertEqual(len(self._blocks(page, "reg")), 6)
+        self.assertEqual(len(self._blocks(page, "own")), 6)
         self.assertEqual(sorted(self._blocks(page, "new")), ["AI331 new", "AI331 new", "AI342 new"])
         footers = page.eval_on_selector_all(
-            "#plbWeek .plb-df", "fs => fs.map(f => f.innerText.replace(/\\s+/g, ' ').trim())"
+            "#plbWeek .wk-df", "fs => fs.map(f => f.innerText.replace(/\\s+/g, ' ').trim())"
         )
         self.assertEqual(footers[4], "1 class ends 10:15")
         page.click("#plbTabRegistered")
         self.assertEqual(self._blocks(page, "new"), [])
         self.assertEqual(len(self._blocks(page)), 6)
         self.assertEqual(self._text(page, "#plbWeekName"), "Registered")
-        self.assertEqual(self._text(page, "#plbLegend"), "Registered")
+        self.assertEqual(legend.all_text_contents(), ["registered"])
         self.assertEqual(page.get_attribute("#plbWeekPanel", "aria-labelledby"), "plbTabRegistered")
 
     def test_a_planned_class_that_overlaps_a_registered_one_is_marked(self) -> None:
@@ -276,7 +278,7 @@ class PlannerBoardBuildBrowserTests(PlannerBoardCase):
         clash = _option("B1", [_mapping("AI331", "M1", 11, ["SUN"], "10:00", "11:15")])
         fake.build_answer = lambda body: (200, build_reply([clash]))
         page, _ = self._built(fake)
-        self.assertEqual(page.locator("#plbWeek .plb-b[data-clash='true']").count(), 2)
+        self.assertEqual(page.locator("#plbWeek .wk-b[data-clash='true']").count(), 2)
         self.assertIn("1 planned class overlaps a registered class", self._text(page, "#plbWeek"))
 
     def test_the_section_cells_follow_the_tab_and_an_unplaced_course_says_so(self) -> None:
@@ -344,8 +346,8 @@ class PlannerBoardBuildBrowserTests(PlannerBoardCase):
         self.assertEqual(self._tab_names(page), ["(registered)"])
         expect(page.locator("#plbBuild")).to_have_text("Build options")
         self.assertTrue(page.locator("#plbReview").is_disabled())
-        self.assertEqual(sorted(self._blocks(page, "reg")).count("AI331 reg"), 2)
-        self.assertEqual(sorted(self._blocks(page, "reg")).count("AI342 reg"), 1)
+        self.assertEqual(sorted(self._blocks(page, "own")).count("AI331 own"), 2)
+        self.assertEqual(sorted(self._blocks(page, "own")).count("AI342 own"), 1)
         self.assertEqual(self._blocks(page, "new"), [])
         # Keep starts again from the registered courses: nothing is planned, so Build is off and
         # the keyboard goes on to the next step, the course search.
@@ -546,7 +548,7 @@ class PlannerBoardBuildBrowserTests(PlannerBoardCase):
         )
         self.assertEqual(self._tab_names(page), ["(registered)"])
         self.assertTrue(page.locator("#plbReview").is_disabled())
-        self.assertEqual(len(self._blocks(page, "reg")), 6)
+        self.assertEqual(len(self._blocks(page, "own")), 6)
         self.assertEqual(self._cell(page, "AI331"), "Any section")
         # A reply with no reasons at all still says something plain.
         fake.build_answer = lambda body: (200, build_reply([]))
@@ -669,7 +671,9 @@ class PlannerBoardBuildBrowserTests(PlannerBoardCase):
             ],
         )
         self.assertEqual(self._text(page, "#plbWeekName"), "الخيار B2")
-        self.assertEqual(self._text(page, "#plbLegend"), "المسجّل المخطَّط")
+        self.assertEqual(
+            page.locator("#plbLegend > span").all_text_contents(), ["جديدمضاف", "مسجّل"]
+        )
         self.assertEqual(self._cell(page, "AI342"), "غير مجدول في هذا الخيار")
         # The keys mirror: in a right-to-left page the left arrow goes to the next tab.
         page.click("#plbTab_B1")
@@ -694,6 +698,7 @@ class PlannerBoardBuildBrowserTests(PlannerBoardCase):
             "Review and apply",
             "More options",
             "Planned",
+            "added",
             "Last build",
         ):
             self.assertNotIn(english, text)

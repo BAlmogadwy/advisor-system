@@ -54,7 +54,7 @@ PHONES = (390, 360)
 LAYOUT = r"""() => {
   const root = document.getElementById('stpRoot');
   const limit = document.documentElement.clientWidth;
-  const BOX = 'button, a, .stp-tag, .stp-chip, .stp-b, .stp-kd, .stp-notice, .plb-sf, .stp-row, .stp-side, .stp-send';
+  const BOX = 'button, a, .stp-tag, .stp-chip, .wk-b, .stp-kd, .stp-notice, .plb-sf, .stp-row, .stp-side, .stp-send';
   const problems = [];
   const outside = (text, box) => text.left < box.left - 1 || text.right > box.right + 1;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);

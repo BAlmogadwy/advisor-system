@@ -153,6 +153,7 @@ def test_scenario_owned_sections_do_not_become_registered_baseline() -> None:
             "start_time": "",
             "end_time": "",
             "room": "",
+            "online": False,
             "instructor": "",
             "term_section_id": None,
             "source": "fallback_studying",

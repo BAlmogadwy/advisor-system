@@ -822,6 +822,101 @@ def test_section_only_improvement_reports_a_hard_credit_constraint(monkeypatch):
     assert result["search"]["schedule_quality"]["constraints_satisfied"] is False
 
 
+def test_an_online_class_is_no_day_on_campus_to_save(monkeypatch):
+    """Moving a class to the day of an online one leaves the days on campus as they were."""
+
+    def meeting(code: str, day: str, start: str, end: str, online: bool) -> dict[str, Any]:
+        return {
+            "course_code": code,
+            "course_key": code,
+            "section": "M1",
+            "credits": 3,
+            "day": day,
+            "start_time": start,
+            "end_time": end,
+            "start": start,
+            "end": end,
+            "online": online,
+            "source": "scraper_timetable",
+        }
+
+    baseline = [
+        meeting("CS301", "SUN", "09:00", "10:00", False),
+        meeting("CS210", "MON", "09:00", "10:00", False),
+        meeting("GS101", "THU", "19:00", "20:40", True),
+    ]
+    moved = [
+        {**meeting("CS301", "SUN", "09:00", "10:00", False), "section": "M2"},
+        {**meeting("CS210", "THU", "09:00", "10:00", False), "section": "M2"},
+        meeting("GS101", "THU", "19:00", "20:40", True),
+    ]
+    together = [{**row, "day": "SUN"} if row["course_code"] == "CS210" else row for row in moved]
+
+    def proposal(*_args: Any) -> dict[str, Any]:
+        return {
+            "ok": True,
+            "constraints_satisfied": True,
+            "alternatives": [
+                {
+                    "planner_options": [name],
+                    "total_credit_hours": 9,
+                    "courses": rows,
+                    "meetings": rows,
+                }
+                for name, rows in (("A1", moved), ("A2", together))
+            ],
+        }
+
+    monkeypatch.setattr(caps, "_resolve_scoped_student_id", lambda args, scope: (SID, None))
+    monkeypatch.setattr(caps, "_ctx_year_term", lambda args, ctx: (1448, 1, None))
+    monkeypatch.setattr(caps, "_compound_credit_cap", lambda args, term: (18, None, None))
+    monkeypatch.setattr(caps, "_section_snapshot_matches_requested_term", lambda *args: True)
+    monkeypatch.setattr(caps, "_compound_incomplete_registered_codes", lambda *args: [])
+    monkeypatch.setattr(caps, "_exec_build_timetable_proposal", proposal)
+    monkeypatch.setattr(
+        "core.services.student_sections.get_student_term_baseline",
+        lambda *args, **kwargs: baseline,
+    )
+
+    result = caps._exec_improve_current_timetable(
+        {
+            "objective": "schedule_quality",
+            "credit_load_policy": "preserve",
+            "allow_course_replacements": False,
+        },
+        SCOPE,
+        CTX,
+    )
+
+    assert result["baseline"]["schedule_quality"] == {
+        "status": "EVALUATED",
+        "days_on_campus": 2,
+        "total_daily_span_minutes": 120,
+        "earliest_start": "09:00",
+        "latest_end": "10:00",
+        "issues": [],
+    }
+    offered = result["schedule_quality_improvements"]
+    assert [row["planner_options"] for row in offered] == [["A2"]]
+    assert offered[0]["improvement"]["campus_days_saved"] == 1
+
+
+def test_a_timetable_that_is_all_online_has_no_day_on_campus():
+    online = {"day": "THU", "start": "19:00", "end": "20:40", "online": True}
+
+    assert caps._compound_schedule_metrics([online], baseline_shape=False) == {
+        "status": "EVALUATED",
+        "days_on_campus": 0,
+        "total_daily_span_minutes": 0,
+        "earliest_start": None,
+        "latest_end": None,
+        "issues": [],
+    }
+    without = caps._compound_schedule_metrics([], baseline_shape=False)
+    assert without["status"] == "NOT_DETERMINABLE"
+    assert without["issues"] == [{"reason_code": "NO_MEETING_EVIDENCE"}]
+
+
 def test_improvement_refuses_an_incomplete_registered_section_baseline(monkeypatch):
     baseline = [
         {

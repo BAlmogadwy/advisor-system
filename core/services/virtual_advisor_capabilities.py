@@ -3812,6 +3812,10 @@ def _exec_build_timetable_proposal(
             normalize_code(row.get("course_code") or "") for row in alternative.get("courses") or []
         )
     names = _course_names({code for code in all_codes if code}, program=program)
+    held_online = {
+        (row["course_code"], row["section"]): row["meetings"]
+        for row in baseline_sections([row for row in baseline if row.get("online")])
+    }
 
     baseline_safe = [
         {
@@ -3822,6 +3826,8 @@ def _exec_build_timetable_proposal(
                 normalize_code(row.get("course_code") or ""), DEFAULT_CREDITS
             ),
             "meetings": list(row.get("meetings") or []),
+            # Which of those times are held online.
+            "online_meetings": held_online.get((row["course_code"], row["section"]), []),
         }
         for row in baseline_section_rows
     ]
@@ -3894,6 +3900,7 @@ def _exec_build_timetable_proposal(
                 "day": str(row.get("day") or ""),
                 "start": str(row.get("start") or ""),
                 "end": str(row.get("end") or ""),
+                "online": row.get("online") is True,
             }
             for row in visible_meeting_rows
         ]
@@ -5307,7 +5314,10 @@ def _compound_clock_minutes(value: Any) -> int | None:
 def _compound_schedule_metrics(
     rows: list[dict[str, Any]], *, baseline_shape: bool
 ) -> dict[str, Any]:
-    """Compute only transparent quality measures supported by meeting rows."""
+    """Compute only transparent quality measures supported by meeting rows.
+
+    An online class is evidence, but brings nobody to the campus.
+    """
     meetings: set[tuple[str, int, int]] = set()
     issues: list[dict[str, Any]] = []
     for row in rows:
@@ -5325,7 +5335,8 @@ def _compound_schedule_metrics(
                 }
             )
             continue
-        meetings.add((day, start, end))
+        if not row.get("online"):
+            meetings.add((day, start, end))
     if issues:
         return {
             "status": "NOT_DETERMINABLE",
@@ -5335,7 +5346,7 @@ def _compound_schedule_metrics(
             "latest_end": None,
             "issues": issues[:20],
         }
-    if not meetings:
+    if not rows:
         return {
             "status": "NOT_DETERMINABLE",
             "days_on_campus": None,
@@ -5347,8 +5358,8 @@ def _compound_schedule_metrics(
     by_day: dict[str, list[tuple[int, int]]] = {}
     for day, start, end in meetings:
         by_day.setdefault(day, []).append((start, end))
-    earliest = min(start for _day, start, _end in meetings)
-    latest = max(end for _day, _start, end in meetings)
+    earliest = min((start for _day, start, _end in meetings), default=None)
+    latest = max((end for _day, _start, end in meetings), default=None)
     return {
         "status": "EVALUATED",
         "days_on_campus": len(by_day),
@@ -5356,8 +5367,8 @@ def _compound_schedule_metrics(
             max(end for _start, end in day_rows) - min(start for start, _end in day_rows)
             for day_rows in by_day.values()
         ),
-        "earliest_start": f"{earliest // 60:02d}:{earliest % 60:02d}",
-        "latest_end": f"{latest // 60:02d}:{latest % 60:02d}",
+        "earliest_start": None if earliest is None else f"{earliest // 60:02d}:{earliest % 60:02d}",
+        "latest_end": None if latest is None else f"{latest // 60:02d}:{latest % 60:02d}",
         "issues": [],
     }
 

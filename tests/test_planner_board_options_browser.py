@@ -41,9 +41,9 @@ TINTS = """() => {
   root.append(probe);
   const out = [];
   for (let i = 1; i <= 10; i += 1) {
-    probe.style.background = `var(--plb-c${i}-t)`;
+    probe.style.background = `var(--wk-c${i}-t)`;
     const tint = rgb(getComputedStyle(probe).backgroundColor);
-    for (const token of ['--ink', '--t2']) {
+    for (const token of ['--ink', '--t1', '--t2']) {
       probe.style.color = `var(${token})`;
       out.push({ hue: i, token, ratio: +ratio(tint, rgb(getComputedStyle(probe).color)).toFixed(2) });
     }
@@ -54,12 +54,12 @@ TINTS = """() => {
 HUES_OF_AI331 = """() => {
   const hue = (selector) => { const n = document.querySelector(selector); return n ? n.dataset.hue || null : 'missing'; };
   return {
-    row: hue("#plbPlanList .plb-prow[data-code='AI331'] .plb-sw"),
-    block: hue("#plbWeek .plb-b[data-kind='new'][data-code='AI331']"),
-    glance: hue("#plbSecs .plb-sr[data-code='AI331'] .plb-sw"),
-    row2: hue("#plbPlanList .plb-prow[data-code='AI342'] .plb-sw"),
-    block2: hue("#plbWeek .plb-b[data-kind='new'][data-code='AI342']"),
-    glance2: hue("#plbSecs .plb-sr[data-code='AI342'] .plb-sw"),
+    row: hue("#plbPlanList .plb-prow[data-code='AI331'] .wk-sw"),
+    block: hue("#plbWeek .wk-b[data-kind='new'][data-code='AI331']"),
+    glance: hue("#plbSecs .plb-sr[data-code='AI331'] .wk-sw"),
+    row2: hue("#plbPlanList .plb-prow[data-code='AI342'] .wk-sw"),
+    block2: hue("#plbWeek .wk-b[data-kind='new'][data-code='AI342']"),
+    glance2: hue("#plbSecs .plb-sr[data-code='AI342'] .wk-sw"),
   };
 }"""
 
@@ -108,7 +108,7 @@ class PlannerBoardOptionsTests(PlannerBoardCase):
         self._pick(page, "C1")
         # the same node is both hued and (when it clashes) outlined: the outline is not removed
         outline = page.evaluate(
-            "() => { const b = document.querySelector('#plbWeek .plb-b[data-kind=\"new\"]');"
+            "() => { const b = document.querySelector('#plbWeek .wk-b[data-kind=\"new\"]');"
             " b.dataset.clash = 'true'; return getComputedStyle(b).outlineStyle + ' ' + getComputedStyle(b).outlineWidth; }"
         )
         self.assertEqual(outline, "solid 2px")

@@ -797,13 +797,7 @@
     return node;
   }
 
-  function swatch(code) {
-    const mark = el('i', 'plb-sw');
-    mark.dataset.hue = String(hueOf(code));
-    mark.setAttribute('aria-hidden', 'true');
-    return mark;
-  }
-
+  const swatch = (code) => window.PlanWeek.swatch(hueOf(code));
   const codeOf = (code, marked) => el('span', 'plb-code stp-code', marked ? swatch(code) : null, ltr(code));
 
   function tag(kindOf, ...children) {
@@ -1241,17 +1235,6 @@
     focusKey(key);
   }
 
-  function legend(option) {
-    const own = el('span', '', icon('lock', 13, 2.2), ownWords());
-    if (!option) return own;
-    const has = (change) => option.courses.some((course) => course.change === change);
-    return [
-      has('added') ? el('span', '', el('span', 'stp-mk', DAY.mark.new), icon('plus', 13, 2.6), T.legendNew) : null,
-      has('moved') ? el('span', '', el('span', 'stp-mk', DAY.mark.chg), icon('swap', 13, 2.4), T.legendChanged) : null,
-      has('same') ? own : null,
-    ];
-  }
-
   function kindTag(name, sign, words) {
     const node = el('span', 'stp-kd', icon(sign, 13, 2.4), words);
     node.dataset.kd = name;
@@ -1324,15 +1307,16 @@
   }
 
   function weekOf(option) {
-    const host = el('div', 'stp-wkw');
+    const host = el('div');
     const classes = option ? classesOf(option) : heldClasses();
-    window.PlanWeek.render(host, classes, { language: LANG, own: ownWords() });
+    const marks = { new: T.legendNew, chg: T.legendChanged, own: ownWords() };
+    window.PlanWeek.render(host, classes, { language: LANG, own: marks.own });
     const untimed = untimedOf(classes, option ? option.courses : plan().held);
     const notes = [
-      untimed.length ? el('p', 'stp-wnote', say(T.untimed, { list: joined(untimed.map((code) => ltr(code))) })) : null,
-      ...window.PlanWeek.clashes(classes).map(([a, b]) => el('p', 'stp-wnote', icon('warn', 14), el('span', '', say(T.overlap, { a: ltr(a), b: ltr(b) })))),
+      untimed.length ? el('p', 'wk-note', el('span', '', say(T.untimed, { list: joined(untimed.map((code) => ltr(code))) }))) : null,
+      ...window.PlanWeek.clashes(classes).map(([a, b]) => el('p', 'wk-note', icon('warn', 14), el('span', '', say(T.overlap, { a: ltr(a), b: ltr(b) })))),
     ];
-    return el('section', 'stp-week', el('div', 'stp-lg', el('h3', '', T.yourWeek), legend(option)), host, notes);
+    return el('section', 'wk', el('div', 'wk-lg', el('h3', '', T.yourWeek), window.PlanWeek.key(marks, LANG, classes)), host, notes);
   }
 
   function graduationOf(option) {

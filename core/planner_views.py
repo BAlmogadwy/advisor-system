@@ -4,6 +4,7 @@ import json
 import logging
 import re
 from hashlib import sha256
+from typing import Any
 
 from django.contrib.auth.decorators import login_required
 from django.core import signing
@@ -42,6 +43,7 @@ from core.services.recommender import recommend_next_courses
 from core.services.section_programmes import filter_sections_for_program
 from core.services.student_graduation import registered_elective_rows_filled
 from core.services.student_helpers import get_student_passed_and_studying, normalize_code
+from core.services.student_plan import is_online, online_meetings
 from core.services.student_sections import (
     UnknownStudentGender,
     append_unmapped_studying_courses,
@@ -258,6 +260,16 @@ def _kept_timetable_digest(rows: list[dict[str, object]]) -> str:
     fields = ("term_section_id", "course_key", "source", "day", "start_time", "end_time")
     canonical_rows = sorted(tuple(str(row.get(field) or "") for field in fields) for row in rows)
     return sha256(json.dumps(canonical_rows).encode()).hexdigest()
+
+
+def _mark_online_classes(options: list[dict[str, Any]]) -> None:
+    """Say of each class of a build whether it is online: a week gives those a row of their own."""
+    placed = [mapping for option in options for mapping in option["mappings"]]
+    online = online_meetings({m["term_section_id"] for m in placed if m["term_section_id"]})
+    for mapping in placed:
+        for meeting in mapping["meetings"]:
+            at = (str(meeting["day"]).upper()[:3], meeting["start_time"])
+            meeting["online"] = (mapping["term_section_id"], *at) in online
 
 
 @login_required(login_url="login")
@@ -985,6 +997,7 @@ def planner_sections_catalog_view(request: HttpRequest) -> JsonResponse:
                             "start_time": m.start_time or "",
                             "end_time": m.end_time or "",
                             "room": m.room or "",
+                            "online": is_online(m.building),
                             "instructor": m.instructor or "",
                         }
                     )
@@ -1343,6 +1356,7 @@ def planner_build_view(request: HttpRequest) -> JsonResponse:
             held_load_credits=held_load_credits,
             held_credits=held_total,
         )
+        _mark_online_classes(result["options"])
         result["mode"] = mode
         result["eligibility_mode"] = eligibility_mode
         # The limit is never below the load the student holds (Ignore): 21 registered under 18

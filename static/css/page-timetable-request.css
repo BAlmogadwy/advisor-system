@@ -1,10 +1,10 @@
 /* A timetable a student sent to their advisor: the student's page and the staff's.
 
    Loaded after page-student-feedback.css (the notice, the steps, the messages and the text
-   field are that page's) and page-student-planner.css (the week, the table of changes and the
-   course colours are the planner's). What is added here is prefixed .ttr-. Colours are tokens,
-   which flip for the Deep Navy theme, and distances are logical, so neither the dark theme nor
-   right to left needs a rule of its own. */
+   field are that page's) and page-student-planner.css (the table of changes is the planner's).
+   The drawn week and the course colours are plan-week.css. What is added here is prefixed .ttr-.
+   Colours are tokens, which flip for the Deep Navy theme, and distances are logical, so neither
+   the dark theme nor right to left needs a rule of its own. */
 
 /* The heading is the student, or what became of the request: on a phone it takes the lines it
    needs, as nothing below repeats it. */
@@ -28,10 +28,6 @@
 .ttr-back { margin-block: 0 18px; font-size: var(--text-sm); }
 .ttr .ttf-notice, .ttr .ttf-error-summary { margin-block-end: 14px; }
 .ttr-steps { max-inline-size: 760px; }
-
-/* The week as lines, where it is not drawn. */
-.ttr-lines li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding-block: 7px; border-block-end: 1px solid var(--line); }
-.ttr-lines small { font-size: var(--text-xs); color: var(--t3); }
 
 .ttr-card > .stp-grad-v { font-size: var(--text-xl); }
 .ttr-others li { padding-block: 9px; border-block-end: 1px solid var(--line); }

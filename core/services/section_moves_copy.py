@@ -274,8 +274,6 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "way_no_waiting": ("No waiting in the week", "لا انتظار في الأسبوع"),
     "show_all_ways": ("Show all {all} ways", "عرض كل الطرق ({all})"),
     "week_of": ("The week of {name}", "أسبوع {name}"),
-    "mark_new": ("New", "جديد"),
-    "mark_chg": ("Changed", "تغيّر"),
     "key_new": ("added", "مضاف"),
     "key_chg": ("another section", "شعبة أخرى"),
     "key_own": ("as registered now", "كما هو مسجّل الآن"),

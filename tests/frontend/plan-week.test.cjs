@@ -1,21 +1,24 @@
 /*
- * static/js/plan-week.js: the week, the words for a class time and the clashes, as every page
- * about a student's timetable plan draws them. Runs through tests/test_student_planner_frontend.py.
+ * static/js/plan-week.js: the week, its key, the words for a class time and the clashes, as every
+ * page that shows a student's week draws them. Runs through tests/test_student_planner_frontend.py.
  */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
 const vm = require('node:vm');
-const { JSDOM } = require('jsdom');
+const { JSDOM, VirtualConsole } = require('jsdom');
 
 const SOURCE = fs.readFileSync(path.join(__dirname, '../../static/js/plan-week.js'), 'utf8');
 
-function load(t) {
-  const dom = new JSDOM('<!doctype html><div id="host"></div>', { runScripts: 'outside-only' });
+function load(t, body = '<div id="host"></div>', language = 'en') {
+  const errors = [];
+  const virtualConsole = new VirtualConsole();
+  virtualConsole.on('error', (error) => errors.push(error));
+  const dom = new JSDOM(`<!doctype html><html lang="${language}"><body>${body}</body></html>`, { runScripts: 'outside-only', virtualConsole });
   t.after(() => dom.window.close());
   vm.runInContext(SOURCE, dom.getInternalVMContext(), { filename: 'plan-week.js' });
-  return { window: dom.window, PlanWeek: dom.window.PlanWeek, host: dom.window.document.getElementById('host') };
+  return { window: dom.window, PlanWeek: dom.window.PlanWeek, host: dom.window.document.getElementById('host'), errors };
 }
 
 const klass = (code, day, start, end, more = {}) => ({ code, name: `${code} NAME`, section: 'M1', day, start, end, online: false, kind: 'own', hue: 1, ...more });
@@ -39,18 +42,18 @@ test('a class with no usable day or time is not drawn and not said', (t) => {
   const broken = [klass('A', '', '09:00', '10:00'), klass('B', 'SUN', '', '10:00'), klass('C', 'SUN', '10:00', '09:00'), klass('D', 'XYZ', '09:00', '10:00')];
   assert.equal(words(PlanWeek.when(broken, 'en')), '');
   PlanWeek.render(host, broken, { language: 'en' });
-  assert.equal(host.querySelectorAll('.stp-b').length, 0);
+  assert.equal(host.querySelectorAll('.wk-b').length, 0);
   assert.equal(host.querySelectorAll('.sr-only li').length, 0);
 });
 
 test('a time stands as one left-to-right run, so Arabic cannot turn it round', (t) => {
   const { PlanWeek, host } = load(t);
   PlanWeek.render(host, [klass('A', 'SUN', '08:40', '10:20')], { language: 'ar' });
-  const time = host.querySelector('.stp-b3');
+  const time = host.querySelector('.wk-b3');
   assert.equal(time.children.length, 1);
   assert.equal(time.firstChild.dir, 'ltr');
   assert.equal(time.textContent, '08:40–10:20');
-  for (const node of host.querySelectorAll('.stp-tm, .plb-cd, .stp-b2')) assert.equal(node.firstChild.dir, 'ltr', node.textContent);
+  for (const node of host.querySelectorAll('.wk-tm, .wk-cd, .wk-b2')) assert.equal(node.firstChild.dir, 'ltr', node.textContent);
 });
 
 test('two courses clash once however often they meet, and only when they overlap', (t) => {
@@ -68,25 +71,43 @@ test('two courses clash once however often they meet, and only when they overlap
 test('classes that overlap stand side by side, and the rest keep the whole day', (t) => {
   const { PlanWeek, host } = load(t);
   PlanWeek.render(host, [klass('A', 'SUN', '09:00', '10:15'), klass('B', 'SUN', '10:00', '11:00'), klass('C', 'SUN', '13:00', '14:15')], { language: 'en' });
-  const box = (code) => host.querySelector(`.stp-b[data-code="${code}"]`);
-  assert.deepEqual(['A', 'B'].map((code) => [box(code).style.getPropertyValue('--stp-lane'), box(code).style.getPropertyValue('--stp-lanes'), box(code).dataset.clash]),
+  const box = (code) => host.querySelector(`.wk-b[data-code="${code}"]`);
+  assert.deepEqual(['A', 'B'].map((code) => [box(code).style.getPropertyValue('--wk-lane'), box(code).style.getPropertyValue('--wk-lanes'), box(code).dataset.clash]),
     [['0', '2', 'true'], ['1', '2', 'true']]);
   assert.equal(box('C').dataset.clash, undefined);
+});
+
+test('a section in two rooms at one hour has one class, and no clash with itself', (t) => {
+  const { PlanWeek, host } = load(t);
+  const classes = ['A1', 'B2', 'A1'].map((room) => klass('A', 'SUN', '09:00', '10:15', { room }));
+  classes[2].section = 'M2';
+  assert.equal(words(PlanWeek.when(classes.slice(0, 2), 'en')), 'Sun 09:00–10:15');
+  PlanWeek.render(host, classes.slice(0, 2), { language: 'en' });
+  assert.deepEqual([...host.querySelectorAll('.wk-b')].map((box) => [box.querySelector('.wk-rm').textContent, box.dataset.clash]), [['A1 / B2', undefined]]);
+  assert.equal(host.querySelector('.wk-df').textContent, '1 classends 10:15');
+  // Two sections at one hour are two classes, and so are two courses of one code.
+  for (const other of [classes[2], { ...classes[0], name: 'ANOTHER' }]) {
+    PlanWeek.render(host, [classes[0], other], { language: 'en' });
+    assert.deepEqual([...host.querySelectorAll('.wk-b')].map((box) => box.dataset.clash), ['true', 'true']);
+  }
+  // A room is said once, and what is held online is not held in it.
+  PlanWeek.render(host, [classes[0], classes[1], classes[0], { ...classes[0], online: true }], { language: 'en' });
+  assert.deepEqual([...host.querySelectorAll('.wk-b')].map((box) => [box.querySelector('.wk-rm')?.textContent, box.classList.contains('wk-b--on')]), [['A1 / B2', false], [undefined, true]]);
 });
 
 test('a class stands in its day, from its start to its end, five minutes a row', (t) => {
   const { PlanWeek, host } = load(t);
   const week = PlanWeek.render(host, [klass('A', 'TUE', '08:40', '10:20')], { language: 'en' });
-  const box = host.querySelector('.stp-b');
+  const box = host.querySelector('.wk-b');
   assert.equal(box.style.gridColumn, '4');
   assert.equal(box.style.gridRow, '10 / 30');
-  assert.equal(week.style.getPropertyValue('--stp-rows'), '84', '08:00 to 15:00');
+  assert.equal(week.style.getPropertyValue('--wk-rows'), '84', '08:00 to 15:00');
 });
 
 test('the week opens earlier, closes later and gains a day only when a class needs it', (t) => {
   const { PlanWeek, host } = load(t);
-  const heads = () => [...host.querySelectorAll('.stp-dh')].map((node) => node.textContent);
-  const hours = () => [...host.querySelectorAll('.stp-tm')].map((node) => node.textContent);
+  const heads = () => [...host.querySelectorAll('.wk-dh')].map((node) => node.textContent);
+  const hours = () => [...host.querySelectorAll('.wk-tm')].map((node) => node.textContent);
   PlanWeek.render(host, [klass('A', 'SUN', '09:00', '10:00')], { language: 'en' });
   assert.deepEqual(heads(), ['Sun', 'Mon', 'Tue', 'Wed', 'Thu']);
   assert.deepEqual([hours()[0], hours().at(-1)], ['08:00', '14:00']);
@@ -98,22 +119,22 @@ test('the week opens earlier, closes later and gains a day only when a class nee
 test('an online class has a row of its own and never stretches the campus day', (t) => {
   const { PlanWeek, host } = load(t);
   PlanWeek.render(host, [klass('A', 'SUN', '09:00', '10:00'), klass('B', 'MON', '19:00', '20:40', { online: true })], { language: 'en' });
-  assert.equal([...host.querySelectorAll('.stp-tm')].at(-1).textContent, '14:00');
-  assert.equal(host.querySelector('.stp-onl').textContent, 'Online');
-  assert.ok(host.querySelector('.stp-onc .stp-b--on[data-code="B"]'));
+  assert.equal([...host.querySelectorAll('.wk-tm')].at(-1).textContent, '14:00');
+  assert.equal(host.querySelector('.wk-onl').textContent, 'Online');
+  assert.ok(host.querySelector('.wk-onc .wk-b--on[data-code="B"]'));
   PlanWeek.render(host, [klass('A', 'SUN', '19:00', '20:40')], { language: 'en' });
-  assert.equal(host.querySelector('.stp-onl'), null, 'an evening class on campus is drawn at its hour');
-  assert.equal([...host.querySelectorAll('.stp-tm')].at(-1).textContent, '20:00');
+  assert.equal(host.querySelector('.wk-onl'), null, 'an evening class on campus is drawn at its hour');
+  assert.equal([...host.querySelectorAll('.wk-tm')].at(-1).textContent, '20:00');
 });
 
 test('under each day: how many classes and when the last one ends, or that there are none', (t) => {
   const { PlanWeek, host } = load(t);
   const classes = [klass('A', 'SUN', '09:00', '12:00'), klass('B', 'SUN', '10:00', '11:00'), klass('C', 'MON', '19:00', '20:40', { online: true })];
   PlanWeek.render(host, classes, { language: 'en' });
-  const feet = () => [...host.querySelectorAll('.stp-df')].map((node) => node.textContent);
+  const feet = () => [...host.querySelectorAll('.wk-df')].map((node) => node.textContent);
   assert.deepEqual(feet(), ['2 classesends 12:00', 'Online only', 'Free', 'Free', 'Free']);
-  PlanWeek.render(host, classes, { language: 'en', foot: false });
-  assert.deepEqual(feet(), []);
+  PlanWeek.render(host, classes, { language: 'en', size: 'mini' });
+  assert.deepEqual(feet(), [], 'a small week has no such line');
 });
 
 test('Arabic counts one and two classes in words', (t) => {
@@ -125,18 +146,119 @@ test('Arabic counts one and two classes in words', (t) => {
 test('what a timetable does to a course is a word and a sign, not only a colour', (t) => {
   const { PlanWeek, host } = load(t);
   PlanWeek.render(host, [klass('A', 'SUN', '09:00', '10:15', { kind: 'new' }), klass('B', 'MON', '09:00', '10:15', { kind: 'chg' }), klass('C', 'TUE', '09:00', '10:15')], { language: 'en' });
-  const box = (code) => host.querySelector(`.stp-b[data-code="${code}"]`);
-  assert.equal(box('A').querySelector('.stp-mk').textContent, 'New');
-  assert.equal(box('B').querySelector('.stp-mk').textContent, 'Changed');
-  assert.equal(box('C').querySelector('.stp-mk'), null);
-  for (const code of ['A', 'B', 'C']) assert.ok(box(code).querySelector('.stp-b1 svg'), code);
-  assert.match(box('A').title, /A NAME · M1 · 09:00–10:15 · new$/);
+  const box = (code) => host.querySelector(`.wk-b[data-code="${code}"]`);
+  assert.equal(box('A').querySelector('.wk-mk').textContent, 'New');
+  assert.equal(box('B').querySelector('.wk-mk').textContent, 'Changed');
+  assert.equal(box('C').querySelector('.wk-mk'), null);
+  for (const code of ['A', 'B', 'C']) assert.ok(box(code).querySelector('.wk-b1 svg'), code);
+});
+
+const MARKS = { new: 'added', chg: 'changed here', own: 'as it was', alt: 'another section' };
+
+test('the key says what each mark means, with the marks the week has', (t) => {
+  const { PlanWeek, host } = load(t);
+  const classes = [klass('B', 'MON', '09:00', '10:15'), klass('A', 'SUN', '09:00', '10:15', { kind: 'new' }), klass('A', 'TUE', '09:00', '10:15', { kind: 'alt' })];
+  host.append(...PlanWeek.key(MARKS, 'en', classes));
+  const entries = [...host.children];
+  assert.deepEqual(entries.map((node) => node.textContent), ['Newadded', 'as it was', 'another section'], 'in the order of the words, without the one no class has');
+  assert.deepEqual(entries.map((node) => [...node.children].map((child) => child.getAttribute('class') || child.tagName)), [['wk-mk', 'svg'], ['svg'], ['wk-dash']]);
+  assert.equal(PlanWeek.key(MARKS, 'en', [klass('C', 'SUN', '09:00', '10:15', { kind: undefined })]).length, 0);
+  PlanWeek.render(host, classes, { language: 'en' });
+  const [added, own] = PlanWeek.key(MARKS, 'en', classes);
+  const drawn = (node) => node.querySelector('path').getAttribute('d');
+  assert.deepEqual([added, own].map(drawn), ['A', 'B'].map((code) => drawn(host.querySelector(`[data-code="${code}"]`))), 'the same signs as in the week');
+});
+
+test('a course that could change and did not has its own sign, and one of which nothing is to be said has none', (t) => {
+  const { PlanWeek, host } = load(t);
+  PlanWeek.render(host, [klass('A', 'SUN', '09:00', '10:15', { kind: 'same' }), klass('B', 'MON', '09:00', '10:15', { kind: undefined })], { language: 'en' });
+  const box = (code) => host.querySelector(`[data-code="${code}"]`);
+  assert.equal(box('A').querySelectorAll('svg').length, 1);
+  assert.equal(box('A').querySelector('.wk-mk'), null);
+  assert.equal(box('B').querySelectorAll('svg, .wk-mk').length, 0);
+  assert.equal(box('B').dataset.kind, undefined);
+  assert.equal(box('A').title, 'Sunday 09:00–10:15: A A NAME, section M1, registered section');
+  assert.equal(box('B').title, 'Monday 09:00–10:15: B B NAME, section M1');
+});
+
+test('the colour of a course is the same in the week and beside its name', (t) => {
+  const { PlanWeek, host } = load(t);
+  PlanWeek.render(host, [klass('A', 'SUN', '09:00', '10:15', { hue: 7 }), klass('B', 'MON', '09:00', '10:15', { hue: null })], { language: 'en' });
+  assert.equal(host.querySelector('[data-code="A"]').dataset.hue, PlanWeek.swatch(7).dataset.hue);
+  assert.equal(host.querySelector('[data-code="B"]').dataset.hue, undefined);
+  assert.equal(PlanWeek.swatch(null).dataset.hue, undefined);
+  assert.equal(PlanWeek.swatch(7).getAttribute('aria-hidden'), 'true');
+});
+
+test('the room is shown where the page gives it, and an online class has none', (t) => {
+  const { PlanWeek, host } = load(t);
+  PlanWeek.render(host, [klass('A', 'SUN', '09:00', '10:15', { room: 'B12' }), klass('B', 'MON', '19:00', '20:40', { online: true, room: 'Blackboard' }), klass('C', 'TUE', '09:00', '10:15')], { language: 'en' });
+  const box = (code) => host.querySelector(`[data-code="${code}"]`);
+  assert.equal(box('A').querySelector('.wk-rm').textContent, 'B12');
+  assert.match(box('A').title, /, room B12, /);
+  for (const code of ['B', 'C']) {
+    assert.equal(box(code).querySelector('.wk-rm'), null, code);
+    assert.doesNotMatch(box(code).title, /room|Blackboard/, code);
+  }
+});
+
+test('two courses of one code are told apart by their key', (t) => {
+  const { PlanWeek, host } = load(t);
+  PlanWeek.render(host, [klass('CS111', 'SUN', '09:00', '10:15', { key: 'CS111::ONE' }), klass('CS111', 'MON', '09:00', '10:15')], { language: 'en' });
+  assert.deepEqual([...host.querySelectorAll('.wk-b')].map((node) => node.dataset.code), ['CS111::ONE', 'CS111']);
+  assert.deepEqual([...host.querySelectorAll('.wk-cd')].map((node) => node.textContent), ['CS111', 'CS111']);
+});
+
+test('a section the course could have is drawn dashed and is no class: not counted, not said, no clash', (t) => {
+  const { PlanWeek, host } = load(t);
+  const could = klass('A', 'MON', '15:10', '16:50', { kind: 'alt', section: 'M2' });
+  const beside = klass('A', 'SUN', '09:30', '10:45', { kind: 'alt', section: 'M2' });
+  PlanWeek.render(host, [klass('A', 'SUN', '09:00', '10:15', { kind: 'new' }), beside, could, { ...beside, section: 'M3', start: '10:00', end: '11:15' }], { language: 'en' });
+  const boxes = [...host.querySelectorAll('.wk-b')];
+  assert.deepEqual(boxes.map((node) => [node.dataset.kind, node.querySelector('.wk-b2').textContent]), [['alt', 'M2'], ['alt', 'M3'], ['new', 'M1'], ['alt', 'M2']], 'behind the classes of its day');
+  assert.deepEqual(boxes.map((node) => [node.style.getPropertyValue('--wk-lanes'), node.dataset.clash]), [['2', undefined], ['2', undefined], ['', undefined], ['', undefined]], 'lanes of its own');
+  assert.equal([...host.querySelectorAll('.wk-tm')].at(-1).textContent, '16:00', 'the hours reach to its end');
+  assert.deepEqual([...host.querySelectorAll('.wk-df')].map((node) => node.textContent).slice(0, 2), ['1 classends 10:15', 'Free']);
+  assert.equal(host.querySelectorAll('.sr-only li').length, 1);
+  assert.equal(host.querySelectorAll('.wk-b[data-kind="alt"] :is(svg, .wk-mk)').length, 0, 'no sign: its edge says it');
+});
+
+test('where a class can be pressed it is a button that says what it does and when the class is', (t) => {
+  const { PlanWeek, host } = load(t);
+  const classes = [klass('A', 'SUN', '09:00', '10:15', { kind: 'new', key: 'A::1' }), klass('B', 'MON', '09:00', '10:15'), klass('A', 'TUE', '09:00', '10:15', { kind: 'alt', section: 'M2' })];
+  const asked = [];
+  const press = (item) => {
+    asked.push(item.code + item.kind);
+    return item.kind === 'new' ? { label: 'A A NAME, details', 'data-act': 'open', 'aria-expanded': false } : null;
+  };
+  const week = PlanWeek.render(host, classes, { language: 'en', press });
+  const [one, other, dashed] = host.querySelectorAll('.wk-b');
+  assert.equal(one.tagName, 'BUTTON');
+  assert.equal(one.type, 'button');
+  assert.deepEqual([one.dataset.act, one.dataset.code, one.getAttribute('aria-expanded')], ['open', 'A::1', 'false']);
+  assert.equal(one.getAttribute('aria-label'), 'A A NAME, details. Sunday 09:00–10:15: A, section M1, new');
+  assert.deepEqual([other.tagName, other.getAttribute('role'), other.getAttribute('aria-label')], ['DIV', 'img', 'Monday 09:00–10:15: B B NAME, section M1, registered']);
+  assert.deepEqual([dashed.tagName, dashed.getAttribute('aria-hidden')], ['DIV', 'true']);
+  assert.deepEqual(asked, ['Anew', 'Bown'], 'a dashed one is never pressed');
+  // The boxes are then what a screen reader reads: the week is not hidden and there is no list beside it.
+  assert.deepEqual([week.getAttribute('role'), week.getAttribute('aria-label'), week.getAttribute('aria-hidden')], ['group', 'Classes by day', null]);
+  assert.equal(host.querySelector('.sr-only'), null);
+  assert.equal(host.querySelector('.wk-paper').getAttribute('aria-hidden'), 'true', 'the lines and the hours are for the eye');
+});
+
+test('the frame is the host, or the one of the page that the host stands in with its key', (t) => {
+  const { PlanWeek, host } = load(t, '<div id="host"></div><section class="wk"><div class="wk-lg"></div><div id="inner"></div></section>');
+  PlanWeek.render(host, [klass('A', 'SUN', '09:00', '10:15')], { language: 'en' });
+  assert.ok(host.classList.contains('wk'));
+  const inner = host.ownerDocument.getElementById('inner');
+  PlanWeek.render(inner, [klass('A', 'SUN', '09:00', '10:15')], { language: 'en' });
+  assert.equal(inner.className, '');
 });
 
 test('a screen reader gets the classes as a list, in the order of the week, and not the drawing', (t) => {
   const { PlanWeek, host } = load(t);
   PlanWeek.render(host, [klass('B', 'MON', '19:00', '20:40', { online: true, kind: 'new' }), klass('A', 'SUN', '09:00', '10:15')], { language: 'en', own: 'as registered now' });
-  assert.equal(host.querySelector('.stp-wk').getAttribute('aria-hidden'), 'true');
+  assert.equal(host.querySelector('.wk-grid').getAttribute('aria-hidden'), 'true');
   assert.deepEqual([...host.querySelectorAll('.sr-only li')].map((node) => node.textContent), [
     'Sunday 09:00–10:15: A A NAME, section M1, as registered now',
     'Monday 19:00–20:40: B B NAME, section M1, Online, new',
@@ -147,13 +269,65 @@ test('drawing again replaces the week', (t) => {
   const { PlanWeek, host } = load(t);
   PlanWeek.render(host, [klass('A', 'SUN', '09:00', '10:15')], { language: 'en' });
   PlanWeek.render(host, [klass('B', 'SUN', '09:00', '10:15')], { language: 'en' });
-  assert.equal(host.querySelectorAll('.stp-wk').length, 1);
-  assert.deepEqual([...host.querySelectorAll('.stp-b')].map((node) => node.dataset.code), ['B']);
+  assert.equal(host.querySelectorAll('.wk-grid').length, 1);
+  assert.deepEqual([...host.querySelectorAll('.wk-b')].map((node) => node.dataset.code), ['B']);
 });
 
 test('a name with markup in it is text', (t) => {
   const { PlanWeek, host } = load(t);
   PlanWeek.render(host, [klass('A', 'SUN', '09:00', '10:15', { name: '<img src=x>', section: '<b>M1</b>' })], { language: 'en' });
-  assert.equal(host.querySelector('img, .stp-b2 b'), null);
-  assert.equal(host.querySelector('.stp-b2').textContent, '<b>M1</b>');
+  assert.equal(host.querySelector('img, .wk-b2 b'), null);
+  assert.equal(host.querySelector('.wk-b2').textContent, '<b>M1</b>');
+});
+
+const placed = (key, classes, more = '') => `<div data-week="${key}"${more} hidden></div><ul id="${key}Lines"><li>as lines</li></ul>
+  <script id="${key}" type="application/json">${JSON.stringify(classes)}</script>`;
+
+test('the weeks the server put in a page are drawn in place of their lines', (t) => {
+  const { host, errors } = load(t, `<div id="host">${placed('one', [klass('A', 'SUN', '09:00', '10:15')])}${placed('two', [klass('B', 'MON', '09:00', '10:15')], ' data-size="mini"')}</div>`, 'ar');
+  const [one, two] = host.querySelectorAll('[data-week]');
+  for (const [week, code] of [[one, 'A'], [two, 'B']]) {
+    assert.equal(week.hidden, false);
+    assert.equal(week.querySelector('.wk-b').dataset.code, code);
+    assert.equal(host.querySelector(`#${week.dataset.week}Lines`).hidden, true);
+  }
+  assert.deepEqual([one, two].map((week) => Boolean(week.querySelector('.wk-grid--mini'))), [false, true]);
+  assert.equal(one.querySelector('.wk-dh').textContent, 'الأحد', "in the page's language");
+  assert.deepEqual(errors, []);
+});
+
+test("a server's week has its key drawn with it, once, and says a kept class in the key's words", (t) => {
+  const classes = [klass('A', 'SUN', '09:00', '10:15', { kind: 'new' }), klass('B', 'MON', '09:00', '10:15')];
+  const framed = `<div class="wk"><div class="wk-lg" data-marks='${JSON.stringify(MARKS)}'><h3>The week</h3></div>${placed('one', classes)}</div>`;
+  const { PlanWeek, host, errors } = load(t, `<div id="host">${framed}${placed('two', classes)}</div>`);
+  const look = () => {
+    assert.deepEqual([...host.querySelector('.wk-lg').children].map((node) => node.textContent), ['The week', 'Newadded', 'as it was']);
+    assert.match(host.querySelector('[data-week="one"] .sr-only').textContent, /B B NAME, section M1, as it was$/);
+    assert.match(host.querySelector('[data-week="two"] .sr-only').textContent, /B B NAME, section M1, registered$/, 'one without a key');
+  };
+  look();
+  PlanWeek.draw(host);
+  look();
+  assert.deepEqual(errors, []);
+});
+
+test('a week with no class to draw stays its lines, and one that cannot be read keeps no other from being drawn', (t) => {
+  const dom = `<div id="host">${placed('empty', [])}${placed('broken', []).replace('[]', '{not json')}
+    <div data-week="missing" hidden></div>${placed('good', [klass('A', 'SUN', '09:00', '10:15')])}</div>`;
+  const { host, errors } = load(t, dom);
+  assert.equal(errors.length, 2, 'the two that cannot be read are told of in the console');
+  for (const name of ['empty', 'broken']) {
+    assert.equal(host.querySelector(`[data-week="${name}"]`).hidden, true, name);
+    assert.equal(host.querySelector(`#${name}Lines`).hidden, false, name);
+  }
+  assert.equal(host.querySelector('[data-week="missing"]').hidden, true);
+  assert.equal(host.querySelector('[data-week="good"]').hidden, false);
+});
+
+test('a part put in the page later is drawn on request, with or without lines', (t) => {
+  const { PlanWeek, host } = load(t);
+  host.innerHTML = placed('late', [klass('A', 'SUN', '09:00', '10:15')]).replace(/<ul.*<\/ul>/, '');
+  PlanWeek.draw(host);
+  assert.equal(host.querySelector('[data-week="late"]').hidden, false);
+  assert.equal(host.querySelectorAll('.wk-b').length, 1);
 });

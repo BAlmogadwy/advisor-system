@@ -106,7 +106,7 @@ function drawn(page) {
     const classes = JSON.parse(page.document.getElementById(host.dataset.week).textContent);
     assert.equal(host.hidden, false);
     assert.equal(page.document.getElementById(`${host.dataset.week}Lines`).hidden, true);
-    assert.equal(host.querySelectorAll('.stp-b').length, classes.length);
+    assert.equal(host.querySelectorAll('.wk-b').length, classes.length);
   }
   return weeks.map((host) => host.dataset.week);
 }
@@ -116,8 +116,16 @@ function drawn(page) {
 test('the weeks are drawn in place of the lines, and nothing is asked for', async (t) => {
   const page = await open(t);
   assert.deepEqual(drawn(page), ['mvNow', 'mvAfter']);
-  assert.ok(page.$('#mvCard .stp-wk--mini'));
-  assert.deepEqual(drawn(await open(t, `?limit=2&need=${R.needs.any}`)), ['mvWeek']);
+  assert.ok(page.$('#mvCard .wk-grid--mini'));
+  const ways = await open(t, `?limit=2&need=${R.needs.any}`);
+  assert.deepEqual(drawn(ways), ['mvWeek']);
+  // The key has the title of the week, and the marks that this week has, in the page's words.
+  const kinds = new Set(JSON.parse(ways.document.getElementById('mvWeek').textContent).map((item) => item.kind));
+  const words = Object.entries(JSON.parse(ways.$('.wk-lg').dataset.marks)).filter(([kind]) => kinds.has(kind));
+  assert.ok(words.length >= 2, 'more than one mark');
+  const [title, ...entries] = ways.$('.wk-lg').children;
+  assert.equal(title.tagName, 'H3');
+  assert.deepEqual(entries.map((entry) => entry.lastChild.data), words.map(([, word]) => word));
   assert.deepEqual([page.asked.length, page.left, page.said()], [0, 0, '']);
 });
 

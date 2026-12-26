@@ -1,6 +1,0 @@
-{% comment %}
-  One week of a student. The page's script draws it (plan-week.js); without the script its
-  sections stay as lines. Takes: week, and size ("mini") for a small one.
-{% endcomment %}<div class="mv-week" data-week="{{ week.key }}"{% if size %} data-size="{{ size }}"{% endif %} hidden></div>
-<ul class="ttr-lines" id="{{ week.key }}Lines">{% for line in week.lines %}<li><bdi dir="ltr" class="plb-cd">{{ line.code }} {{ line.section }}</bdi><small>{{ line.times }}</small></li>{% endfor %}</ul>
-{{ week.classes|json_script:week.key }}

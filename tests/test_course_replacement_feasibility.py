@@ -266,10 +266,13 @@ def test_exact_pair_keeps_every_other_section_and_strips_database_ids(monkeypatc
 
     monkeypatch.setattr(service, "build_graduation_what_if", fake_graduation)
     seen = {}
+    timetable = _planner_option("KEEP", "ADD")
+    timetable["meetings"][0]["online"] = False
+    timetable["meetings"][1]["online"] = True
 
     def fake_planner(request):
         seen["request"] = request
-        return {"alternatives": [_planner_option("KEEP", "ADD")], "unplaced": []}
+        return {"alternatives": [timetable], "unplaced": []}
 
     monkeypatch.setattr(service, "build_student_options", fake_planner)
 
@@ -284,6 +287,11 @@ def test_exact_pair_keeps_every_other_section_and_strips_database_ids(monkeypatc
     option = result["certified_replacements"][0]["timetable"]["certified_options"][0]
     assert {row["course_code"] for row in option["complete_sections"]} == {"KEEP", "ADD"}
     assert all("term_section_id" not in row for row in option["complete_sections"])
+    # A class held online says so.
+    assert {row["course_code"]: row["online"] for row in option["meetings"]} == {
+        "KEEP": False,
+        "ADD": True,
+    }
     assert set(option) >= {
         "planner_options",
         "complete_sections",

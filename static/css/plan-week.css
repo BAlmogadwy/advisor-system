@@ -1,0 +1,256 @@
+/* plan-week.css — what one student's week looks like, on every page that shows it.
+
+   static/js/plan-week.js draws the week and gives its parts the names below, which all begin
+   with wk-. No page has rules of its own for them (a test holds that), so a change made here
+   changes every week. The two files are loaded together, by partials/week_files.html.
+
+     .wk         the frame: the key, the drawing and the notes under it. Its width decides the
+                 layout, not the window's: a sidebar or a second week takes a share of that.
+     .wk-lg      the key: the name of the week and what each mark means
+     .wk-grid    the drawing; .wk-grid--mini is a small one, a code and a section to a class
+     .wk-b       a class
+     .wk-note    a line under the drawing
+     .wk-lines   the week as lines, where it is not drawn
+     .wk-pair    a week and, beside it, the list of its courses (.wk-list)
+     .wk-sw      the colour of a course, beside its name
+     .wk-nb      days and their hour, in the words for a class time
+
+   Colours are tokens, which flip for the Deep Navy theme, and distances are logical, so right to
+   left mirrors by itself. */
+
+/* One colour per course, ten of them: an edge and the tint a class stands on. Chosen in OKLCH, 36
+   degrees apart with the lightness alternating round the wheel, and numbered so that consecutive
+   numbers (first-free assignment) are 108 degrees apart. Least pairwise OKLab distance: edges
+   0.139, tints 0.061 (light); 0.124 and 0.062 (dark). --ink and --t2 on every tint are at least
+   6.8:1 (light) and 6.1:1 (dark). */
+:root {
+  --wk-c1: #c95f47; --wk-c1-t: #feded6;
+  --wk-c2: #26731f; --wk-c2-t: #bee1ba;
+  --wk-c3: #3587d3; --wk-c3-t: #d4e9ff;
+  --wk-c4: #9b3660; --wk-c4-t: #fbc5d6;
+  --wk-c5: #8e8700; --wk-c5-t: #ebeab8;
+  --wk-c6: #016c7e; --wk-c6-t: #a4e2f0;
+  --wk-c7: #a964b4; --wk-c7-t: #fad9ff;
+  --wk-c8: #865400; --wk-c8-t: #f2cfa8;
+  --wk-c9: #029983; --wk-c9-t: #b8f5e6;
+  --wk-c10: #5c50ab; --wk-c10-t: #d2d1fe;
+}
+html[data-theme="dark"] {
+  --wk-c1: #feb19f; --wk-c1-t: #592e24;
+  --wk-c2: #74b46d; --wk-c2-t: #1a3717;
+  --wk-c3: #9cccff; --wk-c3-t: #1f3e5c;
+  --wk-c4: #dd80a1; --wk-c4-t: #48202f;
+  --wk-c5: #d1cc6b; --wk-c5-t: #403e0f;
+  --wk-c6: #1eb4cf; --wk-c6-t: #01363f;
+  --wk-c7: #ecadf6; --wk-c7-t: #4c3050;
+  --wk-c8: #d19345; --wk-c8-t: #432801;
+  --wk-c9: #60e1c7; --wk-c9-t: #01473c;
+  --wk-c10: #9b96e9; --wk-c10-t: #2d294e;
+}
+
+/* ── around the drawing ── */
+.wk { container: wk / inline-size; }
+.wk-lg { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-block-end: 6px; font-size: var(--text-xs); line-height: 1.5; color: var(--t3); }
+.wk-lg > h3 { margin: 0; margin-inline-end: auto; font-size: var(--text-base); font-weight: 600; line-height: 1.5; color: var(--ink); }
+.wk-lg > span { display: inline-flex; align-items: center; gap: 6px; }
+.wk-note { display: flex; align-items: flex-start; gap: 6px; margin: 0; padding-block-start: 10px; font-size: var(--text-xs); line-height: 1.5; color: var(--t2); }
+.wk-note > svg { flex: none; margin-block-start: 2px; color: var(--sev-warning-ink); }
+.wk-lines { margin: 0; padding: 0; list-style: none; }
+.wk-lines li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding-block: 7px; border-block-end: 1px solid var(--line); }
+.wk-lines small { font-size: var(--text-xs); color: var(--t3); }
+
+/* ── the drawing ──
+   A row is five minutes and has a fixed height, so the type in a class has sizes of its own: its
+   lines must fit the height its hours give it, whatever step the page's type is on. The numbers
+   here are the whole difference between the full week, the narrow one and the small one. */
+.wk-grid {
+  --wk-row: 4px; --wk-head: 28px; --wk-axis: 50px; --wk-axis-end: 9px;
+  --wk-fs-code: 13px; --wk-fs-line: 12px; --wk-fs-axis: 11px; --wk-ls-code: 0; --wk-ls-line: 0;
+  /* a class: its coloured edge, the room before and after it, the room inside it */
+  --wk-edge: 3px; --wk-before: 3px; --wk-after: 2px; --wk-top: 4px; --wk-foot: 2px; --wk-side: 7px;
+  display: grid; min-width: 0; overflow-wrap: normal;
+  grid-template-columns: var(--wk-axis) repeat(var(--wk-days, 5), minmax(0, 1fr));
+  grid-template-rows: var(--wk-head) repeat(var(--wk-rows, 84), var(--wk-row)) auto auto;
+}
+/* Narrow: a phone, or a page's share of a small window. */
+@container wk (max-width: 560px) {
+  .wk-grid {
+    --wk-row: 5px; --wk-axis: 42px; --wk-axis-end: 4px; --wk-fs-code: 12px; --wk-ls-code: -.03em; --wk-ls-line: -.02em;
+    --wk-edge: 2px; --wk-before: 1px; --wk-after: 1px; --wk-top: 3px; --wk-side: 4px;
+  }
+}
+/* The narrowest phones: a code of seven letters still fits its day. */
+@container wk (max-width: 342px) {
+  .wk-grid { --wk-fs-code: 11px; }
+}
+@container wk (max-width: 320px) {
+  .wk-grid { --wk-fs-code: 10px; --wk-side: 2px; }
+}
+/* And in the chat of those phones, which leaves the week less than a page does. */
+@container wk (max-width: 281px) {
+  .wk-grid { --wk-axis: 34px; --wk-axis-end: 2px; --wk-fs-axis: 10px; --wk-fs-line: 11px; --wk-after: 0px; --wk-side: 1px; }
+}
+.wk-grid--mini {
+  --wk-row: 2.5px; --wk-head: 22px; --wk-axis: 37px; --wk-axis-end: 3px;
+  --wk-fs-code: 11px; --wk-fs-line: 11px; --wk-ls-code: -.02em; --wk-ls-line: -.02em;
+  --wk-edge: 2px; --wk-before: 2px; --wk-after: 1px; --wk-top: 1px; --wk-foot: 1px; --wk-side: 2px;
+}
+@container wk (max-width: 312px) {
+  .wk-grid--mini { --wk-before: 1px; --wk-side: 1px; }
+}
+@container wk (max-width: 292px) {
+  .wk-grid--mini { --wk-fs-code: 10px; --wk-ls-code: -.05em; }
+}
+
+/* ── the days, the hours and their lines ── */
+.wk-paper { display: contents; }
+.wk-dh { align-self: center; padding-inline-start: 8px; font-size: var(--text-xs); font-weight: 700; line-height: 16px; color: var(--t2); }
+.wk-vl { grid-row: 1 / -1; inline-size: 1px; justify-self: start; background: var(--rule); }
+.wk-hl { grid-column: 2 / -1; block-size: 1px; align-self: start; background: var(--rule); }
+.wk-hl--on { background: var(--rule-strong); }
+.wk-tm {
+  grid-column: 1; margin-block-start: -8px; padding-inline-end: var(--wk-axis-end); text-align: end;
+  font-family: var(--font-mono); font-size: var(--wk-fs-axis); line-height: 16px; color: var(--t4);
+}
+/* On the run itself: around it, letter spacing is taken off in Arabic. */
+.wk-cd > bdi { letter-spacing: var(--wk-ls-code); }
+:is(.wk-tm, .wk-b3) > bdi { letter-spacing: var(--wk-ls-line); }
+.wk-onl { align-self: center; padding-inline-end: var(--wk-axis-end); text-align: end; font-size: var(--text-micro); font-weight: 600; line-height: 1.3; color: var(--t3); }
+.wk-onc { display: grid; gap: 4px; align-content: start; min-width: 0; padding-block: 6px; }
+.wk-df { padding: 7px 4px 0 8px; font-size: var(--text-xs); line-height: 17px; color: var(--t3); }
+.wk-df b { display: block; font-weight: 600; color: var(--t2); }
+.wk-df:lang(ar) { line-height: 1.5; }
+
+/* ── a class ──
+   Its lines are whole lines. They stand in a column that may wrap, and what wraps is outside the
+   box: a line there is no room for is left out, never cut in half. Every line is Latin (a code, a
+   section, two times) in both languages. */
+.wk-b {
+  --wk-h: var(--line-strong); --wk-ht: var(--surface-2);
+  position: relative; display: flex; flex-flow: column wrap; align-content: flex-start; align-self: stretch; min-width: 0;
+  inline-size: calc(100% / var(--wk-lanes, 1) - var(--wk-before) - var(--wk-after));
+  margin-block: 1px; margin-inline: calc(100% / var(--wk-lanes, 1) * var(--wk-lane, 0) + var(--wk-before)) var(--wk-after);
+  padding: var(--wk-top) var(--wk-side) var(--wk-foot); border: 0 solid var(--wk-h); border-inline-start-width: var(--wk-edge);
+  border-radius: var(--radius-xs); overflow: hidden; background: var(--wk-ht); color: inherit;
+  font-family: inherit; font-size: var(--wk-fs-line); font-weight: 400; line-height: 16px; text-align: start;
+}
+.wk-b > span { inline-size: 100%; }
+.wk-b1 { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; min-height: 18px; }
+.wk-b1 > svg { flex: none; color: var(--ink); opacity: .72; }
+.wk-cd { font-family: var(--font-mono); font-size: var(--wk-fs-code); font-weight: 700; line-height: 18px; color: var(--ink); white-space: nowrap; }
+.wk-b2 { display: flex; justify-content: space-between; gap: 6px; font-weight: 600; color: var(--ink); white-space: nowrap; }
+/* Where the two do not fit beside each other the room gives way. */
+.wk-b2 > bdi { flex: 0 1000 auto; min-width: 0; overflow: clip visible; text-overflow: ellipsis; }
+.wk-b2 > bdi:first-child { flex-shrink: 1; }
+.wk-b2 > .wk-rm { font-weight: 500; color: var(--t2); }
+.wk-b3 { font-variant-numeric: tabular-nums; color: var(--t1); white-space: nowrap; }
+/* Under an hour and a quarter: the section and the time share a line, and the room has none. */
+.wk-b[data-short="true"] { --wk-top: 2px; --wk-foot: 1px; display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: start; column-gap: 7px; }
+.wk-b[data-short="true"] > .wk-b1 { grid-column: 1 / -1; }
+.wk-b[data-short="true"] .wk-rm { display: none; }
+.wk-b--on { margin-block: 0; }
+.wk-b[data-clash="true"] { outline: 2px solid var(--sev-warning); outline-offset: -2px; }
+/* A course the page is not about has no colour, so that the others stand out. */
+.wk-b:not([data-hue]) :is(.wk-cd, .wk-b2) { font-weight: 500; color: var(--t2); }
+/* A section the course could have instead, and not a class. */
+.wk-b[data-kind="alt"] {
+  padding-block: calc(var(--wk-top) - 1px) calc(var(--wk-foot) - 1px); border: 1px dashed var(--wk-h);
+  border-inline-start-width: var(--wk-edge); background: none; pointer-events: none;
+}
+button.wk-b { cursor: pointer; }
+button.wk-b:hover { filter: brightness(.97); }
+button.wk-b:focus-visible { outline: 2px solid var(--text-brand); outline-offset: 1px; z-index: 1; }
+.wk-b[data-open="true"] { box-shadow: inset 0 0 0 2px var(--text-brand); }
+
+/* ── the marks ──
+   What a timetable does to a course. Its word, or its sign where a day has no room for the word:
+   in the week and in the key alike. */
+.wk-mk {
+  flex: none; padding: 0 6px; border-radius: var(--radius-pill); background: var(--card); color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--line-strong); font-size: var(--text-micro); font-weight: 600; line-height: 16px;
+}
+.wk-mk + svg { display: none; }
+.wk-dash { flex: none; inline-size: 16px; block-size: 12px; border: 1px dashed var(--t3); border-inline-start-width: 3px; border-radius: 2px; }
+
+/* ── the words for a class time ──
+   Days and their hour go to the next line in one piece. Where they are too long for a line of a
+   list, or of a phone, only the hour does. */
+.wk-nb { display: inline-block; white-space: nowrap; }
+.wk-nb > bdi { white-space: nowrap; }
+.wk-list .wk-nb { max-inline-size: 100%; white-space: normal; }
+@media (max-width: 768px) {
+  .wk-nb { max-inline-size: 100%; white-space: normal; }
+}
+
+/* ── the colour of a course ── */
+.wk-sw { display: inline-block; flex: none; inline-size: 10px; block-size: 10px; border-radius: 3px; background: var(--wk-h); }
+.wk-sw:not([data-hue]) { display: none; }
+:is(.wk-b, .wk-sw)[data-hue="1"] { --wk-h: var(--wk-c1); --wk-ht: var(--wk-c1-t); }
+:is(.wk-b, .wk-sw)[data-hue="2"] { --wk-h: var(--wk-c2); --wk-ht: var(--wk-c2-t); }
+:is(.wk-b, .wk-sw)[data-hue="3"] { --wk-h: var(--wk-c3); --wk-ht: var(--wk-c3-t); }
+:is(.wk-b, .wk-sw)[data-hue="4"] { --wk-h: var(--wk-c4); --wk-ht: var(--wk-c4-t); }
+:is(.wk-b, .wk-sw)[data-hue="5"] { --wk-h: var(--wk-c5); --wk-ht: var(--wk-c5-t); }
+:is(.wk-b, .wk-sw)[data-hue="6"] { --wk-h: var(--wk-c6); --wk-ht: var(--wk-c6-t); }
+:is(.wk-b, .wk-sw)[data-hue="7"] { --wk-h: var(--wk-c7); --wk-ht: var(--wk-c7-t); }
+:is(.wk-b, .wk-sw)[data-hue="8"] { --wk-h: var(--wk-c8); --wk-ht: var(--wk-c8-t); }
+:is(.wk-b, .wk-sw)[data-hue="9"] { --wk-h: var(--wk-c9); --wk-ht: var(--wk-c9-t); }
+:is(.wk-b, .wk-sw)[data-hue="10"] { --wk-h: var(--wk-c10); --wk-ht: var(--wk-c10-t); }
+
+/* ── where there is less room ── */
+@container wk (max-width: 750px) {
+  .wk-mk { display: none; }
+  .wk-mk + svg { display: inline; }
+  .wk-b:is([data-short="true"], [data-clash="true"]) > .wk-b3 span + span { display: none; }
+}
+@container wk (max-width: 560px) {
+  .wk-dh { padding-inline-start: 0; text-align: center; font-size: var(--wk-fs-line); }
+  .wk-onl { font-size: var(--wk-fs-axis); letter-spacing: -.02em; }
+  .wk-df { padding: 6px 1px 0; text-align: center; font-size: var(--wk-fs-axis); line-height: 14px; }
+  /* "Two classes" is one long word there: it is as large as its day allows. */
+  .wk-df:lang(ar) { --wk-fs-axis: min(11px, 3.5cqi); }
+  /* The sign goes to the section's line: a code of six letters takes the whole first one. */
+  .wk-b1 > svg { position: absolute; inset-block-start: 21px; inset-inline-end: 3px; inline-size: 11px; block-size: 11px; }
+  .wk-b2 { line-height: 15px; }
+  .wk-rm { display: none; }
+  .wk-b3 { font-size: var(--wk-fs-axis); line-height: 14px; }
+  .wk-b .wk-b3, .wk-b .wk-b3 > bdi[dir="ltr"] { white-space: normal; }
+  .wk-b[data-short="true"] { --wk-top: 1px; --wk-foot: 0px; display: flex; }
+}
+
+/* ── the small week ──
+   Beside something it belongs to. The times are in the table next to it and in the hours. It is
+   as small on a phone as on a computer. */
+.wk-grid--mini .wk-dh { padding-inline-start: 4px; text-align: start; font-size: var(--wk-fs-line); }
+.wk-grid--mini .wk-onl { padding-inline-end: 0; font-size: var(--text-micro); letter-spacing: -.02em; }
+.wk-grid--mini :is(.wk-b3, .wk-rm, .wk-mk, .wk-b1 > svg) { display: none; }
+.wk-grid--mini .wk-b1 { min-height: 14px; }
+.wk-grid--mini .wk-cd { line-height: 14px; }
+.wk-grid--mini .wk-b2 { line-height: 13px; }
+.wk-grid--mini .wk-b--on { min-height: 34px; }
+/* Under an hour and a quarter: fifty minutes are 23 pixels, which two tight lines just fit. */
+.wk-grid--mini .wk-b[data-short="true"] { --wk-top: 0px; --wk-foot: 0px; display: flex; flex-flow: column nowrap; }
+.wk-grid--mini .wk-b[data-short="true"] > span { min-height: 0; overflow: clip visible; line-height: 11.5px; }
+.wk-grid--mini .wk-b[data-short="true"] .wk-cd { line-height: 11.5px; }
+
+/* ── a week and the list of its courses ──
+   Beside each other where both have room, and else the list under the week, in as many columns as
+   fit. */
+.wk-pair { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 20px 32px; }
+.wk-pair > .wk { flex: 999 1 560px; min-width: 0; }
+/* On a phone the days need every pixel: the week takes most of the padding of its card too. */
+@media (max-width: 480px) {
+  .wk-pair > .wk { margin-inline: -10px; }
+  .wk-pair > .wk > .wk-lg { padding-inline: 10px; }
+}
+.wk-list { flex: 1 1 336px; min-width: 0; font-size: var(--text-xs); line-height: 1.5; color: var(--t2); }
+.wk-list > :is(h3, h5) {
+  display: flex; justify-content: space-between; gap: 8px; margin: 0; padding-block-end: 6px; border-block-end: 1px solid var(--rule-strong);
+  font-size: var(--text-base); font-weight: 600; line-height: 22px; color: var(--ink);
+}
+.wk-list > :is(h3, h5) > span { font-size: var(--text-xs); font-weight: 500; color: var(--t3); }
+.wk-list > ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 0 32px; margin: 0; padding: 0; list-style: none; }
+.wk-list li { display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: start; align-items: center; gap: 2px 10px; padding-block: 10px; border-block-end: 1px solid var(--line); }
+.wk-list li > :nth-child(n+3) { grid-column: 1 / -1; }
+.wk-list strong { font-family: var(--font-mono); font-size: var(--text-xs); font-weight: 700; color: var(--ink); }
+.wk-list .wk-when { display: flex; justify-content: space-between; gap: 12px; color: var(--t1); font-variant-numeric: tabular-nums; }
+.wk-list .wk-when > b { font-weight: 600; color: var(--ink); }

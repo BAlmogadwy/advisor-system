@@ -175,14 +175,9 @@ test('classifier: an escaper does not make an event handler, an unquoted value o
     'const a = `<td onclick="pick(\'${esc(id)}\')" data-n="${Number(n)}">x</td>`;',
     'const b = `<td class=${esc(cls)} ${on ? \'checked\' : \'\'}>${esc(t)}</td>`;',
     "const c = `<a href='/x/${encodeURIComponent(p)}' title=\"${encodeURIComponent(q)}\">${encodeURIComponent(r)}</a>`;",
-    "const d = `<b title='${_escapeText(t)}'>${_escapeText(u)}</b>`;",
+    "const d = `<b title='${esc(t)}'>${esc(u)}</b>`;",
   ].join(NL);
   assert.deepEqual(sinks(src).fingerprints, { 't.js|esc(id)': 1, 't.js|esc(cls)': 1, 't.js|encodeURIComponent(p)': 1 });
-  // shared-timetable's _escapeText leaves ' alone: not enough in a single-quoted value.
-  assert.deepEqual(sinks(src, 'shared-timetable.js').fingerprints, {
-    'shared-timetable.js|esc(id)': 1, 'shared-timetable.js|esc(cls)': 1,
-    'shared-timetable.js|encodeURIComponent(p)': 1, 'shared-timetable.js|_escapeText(t)': 1,
-  });
 });
 
 test('scanner: innerHTML right-hand sides and nested literals printed into HTML are HTML', () => {
@@ -380,21 +375,14 @@ test('repository: every trusted escaper is defined in static/js and escapes & < 
   for (const name of scanner.ESCAPERS) {
     assert.ok(definitions.some(d => d.name === name), `${name} is trusted but defined nowhere in static/js: drop it from ESCAPERS`);
   }
-  // Every definition escapes all five, but for the WEAK_ESCAPERS, which leave ' alone (and are listed exactly).
+  // Every definition escapes all five.
   for (const d of definitions) {
     const where = `${d.file}:${d.line} ${d.name}`;
     assert.equal(typeof d.fn, 'function', `${where}: the definition could not be read alone`);
     const out = String(d.fn(DANGEROUS));
     assert.equal(out.replace(ENTITY, e => ENTITIES[e]), DANGEROUS, `${where} changes text: ${out}`);
     const leftRaw = [...DANGEROUS].filter(c => out.replace(ENTITY, '').includes(c));
-    const weak = (scanner.WEAK_ESCAPERS[d.file] || []).includes(d.name);
-    const message = weak && !leftRaw.length
-      ? `${where} escapes ' as well: drop it from WEAK_ESCAPERS`
-      : `${where} leaves ${leftRaw.join(' ')} raw: ${out}`;
-    assert.deepEqual(leftRaw, weak ? ["'"] : [], message);
-  }
-  for (const [file, names] of Object.entries(scanner.WEAK_ESCAPERS)) {
-    for (const name of names) assert.ok(definitions.some(d => d.file === file && d.name === name), `WEAK_ESCAPERS lists ${file} ${name}, which is not defined there`);
+    assert.deepEqual(leftRaw, [], `${where} leaves ${leftRaw.join(' ')} raw: ${out}`);
   }
   // A file calls an escaper it defines, or a top-level one of shared-utils.js (a global on every page).
   const globals = scanner.ESCAPERS.filter(name => rx('^function~s+' + name + '~s*~(', 'm').test(sources['shared-utils.js']));

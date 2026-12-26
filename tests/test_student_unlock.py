@@ -1456,7 +1456,7 @@ def test_home_shows_the_published_timetable_and_names_its_term(plan):
     r = c.get("/student/")
     assert r.context["timetable_is_fallback"] is True
     assert (r.context["timetable_year"], r.context["timetable_term"]) == ("1447", "2")
-    assert r.context["timetable_panels"][0]["timetable"], (
+    assert r.context["timetable_panels"][0]["week"]["classes"], (
         "the fallback must actually render meetings"
     )
     ts.delete()

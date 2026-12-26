@@ -87,7 +87,7 @@ class PlannerBoardZonesTests(PlannerBoardCase):
         self._fetch(page, "4500000")
         expect(page.locator("#plbCurTT")).to_be_visible()
         self.assertFalse(page.evaluate("document.getElementById('plbCurTT').open"))
-        expect(page.locator("#plbCurTTWeek .plb-b")).to_have_count(0)
+        expect(page.locator("#plbCurTTWeek .wk-b")).to_have_count(0)
         digest = self._text(page, "#plbCurTTDigest")
         # codes only, never meetings or times
         self.assertEqual(digest, "CS301 · CS322 · CS330")
@@ -95,14 +95,14 @@ class PlannerBoardZonesTests(PlannerBoardCase):
         expect(page.locator(".plb-curtt-show")).to_be_visible()
         expect(page.locator(".plb-curtt-hide")).to_be_hidden()
         page.click("#plbCurTT > summary")
-        expect(page.locator("#plbCurTTWeek .plb-b")).to_have_count(6)
-        self.assertEqual(page.locator("#plbCurTTWeek .plb-b[data-kind='reg']").count(), 6)
+        expect(page.locator("#plbCurTTWeek .wk-b")).to_have_count(6)
+        self.assertEqual(page.locator("#plbCurTTWeek .wk-b:not([data-kind])").count(), 6)
         # the same blocks as the Registered week below, drawn by the same grid
-        self.assertEqual(page.locator("#plbWeek .plb-b").count(), 6)
+        self.assertEqual(page.locator("#plbWeek .wk-b:not([data-kind='alt'])").count(), 6)
         expect(page.locator(".plb-curtt-hide")).to_be_visible()
         expect(page.locator(".plb-curtt-show")).to_be_hidden()
         page.click("#plbCurTT > summary")
-        expect(page.locator("#plbCurTTWeek .plb-b")).to_have_count(0)  # closed: nothing drawn
+        expect(page.locator("#plbCurTTWeek .wk-b")).to_have_count(0)  # closed: nothing drawn
         page.context.close()
 
     def test_the_open_timetable_is_redrawn_for_the_next_student(self) -> None:
@@ -119,9 +119,9 @@ class PlannerBoardZonesTests(PlannerBoardCase):
         fake.context_answer = answer
         page = self._open(fake)
         page.click("#plbCurTT > summary")
-        expect(page.locator("#plbCurTTWeek .plb-b")).to_have_count(6)
+        expect(page.locator("#plbCurTTWeek .wk-b")).to_have_count(6)
         self._fetch(page, OTHER_ID)
-        expect(page.locator("#plbCurTTWeek .plb-b")).to_have_count(1)
+        expect(page.locator("#plbCurTTWeek .wk-b")).to_have_count(1)
         self.assertEqual(self._text(page, "#plbCurTTDigest"), "AI499")
         self.assertTrue(page.evaluate("document.getElementById('plbCurTT').open"))
 
@@ -133,7 +133,7 @@ class PlannerBoardZonesTests(PlannerBoardCase):
         expect(page.locator(".plb-curtt-show")).to_have_text("عرض")
         page.click("#plbCurTT > summary")
         expect(page.locator(".plb-curtt-hide")).to_have_text("إخفاء")
-        expect(page.locator("#plbCurTTWeek .plb-b")).to_have_count(6)
+        expect(page.locator("#plbCurTTWeek .wk-b")).to_have_count(6)
         page.context.close()
         fake = BuildFake()
 
@@ -295,13 +295,15 @@ class PlannerBoardZonesTests(PlannerBoardCase):
     def test_the_current_timetable_blocks_are_inert(self) -> None:
         page, _ = self._built()
         page.click("#plbCurTT > summary")
-        expect(page.locator("#plbCurTTWeek .plb-b")).to_have_count(6)
+        expect(page.locator("#plbCurTTWeek .wk-b")).to_have_count(6)
         self.assertEqual(
             page.locator(
                 "#plbCurTTWeek button, #plbCurTTWeek [data-act], #plbCurTTWeek [tabindex]"
             ).count(),
             0,
         )
+        tags = page.eval_on_selector_all("#plbCurTTWeek .wk-b", "bs => bs.map(b => b.tagName)")
+        self.assertEqual(tags, ["DIV"] * 6)
 
     def test_the_disclosure_is_drawn_again_only_when_the_registered_week_changes(self) -> None:
         from tests.planner_board_support import _row, context_for
@@ -317,15 +319,15 @@ class PlannerBoardZonesTests(PlannerBoardCase):
         fake.context_answer = answer
         page, _ = self._built(fake)
         page.click("#plbCurTT > summary")
-        expect(page.locator("#plbCurTTWeek .plb-b")).to_have_count(6)
-        tag = "document.querySelector('#plbCurTTWeek .plb-wk').__tag = 1"
-        read = "document.querySelector('#plbCurTTWeek .plb-wk').__tag === 1"
+        expect(page.locator("#plbCurTTWeek .wk-b")).to_have_count(6)
+        tag = "document.querySelector('#plbCurTTWeek .wk-grid').__tag = 1"
+        read = "document.querySelector('#plbCurTTWeek .wk-grid').__tag === 1"
         page.evaluate(tag)
         page.click("#plbRegIgnore")  # the build goes out of date: the week below is drawn again
         expect(page.locator("#plbBuildLine")).to_contain_text("plan changed")
         self.assertTrue(page.evaluate(read))
         self._fetch(page, OTHER_ID)
-        expect(page.locator("#plbCurTTWeek .plb-b")).to_have_count(1)
+        expect(page.locator("#plbCurTTWeek .wk-b")).to_have_count(1)
         self.assertNotEqual(page.evaluate(read), True)
 
     # ── the header and the rules wording ─────────────────────────────────────
