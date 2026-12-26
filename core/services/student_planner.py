@@ -132,6 +132,10 @@ class PlannerRequest:
     #: Whether to say which change of section would let in a course that is left out
     #: (`planner_swaps`). It is only said: a course that stays put stays put here too.
     suggest_swaps: bool = False
+    #: A course to have in every alternative this once, because the student tries a change for
+    #: it. They can still do without it: where ``suggest_swaps`` says which course another one
+    #: fits instead of, this is one of them like any other new course.
+    tried_course: str = ""
 
 
 def run_solver(
@@ -444,7 +448,11 @@ def build_student_options(request: PlannerRequest) -> dict[str, Any]:
     # a named course is never dropped in favour of a recommended one.
     wanted = [normalize_code(c) for c in request.must_include if str(c).strip()]
     held_to_place = [normalize_code(c) for c in request.held_to_place if str(c).strip()]
-    required = [normalize_code(c) for c in request.required_courses if str(c).strip()]
+    required = [
+        normalize_code(c)
+        for c in (*request.required_courses, request.tried_course)
+        if str(c).strip()
+    ]
     required = list(dict.fromkeys(required + held_to_place))
     required_set = set(required)
     pinned = {
@@ -621,6 +629,8 @@ def build_student_options(request: PlannerRequest) -> dict[str, Any]:
             "credits": _credit_for(code, credits),
             "must_take": code in required_set,
         }
+        if code == normalize_code(request.tried_course):
+            item["only_tried"] = True
         if code in pinned:
             item["pinned_sections"] = [{"term_section_id": int(pinned[code])}]
         shortlist.append(item)

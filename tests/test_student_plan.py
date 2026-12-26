@@ -973,26 +973,29 @@ def test_a_change_goes_to_the_week_that_is_held_where_that_is_all_there_is_to_sh
     assert told_of("SP212", body) == (["SP202 M2"], {})
 
 
-def test_a_course_that_could_come_for_the_one_that_is_tried_is_not_said_to_be_out_of_reach():
-    """The build for a try keeps its course in every timetable, and beside it nothing may help
-    another one. Only the usual build can say that nothing does."""
-
-    def made(**said: list | None) -> dict:
-        suggestions = [
-            {"course_codes": [code], "complete": ways is not None, "ways": ways or []}
-            for code, ways in said.items()
-        ]
-        return {
-            "alternatives": [{"key": 1, "courses": [], "swap_suggestions": suggestions}],
-            "unplaced": [],
-            "swap_suggestions": suggestions,
-        }
-
-    way = {"changes": []}
-    tried = made(BB1=[], CC1=[], DD1=[], EE1=[], FF1=[way])
-    always = made(BB1=[], CC1=[way], DD1=None)
-    ((option,),) = [planner_drafts._with_the_rest("AA1", tried, always)["alternatives"]]
-    assert [found["course_codes"] for found in option["swap_suggestions"]] == [["BB1"], ["FF1"]]
+@pytest.mark.parametrize("others", [(), ("SP215", "SP216")])
+def test_after_a_try_it_says_what_it_said_of_the_same_timetable_before(page, others):
+    """SP217 clashes with SP202, which could change, and with SP214. So it fits instead of SP214,
+    also where every timetable is made with SP214 because the student tries that one. For the
+    other section of SP214 both SP215 and SP216 would have to go. Nothing lets in SP218."""
+    for code, label, *classes in (
+        ("SP214", "M1", "TUE 08:00"),
+        *([("SP214", "M2", "SUN 14:00", "THU 08:00")] if others else []),
+        ("SP215", "M1", "SUN 14:00"),
+        ("SP216", "M1", "THU 08:00"),
+        ("SP217", "M1", "MON 09:00", "TUE 08:00"),
+        ("SP218", "M1", "SUN 09:00"),
+    ):
+        if label == "M1":
+            sp.add_course(code)
+        times = tuple((day, start, start[:3] + "50") for day, start in map(str.split, classes))
+        sp.add_section(code, label, times)
+    page.save("SP214", *others, "SP217", "SP218")
+    for asked in ({}, {"with_course": "SP214"}):
+        body = page.build(**asked)
+        assert {"SP214", *others} <= courses_of(body["alternatives"][0]).keys()
+        assert told_of("SP217", body)[0] == ["SP202 M2 instead of SP214"]
+        assert told_of("SP218", body)[0] == []
 
 
 def test_timetables_made_before_there_were_suggestions_still_read(page):

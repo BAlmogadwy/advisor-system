@@ -267,7 +267,11 @@ def test_an_option_that_places_fewer_is_asked_only_about_what_no_option_has(staf
 
 
 def beside(
-    rows: dict[str, TermSection], *options: str, must: tuple[str, ...] = (), room: int | None = None
+    rows: dict[str, TermSection],
+    *options: str,
+    must: tuple[str, ...] = (),
+    tried: str = "",
+    room: int | None = None,
 ) -> tuple[list[dict], list[list[dict]]]:
     """What the reply and each of these options say, for a student who is in CS902 M1, or in CS903
     as well. Every course has three hours."""
@@ -288,7 +292,9 @@ def beside(
     ]
     found = planner_swaps.for_build(
         built,
-        shortlist=[item(code, must_take=code in must) for code in codes],
+        shortlist=[
+            item(code, must_take=code in (*must, tried), only_tried=code == tried) for code in codes
+        ],
         usable=offered(*codes),
         kept=baseline,
         held_ids=(),
@@ -382,6 +388,15 @@ def test_no_required_course_goes_for_another(three_hours_a_day):
     assert told(found) == {"CS901": ["CS902 M1>M2 instead of CS905"]}
     must = "CS904", "CS905", "CS906"
     assert beside(three_hours_a_day, ALL_THREE, must=must, room=9)[0] == []
+
+
+def test_a_course_that_is_only_tried_may_go_like_any_other_new_one(three_hours_a_day):
+    """Every option has it, as if it were required. The student can still do without it."""
+    must, tried = ("CS904", "CS906"), "CS905"
+    found, _each = beside(three_hours_a_day, ALL_THREE, must=must, tried=tried, room=9)
+    assert told(found) == {"CS901": ["CS902 M1>M2 instead of CS905"]}
+    found, _each = beside(three_hours_a_day, ALL_THREE, tried=tried, room=9)
+    assert told(found) == {"CS901": ["CS902 M1>M2 instead of CS904 or CS905 or CS906"]}
 
 
 def test_that_nothing_helps_is_said_only_where_it_is_always_so():
@@ -502,7 +517,7 @@ def test_what_else_is_so_is_said_only_where_it_is_so_whichever_course_goes():
 class MadeUp:
     """A plan made up by chance: two registered courses and four new ones, each with up to three
     sections in a week of eight hours, a timetable of some of the new ones, which of them are
-    required, and the hours there are. Every course has three."""
+    required or only tried, and the hours there are. Every course has three."""
 
     HELD, NEW = ("HH1", "HH2"), ("AA1", "BB1", "CC1", "DD1")
 
@@ -537,6 +552,7 @@ class MadeUp:
                     break
         self.required = {code for code in self.placed if draw.random() < 0.25}
         self.others = [code for code in self.placed if code not in self.required]
+        self.tried = draw.choice([None, *self.others])
 
     @staticmethod
     def _free(sections: Sequence[dict[str, Any]]) -> bool:
@@ -564,7 +580,14 @@ class MadeUp:
         ]
         found = planner_swaps.for_build(
             [{"scheduled": len(mappings), "mappings": mappings}],
-            shortlist=[item(code, must_take=code in self.required) for code in self.NEW],
+            shortlist=[
+                item(
+                    code,
+                    must_take=code in self.required or code == self.tried,
+                    only_tried=code == self.tried,
+                )
+                for code in self.NEW
+            ],
             usable={code: self.sections[code] for code in self.NEW},
             kept=kept,
             held_ids=(),

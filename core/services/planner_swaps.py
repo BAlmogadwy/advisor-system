@@ -301,6 +301,9 @@ def for_build(
     Where there is no option at all they are about what kept the build from one: the required
     courses together, or else each course by itself, beside what the student holds.
 
+    A course of the ``shortlist`` that is ``only_tried`` is in every option although it is not
+    required: like any other new one it may go for another.
+
     ``usable`` are the sections the build could choose from, and with them any it had to leave
     aside because their times are unknown. ``kept`` are the registered rows it worked around.
     Where registered courses are rows of the shortlist instead, ``held_ids`` are their sections.
@@ -311,10 +314,13 @@ def for_build(
     keeps = tuple(held_sections(kept))
     asked: dict[str, Row[Section]] = {}
     required: list[str] = []
+    tried: set[str] = set()
     for item in shortlist:
         course = normalize_code(item.get("course_code"))
         if item.get("must_take"):
             required.append(course)
+        if item.get("only_tried"):
+            tried.add(course)
         if str(item.get("status", "Eligible")) == "Eligible":
             allowed = catalogue_sections(course, usable.get(course, ()), online)
             asked[course] = _asked(course, allowed, rows.get(course))
@@ -357,7 +363,8 @@ def for_build(
                 beside = lets_in(left_out, now, placed)
                 said = {course: one for course, one in beside.items() if one["ways"]}
                 lacking = [course for course in nowhere if course not in said]
-                said |= _instead(lacking, placed, required, partial(lets_in, nowhere, now))
+                stays = {*required} - tried
+                said |= _instead(lacking, placed, stays, partial(lets_in, nowhere, now))
                 found[week] = [said[course] for course in left_out if course in said]
             option["swap_suggestions"] = found[week]
         return next(iter(found.values()))
