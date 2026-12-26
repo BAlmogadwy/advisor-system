@@ -485,6 +485,17 @@ def test_every_list_names_the_courses_of_an_elective(admin: Client) -> None:
     assert row[2:4] == ("Q7(0.00) elective E1;E3(0.00)", "Q7(0.00) elective E2")
 
 
+def test_the_filter_names_only_the_courses_with_an_open_section() -> None:
+    _plan({"R3": (3, 3, None), "E2": (2, 3, None)})
+    _elective(("E2",))
+    _elective(("E2",), code="Q8")
+    _student(("R3",))
+    _section("Q8")
+    for sooner, named in ((True, ["Q8"]), (False, ["Q7", "Q8"])):
+        [row] = _report(other_only_if_sooner=sooner, min_score=0.0)["items"]
+        assert [one["electives"] for one in row["missing_other"]] == [named]
+
+
 @pytest.mark.parametrize("status", ["passed", "studying"])
 def test_a_course_the_student_has_is_not_named_as_missing(status: str) -> None:
     _plan({"R3": (3, 3, None), "E1": (1, 3, None)})
