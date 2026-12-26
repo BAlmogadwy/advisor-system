@@ -9,6 +9,7 @@ from __future__ import annotations
 import itertools
 import random
 from collections import Counter
+from dataclasses import replace
 
 import pytest
 
@@ -240,6 +241,45 @@ def test_a_section_with_a_class_at_an_unknown_time_is_not_offered():
     assert not fewest_changes([term.wanted("CS901", "M1")], []).fits
 
 
+@pytest.mark.parametrize("labels", ["M2 M3 M5", "M3 M2 M5"])
+@pytest.mark.parametrize("half", ["M2", "M3", "M5"])
+def test_a_half_known_section_neither_hides_a_whole_one_nor_is_named_beside_it(labels, half):
+    """What is known of it is held at the very times of the other two."""
+    same = {f"CS902 {label}": SUNDAY["CS902 M2"] for label in labels.split()}
+    term = Term({**SUNDAY, **same}, partly=(f"CS902 {half}",))
+    (way,) = fewest_changes([term.wanted("CS901", "M1")], [term.held("CS902", "M1", labels)]).ways
+    change = way.changes[1]
+    named = [change.new.label, *(section.label for section in change.same_times)]
+    assert named == [label for label in ("M2", "M3", "M5") if label != half]
+
+
+@pytest.mark.parametrize(
+    "times, nothing_helps",
+    [
+        ("MON 08:00-09:15", False),  # As far as anybody knows it is out of the way there.
+        ("", False),
+        (SUNDAY["CS901 M1"], True),  # Whatever is unknown of it, it meets CS901 again.
+        ("TUE 08:30-09:45", True),  # CS903 stays, and would be in its way.
+    ],
+)
+def test_a_half_known_section_leaves_it_open_where_it_might_do(times, nothing_helps):
+    term = Term({**SUNDAY, "CS902 M2": times}, partly=("CS902 M2",))
+    week = [term.held("CS902", "M1", "M2"), term.held("CS903", "M1")]
+    answer = fewest_changes([term.wanted("CS901", "M1")], week)
+    assert not answer.fits and answer.ways == ()
+    assert answer.complete == nothing_helps
+    # A course that is not in the way may have any number of them.
+    term = Term(SUNDAY, partly=("CS903 M2",))
+    week = [term.held("CS902", "M1"), term.held("CS903", "M1", "M2")]
+    assert fewest_changes([term.wanted("CS901", "M1")], week).complete
+
+
+def test_in_a_week_that_is_half_known_itself_nobody_can_say_that_nothing_helps():
+    term = Term(SUNDAY, partly=("CS902 M1",))
+    answer = fewest_changes([term.wanted("CS901", "M1")], [term.held("CS902", "M1")])
+    assert answer.ways == () and not answer.complete
+
+
 def test_what_is_known_of_a_half_known_section_takes_its_time():
     term = Term(SUNDAY, partly=("CS902 M1",))
     assert not fewest_changes([term.wanted("CS901", "M1")], [term.held("CS902", "M1")]).fits
@@ -340,6 +380,29 @@ def test_sections_at_the_same_times_are_one_way_that_names_them_all():
     assert found[0].changes[1].same_times == ()
 
 
+def test_the_section_a_course_is_in_stands_for_the_others_at_its_times():
+    """Asked about where it is, or in M1 at the same times, it stays: that would be no change."""
+    term = Term({**SUNDAY, "CS903 M4": SUNDAY["CS902 M1"], "CS902 M3": SUNDAY["CS902 M1"]})
+    asked = term.planned("CS902", "M3", "M1 M3")
+    (way,) = fewest_changes([asked], [term.held("CS903", "M4", "M2")]).ways
+    assert said(way) == "CS902 M3>M3, CS903 M4>M2"
+    assert [change.course for change in way.switches] == ["CS903"]
+
+
+def test_a_course_asked_about_counts_in_the_week_where_it_is():
+    """The student is in CS902 on Sunday and in CS903 on Tuesday, and asks for CS902 on Tuesday."""
+    term = Term({**SUNDAY, "CS902 M5": "TUE 08:30-09:45"})
+    asked, beside = term.planned("CS902", "M1", "M5"), term.held("CS903", "M1", "M2")
+    (way,) = fewest_changes([asked], [beside]).ways
+    assert said(way) == "CS902 M1>M5, CS903 M1>M2"
+    assert (way.now.days, way.after.days) == ((0, 2), (2, 3))
+    assert way.group == "same", "two days before and two after"
+    # Unless the week it is asked about is one that does not have it.
+    without = facts_of(beside.here)
+    (way,) = fewest_changes([asked], [beside], now=without).ways
+    assert (way.now, way.group) == (without, "lose")
+
+
 def test_the_week_after_a_way_has_each_course_where_the_way_puts_it():
     term = Term({**SUNDAY, "CS903 M3": "SUN 09:00-10:15"})
     rows = [term.wanted("CS901", "M1"), term.held("CS902", "M1", "M2"), term.held("CS903", "M1")]
@@ -360,17 +423,30 @@ def test_the_week_after_a_way_has_each_course_where_the_way_puts_it():
 # ---------------------------------------------------------------------------
 
 
-def test_a_search_that_stopped_says_so():
-    term = Term(SUNDAY)
-    asked = [term.wanted("CS901", "M1")], [term.held("CS902", "M1")]
+@pytest.mark.parametrize("others, ways", [("", 0), ("M2 M3", 2)])
+def test_a_search_that_stopped_says_so(others, ways):
+    term = Term({**SUNDAY, "CS902 M3": "WED 10:00-11:15"})
+    asked = [term.wanted("CS901", "M1")], [term.held("CS902", "M1", others)]
     steps = Steps(100)
-    assert fewest_changes(*asked, steps=steps).complete
+    answer = fewest_changes(*asked, steps=steps)
+    assert answer.complete and len(answer.ways) == ways
     enough = 100 - steps.left
-    assert enough > 0
-    assert fewest_changes(*asked, steps=Steps(enough)).complete
-    short = Steps(enough - 1)
-    answer = fewest_changes(*asked, steps=short)
-    assert short.ran_out and not answer.complete and not answer.fits and not answer.ways
+    assert fewest_changes(*asked, steps=Steps(enough)) == answer
+    stopped = [fewest_changes(*asked, steps=Steps(limit)) for limit in range(enough)]
+    assert stopped and not any(one.complete or one.fits for one in stopped)
+    # What it had found by then it gives.
+    assert {len(one.ways) for one in stopped} == {0, *range(ways)}
+
+
+def test_one_search_of_several_takes_its_share_and_no_more():
+    whole = Steps(5)
+    first = whole.share(3)
+    assert [first.take() for _ in range(4)] == [True, True, True, False]
+    assert first.ran_out and not whole.ran_out and whole.left == 2
+    # The next has a share of its own, as far as there is anything left of the whole.
+    second = whole.share(3)
+    assert [second.take() for _ in range(3)] == [True, True, False]
+    assert second.ran_out and whole.ran_out
 
 
 # ---------------------------------------------------------------------------
@@ -387,15 +463,12 @@ def _random_times(draw: random.Random) -> str:
     return "; ".join(parts)
 
 
-def _random_week(draw: random.Random) -> tuple[Row, list[Row]]:
-    """A course to fit in, and four of a week: registered, planned, open or there for good."""
-    term = Term(
-        {
-            f"CS90{course} M{label}": _random_times(draw)
-            for course in range(1, 6)
-            for label in range(1, 5)
-        }
-    )
+def _random_week(draw: random.Random, partly: float = 0) -> tuple[Row, list[Row]]:
+    """A course to fit in, and four of a week: registered, planned, open or there for good.
+    Of so many of the sections a class is missing."""
+    names = [f"CS90{course} M{label}" for course in range(1, 6) for label in range(1, 5)]
+    half_known = tuple(name for name in names if partly and draw.random() < partly)
+    term = Term({name: _random_times(draw) for name in names}, partly=half_known)
     week = []
     for course in ("CS902", "CS903", "CS904", "CS905"):
         first, *others = draw.sample(["M1", "M2", "M3", "M4"], draw.choice([1, 3, 4, 4]))
@@ -472,3 +545,32 @@ def test_the_search_finds_what_trying_everything_finds_and_nothing_else():
             assert answer.ways[0].asks == min(asks)
         seen["fits" if answer.fits else str(cheapest) if answer.ways else "none"] += 1
     assert min(seen[kind] for kind in ("fits", "1", "2", "none")) >= 20, seen
+
+
+def test_that_nothing_helps_is_said_exactly_where_no_unknown_time_leaves_a_way_open():
+    """Trying everything twice: with the sections whose times are known, and with all of them, as
+    if the rest of their week were free."""
+    draw = random.Random(20261227)
+    seen: Counter[str] = Counter()
+
+    def cheapest(wanted: Row, week: list[Row]) -> int:
+        return min((cost for _put, cost, _needed in _everything(wanted, week)), default=9)
+
+    def known(row: Row) -> Row:
+        return replace(
+            row,
+            free=tuple(s for s in row.free if s.readable),
+            change=tuple(s for s in row.change if s.readable),
+        )
+
+    for _ in range(1000):
+        wanted, week = _random_week(draw, partly=0.3)
+        answer = fewest_changes([wanted], week)
+        need = cheapest(known(wanted), [known(row) for row in week])
+        assert (answer.fits, bool(answer.ways)) == (need == 0, need in (1, 2))
+        if need > 2:
+            week_is_known = all(section.readable for row in week for section in row.here)
+            might = cheapest(wanted, week) <= 2
+            assert answer.complete == (week_is_known and not might)
+            seen[f"{week_is_known} {might}"] += 1
+    assert len(seen) == 4 and min(seen.values()) >= 20, seen

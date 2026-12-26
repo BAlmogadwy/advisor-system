@@ -20,7 +20,7 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
-from core.services.class_week import Section, read_meetings
+from core.services.class_week import Facts, Section, facts_of, read_meetings
 from core.services.course_identity import (
     SharedCodes,
     programme_course_names,
@@ -40,8 +40,10 @@ from core.services.student_helpers import normalize_code
 from core.services.student_plan import online_meetings
 from core.services.timetable_course_exclusion import stays_with_its_supervisor
 
-#: How much of a search one reply may take, over all its courses.
+#: How much of a search one reply may take, over all its courses, and how much of that one course.
+#: The most that a search has taken for a real student is 155.
 STEPS = 200_000
+STEPS_OF_ONE = 20_000
 
 
 @dataclass(frozen=True)
@@ -54,8 +56,7 @@ class Suggestion:
     ways: tuple[Way[Section], ...]
     #: For each way, which of the other courses left out fit in its week as well.
     also: tuple[tuple[str, ...], ...]
-    #: Whether everything was looked at, and the times of every section of the courses are known.
-    #: Only then does no way mean that there is none.
+    #: Only then does no way mean that there is none (`section_swaps.Answer`).
     complete: bool
 
 
@@ -63,28 +64,36 @@ def suggest(
     week: Iterable[Row[Section]],
     left_out: Iterable[Sequence[Row[Section]]],
     *,
+    now: Facts | None = None,
     hours: Mapping[str, int] | None = None,
     room: int | None = None,
     steps: Steps | None = None,
 ) -> list[Suggestion]:
     """What would let each of these into the week, where a change of section is what it takes.
 
-    Every one of ``left_out`` is a course, or several that only count together. ``room`` is how
-    many hours the week has left, None where nobody limits them.
+    Every one of ``left_out`` is a course, or several that only count together. ``now`` is what
+    the week asks before a change, where a course left out is not in it although the student is.
+    ``room`` is how many hours the week has left, None where nobody limits them.
+
+    Of a course the student holds in two sections nothing is said. A build has one section for a
+    course, and half of this one is no place in it.
     """
     week = tuple(week)
-    groups = [tuple(group) for group in left_out]
-    steps = steps or Steps(STEPS)
+    groups = [group for group in map(tuple, left_out) if not any(map(_in_two, group))]
+    whole = steps or Steps(STEPS)
 
     def within(rows: Iterable[Row[Section]]) -> bool:
         return room is None or sum((hours or {}).get(row.course, 0) for row in rows) <= room
 
+    def offered(row: Row[Section]) -> bool:
+        return any(section.readable for section in (*row.free, *row.change))
+
     found = []
     for group in groups:
-        known = [[section.readable for section in (*row.free, *row.change)] for row in group]
-        if not within(group) or not all(map(any, known)):
+        if not within(group) or not all(map(offered, group)):
             continue
-        answer = fewest_changes(group, week, steps=steps)
+        steps = whole.share(STEPS_OF_ONE)
+        answer = fewest_changes(group, week, now=now, steps=steps)
         if answer.fits:
             continue
         also = []
@@ -98,9 +107,13 @@ def suggest(
                     beside += other
             also.append(tuple(row.course for row in beside))
         courses = tuple(row.course for row in group)
-        complete = answer.complete and all(map(all, known))
-        found.append(Suggestion(courses, answer.ways, tuple(also), complete))
+        found.append(Suggestion(courses, answer.ways, tuple(also), answer.complete))
     return found
+
+
+def _in_two(row: Row[Section]) -> bool:
+    """Whether the student is in two sections of the course, a lecture and its lab."""
+    return len(row.here) > 1
 
 
 # ---------------------------------------------------------------------------
@@ -277,9 +290,10 @@ def for_build(
     Where there is no option at all they are about what kept the build from one: the required
     courses together, or else each course by itself, beside what the student holds.
 
-    ``usable`` are the sections the build could choose from. ``kept`` are the registered rows it
-    worked around. Where registered courses are rows of the shortlist instead, ``held_ids`` are
-    their sections. ``open_to_held`` are all the sections of the registered courses.
+    ``usable`` are the sections the build could choose from, and with them any it had to leave
+    aside because their times are unknown. ``kept`` are the registered rows it worked around.
+    Where registered courses are rows of the shortlist instead, ``held_ids`` are their sections.
+    ``open_to_held`` are all the sections of the registered courses, of unknown times too.
     """
     online = _online(usable, open_to_held)
     rows = registered_week(kept, open_to_held, program, online=online, held_ids=held_ids)
@@ -307,14 +321,16 @@ def for_build(
             }
             week = frozenset(placed.values())
             if week not in found:
+                own = [*kept_rows, *(_in(asked[c], section) for c, section in placed.items())]
                 found[week] = as_data(
                     suggest(
-                        [*kept_rows, *(_in(asked[c], section) for c, section in placed.items())],
+                        own,
                         [
                             [_wanted(row)]
                             for course, row in asked.items()
                             if course not in placed and course not in keeps
                         ],
+                        now=facts_of(section for row in own for section in row.here),
                         hours=hours,
                         room=_left(room, hours, placed),
                         steps=steps,
@@ -325,12 +341,14 @@ def for_build(
 
     if any(course not in asked for course in required):
         return []  # One of them waits for another course, and no timetable has it.
-    standing: list[Row[Section]] = []
+    # A course held in two sections stays in both, so the others are placed around it.
+    standing = [row for course in required if _in_two(row := asked[course])]
     together: list[Row[Section]] = []
     for course in required:
         row = asked[course]
-        stands = row.here and not any(row.busy & other.busy for other in standing)
-        (standing if stands else together).append(row)
+        if not _in_two(row):
+            stands = row.here and not any(row.busy & other.busy for other in standing)
+            (standing if stands else together).append(row)
     if required:
         groups = [together] if together else []
     else:
@@ -361,8 +379,12 @@ def _asked(course: str, allowed: tuple[Section, ...], held: Row[Section] | None)
 
 
 def _in(row: Row[Section], section_id: int) -> Row[Section]:
-    """The course where a timetable has it."""
-    return replace(row, here=tuple(s for s in (*row.free, *row.here) if s.id == section_id)[:1])
+    """The course where a timetable has it. One that is held in two sections is in both of them,
+    or in the one it was given instead, and stays there."""
+    if _in_two(row) and any(s.id == section_id for s in row.here):
+        return Row(row.course, row.here)
+    placed = tuple(s for s in (*row.free, *row.here) if s.id == section_id)[:1]
+    return Row(row.course, placed) if _in_two(row) else replace(row, here=placed)
 
 
 def _wanted(row: Row[Section]) -> Row[Section]:

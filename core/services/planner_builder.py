@@ -1529,19 +1529,10 @@ def build_plans(
         for code, section_options in catalog.items()
         if any(int(option.get("term_section_id") or 0) in held_ids for option in section_options)
     }
+    on_file = catalog
     incomplete_meetings: dict[str, list[dict[str, Any]]] = {}
     if require_complete_meetings:
         catalog, incomplete_meetings = _complete_catalogue(catalog)
-
-    # The allowed sections are a hard constraint. Every other section of the
-    # course is removed before any solver or alternative-generation pass.
-    for code, allowed_ids in allowed_ids_by_code.items():
-        if code in catalog:
-            catalog[code] = [
-                s
-                for s in catalog[code]
-                if int(s.get("term_section_id") or 0) in allowed_ids  # type: ignore[call-overload]
-            ]
 
     # Capacity is a hard eligibility rule unless the caller explicitly allows
     # full sections. Unknown counts stay eligible: they are not evidence that a
@@ -1558,7 +1549,15 @@ def build_plans(
             or int(option.get("term_section_id") or 0) in held_ids
         ]
 
-    catalog = {code: _with_a_seat(section_options) for code, section_options in catalog.items()}
+    # The allowed sections are a hard constraint. Every other section of the
+    # course is removed before any solver or alternative-generation pass.
+    def _may_be_chosen(code: str, options: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        if code in allowed_ids_by_code:
+            allowed = allowed_ids_by_code[code]
+            options = [o for o in options if int(o.get("term_section_id") or 0) in allowed]
+        return _with_a_seat(options)
+
+    catalog = {code: _may_be_chosen(code, options) for code, options in catalog.items()}
 
     # Build course → credits mapping for max-credit enforcement
     credits_map: dict[str, int] = {}
@@ -2024,15 +2023,15 @@ def build_plans(
     if suggest_swaps and target_credits is None and best["scheduled"] < len(shortlist):
         kept_rows = baseline if keep_registered else []
         registered = held_codes | {_norm_course_key(row.get("course_key")) for row in kept_rows}
-        open_to_held, _incomplete = _complete_catalogue(
-            _catalog_for_courses(
-                year, term, sorted(registered - {""}), gender, program, extra_section_ids=held_ids
-            )
+        # The sections whose times are unknown go with the others: none of them is offered, and
+        # while there is one, nobody can say that no change helps.
+        open_to_held = _catalog_for_courses(
+            year, term, sorted(registered - {""}), gender, program, extra_section_ids=held_ids
         )
         swap_suggestions = planner_swaps.for_build(
             options,
             shortlist=shortlist,
-            usable=catalog,
+            usable={code: _may_be_chosen(code, found) for code, found in on_file.items()},
             kept=kept_rows,
             held_ids=held_ids,
             open_to_held={code: _with_a_seat(found) for code, found in open_to_held.items()},

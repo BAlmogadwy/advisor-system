@@ -709,6 +709,16 @@ def test_that_nothing_helps_is_said_too(world, page):
     assert [row["ways"] for row in page.build()["unplaced"]] == [[]]
 
 
+@pytest.mark.parametrize("unknown", [("SP212", "M9"), ("SP202", "M9")])
+def test_where_a_section_has_no_times_nobody_says_that_nothing_helps(world, page, unknown):
+    code, label = unknown
+    world.sections["SP202", "M2"].closed = True
+    world.sections["SP202", "M2"].save()
+    sp.add_section(code, label, ())
+    page.save("SP212")
+    assert [row["ways"] for row in page.build()["unplaced"]] == [None]
+
+
 def test_nothing_is_said_of_a_course_that_no_change_of_section_would_let_in(page):
     # No section on file, prerequisites not passed.
     page.save("SP213", "SP301")

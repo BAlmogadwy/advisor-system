@@ -26,6 +26,7 @@ little about a whole week.
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from functools import cached_property
@@ -169,17 +170,24 @@ def registered(
 
 
 class Steps:
-    """How much of a search may still be done.
+    """How much of a search may still be done, and whether it has seen everything.
 
-    Counted, not timed: the same question has the same answer on a busy day.
+    Counted, not timed: the same question has the same answer on a busy day. One search of
+    several gets a `share`, so that a long one leaves the others theirs.
     """
 
-    def __init__(self, limit: int) -> None:
+    def __init__(self, limit: int = sys.maxsize, whole: Steps | None = None) -> None:
         self.left = limit
         self.ran_out = False
+        #: A section that might do was passed over, because not all its times are known.
+        self.passed_over = False
+        self._whole = whole
+
+    def share(self, limit: int) -> Steps:
+        return Steps(limit, self)
 
     def take(self) -> bool:
-        if self.left <= 0:
+        if self.left <= 0 or (self._whole and not self._whole.take()):
             self.ran_out = True
             return False
         self.left -= 1
@@ -197,12 +205,12 @@ def make_room(
     """Every way to give each ``wanted`` row one of its sections beside the week.
 
     At most ``most`` of the sections taken are a row's ``change``. ``now`` is what the week asks
-    as it is, where the caller has worked it out.
+    as it is. A row that is asked about counts in it where it is, unless the caller says otherwise.
     """
     wanted, week = tuple(wanted), tuple(week)
     if now is None:
         now = facts_of(section for row in (*week, *wanted) for section in row.here)
-    for staying, put in _settle(wanted, week, 0, most, (), steps):
+    for staying, put in _settle(wanted, week, 0, most, (), steps or Steps()):
         asked_about, others = put[: len(wanted)], put[len(wanted) :]
         yield Way(
             changes=(
@@ -230,7 +238,7 @@ def _settle(
     taken: int,
     left: int,
     put: tuple[_Put[S], ...],
-    steps: Steps | None,
+    steps: Steps,
 ) -> Iterator[tuple[tuple[Row[S], ...], tuple[_Put[S], ...]]]:
     """Put the first of the rows still to be placed, then the rest and whatever it pushed out."""
     if not todo:
@@ -242,9 +250,9 @@ def _settle(
         if asks and not left:
             return
         for section in sections:
-            if steps is not None and not steps.take():
+            if not steps.take():
                 return
-            if section.busy & taken or not section.readable:
+            if section.busy & taken:
                 continue
             pushed = [other for other in staying if other.busy & section.busy]
             stay = [other for other in staying if not other.busy & section.busy]
@@ -254,7 +262,7 @@ def _settle(
             # Each of them that can go nowhere freely will ask for a change of its own.
             if sum(not other.free for other in still) > left - asks:
                 continue
-            yield from _settle(
+            ways = _settle(
                 still,
                 tuple(stay),
                 taken | section.busy,
@@ -262,6 +270,10 @@ def _settle(
                 (*put, (Change(old, section), asks)),
                 steps,
             )
+            if section.readable:
+                yield from ways
+            elif next(ways, None) is not None:
+                steps.passed_over = True
 
 
 @dataclass(frozen=True)
@@ -272,7 +284,8 @@ class Answer(Generic[S]):
     ways: tuple[Way[S], ...] = ()
     #: It fits as the week is, so nobody has to change anything.
     fits: bool = False
-    #: Whether every way was looked at. Only then does no way mean that there is none.
+    #: Whether every way was looked at, and no unknown time leaves one open. Only then does no
+    #: way mean that there is none.
     complete: bool = True
 
 
@@ -280,29 +293,33 @@ def fewest_changes(
     wanted: Iterable[Row[S]],
     week: Iterable[Row[S]],
     *,
+    now: Facts | None = None,
     most: int = MOST_CHANGES,
     show: int = WAYS_SHOWN,
     steps: Steps | None = None,
 ) -> Answer[S]:
     """How to fit the ``wanted`` rows into the week with the fewest changes of a section.
 
-    Sections of one course at the same times are one choice here, and are named together.
+    Sections of one course at the same times are one choice here, and are named together. ``now``
+    is the one of `make_room`.
     """
     same: _Same[S] = {}
     wanted = [_one_for_each_time(row, same) for row in wanted]
     week = [_one_for_each_time(row, same) for row in week]
-    now = facts_of(section for row in week for section in row.here)
+    steps = steps or Steps()
+    ways: list[Way[S]] = []
     for changes in range(most + 1):
-        ways = make_room(wanted, week, most=changes, now=now, steps=steps)
+        found = make_room(wanted, week, most=changes, now=now, steps=steps)
         if not changes:
-            if next(ways, None) is not None:
+            if next(found, None) is not None:
                 return Answer(fits=True)
-        elif found := list(ways):
-            return Answer(
-                tuple(_with_same_times(way, same) for way in _worth_reading(found, show)),
-                complete=not (steps and steps.ran_out),
-            )
-    return Answer(complete=not (steps and steps.ran_out))
+        elif ways := list(found):
+            break
+    week_is_known = all(section.readable for row in week for section in row.here)
+    return Answer(
+        tuple(_with_same_times(way, same) for way in _worth_reading(ways, show)),
+        complete=week_is_known and not (steps.ran_out or steps.passed_over),
+    )
 
 
 #: The sections of a course at the same times.
@@ -310,15 +327,19 @@ _Same = dict[tuple[str, tuple[Meeting, ...]], list[S]]
 
 
 def _one_for_each_time(row: Row[S], same: _Same[S]) -> Row[S]:
-    """The row with the first of its sections for each set of times. The rest are kept in
-    ``same``."""
+    """The row with one of its sections for each set of times: the one it is in, or else the
+    first. The rest are kept in ``same``.
 
-    def first_of(sections: Iterable[S]) -> tuple[S, ...]:
+    One whose times are only half known has the times of no other, and stands by itself.
+    """
+
+    def first_of(sections: tuple[S, ...]) -> tuple[S, ...]:
         first: dict[tuple[Meeting, ...], S] = {}
-        for section in sorted(sections, key=lambda s: label_order(s.label)):
-            first.setdefault(section.meetings, section)
-            same.setdefault((row.course, section.meetings), []).append(section)
-        return tuple(first.values())
+        for section in sorted(sections, key=lambda s: (s not in row.here, label_order(s.label))):
+            if section.readable:
+                first.setdefault(section.meetings, section)
+                same.setdefault((row.course, section.meetings), []).append(section)
+        return (*first.values(), *(section for section in sections if not section.readable))
 
     return replace(row, free=first_of(row.free), change=first_of(row.change))
 
