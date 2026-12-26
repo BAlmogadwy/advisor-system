@@ -335,8 +335,8 @@
 - **Date:** 2026-12-26
 - **Rationale:** The home page suggested courses that the planner then refused, because it counted
   the courses of this term as passed.
-- **Consequences:** "My courses", the plan map, the page of a course and the home page's count of
-  open courses show the whole plan, not one term, and still count the courses being studied, on
+- **Consequences:** "My courses", the plan map, the page of a course and the home page's card
+  on the course that opens the most show the whole plan, not one term, and still count the courses being studied, on
   purpose. The staff planner opens with the strict rule and keeps its switch, and the staff's
   reports keep theirs. The staff's chat counts who can take a course (`course_eligibility`) with the
   courses being studied, because it also answers questions about planning sections.

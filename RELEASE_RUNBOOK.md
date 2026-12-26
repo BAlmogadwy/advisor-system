@@ -291,8 +291,8 @@ IMG=ovh-advisor:master-<sha40>-<TAG>
     again and stops.
 11. **Verify**: see "After the release".
 
-If a run stops before the switch, run `ssh <vps> 'sh -s' < clear_attempt.sh`: it moves that TAG's
-dump and rollback yaml aside. Then move `release_<TAG>.out` away here and start `go` again. A built
+If a run stops before the switch, run `ssh <vps> 'sh -s' < clear_attempt.sh` in that TAG's folder:
+it keeps the dump under another name and removes the copy of the image line. Then move `release_<TAG>.out` away here and start `go` again. A built
 image is reused.
 
 ### Migrations: as `advisor_owner`, before the switch
