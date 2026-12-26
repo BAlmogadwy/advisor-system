@@ -1,10 +1,13 @@
 from collections import defaultdict
+from dataclasses import asdict
 from io import BytesIO
 from typing import Any
 
 from core.models import Prerequisite, Student, StudentCourse
 from core.services import course_priority
+from core.services.credit_policy import REGULATORY_MAX_CREDITS
 from core.services.eligibility import evaluate_prerequisites
+from core.services.graduation_gain import GraduationGain, graduation_gains
 from core.services.policy import StudentFilter, students_of_advisor
 from core.services.recommender import (
     calculate_real_student_term,
@@ -139,6 +142,7 @@ def run_missing_high_priority_report(
     studying_counts_as_passed: bool,
     advisor_id: StudentFilter = None,
     leave_out_who_left: bool = False,
+    other_only_if_sooner: bool = False,
 ) -> dict[str, Any]:
     """Students who miss a high-priority course that is due.
 
@@ -148,9 +152,15 @@ def run_missing_high_priority_report(
     planning (``counts_as_demand``): students on leave and visitors stay. The report's own
     screen and its Excel file ask for it. The advisors' portfolio does not: it lists every
     student of the advisor, and works out their risk from the same courses.
+
+    ``other_only_if_sooner`` keeps, of the courses of the other parity, those that bring
+    the student's graduation forward if added to the timetable they have (each row then
+    says by how many terms). It is a question about the running term: the caller asks it
+    for no other. The courses of this parity stay as they are.
     """
     students = _get_all_filtered_students(section, program, join_year_prefixes, advisor_id)
     program_cache: dict[str, dict[str, Any]] = {}
+    forecast_cache: dict[object, object] = {}
     per_student_grouped: dict[int, dict[str, Any]] = {}
 
     # Batch-load student programs AND credits (1 query instead of N). The
@@ -264,6 +274,20 @@ def run_missing_high_priority_report(
             else:
                 other.append((c, s))
 
+        gains: dict[str, GraduationGain] = {}
+        if other_only_if_sooner and other:
+            # This term's timetable takes only what passed courses open, whatever the
+            # report's eligibility mode counts.
+            open_now = [
+                c
+                for c, _s in other
+                if _is_eligible(
+                    c, prereqs_map, passed_n, studying_n, False, _student_credits.get(sid, (0, 0))
+                )
+            ]
+            gains = graduation_gains(sid, year, semester, open_now, query_cache=forecast_cache)
+            other = [(c, s) for c, s in other if c in gains]
+
         ordered = (in_this + other)[:top_k_per_student]
         in_this_ordered = [x for x in ordered if x in in_this]
         other_ordered = [x for x in ordered if x in other]
@@ -273,6 +297,7 @@ def run_missing_high_priority_report(
                 "program": student_program,
                 "in_this": in_this_ordered,
                 "other": other_ordered,
+                "gains": gains,
             }
 
     items = []
@@ -281,8 +306,10 @@ def run_missing_high_priority_report(
         in_this_rows = [
             {"course_code": c, "score": float(s)} for c, s in grouped_row.get("in_this", [])
         ]
+        gains = grouped_row["gains"]
         other_rows = [
-            {"course_code": c, "score": float(s)} for c, s in grouped_row.get("other", [])
+            {"course_code": c, "score": float(s), **(asdict(gains[c]) if c in gains else {})}
+            for c, s in grouped_row.get("other", [])
         ]
         items.append(
             {
@@ -307,15 +334,24 @@ def run_missing_high_priority_report(
             "min_score": min_score,
             "top_k_per_student": top_k_per_student,
             "studying_counts_as_passed": studying_counts_as_passed,
+            "missing_other": "sooner" if other_only_if_sooner else "all",
+            "most_hours": REGULATORY_MAX_CREDITS,
         },
         "items": items,
     }
 
 
+def _gain_text(row: dict[str, Any]) -> str:
+    terms = row["terms_sooner"]
+    text = f"{row['course_code']}: {terms} term{'' if terms == 1 else 's'} sooner"
+    return f"{text}, in place of another course" if row["needs_swap"] else text
+
+
 def export_missing_high_priority_xlsx(**kwargs: Any) -> BytesIO:
     """The report as an XLSX workbook, in memory.
 
-    Never a file: two people exporting at the same time each get their own.
+    Never a file: two people exporting at the same time each get their own. A report of
+    the courses that bring graduation forward has one more column, saying by how much.
     """
     report = run_missing_high_priority_report(**kwargs)
 
@@ -327,7 +363,11 @@ def export_missing_high_priority_xlsx(**kwargs: Any) -> BytesIO:
     wb = Workbook()
     ws = wb.active
     ws.title = "Flagged Students"
-    ws.append(["student_id", "program", "missing_this_parity", "missing_other", "missing_total"])
+    sooner = report["params"]["missing_other"] == "sooner"
+    ws.append(
+        ["student_id", "program", "missing_this_parity", "missing_other", "missing_total"]
+        + (["graduation"] if sooner else [])
+    )
     for item in report.get("items", []):
         ws.append(
             [
@@ -342,6 +382,7 @@ def export_missing_high_priority_xlsx(**kwargs: Any) -> BytesIO:
                 ),
                 item.get("missing_total"),
             ]
+            + ([";".join(map(_gain_text, item["missing_other"]))] if sooner else [])
         )
     out = BytesIO()
     wb.save(out)
