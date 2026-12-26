@@ -351,3 +351,20 @@
   nobody could merge meanwhile. Ten updates in one release wait as long as one.
 - **Consequences:** One tool makes every release. A small change gets a shorter rehearsal; the full
   test, the backup, the questions to the live data and the way back are the same for all.
+
+## ADR-020: One search says which section to change
+- **Decision:** `core/services/section_swaps.py` answers, for every screen, which one or two
+  sections a student could change so that a course fits, and what the week becomes. The two
+  planners and the AI adviser ask it through `core/services/planner_swaps.py`, "Move students"
+  through `core/services/section_moves.py`. `core/services/class_week.py` reads the times of a
+  week for all of them.
+- **Status:** Accepted
+- **Date:** 2026-12-26
+- **Rationale:** The staff's planner had a switch "Suggest swaps (not available yet)" and
+  placeholder text behind it, while "Move students" already had such a search of its own. The
+  owner asked for one that every screen gains from.
+- **Consequences:** A screen has its own words and buttons, never its own search or its own idea
+  of a better week. A project or training, and a course held in two sections, are never asked
+  to change; sections at unknown times are never offered. Seats are not known here, so every
+  screen sends people to the portal for them. "No change makes room" is said only when
+  everything was looked at.
