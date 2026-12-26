@@ -2560,7 +2560,7 @@ def tw_board_conflicts_view(request: HttpRequest, board_id: int) -> JsonResponse
             "student_impact": student_impact,
             "cross_board_conflicts": cross_board,
             # Publish readiness warns about a cross-board pair at this many
-            # shared students; the page uses the same line (no copy of its own).
+            # shared students; sent so that no page keeps a copy of its own.
             "hard_overlap_threshold": HARD_OVERLAP_THRESHOLD,
         }
     )
