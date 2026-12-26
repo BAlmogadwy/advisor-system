@@ -446,7 +446,7 @@ def test_a_wrong_line_goes_and_so_does_its_empty_heading():
     "lines",
     [
         ("الأنسب لك GSE1.",),  # the answer to the question
-        ("- تناسب جدولك ولا تتعارض مع أي محاضرة.", "تأكد من المقاعد في البوابة."),  # most of it
+        ("- تناسب جدولك ولا تتعارض مع أي محاضرة.", "- الأحد 08:00", "تأكد من المقاعد في البوابة."),
         ("",),  # the whole answer, not a line of it
     ],
 )
@@ -500,8 +500,52 @@ HELD = {
         ("طاقتك المتبقية 14 ساعة إضافية.", [0]),
         ("الحد 19 ساعة، وتبقى لك مساحة 5 ساعات.", []),
         ("الحد 19 ساعة، وتبقى لك مساحة 9 ساعات.", [0]),
+        ("لديك مجال لمادة واحدة (3 ساعات).", []),
+        ("أنت مسجل 14 ساعة، ولديك مساحة تصل إلى 5 ساعات (الحد الأعلى 19 ساعة)، والأهم GS104.", []),
+        ("أنت مسجل 19 ساعة، ولديك مساحة تصل إلى 5 ساعات (الحد الأعلى 14 ساعة)، والأهم GS104.", [0]),
+        ("أنت مسجل 14 ساعة، منها GS104 (4 ساعات).", [0]),
+        ("لا يوجد موعد مسجل لمقرر CS112 حاليًا.", []),
+        ("أنت غير مسجل في CS112.", []),
+        ("لا تقلق، أنت مسجل في CS112.", [0]),
+        ("لم ترسب في CS112.", []),
+        ("لديك مجال لمادة واحدة (8 ساعات).", [0]),
     ],
 )
 def test_true_figures_of_the_record_pass_and_wrong_ones_do_not(answer, wrong_lines):
     lines = answer.splitlines()
     assert {p.line for p in found(answer, rows=[HELD])} == {lines[n] for n in wrong_lines}
+
+
+@pytest.mark.parametrize(
+    ("line", "passes"),
+    [
+        ("تواصل مع عميد الكلية للحصول على إذن خاص.", False),
+        ("You need special permission from the dean.", False),
+        ("راجع مرشدك الأكاديمي قبل التسجيل.", True),
+        ("المحاضرة مع الأستاذ د. محمد.", False),
+        ("Ask Dr. Khalid about it.", False),
+        ("اسأل أستاذ المقرر عن الدرجات.", True),
+        ("اسأل الأستاذ المشرف عن الدرجات.", True),
+        ("معدلك أقل من 50%.", False),
+        ("يُحرم من تجاوز غيابه 25%.", True),
+    ],
+)
+def test_people_permissions_and_percentages_come_from_a_result(line, passes):
+    rule = {
+        "tool": "policy_lookup",
+        "ok": True,
+        "policies": [{"policy_id": "TU.A.B", "statement_ar": "يحرم إذا تجاوز غيابه ٢٥٪."}],
+    }
+    wrong = found(line, rows=[rule], question="وش أسوي؟")
+    assert {problem.line for problem in wrong} == (set() if passes else {line})
+
+
+def test_a_permission_that_a_rule_names_may_be_told():
+    rule = {
+        "tool": "policy_lookup",
+        "ok": True,
+        "policies": [
+            {"policy_id": "TU.A.B", "statement_ar": "لا يزاد الحد إلا بموافقة عميد الكلية."}
+        ],
+    }
+    assert found("تحتاج موافقة عميد الكلية.", rows=[rule], question="كيف أزيد؟") == []

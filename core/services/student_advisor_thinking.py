@@ -80,6 +80,9 @@ FACTS
 - Give days, times and sections exactly as the result has them, in 24-hour form, one course to a line.
 - Totals: use the recorded figure, or add up recorded credits of the courses you name. Nothing else.
 - University rules: call policy_lookup, and cite as «الدليل الإرشادي للطالب، ص NN [POLICY_ID]».
+- A deadline before `today` has passed. Say so, and say what can still be done.
+- Permissions, exceptions, people and offices: name only what a rule in the results names. Else
+  send the student to the academic adviser.
 - An expected timetable is a forecast, never what the student is registered in.
 - Seats, approvals and what the portal will accept are not known here. Never promise them.
 - You cannot register, drop or save anything; the student does that in the university portal.
@@ -318,10 +321,18 @@ def answer_student_advisor_thinking(
     audit_evidence: list[tuple[str, dict[str, Any]]] = []
     tools_called: list[dict[str, Any]] = []
     seen: dict[str, dict[str, Any]] = {}
-    state = {"calls": 0, "error": "", "model": resolved_model, "revision": "", "late": False}
+    state: dict[str, Any] = {
+        "calls": 0,
+        "error": "",
+        "model": resolved_model,
+        "revision": "",
+        "late": False,
+    }
 
     def fetch(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         """One function result as the model may see it. The whole of it is kept beside."""
+        shown: dict[str, Any]
+        local: dict[str, Any]
         try:
             if name not in offered:
                 raise PermissionError("not a function of this adviser")

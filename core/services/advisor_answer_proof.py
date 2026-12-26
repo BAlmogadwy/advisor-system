@@ -160,6 +160,7 @@ class _Record:
         self.credit_figures: set[float] = set()
         self.loads: set[float] = set()
         self.limits: set[float] = set()
+        self.least: set[float] = set()
         without: set[str] = set()
         having: set[str] = set()
         for node in _walk(rows):
@@ -175,6 +176,8 @@ class _Record:
                         continue
                     elif "max" in key:
                         self.limits.add(float(value))
+                    elif "min" in key:
+                        self.least.add(float(value))
                     elif _LOAD_KEYS.search(key):
                         self.loads.add(float(value))
             if not code:
@@ -203,11 +206,16 @@ class _Record:
                     self.ended.setdefault(state, set()).update(
                         ac._normalise_course_token(code) for code in node[state]
                     )
-        self.progress = {
+        #: The hours on record by what they are of; see `_HOURS_OF`.
+        self.hours: dict[str, set[float]] = {
+            **self.credits,
             "remaining": set(self._figures_at("credits_remaining_in_plan"))
             or set(self._figures_at("remaining_credit_hours")),
             "earned": set(self._figures_at("total_earned_credits", "credits_earned_registrar")),
             "total": set(self._figures_at("total_plan_credit_hours")),
+            "room": self.rooms,
+            "load": self.loads,
+            "limit": self.limits,
         }
         self.codes = set().union(*(ac._course_codes_in_evidence(row) for row in rows), set())
 
@@ -315,7 +323,8 @@ def _without_the_class(sentence: str) -> str:
     return sentence
 
 
-_PROGRESS_WORD = {
+#: What a number of hours is a number of, by the word that stands nearest to it.
+_HOURS_OF = {
     "remaining": re.compile(r"متبقي|باقي|تبقى|\b(?:remaining|left)\b", re.IGNORECASE),
     "earned": re.compile(
         r"مكتسب|مجتاز|اجتزت|أنجزت|أنهيت|حصلت|\b(?:earned|completed|passed)\b", re.IGNORECASE
@@ -323,60 +332,74 @@ _PROGRESS_WORD = {
     "total": re.compile(
         r"من أصل|من اصل|إجمالي|اجمالي|كامل الخطة|\b(?:out of|total)\b", re.IGNORECASE
     ),
+    "room": re.compile(
+        r"(?:مساحة|مجال|طاقتك|السعة)(?:\s+(?:ال)?متبقية|\s+إضافية?)?(?:\s+تصل\s+إلى)?"
+        r"|\b(?:room|space) (?:for|of)\b",
+        re.IGNORECASE,
+    ),
+    "load": re.compile(
+        r"مسجّ?ل|جدولك|\b(?:registered|enrolled|current load|timetable)\b", re.IGNORECASE
+    ),
+    "limit": re.compile(r"الحد|أقصى|\b(?:limit|maximum|cap)\b", re.IGNORECASE),
+}
+#: «73 من أصل 157», «مساحة 5 ساعات»: these speak of the figure after them.
+_BEFORE_ITS_FIGURE = {"total", "room"}
+
+
+def _hours_said(sentence: str) -> list[tuple[float, str]]:
+    """Each number of hours in a sentence, with what it is of: a kind above or a course code."""
+    marks = [
+        (found.start(), found.end(), kind)
+        for kind, pattern in _HOURS_OF.items()
+        for found in pattern.finditer(sentence)
+    ]
+    marks += [
+        (found.start(), found.end(), ac._normalise_course_token(found.group(0)))
+        for found in ac._COURSE_TOKEN.finditer(sentence)
+    ]
+    said: list[tuple[float, str]] = []
+    for figure in ac._CREDIT_FIGURE.finditer(sentence):
+        apart = sorted(
+            (max(start - figure.end(), figure.start() - end, 0), kind)
+            for start, end, kind in marks
+            if kind not in _BEFORE_ITS_FIGURE or end <= figure.start()
+        )
+        for number in ac._credit_figures(figure.group(0)):
+            said.append((number, apart[0][1] if apart else ""))
+    return said
+
+
+_JOINED = {
+    "load": re.compile(
+        r"(?:مسجّ?لة?|\b(?:registered|enrolled))\s+(?:حالي\S*\s+|بالفعل\s+|في\s+|ل\S?\s*|for\s+|in\s+)*$",
+        re.IGNORECASE,
+    ),
+    "limit": re.compile(
+        r"(?:الحد\s+(?:الأعلى|الأقصى|الأدنى)|\b(?:limit|maximum|minimum))\s+(?:هو\s+|is\s+|of\s+)?$",
+        re.IGNORECASE,
+    ),
 }
 
 
-def _is_recorded_progress(sentence: str, record: _Record) -> bool:
-    """«حصلت على 73 ساعة من أصل 157، وبقي 84»: each figure against the word that stands nearest."""
-    words = [
-        (found.start(), found.end(), kind)
-        for kind, pattern in _PROGRESS_WORD.items()
-        for found in pattern.finditer(sentence)
-    ]
-    figures = list(ac._CREDIT_FIGURE.finditer(sentence))
-    if not words or not figures:
-        return False
-    for figure in figures:
-        apart = [
-            (max(start - figure.end(), figure.start() - end, 0), kind)
-            for start, end, kind in words
-            # «73 من أصل 157»: these words speak of the figure after them.
-            if kind != "total" or end <= figure.start()
-        ]
-        if not apart:
-            return False
-        nearest = {kind for distance, kind in apart if distance == min(apart)[0]}
-        if (
-            len(nearest) != 1
-            or not ac._credit_figures(figure.group(0)) <= (record.progress[nearest.pop()])
-        ):
-            return False
-    return True
+def _hours_joined_wrongly(sentence: str, record: _Record) -> bool:
+    """«مسجل 19 ساعة», «الحد الأعلى 14 ساعة», «GS104 (4 ساعات)»: a figure right after its word."""
+    for figure in ac._CREDIT_FIGURE.finditer(sentence):
+        before = sentence[: figure.start()]
+        numbers = ac._credit_figures(figure.group(0))
+        for kind, pattern in _JOINED.items():
+            known = record.hours[kind] | (record.least if kind == "limit" else set())
+            if known and pattern.search(before) and not numbers <= known:
+                return True
+        course = re.search(rf"({ac._COURSE_TOKEN.pattern})\s*[(:–—-]\s*$", before)
+        code = ac._normalise_course_token(course.group(1)) if course else ""
+        if record.credits.get(code) and not numbers <= record.credits[code]:
+            return True
+    return False
 
 
-#: «لديك مساحة لخمس ساعات»: what the limit leaves above the hours the student has.
-_ROOM = re.compile(
-    r"مساحة|مجال ل|مجال إضاف|طاقتك|السعة|\b(?:room|space) (?:for|of)\b", re.IGNORECASE
-)
-
-
-def _room_figure(sentence: str) -> float | None:
-    """The hours that a sentence says are left under the limit."""
-    word = _ROOM.search(sentence)
-    figures = [
-        (min(abs(found.start() - word.end()), abs(word.start() - found.end())), figure)
-        for found in ac._CREDIT_FIGURE.finditer(sentence)
-        for figure in ac._credit_figures(found.group(0))
-        if word
-    ]
-    apart, figure = min(figures, default=(99, None))
-    return figure if apart <= 25 else None
-
-
-def _is_recorded_room(sentence: str, named: set[str], record: _Record) -> bool:
-    known = record.rooms | record.limits | record.loads
-    known |= {figure for code in named for figure in record.credits.get(code, set())}
-    return _room_figure(sentence) in record.rooms and ac._credit_figures(sentence) <= known
+def _hours_are_recorded(sentence: str, record: _Record) -> bool:
+    said = _hours_said(sentence)
+    return bool(said) and all(number in record.hours.get(kind, set()) for number, kind in said)
 
 
 def _is_proven(
@@ -410,10 +433,9 @@ def _is_proven(
     ):
         return True
     if against <= {EXACT_ACADEMIC_FIGURE_MISMATCH, UNSUPPORTED_ACADEMIC_FACT}:
-        shown = (not named and _is_recorded_progress(sentence, record)) or _is_recorded_room(
-            sentence, named, record
-        )
-        if shown and not objections(ac._CREDIT_FIGURE.sub(" ", sentence)):
+        if _hours_are_recorded(sentence, record) and not objections(
+            ac._CREDIT_FIGURE.sub(" ", sentence)
+        ):
             return True
         # Beside a course, the grade average reads as a figure of the course. It has its own check.
         if _AVERAGE.search(sentence) and _DECIMAL.search(sentence):
@@ -478,6 +500,17 @@ _RULE_CLAIM = re.compile(
     r"لائح|لوائح|(?:نظام|أنظمة|انظمة|سياسة|قوانين)\s+الجامعة|النظام\s+الجامعي|تنص\s"
     r"|\bregulations?\b|\buniversity\s+(?:rules?|polic(?:y|ies))\b",
     re.IGNORECASE,
+)
+#: A way round a rule, and who grants it. «راجع مرشدك» is no such thing.
+_PERMISSION = re.compile(
+    r"إذن\s+خاص|استثناء|موافقة\s+(?:خاصة|من|عميد|العميد|رئيس|القسم|الكلية|العمادة)|عميد\s"
+    r"|\b(?:special (?:permission|approval)|waiver|the dean|dean's)\b",
+    re.IGNORECASE,
+)
+#: «الأستاذ د. محمد»: a title with a name after it.
+_PERSON = re.compile(
+    r"(?:(?<!\w)(?:أ\.?\s?د\.|د\.|الدكتورة?|دكتورة?|الأستاذة?)|\b(?:Dr|Prof|Professor)\b\.?)\s*(?:د\.\s*)?"
+    r"(?!(?:المقرر|المادة|المشرفة?|المساعدة?|المشاركة?)\b)([\u0621-\u064a]{3,}|[A-Z][a-z]{2,})"
 )
 _NOT_A_CLAIM = re.compile(
     r"(?:^|\s)(?:[وف]?(?:لا|لم|لن|ما)|ليس|غير|راجع|اسأل|تأكد|تحقق|تواصل|يرجى)\s"
@@ -617,9 +650,12 @@ def _classes_as_recorded(lines: list[str], record: _Record, said: str) -> Iterat
             )
 
 
+#: «مسجل» is also "recorded": «لا يوجد موعد مسجل لهذا المقرر» says nothing of a registration.
 _REGISTERED = re.compile(
-    r"(?<!\w)(?:(?:ال)?مسجّ?لة?|سجّ?لت|الجدول المسجل|جدولك المسجل)(?!\w)"
-    r"|\byou(?: are|'re)(?: already)? (?:registered|enrolled)\b|\bregistered (?:in|schedule|timetable|courses)\b",
+    r"(?<!\w)(?:أنت\s+مسجّ?لة?|مسجّ?لة?\s+(?:حالي\S*\s+)?في|سجّ?لت"
+    r"|(?:ال)?(?:مواد|مقررات|جدول)ك?\s+(?:الحالية?\s+)?المسجلة?)(?!\w)"
+    r"|\byou(?: are|'re)(?: already| currently)? (?:registered|enrolled)\b"
+    r"|\bregistered (?:in|schedule|timetable|courses)\b",
     re.IGNORECASE,
 )
 _ENDED = {
@@ -627,18 +663,26 @@ _ENDED = {
     "failed": re.compile(r"رسبت|رسوبك|راسب|\byou (?:have )?failed\b", re.IGNORECASE),
     "passed": re.compile(r"اجتزت|نجحت|أنهيت|انهيت|\byou(?: have|'ve)? passed\b", re.IGNORECASE),
 }
-_IF_OR_NOT = re.compile(
-    r"(?:^|\s)(?:[وف]?(?:لم|ما|غير|ليس|ليست|لست|لو|إذا|اذا|إن|بعد|عندما|متى))\s|\b(?:if|once|after|when|not|until)\b",
+_IF = re.compile(
+    r"(?:^|\s)(?:[وف]?(?:لو|إذا|اذا|إن|بعد|عندما|متى))\s|\b(?:if|once|after|when|until)\b",
+    re.IGNORECASE,
+)
+#: A denial that ends where the word it denies begins: «لم تكن قد اجتزت».
+_DENIED = re.compile(
+    r"(?:^|\s)[وف]?(?:لم|ما|لا|لن|غير|ليس|ليست|لست)\s+(?:[^\s،,]+\s+){0,3}$|\b(?:not|never)\s+(?:[^\s،,]+\s+){0,3}$",
     re.IGNORECASE,
 )
 
 
 def _states_in(sentence: str) -> list[str]:
     """What a sentence says of its courses: passed, failed or registered."""
-    if _IF_OR_NOT.search(sentence):
+    if _IF.search(sentence):
         return []
     plain = _MARKS.sub("", sentence)
-    states = [state for state, words in _ENDED.items() if words.search(plain)]
+    said = {state: words.search(plain) for state, words in _ENDED.items()}
+    if any(found and _DENIED.search(plain[: found.start()]) for found in said.values()):
+        return []
+    states = [state for state, found in said.items() if found]
     if not states and ac._schedule_kind_from_text(plain) == "REGISTERED":
         return ["studying"]
     return states
@@ -731,6 +775,13 @@ def _wrong_dates(line: str, on_record: list[tuple[str, str, str, int | None]]) -
     return ""
 
 
+def _says(rules: list[dict[str, Any]], line: str) -> bool:
+    """Whether a rule that was looked up speaks of the permission a line speaks of."""
+    words = {ac._fold(found.group(0).strip()) for found in _PERMISSION.finditer(line)}
+    said = ac._fold(" ".join(_texts(rules)))
+    return all(word in said for word in words)
+
+
 def _free_answer_problems(
     lines: list[str], record: _Record, *, said_by_student: str
 ) -> Iterator[Problem]:
@@ -743,6 +794,13 @@ def _free_answer_problems(
     averages |= {
         round(float(ac._ascii_clock(found).replace("٫", ".")), 2)
         for found in _DECIMAL.findall(said_by_student)
+    }
+    texts = " ".join(_texts(record.rows)) + " " + said_by_student
+    #: Every number of the results, in a field or in the words of a rule, and the student's own.
+    on_record = {float(number) for number in _numbers(record.rows)}
+    on_record |= {
+        float(number)
+        for number in re.findall(r"\d+(?:\.\d+)?", texts.translate(ac._ARABIC_INDIC_DIGITS))
     }
     if not record.rows:
         # What was said earlier in the chat is no evidence: it may be old, or have been wrong.
@@ -774,6 +832,27 @@ def _free_answer_problems(
                 UNSUPPORTED_ACADEMIC_FACT,
                 "It states a university rule, and no rule was looked up in this turn. Look it up, "
                 "or leave the rule out.",
+            )
+        if _PERMISSION.search(plain) and not (policy_rows and _says(policy_rows, plain)):
+            yield Problem(
+                line,
+                UNSUPPORTED_ACADEMIC_FACT,
+                "It tells of a permission or exception, or of who grants one, that no rule looked "
+                "up in this turn names. Leave it out, or say to ask the academic adviser.",
+            )
+        strangers = [name for name in _PERSON.findall(plain) if name not in texts]
+        if strangers:
+            yield Problem(
+                line,
+                UNSUPPORTED_ACADEMIC_FACT,
+                f"{', '.join(strangers)}: a person in no function result. Leave the name out.",
+            )
+        percents = ac._figures(ac._PERCENT_FIGURE, plain) - on_record
+        if percents:
+            yield Problem(
+                line,
+                EXACT_ACADEMIC_FIGURE_MISMATCH,
+                f"{', '.join(f'{each:g}%' for each in sorted(percents))} is in no function result.",
             )
         internal = sorted(set(_INTERNAL_WORD.findall(plain)))
         if internal:
@@ -808,9 +887,25 @@ def _free_answer_problems(
             wrong_date = _wrong_dates(plain, dates)
             if wrong_date:
                 yield Problem(line, UNSUPPORTED_ACADEMIC_FACT, wrong_date)
-        for sentence in ac._clauses(plain) if record.rooms else []:
-            room = _room_figure(sentence)
-            if room is not None and room not in record.rooms:
+        for sentence in ac._clauses(plain):
+            if _hours_joined_wrongly(sentence, record):
+                yield Problem(
+                    line,
+                    EXACT_ACADEMIC_FIGURE_MISMATCH,
+                    "A number of hours here is not the recorded one for the load, the limit or the "
+                    "course that it stands beside.",
+                )
+            if not record.rooms:
+                continue
+            # «مجال لمادة واحدة (3 ساعات)» tells the size of a course, not of the room.
+            one_course = re.search(
+                r"(?:مجال|مساحة)\s+ل\S*\s*(?:مادة|مقرر)|for (?:one|a) course", sentence
+            )
+            if any(
+                hours not in record.rooms and not (one_course and hours <= max(record.rooms))
+                for hours, kind in _hours_said(sentence)
+                if kind == "room"
+            ):
                 left = " or ".join(f"{hours:g}" for hours in sorted(record.rooms))
                 yield Problem(
                     line, CREDIT_CAP_CONTRADICTION, f"The limit leaves the student {left} hours."
@@ -972,12 +1067,15 @@ def problems(
 def without_the_wrong_lines(answer: str, found: list[Problem]) -> str:
     """The answer without the lines that were named, or nothing if it does not stand without them.
 
-    The opening line answers the question, so it has to be right; and what is left has to be most
-    of the answer."""
+    The opening line answers the question, so it has to be right and to say something; and a third
+    of the answer has to be left."""
     wrong = {problem.line for problem in found}
     lines = str(answer).splitlines()
     written = [line for line in lines if line.strip()]
     if not written or not wrong or written[0] in wrong or not wrong <= set(written):
+        return ""
+    opening = next((line for line in written if not _HEADING.search(line)), "")
+    if opening in wrong:
         return ""
     kept: list[str] = []
     heading: list[str] = []  # a heading waits for the first line under it that stays
@@ -995,7 +1093,7 @@ def without_the_wrong_lines(answer: str, found: list[Problem]) -> str:
         else:
             (heading or kept).append(line)
     left = [line for line in kept if line.strip()]
-    if len(left) < 2 or sum(map(len, left)) * 2 < sum(map(len, written)):
+    if sum(map(len, left)) * 3 < sum(map(len, written)):
         return ""
     return re.sub(r"\n{3,}", "\n\n", "\n".join(kept)).strip()
 
