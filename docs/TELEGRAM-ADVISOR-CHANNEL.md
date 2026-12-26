@@ -467,9 +467,10 @@ every page, and under it the list of the courses with their full names and times
 A section without class times, and an old line about its times that cannot be
 read, stay in that list. The card uses a 720 CSS pixel root at device scale 2 (a
 1440-pixel PNG). **Image only**: one option is shown, open; the closed list of the
-sections that stay is left out, because the option's week draws them; and unplaced
-courses keep their full reason in compact bidi-safe warning rows rather than large
-red paragraphs.
+sections that stay is left out, because the option's week draws them (an option that
+adds no course has no week, so there the list is shown, open); and unplaced courses
+keep their full reason in compact bidi-safe warning rows rather than large red
+paragraphs.
 
 ### The card URL is signed, not session-authenticated
 

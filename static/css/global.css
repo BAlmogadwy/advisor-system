@@ -14923,9 +14923,6 @@ main[data-page="student-advisor"] > .content-wrap > .page-intro {
 .sa-tt-constraints .sa-tt-subtitle { margin-top: 0; color: var(--brand-strong); }
 .sa-tt-constraint-chips { display: flex; flex-wrap: wrap; gap: .35rem; }
 .sa-tt-constraint-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: .2rem;
   min-width: 0;
   padding: .24rem .5rem;
   border: 1px solid var(--teal-border);

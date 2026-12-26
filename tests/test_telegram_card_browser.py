@@ -495,6 +495,33 @@ class TelegramCardBrowserTests(LiveServerTestCase):
                 self.assertEqual(shown.locator(".wk-onc .wk-b").count(), 1)
                 self.assertIn(stays, shown.locator(".wk-lg").inner_text())
 
+    def test_the_picture_of_an_option_without_additions_shows_what_stays(self) -> None:
+        presentation = {
+            "kind": KIND_TIMETABLE,
+            "mode": "around_current",
+            "baseline_kind": "REGISTERED",
+            "baseline_sections": [
+                {"course_code": "AI331", "section": "M2", "meetings": ["SUN 09:00-10:15"]}
+            ],
+            "alternatives": [
+                {
+                    "scheduled_courses": 0,
+                    "target_courses": 1,
+                    "courses": [],
+                    "meetings": [],
+                    "unplaced_courses": [
+                        {"course_code": "CS285", "reason": "Every section clashes."}
+                    ],
+                }
+            ],
+        }
+
+        page = self._open_card(presentation, option_index=0)
+
+        self.assertEqual(page.evaluate(WEEK_FAULTS, "#sa-card-root"), {"weeks": 1, "faults": []})
+        self.assertTrue(page.locator(".sa-tt-current .wk-b[data-code='AI331']").is_visible())
+        self.assertIn("Every section clashes.", page.locator(".sa-tt-option").inner_text())
+
 
 @override_settings(TELEGRAM_ADVISOR_ENABLED=True)
 class TelegramLinkPageBrowserTests(StaticLiveServerTestCase):

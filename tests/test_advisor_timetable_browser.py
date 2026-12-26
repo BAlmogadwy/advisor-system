@@ -26,7 +26,9 @@ AROUND = r"""() => {
   const faults = [], box = (node) => node.getBoundingClientRect();
   for (const piece of document.querySelectorAll('.sa-timetable bdi[dir="ltr"]')) {
     if (!piece.checkVisibility() || piece.closest('.wk-grid')) continue;
-    const parts = [...piece.getClientRects()];
+    const letters = document.createRange();
+    letters.selectNodeContents(piece);
+    const parts = [...letters.getClientRects()];
     if (parts.some((part) => part.top > parts[0].bottom - 2)) faults.push(`broken in two: ${piece.textContent}`);
   }
   const inside = (part, card, name) => {

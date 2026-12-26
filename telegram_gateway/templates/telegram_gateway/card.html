@@ -236,8 +236,8 @@
          with only the first open, which is right on a screen you can click but
          wrong in a picture: the other options would be reduced to a closed
          summary bar. So each render shows exactly one option, fully expanded,
-         and hides the rest, with the closed list of what stays, which the option's
-         own week draws — while keeping the shared heading, the constraints
+         and hides the rest, with the closed list of what stays when the option's
+         own week draws it — while keeping the shared heading, the constraints
          and the «مقترحات للتخطيط فقط» disclaimer in EVERY image, so no single
          picture can be forwarded without its caveat. */
       /* A JS comment, not a `{# #}` one. Django template comments are
@@ -253,7 +253,6 @@
       var wanted = {{ option_index }};
       var retained = root.querySelector('details.sa-tt-current');
       if (wanted >= 0) {
-        if (retained) retained.hidden = true;
         var options = root.querySelectorAll('details.sa-tt-option');
         if (wanted >= options.length) {
           root.setAttribute('data-card-error', 'no-such-option');
@@ -266,6 +265,11 @@
             options[i].hidden = true;
             options[i].style.display = 'none';
           }
+        }
+        /* An option that adds no course has no week: what stays is then the picture. */
+        if (retained) {
+          retained.open = !root.querySelector('details.sa-tt-option:not([hidden]) .wk');
+          retained.hidden = !retained.open;
         }
       } else if (!(data.alternatives || []).length) {
         /* A current/expected baseline is the whole answer when there are no
