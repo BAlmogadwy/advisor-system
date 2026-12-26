@@ -835,3 +835,25 @@ def test_the_limit_of_the_record_is_no_rule_from_memory(results):
     line = "الحد الأعلى المسموح لك 19 ساعة."
     past = [{"role": "user", "content": "كم ساعة عندي؟"}, {"role": "assistant", "content": "14"}]
     assert ask(Model(says(line)), "طيب كم الحد الأعلى؟", history=past)["answer"] == line
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "يمكنك إضافة 5 ساعات، لأنك مسجل 14 ساعة.",
+        "نعم، يمكنك تسجيل 5 ساعات إضافية فوق ساعاتك المسجلة 14.",
+        "يمكنك التسجيل من بوابة الجامعة.",
+        "ويمكنك حذف هذا من جدولك المقترح.",
+    ],
+)
+def test_what_the_student_can_do_is_no_rule(line):
+    assert not thinking._TELLS_A_RULE.search(line)
+
+
+def test_what_is_said_of_a_course_is_not_sent_to_the_rules(results):
+    """The check of the course decides on it, and here it has the proof."""
+    line = "لا يمكنك تسجيل CS211 لأنك لم تجتز CS112."
+    assert thinking._TELLS_A_RULE.search(line)
+    model = Model(says(line), says(line))
+    ask(model, "طيب وCS211؟ ما اجتزت CS112")
+    assert thinking._LOOK_THE_RULE_UP not in json.dumps(model.sent, ensure_ascii=False)

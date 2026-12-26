@@ -43,7 +43,7 @@ from core.services.advisor_answer_proof import (
 from core.services.advisor_evidence_audit import build_evidence_audit
 from core.services.advisor_principal import AdvisorPrincipal
 from core.services.advisor_remote_boundary import boundary_for_scope
-from core.services.answer_consistency import UNSUPPORTED_ACADEMIC_FACT
+from core.services.answer_consistency import UNSUPPORTED_ACADEMIC_FACT, _course_codes_in_text
 from core.services.llm_backend import (
     BACKEND_LOCAL,
     LLMUnavailable,
@@ -184,7 +184,7 @@ _TELLS_A_RULE = re.compile(
     r"|(?:النظام|الأنظمة|الجامعة|الجامعي|الكلية|العمادة|القسم)\s+(?:\S+\s+){0,2}?"
     r"(?:[يت]منع|[يت]سمح|[يت]شترط|[يت]لزم|[يت]تيح|[يت]قبل|[يت]فرض)(?!\s+لي(?![\u0621-\u064a]))[^.\n]{0,40}"
     + _ACT
-    + r"|(?:يحق\s+لك|(?<!ال)مسموح|ممنوع|يمكنك)\s+[^.\n]{0,15}"
+    + r"|(?:يحق\s+لك|(?<!ال)مسموح|ممنوع|لا\s+يمكنك)\s+[^.\n]{0,15}"
     + _ACT
     + r"|"
     + _ACT
@@ -625,7 +625,8 @@ def answer_student_advisor_thinking(
             found += [
                 Problem(line, UNSUPPORTED_ACADEMIC_FACT, _LOOK_THE_RULE_UP)
                 for line in text.splitlines()
-                if _TELLS_A_RULE.search(line)
+                # What is said of a course is proven by the record, or refused by the check of it.
+                if _TELLS_A_RULE.search(line) and not _course_codes_in_text(line)
             ]
         elif names == {"policy_lookup"} and not (
             _NAMES_ITS_RULE.search(text) or _SAYS_THERE_IS_NONE.search(text)
