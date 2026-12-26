@@ -212,11 +212,7 @@ def recommend_next_courses_for_state(
 
 
 def eligible_next_term_courses(
-    student_id: int | str,
-    current_academic_year: int,
-    current_semester: int,
-    *,
-    strict_passed_only: bool = False,
+    student_id: int | str, current_academic_year: int, current_semester: int
 ) -> list[str]:
     """Codes the student may register in for the coming term (no credit-load cap).
 
@@ -230,13 +226,7 @@ def eligible_next_term_courses(
     return [
         c["code"]
         for c in _next_term_candidates(
-            student_id,
-            current_academic_year,
-            current_semester,
-            program,
-            passed,
-            studying,
-            strict_passed_only=strict_passed_only,
+            student_id, current_academic_year, current_semester, program, passed, studying
         )
     ]
 

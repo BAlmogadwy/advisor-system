@@ -201,23 +201,14 @@ def build_unlock_report(
                 "placeholder": _is_placeholder(code, c.get("type") or ""),
             }
 
-    fits_key = (
-        "eligible_next_term_courses",
-        int(student_id),
-        int(year),
-        int(term),
-        strict_passed_only,
-    )
+    # Read for open courses only, whose prerequisites are met whichever rule is in force.
+    fits_key = ("eligible_next_term_courses", int(student_id), int(year), int(term))
     cached_fits = _query_cache.get(fits_key) if _query_cache is not None else None
     if isinstance(cached_fits, set):
         fits = cached_fits
     else:
         try:
-            fits = set(
-                eligible_next_term_courses(
-                    student_id, year, term, strict_passed_only=strict_passed_only
-                )
-            )
+            fits = set(eligible_next_term_courses(student_id, year, term))
         except Exception:  # noqa: BLE001 — a recommender failure must not lose the screen
             fits = set()
         if _query_cache is not None:
@@ -332,8 +323,9 @@ def build_unlock_report(
         for other, oi in info.items():
             if code not in oi["course_prereqs"]:
                 continue
-            # `missing` is already every prerequisite that does not count yet, so subtracting `code` leaves exactly what would STILL be outstanding
-            # the day this course is passed.
+            # `missing` is already every prerequisite that does not count yet, so
+            # subtracting `code` leaves exactly what would STILL be outstanding the day
+            # this course is passed.
             outstanding = sorted(set(oi["missing"]) - {code})
             # A credit-hour gate is outstanding too. `unlock_leaders` compared course
             # codes only, so a capstone gated on 146 hours counted as "waiting on this

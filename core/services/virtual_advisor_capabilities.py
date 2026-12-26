@@ -1115,6 +1115,30 @@ def _strict_for(year: Any, term: Any) -> bool:
     return not current_courses_will_be_done(str(year), str(term))
 
 
+def _prerequisite_refusals(
+    student_id: int, program: str, codes: Any, year: Any, term: Any
+) -> list[dict[str, str]]:
+    """The named courses that may not be put into a timetable of this term, and why.
+
+    The planner refuses them by the same function, whoever asks. A course the student holds is
+    not asked about: the registration was the university's decision.
+    """
+    from core.services.student_plan import PREREQUISITES, missing_prerequisites
+
+    missing = missing_prerequisites(
+        student_id, program, codes, academic_year=str(year), term=str(term)
+    )
+    return [
+        {
+            "course_code": code,
+            "reason_code": PREREQUISITES,
+            "reason": f"Its prerequisites are not passed yet: {', '.join(missing[code])}.",
+        }
+        for code in dict.fromkeys(codes)
+        if missing.get(code)
+    ]
+
+
 def _exec_recommend_courses(
     args: dict[str, Any], scope: dict[str, Any], ctx: dict[str, Any]
 ) -> dict[str, Any]:
@@ -3168,6 +3192,10 @@ def _exec_build_my_timetable(
     # registration is neither, so the term's own registrations come back as
     # recommendations. They belong in `retained_sections`, and that is where they go.
     codes = [c for c in asked if c not in held]
+    refused = _prerequisite_refusals(
+        int(student_id), program, [c for c in codes if c in wanted], year, term
+    )
+    codes = [c for c in codes if c not in {row["course_code"] for row in refused}]
     # The plan does not name every course: a held one, or one asked for, is priced by
     # the lookup the planner uses, so the limit, the solver and the report agree.
     # Only hours a source really gave: a course without any is left out, so that
@@ -3243,6 +3271,8 @@ def _exec_build_my_timetable(
         result: dict[str, Any] = {
             "unscheduled": [{"course_code": c, "reason_code": "DID_NOT_FIT"} for c in codes]
         }
+    elif refused and not codes:
+        result = {"unscheduled": []}
     else:
         result = run_solver(
             year=str(year),
@@ -3273,7 +3303,7 @@ def _exec_build_my_timetable(
                     "reason": explanation,
                 }
             )
-        if not translated_unplaced:
+        if not translated_unplaced and codes:
             translated_unplaced = [
                 {
                     "course_code": course_code,
@@ -3282,6 +3312,7 @@ def _exec_build_my_timetable(
                 }
                 for course_code in codes
             ]
+        translated_unplaced = [*refused, *translated_unplaced]
         reason_codes = ", ".join(
             sorted(
                 {
@@ -3307,7 +3338,7 @@ def _exec_build_my_timetable(
         }
 
     best = max(options, key=lambda o: int(o.get("scheduled") or 0))
-    unscheduled = []
+    unscheduled: list[dict[str, Any]] = [*refused]
     for u in best.get("unscheduled") or []:
         code, explanation = _translate_unplaced(u.get("reason"), str(u.get("reason_code") or ""))
         unscheduled.append(
@@ -3331,7 +3362,8 @@ def _exec_build_my_timetable(
             "partial result is normal: a course appears under unplaced_courses with "
             "reason_code NOT_ON_FILE when no section of it is on file (say exactly "
             "that, never 'not available'), with ALL_SECTIONS_CLASH when every section "
-            "collides with something already in the week, and with outcome "
+            "collides with something already in the week, with PREREQUISITES when the "
+            "student named it and its prerequisites are not passed yet, and with outcome "
             "ALREADY_REGISTERED for registrar evidence or ALREADY_IN_EXPECTED_PLAN for "
             "planning evidence - neither outcome is a scheduling failure. "
             "credit_summary splits the hours already held from the hours this build "
@@ -3652,17 +3684,23 @@ def _exec_build_timetable_proposal(
                     "constraints_satisfied": False,
                     "constraint_failures": [failure],
                 }
+    refused = _prerequisite_refusals(
+        int(student_id), program, [code for code in requested if code not in held_codes], year, term
+    )
+    refused_codes = {row["course_code"] for row in refused}
     if mode == "around_current":
         planned_codes = [
             code
             for code in dict.fromkeys(requested + recommended)
-            if code and code not in held_codes
+            if code and code not in held_codes and code not in refused_codes
         ]
     else:
         # A fresh arrangement keeps the current COURSES as candidates but is free
         # to choose different sections for them. Nothing in the database changes.
         planned_codes = [
-            code for code in dict.fromkeys(held_codes + requested + recommended) if code
+            code
+            for code in dict.fromkeys(held_codes + requested + recommended)
+            if code and code not in refused_codes
         ]
 
     # The planner's own lookup for a held course, not a table of this function's own:
@@ -3750,7 +3788,7 @@ def _exec_build_timetable_proposal(
                 year=int(year),
                 term=int(term),
                 must_include=tuple(planned_codes),
-                required_courses=tuple(required),
+                required_courses=tuple(c for c in required if c not in refused_codes),
                 keep_current_sections=mode == "around_current",
                 held_section_ids=(
                     ()
@@ -3761,11 +3799,23 @@ def _exec_build_timetable_proposal(
                 target_credits=target_credits,
                 include_recommendations=False,
                 fixed_sections=tuple(
-                    (pin.course_code, pin.term_section_id) for pin in resolved_pins
+                    (pin.course_code, pin.term_section_id)
+                    for pin in resolved_pins
+                    if pin.course_code not in refused_codes
                 ),
                 require_complete_meetings=True,
             )
         )
+    # Never handed over, and always answered for: beside what the solver left out, and in
+    # every option, because each option is read by its own list.
+    result = {
+        **result,
+        "unplaced": [*refused, *(result.get("unplaced") or [])],
+        "alternatives": [
+            {**row, "unplaced": [*refused, *(row.get("unplaced") or [])]}
+            for row in result.get("alternatives") or []
+        ],
+    }
 
     required_set = set(required)
     raw_result_alternatives = list(result.get("alternatives") or [])
@@ -3850,7 +3900,7 @@ def _exec_build_timetable_proposal(
                 ),
             )
 
-    all_codes = set(held_codes) | set(planned_codes)
+    all_codes = set(held_codes) | set(planned_codes) | refused_codes
     for alternative in valid_result_alternatives:
         all_codes.update(
             normalize_code(row.get("course_code") or "") for row in alternative.get("courses") or []
