@@ -255,13 +255,13 @@ def test_a_section_of_another_course_with_the_same_code_is_not_offered(
     assert _codes(row["missing_other"]) == (["X2"] if offered else [])
 
 
-def _elective(slots: tuple[str, ...], term: int = 1, needs: str = "") -> None:
-    """Q7, approved for these electives of the plan."""
+def _elective(slots: tuple[str, ...], term: int = 1, needs: str = "", code: str = "Q7") -> None:
+    """Q7, or the course named, approved for these electives of the plan."""
     ProgrammeRequirement.objects.filter(course_code__startswith="E").update(type="Program Elective")
     elective = ElectiveCourse.objects.create(
         programme="GAIN",
-        course_code="Q7",
-        course_name="Q7",
+        course_code=code,
+        course_name=code,
         credit_hours=3,
         prerequisites_csv=needs,
     )
@@ -453,7 +453,67 @@ def test_the_excel_file_names_the_courses_of_an_elective(admin: Client) -> None:
     response = admin.get(PATHS[1], {**ASKED, "missing_other": "sooner", "min_score": 0})
     sheet = load_workbook(BytesIO(b"".join(response.streaming_content))).active
     [_head, row] = sheet.iter_rows(values_only=True)
-    assert (row[3], row[5]) == ("Q7(0.00)", "Q7 (elective E2): 1 term sooner")
+    assert (row[3], row[5]) == ("Q7(0.00) elective E2", "Q7 (elective E2): 1 term sooner")
+
+
+def test_every_list_names_the_courses_of_an_elective(admin: Client) -> None:
+    """E1 is due in a term like the running one, E2 in another. No filter, no section."""
+    _plan({"R3": (3, 3, None), "E1": (1, 3, None), "E2": (2, 3, None), "E3": (3, 3, None)})
+    _elective(("E1", "E2"))
+    # Mapped in the other semester only.
+    _elective(("E2",), term=2, code="Q8")
+    _student(("R3",))
+
+    def rows(**changes: object) -> list[dict]:
+        [row] = _report(other_only_if_sooner=False, min_score=0.0, **changes)["items"]
+        return [*row["missing_this_parity"], *row["missing_other"]]
+
+    assert [(row["course_code"], row.get("electives")) for row in rows()] == [
+        ("E1", ["Q7"]),
+        ("E3", None),
+        ("E2", ["Q7"]),
+    ]
+    assert [(row["course_code"], row.get("electives")) for row in rows(semester=2)] == [
+        ("E1", None),
+        ("E3", None),
+        ("E2", ["Q8"]),
+    ]
+
+    response = admin.get(PATHS[1], {**ASKED, "min_score": 0})
+    sheet = load_workbook(BytesIO(b"".join(response.streaming_content))).active
+    [_head, row] = sheet.iter_rows(values_only=True)
+    assert row[2:4] == ("Q7(0.00) elective E1;E3(0.00)", "Q7(0.00) elective E2")
+
+
+def test_the_filter_names_only_the_courses_with_an_open_section() -> None:
+    _plan({"R3": (3, 3, None), "E2": (2, 3, None)})
+    _elective(("E2",))
+    _elective(("E2",), code="Q8")
+    _student(("R3",))
+    _section("Q8")
+    for sooner, named in ((True, ["Q8"]), (False, ["Q7", "Q8"])):
+        [row] = _report(other_only_if_sooner=sooner, min_score=0.0)["items"]
+        assert [one["electives"] for one in row["missing_other"]] == [named]
+
+
+@pytest.mark.parametrize("status", ["passed", "studying"])
+def test_a_course_the_student_has_is_not_named_as_missing(status: str) -> None:
+    _plan({"R3": (3, 3, None), "E1": (1, 3, None)})
+    _elective(("E1",))
+    _elective(("E1",), code="Q8")
+    _student(("R3",))
+
+    def named() -> list[str] | None:
+        [row] = _report(other_only_if_sooner=False, min_score=0.0)["items"]
+        [elective] = row["missing_this_parity"]
+        assert elective["course_code"] == "E1"
+        return elective.get("electives")
+
+    assert named() == ["Q7", "Q8"]
+    for code, left in (("Q7", ["Q8"]), ("Q8", None)):
+        course = Course.objects.create(course_code=code, description=code, credit_hours=3)
+        StudentCourse.objects.create(student_id=STUDENT, course=course, status=status)
+        assert named() == left
 
 
 @pytest.mark.parametrize("path", PATHS)

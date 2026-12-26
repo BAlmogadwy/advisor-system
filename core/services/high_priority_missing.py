@@ -10,6 +10,7 @@ from core.services.elective_slots import courses_open_to_student
 from core.services.elective_validation import ElectiveMappingError, ElectiveSelection
 from core.services.eligibility import evaluate_prerequisites
 from core.services.graduation_gain import GraduationGain, graduation_gains
+from core.services.mapped_electives import mapped_electives
 from core.services.planner_builder import meetings_complete
 from core.services.policy import StudentFilter, students_of_advisor
 from core.services.recommender import (
@@ -202,10 +203,14 @@ def run_missing_high_priority_report(
     screen and its Excel file ask for it. The advisors' portfolio does not: it lists every
     student of the advisor, and works out their risk from the same courses.
 
+    The row of an elective of the plan names in ``electives`` the courses mapped to it in the
+    term asked about that the student has neither passed nor is taking. It has none where
+    nothing is left or mapped, and is then shown by its own code.
+
     ``other_only_if_sooner`` keeps, of the courses of the other parity, those that have an
     open section for the student and bring graduation forward if added to the timetable
     they have (each row then says by how many terms). An elective of the plan is open
-    through the courses mapped to it this term, which its row names in ``electives``. It is
+    through the courses mapped to it this term, and its row names the open ones alone. It is
     a question about the running term: the caller asks it for no other. The courses of this
     parity stay as they are.
     """
@@ -282,6 +287,7 @@ def run_missing_high_priority_report(
                 "term_map": term_map,
                 "universe": universe,
                 "prereqs_map": prereqs_map,
+                "electives": mapped_electives(student_program, year, semester),
             }
 
         scores = program_cache[student_program]["scores"]
@@ -367,6 +373,19 @@ def run_missing_high_priority_report(
         ordered = (in_this + other)[:top_k_per_student]
         in_this_ordered = [x for x in ordered if x in in_this]
         other_ordered = [x for x in ordered if x in other]
+        mapped = program_cache[student_program]["electives"]
+        choices = {
+            **{
+                c: [
+                    option["course_code"]
+                    for option in mapped[c]
+                    if option["course_code"] not in passed_n | studying_n
+                ]
+                for c, _s in ordered
+                if c in mapped
+            },
+            **choices,
+        }
 
         if in_this_ordered or other_ordered:
             per_student_grouped[int(sid)] = {
@@ -380,16 +399,21 @@ def run_missing_high_priority_report(
     items = []
     for sid in sorted(per_student_grouped.keys()):
         grouped_row = per_student_grouped[sid]
-        in_this_rows = [
-            {"course_code": c, "score": float(s)} for c, s in grouped_row.get("in_this", [])
-        ]
         gains, choices = grouped_row["gains"], grouped_row["choices"]
+        in_this_rows = [
+            {
+                "course_code": c,
+                "score": float(s),
+                **({"electives": choices[c]} if choices.get(c) else {}),
+            }
+            for c, s in grouped_row.get("in_this", [])
+        ]
         other_rows = [
             {
                 "course_code": c,
                 "score": float(s),
                 **(asdict(gains[c]) if c in gains else {}),
-                **({"electives": choices[c]} if c in choices else {}),
+                **({"electives": choices[c]} if choices.get(c) else {}),
             }
             for c, s in grouped_row.get("other", [])
         ]
@@ -428,6 +452,11 @@ def _course_text(row: dict[str, Any]) -> str:
     return "/".join(row.get("electives") or [row["course_code"]])
 
 
+def _scored_text(row: dict[str, Any]) -> str:
+    slot = f" elective {row['course_code']}" if row.get("electives") else ""
+    return f"{_course_text(row)}({row['score']:.2f}){slot}"
+
+
 def _gain_text(row: dict[str, Any]) -> str:
     terms = row["terms_sooner"]
     slot = f" (elective {row['course_code']})" if row.get("electives") else ""
@@ -461,13 +490,8 @@ def export_missing_high_priority_xlsx(**kwargs: Any) -> BytesIO:
             [
                 item.get("student_id"),
                 item.get("program"),
-                ";".join(
-                    f"{x['course_code']}({x['score']:.2f})"
-                    for x in item.get("missing_this_parity", [])
-                ),
-                ";".join(
-                    f"{_course_text(x)}({x['score']:.2f})" for x in item.get("missing_other", [])
-                ),
+                ";".join(map(_scored_text, item.get("missing_this_parity", []))),
+                ";".join(map(_scored_text, item.get("missing_other", []))),
                 item.get("missing_total"),
             ]
             + ([";".join(map(_gain_text, item["missing_other"]))] if sooner else [])

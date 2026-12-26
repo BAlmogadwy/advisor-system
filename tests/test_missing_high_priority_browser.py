@@ -224,7 +224,7 @@ class MissingHighPriorityScreenTests(StaticLiveServerTestCase):
 
         both = "X2(1.00), Y2(1.00)"
         assert self._others(page, "all") == {
-            "4700001": both, "4700002": both, "4700003": "E2(0.00)"
+            "4700001": both, "4700002": both, "4700003": f"Q7(0.00) {elective} E2"
         }  # fmt: skip
         assert "19" not in page.locator("#hpMeta").inner_text()
         assert self._others(page, "sooner") == {

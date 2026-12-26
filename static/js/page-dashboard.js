@@ -2553,15 +2553,23 @@ const IS_AR = document.documentElement.lang === 'ar';
     return asked[0] === Number(year) && asked[1] === Number(term) ? '' : T.hpRunningTermOnly(year, term);
   }
 
-  const hpCourse = (x, codes = [x.course_code]) => `${codes.join('/')}(${Number(x.score).toFixed(2)})`;
+  /* An elective of the plan is named by the courses mapped to it. */
+  const hpCourse = (x) => `${(x.electives || [x.course_code]).join('/')}(${Number(x.score).toFixed(2)})`;
+
+  function hpCourses(courses) {
+    if (!courses?.length) return '-';
+    return courses.map((x, i) => {
+      const elective = x.electives ? safeHtml` <span class="small text-secondary">${T.hpElective(x.course_code)}</span>` : '';
+      return safeHtml`${i ? ', ' : ''}<bdi>${hpCourse(x)}</bdi>${elective}`;
+    });
+  }
 
   function hpOtherCell(courses, onlySooner) {
-    if (!onlySooner) return (courses || []).map((x) => hpCourse(x)).join(', ');
-    return (courses || []).map((x) => {
-      /* An elective of the plan is named by the courses it can be this term. */
+    if (!onlySooner || !courses?.length) return hpCourses(courses);
+    return courses.map((x) => {
       const elective = x.electives ? [T.hpElective(x.course_code), ' • '] : '';
       const swap = x.needs_swap ? ` (${T.hpNeedsSwap})` : '';
-      return safeHtml`<div><bdi>${hpCourse(x, x.electives)}</bdi> <span class="small text-secondary">${elective}${T.hpSooner(Number(x.terms_sooner))}${swap}</span></div>`;
+      return safeHtml`<div><bdi>${hpCourse(x)}</bdi> <span class="small text-secondary">${elective}${T.hpSooner(Number(x.terms_sooner))}${swap}</span></div>`;
     });
   }
 
@@ -2632,7 +2640,7 @@ const IS_AR = document.documentElement.lang === 'ar';
     q('hpMeta').textContent = T.hpMeta(data.count, data.params?.discount, data.params?.min_score, data.params?.top_k_per_student);
     const onlySooner = data.params?.missing_other === 'sooner';
     if (onlySooner) q('hpMeta').textContent += ` • ${T.hpSoonerNote(data.params.most_hours)}`;
-    const rows = data.items.map((r) => safeHtml`<tr><td>${r.student_id}</td><td>${r.program}</td><td>${(r.missing_this_parity || []).map((x) => hpCourse(x)).join(', ') || '-'}</td><td>${r.missing_other?.length ? hpOtherCell(r.missing_other, onlySooner) : '-'}</td><td>${r.missing_total}</td></tr>`);
+    const rows = data.items.map((r) => safeHtml`<tr><td>${r.student_id}</td><td>${r.program}</td><td>${hpCourses(r.missing_this_parity)}</td><td>${hpOtherCell(r.missing_other, onlySooner)}</td><td>${r.missing_total}</td></tr>`);
     tbody.innerHTML = String(rows.length ? safeHtml`${rows}` : safeHtml`<tr><td colspan="5" class="empty-note">${T.noFlaggedStudents}</td></tr>`);
     toast(T.hpLoaded, true);
     btn.disabled = false;

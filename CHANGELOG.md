@@ -7,39 +7,13 @@ and how each change was checked. How a change gets online is in
 
 ## Waiting for the next release
 
-- **Which section to change so that a course fits.** Where every section of a course clashes, the
-  staff planner, the student planner and the AI adviser name the one or two registered sections
-  that could change, with the new times and what the week becomes. The planners also say when
-  another new course would have to go for it. In the staff planner this replaces "Suggest swaps
-  (not available yet)". In both planners one button tries the change. Nothing is registered by
-  it, and only the portal shows the seats. "No change helps" is said only when everything was
-  looked at. One search does this for every screen, "Move students" included (ADR-020). That page
-  now also names a section that might do, where too little is on file to be sure.
-- **The AI adviser's check no longer holds back correct answers about open sections.** On a copy
-  of the data it refused 9 in 10 of the Arabic ones.
-
-- **The MRI page is deleted**, with the MRI tab of the Timetable Workspace and every link to them.
-  No saved timetable changes, and the conflict lists, the graph and the split view stay. The two
-  error pages now use the same Arabic font as the rest of the site.
-
-- **Missing High Priority can show only what shortens graduation.** The new filter "Missing other"
-  keeps the courses of the other semesters that have an open section for the student and bring
-  graduation forward if added to this term's timetable, and says by how many terms. It uses the
-  forecast of the student's own graduation page and the sections of the student planner. An
-  elective of the plan counts only through the courses mapped to it this term, and is named by
-  them. A course that no longer fits in the 19 hours is kept only if it still helps in the place
-  of another course, and is marked. The Excel file follows the filter.
-
-- **An elective of the plan is shown as the courses mapped to it**, not as AI1 or DS2: in the staff
-  planner, on My courses, the plan map and the graduation pages with their Excel file, in the
-  dashboard's plan tracker, and in the group reports, the conflict matrix and their files. Each
-  term goes by its own mapping. One that nothing is mapped to yet keeps its own name, as most do
-  in the later terms of a forecast. The forecast itself does not change. The AI adviser names the
-  courses too.
+- **Missing High Priority names the courses of an elective in every list** and in its Excel file,
+  not only under "Shortens graduation". An elective shows there only when the minimum score is
+  set to 0.
 
 ## 21 to 26 December 2026
 
-All of this is online since release **H1226** (26 December 2026, commit `8e25d763`, last
+All of this is online since release **S1226** (26 December 2026, commit `b13e8523`, last
 migration `0098`).
 
 ### For students
@@ -49,6 +23,14 @@ migration `0098`).
 - **Send a timetable to the advisor.** The student reviews and sends it, the advisor registers it
   in the university portal and answers each change, and the student confirms. On for every
   student (#383, #384, #387, #388).
+- **Which section to change so that a course fits.** Where every section of a course clashes, the
+  staff planner, the student planner and the AI adviser name the one or two registered sections
+  that could change, with the new times and what the week becomes. The planners also say when
+  another new course would have to go for it. In the staff planner this replaces "Suggest swaps
+  (not available yet)". In both planners one button tries the change. Nothing is registered by
+  it, and only the portal shows the seats. "No change helps" is said only when everything was
+  looked at. One search does this for every screen, "Move students" included (ADR-020). That page
+  now also names a section that might do, where too little is on file to be sure (#429).
 - **One look for the week.** The home page, the planner, the requests, "Move students", the staff
   planner, the chat and its Telegram picture show a student's week with one shared drawing.
   Online classes no longer count as a day on campus (#416, #418). A week starts at the hour of its
@@ -56,6 +38,12 @@ migration `0098`).
 - **Only passed courses open others** while the plan is for the running term: in the suggestions on
   the home page and in the AI adviser, as in the planner. The adviser refuses a blocked course that
   the student names, and says why (#421, #422).
+- **An elective of the plan is shown as the courses mapped to it**, not as AI1 or DS2: on My
+  courses, the plan map and the graduation pages with their Excel file, in the staff planner, the
+  dashboard's plan tracker, the group reports, the conflict matrix and their files. Each term goes
+  by its own mapping. One that nothing is mapped to yet keeps its own name, as most do in the later
+  terms of a forecast. The forecast itself does not change (#427). The AI adviser names the courses
+  too (#428).
 - **A shorter academic summary** on the home page: four numbers (#420).
 - **Closed sections are not offered.** Whoever is registered in one keeps it (#417).
 - **Two courses with one code are told apart** (CS111, CS112, PHYS103), also before anybody has
@@ -64,6 +52,8 @@ migration `0098`).
   when no code was sent (#377, #380).
 - **The AI adviser** answers one question at a time, has a limit for each day, and keeps whole
   weeks within the credit limit (#403).
+- **The AI adviser's check no longer holds back correct answers about open sections.** On a copy
+  of the data it refused 9 in 10 of the Arabic ones (#429).
 
 ### For advisors and heads of department
 
@@ -76,6 +66,16 @@ migration `0098`).
   students who will come count as demand (#408).
 - **Missing High Priority** leaves out students who left for good. A join year can be typed as
   1445 or 45, and the Excel buttons follow the filters (#423).
+- **Missing High Priority can show only what shortens graduation.** The filter "Missing other"
+  keeps the courses of the other semesters that have an open section for the student and bring
+  graduation forward if added to this term's timetable, and says by how many terms. It uses the
+  forecast of the student's own graduation page and the sections of the student planner. An
+  elective of the plan counts only through the courses mapped to it this term, and is named by
+  them. A course that no longer fits in the 19 hours is kept only if it still helps in the place
+  of another course, and is marked. The Excel file follows the filter (#426).
+- **The MRI page is deleted**, with the MRI tab of the Timetable Workspace and every link to them.
+  No saved timetable changes, and the conflict lists, the graph and the split view stay. The two
+  error pages now use the same Arabic font as the rest of the site (#425).
 - **The instructor screens** are limited to the person's own area (#366). With the new roles a
   head of department changes instructors there, and a general advisor only looks at them.
 
