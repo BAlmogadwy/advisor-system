@@ -338,7 +338,8 @@
 - **Consequences:** "My courses", the plan map, the page of a course and the home page's count of
   open courses show the whole plan, not one term, and still count the courses being studied, on
   purpose. The staff planner opens with the strict rule and keeps its switch, and the staff's
-  reports keep theirs.
+  reports keep theirs. The staff's chat counts who can take a course (`course_eligibility`) with the
+  courses being studied, because it also answers questions about planning sections.
 
 ## ADR-019: Finished updates go live together, once every evening
 - **Decision:** By day changes are reviewed, tested and merged. In the evening one release takes
