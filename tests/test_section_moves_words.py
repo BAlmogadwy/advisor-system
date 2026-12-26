@@ -333,8 +333,8 @@ def _verdict(why: str, person: Person | None = None, **found: object) -> moves.V
     return moves.Verdict(person or someone(), facts_of([]), (), why, **found)
 
 
-def _clash(label: str, *courses: str) -> moves.Blocked:
-    return moves.Blocked(mv.in_memory("", f"CS901 {label}"), courses)
+def _clash(label: str, *courses: str, perhaps: tuple[str, ...] = ()) -> moves.Blocked:
+    return moves.Blocked(mv.in_memory("", f"CS901 {label}"), courses, perhaps)
 
 
 NONE_OPEN = ("No other section is open to them.", "لا توجد شعبة أخرى متاحة للطالب.")
@@ -415,17 +415,22 @@ NONE_OPEN = ("No other section is open to them.", "لا توجد شعبة أخر
         (
             _verdict(
                 moves.NO_TIMES,
-                blocked=(_clash("M2", "CS902"),),
-                perhaps=("CS902::SIGNALS", "CS903"),
+                blocked=(
+                    _clash("M2", "CS903", perhaps=("CS903",)),
+                    _clash("M3", "CS904"),
+                    _clash("M4", "CS902", "CS903", perhaps=("CS902::SIGNALS", "CS903")),
+                ),
             ),
             "",
             [
-                ("M2 clashes with CS902", "M2 تتعارض مع CS902"),
+                ("M2 clashes with CS903", "M2 تتعارض مع CS903"),
+                ("M3 clashes with CS904", "M3 تتعارض مع CS904"),
+                ("M4 clashes with CS902 and CS903", "M4 تتعارض مع CS902 وCS903"),
                 (
-                    "Another section of CS902 or CS903 might make room, but what is on file is not"
-                    " enough to be sure.",
-                    "قد تفسح شعبة أخرى من CS902 أو CS903 المجال، لكن البيانات المتوفرة لا تكفي"
-                    " للتأكد من ذلك.",
+                    "M2 or M4 might do if CS902 or CS903 changes its section, but what is on file"
+                    " is not enough to be sure.",
+                    "قد تناسب M2 أو M4 إذا تغيّرت شعبة CS902 أو CS903، لكن البيانات المتوفرة لا"
+                    " تكفي للتأكد من ذلك.",
                 ),
             ],
         ),

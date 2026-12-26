@@ -22,7 +22,7 @@ too. The first and the last class of the week are shown beside it.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -74,6 +74,9 @@ class Blocked:
 
     section: Section
     courses: tuple[str, ...]
+    #: Their courses that might make room for it, for all that is on file (`section_swaps`, WHAT IS
+    #: PASSED OVER). Without any, nothing does.
+    perhaps: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -89,9 +92,6 @@ class Verdict:
     blocked: tuple[Blocked, ...] = ()
     #: Without a way: the sections open to them that could not be compared.
     unknown: tuple[Section, ...] = ()
-    #: Without a way: their other courses with a section that might make room, for all that is on
-    #: file (`section_swaps`, WHAT IS PASSED OVER).
-    perhaps: tuple[str, ...] = ()
 
     @property
     def best(self) -> Way[Section] | None:
@@ -112,12 +112,15 @@ class Need:
     seated: tuple[Section, ...]
     #: One way into each section they could take: those with a place first.
     ways: tuple[Way[Section], ...] = ()
-    #: The sections nothing makes room for in their week.
+    #: The sections there is no way into.
     blocked: tuple[Blocked, ...] = ()
     #: The sections open to them that could not be compared.
     unknown: tuple[Section, ...] = ()
-    #: Without a way: as in `Verdict`.
-    perhaps: tuple[str, ...] = ()
+
+    @property
+    def unsure(self) -> tuple[Section, ...]:
+        """The sections of which nobody can say whether they would do."""
+        return (*self.unknown, *(one.section for one in self.blocked if one.perhaps))
 
 
 class Search:
@@ -157,8 +160,7 @@ class Search:
         ]
         with_a_place = [other for other in elsewhere if not self.is_full(other)]
         targets = [other for other in with_a_place if other.readable]
-        steps = Steps()
-        ways = self._ways(person, targets, steps, improve=True)
+        ways, perhaps = self._ways(person, targets, improve=True)
         if ways:
             ways.sort(key=lambda way: way.order)
             alone = next((way for way in ways if len(way.changes) == 1), None)
@@ -172,9 +174,9 @@ class Search:
         if not with_a_place:
             return Verdict(person, now, (), ONLY_FULL)
         unknown = tuple(other for other in with_a_place if not other.readable)
-        perhaps = tuple(sorted(steps.passed_over))
-        why = NO_TIMES if unknown or perhaps else CLASHES
-        return Verdict(person, now, (), why, _blocked(person, targets), unknown, perhaps)
+        blocked = _blocked(person, targets, perhaps)
+        why = NO_TIMES if unknown or any(one.perhaps for one in blocked) else CLASHES
+        return Verdict(person, now, (), why, blocked, unknown)
 
     def need(self, person: Person, course: str) -> Need:
         """Whether this student can have a place in the course, section by section.
@@ -190,8 +192,7 @@ class Search:
             return Need(person, now, seated)
         found = self.register.open_sections(course, person)
         targets = [target for target in found if target.readable]
-        steps = Steps()
-        ways = self._ways(person, targets, steps, improve=False)
+        ways, perhaps = self._ways(person, targets, improve=False)
         ways.sort(
             key=lambda way: (
                 self.must_leave(way.changes[0].new),
@@ -203,15 +204,14 @@ class Search:
         reached = {way.changes[0].new.id for way in ways}
         left = [target for target in targets if target.id not in reached]
         unknown = tuple(target for target in found if not target.readable)
-        perhaps = () if ways else tuple(sorted(steps.passed_over))
-        return Need(person, now, (), tuple(ways), _blocked(person, left), unknown, perhaps)
+        return Need(person, now, (), tuple(ways), _blocked(person, left, perhaps), unknown)
 
     def outcome(self, need: Need, section: Section) -> str:
         """What came of it, seen from the section being looked at."""
         if need.seated:
             return SEATED
         if not need.ways:
-            if need.unknown or need.perhaps:
+            if need.unsure:
                 return NO_TIMES
             return NOTHING if need.blocked else NOT_OPEN
         if self.limit is None:
@@ -222,9 +222,10 @@ class Search:
         return HERE if any(target.id == section.id for target in targets) else ELSEWHERE
 
     def _ways(
-        self, person: Person, targets: Sequence[Section], steps: Steps, *, improve: bool
-    ) -> list[Way[Section]]:
-        """The ways into each of these sections of one course.
+        self, person: Person, targets: Sequence[Section], *, improve: bool
+    ) -> tuple[list[Way[Section]], dict[int, set[str]]]:
+        """The ways into each of these sections of one course, and for a section without one the
+        courses that might make room for it.
 
         Into each: changing that course alone when it fits, and with one other course when that
         is the only way. With ``improve`` also when the other course makes a clearly better week.
@@ -232,7 +233,7 @@ class Search:
         goes where the new week asks least.
         """
         if not targets:
-            return []
+            return [], {}
         course = targets[0].course
         week = [self._row(person, code) for code in person.week if code != course]
         now = facts_of(person.sections)
@@ -241,11 +242,14 @@ class Search:
             return way.order if improve else (way.asks, way.order)
 
         ways: list[Way[Section]] = []
+        perhaps: dict[int, set[str]] = {}
         for target in targets:
+            steps = Steps()
             asked = Row(course, person.week.get(course, ()), free=(target,))
             found = make_room([asked], week, now=now, steps=steps)
             best = min(found, key=rank, default=None)
             if best is None:
+                perhaps[target.id] = steps.passed_over
                 continue
             ways.append(best)
             if not improve or len(best.changes) > 1:
@@ -260,7 +264,7 @@ class Search:
             better = min(both, key=rank, default=None)
             if better is not None and better.clearly_better_than(best):
                 ways.append(better)
-        return ways
+        return ways, perhaps
 
     def _row(self, person: Person, course: str) -> Row[Section]:
         """A course the student has, with the sections it could go to."""
@@ -273,7 +277,9 @@ class Search:
         )
 
 
-def _blocked(person: Person, targets: Iterable[Section]) -> tuple[Blocked, ...]:
+def _blocked(
+    person: Person, targets: Iterable[Section], perhaps: Mapping[int, set[str]]
+) -> tuple[Blocked, ...]:
     """For each of these sections, which of the student's courses meet at the same time."""
     return tuple(
         Blocked(
@@ -283,6 +289,7 @@ def _blocked(person: Person, targets: Iterable[Section]) -> tuple[Blocked, ...]:
                 for code, own in person.week.items()
                 if code != target.course and target.meets_with(own)
             ),
+            tuple(sorted(perhaps[target.id])),
         )
         for target in targets
     )

@@ -558,8 +558,7 @@ class Page:
             return [*notes, copy.other_side(person, self.language)] if person.misplaced else notes
         if need.unknown:
             notes.append(copy.not_compared(need.unknown, self.language))
-        if need.perhaps:
-            notes.append(copy.might_make_room(need.perhaps, self.language))
+        notes += copy.might_do(need.blocked, self.language)
         if need.ways and self.register.is_held_twice(self.section.course, self.section.side):
             notes.append(t("need_two_sections", course=course))
         notes += copy.by_hand(person, self.language)
@@ -613,9 +612,9 @@ class Page:
         every = [*alone, *moved]
         leaving = {self.search.must_leave(section) for section in every}
         students = copy.have_to_leave(min(leaving), self.language, at_least=len(leaving) > 1)
-        compared = t("of_compared") if need.unknown else ""
-        # Of this section nothing is claimed when it is one that could not be compared.
-        if self.outcome == moves.HERE or self.section in need.unknown:
+        compared = t("of_compared") if need.unsure else ""
+        # Of this section nothing is claimed when nobody can say whether it would do.
+        if self.outcome == moves.HERE or self.section in need.unsure:
             if len(every) == 1:
                 note = t("need_here_full", students=students)
                 lead = t("need_here", name=name, section=either(every), compared=compared)

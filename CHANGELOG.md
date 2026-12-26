@@ -14,7 +14,7 @@ and how each change was checked. How a change gets online is in
   (not available yet)". In both planners one button tries the change. Nothing is registered by
   it, and only the portal shows the seats. "No change helps" is said only when everything was
   looked at. One search does this for every screen, "Move students" included (ADR-020). That page
-  now also names a course that might make room, where too little is on file to be sure.
+  now also names a section that might do, where too little is on file to be sure.
 - **The AI adviser's check no longer holds back correct answers about open sections.** On a copy
   of the data it refused 9 in 10 of the Arabic ones.
 

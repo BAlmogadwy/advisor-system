@@ -172,7 +172,7 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         " leave.",
         "لا يُعرف وجود مقعد شاغر إلا من البوابة. وإن لم يوجد، فلا بد أن يترك أحد مقعده.",
     ),
-    # {compared} is `of_compared` where a section is left that could not be compared.
+    # {compared} is `of_compared` where of some section nobody can say whether it would do.
     "need_here": (
         "{name} fits only in {section}{compared}.",
         "لا تناسب {name} إلا الشعبة {section}{compared}.",
@@ -257,10 +257,11 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "Not compared, because class times are missing or incomplete: {sections}",
         "لم تُقارن لأن مواعيدها غير متوفرة أو غير مكتملة: {sections}",
     ),
-    "might_make_room": (
-        "Another section of {courses} might make room, but what is on file is not enough to be"
-        " sure.",
-        "قد تفسح شعبة أخرى من {courses} المجال، لكن البيانات المتوفرة لا تكفي للتأكد من ذلك.",
+    "might_do": (
+        "{sections} might do if {courses} changes its section, but what is on file is not enough"
+        " to be sure.",
+        "قد تناسب {sections} إذا تغيّرت شعبة {courses}، لكن البيانات المتوفرة لا تكفي للتأكد من"
+        " ذلك.",
     ),
     "other_side": (
         "Registered on the other side of the college: {sections}. Please check this by hand.",
@@ -737,9 +738,7 @@ def why_not(
             lines += record_gaps(person, language)
     if verdict.unknown:
         lines.append(not_compared(verdict.unknown, language))
-    if verdict.perhaps:
-        lines.append(might_make_room(verdict.perhaps, language))
-    return lines
+    return lines + might_do(verdict.blocked, language)
 
 
 def record_gaps(person: Person, language: str) -> list[SafeString]:
@@ -752,8 +751,15 @@ def not_compared(sections: Iterable[Section], language: str) -> SafeString:
     return text("not_compared", language, sections=labels(sections, language))
 
 
-def might_make_room(courses: Iterable[str], language: str) -> SafeString:
-    return text("might_make_room", language, courses=course_codes(courses, language, last="or"))
+def might_do(blocked: Iterable[moves.Blocked], language: str) -> list[SafeString]:
+    """The sections nobody can be sure of, and the courses it hangs on. Nothing without any."""
+    unsure = [one for one in blocked if one.perhaps]
+    if not unsure:
+        return []
+    sections = labels([one.section for one in unsure], language, last="or")
+    courses = sorted({course for one in unsure for course in one.perhaps})
+    said = course_codes(courses, language, last="or")
+    return [text("might_do", language, sections=sections, courses=said)]
 
 
 def other_side(person: Person, language: str) -> SafeString:

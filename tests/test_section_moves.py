@@ -9,6 +9,7 @@ the database, where each student is there for one answer.
 
 from __future__ import annotations
 
+import copy
 import itertools
 import random
 from dataclasses import replace
@@ -238,25 +239,26 @@ def test_what_might_make_room_is_named_and_not_offered(little):
     which course M2 is."""
     sections = {**WEEK, "CS902 M2": "MON 11:00-12:00"}
     term = Term(sections, **little)
+    unsure = moves.Blocked(term["CS901 M2"], ("CS902",), perhaps=("CS902",))
     found = term.verdict("CS901 M1", "CS902 M1")
-    assert (found.ways, found.why_not, found.perhaps) == ((), moves.NO_TIMES, ("CS902",))
+    assert (found.ways, found.why_not, found.blocked) == ((), moves.NO_TIMES, (unsure,))
     search = moves.Search(Term(sections, closed=["CS901 M1"], **little))
     need = search.need(term.person("CS902 M1"), "CS901")
-    assert (need.ways, need.perhaps) == ((), ("CS902",))
-    assert search.outcome(need, term["CS901 M2"]) == moves.NO_TIMES
-    # Where something else does, there is nothing to add.
-    more = Term({**sections, "CS901 M3": "TUE 10:00-11:00"}, **little)
-    found = more.verdict("CS901 M1", "CS902 M1")
-    assert (moved(found.best), found.perhaps) == ("CS901 M1>M3", ())
-    need = moves.Search(more).need(more.person("CS902 M1"), "CS901")
-    assert need.ways and need.perhaps == ()
-    # Nor where it would be in the way again, whatever else it may be.
+    assert (need.ways, need.blocked, need.unsure) == ((), (unsure,), (unsure.section,))
+    assert search.outcome(need, unsure.section) == moves.NO_TIMES
+    # Beside a section that does, of the other one it is still not known.
+    need = moves.Search(term).need(term.person("CS902 M1"), "CS901")
+    assert [moved(way) for way in need.ways] == ["CS901 >M1"]
+    assert (need.blocked, need.unsure) == ((unsure,), (unsure.section,))
+    # Where it would be in the way again, whatever else it may be, nothing helps.
     again = Term({**WEEK, "CS902 M2": WEEK["CS902 M1"]}, closed=["CS901 M1"], **little)
+    blocked = moves.Blocked(again["CS901 M2"], ("CS902",))
     found = again.verdict("CS901 M1", "CS902 M1")
-    assert (found.why_not, found.perhaps) == (moves.CLASHES, ())
+    assert (found.why_not, found.blocked) == (moves.CLASHES, (blocked,))
     search = moves.Search(again)
     need = search.need(again.person("CS902 M1"), "CS901")
-    assert (search.outcome(need, again["CS901 M2"]), need.perhaps) == (moves.NOTHING, ())
+    assert (need.blocked, need.unsure) == ((blocked,), ())
+    assert search.outcome(need, blocked.section) == moves.NOTHING
 
 
 def test_the_way_of_a_course_in_the_way_must_be_open_to_the_student():
@@ -604,6 +606,61 @@ def test_a_place_is_found_wherever_there_is_one(limit):
         if limit is None
         else {moves.NOTHING, moves.FREE, moves.HERE, moves.ELSEWHERE}
     )
+
+
+def _hangs_on(week: tuple[Section, ...], gaps: Term, person: Person) -> str:
+    """The course that changes in this week, where a gap leaves open whether it can."""
+    for new in week:
+        if new.course != "CS901" and new not in person.sections:
+            (old,) = person.week[new.course]
+            if new.course in gaps.electives or not (old.readable and new.readable):
+                return new.course
+    return ""
+
+
+def test_of_what_a_gap_in_the_data_leaves_open_nothing_is_claimed():
+    """Weeks like those above, with sections of which half is known, and courses that are an
+    elective under its own code. Every week is tried as if nothing were missing. Where one is
+    left that hangs on no gap, there is a way; where all of them do, nobody can be sure."""
+    draw = random.Random(20261226)
+    seen: set[str] = set()
+    for _ in range(400):
+        term, held = _random_term(draw)
+        gaps = copy.copy(term)
+        gaps.electives = {code for code in ("CS902", "CS903", "CS904") if draw.random() < 0.2}
+        gaps.sections = {
+            name: replace(section, complete=name == held[0] or draw.random() < 0.8)
+            for name, section in term.sections.items()
+        }
+        for names in (held, held[1:]):
+            person, search = gaps.person(*names), moves.Search(gaps)
+            targets = [s for s in gaps.open_sections("CS901", person) if s not in person.sections]
+            open_ = {
+                target.id: {
+                    _hangs_on(week, gaps, person) for week in _everything(gaps, person, target)
+                }
+                for target in targets
+                if target.readable
+            }
+            unknown = [target.id for target in targets if not target.readable]
+            unsure = {pk: tuple(sorted(on)) for pk, on in open_.items() if on and "" not in on}
+            sure = {pk for pk, on in open_.items() if "" in on}
+            found = search.verdict(person, gaps[held[0]]) if names is held else None
+            need = found or search.need(person, "CS901")
+            assert {way.changes[0].new.id for way in need.ways} == sure
+            if found is None or not sure:
+                left = {b.section.id: b.perhaps for b in need.blocked}
+                assert left == {pk: unsure.get(pk, ()) for pk in open_ if pk not in sure}
+                assert [section.id for section in need.unknown] == unknown
+            if found is None:
+                assert {section.id for section in need.unsure} == {*unknown, *unsure}
+            if not sure and targets:
+                said = found.why_not if found else search.outcome(need, gaps[held[0]])
+                nothing = moves.CLASHES if found else moves.NOTHING
+                assert said == (moves.NO_TIMES if unknown or unsure else nothing)
+                seen.add(said)
+            seen |= {"beside a way"} if sure and unsure else set()
+    assert seen == {moves.NO_TIMES, moves.CLASHES, moves.NOTHING, "beside a way"}
 
 
 def _worth_of(way: Way) -> tuple[int, int]:
