@@ -20,7 +20,7 @@ at flush time causes `CommandError: Database file:memorydb_default
 couldn't be flushed` (see
 `core/services/planner_job_runner.py::_dispatch_sync`).
 
-**Why not a real fix.** Production uses PostgreSQL on Render, not
+**Why not a real fix.** Production uses PostgreSQL, not
 in-memory SQLite; the ThreadPool path is exercised there and shadow
 validation at PR7 merge confirmed the 1.024x overhead bar on a
 50-section fixture. The sync fallback is test-specific by design.
@@ -60,19 +60,17 @@ cross-thread database state.
 pools would churn threads and, because of §1, never actually run
 anyway.
 
-## 4. `SKIP=mypy,bandit` on commits
+## 4. `SKIP=mypy` on commits
 
-**Symptom.** Session memory reads:
-"Pre-commit hooks: ruff passes, mypy fails in hook venv".
+**Symptom.** The mypy hook fails on nearly every commit.
 
-**Why.** The pre-commit mypy hook runs in an isolated venv that
-doesn't see the project's own type stubs and flags a long tail of
-unrelated false positives. Real mypy invocations are done via the
-project venv.
+**Why.** The program still has about 2,000 old type errors, and the
+hook asks for none at all.
 
-**Recommended posture.** `SKIP=mypy,bandit git commit` is the normal
-commit flow. Bandit is also skipped because `csv_export/` was
-excluded from its config in Session 21.
+**Recommended posture.** `SKIP=mypy git commit`. GitHub counts the
+errors before and after a change and is red when there are more. See it
+first with `python -m scripts.ci_type_errors --base origin/master`.
+Ruff and bandit are not skipped.
 
 ## Where each quirk is referenced
 

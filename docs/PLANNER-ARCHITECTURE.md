@@ -1,8 +1,8 @@
 # Planner Architecture — one-sheet map
 
-A live snapshot of the planner stack after PR1–PR9 (planner-refactor
-track, 2026-04-20/21). Under 200 lines by design — this is a map,
-not a reference manual.
+The planner stack after PR1–PR9 (planner-refactor track, 2026-04-20/21), kept up to date
+since: jobs run in a process of their own, on private copies, since 2026-12-24 (ADR-015).
+Under 200 lines by design — this is a map, not a reference manual.
 
 ## Entry points
 
@@ -78,7 +78,8 @@ this in).
 | `TIMETABLE_PR3_WARM_START_ENABLED` | PR3 | `True` | Cold-start (no baseline reuse) |
 
 Every flag is env-overridable — set e.g. `TIMETABLE_PR7_ASYNC_PLANNER_ENABLED=false`
-in the Render dashboard and restart to revert at runtime.
+in the server's settings and recreate `advisor-web` to revert without a release
+("Layout on the VPS" in [RELEASE_RUNBOOK.md](../RELEASE_RUNBOOK.md)).
 
 ## Rollback hierarchy
 
@@ -107,7 +108,7 @@ Each PR has a promotion note with a three-tier rollback (env switch
 - **Single source** for flag helpers → `timetable_flags`
 - **Provenance-only** → PR5 stage_origin / stage_context (lint test in PR9 c4)
 - **Sync-dispatch test fallback** → `PYTEST_CURRENT_TEST` env (see [TEST-INFRA-QUIRKS.md](TEST-INFRA-QUIRKS.md))
-- **Commit flow** → `SKIP=mypy,bandit git commit`
+- **Commit flow** → `SKIP=mypy git commit`, then `python -m scripts.ci_type_errors --base origin/master`
 
 ## What's NOT in the planner stack
 

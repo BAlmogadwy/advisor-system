@@ -160,7 +160,7 @@ are separate Planner checks.
 ## Rollout
 
 `STUDENT_ADVISOR_V2_ENABLED=true` routes durable student conversations to V2.
-The application default and the live Render blueprint are currently `true`;
+The application default is `true`, and production has it on;
 staff Virtual Advisor behavior is unchanged. Turning the flag off restores the
 legacy student generator without changing stored conversation data. The
 `.env.example` value remains conservative for a newly copied local environment.

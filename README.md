@@ -1,9 +1,20 @@
 # MyUniProject — Academic Advising & Timetabling
 
-Django web app for academic advisors at a Saudi university. Single Django app
-(`core/`); SQLite locally, PostgreSQL on Render. The production custom domain is
-[smartacademicadviser.online](https://smartacademicadviser.online); the direct
-[Render origin](https://advisor-system-v9zs.onrender.com) remains available.
+Django web app for the students, advisors and departments of a college at a Saudi
+university: advising, course planning, class timetables and exam timetables, in English
+and Arabic. One main Django app (`core/`); SQLite on the machine you work on, PostgreSQL
+in production. The site is <https://smartacademicadviser.online>, on a server of its own
+since 2026-11-28 (Render is no longer used).
+
+**Where to read on**
+
+| Document | What it holds |
+|---|---|
+| [CHANGELOG.md](CHANGELOG.md) | What changed, week by week, in plain words |
+| [DECISIONS.md](DECISIONS.md) | Why things are the way they are |
+| [RELEASE_RUNBOOK.md](RELEASE_RUNBOOK.md) | Releases, backups, messages, roles, limits, tests on GitHub |
+| [PROJECT_MEMORY.md](PROJECT_MEMORY.md) | The rules behind the timetable builder |
+| [docs/](docs/) | One document for each larger part |
 
 ## Run locally
 
@@ -25,7 +36,7 @@ For the durable context from the latest timetable-optimisation work, read
 ### 1. Advisor portfolio
 Per-advisor roster with focus filters (needs attention, risk, zero hours),
 student plan matrix, eligible-course recommendations, and CSV export.
-Entry: `/`
+Entry: `/advisor-portfolio/`
 
 ### 2. Course recommender
 Per-student or batch recommendations, weighted by prerequisite chain depth
@@ -104,11 +115,55 @@ Pre-registration tools: credit-shortfall classifier, elective placeholder
 resolver, and a multi-sheet eligibility XLSX export with charts and
 blocked-course breakdowns.
 
+### 6. The student's own pages
+A student signs in with a code sent by email. Home page with the week and the courses,
+course details and plan map, graduation forecast, the AI adviser, feedback on the
+expected timetable, and the planner: it starts from what is registered and compares whole
+timetables. Entry: `/student/`
+
+### 7. Timetable requests
+A student sends a timetable from the planner to their advisor, who registers it in the
+university portal and answers each change. This site registers nothing itself. Student:
+`/student/timetable-requests/`; staff: `/ops/timetable-requests/`. Switched on with
+`TIMETABLE_REQUESTS_ENABLED` and `TIMETABLE_REQUESTS_ACCEPTING`.
+
+### 8. Move students
+Opens one section and shows which of its students would gain, not notice, lose, or cannot
+move, with the week before and after. It reads the registrar's registrations and only looks.
+Entry: `/ops/section-moves/`
+
+### 9. People and roles
+One account can hold several roles, each with its own area: the college, departments or
+programmes, for men, women or both. The one list of what a role may do is
+`core/services/access/catalogue.py`; every address and the ability it needs is in
+`core/services/access/routes.py`, and an address that is missing there is refused.
+
+| Role | In short |
+|---|---|
+| Advisor | Own students only |
+| General advisor | Works with the students of the chosen programmes and views their timetables |
+| Timetable committee | Builds class timetables and section plans |
+| Exam committee | Builds exam timetables and their student lists |
+| Head of department | Edits everything in the department |
+| Vice Dean for Academic Affairs | Views everything in the chosen area and changes nothing |
+| Superuser | Everything, users and settings too |
+
+Entry: `/user-management/`. Switched on with `ACCESS_ROLES_ENABLED`; how to switch it on or
+off is in [RELEASE_RUNBOOK.md](RELEASE_RUNBOOK.md), "Roles of the staff accounts".
+
+### 10. Sections of the registrar
+The registrar's page or file is uploaded on `/ops/sections-import/`, previewed and stored. It
+also says which sections are closed: those are offered to nobody, and whoever is registered in
+one keeps it.
+
 ## Key endpoints
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| GET | `/` | Advisor portfolio dashboard |
+| GET | `/` | Dashboard: recommendations, reports, advisor administration |
+| GET | `/advisor-portfolio/` | Advisor portfolio |
+| GET | `/student/` | The student's home page |
+| GET | `/planner/` | The staff's planner for one student |
 | GET | `/exam-timetable/` | Exam timetable builder |
 | GET | `/timetable-workspace/` | Timetable workspace (split view: `/split/`) |
 | GET | `/health/` | Liveness probe; also says when the server's caretaker has stopped looking |
@@ -130,6 +185,13 @@ python manage.py tiered_objective_report 632 --soft-budget 120
 
 # Instructor idle-gap A/B (asserts the student-facing score is unchanged)
 python manage.py instructor_gap_report 632
+
+# Who holds which role; what a change of the switch would do (both only look)
+python manage.py access who
+python manage.py access plan
+
+# Advisors and teachers that are not on the list of people yet (only looks without --apply)
+python manage.py people_convert
 ```
 
 ## Tests
@@ -155,20 +217,31 @@ before a release: "Tests on GitHub" in [RELEASE_RUNBOOK.md](RELEASE_RUNBOOK.md).
 - Django 5.2.20, Bootstrap 5, vanilla JS (no framework)
 - OR-Tools (CP-SAT) for the V2 timetable polisher
 - openpyxl for styled multi-sheet XLSX exports (with rich-text colouring)
-- PostgreSQL via `dj-database-url`, SQLite on the machine you work on
+- Python 3.11; PostgreSQL via `dj-database-url`, SQLite on the machine you work on
 - Pre-commit: ruff and bandit are blocking. mypy still finds old errors, so commits use
   `SKIP=mypy`, and GitHub checks that a pull request adds no new ones.
 
 ## Deployment
 
 A merge into `master` deploys nothing. A release is made by hand, step by step:
-[RELEASE_RUNBOOK.md](RELEASE_RUNBOOK.md). Static files via WhiteNoise.
+[RELEASE_RUNBOOK.md](RELEASE_RUNBOOK.md). Static files via WhiteNoise. The documents are no
+part of the site, so a change to them needs no release.
+
+The programs in `ops/` look after production: a proven backup every night, a look every five
+minutes, and a message when something is wrong ("Backups and messages" in the runbook).
 
 ## Design system
 
 Glassmorphic + neumorphic cards on a Deep Navy dark theme. CSS variables in
 [static/css/global.css](static/css/global.css). All pages standardised on
 the `advisor-block` card pattern. RTL-aware (Arabic + English).
+
+**A student's week is drawn in one place.** `static/js/plan-week.js` draws it and
+`static/css/plan-week.css` says what it looks like, on every page that shows one and in the
+picture for Telegram. Change it there and it changes everywhere. A page that needs a week
+includes `core/templates/core/partials/week_files.html` and has no rules of its own for it;
+`tests/test_plan_week_guard.py` refuses a second drawing. The boards of the timetable
+workspace and the exam timetable are something else and have their own.
 
 ## Security
 
@@ -179,5 +252,4 @@ the `advisor-block` card pattern. RTL-aware (Arabic + English).
 - The opt-in unattended path (`PORTAL_UNATTENDED_LOGIN`) fails closed when
   Microsoft requires MFA, CAPTCHA, device approval, or any interactive step.
 - Rotate any leaked credentials immediately
-- `import_old/config/settings.py` is a historical reference only
 - Build endpoint throttled (3/2min in production, 20/2min in dev)
