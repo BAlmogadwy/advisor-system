@@ -86,7 +86,6 @@ def _latest_timetable_snapshot(only: list[int] | None = None) -> dict[str, Any]:
             "cross_board_clashes": 0,
             "cross_board_affected_students": 0,
             "split_url": "/timetable-workspace/",
-            "mri_url": "/timetable-workspace/",
             "graph_url": "/timetable-workspace/graph/",
         }
 
@@ -134,7 +133,6 @@ def _latest_timetable_snapshot(only: list[int] | None = None) -> dict[str, Any]:
         "cross_board_clashes": cross_board_clashes,
         "cross_board_affected_students": cross_board_affected_students,
         "split_url": f"/timetable-workspace/split/?scenario={scenario.id}",
-        "mri_url": f"/timetable-workspace/mri/?scenario={scenario.id}",
         "graph_url": f"/timetable-workspace/graph/?scenario={scenario.id}",
     }
 

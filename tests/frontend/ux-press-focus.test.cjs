@@ -20,7 +20,6 @@ const BODY = `
   <label id="textLabel">Name <input id="text" type="text"></label>
   <label id="linkLabel"><input id="linked" type="checkbox"> <a id="link" href="#x">Terms</a></label>
   <details><summary id="summary">More</summary></details>
-  <div class="tw-mri"><button id="mriTab" type="button">Hot spot</button></div>
   <div id="panel" tabindex="-1"><button id="inPanel" type="button">In a panel</button></div>
   <p id="words">Words</p>
   <div class="ux-menu-anchor">
@@ -120,17 +119,4 @@ test('the other browsers keep their own behaviour', () => {
     h.press('plain');
     assert.equal(h.active(), 'BODY', vendor);
   }
-});
-
-test('the MRI page and the workspace\'s MRI tab keep theirs', () => {
-  // The MRI page's own script marks its <body>, after ux-controls.js has run.
-  const page = harness();
-  page.doc.body.classList.add('twm-root');
-  page.press('plain');
-  assert.equal(page.active(), 'BODY');
-  const tab = harness();
-  tab.press('mriTab');
-  assert.equal(tab.active(), 'BODY');
-  tab.press('plain');
-  assert.equal(tab.active(), 'plain', 'the rest of the workspace');
 });

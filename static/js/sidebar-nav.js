@@ -660,11 +660,10 @@
            palette whatever the layout is. */
         if (event.code !== 'KeyK' && event.key !== 'k' && event.key !== 'K') return;
         if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
-        /* Not on a page that hides the sidebar outright. The MRI page does, and
-           it is off limits: no overlay of ours opens over it. Asked when the key
-           is pressed rather than when this binds, because that page marks itself
-           from a script that loads after this one. The phone drawer is hidden
-           with `visibility`, not `display`, so it still gets the palette. */
+        /* Not on a page that hides the sidebar outright. Asked when the key is
+           pressed rather than when this binds: a page's own script may hide it
+           later. The phone drawer is hidden with `visibility`, not `display`,
+           so it still gets the palette. */
         if (window.getComputedStyle(sidebar).display === 'none') return;
         event.preventDefault();
         palette.toggle();

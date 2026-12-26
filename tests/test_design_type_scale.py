@@ -12,9 +12,8 @@ these tests keep them there:
 - the control ladder exists, and touch redefines it once (no per-component
   media-query heights);
 - raw font sizes, off-scale weights and literal radii may only become fewer;
-- the global resets added with it never reach the MRI page, the classic
-  inspector's MRI tab or split view (owner: out of scope), nor the classic
-  Timetable Workspace's measured board geometry.
+- the global resets added with it never reach split view (owner: out of scope),
+  nor the classic Timetable Workspace's measured board geometry.
 """
 
 from __future__ import annotations
@@ -26,8 +25,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 CSS_DIR = ROOT / "static/css"
 GLOBAL = (CSS_DIR / "global.css").read_text(encoding="utf-8")
 
-# The sheets the scale governs. Not the MRI sheets or split view's (owner: out
-# of scope), and not timetable-meeting-policy.css, which split view also loads.
+# The sheets the scale governs. Not split view's (owner: out of scope), and not
+# timetable-meeting-policy.css, which split view also loads.
 SHEETS = (
     "global.css",
     "bootstrap-compat.css",
@@ -46,10 +45,10 @@ SHEETS = (
     "page-read-timetable.css",
     "page-people.css",
 )
-# Rules for the MRI page, the classic MRI tab and split view, and the sidebar
+# Rules for split view, and the sidebar
 # (the owner's own design, sized against measured label fits) are not counted.
 EXEMPT = re.compile(
-    r"\.(twm-|tw-mri|tws-)|\.logo-|\.sidebar|#appSidebar|"
+    r"\.tws-|\.logo-|\.sidebar|#appSidebar|"
     r"\.nav-(a|link|lb|lbl|grp|sec|find|section|tip)|\.s-usr|\.s-foot|\.s-lang|"
     r"\.sb-|\.sbp\b|\.sbp-|\.theme-toggle|\.u-rl|\.u-nm|\.avatar"
 )
@@ -212,7 +211,7 @@ def test_literal_radii_only_ever_get_fewer() -> None:
     assert len(literal) == 0, "a new literal radius: use a --radius-* token\n" + "\n".join(literal)
 
 
-def test_the_global_resets_never_reach_mri_split_or_the_workspace_board() -> None:
+def test_the_global_resets_never_reach_split_or_the_workspace_board() -> None:
     reset = re.search(
         r"([^{}]*)\{\s*box-sizing: border-box;\s*\}", GLOBAL[GLOBAL.index("/* Box model:") :]
     )
@@ -221,10 +220,8 @@ def test_the_global_resets_never_reach_mri_split_or_the_workspace_board() -> Non
     assert len(selectors) == 3, f"the element, ::before and ::after: {selectors}"
     for selector in selectors:  # every one of them, not just the first
         for excluded in (
-            ":not(.twm-root)",
             ":not(.tws-root)",
             ":not(:has(#twWorkspace))",
-            ".tw-mri *",
             # the sidebar, its palette and its phone menu button: owner design
             ".sidebar *",
             ".sbp *",
@@ -243,15 +240,14 @@ def test_the_global_resets_never_reach_mri_split_or_the_workspace_board() -> Non
         ":where(b, strong)",
     ):
         line = next(text for text in GLOBAL.splitlines() if marker in text)
-        assert ":where(body:not(.twm-root):not(.tws-root))" in line, line
-        assert ".tw-mri *" in line, line
+        assert ":where(body:not(.tws-root))" in line, line
     # The control-font defaults also leave the sidebar and its palette alone.
     for marker in (":where(input, select, textarea)", ":where(button)"):
         line = next(text for text in GLOBAL.splitlines() if marker in text and "font-size" in text)
         assert ".sidebar *" in line and ".sbp *" in line, line
-    # MRI's body keeps the old fluid clamp: the 15px body is scoped away from it,
+    # Split view keeps the old fluid clamp: the 15px body is scoped away from it,
     # and the sidebar and its palette keep the size they were measured at.
-    assert "body:not(.twm-root):not(.tws-root) { font-size: var(--text-body); }" in GLOBAL
+    assert "body:not(.tws-root) { font-size: var(--text-body); }" in GLOBAL
     assert ".sidebar, .sbp { font-size: clamp(0.8125rem, 0.742rem + 0.19vw, 0.9375rem); }" in GLOBAL
 
 
@@ -265,7 +261,7 @@ def _tokens(declarations: str) -> dict[str, str]:
     return dict(re.findall(r"(--[\w-]+):\s*([^;]+);", declarations))
 
 
-ARABIC = 'html[dir="rtl"]:not(:has(> body.twm-root, > body.tws-root))'
+ARABIC = 'html[dir="rtl"]:not(:has(> body.tws-root))'
 HELD = 'html[dir="rtl"] :where(.sidebar, .sbp, .sidebar-toggle, .sb-tip,'
 TOUCH = "@media (max-width: 768px), (pointer: coarse) {\n  "
 
@@ -273,9 +269,9 @@ TOUCH = "@media (max-width: 768px), (pointer: coarse) {\n  "
 def test_the_root_is_the_fluid_clamp_and_not_a_step_of_the_scale() -> None:
     """html's own size is what every rem multiplies: 14px at 375px wide to 16px
     at 1440px. The premium review's codemod (#250) rewrote the clamp as
-    var(--text-md), which fixed the root at 16px and moved the MRI page, the
-    classic MRI tab and split view (owner: unchanged) at every width under 1440px
-    -- and an Arabic --text-md would have grown every rem on the page."""
+    var(--text-md), which fixed the root at 16px and moved split view (owner:
+    unchanged) at every width under 1440px -- and an Arabic --text-md would have
+    grown every rem on the page."""
     assert re.search(
         r"--text-root:\s*clamp\(0\.875rem, 0\.831rem \+ 0\.19vw, 1rem\);", _root_block()
     )
@@ -285,11 +281,11 @@ def test_the_root_is_the_fluid_clamp_and_not_a_step_of_the_scale() -> None:
     assert GLOBAL.count("--text-root:") == 1, "no language or page redefines the root"
 
 
-def test_arabic_has_its_own_steps_on_every_page_but_mri_and_split() -> None:
+def test_arabic_has_its_own_steps_on_every_page_but_split() -> None:
     """Noto Kufi's letter body is 48-50px at 100px against Inter's 55px x-height,
     so 12px Arabic read like 10.4px Latin. The Arabic steps are about 15% larger.
     They are set on <html>, the element the aliases are computed on, and kept
-    off the MRI page and split view by those pages' body class."""
+    off split view by that page's body class."""
     tokens = _tokens(_rule(ARABIC))
     floors = {
         # the compact Naskh scale (owner, 2026-12-09)
@@ -370,31 +366,26 @@ def test_the_held_zones_keep_todays_arabic_sizes() -> None:
             assert zone in rule.group(1), (size, zone)
 
 
-def test_the_arabic_type_rules_never_reach_mri_split_or_the_sidebar() -> None:
+def test_the_arabic_type_rules_never_reach_split_or_the_sidebar() -> None:
     """The face, weight and leading rules for Arabic labels, headings and
     placeholders use broad patterns ([class*="kicker"], .badge, input); each
-    skips the MRI page and split view by body class, and the classic MRI tab
-    and the sidebar by ancestry."""
+    skips split view by body class, and the sidebar by ancestry."""
     rules = [
         line
         for line in GLOBAL.split("}")
-        if re.search(
-            r'html\[dir="rtl"\] body:not\(\.twm-root\):not\(\.tws-root\) (:is|\.badge)', line
-        )
+        if re.search(r'html\[dir="rtl"\] body:not\(\.tws-root\) (:is|\.badge)', line)
     ]
     # the face, the weight cap, the badge and heading leading, the placeholder face
     assert len(rules) >= 5, len(rules)
     for rule in rules:
         selector = re.sub(r"/\*.*?\*/", "", rule, flags=re.S).split("{")[0]
-        for skipped in (".tw-mri *", ".sidebar *", ".sbp *"):
+        for skipped in (".sidebar *", ".sbp *"):
             assert skipped in selector, (skipped, selector.strip()[:120])
 
 
-def test_the_phone_drawer_sizes_never_reach_the_mri_page() -> None:
-    """The MRI page hides the sidebar, but a rule that reached it would still
-    move the hidden sidebar's computed styles there (owner: the page is left as
-    it is). Every selector in the phone drawer's section, from its heading to
-    the next section's, starts from the body that is not the MRI page's."""
+def test_the_phone_drawer_sizes_name_the_sidebar_and_no_other_part() -> None:
+    """Every selector in the phone drawer's section, from its heading to the next
+    section's, starts from the sidebar: its touch sizes are for the drawer only."""
     start = GLOBAL.index("/* ── The phone drawer: a touch surface")
     end = GLOBAL.rindex("/*", start, GLOBAL.index("MODAL DIALOG SYSTEM", start))
     section = re.sub(r"/\*.*?\*/", " ", GLOBAL[start:end], flags=re.S)
@@ -404,7 +395,7 @@ def test_the_phone_drawer_sizes_never_reach_the_mri_page() -> None:
         part for selector, _, _, _ in _declarations(section) for part in _top_level(selector)
     }
     assert len(selectors) >= 20, sorted(selectors)
-    scope = re.compile(r":where\(body:not\(\.twm-root\)\) \.sidebar(?![\w-])")
+    scope = re.compile(r"\.sidebar(?![\w-])")
     strays = [s for s in selectors if not scope.match(s.removeprefix('html[dir="rtl"] '))]
     assert strays == [], strays
     # A browser cannot tell 100dvh from 100vh without a phone's toolbar, so
@@ -413,21 +404,21 @@ def test_the_phone_drawer_sizes_never_reach_the_mri_page() -> None:
     assert re.search(r"\.sidebar \{ height: 100dvh; \}", section), "the drawer is 100dvh"
 
 
-def test_the_naskh_face_and_the_compact_ladder_never_reach_the_mri_page() -> None:
-    """Owner, 2026-12-09: Arabic is set in Noto Naskh Arabic and desktop working
-    screens take 32px controls, everywhere but the MRI page (left as it is, so it
-    keeps Noto Kufi and the 38px ladder); split view keeps its control sizes."""
+def test_the_naskh_face_is_every_pages_and_the_compact_ladder_skips_split() -> None:
+    """Owner, 2026-12-09: Arabic is set in Noto Naskh Arabic on every page, and
+    desktop working screens take 32px controls; split view keeps its control sizes."""
     root = _tokens(_root_block())
-    assert "Noto Kufi Arabic" in root["--font-body"], "the first :root block stays Kufi"
-    naskh = [m.start() for m in re.finditer(r"'Noto Naskh Arabic'", GLOBAL)]
-    assert len(naskh) >= 4, naskh
-    for rule in re.finditer(r"([^{}]*)\{[^{}]*--font-body:\s*'Inter', 'Noto Naskh Arabic'", GLOBAL):
-        assert ":not(:has(> body.twm-root))" in rule.group(1), rule.group(1)
-    body = re.search(r"([^{}]*)\{\s*font-family: 'Noto Naskh Arabic'", GLOBAL)
-    assert body and ":not(:has(> body.twm-root))" in body.group(1), body
+    for face in ("--font-body", "--font-mono", "--font-serif"):
+        assert "'Noto Naskh Arabic'" in root[face], face
+        assert GLOBAL.count(f"{face}:") == 1, f"no page or language redefines {face}"
+    # Naskh draws Latin letters too: a code must reach a monospace first.
+    assert root["--font-mono"].endswith("monospace, 'Noto Naskh Arabic'"), root["--font-mono"]
+    code = re.sub(r"/\*.*?\*/", "", GLOBAL, flags=re.S)
+    assert re.search(r'html\[dir="rtl"\] body \{\s*font-family: \'Noto Naskh Arabic\'', code)
+    assert "Kufi" not in code, "the older Arabic face is neither loaded nor named"
     ladder = re.search(r"([^{}]*)\{\s*(?:/\*[^*]*\*/\s*)?--control-h:\s*32px;", GLOBAL)
     assert ladder, "the compact ladder"
-    assert ":not(:has(> body.twm-root, > body.tws-root))" in ladder.group(1), ladder.group(1)
+    assert ":not(:has(> body.tws-root))" in ladder.group(1), ladder.group(1)
     # desktop only: phones and touch keep 44px
     media = GLOBAL.rindex("@media", 0, ladder.start())
     assert GLOBAL[media : ladder.start()].startswith(

@@ -6,8 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CSS = sorted((ROOT / "static" / "css").glob("*.css"))
-#: The MRI page is out of scope (owner).
-JS = sorted(p for p in (ROOT / "static" / "js").glob("*.js") if p.name != "page-timetable-mri.js")
+JS = sorted((ROOT / "static" / "js").glob("*.js"))
 
 
 def _where(path: Path, text: str, at: int) -> str:

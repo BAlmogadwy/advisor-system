@@ -12,7 +12,7 @@ const { JSDOM, VirtualConsole } = require('jsdom');
 
 const script = name => fs.readFileSync(path.join(__dirname, '../../static/js', name), 'utf8');
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve)); };
-const IDS = 'Check Database Driver ExplorerDetail ExplorerEdges ExplorerEmpty ExplorerNodes ExplorerSvg GraphCanvas GraphCollapse GraphExpand GraphFit GraphLayout GraphSearch GraphToolStatus GraphZoomIn GraphZoomOut LoadScenarios Metrics MriLink Neo4jMessage Neo4jPill NodeCounts PlanControls PlanProgram PlanReset PlanStudents PlanTerm Preview RelCounts SampleCount Samples Scenario ScenarioName ScenarioStatus Sync Term TreeSummary Uri WorkspaceLink Year'.split(' ');
+const IDS = 'Check Database Driver ExplorerDetail ExplorerEdges ExplorerEmpty ExplorerNodes ExplorerSvg GraphCanvas GraphCollapse GraphExpand GraphFit GraphLayout GraphSearch GraphToolStatus GraphZoomIn GraphZoomOut LoadScenarios Metrics Neo4jMessage Neo4jPill NodeCounts PlanControls PlanProgram PlanReset PlanStudents PlanTerm Preview RelCounts SampleCount Samples Scenario ScenarioName ScenarioStatus Sync Term TreeSummary Uri WorkspaceLink Year'.split(' ');
 const TAGS = { GraphSearch: 'input', Year: 'input', Term: 'input', PlanStudents: 'input', Scenario: 'select', PlanProgram: 'select', PlanTerm: 'select' };
 
 const NODES = [

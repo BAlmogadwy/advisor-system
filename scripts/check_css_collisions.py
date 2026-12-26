@@ -50,10 +50,6 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 BASELINE_PATH = Path(__file__).resolve().parent / "css_collision_baseline.json"
 
-#: The owner has ruled the MRI stylesheets off-limits, so the gate must never
-#: be the reason one of them has to change.
-EXCLUDED_NAMES = ("timetable-mri.css", "timetable-mri-full.css")
-
 BS = chr(92)
 
 
@@ -406,7 +402,7 @@ def css_files(paths: list, all_tracked: bool) -> list:
             cwd=REPO,
         ).stdout.splitlines()
         paths = [p for p in tracked if p.startswith("static/css/")]
-    return [p for p in paths if Path(p).name not in EXCLUDED_NAMES]
+    return list(paths)
 
 
 def main(argv: list) -> int:

@@ -99,7 +99,7 @@ padding-aware for `p-0`.
   Inline `style="display:none"` remains a menu's open/closed state. It
   replaces `static/js/timetable-workspace-accessibility.js`.
   In Safari it also gives a control a pointer presses the focus, as every
-  other browser does (not on the MRI page or tab): without it Esc did not close
+  other browser does: without it Esc did not close
   a menu opened with the mouse, and a closed panel had no button to give the
   keyboard back to.
 - `.ux-seg` / `.ux-seg-item` (+ `-count`) — segmented buttons with
@@ -222,7 +222,7 @@ padding-aware for `p-0`.
 ┌ header  Timetable Workspace │ [Year][Sem] [Scenario ▾ ……][Draft] [New ▾][⋯]      [Optimise ▾][Export ▾][Publish · 4 blockers] ┐
 ├ boards  [Term 2  ⊘1 · 3 left][Term 4][Term 6]…[New board] │ [Filter / programme… 12/44] [↶][↷]        [Open ▾] [◧][◨]         ┤
 ├ stats   WHOLE SCENARIO: At-risk · Required · Flexible unseated · Students with a clash · Meetings without a room ║ INSTRUCTORS (n counted): With a teacher · Days · Idle ┤
-├ ◧ Required sections │ Grid — per-table sticky headers, group jump list  │ Inspector: Issues · Selection · Capacity · Demand · MRI ┤
+├ ◧ Required sections │ Grid — per-table sticky headers, group jump list  │ Inspector: Issues · Selection · Capacity · Demand ┤
 └ footer (one line) ─────────────────────────────────────────── floating job card (only while a job runs / just ended) ┘
 ```
 
@@ -251,7 +251,7 @@ scenario becomes read-only. A refused publish shows the server's blockers.
 issues with the critical icon, and sections left to place; student counts go
 to the tooltip and accessible name; overflow scrolls sideways. Then
 the filter (also the programme lens — its placeholder says so), Undo/Redo,
-**Open ▾** (Full MRI, Graph, Split view — real links that keep scenario and
+**Open ▾** (Graph, Split view — real links that keep scenario and
 board) and the two pane toggles.
 
 **Stat strip.** Two scopes, each a labelled `<dl>`, on one line at 1366 and
@@ -327,7 +327,7 @@ defaults a lecture slot is ≥ 96 px at 1366 and 1440. Columns are
 Each table has its own sticky header; wrappers use `overflow: clip`.
 
 **Inspector.** Issues · Selection · Capacity · Demand (the full course-demand
-table, moved from the bottom panel) · MRI. Lock/Remove and every row use the
+table, moved from the bottom panel). Lock/Remove and every row use the
 global neutral buttons.
 
 **Job card.** Floats at the window's bottom end edge, so nothing in the page
@@ -499,8 +499,7 @@ findings changed the plan:
      `shared_with_other_scenario`; meetings prefetched (one query per board).
    - Client: one memoised model whose inputs carry fresh / stale / unknown;
      severity follows the server per §7.1; no "UNASSIGNED" anywhere; card
-     tones updated in place (never a grid rebuild mid-drag); the MRI tab reads
-     the same counts; other boards' buttons use fresh readiness items.
+     tones updated in place (never a grid rebuild mid-drag); other boards' buttons use fresh readiness items.
 3. **Card anatomy and legend.** One icon per line, a room token that never
    shrinks, the teacher only where the card is wide enough (container query),
    selected = tint + `aria-current`, focus = the global ring, highlight = an
@@ -4196,6 +4195,10 @@ draft, and a design and an engineering critique produced this plan; every
 must-change was re-checked in code before it was accepted. Line numbers are as
 of `4f33b23` and drift: each PR re-verifies the ones it relies on.
 
+> **Owner decision (2026-12-26): the MRI page and the inspector's MRI tab are
+> deleted**, with their links and styles. What follows about MRI is the record
+> of the earlier decisions.
+>
 > **Owner decision (2026-10-23): no work on the MRI page, ever.** The MRI page
 > (`timetable_workspace_mri.html`, `page-timetable-mri.js`) and the classic
 > inspector's MRI tab stay exactly as they are. M1, D-8 and D-11 are withdrawn

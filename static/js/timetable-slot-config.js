@@ -1,6 +1,6 @@
 /* Timetable slot columns: editing them without losing data.
 
-   Shared by the Timetable Workspace, its split view and the MRI page. They
+   Shared by the Timetable Workspace and its split view. They
    draw and edit the scenario's EFFECTIVE columns (`effective_slot_config`,
    `effective_lab_slot_config`: its own, or the server's defaults) and never
    defaults of their own; the server keeps each column's flags (online-only

@@ -221,15 +221,6 @@ def test_the_link_in_the_menu_is_there_for_who_may_open_the_pages(people, m1, la
         assert link(user, "/profile/") is None
 
 
-def test_the_mri_page_stays_as_it_is(people):
-    """The owner's rule. Read only; no file of that page is touched."""
-    client = client_of(people.admin)
-    with CaptureQueriesContext(connection) as seen:
-        html = client.get(reverse("timetable_workspace_mri_page")).content.decode()
-    assert 'id="appSidebar"' in html and LIST not in html
-    assert not [query for query in seen if "student_term_sections" in query["sql"]]
-
-
 # ── the list ─────────────────────────────────────────────────────
 
 

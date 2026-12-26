@@ -573,7 +573,6 @@ function workspaceViewHref(path, withBoard = true) {
   return path + (query ? `?${query}` : '');
 }
 function updateOpenLinks() {
-  if ($('twMriPage')) $('twMriPage').href = workspaceViewHref('/timetable-workspace/mri/');
   if ($('twGraphPage')) $('twGraphPage').href = workspaceViewHref('/timetable-workspace/graph/', false);
   if ($('twSplitPage')) $('twSplitPage').href = workspaceViewHref('/timetable-workspace/split/');
 }
@@ -1444,7 +1443,7 @@ function wireGenerateDialog() {
   });
 }
 
-/* MRI/Graph/Split handoffs carry the saved scenario and board in the URL. */
+/* Graph/Split handoffs carry the saved scenario and board in the URL. */
 async function restoreWorkspaceContext() {
   const params = new URLSearchParams(window.location.search);
   const scenarioId = params.get('scenario');
@@ -2681,7 +2680,7 @@ function boardSectionsLeft(board) {
    the board list's own count for them (rather than none). */
 function activeBoardCritical(board) {
   const model = buildBoardIssues();
-  return model.counts.critical + (model.known.conflicts ? 0 : (board.critical || 0));
+  return model.shown.critical + (model.known.conflicts ? 0 : (board.critical || 0));
 }
 /* What blocks publishing on a board that is not open: the publish check's
    items for it (a clash or room count counts each one), or, before any check,
@@ -5688,7 +5687,7 @@ function instructorBackstopWords(data) {
    behind a modal is never seen); otherwise each is a toast, as before. */
 function editReport(verbWords, ids, hint = '') {
   const wanted = (ids || []).map(String);
-  const rows = buildBoardIssues().rows.filter(row => !row.pending && !row.quiet && row.tone !== 'info' && row.tone !== 'registration' && row.ids.some(id => wanted.includes(id)));
+  const rows = buildBoardIssues().rows.filter(row => !row.pending && row.tone !== 'info' && row.tone !== 'registration' && row.ids.some(id => wanted.includes(id)));
   const worst = rows.some(row => row.tone === 'critical') ? 'critical' : rows.length ? 'warning' : '';
   let text = verbWords;
   if (worst) text += ` · ${TONE_LEAD[worst]}: ${[...new Set(rows.map(row => row.kind))].map(issueKindLabel).join(', ')}`;
@@ -8714,7 +8713,7 @@ function renderRightPanel(tab) {
     if (!model.known.conflicts) notes += note(IS_AR ? 'تعارضات هذه اللوحة غير محمّلة.' : 'This board’s clashes are not loaded.');
     const checking = Boolean(TW.readinessLoading || TW.qualityLoading);
     const pendingWord = issuePendingWord();
-    if (model.rows.some(row => row.pending && !row.quiet)) {
+    if (model.rows.some(row => row.pending)) {
       notes += note(checking
         ? (IS_AR ? 'بعض البنود من قبل آخر تعديل؛ يجري التحقق منها.' : 'Some items are from before your last change; they are being checked.')
         : (IS_AR ? 'بعض البنود من قبل آخر تعديل؛ لم يُعَد التحقق منها بعد.' : 'Some items are from before your last change and have not been checked again.'));
@@ -8788,7 +8787,7 @@ function renderRightPanel(tab) {
     // blocks publishing or lowers quality (context stays in the Issues tab),
     // each naming what it is about — a pair shows both sections. An item from
     // before the last edit says so, as in Issues (the card does not ring for it).
-    const ownRows = buildBoardIssues().rows.filter(row => !row.quiet && row.tone !== 'info' && row.tone !== 'registration' && row.ids.includes(String(p.id)));
+    const ownRows = buildBoardIssues().rows.filter(row => row.tone !== 'info' && row.tone !== 'registration' && row.ids.includes(String(p.id)));
     const ownIssues = ownRows.length
       ? `<h3 class="tw-sel-subhead">${IS_AR ? 'مشاكل هذه الشعبة' : 'This section’s issues'}</h3><ul class="tw-sel-issues">${ownRows.map(row =>
         `<li data-tone="${row.tone}"><span class="ux-tone-icon" data-tone="${row.tone}" role="img" aria-label="${esc(TONE_LEAD[row.tone])}"></span>`
@@ -8856,199 +8855,7 @@ function renderRightPanel(tab) {
     body.innerHTML = html;
   } else if (tab === 'demand') {
     renderDemandTable(body);
-  } else if (tab === 'mri') {
-    renderMriPanel(body);
   }
-}
-
-function renderMriPanel(body) {
-  const activeBoard = TW.boards.find(b => b.id === TW.boardId) || {};
-  const conflicts = boardConflicts();
-  const overlaps = conflicts.overlaps || [];
-  const iClashes = conflicts.instructor_clashes || [];
-  const rClashes = conflicts.room_clashes || [];
-  const crossBoard = activeBoardCrossBoardClashes();
-  const roomShortages = activeBoardRoomShortages();
-  const roomsAssessed = Boolean(TW.quality?.rooms?.assessed);
-  const impact = conflicts.student_impact || {};
-  const capacity = TW.capacityData || {};
-  const capTotals = capacity.totals || {};
-  const capCourses = capacity.courses || [];
-  const deficitCourses = capCourses.filter(c => (c.deficit || 0) > 0);
-  const primary = activeBoard.primary_count || 0;
-  const visitor = activeBoard.visitor_count || 0;
-  const students = primary + visitor;
-  const boardStudents = TW.boards.map(b => (b.primary_count || 0) + (b.visitor_count || 0));
-  const avgBoardStudents = boardStudents.length
-    ? Math.round(boardStudents.reduce((sum, n) => sum + n, 0) / boardStudents.length)
-    : 0;
-  const studentDelta = Math.abs(students - avgBoardStudents);
-  const criticalOverlaps = overlaps.filter(o => !isWarningOverlap(o));
-  const warningOverlaps = overlaps.filter(isWarningOverlap);
-  // The same counts as the Issues tab (one model); demand deficits are MRI's own.
-  const issueCounts = buildBoardIssues().counts;
-  const critical = issueCounts.critical;
-  const warnings = issueCounts.warning + deficitCourses.length;
-  const affected = impact.affected_count || 0;
-  const blocked = impact.blocked_count || 0;
-  // A non-blocking overlap is common course demand students can route round,
-  // so it weighs what a potential cross-board demand overlap weighs.
-  const pressure = Math.min(100, Math.round(
-    criticalOverlaps.length * 28 +
-    warningOverlaps.length * 4 +
-    iClashes.length * 20 +
-    rClashes.length * 12 +
-    roomShortages.length * 12 +
-    crossBoard.length * 4 +
-    deficitCourses.length * 8 +
-    Math.min(25, Math.ceil(affected / 4)) +
-    blocked * 2
-  ));
-  const status = pressure >= 70 ? 'critical' : pressure >= 35 ? 'watch' : 'stable';
-
-  const rows = [
-    {
-      key: 'student-flow',
-      label: 'Student flow (selected board)',
-      value: affected,
-      max: Math.max(1, students),
-      tone: blocked > 0 ? 'critical' : affected > 0 ? 'watch' : 'stable',
-      detail: `${affected} affected, ${impact.resolvable_count || 0} reroutable, ${blocked} blocked`,
-    },
-    {
-      key: 'time-layer',
-      label: 'Same-board clash',
-      value: overlaps.length,
-      max: Math.max(1, TW.placements.length),
-      tone: criticalOverlaps.length ? 'critical' : warningOverlaps.length ? 'watch' : 'stable',
-      detail: `${criticalOverlaps.length} same-board time clashes, ${warningOverlaps.length} non-blocking overlaps`,
-    },
-    {
-      key: 'cross-board-clash',
-      label: 'Potential demand overlap',
-      value: crossBoard.length,
-      max: Math.max(1, TW.boards.length * 4),
-      tone: crossBoard.length ? 'watch' : 'stable',
-      detail: `${crossBoard.length} overlapping course-demand pairs; assigned seating is assessed separately`,
-    },
-    {
-      key: 'capacity-layer',
-      label: 'Capacity layer',
-      value: capTotals.deficit || 0,
-      max: Math.max(1, capTotals.demand || 1),
-      tone: (capTotals.deficit || 0) > 0 ? 'watch' : 'stable',
-      detail: `${deficitCourses.length} courses under capacity`,
-    },
-    {
-      key: 'resource-layer',
-      label: 'Room/instructor layer',
-      value: iClashes.length + rClashes.length + roomShortages.length,
-      max: Math.max(1, TW.placements.length),
-      tone: (iClashes.length || rClashes.length) ? 'critical' : (roomShortages.length || !roomsAssessed) ? 'watch' : 'stable',
-      detail: `${iClashes.length} instructor clashes, ${rClashes.length} room double-bookings; ${roomsAssessed ? roomShortages.length + ' meetings lack a suitable room' : 'room suitability unknown'}`,
-    },
-    {
-      key: 'term-layer',
-      label: 'Term/board layer',
-      value: studentDelta,
-      max: Math.max(1, avgBoardStudents),
-      tone: studentDelta > Math.max(15, avgBoardStudents * 0.35) ? 'watch' : 'stable',
-      detail: `Term ${activeBoard.nominal_term || '-'} | ${students} students vs ${avgBoardStudents || 0} board average`,
-    },
-  ];
-
-  const topPairs = [
-    ...roomShortages.map(room => ({ kind: 'Room suitability', tone: 'watch', ids: room.placement_ids,
-      title: room.course_code || room.course_key || room.room || (IS_AR ? 'بلا قاعة' : 'No room'),
-      detail: `${(room.reasons || []).join(', ')}; required capacity ${room.required_capacity ?? '—'}` })),
-    ...[...criticalOverlaps, ...warningOverlaps].map(o => ({
-      kind: isWarningOverlap(o) ? 'Same-board overlap (non-blocking)' : 'Same-board time clash',
-      tone: isWarningOverlap(o) ? 'watch' : 'critical',
-      ids: o.ids || [],
-      title: (o.sections || []).join(' / '),
-      detail: o.detail || '',
-    })),
-    ...crossBoard.slice(0, 6).map(c => ({
-      kind: 'Potential demand overlap',
-      tone: 'watch',
-      ids: c.ids || [c.placement_a_id, c.placement_b_id].filter(Boolean),
-      targetBoard: c.board_a_id === TW.boardId ? c.board_b_id : c.board_a_id,
-      title: `${c.section_a} <-> ${c.section_b}`,
-      detail: `${c.overlap_count} students requesting both courses | ${c.board_a_label} <-> ${c.board_b_label}`,
-    })),
-    ...deficitCourses.slice(0, 4).map(c => ({
-      kind: 'Capacity',
-      tone: 'watch',
-      title: c.course_code,
-      detail: `${c.demand} demand / ${c.raw_capacity} seats / ${c.deficit} deficit`,
-    })),
-  ].slice(0, 10);
-
-  const studentDetails = (impact.overlap_details || []).slice(0, 5);
-
-  body.innerHTML = `
-    <div class="tw-mri">
-      <div class="tw-mri-hero ${status}">
-        <div>
-          <div class="tw-mri-kicker">Timetable MRI</div>
-          <div class="tw-mri-title">${esc(activeBoard.label || 'No board selected')}</div>
-          <div class="tw-mri-sub">${students} students scanned across ${TW.placements.length} placed sections</div>
-        </div>
-        <div class="tw-mri-score">
-          <span>${pressure}</span>
-          <small>pressure</small>
-        </div>
-      </div>
-
-      <div class="tw-mri-scan" aria-label="MRI pressure scan">
-        ${rows.map(r => `<span class="${r.tone}" style="--w:${mriPct(r.value, r.max)}%"></span>`).join('')}
-      </div>
-
-      <div class="tw-mri-metrics">
-        <div><span>${critical}</span><small>critical</small></div>
-        <div><span>${warnings}</span><small>warnings</small></div>
-        <div><span>${affected}</span><small>affected</small></div>
-        <div><span>${capTotals.deficit || 0}</span><small>seat gap</small></div>
-      </div>
-
-      <div class="tw-mri-section-title">Diagnostic Layers</div>
-      ${rows.map(r => `
-        <button class="tw-mri-layer ${r.tone}" type="button" data-mri-layer="${esc(r.key)}">
-          <span class="tw-mri-layer-main">
-            <strong>${esc(r.label)}</strong>
-            <em>${esc(r.detail)}</em>
-          </span>
-          <span class="tw-mri-bar"><i style="width:${mriPct(r.value, r.max)}%"></i></span>
-        </button>
-      `).join('')}
-
-      <div class="tw-mri-section-title">Hot Spots</div>
-      ${topPairs.length ? topPairs.map(h => `
-        <button class="tw-mri-hotspot ${h.tone}" type="button"
-          ${h.ids ? `data-ids='${JSON.stringify(h.ids)}'` : ''}
-          ${h.targetBoard ? `data-board-target="${h.targetBoard}"` : ''}>
-          <span>${esc(h.kind)}</span>
-          <strong>${esc(h.title || '-')}</strong>
-          <em>${esc(h.detail || '')}</em>
-        </button>
-      `).join('') : `<div class="tw-mri-empty">No active hot spots in this board.</div>`}
-
-      <div class="tw-mri-section-title">Student Impact Slice (selected board)</div>
-      ${studentDetails.length ? studentDetails.map(d => `
-        <div class="tw-mri-students ${d.blocked ? 'critical' : 'stable'}">
-          <div><strong>${esc((d.courses || []).join(' / '))}</strong><span>${d.affected} affected</span></div>
-          <small>${d.resolvable ? 'Alternative route exists' : 'No clean route found'}${(d.students || []).length ? ' | sample: ' + esc((d.students || []).join(', ')) : ''}</small>
-        </div>
-      `).join('') : `<div class="tw-mri-empty">No student overlap slice for this board.</div>`}
-    </div>
-  `;
-
-  wireMriInteractions(body);
-}
-
-function mriPct(value, max) {
-  if (!max || max <= 0) return 0;
-  return Math.max(3, Math.min(100, Math.round((value / max) * 100)));
 }
 
 // The server decides an overlap's severity once (H15): critical when it is
@@ -9066,13 +8873,6 @@ function boardConflicts() {
 }
 function boardConflictsKnown() {
   return Boolean(TW.boardId) && TW.conflictsBoardId === TW.boardId;
-}
-
-function activeBoardCrossBoardClashes() {
-  const boardId = String(TW.boardId);
-  return (boardConflicts().cross_board_conflicts || []).filter(c =>
-    String(c.board_a_id) === boardId || String(c.board_b_id) === boardId
-  );
 }
 
 /* Point at cards: a short animation that removes itself (it used to stay,
@@ -9108,20 +8908,6 @@ function highlightWorkspacePlacements(ids) {
     firstCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
   return firstCard;
-}
-
-function wireMriInteractions(body) {
-  body.querySelectorAll('.tw-mri-hotspot').forEach(row => {
-    row.addEventListener('click', async () => {
-      const targetBoard = parseInt(row.dataset.boardTarget || '', 10);
-      let ids = [];
-      try { ids = JSON.parse(row.dataset.ids || '[]'); } catch {}
-      if (Number.isFinite(targetBoard) && targetBoard && targetBoard !== TW.boardId) {
-        await selectBoard(targetBoard);
-      }
-      if (ids.length) highlightWorkspacePlacements(ids);
-    });
-  });
 }
 
 async function toggleLock(pid) {
@@ -9499,7 +9285,7 @@ async function loadCapacity() {
     TW.capacityData = data;
     // If capacity tab is active, re-render
     const activeTab = document.querySelector('.tw-right .tw-panel-tab.active');
-    if (activeTab && ['capacity', 'demand', 'mri'].includes(activeTab.dataset.tab)) {
+    if (activeTab && ['capacity', 'demand'].includes(activeTab.dataset.tab)) {
       renderRightPanel(activeTab.dataset.tab);
     }
   }
@@ -9740,15 +9526,13 @@ function computeBoardIssues() {
   if (conflictsKnown) {
     // An overlap students can route round, here or with another board, costs
     // nobody a seat: who it does leave without one is the registration
-    // group's, named by its course. Such rows are `quiet`: counted in `counts`
-    // (the MRI tab reads them, as it always did), never listed in Issues,
+    // group's, named by its course. So it is no row: never listed in Issues,
     // never toning a card, never on the badge.
-    (conflicts.overlaps || []).forEach(o => {
+    (conflicts.overlaps || []).filter(o => !isWarningOverlap(o)).forEach(o => {
       const ps = placementsOf(o.ids);
       const subject = (o.sections && o.sections.length ? o.sections : ps.map(name)).join(' / ');
       const detail = [ps[0] ? when(ps[0]) : '', o.shared_students ? studentsNeedBoth(o.shared_students) : ''].filter(Boolean).join(' · ');
-      if (isWarningOverlap(o)) add('softOverlap', o.ids, subject, detail, { quiet: true });
-      else add('time', o.ids, subject, detail);
+      add('time', o.ids, subject, detail);
     });
     (conflicts.instructor_clashes || []).forEach(c => {
       const ps = placementsOf(c.ids);
@@ -9760,20 +9544,11 @@ function computeBoardIssues() {
       add('room', c.ids, [c.room, (c.sections || ps.map(name)).join(' / ')].filter(Boolean).join(' — '), ps.map(when).join(' · '));
     });
     // A meeting outside its teacher's teaching times: a fault of the card,
-    // listed (not quiet) like a missing room; a warning, never a refusal.
+    // listed like a missing room; a warning, never a refusal.
     (conflicts.teacher_rule_violations || []).forEach(v => {
       const p = placementsOf(v.ids)[0];
       add('teacherRule', v.ids, [v.instructor, p ? name(p) : String(v.section || '').replace('-', ' ')].filter(Boolean).join(' — '),
         p ? when(p) : `${dayName(v.day)} ${v.start}–${v.end}`);
-    });
-    // A pair at the publish check's line is a warning there; below it, context.
-    const line = Number.isFinite(conflicts.hard_overlap_threshold) ? conflicts.hard_overlap_threshold : Infinity;
-    activeBoardCrossBoardClashes().forEach(c => {
-      const ids = c.ids || [c.placement_a_id, c.placement_b_id].filter(Boolean);
-      add((c.overlap_count || 0) >= line ? 'crossBoard' : 'crossBoardMinor', ids,
-        `${c.section_a} ↔ ${c.section_b}`,
-        [studentsNeedBoth(c.overlap_count || 0), `${c.board_a_label || ''} ↔ ${c.board_b_label || ''}`].join(' · '),
-        { quiet: true });
     });
   }
 
@@ -9829,7 +9604,7 @@ function computeBoardIssues() {
   const byPlacement = new Map();
   rows.forEach(row => {
     // Registration rows name a course, not a fault of its card: the Issues tab says them.
-    if (row.quiet || row.tone === 'info' || row.tone === 'registration' || row.pending) return;
+    if (row.tone === 'info' || row.tone === 'registration' || row.pending) return;
     row.ids.forEach(id => {
       const entry = byPlacement.get(id) || { tone: row.tone, kinds: [] };
       if (row.tone === 'critical') entry.tone = 'critical';
@@ -9837,16 +9612,11 @@ function computeBoardIssues() {
       byPlacement.set(id, entry);
     });
   });
-  // `counts`: every row but who cannot register, as the MRI tab and the board
-  // flags have always read them. `shown`: the rows Issues lists (no quiet row).
-  const counts = { critical: 0, warning: 0, info: 0 };
+  // How many rows Issues lists of each tone.
   const shown = { registration: 0, critical: 0, warning: 0, info: 0 };
-  rows.forEach(row => {
-    if (row.tone !== 'registration') counts[row.tone] += row.weight || 1;
-    if (!row.quiet) shown[row.tone] += row.weight || 1;
-  });
+  rows.forEach(row => { shown[row.tone] += row.weight || 1; });
   return {
-    rows, byPlacement, counts, shown,
+    rows, byPlacement, shown,
     known: { conflicts: conflictsKnown, placements: placementsKnown, quality: Boolean(quality), readiness: Boolean(TW.readiness) },
     fresh: { quality: qualityFresh, readiness: readinessFresh },
   };

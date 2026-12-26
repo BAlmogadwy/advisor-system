@@ -739,9 +739,7 @@ class PageColumnBrowserTests(StaticLiveServerTestCase):
         cls._pw.stop()
         super().tearDownClass()
 
-    def _read(
-        self, *, rows: int, mri: bool = False, width: str = "default", motion: str = "no-preference"
-    ) -> dict:
+    def _read(self, *, rows: int, width: str = "default", motion: str = "no-preference") -> dict:
         page = self.browser.new_page(viewport={"width": 1440, "height": 900}, reduced_motion=motion)
         self.addCleanup(page.close)
         page.goto(f"{self.live_server_url}/static/css/global.css")
@@ -755,7 +753,7 @@ class PageColumnBrowserTests(StaticLiveServerTestCase):
             <main id="main-content" class="flex-grow-1 p-4" data-width="{width}"><div class="content-wrap">
               <header class="page-header"><div class="page-header-left"><h1>Title</h1></div></header>
               <div class="page-intro"><p class="panel-sub">Intro</p></div>
-              {'<div id="twmPage"></div>' if mri else ""}{cards}
+              {cards}
               <div id="overlay" style="position:fixed; inset:0"></div>
               <footer class="system-footer"><span>Footer</span></footer>
             </div></main></div></body></html>"""
@@ -803,12 +801,6 @@ class PageColumnBrowserTests(StaticLiveServerTestCase):
         self.assertEqual(box["overlay"], [0, 0, 1440, 900])
         # Absolutely positioned children keep the column as their anchor.
         self.assertEqual(box["wrapPosition"], "relative")
-
-    def test_the_mri_page_column_is_left_as_it_was(self) -> None:
-        mri = self._read(rows=1, mri=True)
-        self.assertEqual(mri["fill"], "both")
-        self.assertEqual(mri["footerPosition"], "static")
-        self.assertNotEqual(mri["overlay"], [0, 0, 1440, 900])
 
     def test_a_column_that_never_animates_stays_unpositioned(self) -> None:
         # Only the animated column held a transform; a full-width tool page and a

@@ -24,7 +24,6 @@ pytestmark = pytest.mark.django_db
 PAGES = [
     "/timetable-workspace/",
     "/timetable-workspace/split/",
-    "/timetable-workspace/mri/",
     "/timetable-workspace/graph/",
 ]
 
@@ -44,6 +43,15 @@ def http(monkeypatch):
     client = Client()
     client.force_login(user)
     return client
+
+
+def test_the_deleted_mri_page_is_gone_and_no_page_links_to_it(http):
+    scenario = TimetableScenario.objects.create(academic_year="1448", term="2", programs=["AI"])
+    assert http.get("/timetable-workspace/mri/").status_code == 404
+    for path in [*PAGES, "/"]:
+        page = http.get(path, {"scenario": str(scenario.id)})
+        assert page.status_code == 200, path
+        assert "/timetable-workspace/mri" not in page.content.decode(), path
 
 
 @pytest.mark.parametrize("path", PAGES)

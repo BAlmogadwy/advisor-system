@@ -774,20 +774,6 @@ def timetable_workspace_split_page(request: HttpRequest) -> HttpResponse:
 
 @login_required(login_url="login")
 @require_GET
-def timetable_workspace_mri_page(request: HttpRequest) -> HttpResponse:
-    """Render the full-screen Timetable MRI diagnostic page."""
-    deny = _require_general_advisor(request)
-    if deny:
-        return deny
-    context = {
-        **get_sidebar_context(request),
-        **_workspace_page_scope(request),
-    }
-    return render(request, "core/timetable_workspace_mri.html", context)
-
-
-@login_required(login_url="login")
-@require_GET
 def timetable_workspace_graph_page(request: HttpRequest) -> HttpResponse:
     """Render the Neo4j timetable graph twin control page."""
     deny = _require_general_advisor(request)

@@ -3,8 +3,7 @@
 The questions the virtual advisor passes to a person could be reached only by
 typing /ops/advisor-cases/: no link to the inbox was ever drawn. The sidebar now
 has one, for the roles the inbox lets in, while students can send such questions
-(the same setting), with how many wait for an advisor. Never on the MRI page
-(the owner's rule: it stays exactly as it is).
+(the same setting), with how many wait for an advisor.
 """
 
 from __future__ import annotations
@@ -199,23 +198,3 @@ def test_a_failing_count_never_takes_the_page_down(monkeypatch):
     link = _link(html)
     assert link is not None and "nav-badge" not in link
     assert _heading(html) == "Advising"
-
-
-def test_the_mri_page_shows_no_inbox_link_and_counts_nothing():
-    """The owner's rule: the MRI page stays exactly as it is. Read only; no MRI
-    file is touched."""
-    admin = _staff("inbox-link-admin", ROLE_SUPER_ADMIN)
-    _case(MINE)
-    client = Client()
-    client.force_login(admin)
-    with CaptureQueriesContext(connection) as captured:
-        response = client.get(reverse("timetable_workspace_mri_page"))
-    assert response.status_code == 200
-    assert "/ops/advisor-cases/" not in response.content.decode()
-    assert not [q["sql"] for q in captured if "advisor_escalations" in q["sql"]]
-    assert _heading(response.content.decode()) == "Advising"
-    # The same person on any other page does get the link, with the count.
-    html = _html(admin)
-    link = _link(html)
-    assert link is not None and "(Waiting for an advisor: 1)" in link
-    assert _heading(html) == "Advising (Waiting: 1)"

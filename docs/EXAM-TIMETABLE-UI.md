@@ -28,9 +28,6 @@ stages. The owner accepted the plan's defaults and asked for stage 1.
 6. **Saved online timetables are department work** (owner, 2026-09-27). No
    review ever builds, checks, saves, moves, pins, copies or deletes one; live
    checks are read-only.
-7. **The MRI page is out of bounds** (owner, 2026-10-23). Nothing here touches
-   it, its script, the classic inspector's MRI tab, `.twm-kicker` or
-   `.tw-mri-kicker`.
 
 ## 2. What must not change
 

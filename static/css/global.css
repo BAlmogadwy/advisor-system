@@ -2,7 +2,7 @@
  * ============================================================
  * ADVISOR PORTAL — Global Design System (Taibah University)
  * ============================================================
- * Inter + DM Serif Display + JetBrains Mono + Noto Kufi Arabic
+ * Inter + DM Serif Display + JetBrains Mono + Noto Naskh Arabic
  * Teal (#0A8E6E) brand with glassmorphism design language
  * ============================================================
  */
@@ -11,7 +11,7 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=DM+Serif+Display:ital@0;1&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
 
 /* Arabic (loads only when page lang=ar) */
-@import url('https://fonts.googleapis.com/css2?family=Noto+Kufi+Arabic:wght@400;600;700&family=Noto+Naskh+Arabic:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Noto+Naskh+Arabic:wght@400;500;600;700&display=swap');
 
 /* ============================================================
    DESIGN TOKENS
@@ -215,12 +215,16 @@
   --radius-lg:      14px;
 
   /* typography — Taibah brand fonts */
-  --font-body:      'Inter', 'Noto Kufi Arabic', system-ui, sans-serif;
+  /* Arabic is set in Noto Naskh Arabic, the formal Naskh style of the
+     university's own e-services (owner, 2026-12-09); Latin stays Inter. */
+  --font-body:      'Inter', 'Noto Naskh Arabic', system-ui, sans-serif;
   /* Neither JetBrains Mono nor DM Serif Display has Arabic glyphs; naming Noto
-     Kufi Arabic next means Arabic text set in these two faces is drawn in the
-     page's own Arabic face rather than a system monospace/serif fallback. */
-  --font-mono:      'JetBrains Mono', 'Noto Kufi Arabic', 'Cascadia Code', ui-monospace, monospace;
-  --font-serif:     'DM Serif Display', 'Noto Kufi Arabic', serif;
+     Naskh Arabic means Arabic text set in these two faces is drawn in the
+     page's own Arabic face rather than a system fallback. Naskh also draws
+     Latin letters, proportionally: it comes after every monospace, so a code
+     is never set in it (Arabic still falls through to it). */
+  --font-mono:      'JetBrains Mono', 'Cascadia Code', ui-monospace, monospace, 'Noto Naskh Arabic';
+  --font-serif:     'DM Serif Display', 'Noto Naskh Arabic', serif;
 
   /* shadows */
   --shadow-card:    0 1px 3px rgba(13,21,38,.06), 0 8px 24px rgba(13,21,38,.07);
@@ -324,8 +328,8 @@
      multiple of. Fluid, 14px at 375px wide to 16px at 1440px and up. It is a
      token so that no sweep can fold it into the scale again: the premium
      review's codemod (#250) rewrote this clamp as var(--text-md), which fixed
-     the root at 16px at every width and moved the MRI page, the classic MRI
-     tab and split view (owner: unchanged) at every width under 1440px. */
+     the root at 16px at every width and moved split view (owner: unchanged) at
+     every width under 1440px. */
   --text-root:      clamp(0.875rem, 0.831rem + 0.19vw, 1rem);
 
   /* ── control sizes — ONE height ladder for buttons, fields, selects and
@@ -416,10 +420,10 @@ html[dir="rtl"] {
    on its line, and the 16px touch field text (no iOS zoom) is restated below,
    because the :root touch block above is less specific than this one.
    On <html>, the element :root names, so the aliases computed there (--text-2xs,
-   --fs-sm) follow the new steps. Not on the MRI page or split view (owner:
-   unchanged): their body class keeps the whole block off their <html>, and they
-   keep the 12px Arabic micro step below. */
-html[dir="rtl"]:not(:has(> body.twm-root, > body.tws-root)) {
+   --fs-sm) follow the new steps. Not on split view (owner: unchanged): its body
+   class keeps the whole block off its <html>, and it keeps the 12px Arabic micro
+   step below. */
+html[dir="rtl"]:not(:has(> body.tws-root)) {
   --fs-floor:       13px;
   --text-micro:     max(13px, 0.8125rem);
   --text-xs:        max(13px, 0.8125rem);
@@ -434,33 +438,20 @@ html[dir="rtl"]:not(:has(> body.twm-root, > body.tws-root)) {
   --field-fs:       max(14px, 0.875rem);
 }
 @media (max-width: 768px), (pointer: coarse) {
-  html[dir="rtl"]:not(:has(> body.twm-root, > body.tws-root)) {
+  html[dir="rtl"]:not(:has(> body.tws-root)) {
     --field-fs:     max(16px, 1rem);
     --field-fs-sm:  max(16px, 1rem);
   }
 }
-/* ── Formal Arabic face + compact working screens (owner, 2026-12-09) ─────────
-   Arabic is set in Noto Naskh Arabic, the formal Naskh style of the
-   university's own e-services, on every page but the MRI page (owner: that
-   page is left exactly as it is, so it keeps Noto Kufi). Latin stays Inter.
+/* ── Compact working screens (owner, 2026-12-09) ──────────────────────────────
    On a desktop (a fine pointer wider than 768px) the working screens take the
    compact control ladder of enterprise data tools (IBM Carbon / SAP Fiori
    "compact"): 32px fields and buttons. The dashboard overview, the login
-   card and the planner board keep the roomy ladder; phones and touch keep 44px (the block above);
-   the MRI page and split view keep theirs. */
-html:not(:has(> body.twm-root)) {
-  --font-body:      'Inter', 'Noto Naskh Arabic', system-ui, sans-serif;
-  /* Naskh also draws Latin letters, proportionally: it comes after every
-     monospace, so a code is never set in it (Arabic still falls through to it) */
-  --font-mono:      'JetBrains Mono', 'Cascadia Code', ui-monospace, monospace, 'Noto Naskh Arabic';
-  --font-serif:     'DM Serif Display', 'Noto Naskh Arabic', serif;
-}
-html[dir="rtl"]:not(:has(> body.twm-root)) body {
-  font-family: 'Noto Naskh Arabic', 'Inter', system-ui, sans-serif !important;
-}
+   card and the planner board keep the roomy ladder; phones and touch keep 44px
+   (the block above); split view keeps its own. */
 @media (min-width: 769px) and (not (pointer: coarse)) {
   /* the compact tier (32px) is already the smallest target a pointer gets */
-  html:not(:has(> body.twm-root, > body.tws-root)) {
+  html:not(:has(> body.tws-root)) {
     --control-h:      32px;
     --control-px:     12px;
   }
@@ -470,13 +461,6 @@ html[dir="rtl"]:not(:has(> body.twm-root)) body {
     --control-h:      38px;
     --control-px:     16px;
   }}
-/* the sidebar's section rows follow the 32px ladder (40px before) on the full
-   252px rail, where every section name keeps to one line */
-@media (min-width: 1201px) and (not (pointer: coarse)) {
-  html:not([data-sidebar-rail]):not(:has(> body.twm-root)) [data-inline-sections] .nav-lbl {
-    min-height: 34px;
-  }
-}
 /* What keeps the Arabic sizes it has today:
    - the owner's sidebar, its command palette, its phone toggle and the icon
      rail's tooltip (which is appended to <body>): its labels are fitted to the
@@ -535,38 +519,10 @@ html[dir="rtl"] :where(.sidebar, .sbp, .sidebar-toggle, .sb-tip,
   font-size: var(--text-base);
 }
 
-/* ── MRI stays exactly as it was (owner, 2026-10-23) ─────────────────────────
-   The MRI page itself needs nothing here: `page-timetable-mri.js` puts
-   `.twm-root` on <body>, and `timetable-mri-full.css` then hides .color-mesh,
-   .sidebar and the page chrome outright, paints its own opaque background with
-   !important, and draws every colour from hard-coded --twm-* values of its own.
-   None of the ground changes above reach it.
-
-   The CLASSIC INSPECTOR'S MRI TAB does read the globals: `timetable-mri.css`
-   takes var(--line) seven times and var(--bg) three, so warming those would
-   have moved its panel edges and fills. Scoping the previous values onto
-   `.tw-mri` holds the whole tab where it was — every .tw-mri-* element is built
-   inside that one wrapper (page-timetable-workspace.js), so they all inherit
-   it, while --brand, --radius and the rest still come from :root.
-
-   It lives in the global sheet precisely so that neither MRI file is touched,
-   and it sits AFTER :root rather than inside it: tests/test_design_system_tokens.py
-   reads the FIRST `:root {` block up to its first `\n}`, so splitting :root in
-   two hides every token below the split from the contrast tests.
-   Dark needs no entry — none of the dark values changed. */
-.tw-mri {
-  --bg:             #eef1f7;
-  --line:           #dde3ed;
-  --line-strong:    #c8d0df;
-}
-/* The shared page chrome those two pages still show keeps its old sizes there
-   when the type scale moves (premium review, 2026-11; owner: MRI unchanged, split
-   view out of scope): the keyboard skip link, and the footer under the MRI
-   canvas. A computed-style snapshot of both pages is diffed to prove it. */
-body.twm-root .skip-link,
+/* The shared page chrome split view still shows keeps its old size there when the
+   type scale moves (premium review, 2026-11; owner: split view out of scope): the
+   keyboard skip link. */
 body.tws-root .skip-link { font-size: clamp(0.75rem, 0.715rem + 0.09vw, 0.8125rem); }
-body.twm-root .system-footer { font-size: 0.74rem; }
-body.twm-root .system-footer strong { font-weight: 800; }
 
 /* ============================================================
    DARK MODE — Deep Navy
@@ -725,9 +681,9 @@ html[data-theme="dark"] {
 html[data-theme="light"] { color-scheme: light; }
 
 /* Arabic is read at a larger size than Latin to be as legible: the micro-label
-   floor is 12px, not 11px, wherever --text-micro is used. This is what the MRI
-   page and split view keep; every other page takes the Arabic type scale near
-   the top of this sheet, whose selector outranks this one. */
+   floor is 12px, not 11px, wherever --text-micro is used. This is what split
+   view keeps; every other page takes the Arabic type scale near the top of this
+   sheet, whose selector outranks this one. */
 html[dir="rtl"] { --text-micro: max(12px, 0.75rem); }
 
 /* ── Dark body background ──
@@ -1292,7 +1248,7 @@ html {
   font-size: var(--text-root);
   /* DM Serif Display is loaded at its one real weight (400). Without this, a
      heading or stat numeral asked for 700 is thickened by the browser, which
-     blurs the serif's hairlines. Inter, JetBrains Mono and Noto Kufi Arabic are
+     blurs the serif's hairlines. Inter, JetBrains Mono and Noto Naskh Arabic are
      loaded with a real bold, so nothing else is affected. */
   font-synthesis-weight: none;
 }
@@ -1307,17 +1263,17 @@ body {
   background-attachment: fixed;
   color:               var(--t2) !important;
   font-family:         var(--font-body) !important;
-  /* MRI and split view inherit this (owner: unchanged) — leave it as is; every
-     other page takes the override just below. */
+  /* Split view inherits this (owner: unchanged) — leave it as is; every other
+     page takes the override just below. */
   font-size:           clamp(0.8125rem, 0.742rem + 0.19vw, 0.9375rem);
   line-height:         1.5;
   margin:              0;
 }
 /* Body copy: 15px on a desktop and never under 14px. The clamp above is
    relative to a root that is itself 14px on a phone, so running text was
-   11.4px at 390px wide. MRI and split view keep the clamp (owner: out of
-   scope); their body classes are set before anything paints. */
-body:not(.twm-root):not(.tws-root) { font-size: var(--text-body); }
+   11.4px at 390px wide. Split view keeps the clamp (owner: out of scope); its
+   body class is set before anything paints. */
+body:not(.tws-root) { font-size: var(--text-body); }
 /* The sidebar and its command palette keep the size they were designed and
    measured at (their labels are fitted to the rail's 210/195px steps). */
 .sidebar, .sbp { font-size: clamp(0.8125rem, 0.742rem + 0.19vw, 0.9375rem); }
@@ -1326,15 +1282,14 @@ body:not(.twm-root):not(.tws-root) { font-size: var(--text-body); }
    box-sizing, so an <a class="btn"> (content-box) grew by its padding — 52-56px
    beside a 38px <button> — and a `width:100%` box with padding ran off a phone
    (the Arabic login scrolled sideways by 15px). Zero specificity, so any
-   component that wants content-box still says so. Not on the MRI page or the
-   classic inspector's MRI tab (owner: unchanged), nor split view, which has
+   component that wants content-box still says so. Not on split view, which has
    its own reset (body.tws-root *), nor the classic Timetable Workspace, whose
    board geometry (slot, cell and card heights) was measured in content-box and
    is pinned by its frame tests; nor the sidebar, its command palette and its
    phone menu button (the owner's design, sized against measured label fits). */
-:where(body:not(.twm-root):not(.tws-root):not(:has(#twWorkspace))) :where(*:not(.tw-mri, .tw-mri *, .sidebar, .sidebar *, .sbp, .sbp *, .sidebar-toggle, .sidebar-toggle *)),
-:where(body:not(.twm-root):not(.tws-root):not(:has(#twWorkspace))) :where(*:not(.tw-mri, .tw-mri *, .sidebar, .sidebar *, .sbp, .sbp *, .sidebar-toggle, .sidebar-toggle *))::before,
-:where(body:not(.twm-root):not(.tws-root):not(:has(#twWorkspace))) :where(*:not(.tw-mri, .tw-mri *, .sidebar, .sidebar *, .sbp, .sbp *, .sidebar-toggle, .sidebar-toggle *))::after {
+:where(body:not(.tws-root):not(:has(#twWorkspace))) :where(*:not(.sidebar, .sidebar *, .sbp, .sbp *, .sidebar-toggle, .sidebar-toggle *)),
+:where(body:not(.tws-root):not(:has(#twWorkspace))) :where(*:not(.sidebar, .sidebar *, .sbp, .sbp *, .sidebar-toggle, .sidebar-toggle *))::before,
+:where(body:not(.tws-root):not(:has(#twWorkspace))) :where(*:not(.sidebar, .sidebar *, .sbp, .sbp *, .sidebar-toggle, .sidebar-toggle *))::after {
   box-sizing: border-box;
 }
 
@@ -1351,40 +1306,40 @@ textarea {
 /* …and they do not inherit its SIZE either: a control no component sizes falls
    back to the browser's 13.33px (the Virtual Advisor fields and example
    buttons). Zero specificity: every component's own size still wins. Not on
-   the MRI page, split view or inside the classic inspector's MRI tab. */
-:where(body:not(.twm-root):not(.tws-root)) :where(input, select, textarea):where(:not(.tw-mri *, .sidebar *, .sbp *)) { font-size: var(--field-fs); }
-:where(body:not(.twm-root):not(.tws-root)) :where(button):where(:not(.tw-mri *, .sidebar *, .sbp *)) { font-size: var(--control-fs); }
+   split view. */
+:where(body:not(.tws-root)) :where(input, select, textarea):where(:not(.sidebar *, .sbp *)) { font-size: var(--field-fs); }
+:where(body:not(.tws-root)) :where(button):where(:not(.sidebar *, .sbp *)) { font-size: var(--control-fs); }
 
 /* A plain link in running text is the brand's link, not the browser's blue and
    visited violet (the student course page showed both). Zero specificity, and
    only links without a class: every component's own link style still wins. */
 /* Bold is one weight: `strong` and `b` default to "bolder", which inside a 700
    parent asked for 900 (audit explorer). Zero specificity. */
-:where(body:not(.twm-root):not(.tws-root)) :where(b, strong):where(:not(.tw-mri *)) { font-weight: 700; }
+:where(body:not(.tws-root)) :where(b, strong) { font-weight: 700; }
 /* The prerequisite graph's node labels are drawn by script with weight 750
    (rendered as 800); the type scale's bold is 700. */
 .prereq-svg text[font-weight="750"] { font-weight: 700; }
 
-:where(body:not(.twm-root):not(.tws-root)) :where(a:not([class])):where(:not(.tw-mri *)) {
+:where(body:not(.tws-root)) :where(a:not([class])) {
   color: var(--text-brand);
   text-decoration-thickness: 1px;
   text-underline-offset: 0.2em;
   text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
 }
-:where(body:not(.twm-root):not(.tws-root)) :where(a:not([class])):where(:not(.tw-mri *)):hover {
+:where(body:not(.tws-root)) :where(a:not([class])):hover {
   text-decoration-color: currentColor;
 }
 
 /* Native checkboxes and radios: one size and the brand fill (they were 13-18px in
    the browser's blue/grey). Zero specificity, so the custom switches and the
    .form-check-input box keep their own drawing. */
-:where(body:not(.twm-root):not(.tws-root)) :where(input[type="checkbox"], input[type="radio"]):where(:not(.tw-mri *)) {
+:where(body:not(.tws-root)) :where(input[type="checkbox"], input[type="radio"]) {
   accent-color: var(--btn-primary-bg);
   width: 16px;
   height: 16px;
 }
 /* The file picker's button is a neutral small button, not the browser's. */
-:where(body:not(.twm-root):not(.tws-root)) :where(input[type="file"])::file-selector-button {
+:where(body:not(.tws-root)) :where(input[type="file"])::file-selector-button {
   margin-inline-end: var(--space-4);
   min-height: var(--control-h-sm);
   padding: 0 var(--control-px-sm);
@@ -1556,20 +1511,19 @@ main.flex-grow-1 {
    column's own bottom: exactly the foot of the window on a short page, and its
    ordinary place on a long one. The column stays in block flow, so no margin
    anywhere on the page changes (a flex column stops margins collapsing and moved
-   content on 46 screens). Viewport-filling tool pages lay themselves out (above);
-   the MRI page is left alone. */
+   content on 46 screens). Viewport-filling tool pages lay themselves out (above). */
 /* flow-root: a full-width page's header bleeds into <main>'s padding with a
    negative top margin; collapsing through the column, it started the column 24px
    high and the footer stopped 24px short. Its own formatting context keeps the
    margin inside, where the header still bleeds exactly as before. */
-main:not([data-fill="viewport"]) > .content-wrap:where(:not(:has(#twmPage))) { min-height: 100%; display: flow-root; }
-main:not([data-fill="viewport"]) > .content-wrap:where(:not(:has(#twmPage))) > .system-footer {
+main:not([data-fill="viewport"]) > .content-wrap { min-height: 100%; display: flow-root; }
+main:not([data-fill="viewport"]) > .content-wrap > .system-footer {
   position: sticky;
   top: 100%;
 }
 @media print {
-  main:not([data-fill="viewport"]) > .content-wrap:where(:not(:has(#twmPage))) { min-height: 0; display: block; }
-  main:not([data-fill="viewport"]) > .content-wrap:where(:not(:has(#twmPage))) > .system-footer { position: static; }
+  main:not([data-fill="viewport"]) > .content-wrap { min-height: 0; display: block; }
+  main:not([data-fill="viewport"]) > .content-wrap > .system-footer { position: static; }
 }
 
 .system-footer strong {
@@ -1799,6 +1753,14 @@ html[dir="rtl"] .nav-lbl[aria-expanded="false"] .nav-lbl-chev { transform: rotat
     height: 28px;
   }
 }
+/* the sidebar's section rows follow the 32px ladder (40px before) on the full
+   252px rail, where every section name keeps to one line. After the two rules
+   above: it must win over both. */
+@media (min-width: 1201px) and (not (pointer: coarse)) {
+  html:not([data-sidebar-rail]) [data-inline-sections] .nav-lbl {
+    min-height: 34px;
+  }
+}
 @media (min-width: 769px) and (max-width: 992px) {
   html:not([data-sidebar-rail]) [data-inline-sections] .nav-lbl {
     padding-inline: 6px;
@@ -1891,7 +1853,7 @@ html[dir="rtl"] .nav-lbl[aria-expanded="false"] .nav-lbl-chev { transform: rotat
 /* Three digits touched the border: room beside them, and a long label wraps
    before its number is squeezed. One digit stays round, 20px wide as before.
    (`.sidebar-badge` is the dashboard's, with its own size.) */
-:where(body:not(.twm-root)) .sidebar .nav-badge:not(.sidebar-badge),
+.sidebar .nav-badge:not(.sidebar-badge),
 .sidebar-toggle > .nav-badge {
   flex:           none;
   min-width:      10px;
@@ -1971,10 +1933,9 @@ html[data-sidebar-collapsed~="advising"] .nav-grp[data-group="advising"] > .nav-
 /* A username is one word (the advisors' are first_father_family, 10 to 26
    letters). It could not wrap, so it squeezed the initials beside it and ran
    over the sign-out button. The initials keep their size and the name goes on
-   to a second line, after an underscore where there is one. Not on the MRI page
-   (owner: unchanged). */
-:where(body:not(.twm-root)) .sidebar .avatar { flex: none; }
-:where(body:not(.twm-root)) .sidebar .u-nm {
+   to a second line, after an underscore where there is one. */
+.sidebar .avatar { flex: none; }
+.sidebar .u-nm {
   overflow-wrap: anywhere;
   /* two lines close together; one line is as tall as before, 1.5em */
   line-height:   1.25;
@@ -4907,7 +4868,7 @@ html[dir="rtl"] .course-prereqs.is-none { font-style: normal; }
    RTL SUPPORT
    ============================================================ */
 html[dir="rtl"] body {
-  font-family: 'Noto Kufi Arabic', 'Inter', system-ui, sans-serif !important;
+  font-family: 'Noto Naskh Arabic', 'Inter', system-ui, sans-serif !important;
   letter-spacing: 0;
 }
 
@@ -4923,12 +4884,9 @@ html[dir="rtl"] .shell {
 
 html[dir="rtl"] .sidebar {
   order:      2 !important;
-  text-align: end;
-}
-/* `end` is the LEFT edge in Arabic: a sidebar label that wraps (two-line link
-   names, the brand title) left a gap beside its icon. Its lines start at the
-   right, the reading start. Not on the MRI page (left as it is). */
-html[dir="rtl"] :where(body:not(.twm-root)) .sidebar {
+  /* `end` is the LEFT edge in Arabic: a sidebar label that wraps (two-line link
+     names, the brand title) left a gap beside its icon. Its lines start at the
+     right, the reading start. */
   text-align: start;
 }
 
@@ -5473,39 +5431,37 @@ pre {
    a phone. Here the drawer starts from the full rail's look and takes the
    touch ladder: 44px rows (--control-h), the touch tier's 16px text, and group
    headings in the body face at 600, as large as their items.
-   Not on the MRI page (owner: unchanged), which hides the sidebar: the
-   zero-specificity :where() keeps every computed style there as it was. Split
-   view draws no sidebar at all.
+   Split view draws no sidebar at all.
    The sidebar is outside the global box-sizing reset, so each touch row is a
    border box here: its 44px is the target, not the text inside its padding. */
 @media (max-width: 768px) {
   /* The visible height, not 100vh: a phone's 100vh is the height with its
      browser toolbar hidden, so with the toolbar showing the footer's controls
      sat partly under it. A browser without dvh keeps the 100vh above. */
-  :where(body:not(.twm-root)) .sidebar { height: 100dvh; }
+  .sidebar { height: 100dvh; }
 
-  :where(body:not(.twm-root)) .sidebar :is(.nav-find-btn, .nav-lbl, .nav-a, .s-usr, .s-usr-logout, .theme-toggle) {
+  .sidebar :is(.nav-find-btn, .nav-lbl, .nav-a, .s-usr, .s-usr-logout, .theme-toggle) {
     box-sizing: border-box;
   }
 
-  :where(body:not(.twm-root)) .sidebar .logo-area    { padding: 16px 18px; gap: 12px; }
-  :where(body:not(.twm-root)) .sidebar .logo-mark    { width: 40px; height: 40px; border-radius: 11px; }
-  :where(body:not(.twm-root)) .sidebar .logo-mark .i { width: 22px; height: 22px; }
+  .sidebar .logo-area    { padding: 16px 18px; gap: 12px; }
+  .sidebar .logo-mark    { width: 40px; height: 40px; border-radius: 11px; }
+  .sidebar .logo-mark .i { width: 22px; height: 22px; }
   /* the phone's page title is this size too (.page-header-module) */
-  :where(body:not(.twm-root)) .sidebar .logo-title   { font-size: var(--text-lg); }
+  .sidebar .logo-title   { font-size: var(--text-lg); }
 
-  :where(body:not(.twm-root)) .sidebar .nav-find { padding: 12px 12px 4px; }
-  :where(body:not(.twm-root)) .sidebar .nav-find-btn {
+  .sidebar .nav-find { padding: 12px 12px 4px; }
+  .sidebar .nav-find-btn {
     min-height:     var(--control-h);
     padding-block:  0;
     padding-inline: 12px;
     gap:            10px;
     font-size:      var(--field-fs);
   }
-  :where(body:not(.twm-root)) .sidebar .nav-find-i { width: 20px; height: 20px; }
+  .sidebar .nav-find-i { width: 20px; height: 20px; }
 
-  :where(body:not(.twm-root)) .sidebar .nav-sec { padding: 8px 12px 16px; }
-  :where(body:not(.twm-root)) .sidebar .nav-lbl {
+  .sidebar .nav-sec { padding: 8px 12px 16px; }
+  .sidebar .nav-lbl {
     min-height:         var(--control-h);
     margin-block-start: 10px;
     padding:            0 12px;
@@ -5515,36 +5471,36 @@ pre {
     text-transform:     none;
     color:              var(--t1);
   }
-  :where(body:not(.twm-root)) .sidebar .nav-grp:first-child > .nav-lbl { margin-block-start: 0; }
-  :where(body:not(.twm-root)) .sidebar .nav-lbl-t    { font-size: var(--text-md); }
-  :where(body:not(.twm-root)) .sidebar .nav-lbl-chev { width: 18px; height: 18px; }
-  :where(body:not(.twm-root)) .sidebar .nav-a {
+  .sidebar .nav-grp:first-child > .nav-lbl { margin-block-start: 0; }
+  .sidebar .nav-lbl-t    { font-size: var(--text-md); }
+  .sidebar .nav-lbl-chev { width: 18px; height: 18px; }
+  .sidebar .nav-a {
     min-height: var(--control-h);
     padding:    8px 12px;
     gap:        12px;
     margin:     2px 0;
     font-size:  var(--text-md);
   }
-  :where(body:not(.twm-root)) .sidebar .nav-a .i { width: 20px; height: 20px; }
+  .sidebar .nav-a .i { width: 20px; height: 20px; }
 
   /* As wide while the drawer slides as when it is open (less a scrollbar): in
      the narrow first frames a long username would wrap letter by letter. */
-  :where(body:not(.twm-root)) .sidebar .s-foot {
+  .sidebar .s-foot {
     box-sizing: border-box;
     min-width:  min(304px, calc(100vw - 72px));
     padding:    12px 14px 14px;
   }
-  :where(body:not(.twm-root)) .sidebar .s-usr  { min-height: var(--control-h); gap: 12px; }
-  :where(body:not(.twm-root)) .sidebar .avatar { width: 36px; height: 36px; border-radius: 10px; }
-  :where(body:not(.twm-root)) .sidebar .u-nm   { font-size: var(--text-base); }
+  .sidebar .s-usr  { min-height: var(--control-h); gap: 12px; }
+  .sidebar .avatar { width: 36px; height: 36px; border-radius: 10px; }
+  .sidebar .u-nm   { font-size: var(--text-base); }
   /* Arabic: the full rail's one step up (12 to 13px), as at 1201px and above */
-  html[dir="rtl"] :where(body:not(.twm-root)) .sidebar .u-rl,
-  html[dir="rtl"] :where(body:not(.twm-root)) .sidebar .logo-sub { font-size: var(--text-sm); }
-  :where(body:not(.twm-root)) .sidebar .s-usr-logout,
-  :where(body:not(.twm-root)) .sidebar .theme-toggle { width: var(--control-h); height: var(--control-h); }
-  :where(body:not(.twm-root)) .sidebar .s-usr-logout .i { width: 18px; height: 18px; }
+  html[dir="rtl"] .sidebar .u-rl,
+  html[dir="rtl"] .sidebar .logo-sub { font-size: var(--text-sm); }
+  .sidebar .s-usr-logout,
+  .sidebar .theme-toggle { width: var(--control-h); height: var(--control-h); }
+  .sidebar .s-usr-logout .i { width: 18px; height: 18px; }
   /* a field: the touch tier's 16px text, so focusing it does not zoom the page */
-  :where(body:not(.twm-root)) .sidebar .s-lang .form-select {
+  .sidebar .s-lang .form-select {
     min-height:    var(--control-h);
     padding-block: 0 !important;
     font-size:     var(--field-fs) !important;
@@ -5555,12 +5511,12 @@ pre {
    scrolls as one, as a modal drawer does (it opens at its top: the script that
    centres the current page scrolls the list alone). */
 @media (max-width: 768px) and (max-height: 540px) {
-  :where(body:not(.twm-root)) .sidebar .nav-sec { flex: none; overflow: visible; }
+  .sidebar .nav-sec { flex: none; overflow: visible; }
 }
 /* A mouse on a narrow window: a group heading answers the pointer the way the
    desktop's headings do. Not on touch, where a hover state outlives the tap. */
 @media (max-width: 768px) and (hover: hover) {
-  :where(body:not(.twm-root)) .sidebar .nav-lbl:hover { background: var(--surface); }
+  .sidebar .nav-lbl:hover { background: var(--surface); }
 }
 
 /* ============================================================
@@ -5954,20 +5910,20 @@ pre {
 /* The toast is a card (UI review 3): it had the page's own colour and no edge,
    so in dark mode only its 3px status bar told it from the page. A one-line
    toast centres its title against the icon and the close button; one with a
-   second line keeps them at the top. Not the MRI page or split view (owner). */
-:where(body:not(.twm-root):not(.tws-root)) .ux-toast {
+   second line keeps them at the top. Not split view (owner). */
+:where(body:not(.tws-root)) .ux-toast {
   background: var(--card);
   border: 1px solid var(--rule);
   border-inline-start-width: 3px;
   align-items: center;
 }
-:where(body:not(.twm-root):not(.tws-root)) .ux-toast:has(.ux-toast-sub) { align-items: flex-start; }
+:where(body:not(.tws-root)) .ux-toast:has(.ux-toast-sub) { align-items: flex-start; }
 @media (max-width: 768px) {
   /* A phone's toasts span the page between its gutters. The older phone block
      above comes before the base rules, which outrank it, so the stack sat 43px
      from one edge and 8px from the other. */
-  :where(body:not(.twm-root):not(.tws-root)) #toast-container { inset-inline: 1rem; }
-  :where(body:not(.twm-root):not(.tws-root)) #toast-container .ux-toast { min-width: 0; max-width: none; }
+  :where(body:not(.tws-root)) #toast-container { inset-inline: 1rem; }
+  :where(body:not(.tws-root)) #toast-container .ux-toast { min-width: 0; max-width: none; }
 }
 
 /* ============================================================
@@ -6113,8 +6069,6 @@ kbd {
    earlier in this sheet, so a round toggle or a pill chip turned into a 7px
    rounded square the moment it took keyboard focus. */
 :where(*:focus-visible) { border-radius: var(--radius-sm); }
-/* The MRI page and the classic MRI tab keep the old behaviour exactly (owner). */
-:where(body.twm-root, .tw-mri) *:focus-visible { border-radius: var(--radius-sm); }
 
 /* Fields and selects take the SAME ring as every other control (2px solid teal,
    2px offset), not a 25%-alpha glow of about 1.9:1 that a select hardly showed.
@@ -6564,10 +6518,9 @@ html body .btn-export:hover {
    keeps its stacking context (nothing inside paints over the sidebar). Only
    `fixed` changes: it now means the window. Scoped to exactly the columns that
    held the transform: a full-width tool page, the bulk-bar page and a
-   reduced-motion reader never animate, so they keep their column unpositioned.
-   The MRI page keeps its own. */
+   reduced-motion reader never animate, so they keep their column unpositioned. */
 @media (prefers-reduced-motion: no-preference) {
-  main:not([data-width="full"]) > .content-wrap:where(:not(:has(#twmPage, #bulkBar))) {
+  main:not([data-width="full"]) > .content-wrap:where(:not(:has(#bulkBar))) {
     animation-fill-mode: backwards; position: relative; isolation: isolate;
   }
 }
@@ -8518,17 +8471,8 @@ html[data-theme="dark"] .plb-req[aria-pressed="true"] { background: rgba(46,201,
    exists in the system (--card, --shadow-card) for things that genuinely float.
 
    Only the dashboard's own `dcc-` namespace is converted. Nothing shared is
-   touched, and in particular no selector that also names the MRI page. */
+   touched. */
 /* ── Section kicker (eyebrow) — unified base; variants set only font-size ── */
-/* The MRI page's and the classic MRI tab's kickers keep exactly what they had
-   (owner: MRI unchanged). Kept apart from the app's kickers below so that no
-   change to those can reach the MRI page through a shared selector list. */
-.twm-kicker, .tw-mri-kicker {
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-brand);
-}
 /* The app's own kickers take the type scale's weight (700, not 800). */
 .dcc-panel-kicker, .va-kicker, .ga-kicker, .tg-kicker {
   font-weight: 700;
@@ -16323,12 +16267,12 @@ html[dir="rtl"] :is(.empty-note, .um-time-never, .ap-grad-wait-text, .sa-status-
    is drawn in Noto Kufi, but its spaces stay the mono's: 0.6em against Kufi's
    0.34em, so the words of a kicker stood almost twice as far apart. Labels
    take the body face; codes, fields and Latin islands keep the mono. */
-html[dir="rtl"] body:not(.twm-root):not(.tws-root) :is([class*="kicker"], [class*="eyebrow"],
+html[dir="rtl"] body:not(.tws-root) :is([class*="kicker"], [class*="eyebrow"],
     .dcc-kpi-label, .audit-filter-label, .audit-count, .audit-view-btn, .audit-page-info,
     .audit-page-current, .scrape-term-toggle, .scrape-term-empty, .section-badge,
     .si-dropzone-file, .si-dropzone-copy small,
     .admin-grad-lookup-head > div > span):not(code, kbd, samp, pre, input, textarea, select,
-    [dir="ltr"] *, .tw-mri *, .sidebar *, .sbp *, .tg-shell *) {
+    [dir="ltr"] *, .sidebar *, .sbp *, .tg-shell *) {
   font-family: var(--font-body);
   letter-spacing: normal;
 }
@@ -16343,9 +16287,9 @@ html[dir="rtl"] :is(.pg-band-lbl, .pg-legend, .pg-legend *, .pg-mode, .pg-info) 
 html[dir="rtl"] .audit-ts { font-family: var(--font-body); font-variant-numeric: tabular-nums; }
 /* Small Arabic labels at 700 close their counters up; Latin small labels are
    700 for the capitals Arabic does not have. Headings keep 700. */
-html[dir="rtl"] body:not(.twm-root):not(.tws-root) :is([class*="kicker"], [class*="eyebrow"],
+html[dir="rtl"] body:not(.tws-root) :is([class*="kicker"], [class*="eyebrow"],
     .badge, .section-badge, .dcc-kpi-label, .audit-filter-label, .pf-label, .ph-chip,
-    .kpi .k):not(.tw-mri *, .sidebar *, .sbp *, .tg-shell *) {
+    .kpi .k):not(.sidebar *, .sbp *, .tg-shell *) {
   font-weight: 600;
 }
 
@@ -16353,7 +16297,7 @@ html[dir="rtl"] body:not(.twm-root):not(.tws-root) :is([class*="kicker"], [class
    lower (descenders, kasra) than Inter's, so the Latin 1.0-1.3 leading crowds
    or crops them wherever a line wraps, is clamped, or sits on a background.
    These are the places the Arabic probe measured under 1.4 that do. */
-html[dir="rtl"] body:not(.twm-root):not(.tws-root) .badge:not(.tw-mri *, .sidebar *, .sbp *) {
+html[dir="rtl"] body:not(.tws-root) .badge:not(.sidebar *, .sbp *) {
   line-height: 1.5;
   padding-block: 0;  /* the pill keeps its height: 0.25em + 1 + 0.25em before */
 }
@@ -16381,9 +16325,9 @@ html[dir="rtl"] main.exam-builder-page .et-quick-metric { line-height: 1.5; }
   html[dir="rtl"] main.exam-builder-page .et-edit-controls { --text-xs: max(13px, 0.8125rem); }
 }
 /* Wrapped card and section headings take the Arabic leading too. */
-html[dir="rtl"] body:not(.twm-root):not(.tws-root) :is(.advisor-block h3, .um-panel-title,
+html[dir="rtl"] body:not(.tws-root) :is(.advisor-block h3, .um-panel-title,
     .cp-t, .dba-section-title, .pf-card-title, .ap-drawer-section-title,
-    .student-section-title):not(.tw-mri *, .sidebar *, .sbp *) {
+    .student-section-title):not(.sidebar *, .sbp *) {
   line-height: 1.5;
   text-wrap: balance;
 }
@@ -16392,7 +16336,7 @@ html[dir="rtl"] .page-intro h2 { line-height: 1.4; }
 html[dir="rtl"] :is(.page-intro p, .panel-sub, .empty-hint) { text-wrap: pretty; }
 /* An Arabic placeholder is prose: the body face, even in a mono field (the
    graduation lookup's "مثال: 4504484" was JetBrains Mono at 700). */
-html[dir="rtl"] body:not(.twm-root):not(.tws-root) :is(input, textarea):not(.tw-mri *, .sidebar *, .sbp *)::placeholder {
+html[dir="rtl"] body:not(.tws-root) :is(input, textarea):not(.sidebar *, .sbp *)::placeholder {
   font-family: var(--font-body);
   font-weight: 400;
 }
@@ -16567,7 +16511,7 @@ html[dir="rtl"] .audit-endpoint {
 }
 @supports (animation-timeline: scroll()) {
   @media (pointer: coarse) {
-    :where(body:not(.twm-root):not(.tws-root)) :where(.table-wrap, .audit-table-wrap):where(:not(.tw-mri *)) {
+    :where(body:not(.tws-root)) :where(.table-wrap, .audit-table-wrap) {
       -webkit-mask-image: linear-gradient(to right, transparent 0, #000 var(--tbl-fade-s),
                           #000 calc(100% - var(--tbl-fade-e)), transparent 100%);
       mask-image: linear-gradient(to right, transparent 0, #000 var(--tbl-fade-s),
@@ -16575,13 +16519,13 @@ html[dir="rtl"] .audit-endpoint {
       animation: tbl-scroll-cue linear both;
       animation-timeline: scroll(self inline);
     }
-    :where(html[dir="rtl"] body:not(.twm-root):not(.tws-root)) :where(.table-wrap, .audit-table-wrap):where(:not(.tw-mri *)) {
+    :where(html[dir="rtl"] body:not(.tws-root)) :where(.table-wrap, .audit-table-wrap) {
       -webkit-mask-image: linear-gradient(to left, transparent 0, #000 var(--tbl-fade-s),
                           #000 calc(100% - var(--tbl-fade-e)), transparent 100%);
       mask-image: linear-gradient(to left, transparent 0, #000 var(--tbl-fade-s),
                   #000 calc(100% - var(--tbl-fade-e)), transparent 100%);
     }
-    :where(body:not(.twm-root):not(.tws-root)) :where(.table-wrap, .audit-table-wrap):where(:not(.tw-mri *)):focus-visible {
+    :where(body:not(.tws-root)) :where(.table-wrap, .audit-table-wrap):focus-visible {
       -webkit-mask-image: none;
       mask-image: none;
     }
@@ -16589,7 +16533,7 @@ html[dir="rtl"] .audit-endpoint {
   @media (pointer: coarse) and (prefers-reduced-motion: reduce) {
     /* the reduced-motion rule shortens every animation to 0.01ms; a scroll
        timeline has no duration, and a fade is not motion */
-    :where(body:not(.twm-root):not(.tws-root)) :where(.table-wrap, .audit-table-wrap):where(:not(.tw-mri *)) {
+    :where(body:not(.tws-root)) :where(.table-wrap, .audit-table-wrap) {
       animation-duration: auto !important;
     }
   }

@@ -10,8 +10,6 @@
 {% block content_fill %} data-fill="viewport"{% endblock %}
 
 {% block extra_css %}
-  {# Timetable MRI is loaded as a versioned additive extension stylesheet. #}
-  <link href="{% static 'css/timetable-mri.css' %}?v=1" rel="stylesheet">
   <link href="{% static 'css/timetable-workspace.css' %}?v=35" rel="stylesheet">
   <link href="{% static 'css/timetable-meeting-policy.css' %}?v=4" rel="stylesheet">
 {% endblock %}
@@ -171,10 +169,6 @@
       <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
     </button>
     <div id="twOpenDropdown" class="ux-menu" role="menu" aria-labelledby="twOpenMenu" data-align="end" style="display:none">
-      <a role="menuitem" tabindex="-1" class="ux-menu-item" id="twMriPage" href="/timetable-workspace/mri/">
-        <span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}التصوير الكامل (MRI){% else %}Full MRI{% endif %}</span>
-        <span class="ux-menu-desc">{% if LANGUAGE_CODE == 'ar' %}تشخيص الضغط على الجدول في صفحة مستقلة{% else %}The timetable's pressure diagnosis, on its own page{% endif %}</span>
-      </a>
       <a role="menuitem" tabindex="-1" class="ux-menu-item" id="twGraphPage" href="/timetable-workspace/graph/">
         <span class="ux-menu-title">{% if LANGUAGE_CODE == 'ar' %}المخطط الشبكي{% else %}Graph twin{% endif %}</span>
         <span class="ux-menu-desc">{% if LANGUAGE_CODE == 'ar' %}العلاقات بين المقررات والطلاب والقاعات{% else %}How courses, students and rooms connect{% endif %}</span>
@@ -309,7 +303,6 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
         <button type="button" id="twTabSelection" class="tw-panel-tab ux-tab" data-tab="selection" role="tab" aria-selected="false" aria-controls="twRightBody" tabindex="-1">{% if LANGUAGE_CODE == 'ar' %}التحديد{% else %}Selection{% endif %}</button>
         <button type="button" id="twTabCapacity" class="tw-panel-tab ux-tab" data-tab="capacity" role="tab" aria-selected="false" aria-controls="twRightBody" tabindex="-1">{% if LANGUAGE_CODE == 'ar' %}السعة{% else %}Capacity{% endif %}</button>
         <button type="button" id="twTabDemand" class="tw-panel-tab ux-tab" data-tab="demand" role="tab" aria-selected="false" aria-controls="twRightBody" tabindex="-1">{% if LANGUAGE_CODE == 'ar' %}الطلب{% else %}Demand{% endif %}</button>
-        <button type="button" id="twTabMri" class="tw-panel-tab ux-tab" data-tab="mri" role="tab" aria-selected="false" aria-controls="twRightBody" tabindex="-1">MRI</button>
       </div>
       </div>
       <button class="btn btn-sm btn-neutral btn-icon tw-pane-collapse" type="button" data-pane-toggle="right" aria-controls="twRight" aria-label="{% if LANGUAGE_CODE == 'ar' %}طي لوحة الفحص{% else %}Collapse the inspector{% endif %}">
@@ -651,6 +644,6 @@ Issues tab, sections to place on the list's count, publish blockers on the Publi
 <script src="{% static 'js/timetable-course-editor.js' %}?v=4"></script>
 <script src="{% static 'js/timetable-lane-groups.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-group-week.js' %}?v=2"></script>
-<script src="{% static 'js/page-timetable-workspace.js' %}?v=93"></script>
+<script src="{% static 'js/page-timetable-workspace.js' %}?v=94"></script>
 <script src="{% static 'js/timetable-workspace-panes.js' %}?v=2"></script>
 {% endblock %}

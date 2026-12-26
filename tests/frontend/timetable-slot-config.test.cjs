@@ -118,25 +118,6 @@ test('a list that keeps changing under the user is reported, never a silent stop
   }
 });
 
-test('the MRI move pool offers the effective columns, never an evening one to a day meeting', () => {
-  const vm = require('node:vm');
-  const mri = read('static/js/page-timetable-mri.js');
-  const start = mri.indexOf('  function moveSlotPool(');
-  const body = mri.slice(start, mri.indexOf('\n  function ', start + 10));
-  const { SC } = moduleIn();
-  const toMinutes = value => { const [h, m] = String(value).split(':').map(Number); return h * 60 + m; };
-  const context = vm.createContext({
-    window: { TimetableSlotConfig: SC },
-    toMinutes,
-    durationMinutes: (a, b) => toMinutes(b) - toMinutes(a),
-    state: { boardDetails: new Map([[2, { slot_config: [], lab_slot_config: [], effective_slot_config: [], effective_lab_slot_config: LABS }]]) },
-  });
-  vm.runInContext(body, context);
-  const pool = placement => [...context.moveSlotPool({ board_id: 2, ...placement })].map(slot => slot.start);
-  assert.deepEqual(pool({ start_time: '09:00', end_time: '10:40' }), ['09:00']);
-  assert.deepEqual(pool({ start_time: '15:50', end_time: '17:30' }), ['09:00', '15:50', '17:40']);
-});
-
 /* PK6 (design record §7.2 item 6, 6e): the workspace draws a meeting off the
    grid in a strip under its table, so its confirmation says so; split view
    draws none there and keeps its words. Recorded before 6e, to the byte. */

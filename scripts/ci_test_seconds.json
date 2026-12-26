@@ -646,7 +646,7 @@
   "tests/test_design_contrast_browser.py::ContrastAndTypeFloorBrowserTests::test_every_page_paints_its_tokens_at_4_5_and_no_text_in_the_teal_fill": 11.0,
   "tests/test_design_contrast_lint.py::test_status_pills_take_severity_inks_and_lie_flat_in_a_toolbar": 7.9,
   "tests/test_design_contrast_lint.py::test_the_sidebar_text_sizes_are_type_tokens": 9.1,
-  "tests/test_design_type_scale.py::test_the_naskh_face_and_the_compact_ladder_never_reach_the_mri_page": 6.3,
+  "tests/test_design_type_scale.py::test_the_naskh_face_is_every_pages_and_the_compact_ladder_skips_split": 6.3,
   "tests/test_english_access_pipeline.py::test_full_mode_closes_v_without_a_new_hard_clash[ENG101]": 8.9,
   "tests/test_english_access_pipeline.py::test_full_mode_closes_v_without_a_new_hard_clash[ENG102]": 9.5,
   "tests/test_english_access_pipeline.py::test_rule_off_adds_no_key_and_changes_nothing[ENG101]": 4.0,
