@@ -323,7 +323,8 @@ def _copy_locked(
     board_by_label = dict(DeliveryBoard.objects.filter(scenario=target).values_list("label", "pk"))
     board_map = {board.pk: board_by_label[board.label] for board in boards}
     TermSection.objects.bulk_create(
-        [TermSection(**_values(section, scenario_id=target.pk)) for section in sections],
+        # The copy owns them all, and only a real section can be closed.
+        [TermSection(**_values(one, scenario_id=target.pk, closed=False)) for one in sections],
         batch_size=500,
     )
     target_sections = {

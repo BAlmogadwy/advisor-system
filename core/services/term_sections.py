@@ -833,6 +833,7 @@ def import_term_sections_from_csv(
                         "course_number": first["course_number"],
                         "source_file": source_path,
                         "updated_at": now_str,
+                        "closed": False,  # every row of this file has a time
                     },
                 )
                 inserted_sections += 1

@@ -649,7 +649,7 @@ def generate(draft: PlannerDraft, *, confirmation: Any = None) -> PlannerDraft:
                     else tuple(code for code in selection["course_codes"] if code not in refused)
                 ),
                 held_to_place=plan.movable if keep else (),
-                held_section_ids=plan.movable_section_ids if keep else (),
+                held_section_ids=plan.movable_section_ids,
                 keep_current_sections=keep,
                 fixed_sections=tuple((plan.pins if keep else selection["fixed_sections"]).items()),
                 max_credits=plan.cap,

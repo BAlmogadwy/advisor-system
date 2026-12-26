@@ -68,7 +68,7 @@ async function college(t, insert, said = {}) {
   const preview = {
     kind: 'college_page', token: 'signed', can_import: true, confirmation_phrase: 'IMPORT 2', total_rows: 0, preview_rows: [],
     impact: { sections_unique: 2, meeting_rows_unique: 3, sections_new: 2, predicted_fully_unassigned_sections: 0 },
-    page: { year: 1448, term: 1, side: 'M', empty_rows: 5, times_changed: 0, teachers_replaced: 0, without_teacher: 0, not_on_page: 4, department: '', closed: [], ...said },
+    page: { year: 1448, term: 1, side: 'M', empty_rows: 5, times_changed: 0, teachers_replaced: 0, without_teacher: 0, not_on_page: 4, department: '', closed: [], opened: [], ...said },
     names,
   };
   const ui = await page(t, 'sections-import', ['page-sections-import.js'], {
@@ -84,7 +84,7 @@ async function college(t, insert, said = {}) {
 
 const DONE = [{
   ok: true, impact: { sections_new: 2, sections_existing: 0 }, backup: {},
-  people: { teachers: 3, new_people: 3, waiting: ['Lee'] },
+  people: { teachers: 3, new_people: 3, waiting: ['Lee'] }, page: { closed: [], opened: [] },
 }];
 
 test('the college page needs no programme; it shows the known, the new and the questions', async t => {
@@ -104,27 +104,36 @@ test('the college page needs no programme; it shows the known, the new and the q
   assert.equal(kim.querySelectorAll('option').length, 4);
 });
 
-test('the sections the page closed are named, with the students we still have there', async t => {
+test('the sections the page closed or opened again are named, with the students we still have there', async t => {
   const closed = [
     { course_key: 'CS113', course_name: MARKUP, section: 'M33', students: 0 },
     { course_key: 'DS433', course_name: 'Mining', section: 'M4', students: 12 },
   ];
-  const ui = await college(t, DONE, { closed });
+  const opened = [{ course_key: 'CS111', course_name: MARKUP, section: 'M42' }];
+  const done = [{ ...DONE[0], page: { closed, opened } }];
+  const ui = await college(t, done, { closed, opened });
   assert.equal(ui.$('closedBox').hidden, false);
   assert.equal(ui.$('closedBox').open, true);
-  assert.match(ui.$('closedTitle').textContent, say(/^Closed on the page.*\(2\)$/, /^شعب مغلقة في الصفحة.*\(2\)$/));
+  assert.match(ui.$('closedTitle').textContent, say(/^Closed on the page: the planners do not show them \(2\)$/, /^شعب مغلقة في الصفحة: لا تُعرض في التخطيط \(2\)$/));
   assert.deepEqual([...ui.$('closedList').children].map(one => one.textContent), [
     `CS113 M33 ${MARKUP}`,
     say('DS433 M4 Mining · students registered here: 12', 'DS433 M4 Mining · طلاب مسجلون عندنا: 12'),
   ]);
-  assert.equal(ui.$('closedBox').querySelector('img'), null, 'a course name is text, never markup');
+  const again = say('Open again on the page: the planners show them again (1)', 'شعب عادت مفتوحة في الصفحة: تُعرض في التخطيط من جديد (1)');
+  assert.equal(ui.$('openedTitle').textContent, again);
+  assert.deepEqual([...ui.$('openedList').children].map(one => one.textContent), [`CS111 M42 ${MARKUP}`]);
+  assert.deepEqual([ui.$('openedBox').hidden, ui.$('openedBox').open], [false, true]);
+  for (const box of ['closedBox', 'openedBox']) assert.equal(ui.$(box).querySelector('img'), null, 'a course name is text, never markup');
+  ui.$('insertBtn').click();
+  await settle();
+  assert.ok(ui.$('status').textContent.endsWith(` ${ui.$('closedTitle').textContent}. ${again}.`), ui.$('status').textContent);
   ui.$('oracleFile').dispatchEvent(new ui.window.Event('change', { bubbles: true }));
-  assert.equal(ui.$('closedBox').hidden, true, 'another file: the old list goes');
+  assert.deepEqual([ui.$('closedBox').hidden, ui.$('openedBox').hidden], [true, true], 'another file: the old lists go');
 });
 
 test('no closed section, no list; a page of one department says so and why sections are missing', async t => {
   const whole = await college(t, DONE);
-  assert.equal(whole.$('closedBox').hidden, true);
+  assert.deepEqual([whole.$('closedBox').hidden, whole.$('openedBox').hidden], [true, true]);
   assert.equal(whole.$('effectivePrograms').textContent, say('College page · 1448/1 · men', 'صفحة الكلية · 1448/1 · طلاب'));
   assert.match(whole.$('impactDetails').textContent, say(/sections we have that are not on the page \(they stay\): 4/, /شعب عندنا وليست في الصفحة \(تبقى كما هي\): 4/));
   const one = await college(t, DONE, { department: MARKUP });
@@ -142,6 +151,7 @@ test('only the answers that were given are sent, and the open names are counted'
   assert.deepEqual(ui.sent.at(-1), { token: 'signed', confirmation: 'IMPORT 2', answers: { sam: '4', kim: 'another' } });
   assert.match(ui.dialogs[0], say(/<strong>2<\/strong> sections and adds <strong>3<\/strong> new people\. 1 names/, /<strong>2<\/strong> شعبة ويُضاف <strong>3<\/strong> شخصًا جديدًا\. 1 اسمًا/));
   assert.match(ui.window.document.body.textContent, say(/Names still waiting for an answer: 1/, /أسماء تنتظر جوابًا: 1/));
+  assert.doesNotMatch(ui.$('status').textContent, say(/on the page/, /في الصفحة/));
   assert.equal(ui.$('insertBtn').disabled, true);
 });
 
