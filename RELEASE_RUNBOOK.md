@@ -129,12 +129,14 @@ repository: it is on the owner's computer, in `myUniproject-tools/releases/tool/
 - `bash release.sh go <TAG> "<the owner's words>"`, in the evening, only on the owner's yes for
   this very release. It ends with `is live and finished` and writes `OVER.txt`, the mark that
   others may merge and release again.
-- `bash release.sh again <TAG>` after a lost connection. **Never start `go` twice.**
+- `bash release.sh again <TAG>` after a lost connection. **Never start `go` twice.** `again` does not
+  repeat the look from outside: compare the served files and pages by hand then.
 
 Before `prepare`, write one check of what is new (`new_check.py`) and what it says on the release
-that is online (`new_says.txt`). The tool decides whether a change is small; small shortens only
-the rehearsal. Other packages, another `Dockerfile.production` and new settings in the env files
-are done by hand.
+that is online (`new_says.txt`). A change of the database also needs `old_writes.py`: what the
+release that is online writes on the changed database. The tool decides whether a change is small; small shortens only
+the rehearsal. The tool refuses other packages and another `Dockerfile.production`; new settings in
+the env files are not its work either. For those, make the scripts by hand from `masters/`.
 
 What the tool does is described below, also for a release by hand. The tool's own scripts carry no
 tag in their names (`prod_deploy.sh`); older ones do (`prod_deploy_<tag>.sh`).
@@ -172,7 +174,7 @@ ssh <vps> 'sh -n -s' < prod_release_<tag>.sh   # parses only, runs nothing
 
 ### Before the release
 
-1. The commit is the tip of `master`, and the owner said yes to deploying it.
+1. The commit is the tip of `master`, or was it at `prepare`, and the owner said yes to deploying it.
    **The whole suite passed for exactly this commit.** The tests of a pull
    request are not enough ("Tests on GitHub" below), and a merge starts none:
 
@@ -180,12 +182,9 @@ ssh <vps> 'sh -n -s' < prod_release_<tag>.sh   # parses only, runs nothing
    gh workflow run ci.yml --ref master           # about 20 minutes
    python -m scripts.ci_full_run <sha40>         # must say YES
    ```
-2. **Rehearse it** (`prepare` does this step). By hand, copy the commit's `git archive` to
-   `~/ovh-migration/early-<TAG>/source.tar` on the server, build the image beside the running
-   site with `ssh <vps> 'sh -s <sha40>' < early_build.sh`, then run
-   `bash early_all.sh <sha40>` here. It tries the image on a copy of the newest backup: the
-   migrations while people work, the changed pages, the way back. Nothing of it reaches the
-   live database.
+2. **Rehearse it**: `release.sh prepare` builds the image beside the running site and tries it on
+   a copy of the newest backup: the migrations while people work, the changed pages, the way
+   back. Nothing of it reaches the live database.
    Every new check has to be seen failing first, on the running release or on a broken copy.
    The newest proven backup has to be less than 20 hours old when the release starts:
    `sudo systemctl start advisor-backup.service` makes one. Keep away from 02:00 and 06:00
@@ -292,8 +291,9 @@ IMG=ovh-advisor:master-<sha40>-<TAG>
     again and stops.
 11. **Verify**: see "After the release".
 
-If a run stops after the backup, move that TAG's dump and rollback yaml aside
-(for example to `.attempt1`) before running it again. A built image is reused.
+If a run stops before the switch, run `ssh <vps> 'sh -s' < clear_attempt.sh`: it moves that TAG's
+dump and rollback yaml aside. Then move `release_<TAG>.out` away here and start `go` again. A built
+image is reused.
 
 ### Migrations: as `advisor_owner`, before the switch
 

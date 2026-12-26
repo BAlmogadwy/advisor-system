@@ -335,9 +335,10 @@
 - **Date:** 2026-12-26
 - **Rationale:** The home page suggested courses that the planner then refused, because it counted
   the courses of this term as passed.
-- **Consequences:** "My courses", the plan map and the page of a course show the whole plan, not
-  one term, and still count the courses being studied, on purpose. The staff planner opens with the
-  strict rule and keeps its switch.
+- **Consequences:** "My courses", the plan map, the page of a course and the home page's count of
+  open courses show the whole plan, not one term, and still count the courses being studied, on
+  purpose. The staff planner opens with the strict rule and keeps its switch, and the staff's
+  reports keep theirs.
 
 ## ADR-019: Finished updates go live together, once every evening
 - **Decision:** By day changes are reviewed, tested and merged. In the evening one release takes

@@ -223,8 +223,8 @@ before a release: "Tests on GitHub" in [RELEASE_RUNBOOK.md](RELEASE_RUNBOOK.md).
 
 ## Deployment
 
-A merge into `master` deploys nothing. A release is made by hand, step by step:
-[RELEASE_RUNBOOK.md](RELEASE_RUNBOOK.md). Static files via WhiteNoise. The documents are no
+A merge into `master` deploys nothing. One release every evening takes everything that
+is finished, on the owner's yes: "The release tool" in [RELEASE_RUNBOOK.md](RELEASE_RUNBOOK.md). Static files via WhiteNoise. The documents are no
 part of the site, so a change to them needs no release.
 
 The programs in `ops/` look after production: a proven backup every night, a look every five
