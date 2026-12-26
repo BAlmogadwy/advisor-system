@@ -10,12 +10,9 @@ inks), so a stylesheet that reaches for a fill as text again fails here, by
 file, selector and line. `--t5` is the same kind of token: a stroke under
 `--t4` (2.2:1 as text), so text takes `--t4`.
 
-One stylesheet is left as it is, on purpose:
-- `timetable-mri.css`: the owner's decision of 2026-10-23, no work on MRI.
-Its count may only fall. (`timetable-workspace-split.css` was the other until
-style check S3 gave split view the light and dark theme, with its text on
-`--text-brand`, the `--tws-*` state inks and the primary pair; it is held to the
-same rules as every sheet now.)
+Every stylesheet is held to the same rules. (`timetable-workspace-split.css` was
+left out until style check S3 gave split view the light and dark theme, with its
+text on `--text-brand`, the `--tws-*` state inks and the primary pair.)
 """
 
 from __future__ import annotations
@@ -26,9 +23,6 @@ import re
 import pytest
 
 CSS_DIR = pathlib.Path(__file__).resolve().parents[1] / "static" / "css"
-
-#: file -> the most text declarations in a fill colour it may keep.
-EXCLUDED = {"timetable-mri.css": 3}
 
 #: The brand and success fills, by token (with or without a fallback) or as the
 #: teal literals themselves: a background in one of these, under white text.
@@ -113,20 +107,10 @@ def test_the_rule_parser_sees_media_blocks_and_lines() -> None:
 @pytest.mark.parametrize("path", _sheets(), ids=lambda p: p.name)
 def test_no_stylesheet_uses_a_fill_colour_as_text(path: pathlib.Path) -> None:
     found = _fill_as_text(path)
-    if path.name in EXCLUDED:
-        assert len(found) <= EXCLUDED[path.name], found
-    else:
-        assert found == [], (
-            "--teal and --amber are fills: text takes --text-brand or a --sev-* ink\n"
-            + "\n".join(found)
-        )
-
-
-def test_the_excluded_sheets_are_still_there() -> None:
-    # An exclusion for a file that is gone (or renamed) would hide nothing and
-    # silently let its successor through.
-    for name in EXCLUDED:
-        assert (CSS_DIR / name).is_file(), name
+    assert found == [], (
+        "--teal and --amber are fills: text takes --text-brand or a --sev-* ink\n"
+        + "\n".join(found)
+    )
 
 
 def _fill(decls: dict[str, str]) -> str:
@@ -146,8 +130,6 @@ def _is_brand_fill(fill: str) -> bool:
 
 @pytest.mark.parametrize("path", _sheets(), ids=lambda p: p.name)
 def test_no_rule_puts_white_text_on_a_brand_fill(path: pathlib.Path) -> None:
-    if path.name in EXCLUDED:
-        pytest.skip("left as it is (see the module docstring)")
     found = []
     for _, selector, body, line in _rules(path.read_text(encoding="utf-8")):
         decls = dict(_declarations(body))
@@ -261,11 +243,7 @@ html[data-theme="dark"] .f { background: var(--btn-primary-bg); color: var(--btn
 
 
 def test_no_state_or_context_rule_puts_a_brand_fill_under_a_white_ink() -> None:
-    sheets = {
-        path.name: path.read_text(encoding="utf-8")
-        for path in _sheets()
-        if path.name not in EXCLUDED
-    }
+    sheets = {path.name: path.read_text(encoding="utf-8") for path in _sheets()}
     found = _white_on_brand_by_cascade(sheets)
     assert found == [], (
         "this rule repaints the fill under an ink another rule makes white: use "
@@ -373,10 +351,10 @@ def test_status_pills_take_severity_inks_and_lie_flat_in_a_toolbar() -> None:
 #   Optimise result (unresolved count, zero scores, its chip), Reserve Pressure.
 
 ROOT = CSS_DIR.parents[1]
-#: MRI (owner) and split (stage 4). The 404 and 500 pages are scanned like any
+#: Split (stage 4). The 404 and 500 pages are scanned like any
 #: template: they no longer carry a palette of their own, but global.css's tokens
 #: (tests/test_error_pages.py).
-INLINE_EXCLUDED = ("mri", "split")
+INLINE_EXCLUDED = ("split",)
 INLINE_FILL_AS_TEXT_CAP = 6
 INLINE_FILL_AS_TEXT = re.compile(
     r"(?<![\w-])color:\s*var\(--(?:teal|teal-bright|teal-pale|teal-deep|brand|success|amber"
@@ -413,7 +391,7 @@ def test_the_inline_scan_reads_the_templates_and_scripts() -> None:
     names = {p.name for p in _inline_sources()}
     assert {"base.html", "section_planning.html", "page-timetable-workspace.js"} <= names
     assert {"404.html", "500.html"} <= names
-    assert not {"page-timetable-mri.js", "timetable_workspace_split.html"} & names
+    assert "timetable_workspace_split.html" not in names
 
 
 def test_no_inline_style_puts_white_text_on_a_brand_fill() -> None:

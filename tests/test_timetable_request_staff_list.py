@@ -2,7 +2,7 @@
 
 The list: who may open it and what each person finds on it; its four tabs, search, filter and
 pages; what a row and an empty tab say, in both languages; what it costs in queries. The
-sidebar: the staff count and link, the student's count, the MRI page, and a count that fails.
+sidebar: the staff count and link, the student's count, and a count that fails.
 
 Who sees which request and which tab it belongs to are rules of the service, tested in
 `test_timetable_request_staff`. Here the rows are mostly made by hand; where the live checks
@@ -940,19 +940,6 @@ def test_the_staff_link_and_count_are_for_staff_only(people, who, offered):
     assert context["timetable_requests_staff_count"] == (1 if offered else 0)
     if who != "student":
         assert context["timetable_requests_unread"] == 0
-
-
-def test_the_mri_page_shows_no_link_and_runs_no_query_of_the_feature(people):
-    """The owner's rule: the MRI page stays exactly as it is. Read only; no MRI file is touched."""
-    request_row(status="FORWARDED")
-    client = tr.client_of(people.admin)
-    with CaptureQueriesContext(connection) as captured:
-        response = client.get(reverse("timetable_workspace_mri_page"))
-    html = response.content.decode()
-    assert response.status_code == 200 and 'id="appSidebar"' in html
-    assert LIST not in html and not feature_queries(captured)
-    # The same person on any other page does get it.
-    assert badge(nav_link(page(client, url=STAFF_PAGE))) == 1
 
 
 @pytest.mark.parametrize("language", LANGUAGES)

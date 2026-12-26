@@ -39,9 +39,6 @@ never fail a run, so fixing something never breaks a commit.
 checker parses CSS. It adopts every current collision wholesale, so it is never
 the right answer to a failing run.
 
-The MRI stylesheets are excluded by name: the owner has ruled those pages
-off-limits, and this gate must never be the reason one of them has to change.
-
 ## What this does not catch, and why
 
 The sibling defect is worse and is **not** covered: two *different* selectors

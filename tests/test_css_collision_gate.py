@@ -164,22 +164,6 @@ def test_a_semicolon_inside_a_string_does_not_split_a_declaration():
     assert (".a::after", "content") not in flagged
 
 
-def test_the_mri_stylesheets_are_out_of_scope():
-    """The owner has ruled the MRI pages off-limits; this gate must never be
-    the reason one of them has to change."""
-    from scripts.check_css_collisions import css_files
-
-    kept = css_files(
-        [
-            "static/css/global.css",
-            "static/css/timetable-mri.css",
-            "static/css/timetable-mri-full.css",
-        ],
-        all_tracked=False,
-    )
-    assert kept == ["static/css/global.css"]
-
-
 def test_baseline_is_valid_json_and_sorted():
     data = json.loads(
         (REPO / "scripts" / "css_collision_baseline.json").read_text(encoding="utf-8")

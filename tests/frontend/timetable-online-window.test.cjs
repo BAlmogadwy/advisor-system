@@ -10,8 +10,7 @@
  * window and the times are isolated, so Arabic never reverses them. Before
  * B4 the page knew no words for the code and showed the code itself.
  *
- * D3a owns the card's ring and the Issues row (D-7); MRI is not touched
- * (owner decision 2026-10-23).
+ * D3a owns the card's ring and the Issues row (D-7).
  *
  * The real page script and template; controlled HTTP answers; no server. */
 const assert = require('node:assert/strict');

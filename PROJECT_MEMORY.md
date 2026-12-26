@@ -74,7 +74,7 @@ The follow-up UI fixes add canonical read-only scenario quality, coordinated
 toolbar/background-card job ownership, server-side write guards, safe running
 cancellation with complete snapshot restoration, repeated Undo/Redo support,
 saved-board manual section search, accessible responsive menus/tabs, and scoped
-MRI/Graph/Split navigation. Cancellation is cooperative at V2 phase/scheduler
+Graph/Split navigation (the MRI page was deleted on 2026-12-26). Cancellation is cooperative at V2 phase/scheduler
 progress boundaries; Classic checks at call completion. A live worker cannot
 be stale-swept locally, and lost ownership prevents later restoration over
 manual edits. Browser tests used a copy of real scenario 663; cancellation

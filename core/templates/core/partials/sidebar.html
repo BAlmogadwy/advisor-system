@@ -97,8 +97,8 @@
           <span class="nav-t">{% if LANGUAGE_CODE == 'ar' %}المرشد الأكاديمي الافتراضي{% else %}Virtual Advisor{% endif %}</span>
         </a>
         {% if can_timetable_requests_staff %}
-        {% comment %}The timetables students sent for registration. Never drawn on the MRI page
-        (the flag is off there). Its request pages are lit here, server-side.{% endcomment %}
+        {% comment %}The timetables students sent for registration. Its request pages are lit
+        here, server-side.{% endcomment %}
         <a class="nav-a nav-link{% if '/ops/timetable-requests/' in request.path %} active{% endif %}" href="{% url 'staff_timetable_requests' %}" tabindex="0"{% if '/ops/timetable-requests/' in request.path %} aria-current="page"{% endif %}>
           <span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 3 10 14"/><path d="m21 3-7 18-4-7-7-4z"/></svg></span>
           <span class="nav-t">{% if LANGUAGE_CODE == 'ar' %}طلبات الجداول{% else %}Timetable requests{% endif %}</span>
@@ -106,17 +106,16 @@
         </a>
         {% endif %}
         {% if can_section_moves %}
-        {% comment %}Who would be better off in another section. Never drawn on the MRI page
-        (the flag is off there). The page of a section is lit here, server-side.{% endcomment %}
+        {% comment %}Who would be better off in another section. The page of a section is lit
+        here, server-side.{% endcomment %}
         <a class="nav-a nav-link{% if '/ops/section-moves/' in request.path %} active{% endif %}" href="{% url 'section_moves' %}" tabindex="0"{% if '/ops/section-moves/' in request.path %} aria-current="page"{% endif %}>
           <span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 7h12l-3-3M17 17H5l3 3"/></svg></span>
           <span class="nav-t">{% if LANGUAGE_CODE == 'ar' %}نقل الطلاب بين الشعب{% else %}Move students{% endif %}</span>
         </a>
         {% endif %}
         {% if can_timetable_feedback_staff %}
-        {% comment %}Students' feedback on their expected timetable. Never drawn on the MRI
-        page (the flag is off there), so that page stays exactly as it is. Its sub-pages
-        are lit here, server-side, like the student link.{% endcomment %}
+        {% comment %}Students' feedback on their expected timetable. Its sub-pages are lit
+        here, server-side, like the student link.{% endcomment %}
         <a class="nav-a nav-link{% if '/ops/timetable-feedback/' in request.path %} active{% endif %}" href="{% url 'staff_timetable_feedback_queue' %}" tabindex="0"{% if '/ops/timetable-feedback/' in request.path %} aria-current="page"{% endif %}>
           <span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 3h6v3H9z"/><path d="M8 5H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><path d="M8 12h8M8 16h5"/></svg></span>
           <span class="nav-t">{% if LANGUAGE_CODE == 'ar' %}ملاحظات الطلاب على الجداول{% else %}Timetable feedback{% endif %}</span>
@@ -124,9 +123,8 @@
         </a>
         {% endif %}
         {% if can_advisor_inbox %}
-        {% comment %}The questions the virtual advisor passed to a person. Never drawn on
-        the MRI page (the flag is off there); its case pages are lit here, server-side,
-        like the feedback link.{% endcomment %}
+        {% comment %}The questions the virtual advisor passed to a person. Its case pages are
+        lit here, server-side, like the feedback link.{% endcomment %}
         <a class="nav-a nav-link{% if '/ops/advisor-cases/' in request.path %} active{% endif %}" href="{% url 'advisor_inbox' %}" tabindex="0"{% if '/ops/advisor-cases/' in request.path %} aria-current="page"{% endif %}>
           <span class="i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg></span>
           <span class="nav-t">{% if LANGUAGE_CODE == 'ar' %}الحالات المحالة{% else %}Escalated cases{% endif %}</span>

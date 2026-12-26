@@ -227,7 +227,6 @@ ROUTES: dict[str, Route] = {
     # ── Class timetables ──
     "timetable_workspace_page": _read(can.TIMETABLE_VIEW),
     "timetable_workspace_split_page": _read(can.TIMETABLE_VIEW),
-    "timetable_workspace_mri_page": _read(can.TIMETABLE_VIEW),
     "timetable_workspace_graph_page": _read(can.TIMETABLE_VIEW),
     "tw_graph_status": _read(can.TIMETABLE_VIEW),
     "tw_slot_templates_list": _read(can.TIMETABLE_VIEW),

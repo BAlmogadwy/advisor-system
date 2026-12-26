@@ -56,9 +56,8 @@ assignment are frozen upstream. See `docs/` cohort briefing for input shape.
 > graph twin and the publish gate all read the one severity `detect_board_conflicts`
 > sets. So do the workspace screens: the split Issues tab and the older
 > workspace's issues list put a warning overlap under its own amber
-> "non-blocking" heading, and the older workspace's cards and board strip and
-> both MRI views (critical count, tones, pressure) count it as a warning, never
-> as a red clash.
+> "non-blocking" heading, and the older workspace's cards and board strip never
+> show it as a red clash.
 >
 > **H15 counts course demand, keyed by planner identity.** "Share" means students
 > who *need both courses* (`CS112::PROGRAMMING_II`, never the bare display code,

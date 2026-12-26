@@ -54,9 +54,6 @@ EXEMPT = {
     ("core/templates/core/db_admin.html", "bSnapshot"),
 }
 
-#: The MRI page is frozen by the owner (2026-10-23): never restyled from here.
-_SKIPPED_FILES = ("timetable_workspace_mri.html", "page-timetable-mri.js")
-
 
 def _key(rel: str, attrs: str, label: str) -> tuple[str, str]:
     """(file, a stable identifier) — never a line number."""
@@ -80,7 +77,7 @@ def _export_controls():
         for path in sorted((ROOT / base).rglob("*")):
             if path.suffix not in {".html", ".js"} or not path.is_file():
                 continue
-            if path.name in _SKIPPED_FILES or ".min." in path.name:
+            if ".min." in path.name:
                 continue
             rel = path.relative_to(ROOT).as_posix()
             text = path.read_text(encoding="utf-8")

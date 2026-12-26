@@ -30,10 +30,6 @@ from core.services.timetable_feedback_workflow import unread_q
 
 logger = logging.getLogger(__name__)
 
-#: The MRI page renders this sidebar too, and stays exactly as it is (owner rule):
-#: no link of the feedback or the request feature is drawn there, and no query of
-#: either runs.
-MRI_VIEW_NAME = "timetable_workspace_mri_page"
 #: The roles the staff side of timetable feedback and of timetable requests is for.
 _FEEDBACK_STAFF_ROLES = frozenset({ROLE_SUPER_ADMIN, ROLE_GENERAL_ADVISOR, ROLE_ADVISOR})
 #: The roles the advisor inbox's `role_required(ROLE_ADVISOR)` lets in.
@@ -46,9 +42,8 @@ def get_sidebar_context(request: HttpRequest) -> dict[str, object]:
     ensure_scope_schema()
     scope = get_user_scope(request.user)
     role = str(scope.get("role", ROLE_ADVISOR))
-    # A setting, not a query: staff pages (the MRI page among them) pay nothing.
+    # A setting, not a query: staff pages pay nothing.
     timetable_feedback = role == ROLE_STUDENT and bool(settings.TIMETABLE_FEEDBACK_ENABLED)
-    url_name = getattr(getattr(request, "resolver_match", None), "url_name", "")
     # Who answers students: by the abilities, or by the older single role.
     access = access_of(request.user) if enabled() else None
     answers_students = role in _FEEDBACK_STAFF_ROLES
@@ -57,20 +52,13 @@ def get_sidebar_context(request: HttpRequest) -> dict[str, object]:
     if access is not None:
         answers_students = reads_cases = access.has(REQUESTS_VIEW)
         moves_students = access.has_area(STUDENTS_VIEW)
-    feedback_staff = (
-        answers_students and bool(settings.TIMETABLE_FEEDBACK_ENABLED) and url_name != MRI_VIEW_NAME
-    )
+    feedback_staff = answers_students and bool(settings.TIMETABLE_FEEDBACK_ENABLED)
     # The timetables students send to their advisor: the same rules, their own switch.
     requests_on = bool(settings.TIMETABLE_REQUESTS_ENABLED)
-    requests_staff = answers_students and requests_on and url_name != MRI_VIEW_NAME
+    requests_staff = answers_students and requests_on
     # The questions the virtual advisor passes to a person: their inbox, for the
-    # roles that may open it, while students can send them (the same setting),
-    # and never on the MRI page.
-    advisor_inbox = (
-        reads_cases
-        and bool(getattr(settings, "STUDENT_ADVISOR_V2_ENABLED", False))
-        and url_name != MRI_VIEW_NAME
-    )
+    # roles that may open it, while students can send them (the same setting).
+    advisor_inbox = reads_cases and bool(getattr(settings, "STUDENT_ADVISOR_V2_ENABLED", False))
     # What waits on this person behind each of these links: one COUNT each, behind
     # the same settings.
     requests_waiting = _requests_waiting_on(request, scope) if requests_staff else 0
@@ -87,8 +75,7 @@ def get_sidebar_context(request: HttpRequest) -> dict[str, object]:
         "can_exam_timetable": role in {ROLE_SUPER_ADMIN, ROLE_EXAM_COMMITTEE},
         "can_delete_exam_timetable": role == ROLE_SUPER_ADMIN,
         "can_section_planning": role in {ROLE_SUPER_ADMIN, ROLE_GENERAL_ADVISOR},
-        # Pages that came after the MRI page, which draws no link of theirs.
-        "can_section_moves": moves_students and url_name != MRI_VIEW_NAME,
+        "can_section_moves": moves_students,
         "can_timetable_feedback": timetable_feedback,
         # One indexed query, for that student only, behind the same setting.
         "timetable_feedback_unread": (

@@ -23,7 +23,6 @@
     </div>
     <div class="tg-actions">
       <a class="tg-btn" id="tgWorkspaceLink" href="/timetable-workspace/{% if initial_scenario %}?scenario={{ initial_scenario|urlencode }}{% endif %}">{% if LANGUAGE_CODE == 'ar' %}مساحة الجداول{% else %}Workspace{% endif %}</a>
-      <a class="tg-btn" id="tgMriLink" href="/timetable-workspace/mri/{% if initial_scenario %}?scenario={{ initial_scenario|urlencode }}{% endif %}">{% if LANGUAGE_CODE == 'ar' %}التصوير الكامل (<bdi>MRI</bdi>){% else %}MRI{% endif %}</a>
     </div>
   </header>
 
@@ -240,5 +239,5 @@
   };
 </script>
 <script src="{% static 'js/vendor/timetable-cytoscape.bundle.js' %}?v=3"></script>
-<script src="{% static 'js/page-timetable-graph.js' %}?v=11"></script>
+<script src="{% static 'js/page-timetable-graph.js' %}?v=12"></script>
 {% endblock %}

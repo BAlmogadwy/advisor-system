@@ -63,7 +63,7 @@ UNGATED_VIEWS = [
 ]
 #: Neither a heavy preview nor a write, and never laned: the quality read, with
 #: or without the lens (``?lens=1``, one seating for both). The workspace waits
-#: on it after every edit and MRI reads it with no 503 retry.
+#: on it after every edit.
 UNLANED_READS = [views.tw_scenario_quality_view]
 
 

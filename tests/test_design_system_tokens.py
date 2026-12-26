@@ -284,13 +284,12 @@ def _under(theme: str, background: str) -> list[tuple[str, str]]:
 
 
 def test_every_brand_text_rule_on_a_teal_wash_clears_4_5() -> None:
-    # Every stylesheet's rules (MRI's excepted, as in the lint),
-    # each wash at its own strength: the strongest today is 16% (--teal-border).
+    # Every stylesheet's rules, each wash at its own strength: the strongest today
+    # is 16% (--teal-border).
     # A rule that repaints only the wash (a hover: `.pl-btn-teal:hover` on
     # --teal-border) is read with the brand ink a rule for its element gives it.
     from tests.test_design_contrast_lint import (
         CSS_DIR,
-        EXCLUDED,
         _compounds,
         _covers,
         _declarations,
@@ -300,11 +299,10 @@ def test_every_brand_text_rule_on_a_teal_wash_clears_4_5() -> None:
     brand = tuple(f"var({t})" for t in BRAND_TEXT)
     rules = []
     for path in sorted(CSS_DIR.glob("*.css")):
-        if path.name not in EXCLUDED:
-            for _, selector, body, line in _rules(path.read_text(encoding="utf-8")):
-                decls = dict(_declarations(body))
-                ink = (decls.get("color") or "").replace("!important", "").strip()
-                rules.append((path.name, selector, decls, ink, line))
+        for _, selector, body, line in _rules(path.read_text(encoding="utf-8")):
+            decls = dict(_declarations(body))
+            ink = (decls.get("color") or "").replace("!important", "").strip()
+            rules.append((path.name, selector, decls, ink, line))
     inks = [
         (_compounds(part), ink)
         for _, selector, _, ink, _ in rules

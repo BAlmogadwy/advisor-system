@@ -71,7 +71,7 @@ async function harness(t, intercept = () => undefined, extra = {}, arabic = fals
   return { w, d, select, requests, notices, errors };
 }
 
-test('saved scenario shows evaluated scope and genuine buffered room shortages in Issues and MRI', async t => {
+test('saved scenario shows evaluated scope and genuine buffered room shortages in Issues', async t => {
   const h = await harness(t); await h.select();
   assert.equal(h.d.getElementById('twQualityInstructorDays').textContent, '18');
   assert.equal(h.d.getElementById('twQualityInstructorIdle').textContent, '780');
@@ -79,9 +79,6 @@ test('saved scenario shows evaluated scope and genuine buffered room shortages i
   // In words, never the raw reason code.
   assert.match(h.d.getElementById('twRightBody').textContent, /Room too small.*CS323 · LAB25.*needs 26 seats/);
   assert.doesNotMatch(h.d.getElementById('twRightBody').textContent, /undersized/);
-  h.w.renderRightPanel('mri');
-  assert.match(h.d.getElementById('twRightBody').textContent, /1 meetings lack a suitable room/);
-  assert.doesNotMatch(h.d.getElementById('twRightBody').textContent, /verified shared-student/);
   assert.equal(h.d.getElementById('twNewBoard').classList.contains('d-none'), false);
   assert.equal(h.d.getElementById('twSlotEdit').classList.contains('d-none'), false);
   assert.ok([...h.d.querySelectorAll('.tw-section-item:not([data-tw-draggable])')].every(el => !el.draggable));
@@ -489,7 +486,7 @@ const OVERLAP_LABELS = {
   en: { critical: 'Blocks publishing', warning: 'Lowers quality', criticalKind: 'Time clash', warningKind: 'Overlap students can route round' },
   ar: { critical: 'يمنع النشر', warning: 'يُضعف الجودة', criticalKind: 'تعارض زمني', warningKind: 'تداخل يمكن تجاوزه' },
 };
-for (const arabic of [false, true]) test(`a non-blocking overlap stays a warning on the board button and MRI, and is never listed in Issues (${arabic ? 'ar' : 'en'})`, async t => {
+for (const arabic of [false, true]) test(`a non-blocking overlap never flags the board button and is never listed in Issues (${arabic ? 'ar' : 'en'})`, async t => {
   const at = (id, day) => ({ ...placement, id, term_section_id: id + 100, course_code: `AI${id}`, day, room: '' });
   const overlap = (ids, severity) => ({ ids, sections: ids.map(id => `AI${id}-S1`), detail: `${ids[0]} vs ${ids[1]}`,
     severity, same_course: false, shared_students: 30, blocked_students: severity === 'critical' ? 30 : 0 });
@@ -519,18 +516,11 @@ for (const arabic of [false, true]) test(`a non-blocking overlap stays a warning
   // overlap students route round is not listed at all.
   assert.deepEqual(issue(label.warning).slice(0, 2), ['warning', '1']);
   assert.doesNotMatch(h.d.getElementById('twRightBody').textContent, new RegExp(`AI12-S1|${label.warningKind}`));
-  // With only the warning left, the MRI panel counts no critical and paints it amber.
+  // With only the warning left, nothing here is about it: no row, no flag on the button.
   h.w.TW.conflicts = { ...conflicts, summary: { critical: 0, warning: 1 }, overlaps: [conflicts.overlaps[1]] };
-  h.w.renderRightPanel('mri');
-  const mri = h.d.getElementById('twRightBody');
-  // Warnings: the overlap and the quality fixture's one meeting without a suitable room.
-  const [criticalCount, warningCount] = [...mri.querySelectorAll('.tw-mri-metrics > div > span')].map(node => node.textContent);
-  assert.deepEqual([criticalCount, warningCount], ['0', '2']);
-  assert.ok(mri.querySelector('[data-mri-layer="time-layer"]').classList.contains('watch'));
-  const hotspot = [...mri.querySelectorAll('.tw-mri-hotspot')].find(node => node.querySelector('strong').textContent === 'AI12-S1 / AI13-S1');
-  assert.deepEqual([hotspot.classList.contains('watch'), hotspot.querySelector('span').textContent], [true, 'Same-board overlap (non-blocking)']);
-  // Pressure: 4 for the non-blocking overlap (a critical one weighs 28) + 12 for that room.
-  assert.equal(mri.querySelector('.tw-mri-score span').textContent, '16');
+  h.w.renderBoardTabs();
+  assert.equal(h.d.querySelector('#twBoardTabs .ux-seg-item[aria-current="true"] .ux-seg-flag'), null);
+  assert.ok(!h.w.buildBoardIssues().rows.some(row => row.ids.includes('12')));
   assert.deepEqual(h.errors, []);
 });
 
@@ -811,9 +801,6 @@ test('a room double-booked and a meeting with no room block publishing everywher
   // The placer's marker is never shown: the card says "No room".
   assert.doesNotMatch(h.d.getElementById('twGrid').textContent + text, /UNASSIGNED/);
   assert.match(card(h, 12).textContent, /No room/);
-  // MRI's resource layer says the same: a double-booked room is critical there too.
-  h.w.renderRightPanel('mri');
-  assert.ok(h.d.querySelector('[data-mri-layer="resource-layer"]').classList.contains('critical'));
   assert.deepEqual(h.errors, []);
 });
 
@@ -8569,11 +8556,11 @@ for (const arabic of [false, true]) test(`J-C1 teaching-time rows ring the card 
   assert.equal(Number(issueBadge(h)), base + 1, 'the badge rises by exactly one');
   h.w.renderRightPanel('issues');
   const row = [...h.d.querySelectorAll('#twRightBody .tw-issue-row')].find(node => node.querySelector('.tw-issue-kind')?.textContent === words.kind);
-  assert.ok(row, 'listed, not quiet');
+  assert.ok(row, 'listed');
   assert.equal(row.dataset.tone, 'warning');
   assert.equal(row.querySelector('.tw-issue-subject').textContent, 'Dr A — CS323 S1');
   assert.ok(row.innerHTML.includes('<bdi dir="ltr">09:00–10:15</bdi>'), 'the time is isolated');
-  assert.ok(h.w.buildBoardIssues().rows.some(r => r.kind === 'teacherRule' && r.tone === 'warning' && !r.quiet));
+  assert.ok(h.w.buildBoardIssues().rows.some(r => r.kind === 'teacherRule' && r.tone === 'warning'));
   assert.deepEqual(h.errors, []);
 });
 
@@ -8626,25 +8613,11 @@ test('J-C5 without the key the issue model is unchanged', async t => {
   const model = async conflicts => {
     const h = await modelHarness(t, { placements: [at(10)], conflicts });
     await h.select();
-    const { rows, counts } = h.w.buildBoardIssues();
-    return JSON.stringify({ rows, counts });
+    const { rows, shown } = h.w.buildBoardIssues();
+    return JSON.stringify({ rows, shown });
   };
   const without = await model(quiet);
   assert.equal(await model({ ...quiet, teacher_rule_violations: [] }), without);
-});
-
-test('J-C6 the inspector MRI tab changes only its warnings number', async t => {
-  const mriOf = async conflicts => {
-    const h = await modelHarness(t, { placements: [at(10)], conflicts, q: noRooms });
-    await h.select();
-    h.w.renderRightPanel('mri');
-    const body = h.d.getElementById('twRightBody');
-    return { metrics: [...body.querySelectorAll('.tw-mri-metrics > div > span')].map(n => n.textContent), score: body.querySelector('.tw-mri-score span').textContent,
-      layers: [...body.querySelectorAll('[data-mri-layer]')].map(n => `${n.dataset.mriLayer}:${n.className}`) };
-  };
-  const a = await mriOf(quiet), b = await mriOf({ ...quiet, teacher_rule_violations: [RULE_ROW] });
-  assert.equal(Number(b.metrics[1]), Number(a.metrics[1]) + 1);
-  assert.deepEqual([b.metrics[0], b.score, b.layers], [a.metrics[0], a.score, a.layers]);
 });
 
 /* The best seating (`quality/?best=1`): beside each unseated count of the quick

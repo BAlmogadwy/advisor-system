@@ -243,7 +243,6 @@ from .student_timetable_request_views import (
 from .timetable_part_views import timetable_part_page
 from .timetable_workspace_views import (
     timetable_workspace_graph_page,
-    timetable_workspace_mri_page,
     timetable_workspace_page,
     timetable_workspace_split_page,
     tw_blocked_slots_view,
@@ -1123,11 +1122,6 @@ urlpatterns = [
         "timetable-workspace/split/",
         timetable_workspace_split_page,
         name="timetable_workspace_split_page",
-    ),
-    path(
-        "timetable-workspace/mri/",
-        timetable_workspace_mri_page,
-        name="timetable_workspace_mri_page",
     ),
     path(
         "timetable-workspace/graph/",

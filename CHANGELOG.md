@@ -5,6 +5,12 @@ and how each change was checked. How a change gets online is in
 [RELEASE_RUNBOOK.md](RELEASE_RUNBOOK.md); why something is the way it is, in
 [DECISIONS.md](DECISIONS.md).
 
+## Waiting for the next release
+
+- **The MRI page is deleted**, with the MRI tab of the Timetable Workspace and every link to them.
+  No saved timetable changes, and the conflict lists, the graph and the split view stay. The two
+  error pages now use the same Arabic font as the rest of the site.
+
 ## 21 to 26 December 2026
 
 All of this is online since release **H1226** (26 December 2026, commit `8e25d763`, last

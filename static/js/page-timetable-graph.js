@@ -287,9 +287,7 @@
 
   function updateWorkspaceContextLinks() {
     const workspace = $('tgWorkspaceLink');
-    const mri = $('tgMriLink');
     if (workspace) workspace.href = workspaceContextUrl('/timetable-workspace/');
-    if (mri) mri.href = workspaceContextUrl('/timetable-workspace/mri/');
   }
 
   function graphBoardContext(item) {

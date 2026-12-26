@@ -49,7 +49,6 @@ ALLOWED_LATIN = {
     "GPA",
     "ID",
     "IDs",
-    "MRI",
     "LIVE",
     "PID",
     "ESC",

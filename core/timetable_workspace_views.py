@@ -774,20 +774,6 @@ def timetable_workspace_split_page(request: HttpRequest) -> HttpResponse:
 
 @login_required(login_url="login")
 @require_GET
-def timetable_workspace_mri_page(request: HttpRequest) -> HttpResponse:
-    """Render the full-screen Timetable MRI diagnostic page."""
-    deny = _require_general_advisor(request)
-    if deny:
-        return deny
-    context = {
-        **get_sidebar_context(request),
-        **_workspace_page_scope(request),
-    }
-    return render(request, "core/timetable_workspace_mri.html", context)
-
-
-@login_required(login_url="login")
-@require_GET
 def timetable_workspace_graph_page(request: HttpRequest) -> HttpResponse:
     """Render the Neo4j timetable graph twin control page."""
     deny = _require_general_advisor(request)
@@ -2574,7 +2560,7 @@ def tw_board_conflicts_view(request: HttpRequest, board_id: int) -> JsonResponse
             "student_impact": student_impact,
             "cross_board_conflicts": cross_board,
             # Publish readiness warns about a cross-board pair at this many
-            # shared students; the page uses the same line (no copy of its own).
+            # shared students; sent so that no page keeps a copy of its own.
             "hard_overlap_threshold": HARD_OVERLAP_THRESHOLD,
         }
     )

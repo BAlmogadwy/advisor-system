@@ -11,7 +11,6 @@ import pytest
 from django.contrib.auth.models import User
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
-from django.urls import reverse
 
 from core.models import AuditLog, Department, Programme
 from core.services import section_moves_copy as copy
@@ -174,10 +173,3 @@ def test_the_roles_cost_at_most_two_questions_more(settings, world):
     now = person("head", role("head", department("MVD")), role("advisor"), advisor_id=ADVISOR)
     for address, asked in zip((LIST, m1(world)), then, strict=True):
         assert questions(now, address) <= asked + 2, address
-
-
-def test_the_mri_page_has_no_link_to_them(world):
-    page = client_of(person("head", role("head", department("MVD")))).get(
-        reverse("timetable_workspace_mri_page")
-    )
-    assert page.status_code == 200 and LIST not in page.content.decode()

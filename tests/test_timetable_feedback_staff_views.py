@@ -1014,7 +1014,7 @@ def test_the_queue_offers_a_bulk_action_on_the_cases_it_lists(world, staff):
 
 
 # ---------------------------------------------------------------------------
-# The sidebar, and the MRI page
+# The sidebar
 # ---------------------------------------------------------------------------
 
 
@@ -1092,21 +1092,6 @@ def test_a_failing_count_never_takes_the_page_down(world, staff, monkeypatch):
     monkeypatch.setattr(staff_service, "action_count", broken)
     response = _as(staff["advisor"]).get(GUIDE)
     assert response.status_code == 200 and _sidebar_link(_html(response))
-
-
-def test_the_mri_page_shows_no_feedback_link_and_runs_no_feedback_query(world, staff):
-    """The owner's rule: the MRI page stays exactly as it is. Read only; no MRI file
-    is touched by this feature."""
-    _case(SID)
-    client = _as(staff["admin"])
-    with CaptureQueriesContext(connection) as captured:
-        response = client.get(reverse("timetable_workspace_mri_page"))
-    assert response.status_code == 200
-    html = _html(response)
-    assert "/ops/timetable-feedback/" not in html
-    assert not [q["sql"] for q in captured if "timetable_feedback" in q["sql"]]
-    # The same person on any other page does get the link.
-    assert _sidebar_link(_html(client.get("/advisor-portfolio/")))
 
 
 # ---------------------------------------------------------------------------

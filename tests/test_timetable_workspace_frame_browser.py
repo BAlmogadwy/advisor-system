@@ -238,7 +238,7 @@ class WorkspaceFrameBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase
         self.assertEqual([*sent, *errors], [])
 
     def test_the_chosen_board_stays_in_view_in_a_long_board_strip(self) -> None:
-        # Coming back from MRI or Split view to the last of many boards: the
+        # Coming back from Split view to the last of many boards: the
         # strip scrolls (never the page) to show it, and keeps it shown when
         # later answers widen the buttons before it ("N left", flags). And at
         # every desktop width, in the wide font, no control of the bar is cut
