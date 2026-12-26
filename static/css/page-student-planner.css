@@ -395,9 +395,6 @@
   .stp-t [data-label]::before {
     content: attr(data-label); display: block; font-size: var(--text-xs); font-weight: 600; color: var(--t3);
   }
-  /* A day with its time goes to the next line in one piece. Where half a phone is too narrow
-     for both, only the time does. */
-  .stp .stp-t .stp-nb { display: inline-block; max-inline-size: 100%; white-space: normal; }
   /* The box is the page there. */
   .stp-dlg {
     inline-size: 100vw; max-inline-size: none; block-size: 100dvh; max-block-size: none; margin: 0;

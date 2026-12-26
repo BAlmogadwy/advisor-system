@@ -1,8 +1,9 @@
 """What every check of a drawn week asks of it (static/js/plan-week.js draws it)."""
 
 # A week shows each class whole: its code and its section always; its time and its room where there
-# is space for them, and else not at all. A room may end in an ellipsis. No two classes lie on each
-# other; a dashed one is a choice, and a class may stand in front of it.
+# is space for them, and else not at all, not even an edge of them. A room may end in an ellipsis,
+# and no word is broken in two. No two classes lie on each other; a dashed one is a choice, and a
+# class may stand in front of it.
 WEEK_FAULTS = r"""(root) => {
   const faults = new Set();
   const shared = (one, other) => ({
@@ -28,6 +29,12 @@ WEEK_FAULTS = r"""(root) => {
       const box = parent.closest('.wk-b'), says = `${where} ${box ? `${box.dataset.code}: ` : ''}"${node.textContent}"`;
       const must = parent.closest('.wk-cd') || parent.closest('.wk-b2 > bdi:first-child');
       const range = document.createRange();
+      for (const word of node.textContent.matchAll(/\S+/g)) {
+        range.setStart(node, word.index);
+        range.setEnd(node, word.index + word[0].length);
+        const parts = [...range.getClientRects()].filter((part) => part.width);
+        if (parts.some((part) => part.top > parts[0].bottom - 2)) faults.add(`${says} is broken in two`);
+      }
       range.selectNodeContents(node);
       for (const line of range.getClientRects()) {
         if (!line.width) continue;
@@ -38,6 +45,12 @@ WEEK_FAULTS = r"""(root) => {
           // The letters of a class keep a pixel from its edges.
           const { left, right, top, bottom } = up.getBoundingClientRect(), free = up === box ? 1 : 0;
           const part = shared(text, { left: left + free, right: right - free, top, bottom });
+          if (up === box) {
+            const edge = getComputedStyle(box);
+            const inside = { left: left + parseFloat(edge.borderLeftWidth), right: right - parseFloat(edge.borderRightWidth), top, bottom };
+            const over = shared(text, inside);
+            if (part.across <= 1 && over.across > .3 && over.down > 1) faults.add(`${says} looks in at the side`);
+          }
           if (part.across <= 1 || part.down <= 1) { seen = false; continue; }
           const narrow = part.across < line.width - .5 && !parent.closest('.wk-rm');
           if (narrow || part.down < text.bottom - text.top - 1) faults.add(`${says} is cut`);

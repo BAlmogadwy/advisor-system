@@ -71,6 +71,10 @@ class _Browsers(shared._Browsers):
                 )
                 mv.add_student(4789100 + n)
                 mv.register(4789100 + n, row)
+            # And one that meets every day, beside others: more days than its line holds.
+            row = mv.add_section("XX901 M3", "SUN/MON/TUE/WED/THU 17:00-18:15 online")
+            mv.add_student(4789190)
+            mv.register(4789190, row)
         return [
             ("the list", LIST),
             ("nothing found", f"{LIST}?q=zzz&side=F"),

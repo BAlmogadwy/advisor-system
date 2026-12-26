@@ -72,6 +72,7 @@ def _certified_swap(remove: str, add: str, *, section: str = "M2") -> dict:
                             "day": "TUE",
                             "start": "10:30",
                             "end": "11:45",
+                            "online": True,
                             "term_section_id": 801,
                         },
                     ],
@@ -142,7 +143,9 @@ def test_replacement_presentation_projects_top_swap_as_complete_timetable():
         "day": "TUE",
         "start": "10:30",
         "end": "11:45",
+        "online": True,
     }
+    assert alternative["meetings"][0]["online"] is False
     assert "DS321" not in json.dumps(safe)
 
     encoded = json.dumps(safe)

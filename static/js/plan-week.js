@@ -199,7 +199,7 @@
     const parts = [];
     for (const { item, days } of groups.values()) {
       if (parts.length) parts.push(' · ');
-      parts.push(el('span', 'stp-nb', `${days.join(words.comma)} `, ltr(range(item)), item.online ? ` (${words.online})` : null));
+      parts.push(el('span', 'wk-nb', `${days.join(words.comma)} `, ltr(range(item)), item.online ? ` (${words.online})` : null));
     }
     return parts;
   }

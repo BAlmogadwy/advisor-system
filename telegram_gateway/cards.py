@@ -7,10 +7,9 @@ wrong way twice over.
 **It would be a second renderer.** The web card is drawn by
 `renderTimetablePresentation` in `static/js/page-student-advisor.js`. A second
 implementation is a second answer to "what does a timetable look like", and the
-two drift silently: this codebase has already paid for that with a lecture grid
-duplicated in four places and three cohort classifiers disagreeing about `" M1"`.
-The student would compare the image against the screen it links to and find them
-different.
+two drift silently. A week is drawn by `static/js/plan-week.js`, here as on every
+page. The student would compare the image against the screen it links to and find
+them different.
 
 **And it would re-open the Arabic problem.** Pillow does no Arabic shaping, so
 «الأحد» comes out as disconnected letters in reverse. Getting that right means

@@ -83,8 +83,12 @@
       : 'Exact timetable credit target',
     creditHourUnit: AR ? 'ساعة معتمدة' : 'credit hours',
     courseCoverage: AR ? 'المقررات المدرجة' : 'Courses scheduled',
-    meetings: AR ? 'مواعيد المحاضرات' : 'Meetings',
-    section: AR ? 'الشعبة' : 'section',
+    courses: AR ? 'مقررات الجدول' : 'Courses',
+    addedCourses: AR ? 'المقررات المضافة' : 'Added courses',
+    isAdded: AR ? 'مضاف' : 'added',
+    asRegistered: AR ? 'كما هو مسجّل' : 'as registered now',
+    asExpected: AR ? 'كما هو متوقع' : 'as expected now',
+    noTimes: AR ? 'بلا مواعيد' : 'no class times',
     enforcedConstraints: AR ? 'الشروط المطلوب مراعاتها عند إنشاء الجدول' : 'Requested timetable constraints',
     mustTake: AR ? 'مقرر طُلب إدراجه في كل جدول مقترح' : 'Must take',
     pinnedSection: AR ? 'الشعبة المحدّدة' : 'Pinned section',
@@ -1010,34 +1014,79 @@
     scrollToLatest();
   }
 
-  const TIMETABLE_DAYS = {
-    SUN: AR ? 'الأحد' : 'Sun',
-    MON: AR ? 'الاثنين' : 'Mon',
-    TUE: AR ? 'الثلاثاء' : 'Tue',
-    WED: AR ? 'الأربعاء' : 'Wed',
-    THU: AR ? 'الخميس' : 'Thu',
-    FRI: AR ? 'الجمعة' : 'Fri',
-    SAT: AR ? 'السبت' : 'Sat',
-  };
-
   function ltrNode(tag, className, text) {
     const node = el(tag, className, text);
     node.setAttribute('dir', 'ltr');
     return node;
   }
 
-  function timetableCourseKey(row) {
-    const node = el('strong', 'sa-tt-course-key');
-    node.appendChild(ltrNode('bdi', null, String(row.course_code || '')));
-    if (row.section) {
-      node.appendChild(document.createTextNode(' · ' + T.section + ' '));
-      node.appendChild(ltrNode('bdi', null, String(row.section)));
-    }
-    return node;
+  /* The times of a section that stays are text: "SUN 08:00-09:15". */
+  const CLASS_TIME = /^\s*(SUN|MON|TUE|WED|THU|FRI|SAT)\s+(\d{1,2}:\d{2})\s*[-\u2013\u2014]\s*(\d{1,2}:\d{2})\s*$/i;
+
+  /* The courses of a timetable, each with its classes, and with the lines about its times that
+     are no class. */
+  function timetableCourses(rows, meetings) {
+    const courses = new Map();
+    const courseOf = function (row) {
+      const id = row.course_code + '|' + (row.section || '');
+      if (!courses.has(id)) {
+        courses.set(id, { id: id, code: row.course_code, name: row.course_name, section: row.section, classes: [], lines: [] });
+      }
+      return courses.get(id);
+    };
+    (rows || []).forEach(function (row) {
+      const course = courseOf(row);
+      (row.meetings || []).forEach(function (text) {
+        const at = CLASS_TIME.exec(text);
+        if (!at) { course.lines.push(text); return; }
+        const online = (row.online_meetings || []).includes(text);
+        course.classes.push({ day: at[1].toUpperCase(), start: at[2], end: at[3], online: online });
+      });
+    });
+    (meetings || []).forEach(function (row) {
+      courseOf(row).classes.push({ day: row.day, start: row.start, end: row.end, online: row.online });
+    });
+    return Array.from(courses.values());
   }
 
-  function renderTimetablePresentation(presentation, language) {
-    if (!presentation || presentation.kind !== 'timetable_proposals') return null;
+  /* A timetable: its week, drawn as on every page, and the list of its courses. What stays
+     around them (`kept`) is drawn too; the card lists it once, for all its options. */
+  function renderTimetable(courses, kept, options) {
+    const week = window.PlanWeek;
+    const language = AR ? 'ar' : 'en';
+    const timesOf = function (course) { return week.when(course.classes, language); };
+    const drawn = function (course, kind) {
+      return course.classes.map(function (item) {
+        return Object.assign({ code: course.code, name: course.name, section: course.section, hue: options.hueOf(course.code), kind: kind }, item);
+      });
+    };
+    const pair = el('div', 'wk-pair');
+    if (courses.concat(kept).some(function (course) { return timesOf(course).length; })) {
+      const classes = courses.flatMap(function (course) { return drawn(course, options.kindOf && options.kindOf(course)); })
+        .concat(kept.flatMap(function (course) { return drawn(course, 'own'); }));
+      const said = options.said || {};
+      const key = week.key(said, language, classes);
+      const host = el('div');
+      pair.appendChild(week.el('div', 'wk', key.length ? week.el('div', 'wk-lg', key) : null, host));
+      week.render(host, classes, { language: language, own: said.own });
+    }
+    const list = week.el('ul', '', courses.map(function (course) {
+      const times = timesOf(course);
+      return week.el('li', '',
+        week.swatch(options.hueOf(course.code)),
+        week.el('strong', '', week.ltr([course.code, course.section].filter(Boolean).join(' '))),
+        course.name ? week.el('span', '', el('bdi', null, course.name)) : null,
+        times.length ? week.el('span', '', times) : null,
+        course.lines.map(function (line) { return week.el('span', '', week.ltr(line)); }),
+        times.length || course.lines.length ? null : el('span', null, T.noTimes));
+    }));
+    list.setAttribute('role', 'list');
+    pair.appendChild(week.el('div', 'wk-list', options.title ? el('h5', null, options.title) : null, list));
+    return pair;
+  }
+
+  function renderTimetablePresentation(presentation) {
+    if (!presentation || presentation.kind !== 'timetable_proposals' || !window.PlanWeek) return null;
     const alternatives = Array.isArray(presentation.alternatives)
       ? presentation.alternatives : [];
     const baselineKind = String(presentation.baseline_kind || 'REGISTERED').toUpperCase();
@@ -1070,9 +1119,9 @@
         && !pinned.length && !constraintFailures.length && targetCredits === null
         && !targetStatusMessage) return null;
 
+    /* Its words are the page's, whatever the language of the answer above it. */
     const wrap = el('section', 'sa-timetable');
-    const dir = language === 'ar' ? 'rtl' : language === 'en' ? 'ltr' : (AR ? 'rtl' : 'ltr');
-    wrap.setAttribute('dir', dir);
+    wrap.setAttribute('dir', AR ? 'rtl' : 'ltr');
     wrap.setAttribute('aria-label', T.timetableTitle);
 
     const heading = el('div', 'sa-tt-heading');
@@ -1163,7 +1212,7 @@
         }
         if (row && row.reason) {
           if (item.childNodes.length) item.appendChild(document.createTextNode(' — '));
-          item.appendChild(document.createTextNode(String(row.reason)));
+          item.appendChild(el('bdi', null, String(row.reason)));
         }
         list.appendChild(item);
       });
@@ -1174,6 +1223,15 @@
       wrap.appendChild(alert);
     }
 
+    /* A course has one colour in all the timetables of the card. */
+    const hues = new Map();
+    const hueOf = function (code) {
+      if (!hues.has(code)) hues.set(code, hues.size % 10 + 1);
+      return hues.get(code);
+    };
+    const kept = timetableCourses(baseline);
+    const stays = new Set(kept.map(function (course) { return course.id; }));
+
     if (baseline.length) {
       const retained = el('details', 'sa-tt-current');
       const retainedLabel = baselineKind === 'EXPECTED_PLAN'
@@ -1183,17 +1241,9 @@
         null,
         AR ? labelledValue(retainedLabel, baseline.length) : retainedLabel + ' (' + baseline.length + ')'
       ));
-      const list = el('div', 'sa-tt-current-list');
-      baseline.forEach(function (course) {
-        const row = el('div', 'sa-tt-current-row');
-        row.appendChild(timetableCourseKey(course));
-        if (course.course_name) row.appendChild(el('span', 'sa-tt-course-name', course.course_name));
-        (course.meetings || []).forEach(function (meeting) {
-          row.appendChild(ltrNode('span', 'sa-tt-current-meeting', meeting));
-        });
-        list.appendChild(row);
-      });
-      retained.appendChild(list);
+      const body = el('div', 'sa-tt-body');
+      body.appendChild(renderTimetable(kept, [], { hueOf: hueOf }));
+      retained.appendChild(body);
       wrap.appendChild(retained);
     }
 
@@ -1228,27 +1278,19 @@
       summary.appendChild(meta);
       details.appendChild(summary);
 
-      const body = el('div', 'sa-tt-option-body');
-      const meetings = Array.isArray(option.meetings) ? option.meetings : [];
-      if (meetings.length) {
-        body.appendChild(el('h5', 'sa-tt-subtitle', T.meetings));
-        const meetingList = el('ul', 'sa-tt-meetings');
-        meetings.forEach(function (meeting) {
-          const item = el('li', 'sa-tt-meeting');
-          const course = el('span', 'sa-tt-meeting-course');
-          course.appendChild(timetableCourseKey(meeting));
-          if (meeting.course_name) course.appendChild(el('small', null, meeting.course_name));
-          item.appendChild(course);
-
-          const when = el('span', 'sa-tt-when');
-          when.appendChild(el('span', 'sa-tt-day', TIMETABLE_DAYS[meeting.day] || meeting.day || ''));
-          when.appendChild(
-            ltrNode('bdi', 'sa-tt-time', String(meeting.start || '') + '–' + String(meeting.end || ''))
-          );
-          item.appendChild(when);
-          meetingList.appendChild(item);
-        });
-        body.appendChild(meetingList);
+      const body = el('div', 'sa-tt-body');
+      /* An older answer can name what stays among an option's courses too: it is not added. */
+      const courses = timetableCourses(option.courses, option.meetings)
+        .filter(function (course) { return !stays.has(course.id); });
+      if (courses.length) {
+        body.appendChild(renderTimetable(courses, kept, {
+          title: kept.length ? T.addedCourses : T.courses,
+          hueOf: hueOf,
+          kindOf: function (course) {
+            return kept.length || (addedCourse && course.code === addedCourse.course_code) ? 'new' : null;
+          },
+          said: { new: T.isAdded, own: baselineKind === 'EXPECTED_PLAN' ? T.asExpected : T.asRegistered },
+        }));
       } else {
         body.appendChild(el('p', 'sa-tt-empty', T.noAdditions));
       }
@@ -1261,7 +1303,7 @@
           const item = el('li');
           item.appendChild(ltrNode('strong', 'sa-tt-course-key', course.course_code || ''));
           if (course.course_name) item.appendChild(document.createTextNode(' — ' + course.course_name));
-          if (course.reason) item.appendChild(el('span', 'sa-tt-reason', course.reason));
+          if (course.reason) item.appendChild(el('span', 'sa-tt-reason')).appendChild(el('bdi', null, course.reason));
           unplacedList.appendChild(item);
         });
         body.appendChild(unplacedList);
@@ -1579,7 +1621,7 @@
     const bubble = el('div', 'va-bubble');
     bubble.appendChild(renderBody(displayBody(message), message.language));
     const presentation = renderGraduationPresentation(message.presentation, message.language)
-      || renderTimetablePresentation(message.presentation, message.language);
+      || renderTimetablePresentation(message.presentation);
     if (presentation) bubble.appendChild(presentation);
 
     const note = statusNote(message.status);

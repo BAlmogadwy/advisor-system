@@ -2,7 +2,8 @@
 
 static/js/plan-week.js draws it, static/css/plan-week.css says what it looks like, and
 partials/week_files.html puts the two in a page. A page may place the week, its key and the notes
-under it. It has no drawing of its own, and no rule of its own for how a class looks.
+under it. It has no drawing of its own, and no rule of its own for how a class looks. The same holds
+for the picture that Telegram sends, whose page names its files itself.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ STYLES = ROOT / "static/css"
 SCRIPTS = ROOT / "static/js"
 TEMPLATES = ROOT / "core/templates/core"
 FILES = "partials/week_files.html"
+PICTURE = ROOT / "telegram_gateway/templates/telegram_gateway/card.html"
 
 NAME = re.compile(r"\bwk(?:-[a-z0-9]+)*\b")
 #: The frame, its key, the notes under it, the lines in its place, the colour beside a name, and
@@ -43,6 +45,10 @@ def test_the_names_of_the_drawing_are_known():
     assert {"wk-grid", "wk-b", "wk-cd", "wk-mk", "wk-df"} <= drawing
     script = _read(SCRIPTS / "plan-week.js")
     assert not {name for name in drawing if name not in script}
+    # And the other way round: a name or a value that the script gives, the style has a use for.
+    style = _read(STYLES / "plan-week.css")
+    given = set(NAME.findall(script))
+    assert {n for n in given if not re.search(rf"(?:\.|var\(--){n}\b", style)} == set()
 
 
 def test_no_other_style_says_what_a_week_looks_like():
@@ -54,7 +60,7 @@ def test_no_other_style_says_what_a_week_looks_like():
         found[sheet.name] = {
             name for name in re.findall(r"\.(wk[\w-]*)", style) if name not in {"wk-lg", "wk-sw"}
         }
-    for page in TEMPLATES.rglob("*.html"):
+    for page in (*TEMPLATES.rglob("*.html"), PICTURE):
         inside = " ".join(re.findall(r"<style.*?</style>", _markup(page), flags=re.DOTALL))
         found[page.name] = set(re.findall(r"\.(wk[\w-]*)", inside))
     assert {name: names for name, names in found.items() if names} == {}
@@ -64,7 +70,7 @@ def test_no_page_draws_a_week_itself():
     """Not in its template, and not in its script."""
     drawing = _drawing()
     found = {}
-    for path in (*TEMPLATES.rglob("*.html"), *SCRIPTS.rglob("*.js")):
+    for path in (*TEMPLATES.rglob("*.html"), PICTURE, *SCRIPTS.rglob("*.js")):
         if path.name != "plan-week.js":
             said = _markup(path) if path.suffix == ".html" else _read(path)
             found[path.name] = drawing & set(NAME.findall(said))
@@ -98,3 +104,10 @@ def test_every_page_with_a_week_loads_the_two_files_together_and_before_its_own_
         for tag in re.findall(r"<script\b[^>]*>", pages[name]):
             if any(f"js/{page_script}" in tag for page_script in script):
                 assert re.search(r"\bdefer\b", tag), f"{name}: {tag} runs before the week's script"
+
+
+def test_the_picture_loads_the_same_two_files_and_draws_with_the_chats_script():
+    named = re.findall(r'(?:href|src)="/telegram/card-assets/([^"?]+)', _markup(PICTURE))
+    assert {"css/plan-week.css", "js/plan-week.js"} <= set(named)
+    assert named.index("css/global.css") < named.index("css/plan-week.css")
+    assert named.index("js/plan-week.js") < named.index("js/page-student-advisor.js")

@@ -71,7 +71,7 @@
 .mv-sec-h > a:focus-visible::after, .mv-ways a:focus-visible::after, .mv-else a:focus-visible::after { outline: 2px solid var(--text-brand); outline-offset: -3px; }
 .mv-sec-n { font-size: var(--text-sm); color: var(--t2); }
 /* Where the days and the hours do not fit on one line, each has its own. */
-.mv-secs .mv-sec-x > .stp-nb { display: inline; white-space: normal; }
+.mv-secs .mv-sec-x > span { display: inline; white-space: normal; }
 .mv-bar { block-size: 6px; margin-block: 3px 4px; border-radius: 3px; overflow: hidden; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-strong); }
 .mv-bar > i { display: block; block-size: 100%; background: var(--t4); }
 .mv-sec[data-full] .mv-bar > i { background: var(--sev-warning); }

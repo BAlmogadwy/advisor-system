@@ -3794,6 +3794,10 @@ def _exec_build_timetable_proposal(
             normalize_code(row.get("course_code") or "") for row in alternative.get("courses") or []
         )
     names = _course_names({code for code in all_codes if code}, program=program)
+    held_online = {
+        (row["course_code"], row["section"]): row["meetings"]
+        for row in baseline_sections([row for row in baseline if row.get("online")])
+    }
 
     baseline_safe = [
         {
@@ -3804,6 +3808,8 @@ def _exec_build_timetable_proposal(
                 normalize_code(row.get("course_code") or ""), DEFAULT_CREDITS
             ),
             "meetings": list(row.get("meetings") or []),
+            # Which of those times are held online.
+            "online_meetings": held_online.get((row["course_code"], row["section"]), []),
         }
         for row in baseline_section_rows
     ]
@@ -3876,6 +3882,7 @@ def _exec_build_timetable_proposal(
                 "day": str(row.get("day") or ""),
                 "start": str(row.get("start") or ""),
                 "end": str(row.get("end") or ""),
+                "online": row.get("online") is True,
             }
             for row in visible_meeting_rows
         ]

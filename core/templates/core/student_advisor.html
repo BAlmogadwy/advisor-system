@@ -16,6 +16,8 @@
   <p class="mb-0">{% if LANGUAGE_CODE == 'ar' %}اسأل عن خطتك الدراسية، أو متطلبات المقررات، أو اللوائح الأكاديمية. تعتمد الإجابات على بيانات سجلك واللوائح المعتمدة المتاحة للنظام.{% else %}Ask about your plan, prerequisites, or university regulations — answers come from your own record and the approved regulations.{% endif %}</p>
 {% endblock %}
 
+{% block extra_css %}{% include "core/partials/week_files.html" %}{% endblock %}
+
 {% block content %}
 {% if advisor_lab %}
 <section class="advisor-block mb-3" id="saV21LabBanner" aria-labelledby="saV21LabTitle">
@@ -180,5 +182,5 @@
   };
 </script>
 <script src="{% static 'js/prereq-graph.js' %}?v=8"></script>
-<script src="{% static 'js/page-student-advisor.js' %}?v=32"></script>
+<script src="{% static 'js/page-student-advisor.js' %}?v=33" defer></script>
 {% endblock %}

@@ -950,11 +950,12 @@ class TheLayoutTests(_Browsers):
         pages = self._stand()
         page = self._open_state(pages, "student, finished", "ar", 360, wide=True)
         spilled = page.evaluate(
-            """() => [...document.querySelectorAll('#ttrAsked td .stp-nb')].filter((node) => {
+            """() => [...document.querySelectorAll('#ttrAsked td .wk-nb')].filter((node) => {
               const inner = node.getBoundingClientRect(), outer = node.closest('td').getBoundingClientRect();
               return inner.left < outer.left - 1 || inner.right > outer.right + 1; })
               .map((node) => node.textContent)"""
         )
+        self.assertGreater(page.locator("#ttrAsked td .wk-nb").count(), 0)
         self.assertEqual(spilled, [])
 
     def test_a_day_goes_to_the_next_line_together_with_its_time(self):
@@ -966,11 +967,11 @@ class TheLayoutTests(_Browsers):
         path = f"{STUDENT_PAGES}{case.reference}/"
         page = self._open_state({"three": (sid, path)}, "three", "en", 390)
         parted = page.evaluate(
-            """() => [...document.querySelectorAll('#ttrAsked td .stp-nb')].filter((node) => {
+            """() => [...document.querySelectorAll('#ttrAsked td .wk-nb')].filter((node) => {
               const line = parseFloat(getComputedStyle(node).lineHeight);
               return node.getBoundingClientRect().height > line * 1.5; }).map((node) => node.textContent)"""
         )
-        self.assertEqual(page.locator("#ttrAsked td .stp-nb").count(), 3)
+        self.assertEqual(page.locator("#ttrAsked td .wk-nb").count(), 3)
         self.assertEqual(parted, [])
 
     def test_every_control_has_a_fingers_size_on_a_phone(self):

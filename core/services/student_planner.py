@@ -16,10 +16,12 @@ and attaches the few facts a person needs to tell one from another. It computes 
 academic: days, earliest and latest come from the meetings the builder already returned,
 which is arithmetic over its output, not a second opinion about scheduling.
 
+A class held online says so, and is no day on campus (`student_plan.is_online`).
+
 Deliberately absent, because the data cannot honestly support them: gaps between
-classes, rooms and buildings, lecture-versus-laboratory labels, online-versus-in-person,
-and any statement about seats. A screen that ranks timetables by a number the student
-did not ask for is also absent — the ordering here is stable, not a recommendation.
+classes, rooms and buildings, lecture-versus-laboratory labels, and any statement about
+seats. A screen that ranks timetables by a number the student did not ask for is also
+absent — the ordering here is stable, not a recommendation.
 """
 
 from __future__ import annotations
@@ -32,6 +34,7 @@ from typing import Any
 from core.models import ProgrammeRequirement, Student
 from core.services.recommender import recommend_next_courses
 from core.services.student_helpers import normalize_code
+from core.services.student_plan import online_meetings
 from core.services.student_sections import (
     UnknownStudentGender,
     get_student_term_baseline,
@@ -350,19 +353,24 @@ def _option_signature(option: dict[str, Any]) -> tuple[int, ...]:
     return tuple(sorted(ids))
 
 
-def _meeting_rows(option: dict[str, Any], credits: dict[str, int]) -> list[dict[str, Any]]:
+def _meeting_rows(
+    option: dict[str, Any], credits: dict[str, int], online: Collection[tuple[int, str, str]]
+) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for mapping in option.get("mappings") or []:
         code = str(mapping.get("course_code") or "")
         for meeting in mapping.get("meetings") or []:
+            day = str(meeting.get("day") or "").strip().upper()[:3]
+            start = str(meeting.get("start_time") or "")
             rows.append(
                 {
                     "course_code": code,
                     "section": mapping.get("section"),
                     "credits": _credit_for(code, credits),
-                    "day": str(meeting.get("day") or "").strip().upper()[:3],
-                    "start": str(meeting.get("start_time") or ""),
+                    "day": day,
+                    "start": start,
                     "end": str(meeting.get("end_time") or ""),
+                    "online": (mapping.get("term_section_id"), day, start) in online,
                     "source": ("current" if mapping.get("source") == "current" else "proposed"),
                 }
             )
@@ -376,7 +384,9 @@ def _comparison(rows: list[dict[str, Any]]) -> dict[str, Any]:
     Arithmetic over meetings the builder already returned — not a judgement about
     which timetable is better. No gap analysis: the data supports counting days and
     reading the first and last class, and nothing more is offered as if it were.
+    An online class takes its time, but brings nobody to the campus.
     """
+    rows = [row for row in rows if not row["online"]]
     if not rows:
         return {"days_on_campus": 0, "days": [], "earliest_start": None, "latest_end": None}
     days = sorted(
@@ -840,6 +850,14 @@ def build_student_options(request: PlannerRequest) -> dict[str, Any]:
         if normalize_code(mapping.get("course_code") or "")
     } | current_codes
 
+    # Looked up once, for every section of every option.
+    online = online_meetings(
+        {
+            section_id
+            for option in ({"mappings": current_mappings}, *raw_options)
+            for section_id in _option_signature(option)
+        }
+    )
     alternatives: list[dict[str, Any]] = []
     seen: dict[tuple[int, ...], int] = {}
     for option in raw_options:
@@ -860,7 +878,7 @@ def build_student_options(request: PlannerRequest) -> dict[str, Any]:
                     planner_options.append(planner_name)
             continue
         seen[signature] = len(alternatives)
-        rows = _meeting_rows(combined_option, credits)
+        rows = _meeting_rows(combined_option, credits, online)
         option_unplaced: list[dict[str, Any]] = []
         for entry in option.get("unscheduled") or []:
             course_code = normalize_code(entry.get("course_code") or "")

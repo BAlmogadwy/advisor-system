@@ -132,7 +132,7 @@ def test_worker_card_origin_is_ephemeral_card_only_and_silent(monkeypatch, caplo
             assert response.status == 200
 
         # The worker-local listener is not a second copy of the student portal.
-        for blocked_path in ("/student/", "/static/js/shared-timetable.js"):
+        for blocked_path in ("/student/", "/static/js/plan-week.js"):
             with pytest.raises(HTTPError) as blocked:
                 _get(f"{origin}{blocked_path}")
             assert blocked.value.code == 404

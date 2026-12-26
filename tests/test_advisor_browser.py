@@ -772,8 +772,9 @@ class AdvisorBrowserTests(StaticLiveServerTestCase):
         assert page.locator(".sa-tt-replacement-caution").count() == 0
         assert "الجدول المقترح" in page.locator(".sa-tt-option-name").inner_text()
         assert page.locator(".sa-tt-option-name bdi").get_attribute("dir") == "ltr"
-        assert page.locator(".sa-tt-time").get_attribute("dir") == "ltr"
-        assert page.locator(".sa-tt-time").inner_text() == "10:30–11:45"
+        times = page.locator(".sa-tt-option .wk-list .wk-nb")
+        assert times.inner_text() == "الاثنين 10:30–11:45"
+        assert times.locator("bdi").get_attribute("dir") == "ltr"
         assert card.evaluate("node => node.scrollWidth - node.clientWidth") <= 1
 
     def test_arabic_composite_timetable_card_shows_cap_pin_and_localized_day(self):
@@ -834,9 +835,9 @@ class AdvisorBrowserTests(StaticLiveServerTestCase):
             cap.inner_text().split()
         )
         assert "10:30" not in cap.inner_text()
-        assert page.locator(".sa-tt-day").inner_text() == "الاثنين"
-        assert "MON" not in page.locator(".sa-tt-day").inner_text()
-        assert page.locator(".sa-tt-time").inner_text() == "10:30–11:45"
+        times = page.locator(".sa-tt-option .wk-list .wk-nb")
+        assert times.inner_text() == "الاثنين 10:30–11:45"
+        assert "MON" not in page.locator(".sa-timetable").inner_text()
         assert page.locator(".sa-tt-credit-ceiling-value").get_attribute("dir") == "ltr"
 
     def test_exact_credit_bounded_failure_is_closed_and_bilingual(self):

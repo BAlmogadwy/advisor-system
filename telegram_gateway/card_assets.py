@@ -2,7 +2,7 @@
 
 The durable Telegram worker must not depend on ``STATIC_ROOT`` being fresh. A
 partially collected or stale WhiteNoise manifest can otherwise make every card
-render fail even though the worker itself starts normally. These four files are
+render fail even though the worker itself starts normally. These files are
 resolved through Django's static-file finders and exposed only through the
 renderer-authenticated card asset view.
 
@@ -19,7 +19,8 @@ CARD_ASSET_URL_PREFIX = "/telegram/card-assets/"
 CARD_ASSET_CONTENT_TYPES = {
     "css/global.css": "text/css; charset=utf-8",
     "css/bootstrap-compat.css": "text/css; charset=utf-8",
-    "js/shared-timetable.js": "text/javascript; charset=utf-8",
+    "css/plan-week.css": "text/css; charset=utf-8",
+    "js/plan-week.js": "text/javascript; charset=utf-8",
     "js/prereq-graph.js": "text/javascript; charset=utf-8",
     "js/page-student-advisor.js": "text/javascript; charset=utf-8",
     # global.css references this path. Browsers normally do not fetch it for the

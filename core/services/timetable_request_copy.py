@@ -542,7 +542,8 @@ def reason_label(code: str, language: str) -> str:
 
 def times_html(meetings: Iterable[Mapping[str, object]], language: str) -> SafeString:
     """When a section meets, the days of one hour together: "Mon, Wed 10:30–11:45 · Thu
-    10:45–12:25". A line may end between two hours, never inside one."""
+    10:45–12:25". A line may end between two hours, never inside one. The words that
+    plan-week.js gives a class time (`when`), for a page that comes from the server."""
     days = list(SHORT_DAY)
     in_order = sorted(
         meetings,
@@ -556,7 +557,7 @@ def times_html(meetings: Iterable[Mapping[str, object]], language: str) -> SafeS
     comma, online = (_pick(STRINGS[key], language) for key in ("list_separator", "online"))
     return format_html_join(
         " · ",
-        '<span class="stp-nb">{} {}{}</span>',
+        '<span class="wk-nb">{} {}{}</span>',
         (
             (comma.join(names), bdi(f"{start}–{end}"), f" ({online})" if away else "")
             for (start, end, away), names in hours.items()

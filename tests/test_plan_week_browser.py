@@ -26,9 +26,10 @@ PAGE = """<!doctype html><html lang="{language}" dir="{direction}"><head><meta c
 <link rel="stylesheet" href="/css/plan-week.css">
 <script src="/js/plan-week.js"></script></head><body></body></html>"""
 
-#: The width of a week: beside a list on a computer, about each step at which its layout changes,
-#: in a page of a phone, and on the narrowest phone there is.
-WIDTHS = (1100, 760, 740, 570, 550, 360, 344, 338, 322, 318, 290, 288, 282)
+#: The width of a week: beside a list on a computer, in Telegram's picture and in the chat, about
+#: each step at which its layout changes, in a page of a phone, and on the narrowest phone there is,
+#: in a page and in the chat.
+WIDTHS = (1100, 760, 740, 674, 632, 570, 550, 360, 344, 338, 322, 318, 290, 288, 282, 259)
 #: A small one stands beside another, or alone on a phone.
 SMALL_WIDTHS = (420, 340, 314, 308, 294, 288)
 

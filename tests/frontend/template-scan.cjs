@@ -18,8 +18,7 @@
    .length or .toFixed(…)), a known HTML escaper call spanning the whole
    expression, a nested literal, a safeHtml literal, a ternary whose output
    branches are all safe, or a `.map(x => `…`).join('…')`. encodeURIComponent
-   counts only in text and double-quoted values (it leaves ' alone), and so does
-   the one escaper that leaves ' alone (WEAK_ESCAPERS). Inside an
+   counts only in text and double-quoted values (it leaves ' alone). Inside an
    event-handler attribute, an unquoted attribute value or a bare tag, no
    escaper makes a value safe: the browser decodes entities before it runs a
    handler, and esc() leaves spaces and "=" alone. Everything else is raw.
@@ -55,12 +54,10 @@ const ALLOWLIST_PATH = path.join(ROOT, 'tests', 'fixtures', 'html_sink_allowlist
 
 /* The HTML escapers static/js defines. Each name is trusted by name, so the
    list holds only names defined there: every definition escapes & < > " and
-   ', except the one in WEAK_ESCAPERS, which leave ' alone; a file calls one
-   only when it defines it, or it is shared-utils.js's global. html-sinks
-   pins all of this ("every trusted escaper ..."). URL and CSS encoders are
-   not HTML escapers. */
-const ESCAPERS = ['esc', 'escape', 'escapeHtml', 'escHtml', 'escapeAttr', 'pgEsc', '_escapeText'];
-const WEAK_ESCAPERS = { 'shared-timetable.js': ['_escapeText'] };
+   '; a file calls one only when it defines it, or it is shared-utils.js's
+   global. html-sinks pins all of this ("every trusted escaper ..."). URL and
+   CSS encoders are not HTML escapers. */
+const ESCAPERS = ['esc', 'escape', 'escapeHtml', 'escHtml', 'escapeAttr', 'pgEsc'];
 const ESCAPER_CALL = re('^(?:' + ESCAPERS.join('|') + ')~s*~(');
 const ESCAPER_REF = re('(?:^|[^.~w$])(?:' + ESCAPERS.join('|') + ')(?![~w$])');
 const NUMERIC_CALL = re('^(?:Number|Math~.[A-Za-z]+|parseInt|parseFloat)~s*~(');
@@ -371,30 +368,26 @@ function isLiteralOnly(expr) {
 /* Classifies one interpolation of an untagged HTML literal.
    where: 'text' (element text), 'dq' or 'sq' (a double- or single-quoted
    attribute value), or 'strict' (an event handler, an unquoted value or a bare
-   tag, where no escaper is enough). weak: this file's escapers that leave '
-   alone, so they do not count in a single-quoted value.
+   tag, where no escaper is enough).
    Returns { safe, flows }: flows lists the PLACEHOLDER indices (in this
    expression) whose literal is printed straight into the HTML. */
 const TAGGED_LITERAL = re('^' + TAG + '~s*' + PLACEHOLDER + '$');
 const URL_ENCODER_CALL = re('^encodeURIComponent~s*~(');
 const MAP_TAGGED = re('^[~w$.?]+~.map~(~s*~(?[~w$, ]*~)?~s*=>~s*' + TAG);
-function classify(expr, where = 'text', weak = []) {
+function classify(expr, where = 'text') {
   const e = expr.trim();
   const strict = where === 'strict';
   if (e === PLACEHOLDER) return { safe: true, flows: [0] };
   if (e === '' || isStringLiteral(e) || NUMBER.test(e) || I18N.test(e)) return { safe: true, flows: [] };
   if ((NUMERIC_CALL.test(e) && callSpansAll(e)) || ((LENGTH.test(e) || TO_FIXED.test(e)) && isSingleTerm(e))) return { safe: true, flows: [] };
   if (!strict && TAGGED_LITERAL.test(e)) return { safe: true, flows: [] };
-  if (!strict && ESCAPER_CALL.test(e) && callSpansAll(e)) {
-    const name = e.slice(0, e.indexOf('(')).trim();
-    if (!(where === 'sq' && weak.includes(name))) return { safe: true, flows: [] };
-  }
+  if (!strict && ESCAPER_CALL.test(e) && callSpansAll(e)) return { safe: true, flows: [] };
   if ((where === 'text' || where === 'dq') && URL_ENCODER_CALL.test(e) && callSpansAll(e)) return { safe: true, flows: [] };
   const ternary = parseTernary(e);
   if (ternary) {
     const flows = [];
     for (const branch of [ternary.yes, ternary.no]) {
-      const inner = classify(branch.text, where, weak);
+      const inner = classify(branch.text, where);
       if (!inner.safe) return { safe: false, flows: [] };
       const base = placeholdersBefore(e, branch.at);
       for (const k of inner.flows) flows.push(base + k);
@@ -529,7 +522,7 @@ function auditSource(file, src) {
       if (!html) { flows.push([]); return; }
       const where = inHandler(ctx) || isBare(ctx) ? 'strict'
         : ctx.mode === 'quoted' ? (ctx.quote === "'" ? 'sq' : 'dq') : 'text';
-      const verdict = classify(expr, where, WEAK_ESCAPERS[file] || []);
+      const verdict = classify(expr, where);
       flows.push(verdict.flows);
       if (!verdict.safe) { raw++; add(`${file}|${expr}`); }
     });
@@ -611,7 +604,7 @@ function compareToAllowlist(actual, allowed) {
 const describe = entry => `${entry.file}: ${entry.expr} (now ${entry.actual}, allowed ${entry.allowed})`;
 
 module.exports = {
-  ALLOWLIST_PATH, JS_DIR, PLACEHOLDER, ESCAPERS, WEAK_ESCAPERS,
+  ALLOWLIST_PATH, JS_DIR, PLACEHOLDER, ESCAPERS,
   scan, classify, parseTernary, htmlContexts, auditSource, audit,
   toAllowlist, fromAllowlist, readAllowlist, allowlistText, compareToAllowlist, describe,
 };

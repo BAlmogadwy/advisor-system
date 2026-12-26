@@ -33,7 +33,7 @@ from telegram_gateway.jobs import (
 from telegram_gateway.rendering import RENDER_TIMEOUT_MS, worker_card_origin
 
 _CARD_TEMPLATE = "telegram_gateway/card.html"
-_ORIGIN_PROBE_ASSET = "js/shared-timetable.js"
+_ORIGIN_PROBE_ASSET = "js/plan-week.js"
 _ORIGIN_PROBE_TIMEOUT_SECONDS = 3.0
 # Playwright's launch has its own deadline. The outer process deadline also
 # bounds browser.close(), whose Python API has no timeout argument.

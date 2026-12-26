@@ -13,6 +13,7 @@
      .wk-lines   the week as lines, where it is not drawn
      .wk-pair    a week and, beside it, the list of its courses (.wk-list)
      .wk-sw      the colour of a course, beside its name
+     .wk-nb      days and their hour, in the words for a class time
 
    Colours are tokens, which flip for the Deep Navy theme, and distances are logical, so right to
    left mirrors by itself. */
@@ -67,7 +68,7 @@ html[data-theme="dark"] {
   --wk-fs-code: 13px; --wk-fs-line: 12px; --wk-fs-axis: 11px; --wk-ls-code: 0; --wk-ls-line: 0;
   /* a class: its coloured edge, the room before and after it, the room inside it */
   --wk-edge: 3px; --wk-before: 3px; --wk-after: 2px; --wk-top: 4px; --wk-foot: 2px; --wk-side: 7px;
-  display: grid; min-width: 0;
+  display: grid; min-width: 0; overflow-wrap: normal;
   grid-template-columns: var(--wk-axis) repeat(var(--wk-days, 5), minmax(0, 1fr));
   grid-template-rows: var(--wk-head) repeat(var(--wk-rows, 84), var(--wk-row)) auto auto;
 }
@@ -84,6 +85,10 @@ html[data-theme="dark"] {
 }
 @container wk (max-width: 320px) {
   .wk-grid { --wk-fs-code: 10px; --wk-side: 2px; }
+}
+/* And in the chat of those phones, which leaves the week less than a page does. */
+@container wk (max-width: 281px) {
+  .wk-grid { --wk-axis: 34px; --wk-axis-end: 2px; --wk-fs-axis: 10px; --wk-fs-line: 11px; --wk-after: 0px; --wk-side: 1px; }
 }
 .wk-grid--mini {
   --wk-row: 2.5px; --wk-head: 22px; --wk-axis: 37px; --wk-axis-end: 3px;
@@ -167,6 +172,16 @@ button.wk-b:focus-visible { outline: 2px solid var(--text-brand); outline-offset
 .wk-mk + svg { display: none; }
 .wk-dash { flex: none; inline-size: 16px; block-size: 12px; border: 1px dashed var(--t3); border-inline-start-width: 3px; border-radius: 2px; }
 
+/* ── the words for a class time ──
+   Days and their hour go to the next line in one piece. Where they are too long for a line of a
+   list, or of a phone, only the hour does. */
+.wk-nb { display: inline-block; white-space: nowrap; }
+.wk-nb > bdi { white-space: nowrap; }
+.wk-list .wk-nb { max-inline-size: 100%; white-space: normal; }
+@media (max-width: 768px) {
+  .wk-nb { max-inline-size: 100%; white-space: normal; }
+}
+
 /* ── the colour of a course ── */
 .wk-sw { display: inline-block; flex: none; inline-size: 10px; block-size: 10px; border-radius: 3px; background: var(--wk-h); }
 .wk-sw:not([data-hue]) { display: none; }
@@ -191,6 +206,8 @@ button.wk-b:focus-visible { outline: 2px solid var(--text-brand); outline-offset
   .wk-dh { padding-inline-start: 0; text-align: center; font-size: var(--wk-fs-line); }
   .wk-onl { font-size: var(--wk-fs-axis); letter-spacing: -.02em; }
   .wk-df { padding: 6px 1px 0; text-align: center; font-size: var(--wk-fs-axis); line-height: 14px; }
+  /* "Two classes" is one long word there: it is as large as its day allows. */
+  .wk-df:lang(ar) { --wk-fs-axis: min(11px, 3.5cqi); }
   /* The sign goes to the section's line: a code of six letters takes the whole first one. */
   .wk-b1 > svg { position: absolute; inset-block-start: 21px; inset-inline-end: 3px; inline-size: 11px; block-size: 11px; }
   .wk-b2 { line-height: 15px; }
@@ -223,13 +240,14 @@ button.wk-b:focus-visible { outline: 2px solid var(--text-brand); outline-offset
 /* On a phone the days need every pixel: the week takes most of the padding of its card too. */
 @media (max-width: 480px) {
   .wk-pair > .wk { margin-inline: -10px; }
+  .wk-pair > .wk > .wk-lg { padding-inline: 10px; }
 }
 .wk-list { flex: 1 1 336px; min-width: 0; font-size: var(--text-xs); line-height: 1.5; color: var(--t2); }
-.wk-list > h3 {
+.wk-list > :is(h3, h5) {
   display: flex; justify-content: space-between; gap: 8px; margin: 0; padding-block-end: 6px; border-block-end: 1px solid var(--rule-strong);
   font-size: var(--text-base); font-weight: 600; line-height: 22px; color: var(--ink);
 }
-.wk-list > h3 > span { font-size: var(--text-xs); font-weight: 500; color: var(--t3); }
+.wk-list > :is(h3, h5) > span { font-size: var(--text-xs); font-weight: 500; color: var(--t3); }
 .wk-list > ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 0 32px; margin: 0; padding: 0; list-style: none; }
 .wk-list li { display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: start; align-items: center; gap: 2px 10px; padding-block: 10px; border-block-end: 1px solid var(--line); }
 .wk-list li > :nth-child(n+3) { grid-column: 1 / -1; }

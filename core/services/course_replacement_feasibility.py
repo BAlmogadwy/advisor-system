@@ -462,6 +462,7 @@ def _public_option(
                 "day": _validated_meeting(row.get("day"), row.get("start"), row.get("end")).day,
                 "start": str(row.get("start") or ""),
                 "end": str(row.get("end") or ""),
+                "online": row.get("online") is True,
             }
             for row in raw_section_meetings
         ]
