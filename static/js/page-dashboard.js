@@ -231,6 +231,11 @@ const IS_AR = document.documentElement.lang === 'ar';
     hpFailed: IS_AR ? 'فشل تقرير المقررات ذات الأولوية' : 'Missing high priority failed',
     runReport: IS_AR ? 'تشغيل التقرير' : 'Run report',
     hpMeta: (count, discount, minScore, topK) => IS_AR ? `الطلاب المُبلغ عنهم: ${count} • الخصم=${discount} • الحد الأدنى=${minScore} • أعلى=${topK}` : `Flagged students: ${count} • discount=${discount} • min_score=${minScore} • top_k=${topK}`,
+    hpSoonerNote: (hours) => IS_AR ? `النواقص للنمط الآخر: ما له شعبة متاحة للطالب ويقدّم موعد تخرجه إذا أُضيف إلى جدول هذا الفصل (الحد الأعلى ${hours} ساعة). لا يفحص المقاعد ولا تعارض الأوقات.` : `Missing other: only what has an open section for the student and brings graduation forward if added to this term's timetable (at most ${hours} hours). Seats and clashing class times are not checked.`,
+    hpSooner: (n) => IS_AR ? (n === 1 ? 'أبكر بفصل' : n === 2 ? 'أبكر بفصلين' : `أبكر بـ${n} ${n <= 10 ? 'فصول' : 'فصلًا'}`) : `${n} ${n === 1 ? 'term' : 'terms'} sooner`,
+    hpElective: (slot) => IS_AR ? safeHtml`المقرر الاختياري <bdi>${slot}</bdi>` : `elective ${slot}`,
+    hpNeedsSwap: IS_AR ? 'الجدول ممتلئ: بدلًا من مقرر آخر' : 'timetable full: in place of another course',
+    hpRunningTermOnly: (year, term) => IS_AR ? `خيار «يقرّب التخرج» يقارن بجدول الطالب الحالي. اختر الفصل الجاري: السنة ${year}، الفصل ${term}.` : `"Shortens graduation" compares with the timetable students have now. Choose the running term: year ${year}, semester ${term}.`,
     noFlaggedStudents: IS_AR ? 'لا يوجد طلاب مُبلغ عنهم.' : 'No flagged students.',
     hpLoaded: IS_AR ? 'تم تحميل تقرير الأولوية العالية' : 'Missing high priority report loaded',
     hpDefaults: IS_AR ? 'القيم الافتراضية' : 'Using defaults',
@@ -2523,6 +2528,7 @@ const IS_AR = document.documentElement.lang === 'ar';
       year: 'hpYear', semester: 'hpSemester', section: 'hpSection', program: 'hpProgram',
       join_years: 'hpJoin', term_parity: 'hpParity', discount: 'hpDiscount',
       min_score: 'hpMinScore', top_k: 'hpTopK', studying_counts_as_passed: 'hpStudying',
+      missing_other: 'hpOther',
     };
     return Object.entries(params)
       .map(([name, id]) => `${name}=${encodeURIComponent((q(id)?.value || '').trim())}`)
@@ -2533,6 +2539,29 @@ const IS_AR = document.documentElement.lang === 'ar';
   function hpJoinYearsValid(value) {
     return value.split(/[,\u060c\s]+/).every((part) => /^\p{Nd}{0,7}$/u.test(part)
       && !/^(19|20|\u0661\u0669|\u0662\u0660)\p{Nd}{2}$/u.test(part));
+  }
+
+  /* What to say when graduation is asked about for another term than the running one, or ''. */
+  function hpWrongTerm() {
+    const other = q('hpOther');
+    if (other?.value !== 'sooner') return '';
+    const { year, term } = other.dataset;
+    const asked = [q('hpYear').value, q('hpSemester').value].map(Number);
+    /* Digits of another keyboard are no Number: the server reads those. */
+    if (asked.some(Number.isNaN)) return '';
+    return asked[0] === Number(year) && asked[1] === Number(term) ? '' : T.hpRunningTermOnly(year, term);
+  }
+
+  const hpCourse = (x, codes = [x.course_code]) => `${codes.join('/')}(${Number(x.score).toFixed(2)})`;
+
+  function hpOtherCell(courses, onlySooner) {
+    if (!onlySooner) return (courses || []).map((x) => hpCourse(x)).join(', ');
+    return (courses || []).map((x) => {
+      /* An elective of the plan is named by the courses it can be this term. */
+      const elective = x.electives ? [T.hpElective(x.course_code), ' • '] : '';
+      const swap = x.needs_swap ? ` (${T.hpNeedsSwap})` : '';
+      return safeHtml`<div><bdi>${hpCourse(x, x.electives)}</bdi> <span class="small text-secondary">${elective}${T.hpSooner(Number(x.terms_sooner))}${swap}</span></div>`;
+    });
   }
 
   function hpIsDefault(el) {
@@ -2560,6 +2589,12 @@ const IS_AR = document.documentElement.lang === 'ar';
     if (!hpJoinYearsValid(q('hpJoin').value)) {
       q('hpMeta').textContent = T.hpJoinYearsInvalid;
       toast(T.hpJoinYearsInvalid, false);
+      return;
+    }
+    const wrongTerm = hpWrongTerm();
+    if (wrongTerm) {
+      q('hpMeta').textContent = wrongTerm;
+      toast(wrongTerm, false);
       return;
     }
     syncHighPriorityFilters();
@@ -2594,7 +2629,10 @@ const IS_AR = document.documentElement.lang === 'ar';
     }
 
     q('hpMeta').textContent = T.hpMeta(data.count, data.params?.discount, data.params?.min_score, data.params?.top_k_per_student);
-    tbody.innerHTML = data.items.map((r) => `<tr><td>${r.student_id}</td><td>${r.program}</td><td>${(r.missing_this_parity || []).map((x) => `${x.course_code}(${Number(x.score).toFixed(2)})`).join(', ') || '-'}</td><td>${(r.missing_other || []).map((x) => `${x.course_code}(${Number(x.score).toFixed(2)})`).join(', ') || '-'}</td><td>${r.missing_total}</td></tr>`).join('') || `<tr><td colspan="5" class="empty-note">${T.noFlaggedStudents}</td></tr>`;
+    const onlySooner = data.params?.missing_other === 'sooner';
+    if (onlySooner) q('hpMeta').textContent += ` • ${T.hpSoonerNote(data.params.most_hours)}`;
+    const rows = data.items.map((r) => safeHtml`<tr><td>${r.student_id}</td><td>${r.program}</td><td>${(r.missing_this_parity || []).map((x) => hpCourse(x)).join(', ') || '-'}</td><td>${r.missing_other?.length ? hpOtherCell(r.missing_other, onlySooner) : '-'}</td><td>${r.missing_total}</td></tr>`);
+    tbody.innerHTML = String(rows.length ? safeHtml`${rows}` : safeHtml`<tr><td colspan="5" class="empty-note">${T.noFlaggedStudents}</td></tr>`);
     toast(T.hpLoaded, true);
     btn.disabled = false;
     btn.textContent = T.runReport;
@@ -2641,7 +2679,7 @@ const IS_AR = document.documentElement.lang === 'ar';
     });
   });
 
-  ['studentIdInput','studentRecommendationMode','batchYear','batchSemester','batchProgram','batchSection','batchMode','dbgYear','dbgSemester','dbgSection','dbgProgram','dbgJoin','dbgLimit','dbgMode','cmYear','cmSemester','cmSection','cmProgram','cmJoin','cmLimit','elCourse','elSection','elProgram','elJoin','elMode','hpYear','hpSemester','hpSection','hpProgram','hpJoin','hpParity','hpDiscount','hpMinScore','hpTopK','hpStudying'].forEach((id) => {
+  ['studentIdInput','studentRecommendationMode','batchYear','batchSemester','batchProgram','batchSection','batchMode','dbgYear','dbgSemester','dbgSection','dbgProgram','dbgJoin','dbgLimit','dbgMode','cmYear','cmSemester','cmSection','cmProgram','cmJoin','cmLimit','elCourse','elSection','elProgram','elJoin','elMode','hpYear','hpSemester','hpSection','hpProgram','hpJoin','hpParity','hpDiscount','hpMinScore','hpTopK','hpStudying','hpOther'].forEach((id) => {
     const el = q(id);
     if (el) el.addEventListener('change', syncExportCenterLinks);
   });
@@ -2723,6 +2761,12 @@ const IS_AR = document.documentElement.lang === 'ar';
     const a = q(id);
     if (!a || !(a instanceof HTMLAnchorElement)) return;
     a.addEventListener('click', (ev) => {
+      const wrongTerm = a.pathname === '/export/missing-high-priority.xlsx' && hpWrongTerm();
+      if (wrongTerm) {
+        ev.preventDefault();
+        toast(wrongTerm, false);
+        return;
+      }
       const missing = exportMissingFields(a.href);
       if (missing.length) {
         ev.preventDefault();

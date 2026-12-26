@@ -11,6 +11,20 @@ and how each change was checked. How a change gets online is in
   No saved timetable changes, and the conflict lists, the graph and the split view stay. The two
   error pages now use the same Arabic font as the rest of the site.
 
+- **Missing High Priority can show only what shortens graduation.** The new filter "Missing other"
+  keeps the courses of the other semesters that have an open section for the student and bring
+  graduation forward if added to this term's timetable, and says by how many terms. It uses the
+  forecast of the student's own graduation page and the sections of the student planner. An
+  elective of the plan counts only through the courses mapped to it this term, and is named by
+  them. A course that no longer fits in the 19 hours is kept only if it still helps in the place
+  of another course, and is marked. The Excel file follows the filter.
+
+- **An elective of the plan is shown as the courses mapped to it**, not as AI1 or DS2: in the staff
+  planner, on My courses, the plan map and the graduation pages with their Excel file, in the
+  dashboard's plan tracker, and in the group reports, the conflict matrix and their files. Each
+  term goes by its own mapping. One that nothing is mapped to keeps its name, and says that the
+  department has not named the course yet. The forecast itself does not change.
+
 ## 21 to 26 December 2026
 
 All of this is online since release **H1226** (26 December 2026, commit `8e25d763`, last

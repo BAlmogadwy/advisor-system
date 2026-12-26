@@ -146,6 +146,8 @@ def dashboard(request: HttpRequest) -> HttpResponse:
         "student_id": student_id_raw,
         "year": year_raw,
         "semester": semester_raw,
+        "running_year": _defaults["currentYear"],
+        "running_term": _defaults["currentTerm"],
         "recommendation_mode": recommendation_mode,
         "recommendations": None,
         "error": "",

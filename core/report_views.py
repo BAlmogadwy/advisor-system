@@ -1993,6 +1993,32 @@ def _parse_join_years(value: str | None) -> tuple[list[str] | None, JsonResponse
     return prefixes or None, None
 
 
+def _parse_missing_other(
+    value: str | None, year: int, semester: int
+) -> tuple[bool, JsonResponse | None]:
+    """Whether to keep only the other courses that bring graduation forward.
+
+    That compares with the timetable the students have, so it is asked for the running
+    term only.
+    """
+    asked = (value or "").strip().lower() or "all"
+    if asked not in {"all", "sooner"}:
+        return False, JsonResponse({"error": "missing_other must be all or sooner"}, status=400)
+    if asked == "all":
+        return False, None
+    defaults = load_defaults()
+    running = (defaults["currentYear"], defaults["currentTerm"])
+    if (year, semester) != running:
+        return False, JsonResponse(
+            {
+                "error": "missing_other=sooner compares with the timetable students have now: "
+                f"ask for the running term, {running[0]}/{running[1]}"
+            },
+            status=400,
+        )
+    return True, None
+
+
 @role_required(ROLE_ADVISOR)
 @require_GET
 @_plain_query
@@ -2012,6 +2038,10 @@ def missing_high_priority_view(request: HttpRequest) -> JsonResponse:
     section = (request.GET.get("section") or "").strip().upper() or None
     program = (request.GET.get("program") or "").strip().upper() or None
     join_years, err = _parse_join_years(request.GET.get("join_years"))
+    if err:
+        return err
+
+    only_sooner, err = _parse_missing_other(request.GET.get("missing_other"), year, semester)
     if err:
         return err
 
@@ -2047,6 +2077,7 @@ def missing_high_priority_view(request: HttpRequest) -> JsonResponse:
         studying_counts_as_passed=studying_counts,
         advisor_id=advisor_filter_for_request(request),
         leave_out_who_left=True,
+        other_only_if_sooner=only_sooner,
     )
     return JsonResponse(payload)
 
@@ -2165,6 +2196,10 @@ def export_missing_high_priority_xlsx_view(request: HttpRequest) -> HttpResponse
     if err:
         return err
 
+    only_sooner, err = _parse_missing_other(request.GET.get("missing_other"), year, semester)
+    if err:
+        return err
+
     scope_err = require_program_scope(request, program)
     if scope_err:
         return scope_err
@@ -2194,6 +2229,7 @@ def export_missing_high_priority_xlsx_view(request: HttpRequest) -> HttpResponse
             studying_counts_as_passed=studying_counts,
             advisor_id=advisor_filter_for_request(request),
             leave_out_who_left=True,
+            other_only_if_sooner=only_sooner,
         )
     except RuntimeError as exc:
         return JsonResponse({"error": str(exc)}, status=500)
