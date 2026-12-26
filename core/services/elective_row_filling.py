@@ -66,6 +66,8 @@ class RowFilling:
 
     #: The open rows those courses are counted for, in course order.
     filled: tuple[FilledRow, ...] = ()
+    #: The rows already in progress, each with the course of the term that carries it.
+    carried: tuple[tuple[str, str], ...] = ()
     #: Elective rows listed in the term with no hours of their own that none of
     #: its courses carries. The resolver marks a row for a course in the
     #: timetable, and the row is listed beside that course with 0 hours; a
@@ -234,4 +236,5 @@ def elective_rows_filled(
                     BASIS_HOURS,
                 )
     filled = tuple(FilledRow(course, *row_of[course]) for course in outside if course in row_of)
-    return RowFilling(filled=filled, unbacked=unbacked)
+    carried = tuple(sorted((bare(code), row) for row, code in carrier_of.items()))
+    return RowFilling(filled=filled, carried=carried, unbacked=unbacked)

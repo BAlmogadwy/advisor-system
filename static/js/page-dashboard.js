@@ -100,6 +100,7 @@ const IS_AR = document.documentElement.lang === 'ar';
     missing: IS_AR ? 'ناقصة' : 'Missing',
     unlocks: IS_AR ? 'يفتح' : 'Unlocks',
     electiveUnnamed: IS_AR ? 'لم يحدد القسم المقرر بعد' : 'not named by the department yet',
+    electiveUsed: IS_AR ? 'مقرراته مجتازة أو قيد الدراسة' : 'its courses are all passed or being taken',
     noDownstream: IS_AR ? 'لا توجد مقررات لاحقة تعتمد عليه.' : 'No direct downstream courses found.',
     topImportance: IS_AR ? 'الأعلى أهمية' : 'TOP IMPORTANCE',
     actionPlan: IS_AR ? 'خطة العمل' : 'Action Plan',
@@ -1011,7 +1012,7 @@ const IS_AR = document.documentElement.lang === 'ar';
   function planCode(c) {
     if (!c.electives) return c.course_code;
     const codes = c.electives.map((e) => e.course_code).join(' / ');
-    return codes ? `${codes} (${c.course_code})` : `${c.course_code}: ${T.electiveUnnamed}`;
+    return codes ? `${codes} (${c.course_code})` : `${c.course_code}: ${c.electives_used ? T.electiveUsed : T.electiveUnnamed}`;
   }
 
   function renderCourseDrawer() {

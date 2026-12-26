@@ -16,6 +16,7 @@ from copy import deepcopy
 from typing import Any
 
 from core.models import ProgrammeRequirement, Student
+from core.services.elective_row_filling import elective_rows_filled
 from core.services.elective_validation import ElectiveMappingError, ElectiveSelection
 from core.services.eligibility import evaluate_prerequisites
 from core.services.student_helpers import (
@@ -95,13 +96,91 @@ def electives_for_student(
     return found
 
 
-def electives_of_row(options: list[dict[str, Any]], status: str) -> list[dict[str, Any]]:
-    """What an elective can still be: the one being taken, else all but those passed before."""
-    if status == "studying":
-        kept = [option for option in options if option["status"] == "studying"]
-    else:
-        kept = [option for option in options if option["status"] != "passed"]
-    return kept or options
+def electives_of_plan(
+    program: str,
+    year: object,
+    term: object,
+    *,
+    passed: set[str],
+    studying: set[str],
+    credits: tuple[int, int] = (0, 0),
+    strict_passed_only: bool = False,
+    later: bool = False,
+) -> dict[str, dict[str, Any]]:
+    """Every elective of the plan that is not passed -> what it can still be, for one student.
+
+    ``electives``        the courses mapped to it that the student has neither passed nor is
+                         taking; when one being taken counts for this elective, that one alone
+    ``other_electives``  the rest of them, when one is being taken
+    ``electives_used``   True when courses are mapped to it and none of them is left
+
+    A course being taken counts for ONE elective, by the rule the forecast has
+    (``elective_row_filling``). ``later`` asks about a term after the one those are taken in:
+    they are over by then and stand for nothing.
+    """
+    mapped = {
+        slot: electives_for_student(
+            options,
+            passed=passed,
+            studying=studying,
+            credits=credits,
+            strict_passed_only=strict_passed_only,
+        )
+        for slot, options in mapped_electives(program, year, term).items()
+        if slot not in passed
+    }
+    taken = {
+        option["course_code"]: option["credit_hours"]
+        for options in mapped.values()
+        for option in options
+        if option["status"] == "studying"
+    }
+    row_of: dict[str, str] = {}
+    if taken and not later:
+        plan_rows = {
+            normalize_code(code): {"credits": hours, "term": due, "type": kind}
+            for code, hours, due, kind in ProgrammeRequirement.objects.filter(
+                program=program
+            ).values_list("course_code", "credit_hours", "programme_term", "type")
+            if normalize_code(code) in mapped
+        }
+        filling = elective_rows_filled(
+            program,
+            year,
+            term,
+            current={**taken, **{slot: 0 for slot in mapped if slot in studying}},
+            plan_rows=plan_rows,
+            passed=passed,
+        )
+        row_of = {
+            **{one.course_code: one.row_code for one in filling.filled},
+            **dict(filling.carried),
+        }
+
+    found: dict[str, dict[str, Any]] = {}
+    for slot, options in mapped.items():
+        now = [option for option in options if row_of.get(option["course_code"]) == slot]
+        left = [option for option in options if option["status"] == "not_taken"]
+        found[slot] = {"electives": now or left}
+        if now and left:
+            found[slot]["other_electives"] = left
+        if options and not now and not left:
+            found[slot]["electives_used"] = True
+    return found
+
+
+def courses_of_electives(slots: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The electives of a named report as one list: each course once, with the ``slots`` it can be.
+
+    An elective that has no course to show follows as itself, with an empty ``slots``.
+    """
+    courses: dict[str, dict[str, Any]] = {}
+    for slot in slots:
+        for option in slot.get("electives") or ():
+            course = courses.setdefault(option["course_code"], {**option, "slots": []})
+            course["slots"].append(slot["code"])
+    alone = [{**slot, "slots": []} for slot in slots if not slot.get("electives")]
+    return [*courses.values(), *alone]
 
 
 def elective_label(electives: list[dict[str, Any]]) -> str:
@@ -115,10 +194,10 @@ def name_electives(
 ) -> dict[str, Any]:
     """A copy of one student's report in which each elective is named by the courses mapped to it.
 
-    Every row of an elective that is not passed gets ``electives`` (``electives_for_student``),
-    and its name becomes theirs, with the elective's own code behind it. ``code`` stays as it is:
-    the reports, the maps and the links go by it. A block with a year, a term and courses of its
-    own (``term_plan``) is named by the mapping of that term.
+    Every row of an elective that is not passed gets what ``electives_of_plan`` says of it, and
+    its name becomes the names of ``electives``, with the elective's own code behind them.
+    ``code`` stays as it is: the reports, the maps and the links go by it. A block with a year, a
+    term and courses of its own (``term_plan``) is named by the mapping of that term.
     """
     found = (
         Student.objects.filter(student_id=student_id)
@@ -129,37 +208,27 @@ def name_electives(
         return payload
     program = str(found[0] or "")
     passed, studying, _failed = get_student_course_status_sets(student_id)
-    terms: dict[tuple[str, str], dict[str, list[dict[str, Any]]]] = {}
+    asked = (str(year), str(term))
+    copied = deepcopy(payload)
+    studying = studying | _rows_in_progress(copied)
+    terms: dict[tuple[str, str], dict[str, dict[str, Any]]] = {}
 
-    def mapped(when: tuple[str, str]) -> dict[str, list[dict[str, Any]]]:
+    def electives(when: tuple[str, str]) -> dict[str, dict[str, Any]]:
         if when not in terms:
-            slots = mapped_electives(program, *when)
-            names: dict[str, str] = {}
+            terms[when] = electives_of_plan(
+                program,
+                *when,
+                passed=passed,
+                studying=studying,
+                credits=(int(found[1] or 0), int(found[2] or 0)),
+                later=when != asked,
+            )
             if arabic:
-                from core.services.student_sections import arabic_term_section_course_names
-
-                names = arabic_term_section_course_names(
-                    {option["course_code"] for found in slots.values() for option in found},
-                    program=program,
-                )
-            terms[when] = {
-                slot: [
-                    {**option, "course_name": names.get(option["course_code"], "")}
-                    if names.get(option["course_code"])
-                    else option
-                    for option in electives_for_student(
-                        options,
-                        passed=passed,
-                        studying=studying,
-                        credits=(int(found[1] or 0), int(found[2] or 0)),
-                    )
-                ]
-                for slot, options in slots.items()
-            }
+                _name_in_arabic(terms[when], program)
         return terms[when]
 
-    def name_of(slot: str, electives: list[dict[str, Any]]) -> str:
-        names = [option["course_name"] or option["course_code"] for option in electives]
+    def name_of(slot: str, options: list[dict[str, Any]]) -> str:
+        names = [option["course_name"] or option["course_code"] for option in options]
         return f"{' / '.join(names)} ({slot})"
 
     def walk(value: Any, when: tuple[str, str]) -> None:
@@ -171,27 +240,58 @@ def name_electives(
             return
         if isinstance(value.get("courses"), list) and value.get("academic_year"):
             when = (str(value["academic_year"]), str(value.get("term")))
-        slot = normalize_code(value.get("code") or value.get("course_code") or "")
-        status = str(value.get("attempt_status") or value.get("status") or "")
+        slot, status = _row_of(value)
         named = "name" if "name" in value else "course_name" if "course_name" in value else ""
         if slot and named and status != "passed" and not value.get("offered_course_code"):
-            options = mapped(when).get(slot)
-            if options is not None:
-                value["electives"] = electives_of_row(options, status)
-                if options:
-                    value[named] = name_of(slot, value["electives"])
+            stands_for = electives(when).get(slot)
+            if stands_for is not None:
+                value.update(stands_for)
+                if stands_for["electives"]:
+                    value[named] = name_of(slot, stands_for["electives"])
                 return
         if isinstance(value.get("nameOf"), dict) and isinstance(value.get("statusOf"), dict):
-            for slot, options in mapped(when).items():
+            for slot, stands_for in electives(when).items():
                 status = value["statusOf"].get(slot)
-                if options and status and status != "passed":
-                    electives = electives_of_row(options, status)
-                    value["nameOf"][slot] = name_of(slot, electives)
-                    value.setdefault("labelOf", {})[slot] = elective_label(electives)
+                if stands_for["electives"] and status and status != "passed":
+                    value["nameOf"][slot] = name_of(slot, stands_for["electives"])
+                    value.setdefault("labelOf", {})[slot] = elective_label(stands_for["electives"])
             return
         for one in value.values():
             walk(one, when)
 
-    copied = deepcopy(payload)
-    walk(copied, (str(year), str(term)))
+    walk(copied, asked)
     return copied
+
+
+def _row_of(value: dict[str, Any]) -> tuple[str, str]:
+    return (
+        normalize_code(value.get("code") or value.get("course_code") or ""),
+        str(value.get("attempt_status") or value.get("status") or ""),
+    )
+
+
+def _rows_in_progress(value: Any) -> set[str]:
+    """The codes a report itself calls "studying": it can know more than the course records."""
+    if isinstance(value, list):
+        return {code for one in value for code in _rows_in_progress(one)}
+    if not isinstance(value, dict):
+        return set()
+    code, status = _row_of(value)
+    return ({code} if code and status == "studying" else set()) | {
+        code for one in value.values() for code in _rows_in_progress(one)
+    }
+
+
+def _name_in_arabic(electives: dict[str, dict[str, Any]], program: str) -> None:
+    from core.services.student_sections import arabic_term_section_course_names
+
+    options = [
+        option
+        for row in electives.values()
+        for option in (*row["electives"], *row.get("other_electives", ()))
+    ]
+    names = arabic_term_section_course_names(
+        {option["course_code"] for option in options}, program=program
+    )
+    for option in options:
+        option["course_name"] = names.get(option["course_code"]) or option["course_name"]

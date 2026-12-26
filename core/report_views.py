@@ -26,8 +26,7 @@ from core.services.high_priority_missing import (
     run_missing_high_priority_report,
 )
 from core.services.mapped_electives import (
-    electives_for_student,
-    electives_of_row,
+    electives_of_plan,
     mapped_electives,
 )
 from core.services.planner_drafts import planning_term
@@ -254,8 +253,8 @@ def _build_student_plan_payload(
     """The student's plan, term by term, with where they stand in each course.
 
     With ``elective_term``, a year and a term, each elective of the plan that is not passed
-    has ``electives``: the courses mapped to it in that term (``mapped_electives``), with
-    where the student stands in each. One of them that is being studied is the one it is.
+    has ``electives``: the courses mapped to it in that term that it can still be, with where
+    the student stands in each (``electives_of_plan``).
     """
     program = get_student_program(student_id)
     if not program:
@@ -296,14 +295,19 @@ def _build_student_plan_payload(
         )
     )
 
-    electives = mapped_electives(program, *elective_term) if elective_term else {}
-    credits = (
-        Student.objects.filter(student_id=student_id)
-        .values_list("total_earned_credits", "current_registered_credits")
-        .first()
-        if electives
-        else None
-    ) or (0, 0)
+    electives: dict[str, dict[str, object]] = {}
+    if elective_term:
+        credits = Student.objects.filter(student_id=student_id).values_list(
+            "total_earned_credits", "current_registered_credits"
+        ).first() or (0, 0)
+        electives = electives_of_plan(
+            program,
+            *elective_term,
+            passed=passed,
+            studying=studying,
+            credits=(int(credits[0] or 0), int(credits[1] or 0)),
+            strict_passed_only=strict_passed_only,
+        )
 
     terms: dict[int, list[dict[str, object]]] = {t: [] for t in range(1, 11)}
 
@@ -350,17 +354,8 @@ def _build_student_plan_payload(
             "missing_prereqs": missing_prereqs,
             "importance_score": float(importance_scores.get(code, 0.0)),
         }
-        if code in electives and status != "passed":
-            item["electives"] = electives_of_row(
-                electives_for_student(
-                    electives[code],
-                    passed=passed,
-                    studying=studying,
-                    credits=(int(credits[0] or 0), int(credits[1] or 0)),
-                    strict_passed_only=strict_passed_only,
-                ),
-                status,
-            )
+        if status != "passed":
+            item.update(electives.get(code, {}))
 
         if 1 <= term <= 10:
             terms[term].append(item)
