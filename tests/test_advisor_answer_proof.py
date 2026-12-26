@@ -937,6 +937,19 @@ AI342 = {
         ("AI221 is a prerequisite for AI342.", False),
         ("MATH243 is a prerequisite for AI342.", True),
         ("AI342 requires MATH243.", True),
+        ("AI342 is not open until you pass MATH243.", True),
+        ("AI342 is not open until you pass AI221.", False),
+        ("AI342 لا يفتح إلا بعد نجاحك في MATH243.", True),
+        ("AI342 لا يتطلب AI221.", True),
+        ("AI342 لا يتطلب MATH243.", False),
+        ("AI221 is not required for AI342.", True),
+        ("MATH243 is not required for AI342.", False),
+        ("متطلب AI342 هو MATH243.", True),
+        ("متطلب AI342 هو AI221.", False),
+        ("المتطلب السابق لـ AI342 هو AI221.", False),
+        ("The prerequisite for AI342 is AI221.", False),
+        ("The prerequisite for AI342 is MATH243.", True),
+        ("مواد مثل AI342 تتطلب وقتًا للمذاكرة، ومعها AI221 في الأسبوع نفسه.", True),
         ("AI331 clears a mandatory requirement, as AI342 does.", True),
     ],
 )
@@ -952,3 +965,89 @@ def test_the_course_that_opens_may_stand_in_the_heading():
     # Not on record: the server looks it up, and then it is known.
     unknown = found(lines, rows=[LOCKED, {"tool": "x", "ok": True, "course_code": "AI342"}])
     assert ("AI342",) in [problem.prerequisites_of for problem in unknown]
+
+
+@pytest.mark.parametrize(
+    ("line", "passes"),
+    [
+        ("هناك تداخلان في مواعيد المحاضرات.", False),
+        ("There are two clashes in your timetable.", False),
+        ("لا يوجد تعارض في جدولك.", True),
+        ("إذا كان هناك تعارض في جدولك فراجع المرشد.", True),
+        ("قد يكون هناك تعارض في جدولك لو أضفت مادة.", True),
+        ("المحاضرات متقاربة يوم الأحد.", True),
+    ],
+)
+def test_a_clash_of_the_registered_timetable_is_a_real_one(line, passes):
+    apart = [dict(row, day="SUN") for row in TIMETABLE["meetings"]]
+    apart[1] |= {"start": "18:10", "end": "19:20"}  # five minutes later
+    wrong = found(line, rows=[{**TIMETABLE, "meetings": apart}])
+    assert {problem.line for problem in wrong} == (set() if passes else {line})
+    # Two that do meet at one time may be told of.
+    apart[1]["start"] = "17:40"
+    assert "no clash" not in str(found(line, rows=[{**TIMETABLE, "meetings": apart}]))
+
+
+@pytest.mark.parametrize(
+    ("line", "passes"),
+    [
+        ("نحن الآن في الفصل الثاني (1448/1).", False),
+        ("نحن الآن في الفصل الأول (1448/1).", True),
+        ("جدولك للفصل الدراسي الأول ١٤٤٨/١.", True),
+        ("We are in the second semester (1448/1).", False),
+        ("الفصل الأول والفصل الثاني (1448/1 و1448/2).", True),
+    ],
+)
+def test_the_name_of_a_term_agrees_with_its_number(line, passes):
+    assert ("not its number" in str(found(line, rows=[TIMETABLE]))) is not passes
+
+
+@pytest.mark.parametrize(
+    ("line", "passes"),
+    [
+        ("فترة الحذف من 1-ديسمبر-2026 وتنتهي 31-ديسمبر-2026.", True),
+        ("بدأت الفترة 1-ديسمبر-2026، وآخر موعد 31-ديسمبر-2026.", True),
+        ("آخر يوم 1-ديسمبر-2026.", False),
+    ],
+)
+def test_a_period_that_is_open_has_not_passed(line, passes):
+    rows = [
+        {
+            "tool": "policy_lookup",
+            "ok": True,
+            "today": "السبت 26-ديسمبر-2026",
+            "matches": [{"starts": "1-ديسمبر-2026", "ends": "31-ديسمبر-2026"}],
+        }
+    ]
+    assert (found(line, rows=rows) == []) is passes
+
+
+@pytest.mark.parametrize(
+    ("line", "passes"),
+    [
+        ("كان آخر موعد للاعتذار الأربعاء 17 جمادى الأولى 1448هـ (28 أكتوبر 2026).", True),
+        ("كان آخر موعد للاعتذار الخميس 17 جمادى الأولى 1448هـ (28 أكتوبر 2026).", False),
+        ("العمادة هي الجهة المخولة بقبول طلبك بعد الموعد.", False),
+        ("هم المخولون بقبول طلبك بعد انتهاء الموعد.", False),
+        ("يحتاج الأمر لتدخل يدوي من العمادة.", False),
+        ("البوابة هي الوحيدة المخولة بالتسجيل.", True),
+    ],
+)
+def test_a_deadline_gone_by_and_what_is_made_up_about_it(line, passes):
+    rows = [
+        {
+            "tool": "policy_lookup",
+            "ok": True,
+            "today": "السبت 26-ديسمبر-2026",
+            "matches": [
+                {
+                    "title_ar": "تقديم طلب الاعتذار عن الفصل الدراسي",
+                    "deadline": {
+                        "hijri": "17-جمادى الأولى-1448",
+                        "gregorian": "الأربعاء 28-أكتوبر-2026",
+                    },
+                }
+            ],
+        }
+    ]
+    assert (found(line, rows=rows) == []) is passes

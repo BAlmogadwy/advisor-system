@@ -658,3 +658,24 @@ def test_a_follow_up_with_the_model_down_is_a_failed_turn(results):
     past = [{"role": "user", "content": "وش أركز عليه؟"}, {"role": "assistant", "content": "AI221"}]
     with pytest.raises(LLMUnavailable):
         ask(Model(LLMTimeout("down")), "وليش؟", history=past)
+
+
+@pytest.mark.parametrize(
+    ("page", "passes"), [("خصص 3 ساعات يوميًا للمذاكرة.", True), ("انظر ص 3.", False)]
+)
+def test_the_last_letter_of_a_word_is_no_page(results, page, passes):
+    model = Model(calls(("my_timetable", {})), says(f"{RIGHT}\n{page}"), says(RIGHT))
+    answer = ask(model)["answer"]
+    assert (page in answer) is passes
+
+
+def test_a_follow_up_leaves_the_time_to_the_model(results):
+    """The record says which courses to take next; to search for their sections now is too slow."""
+    results["get_student_context"] = {
+        "tool": "get_student_context",
+        "ok": True,
+        "student_context": {"recommendations": [{"code": "AI331"}]},
+    }
+    past = [{"role": "user", "content": "وش آخذ؟"}, {"role": "assistant", "content": "AI331"}]
+    assert ask(Model(says("العفو!")), "شكرا", history=past)["answer"] == "العفو!"
+    assert [name for name, *_ in results["calls"]] == ["get_student_context"]

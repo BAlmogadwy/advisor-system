@@ -664,6 +664,13 @@ _HABIT = re.compile(
 )
 
 
+_IF_THERE_IS_A_CLASH = re.compile(
+    r"\W*[وف]?(?:إذا|اذا|لو|if)\s+(?:كان|وجد|ظهر|حصل|there|you)[^.،,\n]{0,40}"
+    r"(?:تعارض|تداخل|clash|conflict|overlap)",
+    re.IGNORECASE,
+)
+
+
 def _is_a_habit(sentence: str) -> bool:
     """Hours of study or sleep: no course is named, and nothing of the plan."""
     return bool(
@@ -693,6 +700,8 @@ def _is_proven(
     if not named <= record.codes:
         return False
     sections = _cohort_sections(sentence)
+    if _IF_THERE_IS_A_CLASH.match(sentence) and not named and not re.search(r"\d", sentence):
+        return True  # «إذا كان هناك تعارض فراجع المرشد» says of no clash that there is one
     if _is_a_habit(sentence):
         # «ذاكر 3 ساعات يوميًا» says nothing of the record.
         return not objections(ac._CREDIT_FIGURE.sub(" ", sentence))
@@ -818,7 +827,7 @@ _RULE_CLAIM = re.compile(
 )
 #: A way round a rule, and who grants it. «راجع مرشدك» is no such thing.
 _PERMISSION = re.compile(
-    r"إذن\s+خاص|استثناء|موافقة\s+(?:خاصة|من|عميد|العميد|رئيس|القسم|الكلية|العمادة)|عميد\s"
+    r"إذن\s+خاص|استثناء|المخول\w*\s+ب(?:قبول|الموافقة|منح|استقبال)|تدخل\s+يدوي|إضافة\s+خاصة|موافقة\s+(?:خاصة|من|عميد|العميد|رئيس|القسم|الكلية|العمادة)|عميد\s"
     r"|\b(?:special (?:permission|approval)|waiver|the dean|dean's)\b",
     re.IGNORECASE,
 )
@@ -1184,12 +1193,20 @@ def _wrong_edge(line: str, record: _Record, whole: str) -> str:
         last = {row[1:3] for row in _dates_in(ends)}
         if said & first and not said & last:
             return f"This is the first day of the period. Its last day is {ends}."
+    # «من 1 ديسمبر وينتهي 31 ديسمبر»: the day behind the word is the last one.
+    last_word = _LAST_DAY.search(line)
+    told = _dates_in(line[last_word.start() :] if last_word else line) or _dates_in(line)
     today = max((_as_date(row.get("today")) for row in record.rows), default=None, key=_or_first)
     if today and not _HAS_PASSED.search(whole):
         years = {found.year for found in map(_as_date, _texts(record.rows)) if found}
-        for _weekday, day, month, year in _dates_in(line):
+        open_since = {
+            _as_date(node.get("starts"))
+            for node in _walk(record.rows)
+            if isinstance(node.get("ends"), str) and _or_first(_as_date(node["ends"])) >= today
+        }
+        for _weekday, day, month, year in told:
             when = [_as_date(f"{day} {month} {each}") for each in ({year} if year else years)]
-            if when and all(each and each < today for each in when):
+            if when and all(each and each < today and each not in open_since for each in when):
                 return (
                     f"This day has passed: today is {today.isoformat()}. Say that it has passed, "
                     "and do not tell the student to act before it."
@@ -1271,9 +1288,54 @@ _OPENS = re.compile(
 )
 #: «AI331 يتطلب AI221», «لن تسجل AI331 إلا بعد نجاحك في AI221»: the first waits for the second.
 _WAITS_FOR = re.compile(
-    r"(?<![\u0621-\u064a])[وف]?[يت](?:تطلب|شترط)|إلا\s+بعد|\b(?:requires?\b|until you (?:have )?pass)",
+    r"(?<![\u0621-\u064a])[وف]?[يت](?:تطلب|شترط)|إلا\s+بعد"
+    r"|\b(?:requires?\b|(?:until|unless) (?:after )?you (?:have )?pass)",
     re.IGNORECASE,
 )
+#: «لا يفتح إلا بعد»: nothing is denied by it, and what opens stands first.
+_ONLY_AFTER = re.compile(
+    r"إلا\s+بعد|\b(?:until|unless) (?:after )?you (?:have )?pass", re.IGNORECASE
+)
+_NOT_REQUIRED = re.compile(
+    r"(?<![\u0621-\u064a])(?:لا|لم|لن|ليست?|غير|بدون)\s+(?:[يت]?ت?طلب|[يت]شترط|[يت]فتح|متطلب)"
+    r"|\b(?:not|n't|never|no)\s+(?:\w+\s+)?(?:requires?d?|prerequisites?|opens?|unlocks?)\b",
+    re.IGNORECASE,
+)
+#: «متطلب CS211 هو CS112», «the prerequisites for CS211 are …»: what it waits for stands last.
+_REQUIREMENT = re.compile(r"متطلب\w*|\bprerequisites?\b", re.IGNORECASE)
+_IS = re.compile(r"\s(?:هو|هي|هما|is|are)\s|[:=]", re.IGNORECASE)
+#: «يتطلب وقتًا للمذاكرة»: it is no course that is required.
+_EFFORT = re.compile(
+    r"\s*(?:منك\s+)?(?:وقت|جهد|تركيز|مذاكر|دراس|عمل|(?:\w+\s+)?(?:time|effort|work|focus)\b)",
+    re.IGNORECASE,
+)
+
+
+def _pairs_said(sentence: str, above: set[str]) -> tuple[set[tuple[str, str]], bool]:
+    """(what is needed, for what) as a sentence has it, and whether it denies them."""
+    codes = ac._course_codes_in_text
+    denied = bool(_NOT_REQUIRED.search(sentence)) and not _ONLY_AFTER.search(sentence)
+    one_above = above if len(above) == 1 else set()
+    requirement = _REQUIREMENT.search(sentence)
+    if requirement and not codes(sentence[: requirement.start()]):
+        behind = sentence[requirement.end() :]
+        is_ = _IS.search(behind)
+        if is_ and codes(behind[: is_.start()]):
+            of, needs = codes(behind[: is_.start()]), codes(behind[is_.end() :])
+            return {(x, y) for x in needs for y in of if x != y}, denied
+    waits = _ONLY_AFTER.search(sentence) or _WAITS_FOR.search(sentence)
+    opens = None if waits else _OPENS.search(sentence)
+    word = waits or opens
+    if not word:
+        return set(), denied
+    before, behind = codes(sentence[: word.start()]), sentence[word.end() :]
+    if waits:
+        if _EFFORT.match(behind):
+            return set(), denied
+        first, then = codes(behind), before
+    else:
+        first, then = before or one_above, codes(behind)
+    return {(x, y) for x in first for y in then if x != y}, denied
 
 
 def _what_opens_what(lines: list[str], record: _Record) -> Iterator[Problem]:
@@ -1282,22 +1344,19 @@ def _what_opens_what(lines: list[str], record: _Record) -> Iterator[Problem]:
     for line in lines:
         for sentence in ac._clauses(line):
             here = ac._course_codes_in_text(sentence)
-            for pattern, opener_first in ((_OPENS, True), (_WAITS_FOR, False)):
-                word = pattern.search(sentence)
-                if not word or re.search(r"(?:^|\s)ليست?\s|\bnot (?:a )?pre", sentence):
-                    continue
-                before = ac._course_codes_in_text(sentence[: word.start()])
-                after = ac._course_codes_in_text(sentence[word.end() :])
-                first, then = (before, after) if opener_first else (after, before)
-                first = first or (above if len(above) == 1 else set())
-                pairs = {(x, y) for x in first for y in then if x != y} - record.opens
-                if not pairs:
-                    continue
-                unknown = sorted({y for _x, y in pairs if y not in record.requires})
+            said, denied = _pairs_said(sentence, above)
+            unknown = sorted({y for x, y in said - record.opens if y not in record.requires})
+            wrong = {
+                (x, y)
+                for x, y in said
+                if ((x, y) in record.opens) == denied and (denied or y in record.requires)
+            }
+            if unknown or wrong:
                 told = "; ".join(
-                    f"{y} needs {', '.join(sorted(record.requires[y])) or 'nothing'}, not {x}"
-                    for x, y in sorted(pairs)
-                    if y in record.requires
+                    f"{y} does need {x}"
+                    if denied
+                    else f"{y} needs {', '.join(sorted(record.requires[y])) or 'nothing'}, not {x}"
+                    for x, y in sorted(wrong)
                 )
                 yield Problem(
                     line,
@@ -1308,6 +1367,63 @@ def _what_opens_what(lines: list[str], record: _Record) -> Iterator[Problem]:
                     prerequisites_of=tuple(unknown),
                 )
             above = here or above
+
+
+#: «هناك تداخلان في مواعيد المحاضرات».
+_THERE_IS_A_CLASH = re.compile(
+    r"(?:هناك|يوجد|توجد|لديك|عندك|فيه)\s[^.،؛؟!\n]{0,25}(?:تداخل|تعارض)"
+    r"|\b(?:there (?:is|are)|you have|has|have)\b[^.,;?!\n]{0,25}\b(?:clash|overlap|conflict)",
+    re.IGNORECASE,
+)
+_NO_CLASH = re.compile(
+    r"(?<![\u0621-\u064a])(?:لا|ما|لم|لن|ليس|بدون|دون|أي|هل|قد)\s|\b(?:no|not|any|without|may)\b",
+    re.IGNORECASE,
+)
+
+
+def _a_clash_that_is_none(sentence: str, record: _Record) -> bool:
+    """A clash told of the registered timetable, in which no two classes meet at one time."""
+    if not _THERE_IS_A_CLASH.search(sentence) or _NO_CLASH.search(sentence):
+        return False
+    if _IF.search(sentence) or not re.search(
+        r"محاضر|جدول|مواعيد|\b(?:class|timetable|schedule|lecture)", sentence, re.IGNORECASE
+    ):
+        return False
+    meetings = [
+        (str(row.get("day")), str(row.get("start")).zfill(5), str(row.get("end")).zfill(5), code)
+        for result in record.rows
+        if result.get("tool") == "my_timetable" and result.get("schedule_kind") == "REGISTERED"
+        for row in result.get("meetings") or []
+        if (code := ac._normalise_course_token(row.get("course_code")))
+    ]
+    if not meetings or ac._course_codes_in_text(sentence) - {row[3] for row in meetings}:
+        return False
+    return not any(
+        a[3] != b[3] and a[0] == b[0] and a[1] < b[2] and b[1] < a[2]
+        for a in meetings
+        for b in meetings
+    )
+
+
+#: «الفصل الثاني (1448/1)»: the name of a term beside its number.
+_TERM_NAMED = re.compile(
+    r"(?:(?:الفصل|الترم)\s+(?:الدراسي\s+)?(الأول|الاول|الثاني|الصيفي)"
+    r"|\b(first|second|summer)\s+(?:semester|term))[^\d\n]{0,12}14\d\d\s*/\s*([1-3])(?![\d/])",
+    re.IGNORECASE,
+)
+_TERM_NUMBER = {
+    **dict.fromkeys(("الأول", "الاول", "first"), "1"),
+    **dict.fromkeys(("الثاني", "second"), "2"),
+    **dict.fromkeys(("الصيفي", "summer"), "3"),
+}
+
+
+def _term_misnamed(line: str) -> bool:
+    found = list(_TERM_NAMED.finditer(line.translate(ac._ARABIC_INDIC_DIGITS)))
+    names = re.findall(r"الأول|الاول|الثاني|الصيفي|\bfirst\b|\bsecond\b|\bsummer\b", line)
+    return len(set(names)) == 1 and any(
+        _TERM_NUMBER[(one[1] or one[2]).lower()] != one[3] for one in found
+    )
 
 
 def _says(rules: list[dict[str, Any]], line: str) -> bool:
@@ -1497,6 +1613,20 @@ def _free_answer_problems(
                     EXACT_ACADEMIC_FIGURE_MISMATCH,
                     f"The grade average {', '.join(wrong)} is in no function result.",
                 )
+        if _term_misnamed(plain):
+            yield Problem(
+                line,
+                UNSUPPORTED_ACADEMIC_FACT,
+                "The name of this term is not its number: 1 is the first term of the year, 2 the "
+                "second, 3 the summer.",
+            )
+        if any(_a_clash_that_is_none(each, record) for each in ac._clauses(plain)):
+            yield Problem(
+                line,
+                UNSUPPORTED_ACADEMIC_FACT,
+                "No two classes of the registered timetable meet at one time: there is no clash. "
+                "Classes that follow closely are not a clash.",
+            )
         if _numeric_dates(plain) - numeric_dates:
             yield Problem(line, UNSUPPORTED_ACADEMIC_FACT, "This date is in no function result.")
         if _DATE.search(plain.translate(ac._ARABIC_INDIC_DIGITS)):
@@ -1505,6 +1635,14 @@ def _free_answer_problems(
                     found
                     for text in (*_texts(record.rows), said_by_student)
                     for found in _dates_in(text)
+                ]
+                # The two forms of one day: the day of the week stands at one of them only.
+                dates += [
+                    (day[0], *hijri[1:])
+                    for node in _walk(record.rows)
+                    if isinstance(node.get("hijri"), str) and isinstance(node.get("gregorian"), str)
+                    for hijri in _dates_in(node["hijri"])
+                    for day in _dates_in(node["gregorian"])
                 ]
             wrong_date = _wrong_dates(plain, dates) or _wrong_edge(plain, record, whole)
             if wrong_date:

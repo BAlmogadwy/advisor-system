@@ -141,6 +141,7 @@ _CLEARER_NAMES = {
 #: How many recommended courses are looked up among the sections without being asked.
 _LOOKED_UP_WITH_A_RECOMMENDATION = 8
 _LONGEST_ANSWER = 8_000
+_END_OF_A_WORD = re.compile(r"(?<=[\u0621-\u064a])ص+(?=\s*\.?\s*[0-9٠-٩])")
 
 
 def _clearer(value: Any) -> Any:
@@ -460,10 +461,13 @@ def answer_student_advisor_thinking(
             shown |= _what_can_be_added(fetch("recommend_feasible_course_addition", {}))
         elif codes:
             shown = {**shown, "sections": "Which sections a later term will have is not on file."}
+        return with_the_room(shown)
+
+    def with_the_room(shown: dict[str, Any]) -> dict[str, Any]:
         room = _room_left(shown)
-        if room is not None:
-            shown = {**shown, "credit_hours_the_student_may_still_add": room}
-        return shown
+        if room is None:
+            return shown
+        return {**shown, "credit_hours_the_student_may_still_add": room}
 
     def run_function(call: Any) -> dict[str, Any]:
         key = call.name + json.dumps(
@@ -523,7 +527,9 @@ def answer_student_advisor_thinking(
             said_by_student="\n".join(m["content"] for m in past if m["role"] == "user"),
         )
         citations = v2._retrieved_citations(_with_the_credit_rule(local_results))
-        if v2._bad_citations(text, citations) or v2._fabricated_policy_ids(text, citations):
+        # «خصص 3 ساعات» is no page 3: the shared pattern takes the last letter of a word for «ص».
+        pages = _END_OF_A_WORD.sub("", text)
+        if v2._bad_citations(pages, citations) or v2._fabricated_policy_ids(text, citations):
             found.append(
                 Problem(
                     "",
@@ -598,7 +604,9 @@ def answer_student_advisor_thinking(
         # «وليش هي بالذات؟» needs the record too, and its results are not in the history. Left to
         # ask for them itself, a small model answered from its own words of before, or made up
         # courses.
-        record = look_up("get_student_context", {})
+        # The record alone: the search for sections takes the time that the model needs, and
+        # «شكرًا» has no use for it. The check brings the sections where an answer needs them.
+        record = with_the_room(fetch("get_student_context", {}))
         if record.get("ok"):
             messages[-1] = {
                 **messages[-1],
