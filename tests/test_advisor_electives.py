@@ -161,6 +161,9 @@ def _register(code: str) -> None:
     [
         ("For your first program elective, AI463 is open to you.", True),
         ("AI464 is blocked for you.", True),
+        ("For your elective AI1, AI463 is open to you.", True),
+        ("For your elective AI1, AI464 is open to you.", False),
+        ("Your elective AI1 is blocked.", False),
         ("Courses with prerequisites met (open):\n- CS111\n- AI463", True),
         ("AI464 is open to you.", False),
         ("AI463 is blocked for you.", False),

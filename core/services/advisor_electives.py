@@ -22,7 +22,8 @@ NOTE = (
     "has not passed: name them, with their codes, instead of the slot. With status `studying` it "
     "is the course the student takes for the slot. An empty list means that no course can be "
     "named for the slot: `reason` says why. Never guess one, and never use the list of one term "
-    "for another term."
+    "for another term. A row named `X / Y (AI1)` says what the slot can be, not that the student "
+    "takes X and Y."
 )
 _UNNAMED = "The department has not named a course for it in this term yet."
 _USED = "Every course mapped to it is already passed or being taken."
