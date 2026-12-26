@@ -169,7 +169,9 @@ def test_my_progress_overlays_registered_but_not_expected_as_studying(
     assert result["counts"]["studying"] == 1
     assert "AI2" in result["elective_slots"]
     assert "AI1" not in result["elective_slots"]
-    assert "AI331" in {row["code"] for row in result["prerequisites_satisfied"]}
+    # AI331 waits for AI1 alone, which is being studied: known, and not passed yet.
+    blocked = {row["code"]: row["why"] for row in result["prerequisite_blocked"]}
+    assert blocked["AI331"] == ["needs AI1, which is being studied now and not passed yet"]
 
 
 def test_my_plan_by_term_uses_the_same_registered_only_status_overlay(
@@ -534,7 +536,8 @@ def test_course_comparison_classifies_registered_concrete_alias_as_studying(
     assert by_code["AI463"]["academic_status"] == "studying"
     assert by_code["AI463"]["recommendation"]["state"] == ("ALREADY_IN_CURRENT_TIMETABLE")
     assert by_code["AI463"]["graduation"]["status"] == "ALREADY_STUDYING"
-    assert by_code["AI331"]["academic_status"] == "open_now"
+    assert by_code["AI331"]["academic_status"] == "blocked"
+    assert [row["course_code"] for row in by_code["AI331"]["missing_prerequisites"]] == ["AI1"]
     projected = PROJECTORS["course_choice_comparison"](result, RemoteIdentityMap())
     projected_by_code = {row["course_code"]: row for row in projected["candidates"]}
     assert projected_by_code["AI463"]["requirement_course_code"] == "AI1"

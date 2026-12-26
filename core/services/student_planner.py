@@ -34,7 +34,7 @@ from typing import Any
 from core.models import ProgrammeRequirement, Student
 from core.services.recommender import recommend_next_courses
 from core.services.student_helpers import normalize_code
-from core.services.student_plan import online_meetings
+from core.services.student_plan import current_courses_will_be_done, online_meetings
 from core.services.student_sections import (
     UnknownStudentGender,
     get_student_term_baseline,
@@ -453,7 +453,17 @@ def build_student_options(request: PlannerRequest) -> dict[str, Any]:
     recommended = (
         [
             normalize_code(c)
-            for c in (recommend_next_courses(student_id, request.year, request.term) or [])
+            for c in (
+                recommend_next_courses(
+                    student_id,
+                    request.year,
+                    request.term,
+                    strict_passed_only=not current_courses_will_be_done(
+                        str(request.year), str(request.term)
+                    ),
+                )
+                or []
+            )
         ]
         if request.include_recommendations
         else []

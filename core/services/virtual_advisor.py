@@ -69,6 +69,7 @@ from core.services.rbac import (
 )
 from core.services.recommender import recommend_next_courses
 from core.services.student_helpers import get_student_course_status_sets, normalize_code
+from core.services.student_plan import current_courses_will_be_done
 from core.services.student_sections import (
     append_unmapped_studying_courses,
     get_student_term_baseline,
@@ -1125,7 +1126,12 @@ def build_verified_student_context(
     recommendations_suppressed_registered: list[str] = []
     recommendations_suppressed_expected: list[str] = []
     if academic_year is not None and term is not None:
-        raw_recommendations = recommend_next_courses(student_id, academic_year, term)
+        raw_recommendations = recommend_next_courses(
+            student_id,
+            academic_year,
+            term,
+            strict_passed_only=not current_courses_will_be_done(str(academic_year), str(term)),
+        )
         registered_equivalents = (
             set(current_academic_state.registered_or_equivalent_course_codes)
             if current_academic_state is not None

@@ -7,6 +7,9 @@ second definition of eligibility. One rule, stated once:
              and the credit-hour gate (if any) is met
     locked = not taken, and not open
 
+With `strict_passed_only` a course being studied opens nothing yet: that is the rule for a plan
+of the term that is running (`student_plan.current_courses_will_be_done`).
+
 Everything else on the screen (steps, nearest reachable course, how many courses a
 blocker frees) is derived from that, over THIS student's own remaining plan.
 
@@ -73,6 +76,7 @@ def build_unlock_report(
     excluded_studying_codes: set[str] | None = None,
     registered_credits_override: int | None = None,
     prefer_arabic_names: bool = False,
+    strict_passed_only: bool = False,
     _prerequisite_map: dict[str, list[str]] | None = None,
     _query_cache: dict[object, object] | None = None,
 ) -> dict:
@@ -123,7 +127,7 @@ def build_unlock_report(
         normalize_code(code) for code in (excluded_studying_codes or set()) if normalize_code(code)
     }
     studying -= excluded_studying
-    satisfied = passed | studying
+    satisfied = passed if strict_passed_only else passed | studying
 
     # The plan payload carries no course names; fetch them once for the whole plan.
     from core.models import Course
@@ -158,6 +162,7 @@ def build_unlock_report(
                 hour_gate(
                     student_id,
                     req_hours,
+                    strict_passed_only=strict_passed_only,
                     registered_credits_override=registered_credits_override,
                 )
                 if req_hours
@@ -196,13 +201,23 @@ def build_unlock_report(
                 "placeholder": _is_placeholder(code, c.get("type") or ""),
             }
 
-    fits_key = ("eligible_next_term_courses", int(student_id), int(year), int(term))
+    fits_key = (
+        "eligible_next_term_courses",
+        int(student_id),
+        int(year),
+        int(term),
+        strict_passed_only,
+    )
     cached_fits = _query_cache.get(fits_key) if _query_cache is not None else None
     if isinstance(cached_fits, set):
         fits = cached_fits
     else:
         try:
-            fits = set(eligible_next_term_courses(student_id, year, term))
+            fits = set(
+                eligible_next_term_courses(
+                    student_id, year, term, strict_passed_only=strict_passed_only
+                )
+            )
         except Exception:  # noqa: BLE001 — a recommender failure must not lose the screen
             fits = set()
         if _query_cache is not None:
@@ -222,7 +237,9 @@ def build_unlock_report(
                     continue
                 out.add(p)
                 seen.add(p)
-                if p in info:
+                # One being studied only has to be passed. What it was itself waiting for
+                # no longer stands between the student and `code`.
+                if p in info and info[p]["status"] != "studying":
                     stack.append((p, depth + 1))
         return out
 
@@ -315,8 +332,7 @@ def build_unlock_report(
         for other, oi in info.items():
             if code not in oi["course_prereqs"]:
                 continue
-            # `missing` is already "prerequisites not passed and not being studied",
-            # so subtracting `code` leaves exactly what would STILL be outstanding
+            # `missing` is already every prerequisite that does not count yet, so subtracting `code` leaves exactly what would STILL be outstanding
             # the day this course is passed.
             outstanding = sorted(set(oi["missing"]) - {code})
             # A credit-hour gate is outstanding too. `unlock_leaders` compared course

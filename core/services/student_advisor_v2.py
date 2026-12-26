@@ -5060,6 +5060,12 @@ def _safe_course_lock_answer(language: str, row: dict[str, Any], answer_style: s
         if str(item.get("kind") or "").upper() in {"MISSING_COURSE", "UNKNOWN_PREREQ"}
         and str(item.get("code") or "").strip()
     ]
+    # Missing only until the term ends: the student is in these now.
+    being_studied = [
+        str(item.get("code") or "").strip().upper()
+        for item in reasons
+        if item.get("own_status") == "studying"
+    ]
     hour_reasons = [
         item for item in reasons if str(item.get("kind") or "").upper() == "MISSING_HOURS"
     ]
@@ -5080,6 +5086,8 @@ def _safe_course_lock_answer(language: str, row: dict[str, Any], answer_style: s
             lines.append(f"{label} محجوب بسبب متطلبات سابقة غير مستوفاة في السجل.")
             if missing_courses:
                 lines.append("المقررات الناقصة: " + "، ".join(missing_courses) + ".")
+            if being_studied:
+                lines.append("قيد الدراسة الآن ولم تُجتز بعد: " + "، ".join(being_studied) + ".")
             for reason in hour_reasons:
                 required = reason.get("required")
                 effective = reason.get("effective")
@@ -5114,6 +5122,10 @@ def _safe_course_lock_answer(language: str, row: dict[str, Any], answer_style: s
             lines.append(f"{label} is blocked by unmet recorded prerequisites.")
             if missing_courses:
                 lines.append("Missing courses: " + ", ".join(missing_courses) + ".")
+            if being_studied:
+                lines.append(
+                    "Being studied now and not passed yet: " + ", ".join(being_studied) + "."
+                )
             for reason in hour_reasons:
                 lines.append(
                     "Credit-hour gate: "

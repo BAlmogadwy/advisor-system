@@ -1104,6 +1104,17 @@ def _exec_course_eligibility(
     }
 
 
+def _strict_for(year: Any, term: Any) -> bool:
+    """Whether only PASSED courses open others in a plan of this term.
+
+    The planner's own rule (OWNER, 2026-12-26). In the running term a course being studied opens
+    nothing yet; for a later term it will be over by then.
+    """
+    from core.services.student_plan import current_courses_will_be_done
+
+    return not current_courses_will_be_done(str(year), str(term))
+
+
 def _exec_recommend_courses(
     args: dict[str, Any], scope: dict[str, Any], ctx: dict[str, Any]
 ) -> dict[str, Any]:
@@ -1120,7 +1131,9 @@ def _exec_recommend_courses(
     if error:
         return {"ok": False, "error": error}
 
-    codes = recommend_next_courses(int(student_id), int(year), int(term))
+    codes = recommend_next_courses(
+        int(student_id), int(year), int(term), strict_passed_only=_strict_for(year, term)
+    )
     try:
         academic_state = build_student_academic_state(int(student_id), str(year), str(term))
     except AcademicStateUnavailable as exc:
@@ -1678,6 +1691,8 @@ def _course_codes_array_schema(description: str) -> dict[str, Any]:
 def _explain_reason(reason: dict[str, Any]) -> str:
     kind = str(reason.get("kind") or "")
     if kind == "MISSING_COURSE":
+        if reason.get("own_status") == "studying":
+            return f"needs {reason.get('code')}, which is being studied now and not passed yet"
         return f"needs {reason.get('code')}"
     if kind == "MISSING_HOURS":
         return f"needs {reason.get('required')} credit hours, has {reason.get('effective')}"
@@ -1702,6 +1717,15 @@ _PREREQS_SATISFIED_EXPLANATION = (
     "All recorded prerequisite conditions are satisfied. This does not confirm that "
     "a section is offered, that registration is permitted, or that a seat is available."
 )
+
+#: What a course being studied counts for, by whether only passed courses open others.
+_STUDYING_RULE = {
+    True: (
+        "This is a plan of the running term, so a course being studied now does not satisfy a "
+        "prerequisite until it is passed. "
+    ),
+    False: "A course being studied satisfies a prerequisite but must still be passed. ",
+}
 
 _UNLOCK_IMPACT_RANKING_BASIS = "SOLE_REMAINING_UNLOCK_COUNT_THEN_DOWNSTREAM_COUNT"
 
@@ -1752,10 +1776,12 @@ def _exec_my_progress(
         academic_state = build_student_academic_state(int(student_id), str(year), str(term))
     except AcademicStateUnavailable as exc:
         return {"ok": False, "error": str(exc)}
+    strict = _strict_for(year, term)
     r = build_unlock_report(
         int(student_id),
         int(year),
         int(term),
+        strict_passed_only=strict,
         # Registrar section evidence fills holes in StudentCourse.studying. The
         # overlay uses degree-plan identities, so registered AI463 activates AI1;
         # EXPECTED evidence is deliberately absent from this set.
@@ -1828,8 +1854,9 @@ def _exec_my_progress(
         "note": (
             "Studying includes current registrar evidence overlaid onto StudentCourse status; "
             "a mapped concrete elective activates its degree-plan placeholder. Expected-plan "
-            "courses are listed separately and do not become studying. A course being studied "
-            "satisfies a prerequisite but must still be passed. " + _PREREQS_SATISFIED_EXPLANATION
+            "courses are listed separately and do not become studying. "
+            + _STUDYING_RULE[strict]
+            + _PREREQS_SATISFIED_EXPLANATION
         ),
         # `open_now` and `blocked` are GONE rather than aliased. Every consumer was
         # checked: the privacy projector kept neither, no template or script reads
@@ -1886,10 +1913,12 @@ def _exec_why_course_locked(
         else ()
     )
     report_code = requirement_codes[0] if len(requirement_codes) == 1 else requested_code
+    strict = _strict_for(year, term)
     r = build_unlock_report(
         int(student_id),
         int(year),
         int(term),
+        strict_passed_only=strict,
         additional_studying_codes=(
             set(academic_state.registered_requirement_course_codes)
             if academic_state is not None
@@ -2010,6 +2039,8 @@ def _exec_why_course_locked(
                 "explanation": (
                     "Blocked only by a credit-hour requirement, not by any course."
                     if c["hours_only"]
+                    else "Blocked by prerequisite courses that are not passed yet."
+                    if strict
                     else "Blocked by prerequisite courses not yet passed or being studied."
                 ),
             }
@@ -2497,8 +2528,10 @@ def _exec_my_plan_by_term(
             # Preserve the established no-plan response below. Academic state is
             # an overlay, not a new failure mode for this existing capability.
             academic_state = None
+    strict = _strict_for(calendar_year, calendar_term)
     payload, payload_err = _build_student_plan_payload(
         int(student_id),
+        strict_passed_only=strict,
         additional_studying_codes=(
             set(academic_state.registered_requirement_course_codes)
             if academic_state is not None
@@ -2553,6 +2586,7 @@ def _exec_my_plan_by_term(
             "does not change status. can_register is a different, older boolean kept for the screens - it is "
             "false for every passed and studying course, and it is NOT a registration "
             "permission. Never read can_register as prerequisite state. "
+            + _STUDYING_RULE[strict]
             + _PREREQS_SATISFIED_EXPLANATION
         ),
         "tool": "my_plan_by_term",
@@ -3098,7 +3132,12 @@ def _exec_build_my_timetable(
     wanted = [normalize_code(c) for c in wanted if str(c).strip()]
     recommended = [
         normalize_code(c)
-        for c in (recommend_next_courses(int(student_id), int(year), int(term)) or [])
+        for c in (
+            recommend_next_courses(
+                int(student_id), int(year), int(term), strict_passed_only=_strict_for(year, term)
+            )
+            or []
+        )
     ]
     asked = list(dict.fromkeys(wanted + recommended))
 
@@ -3530,7 +3569,12 @@ def _exec_build_timetable_proposal(
     permitted = permitted_course_codes(program, academic_year=str(year), term=term)
     raw_recommended = [
         normalize_code(code)
-        for code in (recommend_next_courses(int(student_id), int(year), int(term)) or [])
+        for code in (
+            recommend_next_courses(
+                int(student_id), int(year), int(term), strict_passed_only=_strict_for(year, term)
+            )
+            or []
+        )
     ]
     raw_recommended = [code for code in raw_recommended if code and code in permitted]
     try:
