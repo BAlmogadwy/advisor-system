@@ -623,8 +623,14 @@ def build_graduation_report(
     _excluded_studying_codes: set[str] | None = None,
     _prerequisite_map: dict[str, list[str]] | None = None,
     _query_cache: dict[object, object] | None = None,
+    _terms_only: bool = False,
 ) -> dict:
-    """Build progress plus a non-persistent scenario after a planning baseline."""
+    """Build progress plus a non-persistent scenario after a planning baseline.
+
+    ``_terms_only`` answers how many terms are left and for which courses of this
+    term, and leaves out the progress lists: about half the work, for a caller that
+    forecasts many students (``graduation_gain``).
+    """
     term = _validate_academic_term(term)
 
     from core.models import Student
@@ -810,6 +816,30 @@ def build_graduation_report(
         else registered_now
     )
 
+    simulation = _simulate_future_terms(
+        student_id=student_id,
+        year=year,
+        term=term,
+        program=str(program),
+        plan_rows=plan_rows,
+        actual_passed=actual_passed,
+        current_courses=current_courses,
+        filled_rows=filled_codes,
+        earned_credits=int(earned_registrar or 0),
+        current_credits=baseline_progress_credits,
+        max_credits_per_term=cap,
+        prerequisite_map=prerequisites_by_course,
+        recommender_courses=recommender_courses,
+    )
+
+    if _terms_only:
+        return {
+            "program": str(program),
+            "registered_credits_now": registered_now,
+            "planning_baseline_courses_assumed_passed": current_courses,
+            "estimated_additional_terms": simulation["estimated_additional_terms"],
+        }
+
     excluded_studying_codes = {
         normalize_code(code) for code in (_excluded_studying_codes or set()) if normalize_code(code)
     }
@@ -872,22 +902,6 @@ def build_graduation_report(
         # long in exactly the audited P0's wording.  capacity_floor already
         # excluded the baseline; the two floors now agree about what counts.
         chain_floor = 1
-
-    simulation = _simulate_future_terms(
-        student_id=student_id,
-        year=year,
-        term=term,
-        program=str(program),
-        plan_rows=plan_rows,
-        actual_passed=actual_passed,
-        current_courses=current_courses,
-        filled_rows=filled_codes,
-        earned_credits=int(earned_registrar or 0),
-        current_credits=baseline_progress_credits,
-        max_credits_per_term=cap,
-        prerequisite_map=prerequisites_by_course,
-        recommender_courses=recommender_courses,
-    )
 
     credits_after_baseline = sum(
         int(course.get("credits") or 0) for course in remaining_after_baseline
