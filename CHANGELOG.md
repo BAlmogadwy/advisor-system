@@ -14,8 +14,10 @@ and how each change was checked. How a change gets online is in
 - **Missing High Priority can show only what shortens graduation.** The new filter "Missing other"
   keeps the courses of the other semesters that have an open section for the student and bring
   graduation forward if added to this term's timetable, and says by how many terms. It uses the
-  forecast of the student's own graduation page and the sections of the student planner. A course that no longer fits in the 19 hours is kept only if it still helps in
-  the place of another course, and is marked. The Excel file follows the filter.
+  forecast of the student's own graduation page and the sections of the student planner. An
+  elective of the plan counts only through the courses mapped to it this term, and is named by
+  them. A course that no longer fits in the 19 hours is kept only if it still helps in the place
+  of another course, and is marked. The Excel file follows the filter.
 
 ## 21 to 26 December 2026
 

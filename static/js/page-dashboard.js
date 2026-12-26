@@ -232,6 +232,7 @@ const IS_AR = document.documentElement.lang === 'ar';
     hpMeta: (count, discount, minScore, topK) => IS_AR ? `الطلاب المُبلغ عنهم: ${count} • الخصم=${discount} • الحد الأدنى=${minScore} • أعلى=${topK}` : `Flagged students: ${count} • discount=${discount} • min_score=${minScore} • top_k=${topK}`,
     hpSoonerNote: (hours) => IS_AR ? `النواقص للنمط الآخر: ما له شعبة متاحة للطالب ويقدّم موعد تخرجه إذا أُضيف إلى جدول هذا الفصل (الحد الأعلى ${hours} ساعة). لا يفحص المقاعد ولا تعارض الأوقات.` : `Missing other: only what has an open section for the student and brings graduation forward if added to this term's timetable (at most ${hours} hours). Seats and clashing class times are not checked.`,
     hpSooner: (n) => IS_AR ? (n === 1 ? 'أبكر بفصل' : n === 2 ? 'أبكر بفصلين' : `أبكر بـ${n} ${n <= 10 ? 'فصول' : 'فصلًا'}`) : `${n} ${n === 1 ? 'term' : 'terms'} sooner`,
+    hpElective: (slot) => IS_AR ? `المقرر الاختياري <bdi>${slot}</bdi>` : `elective ${slot}`,
     hpNeedsSwap: IS_AR ? 'الجدول ممتلئ: بدلًا من مقرر آخر' : 'timetable full: in place of another course',
     hpRunningTermOnly: (year, term) => IS_AR ? `خيار «يقرّب التخرج» يقارن بجدول الطالب الحالي. اختر الفصل الجاري: السنة ${year}، الفصل ${term}.` : `"Shortens graduation" compares with the timetable students have now. Choose the running term: year ${year}, semester ${term}.`,
     noFlaggedStudents: IS_AR ? 'لا يوجد طلاب مُبلغ عنهم.' : 'No flagged students.',
@@ -2544,9 +2545,10 @@ const IS_AR = document.documentElement.lang === 'ar';
 
   function hpOtherCell(courses) {
     return (courses || []).map((x) => {
-      const course = `${x.course_code}(${Number(x.score).toFixed(2)})`;
+      /* An elective of the plan is named by the courses it can be this term. */
+      const course = `${(x.electives || [x.course_code]).join('/')}(${Number(x.score).toFixed(2)})`;
       if (!x.terms_sooner) return course;
-      const gain = T.hpSooner(Number(x.terms_sooner)) + (x.needs_swap ? ` (${T.hpNeedsSwap})` : '');
+      const gain = (x.electives ? `${T.hpElective(x.course_code)} • ` : '') + T.hpSooner(Number(x.terms_sooner)) + (x.needs_swap ? ` (${T.hpNeedsSwap})` : '');
       return `<div><bdi>${course}</bdi> <span class="small text-secondary">${gain}</span></div>`;
     });
   }

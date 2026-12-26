@@ -255,29 +255,90 @@ def test_a_section_of_another_course_with_the_same_code_is_not_offered(
     assert _codes(row["missing_other"]) == (["X2"] if offered else [])
 
 
+def _elective(slots: tuple[str, ...], term: int = 1, needs: str = "") -> None:
+    """Q7, approved for these electives of the plan."""
+    ProgrammeRequirement.objects.filter(course_code__startswith="E").update(type="Program Elective")
+    elective = ElectiveCourse.objects.create(
+        programme="GAIN",
+        course_code="Q7",
+        course_name="Q7",
+        credit_hours=3,
+        prerequisites_csv=needs,
+    )
+    for slot in slots:
+        ElectiveTermMapping.objects.create(
+            academic_year="1448",
+            term=term,
+            programme="GAIN",
+            placeholder_code=slot,
+            elective=elective,
+        )
+
+
 @pytest.mark.parametrize(
-    ("term", "slot", "label", "offered"),
-    [(1, "E2", "M1", True), (1, "E2", "F1", False), (2, "E2", "M1", False), (1, "E9", "M1", False)],
+    ("approved", "label", "offered"),
+    [
+        ({}, "M1", True),
+        ({}, "F1", False),
+        ({"term": 2}, "M1", False),
+        ({"slots": ("E9",)}, "M1", False),
+        ({"needs": "P1"}, "M1", True),
+        # Being studied is not passed: this term's timetable cannot rest on it.
+        ({"needs": "P1,R3"}, "M1", False),
+    ],
 )
 def test_an_elective_is_open_when_a_course_approved_for_it_is(
-    term: int, slot: str, label: str, offered: bool
+    approved: dict, label: str, offered: bool
 ) -> None:
-    _plan({"R3": (3, 3, None), "E2": (2, 3, None)})
-    ProgrammeRequirement.objects.filter(course_code="E2").update(type="Program Elective")
+    _plan({"P1": (1, 3, None), "R3": (3, 3, None), "E2": (2, 3, None)})
+    _elective(**{"slots": ("E2",), **approved})
     _student(("R3",))
-    elective = ElectiveCourse.objects.create(
-        programme="GAIN", course_code="Q7", course_name="Q7", credit_hours=3
-    )
-    ElectiveTermMapping.objects.create(
-        academic_year="1448", term=term, programme="GAIN", placeholder_code=slot, elective=elective
+    StudentCourse.objects.create(
+        student_id=STUDENT, course=Course.objects.get(course_code="P1"), status="passed"
     )
     _section("Q7", label=label)
 
     # Nothing rests on an elective: its score is 0.
     [everything] = _report(other_only_if_sooner=False, min_score=0.0)["items"]
     assert _codes(everything["missing_other"]) == ["E2"]
-    kept = [_codes(row["missing_other"]) for row in _report(min_score=0.0)["items"]]
-    assert kept == ([["E2"]] if offered else [])
+    kept = [row["missing_other"] for row in _report(min_score=0.0)["items"]]
+    row = {"course_code": "E2", "score": 0.0, "terms_sooner": 1, "needs_swap": False}
+    assert kept == ([[{**row, "electives": ["Q7"]}]] if offered else [])
+
+
+def test_a_section_under_the_code_of_the_elective_does_not_open_it() -> None:
+    """The registrar has sections called AI1. Only the mapping says what AI1 is this term."""
+    _plan({"R3": (3, 3, None), "E2": (2, 3, None)})
+    _elective(())
+    _student(("R3",))
+    _section("E2")
+    assert _report(min_score=0.0)["items"] == []
+
+
+def test_one_course_does_not_open_a_second_elective() -> None:
+    """Q7 is approved for both. The student takes it now, for one of them."""
+    _plan({"R3": (3, 3, None), "E2": (2, 3, None), "E4": (2, 3, None)})
+    _elective(("E2", "E4"))
+    Course.objects.create(course_code="Q7", description="Q7", credit_hours=3)
+    _student(("R3", "Q7"))
+    _section("Q7")
+    assert _report(min_score=0.0)["items"] == []
+
+    # With another course for them it can be taken now. Nothing says which of the two Q7 is
+    # for, so either can be the one that is left.
+    other = ElectiveCourse.objects.create(
+        programme="GAIN", course_code="Q8", course_name="Q8", credit_hours=3
+    )
+    for slot in ("E2", "E4"):
+        ElectiveTermMapping.objects.create(
+            academic_year="1448", term=1, programme="GAIN", placeholder_code=slot, elective=other
+        )
+    _section("Q8")
+    [row] = _report(min_score=0.0)["items"]
+    assert [(one["course_code"], one["electives"]) for one in row["missing_other"]] == [
+        ("E2", ["Q8"]),
+        ("E4", ["Q8"]),
+    ]
 
 
 def test_a_section_of_a_timetable_being_built_is_not_offered() -> None:
@@ -382,6 +443,17 @@ def test_the_excel_file_says_by_how_much(admin: Client, both_open: None) -> None
         STUDENT + 1: ("X2(1.50)", "X2: 1 term sooner, in place of another course"),
     }
     assert rows("all")[0][-1] == "missing_total"
+
+
+def test_the_excel_file_names_the_courses_of_an_elective(admin: Client) -> None:
+    _plan({"R3": (3, 3, None), "E2": (2, 3, None)})
+    _elective(("E2",))
+    _student(("R3",))
+    _section("Q7")
+    response = admin.get(PATHS[1], {**ASKED, "missing_other": "sooner", "min_score": 0})
+    sheet = load_workbook(BytesIO(b"".join(response.streaming_content))).active
+    [_head, row] = sheet.iter_rows(values_only=True)
+    assert (row[3], row[5]) == ("Q7(0.00)", "Q7 (elective E2): 1 term sooner")
 
 
 @pytest.mark.parametrize("path", PATHS)
