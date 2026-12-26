@@ -1,18 +1,31 @@
 from collections import defaultdict
+from dataclasses import asdict
 from io import BytesIO
 from typing import Any
 
-from core.models import Prerequisite, Student, StudentCourse
+from core.models import Prerequisite, Student, StudentCourse, TermSection
 from core.services import course_priority
+from core.services.credit_policy import REGULATORY_MAX_CREDITS
+from core.services.elective_slots import courses_open_to_student
+from core.services.elective_validation import ElectiveMappingError, ElectiveSelection
 from core.services.eligibility import evaluate_prerequisites
+from core.services.graduation_gain import GraduationGain, graduation_gains
+from core.services.planner_builder import meetings_complete
 from core.services.policy import StudentFilter, students_of_advisor
 from core.services.recommender import (
     calculate_real_student_term,
     get_all_department_courses,
 )
 from core.services.reporting import counts_as_demand
+from core.services.section_programmes import filter_sections_for_program
 from core.services.student_helpers import (
+    is_elective_slot,
     normalize_code,
+)
+from core.services.student_sections import (
+    cohort_of_student_section,
+    gender_section_filter,
+    section_course_key,
 )
 
 
@@ -126,6 +139,45 @@ def _is_eligible(
     ).met
 
 
+def _codes_with_an_open_section(program: str, side: str) -> set[str]:
+    """The courses with a section these students may take this term, as their planner says.
+
+    For their programme and their side, not closed by the registrar, and with a day and a
+    time for every class. Nothing for a student whose side is not known.
+    """
+    if not side:
+        return set()
+    sections = (
+        filter_sections_for_program(TermSection.objects.filter(scenario__isnull=True), program)
+        .filter(gender_section_filter(side))
+        .prefetch_related("meetings")
+    )
+    return {
+        section_course_key(section).partition("::")[0]
+        for section in sections
+        if meetings_complete([(m.day, m.start_time, m.end_time) for m in section.meetings.all()])
+    }
+
+
+def _electives_with_an_open_section(
+    program: str, year: int, term: int, open_codes: set[str]
+) -> dict[str, list[dict[str, Any]]]:
+    """Elective of the plan -> the courses mapped to it this term that are open.
+
+    Every elective of the plan is here. The mapping alone says what it can be (the owner,
+    2026-12-26): not a section that is filed under the plan's own code, such as AI1.
+    """
+    try:
+        selection = ElectiveSelection(program, str(year), term)
+    except ElectiveMappingError:
+        return {}
+    return {
+        slot: [row for row in selection.resolve(slot)[1] if row["course_code"] in open_codes]
+        for slot, rows in selection.requirements.items()
+        if any(is_elective_slot(row["type"]) for row in rows)
+    }
+
+
 def run_missing_high_priority_report(
     year: int,
     semester: int,
@@ -139,6 +191,7 @@ def run_missing_high_priority_report(
     studying_counts_as_passed: bool,
     advisor_id: StudentFilter = None,
     leave_out_who_left: bool = False,
+    other_only_if_sooner: bool = False,
 ) -> dict[str, Any]:
     """Students who miss a high-priority course that is due.
 
@@ -148,9 +201,18 @@ def run_missing_high_priority_report(
     planning (``counts_as_demand``): students on leave and visitors stay. The report's own
     screen and its Excel file ask for it. The advisors' portfolio does not: it lists every
     student of the advisor, and works out their risk from the same courses.
+
+    ``other_only_if_sooner`` keeps, of the courses of the other parity, those that have an
+    open section for the student and bring graduation forward if added to the timetable
+    they have (each row then says by how many terms). An elective of the plan is open
+    through the courses mapped to it this term, which its row names in ``electives``. It is
+    a question about the running term: the caller asks it for no other. The courses of this
+    parity stay as they are.
     """
     students = _get_all_filtered_students(section, program, join_year_prefixes, advisor_id)
     program_cache: dict[str, dict[str, Any]] = {}
+    forecast_cache: dict[object, object] = {}
+    open_sections: dict[tuple[str, str], tuple[set[str], dict[str, list[dict[str, Any]]]]] = {}
     per_student_grouped: dict[int, dict[str, Any]] = {}
 
     # Batch-load student programs AND credits (1 query instead of N). The
@@ -158,7 +220,8 @@ def run_missing_high_priority_report(
     # here keeps that check free of per-course queries.
     _student_programs: dict[int, str] = {}
     _student_credits: dict[int, tuple[int, int]] = {}
-    for sid_val, prog_val, earned_val, reg_val, status in Student.objects.filter(
+    _student_sides: dict[int, str] = {}
+    for sid_val, prog_val, earned_val, reg_val, status, section_val in Student.objects.filter(
         student_id__in=students
     ).values_list(
         "student_id",
@@ -166,12 +229,14 @@ def run_missing_high_priority_report(
         "total_earned_credits",
         "current_registered_credits",
         "status",
+        "section",
     ):
         if leave_out_who_left and not counts_as_demand(status):
             continue
         if prog_val:
             _student_programs[sid_val] = prog_val
         _student_credits[sid_val] = (earned_val or 0, reg_val or 0)
+        _student_sides[sid_val] = cohort_of_student_section(section_val)
 
     # Batch-load passed/studying (1 query instead of N)
     _sc_rows = list(
@@ -264,6 +329,41 @@ def run_missing_high_priority_report(
             else:
                 other.append((c, s))
 
+        gains: dict[str, GraduationGain] = {}
+        choices: dict[str, list[str]] = {}
+        if other_only_if_sooner and other:
+            group = (student_program, _student_sides[sid])
+            if group not in open_sections:
+                codes = _codes_with_an_open_section(*group)
+                open_sections[group] = (
+                    codes,
+                    _electives_with_an_open_section(student_program, year, semester, codes),
+                )
+            open_codes, electives = open_sections[group]
+            earned, registered = _student_credits[sid]
+            # This term's timetable takes only what passed courses open, whatever the
+            # report's eligibility mode counts.
+            choices = {
+                c: courses_open_to_student(
+                    electives[c],
+                    passed_n,
+                    studying_n,
+                    strict_passed_only=True,
+                    earned_credits=earned,
+                    registered_credits=registered,
+                )
+                for c, _s in other
+                if c in electives
+            }
+            open_now = [
+                c
+                for c, _s in other
+                if (choices[c] if c in choices else c in open_codes)
+                and _is_eligible(c, prereqs_map, passed_n, studying_n, False, (earned, registered))
+            ]
+            gains = graduation_gains(sid, year, semester, open_now, query_cache=forecast_cache)
+            other = [(c, s) for c, s in other if c in gains]
+
         ordered = (in_this + other)[:top_k_per_student]
         in_this_ordered = [x for x in ordered if x in in_this]
         other_ordered = [x for x in ordered if x in other]
@@ -273,6 +373,8 @@ def run_missing_high_priority_report(
                 "program": student_program,
                 "in_this": in_this_ordered,
                 "other": other_ordered,
+                "gains": gains,
+                "choices": choices,
             }
 
     items = []
@@ -281,8 +383,15 @@ def run_missing_high_priority_report(
         in_this_rows = [
             {"course_code": c, "score": float(s)} for c, s in grouped_row.get("in_this", [])
         ]
+        gains, choices = grouped_row["gains"], grouped_row["choices"]
         other_rows = [
-            {"course_code": c, "score": float(s)} for c, s in grouped_row.get("other", [])
+            {
+                "course_code": c,
+                "score": float(s),
+                **(asdict(gains[c]) if c in gains else {}),
+                **({"electives": choices[c]} if c in choices else {}),
+            }
+            for c, s in grouped_row.get("other", [])
         ]
         items.append(
             {
@@ -307,15 +416,30 @@ def run_missing_high_priority_report(
             "min_score": min_score,
             "top_k_per_student": top_k_per_student,
             "studying_counts_as_passed": studying_counts_as_passed,
+            "missing_other": "sooner" if other_only_if_sooner else "all",
+            "most_hours": REGULATORY_MAX_CREDITS,
         },
         "items": items,
     }
 
 
+def _course_text(row: dict[str, Any]) -> str:
+    """The course, or for an elective of the plan the courses to choose from."""
+    return "/".join(row.get("electives") or [row["course_code"]])
+
+
+def _gain_text(row: dict[str, Any]) -> str:
+    terms = row["terms_sooner"]
+    slot = f" (elective {row['course_code']})" if row.get("electives") else ""
+    text = f"{_course_text(row)}{slot}: {terms} term{'' if terms == 1 else 's'} sooner"
+    return f"{text}, in place of another course" if row["needs_swap"] else text
+
+
 def export_missing_high_priority_xlsx(**kwargs: Any) -> BytesIO:
     """The report as an XLSX workbook, in memory.
 
-    Never a file: two people exporting at the same time each get their own.
+    Never a file: two people exporting at the same time each get their own. A report of
+    the courses that bring graduation forward has one more column, saying by how much.
     """
     report = run_missing_high_priority_report(**kwargs)
 
@@ -327,7 +451,11 @@ def export_missing_high_priority_xlsx(**kwargs: Any) -> BytesIO:
     wb = Workbook()
     ws = wb.active
     ws.title = "Flagged Students"
-    ws.append(["student_id", "program", "missing_this_parity", "missing_other", "missing_total"])
+    sooner = report["params"]["missing_other"] == "sooner"
+    ws.append(
+        ["student_id", "program", "missing_this_parity", "missing_other", "missing_total"]
+        + (["graduation"] if sooner else [])
+    )
     for item in report.get("items", []):
         ws.append(
             [
@@ -338,10 +466,11 @@ def export_missing_high_priority_xlsx(**kwargs: Any) -> BytesIO:
                     for x in item.get("missing_this_parity", [])
                 ),
                 ";".join(
-                    f"{x['course_code']}({x['score']:.2f})" for x in item.get("missing_other", [])
+                    f"{_course_text(x)}({x['score']:.2f})" for x in item.get("missing_other", [])
                 ),
                 item.get("missing_total"),
             ]
+            + ([";".join(map(_gain_text, item["missing_other"]))] if sooner else [])
         )
     out = BytesIO()
     wb.save(out)

@@ -18,6 +18,20 @@ from django.urls import reverse  # noqa: E402
 pytest.importorskip("playwright.sync_api")
 from playwright.sync_api import sync_playwright  # noqa: E402
 
+from core.models import (  # noqa: E402
+    Course,
+    ElectiveCourse,
+    ElectiveTermMapping,
+    Prerequisite,
+    ProgrammeRequirement,
+    Student,
+    StudentCourse,
+    TermSection,
+    TermSectionMeeting,
+    TermSectionProgram,
+)
+from core.services.academic_settings import save_defaults  # noqa: E402
+
 pytestmark = pytest.mark.django_db(transaction=True)
 
 
@@ -131,3 +145,127 @@ class MissingHighPriorityScreenTests(StaticLiveServerTestCase):
         page = self._open()
         name = page.locator("#hpDiscount option[value=half_power_d]").text_content()
         assert name == "Faster decay"
+
+    # ── the filter "Missing other: Shortens graduation" ──
+
+    def _seed_students(self) -> None:
+        """In 1448/1: X2 brings graduation forward, Y2 does not. The second student is full.
+        Both courses have an open section. The third student has an elective left, and Q7 is
+        mapped to it."""
+        held = {f"R3{n}": (3, None) for n in range(6)}
+        plan = {"X2": (2, None), "X4": (4, "X2"), "Y2": (2, None), "Y5": (5, "Y2")}
+        for code, (term, before) in {**held, **plan}.items():
+            Course.objects.create(course_code=code, description=code, credit_hours=3)
+            ProgrammeRequirement.objects.create(
+                program="GAIN", course_code=code, course_name=code, programme_term=term,
+                credit_hours=3, type="Mandatory",
+            )  # fmt: skip
+            if before:
+                Prerequisite.objects.create(
+                    program="GAIN", course_code=code, prerequisite_course_code=before
+                )
+        ProgrammeRequirement.objects.create(
+            program="ELEC", course_code="R30", course_name="R30", programme_term=3,
+            credit_hours=3, type="Mandatory",
+        )  # fmt: skip
+        ProgrammeRequirement.objects.create(
+            program="ELEC", course_code="E2", course_name="E2", programme_term=2,
+            credit_hours=3, type="Program Elective",
+        )  # fmt: skip
+        ElectiveTermMapping.objects.create(
+            academic_year="1448", term=1, programme="ELEC", placeholder_code="E2",
+            elective=ElectiveCourse.objects.create(
+                programme="ELEC", course_code="Q7", course_name="Q7", credit_hours=3
+            ),
+        )  # fmt: skip
+        for code, program in (("X2", "GAIN"), ("Y2", "GAIN"), ("Q7", "ELEC")):
+            section = TermSection.objects.create(
+                course_code=code, course_number=code, course_key=code, section="M1"
+            )
+            TermSectionProgram.objects.create(term_section=section, program=program)
+            TermSectionMeeting.objects.create(
+                term_section=section, day="SUN", start_time="08:00", end_time="09:15"
+            )
+        for student_id, program, studying in (
+            (4700001, "GAIN", ["R30"]),
+            (4700002, "GAIN", list(held)),
+            (4700003, "ELEC", ["R30"]),
+        ):
+            student = Student.objects.create(
+                student_id=student_id, name="One", program=program, section="M", status="ACTIVE"
+            )
+            for code in studying:
+                StudentCourse.objects.create(
+                    student=student, course=Course.objects.get(course_code=code), status="studying"
+                )
+
+    def _others(self, page, value: str) -> dict[str, str]:
+        page.select_option("#hpOther", value)
+        with page.expect_response("**/report/missing-high-priority/?*") as answer:
+            page.click("#hpRun")
+        assert answer.value.status == 200
+        page.locator("#hpRun:enabled").wait_for()
+        rows = page.locator("#hpTable tbody tr").all()
+        return {
+            row.locator("td").nth(0).inner_text(): " ".join(
+                row.locator("td").nth(3).inner_text().split()
+            )
+            for row in rows
+        }
+
+    def _only_what_shortens_graduation(
+        self, language: str, sooner: str, swap: str, elective: str
+    ) -> None:
+        save_defaults(1448, 1, 1448, 1)
+        self._seed_students()
+        page = self._open(language)
+        page.click(".hp-advanced-toggle")
+        page.fill("#hpMinScore", "0")
+
+        both = "X2(1.00), Y2(1.00)"
+        assert self._others(page, "all") == {
+            "4700001": both, "4700002": both, "4700003": "E2(0.00)"
+        }  # fmt: skip
+        assert "19" not in page.locator("#hpMeta").inner_text()
+        assert self._others(page, "sooner") == {
+            "4700001": f"X2(1.00) {sooner}",
+            "4700002": f"X2(1.00) {sooner} ({swap})",
+            "4700003": f"Q7(0.00) {elective} E2 \u2022 {sooner}",
+        }
+        assert "19" in page.locator("#hpMeta").inner_text()
+        for button in ("#hpXlsx", "#exHighPriorityXlsx"):
+            assert self._asked(page, button)["missing_other"] == ["sooner"], button
+
+    def test_only_what_shortens_graduation(self) -> None:
+        self._only_what_shortens_graduation(
+            "en", "1 term sooner", "timetable full: in place of another course", "elective"
+        )
+
+    def test_only_what_shortens_graduation_in_arabic(self) -> None:
+        self._only_what_shortens_graduation(
+            "ar",
+            "\u0623\u0628\u0643\u0631 \u0628\u0641\u0635\u0644",
+            "\u0627\u0644\u062c\u062f\u0648\u0644 \u0645\u0645\u062a\u0644\u0626: "
+            "\u0628\u062f\u0644\u064b\u0627 \u0645\u0646 \u0645\u0642\u0631\u0631 "
+            "\u0622\u062e\u0631",
+            "\u0627\u0644\u0645\u0642\u0631\u0631 "
+            "\u0627\u0644\u0627\u062e\u062a\u064a\u0627\u0631\u064a",
+        )
+
+    def test_graduation_in_another_term_is_explained_and_nothing_is_asked(self) -> None:
+        save_defaults(1448, 1, 1448, 1)
+        page = self._open()
+        asked: list[str] = []
+        page.on("request", lambda r: "missing-high-priority" in r.url and asked.append(r.url))
+        page.fill("#hpSemester", "2")
+        page.select_option("#hpOther", "sooner")
+        page.click("#hpRun")
+        assert "year 1448, semester 1" in page.locator("#hpMeta").text_content()
+        page.click("#hpXlsx")
+        page.wait_for_timeout(200)
+        assert asked == []
+
+        page.select_option("#hpOther", "all")
+        with page.expect_response("**/report/missing-high-priority/?*") as answer:
+            page.click("#hpRun")
+        assert answer.value.status == 200
