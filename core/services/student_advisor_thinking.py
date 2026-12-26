@@ -33,6 +33,7 @@ from core.services import student_advisor_v2 as v2
 from core.services.advisor_answer_proof import (
     MONTHS_AR,
     Problem,
+    course_codes_in,
     problems,
     rewrite_request,
     weekday_beside,
@@ -43,7 +44,7 @@ from core.services.advisor_answer_proof import (
 from core.services.advisor_evidence_audit import build_evidence_audit
 from core.services.advisor_principal import AdvisorPrincipal
 from core.services.advisor_remote_boundary import boundary_for_scope
-from core.services.answer_consistency import UNSUPPORTED_ACADEMIC_FACT, _course_codes_in_text
+from core.services.answer_consistency import UNSUPPORTED_ACADEMIC_FACT
 from core.services.llm_backend import (
     BACKEND_LOCAL,
     LLMUnavailable,
@@ -196,6 +197,14 @@ _TELLS_A_RULE = re.compile(
     r"|\byou can(?:not|'t) (?:register|enrol|withdraw|(?:add|drop) (?:a |the |this |any )?(?:course|section))",
     re.IGNORECASE,
 )
+#: «تقدر تسجل CS211», "you can't take CS211".
+_MAY_REGISTER = re.compile(
+    r"(?:يمكنك|[تي]قدر(?:ين)?|تستطيع(?:ين)?|بإمكانك|مسموح|متاح)\s+[^.\n]{0,20}(?:"
+    + _ACT
+    + r"|تأخذ|أخذ|إضاف|تضيف)"
+    r"|\byou (?:can|may|could)(?:not|'t| not)? (?:now )?(?:register|enrol|take|add|drop|withdraw)",
+    re.IGNORECASE,
+)
 _LOOK_THE_RULE_UP = (
     "The answer tells how the university works and names no rule that was looked up. Search the "
     "rules with policy_lookup if you have not. Beside each statement of how the university works, "
@@ -216,9 +225,15 @@ _ONLY_THIS_STUDENT = re.compile(
 )
 #: The notes of the model to itself, sent as if they were the answer.
 _THINKS_ALOUD = re.compile(
-    r"</?think|</?tool_call|\bthe (?:user|feedback)\b|\b(?:re-?read|flagged errors?|errors? identified)\b"
-    r"|\b(?:revised|final|corrected) (?:draft|plan|answer|response)\s*:|(?:^|\n)\W*wait\b[,.:]"
-    r"|المستخدم\s+(?:يسأل|يريد|سأل|طلب)|مسودتي|المسودة\s+(?:السابقة|الأولى)",
+    r"</?think|</?tool_call|\bthe user (?:wants|asks|asked|is asking|said|says|needs)\b"
+    r"|\bthe feedback (?:says|said|flags|flagged|states|mentions|carefully|is)\b|\bre-?read\b"
+    r"|\bflagged\b|\berrors? identified\b|\bnotes? to self\b"
+    r"|\b(?:revised|final|corrected|fixed) (?:draft|plan|answer|response|version|text)\s*:"
+    r"|(?:^|\n)\W*wait\b\W+(?:let|i\b|the|that|so|actually|no\b|looking|maybe)"
+    r"|المستخدم\s+(?:يسأل|يريد|سأل|طلب)|مسودتي|المسودة\s+(?:السابقة|الأولى)"
+    r"|(?:سأعيد|أعيد|أعدت|تمت?)\s+(?:كتابة|صياغة|تصحيح|تعديل|إعادة\s+(?:كتابة|صياغة))\s+"
+    r"(?:الإجابة|الرد|النص|السطر|السطور|الأسطر|الجملة)"
+    r"|(?:الإجابة|النسخة|الرد)\s+(?:المصحح|المعدل|المنقح|النهائي)[ةه]?\s*:|(?:السطر|الأسطر|السطور)\s+الخاطئ",
     re.IGNORECASE,
 )
 #: Of an answer to the first question of a chat: the student has seen no earlier one.
@@ -239,8 +254,10 @@ def _not_for_the_student(text: str, question: str, *, first: bool) -> str:
             "It holds your own notes. Write only the answer to the student: nothing of the "
             "corrections, of a draft or of what you were asked to do."
         )
-    arabic = len(re.findall(r"[\u0621-\u064a]", text))
-    latin = len(re.findall(r"[A-Za-z]", text))
+    # «- CS211: Object Oriented Programming»: the names of courses are English in the plan.
+    prose = "\n".join(line for line in text.splitlines() if not course_codes_in(line))
+    arabic = len(re.findall(r"[\u0621-\u064a]", prose))
+    latin = len(re.findall(r"[A-Za-z]", prose))
     if arabic + latin < 80 or _ASKS_FOR_A_LANGUAGE.search(question):
         return ""
     in_arabic = v2._answer_language(question) == "Arabic"
@@ -660,12 +677,27 @@ def answer_student_advisor_thinking(
             )
         names = {call["name"] for call in tools_called}
         if not names:
-            found += [
-                Problem(line, UNSUPPORTED_ACADEMIC_FACT, _LOOK_THE_RULE_UP)
-                for line in text.splitlines()
-                # What is said of a course is proven by the record, or refused by the check of it.
-                if _TELLS_A_RULE.search(line) and not _course_codes_in_text(line)
-            ]
+            looked = {
+                code
+                for row in shown_results
+                if row.get("ok") and row.get("tool") == "why_course_locked"
+                for code in course_codes_in(str(row.get("course_code") or ""))
+            }
+            for line in text.splitlines():
+                codes = course_codes_in(line)
+                told = _TELLS_A_RULE.search(line)
+                if not codes and told:
+                    found.append(Problem(line, UNSUPPORTED_ACADEMIC_FACT, _LOOK_THE_RULE_UP))
+                elif codes - looked and (told or _MAY_REGISTER.search(line)):
+                    found.append(
+                        Problem(
+                            line,
+                            UNSUPPORTED_ACADEMIC_FACT,
+                            f"Whether {', '.join(sorted(codes - looked))} can be registered was "
+                            "not looked up. Call why_course_locked for it.",
+                            courses=tuple(sorted(codes)),
+                        )
+                    )
         elif names == {"policy_lookup"} and not (
             _NAMES_ITS_RULE.search(text) or _SAYS_THERE_IS_NONE.search(text)
         ):

@@ -1246,3 +1246,21 @@ def test_a_period_with_its_dates_on_record_may_be_over():
 def test_general_knowledge_is_stopped_without_any_result_too():
     line = "غالباً ما تكون الاختبارات النهائية في آخر أسبوعين من الفصل."
     assert {problem.line for problem in found(line, rows=[])} == {line}
+
+
+@pytest.mark.parametrize(
+    ("line", "passes"),
+    [
+        ("لأنك لم تجتز MATH101.", False),
+        ("You have not passed MATH101 yet.", False),
+        ("لأنك لم تجتز CS112.", True),
+        ("إذا لم تجتز MATH101 فلا تستعجل.", True),
+    ],
+)
+def test_a_passed_course_is_not_told_as_missing(line, passes):
+    record = {
+        "tool": "get_student_context",
+        "ok": True,
+        "courses": {"passed": ["MATH101"], "failed": ["CS112"], "studying": ["AI221"]},
+    }
+    assert {problem.line for problem in found(line, rows=[record])} == (set() if passes else {line})

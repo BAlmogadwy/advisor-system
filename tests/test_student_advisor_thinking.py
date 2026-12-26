@@ -850,13 +850,48 @@ def test_what_the_student_can_do_is_no_rule(line):
     assert not thinking._TELLS_A_RULE.search(line)
 
 
-def test_what_is_said_of_a_course_is_not_sent_to_the_rules(results):
-    """The check of the course decides on it, and here it has the proof."""
-    line = "لا يمكنك تسجيل CS211 لأنك لم تجتز CS112."
-    assert thinking._TELLS_A_RULE.search(line)
-    model = Model(says(line), says(line))
-    ask(model, "طيب وCS211؟ ما اجتزت CS112")
-    assert thinking._LOOK_THE_RULE_UP not in json.dumps(model.sent, ensure_ascii=False)
+PAST = [{"role": "user", "content": "وش جدولي؟"}, {"role": "assistant", "content": "عندك مادة."}]
+RECORD = {
+    "tool": "get_student_context",
+    "ok": True,
+    "courses": {"passed": ["CS112", "MATH101"], "failed": [], "studying": ["AI221"]},
+}
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "يمكنك تسجيل CS211.",
+        "تقدر تسجل CS211 الترم الجاي.",
+        "لا يمكنك تسجيل CS211 لأنك لم تجتز MATH101.",
+        "You can take CS211 now.",
+    ],
+)
+def test_a_course_is_not_judged_without_a_look(results, line):
+    """The record that the server brings to a follow-up says nothing of CS211."""
+    results["get_student_context"] = RECORD
+    question = "أقدر أسجل CS211؟" if not line.isascii() else "Can I take CS211?"
+    result = ask(Model(says(line), says(line)), question, history=PAST)
+    assert line not in result["answer"]
+    assert "why_course_locked" in {call[0] for call in results["calls"]}
+
+
+def test_a_course_that_the_server_looked_up_may_be_judged(results):
+    results["get_student_context"] = {
+        **RECORD,
+        "courses": {"passed": ["MATH101"], "failed": [], "studying": ["AI221"]},
+    }
+    results["why_course_locked"] = {
+        "tool": "why_course_locked",
+        "ok": True,
+        "course_code": "CS211",
+        "status": "PREREQUISITE_BLOCKED",
+        "prerequisites_satisfied": False,
+        "blocked_by": [{"kind": "MISSING_COURSE", "code": "CS112", "own_status": "open"}],
+    }
+    wrong = "لا يمكنك تسجيل CS211 لأنك لم تجتز MATH101."
+    model = Model(says(wrong), says(wrong))
+    assert wrong not in ask(model, "أقدر أسجل CS211؟", history=PAST)["answer"]
 
 
 NOTES = (
@@ -900,6 +935,26 @@ def test_the_notes_of_the_model_never_reach_the_student(results):
             True,
         ),
         ("كيف أرتب موادي؟", "Good luck!", True),
+        (
+            "وش باقي لي؟",
+            "المقررات المتبقية لك:\n- CS211: Object Oriented Programming\n- CS323: Operating Systems"
+            "\n- CS372: Database Systems\n- IS463: Web Services Based Business Solutions",
+            True,
+        ),
+        (
+            "كيف أرتب موادي؟",
+            "حسنا، سأعيد كتابة الإجابة بعد تصحيح السطر الخاطئ.\nابدأ بالأصعب.",
+            False,
+        ),
+        ("كيف أرتب موادي؟", "إليك الإجابة المصححة:\nابدأ بالأصعب.", False),
+        ("كيف أرتب موادي؟", "تم تصحيح الأسطر.\nابدأ بالأصعب.", False),
+        ("Help me plan", "Let me fix the lines that were flagged.\nStart with the hardest.", False),
+        ("Help me plan", "Wait, do not drop it yet.", True),
+        (
+            "Help me plan",
+            "The feedback from your instructor matters. Ask the user support desk.",
+            True,
+        ),
         ("كيف أرتب موادي؟", "Sorry about my previous response.", False),
         (
             "Help me plan",

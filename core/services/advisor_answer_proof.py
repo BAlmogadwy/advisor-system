@@ -131,6 +131,13 @@ def _as_the_check_reads(line: str) -> str:
     return _in_24_hours(line)
 
 
+def course_codes_in(text: str) -> set[str]:
+    """The courses that a text names, «CS211:» too, which the check itself does not see."""
+    return ac._course_codes_in_text(
+        "\n".join(_as_the_check_reads(line) for line in text.splitlines())
+    )
+
+
 # ── what the function results hold ─────────────────────────────────
 
 
@@ -1148,6 +1155,13 @@ def _states_in(sentence: str) -> list[str]:
     return states
 
 
+_NOT_PASSED = re.compile(
+    r"(?:لم|ما)\s+(?:[تي]جتاز\S*|[تي]جتز\S*|اجتزت\S*|[تي]نجح\S*|نجحت|[تي]كمل\S*|أكملت|[تي]نه\S*|أنهيت)"
+    r"|\b(?:not|n't|never)\s+(?:yet\s+)?(?:passed|completed|finished)\b",
+    re.IGNORECASE,
+)
+
+
 def _how_courses_ended(lines: list[str], record: _Record) -> Iterator[Problem]:
     named: set[str] = set()
     listed = ""  # what the heading says of the courses listed under it
@@ -1162,6 +1176,17 @@ def _how_courses_ended(lines: list[str], record: _Record) -> Iterator[Problem]:
             if wrong:
                 yield _not_so(line, wrong, listed)
         for sentence in ac._clauses(line):
+            if (denied := _NOT_PASSED.search(_MARKS.sub("", sentence))) and not _IF.search(
+                sentence
+            ):
+                # «لأنك لم تجتز MATH101»: what stands behind the denial.
+                behind = ac._course_codes_in_text(_MARKS.sub("", sentence)[denied.end() :])
+                if passed := behind & record.ended.get("passed", set()):
+                    yield Problem(
+                        line,
+                        UNSUPPORTED_ACADEMIC_FACT,
+                        f"{', '.join(sorted(passed))}: the student has passed it.",
+                    )
             here = ac._course_codes_in_text(sentence)
             named = here or named
             said = _states_in(sentence)
@@ -2227,6 +2252,7 @@ def rewrite_request(found: list[Problem]) -> str:
 __all__ = [
     "MONTHS_AR",
     "Problem",
+    "course_codes_in",
     "problems",
     "rewrite_request",
     "weekday_beside",
