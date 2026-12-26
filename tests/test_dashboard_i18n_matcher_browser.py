@@ -400,8 +400,8 @@ class DashboardI18nMatcherTests(StaticLiveServerTestCase):
             # A file path the scrape status line shows: data, isolated in Latin.
             if re.search(r"[A-Za-z]:\\|/[\w.-]+/", text):
                 continue
-            # Notation: the d of the decay curves "(1/d)" and "(1/√d)".
-            text = re.sub(r"\(1/√?d\)", "", text)
+            # Notation: the d of the decay curve "(1/d)".
+            text = re.sub(r"\(1/d\)", "", text)
             stray = [
                 run
                 for run, lone_after_number in (
