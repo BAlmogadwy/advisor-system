@@ -342,7 +342,7 @@ def for_build(
     if any(course not in asked for course in required):
         return []  # One of them waits for another course, and no timetable has it.
     # A course held in two sections stays in both, so the others are placed around it.
-    standing = [row for course in required if _in_two(row := asked[course])]
+    standing = [Row(course, asked[course].here) for course in required if _in_two(asked[course])]
     together: list[Row[Section]] = []
     for course in required:
         row = asked[course]
@@ -368,14 +368,15 @@ def _asked(course: str, allowed: tuple[Section, ...], held: Row[Section] | None)
     """A course of the shortlist. ``held`` is its row where the student is registered in it.
 
     One that may only stay where it is asks for a change like any registered course. One that was
-    given other sections goes where it was allowed to and nowhere else.
+    given other sections goes where it was allowed to and nowhere else. A plan names one section
+    of a course, also where the student is in two, so one that is named stands for both.
     """
     if held is None:
         return Row(course, free=allowed)
     own, open_to_it = {s.id for s in held.here}, {s.id for s in allowed}
     if own == open_to_it:
         return held
-    return Row(course, held.here if own <= open_to_it else (), free=allowed)
+    return Row(course, held.here if own & open_to_it else (), free=allowed)
 
 
 def _in(row: Row[Section], section_id: int) -> Row[Section]:

@@ -485,31 +485,56 @@ def test_a_course_held_in_two_sections_stays(staff):
     assert told(build(staff, item("CS901"))["swap_suggestions"]) == {"CS901": []}
 
 
-def in_two(rows: dict[str, TermSection], *more: str) -> list[dict[str, Any]]:
-    """The student is in CS902 M1 and its lab ML1, and in these. All of them as rows of the plan."""
+def in_two(
+    rows: dict[str, TermSection], *more: str, named: tuple[str, ...] = ("CS902 M1", "CS902 ML1")
+) -> list[dict[str, Any]]:
+    """The student is in CS902 M1 and its lab ML1, and in these. All of them as rows of the plan,
+    which names ``named`` as the sections CS902 may use."""
     held = [rows["CS902 M1"], rows["CS902 ML1"]]
     register(SID, *held, *(rows[name] for name in more))
     return [
-        item("CS902", *held, must_take=True),
+        item("CS902", *(rows[name] for name in named), must_take=True),
         *(item(name.split()[0], rows[name], must_take=True) for name in more),
     ]
 
 
-@pytest.mark.parametrize("lab", ["THU 08:00-09:15", ""])
-def test_nor_does_it_change_as_a_row_of_the_plan(staff, lab):
-    """Also where nobody knows when the lab is held."""
-    rows = term(**{"CS902 ML1": lab, "CS901 M1": "SUN 08:00-09:15; THU 08:30-09:45"})
-    (found,) = build(staff, *in_two(rows), item("CS901"), mode="ignore")["swap_suggestions"]
+#: What a plan may say of a course in two sections. The page names the first of them, and a course
+#: that may take any section has none named.
+BOTH, LECTURE, LAB, NONE = ("CS902 M1", "CS902 ML1"), ("CS902 M1",), ("CS902 ML1",), ()
+NAMED = pytest.mark.parametrize("named", [BOTH, LECTURE, LAB, NONE])
+
+
+@pytest.mark.parametrize(
+    ("lab", "named"),
+    [
+        *(("THU 08:00-09:15", named) for named in (BOTH, LECTURE, LAB, NONE)),
+        # Nobody knows when the lab is held, so nobody can say that nothing helps.
+        *(("", named) for named in (BOTH, LECTURE, NONE)),
+    ],
+)
+def test_nor_does_it_change_as_a_row_of_the_plan(staff, lab, named):
+    rows = term(
+        **{"CS902 ML1": lab, "CS902 M2": "", "CS901 M1": "SUN 08:00-09:15; THU 08:30-09:45"}
+    )
+    asked = *in_two(rows, named=named), item("CS901")
+    (found,) = build(staff, *asked, mode="ignore")["swap_suggestions"]
     assert told([found]) == {"CS901": []}
+    assert found["complete"] is bool(lab)
 
 
-def test_nothing_is_put_on_top_of_a_lab_or_of_its_lecture(staff):
+@NAMED
+def test_nothing_is_put_on_top_of_a_lab_or_of_its_lecture(staff, named):
     """A build puts CS902 in one of its two sections. The student is in both."""
     lecture_and_lab = {"CS903 M2": "SUN 08:00-09:15", "CS903 M3": "THU 08:30-09:45"}
     rows = term(
-        **{"CS902 ML1": "THU 08:00-09:15", "CS901 M1": SECTIONS["CS903 M1"], **lecture_and_lab}
+        **{
+            "CS902 ML1": "THU 08:00-09:15",
+            "CS902 M2": "",
+            "CS901 M1": SECTIONS["CS903 M1"],
+            **lecture_and_lab,
+        }
     )
-    asked = *in_two(rows, "CS903 M1"), item("CS901")
+    asked = *in_two(rows, "CS903 M1", named=named), item("CS901")
 
     def found() -> dict[str, list[str]]:
         option = build(staff, *asked, mode="ignore")["options"][0]
@@ -552,17 +577,19 @@ def test_nor_does_it_go_back_where_the_build_gave_it_a_section_of_its_own(staff)
     assert told(option["swap_suggestions"]) == {"CS901": []}
 
 
-def test_the_others_are_placed_around_a_course_in_two_sections(staff):
+@NAMED
+def test_the_others_are_placed_around_a_course_in_two_sections(staff, named):
     """CS903 meets its lecture and CS904 its lab. It gives way to neither."""
     rows = term(
         **{
             "CS902 ML1": "THU 08:00-09:15",
+            "CS902 M2": "",
             "CS903 M1": SECTIONS["CS901 M1"],
             "CS904 M1": "THU 08:30-09:45",
             "CS904 M2": "MON 11:00-12:15",
         }
     )
-    two, *others = in_two(rows, "CS903 M1", "CS904 M1")
+    two, *others = in_two(rows, "CS903 M1", "CS904 M1", named=named)
     reply = build(staff, *others, two, mode="ignore")
     assert reply["options"] == []
     assert told(reply["swap_suggestions"]) == {"CS903+CS904": ["CS903 M1>M2, CS904 M1>M2"]}
