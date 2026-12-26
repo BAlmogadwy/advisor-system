@@ -40,6 +40,7 @@
       )),
       termOf: pick(source.termOf),
       nameOf: pick(source.nameOf),
+      labelOf: pick(source.labelOf),
       statusOf: pick(statuses),
       extraNodes: Array.from(kept),
     };

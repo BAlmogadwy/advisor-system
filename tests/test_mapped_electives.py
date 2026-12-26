@@ -42,8 +42,7 @@ pytestmark = pytest.mark.django_db
 SID = 4_612_701
 
 
-@pytest.fixture(autouse=True)
-def plan() -> None:
+def make_plan() -> None:
     """MAP2, a newer plan of MAP. M1 is Q7 or Q8 in 1448/1, and Q9 in 1448/2; M2 is nothing."""
     reporting._aggregate_cache.clear()  # the counts of the test before this one
     save_defaults(1448, 1, 1448, 1)
@@ -70,6 +69,11 @@ def plan() -> None:
         student_id=SID, name="One", program="MAP2", section="M", status="ACTIVE",
         total_earned_credits=30,
     )  # fmt: skip
+
+
+@pytest.fixture(autouse=True)
+def plan() -> None:
+    make_plan()
 
 
 @pytest.fixture
