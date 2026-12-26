@@ -297,6 +297,14 @@ def test_a_course_being_taken_counts_for_one_elective() -> None:
     }
 
 
+def test_the_row_a_report_has_in_progress_is_the_one_the_course_counts_for() -> None:
+    _also_map("M2", "Q7")
+    _take("Q7", "studying")
+    rows = [_slot("M1"), _slot("M2", status="studying")]
+    named = name_electives({"rows": rows}, SID, 1448, 1)["rows"]
+    assert [_named(row)[1] for row in named] == [["Q8"], ["Q7"]]
+
+
 def test_a_course_that_is_passed_is_not_what_another_elective_is() -> None:
     _also_map("M2", "Q7")
     assert _stands_for(passed={"Q7"}) == {"M1": (["Q8"], [], False), "M2": ([], [], True)}
