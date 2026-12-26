@@ -1293,6 +1293,8 @@ test('a redraw folds nothing the student opened, and keeps the keyboard', async 
   assert.equal(summary().parentElement.open, false, 'folded stays folded');
 });
 
+const builds = (page) => page.requests.filter((request) => request.step === 'build').map((request) => request.body);
+
 test('trying a way fixes its sections, says so and makes the timetables again at once', async (t) => {
   const reply = held();
   const two = aWay({ changes: [change('SP202', 'M1', 'M2', { section_id: 902 }), change('SP201', 'M1', 'M4', { section_id: 904 })], moved: [change('SP211', 'M1', 'M2', { section_id: 911 })] });
@@ -1303,6 +1305,7 @@ test('trying a way fixes its sections, says so and makes the timetables again at
     course_codes: ['SP212'], fixed_sections: { SP202: 902, SP201: 904 }, open_courses: [], dropped_courses: [], keep_current_sections: true,
   }], 'the courses the student holds, and no other');
   assert.deepEqual(page.toasts, [['info', say('Section of SP202: Only M2. Section of SP201: Only M4.', 'شعبة SP202: M2 فقط. شعبة SP201: M4 فقط.')]]);
+  assert.deepEqual(builds(page), [{ with_course: 'SP212' }], 'timetables that have the course it was tried for');
   assert.equal(page.focused(), 'stpTimetablesTitle', 'the button has gone; the keyboard waits where the answer will be');
   assert.equal(page.$('stpShow').getAttribute('aria-busy'), 'true');
   reply.release();
@@ -1326,6 +1329,29 @@ test('a way beside a timetable is tried the same way, over a section chosen befo
   assert.deepEqual(page.requests.map((request) => request.step), ['read', 'edit', 'build']);
   assert.deepEqual(page.saves()[0].fixed_sections, { SP202: 902 });
   assert.deepEqual(page.saves()[0].open_courses, [], 'fixed, so no longer open to any section');
+  assert.deepEqual(builds(page), [{ with_course: 'SP213' }]);
+});
+
+test('the course a way was tried for is asked for until something else is chosen', async (t) => {
+  let refusals = 1;
+  const page = await open(t, {
+    first: nowhere([aWay({ changes: [change('SP202', 'M1', 'M2', { section_id: 902 })] })]),
+    answers: { build: () => { refusals -= 1; return refusals < 0 ? null : { status: 429, body: {}, wait: 60 }; } },
+  });
+  await page.press('try:SP212:0');
+  await page.press('show');
+  assert.deepEqual(builds(page), [{ with_course: 'SP212' }, { with_course: 'SP212' }], 'too many at once: asked again a little later');
+  await click(page, 'stpEdit');
+  await page.press('drop:SP203');
+  await page.press('show');
+  assert.deepEqual(builds(page).at(-1), {});
+});
+
+test('a plan read again from the server asks for no course in particular', async (t) => {
+  const page = await open(t, { first: nowhere([aWay()]), answers: { build: () => ({ status: 409, body: {} }) } });
+  await page.press('try:SP212:0');
+  await page.press('show');
+  assert.deepEqual(builds(page), [{ with_course: 'SP212' }, {}]);
 });
 
 test('while timetables are being made a try does nothing', async (t) => {

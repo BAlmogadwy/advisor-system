@@ -70,8 +70,8 @@ class Page:
         assert response.status_code == 200, response.content
         return response.json()
 
-    def build(self) -> dict:
-        response = self.post("planner_draft_generate")
+    def build(self, **asked) -> dict:
+        response = self.post("planner_draft_generate", asked)
         assert response.status_code == 200, response.content
         return response.json()
 
@@ -671,6 +671,52 @@ def test_a_course_that_does_not_fit_says_which_change_would_let_it_in(world, pag
         "SP203": ("M1", "same"),
         "SP212": ("M1", "added"),
     }
+
+
+@pytest.fixture
+def one_or_the_other(page) -> Page:
+    """SP212 and SP214 meet at the same hours. With SP202 out of the way one of them fits."""
+    sp.add_course("SP214")
+    sp.add_section("SP214", "M1", sp.MON_WED_9)
+    page.save("SP212", "SP214")
+    return page
+
+
+@pytest.mark.parametrize("tried", ["SP212", "SP214"])
+def test_a_change_tried_for_a_course_gives_timetables_with_that_course(one_or_the_other, tried):
+    """Whichever of the two the builder would take by itself."""
+    page = one_or_the_other
+    ways = {row["course_code"]: row["ways"] for row in page.build()["unplaced"]}
+    ((change,),) = [way["changes"] for way in ways[tried]]
+    page.save("SP212", "SP214", pins={change["course_code"]: change["section_id"]})
+    body = page.build(with_course=tried)
+    assert body["alternatives"]
+    for option in body["alternatives"]:
+        assert {"SP212", "SP214"} & set(courses_of(option)) == {tried}
+        assert courses_of(option)["SP202"] == ("M2", "moved")
+    # Coming back to the page, or asking for them once more, shows the same ones.
+    assert page.read()["alternatives"] == page.build()["alternatives"] == body["alternatives"]
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        "SP212",  # Of the plan, but nothing was changed for it.
+        "SP301",  # Of the plan, and refused.
+        "SP201",  # Held.
+        "SP401",  # Not of the plan.
+        "",
+        None,
+        5,
+        ["SP212"],
+        {"SP212": 1},
+    ],
+)
+def test_where_no_timetable_can_have_the_course_they_are_made_as_always(page, asked):
+    page.save("SP211", "SP212", "SP301")
+    options = [set(courses_of(option)) for option in page.build(with_course=asked)["alternatives"]]
+    assert options
+    assert all(courses == {"SP201", "SP202", "SP203", "SP211"} for courses in options)
 
 
 def test_a_timetable_says_it_of_the_courses_it_leaves_out(page):

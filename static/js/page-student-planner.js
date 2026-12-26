@@ -554,6 +554,8 @@
     added: [],
     pins: {},
     choice: {},
+    // The course the last change of section was tried for: every timetable is to have it.
+    triedFor: '',
     edits: 0,
     saved: 0,
     saving: null,
@@ -714,6 +716,7 @@
     }
     S.data = reply.body;
     readChoices();
+    S.triedFor = '';
     S.saved = S.edits;
     S.troubled = false;
     // Two plans are not what they say on file, so the page saves what it shows before a build.
@@ -794,7 +797,7 @@
     setBusy(true);
     announce(T.building);
     const saved = await save();
-    const reply = saved.ok ? await post('generate/', {}) : saved;
+    const reply = saved.ok ? await post('generate/', S.triedFor ? { with_course: S.triedFor } : {}) : saved;
     setBusy(false);
     if (S.ended) return;
     if (!reply.ok) {
@@ -824,6 +827,7 @@
   /* The student changed something: the timetables on screen answered another question. */
   function changed(message) {
     S.edits += 1;
+    S.triedFor = '';
     S.open = '';
     S.folded = false;
     S.data.alternatives = [];
@@ -1405,7 +1409,7 @@
   function wayIn(code, way, index) {
     const line = el('p', 'wk-said', wayWords(way));
     line.id = `stpWay-${code.replace(/\W/g, '_')}-${index}`;
-    const go = button('stp-add stp-try', `try:${code}:${index}`, T.tryIt, () => tryWay(way));
+    const go = button('stp-add stp-try', `try:${code}:${index}`, T.tryIt, () => tryWay(code, way));
     // Several buttons say the same: each is read with the change it tries.
     go.setAttribute('aria-describedby', line.id);
     go.disabled = S.ended;
@@ -1899,8 +1903,9 @@
     focusKey(`section:${code}`);
   }
 
-  /* Fix each course of a way to its section, as choosing it in the plan does, and ask again. */
-  function tryWay(way) {
+  /* Fix each course of a way to its section, as choosing it in the plan does, and ask again. The
+     change may let in another course as well as this one, and not both. */
+  function tryWay(code, way) {
     if (S.busy || S.ended) return;
     const done = way.changes.map((change) => {
       fixSection(change.course_code, change.section_id);
@@ -1909,6 +1914,7 @@
     // The button goes with the old timetables: the keyboard waits where the new ones will be.
     $('stpTimetablesTitle').focus({ preventScroll: true });
     changed(done);
+    S.triedFor = code;
     // The line for a screen reader is about to say that timetables are being made.
     tell(done, 'info');
     showTimetables();

@@ -660,7 +660,11 @@ def draft_generate_view(request: HttpRequest, draft_id: str) -> JsonResponse:
 
     before = draft.generated_version
     try:
-        draft = generate(draft, confirmation=payload.get("confirmation"))
+        draft = generate(
+            draft,
+            confirmation=payload.get("confirmation"),
+            with_course=payload.get("with_course"),
+        )
     except ConfirmationRequired as exc:
         _refund_budget(PLANNING, principal.student_id)
         # 428: the request is well-formed and the student is entitled to make it;

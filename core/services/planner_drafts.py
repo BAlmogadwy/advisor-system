@@ -28,6 +28,7 @@ from __future__ import annotations
 import hashlib
 import json
 import secrets
+from dataclasses import replace
 from datetime import timedelta
 from typing import Any
 
@@ -552,8 +553,14 @@ def _describes_another_registration(draft: PlannerDraft, baseline: list[dict[str
     return current != stored
 
 
-def generate(draft: PlannerDraft, *, confirmation: Any = None) -> PlannerDraft:
+def generate(
+    draft: PlannerDraft, *, confirmation: Any = None, with_course: Any = None
+) -> PlannerDraft:
     """Produce and persist the alternatives for this draft's current version.
+
+    ``with_course`` is the course a student tries a change of section for. The change may make
+    room for another one as well, and not for both, so every timetable is to have this one. Where
+    none can, or it is no course the draft adds, they are made as always.
 
     Idempotent by version: a second request for a version that already has a result
     returns that result rather than running the solver again. Two tabs otherwise
@@ -636,37 +643,40 @@ def generate(draft: PlannerDraft, *, confirmation: Any = None) -> PlannerDraft:
         plan = read_plan(locked, rows=baseline)
         refused = {item.code for item in plan.refused}
         keep = locked.keep_current_sections
-        result = build_student_options(
-            PlannerRequest(
-                student_id=locked.student_id,
-                year=int(year),
-                term=int(term),
-                # A course whose prerequisites are not passed is never handed over. It is
-                # reported below with what is missing, whoever put it into the draft.
-                must_include=(
-                    plan.added
-                    if keep
-                    else tuple(code for code in selection["course_codes"] if code not in refused)
-                ),
-                held_to_place=plan.movable if keep else (),
-                held_section_ids=plan.movable_section_ids,
-                keep_current_sections=keep,
-                fixed_sections=tuple((plan.pins if keep else selection["fixed_sections"]).items()),
-                max_credits=plan.cap,
-                # The draft is the student's exact on-screen selection; silently adding
-                # removed recommendations back here made the picker impossible to use.
-                include_recommendations=False,
-                # Without this override the adapter performs a second read of the
-                # registrations the draft says it was built around. In keep mode only the
-                # courses that stay put are busy time: one that may move, or that is to be
-                # dropped, must not block the hours it holds today.
-                baseline_override=tuple(plan.kept_rows if keep else baseline),
-                # A section with no usable time cannot clash with anything, so the solver
-                # preferred it, and the page then said "no clash" about it.
-                require_complete_meetings=True,
-                suggest_swaps=True,
-            )
+        planned = PlannerRequest(
+            student_id=locked.student_id,
+            year=int(year),
+            term=int(term),
+            # A course whose prerequisites are not passed is never handed over. It is
+            # reported below with what is missing, whoever put it into the draft.
+            must_include=(
+                plan.added
+                if keep
+                else tuple(code for code in selection["course_codes"] if code not in refused)
+            ),
+            held_to_place=plan.movable if keep else (),
+            held_section_ids=plan.movable_section_ids,
+            keep_current_sections=keep,
+            fixed_sections=tuple((plan.pins if keep else selection["fixed_sections"]).items()),
+            max_credits=plan.cap,
+            # The draft is the student's exact on-screen selection; silently adding
+            # removed recommendations back here made the picker impossible to use.
+            include_recommendations=False,
+            # Without this override the adapter performs a second read of the
+            # registrations the draft says it was built around. In keep mode only the
+            # courses that stay put are busy time: one that may move, or that is to be
+            # dropped, must not block the hours it holds today.
+            baseline_override=tuple(plan.kept_rows if keep else baseline),
+            # A section with no usable time cannot clash with anything, so the solver
+            # preferred it, and the page then said "no clash" about it.
+            require_complete_meetings=True,
+            suggest_swaps=True,
         )
+        result = None
+        if with_course in planned.must_include:
+            result = build_student_options(replace(planned, required_courses=(with_course,)))
+        if not (result and result["alternatives"]):
+            result = build_student_options(planned)
 
         locked.alternatives = result["alternatives"]
         locked.generated_inputs = {
