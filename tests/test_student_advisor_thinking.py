@@ -202,8 +202,11 @@ def test_a_recommendation_brings_the_sections_of_its_courses(results):
     results["recommend_courses"] = {
         "tool": "recommend_courses",
         "ok": True,
-        "recommendations": [{"course_code": "GS102", "credit_hours": 2}],
+        "recommendations": [
+            {"course_code": code, "credit_hours": 2} for code in ("GS102", "GSE1", "CS112")
+        ],
     }
+    monday = [{"day": "MON", "start": "17:40", "end": "19:20"}]
     results["my_clash_free_sections"] = {
         "tool": "my_clash_free_sections",
         "ok": True,
@@ -212,7 +215,13 @@ def test_a_recommendation_brings_the_sections_of_its_courses(results):
                 "course_code": "GS102",
                 "sections_on_file": 0,
                 "status": "NOT_MATCHING_STUDENT_PROFILE",
-            }
+            },
+            {
+                "course_code": "GSE1",
+                "sections_on_file": 1,
+                "clash_free": [{"section": "M35", "meetings": monday, "is_current_section": False}],
+            },
+            {"course_code": "CS112", "sections_on_file": 2, "clash_free": []},
         ],
     }
     honest = "الخطة ترشح GS102، لكن لا توجد له شعبة مدرجة لك الآن."
@@ -221,11 +230,13 @@ def test_a_recommendation_brings_the_sections_of_its_courses(results):
     assert result["answer"] == honest
     assert [call[:2] for call in results["calls"]] == [
         ("recommend_courses", {}),
-        ("my_clash_free_sections", {"course_codes": ["GS102"]}),
+        ("my_clash_free_sections", {"course_codes": ["GS102", "GSE1", "CS112"]}),
     ]
     told = json.loads(model.sent[-1][-1]["content"])
-    sections = told["sections_of_the_recommended_courses"]["courses"]
-    assert sections[0]["sections_on_file"] == 0
+    none, fits, clashes = (row["sections_that_fit"] for row in told["recommendations"])
+    assert none.startswith("None on file")
+    assert fits == [{"section": "M35", "meetings": monday}]
+    assert "clashes" in clashes
 
 
 @pytest.mark.parametrize(("held", "room"), [(14, 5), (21, 0)])
@@ -242,6 +253,39 @@ def test_the_context_says_how_many_hours_are_left(results, held, room):
     ask(model)
     told = json.loads(model.sent[-1][-1]["content"])
     assert told["credit_hours_the_student_may_still_add"] == room
+
+
+@pytest.mark.parametrize(
+    ("asked", "given"),
+    [
+        ({"academic_year": 2025, "term": 1}, {}),  # a year that a model made up
+        ({"academic_year": 1448, "term": 9}, {}),
+        ({"academic_year": 1447, "term": 1}, {}),
+        ({"academic_year": 1448, "term": 1}, {"academic_year": 1448, "term": 1}),
+        ({"academic_year": 1448, "term": 2}, {"academic_year": 1448, "term": 2}),
+        ({}, {}),
+    ],
+)
+def test_the_term_of_the_record_is_never_a_made_up_one(results, asked, given):
+    ask(
+        Model(calls(("get_student_context", asked)), says("أهلًا بك.")),
+        academic_year=1448,
+        term=1,
+    )
+    assert results["calls"][0][:2] == ("get_student_context", given)
+
+
+def test_the_sections_of_now_are_not_shown_for_a_later_term(results):
+    results["get_student_context"] = {
+        "tool": "get_student_context",
+        "ok": True,
+        "student_context": {"recommendations": [{"course_code": "GSE1"}]},
+    }
+    model = Model(calls(("get_student_context", {"academic_year": 1448, "term": 2})), says("أهلًا."))
+    ask(model, academic_year=1448, term=1)
+    assert [name for name, *_ in results["calls"]] == ["get_student_context"]
+    told = json.loads(model.sent[-1][-1]["content"])
+    assert "later term" in told["sections"]
 
 
 # ── nothing unproven leaves ────────────────────────────────────────
@@ -319,6 +363,19 @@ def test_advice_that_the_lookup_confirms_needs_no_rewrite(results):
     result = ask(Model(calls(("recommend_courses", {})), says("سجّل GSE1، فهي من خطتك.")), "وش آخذ؟")
     assert result["answer"] == "سجّل GSE1، فهي من خطتك."
     assert result["agent"]["evidence_validation_outcome"] == "passed"
+
+
+def test_a_missing_section_that_it_will_not_tell_is_told_by_the_server(results):
+    results["recommend_courses"] = {**PLAN, "recommendations": [{"course_code": "GSE1"}]}
+    results["my_clash_free_sections"] = {
+        **SECTIONS,
+        "courses": [{"course_code": "GSE1", "sections_on_file": 0, "status": "NOT_ON_FILE"}],
+    }
+    silent = "الأنسب لك GSE1، فهي من خطتك."
+    result = ask(Model(calls(("recommend_courses", {})), says(silent), says(silent)), "وش آخذ؟")
+    assert result["answer"].startswith(silent)
+    assert "لا توجد شعبة مدرجة لك هذا الفصل" in result["answer"]
+    assert result["agent"]["evidence_validation_outcome"] == "repaired"
 
 
 def test_one_line_that_stays_wrong_goes_and_the_answer_stays(results):

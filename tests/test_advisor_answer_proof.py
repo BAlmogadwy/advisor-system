@@ -9,6 +9,7 @@ from core.services.advisor_answer_proof import (
     problems,
     rewrite_request,
     weekday_beside,
+    with_the_missing_sections,
     without_the_wrong_lines,
 )
 
@@ -281,6 +282,8 @@ PROGRESS = [
         ("حصلت على 73 ساعة من أصل 157 ساعة، مما يعني أن هناك 84 ساعة متبقية لك.", True),
         ("الساعات المتبقية لك لتكملة التخرج: 84 ساعة (وهي تشمل ما ستدرسه لاحقًا).", True),
         ("You have earned 73 credits out of 157 credits, and 84 credits are left.", True),
+        ("بقي 84 ساعة (حصلت على 73 ساعة، ويتبقى لك 84 ساعة لتصل إلى 157 ساعة).", True),
+        ("أنت مسجل بواقع 14 ساعة، فأنت ضمن الحد المسموح به.", True),
         ("حصلت على 84 ساعة من أصل 157 ساعة، مما يعني أن هناك 73 ساعة متبقية لك.", False),
         ("الساعات المتبقية لك لتكملة التخرج: 72 ساعة.", False),
         ("الساعات المتبقية لك لتكملة التخرج: 80 ساعة.", False),
@@ -549,3 +552,72 @@ def test_a_permission_that_a_rule_names_may_be_told():
         ],
     }
     assert found("تحتاج موافقة عميد الكلية.", rows=[rule], question="كيف أزيد؟") == []
+
+
+LOCKED = {
+    "tool": "why_course_locked",
+    "ok": True,
+    "course_code": "AI331",
+    "status": "PREREQUISITE_BLOCKED",
+    "prerequisites_satisfied": False,
+    "blocked_by": [{"kind": "MISSING_COURSE", "code": "AI221", "own_status": "studying"}],
+}
+RECOMMENDED_TOO_EARLY = {
+    "tool": "get_student_context",
+    "ok": True,
+    "student_context": {
+        "course_evidence": {"passed": ["CS111"], "studying": ["AI221"], "failed": []},
+        "recommendations": [
+            {"course_code": "AI331", "prerequisites": ["AI221"]},
+            {"course_code": "CS112", "prerequisites": ["CS111"]},
+        ],
+    },
+}
+AI331_SECTIONS = {
+    "tool": "my_clash_free_sections",
+    "ok": True,
+    "courses": [
+        {"course_code": c, "sections_on_file": 2, "status": "OK"} for c in ("AI331", "CS112")
+    ],
+}
+
+
+@pytest.mark.parametrize("evidence", [LOCKED, RECOMMENDED_TOO_EARLY])
+def test_a_course_whose_requirements_are_not_passed_is_not_advised_for_now(evidence):
+    rows = [evidence, AI331_SECTIONS]
+    line = "بما أن لديك مجالًا لمادة واحدة، فالخيار الأفضل هو AI331."
+    assert "AI331 is not open" in " ".join(problem.detail for problem in found(line, rows=rows))
+    assert found("الأفضل أن تأخذ AI331 في الفصل القادم بعد نجاحك في AI221.", rows=rows) == []
+
+
+def test_a_course_whose_requirements_are_passed_may_be_advised():
+    assert found("الخيار الأفضل هو CS112.", rows=[RECOMMENDED_TOO_EARLY, AI331_SECTIONS]) == []
+
+
+@pytest.mark.parametrize(
+    ("line", "passes"),
+    [
+        ("هل تريد أن أبدأ بإجراءات إضافة المادة؟", False),
+        ("سأقوم بتسجيل المادة لك.", False),
+        ("Shall I register it for you?", False),
+        ("هل تريد أن أقارن لك بين المادتين؟", True),
+        ("سجّلها بنفسك في البوابة.", True),
+    ],
+)
+def test_it_does_not_offer_what_it_cannot_do(line, passes):
+    wrong = found(line, rows=[TIMETABLE])
+    assert {problem.line for problem in wrong} == (set() if passes else {line})
+
+
+def test_a_line_that_names_the_course_is_not_cut_from_under_the_rest():
+    answer = "وجدت لك مقررًا يناسب جدولك.\n- GS102 (ساعتان)\n**لماذا؟**\n- هذا المقرر من خطتك."
+    assert without_the_wrong_lines(answer, _wrong("- GS102 (ساعتان)")) == ""
+
+
+@pytest.mark.parametrize("arabic", [True, False])
+def test_the_server_adds_the_missing_fact_in_words_that_pass(arabic):
+    advice = "الخيار الأفضل لك هو GS102." if arabic else "The best option for you is GS102."
+    wrong = found(advice)
+    assert [problem.without_a_section for problem in wrong] == [("GS102",)]
+    mended = with_the_missing_sections(advice, ["GS102"], arabic=arabic)
+    assert mended.startswith(advice) and found(mended) == []

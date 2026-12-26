@@ -46,6 +46,8 @@ class Problem:
     courses: tuple[str, ...] = ()
     #: Courses of which it says what they open or require, with no lookup of that.
     prerequisites_of: tuple[str, ...] = ()
+    #: Courses it names without the one fact that is missing: no section is on file for them.
+    without_a_section: tuple[str, ...] = ()
 
 
 # ── reading what a person writes ───────────────────────────────────
@@ -196,8 +198,8 @@ class _Record:
             for node in _walk(rows)
             if isinstance(node.get("sections_on_file"), int) and node["sections_on_file"] > 0
         }
-        self.sections_known = without | having | self.with_a_section
         self.classes = set(_classes(rows))
+        self.sections_known = without | having | self.with_a_section | {c[0] for c in self.classes}
         #: Courses by how they ended, where a result says so of the whole record.
         self.ended: dict[str, set[str]] = {}
         for node in _walk(rows):
@@ -206,6 +208,7 @@ class _Record:
                     self.ended.setdefault(state, set()).update(
                         ac._normalise_course_token(code) for code in node[state]
                     )
+        self.not_open = self._not_open()
         #: The hours on record by what they are of; see `_HOURS_OF`.
         self.hours: dict[str, set[float]] = {
             **self.credits,
@@ -218,6 +221,30 @@ class _Record:
             "limit": self.limits,
         }
         self.codes = set().union(*(ac._course_codes_in_evidence(row) for row in rows), set())
+
+    def _not_open(self) -> dict[str, list[str]]:
+        """The courses whose requirements the student has not passed, with those requirements."""
+        blocked: dict[str, list[str]] = {}
+        opened: set[str] = set()
+        passed = self.ended.get("passed", set())
+        for node in _walk(self.rows):
+            code = ac._normalise_course_token(node.get("course_code") or node.get("code"))
+            if isinstance(node.get("prerequisite_blocked"), list):
+                for row in node["prerequisite_blocked"]:
+                    blocked.setdefault(ac._normalise_course_token(row.get("code")), [])
+            if not code:
+                continue
+            if node.get("prerequisites_satisfied") is True:
+                opened.add(code)
+            elif node.get("status") == "PREREQUISITE_BLOCKED":
+                why = [str(row.get("code") or "") for row in node.get("blocked_by") or []]
+                blocked[code] = [each for each in why if each]
+            elif passed and isinstance(node.get("prerequisites"), list):
+                names = [each for each in node["prerequisites"] if isinstance(each, str)]
+                missing = [each for each in names if ac._normalise_course_token(each) not in passed]
+                if any(ac._COURSE_TOKEN.fullmatch(each) for each in missing):
+                    blocked.setdefault(code, missing)
+        return {code: why for code, why in blocked.items() if code and code not in opened}
 
     def _figures_at(self, *keys: str) -> Iterator[float]:
         for node in _walk(self.rows):
@@ -330,7 +357,7 @@ _HOURS_OF = {
         r"مكتسب|مجتاز|اجتزت|أنجزت|أنهيت|حصلت|\b(?:earned|completed|passed)\b", re.IGNORECASE
     ),
     "total": re.compile(
-        r"من أصل|من اصل|إجمالي|اجمالي|كامل الخطة|\b(?:out of|total)\b", re.IGNORECASE
+        r"من أصل|من اصل|لتصل إلى|إجمالي|اجمالي|كامل الخطة|\b(?:out of|total)\b", re.IGNORECASE
     ),
     "room": re.compile(
         r"(?:مساحة|مجال|طاقتك|السعة)(?:\s+(?:ال)?متبقية|\s+إضافية?)?(?:\s+تصل\s+إلى)?"
@@ -343,7 +370,7 @@ _HOURS_OF = {
     "limit": re.compile(r"الحد|أقصى|\b(?:limit|maximum|cap)\b", re.IGNORECASE),
 }
 #: «73 من أصل 157», «مساحة 5 ساعات»: these speak of the figure after them.
-_BEFORE_ITS_FIGURE = {"total", "room"}
+_BEFORE_ITS_FIGURE = {"total", "room", "limit"}
 
 
 def _hours_said(sentence: str) -> list[tuple[float, str]]:
@@ -533,8 +560,21 @@ _ADVICE = re.compile(
 )
 #: Advice to take a course now, not to work on one that the student is in.
 _TAKE = re.compile(
-    rf"{_REGISTER}|تسجيل|أضف|اضف|إضافة|اضافة|خذ|تأخذ|اختر"
+    rf"{_REGISTER}|تسجيل|الخيار|الأنسب|best (?:option|choice)|أضف|اضف|إضافة|اضافة|خذ|تأخذ|اختر"
     r"|\b(?:take|taking|register|enrol|add|adding|choose|sign up)\b",
+    re.IGNORECASE,
+)
+_NEXT_TERM = re.compile(r"القادم|المقبل|لاحق|\b(?:next term|later)\b", re.IGNORECASE)
+#: Advice for a later term, or that says itself that the course is closed.
+_LATER = re.compile(
+    r"القادم|المقبل|لاحق|مقفل|محجوب|(?<![\u0621-\u064a])(?:بعد|ليست?|غير|لا)(?![\u0621-\u064a])"
+    r"|\b(?:next|later|after|once|until|future|locked|blocked|not)\b",
+    re.IGNORECASE,
+)
+_OFFERS_TO_ACT = re.compile(
+    r"(?:أبدأ|أقوم|أتولى|أباشر)\s+(?:في\s+)?ب?(?:ال)?(?:إجراءات|تسجيل|إضافة)"
+    r"|(?:أسجلها?|أسجلك|أحجز)(?:\s+(?:لك|في))|سأسجل|سأقوم\s+بتسجيل"
+    r"|\b(?:shall|should|can) I (?:register|enrol|add) |\bI (?:can|will|could) (?:register|enrol)\b",
     re.IGNORECASE,
 )
 _WHAT_IT_OPENS = re.compile(
@@ -661,7 +701,11 @@ _REGISTERED = re.compile(
 _ENDED = {
     "studying": _REGISTERED,
     "failed": re.compile(r"رسبت|رسوبك|راسب|\byou (?:have )?failed\b", re.IGNORECASE),
-    "passed": re.compile(r"اجتزت|نجحت|أنهيت|انهيت|\byou(?: have|'ve)? passed\b", re.IGNORECASE),
+    "passed": re.compile(
+        r"اجتزت|نجحت|أنهيت|انهيت|أكملت|(?<!\w)درست(?!\w)"
+        r"|\byou(?: have|'ve)?(?: already)? (?:passed|completed|finished)\b",
+        re.IGNORECASE,
+    ),
 }
 _IF = re.compile(
     r"(?:^|\s)(?:[وف]?(?:لو|إذا|اذا|إن|بعد|عندما|متى))\s|\b(?:if|once|after|when|until)\b",
@@ -936,6 +980,9 @@ def _free_answer_problems(
         meant = ac._course_codes_in_text(advice) or ac._course_codes_in_text(plain)
         if _TAKE.search(advised) and not _NOT_A_CLAIM.search(plain):
             unseen = (meant & record.codes) - record.sections_known - warned
+            unseen -= record.ended.get("studying", set())
+            if _NEXT_TERM.search(plain):
+                unseen = set()  # of a later term no sections are on file
             if unseen:
                 warned |= unseen
                 yield Problem(
@@ -945,6 +992,24 @@ def _free_answer_problems(
                     "the function that has the sections which fit this student, then advise.",
                     tuple(sorted(unseen)),
                 )
+        closed = meant & set(record.not_open)
+        if closed and _ADVICE.search(advised) and not _LATER.search(advised):
+            for code in sorted(closed):
+                why = ", ".join(record.not_open[code]) or "a requirement"
+                yield Problem(
+                    line,
+                    UNSUPPORTED_ACADEMIC_FACT,
+                    f"{code} is not open to this student in this term: {why} is not passed. A "
+                    "course that is being studied now does not count. Advise another course, or "
+                    "say that this one is for a later term.",
+                )
+        if _OFFERS_TO_ACT.search(plain):
+            yield Problem(
+                line,
+                UNSUPPORTED_ACADEMIC_FACT,
+                "You cannot register or add anything, so do not offer it. The student does that in "
+                "the university portal.",
+            )
         if not says_no_section and _ADVICE.search(advised):
             bare = (meant & record.without_a_section) - warned
             if bare:
@@ -954,6 +1019,7 @@ def _free_answer_problems(
                     UNSUPPORTED_ACADEMIC_FACT,
                     f"{', '.join(sorted(bare))}: this system has no section on file, and the "
                     "answer does not say so.",
+                    without_a_section=tuple(sorted(bare)),
                 )
 
 
@@ -1064,6 +1130,24 @@ def problems(
     return list(dict.fromkeys(found))
 
 
+_POINTS_BACK = re.compile(
+    r"هذا المقرر|هذه المادة|المقرر المذكور|المادة المذكورة|\b(?:this|that) (?:course|one)\b",
+    re.IGNORECASE,
+)
+
+
+def with_the_missing_sections(answer: str, codes: list[str], *, arabic: bool) -> str:
+    """The answer with the fact that it left out, in a sentence of the server's own."""
+    names = " و ".join(codes) if arabic else " and ".join(codes)
+    told = (
+        f"تنبيه: لا توجد شعبة مدرجة لك هذا الفصل في هذا النظام لـ {names}. تأكد في بوابة الجامعة."
+        if arabic
+        else f"Note: this system has no section on file for you this term for {names}. Check the "
+        "university portal."
+    )
+    return f"{answer.rstrip()}\n\n{told}"
+
+
 def without_the_wrong_lines(answer: str, found: list[Problem]) -> str:
     """The answer without the lines that were named, or nothing if it does not stand without them.
 
@@ -1093,6 +1177,10 @@ def without_the_wrong_lines(answer: str, found: list[Problem]) -> str:
         else:
             (heading or kept).append(line)
     left = [line for line in kept if line.strip()]
+    # «لماذا هذا المقرر؟» says nothing once the line that named the course is gone.
+    gone = ac._course_codes_in_text("\n".join(wrong)) - ac._course_codes_in_text("\n".join(left))
+    if gone and _POINTS_BACK.search("\n".join(left)):
+        return ""
     if sum(map(len, left)) * 3 < sum(map(len, written)):
         return ""
     return re.sub(r"\n{3,}", "\n\n", "\n".join(kept)).strip()
@@ -1121,5 +1209,6 @@ __all__ = [
     "problems",
     "rewrite_request",
     "weekday_beside",
+    "with_the_missing_sections",
     "without_the_wrong_lines",
 ]

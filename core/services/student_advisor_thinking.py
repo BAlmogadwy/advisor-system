@@ -34,6 +34,7 @@ from core.services.advisor_answer_proof import (
     problems,
     rewrite_request,
     weekday_beside,
+    with_the_missing_sections,
     without_the_wrong_lines,
 )
 from core.services.advisor_evidence_audit import build_evidence_audit
@@ -192,6 +193,52 @@ def _recommended(result: dict[str, Any]) -> list[str]:
     return [code for code in codes if code][:_LOOKED_UP_WITH_A_RECOMMENDATION]
 
 
+def _with_sections(result: dict[str, Any], sections: dict[str, Any]) -> dict[str, Any]:
+    """Each recommended course with its sections beside it, where a model cannot overlook them."""
+    rows = {
+        str(row.get("course_code")): row
+        for row in sections.get("courses") or []
+        if isinstance(row, dict)
+    }
+
+    def beside(course: Any) -> Any:
+        code = str(course.get("course_code") or course.get("code") or "") if course else ""
+        row = rows.get(code)
+        if not row:
+            return course
+        fits = row.get("clash_free") or []
+        if fits:
+            told: Any = [{key: s.get(key) for key in ("section", "meetings")} for s in fits]
+        elif row.get("sections_on_file"):
+            told = "None: every section on file clashes with the student's timetable."
+        else:
+            told = "None on file for this student. Say so if you name this course."
+        return {**course, "sections_that_fit": told}
+
+    inner = result.get("student_context")
+    holder = inner if isinstance(inner, dict) else result
+    changed = {**holder, "recommendations": [beside(row) for row in holder["recommendations"]]}
+    return {**result, "student_context": changed} if isinstance(inner, dict) else changed
+
+
+def _is_now(arguments: dict[str, Any], now: dict[str, Any]) -> bool:
+    return all(
+        arguments.get(key) in (None, "") or str(arguments[key]) == str(now[key])
+        for key in ("academic_year", "term")
+    )
+
+
+def _is_near(arguments: dict[str, Any], now: dict[str, Any]) -> bool:
+    """Whether a term that the model asked for is this one or in this year or the next."""
+    try:
+        year = int(arguments.get("academic_year") or now["academic_year"])
+        term = int(arguments.get("term") or now["term"])
+    except (TypeError, ValueError):
+        return False
+    this = (int(now["academic_year"]), int(now["term"]))
+    return this <= (year, term) <= (this[0] + 1, 3) and term in {1, 2, 3}
+
+
 def _room_left(result: dict[str, Any]) -> int | None:
     """The hours between what the student is registered in and the limit of the guide."""
     inner = result.get("student_context")
@@ -342,6 +389,10 @@ def answer_student_advisor_thinking(
             boundary.authorise_resolved_arguments(name, arguments)
             # Whose record it is, the session says. The model has no part in that.
             arguments.pop("student_id", None)
+            if name == "get_student_context" and not _is_near(arguments, context_of(name)):
+                # Asked for the year «2025», it gave courses whose requirements are not passed.
+                arguments.pop("academic_year", None)
+                arguments.pop("term", None)
             local = v2.execute_student_v2_tool(
                 name, arguments, principal=principal, context=context_of(name)
             )
@@ -369,9 +420,11 @@ def answer_student_advisor_thinking(
         # A recommendation follows the plan and says nothing of sections. Told only that, a model
         # advises a course which has none for this student.
         codes = _recommended(shown)
-        if codes:
+        if codes and _is_now(arguments, context_of(name)):
             sections = fetch("my_clash_free_sections", {"course_codes": codes})
-            shown = {**shown, "sections_of_the_recommended_courses": sections}
+            shown = _with_sections(shown, sections)
+        elif codes:
+            shown = {**shown, "sections": "Which sections a later term will have is not on file."}
         room = _room_left(shown)
         if room is not None:
             shown = {**shown, "credit_hours_the_student_may_still_add": room}
@@ -476,9 +529,20 @@ def answer_student_advisor_thinking(
         opens_asked.update(opened)
         if codes:
             looked_up.append(fetch("my_clash_free_sections", {"course_codes": codes}))
+            looked_up.extend(fetch("why_course_locked", {"course_code": c}) for c in codes[:3])
         for code in opened:
             looked_up.append(fetch("course_prerequisites", {"course_code": code}))
         return check(text) if codes or opened else found
+
+    def mend(text: str, wrong: list[Problem]) -> str:
+        """What can be saved of a rewrite: a fact that is missing is added, a wrong line goes."""
+        codes = sorted({code for problem in wrong for code in problem.without_a_section})
+        lines = [problem for problem in wrong if not problem.without_a_section]
+        if lines:
+            text = without_the_wrong_lines(text, lines)
+        if text and codes:
+            text = with_the_missing_sections(text, codes, arabic=language == "Arabic")
+        return text
 
     looked_up: list[dict[str, Any]] = []
     opens_asked: set[str] = set()
@@ -502,9 +566,10 @@ def answer_student_advisor_thinking(
         second = tidy(think(3))
         left = check_with_lookups(second) if second else first
         answer, outcome = second, "repaired"
-        shorter = without_the_wrong_lines(second, left) if left else ""
-        if shorter and not check(shorter):
-            answer, left = shorter, []
+        if second and left:
+            mended = mend(second, left)
+            if mended and not check(mended):
+                answer, left = mended, []
     grounding_refused = False
     if not answer or left:
         prepared = v2._verified_evidence_fallback(language, shown_results, "", preferred_tools=None)
