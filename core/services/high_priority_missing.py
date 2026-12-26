@@ -3,19 +3,26 @@ from dataclasses import asdict
 from io import BytesIO
 from typing import Any
 
-from core.models import Prerequisite, Student, StudentCourse
+from core.models import Prerequisite, Student, StudentCourse, TermSection
 from core.services import course_priority
 from core.services.credit_policy import REGULATORY_MAX_CREDITS
 from core.services.eligibility import evaluate_prerequisites
 from core.services.graduation_gain import GraduationGain, graduation_gains
+from core.services.planner_builder import meetings_complete
 from core.services.policy import StudentFilter, students_of_advisor
 from core.services.recommender import (
     calculate_real_student_term,
     get_all_department_courses,
 )
 from core.services.reporting import counts_as_demand
+from core.services.section_programmes import filter_sections_for_program
 from core.services.student_helpers import (
     normalize_code,
+)
+from core.services.student_sections import (
+    cohort_of_student_section,
+    gender_section_filter,
+    section_course_key,
 )
 
 
@@ -129,6 +136,26 @@ def _is_eligible(
     ).met
 
 
+def _codes_with_an_open_section(program: str, side: str) -> set[str]:
+    """The courses with a section these students may take this term, as their planner says.
+
+    For their programme and their side, not closed by the registrar, and with a day and a
+    time for every class. Nothing for a student whose side is not known.
+    """
+    if not side:
+        return set()
+    sections = (
+        filter_sections_for_program(TermSection.objects.filter(scenario__isnull=True), program)
+        .filter(gender_section_filter(side))
+        .prefetch_related("meetings")
+    )
+    return {
+        section_course_key(section).partition("::")[0]
+        for section in sections
+        if meetings_complete([(m.day, m.start_time, m.end_time) for m in section.meetings.all()])
+    }
+
+
 def run_missing_high_priority_report(
     year: int,
     semester: int,
@@ -153,14 +180,15 @@ def run_missing_high_priority_report(
     screen and its Excel file ask for it. The advisors' portfolio does not: it lists every
     student of the advisor, and works out their risk from the same courses.
 
-    ``other_only_if_sooner`` keeps, of the courses of the other parity, those that bring
-    the student's graduation forward if added to the timetable they have (each row then
-    says by how many terms). It is a question about the running term: the caller asks it
-    for no other. The courses of this parity stay as they are.
+    ``other_only_if_sooner`` keeps, of the courses of the other parity, those that have an
+    open section for the student and bring graduation forward if added to the timetable
+    they have (each row then says by how many terms). It is a question about the running
+    term: the caller asks it for no other. The courses of this parity stay as they are.
     """
     students = _get_all_filtered_students(section, program, join_year_prefixes, advisor_id)
     program_cache: dict[str, dict[str, Any]] = {}
     forecast_cache: dict[object, object] = {}
+    open_codes: dict[tuple[str, str], set[str]] = {}
     per_student_grouped: dict[int, dict[str, Any]] = {}
 
     # Batch-load student programs AND credits (1 query instead of N). The
@@ -168,7 +196,8 @@ def run_missing_high_priority_report(
     # here keeps that check free of per-course queries.
     _student_programs: dict[int, str] = {}
     _student_credits: dict[int, tuple[int, int]] = {}
-    for sid_val, prog_val, earned_val, reg_val, status in Student.objects.filter(
+    _student_sides: dict[int, str] = {}
+    for sid_val, prog_val, earned_val, reg_val, status, section_val in Student.objects.filter(
         student_id__in=students
     ).values_list(
         "student_id",
@@ -176,12 +205,14 @@ def run_missing_high_priority_report(
         "total_earned_credits",
         "current_registered_credits",
         "status",
+        "section",
     ):
         if leave_out_who_left and not counts_as_demand(status):
             continue
         if prog_val:
             _student_programs[sid_val] = prog_val
         _student_credits[sid_val] = (earned_val or 0, reg_val or 0)
+        _student_sides[sid_val] = cohort_of_student_section(section_val)
 
     # Batch-load passed/studying (1 query instead of N)
     _sc_rows = list(
@@ -276,12 +307,16 @@ def run_missing_high_priority_report(
 
         gains: dict[str, GraduationGain] = {}
         if other_only_if_sooner and other:
+            group = (student_program, _student_sides[sid])
+            if group not in open_codes:
+                open_codes[group] = _codes_with_an_open_section(*group)
             # This term's timetable takes only what passed courses open, whatever the
             # report's eligibility mode counts.
             open_now = [
                 c
                 for c, _s in other
-                if _is_eligible(
+                if c in open_codes[group]
+                and _is_eligible(
                     c, prereqs_map, passed_n, studying_n, False, _student_credits.get(sid, (0, 0))
                 )
             ]

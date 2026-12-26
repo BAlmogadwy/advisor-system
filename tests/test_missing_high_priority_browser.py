@@ -24,6 +24,9 @@ from core.models import (  # noqa: E402
     ProgrammeRequirement,
     Student,
     StudentCourse,
+    TermSection,
+    TermSectionMeeting,
+    TermSectionProgram,
 )
 from core.services.academic_settings import save_defaults  # noqa: E402
 
@@ -144,7 +147,8 @@ class MissingHighPriorityScreenTests(StaticLiveServerTestCase):
     # ── the filter "Missing other: Shortens graduation" ──
 
     def _seed_students(self) -> None:
-        """In 1448/1: X2 brings graduation forward, Y2 does not. The second student is full."""
+        """In 1448/1: X2 brings graduation forward, Y2 does not. The second student is full.
+        Both courses have an open section."""
         held = {f"R3{n}": (3, None) for n in range(6)}
         plan = {"X2": (2, None), "X4": (4, "X2"), "Y2": (2, None), "Y5": (5, "Y2")}
         for code, (term, before) in {**held, **plan}.items():
@@ -157,6 +161,14 @@ class MissingHighPriorityScreenTests(StaticLiveServerTestCase):
                 Prerequisite.objects.create(
                     program="GAIN", course_code=code, prerequisite_course_code=before
                 )
+        for code in ("X2", "Y2"):
+            section = TermSection.objects.create(
+                course_code=code, course_number=code, course_key=code, section="M1"
+            )
+            TermSectionProgram.objects.create(term_section=section, program="GAIN")
+            TermSectionMeeting.objects.create(
+                term_section=section, day="SUN", start_time="08:00", end_time="09:15"
+            )
         for student_id, studying in ((4700001, ["R30"]), (4700002, list(held))):
             student = Student.objects.create(
                 student_id=student_id, name="One", program="GAIN", section="M", status="ACTIVE"

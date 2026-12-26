@@ -4,8 +4,8 @@ The same forecast as the student's own graduation page, run twice: from the time
 the student has, and from that timetable with the course in it. Both plan the later
 terms with the same credit cap, so the course is the only difference between them.
 
-Read-only. It answers for the study plan alone: it does not know whether a section is
-open, has a seat or fits the student's week.
+Read-only. It answers for the study plan alone: whether a section is open, has a seat or
+fits the student's week is for the caller to ask.
 """
 
 from __future__ import annotations

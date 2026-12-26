@@ -7,7 +7,17 @@ from django.contrib.auth.models import Group, User
 from django.test import Client
 from openpyxl import load_workbook
 
-from core.models import Course, Prerequisite, ProgrammeRequirement, Student, StudentCourse
+from core.models import (
+    Course,
+    Prerequisite,
+    ProgrammeRequirement,
+    Student,
+    StudentCourse,
+    TermSection,
+    TermSectionMeeting,
+    TermSectionProgram,
+    TimetableScenario,
+)
 from core.services.academic_settings import save_defaults
 from core.services.graduation_gain import GraduationGain, graduation_gains
 from core.services.high_priority_missing import run_missing_high_priority_report
@@ -63,6 +73,34 @@ def _student(studying: tuple[str, ...], student_id: int = STUDENT, program: str 
         )
 
 
+def _section(
+    code: str,
+    label: str = "M1",
+    program: str = "GAIN",
+    start: str | None = "08:00",
+    **changes: object,
+) -> None:
+    section = TermSection.objects.create(
+        course_code=code[:-1],
+        course_number=code[-1],
+        course_key=code,
+        course_name=code,
+        section=label,
+        **changes,
+    )
+    TermSectionProgram.objects.create(term_section=section, program=program)
+    if start is not None:
+        TermSectionMeeting.objects.create(
+            term_section=section, day="SUN", start_time=start, end_time="09:15"
+        )
+
+
+@pytest.fixture
+def both_open() -> None:
+    _section("X2")
+    _section("Y2")
+
+
 def _report(**changes: object) -> dict:
     asked: dict = {
         "year": 1448,
@@ -84,7 +122,7 @@ def _codes(rows: list[dict]) -> list[str]:
     return [row["course_code"] for row in rows]
 
 
-def test_only_what_brings_graduation_forward_stays_under_missing_other() -> None:
+def test_only_what_brings_graduation_forward_stays_under_missing_other(both_open: None) -> None:
     _plan(PLAN)
     _student(("R3",))
 
@@ -101,7 +139,7 @@ def test_only_what_brings_graduation_forward_stays_under_missing_other() -> None
     assert row["missing_total"] == 2
 
 
-def test_who_has_nothing_left_is_not_in_the_report() -> None:
+def test_who_has_nothing_left_is_not_in_the_report(both_open: None) -> None:
     _plan({code: PLAN[code] for code in ("R3", "Y2", "Y5", "Z5")})
     _student(("R3",))
 
@@ -109,7 +147,7 @@ def test_who_has_nothing_left_is_not_in_the_report() -> None:
     assert _report()["items"] == []
 
 
-def test_a_useful_course_is_not_cut_by_useless_ones_with_a_higher_score() -> None:
+def test_a_useful_course_is_not_cut_by_useless_ones_with_a_higher_score(both_open: None) -> None:
     _plan({code: PLAN[code] for code in PLAN if code not in {"W3", "W5"}})
     _student(("R3",))
 
@@ -119,7 +157,7 @@ def test_a_useful_course_is_not_cut_by_useless_ones_with_a_higher_score() -> Non
     assert _codes(row["missing_other"]) == ["X2"]
 
 
-def test_a_course_resting_on_one_taken_beside_it_cannot_be_added_now() -> None:
+def test_a_course_resting_on_one_taken_beside_it_cannot_be_added_now(both_open: None) -> None:
     _plan({**PLAN, "X1": (1, 3, None)})
     Prerequisite.objects.create(program="GAIN", course_code="X2", prerequisite_course_code="X1")
     _student(("R3", "X1"))
@@ -162,6 +200,59 @@ def test_a_swap_that_costs_what_it_gains_does_not_count() -> None:
     assert graduation_gains(STUDENT, 1448, 1, ["X2"]) == {}
 
 
+@pytest.mark.parametrize(
+    ("section", "offered"),
+    [
+        ({}, True),
+        ({"label": "ONLINE"}, True),
+        ({"label": "F1"}, False),
+        ({"label": "YM1"}, False),
+        ({"program": "OTHER"}, False),
+        ({"closed": True}, False),
+        ({"start": None}, False),
+        ({"start": ""}, False),
+        (None, False),
+    ],
+)
+def test_the_course_needs_a_section_the_student_may_take(
+    section: dict | None, offered: bool
+) -> None:
+    _plan(PLAN)
+    _student(("R3",))
+    _section("Y2")
+    if section is not None:
+        _section("X2", **section)
+
+    [row] = _report()["items"]
+    assert _codes(row["missing_other"]) == (["X2"] if offered else [])
+    # Only this filter asks for a section.
+    [everything] = _report(other_only_if_sooner=False)["items"]
+    assert _codes(everything["missing_other"]) == ["Y2", "X2"]
+
+
+def test_a_section_of_a_timetable_being_built_is_not_offered() -> None:
+    _plan(PLAN)
+    _student(("R3",))
+    draft = TimetableScenario.objects.create(academic_year="1448", term="1", name="Draft")
+    _section("X2", scenario=draft)
+
+    [row] = _report()["items"]
+    assert row["missing_other"] == []
+
+
+def test_each_student_is_asked_for_their_own_side() -> None:
+    _plan(PLAN)
+    _student(("R3",))
+    _student(("R3",), student_id=STUDENT + 1)
+    _student(("R3",), student_id=STUDENT + 2)
+    Student.objects.filter(student_id=STUDENT + 1).update(section="F")
+    Student.objects.filter(student_id=STUDENT + 2).update(section="")
+    _section("X2", label="F1")
+
+    kept = {row["student_id"]: _codes(row["missing_other"]) for row in _report()["items"]}
+    assert kept == {STUDENT: [], STUDENT + 1: ["X2"], STUDENT + 2: []}
+
+
 def test_nothing_is_gained_after_the_last_term_nor_by_a_course_of_no_plan() -> None:
     _plan({"R3": PLAN["R3"]})
     _student(("R3",))
@@ -171,7 +262,7 @@ def test_nothing_is_gained_after_the_last_term_nor_by_a_course_of_no_plan() -> N
     assert graduation_gains(STUDENT, 1448, 1, ["NOPE"]) == {}
 
 
-def test_the_students_do_not_share_an_answer() -> None:
+def test_the_students_do_not_share_an_answer(both_open: None) -> None:
     _plan(PLAN)
     _student(("R3",))
     _student(("R3", "X2"), student_id=STUDENT + 1)
@@ -210,7 +301,7 @@ def admin() -> Client:
 ASKED = {"year": 1448, "semester": 1, "min_score": "0.5"}
 
 
-def test_the_screen_asks_for_it_by_name(admin: Client) -> None:
+def test_the_screen_asks_for_it_by_name(admin: Client, both_open: None) -> None:
     _plan(PLAN)
     _student(("R3",))
 
@@ -223,7 +314,7 @@ def test_the_screen_asks_for_it_by_name(admin: Client) -> None:
     assert payload["params"]["most_hours"] == 19
 
 
-def test_the_excel_file_says_by_how_much(admin: Client) -> None:
+def test_the_excel_file_says_by_how_much(admin: Client, both_open: None) -> None:
     _plan({**{f"R3{n}": (3, 3, None) for n in range(6)}, **PLAN})
     _student(("R3",))
     _student(tuple(f"R3{n}" for n in range(6)), student_id=STUDENT + 1)
