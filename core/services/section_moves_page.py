@@ -33,11 +33,13 @@ from core.services import section_moves as moves
 from core.services import section_moves_copy as copy
 from core.services import timetable_request_copy as requests_copy
 from core.services.access.catalogue import STUDENTS_VIEW
+from core.services.class_week import Facts
 from core.services.course_identity import name_in_arabic
 from core.services.exam_roster_view import normalise_search_text
 from core.services.rbac import ROLE_GENERAL_ADVISOR
 from core.services.section_planning import LOCAL_DEPARTMENTS
 from core.services.section_register import Person, Register, Section, code_of
+from core.services.section_swaps import Change, Way
 from core.services.timetable_feedback_staff import (
     Staff,
     bare,
@@ -556,6 +558,7 @@ class Page:
             return [*notes, copy.other_side(person, self.language)] if person.misplaced else notes
         if need.unknown:
             notes.append(copy.not_compared(need.unknown, self.language))
+        notes += copy.might_do(need.blocked, self.language)
         if need.ways and self.register.is_held_twice(self.section.course, self.section.side):
             notes.append(t("need_two_sections", course=course))
         notes += copy.by_hand(person, self.language)
@@ -609,9 +612,9 @@ class Page:
         every = [*alone, *moved]
         leaving = {self.search.must_leave(section) for section in every}
         students = copy.have_to_leave(min(leaving), self.language, at_least=len(leaving) > 1)
-        compared = t("of_compared") if need.unknown else ""
-        # Of this section nothing is claimed when it is one that could not be compared.
-        if self.outcome == moves.HERE or self.section in need.unknown:
+        compared = t("of_compared") if need.unsure else ""
+        # Of this section nothing is claimed when nobody can say whether it would do.
+        if self.outcome == moves.HERE or self.section in need.unsure:
             if len(every) == 1:
                 note = t("need_here_full", students=students)
                 lead = t("need_here", name=name, section=either(every), compared=compared)
@@ -735,13 +738,13 @@ class Page:
             "bar": self._bar(way, name),
         }
 
-    def _second_change(self, way: moves.Way) -> SafeString:
+    def _second_change(self, way: Way[Section]) -> SafeString:
         if len(way.changes) == 1:
             return self._text("way_alone")
         return self._text("way_with", **self._from_to(way.changes[1]))
 
     @staticmethod
-    def _from_to(change: moves.Change) -> dict[str, SafeString]:
+    def _from_to(change: Change[Section]) -> dict[str, SafeString]:
         """A course that changes its section, as the words of a sentence."""
         assert change.old is not None
         return {
@@ -750,7 +753,7 @@ class Page:
             "new": copy.bdi(change.new.label),
         }
 
-    def _bar(self, way: moves.Way, name: SafeString) -> dict[str, Any]:
+    def _bar(self, way: Way[Section], name: SafeString) -> dict[str, Any]:
         """What has to happen before the student has this week."""
         t = self._text
         target = way.changes[0].new
@@ -867,13 +870,13 @@ class Page:
         """Why a student cannot leave."""
         return copy.why_not(verdict, self.section.course, self.only, self.language)
 
-    def _changes(self, way: moves.Way | None) -> list[dict[str, Any]]:
+    def _changes(self, way: Way[Section] | None) -> list[dict[str, Any]]:
         return [
             self._change(change, hue)
             for change, hue in zip(way.changes if way else (), HUES, strict=False)
         ]
 
-    def _change(self, change: moves.Change, hue: int) -> dict[str, Any]:
+    def _change(self, change: Change[Section], hue: int) -> dict[str, Any]:
         old = change.old.label if change.old else ""
         return {
             "code": code_of(change.course),
@@ -942,7 +945,7 @@ class Page:
         }
         return card
 
-    def _steps(self, way: moves.Way) -> list[SafeString]:
+    def _steps(self, way: Way[Section]) -> list[SafeString]:
         """What to do once the student agrees, in the order it has to happen."""
         t = self._text
         needed = self.need.ways if self.need is not None else ()
@@ -964,7 +967,7 @@ class Page:
         ]
         return [*steps, *(self._step_for_who_needs_it(way_in) for way_in in ways_in)]
 
-    def _step_for_who_needs_it(self, way_in: moves.Way) -> SafeString:
+    def _step_for_who_needs_it(self, way_in: Way[Section]) -> SafeString:
         """What the leaving was for: a place for somebody, with what has to change for them.
         A section over its limit has none yet."""
         assert self.need is not None
@@ -978,7 +981,7 @@ class Page:
             return t("step_then", name=name, section=section)
         return t("step_then_with", name=name, section=section, **self._from_to(way_in.changes[1]))
 
-    def _compare(self, way: moves.Way) -> list[dict[str, Any]]:
+    def _compare(self, way: Way[Section]) -> list[dict[str, Any]]:
         """The two weeks in numbers. ``state`` says whether the second one is better, where the
         difference is one that somebody would notice."""
         now, after = way.now, way.after
@@ -1021,7 +1024,7 @@ class Page:
         key: str,
         *,
         hues: Mapping[str, int],
-        way: moves.Way | None = None,
+        way: Way[Section] | None = None,
         opens: int | None = None,
     ) -> dict[str, Any]:
         """One week to draw: its classes for the script, and its sections as lines for a page
@@ -1057,14 +1060,14 @@ class Page:
         }
 
 
-def _opens(week: moves.Facts, ways: Iterable[moves.Way]) -> int | None:
+def _opens(week: Facts, ways: Iterable[Way[Section]]) -> int | None:
     """When the first class on campus starts in ``week`` or in what any of ``ways`` makes of it:
     weeks that are compared are drawn from the same hour."""
     firsts = (facts.first for facts in (week, *(way.after for way in ways)))
     return min((first for first in firsts if first is not None), default=None)
 
 
-def _week_after(person: Person, way: moves.Way) -> list[Section]:
+def _week_after(person: Person, way: Way[Section]) -> list[Section]:
     """The student's sections once the changes of ``way`` are made."""
     changed = {change.course for change in way.changes}
     return [

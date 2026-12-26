@@ -3,8 +3,8 @@
 The test database is seeded with the curriculum of tests/test_planner_graduation.py (one
 registered course, two suggestions with sections); the page loads the student, builds with the
 real solver, shows the real graduation projection, lets the adviser pick a section, rebuilds,
-saves through the real endpoint and reads the student back. Every earlier board test answers its
-requests from a fake: this is the one that proves the screen and the server agree.
+saves through the real endpoint and reads the student back; and uses a suggested swap. Every
+earlier board test answers its requests from a fake: here the screen and the server have to agree.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 from django.test import Client
 
-from core.models import StudentTermSection, TermSectionMeeting
+from core.models import StudentTermSection, TermSection, TermSectionMeeting, TermSectionProgram
 from tests.test_planner_graduation import STUDENT_ID, TERM, YEAR, _seed_curriculum
 
 playwright_api = pytest.importorskip("playwright.sync_api")
@@ -179,3 +179,49 @@ class PlannerBoardEndToEndTests(StaticLiveServerTestCase):
         self.assertEqual(week, before)
         self.assertIn("AI331 M2 11:00–12:15", week)
         self.assertNotIn("AI331 M1 09:00–10:15", week)
+
+    def test_a_suggested_swap_lets_the_course_in(self) -> None:
+        sections = _seed_curriculum()
+        # STAT305 has one section, held when the registered CS301 §M1 is (Sunday); CS301 has
+        # another section on Thursday. AI331 fits either way.
+        TermSectionMeeting.objects.filter(term_section=sections["STAT305", "M1"]).update(day="SUN")
+        other = TermSection.objects.create(
+            course_key="CS301",
+            course_code="CS",
+            course_number="301",
+            course_name="Algorithms",
+            section="M2",
+            available_capacity=30,
+            registered_count=3,
+        )
+        TermSectionProgram.objects.create(term_section=other, program="PLN")
+        TermSectionMeeting.objects.create(
+            term_section=other, day="THU", start_time="11:00", end_time="12:15"
+        )
+        page = self._page()
+        page.goto(f"{self.live_server_url}/planner/?student={STUDENT_ID}&year={YEAR}&term={TERM}")
+        expect(page.locator("#plbRoot")).to_have_attribute("data-loaded", "true")
+        expect(page.locator("#plbSource")).to_be_enabled()
+        page.select_option("#plbSource", "eligible")
+        for code in ("AI331", "STAT305"):
+            page.check(f"#plbAvailList .plb-arow[data-code='{code}'] input[data-act='tick']")
+        page.click("#plbXAdd")
+
+        page.click("#plbBuild")
+        expect(page.locator("#plbBuild")).to_have_text("Rebuild options", timeout=45000)
+        expect(page.locator("#plbSwaps .plb-sw-l")).to_have_text(
+            "STAT305 fits if CS301 moves from §M1 to §M2 (Thu 11:00-12:15)."
+        )
+        expect(page.locator("#plbSwaps .plb-sw-x")).to_contain_text("STAT305 in §M1 (Sun")
+        self.assertIn("CS301 M1 09:00–10:15", self._week(page))
+        page.click("#plbSwaps .plb-sw-way button")
+
+        # Built again by the real solver: the course is in, beside the one that fitted before.
+        expect(page.locator("#plbSwaps")).to_be_hidden(timeout=45000)
+        expect(page.locator("#plbReview")).to_be_enabled(timeout=45000)
+        week = [block for block in self._week(page) if not block.startswith("AI331")]
+        self.assertEqual(week, ["CS301Changed M2 11:00–12:15", "STAT305New M1 09:00–10:15"])
+        self.assertEqual(len(self._week(page)), 3)
+        expect(page.locator("#plbTabs [aria-selected='true']")).to_contain_text("CS301 §M1 › §M2")
+        # Nothing is saved by a swap.
+        self.assertEqual(self._saved(), set())

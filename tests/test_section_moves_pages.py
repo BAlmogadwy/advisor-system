@@ -900,6 +900,44 @@ def test_that_nothing_fits_is_said_only_where_everything_was_compared(world, peo
     assert said_beside_it() == []
 
 
+@pytest.fixture
+def might(world) -> str:
+    """Only CS904 keeps some of them out of M3, and one of its other sections has a class at a
+    time that nobody can read. What the pages say of it."""
+    row = mv.add_section("CS904 M9", "FRI 08:00-09:00; FRI 10:00-11:00")
+    mv.register(mv.SEATED, row)
+    row.meetings.filter(start_time="10:00").update(start_time="")
+    return "M3 might do if CS904 changes its section, but what is on file is not enough to be sure."
+
+
+def test_a_section_that_might_do_is_named_where_nothing_does(people, m1, might):
+    page = read(people.head, m1, student=mv.CLASH)
+    assert cells(page, mv.CLASH)[0].endswith(might)
+    card = words(page.select_one("#mvCard"))
+    assert might in card and copy.strings("en")["nothing_fits"] not in card
+    page = read(people.head, m1, need=mv.NOTHING)
+    assert said(page).startswith("What is on file does not say whether SAMPLE")
+    assert "M3 clashes with CS904" in said(page) and notes(page) == [might]
+    assert page.select_one("#mvSay")["data-kind"] == "info"
+
+
+@pytest.mark.parametrize(
+    ("label", "answer"),
+    [
+        (
+            "M1",
+            " does not fit in M1. Only M2 would do, of the sections that could be compared, and",
+        ),
+        ("M2", " fits only in M2, of the sections that could be compared. It is full, so one"),
+        # Of the very section that might do nothing is claimed.
+        ("M3", " fits only in M2, of the sections that could be compared. It is full, so one"),
+    ],
+)
+def test_a_section_that_might_do_is_named_beside_one_that_does(world, people, might, label, answer):
+    page = read(people.head, mv.url(world.sections[f"CS901 {label}"]), need=mv.FITS_M2, limit=2)
+    assert said(page).startswith(f"SAMPLE {mv.FITS_M2}{answer}") and might in notes(page)
+
+
 @LANGUAGES
 def test_what_cannot_be_checked_here_is_said(people, m1, language):
     page = read(people.head, m1, language, student=mv.BY_HAND)

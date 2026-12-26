@@ -1081,6 +1081,7 @@ def planner_build_view(request: HttpRequest) -> JsonResponse:
     # sections, and the request is gated by the caller's student scope.
     gender = ""
     program: str | None = None
+    student_program = ""
     student_id_for_baseline: int | None = None
     if student_id:
         student_id_int, sid_err = _parse_student_id(student_id)
@@ -1360,6 +1361,7 @@ def planner_build_view(request: HttpRequest) -> JsonResponse:
             },
             held_load_credits=held_load_credits,
             held_credits=held_total,
+            student_program=student_program,
         )
         _mark_online_classes(result["options"])
         result["mode"] = mode

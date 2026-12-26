@@ -17,7 +17,7 @@ from __future__ import annotations
 from typing import Any
 
 from core.models import Course
-from core.services.planner_builder import DAY_MAP, Meeting, _overlap
+from core.services.planner_builder import Meeting, _overlap, read_meeting
 from core.services.student_graduation import (
     DEFAULT_MAX_CREDITS_PER_TERM,
     REGISTERED_TIMETABLE,
@@ -38,39 +38,10 @@ LIMITATIONS = [
     "This is read-only planning. It does not register, drop, replace, or save any course or timetable.",
     "A clash-free result does not establish registration permission, equivalence, or an approved exception.",
 ]
-VALID_MEETING_DAYS = frozenset({"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"})
 
 
-def _clock_minutes(value: Any) -> int | None:
-    parts = str(value or "").strip().split(":")
-    if len(parts) not in {2, 3} or any(not part.isdigit() for part in parts):
-        return None
-    hour, minute = int(parts[0]), int(parts[1])
-    second = int(parts[2]) if len(parts) == 3 else 0
-    if not 0 <= hour <= 23 or not 0 <= minute <= 59 or second != 0:
-        return None
-    return hour * 60 + minute
-
-
-def _validated_meeting(day: Any, start: Any, end: Any) -> Meeting | None:
-    raw_day = str(day or "").strip()
-    raw_start = str(start or "").strip()
-    raw_end = str(end or "").strip()
-    normalised_day = str(DAY_MAP.get(raw_day, raw_day)).strip().upper()
-    start_minutes = _clock_minutes(raw_start)
-    end_minutes = _clock_minutes(raw_end)
-    if (
-        normalised_day not in VALID_MEETING_DAYS
-        or start_minutes is None
-        or end_minutes is None
-        or end_minutes <= start_minutes
-    ):
-        return None
-    return Meeting(
-        normalised_day,
-        f"{start_minutes // 60:02d}:{start_minutes % 60:02d}",
-        f"{end_minutes // 60:02d}:{end_minutes % 60:02d}",
-    )
+def _meeting(day: Any, start: Any, end: Any) -> Meeting | None:
+    return read_meeting(day, start, end)[0]
 
 
 def _public_course(row: dict[str, Any] | None, fallback_code: str = "") -> dict[str, Any]:
@@ -357,7 +328,7 @@ def _retained_baseline(
             continue
         section_rows = next(iter(sections.values()))
         if not section_rows or any(
-            _validated_meeting(row.get("day"), row.get("start_time"), row.get("end_time")) is None
+            _meeting(row.get("day"), row.get("start_time"), row.get("end_time")) is None
             for row in section_rows
         ):
             issues.append({"reason_code": "BASELINE_MEETING_DATA_MISSING", "course_code": code})
@@ -374,7 +345,7 @@ def _retained_clashes(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         day = str(row.get("day") or "").strip()
         start = str(row.get("start_time") or "").strip()
         end = str(row.get("end_time") or "").strip()
-        meeting = _validated_meeting(day, start, end)
+        meeting = _meeting(day, start, end)
         if meeting is not None:
             meetings.append((code, section, meeting))
     clashes: list[dict[str, Any]] = []
@@ -451,7 +422,7 @@ def _public_option(
             and str(row.get("section") or "").strip() == section
         ]
         if not raw_section_meetings or any(
-            _validated_meeting(row.get("day"), row.get("start"), row.get("end")) is None
+            _meeting(row.get("day"), row.get("start"), row.get("end")) is None
             for row in raw_section_meetings
         ):
             return None
@@ -459,7 +430,7 @@ def _public_option(
             {
                 "course_code": code,
                 "section": section,
-                "day": _validated_meeting(row.get("day"), row.get("start"), row.get("end")).day,
+                "day": _meeting(row.get("day"), row.get("start"), row.get("end")).day,
                 "start": str(row.get("start") or ""),
                 "end": str(row.get("end") or ""),
                 "online": row.get("online") is True,
@@ -488,7 +459,7 @@ def _public_option(
         (
             row["course_code"],
             row["section"],
-            _validated_meeting(row["day"], row["start"], row["end"]),
+            _meeting(row["day"], row["start"], row["end"]),
         )
         for row in public_meetings
     ]

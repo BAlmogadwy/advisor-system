@@ -29,6 +29,7 @@ from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 
 from core.models import Student
+from core.services import section_sentences
 from core.services.advisor_channel_privacy import (
     fallback_tool as channel_fallback_tool,
 )
@@ -263,6 +264,11 @@ Operating rules:
   verified section evidence with policy-guide commentary or a generic registrar referral.
   Call catalogue rows "recorded sections", not "available sections": this result has no
   seat-availability fact.
+  Where a course has changes_that_make_room, name the course or courses to change, from
+  which section to which, and the classes; say it fits if the student makes that change,
+  promising no more, that nothing has been changed, and that the portal alone shows seats
+  and makes the change. ways [] with searched_to_the_end true means no change of one or two
+  sections makes room; with it false, say nothing about whether such a change exists.
 - Recommendations are proposals shown in this system. This system NEVER registers a real
   course, saves/applies a university timetable, reserves a seat, or changes the main portal.
   If asked to register, save, apply, or confirm courses, explain that you can prepare and
@@ -3029,13 +3035,14 @@ def _safe_section_answer(
         return _apply_saudi_register(answer, language, answer_style)
     expected_baseline = baseline_kind == "EXPECTED_PLAN"
     lines: list[str] = []
+    named_a_change = False
     for course in result.get("courses") or []:
         if not isinstance(course, dict):
             continue
         code = str(course.get("course_code") or "").strip()
-        count = int(course.get("sections_on_file") or 0)
-        recorded_count = int(course.get("recorded_sections_on_file") or count)
-        status = str(course.get("status") or "").strip().upper()
+        if not int(course.get("sections_on_file") or 0):
+            lines.append(section_sentences.on_file(language, course))
+            continue
         current = [
             str(value)
             for value in (
@@ -3056,16 +3063,6 @@ def _safe_section_answer(
             if isinstance(row, dict) and str(row.get("section") or "").strip()
         ]
         if language == "Arabic":
-            if not count:
-                if status == "NOT_MATCHING_STUDENT_PROFILE" and recorded_count:
-                    lines.append(
-                        f"توجد للمقرر {code} شُعب مدرجة في بيانات النظام وعددها "
-                        f"{recorded_count}، لكنها لا تطابق برنامجك أو شطر الدراسة "
-                        "المسجّل في ملفك."
-                    )
-                else:
-                    lines.append(f"لا تظهر للمقرر {code} أي شعبة مدرجة في بيانات النظام.")
-                continue
             if current:
                 joined = "، ".join(current)
                 sentence = (
@@ -3080,20 +3077,11 @@ def _safe_section_answer(
                 if all(section in free for section in current):
                     lines.append("ولا يظهر لها تعارض عند مقارنتها ببقية الجدول المرجعي.")
             else:
-                lines.append(f"عدد الشُعب المدرجة للمقرر {code} في بيانات النظام: {count}.")
+                lines.append(section_sentences.on_file(language, course))
             if clashing:
                 label = "الجدول المتوقع" if expected_baseline else "الجدول المسجّل فعليًا"
                 lines.append(f"الشُعب التي تتعارض مع {label}: " + "، ".join(clashing) + ".")
         else:
-            if not count:
-                if status == "NOT_MATCHING_STUDENT_PROFILE" and recorded_count:
-                    lines.append(
-                        f"The system records {recorded_count} sections for {code}, but none "
-                        "match the programme or study cohort recorded in your profile."
-                    )
-                else:
-                    lines.append(f"No section for {code} is recorded in this system's data.")
-                continue
             if current:
                 joined = ", ".join(current)
                 sentence = (
@@ -3108,10 +3096,12 @@ def _safe_section_answer(
                 if all(section in free for section in current):
                     lines.append("It shows no clash when compared with the rest of your timetable.")
             else:
-                lines.append(f"The system has {count} recorded sections for {code}.")
+                lines.append(section_sentences.on_file(language, course))
             if clashing:
                 label = "expected timetable" if expected_baseline else "current timetable"
                 lines.append(f"Sections that clash with your {label}: " + ", ".join(clashing) + ".")
+        lines.extend(section_sentences.changes(language, course, expected=expected_baseline))
+        named_a_change |= bool((course.get("changes_that_make_room") or {}).get("ways"))
     if not lines:
         return ""
     if expected_baseline:
@@ -3119,6 +3109,12 @@ def _safe_section_answer(
             "الجدول المتوقع مخصص للتخطيط، ولا يُعد تسجيلًا فعليًا في بوابة الجامعة."
             if language == "Arabic"
             else "This is an expected plan, not actual registration in the university portal."
+        )
+    if named_a_change:
+        lines.append(
+            "تحقق من المقاعد في بوابة الجامعة قبل تغيير أي شعبة."
+            if language == "Arabic"
+            else "Check the seats in the university portal before changing any section."
         )
     lines.append(
         "يعتمد هذا الفحص على بيانات الشُعب المحفوظة في النظام، ولا يثبت توفر مقعد. "

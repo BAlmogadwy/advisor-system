@@ -235,3 +235,30 @@ def test_a_mark_is_a_word_where_a_day_has_room_and_else_a_sign(open_page):
       return [first.querySelector('.wk-mk'), first.querySelector('svg')].map((n) => n.checkVisibility());
     })"""
     assert page.evaluate(marks) == [[True, False], [False, True], [False, True]]
+
+
+#: Where the sentence begins and ends, and the lines that the class times in it take.
+SENTENCE = """(language) => {
+  const daily = ['SUN', 'MON', 'TUE', 'WED', 'THU'].map((day) => ({ day, start: '08:00', end: '08:50' }));
+  const said = document.createElement('p');
+  said.className = 'wk-said';
+  said.style.inlineSize = '220px';
+  said.append('(', ...PlanWeek.when(daily, language), ')');
+  document.body.replaceChildren(said);
+  const tops = (node) => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    return [...new Set([...range.getClientRects()].map((box) => Math.round(box.top / 4)))];
+  };
+  return { open: tops(said.firstChild), close: tops(said.lastChild), times: tops(said.querySelector('.wk-nb')),
+    over: said.scrollWidth - said.clientWidth };
+}"""
+
+
+@pytest.mark.parametrize("language", ["en", "ar"])
+def test_the_class_times_in_a_sentence_break_like_its_other_words(open_page, language):
+    """In one piece five days would leave the bracket before them on a line of its own."""
+    found = open_page(language).evaluate(SENTENCE, language)
+    assert len(found["times"]) >= 2, "it is too short to break here"
+    assert found["open"] == [min(found["times"])] and found["close"] == [max(found["times"])]
+    assert found["over"] <= 0

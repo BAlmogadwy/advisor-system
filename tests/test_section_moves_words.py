@@ -17,8 +17,9 @@ import pytest
 from core.services import section_moves as moves
 from core.services import section_moves_copy as copy
 from core.services import section_moves_page as pages
-from core.services.section_moves import Facts, Way
-from core.services.section_register import DAYS, Person, Section
+from core.services.class_week import DAYS, Facts, facts_of
+from core.services.section_register import Person, Section
+from core.services.section_swaps import CLEAR_WAITING, Way
 from tests import section_moves_support as mv
 from tests.test_timetable_request_words import (
     ARABIC_LETTER,
@@ -113,7 +114,7 @@ def test_what_fills_a_sentence_is_escaped():
 
 
 def test_the_numbers_in_the_sentences_are_the_ones_the_pages_go_by():
-    assert moves.CLEAR_WAITING == 30, "the words say half an hour"
+    assert CLEAR_WAITING == 30, "the words say half an hour"
     assert "half an hour" in copy.STRINGS["order_same"][0]
     assert str(pages._MAX_LIMIT) in copy.STRINGS["limit_wrong"][0]
     assert "one other course" in copy.STRINGS["nothing_fits"][0]
@@ -329,11 +330,11 @@ def someone(**what: object) -> Person:
 
 
 def _verdict(why: str, person: Person | None = None, **found: object) -> moves.Verdict:
-    return moves.Verdict(person or someone(), moves.facts_of([]), (), why, **found)
+    return moves.Verdict(person or someone(), facts_of([]), (), why, **found)
 
 
-def _clash(label: str, *courses: str) -> moves.Blocked:
-    return moves.Blocked(mv.in_memory("", f"CS901 {label}"), courses)
+def _clash(label: str, *courses: str, perhaps: tuple[str, ...] = ()) -> moves.Blocked:
+    return moves.Blocked(mv.in_memory("", f"CS901 {label}"), courses, perhaps)
 
 
 NONE_OPEN = ("No other section is open to them.", "لا توجد شعبة أخرى متاحة للطالب.")
@@ -408,6 +409,36 @@ NONE_OPEN = ("No other section is open to them.", "لا توجد شعبة أخر
                 (
                     "Not compared, because class times are missing or incomplete: M3 and M4",
                     "لم تُقارن لأن مواعيدها غير متوفرة أو غير مكتملة: M3 وM4",
+                ),
+            ],
+        ),
+        (
+            _verdict(
+                moves.NO_TIMES,
+                blocked=(
+                    _clash("M2", "CS903", perhaps=("CS903",)),
+                    _clash("M3", "CS904"),
+                    _clash("M4", "CS902", "CS903", perhaps=("CS902::SIGNALS", "CS903")),
+                    _clash("M5", "CS903", perhaps=("CS903",)),
+                ),
+            ),
+            "",
+            [
+                ("M2 clashes with CS903", "M2 تتعارض مع CS903"),
+                ("M3 clashes with CS904", "M3 تتعارض مع CS904"),
+                ("M4 clashes with CS902 and CS903", "M4 تتعارض مع CS902 وCS903"),
+                ("M5 clashes with CS903", "M5 تتعارض مع CS903"),
+                (
+                    "M2 or M5 might do if CS903 changes its section, but what is on file is not"
+                    " enough to be sure.",
+                    "قد تناسب M2 أو M5 إذا تغيّرت شعبة CS903، لكن البيانات المتوفرة لا تكفي للتأكد"
+                    " من ذلك.",
+                ),
+                (
+                    "M4 might do if CS902 or CS903 changes its section, but what is on file is not"
+                    " enough to be sure.",
+                    "قد تناسب M4 إذا تغيّرت شعبة CS902 أو CS903، لكن البيانات المتوفرة لا تكفي"
+                    " للتأكد من ذلك.",
                 ),
             ],
         ),

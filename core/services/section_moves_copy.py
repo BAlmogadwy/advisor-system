@@ -9,6 +9,7 @@ else, so the list and the student's card cannot tell it two ways.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
+from typing import Any
 
 from django.utils.html import format_html
 from django.utils.safestring import SafeString
@@ -17,7 +18,9 @@ from core.services import section_moves as moves
 from core.services import timetable_feedback_copy as shared
 from core.services import timetable_request_copy as requests_copy
 from core.services import timetable_request_staff_copy as staff_copy
-from core.services.section_register import DAYS, Person, Section, clock, code_of
+from core.services.class_week import DAYS, Facts, clock_of
+from core.services.section_register import Person, Section, code_of
+from core.services.section_swaps import Way
 from core.services.student_home_cards import arabic_count
 
 bdi = shared.bdi
@@ -169,7 +172,7 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         " leave.",
         "لا يُعرف وجود مقعد شاغر إلا من البوابة. وإن لم يوجد، فلا بد أن يترك أحد مقعده.",
     ),
-    # {compared} is `of_compared` where a section is left that could not be compared.
+    # {compared} is `of_compared` where of some section nobody can say whether it would do.
     "need_here": (
         "{name} fits only in {section}{compared}.",
         "لا تناسب {name} إلا الشعبة {section}{compared}.",
@@ -253,6 +256,12 @@ STRINGS: Mapping[str, tuple[str, str]] = {
     "not_compared": (
         "Not compared, because class times are missing or incomplete: {sections}",
         "لم تُقارن لأن مواعيدها غير متوفرة أو غير مكتملة: {sections}",
+    ),
+    "might_do": (
+        "{sections} might do if {courses} changes its section, but what is on file is not enough"
+        " to be sure.",
+        "قد تناسب {sections} إذا تغيّرت شعبة {courses}، لكن البيانات المتوفرة لا تكفي للتأكد من"
+        " ذلك.",
     ),
     "other_side": (
         "Registered on the other side of the college: {sections}. Please check this by hand.",
@@ -616,7 +625,7 @@ def day_names(days: Iterable[int], language: str) -> SafeString:
     return joined(names, language)
 
 
-def free_days_text(facts: moves.Facts, language: str) -> SafeString:
+def free_days_text(facts: Facts, language: str) -> SafeString:
     """The weekdays without a class on campus."""
     free = [day for day in WEEKDAYS if day not in facts.days]
     if not free:
@@ -628,8 +637,8 @@ def labels(sections: Iterable[Section], language: str, *, last: str = "and") -> 
     return joined([section.label for section in sections], language, last=last)
 
 
-def course_codes(courses: Iterable[str], language: str) -> SafeString:
-    return joined([code_of(course) for course in courses], language)
+def course_codes(courses: Iterable[str], language: str, *, last: str = "and") -> SafeString:
+    return joined([code_of(course) for course in courses], language, last=last)
 
 
 def times_lines(meetings: Sequence[Mapping[str, object]], language: str) -> list[SafeString]:
@@ -645,13 +654,13 @@ def times_lines(meetings: Sequence[Mapping[str, object]], language: str) -> list
 # ---------------------------------------------------------------------------
 
 
-def _days_of(way: moves.Way) -> tuple[list[int], list[int]]:
+def _days_of(way: Way[Any]) -> tuple[list[int], list[int]]:
     """The days that are over with, and the days that come instead."""
     now, after = way.now.days, way.after.days
     return [day for day in now if day not in after], [day for day in after if day not in now]
 
 
-def better(way: moves.Way, language: str) -> list[SafeString]:
+def better(way: Way[Any], language: str) -> list[SafeString]:
     gone, come = _days_of(way)
     lines = []
     if gone and not come:
@@ -668,7 +677,7 @@ def better(way: moves.Way, language: str) -> list[SafeString]:
     return lines
 
 
-def worse(way: moves.Way, language: str) -> list[SafeString]:
+def worse(way: Way[Any], language: str) -> list[SafeString]:
     gone, come = _days_of(way)
     lines = []
     if gone and come:
@@ -697,7 +706,7 @@ def _moment(key: str, after: int | None, now: int | None, language: str) -> Safe
 
 
 def clock_text(minutes: int | None) -> SafeString:
-    return bdi("—" if minutes is None else clock(minutes))
+    return bdi("—" if minutes is None else clock_of(minutes))
 
 
 # ---------------------------------------------------------------------------
@@ -729,7 +738,7 @@ def why_not(
             lines += record_gaps(person, language)
     if verdict.unknown:
         lines.append(not_compared(verdict.unknown, language))
-    return lines
+    return lines + might_do(verdict.blocked, language)
 
 
 def record_gaps(person: Person, language: str) -> list[SafeString]:
@@ -740,6 +749,23 @@ def record_gaps(person: Person, language: str) -> list[SafeString]:
 
 def not_compared(sections: Iterable[Section], language: str) -> SafeString:
     return text("not_compared", language, sections=labels(sections, language))
+
+
+def might_do(blocked: Iterable[moves.Blocked], language: str) -> list[SafeString]:
+    """The sections nobody can be sure of, with a line for each set of courses it hangs on."""
+    hangs_on: dict[tuple[str, ...], list[Section]] = {}
+    for one in blocked:
+        if one.perhaps:
+            hangs_on.setdefault(one.perhaps, []).append(one.section)
+    return [
+        text(
+            "might_do",
+            language,
+            sections=labels(sections, language, last="or"),
+            courses=course_codes(courses, language, last="or"),
+        )
+        for courses, sections in hangs_on.items()
+    ]
 
 
 def other_side(person: Person, language: str) -> SafeString:

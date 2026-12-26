@@ -21,7 +21,7 @@ from core.services.course_detail import (
     build_course_detail,
 )
 from core.services.course_priority import program_downstream_importance_scores
-from core.services.planner_builder import DAY_MAP, Meeting, _catalog_for_courses, _overlap
+from core.services.planner_builder import Meeting, _catalog_for_courses, _overlap, read_meeting
 from core.services.recommender import recommend_next_courses
 from core.services.student_graduation import (
     REGISTERED_TIMETABLE,
@@ -50,7 +50,6 @@ _BASELINE_KINDS = {
     "mixed": "MIXED_REVIEW_REQUIRED",
 }
 
-_VALID_MEETING_DAYS = frozenset({"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"})
 
 _LIMITATIONS = [
     "This comparison is read-only and does not register, replace, or save a course.",
@@ -147,45 +146,6 @@ def _unavailable_timetable(
     }
 
 
-def _clock_minutes(value: object) -> int | None:
-    """Parse a stored 24-hour time without accepting malformed evidence."""
-    parts = str(value or "").strip().split(":")
-    if len(parts) not in {2, 3} or any(not part.isdigit() for part in parts):
-        return None
-    hour, minute = int(parts[0]), int(parts[1])
-    second = int(parts[2]) if len(parts) == 3 else 0
-    if not 0 <= hour <= 23 or not 0 <= minute <= 59 or second != 0:
-        return None
-    return hour * 60 + minute
-
-
-def _validated_meeting(
-    day: object,
-    start: object,
-    end: object,
-) -> tuple[Meeting | None, str | None]:
-    raw_day = str(day or "").strip()
-    mapped_day = DAY_MAP.get(raw_day)
-    normalised_day = str(mapped_day if mapped_day is not None else raw_day).strip().upper()
-    if normalised_day not in _VALID_MEETING_DAYS:
-        return None, "INVALID_DAY"
-
-    start_minutes = _clock_minutes(start)
-    end_minutes = _clock_minutes(end)
-    if start_minutes is None or end_minutes is None:
-        return None, "INVALID_TIME"
-    if end_minutes <= start_minutes:
-        return None, "INVALID_TIME_RANGE"
-    return (
-        Meeting(
-            day=normalised_day,
-            start=f"{start_minutes // 60:02d}:{start_minutes % 60:02d}",
-            end=f"{end_minutes // 60:02d}:{end_minutes % 60:02d}",
-        ),
-        None,
-    )
-
-
 def _meeting_fields(raw: Any) -> tuple[object, object, object]:
     """Read the two supported catalogue meeting shapes consistently."""
     if isinstance(raw, dict):
@@ -202,9 +162,7 @@ def _baseline_meeting_evidence(
     for row in baseline:
         code = normalize_code(row.get("course_key") or row.get("course_code"))
         section = str(row.get("section") or "").strip()
-        meeting, issue = _validated_meeting(
-            row.get("day"), row.get("start_time"), row.get("end_time")
-        )
+        meeting, issue = read_meeting(row.get("day"), row.get("start_time"), row.get("end_time"))
         if meeting is not None:
             occupied.append((meeting, code))
             continue
@@ -247,7 +205,7 @@ def _candidate_meeting_issues(
             section_issues.add("MISSING_MEETING_DATA")
         for raw in meetings:
             day, start, end = _meeting_fields(raw)
-            _meeting, issue = _validated_meeting(
+            _meeting, issue = read_meeting(
                 day,
                 start,
                 end,
@@ -373,7 +331,7 @@ def _timetable_evidence(
             meetings = [
                 meeting
                 for raw in section.get("meetings") or []
-                if (meeting := _validated_meeting(*_meeting_fields(raw))[0]) is not None
+                if (meeting := read_meeting(*_meeting_fields(raw))[0]) is not None
             ]
             has_clash = any(
                 _overlap(section_meeting, baseline_meeting)

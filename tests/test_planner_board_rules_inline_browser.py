@@ -219,11 +219,11 @@ class PlannerBoardRulesInlineTests(PlannerBoardCase):
         fake = BuildFake()
         page = self._open(fake)
         self.assertTrue(self._built_body(page, fake)["program_sections_only"])
-        self._rules(page, prog=False, full=True)
+        self._rules(page, prog=False, full=True, swap=False)
         body = self._built_body(page, fake)
         self.assertFalse(body["program_sections_only"])
         self.assertTrue(body["allow_full_sections"])
-        self.assertFalse(body["swap"])  # Suggest swaps is not available yet
+        self.assertTrue(body["swap"])  # always asked for: that rule only shows them or hides them
         self._rules(page, prog=True, full=False)
         body = self._built_body(page, fake)
         self.assertTrue(body["program_sections_only"])
@@ -328,13 +328,13 @@ class PlannerBoardRulesInlineTests(PlannerBoardCase):
         expect(page.locator("#plbMaxInErr")).to_have_text("أدخل عددًا صحيحًا من 1 إلى 19.")
         self.assertEqual(page.locator("#plbMaxInHint").count(), 0)  # no hint line at all
 
-    def test_the_other_rules_are_on_the_board_and_swaps_are_not_available(self) -> None:
+    def test_the_other_rules_are_on_the_board_and_swaps_are_suggested(self) -> None:
         page = self._open(BuildFake())
         self.assertEqual(self._text(page, "#plbRulesReset"), "Reset")
         expect(page.locator("#plbProgOnly")).to_be_checked()
         expect(page.locator("#plbFullIn")).to_be_visible()
-        expect(page.locator("#plbSwapIn")).to_be_disabled()
-        self.assertIn("(not available yet)", self._text(page, "#plbZoneRules"))
+        expect(page.get_by_label("Suggest swaps for courses that do not fit")).to_be_checked()
+        self.assertNotIn("not available", self._text(page, "#plbZoneRules"))
         self.assertEqual(page.locator("dialog#plbRulesDialog").count(), 0)
 
     # ── before a student is loaded ──────────────────────────────────────────

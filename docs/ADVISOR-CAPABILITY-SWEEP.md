@@ -85,7 +85,7 @@ These are not eval-set issues. They affect the adviser today.
 | `get_student_term_baseline` emits **one row per meeting**, so any naive credit sum multi-counts. A 4-credit course meeting 3×/week reads as 12. | Observed directly: CS323/F8 appears 3× with `credits: 4` |
 | `course_prerequisites` reports **no prerequisites for elective placeholders**, which is false — the real course behind the slot has them | swept and confirmed |
 | `consider_capacity` is a **dead lever**: `available_capacity` is NULL on **0 of 718** rows, coerced to 0, so the CP-SAT capacity term is `sum(0·var)`. The adviser must never say "this section has seats". | measured |
-| `swap_suggestions` are **placeholder strings** — `from_section='(current)'`, `to_section='(suggest alternative baseline section)'` emitted verbatim | `planner_builder.py:1320-1330` |
+| *Repaired.* `swap_suggestions` were placeholder strings; a build now returns real ones from `planner_swaps`. The chat's builds still ask for none: `my_clash_free_sections` asks `planner_swaps.for_courses` itself and returns `changes_that_make_room` | `core/services/planner_swaps.py` |
 | `strict_per_course=True` is unusable on real data — returned `scheduled=0` for a real student's own 6 recommended courses | ran it |
 
 ---
