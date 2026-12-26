@@ -396,7 +396,10 @@ class PlannerBoardSwapsTests(PlannerBoardCase):
         reply = build_reply([option("B1", ONE), option("B2", other), fewer])
         page, _fake = self._swaps({**reply, "swap_suggestions": [ONE]})
         # B2 is B1 again (the same sections): the page shows it once, as B1.
-        week = "document.getElementById('plbWeek').getBoundingClientRect().top"
+        # The week in its own part of the page. Above that, a row of Your plan is higher where "not
+        # scheduled in this option" needs a second line, which it does in a wide font.
+        week = """['plbWeek', 'plbZoneOptions'].map(id =>
+                   document.getElementById(id).getBoundingClientRect().top).reduce((a, b) => a - b)"""
         page.click("#plbTabs [data-opt='B1']")
         self.assertIn("§M3", self._lines(page)[0])
         self.assertEqual(self._after(page), "plbSecs")  # beside the week, under its sections
