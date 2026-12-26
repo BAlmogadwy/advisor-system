@@ -752,14 +752,20 @@ def not_compared(sections: Iterable[Section], language: str) -> SafeString:
 
 
 def might_do(blocked: Iterable[moves.Blocked], language: str) -> list[SafeString]:
-    """The sections nobody can be sure of, and the courses it hangs on. Nothing without any."""
-    unsure = [one for one in blocked if one.perhaps]
-    if not unsure:
-        return []
-    sections = labels([one.section for one in unsure], language, last="or")
-    courses = sorted({course for one in unsure for course in one.perhaps})
-    said = course_codes(courses, language, last="or")
-    return [text("might_do", language, sections=sections, courses=said)]
+    """The sections nobody can be sure of, with a line for each set of courses it hangs on."""
+    hangs_on: dict[tuple[str, ...], list[Section]] = {}
+    for one in blocked:
+        if one.perhaps:
+            hangs_on.setdefault(one.perhaps, []).append(one.section)
+    return [
+        text(
+            "might_do",
+            language,
+            sections=labels(sections, language, last="or"),
+            courses=course_codes(courses, language, last="or"),
+        )
+        for courses, sections in hangs_on.items()
+    ]
 
 
 def other_side(person: Person, language: str) -> SafeString:

@@ -419,6 +419,7 @@ NONE_OPEN = ("No other section is open to them.", "لا توجد شعبة أخر
                     _clash("M2", "CS903", perhaps=("CS903",)),
                     _clash("M3", "CS904"),
                     _clash("M4", "CS902", "CS903", perhaps=("CS902::SIGNALS", "CS903")),
+                    _clash("M5", "CS903", perhaps=("CS903",)),
                 ),
             ),
             "",
@@ -426,11 +427,18 @@ NONE_OPEN = ("No other section is open to them.", "لا توجد شعبة أخر
                 ("M2 clashes with CS903", "M2 تتعارض مع CS903"),
                 ("M3 clashes with CS904", "M3 تتعارض مع CS904"),
                 ("M4 clashes with CS902 and CS903", "M4 تتعارض مع CS902 وCS903"),
+                ("M5 clashes with CS903", "M5 تتعارض مع CS903"),
                 (
-                    "M2 or M4 might do if CS902 or CS903 changes its section, but what is on file"
-                    " is not enough to be sure.",
-                    "قد تناسب M2 أو M4 إذا تغيّرت شعبة CS902 أو CS903، لكن البيانات المتوفرة لا"
-                    " تكفي للتأكد من ذلك.",
+                    "M2 or M5 might do if CS903 changes its section, but what is on file is not"
+                    " enough to be sure.",
+                    "قد تناسب M2 أو M5 إذا تغيّرت شعبة CS903، لكن البيانات المتوفرة لا تكفي للتأكد"
+                    " من ذلك.",
+                ),
+                (
+                    "M4 might do if CS902 or CS903 changes its section, but what is on file is not"
+                    " enough to be sure.",
+                    "قد تناسب M4 إذا تغيّرت شعبة CS902 أو CS903، لكن البيانات المتوفرة لا تكفي"
+                    " للتأكد من ذلك.",
                 ),
             ],
         ),
