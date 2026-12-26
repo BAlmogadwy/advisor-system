@@ -48,6 +48,8 @@ class Problem:
     prerequisites_of: tuple[str, ...] = ()
     #: Courses it names without the one fact that is missing: no section is on file for them.
     without_a_section: tuple[str, ...] = ()
+    #: A function that has the fact this line speaks of, and was not called.
+    needs: str = ""
 
 
 # ── reading what a person writes ───────────────────────────────────
@@ -82,10 +84,22 @@ def _in_24_hours(line: str) -> str:
     return ac._CLOCK_TOKEN.sub(convert, plain)
 
 
+#: «مساحة لساعتين» is a figure too. «قبل ساعتين» is a time of the day.
+_TWO_HOURS = re.compile(
+    r"(?<!قبل )(?<!بعد )(?<!لمدة )(?<!مدة )(?<!كل )(?<=[\s(ل])ساعت(?:ان|ين)(?![\u0621-\u064a])"
+)
+
+
+#: «AI221: programming». To the shared pattern a code before a colon is the start of a clock.
+_CODE_BEFORE_A_COLON = re.compile(r"(?<![A-Za-z0-9])([A-Z]{2,4}[0-9]{1,3})(?=:(?![0-9]))")
+
+
 def _as_the_check_reads(line: str) -> str:
     line = re.sub(r"[*`#]+|(?<!\w)_+|_+(?!\w)", "", line)
     line = _PLAIN_CHOICE.sub("اختيار", line)
     line = _ENGLISH_CHOICE.sub(r"\1 choice", line)
+    line = _TWO_HOURS.sub("2 ساعات", line)
+    line = _CODE_BEFORE_A_COLON.sub(r"\1 ", line)
     return _in_24_hours(line)
 
 
@@ -148,6 +162,22 @@ def _classes(value: Any, code: str = "", section: str = "") -> Iterator[tuple[st
         yield from _classes(child, code, section)
 
 
+def _named_sections(value: Any, code: str = "") -> Iterator[tuple[str, str]]:
+    """Every (course, section) in the results, also of a section that has no time yet."""
+    if isinstance(value, list):
+        for child in value:
+            yield from _named_sections(child, code)
+    elif isinstance(value, dict):
+        code = ac._normalise_course_token(value.get("course_code") or value.get("code")) or code
+        section = ac._normalise_section_label(value.get("section"))
+        if code and section:
+            yield code, section
+        for child in value.values():
+            yield from _named_sections(child, code)
+
+
+#: «1448/2»: the second term of that year.
+_TERM = re.compile(r"(?<![\d/])(14\d\d)\s*/\s*([123])(?![\d/])")
 _CREDIT_KEYS = re.compile(r"credit", re.IGNORECASE)
 #: The hours a student has in one term. Only to these may the credits of a course be added.
 _LOAD_KEYS = re.compile(r"^(?!.*(?:total|min_|remaining|earned)).*(?:registered|baseline|current)")
@@ -199,6 +229,7 @@ class _Record:
             if isinstance(node.get("sections_on_file"), int) and node["sections_on_file"] > 0
         }
         self.classes = set(_classes(rows))
+        self.sections = {row[:2] for row in self.classes} | set(_named_sections(rows))
         self.sections_known = without | having | self.with_a_section | {c[0] for c in self.classes}
         #: Courses by how they ended, where a result says so of the whole record.
         self.ended: dict[str, set[str]] = {}
@@ -209,6 +240,22 @@ class _Record:
                         ac._normalise_course_token(code) for code in node[state]
                     )
         self.not_open = self._not_open()
+        #: What fits beside the timetable of now, where that was asked. None: it was not.
+        self.addable: set[str] | None = None
+        for row in rows:
+            if row.get("tool") == "recommend_feasible_course_addition":
+                self.addable = (self.addable or set()) | {
+                    ac._normalise_course_token(each.get("course_code"))
+                    for each in row.get("ranked_feasible_additions") or []
+                }
+        self.terms = {
+            (int(year), int(term)) for text in _texts(rows) for year, term in _TERM.findall(text)
+        } | {
+            (node["academic_year"], node["term"])
+            for node in _walk(rows)
+            if isinstance(node.get("academic_year"), int) and isinstance(node.get("term"), int)
+        }
+        self.now = min(self.terms, default=None)
         #: The hours on record by what they are of; see `_HOURS_OF`.
         self.hours: dict[str, set[float]] = {
             **self.credits,
@@ -234,8 +281,11 @@ class _Record:
                     blocked.setdefault(ac._normalise_course_token(row.get("code")), [])
             if not code:
                 continue
+            lacking = node.get("missing_prerequisites")
             if node.get("prerequisites_satisfied") is True:
                 opened.add(code)
+            elif isinstance(lacking, list) and lacking and node.get("status") != "studying":
+                blocked[code] = [str(each) for each in lacking]
             elif node.get("status") == "PREREQUISITE_BLOCKED":
                 why = [str(row.get("code") or "") for row in node.get("blocked_by") or []]
                 blocked[code] = [each for each in why if each]
@@ -300,7 +350,9 @@ _HEADING = re.compile(r"^\s*(?:#+\s.*|.{1,70}[:：؟?]\W*)$")
 #: A line of a list. Without its marks «* CS112» is an indented line.
 _BULLET = re.compile(r"\s*(?:[-*•]|\d+[.)])\s|\s+\S")
 _NO_SECTION = re.compile(
-    r"(?:لا|ما|لم|ليس|ليست|بدون|دون)\s[^.!؟\n]{0,45}(?:شعب|أقسام|اقسام|شعبة)"
+    r"(?:لا|ما|لم|ليس|ليست|بدون|دون)\s[^.!؟\n]{0,45}(?:شعب|أقسام|اقسام|أي قسم|قسم (?:مسجل|متاح|لهذ))"
+    r"|لا\s+[يت]وجد\s+(?:لها?\s+)?(?:أي\s+)?(?:جدول\s+زمني|موعد|مواعيد)"
+    r"|(?:شعبة|الشعبة|قسم|القسم)\s+غير\s+(?:مسجل|مدرج|متاح|متوفر|موجود)"
     r"|\b(?:no|not|without)\b[^.!?\n]{0,40}\bsections?\b",
     re.IGNORECASE,
 )
@@ -373,6 +425,12 @@ _HOURS_OF = {
 _BEFORE_ITS_FIGURE = {"total", "room", "limit"}
 
 
+#: «حتى 19 ساعة كحد أقصى»
+_AS_A_LIMIT = re.compile(
+    r"\s*(?:كحد\s+(?:أقصى|أعلى|أدنى)|(?:at most|maximum|max)\b)", re.IGNORECASE
+)
+
+
 def _hours_said(sentence: str) -> list[tuple[float, str]]:
     """Each number of hours in a sentence, with what it is of: a kind above or a course code."""
     marks = [
@@ -391,6 +449,8 @@ def _hours_said(sentence: str) -> list[tuple[float, str]]:
             for start, end, kind in marks
             if kind not in _BEFORE_ITS_FIGURE or end <= figure.start()
         )
+        if _AS_A_LIMIT.match(sentence, figure.end()):
+            apart = [(0, "limit")]
         for number in ac._credit_figures(figure.group(0)):
             said.append((number, apart[0][1] if apart else ""))
     return said
@@ -440,6 +500,14 @@ def _is_proven(
     named = ac._course_codes_in_text(sentence)
     if not named <= record.codes:
         return False
+    sections = _cohort_sections(sentence)
+    if sections and named and not _clocks_in(sentence) and not ac._days_in_text(sentence):
+        # «M35 of GSE1 does not clash with AI221»: each section is of a course of the sentence.
+        return bool(
+            set(codes) == {UNSUPPORTED_ACADEMIC_FACT}
+            and all(any((c, each) in record.sections for c in named) for each in sections)
+            and not objections(_without_the_class(sentence))
+        )
     if _names_a_meeting(sentence):
         # One course to a sentence: with two, a time could be the time of the other.
         return bool(
@@ -554,13 +622,13 @@ _INTERNAL_WORD = re.compile(r"(?<![\w/.])[A-Za-z]+(?:_[A-Za-z0-9]+)+(?![\w/])")
 #: «سجّل» and «تسجّل», not «السجل» or «سجلك الأكاديمي», which are the record.
 _REGISTER = r"(?<![\u0621-\u064a\u0651])[وف]?[أاتين]?سجّ?ل(?!ك|ات|ين|\s+الأكاديمي)"
 _ADVICE = re.compile(
-    rf"نصح|أقترح|اقترح|يقترح|أوص|وصي|{_REGISTER}|خذ|اختر|أضف|إضافة|ابدأ|ركز|الأنسب|الأفضل|الأهم"
+    rf"نصح|أقترح|اقترح|يقترح|أوص|وصي|{_REGISTER}|خذ|اختر|أضف|إضاف[ةت]|ابدأ|ركز|الأنسب|الأفضل|الأهم|أهم"
     r"|\b(?:recommend|suggest|take|add|choose|register|best|start with|focus on)\b",
     re.IGNORECASE,
 )
 #: Advice to take a course now, not to work on one that the student is in.
 _TAKE = re.compile(
-    rf"{_REGISTER}|تسجيل|الخيار|الأنسب|best (?:option|choice)|أضف|اضف|إضافة|اضافة|خذ|تأخذ|اختر"
+    rf"{_REGISTER}|تسجيل|الخيار|الأنسب|best (?:option|choice)|أضف|اضف|إضاف[ةت]|اضاف[ةت]|خذ|تأخذ|اختر"
     r"|\b(?:take|taking|register|enrol|add|adding|choose|sign up)\b",
     re.IGNORECASE,
 )
@@ -667,13 +735,53 @@ def _class_is_wrong(sentence: str, named: set[str], times: set[str], record: _Re
     )
 
 
+def _cohort_sections(text: str) -> set[str]:
+    return {
+        ac._normalise_section_label(found.group(1))
+        for found in ac._COHORT_SECTION_TOKEN.finditer(text)
+    }
+
+
+#: «لا يتعارض مع جدولك»: a claim about the classes of a course.
+_FITS = re.compile(
+    r"(?:لا|دون|بدون|غير)\s+(?:أي\s+)?[يت]?ت?عارض|[يت]ناسب\s+(?:مع\s+)?(?:جدولك|وقتك)"
+    r"|\b(?:does not|doesn't|no|without(?: any)?) (?:clash|conflict)|\bfits? (?:in |into )?your"
+    r" (?:timetable|schedule)\b",
+    re.IGNORECASE,
+)
+
+
 def _classes_as_recorded(lines: list[str], record: _Record, said: str) -> Iterator[Problem]:
     """«موعده الأحد 08:00» names no course: it speaks of the one named last."""
     above: set[str] = set()
     for line in lines:
         for sentence in ac._clauses(line):
             here = ac._course_codes_in_text(sentence)
+            spoken_of = here | above
             above = here or above
+            strange = {
+                section
+                for section in _cohort_sections(sentence) - _cohort_sections(said)
+                if spoken_of and not any((code, section) in record.sections for code in spoken_of)
+            }
+            if strange:
+                yield Problem(
+                    line,
+                    UNSUPPORTED_ACADEMIC_FACT,
+                    f"{', '.join(sorted(strange))} is not a section of "
+                    f"{', '.join(sorted(spoken_of))} in any function result.",
+                )
+                continue
+            if here <= record.without_a_section and _FITS.search(sentence):
+                bare = above & record.without_a_section
+                if bare and bare == above:
+                    yield Problem(
+                        line,
+                        UNSUPPORTED_ACADEMIC_FACT,
+                        f"{', '.join(sorted(bare))} has no section on file, so nothing is known "
+                        "of whether it fits the timetable.",
+                    )
+                    continue
             # Of a course that no result has a class of, `check_answer` has said what there is.
             named = above & {row[0] for row in record.classes}
             times = _clocks_in(sentence) - _clocks_in(said)
@@ -819,11 +927,59 @@ def _wrong_dates(line: str, on_record: list[tuple[str, str, str, int | None]]) -
     return ""
 
 
+#: «لا يوجد مقرر يمكن إضافته».
+_NOTHING_TO_ADD = re.compile(
+    r"(?:لا|ما|لم|ليس)\s+(?:يوجد|توجد|أجد|نجد|هناك|فيه?)\s[^.!؟\n]{0,30}(?:مقرر|مادة|مواد)"
+    r"[^.!؟\n]{0,40}(?:إضافت|اضافت|تضيف)"
+    r"|\b(?:no|not any) (?:other )?courses?\b[^.!?\n]{0,40}\b(?:add|added)\b",
+    re.IGNORECASE,
+)
+#: «... يسرّع تخرجك»: then it is not said of every course.
+_FOR_AN_AIM = re.compile(r"تخرج|سرع|أسرع|\b(?:graduat|faster|sooner|shorten)", re.IGNORECASE)
+
+
+def _wrong_term(line: str, record: _Record) -> str:
+    """«الفصل القادم (1449/1)» when now is 1448/1: a term is on record, or the one after now."""
+    if record.now is None:
+        return ""
+    year, term = record.now
+    after = {(year, term + 1)} if term < 3 else set()
+    after |= {(year + 1, 1)} if term > 1 else set()
+    plain = line.translate(ac._ARABIC_INDIC_DIGITS)
+    for found in _TERM.finditer(plain):
+        said = (int(found.group(1)), int(found.group(2)))
+        beside = plain[max(found.start() - 25, 0) : found.start()]
+        if said not in (after if _THE_NEXT_TERM.search(beside) else record.terms | after):
+            return f"{said[0]}/{said[1]} is a wrong term. Now is {year}/{term}, and then comes " + (
+                f"{min(after)[0]}/{min(after)[1]}."
+            )
+    return ""
+
+
+_THE_NEXT_TERM = re.compile(
+    r"الفصل(?:\s+الدراسي)?\s+(?:القادم|المقبل|التالي)\W*$|\bnext term\W*$", re.IGNORECASE
+)
+
+
 def _says(rules: list[dict[str, Any]], line: str) -> bool:
     """Whether a rule that was looked up speaks of the permission a line speaks of."""
     words = {ac._fold(found.group(0).strip()) for found in _PERMISSION.finditer(line)}
     said = ac._fold(" ".join(_texts(rules)))
     return all(word in said for word in words)
+
+
+def _said_to_have_no_section(lines: list[str]) -> set[str] | None:
+    """The courses of which the answer says that no section is on file. None: it says so of all."""
+    told: set[str] = set()
+    above: set[str] = set()
+    for line in lines:
+        here = ac._course_codes_in_text(line)
+        if _NO_SECTION.search(_MARKS.sub("", line)):
+            if not (here or above):
+                return None
+            told |= here or above
+        above = here or above
+    return told
 
 
 def _free_answer_problems(
@@ -862,7 +1018,7 @@ def _free_answer_problems(
     yield from _classes_as_recorded(lines, record, said_by_student)
     yield from _how_courses_ended(lines, record)
     dates: list[tuple[str, str, str, int | None]] | None = None
-    says_no_section = any(_NO_SECTION.search(_MARKS.sub("", line)) for line in lines)
+    told_of = _said_to_have_no_section(lines)
     warned: set[str] = set()
     above = ""
     for line in lines:
@@ -905,6 +1061,27 @@ def _free_answer_problems(
                 UNSUPPORTED_ACADEMIC_FACT,
                 f"{', '.join(internal)} is an internal word. Say what it means instead.",
             )
+        wrong_term = _wrong_term(plain, record)
+        if wrong_term:
+            yield Problem(line, UNSUPPORTED_ACADEMIC_FACT, wrong_term)
+        for sentence in ac._clauses(plain):
+            if not _NOTHING_TO_ADD.search(sentence) or _FOR_AN_AIM.search(sentence):
+                continue
+            if ac._course_codes_in_text(sentence):
+                continue  # it speaks of that course, not of all
+            if record.addable is None:
+                yield Problem(
+                    line,
+                    UNSUPPORTED_ACADEMIC_FACT,
+                    "It says that no course can be added, and that was not looked up.",
+                    needs="recommend_feasible_course_addition",
+                )
+            elif record.addable:
+                yield Problem(
+                    line,
+                    UNSUPPORTED_ACADEMIC_FACT,
+                    f"{', '.join(sorted(record.addable))} can be added to the timetable of now.",
+                )
         if _GUARANTEE.search(plain):
             yield Problem(
                 line, SEAT_CLAIM, "Nothing is guaranteed: seats and approvals are not known here."
@@ -1010,8 +1187,8 @@ def _free_answer_problems(
                 "You cannot register or add anything, so do not offer it. The student does that in "
                 "the university portal.",
             )
-        if not says_no_section and _ADVICE.search(advised):
-            bare = (meant & record.without_a_section) - warned
+        if told_of is not None and _ADVICE.search(advised):
+            bare = (meant & record.without_a_section) - warned - told_of
             if bare:
                 warned |= bare
                 yield Problem(

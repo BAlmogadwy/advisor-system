@@ -231,6 +231,7 @@ def test_a_recommendation_brings_the_sections_of_its_courses(results):
     assert [call[:2] for call in results["calls"]] == [
         ("recommend_courses", {}),
         ("my_clash_free_sections", {"course_codes": ["GS102", "GSE1", "CS112"]}),
+        ("recommend_feasible_course_addition", {}),
     ]
     told = json.loads(model.sent[-1][-1]["content"])
     none, fits, clashes = (row["sections_that_fit"] for row in told["recommendations"])
@@ -273,6 +274,44 @@ def test_the_term_of_the_record_is_never_a_made_up_one(results, asked, given):
         term=1,
     )
     assert results["calls"][0][:2] == ("get_student_context", given)
+
+
+def test_a_recommendation_tells_what_can_be_added_now_and_why_the_rest_cannot(results):
+    results["recommend_courses"] = {
+        "tool": "recommend_courses",
+        "ok": True,
+        "recommendations": [{"course_code": "GS102"}],
+    }
+    meetings = [{"day": "MON", "start": "17:40", "end": "19:20"}]
+    results["recommend_feasible_course_addition"] = {
+        "tool": "recommend_feasible_course_addition",
+        "ok": True,
+        "ranked_feasible_additions": [
+            {
+                "course_code": "GSE1",
+                "course_name": "University elective",
+                "credit_hours": 2,
+                "timetable": {"clash_free_sections": [{"section": "M35", "meetings": meetings}]},
+            }
+        ],
+        "excluded_candidates": [
+            {"course_code": "GS102", "stage": "TIMETABLE", "reason": "No section is recorded."}
+        ],
+    }
+    model = Model(calls(("recommend_courses", {})), says("أهلًا."))
+    ask(model)
+    told = json.loads(model.sent[-1][-1]["content"])
+    assert told["courses_that_can_be_added_now"] == [
+        {
+            "course_code": "GSE1",
+            "course_name": "University elective",
+            "credit_hours": 2,
+            "sections": [{"section": "M35", "meetings": meetings}],
+        }
+    ]
+    assert told["courses_that_cannot_be_added_now"] == [
+        {"course_code": "GS102", "reason": "No section is recorded."}
+    ]
 
 
 def test_the_sections_of_now_are_not_shown_for_a_later_term(results):

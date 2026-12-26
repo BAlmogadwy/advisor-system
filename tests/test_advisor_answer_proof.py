@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from core.services.advisor_answer_proof import (
@@ -621,3 +623,130 @@ def test_the_server_adds_the_missing_fact_in_words_that_pass(arabic):
     assert [problem.without_a_section for problem in wrong] == [("GS102",)]
     mended = with_the_missing_sections(advice, ["GS102"], arabic=arabic)
     assert mended.startswith(advice) and found(mended) == []
+
+
+ELECTIVE = {
+    "tool": "why_course_locked",
+    "ok": True,
+    "course_code": "AI463",
+    "status": "EXPECTED_PLAN_ONLY",
+    "prerequisites_satisfied": None,
+    "elective_courses": [
+        {
+            "elective": "AI1",
+            "courses": [
+                {"code": "AI463", "status": "not_taken", "missing_prerequisites": ["CS372"]}
+            ],
+        }
+    ],
+}
+
+
+def test_an_elective_that_lacks_a_requirement_is_not_advised_for_now():
+    rows = [ELECTIVE, AI331_SECTIONS]
+    wrong = found("اختر مادة استرجاع المعلومات (AI463).", rows=rows)
+    assert "AI463 is not open to this student in this term: CS372" in " ".join(
+        problem.detail for problem in wrong
+    )
+    taken = json.loads(json.dumps(ELECTIVE))
+    taken["elective_courses"][0]["courses"][0]["status"] = "studying"
+    assert "not open" not in " ".join(
+        problem.detail for problem in found("اختر مادة AI463.", rows=[taken, AI331_SECTIONS])
+    )
+
+
+@pytest.mark.parametrize(
+    ("line", "passes"),
+    [
+        ("الشعبة M35 لا تتعارض مع جدولك.", True),
+        ("الشعبة M7 لا تتعارض مع جدولك.", False),  # a section of another course
+        ("وشعبة GSE1 هي M35 ولا تتعارض مع AI221.", True),
+    ],
+)
+def test_a_section_without_a_time_belongs_to_its_course(line, passes):
+    wrong = found(f"الأنسب GSE1.\n{line}")
+    assert {problem.line for problem in wrong} == (set() if passes else {line})
+
+
+@pytest.mark.parametrize(
+    "line", ["موعدها لا يتعارض مع جدولك.", "تناسب جدولك.", "It does not clash with your classes."]
+)
+def test_a_course_without_a_section_is_not_said_to_fit(line):
+    answer = f"لا توجد شعبة مدرجة لمقرر GS102.\n{line}"
+    assert {problem.line for problem in found(answer)} == {line}
+    assert found(f"الأنسب GSE1.\n{line}") == []
+
+
+ADDITIONS = {
+    "tool": "recommend_feasible_course_addition",
+    "ok": True,
+    "planning_term": "1448/1",
+    "ranked_feasible_additions": [{"course_code": "GSE1", "credit_hours": 2}],
+}
+
+
+def test_nothing_can_be_added_is_said_only_when_it_is_so():
+    line = "لا يوجد حاليًا أي مقرر متاح يمكن إضافته لجدولك."
+    assert [problem.needs for problem in found(line, rows=[TIMETABLE])] == [
+        "recommend_feasible_course_addition"
+    ]
+    assert "GSE1 can be added" in found(line, rows=[TIMETABLE, ADDITIONS])[0].detail
+    none = {**ADDITIONS, "ranked_feasible_additions": []}
+    assert found(line, rows=[TIMETABLE, none]) == []
+    assert found("لا يوجد مقرر يمكن إضافته ويسرّع تخرجك.", rows=[TIMETABLE, ADDITIONS]) == []
+    one = "بخصوص GS102، لا يوجد جدول زمني مسجل لهذا المقرر، فتأكد منه قبل إضافته."
+    assert found(one, rows=[TIMETABLE, SECTIONS, ADDITIONS]) == []
+
+
+@pytest.mark.parametrize(
+    ("line", "passes"),
+    [
+        ("الفصل القادم (1448/2) يبدأ لاحقًا.", True),
+        ("الفصل القادم (1449/1) يبدأ لاحقًا.", False),
+        ("هذا الفصل 1448/1.", True),
+        ("في الفصل 1451/2 تتخرج.", False),
+        ("The next term is ١٤٤٨/٢.", True),
+    ],
+)
+def test_a_term_is_on_record_or_the_next_one(line, passes):
+    wrong = found(line, rows=[TIMETABLE])
+    assert {problem.line for problem in wrong} == (set() if passes else {line})
+
+
+@pytest.mark.parametrize(
+    ("line", "passes"),
+    [
+        ("لديك مساحة لساعتين فقط.", False),
+        ("لديك مساحة 5 ساعات.", True),
+        ("GSE1 (ساعتان).", True),
+        ("راجع الدرس قبل ساعتين من المحاضرة.", True),
+    ],
+)
+def test_two_hours_in_one_word_are_a_figure(line, passes):
+    load = {**TIMETABLE, "max_credit_hours": 19}
+    wrong = found(line, rows=[load, ADDITIONS])
+    assert {problem.line for problem in wrong} == (set() if passes else {line})
+
+
+def test_each_course_without_a_section_is_told_apart():
+    rows = [
+        {
+            **SECTIONS,
+            "courses": [*SECTIONS["courses"], {**SECTIONS["courses"][0], "course_code": "FE2"}],
+        }
+    ]
+    first = "أهم ما يمكنك إضافته هو GS102."
+    wrong = found(f"{first}\nأما FE2 فلا توجد له شعبة.", rows=rows)
+    assert [(problem.line, problem.without_a_section) for problem in wrong] == [(first, ("GS102",))]
+    assert found(f"{first}\nلكن القسم غير مسجل حاليًا في النظام.", rows=rows) == []
+
+
+def test_a_list_with_a_colon_after_the_code_is_read():
+    assert found("- AI221: برمجة (4 ساعات) - المسمى M1", rows=[TIMETABLE]) == []
+    assert found("- AI221: برمجة (4 ساعات) - المسمى M9", rows=[TIMETABLE])
+
+
+def test_the_limit_beside_the_room_is_not_the_room():
+    rows = [{**TIMETABLE, "max_credit_hours": 19}]
+    assert found("لديك مساحة إضافية (حتى 19 ساعة كحد أقصى).", rows=rows) == []
+    assert found("لديك مساحة إضافية (حتى 21 ساعة كحد أقصى).", rows=rows)

@@ -221,6 +221,31 @@ def _with_sections(result: dict[str, Any], sections: dict[str, Any]) -> dict[str
     return {**result, "student_context": changed} if isinstance(inner, dict) else changed
 
 
+def _what_can_be_added(found: dict[str, Any]) -> dict[str, Any]:
+    """Which open courses fit beside the timetable of now, and why the others do not.
+
+    The plan recommends by order. Asked for a course to add, a model took the first of the plan
+    and said that nothing fits, while another open course did."""
+    if not found.get("ok") or "ranked_feasible_additions" not in found:
+        return {}
+    return {
+        "courses_that_can_be_added_now": [
+            {
+                **{key: row.get(key) for key in ("course_code", "course_name", "credit_hours")},
+                "sections": [
+                    {key: section.get(key) for key in ("section", "meetings")}
+                    for section in (row.get("timetable") or {}).get("clash_free_sections") or []
+                ],
+            }
+            for row in found["ranked_feasible_additions"] or []
+        ],
+        "courses_that_cannot_be_added_now": [
+            {key: row.get(key) for key in ("course_code", "reason")}
+            for row in found.get("excluded_candidates") or []
+        ],
+    }
+
+
 def _is_now(arguments: dict[str, Any], now: dict[str, Any]) -> bool:
     return all(
         arguments.get(key) in (None, "") or str(arguments[key]) == str(now[key])
@@ -423,6 +448,7 @@ def answer_student_advisor_thinking(
         if codes and _is_now(arguments, context_of(name)):
             sections = fetch("my_clash_free_sections", {"course_codes": codes})
             shown = _with_sections(shown, sections)
+            shown |= _what_can_be_added(fetch("recommend_feasible_course_addition", {}))
         elif codes:
             shown = {**shown, "sections": "Which sections a later term will have is not on file."}
         room = _room_left(shown)
@@ -526,13 +552,15 @@ def answer_student_advisor_thinking(
         codes = codes[:_LOOKED_UP_WITH_A_RECOMMENDATION]
         opened = sorted({code for problem in found for code in problem.prerequisites_of})
         opened = [code for code in opened if code not in opens_asked][:3]
+        needed = sorted({problem.needs for problem in found if problem.needs})
+        looked_up.extend(fetch(name, {}) for name in needed)
         opens_asked.update(opened)
         if codes:
             looked_up.append(fetch("my_clash_free_sections", {"course_codes": codes}))
             looked_up.extend(fetch("why_course_locked", {"course_code": c}) for c in codes[:3])
         for code in opened:
             looked_up.append(fetch("course_prerequisites", {"course_code": code}))
-        return check(text) if codes or opened else found
+        return check(text) if codes or opened or needed else found
 
     def mend(text: str, wrong: list[Problem]) -> str:
         """What can be saved of a rewrite: a fact that is missing is added, a wrong line goes."""
