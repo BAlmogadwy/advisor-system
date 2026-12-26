@@ -27,6 +27,7 @@ expectations were recorded by running these cases against a ``git archive`` of
 from __future__ import annotations
 
 import dataclasses
+import importlib
 
 import pytest
 from django.test import override_settings
@@ -190,6 +191,10 @@ def repair_scope(settings, monkeypatch):
         setattr(settings, name, value)
     monkeypatch.setattr(repair, "assign_rooms_to_board", lambda *_args, **_kwargs: None)
     state: dict = {}
+    # Loaded before the stand-in: a module that takes the evaluator by name when it is first
+    # imported would keep the stand-in for every test after these.
+    for late in ("timetable_local_search_chains", "timetable_local_search_v2"):
+        importlib.import_module(f"core.services.{late}")
     real = candidate_eval.evaluate_generated_timetable_candidate
 
     def stand_in(*args, **kwargs):

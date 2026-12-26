@@ -73,12 +73,13 @@ student delta (`export_student_baseline`, `export_student_delta`,
 
 Every scrape stores the advisor the portal shows (ADR-009):
 
-- a name exactly one advisor row carries is stored as that row's id;
+- a name exactly one advisor has, in any spelling on the list of people, is stored
+  as that advisor's id;
 - an unknown name is stored as the name, until `seed_advisors` creates its
   advisor;
 - a blank or a placeholder (`null`, `none`, `-`, `nan`, `n/a`) means no advisor;
 - a page without the advisor row leaves the stored value alone;
-- a name two advisor rows share is never guessed: the stored value stays.
+- a name two advisors share is never guessed: the stored value stays.
 
 After a scrape that brought new advisors:
 
@@ -87,8 +88,9 @@ After a scrape that brought new advisors:
    terminal. Or use the dashboard's Seed Advisors button (Advisor Admin →
    Advanced): **Preview seed**, type the shared first password twice, then
    **Seed Advisors**.
-2. **Publish the students** with the student delta. It creates the new advisor
-   rows in production, but never accounts.
+2. **Publish the students** with the student delta. It compares every advisor's name
+   with production's list of people, asks where one does not fit, and creates the
+   new advisor rows in production, but never accounts.
 3. **In production**, give those advisors their sign-ins the same way: a dry run,
    then `--ask-password` over `ssh -t`, or the button on the live site.
 

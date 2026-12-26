@@ -43,6 +43,7 @@ from core.models import (
     TimetableScenario,
     UserScope,
 )
+from core.services import people_names
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -362,6 +363,22 @@ def test_release_seed_records_preserve_datetime_and_time_microseconds(tmp_path):
         cls=ReleaseSeedJSONEncoder,
     )
     assert encoded_time == '"09:10:11.654321"'
+
+
+def test_the_links_to_the_list_of_people_are_written_as_empty(tmp_path):
+    """The list is no part of the seed: a link would point at nobody in the target."""
+    settled = people_names.settle(
+        [people_names.Incoming("Sam Lee")], people_names.TEACHER, source="college_page"
+    )
+    person = settled.people["sam lee"]
+    teacher, _ = people_names.teacher_of(person)
+    people_names.write_advisor("7", "Sam Lee", "sam@x.test", "CS", person)
+
+    _, _, manifest, records = _export(tmp_path / "people-release.json.gz")
+    assert _record(records, "core.instructor", teacher.pk)["fields"]["person"] is None
+    assert _record(records, "core.academicadvisor", "7")["fields"]["person"] is None
+    assert not {record["model"] for record in records} & {"core.person", "core.personname"}
+    assert {"core.person", "core.personname"} <= set(manifest["profile"]["excluded_models"])
 
 
 def test_section_instructor_export_carries_global_rows_and_drops_scenario_rows(tmp_path):

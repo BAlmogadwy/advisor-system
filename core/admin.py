@@ -148,15 +148,40 @@ class ProgrammeRequirementAdmin(admin.ModelAdmin):
         self.message_user(request, text, messages.WARNING)
 
 
+@admin.register(AcademicAdvisor, UserScope)
+class OnlyShown(admin.ModelAdmin):
+    """An advisor's record, and the number that links an account to it.
+
+    Who somebody is comes from the list of people. A change here would go past that list, the
+    roles and the audit trail, so there is none: no new row, no change, no delete, and so no
+    delete of an account that has a row here.
+    """
+
+    def has_add_permission(self, request: HttpRequest) -> bool:
+        return False
+
+    def has_change_permission(self, request: HttpRequest, obj: Any = None) -> bool:
+        return False
+
+    def has_delete_permission(self, request: HttpRequest, obj: Any = None) -> bool:
+        return False
+
+    def get_fieldsets(self, request: HttpRequest, obj: Any = None) -> Any:
+        if _is_arabic(request):
+            note = "للعرض فقط. التغيير من صفحة «الحسابات والأدوار» أو «إدارة المرشدين»."
+        else:
+            note = "Only shown. Change it under People and Roles or Advisor Admin."
+        (name, options), *rest = super().get_fieldsets(request, obj)
+        return [(name, {**options, "description": note}), *rest]
+
+
 admin.site.register(Student)
 admin.site.register(Course)
 admin.site.register(StudentCourse)
 admin.site.register(Prerequisite)
-admin.site.register(AcademicAdvisor)
 admin.site.register(TermSection)
 admin.site.register(TermSectionMeeting)
 admin.site.register(StudentTermSection)
-admin.site.register(UserScope)
 admin.site.register(AuditLog)
 
 

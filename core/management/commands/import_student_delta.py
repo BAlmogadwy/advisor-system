@@ -6,6 +6,7 @@ from typing import Any
 
 from django.core.management.base import BaseCommand, CommandError
 
+from core.management.console import console_safe
 from core.services.delta_files import DeltaFileError
 from core.services.student_delta import StudentDeltaError
 from core.services.student_delta_import import (
@@ -38,7 +39,8 @@ def _parse_expected_counts(values: list[str]) -> dict[str, int]:
 class Command(BaseCommand):
     help = (
         "Dry-run or atomically apply a SHA-pinned student delta. Dry-run is the default; "
-        "the output holds counts only."
+        "the output holds counts, and the names of the advisors who are new here or asked "
+        "about."
     )
 
     def add_arguments(self, parser: ArgumentParser) -> None:
@@ -63,6 +65,21 @@ class Command(BaseCommand):
             metavar="KEY=COUNT",
             help="Expected count; repeat once for every key the dry-run prints (all required).",
         )
+        parser.add_argument(
+            "--same",
+            action="append",
+            default=[],
+            metavar="NAME[=PERSON]",
+            help="The name of a question is the person who already has it (repeatable; with the "
+            "number of the person where several have it).",
+        )
+        parser.add_argument(
+            "--another",
+            action="append",
+            default=[],
+            metavar="NAME",
+            help="The name of a question is another person with the same name (repeatable).",
+        )
 
     def handle(self, *args: Any, **options: Any) -> None:
         expected_counts = _parse_expected_counts(list(options["expect_count"]))
@@ -73,21 +90,32 @@ class Command(BaseCommand):
                 expected_artifact_sha256=options["expect_sha256"],
                 expected_base_state_sha256=options["expect_base_state_sha256"],
                 expected_operations=expected_counts or None,
+                same=options["same"],
+                another=options["another"],
             )
         except (StudentDeltaError, DeltaFileError) as exc:
             raise CommandError(str(exc)) from exc
+        names = summary.pop("names")
         serialized = json.dumps(summary, ensure_ascii=True, sort_keys=True)
         if options["apply"]:
             self.stdout.write(self.style.SUCCESS(serialized))
-        elif summary["mode"] == "already_applied":
-            self.stdout.write(serialized)
+            return
+        self.stdout.write(serialized)
+        for line in names:
+            self.stdout.write(console_safe(line, self.stdout._out))
+        if summary["mode"] == "already_applied":
             self.stdout.write(
                 "TARGET ALREADY PRESENT: every touched student already matches the delta; "
                 "zero writes."
             )
+        elif summary["mode"] == "questions":
+            self.stdout.write(
+                "ANSWER FIRST: re-run with --same NAME (the person who has it; NAME=PERSON where "
+                "several have it) or --another NAME for every ASK line above."
+            )
         else:
-            self.stdout.write(serialized)
             self.stdout.write(
                 "DRY RUN ONLY: re-run with --apply, --expect-sha256, "
-                "--expect-base-state-sha256 and every --expect-count KEY=COUNT shown above."
+                "--expect-base-state-sha256 and every --expect-count KEY=COUNT shown above"
+                + (", and the same answers." if options["same"] or options["another"] else ".")
             )
