@@ -359,7 +359,7 @@ def test_the_group_reports_count_the_courses(staff: Client) -> None:
     assert ",Q7,Q7 name,2" in listed and ",M1," not in listed
 
     matrix = build_conflict_matrix_report(1448, 1, program="MAP2")
-    assert "Q7" in matrix["courses"] and "M1" not in matrix["courses"]
+    assert {"Q7", "M2"} <= set(matrix["courses"]) and "M1" not in matrix["courses"]
     assert (
         build_conflict_matrix_report(1448, 1, program="MAP2,OTHER")["courses"]
         == (matrix["courses"])
