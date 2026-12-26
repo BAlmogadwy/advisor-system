@@ -239,7 +239,7 @@ the `advisor-block` card pattern. RTL-aware (Arabic + English).
 **A student's week is drawn in one place.** `static/js/plan-week.js` draws it and
 `static/css/plan-week.css` says what it looks like, on every page that shows one and in the
 picture for Telegram. Change it there and it changes everywhere. A page that needs a week
-includes `core/partials/week_files.html` and has no rules of its own for it;
+includes `core/templates/core/partials/week_files.html` and has no rules of its own for it;
 `tests/test_plan_week_guard.py` refuses a second drawing. The boards of the timetable
 workspace and the exam timetable are something else and have their own.
 
