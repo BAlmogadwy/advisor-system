@@ -746,6 +746,30 @@ def test_the_student_beside_the_list_has_both_weeks_in_pictures_and_numbers(peop
     ]
 
 
+def opens(page: BeautifulSoup, key: str) -> str | None:
+    """The start that the drawn week is told of, in minutes: of all the weeks it is compared with."""
+    return page.select_one(f"[data-week={key}]").get("data-opens")
+
+
+def test_weeks_that_are_compared_start_together(people, m1):
+    def first(page: BeautifulSoup, key: str) -> str:
+        return min(c["start"] for c in week(page, key) if not c["online"])
+
+    # The week now starts at 08:00, and the week after at 08:40.
+    page = read(people.head, m1, student=mv.WITH_ONE)
+    assert [first(page, key) for key in ("mvNow", "mvAfter")] == ["08:00", "08:40"]
+    assert [opens(page, key) for key in ("mvNow", "mvAfter")] == ["480", "480"]
+    # Whichever way to give the place is looked at, the hours stay where they are.
+    ways = read(people.head, m1, need=mv.FITS_ANY, limit=2).select(".mv-ways a")
+    drawn = [read(people.head, way["href"]) for way in ways]
+    starts = [first(each, "mvWeek") for each in drawn]
+    hours, minutes = min(starts).split(":")
+    assert len(set(starts)) > 1, "or this says nothing"
+    assert {opens(each, "mvWeek") for each in drawn} == {str(int(hours) * 60 + int(minutes))}
+    # One week alone is compared with nothing.
+    assert opens(read(people.head, m1, student=mv.CLASH), "mvNow") is None
+
+
 def test_the_card_says_only_what_there_is_to_say(world, people, m1):
     t = copy.strings("en")
 

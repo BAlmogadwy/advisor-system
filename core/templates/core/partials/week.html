@@ -1,8 +1,9 @@
 {% comment %}
   One week of a student, for static/js/plan-week.js to draw (partials/week_files.html loads it).
   Takes: week, with its key (an id for this page), its classes as plan-week.js describes them and,
-  unless the page says them elsewhere, its courses as lines for a page without the script; and
+  unless the page says them elsewhere, its courses as lines for a page without the script; its
+  opens, where it is compared with other weeks: the earliest start of them all, in minutes; and
   size ("mini") for a small one.
-{% endcomment %}<div data-week="{{ week.key }}"{% if size %} data-size="{{ size }}"{% endif %} hidden></div>
+{% endcomment %}<div data-week="{{ week.key }}"{% if size %} data-size="{{ size }}"{% endif %}{% if week.opens %} data-opens="{{ week.opens|stringformat:"d" }}"{% endif %} hidden></div>
 {% if week.lines %}<ul class="wk-lines" id="{{ week.key }}Lines">{% for line in week.lines %}<li><bdi dir="ltr" class="plb-cd">{{ line.code }} {{ line.section }}</bdi><small>{{ line.times }}</small></li>{% endfor %}</ul>{% endif %}
 {{ week.classes|json_script:week.key }}

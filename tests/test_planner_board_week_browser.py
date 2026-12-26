@@ -188,6 +188,29 @@ class PlannerBoardWeekLayoutTests(PlannerBoardCase):
         self.assertEqual(self._text(page, "#plbTabFacts1"), "4 days · no free day")
         self.assertEqual(self._text(page, "#plbTabFacts2"), "ends 14:00 · gap 45 min")
 
+    def test_every_tab_opens_at_the_same_hour(self) -> None:
+        """The earliest class of the registered week and of all the options: no class moves with a
+        tab. Before there are options the registered week starts at its own first class."""
+        fake = BuildFake()
+        late = [_row("CS330", "Operating Systems", "M3", 3, "MON", "12:45", "14:00", 3)]
+        fake.context_answer = lambda body: (
+            200,
+            {**context_for(str(body["student_id"])), "baseline": late},
+        )
+        options = [
+            _option("B1", [_mapping("AI331", "M2", 12, ["TUE"], "11:50", "12:40")]),
+            _option("B2", [_mapping("AI331", "M1", 11, ["TUE"], "10:15", "11:30")]),
+        ]
+        fake.build_answer = lambda body: (200, build_reply(options))
+        page = self._open(fake)
+        first = page.locator("#plbWeek .wk-tm").first
+        expect(first).to_have_text("12:00")
+        page.click("#plbBuild")
+        for tab in ("#plbTab_B1", "#plbTab_B2", "#plbTabRegistered"):
+            page.click(tab)
+            expect(page.locator(tab)).to_have_attribute("aria-selected", "true")
+            expect(first).to_have_text("10:00")
+
     def test_an_option_is_named_for_its_classes_on_campus(self) -> None:
         """An online evening is no afternoon, or the name says more days than the facts under it."""
         evening = _mapping("AI331", "M1", 11, ["THU"], "18:00", "19:40")

@@ -104,16 +104,36 @@ test('a class stands in its day, from its start to its end, five minutes a row',
   assert.equal(week.style.getPropertyValue('--wk-rows'), '84', '08:00 to 15:00');
 });
 
-test('the week opens earlier, closes later and gains a day only when a class needs it', (t) => {
+test('the week opens at the hour of its first class, and closes later or gains a day only when a class needs it', (t) => {
   const { PlanWeek, host } = load(t);
   const heads = () => [...host.querySelectorAll('.wk-dh')].map((node) => node.textContent);
   const hours = () => [...host.querySelectorAll('.wk-tm')].map((node) => node.textContent);
   PlanWeek.render(host, [klass('A', 'SUN', '09:00', '10:00')], { language: 'en' });
   assert.deepEqual(heads(), ['Sun', 'Mon', 'Tue', 'Wed', 'Thu']);
-  assert.deepEqual([hours()[0], hours().at(-1)], ['08:00', '14:00']);
+  assert.deepEqual([hours()[0], hours().at(-1)], ['09:00', '14:00']);
+  PlanWeek.render(host, [klass('A', 'SUN', '11:50', '12:40')], { language: 'en' });
+  assert.equal(hours()[0], '11:00', 'the hour it is in, whole');
+  assert.equal(host.querySelector('.wk-b').style.gridRow, '12 / 22');
   PlanWeek.render(host, [klass('A', 'SAT', '07:30', '08:20'), klass('B', 'SUN', '15:10', '16:50')], { language: 'en' });
   assert.deepEqual(heads(), ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Sat']);
   assert.deepEqual([hours()[0], hours().at(-1)], ['07:00', '16:00']);
+});
+
+test('weeks that are compared open together, at the earliest class on campus of them all', (t) => {
+  const { PlanWeek, host } = load(t);
+  const early = [klass('A', 'MON', '09:30', '10:20')];
+  const late = [klass('B', 'SUN', '13:00', '14:15'), klass('C', 'MON', '07:00', '07:50', { online: true })];
+  assert.equal(PlanWeek.opens([...late, ...early]), 9 * 60 + 30);
+  assert.equal(PlanWeek.opens(late.slice(1)), null, 'nothing on campus');
+  const opened = (classes, opens) => {
+    const week = PlanWeek.render(host, classes, { language: 'en', opens });
+    return [host.querySelector('.wk-tm').textContent, week.style.getPropertyValue('--wk-rows')];
+  };
+  assert.deepEqual(opened(late, PlanWeek.opens([...late, ...early])), ['09:00', '72']);
+  assert.deepEqual(opened(late, PlanWeek.opens(late)), ['13:00', '24']);
+  assert.deepEqual(opened(early, 13 * 60), ['09:00', '72'], 'no class of its own is left out');
+  assert.deepEqual(opened(late.slice(1), null), ['08:00', '84'], 'nothing on campus and nothing beside it');
+  assert.deepEqual(opened(late.slice(1), 17 * 60), ['17:00', '12'], 'beside a week of evenings');
 });
 
 test('an online class has a row of its own and never stretches the campus day', (t) => {
@@ -309,6 +329,12 @@ test("a server's week has its key drawn with it, once, and says a kept class in 
   PlanWeek.draw(host);
   look();
   assert.deepEqual(errors, []);
+});
+
+test("a server's week opens where the page says the weeks beside it do", (t) => {
+  const classes = [klass('A', 'SUN', '13:00', '14:15')];
+  const { host } = load(t, `<div id="host">${placed('one', classes, ' data-opens="550"')}${placed('two', classes)}</div>`);
+  assert.deepEqual([...host.querySelectorAll('[data-week]')].map((week) => week.querySelector('.wk-tm').textContent), ['09:00', '13:00']);
 });
 
 test('a week with no class to draw stays its lines, and one that cannot be read keeps no other from being drawn', (t) => {

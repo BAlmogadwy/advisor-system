@@ -1306,11 +1306,14 @@
     return courses.map((course) => course.course_code).filter((code) => !timed.has(code));
   }
 
+  /* The week held now and every timetable beside it start together: choosing a tab moves no hour. */
+  const opens = () => window.PlanWeek.opens([...heldClasses(), ...options().flatMap(classesOf)]);
+
   function weekOf(option) {
     const host = el('div');
     const classes = option ? classesOf(option) : heldClasses();
     const marks = { new: T.legendNew, chg: T.legendChanged, own: ownWords() };
-    window.PlanWeek.render(host, classes, { language: LANG, own: marks.own });
+    window.PlanWeek.render(host, classes, { language: LANG, own: marks.own, opens: opens() });
     const untimed = untimedOf(classes, option ? option.courses : plan().held);
     const notes = [
       untimed.length ? el('p', 'wk-note', el('span', '', say(T.untimed, { list: joined(untimed.map((code) => ltr(code))) }))) : null,

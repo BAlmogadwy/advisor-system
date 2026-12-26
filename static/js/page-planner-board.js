@@ -1330,12 +1330,16 @@
     label: `${item.code}${item.name ? ` ${item.name}` : ''}, ${T.detailsWord}`,
     'data-act': 'week-open', 'aria-controls': 'plbPop',
   } : null);
+  // The registered week and every option start together: choosing a tab moves no hour.
+  const weeksOpen = (registered) => window.PlanWeek.opens(
+    [...registered, ...(state.build ? state.build.options.flatMap(optionMeetings) : [])].map((m) => drawn(m)),
+  );
   // A week in `host` with its notes under it: this page's one way to plan-week.js.
-  function drawWeek(host, classes, notes, press) {
+  function drawWeek(host, classes, notes, { press, opens } = {}) {
     if (!classes.length) { host.replaceChildren(el('p', 'plb-empty', T.noClassesAtAll), ...notes); return; }
     const week = el('div');
     host.replaceChildren(week, ...notes);
-    window.PlanWeek.render(week, classes, { language: LANG, press });
+    window.PlanWeek.render(week, classes, { language: LANG, press, opens });
   }
   // The courses the registrar gives no times for. One entry per course (CODE::NAME, never the bare
   // code); a code two courses share is told apart by the name.
@@ -1374,7 +1378,7 @@
       partial ? el('p', 'plb-note', T.mappingPartial(partial)) : null,
       clashes ? el('p', 'plb-note', T.clashNote(clashes)) : null,
     ].filter(Boolean);
-    drawWeek(host, classes, notes, opt ? pressOf : null);
+    drawWeek(host, classes, notes, { press: opt ? pressOf : null, opens: weeksOpen(registered) });
     markOpenBlocks();
   }
   // The registered classes in one line: "CS101 Sun Tue 10:00-11:15; AI201 Mon 08:00-09:15".
