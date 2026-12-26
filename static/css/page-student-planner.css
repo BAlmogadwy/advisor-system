@@ -222,7 +222,20 @@
 .stp-same { display: flex; align-items: flex-start; gap: 7px; padding-block-start: 10px; font-size: var(--text-xs); line-height: 1.5; color: var(--t3); }
 .stp-same > svg { flex: none; margin-block-start: 2px; }
 .stp-out li { padding: 8px 0; border-block-end: 1px solid var(--line); font-size: var(--text-xs); line-height: 1.5; color: var(--t2); }
-.stp-out bdi { font-family: var(--font-mono); font-weight: 600; color: var(--ink); }
+.stp-out li > bdi { font-family: var(--font-mono); font-weight: 600; color: var(--ink); }
+
+/* ── what would let a course that was left out in ── */
+.stp-ways { margin-block-start: 6px; overflow-wrap: anywhere; }
+.stp-ways + .stp-why { margin-block-start: 12px; }
+.stp-way { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.stp-way > p { flex: 1 1 220px; min-width: 0; }
+/* Inside a sentence the days and their hour break like its other words: a week of five days is
+   wider than the panel, and in one piece it would leave its brackets on lines of their own. */
+.stp-ways .wk-nb { display: inline; white-space: normal; }
+.stp-ways summary { inline-size: fit-content; padding-block: 8px; font-weight: 600; color: var(--text-brand); cursor: pointer; }
+.stp-ways summary:focus-visible { outline: 2px solid var(--text-brand); outline-offset: 2px; }
+.stp-ways details > .stp-way { padding-block: 8px 2px; border-block-start: 1px solid var(--line); }
+.stp-seats { margin-block-start: 8px; font-size: var(--text-xs); color: var(--t3); }
 
 /* ── graduation ── */
 .stp-grad {
@@ -370,6 +383,7 @@
   .stp-row { min-height: 0; padding: 10px 4px; }
   .stp-row > .stp-acts { gap: 2px; }
   .stp :is(.stp-add, .stp-sec, .stp-x) { min-height: 44px; }
+  .stp-ways summary { padding-block: 12px; }
   /* The compact button is 40px on a phone: right in a dense toolbar, not alone under a thumb. */
   .stp :is(.stp-zh, .stp-notice) .btn.btn-sm { min-height: var(--control-h-lg); }
   .stp .stp-x { min-width: 44px; }

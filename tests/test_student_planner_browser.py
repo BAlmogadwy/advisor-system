@@ -410,6 +410,108 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
                 self.assertIn("SP211", text)
                 self.assertIn("SP202", text)
 
+    def test_a_course_in_no_timetable_is_let_in_by_the_change_the_page_offers(self) -> None:
+        page = self._open()
+        self._press(page, "add:SP212", "show")
+        box = page.locator("#stpOutcome")
+        expect(box).to_contain_text("SP212 is in no timetable")
+        expect(box).to_contain_text("It fits if you change SP202 from M1 to M2")
+        expect(box).to_contain_text("Mon, Wed 13:00\u201314:15")
+        expect(page.locator("#stpTabs")).to_be_hidden()
+        page.locator('#stpRoot [data-key="try:SP212:0"]').focus()
+        page.keyboard.press("Enter")
+        expect(page.locator("#stpTabs")).to_be_visible()
+        expect(page.locator("#stpShow")).to_have_attribute("aria-busy", "false")
+        expect(page.locator("#stpTimetablesTitle")).to_be_focused()
+        expect(box).to_be_hidden()
+        changes = page.locator("#stpPane .stp-chs li")
+        expect(changes.filter(has_text="SP202").locator(".stp-to")).to_contain_text("M2")
+        expect(changes.filter(has_text="SP212")).to_have_count(1)
+        with live_server_paused(self.server_thread):
+            draft = PlannerDraft.objects.get()
+        self.assertEqual(draft.fixed_sections, {"SP202": self.world.id_of("SP202", "M2")})
+        placed = {c["course_code"]: c["section"] for c in draft.alternatives[0]["courses"]}
+        self.assertEqual((placed["SP202"], placed["SP212"]), ("M2", "M1"))
+
+    def _long_ways(self, page) -> None:
+        """Every timetable reply offers the longest ways there are, above and beside."""
+
+        def change(code: str, start: str) -> dict:
+            meetings = [
+                {"day": day, "start": start, "end": "14:15", "online": True}
+                for day in ("SUN", "MON", "TUE", "WED", "THU")
+            ]
+            return {
+                "course_code": code,
+                "from_section": "M27",
+                "section": "M28",
+                "section_id": 1,
+                "same_times": ["M29", "M30", "M31"],
+                "meetings": meetings,
+            }
+
+        week = {
+            "days_on_campus": 2,
+            "earliest_start": "08:00",
+            "latest_end": "17:00",
+            "idle_minutes": 0,
+        }
+        way = {
+            "changes": [change("STAT201", "13:00"), change("SP202", "13:05")],
+            "moved": [change("SP211", "13:10")],
+            "now": week,
+            "after": {**week, "days_on_campus": 5, "idle_minutes": 345},
+            "also": ["STAT301", "STAT302", "STAT303"],
+        }
+        ways = [way, way, way]
+
+        def longer(route) -> None:
+            response = route.fetch()
+            reply = response.json()
+            reply["unplaced"][0]["ways"] = ways
+            for option in reply["alternatives"]:
+                option["left_out"].append(
+                    {"course_code": "STAT999", "reason": "clash", "ways": ways}
+                )
+            route.fulfill(response=response, json=reply)
+
+        page.route("**/generate/", longer)
+
+    def test_the_ways_fit_a_phone_in_arabic(self) -> None:
+        """And beside the week on a computer, where the panel is as narrow as a phone."""
+        for theme in ("light", "dark"):
+            page = self._open("ar", width=390, theme=theme)
+            self._long_ways(page)
+            self._press(page, "add:SP211", "add:SP212")
+            self._show(page)
+            boxes = (page.locator("#stpOutcome"), page.locator("#stpPane .stp-side"))
+            for box in boxes:
+                summary = box.locator("summary")
+                self.assertGreaterEqual(summary.bounding_box()["height"], 43.5)
+                summary.click()
+                expect(box.locator(".stp-try")).to_have_count(3)
+                expect(box.locator(".stp-try").last).to_be_visible()
+            for width in WIDTHS:
+                page.set_viewport_size({"width": width, "height": 900})
+                page.wait_for_function(SETTLED, arg=width)
+                seen = page.evaluate(LAYOUT)
+                self.assertGreater(seen["lines"], 30)
+                self.assertEqual(seen["problems"], [], f"{theme}, {width}")
+                if width in PHONES:
+                    self.assertEqual(page.evaluate(SMALL_TARGETS), [], f"{theme}, {width}")
+                for box in boxes:
+                    wide = box.evaluate(
+                        """(box) => [box, ...box.querySelectorAll('*')]
+                          .filter((node) => node.getClientRects().length)
+                          .filter((node) => node.getBoundingClientRect().left < -0.5
+                            || node.getBoundingClientRect().right > innerWidth + 0.5
+                            || node.scrollWidth > node.clientWidth + 1 && node.clientWidth > 0)
+                          .map((node) => `${node.tagName}.${node.className}`)"""
+                    )
+                    self.assertEqual(wide, [], f"{theme}, {width}")
+            weak = page.evaluate(UNREADABLE)
+            self.assertEqual(weak["weak"], [], theme)
+
     def test_a_choice_made_just_before_leaving_is_kept(self) -> None:
         page = self._open()
         plan = page.url

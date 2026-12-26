@@ -33,6 +33,8 @@
   const FIRST_TABS = 3;
   /* As many terms as fit beside their row's name where the page is narrow. */
   const SHORT_RUN = 5;
+  /* A smaller difference in the waiting between classes is not worth a sentence. */
+  const WAIT_WORTH_SAYING = 30;
   const HELD = 'held';
   const SHOW = $('stpShow').textContent;
 
@@ -46,6 +48,9 @@
     return `${n} ${n === 0 || (tail >= 3 && tail <= 10) ? few : many}`;
   };
   const plural = (one, many) => (n) => `${n} ${n === 1 ? one : many}`;
+  /* Minutes the way people say them: "45 min", "2 h", "2 h 15 min". */
+  const lasting = (hours, minutes, and) => (n) =>
+    [n >= 60 ? hours(Math.floor(n / 60)) : '', n % 60 || n < 60 ? minutes(n % 60) : ''].filter(Boolean).join(and);
 
   const N = AR ? {
     hours: counted('ساعة واحدة', 'ساعتان', 'ساعات', 'ساعة'),
@@ -61,6 +66,8 @@
     toAdd: counted('إضافة مقرر واحد', 'إضافة مقررين', 'مقررات مضافة', 'مقررًا مضافًا'),
     toMove: counted('تغيير شعبة واحدة', 'تغيير شعبتين', 'شعب تتغيّر', 'شعبة تتغيّر'),
     toDrop: counted('حذف مقرر واحد', 'حذف مقررين', 'مقررات محذوفة', 'مقررًا محذوفًا'),
+    ways: counted('طريقة أخرى', 'طريقتان أخريان', 'طرق أخرى', 'طريقة أخرى'),
+    time: lasting(counted('ساعة', 'ساعتين', 'ساعات', 'ساعة'), (n) => N.minutes(n), ' و'),
     fit: counted('جدول واحد يناسب مقرراتك.', 'جدولان يناسبان مقرراتك.', 'جداول تناسب مقرراتك.', 'جدولًا يناسب مقرراتك.'),
     more: counted('جدول آخر', 'جدولان آخران', 'جداول أخرى', 'جدولًا آخر'),
     blocked: counted('مقرر واحد لا يمكن إضافته الآن', 'مقرران لا يمكن إضافتهما الآن', 'مقررات لا يمكن إضافتها الآن', 'مقررًا لا يمكن إضافتها الآن'),
@@ -82,6 +89,8 @@
     toAdd: plural('course to add', 'courses to add'),
     toMove: plural('section change', 'section changes'),
     toDrop: plural('course to drop', 'courses to drop'),
+    ways: plural('other way', 'other ways'),
+    time: lasting((n) => `${n} h`, (n) => `${n} min`, ' '),
     fit: (n) => (n === 1 ? '1 timetable fits your courses.' : `${n} timetables fit your courses.`),
     more: plural('more timetable', 'more timetables'),
     blocked: (n) => `${n} can't be added now`,
@@ -231,11 +240,33 @@
     inNone: 'لا يدخل {c} في أي جدول:',
     whyNone: {
       limit: 'اكتملت ساعاتك. يمكن طلب حذف مقرر لإفساح المجال.',
-      clash: 'كل شعبه تتعارض مع مقرر يحتفظ بشعبته. يمكن السماح بأي شعبة لذلك المقرر.',
-      clashPinned: 'الشعبة المحددة له تتعارض مع مقرر يحتفظ بشعبته. يمكن السماح بأي شعبة.',
+      clash: 'كل شعبه تتعارض مع مقرر يحتفظ بشعبته.',
+      clashPinned: 'الشعبة المحددة له تتعارض مع مقرر يحتفظ بشعبته.',
       no_section: 'لا شعب له هذا الفصل.',
       together: 'لا يمكن جمعه مع بقية المقررات.',
     },
+    advice: { clash: 'يمكن السماح بأي شعبة لذلك المقرر.', clashPinned: 'يمكن السماح بأي شعبة.' },
+
+    fitsIf: 'يمكن إدراجه إذا تغيّرت {list}.',
+    change: 'شعبة {c} من {o} إلى {s} ({w})',
+    fitsIfExpected: 'يمكن إدراجه إذا {list}.',
+    changeExpected: 'كان {c} في الشعبة {s} بدلًا من {o} المتوقعة ({w})',
+    sameTimes: '{s} أو {list} في المواعيد نفسها',
+    sameTimesMid: '{s} أو {list} في المواعيد نفسها',
+    or: ' أو ',
+    orLast: ' أو ',
+    movedTo: 'ويصبح {c} حينها في الشعبة {s} بدلًا من {o}.',
+    alsoOne: 'ويمكن حينها إدراج {list} أيضًا.',
+    alsoMany: 'ويمكن حينها إدراج {list} أيضًا.',
+    weekThen: '{list}.',
+    weekAnd: '، ',
+    fewerDays: 'وينقص من أيام الحضور {n}',
+    moreDays: 'ويزيد على أيام الحضور {n}',
+    lessWait: 'ويقلّ الانتظار بين المحاضرات بمقدار {n}',
+    moreWait: 'ويزيد الانتظار بين المحاضرات بمقدار {n}',
+    noWay: 'لا يكفي تغيير شعبة أو شعبتين لإفساح المجال له.',
+    seats: 'بوابة الجامعة وحدها تبيّن إن كان في الشعبة مقعد.',
+    tryIt: 'تجربة هذا التغيير',
 
     graduateWith: 'التخرّج بهذا الجدول',
     thisTimetable: 'الجدول المقترح',
@@ -423,11 +454,33 @@
     inNone: '{c} is in no timetable:',
     whyNone: {
       limit: 'your hours are used up. Ask to drop a course to make room.',
-      clash: 'every section clashes with a course that keeps its section. Let that course take any section.',
-      clashPinned: 'the section you chose clashes with a course that keeps its section. Choose any section.',
+      clash: 'every section clashes with a course that keeps its section.',
+      clashPinned: 'the section you chose clashes with a course that keeps its section.',
       no_section: 'it has no section this term.',
       together: 'it does not fit together with your other courses.',
     },
+    advice: { clash: 'Let that course take any section.', clashPinned: 'Choose any section.' },
+
+    fitsIf: 'It fits if you change {list}.',
+    change: '{c} from {o} to {s} ({w})',
+    fitsIfExpected: 'It fits if {list}.',
+    changeExpected: '{c} is in {s} instead of the expected {o} ({w})',
+    sameTimes: '{s}, or {list} at the same times',
+    sameTimesMid: '{s}, or {list} at the same times,',
+    or: ', ',
+    orLast: ' or ',
+    movedTo: '{c} is then in {s} instead of {o}.',
+    alsoOne: '{list} fits then too.',
+    alsoMany: '{list} fit then too.',
+    weekThen: 'The week then has {list}.',
+    weekAnd: ' and ',
+    fewerDays: '{n} less on campus',
+    moreDays: '{n} more on campus',
+    lessWait: '{n} less waiting between classes',
+    moreWait: '{n} more waiting between classes',
+    noWay: 'No change of one or two sections makes room for it.',
+    seats: 'Only the university portal shows whether a section has a seat.',
+    tryIt: 'Try this change',
 
     graduateWith: 'With this timetable you graduate',
     thisTimetable: 'This timetable',
@@ -514,6 +567,8 @@
     allTabs: false,
     showBlocked: false,
     open: '',
+    // The courses whose other ways the student has unfolded.
+    unfolded: new Set(),
     hues: {},
   };
 
@@ -1294,11 +1349,90 @@
         el('span', '', say(T.same, { list: listed(same.map((course) => ltr(`${course.course_code} ${course.section}`.trim()))) }))));
     }
     if (option.left_out.length) {
-      nodes.push(el('h3', '', T.leftOut), el('ul', 'stp-out', option.left_out.map(({ course_code: code, reason }) =>
-        el('li', '', ltr(code), ': ', say(reasonFor(T.because, reason, code), { n: held.cap })))));
+      // What would let in a course that no timetable has is said once, in the box above them all.
+      const above = new Set((S.data.unplaced || []).map((item) => item.course_code));
+      const left = option.left_out.map((item) => ({ ...item, ways: above.has(item.course_code) ? null : item.ways }));
+      nodes.push(el('h3', '', T.leftOut), el('ul', 'stp-out', left.map(({ course_code: code, reason, ways }) =>
+        el('li', '', ltr(code), ': ', say(reasonFor(T.because, reason, code), { n: held.cap }), waysIn(code, ways)))),
+      seatsNote(left));
     }
     return el('aside', 'stp-side', glance, el('div', '', nodes));
   }
+
+  // ── what would let a course in ─────────────────────────────────────────
+
+  /* Sections at the same times are one choice. */
+  function sectionGoneTo(change, words) {
+    const section = ltr(change.section || '—');
+    if (!change.same_times.length) return section;
+    const others = change.same_times.map((label) => ltr(label));
+    const list = others.flatMap((node, i) => (i ? [i === others.length - 1 ? T.orLast : T.or, node] : [node]));
+    return say(words, { s: section, list });
+  }
+
+  /* What the change does to the week, only where it does something. */
+  function weekThen({ now, after }) {
+    const days = after.days_on_campus - now.days_on_campus;
+    const wait = after.idle_minutes - now.idle_minutes;
+    const time = el('span', 'stp-nb', N.time(Math.abs(wait)));
+    const parts = [
+      days ? say(days < 0 ? T.fewerDays : T.moreDays, { n: N.days(Math.abs(days)) }) : null,
+      Math.abs(wait) >= WAIT_WORTH_SAYING ? say(wait < 0 ? T.lessWait : T.moreWait, { n: time }) : null,
+    ].filter(Boolean);
+    return parts.length ? say(T.weekThen, { list: parts.flatMap((part, i) => (i ? [T.weekAnd, part] : [part])) }) : null;
+  }
+
+  /* One way in words. A forecast is not a registration: nothing in it is the student's to change. */
+  function wayWords(way) {
+    const expected = kind() === 'EXPECTED_PLAN';
+    const changes = way.changes.map((change) => say(expected ? T.changeExpected : T.change, {
+      c: ltr(change.course_code),
+      o: ltr(change.from_section || '—'),
+      s: sectionGoneTo(change, expected ? T.sameTimesMid : T.sameTimes),
+      w: when(change.meetings, LANG),
+    }));
+    const moved = way.moved.map((change) => say(T.movedTo, {
+      c: ltr(change.course_code), o: ltr(change.from_section || '—'), s: sectionGoneTo(change, T.sameTimesMid),
+    }));
+    const also = way.also.length
+      ? say(way.also.length > 1 ? T.alsoMany : T.alsoOne, { list: joined(way.also.map((code) => ltr(code))) }) : null;
+    return [
+      say(expected ? T.fitsIfExpected : T.fitsIf, { list: changes.flatMap((change, i) => (i ? [T.and, change] : [change])) }),
+      [...moved, also, weekThen(way)].filter(Boolean).map((sentence) => [' ', sentence]),
+    ];
+  }
+
+  function wayIn(code, way, index) {
+    const line = el('p', '', wayWords(way));
+    line.id = `stpWay-${code.replace(/\W/g, '_')}-${index}`;
+    const go = button('stp-add stp-try', `try:${code}:${index}`, T.tryIt, () => tryWay(way));
+    // Several buttons say the same: each is read with the change it tries.
+    go.setAttribute('aria-describedby', line.id);
+    go.disabled = S.ended;
+    return el('div', 'stp-way', line, go);
+  }
+
+  /* The best way in full, the others folded away. Without a list the server has not looked, or
+     not to the end, and nothing is said. */
+  function waysIn(code, ways) {
+    if (!Array.isArray(ways)) return null;
+    if (!ways.length) return el('div', 'stp-ways', el('p', '', T.noWay));
+    const [best, ...others] = ways;
+    let more = null;
+    if (others.length) {
+      const summary = el('summary', '', N.ways(others.length));
+      summary.dataset.key = `ways:${code}`;
+      more = el('details', '', summary, others.map((way, i) => wayIn(code, way, i + 1)));
+      more.open = S.unfolded.has(code);
+      // A redraw must not fold what the student opened.
+      more.addEventListener('toggle', () => { if (more.open) S.unfolded.add(code); else S.unfolded.delete(code); });
+    }
+    return el('div', 'stp-ways', wayIn(code, best, 0), more);
+  }
+
+  /* Said once in a box that offers a change. */
+  const seatsNote = (courses) => (courses.some((course) => course.ways && course.ways.length)
+    ? el('p', 'stp-seats', T.seats) : null);
 
   /* The courses of a timetable that have no class times on file, so nothing can be said of a clash. */
   function untimedOf(classes, courses) {
@@ -1661,15 +1795,19 @@
   /* What a build could not do, course by course. */
   function renderOutcome() {
     const { unplaced } = S.data;
-    const lines = (unplaced || []).map(({ course_code: code, why }) => {
+    const lines = (unplaced || []).map(({ course_code: code, why, ways }) => {
       const refused = refusalOf(code);
       const reason = refused ? whyRefused(refused) : reasonFor(T.whyNone, why, code);
-      return el('p', '', say(T.inNone, { c: ltr(code) }), ' ', reason || T.whyNone.together);
+      // The advice is for when there is nothing better to say.
+      const advice = refused || Array.isArray(ways) ? null : reasonFor(T.advice, why, code);
+      return [el('p', 'stp-why', say(T.inNone, { c: ltr(code) }), ' ', reason || T.whyNone.together, advice ? [' ', advice] : null),
+        waysIn(code, ways)];
     });
     const box = $('stpOutcome');
     const message = outcome();
     box.hidden = !message && !lines.length;
-    fill(box, box.hidden ? null : [icon('info', 18), el('div', '', message ? el('p', '', el('strong', '', message)) : null, lines)]);
+    fill(box, box.hidden ? null : [icon('info', 18),
+      el('div', '', message ? el('p', '', el('strong', '', message)) : null, lines, seatsNote(unplaced || []))]);
   }
 
   function renderTimetables() {
@@ -1745,15 +1883,35 @@
     focusKey(`drop:${code}`);
   }
 
+  /* What a course may take from now on: one section by its id, "any", or "keep" for a held one. */
+  function fixSection(code, value) {
+    if (typeof value === 'number') S.pins[code] = value; else delete S.pins[code];
+    if (heldOf(code)) S.choice[code] = typeof value === 'number' ? 'pin' : value;
+  }
+
   function pickSection(code, value) {
     const before = chosenSection(code);
     if (value !== before) {
-      if (typeof value === 'number') S.pins[code] = value; else delete S.pins[code];
-      if (heldOf(code)) S.choice[code] = typeof value === 'number' ? 'pin' : value;
+      fixSection(code, value);
       const label = sectionChoices(code).find((item) => item.value === value).label;
       changed(say(T.sectionSet, { c: code, s: plain(label) }));
     } else closeMenu(false);
     focusKey(`section:${code}`);
+  }
+
+  /* Fix each course of a way to its section, as choosing it in the plan does, and ask again. */
+  function tryWay(way) {
+    if (S.busy || S.ended) return;
+    const done = way.changes.map((change) => {
+      fixSection(change.course_code, change.section_id);
+      return plain(say(T.sectionSet, { c: change.course_code, s: plain(say(T.only, { s: change.section || '—' })) }));
+    }).join(' ');
+    // The button goes with the old timetables: the keyboard waits where the new ones will be.
+    $('stpTimetablesTitle').focus({ preventScroll: true });
+    changed(done);
+    // The line for a screen reader is about to say that timetables are being made.
+    tell(done, 'info');
+    showTimetables();
   }
 
   function reset() {
