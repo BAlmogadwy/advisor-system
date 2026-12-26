@@ -865,7 +865,7 @@ def student_home_view(request: HttpRequest) -> HttpResponse:
     try:
         all_rec_codes = list(
             dict.fromkeys(
-                # The student planner's own rule: what is suggested here can be added there.
+                # The student planner's own function, so the two pages never recommend differently.
                 code
                 for code in recommended_codes(student_id, str(year), str(term))
                 if code

@@ -198,7 +198,7 @@ def test_no_term_is_claimed_for_the_recommendations(student):
         ((1449, 1), "en", "They count the courses you are taking now as passed"),
     ],
 )
-def test_a_suggestion_can_be_added_in_the_planner_of_the_same_term(
+def test_the_suggestions_are_what_the_planner_recommends_for_the_same_term(
     student, monkeypatch, planned, language, said
 ):
     """OWNER, 2026-12-26: a plan for the running term rests on passed courses alone. Only for a
