@@ -302,6 +302,26 @@ STUDENT_ADVISOR_V2_ENABLED = os.getenv("STUDENT_ADVISOR_V2_ENABLED", "true").low
 # passes. V2 must remain enabled while this is true so disabling only V2.1 has
 # an explicit rollback target; the runtime dispatcher enforces that invariant.
 STUDENT_ADVISOR_V21_ENABLED = os.getenv("STUDENT_ADVISOR_V21_ENABLED", "false").lower() == "true"
+# The thinking adviser, a TRIAL: the model leads, calls the functions it needs and writes the answer
+# itself, and every line is compared with the results before it is sent. Web chat only. Off until it
+# has beaten V2.1 on real student questions; switching it off goes back to V2 / V2.1 as set above.
+STUDENT_ADVISOR_THINKING_ENABLED = (
+    os.getenv("STUDENT_ADVISOR_THINKING_ENABLED", "false").lower() == "true"
+)
+# Its own model on the same provider; empty = the provider's configured model.
+STUDENT_ADVISOR_THINKING_MODEL = os.getenv("STUDENT_ADVISOR_THINKING_MODEL", "").strip()
+# Whether the model may reason before it answers. The turn budget pays for it.
+STUDENT_ADVISOR_THINKING_REASONING = (
+    os.getenv("STUDENT_ADVISOR_THINKING_REASONING", "true").lower() == "true"
+)
+STUDENT_ADVISOR_THINKING_MAX_STEPS = int(os.getenv("STUDENT_ADVISOR_THINKING_MAX_STEPS", "6"))
+STUDENT_ADVISOR_THINKING_MAX_TOOL_CALLS = int(
+    os.getenv("STUDENT_ADVISOR_THINKING_MAX_TOOL_CALLS", "12")
+)
+STUDENT_ADVISOR_THINKING_MAX_TOKENS = int(os.getenv("STUDENT_ADVISOR_THINKING_MAX_TOKENS", "4000"))
+STUDENT_ADVISOR_THINKING_TURN_BUDGET_SECONDS = float(
+    os.getenv("STUDENT_ADVISOR_THINKING_TURN_BUDGET_SECONDS", "90")
+)
 # Local V2.1 browser launcher. DEBUG, this explicit switch, a loopback peer, and
 # an authenticated superuser are all required by the view; false is the only safe
 # default because the launcher intentionally changes the current session identity.

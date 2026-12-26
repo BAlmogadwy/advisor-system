@@ -724,6 +724,9 @@ def student_advisor_view(request: HttpRequest) -> HttpResponse:
                 {
                     "v2_enabled": bool(getattr(settings, "STUDENT_ADVISOR_V2_ENABLED", False)),
                     "v21_enabled": bool(getattr(settings, "STUDENT_ADVISOR_V21_ENABLED", False)),
+                    "thinking_enabled": bool(
+                        getattr(settings, "STUDENT_ADVISOR_THINKING_ENABLED", False)
+                    ),
                     "llm_backend": str(getattr(settings, "LLM_BACKEND", "")),
                 }
                 if lab_mode

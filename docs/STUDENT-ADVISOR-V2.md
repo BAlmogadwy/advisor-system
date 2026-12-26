@@ -275,6 +275,40 @@ privacy/boundary tests, and a live same-model A/B report for answer quality,
 grounding, latency, provider calls, and tokens. The architecture alone is not an
 outperformance claim.
 
+### The thinking adviser (trial, off)
+
+`STUDENT_ADVISOR_THINKING_ENABLED=true` gives the web chat to
+`core/services/student_advisor_thinking.py`, whatever V2 and V2.1 are set to. Telegram stays on
+V2 / V2.1. Switching it off is the way back.
+
+- The model leads. It calls as many of the read-only functions as it needs and writes the answer
+  in its own words. No plan is forced, so a reasoning model may be used
+  (`STUDENT_ADVISOR_THINKING_MODEL`, `STUDENT_ADVISOR_THINKING_REASONING`).
+- The boundary is V2's: the session says whose record it is, and a remote provider sees projected
+  results only. The terms are the server's too: a year that the model made up is dropped.
+- The server adds what a model tends to forget. A course recommendation brings the sections of
+  its courses, which open courses fit beside the timetable now, and why the others do not. Every
+  approved rule that a policy search finds is shown and may be cited.
+- `core/services/advisor_answer_proof.py` compares each line with the results of the turn. It uses
+  `check_answer` and lets a sentence through against it only when the results prove the whole
+  sentence: a time in 12-hour form, a total of recorded credits, a course without a section. It
+  also stops what the server's own sentences never held: a rule nobody looked up, a grade average
+  or date not on record, a guarantee, an internal word, an offer to register something, and advice
+  to take a course that is not open yet, or has no section, without saying so.
+- Where the answer speaks of something that nobody looked up, the server looks it up itself.
+  A follow-up question gets the student's record with it, since the history holds words and no
+  results.
+- An answer that rests on the rules alone has to name one, or say that none covers the question.
+  A question with somebody else's university number is not answered from this student's record.
+- Notes of the model to itself, and an answer in another language than the question, are never sent.
+- What a university "usually" does is in no result, so it is not told as true of this one. A period
+  is over only if its dates are on record.
+- What fails goes back to the model once, with the lines named. If a line is still wrong, that
+  line goes and the rest stays, when the rest still answers. Otherwise the student gets prepared
+  text from the verified facts, or is told that it could not be confirmed.
+- The check reads the kinds of claims it knows. A wrong sentence of a new kind can pass, so read
+  real answers before this is switched on for students.
+
 ### Local V2.1 student lab
 
 Set all three local-only flags before starting Django:

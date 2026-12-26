@@ -1519,11 +1519,14 @@ def _project_recommend_feasible_course_addition(
         "timetable_search_exhaustive",
     )
     out["recommended_addition"] = _project_compound_addition_row(result.get("recommended_addition"))
-    out["ranked_feasible_additions"] = [
-        projected
-        for row in (result.get("ranked_feasible_additions") or [])[:10]
-        if (projected := _project_compound_addition_row(row)) is not None
-    ]
+    for key in ("ranked_feasible_additions", "other_feasible_additions"):
+        if key == "other_feasible_additions" and key not in result:
+            continue
+        out[key] = [
+            projected
+            for row in (result.get(key) or [])[:10]
+            if (projected := _project_compound_addition_row(row)) is not None
+        ]
     out["excluded_candidates"] = [
         _keep(row, "course_code", "stage", "outcome", "reason_code")
         for row in (result.get("excluded_candidates") or [])[:10]

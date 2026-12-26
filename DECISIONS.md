@@ -392,3 +392,17 @@
   what a person reads changes. A course being taken counts for one elective, by the rule of the
   forecast. "University Elective" and "Free Elective" rows are no placeholders in this sense and
   stay as they are.
+
+## ADR-022: The thinking adviser is a trial beside V2.1
+- **Decision:** A second student adviser, `core/services/student_advisor_thinking.py`, lets the
+  model choose its functions and write its own answer. `core/services/advisor_answer_proof.py`
+  checks every line before it is sent. It is off by default and serves the web chat only.
+- **Status:** Trial
+- **Date:** 2026-12-26
+- **Rationale:** In the recorded run of V2.1 on the real model, 108 questions got 48 different
+  answers, because the server writes them from a closed plan. The owner asked to keep the
+  intelligence of the model while every fact comes from the functions.
+- **Consequences:** The check decides what is sent, so a rule for free text belongs there and not
+  in the prompt. `check_answer` stays the authority: the new module overrules it only with proof
+  from the results. V2 and V2.1 do not change. More than one model call per question makes an
+  answer slower and dearer than in V2.1.
