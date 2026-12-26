@@ -941,6 +941,13 @@ AI342 = {
         ("AI342 is not open until you pass AI221.", False),
         ("AI342 لا يفتح إلا بعد نجاحك في MATH243.", True),
         ("AI342 لا يتطلب AI221.", True),
+        ("AI221 isn't a prerequisite for AI342.", True),
+        ("AI342 doesn't require AI221.", True),
+        ("AI221 is not one of the prerequisites of AI342.", True),
+        ("MATH243 isn't a prerequisite for AI342.", False),
+        ("لتسجيل AI342 يجب أن تكون قد نجحت في MATH243.", True),
+        ("لتسجيل AI342 يجب أن تكون قد نجحت في AI221.", False),
+        ("To take AI342 you must have passed MATH243.", True),
         ("AI342 لا يتطلب MATH243.", False),
         ("AI221 is not required for AI342.", True),
         ("MATH243 is not required for AI342.", False),
@@ -976,13 +983,24 @@ def test_the_course_that_opens_may_stand_in_the_heading():
         ("إذا كان هناك تعارض في جدولك فراجع المرشد.", True),
         ("قد يكون هناك تعارض في جدولك لو أضفت مادة.", True),
         ("المحاضرات متقاربة يوم الأحد.", True),
+        ("هناك تعارض مع محاضراتك الحالية.", True),
+        ("يوجد تعارض مع جدولك في كل الشعب المتاحة.", True),
+        ("All its sections have a clash with your timetable.", True),
+        ("إذا كان هناك تعارض في جدولك فقد تم تسجيلك في المقرر البديل.", False),
     ],
 )
 def test_a_clash_of_the_registered_timetable_is_a_real_one(line, passes):
     apart = [dict(row, day="SUN") for row in TIMETABLE["meetings"]]
     apart[1] |= {"start": "18:10", "end": "19:20"}  # five minutes later
     wrong = found(line, rows=[{**TIMETABLE, "meetings": apart}])
+    if passes and "تعارض مع" in line or "clash with" in line:
+        # `check_answer` wants the course named; this rule has nothing against it.
+        assert "no clash" not in str(wrong)
+        return
     assert {problem.line for problem in wrong} == (set() if passes else {line})
+    # Without the times of a class nobody can tell.
+    apart_without = [{**apart[0], "start": None}, apart[1]]
+    assert "no clash" not in str(found(line, rows=[{**TIMETABLE, "meetings": apart_without}]))
     # Two that do meet at one time may be told of.
     apart[1]["start"] = "17:40"
     assert "no clash" not in str(found(line, rows=[{**TIMETABLE, "meetings": apart}]))
@@ -1008,6 +1026,7 @@ def test_the_name_of_a_term_agrees_with_its_number(line, passes):
         ("فترة الحذف من 1-ديسمبر-2026 وتنتهي 31-ديسمبر-2026.", True),
         ("بدأت الفترة 1-ديسمبر-2026، وآخر موعد 31-ديسمبر-2026.", True),
         ("آخر يوم 1-ديسمبر-2026.", False),
+        ("1-ديسمبر-2026 هو آخر موعد للحذف، سارع بالحذف.", False),
     ],
 )
 def test_a_period_that_is_open_has_not_passed(line, passes):
@@ -1051,3 +1070,55 @@ def test_a_deadline_gone_by_and_what_is_made_up_about_it(line, passes):
         }
     ]
     assert (found(line, rows=rows) == []) is passes
+
+
+def test_what_has_to_be_passed_is_not_what_was_passed():
+    """«يجب أن تكون قد نجحت في»: the answer to «what do I need before it?» was cut out."""
+    lines = "**AI342** له شرط:\n1. يجب أن تكون قد نجحت في MATH243."
+    assert found(lines, rows=[LOCKED, AI342]) == []
+    wrong = found(lines.replace("MATH243", "AI221"), rows=[LOCKED, AI342])
+    assert ["AI221" in problem.detail for problem in wrong] == [True]
+
+
+def test_the_name_of_a_programme_is_no_course():
+    line = "أنت في تخصص أمن المعلومات (CYP2)."
+    assert found(line, rows=[TIMETABLE]) == []
+
+
+PROJECT = {
+    "tool": "course_prerequisites",
+    "ok": True,
+    "course_code": "AI490",
+    "per_program": [{"program": "AI", "prerequisites": ["100(HOURS)"], "credit_hours": 2}],
+}
+
+
+def test_a_condition_that_is_not_on_record_is_looked_up():
+    """The adviser told a student that 60 hours were enough for a project that needs 100."""
+    lines = (
+        "مشروع التخرج هو **AI490**، وله شرطان:\n"
+        "1. يجب أن تكون قد أتممت **60 ساعة معتمدة** على الأقل.\n"
+        "2. يجب ألا يقل معدلك التراكمي عن **2.00**."
+    )
+    course = {"tool": "lookup_course", "ok": True, "courses": [{"course_code": "AI490"}]}
+    size = {"tool": "x", "ok": True, "course_code": "GSE1", "credit_hours": 2}
+    wrong = found(lines, rows=[HOURS, course, size])
+    assert {problem.line for problem in wrong} == set(lines.splitlines()[1:])
+    assert ("AI490",) in [problem.prerequisites_of for problem in wrong]
+    # Then the requirement is on record: the model is told of it, and may say it.
+    known = [HOURS, course, PROJECT]
+    assert "AI490 needs 100 credit hours." in str(found(lines, rows=known))
+    right = "مشروع التخرج هو **AI490**.\nيجب أن تكون قد أتممت 100 ساعة معتمدة على الأقل."
+    assert found(right, rows=known) == []
+
+
+@pytest.mark.parametrize(
+    ("line", "passes"),
+    [
+        ("راجع المرشد.", True),
+        ("قدّم طلبك قبل الموعد.", True),
+        ("محاضر المقرر د. الحربي.", False),
+    ],
+)
+def test_the_end_of_a_sentence_is_no_doctor(line, passes):
+    assert (found(line, rows=[TIMETABLE]) == []) is passes
