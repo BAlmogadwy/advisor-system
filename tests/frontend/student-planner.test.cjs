@@ -1213,6 +1213,30 @@ test('each course has its way said once: above the timetables, or beside the one
   assert.equal(times(alone.text(sidePanel(alone)), SEATS), 0);
 });
 
+test('where the box above cannot speak for every timetable, each says what is so beside it', async (t) => {
+  const unplaced = [{ course_code: 'SP213', course_name: '', reason: '', why: 'clash', ways: null }];
+  const page = await open(t, {
+    first: leftOut([{ course_code: 'SP213', reason: 'clash', ways: [] }], {
+      unplaced,
+      edit: (reply) => {
+        const other = copy(reply.alternatives[0]);
+        Object.assign(other, { key: 'other', left_out: [{ course_code: 'SP213', reason: 'clash', ways: [aWay()] }] });
+        reply.alternatives = [reply.alternatives[0], other];
+      },
+    }),
+  });
+  assert.equal(box(page).querySelector('.stp-ways'), null);
+  assert.ok(page.text(items(page)[0]).endsWith(NO_WAY));
+  await page.press('tab:1');
+  assert.ok(lines(page, items(page)[0])[0].startsWith(BEST));
+  assert.equal(times(page.text(sidePanel(page)), SEATS), 1);
+  // Where it can, no timetable says it again.
+  unplaced[0].ways = [];
+  const above = await open(t, { first: leftOut([{ course_code: 'SP213', reason: 'clash', ways: [] }], { unplaced }) });
+  assert.ok(above.text(box(above)).endsWith(NO_WAY));
+  assert.equal(sidePanel(above).querySelector('.stp-ways'), null);
+});
+
 test('two courses in no timetable share one word on seats', async (t) => {
   const first = nowhere([aWay()], (reply) => {
     reply.unplaced.push({ course_code: 'SP213', course_name: '', reason: '', why: 'clash', ways: [aWay()] });

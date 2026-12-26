@@ -553,26 +553,24 @@ def _describes_another_registration(draft: PlannerDraft, baseline: list[dict[str
     return current != stored
 
 
-def _with_the_rest(tried: dict[str, Any], always: dict[str, Any]) -> dict[str, Any]:
-    """The timetables that all have one course, and after them those made as always that have
-    something they lack: another course in its place, or more courses than any of them. What is
-    left out only lacks the course the student asks for."""
+def _with_the_rest(code: str, tried: dict[str, Any], always: dict[str, Any]) -> dict[str, Any]:
+    """Every timetable with a course, of the build that asks for it and of the usual one, and after
+    them the usual ones without it that have something they lack: another course in its place, or
+    more courses than any of them. What is left out only lacks the course the student asks for."""
     if not tried["alternatives"]:
         return always
 
     def codes(option: dict[str, Any]) -> set[str]:
         return {course["course_code"] for course in option["courses"]}
 
-    placed = [codes(option) for option in tried["alternatives"]]
-    rest = [
-        option
-        for option in always["alternatives"]
-        if not any(codes(option) <= other for other in placed)
-    ]
-    shown = set().union(*placed, *map(codes, rest))
+    known = {option["key"] for option in tried["alternatives"]}
+    usual = [option for option in always["alternatives"] if option["key"] not in known]
+    having = [*tried["alternatives"], *(option for option in usual if code in codes(option))]
+    lacking = [option for option in usual if not any(codes(option) <= codes(own) for own in having)]
+    shown = set().union(*map(codes, [*having, *lacking]))
     return {
         **tried,
-        "alternatives": [*tried["alternatives"], *rest],
+        "alternatives": [*having, *lacking],
         "unplaced": [item for item in tried["unplaced"] if item["course_code"] not in shown],
     }
 
@@ -700,9 +698,8 @@ def generate(
         result = build_student_options(planned)
         tried_for = with_course if with_course in planned.must_include else ""
         if tried_for:
-            result = _with_the_rest(
-                build_student_options(replace(planned, required_courses=(tried_for,))), result
-            )
+            tried = build_student_options(replace(planned, required_courses=(tried_for,)))
+            result = _with_the_rest(tried_for, tried, result)
 
         locked.alternatives = result["alternatives"]
         locked.generated_inputs = {

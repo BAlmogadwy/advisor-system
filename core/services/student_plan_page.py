@@ -524,6 +524,30 @@ def ways_in(suggestions: Iterable[Mapping[str, Any]]) -> dict[str, list[dict[str
     }
 
 
+def ways_above(
+    beside_the_first: Iterable[Mapping[str, Any]],
+    beside_the_others: Iterable[Iterable[Mapping[str, Any]]],
+) -> dict[str, list[dict[str, Any]]]:
+    """What is said above all the timetables of a course that none of them has.
+
+    It is what is so beside the first one. That nothing helps is said there only when it is so
+    beside every other one as well: where a change makes room beside another one, or may do, each
+    of them says what is so beside itself.
+    """
+    elsewhere = {
+        code
+        for suggestions in beside_the_others
+        for suggestion in suggestions
+        if suggestion["ways"] or not suggestion["complete"]
+        for code in suggestion["course_codes"]
+    }
+    return {
+        code: ways
+        for code, ways in ways_in(beside_the_first).items()
+        if ways or code not in elsewhere
+    }
+
+
 def _other_section(change: Mapping[str, Any]) -> dict[str, Any]:
     return {
         "course_code": change["course_code"],
@@ -717,6 +741,6 @@ __all__ = [
     "plan_progress",
     "readable",
     "recommended_codes",
-    "ways_in",
+    "ways_above",
     "why_in_none",
 ]

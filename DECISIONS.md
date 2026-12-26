@@ -367,8 +367,9 @@
   of a better week. A project or training, and a course held in two sections, are never asked
   to change; sections at unknown times are never offered. Seats are not known here, so every
   screen sends people to the portal for them. "No change makes room" is said only when
-  everything was looked at and no section at unknown times could have made room. One change can
-  make room for either of two courses, and not for both: a student who tries it for one sees the
-  timetables with that one first, and then those with the other. The chat's sentences about it
-  are in `core/services/section_sentences.py`. The check of its answers knows them word for word,
-  as lines of their own, and takes anything put differently for a claim like any other.
+  everything was looked at and no section at unknown times could have made room, and above
+  several timetables only when it is so beside each of them. One change can make room for either
+  of two courses, and not for both: a student who tries it for one sees the timetables with that
+  one first, and then those with the other. The chat's sentences about it are in
+  `core/services/section_sentences.py`. The check of its answers knows them word for word, as
+  lines of their own, and takes anything put differently for a claim like any other.

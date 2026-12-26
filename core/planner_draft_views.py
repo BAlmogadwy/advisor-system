@@ -61,7 +61,7 @@ from .services.student_plan_page import (
     held_meetings,
     plan_progress,
     recommended_codes,
-    ways_in,
+    ways_above,
     why_in_none,
 )
 from .services.student_planner import PlannerUnavailable
@@ -360,8 +360,8 @@ def _draft_json(draft: Any, *, prefer_arabic_names: bool = False) -> dict[str, A
     compared = compare_options(plan, built, by_code, outlook, tried_for=tried_for)
     # What would let in a course that no timetable has: beside the first one, or beside what is
     # held when there is none to show.
-    first = compared[0]["option"].get("swap_suggestions") if compared else None
-    ways = ways_in(first or made_from.get("swap_suggestions") or [])
+    first, *others = [row["option"].get("swap_suggestions") or [] for row in compared] or [[]]
+    ways = ways_above(first or made_from.get("swap_suggestions") or [], others)
     names = _names(
         {code for code in codes if code}
         | set(plan.held)

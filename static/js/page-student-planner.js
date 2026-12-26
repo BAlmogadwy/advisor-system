@@ -1353,8 +1353,8 @@
         el('span', '', say(T.same, { list: listed(same.map((course) => ltr(`${course.course_code} ${course.section}`.trim()))) }))));
     }
     if (option.left_out.length) {
-      // What would let in a course that no timetable has is said once, in the box above them all.
-      const above = new Set((S.data.unplaced || []).map((item) => item.course_code));
+      // What the box above them all says of a course is not said again beside each of them.
+      const above = new Set((S.data.unplaced || []).filter((item) => Array.isArray(item.ways)).map((item) => item.course_code));
       const left = option.left_out.map((item) => ({ ...item, ways: above.has(item.course_code) ? null : item.ways }));
       nodes.push(el('h3', '', T.leftOut), el('ul', 'stp-out', left.map(({ course_code: code, reason, ways }) =>
         el('li', '', ltr(code), ': ', say(reasonFor(T.because, reason, code), { n: held.cap }), waysIn(code, ways)))),
