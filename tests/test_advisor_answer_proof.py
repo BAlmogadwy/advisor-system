@@ -1122,3 +1122,35 @@ def test_a_condition_that_is_not_on_record_is_looked_up():
 )
 def test_the_end_of_a_sentence_is_no_doctor(line, passes):
     assert (found(line, rows=[TIMETABLE]) == []) is passes
+
+
+@pytest.mark.parametrize(
+    ("line", "passes"),
+    [
+        ("لا يشترط اجتياز AI221 لتسجيل AI342.", True),
+        ("لا يشترط اجتياز MATH243 لتسجيل AI342.", False),
+        ("AI342 لا يتطلب اجتياز AI221.", True),
+        ("You don't have to pass AI221 before taking AI342.", True),
+        ("You don't need to pass MATH243 before AI342.", False),
+        ("يجب أن تنجح في MATH243 حتى يفتح لك AI342.", True),
+        ("يجب أن تنجح في AI221 حتى يفتح لك AI342.", False),
+        ("يجب أن تكون مذاكرتك 3 ساعات يوميا.", True),
+        ("You should finish 2 hours of study a day.", True),
+        ("لازم تنهي MATH243 أيضا.", True),
+        ("يجب أن تنجح فيها وفي MATH243 لتتخرج.", True),
+        ("قبلها يجب أن تجتاز MATH243.", False),
+    ],
+)
+def test_a_condition_is_told_from_advice_and_from_what_is_not_needed(line, passes):
+    """The line above names AI331, which MATH243 does not open."""
+    rows = [
+        LOCKED,
+        AI342,
+        {**AI342, "course_code": "AI331", "per_program": [{"prerequisites": []}]},
+    ]
+    wrong = [
+        problem
+        for problem in found(f"مقررك التالي AI331.\n{line}", rows=rows)
+        if problem.line == line and "advised without" not in problem.detail
+    ]
+    assert (wrong == []) is passes

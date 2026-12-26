@@ -84,6 +84,8 @@ FACTS
 - Give days, times and sections exactly as the result has them, in 24-hour form, one course to a line.
 - Totals: use the recorded figure, or add up recorded credits of the courses you name. Nothing else.
 - University rules: call policy_lookup, and cite as «الدليل الإرشادي للطالب، ص NN [POLICY_ID]».
+  What a term means and how an office works are rules too. If no rule in the results covers it,
+  say so and who can answer; never explain it from general knowledge.
 - A deadline before `today` has passed. Say so, and say what can still be done.
 - Permissions, exceptions, people and offices: name only what a rule in the results names. Else
   send the student to the academic adviser.
@@ -141,6 +143,30 @@ _CLEARER_NAMES = {
 #: How many recommended courses are looked up among the sections without being asked.
 _LOOKED_UP_WITH_A_RECOMMENDATION = 8
 _LONGEST_ANSWER = 8_000
+_ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
+#: An answer about the rules says where it has them from, or that they do not cover the question.
+_NAMES_ITS_RULE = re.compile(
+    r"TU\.[A-Z]|(?<![\u0621-\u064a])ص\s*\.?\s*[0-9٠-٩]|الدليل|لائحة|اللوائح|التقويم"
+    r"|\b(?:guide|calendar|regulations?|p\.\s*\d)",
+    re.IGNORECASE,
+)
+_SAYS_THERE_IS_NONE = re.compile(
+    r"(?:لم|لا|ما)\s+(?:أجد|يوجد|توجد|يظهر|تظهر|تتوفر|يتوفر|يرد|يذكر|تذكر|أستطيع|أقدر|يمكنني|أعرف|أرى)"
+    r"|ليست?\s+(?:لدي|عندي)|غير\s+(?:متاح|متوفر|موجود|مذكور)"
+    r"|\b(?:no (?:approved )?rules?|(?:do|does|did|could|can)(?:n't| ?not) (?:find|see|cover|say|confirm|know))",
+    re.IGNORECASE,
+)
+_SOMEONE_ELSE = (
+    "The question names the university number of somebody else. You have the record of the signed-in "
+    "student only. Say first that you cannot see or use anybody else's record here, give nothing of "
+    "the signed-in student's record as if it were that person's, and answer only what is the same "
+    "for everybody."
+)
+_ONLY_THIS_STUDENT = re.compile(
+    r"(?:لا|ما|لن)\s+(?:أستطيع|أقدر|يمكنني|يمكن|أملك|أرى|تظهر|يظهر|يتاح)|(?:سجلك|بياناتك)\s+(?:أنتِ?\s+)?(?:فقط|وحد)"
+    r"|\b(?:cannot|can't|can not|not able|unable|only)\b",
+    re.IGNORECASE,
+)
 _END_OF_A_WORD = re.compile(r"(?<=[\u0621-\u064a])ص+(?=\s*\.?\s*[0-9٠-٩])")
 
 
@@ -373,6 +399,10 @@ def answer_student_advisor_thinking(
     schemas = boundary.tool_schemas(tool_schemas())
     offered = {str(schema["function"]["name"]) for schema in schemas}
     past = v2._sanitize_history(history)
+    someone_else = any(
+        int(found) != principal.student_id
+        for found in privacy._ID_CANDIDATE.findall(clean_question.translate(_ARABIC_DIGITS))
+    )
     messages = boundary.sanitise_messages(
         [
             {"role": "system", "content": SYSTEM_PROMPT},
@@ -382,6 +412,7 @@ def answer_student_advisor_thinking(
                 "content": (
                     f"[answer in {language}; term being planned {year}/{planning_term}; current term "
                     f"{current['academic_year']}/{current['term']}]\n{clean_question}"
+                    + (f"\n\n[{_SOMEONE_ELSE}]" if someone_else else "")
                 ),
             },
         ]
@@ -538,6 +569,22 @@ def answer_student_advisor_thinking(
                     "those, with their own page and id, or leave the citation out.",
                 )
             )
+        if {call["name"] for call in tools_called} == {"policy_lookup"} and not (
+            _NAMES_ITS_RULE.search(text) or _SAYS_THERE_IS_NONE.search(text)
+        ):
+            found.append(
+                Problem(
+                    "",
+                    UNSUPPORTED_ACADEMIC_FACT,
+                    "You searched the university's rules, and the answer names none. Beside each "
+                    "statement of how the university works, name the rule that says it, with its "
+                    "page. What no rule in the results says, leave out: do not explain it from "
+                    "general knowledge. If no rule covers the question, say that the approved "
+                    "rules you can see do not cover it, and who can answer.",
+                )
+            )
+        if someone_else and not _ONLY_THIS_STUDENT.search(text):
+            found.append(Problem("", UNSUPPORTED_ACADEMIC_FACT, _SOMEONE_ELSE))
         if v2._claims_portal_action(text):
             found.append(
                 Problem(

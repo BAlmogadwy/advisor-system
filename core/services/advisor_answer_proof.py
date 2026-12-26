@@ -318,7 +318,7 @@ class _Record:
             float(value)
             for node in _walk(rows)
             for key, value in node.items()
-            if ("hour" in key or "credit" in key)
+            if ("hour" in str(key) or "credit" in str(key))
             and isinstance(value, int | float)
             and not isinstance(value, bool)
         }
@@ -1371,9 +1371,21 @@ _EFFORT = re.compile(
 )
 
 
-#: «لتسجيل CS372», «قبل CS372»: the course that the condition is for.
+#: «يجب أن تكون قد نجحت في», «قبلها»: a condition of the course that was named before.
+_BEFORE_IT = re.compile(
+    r"[تي]كون\w*\s+قد\s|قبله|قبل\s+(?:ذلك|هذا|هذه)|(?:هذا|هذه)\s+ال(?:مقرر|ماد)|لتسجيله|لأخذه|لدراسته"
+    r"|\bmust\s+(?:first\s+)?have\b|\bbefore\s+(?:it|that|this)\b|\b(?:for|to take) (?:it|this)\b",
+    re.IGNORECASE,
+)
+_NOT_NEEDED = re.compile(
+    r"(?<![\u0621-\u064a])(?:لا|ما|ليس|غير|لست)\s+(?:من\s+)?"
+    r"(?:[يت]شترط|[يت]تطلب|يجب|يلزم|ضروري|الضروري|تحتاج|لازم|مضطر|شرط)"
+    r"|(?:\b(?:do|does)\s+not|n't)\s+(?:need|have|require)|\bnot\s+(?:need|required|necessary)",
+    re.IGNORECASE,
+)
+#: «لتسجيل CS372», «قبل CS372», «حتى يفتح لك CS372»: the course that the condition is for.
 _TO_TAKE = re.compile(
-    r"(?:لتسجيل|لدراسة|لأخذ|قبل|\bto (?:take|register(?: for)?)|\bbefore(?: taking)?)\s+"
+    r"(?:لتسجيل|لدراسة|لأخذ|قبل|[يت]فتح\s+لك|(?:حتى|كي|أن)\s+تسجل|لتسجل|\bunlocks?|\bopens?|\bto (?:take|register(?: for)?)|\bbefore(?: taking)?)\s+"
     r"(?:مقرر\s+|مادة\s+)?([A-Za-z]{2,5}\s?\d{1,3})",
     re.IGNORECASE,
 )
@@ -1411,8 +1423,22 @@ def _condition(line: str, sentence: str, above: set[str], record: _Record) -> It
     must = _MUST_HAVE.search(sentence)
     aim = {ac._normalise_course_token(found[1]) for found in _TO_TAKE.finditer(sentence)}
     needs = ac._course_codes_in_text(sentence[must.start() :] if must else sentence) - aim
-    of = above | aim | (ac._course_codes_in_text(sentence) - needs)
-    ask = tuple(sorted(code for code in of if code not in record.requires)[:3])
+    of = aim | (ac._course_codes_in_text(sentence) - needs)
+    if _BEFORE_IT.search(sentence):
+        # «يجب أن تنجح في MATH101 أيضًا» is advice, and no condition of the course above it.
+        of = of | (above - needs)
+    unknown = tuple(sorted(code for code in of if code not in record.requires)[:3])
+    if _NOT_NEEDED.search(sentence):
+        wrong = {(x, y) for x in needs for y in of} & record.opens
+        if wrong or (needs and unknown):
+            told = "; ".join(f"{y} does need {x}" for x, y in sorted(wrong))
+            yield Problem(
+                line,
+                UNSUPPORTED_ACADEMIC_FACT,
+                f"{told}." if told else f"What {', '.join(unknown)} needs was not looked up.",
+                prerequisites_of=unknown,
+            )
+        return
     loose = {x for x in needs if of and not any((x, y) in record.opens for y in of)}
     if loose:
         yield Problem(
@@ -1420,15 +1446,19 @@ def _condition(line: str, sentence: str, above: set[str], record: _Record) -> It
             UNSUPPORTED_ACADEMIC_FACT,
             f"No result says that {', '.join(sorted(loose))} has to be passed for "
             f"{', '.join(sorted(of))}. {record.needed_for(of)}",
-            prerequisites_of=ask,
+            prerequisites_of=unknown,
         )
+    if _is_a_habit(sentence):
+        return
     if ac._credit_figures(sentence) - record.hours_on_record - record.rule_figures:
         yield Problem(
             line,
             EXACT_ACADEMIC_FIGURE_MISMATCH,
             "A number of hours that has to be completed first is in no function result. "
-            f"{record.needed_for(of)}",
-            prerequisites_of=ask,
+            f"{record.needed_for(of or above)}",
+            prerequisites_of=tuple(
+                sorted(code for code in of or above if code not in record.requires)[:3]
+            ),
         )
 
 
@@ -1596,7 +1626,7 @@ def _free_answer_problems(
         for key, value in node.items()
         if isinstance(value, int | float)
         and not isinstance(value, bool)
-        and (value != int(value) or re.search(r"gpa|average|scale", key, re.IGNORECASE))
+        and (value != int(value) or re.search(r"gpa|average|scale", str(key), re.IGNORECASE))
     }
     averages |= {
         round(float(ac._ascii_clock(found).replace("٫", ".")), 2)

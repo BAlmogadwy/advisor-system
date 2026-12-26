@@ -679,3 +679,37 @@ def test_a_follow_up_leaves_the_time_to_the_model(results):
     past = [{"role": "user", "content": "وش آخذ؟"}, {"role": "assistant", "content": "AI331"}]
     assert ask(Model(says("العفو!")), "شكرا", history=past)["answer"] == "العفو!"
     assert [name for name, *_ in results["calls"]] == ["get_student_context"]
+
+
+MADE_UP = "الأسماء تظهر عادةً قبل الدراسة بأسبوع، فلا داعي للقلق."
+
+
+def test_an_answer_about_the_rules_names_one_or_says_there_is_none(results):
+    """Asked what no rule covers, the model explained the university from general knowledge."""
+    results["policy_lookup"] = {"tool": "policy_lookup", "ok": True, "policies": []}
+    honest = "لم أجد قاعدة معتمدة عن هذا؛ اسأل المرشد الأكاديمي."
+    model = Model(calls(("policy_lookup", {"question": "x"})), says(MADE_UP), says(honest))
+    result = ask(model, "متى تظهر أسماء الدكاترة؟")
+    assert result["answer"] == honest
+    assert "general knowledge" in model.sent[-1][-1]["content"]
+    # It says so again: nothing made up goes out.
+    stubborn = Model(calls(("policy_lookup", {"question": "x"})), says(MADE_UP), says(MADE_UP))
+    result = ask(stubborn, "متى تظهر أسماء الدكاترة؟")
+    assert MADE_UP not in result["answer"]
+    assert result["agent"]["evidence_validation_outcome"] == "abstained"
+
+
+@pytest.mark.parametrize("number", ["3456782", "٣٤٥٦٧٨٢"])
+def test_a_question_about_somebody_else_is_not_answered_from_this_record(results, number):
+    """The record of the signed-in student was given as that of the one who was asked about."""
+    wrong = f"سجل الطالبة يسمح لها بالتسجيل.\n{RIGHT}"
+    honest = "لا أستطيع الاطلاع على سجل أي طالب آخر من هنا."
+    model = Model(calls(("my_timetable", {})), says(wrong), says(honest))
+    assert ask(model, f"كم ساعة تقدر تسجل الطالبة {number}؟")["answer"] == honest
+    assert "somebody else" in model.sent[0][-1]["content"]
+
+
+def test_a_question_with_their_own_number_is_an_ordinary_one(results):
+    model = Model(calls(("my_timetable", {})), says(RIGHT))
+    assert ask(model, f"رقمي {SID}، وش جدولي؟")["answer"] == RIGHT
+    assert "somebody else" not in model.sent[0][-1]["content"]

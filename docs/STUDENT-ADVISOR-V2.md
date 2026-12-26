@@ -298,6 +298,8 @@ V2 / V2.1. Switching it off is the way back.
 - Where the answer speaks of something that nobody looked up, the server looks it up itself.
   A follow-up question gets the student's record with it, since the history holds words and no
   results.
+- An answer that rests on the rules alone has to name one, or say that none covers the question.
+  A question with somebody else's university number is not answered from this student's record.
 - What fails goes back to the model once, with the lines named. If a line is still wrong, that
   line goes and the rest stays, when the rest still answers. Otherwise the student gets prepared
   text from the verified facts, or is told that it could not be confirmed.
