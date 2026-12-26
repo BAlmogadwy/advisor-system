@@ -1962,19 +1962,39 @@ def _kind_matches(claimed: str, actual: str) -> bool:
 _RECOMMENDATION_SCOPE_WORDS = _RECOMMENDATION_WORDS + ("يوص", "نوص", "ننصح", "ينصح")
 
 
+#: The end of a sentence, whatever marks it bold.
+_SENTENCE_END = re.compile(r"[.!?؟][*_\s]*$")
+
+
+def _without_the_servers_own(answer: str, rows: list[dict[str, Any]]) -> str:
+    """The answer without the lines that the server writes of this evidence, word for word.
+
+    They say which sections are on file, and what a change of section would let in. That is no
+    claim about a timetable, whatever the lines above speak of. A line with anything else in it
+    stays and is read whole. So does one below a line that names a section and no course and has
+    not come to its end: what it claims would be claimed of the course in the next.
+    """
+    own = set(section_sentences.true_of(rows))
+    lines: list[str] = []
+    for line in filter(str.strip, answer.splitlines()):
+        above = lines[-1] if lines else ""
+        runs_on = (
+            (_SECTION_NEAR.search(above) or _COHORT_SECTION_TOKEN.search(above))
+            and not _COURSE_TOKEN.search(above)
+            and not _SENTENCE_END.search(above)
+        )
+        if runs_on or _LIST_ITEM.sub("", line).strip() not in own:
+            lines.append(line)
+    return "\n".join(lines)
+
+
 def _schedule_relation_mismatch(answer: str, rows: list[dict[str, Any]]) -> bool:
     registrations, meetings = _schedule_evidence(rows)
     if not registrations and not meetings:
         return False
 
-    # What the server itself says of this evidence is about no timetable of the student: which
-    # sections are on file, and what a change of section would let in. Word for word it is no
-    # claim to compare, and anything else on the line still is.
-    for sentence in section_sentences.true_of(rows):
-        answer = answer.replace(sentence, " ")
-
     active_kind = ""
-    for line in _lines(answer):
+    for line in _lines(_without_the_servers_own(answer, rows)):
         line_kind = _schedule_kind_from_text(line)
         if line_kind:
             active_kind = line_kind

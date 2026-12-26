@@ -369,4 +369,5 @@
   screen sends people to the portal for them. "No change makes room" is said only when
   everything was looked at and no section at unknown times could have made room. The chat's
   sentences about it are in `core/services/section_sentences.py`. The check of its answers
-  knows them word for word, and takes anything put differently for a claim like any other.
+  knows them word for word, as lines of their own, and takes anything put differently for a
+  claim like any other.

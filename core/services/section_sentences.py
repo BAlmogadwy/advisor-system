@@ -5,7 +5,8 @@ TWO READ THEM. The answer that the server writes (`student_advisor_v2`), and the
 answer says nothing its evidence does not hold (`answer_consistency`). To that check a section
 beside a course is a claim about the timetable spoken of last. None of these sentences is one:
 they say what is on file, or what would be the case after a change. So the check has to know them,
-and it knows them word for word. The same thing put differently it reads like any other claim.
+and it knows them word for word, as lines of their own. The same thing put differently, or with
+other words on its line, it reads like any other claim.
 """
 
 from __future__ import annotations

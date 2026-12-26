@@ -393,8 +393,12 @@ def test_what_the_server_says_of_the_evidence_is_no_claim_about_the_timetable_ab
         assert any(sentence.startswith(start) for sentence in said), start
     for sentence in said:
         assert any(code in sentence for code in ("CS901", "CS904", "CS905", "CS999"))
-        for heading in HEADINGS:
-            for between in ("\n", "\n- ", " "):
+        for heading in (
+            *HEADINGS,
+            "You are in:\n- CS902 section M1",
+            "Sections that clash with your current timetable: M1, M2.",
+        ):
+            for between in ("\n", "\n\n", "\n- ", "\n### How the sections fit\n"):
                 assert not refused(f"{heading}{between}{sentence}", result), sentence
 
 
@@ -490,6 +494,35 @@ def test_no_wording_makes_a_section_on_file_one_the_student_is_in(answer):
 def test_words_of_a_model_are_held_against_the_same_evidence(answer, true):
     world()
     assert refused(answer, ask("CS901")) is not true
+
+
+@pytest.mark.parametrize(
+    ("language", "answer"),
+    [
+        ("English", "In your registered timetable you hold section M1 of {change}"),
+        ("English", "In your registered timetable you hold section M1: {on_file}"),
+        ("English", "In your registered timetable you hold section M1. {on_file}"),
+        ("English", "{on_file} You hold section M1 of it in your registered timetable."),
+        ("English", "Your registered timetable: {on_file}"),
+        ("Arabic", "أنت في الجدول المسجل في الشعبة M1 من {change}"),
+        ("Arabic", "أنت في الجدول المسجل في الشعبة M1 \u2014 {on_file}"),
+        ("Arabic", "{on_file} وأنت في الشعبة M1 منه في الجدول المسجل."),
+        # What is claimed runs on below.
+        ("English", "In your registered timetable you hold section M1:\n{on_file}"),
+        ("English", "**In your registered timetable you hold section M1:**\n\n- {on_file}"),
+        ("English", "In your registered timetable: M1 of\n{change}"),
+        ("Arabic", "أنت في الجدول المسجل في الشعبة M1:\n- {on_file}"),
+        ("Arabic", "أنت في الجدول المسجل في الشعبة M1 من\n{change}"),
+    ],
+)
+def test_a_claim_without_a_course_does_not_take_it_from_the_server(language, answer):
+    """The student has no place in CS901. The sentence of the server is true, and names it."""
+    world()
+    result = ask("CS901")
+    (course,) = result["courses"]
+    on_file = section_sentences.on_file(language, course)
+    (change,) = section_sentences.changes(language, course, expected=False)
+    assert refused(answer.format(on_file=on_file, change=change), result)
 
 
 def test_the_code_of_a_course_is_not_a_section():
