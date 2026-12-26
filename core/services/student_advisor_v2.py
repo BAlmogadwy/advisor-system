@@ -310,7 +310,8 @@ Operating rules:
   review state and must not be flattened into a timetable proposal.
 - When build_timetable_proposal returns no_additional_courses=true, it means there was no
   requested or recommended target course left to add. Say that the current timetable is
-  retained and no additional course was proposed. Do not invent Planner identities, call
+  retained and no additional course was proposed, and give the reason of every course in
+  unplaced_courses. Do not invent Planner identities, call
   current_credit_hours/credit_ceiling scheduled coverage, or describe this as a failed clash
   search. Offer to try a named course if the student wants one checked.
 - Never claim that an action was completed in the university portal.
@@ -5060,6 +5061,12 @@ def _safe_course_lock_answer(language: str, row: dict[str, Any], answer_style: s
         if str(item.get("kind") or "").upper() in {"MISSING_COURSE", "UNKNOWN_PREREQ"}
         and str(item.get("code") or "").strip()
     ]
+    # Missing only until the term ends: the student is in these now.
+    being_studied = [
+        str(item.get("code") or "").strip().upper()
+        for item in reasons
+        if item.get("own_status") == "studying"
+    ]
     hour_reasons = [
         item for item in reasons if str(item.get("kind") or "").upper() == "MISSING_HOURS"
     ]
@@ -5080,6 +5087,8 @@ def _safe_course_lock_answer(language: str, row: dict[str, Any], answer_style: s
             lines.append(f"{label} محجوب بسبب متطلبات سابقة غير مستوفاة في السجل.")
             if missing_courses:
                 lines.append("المقررات الناقصة: " + "، ".join(missing_courses) + ".")
+            if being_studied:
+                lines.append("قيد الدراسة الآن ولم تُجتز بعد: " + "، ".join(being_studied) + ".")
             for reason in hour_reasons:
                 required = reason.get("required")
                 effective = reason.get("effective")
@@ -5114,6 +5123,10 @@ def _safe_course_lock_answer(language: str, row: dict[str, Any], answer_style: s
             lines.append(f"{label} is blocked by unmet recorded prerequisites.")
             if missing_courses:
                 lines.append("Missing courses: " + ", ".join(missing_courses) + ".")
+            if being_studied:
+                lines.append(
+                    "Being studied now and not passed yet: " + ", ".join(being_studied) + "."
+                )
             for reason in hour_reasons:
                 lines.append(
                     "Credit-hour gate: "
@@ -5738,6 +5751,13 @@ def _safe_timetable_proposal_fact_fragment(language: str, row: dict[str, Any]) -
     if row.get("no_additional_courses"):
         baseline_kind = str(row.get("baseline_kind") or "").upper()
         baseline = [item for item in (row.get("baseline_sections") or []) if isinstance(item, dict)]
+        # Asked for by name and not taken into the build: the student is owed the reason.
+        left_out = [
+            f"- {str(item.get('course_code')).strip().upper()} — "
+            + localize_timetable_unplaced_reason(language, item)
+            for item in row.get("unplaced_courses") or []
+            if isinstance(item, dict) and item.get("course_code")
+        ]
         if language == "Arabic":
             kind = "الجدول المتوقع" if baseline_kind == "EXPECTED_PLAN" else "الجدول المسجّل فعليًا"
             lines = [
@@ -5764,6 +5784,8 @@ def _safe_timetable_proposal_fact_fragment(language: str, row: dict[str, Any]) -
                 ]
                 if pins:
                     lines.extend(["القيود المثبتة التي تحققت:", *pins])
+            if left_out:
+                lines.extend(["مقررات لم تُضف:", *left_out])
             lines.append("هذا مقترح للقراءة فقط، ولم يغيّر تسجيلك الفعلي.")
             return "\n".join(lines)
 
@@ -5796,6 +5818,8 @@ def _safe_timetable_proposal_fact_fragment(language: str, row: dict[str, Any]) -
             ]
             if pins:
                 lines.extend(["Verified pinned constraints:", *pins])
+        if left_out:
+            lines.extend(["Courses not added:", *left_out])
         lines.append("This is a read-only proposal and did not change actual registration.")
         return "\n".join(lines)
 

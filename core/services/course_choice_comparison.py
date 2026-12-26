@@ -29,6 +29,7 @@ from core.services.student_graduation import (
     build_graduation_what_if,
 )
 from core.services.student_helpers import normalize_code
+from core.services.student_plan import current_courses_will_be_done
 from core.services.student_sections import (
     UnknownStudentGender,
     get_student_term_baseline,
@@ -756,10 +757,13 @@ def compare_course_choices(
     )
     baseline_kind = _baseline_kind(baseline)
     query_cache: dict[object, object] = {}
+    # A plan of the running term rests on passed courses alone, as in the planner.
+    strict = not current_courses_will_be_done(str(year), str(term_number))
     unlock_report = build_unlock_report(
         sid,
         year,
         term_number,
+        strict_passed_only=strict,
         additional_studying_codes=(
             set(academic_state.registered_requirement_course_codes)
             if academic_state is not None
@@ -777,6 +781,7 @@ def compare_course_choices(
             year,
             term_number,
             resolve_electives=False,
+            strict_passed_only=strict,
         )
         if normalize_code(code)
     ]

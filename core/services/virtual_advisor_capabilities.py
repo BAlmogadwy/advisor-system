@@ -1104,6 +1104,50 @@ def _exec_course_eligibility(
     }
 
 
+def _strict_for(year: Any, term: Any) -> bool:
+    """Whether only PASSED courses open others in a plan of this term.
+
+    The planner's own rule (OWNER, 2026-12-26). In the running term a course being studied opens
+    nothing yet; for a later term it will be over by then.
+    """
+    from core.services.student_plan import current_courses_will_be_done
+
+    return not current_courses_will_be_done(str(year), str(term))
+
+
+def _prerequisite_refusals(
+    student_id: Any, program: str, codes: Any, year: Any, term: Any
+) -> list[dict[str, str]]:
+    """The named courses that may not be put into a timetable of this term, and why.
+
+    The planner refuses them by the same function, whoever asks. A course the student holds is
+    not asked about: the registration was the university's decision. In the running term that
+    includes one the record says is being studied although no section of it is on file.
+    """
+    from core.services.eligibility import split_hour_prereqs
+    from core.services.student_helpers import get_student_passed_and_studying
+    from core.services.student_plan import PREREQUISITES, missing_prerequisites
+
+    held = get_student_passed_and_studying(student_id)[1] if _strict_for(year, term) else set()
+    missing = missing_prerequisites(
+        int(student_id),
+        program,
+        [code for code in codes if code not in held],
+        academic_year=str(year),
+        term=str(term),
+    )
+    refused = []
+    for code in dict.fromkeys(codes):
+        if not missing.get(code):
+            continue
+        courses, hours = split_hour_prereqs(missing[code])
+        why = [f"Its prerequisites are not passed yet: {', '.join(courses)}."] if courses else []
+        if hours:
+            why.append(f"It needs {hours} credit hours, which are not reached yet.")
+        refused.append({"course_code": code, "reason_code": PREREQUISITES, "reason": " ".join(why)})
+    return refused
+
+
 def _exec_recommend_courses(
     args: dict[str, Any], scope: dict[str, Any], ctx: dict[str, Any]
 ) -> dict[str, Any]:
@@ -1120,7 +1164,9 @@ def _exec_recommend_courses(
     if error:
         return {"ok": False, "error": error}
 
-    codes = recommend_next_courses(int(student_id), int(year), int(term))
+    codes = recommend_next_courses(
+        int(student_id), int(year), int(term), strict_passed_only=_strict_for(year, term)
+    )
     try:
         academic_state = build_student_academic_state(int(student_id), str(year), str(term))
     except AcademicStateUnavailable as exc:
@@ -1678,6 +1724,8 @@ def _course_codes_array_schema(description: str) -> dict[str, Any]:
 def _explain_reason(reason: dict[str, Any]) -> str:
     kind = str(reason.get("kind") or "")
     if kind == "MISSING_COURSE":
+        if reason.get("own_status") == "studying":
+            return f"needs {reason.get('code')}, which is being studied now and not passed yet"
         return f"needs {reason.get('code')}"
     if kind == "MISSING_HOURS":
         return f"needs {reason.get('required')} credit hours, has {reason.get('effective')}"
@@ -1702,6 +1750,15 @@ _PREREQS_SATISFIED_EXPLANATION = (
     "All recorded prerequisite conditions are satisfied. This does not confirm that "
     "a section is offered, that registration is permitted, or that a seat is available."
 )
+
+#: What a course being studied counts for, by whether only passed courses open others.
+_STUDYING_RULE = {
+    True: (
+        "This is a plan of the running term, so a course being studied now does not satisfy a "
+        "prerequisite until it is passed. "
+    ),
+    False: "A course being studied satisfies a prerequisite but must still be passed. ",
+}
 
 _UNLOCK_IMPACT_RANKING_BASIS = "SOLE_REMAINING_UNLOCK_COUNT_THEN_DOWNSTREAM_COUNT"
 
@@ -1752,10 +1809,12 @@ def _exec_my_progress(
         academic_state = build_student_academic_state(int(student_id), str(year), str(term))
     except AcademicStateUnavailable as exc:
         return {"ok": False, "error": str(exc)}
+    strict = _strict_for(year, term)
     r = build_unlock_report(
         int(student_id),
         int(year),
         int(term),
+        strict_passed_only=strict,
         # Registrar section evidence fills holes in StudentCourse.studying. The
         # overlay uses degree-plan identities, so registered AI463 activates AI1;
         # EXPECTED evidence is deliberately absent from this set.
@@ -1828,8 +1887,9 @@ def _exec_my_progress(
         "note": (
             "Studying includes current registrar evidence overlaid onto StudentCourse status; "
             "a mapped concrete elective activates its degree-plan placeholder. Expected-plan "
-            "courses are listed separately and do not become studying. A course being studied "
-            "satisfies a prerequisite but must still be passed. " + _PREREQS_SATISFIED_EXPLANATION
+            "courses are listed separately and do not become studying. "
+            + _STUDYING_RULE[strict]
+            + _PREREQS_SATISFIED_EXPLANATION
         ),
         # `open_now` and `blocked` are GONE rather than aliased. Every consumer was
         # checked: the privacy projector kept neither, no template or script reads
@@ -1886,10 +1946,12 @@ def _exec_why_course_locked(
         else ()
     )
     report_code = requirement_codes[0] if len(requirement_codes) == 1 else requested_code
+    strict = _strict_for(year, term)
     r = build_unlock_report(
         int(student_id),
         int(year),
         int(term),
+        strict_passed_only=strict,
         additional_studying_codes=(
             set(academic_state.registered_requirement_course_codes)
             if academic_state is not None
@@ -2010,6 +2072,8 @@ def _exec_why_course_locked(
                 "explanation": (
                     "Blocked only by a credit-hour requirement, not by any course."
                     if c["hours_only"]
+                    else "Blocked by prerequisite courses that are not passed yet."
+                    if strict
                     else "Blocked by prerequisite courses not yet passed or being studied."
                 ),
             }
@@ -2497,8 +2561,10 @@ def _exec_my_plan_by_term(
             # Preserve the established no-plan response below. Academic state is
             # an overlay, not a new failure mode for this existing capability.
             academic_state = None
+    strict = _strict_for(calendar_year, calendar_term)
     payload, payload_err = _build_student_plan_payload(
         int(student_id),
+        strict_passed_only=strict,
         additional_studying_codes=(
             set(academic_state.registered_requirement_course_codes)
             if academic_state is not None
@@ -2553,6 +2619,7 @@ def _exec_my_plan_by_term(
             "does not change status. can_register is a different, older boolean kept for the screens - it is "
             "false for every passed and studying course, and it is NOT a registration "
             "permission. Never read can_register as prerequisite state. "
+            + _STUDYING_RULE[strict]
             + _PREREQS_SATISFIED_EXPLANATION
         ),
         "tool": "my_plan_by_term",
@@ -3098,7 +3165,12 @@ def _exec_build_my_timetable(
     wanted = [normalize_code(c) for c in wanted if str(c).strip()]
     recommended = [
         normalize_code(c)
-        for c in (recommend_next_courses(int(student_id), int(year), int(term)) or [])
+        for c in (
+            recommend_next_courses(
+                int(student_id), int(year), int(term), strict_passed_only=_strict_for(year, term)
+            )
+            or []
+        )
     ]
     asked = list(dict.fromkeys(wanted + recommended))
 
@@ -3129,6 +3201,10 @@ def _exec_build_my_timetable(
     # registration is neither, so the term's own registrations come back as
     # recommendations. They belong in `retained_sections`, and that is where they go.
     codes = [c for c in asked if c not in held]
+    refused = _prerequisite_refusals(
+        student_id, program, [c for c in codes if c in wanted], year, term
+    )
+    codes = [c for c in codes if c not in {row["course_code"] for row in refused}]
     # The plan does not name every course: a held one, or one asked for, is priced by
     # the lookup the planner uses, so the limit, the solver and the report agree.
     # Only hours a source really gave: a course without any is left out, so that
@@ -3204,6 +3280,8 @@ def _exec_build_my_timetable(
         result: dict[str, Any] = {
             "unscheduled": [{"course_code": c, "reason_code": "DID_NOT_FIT"} for c in codes]
         }
+    elif refused and not codes:
+        result = {"unscheduled": []}
     else:
         result = run_solver(
             year=str(year),
@@ -3234,7 +3312,7 @@ def _exec_build_my_timetable(
                     "reason": explanation,
                 }
             )
-        if not translated_unplaced:
+        if not translated_unplaced and codes:
             translated_unplaced = [
                 {
                     "course_code": course_code,
@@ -3243,6 +3321,7 @@ def _exec_build_my_timetable(
                 }
                 for course_code in codes
             ]
+        translated_unplaced = [*refused, *translated_unplaced]
         reason_codes = ", ".join(
             sorted(
                 {
@@ -3268,7 +3347,7 @@ def _exec_build_my_timetable(
         }
 
     best = max(options, key=lambda o: int(o.get("scheduled") or 0))
-    unscheduled = []
+    unscheduled: list[dict[str, Any]] = [*refused]
     for u in best.get("unscheduled") or []:
         code, explanation = _translate_unplaced(u.get("reason"), str(u.get("reason_code") or ""))
         unscheduled.append(
@@ -3292,7 +3371,8 @@ def _exec_build_my_timetable(
             "partial result is normal: a course appears under unplaced_courses with "
             "reason_code NOT_ON_FILE when no section of it is on file (say exactly "
             "that, never 'not available'), with ALL_SECTIONS_CLASH when every section "
-            "collides with something already in the week, and with outcome "
+            "collides with something already in the week, with PREREQUISITES when the "
+            "student named it and its prerequisites are not passed yet, and with outcome "
             "ALREADY_REGISTERED for registrar evidence or ALREADY_IN_EXPECTED_PLAN for "
             "planning evidence - neither outcome is a scheduling failure. "
             "credit_summary splits the hours already held from the hours this build "
@@ -3530,7 +3610,12 @@ def _exec_build_timetable_proposal(
     permitted = permitted_course_codes(program, academic_year=str(year), term=term)
     raw_recommended = [
         normalize_code(code)
-        for code in (recommend_next_courses(int(student_id), int(year), int(term)) or [])
+        for code in (
+            recommend_next_courses(
+                int(student_id), int(year), int(term), strict_passed_only=_strict_for(year, term)
+            )
+            or []
+        )
     ]
     raw_recommended = [code for code in raw_recommended if code and code in permitted]
     try:
@@ -3608,17 +3693,29 @@ def _exec_build_timetable_proposal(
                     "constraints_satisfied": False,
                     "constraint_failures": [failure],
                 }
+    refused = _prerequisite_refusals(
+        student_id, program, [code for code in requested if code not in held_codes], year, term
+    )
+    refused_codes = {row["course_code"] for row in refused}
+    # A pin on a course that is left out held nothing. A must-take course is a failure instead.
+    public_pins = [
+        pin
+        for pin in public_pins
+        if pin["course_code"] not in refused_codes or pin["course_code"] in required
+    ]
     if mode == "around_current":
         planned_codes = [
             code
             for code in dict.fromkeys(requested + recommended)
-            if code and code not in held_codes
+            if code and code not in held_codes and code not in refused_codes
         ]
     else:
         # A fresh arrangement keeps the current COURSES as candidates but is free
         # to choose different sections for them. Nothing in the database changes.
         planned_codes = [
-            code for code in dict.fromkeys(held_codes + requested + recommended) if code
+            code
+            for code in dict.fromkeys(held_codes + requested + recommended)
+            if code and code not in refused_codes
         ]
 
     # The planner's own lookup for a held course, not a table of this function's own:
@@ -3706,7 +3803,7 @@ def _exec_build_timetable_proposal(
                 year=int(year),
                 term=int(term),
                 must_include=tuple(planned_codes),
-                required_courses=tuple(required),
+                required_courses=tuple(c for c in required if c not in refused_codes),
                 keep_current_sections=mode == "around_current",
                 held_section_ids=(
                     ()
@@ -3717,11 +3814,23 @@ def _exec_build_timetable_proposal(
                 target_credits=target_credits,
                 include_recommendations=False,
                 fixed_sections=tuple(
-                    (pin.course_code, pin.term_section_id) for pin in resolved_pins
+                    (pin.course_code, pin.term_section_id)
+                    for pin in resolved_pins
+                    if pin.course_code not in refused_codes
                 ),
                 require_complete_meetings=True,
             )
         )
+    # Never handed over, and always answered for: beside what the solver left out, and in
+    # every option, because each option is read by its own list.
+    result = {
+        **result,
+        "unplaced": [*refused, *(result.get("unplaced") or [])],
+        "alternatives": [
+            {**row, "unplaced": [*refused, *(row.get("unplaced") or [])]}
+            for row in result.get("alternatives") or []
+        ],
+    }
 
     required_set = set(required)
     raw_result_alternatives = list(result.get("alternatives") or [])
@@ -3806,7 +3915,7 @@ def _exec_build_timetable_proposal(
                 ),
             )
 
-    all_codes = set(held_codes) | set(planned_codes)
+    all_codes = set(held_codes) | set(planned_codes) | refused_codes
     for alternative in valid_result_alternatives:
         all_codes.update(
             normalize_code(row.get("course_code") or "") for row in alternative.get("courses") or []
@@ -4054,7 +4163,8 @@ def _exec_build_timetable_proposal(
             "and scheduled/target coverage for every returned alternative, including one that "
             "placed zero of its target additions. If no_additional_courses is true, the Planner "
             "had no target course to schedule: say the stored baseline is retained with no "
-            "proposed additions, using baseline_kind to call it registered or expected. Do "
+            "proposed additions, using baseline_kind to call it registered or expected, and "
+            "say why each course in unplaced_courses was left out. Do "
             "not invent Planner identities or describe baseline credits versus the credit "
             "ceiling as coverage. Do not call an omission a clash unless its returned reason says "
             "that; NOT_ON_FILE means only that no section is recorded here. Never say "
