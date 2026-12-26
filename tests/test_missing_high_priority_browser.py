@@ -102,20 +102,30 @@ class MissingHighPriorityScreenTests(StaticLiveServerTestCase):
             put(field, back)
             assert badge.text_content() == "Using defaults", field
 
-    def test_a_join_year_that_is_no_number_is_explained_and_nothing_is_asked(self) -> None:
-        for language, words in (("en", "like 45 or 1445"), ("ar", "45 أو 1445")):
-            User.objects.filter(username="hp-browser").delete()
-            page = self._open(language)
-            asked: list[str] = []
-            page.on(
-                "request", lambda r, to=asked: "missing-high-priority" in r.url and to.append(r.url)
-            )
-            page.fill("#hpJoin", "abc")
+    def _a_wrong_join_year_is_explained(self, language: str, words: str) -> None:
+        page = self._open(language)
+        asked: list[str] = []
+        page.on("request", lambda r: "missing-high-priority" in r.url and asked.append(r.url))
+        for typed in ("abc", "2024", "45, \u0662\u0660\u0662\u0664"):
+            page.evaluate("() => { document.getElementById('hpMeta').textContent = ''; }")
+            page.fill("#hpJoin", typed)
             page.click("#hpRun")
-            assert words in page.locator("#hpMeta").text_content()
-            page.click("#hpXlsx")
-            page.wait_for_timeout(200)
-            assert asked == []
+            assert words in page.locator("#hpMeta").text_content(), typed
+        page.click("#hpXlsx")
+        page.wait_for_timeout(200)
+        assert asked == []
+
+        # Digits of any keyboard are digits, as they are for the server.
+        page.fill("#hpJoin", "\u06f1\u06f4\u06f4\u06f5")
+        with page.expect_response("**/report/missing-high-priority/?*") as answer:
+            page.click("#hpRun")
+        assert answer.value.status == 200
+
+    def test_a_wrong_join_year_is_explained_and_nothing_is_asked(self) -> None:
+        self._a_wrong_join_year_is_explained("en", "like 45 or 1445")
+
+    def test_a_wrong_join_year_is_explained_in_arabic(self) -> None:
+        self._a_wrong_join_year_is_explained("ar", "45 أو 1445")
 
     def test_the_faster_decay_is_called_faster(self) -> None:
         page = self._open()

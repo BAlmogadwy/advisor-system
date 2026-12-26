@@ -185,6 +185,8 @@ def test_the_advisors_portfolio_still_works_with_all_its_students(
         ("45 46", {45, 46}),
         ("45\u060c46", {45, 46}),
         ("\u0661\u0664\u0664\u0665", {45}),
+        ("\u06f1\u06f4\u06f4\u06f5", {45}),
+        ("4500", {45}),
         ("4600001", {46}),
         ("", {45, 46}),
         (",", {45, 46}),
@@ -198,7 +200,9 @@ def test_a_join_year_is_read_as_people_write_it(missing_cs101, admin, typed, yea
     assert _in_excel(admin, join_years=typed) == screen
 
 
-@pytest.mark.parametrize("typed", ["abc", "45,x", "14.45", "-45", "\u00b2", "4" * 8])
+@pytest.mark.parametrize(
+    "typed", ["abc", "45,x", "14.45", "-45", "\u00b2", "4" * 8, "2024", "45,1999"]
+)
 @pytest.mark.parametrize(
     "path", ["/report/missing-high-priority/", "/export/missing-high-priority.xlsx"]
 )

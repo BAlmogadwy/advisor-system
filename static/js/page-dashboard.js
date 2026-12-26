@@ -2522,7 +2522,8 @@ const IS_AR = document.documentElement.lang === 'ar';
 
   /* 45 or 1445, one or more: as _parse_join_years reads them on the server. */
   function hpJoinYearsValid(value) {
-    return value.split(/[,\u060c\s]+/).every((part) => /^[\d\u0660-\u0669]{0,7}$/.test(part));
+    return value.split(/[,\u060c\s]+/).every((part) => /^\p{Nd}{0,7}$/u.test(part)
+      && !/^(19|20|\u0661\u0669|\u0662\u0660)\p{Nd}{2}$/u.test(part));
   }
 
   function hpIsDefault(el) {
