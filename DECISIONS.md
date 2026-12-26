@@ -366,10 +366,12 @@
 - **Consequences:** A screen has its own words and buttons, never its own search or its own idea
   of a better week. A project or training, and a course held in two sections, are never asked
   to change; sections at unknown times are never offered. Seats are not known here, so every
-  screen sends people to the portal for them. "No change makes room" is said only when
-  everything was looked at and no section at unknown times could have made room, and above
-  several timetables only when it is so beside each of them. One change can make room for either
-  of two courses, and not for both: a student who tries it for one sees the timetables with that
-  one first, and then those with the other. The chat's sentences about it are in
+  screen sends people to the portal for them. Where nothing makes room beside all the new courses
+  of a timetable, the change is named with the ones that go for it: as few as will do, and never a
+  required one. "No change makes room" is said only when everything was looked at, no section at
+  unknown times could have made room, and nothing helps beside what has to stay, which is what the
+  student holds and what is required. One change can make room for either of two courses, and not
+  for both: a student who tries it for one sees the timetables with that one first, and then those
+  with the other. The chat's sentences about it are in
   `core/services/section_sentences.py`. The check of its answers knows them word for word, as
   lines of their own, and takes anything put differently for a claim like any other.

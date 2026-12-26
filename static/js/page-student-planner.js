@@ -247,9 +247,10 @@
     },
     advice: { clash: 'يمكن السماح بأي شعبة لذلك المقرر.', clashPinned: 'يمكن السماح بأي شعبة.' },
 
-    fitsIf: 'يمكن إدراجه إذا تغيّرت {list}.',
+    fitsIf: 'يمكن إدراجه{instead} إذا تغيّرت {list}.',
     change: 'شعبة {c} من {o} إلى {s} ({w})',
-    fitsIfExpected: 'يمكن إدراجه إذا {list}.',
+    fitsIfExpected: 'يمكن إدراجه{instead} إذا {list}.',
+    insteadOf: ' بدلًا من {list}',
     changeExpected: 'كان {c} في الشعبة {s} بدلًا من {o} المتوقعة ({w})',
     sameTimes: '{s} أو {list} في المواعيد نفسها',
     sameTimesMid: '{s} أو {list} في المواعيد نفسها',
@@ -461,9 +462,10 @@
     },
     advice: { clash: 'Let that course take any section.', clashPinned: 'Choose any section.' },
 
-    fitsIf: 'It fits if you change {list}.',
+    fitsIf: 'It fits{instead} if you change {list}.',
     change: '{c} from {o} to {s} ({w})',
-    fitsIfExpected: 'It fits if {list}.',
+    fitsIfExpected: 'It fits{instead} if {list}.',
+    insteadOf: ' instead of {list}',
     changeExpected: '{c} is in {s} instead of the expected {o} ({w})',
     sameTimes: '{s}, or {list} at the same times',
     sameTimesMid: '{s}, or {list} at the same times,',
@@ -544,6 +546,7 @@
       return [i === nodes.length - 1 ? T.and : T.comma, node];
     });
   }
+  const oneOf = (nodes) => nodes.flatMap((node, i) => (i ? [i === nodes.length - 1 ? T.orLast : T.or, node] : [node]));
   const termName = (year, term) => say(T.termYear, { t: ltr(term), y: ltr(year) });
 
   // ── state ──────────────────────────────────────────────────────────────
@@ -1353,12 +1356,9 @@
         el('span', '', say(T.same, { list: listed(same.map((course) => ltr(`${course.course_code} ${course.section}`.trim()))) }))));
     }
     if (option.left_out.length) {
-      // What the box above them all says of a course is not said again beside each of them.
-      const above = new Set((S.data.unplaced || []).filter((item) => Array.isArray(item.ways)).map((item) => item.course_code));
-      const left = option.left_out.map((item) => ({ ...item, ways: above.has(item.course_code) ? null : item.ways }));
-      nodes.push(el('h3', '', T.leftOut), el('ul', 'stp-out', left.map(({ course_code: code, reason, ways }) =>
-        el('li', '', ltr(code), ': ', say(reasonFor(T.because, reason, code), { n: held.cap }), waysIn(code, ways)))),
-      seatsNote(left));
+      nodes.push(el('h3', '', T.leftOut), el('ul', 'stp-out', option.left_out.map(({ course_code: code, reason, ways }) =>
+        el('li', '', ltr(code), ': ', say(reasonFor(T.because, reason, code), { n: held.cap }), waysIn('beside', code, ways)))),
+      seatsNote(option.left_out));
     }
     return el('aside', 'stp-side', glance, el('div', '', nodes));
   }
@@ -1369,13 +1369,13 @@
   function sectionGoneTo(change, words) {
     const section = ltr(change.section || '—');
     if (!change.same_times.length) return section;
-    const others = change.same_times.map((label) => ltr(label));
-    const list = others.flatMap((node, i) => (i ? [i === others.length - 1 ? T.orLast : T.or, node] : [node]));
-    return say(words, { s: section, list });
+    return say(words, { s: section, list: oneOf(change.same_times.map((label) => ltr(label))) });
   }
 
-  /* What the change does to the week, only where it does something. */
+  /* What the change does to the week, only where it does something. Where one of several courses
+     goes for it, each of them leaves another week, and the server says none. */
   function weekThen({ now, after }) {
+    if (!now) return null;
     const days = after.days_on_campus - now.days_on_campus;
     const wait = after.idle_minutes - now.idle_minutes;
     const time = el('span', 'stp-nb', N.time(Math.abs(wait)));
@@ -1400,38 +1400,45 @@
     }));
     const also = way.also.length
       ? say(way.also.length > 1 ? T.alsoMany : T.alsoOne, { list: joined(way.also.map((code) => ltr(code))) }) : null;
+    // What goes for it: any one of these, each a course or several.
+    const gone = way.instead_of.map((codes) => joined(codes.map((code) => ltr(code))));
     return [
-      say(expected ? T.fitsIfExpected : T.fitsIf, { list: changes.flatMap((change, i) => (i ? [T.and, change] : [change])) }),
+      say(expected ? T.fitsIfExpected : T.fitsIf, {
+        instead: gone.length ? say(T.insteadOf, { list: oneOf(gone) }) : null,
+        list: changes.flatMap((change, i) => (i ? [T.and, change] : [change])),
+      }),
       [...moved, also, weekThen(way)].filter(Boolean).map((sentence) => [' ', sentence]),
     ];
   }
 
-  function wayIn(code, way, index) {
+  function wayIn(code, way, name) {
     const line = el('p', 'wk-said', wayWords(way));
-    line.id = `stpWay-${code.replace(/\W/g, '_')}-${index}`;
-    const go = button('stp-add stp-try', `try:${code}:${index}`, T.tryIt, () => tryWay(code, way));
+    line.id = `stpWay-${name.replace(/\W/g, '_')}`;
+    const go = button('stp-add stp-try', `try:${name}`, T.tryIt, () => tryWay(code, way));
     // Several buttons say the same: each is read with the change it tries.
     go.setAttribute('aria-describedby', line.id);
     go.disabled = S.ended;
     return el('div', 'stp-way', line, go);
   }
 
-  /* The best way in full, the others folded away. Without a list the server has not looked, or
-     not to the end, and nothing is said. */
-  function waysIn(code, ways) {
+  /* The best way in full, the others folded away. Without a list there is nothing to say: nobody
+     knows, or it stands above the timetables already. ``place`` is where these stand, because a
+     course can have some there and others beside a timetable. */
+  function waysIn(place, code, ways) {
     if (!Array.isArray(ways)) return null;
     if (!ways.length) return el('div', 'stp-ways', el('p', '', T.noWay));
     const [best, ...others] = ways;
+    const own = `${place}:${code}`;
     let more = null;
     if (others.length) {
       const summary = el('summary', '', N.ways(others.length));
-      summary.dataset.key = `ways:${code}`;
-      more = el('details', '', summary, others.map((way, i) => wayIn(code, way, i + 1)));
-      more.open = S.unfolded.has(code);
+      summary.dataset.key = `ways:${own}`;
+      more = el('details', '', summary, others.map((way, i) => wayIn(code, way, `${own}:${i + 1}`)));
+      more.open = S.unfolded.has(own);
       // A redraw must not fold what the student opened.
-      more.addEventListener('toggle', () => { if (more.open) S.unfolded.add(code); else S.unfolded.delete(code); });
+      more.addEventListener('toggle', () => { if (more.open) S.unfolded.add(own); else S.unfolded.delete(own); });
     }
-    return el('div', 'stp-ways', wayIn(code, best, 0), more);
+    return el('div', 'stp-ways', wayIn(code, best, `${own}:0`), more);
   }
 
   /* Said once in a box that offers a change. */
@@ -1802,14 +1809,12 @@
     const lines = (unplaced || []).map(({ course_code: code, why, ways }) => {
       const refused = refusalOf(code);
       const reason = refused ? whyRefused(refused) : reasonFor(T.whyNone, why, code);
-      const beside = options().flatMap((option) => option.left_out)
-        .filter((item) => item.course_code === code && Array.isArray(item.ways));
-      // The advice is for when there is nothing better to say, and not for where every timetable
-      // that looked for a change says that none helps.
-      const inVain = beside.length > 0 && beside.every((item) => !item.ways.length);
-      const advice = refused || Array.isArray(ways) || inVain ? null : reasonFor(T.advice, why, code);
+      // The advice is for when there is nothing better to say. That no change helps is so of the
+      // section the student chose for the course, and another one may do.
+      const known = Array.isArray(ways) && (ways.length > 0 || !pinOf(code));
+      const advice = refused || known ? null : reasonFor(T.advice, why, code);
       return [el('p', 'stp-why', say(T.inNone, { c: ltr(code) }), ' ', reason || T.whyNone.together, advice ? [' ', advice] : null),
-        waysIn(code, ways)];
+        waysIn('above', code, ways)];
     });
     const box = $('stpOutcome');
     const message = outcome();

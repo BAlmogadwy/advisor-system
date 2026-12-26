@@ -568,6 +568,21 @@ def _with_the_rest(code: str, tried: dict[str, Any], always: dict[str, Any]) -> 
     having = [*tried["alternatives"], *(option for option in usual if code in codes(option))]
     lacking = [option for option in usual if not any(codes(option) <= codes(own) for own in having)]
     shown = set().union(*map(codes, [*having, *lacking]))
+    # The first build keeps the course whatever comes, so nothing may help there where the course
+    # itself could go for another one. That nothing helps is for the usual build to say.
+    never = {
+        lacked
+        for option in always["alternatives"]
+        for found in option.get("swap_suggestions") or []
+        if found["complete"] and not found["ways"]
+        for lacked in found["course_codes"]
+    }
+    for option in tried["alternatives"]:
+        option["swap_suggestions"] = [
+            found
+            for found in option.get("swap_suggestions") or []
+            if found["ways"] or never.issuperset(found["course_codes"])
+        ]
     return {
         **tried,
         "alternatives": [*having, *lacking],

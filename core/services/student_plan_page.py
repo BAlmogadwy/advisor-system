@@ -503,8 +503,9 @@ def why_in_none(code: str, course: Mapping[str, Any], plan: StudentPlan) -> str:
 def ways_in(suggestions: Iterable[Mapping[str, Any]]) -> dict[str, list[dict[str, Any]]]:
     """By course, what the student could change so that a timetable has it, the best way first.
 
-    No way at all says that nothing helps. A course that is not here was not looked at, or not to
-    the end, and the page says nothing of it. Only the portal knows which section has a seat.
+    No way at all says that nothing helps. Of a course that is not here nobody knows, or a change
+    decides nothing, and the page says nothing of it. Only the portal knows which section has a
+    seat.
     """
     return {
         code: [
@@ -515,6 +516,7 @@ def ways_in(suggestions: Iterable[Mapping[str, Any]]) -> dict[str, list[dict[str
                 "now": way["now"],
                 "after": way["after"],
                 "also": list(way["also"]),
+                "instead_of": [list(gone) for gone in way["instead_of"]],
             }
             for way in suggestion["ways"]
         ]
@@ -524,21 +526,30 @@ def ways_in(suggestions: Iterable[Mapping[str, Any]]) -> dict[str, list[dict[str
     }
 
 
-def ways_above(
-    beside_each: Iterable[Iterable[Mapping[str, Any]]],
-) -> dict[str, list[dict[str, Any]]]:
-    """What is said above all the timetables of a course that none of them has.
+def left_to_say(
+    ways: list[dict[str, Any]] | None, above: list[dict[str, Any]] | None
+) -> list[dict[str, Any]] | None:
+    """What is said of a course beside one timetable, where ``above`` is said of it for them all.
 
-    It is what is so beside the first one. That nothing helps is said there only when each of
-    them says so. Otherwise a change makes room beside another one, or may do, and what is so
-    beside each stands there.
+    A change is not said twice, unless other courses go for it here than there.
     """
-    first, *others = map(ways_in, beside_each)
-    return {
-        code: ways
-        for code, ways in first.items()
-        if ways or all(found.get(code) == [] for found in others)
-    }
+    if above is None:
+        return ways
+    said = set(map(_what_it_takes, above))
+    left = [
+        way
+        for way in ways or ()
+        if said.isdisjoint({_what_it_takes(way), _what_it_takes({**way, "instead_of": []})})
+    ]
+    return left or None
+
+
+def _what_it_takes(way: Mapping[str, Any]) -> tuple[frozenset[int], frozenset[frozenset[str]]]:
+    """The sections to change to, and what goes for it."""
+    return (
+        frozenset(change["section_id"] for change in way["changes"]),
+        frozenset(map(frozenset, way["instead_of"])),
+    )
 
 
 def _other_section(change: Mapping[str, Any]) -> dict[str, Any]:
@@ -731,9 +742,10 @@ __all__ = [
     "compare_options",
     "graduation",
     "held_meetings",
+    "left_to_say",
     "plan_progress",
     "readable",
     "recommended_codes",
-    "ways_above",
+    "ways_in",
     "why_in_none",
 ]

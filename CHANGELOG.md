@@ -7,6 +7,16 @@ and how each change was checked. How a change gets online is in
 
 ## Waiting for the next release
 
+- **Which section to change so that a course fits.** Where every section of a course clashes, the
+  staff planner, the student planner and the AI adviser name the one or two registered sections
+  that could change, with the new times and what the week becomes. The planners also say when
+  another new course would have to go for it. In the staff planner this replaces "Suggest swaps
+  (not available yet)". In both planners one button tries the change. Nothing is registered by
+  it, and only the portal shows the seats. "No change helps" is said only when everything was
+  looked at. One search does this for every screen, "Move students" included (ADR-020).
+- **The AI adviser's check no longer holds back correct answers about open sections.** On a copy
+  of the data it refused 9 in 10 of the Arabic ones.
+
 - **The MRI page is deleted**, with the MRI tab of the Timetable Workspace and every link to them.
   No saved timetable changes, and the conflict lists, the graph and the split view stay. The two
   error pages now use the same Arabic font as the rest of the site.

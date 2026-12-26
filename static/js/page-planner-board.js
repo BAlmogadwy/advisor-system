@@ -545,9 +545,13 @@
       if (same.length <= 2) return T.orList(named);
       return [...named[0], IS_AR ? ` أو ${T.otherSections(same.length)} في المواعيد نفسها` : ` or ${T.otherSections(same.length)} at the same times`];
     },
-    swapLead: (codes) => (IS_AR
-      ? ['يمكن إدراج ', ...T.andList(codes), codes.length > 1 ? ' معًا إذا ' : ' إذا ']
-      : [...T.andList(codes), codes.length > 1 ? ' fit together if ' : ' fits if ']),
+    // "CS301 fits if ", and where other courses go for it "CS301 fits instead of CS305 or CS306 if ".
+    swapLead: (codes, gone) => {
+      const instead = gone.length ? [IS_AR ? ' بدلًا من ' : ' instead of ', ...T.orList(gone.map((some) => T.andList(some)))] : [];
+      return IS_AR
+        ? ['يمكن إدراج ', ...T.andList(codes), codes.length > 1 ? ' معًا' : '', ...instead, ' إذا ']
+        : [...T.andList(codes), codes.length > 1 ? ' fit together' : ' fits', ...instead, ' if '];
+    },
     // "CS301 moves from §M1 to §M3 (…)" after "fits if" (`led`) or on its own, and for the second
     // course "CS302 from §M2 to §M1 (…)".
     swapMove: (code, from, to, when, first, led) => (IS_AR
@@ -3524,8 +3528,9 @@
 
   /* ── Suggested swaps ───────────────────────────────────────────────────── */
   // Each course the option on screen leaves out, and which one or two registered sections could
-  // change so that it fits (core/services/planner_swaps.py finds them; every option has its own). A
-  // build with no option at all has its own list, about what kept it from having one.
+  // change so that it fits, if need be instead of others that the option has
+  // (core/services/planner_swaps.py finds them; every option has its own). A build with no option at
+  // all has its own list, about what kept it from having one.
   const SWAPS_SHOWN = 3;        // courses with a swap; the rest wait behind a line
   const NOTICED_MINUTES = 30;   // a smaller difference in waiting is none (section_swaps.CLEAR_WAITING)
   const NO_SWAPS = [];
@@ -3546,8 +3551,9 @@
   // What comes with it: where the course goes, planned courses that go to another section, and what
   // it does to the week.
   function swapFacts(way) {
-    const days = way.after.days_on_campus - way.now.days_on_campus;
-    const waiting = way.after.idle_minutes - way.now.idle_minutes;
+    // Where one of several courses goes for it, each leaves another week, and the server says none.
+    const days = way.now ? way.after.days_on_campus - way.now.days_on_campus : 0;
+    const waiting = way.now ? way.after.idle_minutes - way.now.idle_minutes : 0;
     return [
       ...way.places.map((row) => T.swapPlace(bdi(shownCode(row.course_code)), swapTo(row), swapWhen(row))),
       ...way.moved.map((row) => T.swapAside(bdi(shownCode(row.course_code)), swapTo(row), swapWhen(row))),
@@ -3556,17 +3562,20 @@
       ...(way.also.length ? [T.swapAlso(way.also.map((code) => [bdi(shownCode(code))]))] : []),
     ].flatMap((fact, i) => (i ? ['\u00a0· ', ...fact] : fact));   // no line starts with the dot
   }
-  function swapNode(suggestion, way, id, lead) {
+  function swapNode(suggestion, way, id, first) {
+    const gone = way.instead_of.map((codes) => codes.map((code) => [bdi(shownCode(code))]));
+    const lead = first || gone.length > 0;   // a way that costs a course says so wherever it stands
     const moves = T.andList(way.changes.map((row, i) => (
       T.swapMove(bdi(shownCode(row.course_code)), bdi(`§${row.from_section}`), swapTo(row), swapWhen(row), i === 0, lead))));
-    const line = el('p', 'plb-sw-l', ...(lead ? T.swapLead(suggestion.course_codes.map((code) => [boldCode(code)])) : []), ...moves, '.');
+    const line = el('p', 'plb-sw-l', ...(lead ? T.swapLead(suggestion.course_codes.map((code) => [boldCode(code)]), gone) : []), ...moves, '.');
     line.id = id;
     const use = el('button', 'btn btn-sm btn-neutral', T.swapUse);
     use.type = 'button';
     use.disabled = !!state.build.stale;
     use.setAttribute('aria-describedby', id);
     use.addEventListener('click', () => useSwap(suggestion, way));
-    return el('div', 'plb-sw-way', el('div', 'plb-sw-t', line, el('p', 'plb-sw-x', ...swapFacts(way))), use);
+    const facts = swapFacts(way);
+    return el('div', 'plb-sw-way', el('div', 'plb-sw-t', line, facts.length ? el('p', 'plb-sw-x', ...facts) : null), use);
   }
   function swapFold(words, ...inside) {
     return el('details', 'plb-sw-more', el('summary', 'plb-lk', svg(ICONS.next, 14), words), ...inside);

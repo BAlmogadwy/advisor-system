@@ -6,7 +6,10 @@ what the reply says, and that a build keeps the promise once somebody makes the 
 
 from __future__ import annotations
 
+import itertools
 import json
+import random
+from collections.abc import Sequence
 from typing import Any
 
 import pytest
@@ -108,15 +111,18 @@ def build(client: Client, *shortlist: dict[str, Any], **fields: Any) -> dict[str
 
 
 def told(suggestions: list[dict[str, Any]]) -> dict[str, list[str]]:
-    """{"CS901": ["CS902 M1>M2"]}: the changes that let each course in."""
+    """{"CS901": ["CS902 M1>M2 instead of CS904 or CS905"]}: the changes that let each course in,
+    and what goes for it."""
+
+    def read(way: dict[str, Any]) -> str:
+        changes = ", ".join(
+            f"{c['course_code']} {c['from_section']}>{c['section']}" for c in way["changes"]
+        )
+        gone = " or ".join("+".join(courses) for courses in way["instead_of"])
+        return f"{changes} instead of {gone}" if gone else changes
+
     return {
-        "+".join(found["course_codes"]): [
-            ", ".join(
-                f"{c['course_code']} {c['from_section']}>{c['section']}" for c in w["changes"]
-            )
-            for w in found["ways"]
-        ]
-        for found in suggestions
+        "+".join(found["course_codes"]): list(map(read, found["ways"])) for found in suggestions
     }
 
 
@@ -190,6 +196,7 @@ def test_a_course_with_a_registered_one_in_its_way_is_told_what_would_let_it_in(
                         "latest_end": "11:15",
                     },
                     "also": [],
+                    "instead_of": [],
                 }
             ],
         }
@@ -238,8 +245,8 @@ def test_an_option_says_what_would_let_in_the_courses_it_leaves_out(staff):
 
 
 def test_an_option_that_places_fewer_is_asked_only_about_what_no_option_has(staff):
-    """CS905 meets at the time CS902 would move to. So beside it nothing makes room for CS901,
-    and beside CS904 alone a change does. CS904 and CS905 have an option without any change."""
+    """CS905 meets at the time CS902 would move to. So beside it CS901 fits only instead of it,
+    and beside CS904 alone it does. CS904 and CS905 have an option without any change."""
     rows = term(**{"CS904 M1": "WED 10:00-11:15", "CS905 M1": SECTIONS["CS902 M2"]})
     register(SID, rows["CS902 M1"], rows["CS903 M1"])
     reply = build(staff, item("CS901"), item("CS904"), item("CS905"))
@@ -249,17 +256,21 @@ def test_an_option_that_places_fewer_is_asked_only_about_what_no_option_has(staf
         )
         for option in reply["options"]
     }
+    instead = {"CS901": ["CS902 M1>M2 instead of CS905"]}
     assert beside == {
-        "CS904 CS905": {"CS901": []},
+        "CS904 CS905": instead,
         "CS904": {"CS901": ["CS902 M1>M2"]},
-        "CS905": {"CS901": []},
+        "CS905": instead,
     }
     # The reply's own are those of the option that places the most.
-    assert told(reply["swap_suggestions"]) == {"CS901": []}
+    assert told(reply["swap_suggestions"]) == instead
 
 
-def beside(rows: dict[str, TermSection], *options: str) -> tuple[dict, list[dict]]:
-    """What the reply and each of these options say, for a student who is in CS902 M1."""
+def beside(
+    rows: dict[str, TermSection], *options: str, must: tuple[str, ...] = (), room: int | None = None
+) -> tuple[list[dict], list[list[dict]]]:
+    """What the reply and each of these options say, for a student who is in CS902 M1, or in CS903
+    as well. Every course has three hours."""
     baseline = get_student_term_baseline(str(SID), YEAR, TERM, snapshot=Snapshot.EFFECTIVE)
     codes = sorted({name.split()[0] for name in rows} - {"CS902", "CS903"})
 
@@ -277,27 +288,30 @@ def beside(rows: dict[str, TermSection], *options: str) -> tuple[dict, list[dict
     ]
     found = planner_swaps.for_build(
         built,
-        shortlist=[item(code) for code in codes],
+        shortlist=[item(code, must_take=code in must) for code in codes],
         usable=offered(*codes),
         kept=baseline,
         held_ids=(),
-        open_to_held=offered("CS902"),
+        open_to_held=offered("CS902", "CS903"),
         program=OWN,
-        hours={},
-        room=None,
+        hours=dict.fromkeys(codes, 3),
+        room=room,
     )
-    return told(found), [told(option["swap_suggestions"]) for option in built]
+    return found, [option["swap_suggestions"] for option in built]
 
 
 def test_the_reply_repeats_the_fullest_option_wherever_it_stands():
     rows = term(**{"CS904 M1": "WED 10:00-11:15", "CS905 M1": SECTIONS["CS902 M2"]})
     register(SID, rows["CS902 M1"])
     found, each = beside(rows, "CS904 M1", "CS904 M1, CS905 M1")
-    assert each == [{"CS901": ["CS902 M1>M2"]}, {"CS901": []}]
-    assert found == {"CS901": []}
+    assert list(map(told, each)) == [
+        {"CS901": ["CS902 M1>M2"]},
+        {"CS901": ["CS902 M1>M2 instead of CS905"]},
+    ]
+    assert found == each[1]
 
 
-def test_one_that_places_fewer_says_nothing_of_a_course_that_another_has():
+def test_nothing_is_asked_for_where_another_option_has_the_course():
     """CS904 meets at the times of CS905 M1 and of CS906. CS905 would also fit beside it, in M2,
     if CS902 changed. But it is in the other option, and nobody has to change anything for it."""
     rows = term(
@@ -310,12 +324,316 @@ def test_one_that_places_fewer_says_nothing_of_a_course_that_another_has():
         }
     )
     register(SID, rows["CS902 M1"])
+    # Nor does the fuller one say that nothing helps CS904: the other has it.
     options = "CS901 M1, CS905 M1, CS906 M1", "CS901 M1, CS904 M1"
-    assert beside(rows, *options)[1] == [{"CS904": []}, {}]
-    # Where it places as many as the other, the change would give more than either has.
+    assert beside(rows, *options)[1] == [[], []]
+    # Where it places as many as the other, the change would give more than either has. CS906 is in
+    # neither, and fits instead of CS904 without any change.
     options = "CS901 M1, CS905 M1", "CS901 M1, CS904 M1"
     way = ["CS902 M1>M2"]
-    assert beside(rows, *options)[1] == [{"CS904": way}, {"CS905": way, "CS906": []}]
+    assert list(map(told, beside(rows, *options)[1])) == [{"CS904": way}, {"CS905": way}]
+
+
+# ---------------------------------------------------------------------------
+# Instead of another course
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture()
+def three_hours_a_day() -> dict[str, TermSection]:
+    """CS902 is in the way of CS901, and could move to Monday. CS904, CS905 and CS906 are new too,
+    and nothing meets CS901."""
+    rows = term(
+        **{
+            "CS904 M1": "WED 10:00-11:15",
+            "CS905 M1": "THU 10:00-11:15",
+            "CS906 M1": "THU 12:00-13:15",
+        }
+    )
+    register(SID, rows["CS902 M1"])
+    return rows
+
+
+ALL_THREE = "CS904 M1, CS905 M1, CS906 M1"
+
+
+def test_a_course_that_has_no_hours_left_fits_instead_of_any_other(three_hours_a_day):
+    found, _each = beside(three_hours_a_day, ALL_THREE, room=9)
+    assert told(found) == {"CS901": ["CS902 M1>M2 instead of CS904 or CS905 or CS906"]}
+    ((way,),) = [one["ways"] for one in found]
+    # Each of them leaves another week. What CS901 and CS902 do is the same with all of them.
+    assert (way["now"], way["after"]) == (None, None)
+    assert [place["section"] for place in way["places"]] == ["M1"]
+
+
+def test_with_fewer_hours_several_courses_have_to_go(three_hours_a_day):
+    found, _each = beside(three_hours_a_day, ALL_THREE, room=6)
+    # One choice of two is enough to read.
+    assert told(found) == {"CS901": ["CS902 M1>M2 instead of CS904+CS905"]}
+    # Where one course goes, or two, the week is known: Sunday and Monday, and CS906 on Thursday.
+    ((way,),) = [one["ways"] for one in found]
+    assert (way["now"]["days_on_campus"], way["after"]["days_on_campus"]) == (3, 3)
+    assert way["now"]["idle_minutes"] == 45 and way["after"]["idle_minutes"] == 0
+
+
+def test_no_required_course_goes_for_another(three_hours_a_day):
+    must = "CS904", "CS906"
+    found, _each = beside(three_hours_a_day, ALL_THREE, must=must, room=9)
+    assert told(found) == {"CS901": ["CS902 M1>M2 instead of CS905"]}
+    must = "CS904", "CS905", "CS906"
+    assert beside(three_hours_a_day, ALL_THREE, must=must, room=9)[0] == []
+
+
+def test_that_nothing_helps_is_said_only_where_it_is_always_so():
+    """CS905 is where CS902 would have to go. Without it CS901 fits, so something helps. Nothing
+    does where CS905 has to stay, or where CS902 has no other section."""
+    rows = term(**{"CS905 M1": SECTIONS["CS902 M2"], "CS906 M1": "WED 08:00-09:15"})
+    register(SID, rows["CS902 M1"])
+    option = "CS905 M1, CS906 M1"
+    assert told(beside(rows, option)[0]) == {"CS901": ["CS902 M1>M2 instead of CS905"]}
+    nothing_helps = [{"course_codes": ["CS901"], "complete": True, "ways": []}]
+    assert beside(rows, option, must=("CS905",))[0] == nothing_helps
+    rows["CS902 M2"].delete()
+    assert beside(rows, option)[0] == nothing_helps
+    # With a section of CS902 at an unknown time nobody knows.
+    add_section("CS902 M9", "", course_name="COURSE CS902")
+    assert beside(rows, option)[0] == [{**nothing_helps[0], "complete": False}]
+
+
+def test_nothing_is_said_of_a_course_that_only_another_new_one_keeps_out():
+    """CS907 meets at the time of CS905 and of nothing else: it is one or the other, and no change
+    of section decides it. CS901 stands beside it with a change."""
+    rows = term(**{"CS905 M1": "WED 08:00-09:15", "CS907 M1": "WED 08:30-09:45"})
+    register(SID, rows["CS902 M1"])
+    assert told(beside(rows, "CS905 M1")[0]) == {"CS901": ["CS902 M1>M2"]}
+
+
+def test_a_course_goes_only_where_no_change_does_it_beside_all_of_them():
+    """CS902 could go to M2, where CS905 is, or to M3 with one more change."""
+    rows = term(
+        **{
+            "CS902 M3": "TUE 08:30-09:45",
+            "CS905 M1": SECTIONS["CS902 M2"],
+            "CS906 M1": "WED 10:00-11:15",
+        }
+    )
+    register(SID, rows["CS902 M1"])
+    option = "CS905 M1, CS906 M1"
+    assert told(beside(rows, option)[0]) == {"CS901": ["CS902 M1>M3"]}
+
+
+def test_the_fewest_changes_are_first_whichever_course_goes_for_them():
+    """Without CS904 the student changes CS902 and CS903, and without CS905 CS902 only."""
+    rows = term(
+        **{
+            "CS902 M2": "TUE 08:30-09:45",
+            "CS902 M3": "MON 08:00-09:15",
+            "CS904 M1": SECTIONS["CS903 M2"],
+            "CS905 M1": "MON 08:30-09:45",
+        }
+    )
+    register(SID, rows["CS902 M1"], rows["CS903 M1"])
+    assert told(beside(rows, "CS904 M1, CS905 M1")[0]) == {
+        "CS901": [
+            "CS902 M1>M3 instead of CS905",
+            "CS902 M1>M2, CS903 M1>M2 instead of CS904",
+        ]
+    }
+
+
+def test_no_more_ways_are_told_than_somebody_reads():
+    """CS902 could go to four sections, and a course of the option is where each of them is."""
+    hours = dict(
+        enumerate(("MON 08:00-09:15", "TUE 08:00-09:15", "WED 08:00-09:15", "THU 08:00-09:15"), 2)
+    )
+    rows = term(
+        **{f"CS902 M{n}": when for n, when in hours.items()},
+        **{f"CS91{n} M1": when for n, when in hours.items()},
+    )
+    register(SID, rows["CS902 M1"])
+    found, _each = beside(rows, ", ".join(f"CS91{n} M1" for n in hours))
+    assert told(found) == {"CS901": [f"CS902 M1>M{n} instead of CS91{n}" for n in (2, 3, 4)]}
+
+
+def test_a_course_with_a_way_of_its_own_is_named_where_it_fits_with_this_change_too():
+    """CS901 fits if CS902 goes where CS905 is. CS906 would fit then as well. By itself it takes
+    the hours of CS903, which has another section, and no course goes for that."""
+    rows = term(
+        **{
+            "CS905 M1": SECTIONS["CS902 M2"],
+            "CS906 M1": "SUN 09:20-10:10",
+            "CS906 M2": SECTIONS["CS903 M1"],
+        }
+    )
+    register(SID, rows["CS902 M1"], rows["CS903 M1"])
+    first, second = beside(rows, "CS905 M1")[0]
+    # In the order of the shortlist, whichever kind of way each has.
+    assert told([first]) == {"CS901": ["CS902 M1>M2 instead of CS905"]}
+    assert told([second]) == {"CS906": ["CS903 M1>M2"]}
+    assert first["ways"][0]["also"] == ["CS906"]
+
+
+def test_what_else_is_so_is_said_only_where_it_is_so_whichever_course_goes():
+    ways = [
+        {
+            "changes": [{"term_section_id": 7}],
+            "places": [{"section": "M1"}],
+            "moved": [{"section": "M4"}, {"section": "M5"}],
+            "now": {"days_on_campus": 3},
+            "after": {"days_on_campus": days},
+            "also": also,
+            "instead_of": [[gone]],
+        }
+        for gone, days, also in (("CS904", 2, ["CS908"]), ("CS905", 3, ["CS907", "CS908"]))
+    ]
+    ways[1]["moved"] = ways[1]["moved"][1:]
+    assert planner_swaps._whichever_goes(ways) == {
+        "changes": [{"term_section_id": 7}],
+        "places": [{"section": "M1"}],
+        "moved": [{"section": "M5"}],
+        "now": None,
+        "after": None,
+        "also": ["CS908"],
+        "instead_of": [["CS904"], ["CS905"]],
+    }
+    assert planner_swaps._whichever_goes(ways[:1]) == ways[0]
+
+
+class MadeUp:
+    """A plan made up by chance: two registered courses and four new ones, each with up to three
+    sections in a week of eight hours, a timetable of some of the new ones, which of them are
+    required, and the hours there are. Every course has three."""
+
+    HELD, NEW = ("HH1", "HH2"), ("AA1", "BB1", "CC1", "DD1")
+
+    def __init__(self, seed: int) -> None:
+        draw = random.Random(seed)
+        number = itertools.count(1)
+        hours = [(day, hour) for day in ("SUN", "MON") for hour in range(8, 12)]
+        self.sections = {
+            code: [
+                {
+                    "term_section_id": next(number),
+                    "section": f"M{n + 1}",
+                    "course_name": code,
+                    "meetings": [
+                        BuilderMeeting(day, f"{hour:02d}:00", f"{hour + 1:02d}:00")
+                        for day, hour in draw.sample(hours, draw.choice([1, 1, 2]))
+                    ],
+                }
+                for n in range(draw.randint(1, 3))
+            ]
+            for code in (*self.HELD, *self.NEW)
+        }
+        self.room = draw.choice([99, 9, 6, 3])
+        self.placed: dict[str, int] = {}
+        taken = [self.sections[code][0] for code in self.HELD]
+        self.possible = self._free(taken)
+        for code in draw.sample(self.NEW, 4):
+            for section in self.sections[code]:
+                if self._free([*taken, section]) and 3 * len(self.placed) < self.room:
+                    taken.append(section)
+                    self.placed[code] = section["term_section_id"]
+                    break
+        self.required = {code for code in self.placed if draw.random() < 0.25}
+        self.others = [code for code in self.placed if code not in self.required]
+
+    @staticmethod
+    def _free(sections: Sequence[dict[str, Any]]) -> bool:
+        hours = [(m.day, m.start) for section in sections for m in section["meetings"]]
+        return len(hours) == len(set(hours))
+
+    def said(self) -> dict[str, dict[str, Any]]:
+        """What the planner says, by course."""
+        kept = [
+            {
+                "course_key": code,
+                "course_name": code,
+                "term_section_id": self.sections[code][0]["term_section_id"],
+                "section": "M1",
+                "day": m.day,
+                "start_time": m.start,
+                "end_time": m.end,
+            }
+            for code in self.HELD
+            for m in self.sections[code][0]["meetings"]
+        ]
+        mappings = [
+            {"course_key": code, "term_section_id": section}
+            for code, section in self.placed.items()
+        ]
+        found = planner_swaps.for_build(
+            [{"scheduled": len(mappings), "mappings": mappings}],
+            shortlist=[item(code, must_take=code in self.required) for code in self.NEW],
+            usable={code: self.sections[code] for code in self.NEW},
+            kept=kept,
+            held_ids=(),
+            open_to_held={code: self.sections[code] for code in self.HELD},
+            program=OWN,
+            hours=dict.fromkeys(self.NEW, 3),
+            room=self.room,
+        )
+        return {one["course_codes"][0]: one for one in found}
+
+    def changes(
+        self, *new: str, gone: Sequence[str] = (), to: set[int] | None = None
+    ) -> int | None:
+        """By trying every week there is: how many registered courses change so that these fit
+        beside the timetable without some of it. None where not even all of them do. ``to``: only
+        the weeks where those that change are in these sections."""
+        new = *(code for code in self.placed if code not in gone), *new
+        if 3 * len(new) > self.room:
+            return None
+        counts = []
+        for week in itertools.product(*(self.sections[code] for code in (*self.HELD, *new))):
+            changed = {
+                section["term_section_id"]
+                for code, section in zip(self.HELD, week, strict=False)
+                if section is not self.sections[code][0]
+            }
+            if to in (None, changed) and self._free(week):
+                counts.append(len(changed))
+        return min(counts, default=None)
+
+
+def test_it_says_what_trying_every_week_there_is_says():
+    """Whether a course fits, how many others go for it, with how few changes, and that each week
+    it speaks of can be had."""
+    seen = dict.fromkeys(("beside", "instead", "nothing helps", "nothing said"), 0)
+    for seed in range(400):
+        plan = MadeUp(seed)
+        if not plan.possible or not plan.placed:
+            continue
+        said = plan.said()
+        for course in set(plan.NEW) - set(plan.placed):
+            case, found = (seed, course), said.get(course)
+            beside, alone = plan.changes(course), plan.changes(course, gone=plan.others)
+            no_hours = 3 * (len(plan.required) + 1) > plan.room
+            if beside == 0 or no_hours or (beside is None and alone == 0):
+                seen["nothing said"] += 1
+                assert found is None, case
+                continue
+            assert found and found["complete"], case
+            if alone is None:
+                seen["nothing helps"] += 1
+                assert found["ways"] == [], case
+                continue
+            tried = {
+                gone: plan.changes(course, gone=gone)
+                for size in range(len(plan.others) + 1)
+                for gone in itertools.combinations(plan.others, size)
+            }
+            fits = {gone: changes for gone, changes in tried.items() if changes is not None}
+            fewest_gone = min(map(len, fits))
+            fewest_changes = min(fits[gone] for gone in fits if len(gone) == fewest_gone)
+            seen["instead" if fewest_gone else "beside"] += 1
+            assert len(found["ways"][0]["changes"]) == fewest_changes, case
+            for way in found["ways"]:
+                to = {change["term_section_id"] for change in way["changes"]}
+                for gone in way["instead_of"] or [[]]:
+                    assert len(gone) == fewest_gone, case
+                    assert plan.changes(course, *way["also"], gone=gone, to=to) == len(to), case
+    assert min(seen.values()) >= 20, seen
 
 
 def test_what_is_only_planned_steps_aside_without_being_asked_about(staff):
@@ -323,8 +641,8 @@ def test_what_is_only_planned_steps_aside_without_being_asked_about(staff):
     rows = term(**{"CS904 M1": SECTIONS["CS902 M2"], "CS904 M2": "THU 08:00-09:15"})
     register(SID, rows["CS902 M1"])
     reply = build(staff, item("CS901"), item("CS904", rows["CS904 M1"]))
-    # Fixed to M1 by the adviser, it stays, and CS902 has nowhere to go.
-    assert told(reply["swap_suggestions"]) == {"CS901": []}
+    # Fixed to M1 by the adviser, it stays, and CS902 has nowhere to go beside it.
+    assert told(reply["swap_suggestions"]) == {"CS901": ["CS902 M1>M2 instead of CS904"]}
     reply = build(staff, item("CS901"), item("CS904"))
     options = reply["options"]
     assert reply["swap_suggestions"] == options[0]["swap_suggestions"]
@@ -380,13 +698,17 @@ def test_a_course_that_no_change_of_section_would_let_in_is_not_asked_about(staf
     assert reply["options"] == [] and reply["swap_suggestions"] == []
 
 
-def test_nor_is_one_that_the_courses_placed_leave_no_hours_for(staff):
+def test_nor_is_one_that_the_required_courses_leave_no_hours_for(staff):
     # Room for one new course, and CS904 has it.
     rows = term(**{"CS904 M1": "WED 10:00-11:15"})
     register(SID, rows["CS902 M1"])
-    reply = build(staff, item("CS901"), item("CS904"), max_credits=6)
+    reply = build(staff, item("CS901"), item("CS904", must_take=True), max_credits=6)
     assert [m["course_code"] for m in reply["options"][0]["mappings"]] == ["CS904"]
     assert reply["swap_suggestions"] == []
+    # One that nobody requires could go for it.
+    reply = build(staff, item("CS901"), item("CS904"), max_credits=6)
+    assert told(reply["swap_suggestions"]) == {"CS901": ["CS902 M1>M2 instead of CS904"]}
+    assert reply["summary"]["swaps_required"] == 1
 
 
 @pytest.mark.parametrize("beside_an_option", [True, False])

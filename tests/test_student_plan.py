@@ -660,6 +660,7 @@ def test_a_course_that_does_not_fit_says_which_change_would_let_it_in(world, pag
                 "idle_minutes": 330,
             },
             "also": [],
+            "instead_of": [],
         }
     ]
     (change,) = unplaced["ways"][0]["changes"]
@@ -767,18 +768,67 @@ def test_where_no_timetable_can_have_the_course_they_are_made_as_always(page, as
     assert all(courses == {"SP201", "SP202", "SP203", "SP211"} for courses in options)
 
 
-def test_a_timetable_says_it_of_the_courses_it_leaves_out(page):
+def told(ways: list[dict] | None) -> list[str] | None:
+    """["SP202 M2 instead of SP214"]: the changes that let a course in, and what goes for it."""
+
+    def read(way: dict) -> str:
+        changes = ", ".join(f"{c['course_code']} {c['section']}" for c in way["changes"])
+        gone = " or ".join("+".join(courses) for courses in way["instead_of"])
+        return f"{changes} instead of {gone}" if gone else changes
+
+    return ways if ways is None else list(map(read, ways))
+
+
+def told_of(code: str, body: dict) -> tuple[list[str] | None, dict[str, list[str] | None]]:
+    """What the page says of a course above the timetables, and beside each that leaves it out, by
+    the courses that this one adds."""
+    (above,) = [row["ways"] for row in body["unplaced"] if row["course_code"] == code]
+    beside = {
+        " ".join(c["course_code"] for c in option["courses"] if c["change"] == "added"): told(
+            row["ways"]
+        )
+        for option in body["alternatives"]
+        for row in option["left_out"]
+        if row["course_code"] == code
+    }
+    return told(above), beside
+
+
+def test_what_is_so_beside_them_all_is_said_once_above_them(page):
     page.save("SP211", "SP212")
     body = page.build()
-    assert body["alternatives"]
-    for option in body["alternatives"]:
-        ((code, ways),) = [(row["course_code"], row["ways"]) for row in option["left_out"]]
-        assert code == "SP212"
-        assert [(c["course_code"], c["section"]) for c in ways[0]["changes"]] == [("SP202", "M2")]
-    # And at the top of the page, where a course that is in none of them is spoken of.
-    assert [row["ways"] for row in body["unplaced"]] == [
-        body["alternatives"][0]["left_out"][0]["ways"]
+    assert len(body["alternatives"]) > 1
+    assert told_of("SP212", body) == (["SP202 M2"], {"SP211": None})
+    # Each of them says it by itself, and the page once for them all.
+    assert all(option["swap_suggestions"][0]["ways"] for option in page.draft.alternatives)
+
+
+def test_a_course_that_another_timetable_has_says_its_change_beside_this_one(page):
+    """SP214 and SP215 clash, and SP215 has a second section, at the time of SP202. So another
+    section of SP202 makes room for both. Each has a timetable, and nothing stands above them."""
+    sp.add_course("SP214")
+    sp.add_course("SP215")
+    sp.add_section("SP214", "M1", (("THU", "08:00", "10:00"),))
+    sp.add_section("SP215", "M1", (("THU", "09:00", "10:00"),))
+    sp.add_section("SP215", "M2", (("MON", "09:00", "10:15"),))
+    page.save("SP214", "SP215")
+    body = page.build()
+    assert body["unplaced"] == []
+    said = [
+        (row["course_code"], told(row["ways"]))
+        for option in body["alternatives"]
+        for row in option["left_out"]
     ]
+    assert sorted(said) == [("SP214", ["SP202 M2"]), ("SP215", ["SP202 M2"])]
+
+
+def test_of_a_course_that_another_timetable_has_nothing_stands_above_them(one_or_the_other):
+    body = try_a_change(one_or_the_other, "SP212", "SP212", "SP214")
+    assert body["unplaced"] == []
+    # They clash with each other, and no change of section decides which one it is.
+    assert [row["ways"] for option in body["alternatives"] for row in option["left_out"]] == [
+        None
+    ] * 2
 
 
 def test_a_planned_course_that_steps_aside_is_told_apart_from_a_change(world, page):
@@ -787,11 +837,13 @@ def test_a_planned_course_that_steps_aside_is_told_apart_from_a_change(world, pa
         start_time="10:30", end_time="11:45"
     )
     page.save("SP211", "SP212")
+    page.build()
     moved = {
-        courses_of(option)["SP211"][0]: [
-            (c["course_code"], c["section"]) for c in option["left_out"][0]["ways"][0]["moved"]
+        next(c["section"] for c in option["courses"] if c["course_code"] == "SP211"): [
+            (c["course_code"], c["section"])
+            for c in student_plan_page.ways_in(option["swap_suggestions"])["SP212"][0]["moved"]
         ]
-        for option in page.build()["alternatives"]
+        for option in page.draft.alternatives
     }
     assert moved == {"M1": [], "M2": [("SP211", "M1")]}
 
@@ -822,65 +874,53 @@ def test_nothing_is_said_of_a_course_that_no_change_of_section_would_let_in(page
     )
 
 
-def _found(code: str, *, complete: bool = True, to: str = "") -> dict:
-    """What the search says of one course: the section it would have another course take, if any."""
-    way = {
-        "changes": [
-            {
-                "course_code": "HH1",
-                "from_section": "M1",
-                "section": to,
-                "term_section_id": 1,
-                "same_times": [],
-                "meetings": [],
-            }
-        ],
-        "moved": [],
-        "now": {},
-        "after": {},
-        "also": [],
-    }
-    return {"course_codes": [code], "complete": complete, "ways": [way] if to else []}
-
-
 def test_a_search_that_did_not_end_says_nothing_rather_than_that_nothing_helps():
-    ended, stopped = _found("AA1"), _found("BB2", complete=False)
+    ended = {"course_codes": ["AA1"], "complete": True, "ways": []}
+    stopped = {"course_codes": ["BB2"], "complete": False, "ways": []}
     assert student_plan_page.ways_in([ended, stopped]) == {"AA1": []}
 
 
-NOTHING, UNKNOWN = _found("AA1"), _found("AA1", complete=False)
+def _way(to: int, *instead_of: str) -> dict:
+    """Another section, where any one of these goes for it: "CC1", or "CC1+DD1" together."""
+    return {
+        "changes": [{"course_code": "HH1", "section_id": to}],
+        "instead_of": [courses.split("+") for courses in instead_of],
+    }
 
 
 @pytest.mark.parametrize(
-    ("beside_each", "said"),
+    ("beside", "above", "left"),
     [
-        ([[NOTHING]], []),
-        ([[NOTHING], [NOTHING], [_found("BB2", to="M2"), NOTHING]], []),
-        # Another one has room for it after a change, or may have, or says nothing of it.
-        ([[NOTHING], [NOTHING], [_found("AA1", to="M2")]], None),
-        ([[NOTHING], [UNKNOWN], [NOTHING]], None),
-        ([[NOTHING], [NOTHING], [_found("BB2", to="M2")]], None),
-        ([[NOTHING], []], None),
-        # What lets it in beside the first one does, whatever is so beside another.
-        ([[_found("AA1", to="M2")]], ["M2"]),
-        ([[_found("AA1", to="M2")], [NOTHING]], ["M2"]),
-        ([[_found("AA1", to="M2")], [_found("AA1", to="M3")], []], ["M2"]),
-        # Beside the first one nobody knows.
-        ([[UNKNOWN], [NOTHING]], None),
-        ([[], [_found("AA1", to="M2")]], None),
-        ([[]], None),
+        # Nothing stands above them: the course is in another timetable, or nobody knows.
+        (None, None, None),
+        ([], None, []),
+        ([_way(1)], None, [_way(1)]),
+        # The same stands there.
+        ([_way(1)], [_way(1)], None),
+        ([_way(1), _way(2)], [_way(2), _way(3)], [_way(1)]),
+        ([_way(1, "CC1", "DD1")], [_way(1, "DD1", "CC1")], None),
+        ([_way(1, "CC1+DD1")], [_way(1, "DD1+CC1")], None),
+        # It costs nothing there, so that is the better thing to read.
+        ([_way(1, "CC1")], [_way(1)], None),
+        # It costs nothing here, or another course.
+        ([_way(1)], [_way(1, "CC1")], [_way(1)]),
+        ([_way(1, "DD1")], [_way(1, "CC1")], [_way(1, "DD1")]),
+        ([_way(1, "CC1+DD1")], [_way(1, "CC1", "DD1")], [_way(1, "CC1+DD1")]),
+        # What stands there is all there is to say.
+        ([], [_way(1)], None),
+        ([], [], None),
+        (None, [_way(1)], None),
     ],
 )
-def test_that_nothing_helps_is_said_above_them_all_only_where_each_says_so(beside_each, said):
-    ways = student_plan_page.ways_above(beside_each).get("AA1")
-    assert ways == said or [way["changes"][0]["section"] for way in ways] == said
+def test_a_change_is_not_said_twice_unless_it_costs_something_else(beside, above, left):
+    assert student_plan_page.left_to_say(beside, above) == left
 
 
 @pytest.mark.parametrize("shown_first", ["SP214", "SP215"])
-def test_what_lets_a_course_in_is_said_of_the_timetable_it_is_so_beside(page, shown_first):
+def test_what_lets_a_course_in_is_said_of_the_timetable_shown_first(page, shown_first):
     """SP214 and SP215 clash, and SP216 clashes with SP202 and with SP214. So another section of
-    SP202 makes room for it beside SP215, and beside SP214 nothing does. The builder makes the
-    timetable with SP214 first. The page shows first the one that graduates sooner."""
+    SP202 lets it in beside SP215, and only instead of SP214. The builder makes the timetable with
+    SP214 first. The page shows first the one that graduates sooner."""
     for code, classes in (
         ("SP214", (("THU", "08:00", "10:00"),)),
         ("SP215", (("THU", "08:00", "09:00"), ("SUN", "14:00", "15:00"))),
@@ -890,26 +930,20 @@ def test_what_lets_a_course_in_is_said_of_the_timetable_it_is_so_beside(page, sh
         sp.add_section(code, "M1", classes)
     page.save("SP214", "SP215", "SP216")
     body = page.build()
-
-    def said(rows: list[dict]) -> list | None:
-        (ways,) = [row["ways"] for row in rows if row["course_code"] == "SP216"]
-        return ways and [(c["course_code"], c["section"]) for way in ways for c in way["changes"]]
-
     assert "SP214" in {row["course_code"] for row in page.draft.alternatives[0]["courses"]}
     assert shown_first in courses_of(body["alternatives"][0])
-    beside = {
-        code: said(option["left_out"])
-        for option in body["alternatives"]
-        for code in ("SP214", "SP215")
-        if code in courses_of(option)
-    }
-    assert beside == {"SP214": [], "SP215": [("SP202", "M2")]}
-    assert said(body["unplaced"]) == (beside["SP215"] if shown_first == "SP215" else None)
+    assert (
+        told_of("SP216", body)
+        == {
+            "SP214": (["SP202 M2 instead of SP214"], {"SP214": None, "SP215": ["SP202 M2"]}),
+            "SP215": (["SP202 M2"], {"SP214": None, "SP215": None}),
+        }[shown_first]
+    )
 
 
-def test_a_change_that_lets_a_course_in_instead_of_another_is_offered_where_it_does(page):
+def test_a_course_that_fits_only_instead_of_another_is_said_to_and_can_be_tried(page):
     """SP214 and SP215 fit, and SP216 clashes with SP202 and with SP215. With another section of
-    SP202 it fits beside SP214 alone, which is in one of the smaller timetables."""
+    SP202 it fits beside SP214."""
     for code, classes in (
         ("SP214", (("THU", "08:00", "09:00"),)),
         ("SP215", (("SUN", "14:00", "15:00"),)),
@@ -918,45 +952,47 @@ def test_a_change_that_lets_a_course_in_instead_of_another_is_offered_where_it_d
         sp.add_course(code)
         sp.add_section(code, "M1", classes)
     page.save("SP214", "SP215", "SP216")
-    body = page.build()
-    beside = {
-        " ".join(sorted(courses_of(option).keys() & {"SP214", "SP215"})): {
-            row["course_code"]: row["ways"]
-            and [(c["course_code"], c["section"]) for way in row["ways"] for c in way["changes"]]
-            for row in option["left_out"]
-        }
-        for option in body["alternatives"]
-    }
-    assert beside == {
-        "SP214 SP215": {"SP216": []},
-        "SP214": {"SP215": None, "SP216": [("SP202", "M2")]},
-        "SP215": {"SP214": None, "SP216": []},
-    }
-    assert [(row["course_code"], row["ways"]) for row in body["unplaced"]] == [("SP216", None)]
+    instead = ["SP202 M2 instead of SP215"]
+    beside = {"SP214 SP215": None, "SP214": ["SP202 M2"], "SP215": None}
+    assert told_of("SP216", page.build()) == (instead, beside)
 
     # Tried, it gives SP216 beside SP214, and after it what there was without it.
-    ((way,),) = [
-        row["ways"] for option in body["alternatives"] for row in option["left_out"] if row["ways"]
-    ]
-    pins = {change["course_code"]: change["section_id"] for change in way["changes"]}
-    page.save("SP214", "SP215", "SP216", pins=pins)
-    tried = page.build(with_course="SP216")
+    tried = try_a_change(page, "SP216", "SP214", "SP215", "SP216")
     first, *others = [courses_of(option).keys() for option in tried["alternatives"]]
     assert {"SP214", "SP216"} <= first and "SP215" not in first
     assert any({"SP214", "SP215"} <= other for other in others)
     assert tried["unplaced"] == []
 
 
-def test_where_one_timetable_says_nothing_of_a_course_nor_does_the_page_above_them(page):
-    """It may have no hours left for the course, or be from before there were suggestions."""
-    sp.TermSection.objects.filter(course_key="SP202", section="M2").delete()
-    page.save("SP211", "SP212")
-    assert [row["ways"] for row in page.build()["unplaced"]] == [[]]
-    draft = page.draft
-    assert len(draft.alternatives) > 1
-    draft.alternatives[-1]["swap_suggestions"] = []
-    draft.save()
-    assert [row["ways"] for row in page.read()["unplaced"]] == [None]
+def test_a_change_goes_to_the_week_that_is_held_where_that_is_all_there_is_to_show(world, page):
+    """SP212 fits in no timetable, and one that changes nothing is not shown beside the week that
+    is registered. It is the week that the change is about."""
+    page.save("SP212", any_section=["SP203"])
+    body = page.build()
+    assert body["alternatives"] == [] and page.draft.alternatives
+    assert told_of("SP212", body) == (["SP202 M2"], {})
+
+
+def test_a_course_that_could_come_for_the_one_that_is_tried_is_not_said_to_be_out_of_reach():
+    """The build for a try keeps its course in every timetable, and beside it nothing may help
+    another one. Only the usual build can say that nothing does."""
+
+    def made(**said: list | None) -> dict:
+        suggestions = [
+            {"course_codes": [code], "complete": ways is not None, "ways": ways or []}
+            for code, ways in said.items()
+        ]
+        return {
+            "alternatives": [{"key": 1, "courses": [], "swap_suggestions": suggestions}],
+            "unplaced": [],
+            "swap_suggestions": suggestions,
+        }
+
+    way = {"changes": []}
+    tried = made(BB1=[], CC1=[], DD1=[], EE1=[], FF1=[way])
+    always = made(BB1=[], CC1=[way], DD1=None)
+    ((option,),) = [planner_drafts._with_the_rest("AA1", tried, always)["alternatives"]]
+    assert [found["course_codes"] for found in option["swap_suggestions"]] == [["BB1"], ["FF1"]]
 
 
 def test_timetables_made_before_there_were_suggestions_still_read(page):

@@ -12,12 +12,18 @@ only the portal knows.
 WHAT IS ASKED ABOUT. A course that a change of section can help: the sections it may use all meet
 something. One that has no section, waits for another course or would go over the hours is not in
 the answer, because no change of section would let it in.
+
+INSTEAD OF ANOTHER. A course that nothing lets in beside all the new ones of a timetable may fit
+instead of some of them, and then the way names those. That nothing helps is said of a course only
+where no change lets it in beside what has to stay: what the student holds, and what is required.
 """
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from functools import partial
+from itertools import combinations
 from typing import Any
 
 from core.services.class_week import Facts, Section, facts_of, read_meetings
@@ -27,6 +33,7 @@ from core.services.course_identity import (
     registrar_course_name,
 )
 from core.services.section_swaps import (
+    WAYS_SHOWN,
     Change,
     Row,
     Steps,
@@ -288,6 +295,9 @@ def for_build(
     has. For each of the others there is an option, and nobody has to change anything for it.
     Returned are those of the best option.
 
+    Of a course that no option has it says what lets it in beside the option, or else instead of
+    some of its courses, or else that nothing does.
+
     Where there is no option at all they are about what kept the build from one: the required
     courses together, or else each course by itself, beside what the student holds.
 
@@ -311,12 +321,28 @@ def for_build(
     kept_rows = [rows[course] for course in keeps]
     steps = Steps(STEPS)
 
+    def week_of(placed: Mapping[str, int]) -> list[Row[Section]]:
+        return [*kept_rows, *(_in(asked[course], section) for course, section in placed.items())]
+
+    def lets_in(courses: Iterable[str], now: Facts, placed: Mapping[str, int]) -> _Said:
+        """What lets each of the courses in beside the placed ones."""
+        found = suggest(
+            week_of(placed),
+            [[_wanted(asked[course])] for course in courses],
+            now=now,
+            hours=hours,
+            room=_left(room, hours, placed),
+            steps=steps,
+        )
+        return {one["course_codes"][0]: one for one in as_data(found)}
+
     if options:
         weeks = [
             {normalize_code(m["course_key"]): int(m["term_section_id"]) for m in option["mappings"]}
             for option in options
         ]
         somewhere = set(keeps).union(*weeks)
+        nowhere = [course for course in asked if course not in somewhere]
         most = max(option["scheduled"] for option in options)
         found: dict[frozenset[int], list[dict[str, Any]]] = {}
         # The fullest first: its answer is the reply's own, and all of them share the steps.
@@ -325,18 +351,14 @@ def for_build(
         ):
             week = frozenset(placed.values())
             if week not in found:
-                own = [*kept_rows, *(_in(asked[c], section) for c, section in placed.items())]
+                now = facts_of(section for row in week_of(placed) for section in row.here)
                 had = {*keeps, *placed} if option["scheduled"] == most else somewhere
-                found[week] = as_data(
-                    suggest(
-                        own,
-                        [[_wanted(row)] for course, row in asked.items() if course not in had],
-                        now=facts_of(section for row in own for section in row.here),
-                        hours=hours,
-                        room=_left(room, hours, placed),
-                        steps=steps,
-                    )
-                )
+                left_out = [course for course in asked if course not in had]
+                beside = lets_in(left_out, now, placed)
+                said = {course: one for course, one in beside.items() if one["ways"]}
+                lacking = [course for course in nowhere if course not in said]
+                said |= _instead(lacking, placed, required, partial(lets_in, nowhere, now))
+                found[week] = [said[course] for course in left_out if course in said]
             option["swap_suggestions"] = found[week]
         return next(iter(found.values()))
 
@@ -363,6 +385,67 @@ def for_build(
             steps=steps,
         )
     )
+
+
+#: Suggestions as plain data, by course.
+_Said = dict[str, dict[str, Any]]
+
+
+def _instead(
+    courses: Collection[str],
+    placed: Mapping[str, int],
+    required: Collection[str],
+    lets_in: Callable[[Mapping[str, int]], _Said],
+) -> _Said:
+    """What lets in the courses that nothing lets in beside all the placed ones: a change, and some
+    of the others gone. As few as will do, and never a required one. ``lets_in`` says what does
+    beside those that remain.
+
+    Where nothing helps beside the required ones alone, nothing does. One that fits there as the
+    week is needs no change, and nothing is said of it.
+    """
+    if not courses:
+        return {}
+    others = [course for course in placed if course not in required]
+
+    def without(gone: Collection[str]) -> dict[str, int]:
+        return {course: section for course, section in placed.items() if course not in gone}
+
+    alone = {course: one for course, one in lets_in(without(others)).items() if course in courses}
+    found = {course: one for course, one in alone.items() if not one["ways"]}
+    for fewer in range(1, len(others) + 1):
+        looking = [course for course in alone if course not in found]
+        if not looking:
+            break
+        answers = [(gone, lets_in(without(gone))) for gone in combinations(others, fewer)]
+        for course in looking:
+            by_change: dict[frozenset[int], list[dict[str, Any]]] = {}
+            for gone, answer in answers:
+                for way in answer[course]["ways"] if course in answer else ():
+                    change = frozenset(c["term_section_id"] for c in way["changes"])
+                    by_change.setdefault(change, []).append({**way, "instead_of": [list(gone)]})
+            if by_change:
+                # Each that could go by itself is named. Of several at once, one choice is enough.
+                ways = [
+                    _whichever_goes(same) if fewer == 1 else same[0] for same in by_change.values()
+                ]
+                ways.sort(key=lambda way: len(way["changes"]))
+                found[course] = {**alone[course], "ways": ways[:WAYS_SHOWN]}
+    return found
+
+
+def _whichever_goes(ways: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    """One way for several that ask for the same change where another course goes. It says what is
+    so of each of them, and nothing of the week, which is another one for each."""
+    first, *others = ways
+    if not others:
+        return first
+    of_each = {
+        name: [one for one in first[name] if all(one in way[name] for way in others)]
+        for name in ("places", "moved", "also")
+    }
+    gone = [courses for way in ways for courses in way["instead_of"]]
+    return {**first, **of_each, "now": None, "after": None, "instead_of": gone}
 
 
 def _asked(course: str, allowed: tuple[Section, ...], held: Row[Section] | None) -> Row[Section]:
@@ -418,6 +501,8 @@ def as_data(suggestions: Iterable[Suggestion]) -> list[dict[str, Any]]:
                     "now": way.now.row,
                     "after": way.after.row,
                     "also": list(also),
+                    # What goes for it: any one of these, each a list of courses (`_instead`).
+                    "instead_of": [],
                 }
                 for way, also in zip(suggestion.ways, suggestion.also, strict=True)
             ],

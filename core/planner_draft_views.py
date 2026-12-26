@@ -59,9 +59,10 @@ from .services.student_plan_page import (
     compare_options,
     graduation,
     held_meetings,
+    left_to_say,
     plan_progress,
     recommended_codes,
-    ways_above,
+    ways_in,
     why_in_none,
 )
 from .services.student_planner import PlannerUnavailable
@@ -236,7 +237,10 @@ def _workspace_json(
 
 
 def _alternative_json(
-    compared: dict[str, Any], names: dict[str, str], requested: set[str]
+    compared: dict[str, Any],
+    names: dict[str, str],
+    requested: set[str],
+    said_above: dict[str, list[dict[str, Any]]],
 ) -> dict[str, Any]:
     """One timetable, read against what the student holds (`student_plan_page.compare_options`)."""
     alternative = compared["option"]
@@ -281,7 +285,10 @@ def _alternative_json(
             for meeting in compared["meetings"]
         ],
         "dropped": compared["dropped"],
-        "left_out": compared["left_out"],
+        "left_out": [
+            {**item, "ways": left_to_say(item["ways"], said_above.get(item["course_code"]))}
+            for item in compared["left_out"]
+        ],
         "graduation": compared["graduation"],
     }
 
@@ -358,10 +365,15 @@ def _draft_json(draft: Any, *, prefer_arabic_names: bool = False) -> dict[str, A
     )
     tried_for = str(made_from.get("tried_for") or "")
     compared = compare_options(plan, built, by_code, outlook, tried_for=tried_for)
-    # What would let in a course that no timetable has: beside them, or beside what is held when
-    # there is none to show.
-    beside_each = [row["option"].get("swap_suggestions") or [] for row in compared]
-    ways = ways_above(beside_each or [made_from.get("swap_suggestions") or []])
+    # What lets in a course that no timetable has stands above them all. It is what is so beside
+    # the first one, or beside what is held when there is none to show.
+    first = compared[0]["option"] if compared else made_from
+    in_none = {str(item.get("course_code") or "") for item in unplaced}
+    said_above = {
+        code: ways
+        for code, ways in ways_in(first.get("swap_suggestions") or []).items()
+        if code in in_none
+    }
     names = _names(
         {code for code in codes if code}
         | set(plan.held)
@@ -404,7 +416,9 @@ def _draft_json(draft: Any, *, prefer_arabic_names: bool = False) -> dict[str, A
             "outdated": bool(plan.gone),
             "selected_alternative": "",
         },
-        "alternatives": [_alternative_json(option, names, set(codes)) for option in compared],
+        "alternatives": [
+            _alternative_json(option, names, set(codes), said_above) for option in compared
+        ],
         "unplaced": [
             {
                 **_unplaced_json(item, names),
@@ -412,7 +426,7 @@ def _draft_json(draft: Any, *, prefer_arabic_names: bool = False) -> dict[str, A
                 # student could do about it. A course refused before the build has its reason in
                 # `workspace.plan.refused`.
                 "why": why_in_none(code, by_code[code], plan) if code in by_code else "",
-                "ways": ways.get(code),
+                "ways": said_above.get(code),
             }
             for item in unplaced
             for code in [str(item.get("course_code") or "")]

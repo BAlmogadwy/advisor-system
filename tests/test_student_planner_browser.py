@@ -418,7 +418,7 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
         expect(box).to_contain_text("It fits if you change SP202 from M1 to M2")
         expect(box).to_contain_text("Mon, Wed 13:00\u201314:15")
         expect(page.locator("#stpTabs")).to_be_hidden()
-        page.locator('#stpRoot [data-key="try:SP212:0"]').focus()
+        page.locator('#stpRoot [data-key="try:above:SP212:0"]').focus()
         page.keyboard.press("Enter")
         expect(page.locator("#stpTabs")).to_be_visible()
         expect(page.locator("#stpShow")).to_have_attribute("aria-busy", "false")
@@ -462,6 +462,7 @@ class StudentPlannerBrowserTests(StaticLiveServerTestCase):
             "now": week,
             "after": {**week, "days_on_campus": 5, "idle_minutes": 345},
             "also": ["STAT301", "STAT302", "STAT303"],
+            "instead_of": [["STAT304", "STAT305", "STAT306"]],
         }
         ways = [way, way, way]
 

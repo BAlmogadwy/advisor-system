@@ -55,19 +55,23 @@ def change(old, old_tsid, *new, **same):
     return {**place(*new, **same), "from_section": old, "from_term_section_id": old_tsid}
 
 
-def way(places, changes, *, moved=(), days=0, waiting=0, also=()):
+def way(places, changes, *, moved=(), days=0, waiting=0, also=(), instead_of=()):
+    """``instead_of``: any one of these goes for it, "CS351", or "CS351+STAT305" together."""
     after = {
         **WEEK,
         "days_on_campus": WEEK["days_on_campus"] + days,
         "idle_minutes": WEEK["idle_minutes"] + waiting,
     }
+    # Each of several courses leaves another week, and the server says none.
+    one_week = len(instead_of) < 2
     return {
         "places": list(places),
         "changes": list(changes),
         "moved": list(moved),
-        "now": WEEK,
-        "after": after,
+        "now": WEEK if one_week else None,
+        "after": after if one_week else None,
         "also": list(also),
+        "instead_of": [codes.split("+") for codes in instead_of],
     }
 
 
@@ -195,6 +199,45 @@ WORDS = [
         "AI331 في §M1 (أحد ثلا 10:00-11:15) · CS111 في §M4 (خم 12:00-13:15)"
         " · يمكن إدراج CS351 وSTAT305 أيضًا",
     ),
+    (  # another course of the option goes for it
+        suggestion("AI342", ways=[way([AI342], [CS301_M3], days=-1, instead_of=["AI331"])]),
+        "AI342 fits instead of AI331 if CS301 moves from §M1 to §M3 (Mon Wed 08:00-09:15).",
+        "AI342 in §M1 (Sun 13:00-14:15) · 1 day less on campus",
+        "يمكن إدراج AI342 بدلًا من AI331 إذا انتقل CS301 من §M1 إلى §M3 (اثن أرب 08:00-09:15).",
+        "AI342 في §M1 (أحد 13:00-14:15) · أيام الحضور أقل بيوم واحد",
+    ),
+    (  # any one of several, each with a week of its own
+        suggestion(
+            "AI342",
+            ways=[
+                way([AI342], [CS301_M3], instead_of=["AI331", "CS351", "CS111::PROGRAMMING"]),
+            ],
+        ),
+        "AI342 fits instead of AI331, CS351 or CS111 if CS301 moves from §M1 to §M3"
+        " (Mon Wed 08:00-09:15).",
+        "AI342 in §M1 (Sun 13:00-14:15)",
+        "يمكن إدراج AI342 بدلًا من AI331 أو CS351 أو CS111 إذا انتقل CS301 من §M1 إلى §M3"
+        " (اثن أرب 08:00-09:15).",
+        "AI342 في §M1 (أحد 13:00-14:15)",
+    ),
+    (  # and in a section of its own beside each of them, so nothing more is said
+        suggestion("AI342", ways=[way([], [CS301_M3], instead_of=["AI331", "CS351"])]),
+        "AI342 fits instead of AI331 or CS351 if CS301 moves from §M1 to §M3"
+        " (Mon Wed 08:00-09:15).",
+        None,
+        "يمكن إدراج AI342 بدلًا من AI331 أو CS351 إذا انتقل CS301 من §M1 إلى §M3"
+        " (اثن أرب 08:00-09:15).",
+        None,
+    ),
+    (  # several at once
+        suggestion("AI342", ways=[way([AI342], [CS301_M3], instead_of=["AI331+CS351"])]),
+        "AI342 fits instead of AI331 and CS351 if CS301 moves from §M1 to §M3"
+        " (Mon Wed 08:00-09:15).",
+        "AI342 in §M1 (Sun 13:00-14:15)",
+        "يمكن إدراج AI342 بدلًا من AI331 وCS351 إذا انتقل CS301 من §M1 إلى §M3"
+        " (اثن أرب 08:00-09:15).",
+        "AI342 في §M1 (أحد 13:00-14:15)",
+    ),
 ]
 
 TITLE = {"en": "Swaps that make room", "ar": "تبديلات تفسح المجال"}
@@ -251,7 +294,8 @@ class PlannerBoardSwapsTests(PlannerBoardCase):
                 expect(page.get_by_role("region", name=TITLE[language])).to_be_visible()
                 line, facts = (1, 2) if language == "en" else (3, 4)
                 self.assertEqual(self._lines(page), [row[line] for row in WORDS])
-                self.assertEqual(self._texts(page, ".plb-sw-x"), [row[facts] for row in WORDS])
+                said = [row[facts] for row in WORDS if row[facts]]
+                self.assertEqual(self._texts(page, ".plb-sw-x"), said)
                 self.assertEqual(self._text(page, "#plbSwapsSeats"), SEATS[language])
                 self.assertEqual(self._text(page, "#plbSwapsNone"), "")
                 page.context.close()
@@ -284,6 +328,24 @@ class PlannerBoardSwapsTests(PlannerBoardCase):
                 self.assertEqual(self._lines(page)[1], alone)
                 page.locator("#plbSwaps summary").nth(1).click()
                 expect(shown).to_have_count(7)
+                page.context.close()
+
+    def test_a_way_that_costs_a_course_says_so_among_the_other_ways_too(self) -> None:
+        ways = [
+            way([AI342], [cs301_to(f"M{n}", 30 + n)], instead_of=[code])
+            for n, code in ((3, "AI331"), (5, "CS351"))
+        ]
+        for language, second in (
+            ("en", "AI342 fits instead of CS351 if CS301 moves from §M1 to §M5 (Thu 08:00-10:30)."),
+            (
+                "ar",
+                "يمكن إدراج AI342 بدلًا من CS351 إذا انتقل CS301 من §M1 إلى §M5 (خم 08:00-10:30).",
+            ),
+        ):
+            with self.subTest(language=language):
+                reply = build_reply([option("B1", suggestion("AI342", ways=ways))])
+                page, _fake = self._swaps(reply, language=language)
+                self.assertEqual(self._lines(page)[1], second)
                 page.context.close()
 
     def test_that_no_change_helps_is_said_only_after_everything_was_looked_at(self) -> None:
@@ -339,7 +401,7 @@ class PlannerBoardSwapsTests(PlannerBoardCase):
         self.assertIn("§M3", self._lines(page)[0])
         self.assertEqual(self._after(page), "plbSecs")  # beside the week, under its sections
         top = page.evaluate(week)
-        # The registered week is no option, and an option that places fewer has none.
+        # The registered week is no option, and this option has nothing to say.
         for tab in (page.locator("#plbTabRegistered"), page.locator("#plbTabs [data-opt='C1']")):
             tab.click()
             expect(page.locator("#plbSwaps")).to_be_hidden()
@@ -558,7 +620,8 @@ class PlannerBoardSwapsTests(PlannerBoardCase):
 
     def test_on_a_phone_nothing_sticks_out_and_every_control_can_be_pressed(self) -> None:
         swaps = [row[0] for row in WORDS[:2]]
-        swaps[0] = {**swaps[0], "ways": [*swaps[0]["ways"], *swaps[1]["ways"]]}
+        costly = way([AI342], [CS301_M3, CS322_M5], instead_of=["AI331", "CS351", "STAT305"])
+        swaps[0] = {**swaps[0], "ways": [costly, *swaps[1]["ways"], costly]}
         for language in ("en", "ar"):
             for reply in (build_reply([option("B1", *swaps)]), no_option(*swaps)):
                 with self.subTest(language=language, options=len(reply["options"])):

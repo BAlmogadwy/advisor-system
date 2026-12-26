@@ -1049,7 +1049,7 @@ const change = (code, from, to, extra = {}) => ({
   course_code: code, from_section: from, section: to, section_id: 900, same_times: [], meetings: M1330, ...extra,
 });
 const WEEK_NOW = { days_on_campus: 3, earliest_start: '09:00', latest_end: '14:15', idle_minutes: 100 };
-const aWay = (extra = {}) => ({ changes: [change('SP202', 'M1', 'M2')], moved: [], now: WEEK_NOW, after: WEEK_NOW, also: [], ...extra });
+const aWay = (extra = {}) => ({ changes: [change('SP202', 'M1', 'M2')], moved: [], now: WEEK_NOW, after: WEEK_NOW, also: [], instead_of: [], ...extra });
 const BEST = say(`It fits if you change SP202 from M1 to M2 (${TIMES}).`, `يمكن إدراجه إذا تغيّرت شعبة SP202 من M1 إلى M2 (${TIMES}).`);
 
 /* The plan with SP212 in no timetable, and what the server found for it. */
@@ -1083,7 +1083,7 @@ test('the way the server found is said under the reason, with a button and a wor
   assert.equal(page.text(why), say('SP212 is in no timetable: every section clashes with a course that keeps its section.',
     'لا يدخل SP212 في أي جدول: كل شعبه تتعارض مع مقرر يحتفظ بشعبته.'));
   assert.ok(page.text(line).startsWith(BEST), page.text(line));
-  const button = page.key('try:SP212:0');
+  const button = page.key('try:above:SP212:0');
   assert.equal(page.text(button), TRY);
   assert.equal(button.type, 'button');
   assert.equal(page.document.getElementById(button.getAttribute('aria-describedby')), line, 'read with the change it tries');
@@ -1118,6 +1118,23 @@ test('one change or two, sections at the same times, and what else moves or fits
   ]) {
     assert.equal(await said(aWay({ also })), `${BEST} ${say(en, `ويمكن حينها إدراج ${ar} أيضًا.`)}`);
   }
+});
+
+test('the courses that go for it are named: any one of several, or several at once', async (t) => {
+  for (const [gone, en, ar] of [
+    [[['SP213']], 'SP213', 'SP213'],
+    [[['SP213'], ['SP301']], 'SP213 or SP301', 'SP213 أو SP301'],
+    [[['SP213'], ['SP301'], ['SP302']], 'SP213, SP301 or SP302', 'SP213 أو SP301 أو SP302'],
+    [[['SP213', 'SP301']], 'SP213 and SP301', 'SP213 وSP301'],
+  ]) {
+    const page = await open(t, { first: nowhere([aWay({ instead_of: gone })]) });
+    assert.deepEqual(lines(page), [say(
+      `It fits instead of ${en} if you change SP202 from M1 to M2 (${TIMES}).`,
+      `يمكن إدراجه بدلًا من ${ar} إذا تغيّرت شعبة SP202 من M1 إلى M2 (${TIMES}).`)]);
+  }
+  // Each of several courses leaves another week, and the server says none.
+  const page = await open(t, { first: nowhere([aWay({ instead_of: [['SP213'], ['SP301']], now: null, after: null, also: ['SP302'] })]) });
+  assert.ok(lines(page)[0].endsWith(say('SP302 fits then too.', 'ويمكن حينها إدراج SP302 أيضًا.')), lines(page)[0]);
 });
 
 test('what the change does to the week is said only where it does something', async (t) => {
@@ -1168,7 +1185,7 @@ test('a way not looked for says nothing, and none found is said', async (t) => {
   assert.ok(!side.text(sidePanel(side)).includes(SEATS));
 });
 
-test('the advice to let a course move is kept only where no change was looked for', async (t) => {
+test('the advice to let a course move is for when nothing better is known', async (t) => {
   for (const [fixed, reason, advice] of [
     [false, say('every section clashes with a course that keeps its section.', 'كل شعبه تتعارض مع مقرر يحتفظ بشعبته.'),
       say('Let that course take any section.', 'يمكن السماح بأي شعبة لذلك المقرر.')],
@@ -1186,64 +1203,56 @@ test('the advice to let a course move is kept only where no change was looked fo
     const start = say('SP212 is in no timetable: ', 'لا يدخل SP212 في أي جدول: ');
     assert.equal(await why(null), `${start}${reason} ${advice}`);
     assert.equal(await why(undefined), `${start}${reason} ${advice}`);
-    assert.equal(await why([]), `${start}${reason}`);
+    // That no change of the others helps is said of the section that was chosen. Another may do.
+    assert.equal(await why([]), `${start}${reason}${fixed ? ` ${advice}` : ''}`);
     assert.equal(await why([aWay()]), `${start}${reason}`);
   }
 });
 
-test('the advice stands where a timetable below has a way, and not where each looked in vain', async (t) => {
-  const advice = say('Let that course take any section.', 'يمكن السماح بأي شعبة لذلك المقرر.');
-  const advised = async (...beside) => {
-    const page = await open(t, {
-      first: leftOut([{ course_code: 'SP213', reason: 'clash', ways: beside[0] }], {
-        unplaced: [{ course_code: 'SP213', course_name: '', reason: '', why: 'clash', ways: null }],
-        edit: (reply) => {
-          reply.alternatives = beside.map((ways, i) => ({
-            ...copy(reply.alternatives[0]), key: `option-${i}`, left_out: [
-              { course_code: 'SP212', reason: 'clash', ways: [aWay()] },
-              ...(ways === undefined ? [] : [{ course_code: 'SP213', reason: 'clash', ways }]),
-            ],
-          }));
-        },
-      }),
-    });
-    return page.text(box(page).querySelector('.stp-why')).endsWith(advice);
-  };
-  assert.equal(await advised([], [aWay()]), true, 'letting the course move is that way');
-  assert.equal(await advised(null, null), true, 'nobody knows');
-  assert.equal(await advised(null, undefined), true);
-  assert.equal(await advised([], null), false);
-  assert.equal(await advised(null, []), false);
-  assert.equal(await advised([], []), false);
-});
-
-test('each course has its way said once: above the timetables, or beside the one that leaves it out', async (t) => {
-  const courses = [
-    { course_code: 'SP212', reason: 'clash', ways: [aWay()] },
-    { course_code: 'SP213', reason: 'clash', ways: [aWay({ changes: [change('SP201', 'M1', 'M9')] })] },
-    { course_code: 'SP301', reason: 'clash', ways: [aWay()] },
-  ];
-  const unplaced = [{ course_code: 'SP212', course_name: '', reason: '', why: 'clash', ways: [aWay()] }];
-  const page = await open(t, { first: leftOut(courses, { unplaced }) });
-  assert.equal(lines(page).length, 1);
-  const [above, second, third] = items(page);
-  assert.equal(above.querySelector('.stp-ways'), null, 'said above already');
-  assert.ok(lines(page, second)[0].includes('M9'));
+test('a course can have one way above the timetables and another beside the one that leaves it out', async (t) => {
+  const beside = [aWay({ changes: [change('SP201', 'M1', 'M9')] }), aWay({ changes: [change('SP201', 'M1', 'M8')] })];
+  const page = await open(t, {
+    first: leftOut([
+      { course_code: 'SP212', reason: 'clash', ways: beside },
+      { course_code: 'SP213', reason: 'clash', ways: null },
+      { course_code: 'SP301', reason: 'clash', ways: [aWay()] },
+    ], {
+      unplaced: [{ course_code: 'SP212', course_name: '', reason: '', why: 'clash', ways: [aWay(), aWay({ changes: [change('SP202', 'M1', 'M6')] })] }],
+    }),
+  });
+  for (const [key, node, section] of [
+    ['try:above:SP212:0', box(page), 'M2'],
+    ['try:above:SP212:1', box(page), 'M6'],
+    ['try:beside:SP212:0', sidePanel(page), 'M9'],
+    ['try:beside:SP212:1', sidePanel(page), 'M8'],
+  ]) {
+    const button = page.key(key);
+    assert.ok(node.contains(button), key);
+    const read = page.document.getElementById(button.getAttribute('aria-describedby'));
+    assert.ok(node.contains(read) && page.text(read).includes(section), `${key} is read with its own change`);
+  }
+  const [, second, third] = items(page);
+  assert.equal(second.querySelector('.stp-ways'), null, 'the server gave it none');
   assert.equal(lines(page, third).length, 1);
-  assert.equal(page.document.querySelectorAll('[data-key="try:SP212:0"]').length, 1);
-  assert.ok(box(page).contains(page.key('try:SP212:0')));
   assert.equal(times(page.text(box(page)), SEATS), 1);
   assert.equal(times(page.text(sidePanel(page)), SEATS), 1, 'once for the box, not once for each course');
-  // With the only offer above, the box beside has nothing to say of seats.
-  const alone = await open(t, { first: leftOut(courses.slice(0, 1), { unplaced }) });
+  // Opening the others of one leaves those of the other as they are.
+  const folds = () => [box(page), sidePanel(page)].map((node) => node.querySelector('details').open);
+  const heard = new Promise((resolve) => box(page).querySelector('details').addEventListener('toggle', resolve, { once: true }));
+  box(page).querySelector('details').open = true;
+  await heard;
+  page.window.dispatchEvent(Object.assign(new page.window.Event('pageshow'), { persisted: true }));
+  await settle();
+  assert.deepEqual(folds(), [true, false]);
+  // With nothing offered beside it, the panel has no word on seats.
+  const alone = await open(t, { first: leftOut([{ course_code: 'SP213', reason: 'clash', ways: null }]) });
   assert.equal(times(alone.text(sidePanel(alone)), SEATS), 0);
 });
 
-test('where the box above cannot speak for every timetable, each says what is so beside it', async (t) => {
-  const unplaced = [{ course_code: 'SP213', course_name: '', reason: '', why: 'clash', ways: null }];
+test('each timetable says what is so beside it', async (t) => {
   const page = await open(t, {
-    first: leftOut([{ course_code: 'SP213', reason: 'clash', ways: [] }], {
-      unplaced,
+    first: leftOut([{ course_code: 'SP213', reason: 'clash', ways: null }], {
+      unplaced: [{ course_code: 'SP213', course_name: '', reason: '', why: 'clash', ways: [aWay({ instead_of: [['SP211']] })] }],
       edit: (reply) => {
         const other = copy(reply.alternatives[0]);
         Object.assign(other, { key: 'other', left_out: [{ course_code: 'SP213', reason: 'clash', ways: [aWay()] }] });
@@ -1251,16 +1260,10 @@ test('where the box above cannot speak for every timetable, each says what is so
       },
     }),
   });
-  assert.equal(box(page).querySelector('.stp-ways'), null);
-  assert.ok(page.text(items(page)[0]).endsWith(NO_WAY));
+  assert.equal(items(page)[0].querySelector('.stp-ways'), null);
   await page.press('tab:1');
   assert.ok(lines(page, items(page)[0])[0].startsWith(BEST));
   assert.equal(times(page.text(sidePanel(page)), SEATS), 1);
-  // Where it can, no timetable says it again.
-  unplaced[0].ways = [];
-  const above = await open(t, { first: leftOut([{ course_code: 'SP213', reason: 'clash', ways: [] }], { unplaced }) });
-  assert.ok(above.text(box(above)).endsWith(NO_WAY));
-  assert.equal(sidePanel(above).querySelector('.stp-ways'), null);
 });
 
 test('two courses in no timetable share one word on seats', async (t) => {
@@ -1301,9 +1304,9 @@ test('the other ways are folded away, each with its line and its button', async 
     assert.equal(details.open, false);
     assert.equal(page.text(details.querySelector('summary')), summary);
     assert.equal(details.querySelectorAll('.stp-way').length, ways.length - 1);
-    assert.equal(details.contains(page.key('try:SP212:0')), false, 'the best way is in sight');
+    assert.equal(details.contains(page.key('try:above:SP212:0')), false, 'the best way is in sight');
     ways.forEach((way, i) => {
-      const button = page.key(`try:SP212:${i}`);
+      const button = page.key(`try:above:SP212:${i}`);
       assert.equal(details.contains(button), i > 0);
       const line = page.document.getElementById(button.getAttribute('aria-describedby'));
       assert.ok(page.text(line).includes(way.changes[0].section), `way ${i}`);
@@ -1327,7 +1330,7 @@ test('a redraw folds nothing the student opened, and keeps the keyboard', async 
     await heard;
   };
   await unfold(true);
-  for (const key of ['ways:SP212', 'try:SP212:1']) {
+  for (const key of ['ways:above:SP212', 'try:above:SP212:1']) {
     const before = page.key(key);
     before.focus();
     // Coming back with the Back button reads the plan and draws it all again.
@@ -1349,7 +1352,7 @@ test('trying a way fixes its sections, says so and makes the timetables again at
   const reply = held();
   const two = aWay({ changes: [change('SP202', 'M1', 'M2', { section_id: 902 }), change('SP201', 'M1', 'M4', { section_id: 904 })], moved: [change('SP211', 'M1', 'M2', { section_id: 911 })] });
   const page = await open(t, { first: nowhere([two]), answers: { build: async () => { await reply.promise; return null; } } });
-  await page.press('try:SP212:0');
+  await page.press('try:above:SP212:0');
   assert.deepEqual(page.requests.map((request) => request.step), ['read', 'edit', 'build']);
   assert.deepEqual(page.saves(), [{
     course_codes: ['SP212'], fixed_sections: { SP202: 902, SP201: 904 }, open_courses: [], dropped_courses: [], keep_current_sections: true,
@@ -1366,7 +1369,7 @@ test('trying a way fixes its sections, says so and makes the timetables again at
 
 test('another way tries its own sections', async (t) => {
   const page = await open(t, { first: nowhere(THREE) });
-  await page.press('try:SP212:2');
+  await page.press('try:above:SP212:2');
   assert.deepEqual(page.saves()[0].fixed_sections, { SP201: 907 });
 });
 
@@ -1375,7 +1378,7 @@ test('a way beside a timetable is tried the same way, over a section chosen befo
     edit: (reply) => { Object.assign(reply.workspace.plan.held.find((row) => row.course_code === 'SP202'), { choice: 'any' }); },
   });
   const page = await open(t, { first });
-  await page.press('try:SP213:0');
+  await page.press('try:beside:SP213:0');
   assert.deepEqual(page.requests.map((request) => request.step), ['read', 'edit', 'build']);
   assert.deepEqual(page.saves()[0].fixed_sections, { SP202: 902 });
   assert.deepEqual(page.saves()[0].open_courses, [], 'fixed, so no longer open to any section');
@@ -1388,7 +1391,7 @@ test('the course a way was tried for is asked for until something else is chosen
     first: nowhere([aWay({ changes: [change('SP202', 'M1', 'M2', { section_id: 902 })] })]),
     answers: { build: () => { refusals -= 1; return refusals < 0 ? null : { status: 429, body: {}, wait: 60 }; } },
   });
-  await page.press('try:SP212:0');
+  await page.press('try:above:SP212:0');
   await page.press('show');
   assert.deepEqual(builds(page), [{ with_course: 'SP212' }, { with_course: 'SP212' }], 'too many at once: asked again a little later');
   await click(page, 'stpEdit');
@@ -1399,7 +1402,7 @@ test('the course a way was tried for is asked for until something else is chosen
 
 test('a plan read again from the server asks for no course in particular', async (t) => {
   const page = await open(t, { first: nowhere([aWay()]), answers: { build: () => ({ status: 409, body: {} }) } });
-  await page.press('try:SP212:0');
+  await page.press('try:above:SP212:0');
   await page.press('show');
   assert.deepEqual(builds(page), [{ with_course: 'SP212' }, {}]);
 });
@@ -1412,7 +1415,7 @@ test('while timetables are being made a try does nothing', async (t) => {
   await click(page, 'stpEdit');
   await page.press('show');
   const asked = page.requests.length;
-  await page.press('try:SP212:0');
+  await page.press('try:above:SP212:0');
   assert.equal(page.requests.length, asked);
   assert.deepEqual(page.toasts, []);
   assert.equal(box(page).hidden, false, 'nothing was changed');
@@ -1424,9 +1427,9 @@ test('while timetables are being made a try does nothing', async (t) => {
 
 test('a plan that has ended offers no try', async (t) => {
   const page = await open(t, { first: nowhere([aWay()]), answers: { build: () => ({ status: 410, body: {} }) } });
-  assert.equal(page.key('try:SP212:0').disabled, false);
+  assert.equal(page.key('try:above:SP212:0').disabled, false);
   await page.press('show');
-  assert.equal(page.key('try:SP212:0').disabled, true);
+  assert.equal(page.key('try:above:SP212:0').disabled, true);
 });
 
 // ── the list for the advisor ─────────────────────────────────────────────
