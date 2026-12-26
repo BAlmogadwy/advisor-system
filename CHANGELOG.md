@@ -5,30 +5,9 @@ and how each change was checked. How a change gets online is in
 [RELEASE_RUNBOOK.md](RELEASE_RUNBOOK.md); why something is the way it is, in
 [DECISIONS.md](DECISIONS.md).
 
-## Waiting for the next release
-
-- **The MRI page is deleted**, with the MRI tab of the Timetable Workspace and every link to them.
-  No saved timetable changes, and the conflict lists, the graph and the split view stay. The two
-  error pages now use the same Arabic font as the rest of the site.
-
-- **Missing High Priority can show only what shortens graduation.** The new filter "Missing other"
-  keeps the courses of the other semesters that have an open section for the student and bring
-  graduation forward if added to this term's timetable, and says by how many terms. It uses the
-  forecast of the student's own graduation page and the sections of the student planner. An
-  elective of the plan counts only through the courses mapped to it this term, and is named by
-  them. A course that no longer fits in the 19 hours is kept only if it still helps in the place
-  of another course, and is marked. The Excel file follows the filter.
-
-- **An elective of the plan is shown as the courses mapped to it**, not as AI1 or DS2: in the staff
-  planner, on My courses, the plan map and the graduation pages with their Excel file, in the
-  dashboard's plan tracker, and in the group reports, the conflict matrix and their files. Each
-  term goes by its own mapping. One that nothing is mapped to yet keeps its own name, as most do
-  in the later terms of a forecast. The forecast itself does not change. The AI adviser names the
-  courses too.
-
 ## 21 to 26 December 2026
 
-All of this is online since release **H1226** (26 December 2026, commit `8e25d763`, last
+All of this is online since release **E1226** (26 December 2026, commit `ad56eecb`, last
 migration `0098`).
 
 ### For students
@@ -45,6 +24,11 @@ migration `0098`).
 - **Only passed courses open others** while the plan is for the running term: in the suggestions on
   the home page and in the AI adviser, as in the planner. The adviser refuses a blocked course that
   the student names, and says why (#421, #422).
+- **An elective of the plan is shown as the courses mapped to it**, not as AI1 or DS2: on My
+  courses, the plan map and the graduation page, in the staff planner, the dashboard's plan tracker,
+  the group reports, the conflict matrix and their files. Each term goes by its own mapping. One
+  that nothing is mapped to yet keeps its own name, as most do in the later terms of a forecast.
+  The forecast itself does not change (#427). The AI adviser names the courses too (#428).
 - **A shorter academic summary** on the home page: four numbers (#420).
 - **Closed sections are not offered.** Whoever is registered in one keeps it (#417).
 - **Two courses with one code are told apart** (CS111, CS112, PHYS103), also before anybody has
@@ -65,6 +49,14 @@ migration `0098`).
   students who will come count as demand (#408).
 - **Missing High Priority** leaves out students who left for good. A join year can be typed as
   1445 or 45, and the Excel buttons follow the filters (#423).
+- **Missing High Priority can show only what shortens graduation.** The filter "Missing other"
+  keeps the courses of the other semesters that have an open section for the student and bring
+  graduation forward if added to this term's timetable, and says by how many terms. It uses the
+  forecast of the student's own graduation page and the sections of the student planner. A course
+  that no longer fits in the 19 hours is kept only if it still helps in the place of another
+  course, and is marked. The Excel file follows the filter (#426).
+- **The MRI page is deleted**, with the MRI tab of the Timetable Workspace and every link to them.
+  No saved timetable changes, and the conflict lists, the graph and the split view stay (#425).
 - **The instructor screens** are limited to the person's own area (#366). With the new roles a
   head of department changes instructors there, and a general advisor only looks at them.
 

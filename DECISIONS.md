@@ -351,3 +351,17 @@
   nobody could merge meanwhile. Ten updates in one release wait as long as one.
 - **Consequences:** One tool makes every release. A small change gets a shorter rehearsal; the full
   test, the backup, the questions to the live data and the way back are the same for all.
+
+## ADR-020: An elective of the plan is shown as the courses mapped to it
+- **Decision:** `mapped_electives.electives_of_plan` says what an elective of a plan (AI1, DS2) can
+  still be for one student in one term: the courses the department has mapped to it for that term.
+  Every screen, report, file and answer of the AI adviser names those. A term that nothing is
+  mapped for keeps the elective's own name, and the list of one term is never used for another.
+- **Status:** Accepted
+- **Date:** 2026-12-26
+- **Rationale:** Nobody can register in AI1, and a forecast cannot know which course a later term
+  will offer.
+- **Consequences:** The code of the row stays AI1 inside the reports, the maps and the links; only
+  what a person reads changes. A course being taken counts for one elective, by the rule of the
+  forecast. "University Elective" and "Free Elective" rows are no placeholders in this sense and
+  stay as they are.
