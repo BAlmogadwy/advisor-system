@@ -1403,7 +1403,7 @@
   }
 
   function wayIn(code, way, index) {
-    const line = el('p', '', wayWords(way));
+    const line = el('p', 'wk-said', wayWords(way));
     line.id = `stpWay-${code.replace(/\W/g, '_')}-${index}`;
     const go = button('stp-add stp-try', `try:${code}:${index}`, T.tryIt, () => tryWay(way));
     // Several buttons say the same: each is read with the change it tries.

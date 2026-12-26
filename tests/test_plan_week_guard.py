@@ -19,9 +19,20 @@ FILES = "partials/week_files.html"
 PICTURE = ROOT / "telegram_gateway/templates/telegram_gateway/card.html"
 
 NAME = re.compile(r"\bwk(?:-[a-z0-9]+)*\b")
-#: The frame, its key, the notes under it, the lines in its place, the colour beside a name, and
-#: the list beside a week: what a page writes itself. Everything else of a week is the drawing.
-OF_A_PAGE = {"wk", "wk-lg", "wk-note", "wk-lines", "wk-sw", "wk-pair", "wk-list", "wk-when"}
+#: The frame, its key, the notes under it, the lines in its place, the colour beside a name, the
+#: list beside a week, and a sentence with class times in it: what a page writes itself.
+#: Everything else of a week is the drawing.
+OF_A_PAGE = {
+    "wk",
+    "wk-lg",
+    "wk-note",
+    "wk-lines",
+    "wk-sw",
+    "wk-pair",
+    "wk-list",
+    "wk-when",
+    "wk-said",
+}
 
 
 def _read(path: Path) -> str:

@@ -1060,7 +1060,8 @@ function nowhere(ways, edit = () => {}) {
   return reply;
 }
 const box = (page) => page.$('stpOutcome');
-const lines = (page, node = box(page)) => [...node.querySelectorAll('.stp-way > p')].map((item) => page.text(item));
+// Each bears the name by which the week's own style lets the class times in it break like words.
+const lines = (page, node = box(page)) => [...node.querySelectorAll('.stp-way > p.wk-said')].map((item) => page.text(item));
 const times = (text, part) => text.split(part).length - 1;
 
 /* Timetables that leave courses out: the side panel of the first one. */

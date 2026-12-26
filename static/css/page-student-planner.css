@@ -229,9 +229,6 @@
 .stp-ways + .stp-why { margin-block-start: 12px; }
 .stp-way { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 .stp-way > p { flex: 1 1 220px; min-width: 0; }
-/* Inside a sentence the days and their hour break like its other words: a week of five days is
-   wider than the panel, and in one piece it would leave its brackets on lines of their own. */
-.stp-ways .wk-nb { display: inline; white-space: normal; }
 .stp-ways summary { inline-size: fit-content; padding-block: 8px; font-weight: 600; color: var(--text-brand); cursor: pointer; }
 .stp-ways summary:focus-visible { outline: 2px solid var(--text-brand); outline-offset: 2px; }
 .stp-ways details > .stp-way { padding-block: 8px 2px; border-block-start: 1px solid var(--line); }
