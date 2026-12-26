@@ -1635,6 +1635,85 @@ def _said_to_have_no_section(lines: list[str]) -> set[str] | None:
     return told
 
 
+#: «عادةً ما تكون في آخر أسبوعين»: no function tells how things usually are.
+_USUALLY = re.compile(
+    r"(?<![\u0621-\u064a])(?:عاد[ةه]|غالب[اً]*|في\s+(?:الغالب|العادة|المعتاد))(?![\u0621-\u064a])"
+    r"|\b(?:usually|typically|normally|generally)\b",
+    re.IGNORECASE,
+)
+_OF_THE_UNIVERSITY = re.compile(
+    r"اختبار|امتحان|تسجيل|الفصل|فصلين|شعب[ةه]?|أقسام|معدل|ساع[ةا]|وحدات|مقرر|محاضر|عماد[ةه]|الجامعة|الكلية"
+    r"|متطلب|موعد|مواعيد|التقويم|الأساتذة|هيئة\s+التدريس|المشروع|التحويل|العذر"
+    r"|\b(?:exams?|finals?|regist\w+|enrol\w*|sections?|semesters?|terms?|courses?|credits?|gpa"
+    r"|hours|college|university|deadlines?|calendar|prerequisites?|projects?|transfers?)\b",
+    re.IGNORECASE,
+)
+_BARRED = re.compile(
+    r"(?<![\u0621-\u064a])(?:و|ف|ب|ل)?(?:[تي]?حرم(?:ت|وك|وني|ك)?|انحرم(?:ت|تي)?|محروم[ةه]?|(?:ال)?حرمان(?:ك)?)"
+    r"(?![\u0621-\u064a])|\b(?:barred|deprived|deprivation|debarred)\b",
+    re.IGNORECASE,
+)
+_IS_NO_FAIL = re.compile(
+    r"(?:لا|ليست?|لن|ما|دون|بدون|غير)\s+(?:\S+\s+){0,3}?(?:ال)?(?:رسوب\S*|راسب\S*|[تي]رسب\S*|رسبت)"
+    r"|\b(?:not|n't|never|without)\s+(?:\w+\s+){0,5}?fail",
+    re.IGNORECASE,
+)
+#: «وزن المحروم لا يختلف عن الراسب»
+_THE_SAME = re.compile(
+    r"يختلف|فرق|مثل|نفس|يعادل|\b(?:same|differ\w*|like|equal\w*)\b", re.IGNORECASE
+)
+_ON_STUDYING = re.compile(
+    r"مذاكر|[تي]?ذاكر|تركيز|مراجعتك|النوم|\b(?:study(?:ing)?|focus|sleep|revis\w+)\b",
+    re.IGNORECASE,
+)
+_INCOMPLETE = re.compile(r"غير\s+مكتمل|\bIC\b|\bincomplete\b", re.IGNORECASE)
+_A_PERIOD_IS_OVER = re.compile(
+    r"(?:موعد|مواعيد|فترة|مهلة|باب)\s+[^.\n؛]{0,40}?(?:انتهى|انتهت|مضى|مضت|فات|فاتت|أغلق|مغلق|انقض)"
+    r"|(?:انتهى|انتهت|فات|فاتت|أغلق|مضى|مضت)\s+(?:موعد|مواعيد|فترة|مهلة|باب)"
+    r"|\b(?:period|deadline|window|date)\b[^.\n]{0,30}\b(?:has passed|is over|is closed|has ended)\b",
+    re.IGNORECASE,
+)
+
+
+def _from_general_knowledge(line: str, whole: str, record: _Record, said: str) -> str:
+    """What a model knows of universities in general, told as if it were so in this one."""
+    for sentence in _sentences(line):
+        if (
+            _USUALLY.search(sentence)
+            and _OF_THE_UNIVERSITY.search(sentence)
+            and not _is_a_habit(sentence)
+            and not _ON_STUDYING.search(sentence)
+        ):
+            return (
+                "It tells how things usually are at a university, and no function result says so. "
+                "Give what the results have. If they have nothing on it, say that it is not on "
+                "file here and where to look: the university portal or the academic adviser."
+            )
+        if (
+            _BARRED.search(sentence)
+            and _IS_NO_FAIL.search(sentence)
+            and not _THE_SAME.search(sentence)
+        ):
+            return (
+                "No rule says that a barred student does not fail. The grade of a barred student "
+                "weighs the same as a fail: look it up with policy_lookup, policy_ids "
+                "TU.GRADE.SPECIAL_SYMBOLS, and say what the rules have."
+            )
+        if _BARRED.search(f"{whole} {said}") and _INCOMPLETE.search(sentence):
+            return "The rule of the incomplete grade says nothing of a student who is barred."
+        if (
+            _A_PERIOD_IS_OVER.search(sentence)
+            and not _A_PERIOD_IS_OVER.search(said)
+            and not re.search(r"(?:إذا|لو|بعد|قبل|حتى|if|once|after|before|until)\s", sentence)
+            and not any(isinstance(node.get("ends"), str) for node in _walk(record.rows))
+        ):
+            return (
+                "No function result has the dates of this period, so it cannot be told that it is "
+                "over. Say that its dates are not on file here and are in the academic calendar."
+            )
+    return ""
+
+
 def _free_answer_problems(
     lines: list[str], record: _Record, *, said_by_student: str
 ) -> Iterator[Problem]:
@@ -1666,7 +1745,11 @@ def _free_answer_problems(
     }
     if not record.rows:
         # What was said earlier in the chat is no evidence: it may be old, or have been wrong.
+        whole = _MARKS.sub("", "\n".join(lines))
         for line in lines:
+            general = _from_general_knowledge(_MARKS.sub("", line), whole, record, said_by_student)
+            if general:
+                yield Problem(line, UNSUPPORTED_ACADEMIC_FACT, general)
             figures = set().union(
                 *(ac._credit_figures(s) for s in ac._clauses(line) if not _is_a_habit(s)), set()
             )
@@ -1729,6 +1812,9 @@ def _free_answer_problems(
                 EXACT_ACADEMIC_FIGURE_MISMATCH,
                 f"{', '.join(f'{each:g}%' for each in sorted(percents))} is in no function result.",
             )
+        general = _from_general_knowledge(plain, whole, record, said_by_student)
+        if general:
+            yield Problem(line, UNSUPPORTED_ACADEMIC_FACT, general)
         internal = sorted(set(_INTERNAL_WORD.findall(plain)))
         if internal:
             yield Problem(

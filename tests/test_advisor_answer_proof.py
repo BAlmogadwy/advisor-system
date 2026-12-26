@@ -1194,3 +1194,52 @@ def test_a_time_may_stand_before_its_course(line, passes):
     assert {problem.line for problem in found(lines, rows=[TIMETABLE])} == (
         set() if passes else {line}
     )
+
+
+BARRED_RULE = {
+    "tool": "policy_lookup",
+    "ok": True,
+    "policies": [
+        {
+            "policy_id": "TU.ATTENDANCE.DEPRIVATION_THRESHOLD",
+            "statement_ar": "يحرم الطالب من الاستمرار في المقرر أو دخول الاختبار إذا تجاوز غيابه 25% من المحاضرات.",
+        }
+    ],
+}
+
+
+@pytest.mark.parametrize(
+    ("line", "passes"),
+    [
+        ("غالباً ما تكون الاختبارات النهائية في آخر أسبوعين من الفصل.", False),
+        ("عادةً ما يكون التسجيل في بداية الفصل.", False),
+        ("Final exams are usually in the last two weeks of the term.", False),
+        ("Sections typically have morning classes.", False),
+        ("يحق لك إعادة المقرر.", True),
+        ("راجع زيادة ساعات المذاكرة، فالمذاكرة اليومية غالبا أفضل من التأجيل.", True),
+        ("Studying after a full shift usually leads to burnout.", True),
+        ("إذا تجاوز غيابك 25% تُحرم من الاختبار فقط، ولا يعني ذلك رسوباً في المادة.", False),
+        ("Being barred does not mean that you fail the course.", False),
+        ("الحل لمن حُرم هو تقدير غير مكتمل (IC).", False),
+        ("إذا تجاوز غيابك 25% تُحرم من الاستمرار في المقرر أو دخول الاختبار.", True),
+        ("وزن درجة المحروم لا يختلف عن الراسب.", True),
+        ("موعد التحويل الرسمي قد انتهى بالفعل.", False),
+        ("The transfer period is over.", False),
+        ("إذا انتهت فترة التحويل فانتظر الفصل القادم.", True),
+        ("مواعيد التحويل في التقويم الأكاديمي، وليست مسجلة هنا.", True),
+    ],
+)
+def test_general_knowledge_is_not_told_as_the_rule_of_this_university(line, passes):
+    assert {problem.line for problem in found(line, rows=[BARRED_RULE])} == (
+        set() if passes else {line}
+    )
+
+
+def test_a_period_with_its_dates_on_record_may_be_over():
+    line = "فترة الحذف والإضافة انتهت، وآخر يوم فيها كان 22 أغسطس."
+    assert found(line, rows=[{**ADD_DROP, "today": "السبت 26-ديسمبر-2026"}]) == []
+
+
+def test_general_knowledge_is_stopped_without_any_result_too():
+    line = "غالباً ما تكون الاختبارات النهائية في آخر أسبوعين من الفصل."
+    assert {problem.line for problem in found(line, rows=[])} == {line}

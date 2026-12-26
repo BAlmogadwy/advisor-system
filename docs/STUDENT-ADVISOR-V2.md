@@ -300,6 +300,8 @@ V2 / V2.1. Switching it off is the way back.
   results.
 - An answer that rests on the rules alone has to name one, or say that none covers the question.
   A question with somebody else's university number is not answered from this student's record.
+- What a university "usually" does is in no result, so it is not told as true of this one. A period
+  is over only if its dates are on record.
 - What fails goes back to the model once, with the lines named. If a line is still wrong, that
   line goes and the rest stays, when the rest still answers. Otherwise the student gets prepared
   text from the verified facts, or is told that it could not be confirmed.
