@@ -671,7 +671,7 @@ def planner_save_student_sections_view(request: HttpRequest) -> JsonResponse:
             ]
             if unavailable:
                 return _err(
-                    "Some sections are outside the student's programme or cohort",
+                    "Some sections are closed, or outside the student's programme or cohort",
                     code="SECTION_NOT_AVAILABLE_TO_STUDENT",
                     status=409,
                     details={"section_ids": unavailable},
@@ -872,7 +872,10 @@ def planner_sections_catalog_view(request: HttpRequest) -> JsonResponse:
                 )
                 if row.get("term_section_id")
             }
-        ts_qs = TermSection.objects.filter(scenario__isnull=True)
+        # A closed section is offered to nobody; whoever is in it keeps it.
+        ts_qs = TermSection.objects.filter(
+            Q(closed=False) | Q(id__in=held_ids), scenario__isnull=True
+        )
         # Gender-segregated sections: only surface the student's own cohort
         # (M/F) sections. Gender is derived server-side from Student.section.
         #

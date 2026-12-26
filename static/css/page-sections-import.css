@@ -831,3 +831,28 @@ html[data-theme="dark"] .sections-import-page .si-merge-icon {
     transition: none;
   }
 }
+
+/* The names on the college's page */
+.sections-import-page .si-names-summary {
+  color: var(--t1);
+  font-size: var(--text-sm);
+}
+
+.sections-import-page .si-names-questions,
+.sections-import-page .si-names-new {
+  margin-block-start: 1rem;
+}
+
+.sections-import-page .si-names-new summary {
+  color: var(--t1);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sections-import-page .si-names-new ul {
+  columns: 16rem;
+  margin-block: 0.75rem 0;
+  padding-inline-start: 1.2rem;
+  font-size: var(--text-sm);
+}

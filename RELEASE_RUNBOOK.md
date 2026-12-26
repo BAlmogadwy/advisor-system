@@ -419,6 +419,46 @@ sudo docker compose exec -T advisor-web python manage.py access convert
   list: add what is missing and take away what was not there.
 - **Nobody can manage the roles any more?** `access restore-superuser USERNAME`.
 
+### The list of people
+
+Every advisor and every teacher has one person on the list, with the account that is
+linked to the advisor (ADR-010). Rows older than the list get their person from one
+command. It runs in the web container of the new release, and without `--apply` it
+only looks:
+
+```sh
+sudo docker compose exec -T advisor-web python manage.py people_convert
+```
+
+- **Once after migrations 0096 and 0097**, and **again when an older release ran in
+  between**: older code does not know the list. A further run changes nothing.
+- **Its output names staff.** Send it to a file that only you can read, and delete
+  the file afterwards.
+- **`ASK`** lines: somebody has this name already, and something does not fit. Each
+  needs an answer, `--same NAME` or `--another NAME`, or `--apply` refuses. In doubt
+  answer `--another`: a superuser can join two entries on the People page at any time,
+  while two people who were joined have to be taken apart by hand.
+- `LEFT OUT`, `ONE NAME, OR NEARLY` and `NOBODY'S ACCOUNT` need no answer. They are worth
+  a look.
+- `A DEPUTY'S ACCOUNT?` is linked to an advisor while somebody else has it, which is right
+  for a deputy. Where an older release gave the advisor this account, take the link away
+  on the People page, save, and set it again.
+- `NOT LINKED TO THE NUMBER` is an advisor's own account that does not show their students.
+  Link it on the People page. Where an older release linked another account in its place,
+  save this link and take it away again: the advisor then has the first account of the
+  number that is nobody's. Look which one that is: where it is a deputy's, do with it what
+  the line above says.
+- It writes `people`, `person_names` and the column `person_id` of the advisors and
+  the teachers. It stops, and undoes everything, before any other statement.
+- **After `import_release_seed`** the list is empty, because it is not in that file:
+  run the command again, with the same answers. What was joined or taken apart on the
+  People page is lost with it, so repeat that as well.
+- **Way back:** code only. An older release ignores the two tables and the column.
+
+When a superuser joins two teachers on production's People page, their name inside the
+timetables changes with them. Make the same repair in the usual local database: the next
+timetable update from there would bring the old name back.
+
 ### Disk and pruning
 
 Each release adds an image (a build added about 3.8 GB on 2026-12-03). The
@@ -902,7 +942,8 @@ existing course and advisor rows are never changed. See ADR-008.
    ```
 
    It refuses when the core migrations differ, when an in-scope student names an
-   advisor id that no advisor row carries, or when nothing changed.
+   advisor id that no advisor row carries, when two local advisors of students
+   share one name, or when nothing changed.
 3. Review the printed counts and the SHA-256 sidecar. The artifact holds student
    records: keep it out of Git, obtain operator approval before sending it to
    production, and take a fresh production backup before applying.
@@ -914,7 +955,21 @@ existing course and advisor rows are never changed. See ADR-008.
 
    `students_advisor_without_account` counts touched students whose advisor no
    active account holds: their timetable feedback reaches super admins only.
-5. Apply by repeating every printed value:
+
+   Below the counts it names advisors, and no student:
+   - `NEW PERSON`: nobody here has this name. When it adds "nearly the same name",
+     compare the two. One person: finish the import, then join the two on
+     production's People page (open the new one, "Same person"). From then on both
+     spellings are known.
+   - `BY ANOTHER NAME`: who is meant has another full name here. Read each of these.
+   - `BECOMES AN ADVISOR`: somebody who is already here, a teacher, say.
+   - `ASK`: somebody has the name, but something does not fit (they teach only the
+     other side, another department, several people have it, or only the teacher
+     screen calls them so). There are no counts and `--apply` refuses until every
+     such line has its answer: `--same NAME`, `--same NAME=PERSON` with the number
+     from the line where several people have the name, or `--another NAME`. A
+     second run of an applied file needs the same answers again.
+5. Apply by repeating every printed value, and the answers when there were any:
 
    ```text
    python manage.py import_student_delta <delta.json> --apply \
@@ -927,6 +982,7 @@ existing course and advisor rows are never changed. See ADR-008.
      --expect-count student_courses_deleted=<n> \
      --expect-count courses_created=<n> \
      --expect-count advisors_created=<n> \
+     --expect-count people_created=<n> \
      --expect-count students_advisor_changed=<n> \
      --expect-count students_advisor_without_account=<n>
    ```
@@ -958,9 +1014,12 @@ existing course and advisor rows are never changed. See ADR-008.
    - Each new sign-in costs one password hash (about 0.3 s) inside the request,
      so use the terminal for 100 or more new advisors.
 
-Advisors are matched by full name, because each database numbers its own. A name
-production does not know gets a new id above every numeric id stored in advisor
-rows, students or user scopes, and no account. A stored advisor id changes only
+Advisors are matched by name, because each database numbers its own: production's
+list of people says whose name it is, in any spelling it or the file knows. Whoever
+is no advisor there yet gets a new id above every numeric id stored in advisor
+rows, students or user scopes, and no account. An advisor renamed only online keeps
+that name; the students of this advisor are then in every export, and the import
+finds nothing to change for them. A stored advisor id changes only
 when that student's advisor changes. The local copy is authoritative: a touched
 student's advisor becomes the local one even when the student was touched for an
 unrelated reason (a new GPA, say), so an advisor reassigned online and not locally

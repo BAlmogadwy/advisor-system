@@ -76,6 +76,13 @@ def _timetable_baseline_kind(rows: list[dict[str, Any]]) -> str:
     }[timetable_snapshot_kind(rows)]
 
 
+def _registered_section_ids(rows: list[dict[str, Any]], kind: str) -> set[int]:
+    """The sections the student is registered in: theirs, closed or not. A forecast has none."""
+    if kind != "REGISTERED":
+        return set()
+    return {int(row["term_section_id"]) for row in rows if row.get("term_section_id")}
+
+
 def _mixed_timetable_error(*, tool: str, academic_year: Any, term: Any) -> dict[str, Any]:
     """Fail closed instead of flattening two provenance classes into 'current'."""
     return {
@@ -2671,6 +2678,8 @@ def _student_sections_context(
     if not codes:
         return {"ok": False, "error": "course_code (or course_codes) is required."}, {}
 
+    from django.db.models import Q
+
     from core.models import Student, TermSection
 
     program = str(
@@ -2683,14 +2692,6 @@ def _student_sections_context(
             "error": "Student programme is not recorded.",
             "reason": "PROGRAMME_UNRESOLVED",
         }, {}
-    catalog = _catalog_for_courses(str(year), str(term), codes, gender, program)
-    global_section_counts = {
-        code: TermSection.objects.filter(
-            scenario__isnull=True,
-            course_key=code,
-        ).count()
-        for code in codes
-    }
     baseline = get_student_term_baseline(
         int(student_id), str(year), str(term), snapshot=Snapshot.EFFECTIVE
     )
@@ -2701,6 +2702,18 @@ def _student_sections_context(
             academic_year=year,
             term=term,
         ), {}
+    held = _registered_section_ids(baseline, baseline_kind)
+    catalog = _catalog_for_courses(
+        str(year), str(term), codes, gender, program, extra_section_ids=held
+    )
+    global_section_counts = {
+        code: TermSection.objects.filter(
+            Q(closed=False) | Q(pk__in=held),
+            scenario__isnull=True,
+            course_key=code,
+        ).count()
+        for code in codes
+    }
     return None, {
         "student_id": int(student_id),
         "year": year,
@@ -3695,6 +3708,11 @@ def _exec_build_timetable_proposal(
                 must_include=tuple(planned_codes),
                 required_courses=tuple(required),
                 keep_current_sections=mode == "around_current",
+                held_section_ids=(
+                    ()
+                    if mode == "around_current"
+                    else tuple(sorted(_registered_section_ids(baseline, baseline_kind)))
+                ),
                 max_credits=cap,
                 target_credits=target_credits,
                 include_recommendations=False,

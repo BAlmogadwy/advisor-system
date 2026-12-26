@@ -8,14 +8,14 @@ from typing import Any
 from django.db.models import Avg, Count, Q, Sum
 from django.db.models.functions import Coalesce, Upper
 
-from core.models import AcademicAdvisor, Student
+from core.models import AcademicAdvisor, Person, Student
+from core.services import people_names
 from core.services.academic_settings import load_defaults
 from core.services.access.catalogue import STUDENTS_VIEW
 from core.services.access.resolver import access_of, enabled
 from core.services.advisor_names import (
     advisor_display_name,
     clean_advisor_name,
-    is_numeric_advisor_id,
 )
 from core.services.high_priority_missing import run_missing_high_priority_report
 from core.services.rbac import ROLE_GENERAL_ADVISOR, ROLE_SUPER_ADMIN, get_user_scope
@@ -215,16 +215,16 @@ def ensure_students_advisor_column() -> dict:
     return {"ok": True, "added": False, "column": "students.advisor_id"}
 
 
-def upsert_academic_advisor(advisor_id: str, full_name: str, email: str, department: str) -> dict:
+def upsert_academic_advisor(
+    advisor_id: str,
+    full_name: str,
+    email: str,
+    department: str,
+    person: Person | None = None,
+) -> dict:
+    """``person``: who this is, from ``people_names``, for a row that has nobody yet."""
     department_text, departments = _normalize_departments(department)
-    AcademicAdvisor.objects.update_or_create(
-        advisor_id=advisor_id,
-        defaults={
-            "full_name": full_name,
-            "email": email,
-            "department": department_text,
-        },
-    )
+    people_names.write_advisor(advisor_id, full_name, email, department_text, person)
     return {
         "ok": True,
         "advisor": {
@@ -248,9 +248,11 @@ def stored_advisor_for_portal_name(portal_name: object, current: object = "") ->
     The scraper always takes the portal's current advisor (owner 2026-12-03), so
     a reassignment at the university reaches this database without a wipe:
 
-    - a name exactly one numbered advisor row carries -> that row's id, so the
-      advisor keeps (or starts) seeing the student. Only numbered rows count:
-      seed_advisors and the student delta read any other value as a name;
+    - a name exactly one numbered advisor carries, in any spelling the list of
+      people has for them (but one only the teacher screen knows) -> that
+      advisor's id, so the advisor keeps (or starts) seeing the student. Only
+      numbered rows count: seed_advisors and the student delta read any other
+      value as a name;
     - an unknown name -> the name, until ``seed_advisors`` creates its advisor;
     - a blank or a placeholder such as ``null`` -> ``""`` (no advisor);
     - a name two or more advisor rows share -> never a guess between them: the
@@ -260,16 +262,7 @@ def stored_advisor_for_portal_name(portal_name: object, current: object = "") ->
     if not name:
         return ""
     current_value = str(current if current is not None else "").strip()
-    ids = sorted(
-        {
-            str(advisor_id).strip()
-            for advisor_id, full_name in AcademicAdvisor.objects.values_list(
-                "advisor_id", "full_name"
-            )
-            if is_numeric_advisor_id(str(advisor_id).strip())
-            and clean_advisor_name(full_name) == name
-        }
-    )
+    ids = people_names.advisor_ids_named(name, unseen=True)
     if not ids:
         return name
     if len(ids) == 1:

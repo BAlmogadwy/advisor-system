@@ -2152,6 +2152,11 @@ def _apply_meeting_targets(
             _meeting_key(_meeting_record(section_key, row), "current meeting"): row
             for row in existing_rows
         }
+        had = {(row.day, row.start_time, row.end_time) for row in existing_rows}
+        brought = {(row["day"], row["start_time"], row["end_time"]) for row in desired_records}
+        if section.closed and brought - had:  # new times: the registrar opened it again
+            section.closed = False
+            section.save(update_fields=["closed"])
         remove_ids = [row.id for key, row in existing.items() if key not in desired]
         if remove_ids:
             TermSectionMeeting.objects.filter(id__in=remove_ids).delete()

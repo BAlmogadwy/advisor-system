@@ -16,7 +16,9 @@ from django.views.decorators.http import require_GET, require_POST
 
 from core.authz import role_required
 from core.models import ProgrammeRequirement, TermSectionProgram
-from core.services.audit import log_audit_event
+from core.services import college_page
+from core.services.access.refusals import in_language
+from core.services.audit import audit_actor, log_audit_event
 from core.services.caretaker_marks import BackupMissing, needs_backup
 from core.services.oracle_sections_parser import (
     extract_rows_from_oracle_html,
@@ -35,6 +37,9 @@ _TOKEN_RE = re.compile(r"^[0-9a-f]{32}$")
 _FINGERPRINT_RE = re.compile(r"^[0-9a-f]{64}$")
 _MAX_ORACLE_UPLOAD_BYTES = 10 * 1024 * 1024
 _ALLOWED_ORACLE_UPLOAD_SUFFIXES = {".html", ".htm"}
+#: How a browser saves a whole page in one file: read for the college's page only.
+_WHOLE_PAGE_SUFFIXES = {".mhtml", ".mht"}
+_MOST_ANSWERS = 1000
 _PREVIEW_TOKEN_MAX_AGE_SECONDS = 60 * 60
 
 
@@ -149,7 +154,7 @@ def sections_import_preview_view(request: HttpRequest) -> JsonResponse:
     if not upload:
         return JsonResponse({"error": "oracle_file is required"}, status=400)
     suffix = Path(str(upload.name or "")).suffix.lower()
-    if suffix not in _ALLOWED_ORACLE_UPLOAD_SUFFIXES:
+    if suffix not in _ALLOWED_ORACLE_UPLOAD_SUFFIXES | _WHOLE_PAGE_SUFFIXES:
         return JsonResponse(
             {"error": "Oracle section exports must be an .html or .htm file"},
             status=400,
@@ -184,6 +189,9 @@ def sections_import_preview_view(request: HttpRequest) -> JsonResponse:
         with html_path.open("wb") as output:
             for chunk in upload.chunks():
                 output.write(chunk)
+        raw = html_path.read_bytes()
+        if suffix in _WHOLE_PAGE_SUFFIXES or college_page.looks_like_college_page(raw):
+            return JsonResponse(_preview_college_page(raw, token, metadata_path))
         rows = extract_rows_from_oracle_html(html_path)
         write_rows_to_csv(rows, csv_path)
         preview = preview_term_sections_from_csv(
@@ -212,9 +220,104 @@ def sections_import_preview_view(request: HttpRequest) -> JsonResponse:
             preview=preview,
         )
         return JsonResponse(preview)
+    except college_page.PageRefused as exc:
+        _cleanup_temp_token(token)
+        return JsonResponse({"error": _said(request, exc), "code": exc.code}, status=400)
     except Exception as exc:
         _cleanup_temp_token(token)
         return JsonResponse({"error": f"Parse failed: {exc}"}, status=400)
+
+
+def _said(request: HttpRequest, exc: college_page.PageRefused) -> str:
+    return in_language(request, (exc.text, exc.text_ar))
+
+
+def _preview_college_page(raw: bytes, token: str, metadata_path: Path) -> dict[str, Any]:
+    preview = college_page.preview(raw)
+    metadata = {
+        "version": 1,
+        "kind": preview["kind"],
+        "created_at_epoch": _time.time(),
+        "confirmation_phrase": preview["confirmation_phrase"],
+        "preview_fingerprint": preview["preview_fingerprint"],
+    }
+    metadata_path.write_text(json.dumps(metadata), encoding="utf-8")
+    return {**preview, "token": token}
+
+
+def _insert_college_page(
+    request: HttpRequest, payload: dict[str, Any], token: str, metadata: dict[str, Any]
+) -> JsonResponse:
+    """Write the college's page as it was previewed, with the answers about its names."""
+    html_path = _temp_paths(token)[0]
+    made = metadata.get("created_at_epoch")
+    if not html_path.exists() or not isinstance(made, int | float):
+        return JsonResponse(
+            {"error": "Preview token not found or expired. Please parse again."}, status=400
+        )
+    if _time.time() - made > _PREVIEW_TOKEN_MAX_AGE_SECONDS:
+        _cleanup_temp_token(token)
+        return JsonResponse(
+            {
+                "error": "Preview token expired. Upload the file and run Preview again.",
+                "code": "preview_expired",
+            },
+            status=410,
+        )
+    phrase = str(metadata.get("confirmation_phrase", ""))
+    confirmation = payload.get("confirmation")
+    if not isinstance(confirmation, str) or not hmac.compare_digest(
+        confirmation.encode(), phrase.encode()
+    ):
+        return JsonResponse(
+            {
+                "error": f"Type {phrase} exactly to confirm this import.",
+                "code": "confirmation_mismatch",
+                "confirmation_phrase": phrase,
+            },
+            status=400,
+        )
+    answers = payload.get("answers", {})
+    if (
+        not isinstance(answers, dict)
+        or len(answers) > _MOST_ANSWERS
+        or not all(isinstance(one, str) for one in answers.values())
+    ):
+        return JsonResponse({"error": "The answers about the names are not usable."}, status=400)
+    try:
+        result = college_page.store(
+            html_path.read_bytes(),
+            expected_fingerprint=str(metadata.get("preview_fingerprint", "")),
+            by=audit_actor(request)[0],
+            answers=answers,
+        )
+    except BackupMissing:
+        raise  # answered by needs_backup; the preview stays for another try
+    except college_page.PageChanged as exc:
+        return JsonResponse({"error": str(exc), "code": "preview_stale"}, status=409)
+    except Exception as exc:
+        log_audit_event(
+            request,
+            action="sections_import.college_page",
+            status="error",
+            error_text=str(exc),
+        )
+        text = _said(request, exc) if isinstance(exc, college_page.PageRefused) else str(exc)
+        return JsonResponse({"error": text}, status=400)
+    log_audit_event(
+        request,
+        action="sections_import.college_page",
+        status="success",
+        details={
+            "page": result["page"],
+            "impact": result["impact"],
+            "people": {k: v for k, v in result["people"].items() if k != "waiting"},
+            "answers": answers,
+            "backup": result["backup"],
+        },
+    )
+    _cleanup_temp_token(token)
+    return JsonResponse(result)
 
 
 @role_required(ROLE_SUPER_ADMIN)
@@ -226,6 +329,10 @@ def sections_import_insert_view(request: HttpRequest) -> JsonResponse:
         return err
 
     token = str(payload.get("token", "")).strip()
+    if _TOKEN_RE.fullmatch(token):
+        previewed = _read_preview_metadata(_temp_paths(token)[2]) or {}
+        if previewed.get("kind") == college_page.SOURCE_TAG:
+            return _insert_college_page(request, payload, token, previewed)
     raw_programs = payload.get("default_programs")
     if not isinstance(raw_programs, list):
         return JsonResponse(

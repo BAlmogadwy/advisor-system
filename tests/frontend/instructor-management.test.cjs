@@ -46,6 +46,7 @@ async function page(t, { arabic = false, answer = () => undefined } = {}) {
     }
     return { ok: !body.httpError, status: body.httpError || 200, json: async () => body };
   };
+  w.eval(read('static/js/name-question.js'));
   w.eval(read('static/js/page-instructor-management.js'));
   w.UXControls.wire();
   // The page wires itself on DOMContentLoaded: the document's own, once.
@@ -270,6 +271,39 @@ test('a refusal is said in the server’s words; legacy "None" never returns to 
   h.$('imInstructorForm').requestSubmit(h.$('imInstructorSave'));
   for (let i = 0; i < 8; i++) await new Promise(r => setTimeout(r, 5));
   assert.equal(h.$('imInstructorError').textContent, 'Another instructor already has this name or email');
+});
+
+test('a name somebody has is asked about in the form; the answer goes with the next save, and a new name forgets it', async t => {
+  const person = { id: 9, name: 'Sam Lee', teaches: false, advises: true, signs_in: true, sides: ['M'], programmes: ['CS'], same_allowed: true };
+  let asked = 0;
+  const h = await page(t, { answer: url => (url === '/ops/instructors/create/' && asked++ === 0 ? {
+    httpError: 409, ok: false,
+    error: { code: 'NAME_QUESTION', message: 'Say who it is', details: { question: { key: 'sam lee', name: 'Sam Lee', why: 'department', people: [person] } } },
+  } : undefined) });
+  const save = async () => {
+    h.$('imInstructorForm').requestSubmit(h.$('imInstructorSave'));
+    for (let i = 0; i < 8; i++) await new Promise(r => setTimeout(r, 5));
+  };
+  h.$('imTabBtnRoster').click();
+  await settle();
+  h.$('imCreateInstructor').click();
+  await settle();
+  h.$('imInstructorName').value = 'Sam Lee';
+  await save();
+  assert.equal(h.$('imInstructorError').textContent, 'Say who it is');
+  const choice = h.d.querySelector('#imNameQuestion .nq-answer');
+  assert.deepEqual([...choice.options].map(one => [one.value, one.textContent]), [
+    ['', 'Choose'],
+    ['9', 'The same person: Sam Lee (advises men · CS · has an account)'],
+    ['another', 'Another person with the same name'],
+  ]);
+  assert.equal(h.d.activeElement, choice);
+  choice.value = '9';
+  h.$('imInstructorName').value = 'Sam Leo';
+  h.$('imInstructorName').dispatchEvent(new h.w.Event('input', { bubbles: true }));
+  assert.equal(h.$('imNameQuestion').hidden, true, 'another name, another question');
+  await save();
+  assert.equal(h.posts.at(-1).body.person, '', 'the answer was about the name before');
 });
 
 test('badges use the design system tones; bulk assign never picks the first of several', async t => {

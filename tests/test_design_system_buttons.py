@@ -111,6 +111,17 @@ NEUTRAL_TEMPLATE_SITES = {
     ("static/js/page-person.js", '<button type="button" class="btn btn-neutral btn-icon" data-'),
     ("static/js/page-person.js", '<button type="button" class="btn btn-neutral" data-part="unl'),
     ("static/js/page-person.js", '<button type="button" class="btn btn-sm btn-neutral" data-pa'),
+    # ... and one person's names: the ways there and back, "Take apart", the dialog's Back,
+    # and "Same person" beside each entry that was found.
+    ("core/templates/core/person.html", "link:person_names"),
+    ("core/templates/core/person_names.html", "link:person_page"),
+    ("core/templates/core/person_names.html", "link:user_management_page"),
+    ("core/templates/core/person_names.html", "pnApartGo"),
+    ("core/templates/core/person_names.html", "pnBack"),
+    (
+        "static/js/page-person-names.js",
+        '<button type="button" class="btn btn-sm btn-neutral" data-pe',
+    ),
     # The planner job card's controls (shared partial; Cancel is outline-danger).
     ("core/templates/core/partials/pr8_async_job_card.html", "data-pr8-dismiss"),
     ("core/templates/core/partials/pr8_async_job_card.html", "submit"),

@@ -338,18 +338,34 @@ def section_is_available_to_student(section: TermSection, *, student_id: int | s
     student_program = (
         Student.objects.filter(student_id=student_id).values_list("program", flat=True).first()
     )
-    return section_is_open_to(section, cohort=required, program=student_program)
+    in_it = (
+        getattr(section, "closed", False)
+        and StudentTermSection.objects.filter(
+            student_id=student_id, term_section_id=section.pk, source__in=REGISTRAR_SOURCES
+        ).exists()
+    )
+    return section_is_open_to(section, cohort=required, program=student_program, in_it=in_it)
 
 
 def section_is_open_to(
-    section: TermSection, *, cohort: str, program: object, shared: SharedCodes | None = None
+    section: TermSection,
+    *,
+    cohort: str,
+    program: object,
+    shared: SharedCodes | None = None,
+    in_it: bool = False,
 ) -> bool:
     """The rule of `section_is_available_to_student`, for a caller that has read the student
     already and asks of many sections. The section's programme links are read as prefetched, and
-    ``shared`` is read once for all of them.
+    ``shared`` is read once for all of them. Whoever is registered in a closed section
+    (``in_it``) keeps it.
     """
     allowed = section_gender(getattr(section, "section", "") or "")
     if allowed and allowed != cohort:
+        return False
+
+    # The registrar has closed it: nobody new can be in it.
+    if getattr(section, "closed", False) and not in_it:
         return False
 
     # Scenario-owned sections belong to the planner scenario. Programme links

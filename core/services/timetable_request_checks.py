@@ -280,11 +280,12 @@ def _report(
             times.pop(code, None)
             continue
         hours[code] = change.credits
-        own = sections.get(change.pk)
+        own = sections.get(change.pk) or []
         now: Times = times_of(own) if own else change.to_meetings
         times[code] = now
         # The portal let the student into a section they are registered in.
-        may_take = bool(own) and (code in already or student.may_be_in(own or ()))
+        gone = not own or any(section.closed for section in own)
+        may_take = bool(own) and (code in already or (not gone and student.may_be_in(own)))
         as_chosen.append(may_take and slots(now) == slots(change.to_meetings))
         if as_chosen[-1] or code in already:
             continue
@@ -292,7 +293,7 @@ def _report(
             problems.append(Problem(SECTION_MOVED, code, change.to_section, times=tuple(now)))
         else:
             problems.append(
-                Problem(SECTION_NOT_OPEN if own else SECTION_GONE, code, change.to_section)
+                Problem(SECTION_GONE if gone else SECTION_NOT_OPEN, code, change.to_section)
             )
 
     problems += _clashes([change.course_code for change in placed], times)

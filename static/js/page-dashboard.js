@@ -2173,6 +2173,7 @@ const IS_AR = document.documentElement.lang === 'ar';
 
   ['advId','advName','advEmail','advDept'].forEach((id) => q(id)?.addEventListener('input', clearAdvisorFieldErrors));
 
+  const advNames = q('advNameQuestion') ? window.NameQuestion.forInput(q('advName'), q('advNameQuestion')) : null;
   const advSaveBtn = q('advSave');
   if (advSaveBtn) advSaveBtn.onclick = async () => {
     clearAdvisorFieldErrors();
@@ -2207,16 +2208,18 @@ const IS_AR = document.documentElement.lang === 'ar';
       const res = await fetch('/ops/advisors/upsert/', {
         method: 'POST',
         headers: csrfHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ advisor_id, full_name, email, department }),
+        body: JSON.stringify({ advisor_id, full_name, email, department, person: advNames.answer() }),
       });
       const data = await res.json();
       if (!res.ok) {
         const msg = preciseError(res, data, T.failedSaveAdvisor);
         mapAdvisorSaveErrorToFields(msg);
         q('advMeta').textContent = msg;
+        if (data.question) advNames.ask(data.question);
         toast(T.advisorSaveFailed, false);
         return;
       }
+      advNames.clear();
       q('advMeta').textContent = T.advisorSaved(advisor_id, full_name);
       toast(T.advisorSavedToast, true);
     } catch (err) {
@@ -2259,6 +2262,7 @@ const IS_AR = document.documentElement.lang === 'ar';
   // cleared as soon as the request is built.
   let advSeedFingerprint = null;
   let advSeedNewAccounts = 0;
+  let advSeedQuestions = [];
   const advSeedOutput = q('advSeedOutput');
   const advSeedConfirm = q('advSeedConfirm');
   const advSeedPassword = q('advSeedPassword');
@@ -2273,7 +2277,17 @@ const IS_AR = document.documentElement.lang === 'ar';
     advSeedFingerprint = null;
     advSeedNewAccounts = 0;
     advSeedClearPasswords();
+    if (q('advSeedQuestionsBox')) q('advSeedQuestionsBox').hidden = true;
     if (advSeedConfirm) advSeedConfirm.classList.add('d-none');
+  }
+
+  /* An answer makes one more sign-in, unless it names somebody who already has one. */
+  function advSeedNeedsPassword(answers) {
+    return advSeedNewAccounts > 0 || advSeedQuestions.some(question => {
+      const answer = answers[question.key];
+      const person = question.people.find(one => String(one.id) === answer);
+      return Boolean(answer) && !(person && person.signs_in);
+    });
   }
 
   function advSeedShowOutput(text) {
@@ -2312,10 +2326,14 @@ const IS_AR = document.documentElement.lang === 'ar';
       q('advSeedSummary').textContent = advSeedNewAccounts
         ? T.seedSummaryAccounts(advSeedNewAccounts)
         : T.seedSummaryNoAccounts;
-      q('advSeedPasswordRow').classList.toggle('d-none', !advSeedNewAccounts);
+      advSeedQuestions = Array.isArray(data.questions) ? data.questions : [];
+      // An answer can make a sign-in too.
+      q('advSeedPasswordRow').classList.toggle('d-none', !advSeedNewAccounts && !advSeedQuestions.length);
+      window.NameQuestion.show(q('advSeedQuestions'), advSeedQuestions, { later: true });
+      q('advSeedQuestionsBox').hidden = advSeedQuestions.length === 0;
       advSeedConfirm.classList.remove('d-none');
       q('advMeta').textContent = T.seedPreviewReady;
-      (advSeedNewAccounts ? advSeedPassword : advSeedConfirmBtn).focus();
+      (q('advSeedQuestions').querySelector('select') || (advSeedNewAccounts ? advSeedPassword : advSeedConfirmBtn)).focus();
     } catch (err) {
       q('advMeta').textContent = preciseError(null, null, T.networkRequestFailed, err);
       advSeedShowOutput(err.message || T.networkError);
@@ -2330,7 +2348,8 @@ const IS_AR = document.documentElement.lang === 'ar';
     if (!advSeedFingerprint) return;
     const password = advSeedPassword.value;
     const passwordAgain = advSeedPasswordAgain.value;
-    if (advSeedNewAccounts && !password) {
+    const answers = window.NameQuestion.answers(q('advSeedQuestions'));
+    if (advSeedNeedsPassword(answers) && !password) {
       q('advMeta').textContent = T.seedTypePassword;
       advSeedPassword.focus();
       return;
@@ -2345,6 +2364,7 @@ const IS_AR = document.documentElement.lang === 'ar';
       fingerprint: advSeedFingerprint,
       password,
       password_again: passwordAgain,
+      answers,
     });
     advSeedClearPasswords();
     advSeedBtn.disabled = true;
