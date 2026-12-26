@@ -28,6 +28,7 @@ from __future__ import annotations
 import hashlib
 import json
 import secrets
+from dataclasses import replace
 from datetime import timedelta
 from typing import Any
 
@@ -552,8 +553,37 @@ def _describes_another_registration(draft: PlannerDraft, baseline: list[dict[str
     return current != stored
 
 
-def generate(draft: PlannerDraft, *, confirmation: Any = None) -> PlannerDraft:
+def _with_the_rest(code: str, tried: dict[str, Any], always: dict[str, Any]) -> dict[str, Any]:
+    """Every timetable with a course, of the build that asks for it and of the usual one, and after
+    them the usual ones without it that have something they lack: another course in its place, or
+    more courses than any of them. What is left out only lacks the course the student asks for."""
+    if not tried["alternatives"]:
+        return always
+
+    def codes(option: dict[str, Any]) -> set[str]:
+        return {course["course_code"] for course in option["courses"]}
+
+    known = {option["key"] for option in tried["alternatives"]}
+    usual = [option for option in always["alternatives"] if option["key"] not in known]
+    having = [*tried["alternatives"], *(option for option in usual if code in codes(option))]
+    lacking = [option for option in usual if not any(codes(option) <= codes(own) for own in having)]
+    shown = set().union(*map(codes, [*having, *lacking]))
+    return {
+        **tried,
+        "alternatives": [*having, *lacking],
+        "unplaced": [item for item in tried["unplaced"] if item["course_code"] not in shown],
+    }
+
+
+def generate(
+    draft: PlannerDraft, *, confirmation: Any = None, with_course: Any = None
+) -> PlannerDraft:
     """Produce and persist the alternatives for this draft's current version.
+
+    ``with_course`` is the course a student tries a change of section for: the timetables with it
+    come first. The change may make room for either of two courses, and not for both, so those
+    with the other one follow. Where none can have it, or it is no course the draft adds, they
+    are made as always.
 
     Idempotent by version: a second request for a version that already has a result
     returns that result rather than running the solver again. Two tabs otherwise
@@ -636,36 +666,40 @@ def generate(draft: PlannerDraft, *, confirmation: Any = None) -> PlannerDraft:
         plan = read_plan(locked, rows=baseline)
         refused = {item.code for item in plan.refused}
         keep = locked.keep_current_sections
-        result = build_student_options(
-            PlannerRequest(
-                student_id=locked.student_id,
-                year=int(year),
-                term=int(term),
-                # A course whose prerequisites are not passed is never handed over. It is
-                # reported below with what is missing, whoever put it into the draft.
-                must_include=(
-                    plan.added
-                    if keep
-                    else tuple(code for code in selection["course_codes"] if code not in refused)
-                ),
-                held_to_place=plan.movable if keep else (),
-                held_section_ids=plan.movable_section_ids,
-                keep_current_sections=keep,
-                fixed_sections=tuple((plan.pins if keep else selection["fixed_sections"]).items()),
-                max_credits=plan.cap,
-                # The draft is the student's exact on-screen selection; silently adding
-                # removed recommendations back here made the picker impossible to use.
-                include_recommendations=False,
-                # Without this override the adapter performs a second read of the
-                # registrations the draft says it was built around. In keep mode only the
-                # courses that stay put are busy time: one that may move, or that is to be
-                # dropped, must not block the hours it holds today.
-                baseline_override=tuple(plan.kept_rows if keep else baseline),
-                # A section with no usable time cannot clash with anything, so the solver
-                # preferred it, and the page then said "no clash" about it.
-                require_complete_meetings=True,
-            )
+        planned = PlannerRequest(
+            student_id=locked.student_id,
+            year=int(year),
+            term=int(term),
+            # A course whose prerequisites are not passed is never handed over. It is
+            # reported below with what is missing, whoever put it into the draft.
+            must_include=(
+                plan.added
+                if keep
+                else tuple(code for code in selection["course_codes"] if code not in refused)
+            ),
+            held_to_place=plan.movable if keep else (),
+            held_section_ids=plan.movable_section_ids,
+            keep_current_sections=keep,
+            fixed_sections=tuple((plan.pins if keep else selection["fixed_sections"]).items()),
+            max_credits=plan.cap,
+            # The draft is the student's exact on-screen selection; silently adding
+            # removed recommendations back here made the picker impossible to use.
+            include_recommendations=False,
+            # Without this override the adapter performs a second read of the
+            # registrations the draft says it was built around. In keep mode only the
+            # courses that stay put are busy time: one that may move, or that is to be
+            # dropped, must not block the hours it holds today.
+            baseline_override=tuple(plan.kept_rows if keep else baseline),
+            # A section with no usable time cannot clash with anything, so the solver
+            # preferred it, and the page then said "no clash" about it.
+            require_complete_meetings=True,
+            suggest_swaps=True,
         )
+        result = build_student_options(planned)
+        tried_for = with_course if with_course in planned.must_include else ""
+        if tried_for:
+            tried = build_student_options(replace(planned, tried_course=tried_for))
+            result = _with_the_rest(tried_for, tried, result)
 
         locked.alternatives = result["alternatives"]
         locked.generated_inputs = {
@@ -687,6 +721,8 @@ def generate(draft: PlannerDraft, *, confirmation: Any = None) -> PlannerDraft:
                 ),
                 *result["unplaced"],
             ],
+            "swap_suggestions": result.get("swap_suggestions") or [],
+            "tried_for": tried_for,
             "generated_count": result["generated"],
             "fingerprint": generation_fingerprint(
                 version=locked.version,

@@ -36,6 +36,7 @@ from typing import Any
 
 from core.services.access.catalogue import STUDENTS_VIEW
 from core.services.access.resolver import ANY_PROGRAMME, SIDES, pairs_of
+from core.services.class_week import clock_of, minutes_of
 from core.services.rbac import (
     ROLE_ADVISOR,
     ROLE_GENERAL_ADVISOR,
@@ -2826,10 +2827,73 @@ def _student_sections_context(
         "term": term,
         "gender": gender,
         "codes": codes,
+        "program": program,
+        "held": held,
         "catalog": catalog,
         "global_section_counts": global_section_counts,
         "baseline": baseline,
         "baseline_kind": baseline_kind,
+    }
+
+
+def _way_that_makes_room(code: str, way: dict[str, Any]) -> dict[str, Any]:
+    """One way of `planner_swaps` to let ``code`` in, with section labels and no ids."""
+
+    def section(row: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "section": row["section"],
+            "meetings": [f"{m['day']} {m['start_time']}-{m['end_time']}" for m in row["meetings"]],
+            "same_times": [other["section"] for other in row["same_times"]],
+        }
+
+    # A course the student holds is one of the changes; any other one is a place.
+    mine = next(r for r in (*way["places"], *way["changes"]) if r["course_code"] == code)
+    return {
+        **section(mine),
+        "sections_to_change": [
+            {
+                "course_code": change["course_code"],
+                "from_section": change["from_section"],
+                "to_section": change["section"],
+                "meetings": section(change)["meetings"],
+                "same_times": section(change)["same_times"],
+            }
+            for change in way["changes"]
+            if change["course_code"] != code
+        ],
+        "campus_days_now": way["now"]["days_on_campus"],
+        "campus_days_after": way["after"]["days_on_campus"],
+        "waiting_minutes_now": way["now"]["idle_minutes"],
+        "waiting_minutes_after": way["after"]["idle_minutes"],
+    }
+
+
+def _changes_that_make_room(c: dict[str, Any], codes: list[str]) -> dict[str, dict[str, Any]]:
+    """What could change in the student's week so that each of ``codes`` fits (`planner_swaps`)."""
+    from core.services import planner_swaps
+    from core.services.planner_builder import _catalog_for_courses
+
+    held_codes = {normalize_code(row.get("course_key")) for row in c["baseline"]} - {""}
+    open_to_held = _catalog_for_courses(
+        str(c["year"]),
+        str(c["term"]),
+        sorted(held_codes),
+        c["gender"],
+        c["program"],
+        extra_section_ids=c["held"],
+    )
+    found = planner_swaps.for_courses(
+        {code: c["catalog"][code] for code in codes},
+        kept=c["baseline"],
+        open_to_held=open_to_held,
+        program=c["program"],
+    )
+    return {
+        code: {
+            "searched_to_the_end": answer["complete"],
+            "ways": [_way_that_makes_room(code, way) for way in answer["ways"]],
+        }
+        for code, answer in found.items()
     }
 
 
@@ -2860,6 +2924,7 @@ def _exec_my_clash_free_sections(
     ]
 
     results = []
+    stuck: list[str] = []  # no section fits but the one the student is already in
     for code in c["codes"]:
         sections = c["catalog"].get(code) or []
         baseline_sections_for_course = sorted(
@@ -2953,6 +3018,8 @@ def _exec_my_clash_free_sections(
             else:
                 free.append(entry)
 
+        if all(entry["is_baseline_section"] for entry in free):
+            stuck.append(code)
         results.append(
             {
                 "course_code": code,
@@ -2971,6 +3038,12 @@ def _exec_my_clash_free_sections(
                 "status": ("OK" if free else "NOT_DETERMINABLE" if indeterminate else "ALL_CLASH"),
             }
         )
+
+    if stuck:
+        room = _changes_that_make_room(c, stuck)
+        for result in results:
+            if result["course_code"] in room:
+                result["changes_that_make_room"] = room[result["course_code"]]
 
     return {
         "ok": True,
@@ -2992,7 +3065,9 @@ def _exec_my_clash_free_sections(
             "checking another section of the same course, the current section is replaced "
             "before clash comparison. A row under indeterminate has incomplete meeting "
             "evidence and must never be called clash-free. Seat counts are absent from "
-            "this result, so never say a section has room."
+            "this result, so never say a section has room. Where no other section of a course "
+            "fits, changes_that_make_room names the one or two sections the student would have "
+            "to change for it to fit; it is a suggestion only, and nothing was changed."
         ),
         "tool": "my_clash_free_sections",
     }
@@ -4358,8 +4433,8 @@ def _compound_incomplete_registered_codes(
         code = normalize_code(row.get("course_key") or row.get("course_code") or "")
         if not code:
             continue
-        start = _compound_clock_minutes(row.get("start_time"))
-        end = _compound_clock_minutes(row.get("end_time"))
+        start = minutes_of(row.get("start_time"))
+        end = minutes_of(row.get("end_time"))
         if (
             str(row.get("source") or "") == "fallback_studying"
             or not str(row.get("section") or "").strip()
@@ -5449,17 +5524,6 @@ def _exec_rank_current_course_drop_impact(
     }
 
 
-def _compound_clock_minutes(value: Any) -> int | None:
-    parts = str(value or "").strip().split(":")
-    if len(parts) not in {2, 3} or any(not part.isdigit() for part in parts):
-        return None
-    hour, minute = int(parts[0]), int(parts[1])
-    second = int(parts[2]) if len(parts) == 3 else 0
-    if not 0 <= hour <= 23 or not 0 <= minute <= 59 or second != 0:
-        return None
-    return hour * 60 + minute
-
-
 def _compound_schedule_metrics(
     rows: list[dict[str, Any]], *, baseline_shape: bool
 ) -> dict[str, Any]:
@@ -5471,10 +5535,8 @@ def _compound_schedule_metrics(
     issues: list[dict[str, Any]] = []
     for row in rows:
         day = str(row.get("day") or "").strip().upper()
-        start = _compound_clock_minutes(
-            row.get("start_time") if baseline_shape else row.get("start")
-        )
-        end = _compound_clock_minutes(row.get("end_time") if baseline_shape else row.get("end"))
+        start = minutes_of(row.get("start_time") if baseline_shape else row.get("start"))
+        end = minutes_of(row.get("end_time") if baseline_shape else row.get("end"))
         if not day or start is None or end is None or end <= start:
             issues.append(
                 {
@@ -5516,8 +5578,8 @@ def _compound_schedule_metrics(
             max(end for _start, end in day_rows) - min(start for start, _end in day_rows)
             for day_rows in by_day.values()
         ),
-        "earliest_start": None if earliest is None else f"{earliest // 60:02d}:{earliest % 60:02d}",
-        "latest_end": None if latest is None else f"{latest // 60:02d}:{latest % 60:02d}",
+        "earliest_start": None if earliest is None else clock_of(earliest),
+        "latest_end": None if latest is None else clock_of(latest),
         "issues": [],
     }
 
@@ -7358,7 +7420,9 @@ def build_default_registry() -> AdvisorCapabilityRegistry:
                 "sections, and never claim a section has room. Read baseline_kind first: "
                 "REGISTERED marks registrar evidence with is_current_section, while "
                 "EXPECTED_PLAN marks planning-only evidence with is_expected_plan_section. "
-                "MIXED_REVIEW_REQUIRED is refused rather than combined."
+                "MIXED_REVIEW_REQUIRED is refused rather than combined. Where no other section "
+                "of a course fits, changes_that_make_room says which change of one or two "
+                "sections the student is in would let it in."
             ),
             parameters={
                 "type": "object",

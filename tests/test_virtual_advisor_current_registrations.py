@@ -1314,13 +1314,14 @@ def test_must_include_beats_the_recommendation():
 
 @pytest.mark.django_db
 def test_builder_is_called_with_the_levers_that_are_safe_on_this_data():
-    """Three build_plans levers are unsafe here and every student path must pin them.
+    """Three build_plans levers that the chat's build must keep pinned off.
 
     consider_capacity is dead — available_capacity is NULL on every section and is
     coerced to 0, so enabling it would mean 'no section has any seat' the moment the
-    coercion changes. suggest_swaps emits placeholder strings, never real swaps.
-    strict_per_course returns scheduled=0 on real data. None of these is observable
-    in the output, which is exactly why they need pinning rather than trusting.
+    coercion changes. strict_per_course returns scheduled=0 on real data.
+    suggest_swaps returns real suggestions, but nothing in the chat reads those of a
+    build (`my_clash_free_sections` asks `planner_swaps` itself). None of these is
+    observable in the chat's answer, which is why they are pinned rather than trusted.
 
     Asserted on what the SOLVER receives, not on the source text of one caller. The
     grep version passed for the wrong reason and then failed for the wrong reason:
@@ -1351,7 +1352,7 @@ def test_builder_is_called_with_the_levers_that_are_safe_on_this_data():
         )
 
     assert seen["consider_capacity"] is False, "the dead capacity lever was re-enabled"
-    assert seen["suggest_swaps"] is False, "placeholder swap suggestions were re-enabled"
+    assert seen["suggest_swaps"] is False, "the chat's build asked for swaps nobody reads"
     assert seen["strict_per_course"] is False, "strict mode returns scheduled=0 on real data"
 
 
@@ -1370,8 +1371,14 @@ def test_the_planner_pins_the_same_dead_levers_as_the_chat():
         "the planner reached the solver without going through the adapter"
     )
     adapter = inspect.getsource(student_planner.run_solver)
-    for lever in ("consider_capacity=False", "suggest_swaps=False", "strict_per_course=False"):
+    for lever in ("consider_capacity=False", "strict_per_course=False"):
         assert lever in adapter, f"{lever} is no longer pinned in the one adapter"
+    # The student's own planner page asks for swaps, so the adapter passes it on. A
+    # caller that says nothing, like the chat, gets none.
+    assert "suggest_swaps=suggest_swaps," in adapter
+    assert (
+        inspect.signature(student_planner.run_solver).parameters["suggest_swaps"].default is False
+    )
 
 
 # ── the whole week stays within the registration limit ──────────

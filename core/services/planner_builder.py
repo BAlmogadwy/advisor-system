@@ -9,6 +9,8 @@ from typing import Any
 from django.db.models import Q
 
 from core.models import TermSection, TermSectionMeeting
+from core.services import planner_swaps
+from core.services.class_week import clock_of, minutes_of
 from core.services.section_programmes import filter_sections_for_program
 from core.services.student_sections import gender_section_filter
 
@@ -245,17 +247,6 @@ def _gap_minutes_from_meetings(meetings: list[Meeting]) -> int:
     return total
 
 
-def _strict_clock_minutes(value: Any) -> int | None:
-    parts = str(value or "").strip().split(":")
-    if len(parts) not in {2, 3} or any(not part.isdigit() for part in parts):
-        return None
-    hour, minute = int(parts[0]), int(parts[1])
-    second = int(parts[2]) if len(parts) == 3 else 0
-    if not 0 <= hour <= 23 or not 0 <= minute <= 59 or second != 0:
-        return None
-    return hour * 60 + minute
-
-
 def _catalog_for_courses(
     year: str,
     term: str,
@@ -372,8 +363,8 @@ def _complete_catalogue(
                 reason_codes.add("MISSING_MEETING_DATA")
             for meeting in meetings:
                 day = str(getattr(meeting, "day", "") or "").strip().upper()
-                start = _strict_clock_minutes(getattr(meeting, "start", ""))
-                end = _strict_clock_minutes(getattr(meeting, "end", ""))
+                start = minutes_of(getattr(meeting, "start", ""))
+                end = minutes_of(getattr(meeting, "end", ""))
                 if day not in _DAY_INDEX:
                     reason_codes.add("INVALID_MEETING_DAY")
                 if start is None or end is None or end <= start:
@@ -391,6 +382,21 @@ def _complete_catalogue(
     return complete, issues
 
 
+def read_meeting(day: Any, start: Any, end: Any) -> tuple[Meeting | None, str | None]:
+    """One class as the planners compare it, or else why it cannot take part: its day or one of
+    its times cannot be read, or it does not end after it starts."""
+    raw_day = str(day or "").strip()
+    known_day = str(DAY_MAP.get(raw_day, raw_day)).strip().upper()
+    first, last = minutes_of(start), minutes_of(end)
+    if known_day not in _DAY_INDEX:
+        return None, "INVALID_DAY"
+    if first is None or last is None:
+        return None, "INVALID_TIME"
+    if last <= first:
+        return None, "INVALID_TIME_RANGE"
+    return Meeting(day=known_day, start=clock_of(first), end=clock_of(last)), None
+
+
 def meetings_complete(meetings: list[tuple[Any, Any, Any]]) -> bool:
     """Whether a section's meetings, as (day, start, end), can take part in a build.
 
@@ -399,16 +405,7 @@ def meetings_complete(meetings: list[tuple[Any, Any, Any]]) -> bool:
     the board holds that course as load only (counted, never scheduled) and the build accepts it
     as such.
     """
-    if not meetings:
-        return False
-    for day, start, end in meetings:
-        raw_day = str(day or "").strip()
-        if str(DAY_MAP.get(raw_day, raw_day)).strip().upper() not in _DAY_INDEX:
-            return False
-        first, last = _strict_clock_minutes(start), _strict_clock_minutes(end)
-        if first is None or last is None or last <= first:
-            return False
-    return True
+    return bool(meetings) and all(read_meeting(*meeting)[0] is not None for meeting in meetings)
 
 
 def _choose(
@@ -1503,6 +1500,9 @@ def build_plans(
     held_section_ids: set[int] | frozenset[int] | None = None,
     held_load_credits: int = 0,
     held_credits: int = 0,
+    # The student's own programme, for ``suggest_swaps``. ``program`` is empty in a build that
+    # may use the sections of every programme, and a registered course is still one of theirs.
+    student_program: str = "",
 ) -> dict[str, Any]:
     must_take_codes = {
         str(item.get("course_code", "")).replace(" ", "").upper()
@@ -1529,33 +1529,35 @@ def build_plans(
         for code, section_options in catalog.items()
         if any(int(option.get("term_section_id") or 0) in held_ids for option in section_options)
     }
+    on_file = catalog
     incomplete_meetings: dict[str, list[dict[str, Any]]] = {}
     if require_complete_meetings:
         catalog, incomplete_meetings = _complete_catalogue(catalog)
-
-    # The allowed sections are a hard constraint. Every other section of the
-    # course is removed before any solver or alternative-generation pass.
-    for code, allowed_ids in allowed_ids_by_code.items():
-        if code in catalog:
-            catalog[code] = [
-                s
-                for s in catalog[code]
-                if int(s.get("term_section_id") or 0) in allowed_ids  # type: ignore[call-overload]
-            ]
 
     # Capacity is a hard eligibility rule unless the caller explicitly allows
     # full sections. Unknown counts stay eligible: they are not evidence that a
     # section has reached capacity. Filtering here makes A, B, C and the
     # no-OR-Tools fallback follow the same contract.
     # A section the student holds is never refused for being full: the seat is already theirs.
-    if consider_capacity:
-        for code, section_options in catalog.items():
-            catalog[code] = [
-                option
-                for option in section_options
-                if not _known_full_section(option)
-                or int(option.get("term_section_id") or 0) in held_ids
-            ]
+    def _with_a_seat(options: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        if not consider_capacity:
+            return options
+        return [
+            option
+            for option in options
+            if not _known_full_section(option)
+            or int(option.get("term_section_id") or 0) in held_ids
+        ]
+
+    # The allowed sections are a hard constraint. Every other section of the
+    # course is removed before any solver or alternative-generation pass.
+    def _may_be_chosen(code: str, options: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        if code in allowed_ids_by_code:
+            allowed = allowed_ids_by_code[code]
+            options = [o for o in options if int(o.get("term_section_id") or 0) in allowed]
+        return _with_a_seat(options)
+
+    catalog = {code: _may_be_chosen(code, options) for code, options in catalog.items()}
 
     # Build course → credits mapping for max-credit enforcement
     credits_map: dict[str, int] = {}
@@ -2017,23 +2019,34 @@ def build_plans(
     hard_constraint_failures = list(hard_failures_by_key.values())
 
     swap_suggestions: list[dict[str, Any]] = []
-    if keep_registered and suggest_swaps and best["unscheduled"]:
-        for u in best["unscheduled"]:
-            swap_suggestions.append(
-                {
-                    "course_code": u.get("course_code", ""),
-                    "from_section": "(current)",
-                    "to_section": "(suggest alternative baseline section)",
-                    "reason": "Conflict with baseline; consider moving one registered section.",
-                }
-            )
+    # Under an exact total there is nothing to gain: with one more course it is another total.
+    if suggest_swaps and target_credits is None and best["scheduled"] < len(shortlist):
+        kept_rows = baseline if keep_registered else []
+        registered = held_codes | {_norm_course_key(row.get("course_key")) for row in kept_rows}
+        # The sections whose times are unknown go with the others: none of them is offered, and
+        # while there is one, nobody can say that no change helps.
+        open_to_held = _catalog_for_courses(
+            year, term, sorted(registered - {""}), gender, program, extra_section_ids=held_ids
+        )
+        swap_suggestions = planner_swaps.for_build(
+            options,
+            shortlist=shortlist,
+            usable={code: _may_be_chosen(code, found) for code, found in on_file.items()},
+            kept=kept_rows,
+            held_ids=held_ids,
+            open_to_held={code: _with_a_seat(found) for code, found in open_to_held.items()},
+            program=program or student_program,
+            hours=credits_map,
+            room=credit_room if capped else None,
+        )
 
     return {
         "summary": {
             "scheduled": best["scheduled"],
             "target": best["target"],
             "conflicts": len(best["unscheduled"]),
-            "swaps_required": len(swap_suggestions),
+            # Of the courses left out, how many a change of section would let in.
+            "swaps_required": sum(bool(found["ways"]) for found in swap_suggestions),
             "best_feasible": bool(options),
             "hard_constraint_failures": hard_constraint_failures,
         },

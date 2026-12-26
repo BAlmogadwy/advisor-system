@@ -11,6 +11,8 @@ from core.services.planner_builder import (
     _remaining_capacity,
     _to_minutes,
     build_plans,
+    meetings_complete,
+    read_meeting,
 )
 
 
@@ -29,6 +31,27 @@ def test_overlap_treats_malformed_meeting_as_non_conflicting() -> None:
     malformed = Meeting(day="MON", start="8:00 AM", end="10:00")
     assert _overlap(good, overlapping) is True
     assert _overlap(good, malformed) is False  # bad data -> no false conflict, no crash
+
+
+@pytest.mark.parametrize(
+    "written, read, reason",
+    [
+        (("SUN", "8:00", "09:15:00"), ("SUN", "08:00", "09:15"), None),
+        ((" Sunday ", "08:00", "09:15"), ("SUN", "08:00", "09:15"), None),
+        (("sat", "08:00", "09:15"), ("SAT", "08:00", "09:15"), None),
+        (("", "08:00", "09:15"), None, "INVALID_DAY"),
+        (("SOMEDAY", "", ""), None, "INVALID_DAY"),
+        (("SUN", "8:00 AM", "09:15"), None, "INVALID_TIME"),
+        (("SUN", "08:00", None), None, "INVALID_TIME"),
+        (("SUN", "09:15", "09:15"), None, "INVALID_TIME_RANGE"),
+    ],
+)
+def test_a_class_is_read_or_refused_with_the_reason(written, read, reason) -> None:
+    """One reading for the builder, the comparison of choices and the replacements."""
+    assert read_meeting(*written) == (read and Meeting(*read), reason)
+    good = ("MON", "08:00", "09:15")
+    assert meetings_complete([good, written]) is (reason is None)
+    assert meetings_complete([]) is False
 
 
 @pytest.mark.django_db

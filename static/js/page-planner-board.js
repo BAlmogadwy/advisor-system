@@ -337,10 +337,7 @@
     // On an option's tab, the other ticked sections: " · or §4", " · or 2 others".
     orOthers: (labels) => {
       if (labels.length === 1) return [' · ', IS_AR ? 'أو ' : 'or ', bdi(`§${labels[0]}`)];
-      const n = labels.length;
-      return [' · ', IS_AR
-        ? `أو ${pluralAr(n, forms('شعبة أخرى', 'شعبتان أخريان', '{n} شعب أخرى', '{n} شعبة أخرى'))}`
-        : `or ${n} others`];
+      return [' · ', IS_AR ? 'أو ' : 'or ', T.otherSections(labels.length)];
     },
     // The status line after a change to the allowed sections.
     onlyStatus: (code, labels) => {
@@ -542,6 +539,55 @@
     capRaised: (limit) => (IS_AR
       ? `الحد ${T.credits(limit)}، وهو المسجّل: يتسع لاستبدال مقرر بآخر بالساعات نفسها`
       : `the limit stands at ${limit} cr, the registered load: a swap for the same credits fits`),
+    // Suggested swaps. A list whose items are nodes: "A, B and C", "A, B or C".
+    andList: (items) => items.flatMap((item, i) => (i ? [IS_AR ? ' و' : (i < items.length - 1 ? ', ' : ' and '), ...item] : item)),
+    orList: (items) => items.flatMap((item, i) => (i ? [IS_AR ? ' أو ' : (i < items.length - 1 ? ', ' : ' or '), ...item] : item)),
+    otherSections: (n) => (IS_AR
+      ? pluralAr(n, forms('شعبة أخرى', 'شعبتان أخريان', '{n} شعب أخرى', '{n} شعبة أخرى'))
+      : `${n} ${n === 1 ? 'other' : 'others'}`),
+    // "§M3", "§M3 or §M7", and past two of them "§M3 or 4 others at the same times".
+    swapSection: (label, same) => {
+      const named = [label, ...(same.length > 2 ? [] : same)].map((one) => [bdi(`§${one}`)]);
+      if (same.length <= 2) return T.orList(named);
+      return [...named[0], IS_AR ? ` أو ${T.otherSections(same.length)} في المواعيد نفسها` : ` or ${T.otherSections(same.length)} at the same times`];
+    },
+    // "CS301 fits if ", and where other courses go for it "CS301 fits instead of CS305 or CS306 if ".
+    swapLead: (codes, gone) => {
+      const instead = gone.length ? [IS_AR ? ' بدلًا من ' : ' instead of ', ...T.orList(gone.map((some) => T.andList(some)))] : [];
+      return IS_AR
+        ? ['يمكن إدراج ', ...T.andList(codes), codes.length > 1 ? ' معًا' : '', ...instead, ' إذا ']
+        : [...T.andList(codes), codes.length > 1 ? ' fit together' : ' fits', ...instead, ' if '];
+    },
+    // "CS301 moves from §M1 to §M3 (…)" after "fits if" (`led`) or on its own, and for the second
+    // course "CS302 from §M2 to §M1 (…)".
+    swapMove: (code, from, to, when, first, led) => (IS_AR
+      ? [first ? (led ? 'انتقل ' : 'ينتقل ') : '', code, ' من ', from, ' إلى ', ...to, ...when]
+      : [code, first ? ' moves from ' : ' from ', from, ' to ', ...to, ...when]),
+    swapPlace: (code, to, when) => [code, IS_AR ? ' في ' : ' in ', ...to, ...when],
+    swapAside: (code, to, when) => (IS_AR ? ['ينتقل ', code, ' إلى ', ...to, ...when] : [code, ' goes to ', ...to, ...when]),
+    // The words of "Move students" (section_moves_copy.py) for what a change does to a week.
+    swapDays: (n) => (IS_AR
+      ? `أيام الحضور ${n < 0 ? 'أقل' : 'أكثر'} ${pluralAr(Math.abs(n), forms('بيوم واحد', 'بيومين', 'بـ{n} أيام', 'بـ{n} يومًا'))}`
+      : `${T.dayWord(Math.abs(n))} ${n < 0 ? 'less' : 'more'} on campus`),
+    swapWaiting: (n) => (IS_AR
+      ? [`انتظار ${n < 0 ? 'أقل' : 'أطول'} في الأسبوع `, nb(`بـ${durationText(Math.abs(n))}`)]
+      : [nb(durationText(Math.abs(n))), ` ${n < 0 ? 'less' : 'more'} waiting in the week`]),
+    swapAlso: (codes) => (IS_AR
+      ? ['يمكن إدراج ', ...T.andList(codes), ' أيضًا']
+      : [...T.andList(codes), codes.length > 1 ? ' fit too' : ' fits too']),
+    swapUse: IS_AR ? 'استخدم هذا التبديل' : 'Use this swap',
+    swapOthers: (n) => (IS_AR
+      ? pluralAr(n, forms('طريقة أخرى', 'طريقتان أخريان', '{n} طرق أخرى', '{n} طريقة أخرى'))
+      : `${n} other ${n === 1 ? 'way' : 'ways'}`),
+    swapsMore: (n) => (IS_AR
+      ? pluralAr(n, forms('تبديلات لمقرر آخر', 'تبديلات لمقررين آخرين', 'تبديلات لـ{n} مقررات أخرى', 'تبديلات لـ{n} مقررًا آخر'))
+      : `Swaps for ${n} more ${n === 1 ? 'course' : 'courses'}`),
+    swapsNone: (codes) => (IS_AR
+      ? ['لا يكفي تغيير شعبة أو شعبتين لإدراج ', ...T.orList(codes), '.']
+      : ['No change of one or two sections makes room for ', ...T.orList(codes), '.']),
+    swapUsed: (moves, codes) => (IS_AR
+      ? [...T.andList(moves.map(([code, to]) => [code, ' في ', to])), '؛ ', ...T.andList(codes), codes.length > 1 ? ' إلزامية.' : ' إلزامي.']
+      : [...T.andList(moves.map(([code, to]) => [code, ' takes ', to])), '; ', ...T.andList(codes), codes.length > 1 ? ' are required.' : ' is required.']),
   };
   const NUMBER_EN = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven'];
 
@@ -563,7 +609,7 @@
   };
 
   const DEFAULT_RULES = Object.freeze({
-    mode: 'keep', eligibility: 'strict', maxCredits: null, programOnly: true, allowFull: false, swap: false,
+    mode: 'keep', eligibility: 'strict', maxCredits: null, programOnly: true, allowFull: false, swap: true,
   });
   const SEAT_WARNING = 5;
 
@@ -870,7 +916,9 @@
     state.rules = next;
     renderRules();
     // Options built under other rules are not options for these: they stay, marked out of date.
-    if (Object.keys(DEFAULT_RULES).some((key) => state.rules[key] !== before[key])) planChanged();
+    // The swaps come with every build, so that rule only shows them or hides them.
+    if (Object.keys(DEFAULT_RULES).some((key) => key !== 'swap' && state.rules[key] !== before[key])) planChanged();
+    renderSwaps();
     // The other rules apply at once, whatever happens to the reload below.
     if (!quiet) renderCourses();
     // The registered week loses its lock in Ignore (and the legend says it).
@@ -2046,7 +2094,8 @@
       if (c.complete) items.push(itemFromRegistered(c));
       else loadOnly.push({ key: norm(c.key), code: c.code, name: c.name, credits: c.credits, section: c.section, tsid: c.tsid, registrar: c.registrar });
     }
-    state.converted = { regs: regs.map((c) => ({ ...c })) };
+    // `madeRequired`: the courses a swap made Required (useSwap); Back to Keep takes that back too.
+    state.converted = { regs: regs.map((c) => ({ ...c })), madeRequired: new Set() };
     state.shortlist = [...state.shortlist, ...items];
     state.loadOnly = loadOnly;
     convLead = true;
@@ -2081,6 +2130,7 @@
   function backToKeep(focusSwitch) {
     const regKeys = new Set(planRegistered().map((c) => norm(c.key)));
     state.shortlist = state.shortlist.filter((it) => it.origin !== 'registered' && !regKeys.has(norm(it.course_code)));
+    if (state.converted) for (const item of state.shortlist) if (state.converted.madeRequired.has(norm(item.course_code))) item.must_take = false;
     state.loadOnly = [];
     state.converted = null;
     state.pick.planTicked.clear();
@@ -2944,6 +2994,7 @@
     const item = state.shortlist.find((c) => norm(c.course_code) === code);
     if (!item) return;
     item.must_take = !item.must_take;
+    if (state.converted) state.converted.madeRequired.delete(code);   // the adviser's own word from here on
     if (state.build || state.inflight) planChanged();
     state.focus = { kind: 'must', code };
     renderCourses();
@@ -3524,6 +3575,110 @@
       note.replaceChildren();
       note.hidden = true;
     }
+    renderSwaps();
+  }
+
+  /* ── Suggested swaps ───────────────────────────────────────────────────── */
+  // Each course the option on screen leaves out, and which one or two registered sections could
+  // change so that it fits, if need be instead of others that the option has
+  // (core/services/planner_swaps.py finds them; every option has its own). A build with no option at
+  // all has its own list, about what kept it from having one.
+  const SWAPS_SHOWN = 3;        // courses with a swap; the rest wait behind a line
+  const NOTICED_MINUTES = 30;   // a smaller difference in waiting is none (section_swaps.CLEAR_WAITING)
+  const NO_SWAPS = [];
+  let swapsDrawn = { list: null, stale: null };
+  function swapsNow() {
+    const build = state.build;
+    if (!build || !state.rules.swap) return NO_SWAPS;
+    if (!build.options.length) return build.swaps;
+    const opt = currentOption();
+    return (opt && opt.swap_suggestions) || NO_SWAPS;
+  }
+  const boldCode = (code) => el('b', '', bdi(shownCode(code)));
+  const swapTo = (row) => T.swapSection(row.section, row.same_times.map((other) => other.section));
+  const swapWhen = (row) => {
+    const when = whenNodes(row.meetings);
+    return when.length ? [' (', ...when, ')'] : [];
+  };
+  // What comes with it: where the course goes, planned courses that go to another section, and what
+  // it does to the week.
+  function swapFacts(way) {
+    // Where one of several courses goes for it, each leaves another week, and the server says none.
+    const days = way.now ? way.after.days_on_campus - way.now.days_on_campus : 0;
+    const waiting = way.now ? way.after.idle_minutes - way.now.idle_minutes : 0;
+    return [
+      ...way.places.map((row) => T.swapPlace(bdi(shownCode(row.course_code)), swapTo(row), swapWhen(row))),
+      ...way.moved.map((row) => T.swapAside(bdi(shownCode(row.course_code)), swapTo(row), swapWhen(row))),
+      ...(days ? [[T.swapDays(days)]] : []),
+      ...(Math.abs(waiting) >= NOTICED_MINUTES ? [T.swapWaiting(waiting)] : []),
+      ...(way.also.length ? [T.swapAlso(way.also.map((code) => [bdi(shownCode(code))]))] : []),
+    ].flatMap((fact, i) => (i ? ['\u00a0· ', ...fact] : fact));   // no line starts with the dot
+  }
+  function swapNode(suggestion, way, id, first) {
+    const gone = way.instead_of.map((codes) => codes.map((code) => [bdi(shownCode(code))]));
+    const lead = first || gone.length > 0;   // a way that costs a course says so wherever it stands
+    const moves = T.andList(way.changes.map((row, i) => (
+      T.swapMove(bdi(shownCode(row.course_code)), bdi(`§${row.from_section}`), swapTo(row), swapWhen(row), i === 0, lead))));
+    const line = el('p', 'plb-sw-l', ...(lead ? T.swapLead(suggestion.course_codes.map((code) => [boldCode(code)]), gone) : []), ...moves, '.');
+    line.id = id;
+    const use = el('button', 'btn btn-sm btn-neutral', T.swapUse);
+    use.type = 'button';
+    use.disabled = !!state.build.stale;
+    use.setAttribute('aria-describedby', id);
+    use.addEventListener('click', () => useSwap(suggestion, way));
+    const facts = swapFacts(way);
+    return el('div', 'plb-sw-way', el('div', 'plb-sw-t', line, facts.length ? el('p', 'plb-sw-x', ...facts) : null), use);
+  }
+  function swapFold(words, ...inside) {
+    return el('details', 'plb-sw-more', el('summary', 'plb-lk', svg(ICONS.next, 14), words), ...inside);
+  }
+  function renderSwaps() {
+    const list = swapsNow();
+    const stale = state.build ? state.build.stale : null;
+    // Redrawn only for another list: the forecast that lands later must not close what was opened
+    // here, or take the keyboard away.
+    if (swapsDrawn.list === list && swapsDrawn.stale === stale) return;
+    swapsDrawn = { list, stale };
+    const rows = list.filter((suggestion) => suggestion.ways.length).map((suggestion, i) => {
+      const [best, ...others] = suggestion.ways.map((way, k) => swapNode(suggestion, way, `plbSw${i}-${k}`, k === 0));
+      return el('li', 'plb-sw', best, others.length ? swapFold(T.swapOthers(others.length), ...others) : null);
+    });
+    const rest = rows.splice(SWAPS_SHOWN);
+    if (rest.length) rows.push(el('li', 'plb-sw', swapFold(T.swapsMore(rest.length), el('ul', 'plb-sw-list', ...rest))));
+    $('plbSwapsList').replaceChildren(...rows);
+    // Said only where everything was looked at: a search that stopped has not found that nothing helps.
+    const none = list.filter((suggestion) => suggestion.complete && !suggestion.ways.length)
+      .map((suggestion) => T.andList(suggestion.course_codes.map((code) => [bdi(shownCode(code))])));
+    $('plbSwapsNone').replaceChildren(...(none.length ? T.swapsNone(none) : []));
+    $('plbSwapsSeats').hidden = !rows.length;
+    const box = $('plbSwaps');
+    box.hidden = !rows.length && !none.length;
+    // Beside the week, under the sections of the option, so that the week stays where it is while
+    // the tabs are compared. With no option at all, right under the line that says so.
+    const above = $(state.build && state.build.options.length ? 'plbSecs' : 'plbBuildNote');
+    if (above.nextElementSibling !== box) above.after(box);
+  }
+  // "Use this swap" is what the adviser would do by hand: the registered courses become rows of the
+  // plan, the ones that change take their new section, the course it is for becomes Required, and
+  // the options are built again. Back to Keep takes it back, like any change to a registered course.
+  function useSwap(suggestion, way) {
+    if (!state.build || state.build.stale || state.inflight || state.applying) return;
+    convertRegistered();
+    const rowOf = (code) => state.shortlist.find((item) => norm(item.course_code) === norm(code));
+    for (const change of way.changes) {
+      const item = rowOf(change.course_code);
+      if (item) item.pinned_sections = [{ term_section_id: Number(change.term_section_id), section: change.section }];
+    }
+    for (const code of suggestion.course_codes) {
+      const item = rowOf(code);
+      if (item && !item.must_take) { item.must_take = true; state.converted.madeRequired.add(norm(code)); }
+    }
+    planChanged();
+    setStatus('ok', ...T.swapUsed(
+      way.changes.map((change) => [bdi(shownCode(change.course_code)), bdi(`§${change.section}`)]),
+      suggestion.course_codes.map((code) => [bdi(shownCode(code))])));
+    renderCourses();
+    runBuild(true);
   }
 
   const methodOf = (opt) => String(opt.method || opt.name || '').charAt(0).toUpperCase();
@@ -4044,7 +4199,7 @@
       term: state.ctx.term,
       mode: state.rules.mode,
       eligibility_mode: state.rules.eligibility,
-      swap: state.rules.swap,
+      swap: true,                 // always asked for: the rule shows them (commitRules)
       program_sections_only: state.rules.programOnly,
       allow_full_sections: state.rules.allowFull,
       max_credits: Number(state.rules.maxCredits || 0),
@@ -4054,7 +4209,8 @@
       ...(state.rules.mode === 'ignore' ? { registered_load_only: state.loadOnly.filter((r) => finitePositive(r.credits)).map((r) => r.key) } : {}),
     };
   }
-  async function runBuild() {
+  // `toOption`: the keyboard was on something this build takes away, and goes to the option it makes.
+  async function runBuild(toOption) {
     if (!state.ctx || state.inflight > 0 || state.applying || nothingToBuild()) return;
     const button = $('plbBuild');
     const hadFocus = document.activeElement === button;
@@ -4110,6 +4266,7 @@
         at: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
         failures: Array.isArray(summary.hard_constraint_failures) ? summary.hard_constraint_failures : [],
         unscheduled: Array.isArray(data.unscheduled) ? data.unscheduled : [],
+        swaps: Array.isArray(data.swap_suggestions) ? data.swap_suggestions : [],
         constraints: isObj(data.constraints) ? data.constraints : {},
         token: typeof data.graduation_projection_token === 'string' ? data.graduation_projection_token : '',
         projection: null,
@@ -4127,7 +4284,10 @@
       if (state.build.options.length && state.build.token) loadProjection(state.build);
     } finally {
       renderActions();
-      if (!state.inflight && (hadFocus || document.activeElement === document.body) && !button.disabled) button.focus();
+      if (!state.inflight && (hadFocus || document.activeElement === document.body) && !button.disabled) {
+        const tab = toOption && state.selected !== null ? $(tabId(state.selected)) : null;
+        if (tab) tab.focus({ preventScroll: true }); else button.focus();
+      }
     }
   }
 
@@ -4633,6 +4793,7 @@
       ['plbProgOnly', 'programOnly', true], ['plbProgAny', 'programOnly', false],
     ]) $(id).addEventListener('change', (event) => { if (event.target.checked) changeRuleInPlace(key, value); });
     $('plbFullIn').addEventListener('change', (event) => changeRuleInPlace('allowFull', event.target.checked));
+    $('plbSwapIn').addEventListener('change', (event) => changeRuleInPlace('swap', event.target.checked));
     $('plbRulesReset').addEventListener('click', resetRules);
     $('plbEligGo').addEventListener('click', goEligConfirm);
     $('plbBackKeep').addEventListener('click', () => requestBackToKeep('bar'));
@@ -4777,7 +4938,7 @@
     setInterval(checkAge, 60 * 1000);
 
     // The options: tabs (arrow keys, Home and End), "More options", Build and Review and apply.
-    $('plbBuild').addEventListener('click', runBuild);
+    $('plbBuild').addEventListener('click', () => runBuild(false));
     $('plbReview').addEventListener('click', openApply);
     $('plbApplyForm').addEventListener('submit', (event) => { event.preventDefault(); runApply(); });
     $('plbApplyCancel').addEventListener('click', () => { if (!state.applying) closeApply(); });

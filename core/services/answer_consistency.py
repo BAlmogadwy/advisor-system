@@ -33,6 +33,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
+from core.services import section_sentences
 from core.services.arabic_text import normalise
 
 #: One code per violation, so a trace can be read without parsing prose.
@@ -194,7 +195,11 @@ _SCHEDULE_TOOLS = frozenset(
 )
 
 _SECTION_NEAR = re.compile(
-    r"(?:شعب[ةه]?|الشعب[ةه]?|section)\s*[:\-]?\s*([A-Za-z]{1,2}\d{1,3}[A-Za-z]?)\b",
+    r"(?:شعب[ةه]?|الشعب[ةه]?|section)\s*[:\-]?\s*"
+    # «شعبة CS902» is the section OF a course: two letters and three digits are its
+    # code. YM and YF are a branch's labels and stay labels.
+    r"(?!(?!Y[MF])[A-Z]{2}\d{3}(?!\d))"
+    r"([A-Za-z]{1,2}\d{1,3}[A-Za-z]?)\b",
     re.IGNORECASE,
 )
 
@@ -405,12 +410,17 @@ _INLINE_BULLET = re.compile(r"(?=\s[-*•–—]\s)")
 #: constantly and it escaped the existence floor, but an unrestricted space
 #: made ordinary English prose («at 08:00», «no 3») parse as course tokens.
 #: Arabic-Indic digits are accepted and folded by _normalise_course_token.
+#: «OM2» and «YF14» are sections (`_COHORT_SECTION_TOKEN`), and no course has such a code. Read
+#: as one, every true answer that named such a section was refused.
 _COURSE_TOKEN = re.compile(
+    r"(?![OYoy][MFmf][0-9]{1,2}(?![A-Za-z0-9]))"
     # A trailing colon disqualifies the token: without that, the spaced form
     # parsed the day-and-hour of every meeting string («SUN 14:30») as a
     # course code SUN14 and the server's own timetable fallback refused
     # itself.
-    r"(?<![A-Za-z0-9])" r"(?:[A-Za-z]{2,4}-?|[A-Z]{2,4}[ ])" r"[0-9٠-٩۰-۹]{1,3}(?![A-Za-z0-9:])"
+    r"(?<![A-Za-z0-9])"
+    r"(?:[A-Za-z]{2,4}-?|[A-Z]{2,4}[ ])"
+    r"[0-9٠-٩۰-۹]{1,3}(?![A-Za-z0-9:])"
 )
 
 #: Numbers that are already something else, removed before any figure is read.
@@ -774,6 +784,9 @@ def _section_labels_in_timetable(rows: list[dict[str, Any]]) -> set[str]:
                         # renderer cannot reject its own truthful change.
                         "from_sections",
                         "to_sections",
+                        # my_clash_free_sections: the other sections at the same
+                        # times as one in changes_that_make_room.
+                        "same_times",
                     } and isinstance(child, list):
                         # my_timetable carries bare label strings here, which
                         # the key-based walk below would never reach.
@@ -811,8 +824,8 @@ def _normalise_section_label(value: Any) -> str:
 
 
 _COHORT_SECTION_TOKEN = re.compile(
-    # Three digits: F116-F119 are real labels in the live catalogue.
-    r"(?<![A-Za-z0-9])((?:Y[MF]|[MF])\d{1,3})(?![A-Za-z0-9])",
+    # Three digits: F116-F119 are real labels in the live catalogue. So are OM2 and OF14.
+    r"(?<![A-Za-z0-9])((?:[OY][MF]|[MF])\d{1,3})(?![A-Za-z0-9])",
     re.IGNORECASE,
 )
 # Every other figure reader in this module accepts Arabic-Indic digits; this one
@@ -1870,7 +1883,62 @@ def _schedule_evidence(
                                         str(entry.get("room") or "").strip().upper(),
                                     )
                                 )
+                # The lists above end after twenty sections. The student's own is always here.
+                for kind, held in (
+                    ("REGISTERED", "currently_registered_sections"),
+                    ("EXPECTED_PLAN", "expected_plan_sections"),
+                ):
+                    for label in result.get(held) or []:
+                        registrations.add((kind, code, _normalise_section_label(label)))
+                _add_make_room_evidence(
+                    code,
+                    result.get("changes_that_make_room"),
+                    str(row.get("baseline_kind") or "").strip().upper(),
+                    registrations,
+                    meetings,
+                )
     return registrations, meetings
+
+
+def _add_make_room_evidence(
+    asked_code: str,
+    found: object,
+    baseline_kind: str,
+    registrations: set[tuple[str, str, str]],
+    meetings: set[tuple[str, str, str, str, str, str, str]],
+) -> None:
+    """What the ways of ``changes_that_make_room`` name, as recorded sections and classes.
+
+    The section a way takes from the student is also what they hold now.
+    """
+    if not isinstance(found, dict):
+        return
+
+    def add(code: str, row: dict[str, Any], label: object) -> None:
+        times = [_MEETING_STRING.match(str(m)) for m in row.get("meetings") or []]
+        for name in (label, *(row.get("same_times") or [])):
+            section = _normalise_section_label(name)
+            if not section:
+                continue
+            registrations.add(("SECTIONS", code, section))
+            for parsed in filter(None, times):
+                day, start, end = parsed.groups()
+                meetings.add(("SECTIONS", code, section, _canonical_day(day), start, end, ""))
+
+    for way in found.get("ways") or []:
+        if not isinstance(way, dict):
+            continue
+        add(asked_code, way, way.get("section"))
+        for change in way.get("sections_to_change") or []:
+            if not isinstance(change, dict):
+                continue
+            code = _normalise_course_token(change.get("course_code"))
+            held = _normalise_section_label(change.get("from_section"))
+            if not code:
+                continue
+            add(code, change, change.get("to_section"))
+            if held:
+                registrations.add((baseline_kind, code, held))
 
 
 #: "SUN 09:00-10:15" - the flattened meeting spelling my_clash_free_sections uses.
@@ -1894,13 +1962,39 @@ def _kind_matches(claimed: str, actual: str) -> bool:
 _RECOMMENDATION_SCOPE_WORDS = _RECOMMENDATION_WORDS + ("يوص", "نوص", "ننصح", "ينصح")
 
 
+#: The end of a sentence, whatever marks it bold.
+_SENTENCE_END = re.compile(r"[.!?؟][*_\s]*$")
+
+
+def _without_the_servers_own(answer: str, rows: list[dict[str, Any]]) -> str:
+    """The answer without the lines that the server writes of this evidence, word for word.
+
+    They say which sections are on file, and what a change of section would let in. That is no
+    claim about a timetable, whatever the lines above speak of. A line with anything else in it
+    stays and is read whole. So does one below a line that names a section and no course and has
+    not come to its end: what it claims would be claimed of the course in the next.
+    """
+    own = set(section_sentences.true_of(rows))
+    lines: list[str] = []
+    for line in filter(str.strip, answer.splitlines()):
+        above = lines[-1] if lines else ""
+        runs_on = (
+            (_SECTION_NEAR.search(above) or _COHORT_SECTION_TOKEN.search(above))
+            and not _COURSE_TOKEN.search(above)
+            and not _SENTENCE_END.search(above)
+        )
+        if runs_on or _LIST_ITEM.sub("", line).strip() not in own:
+            lines.append(line)
+    return "\n".join(lines)
+
+
 def _schedule_relation_mismatch(answer: str, rows: list[dict[str, Any]]) -> bool:
     registrations, meetings = _schedule_evidence(rows)
     if not registrations and not meetings:
         return False
 
     active_kind = ""
-    for line in _lines(answer):
+    for line in _lines(_without_the_servers_own(answer, rows)):
         line_kind = _schedule_kind_from_text(line)
         if line_kind:
             active_kind = line_kind

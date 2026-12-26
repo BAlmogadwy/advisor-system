@@ -14,6 +14,7 @@
      .wk-pair    a week and, beside it, the list of its courses (.wk-list)
      .wk-sw      the colour of a course, beside its name
      .wk-nb      days and their hour, in the words for a class time
+     .wk-said    a sentence with such words in it
 
    Colours are tokens, which flip for the Deep Navy theme, and distances are logical, so right to
    left mirrors by itself. */
@@ -178,6 +179,9 @@ button.wk-b:focus-visible { outline: 2px solid var(--text-brand); outline-offset
 .wk-nb { display: inline-block; white-space: nowrap; }
 .wk-nb > bdi { white-space: nowrap; }
 .wk-list .wk-nb { max-inline-size: 100%; white-space: normal; }
+/* In a sentence they break like its other words: in one piece, a week of five days is wider than
+   a panel, and would leave the brackets round it on lines of their own. */
+.wk-said .wk-nb { display: inline; white-space: normal; }
 @media (max-width: 768px) {
   .wk-nb { max-inline-size: 100%; white-space: normal; }
 }

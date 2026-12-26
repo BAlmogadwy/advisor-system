@@ -1915,6 +1915,63 @@ def _project_my_clash_free_sections(result: dict[str, Any], _: RemoteIdentityMap
             projected.append(row)
         return projected
 
+    def make_room_rows(raw: dict[str, Any]) -> dict[str, Any]:
+        """``changes_that_make_room``, one typed value at a time.
+
+        A way that names another branch's section is dropped, and with it the claim that
+        everything was looked at: no way left would then read as no way at all.
+        """
+
+        def texts(row: dict[str, Any], *names: str) -> dict[str, str]:
+            return {name: row[name] for name in names if isinstance(row.get(name), str)}
+
+        def section(row: dict[str, Any], *names: str) -> dict[str, Any]:
+            return {
+                **texts(row, *names),
+                "meetings": _code_list(row.get("meetings")),
+                "same_times": _code_list(row.get("same_times")),
+            }
+
+        ways = []
+        searched = raw.get("searched_to_the_end") is True
+        for way in raw.get("ways") or []:
+            if not isinstance(way, dict):
+                continue
+            changes = [c for c in way.get("sections_to_change") or [] if isinstance(c, dict)]
+            labels = [
+                label
+                for row in (way, *changes)
+                for label in (
+                    row.get("section"),
+                    row.get("from_section"),
+                    row.get("to_section"),
+                    *_code_list(row.get("same_times")),
+                )
+            ]
+            if any(map(is_other_branch_section_label, labels)):
+                searched = False
+                continue
+            ways.append(
+                {
+                    **section(way, "section"),
+                    "sections_to_change": [
+                        section(change, "course_code", "from_section", "to_section")
+                        for change in changes
+                    ],
+                    **{
+                        name: way[name]
+                        for name in (
+                            "campus_days_now",
+                            "campus_days_after",
+                            "waiting_minutes_now",
+                            "waiting_minutes_after",
+                        )
+                        if type(way.get(name)) is int
+                    },
+                }
+            )
+        return {"searched_to_the_end": searched, "ways": ways}
+
     out = _envelope(result)
     out.update(
         _keep(
@@ -1947,6 +2004,8 @@ def _project_my_clash_free_sections(result: dict[str, Any], _: RemoteIdentityMap
             course["indeterminate"] = section_rows(
                 raw.get("indeterminate"), include_conflicts=False
             )
+        if isinstance(raw.get("changes_that_make_room"), dict):
+            course["changes_that_make_room"] = make_room_rows(raw["changes_that_make_room"])
         for section_list_field in (
             "currently_registered_sections",
             "expected_plan_sections",
