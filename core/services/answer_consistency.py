@@ -2188,6 +2188,7 @@ def _progress_bucket(text: str) -> str:
 
 def _progress_relation_mismatch(answer: str, rows: list[dict[str, Any]]) -> bool:
     facts: set[tuple[str, str]] = set()
+    electives: dict[str, set[str]] = {}
     for row in rows:
         if row.get("tool") != "my_progress":
             continue
@@ -2200,6 +2201,18 @@ def _progress_relation_mismatch(answer: str, rows: list[dict[str, Any]]) -> bool
                     code = _normalise_course_token(item.get("code") or item.get("course_code"))
                     if code:
                         facts.add((bucket, code))
+        # The courses an elective of the plan stands for are in no list of the plan's own rows.
+        for elective in row.get("elective_courses") or []:
+            if not isinstance(elective, dict):
+                continue
+            slot = _normalise_course_token(elective.get("elective"))
+            for item in elective.get("courses") or []:
+                if isinstance(item, dict) and item.get("status") == "not_taken":
+                    code = _normalise_course_token(item.get("code"))
+                    if code:
+                        electives.setdefault(slot, set()).add(code)
+                        locked = bool(item.get("missing_prerequisites"))
+                        facts.add(("LOCKED" if locked else "OPEN", code))
     if not facts:
         return False
     active_bucket = ""
@@ -2209,8 +2222,10 @@ def _progress_relation_mismatch(answer: str, rows: list[dict[str, Any]]) -> bool
             bucket = _progress_bucket(clause) or active_bucket
             if not bucket:
                 continue
-            for code in _course_codes_in_text(clause):
-                if (bucket, code) not in facts:
+            codes = set(_course_codes_in_text(clause))
+            for code in codes:
+                # "For your elective AI1, AI463 is open": AI1 only says what AI463 is for.
+                if (bucket, code) not in facts and not codes & electives.get(code, set()):
                     return True
     return False
 

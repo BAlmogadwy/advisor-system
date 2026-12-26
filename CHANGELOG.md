@@ -34,7 +34,8 @@ and how each change was checked. How a change gets online is in
   planner, on My courses, the plan map and the graduation pages with their Excel file, in the
   dashboard's plan tracker, and in the group reports, the conflict matrix and their files. Each
   term goes by its own mapping. One that nothing is mapped to yet keeps its own name, as most do
-  in the later terms of a forecast. The forecast itself does not change.
+  in the later terms of a forecast. The forecast itself does not change. The AI adviser names the
+  courses too.
 
 ## 21 to 26 December 2026
 

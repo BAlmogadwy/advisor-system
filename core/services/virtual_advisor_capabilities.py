@@ -337,7 +337,41 @@ class AdvisorCapabilityRegistry:
             }
         result.setdefault("tool", name)
         result.setdefault("ok", True)
+        if result["ok"] and name in _ANSWERS_WITH_ELECTIVES:
+            try:
+                return _with_elective_courses(result, args, scope, ctx or {})
+            except Exception:
+                logger.exception("The electives of %s could not be named", name)
         return result
+
+
+#: The answers that go through a student's plan row by row, and so can name an elective of it.
+_ANSWERS_WITH_ELECTIVES = frozenset(
+    {
+        "get_student_context",
+        "graduation_progress",
+        "my_plan_by_term",
+        "my_progress",
+        "my_timetable",
+        "rank_current_course_drop_impact",
+        "recommend_courses",
+        "why_course_locked",
+    }
+)
+
+
+def _with_elective_courses(
+    result: dict[str, Any], args: dict[str, Any], scope: dict[str, Any] | None, ctx: dict[str, Any]
+) -> dict[str, Any]:
+    from core.services.advisor_electives import with_elective_courses
+
+    student_id, error = _resolve_scoped_student_id(args, scope)
+    year, term, no_term = _ctx_year_term(args, ctx)
+    if error or no_term or student_id is None or year is None or term is None:
+        return result
+    return with_elective_courses(
+        result, student_id, year, term, strict_passed_only=_strict_for(year, term)
+    )
 
 
 # ── Executors (lazy service imports; compact outputs) ────────────
