@@ -647,11 +647,8 @@ def normalise_presentation(payload: Any) -> dict[str, Any]:
         removed = _replacement_course(raw_replacement.get("remove_course"))
         added = _replacement_course(raw_replacement.get("add_course"))
         if removed and added:
-            improvement = (
-                raw_replacement.get("academic_improvement")
-                if isinstance(raw_replacement.get("academic_improvement"), dict)
-                else {}
-            )
+            raw_improvement = raw_replacement.get("academic_improvement")
+            improvement = raw_improvement if isinstance(raw_improvement, dict) else {}
             replacement = {
                 "remove_course": removed,
                 "add_course": added,

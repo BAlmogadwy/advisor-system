@@ -5592,6 +5592,7 @@ def _exec_improve_current_timetable(
     student_id, error = _resolve_scoped_student_id(args, scope)
     if error:
         return {"ok": False, "tool": tool, "error": error}
+    assert student_id is not None
     year, term, error = _ctx_year_term(args, ctx)
     if error:
         return {"ok": False, "tool": tool, "error": error}
