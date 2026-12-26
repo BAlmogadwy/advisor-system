@@ -109,9 +109,17 @@ _PROGRAMME = re.compile(
 )
 
 
+#: «14:30 - 15:45 | برمجة (CS211)»: the course of the time stands behind it.
+_TIME_FIRST = re.compile(
+    r"^(\W*?)(\d{1,2}:\d{2}\s*(?:-|–|—|إلى|to)\s*\d{1,2}:\d{2})[\s|:،,–—-]+(?=\D)([^|\n]*[A-Z]{2,5}\s?\d{1,3}[^|\n]*)$"
+)
+
+
 def _as_the_check_reads(line: str) -> str:
     line = re.sub(r"[*`#]+|(?<!\w)_+|_+(?!\w)", "", line)
     line = _PLAIN_CHOICE.sub("اختيار", line)
+    line = re.sub(r"(?<!\w)(?:ال)?خيارات(?!\w)", "اختيارات", line)
+    line = _TIME_FIRST.sub(r"\1\3 \2", line)
     line = _ENGLISH_CHOICE.sub(r"\1 choice", line)
     line = _TWO_HOURS.sub("2 ساعات", line)
     line = _CODE_BEFORE_A_COLON.sub(r"\1 ", line)
@@ -1192,6 +1200,15 @@ def weekday_beside(text: str) -> str:
     return f"{next(name for name in names if not name.isascii())} {text}"
 
 
+def _month(name: str) -> str:
+    """One name for «August», «Aug» and «أغسطس». A Hijri month keeps its own."""
+    folded = ac._fold(name)
+    number = {ac._fold(each): at for each, at in _MONTH_NUMBER.items()}.get(folded)
+    return (
+        ac._fold(next(k for k, at in _MONTH_NUMBER.items() if at == number)) if number else folded
+    )
+
+
 def _dates_in(text: str) -> Iterator[tuple[str, str, str, int | None]]:
     """Each date as (weekday, day, month, year), with an empty weekday or no year if none is said."""
     for found in _DATE.finditer(text.translate(ac._ARABIC_INDIC_DIGITS)):
@@ -1199,7 +1216,7 @@ def _dates_in(text: str) -> Iterator[tuple[str, str, str, int | None]]:
         yield (
             ac._canonical_day(weekday) if weekday else "",
             str(int(found["day"] or found["day_after"])),
-            ac._fold(found["month"] or found["month_first"]),
+            _month(found["month"] or found["month_first"]),
             int(found["year"]) if found["year"] else None,
         )
 
@@ -1391,8 +1408,15 @@ _TO_TAKE = re.compile(
 )
 
 
+_AND_NOT = re.compile(
+    r"(?:[،,]\s*|\s)(?:و?ليست?|لا|(?:and |but )?not)\s+(?:مقرر\s+|مادة\s+)?[A-Z]{2,5}\s?\d{1,3}"
+)
+
+
 def _pairs_said(sentence: str, above: set[str]) -> tuple[set[tuple[str, str]], bool]:
     """(what is needed, for what) as a sentence has it, and whether it denies them."""
+    # «هو CS111 فقط، وليس CS211»: the second is not told of as required.
+    sentence = _AND_NOT.sub(" ", sentence)
     codes = ac._course_codes_in_text
     denied = bool(_NOT_REQUIRED.search(sentence)) and not _ONLY_AFTER.search(sentence)
     one_above = above if len(above) == 1 else set()

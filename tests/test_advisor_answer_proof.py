@@ -369,7 +369,8 @@ CALENDAR = {
     [
         ("آخر يوم للحذف والإضافة السبت 22 أغسطس 2026.", True),
         ("آخر يوم للحذف والإضافة 22 أغسطس.", True),
-        ("The last day is Saturday, 22 August 2026.", False),  # no result names the month so
+        ("The last day is Saturday, 22 August 2026.", True),
+        ("The last day is Sunday, 22 August 2026.", False),
         ("آخر يوم للحذف والإضافة الأحد 22 أغسطس 2026.", False),
         ("تبدأ الفترة السبت 20 أغسطس.", False),
         ("آخر يوم للحذف والإضافة 22 أغسطس 2025.", False),
@@ -952,6 +953,8 @@ AI342 = {
         ("AI221 is not required for AI342.", True),
         ("MATH243 is not required for AI342.", False),
         ("متطلب AI342 هو MATH243.", True),
+        ("المتطلب السابق الوحيد لمقرر AI342 هو MATH243 فقط، وليس AI221.", True),
+        ("المتطلب السابق الوحيد لمقرر AI342 هو AI221 فقط، وليس MATH243.", False),
         ("متطلب AI342 هو AI221.", False),
         ("المتطلب السابق لـ AI342 هو AI221.", False),
         ("The prerequisite for AI342 is AI221.", False),
@@ -1154,3 +1157,40 @@ def test_a_condition_is_told_from_advice_and_from_what_is_not_needed(line, passe
         if problem.line == line and "advised without" not in problem.detail
     ]
     assert (wrong == []) is passes
+
+
+@pytest.mark.parametrize(
+    ("line", "passes"),
+    [
+        (
+            "The period was from Thursday, August 20 to Saturday, August 22, and it has passed.",
+            True,
+        ),
+        ("The last day was 22 August 2026.", True),
+        ("The last day was 24 August 2026.", False),
+        ("The last day was Friday, August 22.", False),
+    ],
+)
+def test_an_english_date_is_the_arabic_one_on_record(line, passes):
+    rows = [{**ADD_DROP, "today": "السبت 26-ديسمبر-2026"}]
+    assert (found(line, rows=rows) == []) is passes
+
+
+def test_the_best_choices_may_head_a_list():
+    lines = "إليك أفضل الخيارات لإعادة المواد:\n1. **GSE1** - **الخيار الأفضل**:"
+    assert found(lines, rows=[SECTIONS]) == []
+
+
+@pytest.mark.parametrize(
+    ("line", "passes"),
+    [
+        ("- 16:25 - 18:05 | البرمجة (AI221)", True),
+        ("- 16:25 - 18:05 | البرمجة (GS104)", False),
+        ("- 08:00 - 09:15 | البرمجة (AI221)", False),
+    ],
+)
+def test_a_time_may_stand_before_its_course(line, passes):
+    lines = f"**الأربعاء**\n- 17:40 - 19:20 | القيم (GS104)\n\n**الأحد**\n{line}"
+    assert {problem.line for problem in found(lines, rows=[TIMETABLE])} == (
+        set() if passes else {line}
+    )

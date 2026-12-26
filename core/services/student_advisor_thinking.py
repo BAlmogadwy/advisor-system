@@ -95,6 +95,18 @@ FACTS
 - Never show the names of functions, fields or internal codes."""
 
 
+def _without_numbers(text: str, principal: AdvisorPrincipal) -> str:
+    """The text without the numbers that might be somebody else's."""
+    return privacy._ID_CANDIDATE.sub(
+        lambda found: (
+            found[0]
+            if int(found[0].translate(_ARABIC_DIGITS)) == principal.student_id
+            else "(a number)"
+        ),
+        text,
+    )
+
+
 def is_enabled() -> bool:
     return bool(getattr(settings, "STUDENT_ADVISOR_THINKING_ENABLED", False))
 
@@ -143,17 +155,31 @@ _CLEARER_NAMES = {
 #: How many recommended courses are looked up among the sections without being asked.
 _LOOKED_UP_WITH_A_RECOMMENDATION = 8
 _LONGEST_ANSWER = 8_000
+#: Seven digits, and no year in front as «2026123» of a request has it.
+_A_STUDENT_NUMBER = re.compile(r"(?<!\d)[345]\d{6}(?!\d)")
 _ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
 #: An answer about the rules says where it has them from, or that they do not cover the question.
 _NAMES_ITS_RULE = re.compile(
-    r"TU\.[A-Z]|(?<![\u0621-\u064a])ص\s*\.?\s*[0-9٠-٩]|الدليل|لائحة|اللوائح|التقويم"
-    r"|\b(?:guide|calendar|regulations?|p\.\s*\d)",
+    r"TU\.[A-Z]|(?<![\u0621-\u064a])ص\s*\.?\s*[0-9٠-٩]|الدليل|دليل\s+الطالب|لائحة|اللوائح|التقويم"
+    r"|\b(?:guide|handbook|calendar|regulations?|p\.\s*\d)",
     re.IGNORECASE,
 )
 _SAYS_THERE_IS_NONE = re.compile(
-    r"(?:لم|لا|ما)\s+(?:أجد|يوجد|توجد|يظهر|تظهر|تتوفر|يتوفر|يرد|يذكر|تذكر|أستطيع|أقدر|يمكنني|أعرف|أرى)"
-    r"|ليست?\s+(?:لدي|عندي)|غير\s+(?:متاح|متوفر|موجود|مذكور)"
-    r"|\b(?:no (?:approved )?rules?|(?:do|does|did|could|can)(?:n't| ?not) (?:find|see|cover|say|confirm|know))",
+    r"(?:لم|لا|ما)\s+(?:أجد|لقيت|عندي|لدي|فيه|[يت]?وجد|[يت]ظهر|[يت]توفر|[يت]رد|ورد|[يت]ذكر|[يت]غط|[يت]نص|[يت]شمل"
+    r"|[يت]تناول|[يت]حدد|أستطيع|أقدر|يمكنني|أعرف|أعلم|أرى|أشوف)"
+    r"|ليست?\s+(?:لدي|عندي|في|ضمن)|غير\s+(?:متاح|متوفر|موجود|مذكور|وارد|منصوص|واضح|محدد)"
+    r"|\b(?:no (?:approved )?rules?|not (?:covered|listed|on file|in the)"
+    r"|(?:do|does|did|could|can)(?:n't| ?not) (?:find|see|cover|say|confirm|know|have|mention))",
+    re.IGNORECASE,
+)
+#: «النظام يمنع ذلك», «لا يحق لك», «حسب الدليل»: a rule of the university.
+_TELLS_A_RULE = re.compile(
+    r"الدليل|دليل\s+(?:الإرشادي|الطالب)|لائحة|اللوائح|\b(?:guide|handbook|regulations?)\b|(?:النظام|الأنظمة|الجامعة|الكلية|العمادة|القسم)\s+(?:\S+\s+){0,2}?"
+    r"(?:[يت]منع|[يت]سمح|[يت]شترط|[يت]لزم|[يت]تيح|[يت]قبل|[يت]فرض)"
+    r"|(?:لا\s+)?يحق\s+لك|(?:غير\s+)?مسموح|ممنوع|لا\s+يمكنك\s+(?:التسجيل|الحذف|الإضافة|الانسحاب)"
+    r"|\b(?:university|college|system|department)\b[^.\n]{0,20}"
+    r"\b(?:allows?|permits?|requires?|prevents?|forbids?|accepts?)\b"
+    r"|\byou(?:'re| are) (?:not )?allowed|\byou can(?:not|'t) (?:register|enrol|withdraw|add|drop)",
     re.IGNORECASE,
 )
 _SOMEONE_ELSE = (
@@ -163,8 +189,8 @@ _SOMEONE_ELSE = (
     "for everybody."
 )
 _ONLY_THIS_STUDENT = re.compile(
-    r"(?:لا|ما|لن)\s+(?:أستطيع|أقدر|يمكنني|يمكن|أملك|أرى|تظهر|يظهر|يتاح)|(?:سجلك|بياناتك)\s+(?:أنتِ?\s+)?(?:فقط|وحد)"
-    r"|\b(?:cannot|can't|can not|not able|unable|only)\b",
+    r"(?:لا|ما|لن)\s+(?:عندي|لدي|أستطيع|أقدر|يمكنني|يمكن|أملك|أرى|تظهر|يظهر|يتاح)|(?:سجلك|بياناتك)\s+(?:أنتِ?\s+)?(?:فقط|وحد)"
+    r"|\b(?:cannot|can't|can not|don't have|do not have|not able|unable|only)\b",
     re.IGNORECASE,
 )
 _END_OF_A_WORD = re.compile(r"(?<=[\u0621-\u064a])ص+(?=\s*\.?\s*[0-9٠-٩])")
@@ -401,8 +427,12 @@ def answer_student_advisor_thinking(
     past = v2._sanitize_history(history)
     someone_else = any(
         int(found) != principal.student_id
-        for found in privacy._ID_CANDIDATE.findall(clean_question.translate(_ARABIC_DIGITS))
+        for found in _A_STUDENT_NUMBER.findall(clean_question.translate(_ARABIC_DIGITS))
     )
+    # The border refuses a turn with a number that it does not know, and the number would stay in
+    # the conversation. Nobody needs it: only this student's record can be read.
+    past = [{**row, "content": _without_numbers(row["content"], principal)} for row in past]
+    asked = _without_numbers(clean_question, principal)
     messages = boundary.sanitise_messages(
         [
             {"role": "system", "content": SYSTEM_PROMPT},
@@ -411,7 +441,7 @@ def answer_student_advisor_thinking(
                 "role": "user",
                 "content": (
                     f"[answer in {language}; term being planned {year}/{planning_term}; current term "
-                    f"{current['academic_year']}/{current['term']}]\n{clean_question}"
+                    f"{current['academic_year']}/{current['term']}]\n{asked}"
                     + (f"\n\n[{_SOMEONE_ELSE}]" if someone_else else "")
                 ),
             },
@@ -569,14 +599,18 @@ def answer_student_advisor_thinking(
                     "those, with their own page and id, or leave the citation out.",
                 )
             )
-        if {call["name"] for call in tools_called} == {"policy_lookup"} and not (
+        names = {call["name"] for call in tools_called}
+        from_memory = not names and _TELLS_A_RULE.search(text)
+        unnamed = names == {"policy_lookup"} and not (
             _NAMES_ITS_RULE.search(text) or _SAYS_THERE_IS_NONE.search(text)
-        ):
+        )
+        if from_memory or unnamed:
             found.append(
                 Problem(
                     "",
                     UNSUPPORTED_ACADEMIC_FACT,
-                    "You searched the university's rules, and the answer names none. Beside each "
+                    "The answer tells how the university works and names no rule that was looked "
+                    "up. Search the rules with policy_lookup if you have not. Beside each "
                     "statement of how the university works, name the rule that says it, with its "
                     "page. What no rule in the results says, leave out: do not explain it from "
                     "general knowledge. If no rule covers the question, say that the approved "
@@ -601,6 +635,8 @@ def answer_student_advisor_thinking(
         # take very long over them.
         text = re.sub(r"[^\S\n]{3,}", "  ", text)
         text = re.sub(r"\n\s*\n\s*\n", "\n\n", text)
+        # «الدليل الإرشادي (TU_STUDENT_GUIDE_V3)»: the name stands beside it already.
+        text = re.sub(r"\s*[(\[]\s*TU_[A-Z0-9_]+\s*[)\]]", "", text)
         if len(text) > _LONGEST_ANSWER:
             text = text[:_LONGEST_ANSWER].rpartition("\n")[0]
         if v2._internal_output_markers(text):

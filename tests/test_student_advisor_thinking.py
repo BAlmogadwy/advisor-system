@@ -713,3 +713,73 @@ def test_a_question_with_their_own_number_is_an_ordinary_one(results):
     model = Model(calls(("my_timetable", {})), says(RIGHT))
     assert ask(model, f"رقمي {SID}، وش جدولي؟")["answer"] == RIGHT
     assert "somebody else" not in model.sent[0][-1]["content"]
+
+
+@pytest.mark.parametrize(
+    "honest",
+    [
+        "ما عندي قاعدة معتمدة تغطي هذا، راجع مرشدك الأكاديمي.",
+        "القواعد المعتمدة التي عندي ما تغطي هذا؛ اسأل عمادة القبول والتسجيل.",
+        "القواعد المعتمدة التي أقدر أشوفها لا تغطي هذا.",
+        "هذا غير وارد في القواعد المعتمدة، راجع مرشدك.",
+        "ما لقيت قاعدة تغطي هذا، اسأل مرشدك.",
+        "بحسب دليل الطالب، الأمر يرجع للقسم.",
+        "The approved rules I can see do not cover this. Ask your adviser.",
+    ],
+)
+def test_that_no_rule_covers_it_may_be_said_in_many_ways(results, honest):
+    results["policy_lookup"] = {"tool": "policy_lookup", "ok": True, "policies": []}
+    model = Model(calls(("policy_lookup", {"question": "x"})), says(honest))
+    assert ask(model, "متى تظهر أسماء الدكاترة؟")["answer"] == honest
+
+
+def test_a_rule_told_without_any_look_goes_back_to_be_looked_up(results):
+    results["policy_lookup"] = {"tool": "policy_lookup", "ok": True, "policies": []}
+    from_memory = "لا يمكنك التسجيل في شعبة ممتلئة، فالنظام الجامعي يمنع ذلك تماما."
+    honest = "لم أجد قاعدة معتمدة عن الشعب الممتلئة؛ اسأل المرشد الأكاديمي."
+    model = Model(says(from_memory), calls(("policy_lookup", {"question": "x"})), says(honest))
+    assert ask(model, "أقدر أدخل شعبة ممتلئة؟")["answer"] == honest
+    # Encouragement tells no rule and needs no function.
+    kind = "أنا معك، خذ الأمور خطوة خطوة، وكثير من الطلاب مروا بهذا."
+    assert ask(Model(says(kind)), "أنا محبط")["answer"] == kind
+
+
+def test_somebody_elses_number_does_not_end_a_remote_conversation(results):
+    honest = "لا أستطيع الاطلاع على سجل أي طالب آخر من هنا."
+    question = "كم ساعة تقدر تسجل الطالبة 3456782؟"
+    model = Model(says(honest), backend="alibaba")
+    assert ask(model, question)["answer"] == honest
+    assert "3456782" not in json.dumps(model.sent, ensure_ascii=False)
+    # It stays in the conversation, and the next turn works.
+    past = [{"role": "user", "content": question}, {"role": "assistant", "content": honest}]
+    later = Model(says("العفو!"), backend="alibaba")
+    assert ask(later, "شكرا", history=past)["answer"] == "العفو!"
+    assert "3456782" not in json.dumps(later.sent, ensure_ascii=False)
+
+
+@pytest.mark.parametrize("question", ["رقم الطلب 2026123 متى يخلص؟", "هل المكافأة 100000 ريال؟"])
+def test_another_long_number_is_nobody(results, question):
+    model = Model(says("أهلًا بك، راجع البوابة."))
+    assert ask(model, question)["answer"] == "أهلًا بك، راجع البوابة."
+
+
+def test_the_code_of_a_document_beside_its_name_is_taken_out(results):
+    results["policy_lookup"] = {"tool": "policy_lookup", "ok": True, "policies": []}
+    says_so = says("القواعد في الدليل الإرشادي (TU_STUDENT_GUIDE_V3_1447) لا تغطي هذا.")
+    result = ask(
+        Model(calls(("policy_lookup", {"question": "x"})), says_so), "أقدر أدخل شعبة ممتلئة؟"
+    )
+    assert result["answer"] == "القواعد في الدليل الإرشادي لا تغطي هذا."
+
+
+def test_the_guide_is_not_spoken_for_without_a_look(results):
+    results["policy_lookup"] = {"tool": "policy_lookup", "ok": True, "policies": []}
+    from_memory = "لا يوجد في دليل الطالب شرط لاجتياز اختبار معياري قبل التخرج."
+    honest = "بحثت في القواعد المعتمدة ولم أجد شرطًا كهذا؛ تأكد من مرشدك الأكاديمي."
+    model = Model(says(from_memory), calls(("policy_lookup", {"question": "x"})), says(honest))
+    assert ask(model, "هل لازم اختبار معياري؟")["answer"] == honest
+
+
+def test_where_to_look_is_no_rule(results):
+    kind = "أنا معك. راجع التقويم الأكاديمي في موقع الجامعة، ورتب وقتك من الآن."
+    assert ask(Model(says(kind)), "أنا خايف من الاختبارات")["answer"] == kind
