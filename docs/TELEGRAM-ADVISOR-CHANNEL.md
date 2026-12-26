@@ -15,6 +15,12 @@ web adviser remains the full-record surface.
 
 Feature-flagged, **off by default** (`TELEGRAM_ADVISOR_ENABLED=false`).
 
+> **State on 2026-12-26: off in production.** The site moved from Render to a server of its own
+> on 2026-11-28, and no Telegram worker was set up there. Where this document names Render (the
+> worker, the retention cron, the dashboard, the Blueprint), it describes how the channel ran
+> there. Before it is switched on again, those steps have to be made for the server, and
+> `TELEGRAM_PUBLIC_BASE_URL` has to name the site's present address.
+
 ---
 
 ## 1. Architecture

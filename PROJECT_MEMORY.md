@@ -1,7 +1,34 @@
 # Project Memory
 
-This file captures durable context from the current development session. Use it
-as the first local reference when continuing timetable optimisation work.
+The rules and the history behind the timetable builder. Read it before changing how a
+timetable is generated, optimised or repaired. What changed lately in the whole system is in
+[CHANGELOG.md](CHANGELOG.md), and the decisions are in [DECISIONS.md](DECISIONS.md).
+
+## Added in December 2026
+
+- **Jobs.** Generate, Rebuild and Optimise run in a process of their own, on private copies of
+  the timetable (ADR-015).
+- **Student groups** show what the regular students of a level need: regular students divided
+  by the smallest section limit, rounded up. They are never the seated students, and nothing
+  that builds a timetable reads them. See [docs/STUDENT-GROUPS.md](docs/STUDENT-GROUPS.md).
+- **Regular students first.** With `TIMETABLE_REGULAR_FIRST_SEATING`, once everybody is seated,
+  students change sections so that regular students wait less between classes. Nobody loses a
+  course ([docs/REGULAR-FIRST-SEATING.md](docs/REGULAR-FIRST-SEATING.md)).
+- **The exact seat stage** of Optimise Current, `TIMETABLE_EXACT_OPTIMISE`
+  ([docs/EXACT-OPTIMISE-DOR.md](docs/EXACT-OPTIMISE-DOR.md)). Both are on in production and off
+  by default.
+- **Repair.** A section with two meetings may take any two days when it is repaired, also
+  consecutive ones: day spread is a wish for building, not for repairing. The analysis can move
+  a second section with the first, and says "not tested" where its time ran out.
+- **English.** Generate tries the morning and afternoon arrangements of the English sections and
+  keeps the one with the best finished timetable
+  ([docs/ENGLISH-ACCESS-DOR.md](docs/ENGLISH-ACCESS-DOR.md)).
+- **A manual move is never refused because of a clash.** It is saved and shown. Only days, times
+  and sizes that cannot exist are refused.
+- **Demand** counts only students who will come: dismissed, finally withdrawn, cancelled and
+  graduated students no longer count for sections and seats. Students on leave do.
+- **A course is its code and its name.** CS111, CS112 and PHYS103 are two courses each; ask
+  `core/services/course_identity.py`, never the bare code.
 
 ## Current Product North Star
 
@@ -319,7 +346,9 @@ node --check static\js\page-timetable-workspace-split.js
 
 ## Local Entry Points
 
-- Planner: `/planner/`
+- Planner (staff, for one student): `/planner/`
+- Move students: `/ops/section-moves/`
+- Sections Import: `/ops/sections-import/`
 - Timetable workspace: `/timetable-workspace/`
 - Split timetable workspace: `/timetable-workspace/split/`
 - Backend API namespace used by the split workspace: `/ops/tw/`

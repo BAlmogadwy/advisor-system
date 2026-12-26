@@ -70,9 +70,9 @@ payloads. Independently verified academic facts can still be presented alongside
 the policy limitation.
 
 V2.1 continues to obtain its policy obligation from the typed semantic plan.
-Application defaults enable V2 and disable V2.1 when variables are absent; the
-Render blueprint enables both. Verify actual deployment flags when testing the
-release and the V2 rollback path.
+Application defaults enable V2 and disable V2.1 when variables are absent;
+production enables both (checked 2026-12-26). Verify actual deployment flags when
+testing the release and the V2 rollback path.
 
 The semantic planning contract in `evals/advisor/v21_semantic_plan_cases.yaml`
 includes implicit registration permissions, calendar questions, mixed requests,
@@ -81,6 +81,14 @@ Deterministic contract/replay tests validate the evaluation machinery and typed
 constraints. They do not measure live planner accuracy. A live provider run must
 record its model, bounded requests, transport errors and results separately;
 authentication failure is an unavailable measurement, never a passing score.
+
+## Fair use of the adviser
+
+A student gets one answer at a time: a second question is refused while the first is being
+written. In 24 hours one student has 40 questions and all students together 3,000
+(`ADVISOR_DAILY_QUESTIONS`, `ADVISOR_DAILY_QUESTIONS_ALL`). A question that gets no answer is
+given back. A timetable from the chat keeps the whole week within the credit limit of the term,
+and no closed section is offered in it.
 
 ## Instructor compaction
 
