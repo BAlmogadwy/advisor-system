@@ -1116,27 +1116,36 @@ def _strict_for(year: Any, term: Any) -> bool:
 
 
 def _prerequisite_refusals(
-    student_id: int, program: str, codes: Any, year: Any, term: Any
+    student_id: Any, program: str, codes: Any, year: Any, term: Any
 ) -> list[dict[str, str]]:
     """The named courses that may not be put into a timetable of this term, and why.
 
     The planner refuses them by the same function, whoever asks. A course the student holds is
-    not asked about: the registration was the university's decision.
+    not asked about: the registration was the university's decision. In the running term that
+    includes one the record says is being studied although no section of it is on file.
     """
+    from core.services.eligibility import split_hour_prereqs
+    from core.services.student_helpers import get_student_passed_and_studying
     from core.services.student_plan import PREREQUISITES, missing_prerequisites
 
+    held = get_student_passed_and_studying(student_id)[1] if _strict_for(year, term) else set()
     missing = missing_prerequisites(
-        student_id, program, codes, academic_year=str(year), term=str(term)
+        int(student_id),
+        program,
+        [code for code in codes if code not in held],
+        academic_year=str(year),
+        term=str(term),
     )
-    return [
-        {
-            "course_code": code,
-            "reason_code": PREREQUISITES,
-            "reason": f"Its prerequisites are not passed yet: {', '.join(missing[code])}.",
-        }
-        for code in dict.fromkeys(codes)
-        if missing.get(code)
-    ]
+    refused = []
+    for code in dict.fromkeys(codes):
+        if not missing.get(code):
+            continue
+        courses, hours = split_hour_prereqs(missing[code])
+        why = [f"Its prerequisites are not passed yet: {', '.join(courses)}."] if courses else []
+        if hours:
+            why.append(f"It needs {hours} credit hours, which are not reached yet.")
+        refused.append({"course_code": code, "reason_code": PREREQUISITES, "reason": " ".join(why)})
+    return refused
 
 
 def _exec_recommend_courses(
@@ -3193,7 +3202,7 @@ def _exec_build_my_timetable(
     # recommendations. They belong in `retained_sections`, and that is where they go.
     codes = [c for c in asked if c not in held]
     refused = _prerequisite_refusals(
-        int(student_id), program, [c for c in codes if c in wanted], year, term
+        student_id, program, [c for c in codes if c in wanted], year, term
     )
     codes = [c for c in codes if c not in {row["course_code"] for row in refused}]
     # The plan does not name every course: a held one, or one asked for, is priced by
@@ -3685,9 +3694,15 @@ def _exec_build_timetable_proposal(
                     "constraint_failures": [failure],
                 }
     refused = _prerequisite_refusals(
-        int(student_id), program, [code for code in requested if code not in held_codes], year, term
+        student_id, program, [code for code in requested if code not in held_codes], year, term
     )
     refused_codes = {row["course_code"] for row in refused}
+    # A pin on a course that is left out held nothing. A must-take course is a failure instead.
+    public_pins = [
+        pin
+        for pin in public_pins
+        if pin["course_code"] not in refused_codes or pin["course_code"] in required
+    ]
     if mode == "around_current":
         planned_codes = [
             code
@@ -4148,7 +4163,8 @@ def _exec_build_timetable_proposal(
             "and scheduled/target coverage for every returned alternative, including one that "
             "placed zero of its target additions. If no_additional_courses is true, the Planner "
             "had no target course to schedule: say the stored baseline is retained with no "
-            "proposed additions, using baseline_kind to call it registered or expected. Do "
+            "proposed additions, using baseline_kind to call it registered or expected, and "
+            "say why each course in unplaced_courses was left out. Do "
             "not invent Planner identities or describe baseline credits versus the credit "
             "ceiling as coverage. Do not call an omission a clash unless its returned reason says "
             "that; NOT_ON_FILE means only that no section is recorded here. Never say "

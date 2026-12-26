@@ -206,14 +206,44 @@ def test_a_must_take_course_that_is_blocked_is_no_timetable(sections, mode):
 
 def test_nothing_is_built_when_the_only_course_named_is_blocked(sections, monkeypatch):
     from core.services import recommender
+    from core.services.student_advisor_v2 import _safe_timetable_proposal_fact_fragment
 
     monkeypatch.setattr(recommender, "recommend_next_courses", lambda *_a, **_k: [])
     result = _ask("_exec_build_my_timetable", 1448, must_include=["PT200"])
     assert result["new_sections"] == []
     assert [row["reason_code"] for row in result["unplaced_courses"]] == ["PREREQUISITES"]
-    result = _ask("_exec_build_timetable_proposal", 1448, course_codes=["PT200"])
-    assert result["alternatives"] == []
-    assert [row["reason_code"] for row in result["unplaced_courses"]] == ["PREREQUISITES"]
+    pin = [{"course_code": "PT200", "section_label": "M1"}]
+    for mode in ("around_current", "from_scratch"):
+        result = _ask(
+            "_exec_build_timetable_proposal",
+            1448,
+            mode=mode,
+            course_codes=["PT200", "PT500"],
+            pinned_sections=pin,
+        )
+        assert result["alternatives"] == [] and result["pinned_sections"] == []
+        assert {row["course_code"]: row["reason"] for row in result["unplaced_courses"]} == {
+            "PT200": "Its prerequisites are not passed yet: PT100.",
+            "PT500": "It needs 70 credit hours, which are not reached yet.",
+        }
+        said = _safe_timetable_proposal_fact_fragment("English", result)
+        assert "- PT200 — Its prerequisites are not passed yet: PT100." in said
+        assert "- PT500 — It needs 70 credit hours, which are not reached yet." in said
+        assert "Verified" not in said
+        said = _safe_timetable_proposal_fact_fragment("Arabic", result)
+        for code in ("PT200", "PT500"):
+            assert f"- {code} — المتطلبات السابقة المسجلة لهذا المقرر غير مستوفاة." in said
+        assert "القيود المثبتة" not in said
+
+
+def test_a_course_being_studied_is_not_refused_for_what_it_needed_once(sections):
+    """PT100 was let in without PT050, and no section of it is on file."""
+    for tool, named in (
+        ("_exec_build_my_timetable", {"must_include": ["PT100"]}),
+        ("_exec_build_timetable_proposal", {"course_codes": ["PT100"]}),
+    ):
+        rows = _ask(tool, 1448, **named)["unplaced_courses"]
+        assert "PREREQUISITES" not in [row["reason_code"] for row in rows]
 
 
 def test_the_way_to_a_course_goes_through_the_one_being_studied_and_no_further():

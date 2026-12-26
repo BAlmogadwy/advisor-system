@@ -310,7 +310,8 @@ Operating rules:
   review state and must not be flattened into a timetable proposal.
 - When build_timetable_proposal returns no_additional_courses=true, it means there was no
   requested or recommended target course left to add. Say that the current timetable is
-  retained and no additional course was proposed. Do not invent Planner identities, call
+  retained and no additional course was proposed, and give the reason of every course in
+  unplaced_courses. Do not invent Planner identities, call
   current_credit_hours/credit_ceiling scheduled coverage, or describe this as a failed clash
   search. Offer to try a named course if the student wants one checked.
 - Never claim that an action was completed in the university portal.
@@ -5750,6 +5751,13 @@ def _safe_timetable_proposal_fact_fragment(language: str, row: dict[str, Any]) -
     if row.get("no_additional_courses"):
         baseline_kind = str(row.get("baseline_kind") or "").upper()
         baseline = [item for item in (row.get("baseline_sections") or []) if isinstance(item, dict)]
+        # Asked for by name and not taken into the build: the student is owed the reason.
+        left_out = [
+            f"- {str(item.get('course_code')).strip().upper()} — "
+            + localize_timetable_unplaced_reason(language, item)
+            for item in row.get("unplaced_courses") or []
+            if isinstance(item, dict) and item.get("course_code")
+        ]
         if language == "Arabic":
             kind = "الجدول المتوقع" if baseline_kind == "EXPECTED_PLAN" else "الجدول المسجّل فعليًا"
             lines = [
@@ -5776,6 +5784,8 @@ def _safe_timetable_proposal_fact_fragment(language: str, row: dict[str, Any]) -
                 ]
                 if pins:
                     lines.extend(["القيود المثبتة التي تحققت:", *pins])
+            if left_out:
+                lines.extend(["مقررات لم تُضف:", *left_out])
             lines.append("هذا مقترح للقراءة فقط، ولم يغيّر تسجيلك الفعلي.")
             return "\n".join(lines)
 
@@ -5808,6 +5818,8 @@ def _safe_timetable_proposal_fact_fragment(language: str, row: dict[str, Any]) -
             ]
             if pins:
                 lines.extend(["Verified pinned constraints:", *pins])
+        if left_out:
+            lines.extend(["Courses not added:", *left_out])
         lines.append("This is a read-only proposal and did not change actual registration.")
         return "\n".join(lines)
 
