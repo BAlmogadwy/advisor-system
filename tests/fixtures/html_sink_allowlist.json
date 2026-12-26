@@ -43,7 +43,6 @@
       "batchCourseNameHtml(x)": 1,
       "batchProgramTags(row)": 1,
       "c": 1,
-      "c.course_code": 5,
       "c.credit_hours ?? '-'": 3,
       "c.programme_term ?? '-'": 2,
       "canN": 1,

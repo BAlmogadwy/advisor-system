@@ -36,6 +36,7 @@ from core.services.credit_policy import (
     REGULATORY_MAX_CREDITS,
 )
 from core.services.eligibility import evaluate_prerequisites
+from core.services.mapped_electives import elective_codes
 from core.services.planner_builder import build_plans, meetings_complete
 from core.services.policy import require_student_scope
 from core.services.rbac import ROLE_ADVISOR, ROLE_GENERAL_ADVISOR, ROLE_SUPER_ADMIN, get_user_role
@@ -916,6 +917,10 @@ def planner_sections_catalog_view(request: HttpRequest) -> JsonResponse:
             ]
             if normalized:
                 ts_qs = ts_qs.filter(course_key__in=normalized)
+        else:
+            # The whole catalogue is a list to pick from. The registrar has sections under the
+            # code of an elective as well (AI1), but that is no course: the ones mapped to it are.
+            ts_qs = ts_qs.exclude(Q(course_key__in=elective_codes()) & ~Q(id__in=held_ids))
 
         ts_qs = ts_qs.prefetch_related("program_links").order_by(
             "course_code", "course_number", "section"

@@ -8064,6 +8064,7 @@ html[data-theme="dark"] .plb-req[aria-pressed="true"] { background: rgba(46,201,
 @container plb (max-width: 560px) {
   .plb-ar-main { grid-template-columns: 36px 20px max-content minmax(0, 1fr); row-gap: 0; padding-block: 4px; }
   .plb-ar-main > .plb-meta { grid-column: 3 / -1; justify-content: flex-start; }
+  .plb-ar-main > .plb-sc { grid-column: 3 / -1; }
   .plb-prow { grid-template-columns: 20px max-content minmax(0, 1fr) 44px; row-gap: 2px; }
   .plb-prow > .plb-secbtn { grid-column: 2 / 4; grid-row: 2; justify-self: start; }
   .plb-prow > .plb-req { grid-column: 4; grid-row: 2; justify-self: end; }

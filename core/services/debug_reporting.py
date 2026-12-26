@@ -2,9 +2,10 @@ from collections import defaultdict
 from collections.abc import Iterable
 
 from core.models import Prerequisite, Student, StudentCourse
+from core.services.mapped_electives import mapped_electives
 from core.services.policy import StudentFilter, students_of_advisor
 from core.services.recommender import calculate_real_student_term
-from core.services.recommender_batch import batch_recommend, batch_recommend_multi_program
+from core.services.reporting import recommend_named_courses
 from core.services.student_helpers import (
     normalize_code,
 )
@@ -114,23 +115,19 @@ def build_recommendation_debug_report(
                 p = normalize_code(part)
                 if p:
                     prereq_map[prog_val][cc].append(p)
+        # A course that stands for an elective has its prerequisites with the elective.
+        for options in mapped_electives(prog_val, current_academic_year, current_semester).values():
+            for option in options:
+                prereq_map[prog_val].setdefault(option["course_code"], option["prerequisites"])
 
     # 4. Batch recommendations
-    if program and "," not in program:
-        all_recs = batch_recommend(
-            student_ids,
-            program,
-            current_academic_year,
-            current_semester,
-            strict_passed_only=strict_passed_only,
-        )
-    else:
-        all_recs = batch_recommend_multi_program(
-            student_ids,
-            current_academic_year,
-            current_semester,
-            strict_passed_only=strict_passed_only,
-        )
+    all_recs = recommend_named_courses(
+        student_ids,
+        program,
+        current_academic_year,
+        current_semester,
+        strict_passed_only=strict_passed_only,
+    )
 
     # ── Build items from pre-loaded data ─────────────────────────
     items: list[dict] = []

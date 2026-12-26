@@ -29,6 +29,12 @@ and how each change was checked. How a change gets online is in
   them. A course that no longer fits in the 19 hours is kept only if it still helps in the place
   of another course, and is marked. The Excel file follows the filter.
 
+- **An elective of the plan is shown as the courses mapped to it**, not as AI1 or DS2: in the staff
+  planner, on My courses, the plan map and the graduation pages with their Excel file, in the
+  dashboard's plan tracker, and in the group reports, the conflict matrix and their files. Each
+  term goes by its own mapping. One that nothing is mapped to yet keeps its own name, as most do
+  in the later terms of a forecast. The forecast itself does not change.
+
 ## 21 to 26 December 2026
 
 All of this is online since release **H1226** (26 December 2026, commit `8e25d763`, last

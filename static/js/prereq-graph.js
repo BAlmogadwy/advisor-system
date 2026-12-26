@@ -219,6 +219,8 @@
     const t = o.t || DEFAULT_T;
     const termOf = o.termOf || {}, nameOf = o.nameOf || {};
     const statusOf = o.statusOf || {};
+    /* What a node says when it is not its code: an elective says the course it can be. */
+    const labelOf = o.labelOf || {};
     const hasStatus = Object.keys(statusOf).length > 0;
     const { prereqs, dependents, all } = pgAdjacency(items);
     /* Nodes come from edge endpoints only, so a course with no prerequisite row
@@ -245,7 +247,7 @@
     const TERM_GUTTER = Number.isFinite(requestedTermGutter)
       ? Math.max(80, Math.min(220, requestedTermGutter))
       : (fitToWidth ? 144 : 104);
-    const maxChars = Math.max(...[...all].map(c => c.length));
+    const maxChars = Math.max(...[...all].map(c => (labelOf[c] || c).length));
     const nW = Math.max(92, maxChars * 9 + 26);
     const slotW = sl => (sl.kind === 'node' ? nW : rW);
 
@@ -420,7 +422,7 @@
       const isInferred = inferred.has(c);
       const hasP = (prereqs[c] || []).length > 0, isP = isPreOf.has(c);
       let fl = 'var(--pg-node-fill)', st = 'var(--pg-node-edge)', tc = 'var(--navy)';
-      let dash = '', rx = 8, label = c, cls = 'pg-node';
+      let dash = '', rx = 8, label = labelOf[c] || c, cls = 'pg-node';
       if (gate) {
         anyGate = true;
         fl = 'var(--pg-gate-fill)'; st = 'var(--pg-gate-edge)'; tc = 'var(--pg-warn)';

@@ -216,7 +216,7 @@
               <option value="">{% if LANGUAGE_CODE == 'ar' %}اختر مقررًا لإضافته…{% else %}Select a course to add…{% endif %}</option>
               {% for option in graduation_plan_options %}
               <option value="{{ option.code }}"{% if not option.selectable %} disabled{% endif %}>
-                {% if option.term %}{% if LANGUAGE_CODE == 'ar' %}الفصل{% else %}Term{% endif %} {{ option.term }} · {% endif %}{{ option.code }} · {{ option.name }} · {{ option.credits }} {% if LANGUAGE_CODE == 'ar' %}ساعات{% else %}cr{% endif %}{% if option.status == 'passed' %} · {% if LANGUAGE_CODE == 'ar' %}مجتاز{% else %}Passed{% endif %}{% elif option.status == 'starting_source' %} · {% if LANGUAGE_CODE == 'ar' %}موجود في المصدر{% else %}Already in source{% endif %}{% elif option.status == 'elective_placeholder' %} · {% if LANGUAGE_CODE == 'ar' %}خانة اختيارية{% else %}Elective placeholder{% endif %}{% endif %}
+                {% if option.term %}{% if LANGUAGE_CODE == 'ar' %}الفصل{% else %}Term{% endif %} {{ option.term }} · {% endif %}{% for e in option.electives %}{% if not forloop.first %} / {% endif %}{{ e.course_code }}{% empty %}{{ option.code }}{% endfor %} · {{ option.name }} · {{ option.credits }} {% if LANGUAGE_CODE == 'ar' %}ساعات{% else %}cr{% endif %}{% if option.status == 'passed' %} · {% if LANGUAGE_CODE == 'ar' %}مجتاز{% else %}Passed{% endif %}{% elif option.status == 'starting_source' %} · {% if LANGUAGE_CODE == 'ar' %}موجود في المصدر{% else %}Already in source{% endif %}{% elif option.status == 'elective_placeholder' %} · {% if LANGUAGE_CODE == 'ar' %}خانة اختيارية{% else %}Elective placeholder{% endif %}{% endif %}
               </option>
               {% endfor %}
             </select>
@@ -369,7 +369,7 @@
         <ul class="ap-grad-course-list">
         {% for course in grad.planning_baseline_courses_assumed_passed %}
           <li>
-            <bdi class="ap-grad-course-code" dir="ltr">{{ course.offered_course_code|default:course.code }}</bdi>
+            {% if course.offered_course_code %}<bdi class="ap-grad-course-code" dir="ltr">{{ course.offered_course_code }}</bdi>{% else %}{% include "core/partials/_course_code.html" with c=course class="ap-grad-course-code" only %}{% endif %}
             <span class="ap-grad-course-name" dir="auto">{{ course.name }}{% if course.fulfills_plan_code %} <small>({% if LANGUAGE_CODE == 'ar' %}يحقق{% else %}fulfills{% endif %} <bdi dir="ltr">{{ course.fulfills_plan_code }}</bdi>)</small>{% endif %}</span>
             {% if course.scenario_role == 'must_have' %}<span class="admin-grad-course-role is-must-have">{% if LANGUAGE_CODE == 'ar' %}إلزامي في السيناريو{% else %}Must-have scenario course{% endif %}</span>{% elif course.scenario_role == 'auto_prerequisite' %}<span class="admin-grad-course-role is-prerequisite">{% if LANGUAGE_CODE == 'ar' %}متطلب أضيف للفصل نفسه{% else %}Auto-added same-term prerequisite{% endif %}</span>{% endif %}
             <span class="ap-grad-course-credits">{{ course.credits }} {% if LANGUAGE_CODE == 'ar' %}ساعات{% else %}credit{{ course.credits|pluralize }}{% endif %}{% if course.recorded_section_count %} · {{ course.recorded_section_count }} {% if LANGUAGE_CODE == 'ar' %}شعب مسجّلة{% else %}recorded section{{ course.recorded_section_count|pluralize }}{% endif %}{% endif %}</span>
@@ -396,7 +396,7 @@
               <td>
                 {% if planned.courses %}
                 <ul class="ap-grad-term-courses">
-                  {% for course in planned.courses %}<li><bdi dir="ltr">{{ course.code }}</bdi><span dir="auto">{{ course.name }}</span><small>{{ course.credits }}</small></li>{% endfor %}
+                  {% for course in planned.courses %}<li>{% include "core/partials/_course_code.html" with c=course only %}<span dir="auto">{{ course.name }}</span><small>{{ course.credits }}</small></li>{% endfor %}
                 </ul>
                 {% else %}<span class="ap-grad-wait-text">{% if LANGUAGE_CODE == 'ar' %}لا مقررات — انتظار إتاحة المتطلبات السابقة{% else %}No courses — waiting for prerequisites to unlock{% endif %}</span>{% endif %}
               </td>
@@ -417,7 +417,7 @@
       <ul class="ap-grad-blockers">
         {% for requirement in grad.unresolved_requirements %}
         <li>
-          <div><bdi class="ap-grad-course-code" dir="ltr">{{ requirement.code }}</bdi><span dir="auto">{{ requirement.name }}</span></div>
+          <div>{% include "core/partials/_course_code.html" with c=requirement class="ap-grad-course-code" only %}<span dir="auto">{{ requirement.name }}</span></div>
           {% if requirement.missing_course_prerequisites %}<p>{% if LANGUAGE_CODE == 'ar' %}متطلبات سابقة ناقصة:{% else %}Missing prerequisites:{% endif %} {% for code in requirement.missing_course_prerequisites %}<bdi dir="ltr">{{ code }}</bdi>{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
           {% comment %}Not "not taken yet" - absent from the plan entirely, so unsatisfiable. Shown
           separately because as an ordinary missing prerequisite DS2's MATH204 looked
@@ -455,8 +455,8 @@
 {% if graduation_presentation.graph.extraNodes %}
   {{ graduation_presentation|json_script:"studentGraduationPresentation" }}
   <script>window.__STUDENT_GRADUATION_PRESENTATION__ = JSON.parse(document.getElementById('studentGraduationPresentation').textContent);</script>
-  <script src="{% static 'js/prereq-graph.js' %}?v=8"></script>
-  <script src="{% static 'js/page-student-graduation.js' %}?v=8"></script>
+  <script src="{% static 'js/prereq-graph.js' %}?v=9"></script>
+  <script src="{% static 'js/page-student-graduation.js' %}?v=9"></script>
 {% endif %}
 <script src="{% static 'js/page-advisor-student-graduation.js' %}?v=4"></script>
 {% endblock %}
