@@ -27,8 +27,6 @@
       "t": 2
     },
     "page-dashboard.js": {
-      "(r.missing_other || []).map((x) => `…`).join(', ') || '-'": 1,
-      "(r.missing_this_parity || []).map((x) => `…`).join(', ') || '-'": 1,
       "(x.passed || []).slice(0,4).join(', ')": 1,
       "(x.studying || []).join(', ') || '-'": 1,
       "Array.from({ length: colCount }, (_, i) => `…` ).join('')": 1,
@@ -79,9 +77,6 @@
       "prereqText": 1,
       "prereqs": 1,
       "r": 2,
-      "r.missing_total": 1,
-      "r.program": 1,
-      "r.student_id": 1,
       "recHtml": 1,
       "riskChips.join('')": 1,
       "row.course_code": 1,

@@ -232,7 +232,7 @@ const IS_AR = document.documentElement.lang === 'ar';
     hpMeta: (count, discount, minScore, topK) => IS_AR ? `الطلاب المُبلغ عنهم: ${count} • الخصم=${discount} • الحد الأدنى=${minScore} • أعلى=${topK}` : `Flagged students: ${count} • discount=${discount} • min_score=${minScore} • top_k=${topK}`,
     hpSoonerNote: (hours) => IS_AR ? `النواقص للنمط الآخر: ما له شعبة متاحة للطالب ويقدّم موعد تخرجه إذا أُضيف إلى جدول هذا الفصل (الحد الأعلى ${hours} ساعة). لا يفحص المقاعد ولا تعارض الأوقات.` : `Missing other: only what has an open section for the student and brings graduation forward if added to this term's timetable (at most ${hours} hours). Seats and clashing class times are not checked.`,
     hpSooner: (n) => IS_AR ? (n === 1 ? 'أبكر بفصل' : n === 2 ? 'أبكر بفصلين' : `أبكر بـ${n} ${n <= 10 ? 'فصول' : 'فصلًا'}`) : `${n} ${n === 1 ? 'term' : 'terms'} sooner`,
-    hpElective: (slot) => IS_AR ? `المقرر الاختياري <bdi>${slot}</bdi>` : `elective ${slot}`,
+    hpElective: (slot) => IS_AR ? safeHtml`المقرر الاختياري <bdi>${slot}</bdi>` : `elective ${slot}`,
     hpNeedsSwap: IS_AR ? 'الجدول ممتلئ: بدلًا من مقرر آخر' : 'timetable full: in place of another course',
     hpRunningTermOnly: (year, term) => IS_AR ? `خيار «يقرّب التخرج» يقارن بجدول الطالب الحالي. اختر الفصل الجاري: السنة ${year}، الفصل ${term}.` : `"Shortens graduation" compares with the timetable students have now. Choose the running term: year ${year}, semester ${term}.`,
     noFlaggedStudents: IS_AR ? 'لا يوجد طلاب مُبلغ عنهم.' : 'No flagged students.',
@@ -2543,13 +2543,15 @@ const IS_AR = document.documentElement.lang === 'ar';
     return asked[0] === Number(year) && asked[1] === Number(term) ? '' : T.hpRunningTermOnly(year, term);
   }
 
-  function hpOtherCell(courses) {
+  const hpCourse = (x, codes = [x.course_code]) => `${codes.join('/')}(${Number(x.score).toFixed(2)})`;
+
+  function hpOtherCell(courses, onlySooner) {
+    if (!onlySooner) return (courses || []).map((x) => hpCourse(x)).join(', ');
     return (courses || []).map((x) => {
       /* An elective of the plan is named by the courses it can be this term. */
-      const course = `${(x.electives || [x.course_code]).join('/')}(${Number(x.score).toFixed(2)})`;
-      if (!x.terms_sooner) return course;
-      const gain = (x.electives ? `${T.hpElective(x.course_code)} • ` : '') + T.hpSooner(Number(x.terms_sooner)) + (x.needs_swap ? ` (${T.hpNeedsSwap})` : '');
-      return `<div><bdi>${course}</bdi> <span class="small text-secondary">${gain}</span></div>`;
+      const elective = x.electives ? [T.hpElective(x.course_code), ' • '] : '';
+      const swap = x.needs_swap ? ` (${T.hpNeedsSwap})` : '';
+      return safeHtml`<div><bdi>${hpCourse(x, x.electives)}</bdi> <span class="small text-secondary">${elective}${T.hpSooner(Number(x.terms_sooner))}${swap}</span></div>`;
     });
   }
 
@@ -2620,7 +2622,8 @@ const IS_AR = document.documentElement.lang === 'ar';
     q('hpMeta').textContent = T.hpMeta(data.count, data.params?.discount, data.params?.min_score, data.params?.top_k_per_student);
     const onlySooner = data.params?.missing_other === 'sooner';
     if (onlySooner) q('hpMeta').textContent += ` • ${T.hpSoonerNote(data.params.most_hours)}`;
-    tbody.innerHTML = data.items.map((r) => `<tr><td>${r.student_id}</td><td>${r.program}</td><td>${(r.missing_this_parity || []).map((x) => `${x.course_code}(${Number(x.score).toFixed(2)})`).join(', ') || '-'}</td><td>${hpOtherCell(r.missing_other).join(onlySooner ? '' : ', ') || '-'}</td><td>${r.missing_total}</td></tr>`).join('') || `<tr><td colspan="5" class="empty-note">${T.noFlaggedStudents}</td></tr>`;
+    const rows = data.items.map((r) => safeHtml`<tr><td>${r.student_id}</td><td>${r.program}</td><td>${(r.missing_this_parity || []).map((x) => hpCourse(x)).join(', ') || '-'}</td><td>${r.missing_other?.length ? hpOtherCell(r.missing_other, onlySooner) : '-'}</td><td>${r.missing_total}</td></tr>`);
+    tbody.innerHTML = String(rows.length ? safeHtml`${rows}` : safeHtml`<tr><td colspan="5" class="empty-note">${T.noFlaggedStudents}</td></tr>`);
     toast(T.hpLoaded, true);
     btn.disabled = false;
     btn.textContent = T.runReport;
