@@ -257,6 +257,11 @@ STRINGS: Mapping[str, tuple[str, str]] = {
         "Not compared, because class times are missing or incomplete: {sections}",
         "لم تُقارن لأن مواعيدها غير متوفرة أو غير مكتملة: {sections}",
     ),
+    "might_make_room": (
+        "Another section of {courses} might make room, but what is on file is not enough to be"
+        " sure.",
+        "قد تفسح شعبة أخرى من {courses} المجال، لكن البيانات المتوفرة لا تكفي للتأكد من ذلك.",
+    ),
     "other_side": (
         "Registered on the other side of the college: {sections}. Please check this by hand.",
         "التسجيل في شطر غير شطر الدراسة: {sections}. يُرجى التحقق من ذلك يدويًا.",
@@ -631,8 +636,8 @@ def labels(sections: Iterable[Section], language: str, *, last: str = "and") -> 
     return joined([section.label for section in sections], language, last=last)
 
 
-def course_codes(courses: Iterable[str], language: str) -> SafeString:
-    return joined([code_of(course) for course in courses], language)
+def course_codes(courses: Iterable[str], language: str, *, last: str = "and") -> SafeString:
+    return joined([code_of(course) for course in courses], language, last=last)
 
 
 def times_lines(meetings: Sequence[Mapping[str, object]], language: str) -> list[SafeString]:
@@ -732,6 +737,8 @@ def why_not(
             lines += record_gaps(person, language)
     if verdict.unknown:
         lines.append(not_compared(verdict.unknown, language))
+    if verdict.perhaps:
+        lines.append(might_make_room(verdict.perhaps, language))
     return lines
 
 
@@ -743,6 +750,10 @@ def record_gaps(person: Person, language: str) -> list[SafeString]:
 
 def not_compared(sections: Iterable[Section], language: str) -> SafeString:
     return text("not_compared", language, sections=labels(sections, language))
+
+
+def might_make_room(courses: Iterable[str], language: str) -> SafeString:
+    return text("might_make_room", language, courses=course_codes(courses, language, last="or"))
 
 
 def other_side(person: Person, language: str) -> SafeString:

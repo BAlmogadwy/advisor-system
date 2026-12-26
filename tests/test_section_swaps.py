@@ -210,22 +210,25 @@ def test_courses_asked_for_together_fit_together():
 
 
 @pytest.mark.parametrize(
-    "here, partly, tied, may",
+    "here, partly, tied, elective, may, might",
     [
-        ("M1", (), False, True),
-        ("M1", (), True, False),  # A project or training.
-        ("M1 ML1", (), False, False),  # A lecture and its lab.
-        ("M1", ("CS902 M1",), False, False),  # A class of it is at a time nobody knows.
-        ("M9", (), False, False),  # No class of it is on file.
-        ("", (), False, False),
+        ("M1", (), False, False, "M2", ""),
+        ("M1", (), True, False, "", ""),  # A project or training.
+        ("M1 ML1", (), False, False, "", ""),  # A lecture and its lab.
+        ("", (), False, False, "", ""),
+        # Too little is on file to offer another section, and enough to know that there is one.
+        ("M1", ("CS902 M1",), False, False, "", "M2"),  # A class of it is at an unknown time.
+        ("M9", (), False, False, "", "M1 M2"),  # No class of it is on file.
+        ("M1", (), False, True, "", "M2"),  # AI1: nothing says which course the other one is.
     ],
 )
-def test_which_registered_courses_may_change(here, partly, tied, may):
+def test_which_registered_courses_may_change(here, partly, tied, elective, may, might):
     term = Term({**SUNDAY, "CS902 ML1": "THU 08:00-09:15", "CS902 M9": ""}, partly=partly)
     here, two = term.of("CS902", here), term.of("CS902", "M1 M2")
-    row = registered("CS902", here, two, tied=tied, elective=False)
+    row = registered("CS902", here, two, tied=tied, elective=elective)
     assert row.here == here and row.free == ()
-    assert row.change == (term.of("CS902", "M2") if may else ())
+    assert [section.label for section in row.change if section.readable] == may.split()
+    assert [section.label for section in row.change if not section.readable] == might.split()
 
 
 def test_no_other_section_is_offered_of_an_elective_under_its_own_code():

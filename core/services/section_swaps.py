@@ -15,13 +15,13 @@ in its way goes elsewhere, and only what is in the way there goes on in turn. So
 a change that could be left out, and where any way exists with so many changes, one is found.
 
 WHAT STAYS, for every screen (`registered`): a project or training, which belongs to a supervisor
-or a place of work; a course held in two sections, a lecture and its lab; and a course whose times
-are only half known.
+or a place of work; and a course held in two sections, a lecture and its lab.
 
-A SECTION THAT SAYS TOO LITTLE IS NEVER OFFERED: one with a class at an unknown time. Nor, to make
-room for another course, one of an elective under the code it has in the plan (AI1), because
-nothing says which course it is. While such a section could make room, nobody can say that nothing
-does.
+WHAT IS PASSED OVER, because too little is on file to offer it: a section with a class at an
+unknown time; and, where a registered course would have to make room, every other section of one
+whose own times are only half known, and of an elective under the code it has in the plan (AI1),
+which does not say what course it is. While one of these could make room, nobody can say that
+nothing does (`Steps.passed_over`).
 
 WHAT COUNTS AS BETTER. A day less on campus, or at least `CLEAR_WAITING` minutes less waiting
 between classes in the week, with neither of the two clearly worse. The first and the last class
@@ -169,12 +169,12 @@ def registered(
     elective: bool,
 ) -> Row[S]:
     """A course the student holds. ``elsewhere`` are the sections open to them, ``tied`` says that
-    it is a project or training (`WHAT STAYS`, above), and ``elective`` that its code is the one
-    an elective has in the plan."""
-    if tied or len(here) != 1 or not here[0].readable:
+    it is a project or training, and ``elective`` that its code is the one an elective has in the
+    plan. What stays and what is passed over is said above."""
+    if tied or len(here) != 1:
         return Row(course, tuple(here))
     others = tuple(section for section in elsewhere if section.id != here[0].id)
-    if elective:
+    if elective or not here[0].readable:
         # Every kind of section is a dataclass, which the type of `S` cannot say.
         others = tuple(replace(cast(Any, section), complete=False) for section in others)
     return Row(course, tuple(here), change=others)
@@ -190,8 +190,8 @@ class Steps:
     def __init__(self, limit: int = sys.maxsize, whole: Steps | None = None) -> None:
         self.left = limit
         self.ran_out = False
-        #: A section that might do was passed over, because not all its times are known.
-        self.passed_over = False
+        #: The courses with a section that might do, and was not offered: it says too little.
+        self.passed_over: set[str] = set()
         self._whole = whole
 
     def share(self, limit: int) -> Steps:
@@ -284,7 +284,7 @@ def _settle(
             if section.readable:
                 yield from ways
             elif next(ways, None) is not None:
-                steps.passed_over = True
+                steps.passed_over.add(section.course)
 
 
 @dataclass(frozen=True)

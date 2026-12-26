@@ -230,6 +230,35 @@ def test_a_project_a_course_with_its_lab_and_one_without_times_stay_where_they_a
     assert moved(Term(apart).verdict("CS901 M1", "CS902 M1").best) == "CS901 M1>M2"
 
 
+@pytest.mark.parametrize(
+    "little", [{"partly": ["CS902 M2"]}, {"partly": ["CS902 M1"]}, {"electives": ["CS902"]}]
+)
+def test_what_might_make_room_is_named_and_not_offered(little):
+    """Not all the times of CS902 M2 are on file, or of the section they are in, or nothing says
+    which course M2 is."""
+    sections = {**WEEK, "CS902 M2": "MON 11:00-12:00"}
+    term = Term(sections, **little)
+    found = term.verdict("CS901 M1", "CS902 M1")
+    assert (found.ways, found.why_not, found.perhaps) == ((), moves.NO_TIMES, ("CS902",))
+    search = moves.Search(Term(sections, closed=["CS901 M1"], **little))
+    need = search.need(term.person("CS902 M1"), "CS901")
+    assert (need.ways, need.perhaps) == ((), ("CS902",))
+    assert search.outcome(need, term["CS901 M2"]) == moves.NO_TIMES
+    # Where something else does, there is nothing to add.
+    more = Term({**sections, "CS901 M3": "TUE 10:00-11:00"}, **little)
+    found = more.verdict("CS901 M1", "CS902 M1")
+    assert (moved(found.best), found.perhaps) == ("CS901 M1>M3", ())
+    need = moves.Search(more).need(more.person("CS902 M1"), "CS901")
+    assert need.ways and need.perhaps == ()
+    # Nor where it would be in the way again, whatever else it may be.
+    again = Term({**WEEK, "CS902 M2": WEEK["CS902 M1"]}, closed=["CS901 M1"], **little)
+    found = again.verdict("CS901 M1", "CS902 M1")
+    assert (found.why_not, found.perhaps) == (moves.CLASHES, ())
+    search = moves.Search(again)
+    need = search.need(again.person("CS902 M1"), "CS901")
+    assert (search.outcome(need, again["CS901 M2"]), need.perhaps) == (moves.NOTHING, ())
+
+
 def test_the_way_of_a_course_in_the_way_must_be_open_to_the_student():
     sections = {**WEEK, "CS902 M2": "MON 11:00-12:00"}
     assert Term(sections, closed=["CS902 M2"]).verdict("CS901 M1", "CS902 M1").best is None
@@ -363,9 +392,9 @@ def test_a_course_with_half_its_times_stays_where_it_is_and_keeps_the_time_it_ha
     assert Term(sections).verdict(*held).best is not None
     # Half of CS902 M1 is known, and it is in the way of M2 as it was.
     found = Term(sections, partly=["CS902 M1"]).verdict(*held)
-    assert found.why_not == moves.CLASHES and found.blocked[0].courses == ("CS902",)
+    assert found.best is None and found.blocked[0].courses == ("CS902",)
     # Nor can CS902 go to a section that is only half known.
-    assert Term(sections, partly=["CS902 M2"]).verdict(*held).why_not == moves.CLASHES
+    assert Term(sections, partly=["CS902 M2"]).verdict(*held).best is None
 
 
 def test_who_sits_on_the_other_side_is_not_told_that_nothing_fits():

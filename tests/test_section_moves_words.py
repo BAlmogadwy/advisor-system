@@ -413,6 +413,23 @@ NONE_OPEN = ("No other section is open to them.", "لا توجد شعبة أخر
             ],
         ),
         (
+            _verdict(
+                moves.NO_TIMES,
+                blocked=(_clash("M2", "CS902"),),
+                perhaps=("CS902::SIGNALS", "CS903"),
+            ),
+            "",
+            [
+                ("M2 clashes with CS902", "M2 تتعارض مع CS902"),
+                (
+                    "Another section of CS902 or CS903 might make room, but what is on file is not"
+                    " enough to be sure.",
+                    "قد تفسح شعبة أخرى من CS902 أو CS903 المجال، لكن البيانات المتوفرة لا تكفي"
+                    " للتأكد من ذلك.",
+                ),
+            ],
+        ),
+        (
             _verdict(moves.CLASHES, blocked=(_clash("M2", "CS902"), _clash("M3", "CS903"))),
             "",
             [

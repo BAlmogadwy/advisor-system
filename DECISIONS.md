@@ -365,13 +365,15 @@
   owner asked for one that every screen gains from.
 - **Consequences:** A screen has its own words and buttons, never its own search or its own idea
   of a better week. A project or training, and a course held in two sections, are never asked
-  to change. A section at unknown times is never offered, nor is one of an elective under the
-  code of the plan (AI1), which does not say what course it is. Seats are not known here, so every
+  to change. A section is offered only where enough is on file: not with a class at an unknown
+  time, nor in place of one whose own times are half known, nor of an elective under the code of
+  the plan (AI1), which does not say what course it is. Seats are not known here, so every
   screen sends people to the portal for them. Where nothing makes room beside all the new courses
   of a timetable, the change is named with the ones that go for it: as few as will do, and never a
   required one. "No change makes room" is said only when everything was looked at, no such section
   could have made room, and nothing helps beside what has to stay, which is what the
-  student holds and what is required. One change can make room for either of two courses, and not
+  student holds and what is required. "Move students" names the course of such a section, for the
+  staff to check by hand. One change can make room for either of two courses, and not
   for both: a student who tries it for one sees the timetables with that one first, and then those
   with the other. The chat's sentences about it are in
   `core/services/section_sentences.py`. The check of its answers knows them word for word, as

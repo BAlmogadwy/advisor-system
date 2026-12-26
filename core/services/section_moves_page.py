@@ -558,6 +558,8 @@ class Page:
             return [*notes, copy.other_side(person, self.language)] if person.misplaced else notes
         if need.unknown:
             notes.append(copy.not_compared(need.unknown, self.language))
+        if need.perhaps:
+            notes.append(copy.might_make_room(need.perhaps, self.language))
         if need.ways and self.register.is_held_twice(self.section.course, self.section.side):
             notes.append(t("need_two_sections", course=course))
         notes += copy.by_hand(person, self.language)
