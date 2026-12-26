@@ -13,6 +13,8 @@ THE RULES OF A MOVE
   or when it makes the week clearly better than changing the one alone.
 - Projects and training never change section: they belong to a supervisor or a place of work.
 - A course held in two sections, a lecture and its lab, stays as it is.
+- An elective under its own code (AI1) is not asked to make room: another section of it may be
+  another course.
 - An online class takes time like any other, but no day on campus and no waiting between classes.
 
 The search itself, and what counts as a better week, is `section_swaps`, which the planners ask
@@ -255,6 +257,7 @@ class Search:
             person.week[course],
             self.register.open_sections(course, person),
             tied=self.register.is_tied(course),
+            elective=self.register.is_elective(course),
         )
 
 

@@ -35,6 +35,7 @@ from core.models import (
 )
 from core.services.class_week import Meeting, TimedSection, label_order, read_meetings
 from core.services.course_identity import SharedCodes, registrar_course_name
+from core.services.mapped_electives import elective_codes
 from core.services.student_helpers import is_elective_slot, normalize_code
 from core.services.student_plan import current_courses_will_be_done, is_online
 from core.services.student_sections import (
@@ -294,6 +295,14 @@ class Register:
         course = normalize_code(course)
         self.load([course])
         return self._tied[course]
+
+    def is_elective(self, course: str) -> bool:
+        """Whether its code is only the one that an elective has in the plans, like AI1."""
+        return code_of(course) in self._electives
+
+    @cached_property
+    def _electives(self) -> set[str]:
+        return elective_codes()
 
     def open_sections(self, course: str, person: Person) -> tuple[Section, ...]:
         """The sections of a course this student may take, whatever their week looks like: on

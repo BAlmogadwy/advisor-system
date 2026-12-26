@@ -32,6 +32,7 @@ from core.services.course_identity import (
     programme_course_names,
     registrar_course_name,
 )
+from core.services.mapped_electives import elective_codes
 from core.services.section_swaps import (
     WAYS_SHOWN,
     Change,
@@ -48,7 +49,7 @@ from core.services.student_plan import online_meetings
 from core.services.timetable_course_exclusion import stays_with_its_supervisor
 
 #: How much of a search one reply may take, over all its courses, and how much of that one course.
-#: The most that a search has taken for a real student is 155.
+#: With every course ticked that a real student could take, the most was 69,839 and 826.
 STEPS = 200_000
 STEPS_OF_ONE = 20_000
 
@@ -214,12 +215,14 @@ def registered_week(
             names[course] = own[0].get("course_name")
     elsewhere = same_course_only(open_to_held, names)
     in_plan = programme_course_names(program, held) if held else {}
+    electives = elective_codes() if held else set()
     return {
         course: registered(
             course,
             here,
             catalogue_sections(course, elsewhere.get(course, ()), online),
             tied=stays_with_its_supervisor([names.get(course), in_plan.get(course)]),
+            elective=course in electives,
         )
         for course, here in held.items()
     }

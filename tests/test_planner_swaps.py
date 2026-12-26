@@ -903,6 +903,19 @@ def test_a_project_and_training_stay(staff, on_the_section, in_the_plan, stays, 
     assert told(reply["swap_suggestions"]) == {"CS901": [] if stays else ["CS902 M1>M2"]}
 
 
+def test_a_section_of_an_elective_under_its_own_code_is_not_offered(staff):
+    """CS902 is the code that an elective has in the plan. Nothing says which course its M2 is,
+    and as long as there is one, nobody can say that no change helps."""
+    rows = term()
+    ProgrammeRequirement.objects.filter(course_code="CS902").update(type="Program Elective")
+    register(SID, rows["CS902 M1"])
+    (found,) = build(staff, item("CS901"))["swap_suggestions"]
+    assert (found["ways"], found["complete"]) == ([], False)
+    rows["CS902 M2"].delete()
+    (found,) = build(staff, item("CS901"))["swap_suggestions"]
+    assert (found["ways"], found["complete"]) == ([], True)
+
+
 def test_a_course_held_in_two_sections_stays(staff):
     rows = term(**{"CS902 ML1": "THU 08:00-09:15"})
     register(SID, rows["CS902 M1"], rows["CS902 ML1"])

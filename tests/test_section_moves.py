@@ -28,13 +28,21 @@ from tests import section_moves_support as mv
 
 class Term:
     """A register in memory: sections by name with their times. All are open to everybody but
-    the ``closed`` ones, the ``tied`` courses are projects, and of the ``partly`` read sections
-    one class more is on record, at a time nobody can read."""
+    the ``closed`` ones, the ``tied`` courses are projects, the ``electives`` stand under their
+    own code, and of the ``partly`` read sections one class more is on record, at a time nobody
+    can read."""
 
     def __init__(
-        self, sections: dict[str, str], *, tied=(), closed=(), partly=(), students=None
+        self,
+        sections: dict[str, str],
+        *,
+        tied=(),
+        electives=(),
+        closed=(),
+        partly=(),
+        students=None,
     ) -> None:
-        self.tied, self.closed = set(tied), set(closed)
+        self.tied, self.electives, self.closed = set(tied), set(electives), set(closed)
         self.sections = {
             name: replace(
                 mv.in_memory(times, name, pk=pk, students=(students or {}).get(name, 1)),
@@ -55,6 +63,9 @@ class Term:
 
     def is_tied(self, course: str) -> bool:
         return course in self.tied
+
+    def is_elective(self, course: str) -> bool:
+        return course in self.electives
 
     def person(self, *names: str) -> Person:
         week: dict[str, tuple[Section, ...]] = {}
@@ -204,6 +215,8 @@ def test_two_courses_in_the_way_are_too_many():
 def test_a_project_a_course_with_its_lab_and_one_without_times_stay_where_they_are():
     sections = {**WEEK, "CS902 M2": "MON 11:00-12:00"}
     assert Term(sections, tied=["CS902"]).verdict("CS901 M1", "CS902 M1").best is None
+    # Of an elective under its own code nobody can say which course the other section is.
+    assert Term(sections, electives=["CS902"]).verdict("CS901 M1", "CS902 M1").best is None
     lab = Term({**sections, "CS902 ML1": "WED 08:00-09:00"})
     assert lab.verdict("CS901 M1", "CS902 M1", "CS902 ML1").best is None
     # Nor is such a course a reason to change anything, however much better a week it would make:

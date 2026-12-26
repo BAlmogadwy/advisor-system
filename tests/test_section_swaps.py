@@ -222,9 +222,21 @@ def test_courses_asked_for_together_fit_together():
 )
 def test_which_registered_courses_may_change(here, partly, tied, may):
     term = Term({**SUNDAY, "CS902 ML1": "THU 08:00-09:15", "CS902 M9": ""}, partly=partly)
-    row = registered("CS902", term.of("CS902", here), term.of("CS902", "M1 M2"), tied=tied)
-    assert row.here == term.of("CS902", here) and row.free == ()
+    here, two = term.of("CS902", here), term.of("CS902", "M1 M2")
+    row = registered("CS902", here, two, tied=tied, elective=False)
+    assert row.here == here and row.free == ()
     assert row.change == (term.of("CS902", "M2") if may else ())
+
+
+def test_no_other_section_is_offered_of_an_elective_under_its_own_code():
+    """Nothing says which course CS902 M2 is. So with it nobody can say that nothing helps."""
+    term = Term(SUNDAY)
+    here, wanted = term.of("CS902", "M1"), term.wanted("CS901", "M1")
+    row = registered("CS902", here, term.of("CS902", "M1 M2"), tied=False, elective=True)
+    answer = fewest_changes([wanted], [row])
+    assert answer.ways == () and not answer.complete
+    row = registered("CS902", here, here, tied=False, elective=True)
+    assert fewest_changes([wanted], [row]).complete
 
 
 def test_what_has_nowhere_to_go_is_in_the_way_for_good():

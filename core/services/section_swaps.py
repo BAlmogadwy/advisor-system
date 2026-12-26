@@ -16,7 +16,12 @@ a change that could be left out, and where any way exists with so many changes, 
 
 WHAT STAYS, for every screen (`registered`): a project or training, which belongs to a supervisor
 or a place of work; a course held in two sections, a lecture and its lab; and a course whose times
-are only half known. A section with a class at an unknown time is never offered.
+are only half known.
+
+A SECTION THAT SAYS TOO LITTLE IS NEVER OFFERED: one with a class at an unknown time. Nor, to make
+room for another course, one of an elective under the code it has in the plan (AI1), because
+nothing says which course it is. While such a section could make room, nobody can say that nothing
+does.
 
 WHAT COUNTS AS BETTER. A day less on campus, or at least `CLEAR_WAITING` minutes less waiting
 between classes in the week, with neither of the two clearly worse. The first and the last class
@@ -30,7 +35,7 @@ import sys
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from functools import cached_property
-from typing import Any, Generic, TypeVar
+from typing import Any, Generic, TypeVar, cast
 
 from core.services.class_week import Facts, Meeting, TimedSection, facts_of, label_order
 
@@ -161,12 +166,18 @@ def registered(
     elsewhere: Iterable[S],
     *,
     tied: bool,
+    elective: bool,
 ) -> Row[S]:
-    """A course the student holds. ``elsewhere`` are the sections open to them, and ``tied`` says
-    that it is a project or training (`WHAT STAYS`, above)."""
+    """A course the student holds. ``elsewhere`` are the sections open to them, ``tied`` says that
+    it is a project or training (`WHAT STAYS`, above), and ``elective`` that its code is the one
+    an elective has in the plan."""
     if tied or len(here) != 1 or not here[0].readable:
         return Row(course, tuple(here))
-    return Row(course, tuple(here), change=tuple(s for s in elsewhere if s.id != here[0].id))
+    others = tuple(section for section in elsewhere if section.id != here[0].id)
+    if elective:
+        # Every kind of section is a dataclass, which the type of `S` cannot say.
+        others = tuple(replace(cast(Any, section), complete=False) for section in others)
+    return Row(course, tuple(here), change=others)
 
 
 class Steps:

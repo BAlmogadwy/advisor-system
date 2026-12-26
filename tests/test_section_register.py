@@ -263,6 +263,20 @@ def test_a_course_is_a_project_when_the_registrar_or_every_name_on_file_says_so(
     assert tied()
 
 
+@pytest.mark.django_db
+def test_an_elective_under_its_own_code_is_one_in_every_plan_that_has_it(world):
+    def elective(course: str = "AI1") -> bool:
+        return mv.the_register().is_elective(course)
+
+    _in_plan(mv.OWN, "AI1", "ROBOTICS")
+    assert not elective() and not elective("CS901")
+    ProgrammeRequirement.objects.filter(course_code="AI1").update(type="Program Elective")
+    assert elective() and not elective("CS901")
+    assert elective("AI1::ROBOTICS"), "also where the registrar has two names for the code"
+    _in_plan(mv.OTHER, "AI1", "ROBOTICS")
+    assert not elective(), "in the other plan it is a course"
+
+
 # ---------------------------------------------------------------------------
 # One code for two courses
 # ---------------------------------------------------------------------------
