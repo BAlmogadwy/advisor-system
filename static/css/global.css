@@ -15729,6 +15729,8 @@ a.cd-code:focus-visible { text-decoration: underline; text-underline-offset: 2px
   gap: .5rem;
 }
 .student-kpi-grid .kpi { min-width: 0; }
+/* What a number comes to, in words beside it, or under it in one piece. */
+.student-kpi-said { display: inline-block; color: var(--t3); font-family: var(--font-body); font-size: var(--text-sm); font-weight: 400; }
 .student-course-progress-grid {
   grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
 }

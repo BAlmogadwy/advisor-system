@@ -14,6 +14,7 @@
  *   PlanWeek.ltr(text)                        -> <bdi dir="ltr">, for a code, a label or a time
  *   PlanWeek.when(meetings, language)         -> nodes: "Mon, Wed 10:30–11:45 · Thu 10:45–12:25"
  *   PlanWeek.clashes(classes)                 -> [[code, code], …], each pair once
+ *   PlanWeek.opens(classes)                   -> when the first of them on campus starts, in minutes
  * All nodes are built with createElement; nothing here writes HTML text.
  *
  * Where a server's week has a key, the words stand in the frame: data-marks='{"new": "added", …}'
@@ -29,7 +30,13 @@
  *          could have: drawn dashed, and neither counted nor read out.
  * Options: language ("en" | "ar"); size ("mini": a code and a section to a class, no line under
  * the days); own (the words for kind "own", which differ for a registration and a forecast);
- * press (item => null, or {label, …attributes} of the button that the class then is).
+ * press (item => null, or {label, …attributes} of the button that the class then is); opens (the
+ * earliest start, in minutes, of the weeks this one is compared with).
+ *
+ * A week starts at the hour of its first class on campus. Weeks that are looked at side by side, or
+ * one after the other in the same place, start together: each is told when the earliest of them
+ * opens, or the same hour would stand at another height in each. A server's week says it in
+ * data-opens.
  *
  * The drawn week is for the eye: rows of five minutes, one column a day. A screen reader gets
  * the same classes as a list in day order, because a grid of boxes has no reading order. Where
@@ -44,7 +51,7 @@
 
   const SVG = 'http://www.w3.org/2000/svg';
   const STEP = 5;
-  const OPEN = 8 * 60;
+  const OPEN = 8 * 60; // only where nothing is on campus
   const CLOSE = 15 * 60;
   const WEEKDAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU'];
   const DAYS = WEEKDAYS.concat(['FRI', 'SAT']);
@@ -60,7 +67,6 @@
     lock: 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3',
     cap: 'M2 10l10-5 10 5-10 5zM6 12v5c0 1 2.7 2.5 6 2.5s6-1.5 6-2.5v-5',
     copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
-    pen: 'M4 20h4L19 9l-4-4L4 16z',
     info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01',
     warn: 'M12 4l9 16H3zM12 10v4M12 17h.01',
     send: 'M21 3L10 14M21 3l-7 18-4-7-7-4z',
@@ -221,6 +227,11 @@
     return [...pairs.values()];
   }
 
+  function opens(classes) {
+    const starts = usable(classes).filter((item) => !item.online).map((item) => item.from);
+    return starts.length ? Math.min(...starts) : null;
+  }
+
   /* Classes that overlap stand side by side: each gets a lane of its day's column. */
   function inLanes(classes) {
     let group = [];
@@ -329,15 +340,17 @@
   }
 
   function render(host, classes, options) {
-    const { language, size, own, press } = options || {};
+    const { language, size, own, press, opens: beside } = options || {};
     const text = textFor(language);
     const words = own ? { ...text, said: { ...text.said, own } } : text;
     const all = usable(classes);
     const campus = all.filter((item) => !item.online);
     const online = all.filter((item) => item.online);
     const days = DAYS.filter((day) => WEEKDAYS.includes(day) || all.some((item) => item.day === day));
-    const from = Math.min(OPEN, ...campus.map((item) => Math.floor(item.from / 60) * 60));
-    const until = Math.max(CLOSE, ...campus.map((item) => Math.ceil(item.to / 60) * 60));
+    const first = Math.min(beside || Infinity, ...campus.map((item) => item.from));
+    const from = Number.isFinite(first) ? Math.floor(first / 60) * 60 : OPEN;
+    // An hour at least: a week with nothing on campus can stand beside one that opens late.
+    const until = Math.max(CLOSE, from + 60, ...campus.map((item) => Math.ceil(item.to / 60) * 60));
     const rows = (until - from) / STEP;
     const row = (mins) => 2 + (mins - from) / STEP;
 
@@ -381,7 +394,7 @@
         const language = document.documentElement.lang;
         const beside = host.closest('.wk')?.querySelector('[data-marks]');
         const said = beside ? JSON.parse(beside.dataset.marks) : {};
-        render(host, classes, { language, size: host.dataset.size, own: said.own });
+        render(host, classes, { language, size: host.dataset.size, own: said.own, opens: Number(host.dataset.opens) });
         if (beside) beside.replaceChildren(...beside.querySelectorAll(':scope > h3'), ...key(said, language, classes));
         host.hidden = false;
         const lines = document.getElementById(`${host.dataset.week}Lines`);
@@ -392,6 +405,6 @@
     }
   }
 
-  global.PlanWeek = { WEEKDAYS, DAYS, el, icon, ltr, swatch, key, when, clashes, render, draw, text: textFor };
+  global.PlanWeek = { WEEKDAYS, DAYS, el, icon, ltr, swatch, key, when, clashes, opens, render, draw, text: textFor };
   draw(document);
 })(typeof window !== 'undefined' ? window : this);

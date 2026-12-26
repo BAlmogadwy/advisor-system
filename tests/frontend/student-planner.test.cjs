@@ -778,6 +778,19 @@ test('the timetables stand beside the held week, the suggested one first', async
   assert.equal(page.text(page.$('stpTimetablesNote')), say('4 timetables fit your courses. Pick one to see its week.', '4 جداول تناسب مقرراتك. الضغط على أي جدول يعرض أسبوعه.'));
 });
 
+test('every timetable, the held week too, opens at the same hour, so no class moves with a tab', async (t) => {
+  const built = copy(REPLIES.built);
+  const at = (classes, start, end) => classes.forEach((item) => Object.assign(item, { start, end, online: false }));
+  built.workspace.plan.held.forEach((course) => at(course.meetings, '13:00', '14:15'));
+  built.alternatives.forEach((option, i) => at(option.meetings, i === 1 ? '10:30' : '12:00', '14:00'));
+  const page = await open(t, { built });
+  await build(page, 'add:SP211');
+  for (const tab of ['tab:0', 'tab:1', 'tab:held']) {
+    await page.press(tab);
+    assert.equal(page.text(page.document.querySelector('#stpPane .wk-tm')), '10:00', tab);
+  }
+});
+
 test('more timetables open and close, and a closed one is not left on screen', async (t) => {
   const page = await open(t);
   await build(page, 'add:SP211');

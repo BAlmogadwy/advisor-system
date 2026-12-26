@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 
 import pytest
+from bs4 import BeautifulSoup
 from django.test import Client
 from django.urls import reverse
 
@@ -18,6 +19,7 @@ from core.models import Course, Prerequisite, ProgrammeRequirement, Student, Stu
 from core.services import student_otp
 from core.services.rbac import ensure_role_groups
 from core.services.student_home_cards import gpa_band
+from core.services.student_plan_page import recommended_codes
 
 pytestmark = pytest.mark.django_db
 
@@ -83,7 +85,6 @@ def test_a_classified_gpa_shows_its_approved_band(student):
     body = _page(gpa=4.01)
     assert "4.01" in body
     assert "جيد جداً" in body
-    assert "28" in body, "the page cites no page number for the band table"
 
 
 @pytest.mark.parametrize(
@@ -137,22 +138,36 @@ def test_the_unlock_card_counts_only_what_this_course_alone_blocks(student):
 # ── the plan state ───────────────────────────────────────────────
 
 
-def test_the_states_are_mutually_exclusive_and_carry_no_denominator(student):
-    body = _page()
-    assert "مستوفية للمتطلبات السابقة" in body
-    assert "متبقٍ لكل منها متطلب سابق واحد" in body
-    assert "متبقٍ لكل منها أكثر من متطلب سابق" in body
-    assert "خانات اختيارية لم يُحدّد مقررها بعد" in body
-    # NO official denominator anywhere.
-    assert "من أصل" not in body
-    assert "إجمالي متطلبات الخطة التي أمكن تصنيفها من بياناتك" in body
-
-
-def test_placeholders_are_never_called_courses(student):
-    body = _page()
-    slot_line = body[body.index("خانات اختيارية لم يُحدّد مقررها بعد") :][:200]
-    for wrong in ("محجوب", "متاح", "مجتاز"):
-        assert wrong not in slot_line, f"a placeholder was labelled {wrong}"
+@pytest.mark.parametrize("language", ["ar", "en"])
+def test_the_summary_is_four_numbers_and_the_states_are_on_the_courses_page_alone(
+    student, language
+):
+    """OWNER, 2026-12-26: the list of states stood on both pages, and the lines about where each
+    number comes from said nothing a student needs."""
+    summary = BeautifulSoup(_page(language=language), "html.parser").select_one(
+        "#student-home-summary"
+    )
+    tiles = [
+        [" ".join(part.get_text(" ").split()) for part in tile.find_all(recursive=False)]
+        for tile in summary.select(".kpi")
+    ]
+    if language == "ar":
+        assert tiles[0] == ["المعدل التراكمي", "4.01 من 5 التقدير العام: جيد جداً"]
+    else:
+        assert tiles[0] == ["Cumulative GPA", "4.01 / 5 General estimate: Very Good"]
+    assert [len(tile) for tile in tiles] == [2, 2, 2, 2], "a label and a number, and no more"
+    assert tiles[3][1] == "1"
+    assert not summary.select("details, table")
+    client = Client()
+    client.force_login(student_otp.provision_student_user(SID))
+    courses = client.get(reverse("student_courses"), SERVER_NAME="testserver").content.decode()
+    states = BeautifulSoup(courses, "html.parser").select("[data-course-state]")
+    assert [state["data-course-state"] for state in states] == [
+        "passed",
+        "open",
+        "one-step",
+        "blocked-deeper",
+    ]
 
 
 # ── the claims that must not be produced ─────────────────────────
@@ -175,29 +190,36 @@ def test_no_term_is_claimed_for_the_recommendations(student):
 
 
 @pytest.mark.parametrize(
-    ("language", "said"),
+    ("planned", "language", "said"),
     [
-        ("ar", "وهي تفترض اجتياز المقررات الجاري دراستها الآن، ولا تراعي الشعب المطروحة."),
-        (
-            "en",
-            "They count the courses you are taking now as passed,"
-            " and do not check which sections are open.",
-        ),
+        ((1448, 1), "ar", "ولا يظهر فيها مقرر يعتمد على مقرر ما زلت تدرسه الآن"),
+        ((1448, 1), "en", "A course that needs one you are still taking is not suggested"),
+        ((1449, 1), "ar", "وهي تفترض اجتياز المقررات الجاري دراستها الآن"),
+        ((1449, 1), "en", "They count the courses you are taking now as passed"),
     ],
 )
-def test_the_suggestions_say_why_one_may_not_be_there_to_add(student, language, said):
-    """A course suggested after one that is being studied cannot be added in the planner yet."""
+def test_the_suggestions_are_what_the_planner_recommends_for_the_same_term(
+    student, monkeypatch, planned, language, said
+):
+    """OWNER, 2026-12-26: a plan for the running term rests on passed courses alone. Only for a
+    later term are the courses being studied over by then."""
+    settings = {"currentYear": 1448, "currentTerm": 1}
+    settings |= {"academic_year": planned[0], "term": planned[1]}
+    monkeypatch.setattr("core.services.academic_settings.load_defaults", lambda: settings)
+    monkeypatch.setattr("core.student_auth_views.load_defaults", lambda: settings)
     sid = 4460001
     Student.objects.create(student_id=sid, name="Fourth year", program=PROG, section="M")
     StudentCourse.objects.create(
         student_id=sid, course=Course.objects.get(course_code="SA101"), status="studying"
     )
-    # One is due in either half of the year.
-    ProgrammeRequirement.objects.filter(course_code="SC201").update(programme_term=2)
-    page = _page(language=language, sid=sid)
-    listed = page.split('id="student-home-recommendations"', 1)[1].split("</section>", 1)[0]
-    assert "SB201" in listed or "SC201" in listed, "both need SA101, which is being studied"
-    assert said in listed
+    page = BeautifulSoup(_page(language=language, sid=sid), "html.parser")
+    listed = page.select_one("#student-home-recommendations")
+    codes = [code.get_text(strip=True) for code in listed.select(".student-course-code")]
+    later = planned != (1448, 1)
+    # SB201 needs SA101, which is being studied. SE101 needs nothing.
+    assert "SE101" in codes and ("SB201" in codes) is later
+    assert said in " ".join(listed.get_text(" ").split())
+    assert codes == recommended_codes(sid, str(planned[0]), str(planned[1]))
 
 
 def test_no_adviser_triage_signal_reaches_the_html(student):

@@ -698,7 +698,7 @@ class Page:
             else self.asked.address(self.section, "mvWays", show="ways", everybody=True),
             "more": t("show_all_ways", all=len(need.ways)),
             "week_of": t("week_of", name=name),
-            "week": self._week(after, "mvWeek", hues=hues, way=way),
+            "week": self._week(after, "mvWeek", hues=hues, way=way, opens=_opens(way.after, shown)),
             # What each mark in the drawn week means: its key.
             "marks": json.dumps(
                 {"new": t("key_new"), "chg": t("key_chg"), "own": t("key_own")}, ensure_ascii=False
@@ -915,9 +915,11 @@ class Page:
             }
             return card
         hues = {change.course: hue for change, hue in zip(way.changes, HUES, strict=False)}
+        opens = _opens(verdict.now, [way, *verdict.ways[: OTHER_WAYS + 1]])
+        after = _week_after(person, way)
         card |= {
-            "now": self._week(person.sections, "mvNow", hues=hues),
-            "after": self._week(_week_after(person, way), "mvAfter", hues=hues, way=way),
+            "now": self._week(person.sections, "mvNow", hues=hues, opens=opens),
+            "after": self._week(after, "mvAfter", hues=hues, way=way, opens=opens),
             "free_after": copy.free_days_text(way.after, self.language),
             "compare": self._compare(way),
             "others": [
@@ -1020,15 +1022,18 @@ class Page:
         *,
         hues: Mapping[str, int],
         way: moves.Way | None = None,
+        opens: int | None = None,
     ) -> dict[str, Any]:
         """One week to draw: its classes for the script, and its sections as lines for a page
-        without one. What ``way`` changes is said of each class."""
+        without one. What ``way`` changes is said of each class, and ``opens`` is the earliest
+        start among the weeks it is compared with."""
         kinds = (
             {change.course: "chg" if change.old else "new" for change in way.changes} if way else {}
         )
         held = list(sections)
         return {
             "key": key,
+            "opens": opens,
             "classes": [
                 {
                     **row,
@@ -1050,6 +1055,13 @@ class Page:
                 for section in held
             ],
         }
+
+
+def _opens(week: moves.Facts, ways: Iterable[moves.Way]) -> int | None:
+    """When the first class on campus starts in ``week`` or in what any of ``ways`` makes of it:
+    weeks that are compared are drawn from the same hour."""
+    firsts = (facts.first for facts in (week, *(way.after for way in ways)))
+    return min((first for first in firsts if first is not None), default=None)
 
 
 def _week_after(person: Person, way: moves.Way) -> list[Section]:

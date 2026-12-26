@@ -92,6 +92,16 @@ test('from scratch there is nothing to mark, and the list is the whole timetable
   assert.equal(list(first).length, 5);
 });
 
+test('all the weeks of a card open at the same hour, so that they can be compared', (t) => {
+  const later = JSON.parse(JSON.stringify(card('around')).replaceAll('09:00', '12:00').replaceAll('10:15', '13:15'));
+  const [first] = later.alternatives;
+  // One more timetable, whose own course starts before everything else on the card.
+  later.alternatives.push(JSON.parse(JSON.stringify(first).replaceAll('10:30', '08:30')));
+  const hours = all(show(t, later), '.wk-grid').map((week) => week.querySelector('.wk-tm').textContent);
+  assert.equal(hours.length, later.alternatives.length + 1, 'what stays has a week too');
+  assert.deepEqual([...new Set(hours)], ['08:00']);
+});
+
 test('a replacement marks the course that comes in, and no other', (t) => {
   const course = (code) => ({ course_code: code, credits: 3 });
   const shown = show(t, { ...card('scratch'), mode: 'certified_replacement', replacement: { remove_course: course('SP999'), add_course: course('SP212') } });

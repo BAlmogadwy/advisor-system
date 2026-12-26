@@ -151,7 +151,7 @@ def test_expected_plan_is_labelled_and_never_counted_as_registered(
 ):
     StudentTermSection.objects.update(source="registration_plan_1448_t1")
     monkeypatch.setattr(
-        "core.student_auth_views.recommend_next_courses",
+        "core.student_auth_views.recommended_codes",
         lambda *_args, **_kwargs: [CURRENT],
     )
 

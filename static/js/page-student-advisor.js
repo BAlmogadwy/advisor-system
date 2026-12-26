@@ -1068,7 +1068,7 @@
       const key = week.key(said, language, classes);
       const host = el('div');
       pair.appendChild(week.el('div', 'wk', key.length ? week.el('div', 'wk-lg', key) : null, host));
-      week.render(host, classes, { language: language, own: said.own });
+      week.render(host, classes, { language: language, own: said.own, opens: options.opens });
     }
     const list = week.el('ul', '', courses.map(function (course) {
       const times = timesOf(course);
@@ -1231,6 +1231,10 @@
     };
     const kept = timetableCourses(baseline);
     const stays = new Set(kept.map(function (course) { return course.id; }));
+    /* All the weeks of the card start together, so that they can be compared. */
+    const opens = window.PlanWeek.opens(alternatives.reduce(function (courses, option) {
+      return courses.concat(timetableCourses(option.courses, option.meetings));
+    }, kept).flatMap(function (course) { return course.classes; }));
 
     if (baseline.length) {
       const retained = el('details', 'sa-tt-current');
@@ -1242,7 +1246,7 @@
         AR ? labelledValue(retainedLabel, baseline.length) : retainedLabel + ' (' + baseline.length + ')'
       ));
       const body = el('div', 'sa-tt-body');
-      body.appendChild(renderTimetable(kept, [], { hueOf: hueOf }));
+      body.appendChild(renderTimetable(kept, [], { hueOf: hueOf, opens: opens }));
       retained.appendChild(body);
       wrap.appendChild(retained);
     }
@@ -1286,6 +1290,7 @@
         body.appendChild(renderTimetable(courses, kept, {
           title: kept.length ? T.addedCourses : T.courses,
           hueOf: hueOf,
+          opens: opens,
           kindOf: function (course) {
             return kept.length || (addedCourse && course.code === addedCourse.course_code) ? 'new' : null;
           },
