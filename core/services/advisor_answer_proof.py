@@ -1180,7 +1180,10 @@ def _how_courses_ended(lines: list[str], record: _Record) -> Iterator[Problem]:
                 sentence
             ):
                 # «لأنك لم تجتز MATH101»: what stands behind the denial.
-                behind = ac._course_codes_in_text(_MARKS.sub("", sentence)[denied.end() :])
+                behind = re.split(
+                    r"لكن|\bbut\b", _MARKS.sub("", sentence)[denied.end() :], maxsplit=1
+                )[0]
+                behind = ac._course_codes_in_text(behind)
                 if passed := behind & record.ended.get("passed", set()):
                     yield Problem(
                         line,
@@ -1668,7 +1671,7 @@ _USUALLY = re.compile(
 )
 _OF_THE_UNIVERSITY = re.compile(
     r"اختبار|امتحان|تسجيل|الفصل|فصلين|شعب[ةه]?|أقسام|معدل|ساع[ةا]|وحدات|مقرر|محاضر|عماد[ةه]|الجامعة|الكلية"
-    r"|متطلب|موعد|مواعيد|التقويم|الأساتذة|هيئة\s+التدريس|المشروع|التحويل|العذر"
+    r"|متطلب|[تي]سجل|الصيف|موعد|مواعيد|التقويم|الأساتذة|هيئة\s+التدريس|المشروع|التحويل|العذر"
     r"|\b(?:exams?|finals?|regist\w+|enrol\w*|sections?|semesters?|terms?|courses?|credits?|gpa"
     r"|hours|college|university|deadlines?|calendar|prerequisites?|projects?|transfers?)\b",
     re.IGNORECASE,

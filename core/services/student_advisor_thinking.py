@@ -228,9 +228,9 @@ _THINKS_ALOUD = re.compile(
     r"</?think|</?tool_call|\bthe user (?:wants|asks|asked|is asking|said|says|needs)\b"
     r"|\bthe feedback (?:says|said|flags|flagged|states|mentions|carefully|is)\b|\bre-?read\b"
     r"|\bflagged\b|\berrors? identified\b|\bnotes? to self\b"
-    r"|\b(?:revised|final|corrected|fixed) (?:draft|plan|answer|response|version|text)\s*:"
+    r"|\b(?:revised|final|corrected|fixed) (?:draft|plan|answer|response|version|text)\s*(?::|below)"
     r"|(?:^|\n)\W*wait\b\W+(?:let|i\b|the|that|so|actually|no\b|looking|maybe)"
-    r"|المستخدم\s+(?:يسأل|يريد|سأل|طلب)|مسودتي|المسودة\s+(?:السابقة|الأولى)"
+    r"|المستخدم\s+(?:يسأل|يريد|يطلب|سأل|طلب)|مسودتي|المسودة\s+(?:السابقة|الأولى)"
     r"|(?:سأعيد|أعيد|أعدت|تمت?)\s+(?:كتابة|صياغة|تصحيح|تعديل|إعادة\s+(?:كتابة|صياغة))\s+"
     r"(?:الإجابة|الرد|النص|السطر|السطور|الأسطر|الجملة)"
     r"|(?:الإجابة|النسخة|الرد)\s+(?:المصحح|المعدل|المنقح|النهائي)[ةه]?\s*:|(?:السطر|الأسطر|السطور)\s+الخاطئ",
@@ -695,7 +695,8 @@ def answer_student_advisor_thinking(
                             UNSUPPORTED_ACADEMIC_FACT,
                             f"Whether {', '.join(sorted(codes - looked))} can be registered was "
                             "not looked up. Call why_course_locked for it.",
-                            courses=tuple(sorted(codes)),
+                            # A few at a time: the next look takes those that are left.
+                            courses=tuple(sorted(codes - looked)),
                         )
                     )
         elif names == {"policy_lookup"} and not (
@@ -739,7 +740,11 @@ def answer_student_advisor_thinking(
             # It spoke of the record without a look at it. Here is the record.
             looked_up.append(look_up("get_student_context", {}))
             found = check(text)
-        codes = sorted({code for problem in found for code in problem.courses})
+        # Those not looked up yet come first, or the fourth course would never have its turn.
+        codes = sorted(
+            {code for problem in found for code in problem.courses},
+            key=lambda code: (code in locks_asked, code),
+        )
         codes = codes[:_LOOKED_UP_WITH_A_RECOMMENDATION]
         opened = sorted({code for problem in found for code in problem.prerequisites_of})
         opened = [code for code in opened if code not in opens_asked][:5]
@@ -749,6 +754,7 @@ def answer_student_advisor_thinking(
         if codes:
             looked_up.append(fetch("my_clash_free_sections", {"course_codes": codes}))
             looked_up.extend(fetch("why_course_locked", {"course_code": c}) for c in codes[:3])
+            locks_asked.update(codes[:3])
         for code in opened:
             looked_up.append(fetch("course_prerequisites", {"course_code": code}))
         return check(text) if codes or opened or needed else found
@@ -768,6 +774,7 @@ def answer_student_advisor_thinking(
 
     looked_up: list[dict[str, Any]] = []
     opens_asked: set[str] = set()
+    locks_asked: set[str] = set()
     if past:
         # «وليش هي بالذات؟» needs the record too, and its results are not in the history. Left to
         # ask for them itself, a small model answered from its own words of before, or made up

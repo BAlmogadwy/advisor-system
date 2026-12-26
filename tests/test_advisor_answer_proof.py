@@ -1214,6 +1214,7 @@ BARRED_RULE = {
         ("غالباً ما تكون الاختبارات النهائية في آخر أسبوعين من الفصل.", False),
         ("عادةً ما يكون التسجيل في بداية الفصل.", False),
         ("Final exams are usually in the last two weeks of the term.", False),
+        ("التدريب عادة ما يُسجل في الصيف قبل التخرج.", False),
         ("Sections typically have morning classes.", False),
         ("يحق لك إعادة المقرر.", True),
         ("راجع زيادة ساعات المذاكرة، فالمذاكرة اليومية غالبا أفضل من التأجيل.", True),

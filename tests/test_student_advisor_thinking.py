@@ -970,3 +970,26 @@ def test_an_answer_is_for_the_student_and_in_their_language(question, answer, pa
 def test_an_earlier_answer_may_be_corrected_later_in_the_chat():
     text = "Sorry, my previous answer was wrong."
     assert thinking._not_for_the_student(text, "Are you sure?", first=False) == ""
+
+
+def test_many_courses_of_one_line_are_looked_up_in_turns(results, monkeypatch):
+    """Three at a time: the fourth has to have its turn too."""
+    results["get_student_context"] = RECORD
+    asked: list[str] = []
+
+    def execute(name, arguments, *, principal, context=None):
+        if name == "why_course_locked":
+            asked.append(arguments["course_code"])
+            return {
+                "tool": name,
+                "ok": True,
+                "course_code": arguments["course_code"],
+                "status": "open",
+                "prerequisites_satisfied": True,
+            }
+        return json.loads(json.dumps(results.get(name, {"tool": name, "ok": False})))
+
+    monkeypatch.setattr("core.services.student_advisor_v2.execute_student_v2_tool", execute)
+    line = "تقدر تسجل CS211 و CS285 و CS340 و CS372."
+    ask(Model(says(line), says(line)), "وش أقدر أسجل؟", history=PAST)
+    assert {"CS211", "CS285", "CS340", "CS372"} <= set(asked)
