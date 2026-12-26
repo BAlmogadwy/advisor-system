@@ -121,6 +121,7 @@
     canBe: (codes) => [...(codes.length > 1 ? [IS_AR ? 'أحد هذه: ' : 'One of: '] : []), ...codes.flatMap((code, i) => (i ? [IS_AR ? '، ' : ', ', bdi(code)] : [bdi(code)]))],
     electiveChip: IS_AR ? 'اختياري' : 'Elective',
     electiveUnnamed: IS_AR ? 'لم يحدد القسم المقرر بعد' : 'the department has not named the course yet',
+    electiveUsed: IS_AR ? 'مقرراته مجتازة أو قيد الدراسة' : 'its courses are all passed or being taken',
     // An open elective row a registered course outside the plan is counted for (an assumption).
     filledBy: (code) => (IS_AR
       ? [bdi(code), ' (مسجّل) يُحتسب له على الأرجح']
@@ -2202,8 +2203,9 @@
     const row = (state.planCourses || []).find((c) => c.code === norm(code));
     return row && row.canBe && row.canBe.length ? el('span', 'plb-flag plb-flag--elective', ...T.canBe(row.canBe)) : null;
   }
-  // An elective of the plan that nothing is mapped to this term.
-  const unnamedReason = () => el('span', 'plb-sc plb-sc--blocked', el('span', 'plb-chip', T.electiveChip), ' ', T.electiveUnnamed);
+  // An elective of the plan that has no course to offer: nothing is mapped to it this term, or
+  // the student has or takes every course that is.
+  const noCourseReason = (why) => el('span', 'plb-sc plb-sc--blocked', el('span', 'plb-chip', T.electiveChip), ' ', why);
 
   /* ── Courses: the picker (zone 02) ─────────────────────────────────────── */
   const AVAIL_CAP = 40;
@@ -2247,7 +2249,7 @@
         if (!free(c.code)) continue;
         if (!(c.status === 'not_taken' || (ignoring && c.status === 'studying'))) continue;
         if (c.canRegister) push(out.avail, fromPlan(c));
-        else push(out.blocked, { ...fromPlan(c), reason: c.unnamed ? unnamedReason() : blockedReason({ missing_prerequisites: c.missing || [] }) });
+        else push(out.blocked, { ...fromPlan(c), reason: c.noCourse ? noCourseReason(c.noCourse) : blockedReason({ missing_prerequisites: c.missing || [] }) });
       }
     } else if (src === 'eligible') {
       for (const c of planPool()) push(out.avail, fromPlan(c));
@@ -2416,7 +2418,9 @@
     // An open elective row a registered course outside the plan likely counts for says so, while
     // that course is still a row of Your plan (in either mode: removed, it counts for nothing). It
     // stays addable (an assumption; the adviser may know better).
-    const filledRow = filledByOf(code);
+    // A course mapped to electives says so when each of them has its course already.
+    const rows = entry.plan && entry.plan.slots ? entry.plan.slots : [code];
+    const filledRow = rows.every(filledByOf) ? filledByOf(rows[0]) : null;
     const filled = filledRow && planRowCodes().some((key) => shownCode(key) === norm(filledRow.course_code)) ? filledRow : null;
     if (filled) {
       const tag = el('span', 'plb-flag plb-flag--filled', ...T.filledBy(filled.course_code));
@@ -2995,8 +2999,9 @@
           if (!mapped) courses.push(row);
           // Registered under the elective's own code: nothing says which of the courses it is.
           else if (row.status === 'studying' && !mapped.some((e) => e.status === 'studying')) courses.push({ ...row, canBe: mapped.map((e) => norm(e.course_code)) });
-          else if (!mapped.length) courses.push({ ...row, canRegister: false, unnamed: true });
-          else electives.push([row, mapped]);
+          else if (!mapped.length) courses.push({ ...row, canRegister: false, noCourse: c.electives_used ? T.electiveUsed : T.electiveUnnamed });
+          // While one of them is being taken for it, the others stay on offer, and say so.
+          else electives.push([row, row.canRegister ? [...mapped, ...(c.other_electives || [])] : mapped]);
         }
       }
       // An elective of the plan (AI1) is no course: the courses mapped to it this term are listed

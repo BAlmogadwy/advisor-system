@@ -32,6 +32,7 @@ from core.services.mapped_electives import (
     elective_codes,
     elective_label,
     electives_for_student,
+    electives_of_plan,
     mapped_electives,
     name_electives,
 )
@@ -256,6 +257,70 @@ def test_an_elective_is_no_longer_what_the_student_has_passed() -> None:
     assert _named(studied) == ("Q8 name (M1)", ["Q8"])
 
 
+def _also_map(slot: str, code: str) -> None:
+    ElectiveTermMapping.objects.create(
+        academic_year="1448", term=1, programme="MAP", placeholder_code=slot,
+        elective=ElectiveCourse.objects.get(course_code=code),
+    )  # fmt: skip
+
+
+def _stands_for(**student: set) -> dict[str, tuple]:
+    found = electives_of_plan(
+        "MAP2",
+        1448,
+        1,
+        passed=student.get("passed", set()),
+        studying=student.get("studying", set()),
+    )
+    return {
+        slot: (
+            [one["course_code"] for one in row["electives"]],
+            [one["course_code"] for one in row.get("other_electives", ())],
+            row.get("electives_used", False),
+        )
+        for slot, row in found.items()
+    }
+
+
+def test_a_course_being_taken_counts_for_one_elective() -> None:
+    _also_map("M2", "Q7")
+    assert _stands_for() == {"M1": (["Q7", "Q8"], [], False), "M2": (["Q7"], [], False)}
+    assert _stands_for(studying={"Q7"}) == {"M1": (["Q7"], ["Q8"], False), "M2": ([], [], True)}
+    # The row the record itself has in progress is the one it counts for.
+    assert _stands_for(studying={"Q7", "M2"}) == {
+        "M1": (["Q8"], [], False),
+        "M2": (["Q7"], [], False),
+    }
+    assert _stands_for(studying={"Q7", "Q8"}) == {
+        "M1": (["Q7"], [], False),
+        "M2": ([], [], True),
+    }
+
+
+def test_a_course_that_is_passed_is_not_what_another_elective_is() -> None:
+    _also_map("M2", "Q7")
+    assert _stands_for(passed={"Q7"}) == {"M1": (["Q8"], [], False), "M2": ([], [], True)}
+    assert _stands_for(passed={"Q7", "M1"}) == {"M2": ([], [], True)}
+    _take("Q7", "passed")
+    row = name_electives({"rows": [_slot("M2")]}, SID, 1448, 1)["rows"][0]
+    assert _named(row) == ("Elective I", []) and row["electives_used"] is True
+
+
+def test_what_is_taken_now_is_over_in_a_later_term() -> None:
+    later = ElectiveCourse.objects.get(course_code="Q9")
+    ElectiveTermMapping.objects.create(
+        academic_year="1448", term=1, programme="MAP", placeholder_code="M2", elective=later
+    )
+    _take("Q9", "studying")
+    report = {
+        "rows": [_slot("M2")],
+        "term_plan": [{"academic_year": 1448, "term": 2, "courses": [_slot()]}],
+    }
+    named = name_electives(report, SID, 1448, 1)
+    assert _named(named["rows"][0])[1] == ["Q9"]
+    assert _named(named["term_plan"][0]["courses"][0]) == ("Elective I", [])
+
+
 def test_the_names_are_arabic_on_an_arabic_page() -> None:
     arabic = "\u0627\u0633\u062a\u0631\u062c\u0627\u0639"
     TermSection.objects.create(
@@ -290,6 +355,31 @@ def test_my_courses_lists_the_mapped_courses(student: Client) -> None:
     _take("M1", "studying")
     page = student.get("/student/courses/", HTTP_ACCEPT_LANGUAGE="en").content.decode()
     assert '<span class="badge text-bg-primary" dir="ltr">Q7 / Q8</span>' in page
+
+
+def test_my_courses_lists_a_course_once(student: Client) -> None:
+    _also_map("M2", "Q7")
+
+    def part() -> str:
+        page = student.get("/student/courses/", HTTP_ACCEPT_LANGUAGE="en").content.decode()
+        return page[page.index('id="elective-courses"') : page.index('id="blocked-courses"')]
+
+    shown = part()
+    assert shown.count("Q7 name") == 1 and '<bdi dir="ltr">M1, M2</bdi>' in shown
+    assert '<span class="badge text-bg-secondary">2</span>' in shown
+    _take("Q7", "studying")
+    shown = part()
+    assert shown.count("In progress") == shown.count("Q7 name") == 1
+    assert shown.count("Its courses are all passed or being taken") == 1
+
+
+@pytest.mark.parametrize(("mode", "open_now"), [("strict", False), ("relaxed", True)])
+def test_the_mode_of_the_plan_reaches_the_mapped_courses(
+    staff: Client, mode: str, open_now: bool
+) -> None:
+    _take("CORE1", "studying")
+    q8 = _rows(staff, eligibility_mode=mode)["M1"]["electives"][1]
+    assert (q8["course_code"], q8["can_register"]) == ("Q8", open_now)
 
 
 def test_the_plan_map_has_the_names(student: Client) -> None:

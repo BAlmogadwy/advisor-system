@@ -3,7 +3,8 @@
 The owner (2026-12-26): "it should show the mapped courses not the placeholder itself". The plan
 of the board fakes gets five electives: PE1 and PE2 can both be EL71, PE1 can be EL72 (its
 prerequisite is missing), nothing is mapped to PE3, the student is registered under the code PE4,
-and PE5 is EL75, which they study. The server's part: tests/test_mapped_electives.py.
+and PE5 is EL75, which they study. PE6 is counted for EL76, which they are registered in, and could
+be EL77 instead; every course of PE7 is taken already. The server's part: tests/test_mapped_electives.py.
 """
 
 from __future__ import annotations
@@ -55,21 +56,34 @@ class ElectiveFake(BuildFake):
             _elective("PE3", "not_taken"),
             _elective("PE4", "studying", _mapped("EL73"), _mapped("EL74")),
             _elective("PE5", "studying", _mapped("EL75", "studying")),
+            {
+                **_elective("PE6", "not_taken", _mapped("EL76", "studying")),
+                "other_electives": [_mapped("EL77")],
+            },
+            {**_elective("PE7", "not_taken"), "electives_used": True},
         ]
         sections = [
             *SECTIONS_CATALOG["sections"],
             _section(71, "EL71", "M1", ["THU"], "13:00", "14:15", 10, 40),
             _section(74, "PE4", "M1", ["THU"], "08:00", "09:15", 10, 40),
+            _section(76, "EL76", "M1", ["THU"], "10:00", "11:15", 10, 40),
+            _section(77, "EL77", "M1", ["THU"], "15:00", "16:15", 10, 40),
         ]
         self.catalog_payload = {**SECTIONS_CATALOG, "sections": sections, "count": len(sections)}
         self.baseline = [
             *BASELINE,
             _row("PE4", "Elective", "M1", 3, "THU", "08:00", "09:15", 74),
+            _row("EL76", "EL76 name", "M1", 3, "THU", "10:00", "11:15", 76),
         ]
 
     def _context(self, body):
         payload = context_for(str(body["student_id"]), eligibility_mode=body["eligibility_mode"])
-        return 200, {**payload, "baseline": list(self.baseline)}
+        filled = {"PE6": {"course_code": "EL76", "basis": "department_mapping"}}
+        return 200, {
+            **payload,
+            "baseline": list(self.baseline),
+            "elective_rows_filled": filled,
+        }
 
 
 class PlannerBoardElectivesTests(PlannerBoardCase):
@@ -92,6 +106,15 @@ class PlannerBoardElectivesTests(PlannerBoardCase):
         self.assertIn("EL71 name", self._text(page, ROW.format("EL71")))
         self.assertIn("Elective PE1, PE2", self._text(page, ROW.format("EL71")))
 
+    def test_an_elective_that_has_its_course_still_offers_the_others_and_says_so(self) -> None:
+        page = self._open(ElectiveFake())
+        page.select_option("#plbSource", "plan")
+        self.assertIn(
+            "EL76 (registered) likely counts for it", self._text(page, ROW.format("EL77"))
+        )
+        self.assertNotIn("likely counts", self._text(page, ROW.format("EL71")))
+        self.assertNotIn("EL76", self._codes(page))
+
     def test_what_cannot_be_added_says_why(self) -> None:
         page = self._open(ElectiveFake())
         page.select_option("#plbSource", "plan")
@@ -99,7 +122,8 @@ class PlannerBoardElectivesTests(PlannerBoardCase):
         text = self._text(page, "#plbBlocked")
         self.assertRegex(text, r"EL72.*Missing: CS351")
         self.assertRegex(text, r"PE3.*the department has not named the course yet")
-        for code in ("PE1", "PE2", "PE5"):
+        self.assertRegex(text, r"PE7.*its courses are all passed or being taken")
+        for code in ("PE1", "PE2", "PE5", "PE6"):
             self.assertNotIn(code, text)
 
     def test_a_registration_under_the_electives_code_names_what_it_can_be(self) -> None:
@@ -130,7 +154,10 @@ class PlannerBoardElectivesTests(PlannerBoardCase):
         page.click("#plbFold")
         self.assertIn("لم يحدد القسم المقرر بعد", self._text(page, "#plbBlocked"))
 
-        phone = self._open(ElectiveFake(), language="ar", width=390, height=800, font="wide")
-        phone.select_option("#plbSource", "plan")
-        phone.click("#plbFold")
-        self.assertFalse(phone.evaluate(OVERFLOWS))
+        for language in ("ar", "en"):
+            phone = self._open(
+                ElectiveFake(), language=language, width=390, height=800, font="wide"
+            )
+            phone.select_option("#plbSource", "plan")
+            phone.click("#plbFold")
+            self.assertFalse(phone.evaluate(OVERFLOWS), language)
