@@ -176,10 +176,10 @@
     for (const item of classes || []) {
       const [from, to] = [minutes(item.start), minutes(item.end)];
       if (!DAYS.includes(item.day) || from === null || to === null || to <= from) continue;
-      const id = [item.key || item.code, item.section, item.kind, item.day, from, to].join('|');
-      const first = found.get(id);
-      if (!first) found.set(id, { ...item, from, to });
-      else if (item.room !== first.room) first.room = [first.room, item.room].filter(Boolean).join(' / ');
+      const id = [item.key || item.code, item.name, item.section, item.kind, Boolean(item.online), item.day, from, to].join('|');
+      const { rooms } = found.get(id) || { rooms: new Set() };
+      if (item.room) rooms.add(item.room);
+      found.set(id, { ...item, from, to, rooms, room: [...rooms].join(' / ') });
     }
     return [...found.values()].sort((a, b) => DAYS.indexOf(a.day) - DAYS.indexOf(b.day) || a.from - b.from || a.to - b.to);
   }
