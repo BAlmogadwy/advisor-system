@@ -226,7 +226,8 @@
 
 /* ── what would let a course that was left out in ── */
 .stp-ways { margin-block-start: 6px; overflow-wrap: anywhere; }
-.stp-ways + .stp-why { margin-block-start: 12px; }
+/* A change stands closer to its own course than that one to the next. */
+.stp-notice > :has(> .stp-ways) > .stp-why ~ .stp-why { margin-block-start: 12px; }
 .stp-way { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 .stp-way > p { flex: 1 1 220px; min-width: 0; }
 .stp-ways summary { inline-size: fit-content; padding-block: 8px; font-weight: 600; color: var(--text-brand); cursor: pointer; }

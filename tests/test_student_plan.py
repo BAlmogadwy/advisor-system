@@ -848,28 +848,32 @@ def test_a_search_that_did_not_end_says_nothing_rather_than_that_nothing_helps()
     assert student_plan_page.ways_in([ended, stopped]) == {"AA1": []}
 
 
+NOTHING, UNKNOWN = _found("AA1"), _found("AA1", complete=False)
+
+
 @pytest.mark.parametrize(
-    ("beside_the_first", "beside_another", "said"),
+    ("beside_each", "said"),
     [
-        (_found("AA1"), _found("AA1"), []),
-        (_found("AA1"), _found("BB2", to="M2"), []),
-        # Another one has room for it after a change, or may have.
-        (_found("AA1"), _found("AA1", to="M2"), None),
-        (_found("AA1"), _found("AA1", complete=False), None),
+        ([[NOTHING]], []),
+        ([[NOTHING], [NOTHING], [_found("BB2", to="M2"), NOTHING]], []),
+        # Another one has room for it after a change, or may have, or says nothing of it.
+        ([[NOTHING], [NOTHING], [_found("AA1", to="M2")]], None),
+        ([[NOTHING], [UNKNOWN], [NOTHING]], None),
+        ([[NOTHING], [NOTHING], [_found("BB2", to="M2")]], None),
+        ([[NOTHING], []], None),
         # What lets it in beside the first one does, whatever is so beside another.
-        (_found("AA1", to="M2"), _found("AA1"), ["M2"]),
-        (_found("AA1", to="M2"), _found("AA1", to="M3"), ["M2"]),
+        ([[_found("AA1", to="M2")]], ["M2"]),
+        ([[_found("AA1", to="M2")], [NOTHING]], ["M2"]),
+        ([[_found("AA1", to="M2")], [_found("AA1", to="M3")], []], ["M2"]),
         # Beside the first one nobody knows.
-        (_found("AA1", complete=False), _found("AA1"), None),
-        (_found("BB2"), _found("AA1", to="M2"), None),
+        ([[UNKNOWN], [NOTHING]], None),
+        ([[], [_found("AA1", to="M2")]], None),
+        ([[]], None),
     ],
 )
-def test_that_nothing_helps_is_said_above_them_all_only_where_it_holds_beside_each(
-    beside_the_first, beside_another, said
-):
-    for others in ([[beside_another]], [[], [beside_another]], [[beside_another], []]):
-        ways = student_plan_page.ways_above([beside_the_first], others).get("AA1")
-        assert ways == said or [way["changes"][0]["section"] for way in ways] == said
+def test_that_nothing_helps_is_said_above_them_all_only_where_each_says_so(beside_each, said):
+    ways = student_plan_page.ways_above(beside_each).get("AA1")
+    assert ways == said or [way["changes"][0]["section"] for way in ways] == said
 
 
 @pytest.mark.parametrize("shown_first", ["SP214", "SP215"])
@@ -901,6 +905,58 @@ def test_what_lets_a_course_in_is_said_of_the_timetable_it_is_so_beside(page, sh
     }
     assert beside == {"SP214": [], "SP215": [("SP202", "M2")]}
     assert said(body["unplaced"]) == (beside["SP215"] if shown_first == "SP215" else None)
+
+
+def test_a_change_that_lets_a_course_in_instead_of_another_is_offered_where_it_does(page):
+    """SP214 and SP215 fit, and SP216 clashes with SP202 and with SP215. With another section of
+    SP202 it fits beside SP214 alone, which is in one of the smaller timetables."""
+    for code, classes in (
+        ("SP214", (("THU", "08:00", "09:00"),)),
+        ("SP215", (("SUN", "14:00", "15:00"),)),
+        ("SP216", (("MON", "09:00", "10:15"), ("SUN", "14:00", "15:00"))),
+    ):
+        sp.add_course(code)
+        sp.add_section(code, "M1", classes)
+    page.save("SP214", "SP215", "SP216")
+    body = page.build()
+    beside = {
+        " ".join(sorted(courses_of(option).keys() & {"SP214", "SP215"})): {
+            row["course_code"]: row["ways"]
+            and [(c["course_code"], c["section"]) for way in row["ways"] for c in way["changes"]]
+            for row in option["left_out"]
+        }
+        for option in body["alternatives"]
+    }
+    assert beside == {
+        "SP214 SP215": {"SP216": []},
+        "SP214": {"SP215": None, "SP216": [("SP202", "M2")]},
+        "SP215": {"SP214": None, "SP216": []},
+    }
+    assert [(row["course_code"], row["ways"]) for row in body["unplaced"]] == [("SP216", None)]
+
+    # Tried, it gives SP216 beside SP214, and after it what there was without it.
+    ((way,),) = [
+        row["ways"] for option in body["alternatives"] for row in option["left_out"] if row["ways"]
+    ]
+    pins = {change["course_code"]: change["section_id"] for change in way["changes"]}
+    page.save("SP214", "SP215", "SP216", pins=pins)
+    tried = page.build(with_course="SP216")
+    first, *others = [courses_of(option).keys() for option in tried["alternatives"]]
+    assert {"SP214", "SP216"} <= first and "SP215" not in first
+    assert any({"SP214", "SP215"} <= other for other in others)
+    assert tried["unplaced"] == []
+
+
+def test_where_one_timetable_says_nothing_of_a_course_nor_does_the_page_above_them(page):
+    """It may have no hours left for the course, or be from before there were suggestions."""
+    sp.TermSection.objects.filter(course_key="SP202", section="M2").delete()
+    page.save("SP211", "SP212")
+    assert [row["ways"] for row in page.build()["unplaced"]] == [[]]
+    draft = page.draft
+    assert len(draft.alternatives) > 1
+    draft.alternatives[-1]["swap_suggestions"] = []
+    draft.save()
+    assert [row["ways"] for row in page.read()["unplaced"]] == [None]
 
 
 def test_timetables_made_before_there_were_suggestions_still_read(page):

@@ -358,10 +358,10 @@ def _draft_json(draft: Any, *, prefer_arabic_names: bool = False) -> dict[str, A
     )
     tried_for = str(made_from.get("tried_for") or "")
     compared = compare_options(plan, built, by_code, outlook, tried_for=tried_for)
-    # What would let in a course that no timetable has: beside the first one, or beside what is
-    # held when there is none to show.
-    first, *others = [row["option"].get("swap_suggestions") or [] for row in compared] or [[]]
-    ways = ways_above(first or made_from.get("swap_suggestions") or [], others)
+    # What would let in a course that no timetable has: beside them, or beside what is held when
+    # there is none to show.
+    beside_each = [row["option"].get("swap_suggestions") or [] for row in compared]
+    ways = ways_above(beside_each or [made_from.get("swap_suggestions") or []])
     names = _names(
         {code for code in codes if code}
         | set(plan.held)

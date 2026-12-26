@@ -283,9 +283,10 @@ def for_build(
 ) -> list[dict[str, Any]]:
     """What could change so that a build leaves out less (`planner_builder.build_plans`).
 
-    Every option that places the most courses is given its own ``swap_suggestions``: what makes
-    room in one week does not in another. An option that places fewer has none, because another
-    one places more and nobody changes anything for it. Returned are those of the best option.
+    Every option is given its own ``swap_suggestions``: what makes room in one week does not in
+    another. One that places fewer courses than another is asked only about those that no option
+    has. For each of the others there is an option, and nobody has to change anything for it.
+    Returned are those of the best option.
 
     Where there is no option at all they are about what kept the build from one: the required
     courses together, or else each course by itself, beside what the student holds.
@@ -311,25 +312,25 @@ def for_build(
     steps = Steps(STEPS)
 
     if options:
+        weeks = [
+            {normalize_code(m["course_key"]): int(m["term_section_id"]) for m in option["mappings"]}
+            for option in options
+        ]
+        somewhere = set(keeps).union(*weeks)
         most = max(option["scheduled"] for option in options)
-        best = [option for option in options if option["scheduled"] == most]
         found: dict[frozenset[int], list[dict[str, Any]]] = {}
-        for option in best:
-            placed = {
-                normalize_code(m["course_key"]): int(m["term_section_id"])
-                for m in option["mappings"]
-            }
+        # The fullest first: its answer is the reply's own, and all of them share the steps.
+        for option, placed in sorted(
+            zip(options, weeks, strict=True), key=lambda one: -one[0]["scheduled"]
+        ):
             week = frozenset(placed.values())
             if week not in found:
                 own = [*kept_rows, *(_in(asked[c], section) for c, section in placed.items())]
+                had = {*keeps, *placed} if option["scheduled"] == most else somewhere
                 found[week] = as_data(
                     suggest(
                         own,
-                        [
-                            [_wanted(row)]
-                            for course, row in asked.items()
-                            if course not in placed and course not in keeps
-                        ],
+                        [[_wanted(row)] for course, row in asked.items() if course not in had],
                         now=facts_of(section for row in own for section in row.here),
                         hours=hours,
                         room=_left(room, hours, placed),

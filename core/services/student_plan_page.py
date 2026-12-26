@@ -525,26 +525,19 @@ def ways_in(suggestions: Iterable[Mapping[str, Any]]) -> dict[str, list[dict[str
 
 
 def ways_above(
-    beside_the_first: Iterable[Mapping[str, Any]],
-    beside_the_others: Iterable[Iterable[Mapping[str, Any]]],
+    beside_each: Iterable[Iterable[Mapping[str, Any]]],
 ) -> dict[str, list[dict[str, Any]]]:
     """What is said above all the timetables of a course that none of them has.
 
-    It is what is so beside the first one. That nothing helps is said there only when it is so
-    beside every other one as well: where a change makes room beside another one, or may do, each
-    of them says what is so beside itself.
+    It is what is so beside the first one. That nothing helps is said there only when each of
+    them says so. Otherwise a change makes room beside another one, or may do, and what is so
+    beside each stands there.
     """
-    elsewhere = {
-        code
-        for suggestions in beside_the_others
-        for suggestion in suggestions
-        if suggestion["ways"] or not suggestion["complete"]
-        for code in suggestion["course_codes"]
-    }
+    first, *others = map(ways_in, beside_each)
     return {
         code: ways
-        for code, ways in ways_in(beside_the_first).items()
-        if ways or code not in elsewhere
+        for code, ways in first.items()
+        if ways or all(found.get(code) == [] for found in others)
     }
 
 

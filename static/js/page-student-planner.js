@@ -1802,8 +1802,12 @@
     const lines = (unplaced || []).map(({ course_code: code, why, ways }) => {
       const refused = refusalOf(code);
       const reason = refused ? whyRefused(refused) : reasonFor(T.whyNone, why, code);
-      // The advice is for when there is nothing better to say.
-      const advice = refused || Array.isArray(ways) ? null : reasonFor(T.advice, why, code);
+      const beside = options().flatMap((option) => option.left_out)
+        .filter((item) => item.course_code === code && Array.isArray(item.ways));
+      // The advice is for when there is nothing better to say, and not for where every timetable
+      // that looked for a change says that none helps.
+      const inVain = beside.length > 0 && beside.every((item) => !item.ways.length);
+      const advice = refused || Array.isArray(ways) || inVain ? null : reasonFor(T.advice, why, code);
       return [el('p', 'stp-why', say(T.inNone, { c: ltr(code) }), ' ', reason || T.whyNone.together, advice ? [' ', advice] : null),
         waysIn(code, ways)];
     });

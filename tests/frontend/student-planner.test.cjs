@@ -1191,6 +1191,32 @@ test('the advice to let a course move is kept only where no change was looked fo
   }
 });
 
+test('the advice stands where a timetable below has a way, and not where each looked in vain', async (t) => {
+  const advice = say('Let that course take any section.', 'يمكن السماح بأي شعبة لذلك المقرر.');
+  const advised = async (...beside) => {
+    const page = await open(t, {
+      first: leftOut([{ course_code: 'SP213', reason: 'clash', ways: beside[0] }], {
+        unplaced: [{ course_code: 'SP213', course_name: '', reason: '', why: 'clash', ways: null }],
+        edit: (reply) => {
+          reply.alternatives = beside.map((ways, i) => ({
+            ...copy(reply.alternatives[0]), key: `option-${i}`, left_out: [
+              { course_code: 'SP212', reason: 'clash', ways: [aWay()] },
+              ...(ways === undefined ? [] : [{ course_code: 'SP213', reason: 'clash', ways }]),
+            ],
+          }));
+        },
+      }),
+    });
+    return page.text(box(page).querySelector('.stp-why')).endsWith(advice);
+  };
+  assert.equal(await advised([], [aWay()]), true, 'letting the course move is that way');
+  assert.equal(await advised(null, null), true, 'nobody knows');
+  assert.equal(await advised(null, undefined), true);
+  assert.equal(await advised([], null), false);
+  assert.equal(await advised(null, []), false);
+  assert.equal(await advised([], []), false);
+});
+
 test('each course has its way said once: above the timetables, or beside the one that leaves it out', async (t) => {
   const courses = [
     { course_code: 'SP212', reason: 'clash', ways: [aWay()] },

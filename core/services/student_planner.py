@@ -962,7 +962,7 @@ def build_student_options(request: PlannerRequest) -> dict[str, Any]:
                 # Unplaced courses belong to THIS generated option. A1 may place
                 # more courses than A2, so one global list cannot describe both.
                 "unplaced": option_unplaced,
-                # So does what would let them in. Only an option that places the most has any.
+                # So does what would let them in.
                 "swap_suggestions": list(option.get("swap_suggestions") or []),
                 "course_count": _distinct_course_count(combined_mappings),
                 # The baseline repeats once per meeting. Count a course's credits
