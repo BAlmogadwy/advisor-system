@@ -188,6 +188,26 @@ def test_a_registration_without_a_course_record_counts(tool: str) -> None:
     assert _listed(_ask(tool))["AI1", 1448, 1] == [("AI463", "studying", [])]
 
 
+def test_a_course_being_taken_is_not_called_open() -> None:
+    _real_codes()
+    _take("AI463", "studying")
+    problem = check_answer(
+        "AI463 is open to you.",
+        tool_results=[_ask("my_progress")],
+        question="what can I take?",
+        known_course_codes=frozenset({"CS111", "AI463", "AI464", "AI1"}),
+    )
+    assert problem == ["unsupported_academic_fact"]
+
+
+def test_a_forecast_names_the_registered_course_for_its_elective() -> None:
+    _real_codes()
+    _register("AI463")
+    result = _ask("graduation_progress", planning_baseline_kind="registered_timetable")
+    named = {one["code"]: one["name"] for one in result["courses_in_progress"]}
+    assert named["AI1"] == "Q7 name (AI1)"
+
+
 def test_a_registration_under_the_electives_own_code_offers_nothing() -> None:
     _real_codes()
     _register("AI1")
@@ -229,6 +249,7 @@ def test_an_arabic_answer_keeps_the_names_of_the_courses() -> None:
     answer = _prefer_arabic_course_names_in_payload(_ask("graduation_progress"), program=program)
     row = next(one for one in answer["courses_in_progress"] if one["code"] == "AI1")
     assert row["name"] == "\u0627\u0633\u062a\u0631\u062c\u0627\u0639 / Q8 name (AI1)"
+    assert answer["scenario_graph"]["nameOf"]["AI1"] == "Q7 name / Q8 name (AI1)"
 
 
 @pytest.mark.parametrize(
