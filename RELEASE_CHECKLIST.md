@@ -5,12 +5,13 @@ The short list. How each step is done stands in [RELEASE_RUNBOOK.md](RELEASE_RUN
 
 ## Pre-Release
 - [ ] Every pull request in it was read by an independent reviewer
+- [ ] It is this evening's release for everything that is finished, or an urgent repair
 - [ ] The owner said yes to this release
 - [ ] The whole suite passed for exactly this commit: `python -m scripts.ci_full_run <sha40>` says YES
 - [ ] The security check is green
 - [ ] The migrations only add, so that the running release and a way back still work
 - [ ] The release's checks were seen to fail on the running release or on a broken copy
-- [ ] The whole rehearsal on a copy of the live data was good
+- [ ] The rehearsal on a copy of the live data was good: `release.sh prepare` ended with `PREPARED`
 - [ ] The health page says `"status": "ok"` and `"caretaker": "ok"`; the newest proven backup is less than 20 hours old
 - [ ] Nobody else releases, and no timetable, exam or repair job runs
 
@@ -30,7 +31,7 @@ again. Online correctness comes from the seed, not the migration.
 - [ ] The way back is written down: the rollback yaml, and that the previous image is still there
 
 ## Post-Release
-- [ ] Scripts and logs copied into the release directory on the server
+- [ ] `release.sh go` ended with `is live and finished`, and `OVER.txt` is there
 - [ ] The disk is below 85%
 - [ ] CHANGELOG.md says what changed; DECISIONS.md if a decision was made
 - [ ] The runbook corrected where the release showed it to be wrong

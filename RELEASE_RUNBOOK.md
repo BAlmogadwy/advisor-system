@@ -117,20 +117,33 @@ sudo docker compose -f compose.yaml -f advisor.production.yaml \
 240 s. `ps` and `exec` work with a plain `docker compose`: they find the running
 container.
 
-### The release scripts
+### The release tool
 
-A release runs a guarded pair of scripts. They are not in this repository:
-after a release, its scripts go into its release directory, and the next
-release starts from the newest set there. As of 2026-12-26 that is W1226's,
-`advisor-master-7b9931f65684.W1226/`. It holds `prod_deploy_w1226.sh` and
-`prod_release_w1226.sh`, `preflight_w1226.sh`, `postcheck_w1226.sh`,
-`make_w1226.py`, the rehearsal (`early_build.sh`, `early_all.sh`,
-`rehearse_w1226.sh`) and the checks that they call.
+All finished updates go live together, once every evening; only an urgent repair goes at once.
+One session releases for all. Since 2026-12-26 one tool makes the release. It is not in this
+repository: it is on the owner's computer, in `myUniproject-tools/releases/tool/`, and its
+`README.md` is the full instruction. From Git Bash:
+
+- `bash release.sh prepare <TAG>`, by day: the scripts, the full test, the image, every check and
+  the rehearsal on a copy. It never touches the live site.
+- `bash release.sh go <TAG> "<the owner's words>"`, in the evening, only on the owner's yes for
+  this very release. It ends with `is live and finished` and writes `OVER.txt`, the mark that
+  others may merge and release again.
+- `bash release.sh again <TAG>` after a lost connection. **Never start `go` twice.**
+
+Before `prepare`, write one check of what is new (`new_check.py`) and what it says on the release
+that is online (`new_says.txt`). The tool decides whether a change is small; small shortens only
+the rehearsal. Other packages, another `Dockerfile.production` and new settings in the env files
+are done by hand.
+
+What the tool does is described below, also for a release by hand. The tool's own scripts carry no
+tag in their names (`prod_deploy.sh`); older ones do (`prod_deploy_<tag>.sh`).
 
 - **Local half**, from Git Bash:
   `bash prod_deploy_<tag>.sh <sha40> <TAG> <running-image>`. It checks that
   the login page serves the `global.css` `?v=` of the release now running,
-  that `origin/master` is `<sha40>`, that the health page says that the caretaker
+  that `origin/master` is `<sha40>` (the tool may name a newer `master`: what was merged after
+  `prepare` waits for the next evening), that the health page says that the caretaker
   looks, and that the whole suite passed for the commit
   (`scripts/ci_full_run.py`, see "Tests on GitHub" below). It then `git archive`s
   that commit to `source.tar`, copies it into the new release directory, and starts
@@ -143,18 +156,9 @@ release starts from the newest set there. As of 2026-12-26 that is W1226's,
   half does". Every failure before the switch prints `ABORT: ...` and leaves
   production as it was.
 
-Make the next pair from the newest one by exact, once-only replacements
-(`make_<tag>.py` shows how): the release's context checks, expected `?v=`
-numbers, migration plan, smoke and outside checks. The local half's login-page
-check must expect the stylesheet link to stay the same when the release leaves
-`global.css` alone, and its hash to move when the release changes `global.css`.
-Rename both halves together.
-The local half starts the server half **by name**, and a stale name would run
-the previous release's checks against the new tree. Re-make the preflight and
-postcheck the same way: both name this release's TAG, and the preflight also
-names the previous release's directory, `Dockerfile.production` and image,
-which must be the newest release's. W1226 had one migration, so its set holds the
-steps for it; a release without one expects "No planned migration operations" instead.
+The tool fills these scripts in from its `masters/`: the release's expected `?v=` numbers, migration
+plan and checks. When a change takes away on purpose what a check looks for, change that line in
+`masters/`, never in the copy for one release.
 
 **Strip carriage returns before `ssh ... sh -s`.** A script saved on Windows
 has CRLF line ends, and the server's `sh` stops at once
@@ -176,7 +180,7 @@ ssh <vps> 'sh -n -s' < prod_release_<tag>.sh   # parses only, runs nothing
    gh workflow run ci.yml --ref master           # about 20 minutes
    python -m scripts.ci_full_run <sha40>         # must say YES
    ```
-2. **Rehearse it.** Copy the commit's `git archive` to
+2. **Rehearse it** (`prepare` does this step). By hand, copy the commit's `git archive` to
    `~/ovh-migration/early-<TAG>/source.tar` on the server, build the image beside the running
    site with `ssh <vps> 'sh -s <sha40>' < early_build.sh`, then run
    `bash early_all.sh <sha40>` here. It tries the image on a copy of the newest backup: the
@@ -203,7 +207,8 @@ ssh <vps> 'sh -n -s' < prod_release_<tag>.sh   # parses only, runs nothing
      --format '{{.Config.Image}}'
    ```
 
-5. Run the local half: `bash prod_deploy_<tag>.sh <sha40> <TAG> <running-image>`.
+5. Run `release.sh go`, which starts the local half:
+   `bash prod_deploy_<tag>.sh <sha40> <TAG> <running-image>`.
 
 ### What the server half does
 
@@ -365,7 +370,7 @@ The script pair prints all of these, and each must hold:
   0), and the disk use.
 
 Then copy the scripts, their outputs and the deploy log into the release
-directory: the next release starts from them. W1226's server half took 30 minutes,
+directory (`release.sh go` puts them into its `kept/`). W1226's server half took 30 minutes,
 nearly all of it checks beside the running site. The rehearsal before it comes on top.
 
 ### Rollback
@@ -484,7 +489,7 @@ Leave every other image alone: `ovh-advisor:production-profile`,
 tags and the committee app's images. A plain `docker rmi` refuses an image that
 a container uses. Never run `docker system prune`, `docker image prune` or
 `docker builder prune`: the committee app shares the daemon and the build cache.
-On 2026-12-03, removing 13 old images took the disk from 95% to 73%.
+On 2026-12-26, removing nine old images took the disk from 84% to 69%.
 
 ## Backups and messages
 

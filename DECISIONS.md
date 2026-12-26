@@ -325,3 +325,27 @@
 - **Rationale:** The whole suite is too long to wait for with every change.
 - **Consequences:** The short run finds nearly every mistake, not every one. A red night is repaired
   before anything else, and until then every pull request gets the whole suite.
+
+## ADR-018: A plan of the running term rests on passed courses alone
+- **Decision:** `student_plan.current_courses_will_be_done(year, term)` decides whether a course
+  that is being studied counts as a met prerequisite. In the running term it does not, and its
+  hours do not count either; for a later term they do. The student planner, the suggestions on the
+  home page and the AI adviser all ask this function.
+- **Status:** Accepted
+- **Date:** 2026-12-26
+- **Rationale:** The home page suggested courses that the planner then refused, because it counted
+  the courses of this term as passed.
+- **Consequences:** "My courses", the plan map and the page of a course show the whole plan, not
+  one term, and still count the courses being studied, on purpose. The staff planner opens with the
+  strict rule and keeps its switch.
+
+## ADR-019: Finished updates go live together, once every evening
+- **Decision:** By day changes are reviewed, tested and merged. In the evening one release takes
+  everything that is finished. Only an urgent repair goes live at once. Each release still needs
+  the owner's yes.
+- **Status:** Accepted
+- **Date:** 2026-12-26
+- **Rationale:** About fourteen releases in four days, each with nearly two hours of waiting, and
+  nobody could merge meanwhile. Ten updates in one release wait as long as one.
+- **Consequences:** One tool makes every release. A small change gets a shorter rehearsal; the full
+  test, the backup, the questions to the live data and the way back are the same for all.

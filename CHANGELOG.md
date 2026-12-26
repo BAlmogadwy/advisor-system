@@ -7,7 +7,7 @@ and how each change was checked. How a change gets online is in
 
 ## 21 to 26 December 2026
 
-All of this is online since release **W1226** (26 December 2026, commit `7b9931f6`, last
+All of this is online since release **H1226** (26 December 2026, commit `8e25d763`, last
 migration `0098`).
 
 ### For students
@@ -19,7 +19,12 @@ migration `0098`).
   student (#383, #384, #387, #388).
 - **One look for the week.** The home page, the planner, the requests, "Move students", the staff
   planner, the chat and its Telegram picture show a student's week with one shared drawing.
-  Online classes no longer count as a day on campus (#416, #418).
+  Online classes no longer count as a day on campus (#416, #418). A week starts at the hour of its
+  first class, and weeks that are compared start together (#420).
+- **Only passed courses open others** while the plan is for the running term: in the suggestions on
+  the home page and in the AI adviser, as in the planner. The adviser refuses a blocked course that
+  the student names, and says why (#421, #422).
+- **A shorter academic summary** on the home page: four numbers (#420).
 - **Closed sections are not offered.** Whoever is registered in one keeps it (#417).
 - **Two courses with one code are told apart** (CS111, CS112, PHYS103), also before anybody has
   registered (#411, #413).
@@ -37,6 +42,8 @@ migration `0098`).
 - **The menu shows what waits** for the staff, also while it is closed (#395).
 - **Recommended courses** are the same everywhere, and only those that a student can take. Only
   students who will come count as demand (#408).
+- **Missing High Priority** leaves out students who left for good. A join year can be typed as
+  1445 or 45, and the Excel buttons follow the filters (#423).
 - **The instructor screens** are limited to the person's own area (#366). With the new roles a
   head of department changes instructors there, and a general advisor only looks at them.
 
@@ -82,6 +89,8 @@ migration `0098`).
   version, and type errors can only go down (#400).
 - **About 3,000 unused lines are gone** (#401), and so are the older drawings of a student's week
   (#416, #418).
+- **One release every evening** for everything that is finished, made with one tool
+  ([RELEASE_RUNBOOK.md](RELEASE_RUNBOOK.md), "The release tool").
 - **The runbook** tells what to do when the caretaker writes (#398, #399).
 
 ### Still open
