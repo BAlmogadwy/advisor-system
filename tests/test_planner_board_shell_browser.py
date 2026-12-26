@@ -197,13 +197,13 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
         self.assertEqual(self._rules_now(page), {"mode": "keep", "elig": "strict", "max": "18"})
         expect(page.locator("#plbProgOnly")).to_be_checked()
         expect(page.locator("#plbFullIn")).not_to_be_checked()
-        expect(page.locator("#plbSwapIn")).to_be_disabled()
-        expect(page.locator("#plbSwapIn")).not_to_be_checked()
+        expect(page.locator("#plbSwapIn")).to_be_enabled()
+        expect(page.locator("#plbSwapIn")).to_be_checked()
         self.assertTrue(page.locator("#plbRulesChanged").is_hidden())
         # Max credits comes from the student's cap: the old page's 17 was a bug.
         # The cap is the field's value; no "advisory / regulatory" hint line under it any more.
         self.assertEqual(page.locator("#plbMaxInHint").count(), 0)  # no hint line at all
-        self.assertIn("not available yet", self._text(page, "#plbZoneRules"))
+        self.assertNotIn("not available", self._text(page, "#plbZoneRules"))
         self.assertEqual(page.locator("#plbRulesDialog, #plbEditRules, #plbRules2").count(), 0)
 
     def test_max_credits_follows_each_students_own_cap_and_an_unknown_cap_is_not_zero(self) -> None:
@@ -704,7 +704,9 @@ class PlannerBoardShellBrowserTests(PlannerBoardCase):
         self.assertIn("بعد أول بناء", self._text(page, "#plbStudent"))
         self.assertEqual(self._rules_now(page), {"mode": "keep", "elig": "strict", "max": "18"})
         self.assertIn("الشُعب من", self._text(page, "#plbZoneRules"))
-        self.assertIn("اقتراح تبديلات (غير متاح بعد)", self._text(page, "#plbZoneRules"))
+        self.assertIn(
+            "اقتراح تبديلات للمقررات التي لا يتسع لها الجدول", self._text(page, "#plbZoneRules")
+        )
         self.assertEqual(self._text(page, "#plbPlanList .plb-prow--kept .plb-flag"), "مسجّل")
         self.assertEqual(
             self._text(page, "#plbPlanList [data-code='AI331'] .plb-secbtn"), "أي شعبة"

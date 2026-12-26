@@ -68,7 +68,7 @@ class PlannerBoardBuildBrowserTests(PlannerBoardCase):
                 "term": "1",
                 "mode": "ignore",
                 "eligibility_mode": "relaxed",
-                "swap": False,
+                "swap": True,
                 "program_sections_only": False,
                 "allow_full_sections": True,
                 "max_credits": 15,

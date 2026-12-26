@@ -108,7 +108,7 @@
             </div>
             <div class="plb-rc-row plb-rc-row--checks">
               <label class="plb-check"><input id="plbFullIn" type="checkbox"><span>{% if LANGUAGE_CODE == 'ar' %}استخدام الشُعب الممتلئة{% else %}Use full sections{% endif %}</span></label>
-              <label class="plb-check plb-check--off"><input id="plbSwapIn" type="checkbox" disabled><span>{% if LANGUAGE_CODE == 'ar' %}اقتراح تبديلات (غير متاح بعد){% else %}Suggest swaps (not available yet){% endif %}</span></label>
+              <label class="plb-check"><input id="plbSwapIn" type="checkbox"><span>{% if LANGUAGE_CODE == 'ar' %}اقتراح تبديلات للمقررات التي لا يتسع لها الجدول{% else %}Suggest swaps for courses that do not fit{% endif %}</span></label>
             </div>
           </div>
           <div class="plb-confirm" id="plbEligConfirm" role="group" aria-labelledby="plbEligConfirmText" hidden>
@@ -220,6 +220,12 @@
               </div>
             </div>
             <div class="plb-buildnote" id="plbBuildNote" hidden></div>
+            <section class="plb-swaps" id="plbSwaps" aria-labelledby="plbSwapsTitle" hidden>
+              <h3 class="plb-h3" id="plbSwapsTitle">{% if LANGUAGE_CODE == 'ar' %}تبديلات تفسح المجال{% else %}Swaps that make room{% endif %}</h3>
+              <ul class="plb-sw-list" id="plbSwapsList"></ul>
+              <p class="plb-acts-note" id="plbSwapsNone"></p>
+              <p class="plb-acts-note" id="plbSwapsSeats" hidden>{% if LANGUAGE_CODE == 'ar' %}تحقق من المقاعد في البوابة أولًا: التبديل لا يحجز مقعدًا.{% else %}Check the seats in the portal first: a swap holds none.{% endif %}</p>
+            </section>
           </div>
 
           <div class="plb-ow">
@@ -286,5 +292,5 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="{% static 'js/page-planner-board.js' %}?v=25" defer></script>
+<script src="{% static 'js/page-planner-board.js' %}?v=26" defer></script>
 {% endblock %}

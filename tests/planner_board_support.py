@@ -478,7 +478,7 @@ EXPECTED_BUILD_BODY = {
     "term": "1",
     "mode": "keep",
     "eligibility_mode": "strict",
-    "swap": False,
+    "swap": True,
     "program_sections_only": True,
     "allow_full_sections": False,
     "max_credits": 18,
@@ -976,7 +976,8 @@ class PlannerBoardCase(StaticLiveServerTestCase):
             page.click("#plbProgOnly" if values["prog"] else "#plbProgAny")
         if "full" in values:
             page.set_checked("#plbFullIn", values["full"])
-        assert "swap" not in values, "Suggest swaps is not available yet"
+        if "swap" in values:
+            page.set_checked("#plbSwapIn", values["swap"])
 
 
 # The page never scrolls sideways, nothing sits past the screen and no class of the week is cut.
