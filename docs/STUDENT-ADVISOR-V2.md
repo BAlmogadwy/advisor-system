@@ -275,6 +275,26 @@ privacy/boundary tests, and a live same-model A/B report for answer quality,
 grounding, latency, provider calls, and tokens. The architecture alone is not an
 outperformance claim.
 
+### The thinking adviser (trial, off)
+
+`STUDENT_ADVISOR_THINKING_ENABLED=true` gives the web chat to
+`core/services/student_advisor_thinking.py`, whatever V2 and V2.1 are set to. Telegram stays on
+V2 / V2.1. Switching it off is the way back.
+
+- The model leads. It calls as many of the read-only functions as it needs and writes the answer
+  in its own words. No plan is forced, so a reasoning model may be used
+  (`STUDENT_ADVISOR_THINKING_MODEL`, `STUDENT_ADVISOR_THINKING_REASONING`).
+- The boundary is V2's: the session says whose record it is, and a remote provider sees projected
+  results only. A course recommendation brings the sections of its courses with it.
+- `core/services/advisor_answer_proof.py` compares each line with the results of the turn. It uses
+  `check_answer` and lets a sentence through against it only when the results prove the whole
+  sentence: a time in 12-hour form, a total of recorded credits, a course without a section. It
+  also stops what the server's own sentences never held: a rule nobody looked up, a grade average
+  or date not on record, a guarantee, an internal word, and advice to take a course that has no
+  section without saying so.
+- What fails goes back to the model once, with the lines named. If a line is still wrong, the
+  student gets prepared text from the verified facts, or is told that it could not be confirmed.
+
 ### Local V2.1 student lab
 
 Set all three local-only flags before starting Django:

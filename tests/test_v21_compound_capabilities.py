@@ -9,6 +9,7 @@ import pytest
 
 from core.models import Student
 from core.services import virtual_advisor_capabilities as caps
+from core.services.advisor_remote_boundary import boundary_for_scope
 from core.services.llm_remote_privacy import (
     RemoteIdentityMap,
     project_tool_result_for_remote,
@@ -357,6 +358,13 @@ def test_faster_graduation_requires_a_verified_earlier_timing_effect(monkeypatch
     assert unchanged["recommended_addition"] is None
     assert unchanged["search"]["feasible_candidates_found"] == 1
     assert unchanged["search"]["objective_matches_found"] == 0
+    # The course that was found is named, also where the answer leaves the building.
+    assert unchanged["ranked_feasible_additions"] == []
+    assert [row["course_code"] for row in unchanged["other_feasible_additions"]] == ["CS301"]
+    shown = boundary_for_scope(SCOPE, backend="alibaba", known_names=()).project_tool_result(
+        "recommend_feasible_course_addition", unchanged
+    )
+    assert [row["course_code"] for row in shown["other_feasible_additions"]] == ["CS301"]
 
     monkeypatch.setattr(
         "core.services.student_graduation.build_graduation_what_if",
@@ -369,6 +377,7 @@ def test_faster_graduation_requires_a_verified_earlier_timing_effect(monkeypatch
     )
     assert earlier["status"] == "RECOMMENDATION_FOUND"
     assert earlier["recommended_addition"]["course_code"] == "CS301"
+    assert earlier["other_feasible_additions"] == []
 
 
 def test_addition_fails_closed_when_a_registered_course_has_no_section_mapping(

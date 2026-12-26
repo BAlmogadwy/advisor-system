@@ -206,3 +206,25 @@ def test_lab_query_does_not_reveal_the_banner_when_lab_is_disabled() -> None:
 
     assert page.status_code == 200
     assert b'id="saV21LabBanner"' not in page.content
+
+
+@override_settings(
+    DEBUG=True,
+    ALLOW_DEV_STUDENT_ADVISOR_LAB=True,
+    STUDENT_ADVISOR_THINKING_ENABLED=True,
+    STUDENT_ADVISOR_V2_ENABLED=True,
+    STUDENT_ADVISOR_V21_ENABLED=False,
+)
+def test_the_lab_names_the_adviser_that_answers() -> None:
+    _student()
+    client = Client()
+    client.force_login(_superuser())
+
+    launcher = client.get(LAB_URL, REMOTE_ADDR="127.0.0.1").content.decode()
+    switched = client.post(LAB_URL, {"student_id": str(STUDENT_ID)}, REMOTE_ADDR="127.0.0.1")
+    page = client.get(switched.url, REMOTE_ADDR="127.0.0.1").content.decode()
+    for html in (launcher, page):
+        assert "Answered by the thinking adviser (trial)" in html
+        assert "V2.1 disabled" not in html
+        assert "Restart the server" not in html
+        assert "is not running V2.1" not in html

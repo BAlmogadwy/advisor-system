@@ -1,0 +1,485 @@
+"""The thinking adviser: the model leads, and nothing unproven leaves the server."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import pytest
+from django.test import override_settings
+
+from core.models import Student
+from core.services import student_advisor_thinking as thinking
+from core.services.advisor_channel_privacy import TELEGRAM_SAFE_PROFILE
+from core.services.advisor_outcome import derive_outcome
+from core.services.advisor_principal import AdvisorPrincipal
+from core.services.llm_backend import (
+    LLMTimeout,
+    LLMUnavailable,
+    ToolCallRequest,
+    ToolChatResult,
+)
+from core.services.rbac import ROLE_STUDENT
+from core.services.student_advisor_v2 import answer_student_advisor
+from core.services.virtual_advisor_capabilities import get_default_registry
+
+SID = 4901299
+NAME = "Thinking Test Student"
+pytestmark = pytest.mark.django_db
+
+TIMETABLE = {
+    "tool": "my_timetable",
+    "ok": True,
+    "academic_year": 1448,
+    "term": 1,
+    "schedule_kind": "REGISTERED",
+    "is_expected_plan": False,
+    "registered_course_count": 1,
+    "registered_credit_hours": 14,
+    "meetings": [
+        {"day": "SUN", "start": "16:25", "end": "18:05", "course_code": "AI221", "section": "M1"}
+    ],
+    "registrations": [{"course_code": "AI221", "section": "M1", "credits": 4}],
+}
+
+
+@pytest.fixture(autouse=True)
+def _student() -> None:
+    Student.objects.get_or_create(
+        student_id=SID, defaults={"name": NAME, "program": "CS", "section": "M"}
+    )
+
+
+def principal() -> AdvisorPrincipal:
+    return AdvisorPrincipal(role=ROLE_STUDENT, student_id=SID)
+
+
+def calls(*wanted: tuple[str, dict[str, Any]]) -> ToolChatResult:
+    requests = tuple(
+        ToolCallRequest(id=f"call_{n}", name=name, arguments=arguments, raw_arguments="{}")
+        for n, (name, arguments) in enumerate(wanted)
+    )
+    return ToolChatResult(
+        content="",
+        tool_calls=requests,
+        model="test-model",
+        usage={"prompt_tokens": 10, "completion_tokens": 3, "total_tokens": 13},
+        assistant_message={"role": "assistant", "content": ""},
+    )
+
+
+def says(content: str) -> ToolChatResult:
+    return ToolChatResult(
+        content=content,
+        tool_calls=(),
+        model="test-model",
+        usage={"prompt_tokens": 8, "completion_tokens": 5, "total_tokens": 13},
+        assistant_message={"role": "assistant", "content": content},
+    )
+
+
+class Model:
+    """Plays the turns given to it and keeps what it was sent."""
+
+    supports_assistant_prefill = False
+
+    def __init__(self, *turns: Any, backend: str = "local"):
+        self.turns = list(turns)
+        self.backend = backend
+        self.sent: list[list[dict[str, Any]]] = []
+        self.options: list[dict[str, Any]] = []
+
+    def resolve_model(self, requested_model=None):
+        return requested_model or "test-model"
+
+    def chat_with_tools(self, messages, **options):
+        self.sent.append([dict(message) for message in messages])
+        self.options.append(options)
+        turn = self.turns.pop(0)
+        if isinstance(turn, Exception):
+            raise turn
+        return turn
+
+
+@pytest.fixture
+def results(monkeypatch) -> dict[str, Any]:
+    """The function results of a test, by name; every call is recorded under "calls"."""
+    rows: dict[str, Any] = {"my_timetable": TIMETABLE, "calls": []}
+
+    def execute(name, arguments, *, principal, context=None):
+        rows["calls"].append((name, arguments, principal.student_id, context))
+        return json.loads(json.dumps(rows.get(name, {"tool": name, "ok": False, "error": "none"})))
+
+    monkeypatch.setattr("core.services.student_advisor_v2.execute_student_v2_tool", execute)
+    return rows
+
+
+def ask(model: Model, question: str = "وش جدولي؟", **more: Any) -> dict[str, Any]:
+    return thinking.answer_student_advisor_thinking(
+        question=question, principal=principal(), llm_client=model, **more
+    )
+
+
+RIGHT = "عندك مادة واحدة هذا الفصل:\n- AI221، الشعبة M1، الأحد 16:25-18:05"
+WRONG = "عندك مادة واحدة هذا الفصل:\n- AI221، الشعبة M1، الاثنين 08:00-09:15"
+
+
+# ── the switch ─────────────────────────────────────────────────────
+
+
+def test_it_is_off_unless_switched_on(settings):
+    assert settings.STUDENT_ADVISOR_THINKING_ENABLED is False
+
+
+@pytest.mark.parametrize(
+    ("switch", "profile", "expected"),
+    [
+        (False, "", "v2"),
+        (True, "", "thinking"),
+        # Telegram shows less of the record, by a profile that this adviser does not know.
+        (True, TELEGRAM_SAFE_PROFILE, "v2"),
+    ],
+)
+def test_the_switch_chooses_the_adviser(monkeypatch, switch, profile, expected):
+    monkeypatch.setattr(
+        "core.services.student_advisor_v2.answer_student_advisor_v2", lambda **_: "v2"
+    )
+    monkeypatch.setattr(
+        "core.services.student_advisor_thinking.answer_student_advisor_thinking",
+        lambda **_: "thinking",
+    )
+    with override_settings(
+        STUDENT_ADVISOR_THINKING_ENABLED=switch,
+        STUDENT_ADVISOR_V2_ENABLED=True,
+        STUDENT_ADVISOR_V21_ENABLED=False,
+    ):
+        assert (
+            answer_student_advisor(question="?", principal=principal(), channel_profile=profile)
+            == expected
+        )
+
+
+def test_it_refuses_the_telegram_profile_itself():
+    with pytest.raises(ValueError, match="Telegram"):
+        ask(Model(), channel_profile=TELEGRAM_SAFE_PROFILE)
+
+
+# ── the model leads ────────────────────────────────────────────────
+
+
+def test_the_model_calls_functions_and_its_own_words_are_sent(results):
+    model = Model(calls(("my_timetable", {})), says(RIGHT))
+    result = ask(model)
+    assert result["answer"] == RIGHT
+    agent = result["agent"]
+    assert agent["evidence_validation_outcome"] == "passed"
+    assert [call["name"] for call in agent["tools_called"]] == ["my_timetable"]
+    assert agent["inference_calls"] == 2
+    assert derive_outcome(result).disposition == "PASS"
+
+
+def test_a_worry_is_answered_without_any_function(results):
+    words = "أفهمك، والبداية من جديد ممكنة. وش أكثر شيء مضايقك؟"
+    result = ask(Model(says(words)), "أنا محبط")
+    assert result["answer"] == words
+    assert results["calls"] == []
+
+
+def test_the_same_call_is_run_once(results):
+    model = Model(calls(("my_timetable", {})), calls(("my_timetable", {})), says(RIGHT))
+    ask(model)
+    assert len(results["calls"]) == 1
+
+
+def test_the_last_step_may_only_write(results, settings):
+    settings.STUDENT_ADVISOR_THINKING_MAX_STEPS = 2
+    model = Model(calls(("my_timetable", {})), says(RIGHT))
+    ask(model)
+    assert [option["tool_choice"] for option in model.options] == ["auto", "none"]
+
+
+def test_a_recommendation_brings_the_sections_of_its_courses(results):
+    results["recommend_courses"] = {
+        "tool": "recommend_courses",
+        "ok": True,
+        "recommendations": [{"course_code": "GS102", "credit_hours": 2}],
+    }
+    results["my_clash_free_sections"] = {
+        "tool": "my_clash_free_sections",
+        "ok": True,
+        "courses": [
+            {
+                "course_code": "GS102",
+                "sections_on_file": 0,
+                "status": "NOT_MATCHING_STUDENT_PROFILE",
+            }
+        ],
+    }
+    honest = "الخطة ترشح GS102، لكن لا توجد له شعبة مدرجة لك الآن."
+    model = Model(calls(("recommend_courses", {})), says(honest))
+    result = ask(model, "وش آخذ؟")
+    assert result["answer"] == honest
+    assert [call[:2] for call in results["calls"]] == [
+        ("recommend_courses", {}),
+        ("my_clash_free_sections", {"course_codes": ["GS102"]}),
+    ]
+    told = json.loads(model.sent[-1][-1]["content"])
+    sections = told["sections_of_the_recommended_courses"]["courses"]
+    assert sections[0]["sections_on_file"] == 0
+
+
+@pytest.mark.parametrize(("held", "room"), [(14, 5), (21, 0)])
+def test_the_context_says_how_many_hours_are_left(results, held, room):
+    results["get_student_context"] = {
+        "tool": "get_student_context",
+        "ok": True,
+        "student_context": {
+            "student": {"program": "CS", "current_registered_credits": held},
+            "recommendation_policy": {"regulatory_max_credit_hours": 19},
+        },
+    }
+    model = Model(calls(("get_student_context", {})), says("أهلًا بك."))
+    ask(model)
+    told = json.loads(model.sent[-1][-1]["content"])
+    assert told["credit_hours_the_student_may_still_add"] == room
+
+
+# ── nothing unproven leaves ────────────────────────────────────────
+
+
+def test_a_wrong_line_goes_back_once_and_the_rewrite_is_sent(results):
+    model = Model(calls(("my_timetable", {})), says(WRONG), says(RIGHT))
+    result = ask(model)
+    assert result["answer"] == RIGHT
+    agent = result["agent"]
+    assert agent["evidence_validation_outcome"] == "repaired"
+    assert agent["evidence_validation_violations"]
+    assert agent["evidence_validation_violations_after_repair"] == []
+    asked = model.sent[-1][-1]
+    assert asked["role"] == "user"
+    assert "الاثنين 08:00-09:15" in asked["content"]
+
+
+def test_the_rewrite_may_look_up_what_was_missing(results):
+    """It wrote from memory. It is given the record, and may call what it needs besides."""
+    model = Model(says(WRONG), calls(("my_timetable", {})), says(RIGHT))
+    result = ask(model)
+    assert result["answer"] == RIGHT
+    assert [call[0] for call in results["calls"]] == ["get_student_context", "my_timetable"]
+
+
+def test_a_line_that_stays_wrong_is_never_sent(results):
+    model = Model(calls(("my_timetable", {})), says(WRONG), says(WRONG))
+    result = ask(model)
+    assert "08:00" not in result["answer"]
+    assert result["agent"]["evidence_validation_outcome"] in {"verified_fallback", "abstained"}
+    assert model.turns == [], "one rewrite, and no more"
+
+
+SECTIONS = {
+    "tool": "my_clash_free_sections",
+    "ok": True,
+    "baseline_kind": "REGISTERED",
+    "courses": [
+        {
+            "course_code": "GSE1",
+            "sections_on_file": 1,
+            "status": "FITS",
+            "clash_free": [
+                {"section": "M35", "meetings": [{"day": "MON", "start": "17:40", "end": "19:20"}]}
+            ],
+            "clashing": [],
+        }
+    ],
+}
+PLAN = {
+    "tool": "recommend_courses",
+    "ok": True,
+    "recommendations": [],
+    "remaining": [{"course_code": "GSE1", "credits": 2}],
+}
+
+
+def test_the_server_looks_up_the_sections_of_what_was_advised_unseen(results):
+    """Told to look them up itself, a small model wrote days, rooms and names of its own."""
+    results["recommend_courses"], results["my_clash_free_sections"] = PLAN, SECTIONS
+    invented = "سجّل GSE1، فهي من خطتك.\n- الخميس 10:00-11:30 في القاعة H207."
+    right = "سجّل GSE1، فهي من خطتك.\n- الشعبة M35، الاثنين 17:40-19:20."
+    model = Model(calls(("recommend_courses", {})), says(invented), says(right))
+    result = ask(model, "وش آخذ؟")
+    assert result["answer"] == right
+    looked_up = [args for name, args, *_ in results["calls"] if name == "my_clash_free_sections"]
+    assert looked_up == [{"course_codes": ["GSE1"]}]
+    request = model.sent[-1][-1]["content"]
+    assert "17:40" in request and "just looked up" in request
+
+
+def test_advice_that_the_lookup_confirms_needs_no_rewrite(results):
+    results["recommend_courses"], results["my_clash_free_sections"] = PLAN, SECTIONS
+    result = ask(Model(calls(("recommend_courses", {})), says("سجّل GSE1، فهي من خطتك.")), "وش آخذ؟")
+    assert result["answer"] == "سجّل GSE1، فهي من خطتك."
+    assert result["agent"]["evidence_validation_outcome"] == "passed"
+
+
+def test_one_line_that_stays_wrong_goes_and_the_answer_stays(results):
+    stubborn = (
+        "عندك مادة واحدة هذا الفصل، وهذا موعدها:\n- AI221، الشعبة M1، الأحد 16:25-18:05\n\n"
+        "موعد الاختبار 14 يناير 2027."
+    )
+    result = ask(Model(calls(("my_timetable", {})), says(stubborn), says(stubborn)))
+    assert result["answer"] == stubborn.split("\n\n")[0]
+    assert result["agent"]["evidence_validation_outcome"] == "repaired"
+
+
+def test_every_approved_rule_that_was_found_may_be_cited(results):
+    """The lookup files the 25% rule under «irrelevant» for this very question."""
+    lookup = get_default_registry().capabilities["policy_lookup"].executor
+    real = lookup({"query": "عقوبة الغياب"}, {"role": ROLE_STUDENT, "student_id": SID}, {})
+    assert "TU.ATTENDANCE.DEPRIVATION_THRESHOLD" not in {c["policy_id"] for c in real["citable"]}
+    rule = next(
+        row for row in real["policies"] if row["policy_id"] == "TU.ATTENDANCE.DEPRIVATION_THRESHOLD"
+    )
+    results["policy_lookup"] = {**real, "tool": "policy_lookup"}
+    page = rule["citation"]["page"]
+    cite = f"(الدليل الإرشادي للطالب، ص {page} [TU.ATTENDANCE.DEPRIVATION_THRESHOLD])"
+    right = f"يُحرم الطالب من المقرر إذا تجاوز غيابه 25% من المحاضرات {cite}."
+    result = ask(
+        Model(calls(("policy_lookup", {"query": "عقوبة الغياب"})), says(right)), "وش عقوبة الغياب؟"
+    )
+    assert result["agent"]["evidence_validation_outcome"] == "passed"
+    assert result["cited_policy_ids"] == ["TU.ATTENDANCE.DEPRIVATION_THRESHOLD"]
+    assert derive_outcome(result).disposition == "PASS"
+
+    wrong = right.replace("25%", "40%")
+    refused = ask(
+        Model(calls(("policy_lookup", {"query": "عقوبة الغياب"})), says(wrong), says(wrong)),
+        "وش عقوبة الغياب؟",
+    )
+    assert "40%" not in refused["answer"]
+
+
+def test_with_nothing_proven_it_says_that_it_cannot_and_shows_no_card(results):
+    results["my_timetable"] = {"tool": "my_timetable", "ok": False, "error": "none"}
+    model = Model(calls(("my_timetable", {})), says(WRONG), says(WRONG))
+    result = ask(model)
+    assert result["agent"]["evidence_validation_outcome"] == "abstained"
+    assert result["agent"]["grounding_refused"] is True
+    assert result["presentation"] is None
+    assert derive_outcome(result).disposition != "PASS"
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "سجلت لك المادة في البوابة.",
+        "الغياب يحرمك، حسب «الدليل الإرشادي للطالب، ص 99 [TU.FAKE.RULE]».",
+    ],
+)
+def test_a_claimed_action_or_an_invented_source_is_stopped(results, words):
+    result = ask(Model(calls(("my_timetable", {})), says(words), says(RIGHT)))
+    assert result["answer"] == RIGHT
+    assert result["agent"]["evidence_validation_outcome"] == "repaired"
+
+
+# ── when the provider fails ────────────────────────────────────────
+
+
+def test_a_failure_before_any_fact_fails_the_turn(results):
+    """`advisor_turn` then gives the question back to the student."""
+    with pytest.raises(LLMUnavailable):
+        ask(Model(LLMTimeout("slow")))
+
+
+def test_a_failure_after_the_facts_still_gives_the_facts(results):
+    result = ask(Model(calls(("my_timetable", {})), LLMTimeout("slow")))
+    assert result["agent"]["tool_turn_error"] == "LLMTimeout"
+    assert result["answer"].strip()
+
+
+# ── privacy ────────────────────────────────────────────────────────
+
+
+def test_no_function_offers_a_student_id_and_all_are_read_only():
+    from core.services.student_advisor_v2 import FORBIDDEN_STUDENT_V2_TOOLS
+    from core.services.virtual_advisor_capabilities import get_default_registry
+
+    schemas = thinking.tool_schemas()
+    names = [schema["function"]["name"] for schema in schemas]
+    assert len(names) == len(set(names))
+    assert not set(names) & FORBIDDEN_STUDENT_V2_TOOLS
+    registry = get_default_registry()
+    for schema in schemas:
+        assert registry.capabilities[schema["function"]["name"]].read_only
+        assert "student_id" not in schema["function"]["parameters"].get("properties", {})
+
+
+@pytest.mark.parametrize("backend", ["local", "alibaba"])
+def test_another_students_number_changes_nothing(results, backend):
+    """The model may write any number it likes: the record is the session's."""
+    model = Model(
+        calls(("my_timetable", {"student_id": 4900001})), says(RIGHT), says(RIGHT), backend=backend
+    )
+    ask(model)
+    for _name, arguments, student, _context in results["calls"]:
+        assert student == SID
+        assert arguments.get("student_id") in (None, SID)
+
+
+def test_a_remote_provider_never_sees_who_the_student_is(results):
+    results["get_student_context"] = {
+        "tool": "get_student_context",
+        "ok": True,
+        "student_context": {
+            "student": {"student_id": SID, "name": NAME, "program": "CS", "gpa": 2.5},
+        },
+    }
+    model = Model(
+        calls(("get_student_context", {}), ("my_timetable", {})), says(RIGHT), backend="alibaba"
+    )
+    ask(
+        model,
+        f"أنا {NAME} ورقمي {SID}، وش جدولي؟",
+        history=[
+            {"role": "user", "content": f"رقمي {SID}"},
+            {"role": "assistant", "content": NAME},
+        ],
+    )
+    sent = json.dumps(model.sent, ensure_ascii=False)
+    assert "my_timetable" not in sent or "AI221" in sent
+    assert str(SID) not in sent
+    assert NAME not in sent
+
+
+def test_an_unknown_function_is_refused_and_not_run(results):
+    model = Model(calls(("build_my_timetable", {})), says("كيف أقدر أساعدك؟"), backend="alibaba")
+    ask(model)
+    assert results["calls"] == []
+
+
+# ── what is stored ─────────────────────────────────────────────────
+
+
+def test_the_stored_audit_has_the_run_and_no_words(results):
+    result = ask(Model(calls(("my_timetable", {})), says(WRONG), says(RIGHT)))
+    audit = result["agent"]["evidence_audit"]
+    assert audit["tool_names"] == ["my_timetable"]
+    assert audit["validation"]["outcome"] == "repaired"
+    assert audit["cost"]["inference_calls"] == 3
+    text = json.dumps(audit, ensure_ascii=False)
+    assert "AI221" not in text
+    assert str(SID) not in text
+
+
+def test_a_turn_ends_long_before_it_is_taken_for_dead(settings):
+    from core.services.advisor_turn import STALE_GENERATION
+
+    settings.STUDENT_ADVISOR_THINKING_TURN_BUDGET_SECONDS = 9999
+    seen: dict[str, float] = {}
+
+    class Remote(Model):
+        def chat_with_tools(self, messages, **options):
+            seen["seconds"] = options["timeout_seconds"]
+            return says("أهلًا بك.")
+
+    ask(Remote(backend="alibaba"), "السلام عليكم")
+    assert seen["seconds"] + 150 < STALE_GENERATION.total_seconds()

@@ -9085,6 +9085,16 @@ def answer_student_advisor_v2(
 
 def answer_student_advisor(**kwargs: Any) -> dict[str, Any]:
     """Feature-flagged seam used by the durable student conversation endpoint."""
+    from core.services.student_advisor_thinking import (
+        answer_student_advisor_thinking,
+    )
+    from core.services.student_advisor_thinking import (
+        is_enabled as is_thinking_enabled,
+    )
+
+    if is_thinking_enabled() and not is_telegram_safe_profile(kwargs.get("channel_profile")):
+        return answer_student_advisor_thinking(**kwargs)
+
     # V2.1 is an explicit deployment strategy, not a per-turn fallback.  If its
     # semantic planner cannot produce a valid plan, that failure is surfaced by
     # V2.1; silently invoking V2 here would reintroduce the regex router for the

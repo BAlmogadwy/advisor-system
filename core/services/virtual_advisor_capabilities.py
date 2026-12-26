@@ -4735,6 +4735,7 @@ def _exec_recommend_feasible_course_addition(
             },
             "recommended_addition": None,
             "ranked_feasible_additions": [],
+            "other_feasible_additions": [],
             "excluded_candidates": excluded,
             "excluded_candidates_count": len(excluded),
             "limitations": list(_COMPOUND_LIMITATIONS),
@@ -5180,6 +5181,11 @@ def _exec_recommend_feasible_course_addition(
         },
         "recommended_addition": objective_rows[0] if objective_rows else None,
         "ranked_feasible_additions": objective_rows[:_MAX_COMPOUND_OUTPUT_ROWS],
+        # What fits but does not meet the objective. Without it the count above says that a
+        # course was found and nothing says which, so no answer could name it.
+        "other_feasible_additions": [row for row in feasible_rows if row not in objective_rows][
+            :_MAX_COMPOUND_OUTPUT_ROWS
+        ],
         "excluded_candidates": exclusions[:_MAX_COMPOUND_OUTPUT_ROWS],
         "excluded_candidates_count": len(exclusions),
         "limitations": list(_COMPOUND_LIMITATIONS),

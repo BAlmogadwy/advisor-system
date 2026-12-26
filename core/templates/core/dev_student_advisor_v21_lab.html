@@ -5,7 +5,11 @@
 
 {% block page_chips %}
   <span class="ph-chip ph-chip-page">Local development only</span>
+  {% if thinking_enabled %}
+  <span class="ph-chip ph-chip-status">Answered by the thinking adviser (trial)</span>
+  {% else %}
   <span class="ph-chip {% if v21_enabled %}ph-chip-status{% else %}ph-chip-warn{% endif %}">V2.1 {% if v21_enabled %}enabled{% else %}disabled{% endif %}</span>
+  {% endif %}
   <span class="ph-chip ph-chip-context">{{ llm_backend }}</span>
 {% endblock %}
 
@@ -17,7 +21,8 @@
 <section class="advisor-block" aria-labelledby="v21LabLauncherTitle">
   <h2 id="v21LabLauncherTitle">Open the real student test page</h2>
 
-  {% if not v2_enabled or not v21_enabled %}
+  {% if thinking_enabled %}
+  {% elif not v2_enabled or not v21_enabled %}
     <div class="alert alert-warning" role="status">
       V2 is {% if v2_enabled %}enabled{% else %}disabled{% endif %}; V2.1 is {% if v21_enabled %}enabled{% else %}disabled{% endif %}.
       Restart the server with both <code>STUDENT_ADVISOR_V2_ENABLED=true</code> and <code>STUDENT_ADVISOR_V21_ENABLED=true</code> before judging V2.1 responses.

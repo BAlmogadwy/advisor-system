@@ -23,10 +23,15 @@
 <section class="advisor-block mb-3" id="saV21LabBanner" aria-labelledby="saV21LabTitle">
   <div class="d-flex flex-wrap align-items-center gap-2">
     <h2 class="h5 mb-0" id="saV21LabTitle">V2.1 local test lab</h2>
+    {% if advisor_lab.thinking_enabled %}
+    <span class="ph-chip ph-chip-status">Answered by the thinking adviser (trial)</span>
+    {% else %}
     <span class="ph-chip {% if advisor_lab.v21_enabled %}ph-chip-status{% else %}ph-chip-warn{% endif %}">V2.1 {% if advisor_lab.v21_enabled %}enabled{% else %}disabled{% endif %}</span>
+    {% endif %}
     <span class="ph-chip ph-chip-context">{{ advisor_lab.llm_backend }}</span>
   </div>
-  {% if not advisor_lab.v2_enabled or not advisor_lab.v21_enabled %}
+  {% if advisor_lab.thinking_enabled %}
+  {% elif not advisor_lab.v2_enabled or not advisor_lab.v21_enabled %}
     <p class="text-danger mt-2 mb-0" role="alert">This process is not running V2.1. Enable both V2 and V2.1, then restart it before testing.</p>
   {% endif %}
   <p class="text-secondary mt-2 mb-2">These prompts target semantic paraphrases, negation, ambiguity, and false-positive resistance. They use the same composer and API as every student question.</p>
