@@ -584,6 +584,8 @@ def compare_options(
     alternatives: Iterable[Mapping[str, Any]],
     courses: Mapping[str, Mapping[str, Any]],
     outlook: Mapping[str, Any],
+    *,
+    tried_for: str = "",
 ) -> list[dict[str, Any]]:
     """The timetables to choose between, the suggested one first.
 
@@ -593,7 +595,8 @@ def compare_options(
 
     The order is the staff planner's: fewest courses left out, then the earliest graduation (only
     when every timetable has a forecast, or a missing one would decide the order), then fewest
-    days on campus, the earliest last class and the least idle time.
+    days on campus, the earliest last class and the least idle time. Before all of that come the
+    ones with ``tried_for``, the course a student has just tried a change of section for.
     """
     alternatives = list(alternatives)
     online = online_meetings(
@@ -686,6 +689,7 @@ def compare_options(
     all_forecast = all(row["graduation"] for row in compared)
     compared.sort(
         key=lambda row: (
+            any(item["course_code"] == tried_for for item in row["left_out"]),
             len(row["left_out"]),
             row["graduation"]["terms"] if all_forecast else 0,
             row["days_on_campus"],

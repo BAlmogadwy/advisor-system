@@ -553,14 +553,39 @@ def _describes_another_registration(draft: PlannerDraft, baseline: list[dict[str
     return current != stored
 
 
+def _with_the_rest(tried: dict[str, Any], always: dict[str, Any]) -> dict[str, Any]:
+    """The timetables that all have one course, and after them those made as always that have
+    something they lack: another course in its place, or more courses than any of them. What is
+    left out only lacks the course the student asks for."""
+    if not tried["alternatives"]:
+        return always
+
+    def codes(option: dict[str, Any]) -> set[str]:
+        return {course["course_code"] for course in option["courses"]}
+
+    placed = [codes(option) for option in tried["alternatives"]]
+    rest = [
+        option
+        for option in always["alternatives"]
+        if not any(codes(option) <= other for other in placed)
+    ]
+    shown = set().union(*placed, *map(codes, rest))
+    return {
+        **tried,
+        "alternatives": [*tried["alternatives"], *rest],
+        "unplaced": [item for item in tried["unplaced"] if item["course_code"] not in shown],
+    }
+
+
 def generate(
     draft: PlannerDraft, *, confirmation: Any = None, with_course: Any = None
 ) -> PlannerDraft:
     """Produce and persist the alternatives for this draft's current version.
 
-    ``with_course`` is the course a student tries a change of section for. The change may make
-    room for another one as well, and not for both, so every timetable is to have this one. Where
-    none can, or it is no course the draft adds, they are made as always.
+    ``with_course`` is the course a student tries a change of section for: the timetables with it
+    come first. The change may make room for either of two courses, and not for both, so those
+    with the other one follow. Where none can have it, or it is no course the draft adds, they
+    are made as always.
 
     Idempotent by version: a second request for a version that already has a result
     returns that result rather than running the solver again. Two tabs otherwise
@@ -672,11 +697,12 @@ def generate(
             require_complete_meetings=True,
             suggest_swaps=True,
         )
-        result = None
-        if with_course in planned.must_include:
-            result = build_student_options(replace(planned, required_courses=(with_course,)))
-        if not (result and result["alternatives"]):
-            result = build_student_options(planned)
+        result = build_student_options(planned)
+        tried_for = with_course if with_course in planned.must_include else ""
+        if tried_for:
+            result = _with_the_rest(
+                build_student_options(replace(planned, required_courses=(tried_for,))), result
+            )
 
         locked.alternatives = result["alternatives"]
         locked.generated_inputs = {
@@ -699,6 +725,7 @@ def generate(
                 *result["unplaced"],
             ],
             "swap_suggestions": result.get("swap_suggestions") or [],
+            "tried_for": tried_for,
             "generated_count": result["generated"],
             "fingerprint": generation_fingerprint(
                 version=locked.version,

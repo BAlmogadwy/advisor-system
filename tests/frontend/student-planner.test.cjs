@@ -1305,7 +1305,7 @@ test('trying a way fixes its sections, says so and makes the timetables again at
     course_codes: ['SP212'], fixed_sections: { SP202: 902, SP201: 904 }, open_courses: [], dropped_courses: [], keep_current_sections: true,
   }], 'the courses the student holds, and no other');
   assert.deepEqual(page.toasts, [['info', say('Section of SP202: Only M2. Section of SP201: Only M4.', 'شعبة SP202: M2 فقط. شعبة SP201: M4 فقط.')]]);
-  assert.deepEqual(builds(page), [{ with_course: 'SP212' }], 'timetables that have the course it was tried for');
+  assert.deepEqual(builds(page), [{ with_course: 'SP212' }], 'those with the course it was tried for first');
   assert.equal(page.focused(), 'stpTimetablesTitle', 'the button has gone; the keyboard waits where the answer will be');
   assert.equal(page.$('stpShow').getAttribute('aria-busy'), 'true');
   reply.release();

@@ -554,7 +554,7 @@
     added: [],
     pins: {},
     choice: {},
-    // The course the last change of section was tried for: every timetable is to have it.
+    // The course the last change of section was tried for: the timetables with it come first.
     triedFor: '',
     edits: 0,
     saved: 0,

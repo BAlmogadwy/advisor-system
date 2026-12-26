@@ -345,7 +345,8 @@ def _draft_json(draft: Any, *, prefer_arabic_names: bool = False) -> dict[str, A
     # are withheld rather than shown with a caveat nobody reads.
     shown = draft.has_current_generation and not stale
     built = list(draft.alternatives or []) if shown else []
-    unplaced = list((draft.generated_inputs or {}).get("unplaced") or []) if shown else []
+    made_from = draft.generated_inputs or {}
+    unplaced = list(made_from.get("unplaced") or []) if shown else []
 
     courses = catalogue(plan, draft)
     by_code = {row["course_code"]: row for row in courses}
@@ -355,11 +356,12 @@ def _draft_json(draft: Any, *, prefer_arabic_names: bool = False) -> dict[str, A
         built,
         [row["course_code"] for row in courses if row["status"] == "ready" and not row["held"]],
     )
-    compared = compare_options(plan, built, by_code, outlook)
+    tried_for = str(made_from.get("tried_for") or "")
+    compared = compare_options(plan, built, by_code, outlook, tried_for=tried_for)
     # What would let in a course that no timetable has: beside the first one, or beside what is
     # held when there is none to show.
     first = compared[0]["option"].get("swap_suggestions") if compared else None
-    ways = ways_in(first or (draft.generated_inputs or {}).get("swap_suggestions") or [])
+    ways = ways_in(first or made_from.get("swap_suggestions") or [])
     names = _names(
         {code for code in codes if code}
         | set(plan.held)

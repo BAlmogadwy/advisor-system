@@ -8,6 +8,7 @@ told: it holds no second copy of any of them.
 
 from __future__ import annotations
 
+import itertools
 import json
 from dataclasses import replace
 from datetime import timedelta
@@ -675,27 +676,73 @@ def test_a_course_that_does_not_fit_says_which_change_would_let_it_in(world, pag
 
 @pytest.fixture
 def one_or_the_other(page) -> Page:
-    """SP212 and SP214 meet at the same hours. With SP202 out of the way one of them fits."""
+    """SP212 and SP214 clash. With SP202 out of the way one of them fits, and the week with SP214
+    is the easier one: it leaves less time between classes."""
     sp.add_course("SP214")
-    sp.add_section("SP214", "M1", sp.MON_WED_9)
+    sp.add_section("SP214", "M1", (("MON", "09:30", "10:45"), ("WED", "09:30", "10:45")))
     page.save("SP212", "SP214")
     return page
 
 
-@pytest.mark.parametrize("tried", ["SP212", "SP214"])
-def test_a_change_tried_for_a_course_gives_timetables_with_that_course(one_or_the_other, tried):
-    """Whichever of the two the builder would take by itself."""
+def left_out_of(body: dict) -> list[tuple[str, ...]]:
+    """What the timetables leave out, in the order they are shown, each once in a row."""
+    each = [tuple(row["course_code"] for row in o["left_out"]) for o in body["alternatives"]]
+    return [codes for codes, _ in itertools.groupby(each)]
+
+
+def try_a_change(page: Page, code: str, *added: str) -> dict:
+    """Press the page's button beside a course: fix what it would change, and ask again."""
+    ((way,),) = [row["ways"] for row in page.build()["unplaced"] if row["course_code"] == code]
+    page.save(*added, pins={c["course_code"]: c["section_id"] for c in way["changes"]})
+    return page.build(with_course=code)
+
+
+@pytest.mark.parametrize(("tried", "other"), [("SP212", "SP214"), ("SP214", "SP212")])
+def test_a_change_tried_for_a_course_shows_the_timetables_with_it_first(
+    one_or_the_other, tried, other
+):
+    """Whichever of the two the builder would take by itself. The other one is a choice too, and
+    a page that made timetables with the first only would say that nothing lets the other in."""
     page = one_or_the_other
-    ways = {row["course_code"]: row["ways"] for row in page.build()["unplaced"]}
-    ((change,),) = [way["changes"] for way in ways[tried]]
-    page.save("SP212", "SP214", pins={change["course_code"]: change["section_id"]})
-    body = page.build(with_course=tried)
-    assert body["alternatives"]
-    for option in body["alternatives"]:
-        assert {"SP212", "SP214"} & set(courses_of(option)) == {tried}
-        assert courses_of(option)["SP202"] == ("M2", "moved")
+    body = try_a_change(page, tried, "SP212", "SP214")
+    assert left_out_of(body) == [(other,), (tried,)]
+    assert body["unplaced"] == []
+    assert {courses_of(option)["SP202"] for option in body["alternatives"]} == {("M2", "moved")}
     # Coming back to the page, or asking for them once more, shows the same ones.
     assert page.read()["alternatives"] == page.build()["alternatives"] == body["alternatives"]
+
+
+def test_a_timetable_that_only_lacks_the_course_is_not_shown_beside_those_with_it(page):
+    page.save("SP211", "SP212")
+    body = try_a_change(page, "SP212", "SP211", "SP212")
+    assert left_out_of(body)[0] == ()
+    assert not any("SP212" in codes for codes in left_out_of(body))
+    # Asked for as always, the same plan also gives timetables without it.
+    pins = page.draft.fixed_sections
+    page.save("SP212", pins=pins)
+    page.save("SP211", "SP212", pins=pins)
+    assert ("SP212",) in left_out_of(page.build())
+
+
+def test_what_the_timetables_with_a_course_lack_is_shown_beside_them():
+    def made(*sets: str, unplaced: str = "") -> dict:
+        return {
+            "alternatives": [
+                {"key": courses, "courses": [{"course_code": code} for code in courses]}
+                for courses in sets
+            ],
+            "unplaced": [{"course_code": code} for code in unplaced],
+            "swap_suggestions": [{"beside": sets}],
+        }
+
+    tried = made("HA", "HAEF", "HAG", unplaced="BCDX")
+    always = made("H", "HB", "HA", "HE", "HCD", "HABE", "HAG", unplaced="FX")
+    both = planner_drafts._with_the_rest(tried, always)
+    shown = [option["key"] for option in both["alternatives"]]
+    assert shown == ["HA", "HAEF", "HAG", "HB", "HCD", "HABE"]
+    assert both["unplaced"] == [{"course_code": "X"}]
+    assert both["swap_suggestions"] == tried["swap_suggestions"]
+    assert planner_drafts._with_the_rest(made(unplaced="A"), always) == always
 
 
 @pytest.mark.parametrize(
@@ -1212,7 +1259,7 @@ def test_each_timetable_says_why_a_course_is_not_in_it(hours, course, reason):
     assert compared[0]["left_out"] == [{"course_code": "BB2", "reason": reason, "ways": None}]
 
 
-def _ranked(*options: tuple[str, dict, int | None]) -> list[str]:
+def _ranked(*options: tuple[str, dict, int | None], tried_for: str = "") -> list[str]:
     """The order the page shows them in."""
     compared = student_plan_page.compare_options(
         _plan(held={}, kept=(), added=("CC3", "DD4")),
@@ -1223,6 +1270,7 @@ def _ranked(*options: tuple[str, dict, int | None]) -> list[str]:
                 key: None if terms is None else {"terms": terms} for key, _option, terms in options
             }
         },
+        tried_for=tried_for,
     )
     return [row["option"]["key"] for row in compared]
 
@@ -1245,6 +1293,20 @@ def test_then_the_one_that_graduates_sooner_and_then_the_easier_week():
     assert _ranked(("a", two_days, 4), ("b", one_day, 4)) == ["b", "a"], "fewer days"
     assert _ranked(("a", one_day, 4), ("b", early, 4)) == ["b", "a"], "an earlier last class"
     assert _ranked(("a", gap, 4), ("b", early, 4)) == ["b", "a"], "less idle time"
+
+
+def test_those_with_the_course_a_change_was_tried_for_come_before_all():
+    def without(code: str) -> dict:
+        option = _option(3, ("SUN", "09:00", "10:00"))
+        option["courses"] = [row for row in option["courses"] if row["course_code"] != code]
+        if code != "DD4":
+            option["courses"].append({"course_code": "DD4", "section": "M1", "credits": 3})
+        return option
+
+    options = ("a", without("CC3"), 3), ("b", without("DD4"), 5)
+    assert _ranked(*options) == ["a", "b"], "the earlier graduation"
+    assert _ranked(*options, tried_for="CC3") == ["b", "a"]
+    assert _ranked(*options, tried_for="DD4") == ["a", "b"]
 
 
 def test_a_missing_forecast_does_not_decide_the_order():
