@@ -1520,6 +1520,8 @@ def _project_recommend_feasible_course_addition(
     )
     out["recommended_addition"] = _project_compound_addition_row(result.get("recommended_addition"))
     for key in ("ranked_feasible_additions", "other_feasible_additions"):
+        if key == "other_feasible_additions" and key not in result:
+            continue
         out[key] = [
             projected
             for row in (result.get(key) or [])[:10]

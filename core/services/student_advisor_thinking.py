@@ -19,6 +19,7 @@ import dataclasses
 import datetime
 import json
 import logging
+import re
 import time
 from collections.abc import Callable
 from typing import Any
@@ -27,6 +28,7 @@ from django.conf import settings
 from django.utils import timezone
 
 from core.models import Student
+from core.services import llm_remote_privacy as privacy
 from core.services import student_advisor_v2 as v2
 from core.services.advisor_answer_proof import (
     MONTHS_AR,
@@ -35,6 +37,7 @@ from core.services.advisor_answer_proof import (
     rewrite_request,
     weekday_beside,
     with_the_missing_sections,
+    with_the_right_sentences,
     without_the_wrong_lines,
 )
 from core.services.advisor_evidence_audit import build_evidence_audit
@@ -137,6 +140,7 @@ _CLEARER_NAMES = {
 }
 #: How many recommended courses are looked up among the sections without being asked.
 _LOOKED_UP_WITH_A_RECOMMENDATION = 8
+_LONGEST_ANSWER = 8_000
 
 
 def _clearer(value: Any) -> Any:
@@ -292,6 +296,7 @@ def _contexts(academic_year: int, term: int, defaults: dict[str, Any]) -> Callab
         **snapshot,
         "graduation_academic_year": current["academic_year"],
         "graduation_term": current["term"],
+        "name_every_feasible_addition": True,
     }
 
     def of(name: str) -> dict[str, Any]:
@@ -432,7 +437,11 @@ def answer_student_advisor_thinking(
                 shown = {**shown, "today": weekday_beside(_written_date(today))}
         except Exception as exc:  # noqa: BLE001 - a refused call is a result, not a failed turn
             logger.warning("Thinking adviser: %s was refused (%s)", name, type(exc).__name__)
-            shown = boundary.refusal_result(name)
+            # The boundary knows its own functions only: asked for a name that a model made up, it
+            # raises, and the turn would be lost.
+            shown = (
+                boundary.refusal_result(name) if name in offered else dict(privacy.REFUSED_RESULT)
+            )
             local = dict(shown)
         local_results.append(local)
         shown_results.append(shown)
@@ -462,7 +471,7 @@ def answer_student_advisor_thinking(
         )
         if key in seen:
             return seen[key]
-        if len(tools_called) >= max_calls:
+        if len(tools_called) >= max_calls or time.monotonic() > deadline:
             return {
                 "ok": False,
                 "error": "No more functions in this turn; answer from the results.",
@@ -535,6 +544,12 @@ def answer_student_advisor_thinking(
         return found
 
     def tidy(text: str) -> str:
+        # A model that loses its way can write thousands of spaces, and the patterns of the check
+        # take very long over them.
+        text = re.sub(r"[^\S\n]{3,}", "  ", text)
+        text = re.sub(r"\n\s*\n\s*\n", "\n\n", text)
+        if len(text) > _LONGEST_ANSWER:
+            text = text[:_LONGEST_ANSWER].rpartition("\n")[0]
         if v2._internal_output_markers(text):
             text = v2._humanise_internal_output_markers(text, language)
         return text
@@ -544,6 +559,8 @@ def answer_student_advisor_thinking(
 
         Asked to look them up itself, a small model wrote days, rooms and names of its own."""
         found = check(text)
+        if time.monotonic() > deadline:
+            return found
         if found and not shown_results:
             # It spoke of the record without a look at it. Here is the record.
             looked_up.append(look_up("get_student_context", {}))
@@ -551,7 +568,7 @@ def answer_student_advisor_thinking(
         codes = sorted({code for problem in found for code in problem.courses})
         codes = codes[:_LOOKED_UP_WITH_A_RECOMMENDATION]
         opened = sorted({code for problem in found for code in problem.prerequisites_of})
-        opened = [code for code in opened if code not in opens_asked][:3]
+        opened = [code for code in opened if code not in opens_asked][:5]
         needed = sorted({problem.needs for problem in found if problem.needs})
         looked_up.extend(fetch(name, {}) for name in needed)
         opens_asked.update(opened)
@@ -567,6 +584,9 @@ def answer_student_advisor_thinking(
         codes = sorted({code for problem in wrong for code in problem.without_a_section})
         lines = [problem for problem in wrong if not problem.without_a_section]
         if lines:
+            text = with_the_right_sentences(text, lines, lambda sentence: not check(sentence))
+            lines = [problem for problem in check(text) if not problem.without_a_section]
+        if lines:
             text = without_the_wrong_lines(text, lines)
         if text and codes:
             text = with_the_missing_sections(text, codes, arabic=language == "Arabic")
@@ -574,13 +594,29 @@ def answer_student_advisor_thinking(
 
     looked_up: list[dict[str, Any]] = []
     opens_asked: set[str] = set()
+    if past:
+        # «وليش هي بالذات؟» needs the record too, and its results are not in the history. Left to
+        # ask for them itself, a small model answered from its own words of before, or made up
+        # courses.
+        record = look_up("get_student_context", {})
+        if record.get("ok"):
+            messages[-1] = {
+                **messages[-1],
+                "content": f"{messages[-1]['content']}\n\nThe student's record, looked up for this "
+                "question (the student does not see this; call other functions for what it lacks):"
+                f"\n{json.dumps(record, ensure_ascii=False, default=str)}",
+            }
     draft = tidy(think(max_steps))
-    if not draft and not any(row.get("ok") for row in shown_results):
-        # Nothing written and nothing found out: the turn failed, and the student is not charged.
+    if not draft and not (tools_called and any(row.get("ok") for row in shown_results)):
+        # Nothing written and nothing found out by the model: the turn failed, and the student is
+        # not charged. The record that the server brought to a follow-up is no answer.
         raise LLMUnavailable(f"No answer from the model ({state['error'] or 'empty'}).")
 
     first = check_with_lookups(draft)
     left: list[Problem] = first
+    #: What the check had against the draft, and then against the rewrite. Lines that the server
+    #: dropped after that are among the second.
+    first_codes = left_codes = list(dict.fromkeys(p.code for p in first))
     outcome, answer, rewritten = "passed", draft, False
     if draft and first:
         rewritten = True
@@ -590,14 +626,23 @@ def answer_student_advisor_thinking(
             request += "\n\nThis was just looked up for you:\n" + json.dumps(
                 looked_up, ensure_ascii=False, default=str
             )
+        if boundary.is_remote:
+            # It quotes the model. A number of the length of an identity is refused at the border,
+            # and the turn would be lost for a line that is not to be sent anyway.
+            request = privacy._ID_CANDIDATE.sub("#", request)
         messages.append(boundary.sanitise_messages([{"role": "user", "content": request}])[0])
         second = tidy(think(3))
         left = check_with_lookups(second) if second else first
         answer, outcome = second, "repaired"
-        if second and left:
-            mended = mend(second, left)
-            if mended and not check(mended):
-                answer, left = mended, []
+        left_codes = list(dict.fromkeys(p.code for p in left))
+        if not second or left:
+            # The rewrite, or else the draft, without what is wrong in it. The draft is checked
+            # again: more was looked up since.
+            for text in filter(None, (second, draft)):
+                mended = mend(text, check(text))
+                if mended and not check(mended):
+                    answer, left = mended, []
+                    break
     grounding_refused = False
     if not answer or left:
         prepared = v2._verified_evidence_fallback(language, shown_results, "", preferred_tools=None)
@@ -622,8 +667,6 @@ def answer_student_advisor_thinking(
             or v2.timetable_presentation_from_tool_results(local_results)
         )
     totals = usage.as_dict()
-    first_codes = list(dict.fromkeys(p.code for p in first))
-    left_codes = list(dict.fromkeys(p.code for p in left)) if rewritten else first_codes
     return {
         "ok": True,
         "answer": answer,

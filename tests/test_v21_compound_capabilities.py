@@ -348,12 +348,22 @@ def test_faster_graduation_requires_a_verified_earlier_timing_effect(monkeypatch
         lambda *args, **kwargs: _graduation_delta(timing_effect="SAME"),
     )
 
-    unchanged = caps._exec_recommend_feasible_course_addition(
-        {"candidate_courses": ["CS301"], "objective": "faster_graduation"},
-        SCOPE,
-        CTX,
+    asked = {"candidate_courses": ["CS301"], "objective": "faster_graduation"}
+    # Every other adviser gets what it got before.
+    before = caps._exec_recommend_feasible_course_addition(dict(asked), SCOPE, CTX)
+    assert "other_feasible_additions" not in before
+    remote = boundary_for_scope(SCOPE, backend="alibaba", known_names=())
+    assert "other_feasible_additions" not in remote.project_tool_result(
+        "recommend_feasible_course_addition", before
     )
 
+    every = {**CTX, "name_every_feasible_addition": True}
+    unchanged = caps._exec_recommend_feasible_course_addition(dict(asked), SCOPE, every)
+
+    assert {
+        **before,
+        "other_feasible_additions": unchanged["other_feasible_additions"],
+    } == unchanged
     assert unchanged["status"] == "NO_VERIFIED_FASTER_GRADUATION_IN_BOUNDED_SEARCH"
     assert unchanged["recommended_addition"] is None
     assert unchanged["search"]["feasible_candidates_found"] == 1
@@ -370,11 +380,7 @@ def test_faster_graduation_requires_a_verified_earlier_timing_effect(monkeypatch
         "core.services.student_graduation.build_graduation_what_if",
         lambda *args, **kwargs: _graduation_delta(timing_effect="EARLIER", term_difference=-1),
     )
-    earlier = caps._exec_recommend_feasible_course_addition(
-        {"candidate_courses": ["CS301"], "objective": "faster_graduation"},
-        SCOPE,
-        CTX,
-    )
+    earlier = caps._exec_recommend_feasible_course_addition(dict(asked), SCOPE, every)
     assert earlier["status"] == "RECOMMENDATION_FOUND"
     assert earlier["recommended_addition"]["course_code"] == "CS301"
     assert earlier["other_feasible_additions"] == []

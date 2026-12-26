@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from typing import Any
 
 import pytest
@@ -417,6 +418,14 @@ def test_a_missing_section_that_it_will_not_tell_is_told_by_the_server(results):
     assert result["agent"]["evidence_validation_outcome"] == "repaired"
 
 
+def test_one_sentence_that_stays_wrong_goes_and_its_line_stays(results):
+    line = "- AI221، الشعبة M1، الأحد 16:25-18:05. والمقعد مضمون لك."
+    wrong = f"عندك مادة واحدة هذا الفصل:\n{line}"
+    result = ask(Model(calls(("my_timetable", {})), says(wrong), says(wrong)))
+    assert result["answer"] == RIGHT + "."
+    assert result["agent"]["evidence_validation_outcome"] == "repaired"
+
+
 def test_one_line_that_stays_wrong_goes_and_the_answer_stays(results):
     stubborn = (
         "عندك مادة واحدة هذا الفصل، وهذا موعدها:\n- AI221، الشعبة M1، الأحد 16:25-18:05\n\n"
@@ -541,14 +550,60 @@ def test_a_remote_provider_never_sees_who_the_student_is(results):
         ],
     )
     sent = json.dumps(model.sent, ensure_ascii=False)
-    assert "my_timetable" not in sent or "AI221" in sent
+    assert "AI221" in sent  # the result did go, without the two below
     assert str(SID) not in sent
     assert NAME not in sent
 
 
-def test_an_unknown_function_is_refused_and_not_run(results):
-    model = Model(calls(("build_my_timetable", {})), says("كيف أقدر أساعدك؟"), backend="alibaba")
-    ask(model)
+@pytest.mark.parametrize("backend", ["local", "alibaba"])
+@pytest.mark.parametrize("name", ["build_my_timetable", "get_grades"])
+def test_an_unknown_function_is_refused_and_not_run(results, name, backend):
+    """The second name is in no list of the border, which raises for such a name."""
+    model = Model(calls((name, {})), says("كيف أقدر أساعدك؟"), backend=backend)
+    assert ask(model)["answer"] == "كيف أقدر أساعدك؟"
+    assert results["calls"] == []
+
+
+def test_a_long_number_in_a_wrong_line_does_not_stop_the_turn(results):
+    """Quoted back to a remote model, it looks like the identity of somebody."""
+    wrong = f"{WRONG}\n- AI999 رقمك 4901111"
+    model = Model(calls(("my_timetable", {})), says(wrong), says(RIGHT), backend="alibaba")
+    assert ask(model)["answer"] == RIGHT
+    asked = model.sent[-1][-1]["content"]
+    assert "AI999" in asked and "4901111" not in asked
+
+
+@pytest.mark.parametrize("second", [LLMTimeout("late"), says("")])
+def test_without_a_rewrite_the_right_lines_of_the_draft_stay(results, second):
+    draft = f"{RIGHT}\n- AI999، الشعبة M1، الأحد 08:00-09:15"
+    result = ask(Model(calls(("my_timetable", {})), says(draft), second, second, second))
+    assert result["answer"] == RIGHT
+    assert result["agent"]["evidence_validation_outcome"] == "repaired"
+    assert result["agent"]["evidence_validation_violations_after_repair"]
+
+
+def test_a_flood_of_spaces_is_not_checked_as_it_stands(results):
+    began = time.monotonic()
+    flood = says(f"{RIGHT}\n{'a' + ' ' * 60_000 + 'b'}\nMonday{' ' * 60_000}\n" + "\n " * 20_000)
+    result = ask(Model(calls(("my_timetable", {})), flood))
+    assert result["answer"].startswith(RIGHT)
+    assert len(result["answer"]) < 1_000
+    assert time.monotonic() - began < 20  # it took minutes
+
+
+def test_no_function_starts_after_the_time_is_up(results, monkeypatch):
+    model = Model(calls(("my_timetable", {})), says("أهلًا"))
+    real = time.monotonic
+    late = {"on": False}
+
+    def turn(messages, **options):
+        late["on"] = True  # the model took all of the time
+        return Model.chat_with_tools(model, messages, **options)
+
+    monkeypatch.setattr(thinking.time, "monotonic", lambda: real() + (10_000 if late["on"] else 0))
+    monkeypatch.setattr(model, "chat_with_tools", turn)
+    with pytest.raises(LLMUnavailable):
+        ask(model)
     assert results["calls"] == []
 
 
@@ -579,3 +634,27 @@ def test_a_turn_ends_long_before_it_is_taken_for_dead(settings):
 
     ask(Remote(backend="alibaba"), "السلام عليكم")
     assert seen["seconds"] + 150 < STALE_GENERATION.total_seconds()
+
+
+def test_a_follow_up_brings_the_record_along(results):
+    results["get_student_context"] = {
+        "tool": "get_student_context",
+        "ok": True,
+        "student_context": {"student": {"gpa": 2.55}},
+    }
+    past = [{"role": "user", "content": "وش أركز عليه؟"}, {"role": "assistant", "content": "AI221"}]
+    model = Model(says("معدلك 2.55."))
+    assert ask(model, "وليش؟", history=past)["answer"] == "معدلك 2.55."
+    assert "2.55" in model.sent[0][-1]["content"]
+    # The first question has no such need: the model asks for what it wants.
+    first = Model(says("أهلًا بك."))
+    ask(first, "السلام عليكم")
+    assert [name for name, *_ in results["calls"]] == ["get_student_context"]
+    assert "2.55" not in first.sent[0][-1]["content"]
+
+
+def test_a_follow_up_with_the_model_down_is_a_failed_turn(results):
+    results["get_student_context"] = {"tool": "get_student_context", "ok": True, "x": 1}
+    past = [{"role": "user", "content": "وش أركز عليه؟"}, {"role": "assistant", "content": "AI221"}]
+    with pytest.raises(LLMUnavailable):
+        ask(Model(LLMTimeout("down")), "وليش؟", history=past)

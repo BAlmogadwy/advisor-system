@@ -12,6 +12,7 @@ from core.services.advisor_answer_proof import (
     rewrite_request,
     weekday_beside,
     with_the_missing_sections,
+    with_the_right_sentences,
     without_the_wrong_lines,
 )
 
@@ -750,3 +751,204 @@ def test_the_limit_beside_the_room_is_not_the_room():
     rows = [{**TIMETABLE, "max_credit_hours": 19}]
     assert found("لديك مساحة إضافية (حتى 19 ساعة كحد أقصى).", rows=rows) == []
     assert found("لديك مساحة إضافية (حتى 21 ساعة كحد أقصى).", rows=rows)
+
+
+HOURS = {
+    "tool": "get_student_context",
+    "ok": True,
+    "student": {"total_earned_credits": 73, "current_registered_credits": 14},
+    "programme_totals": {
+        "total_plan_credit_hours": 157,
+        "remaining_credit_hours_after_the_courses_of_this_term": 72,
+        "remaining_course_count_after_the_courses_of_this_term": 24,
+    },
+    "policy": {"regulatory_min_credit_hours": 12, "regulatory_max_credit_hours": 19},
+}
+
+
+@pytest.mark.parametrize(
+    ("line", "passes"),
+    [
+        ("يسمح لك هذا الفصل بالتسجيل حتى 19 ساعة، ولديك مساحة لـ 5 ساعات.", True),
+        ("يسمح لك هذا الفصل بالتسجيل حتى 21 ساعة، ولديك مساحة لـ 5 ساعات.", False),
+        ("إضافة GSE1 تعني أن يصبح إجمالي ساعاتك 16 ساعة.", True),
+        ("إضافة GSE1 تعني أن يصبح إجمالي ساعاتك 18 ساعة.", False),
+        ("أنت مسجل 14 ساعة (وهي الحد الأدنى المسموح به).", False),
+        ("الحد الأدنى 12 ساعة.", True),
+        ("بعد ساعات الفصل الحالي، يتبقى لك 72 ساعة.", True),
+        ("بعد ساعات الفصل الحالي، يتبقى لك 70 ساعة.", False),
+        ("يتبقى لك 72 ساعة.", False),  # it leaves out the courses of this term, and has to say so
+    ],
+)
+def test_each_figure_of_hours_is_what_its_words_say(line, passes):
+    wrong = found(line, rows=[HOURS, ADDITIONS])
+    assert {problem.line for problem in wrong} == (set() if passes else {line})
+
+
+def test_a_count_of_courses_goes_with_the_line_above_it():
+    above = "بعد ساعات الفصل الحالي يتبقى لك:"
+    assert found(f"{above}\n- 24 مقرر متبقي", rows=[HOURS]) == []
+    assert found(f"{above}\n- 23 مقرر متبقي", rows=[HOURS])
+
+
+def test_a_wrong_line_keeps_its_right_sentences():
+    line = "2. يناسب جدولك. وهو مضمون لك. وله شعبتان."
+    answer = f"الأنسب GSE1.\n{line}"
+    kept = with_the_right_sentences(answer, _wrong(line), lambda part: "مضمون" not in part)
+    assert kept == "الأنسب GSE1.\n2. يناسب جدولك. وله شعبتان."
+    # Without its first sentence a line may say something else, so then it goes as a whole.
+    assert (
+        with_the_right_sentences(answer, _wrong(line), lambda part: "يناسب" not in part) == answer
+    )
+
+
+ADD_DROP = {
+    "tool": "policy_lookup",
+    "ok": True,
+    "today": "السبت 26-ديسمبر-2026",
+    "direct_policy_evidence": [
+        {"rule": {"add_drop": {"starts": "الخميس 20-أغسطس-2026", "ends": "السبت 22-أغسطس-2026"}}}
+    ],
+}
+
+
+@pytest.mark.parametrize(
+    ("answer", "today", "passes"),
+    [
+        ("آخر يوم للحذف والإضافة هو السبت 22 أغسطس 2026.", "1-أغسطس-2026", True),
+        ("آخر يوم للحذف والإضافة هو الخميس 20 أغسطس 2026.", "1-أغسطس-2026", False),  # the first
+        ("يبدأ الحذف 20 أغسطس وينتهي 22 أغسطس.", "1-أغسطس-2026", True),
+        ("آخر يوم للحذف والإضافة هو السبت 22 أغسطس 2026.", "26-ديسمبر-2026", False),  # gone by
+        ("آخر يوم للحذف والإضافة كان السبت 22 أغسطس 2026، وقد انتهى.", "26-ديسمبر-2026", True),
+        ("The last day to add or drop was 22 August 2026.", "26-ديسمبر-2026", True),
+        ("The last day to add or drop is 22 August 2026.", "26-ديسمبر-2026", False),
+    ],
+)
+def test_a_deadline_is_the_last_day_and_is_said_to_have_passed(answer, today, passes):
+    rows = [{**ADD_DROP, "today": today}]
+    if "August" in answer:
+        rows.append({"tool": "calendar", "ok": True, "text": "22 August 2026"})
+    wrong = found(answer, rows=rows)
+    assert {problem.line for problem in wrong} == (set() if passes else {answer})
+
+
+def test_a_numbered_list_has_no_gap_after_a_line_went():
+    answer = "الأنسب GSE1.\n1. مضمون.\n2. يناسب جدولك.\n3. من خطتك."
+    left = without_the_wrong_lines(answer, _wrong("1. مضمون."))
+    assert left == "الأنسب GSE1.\n1. يناسب جدولك.\n2. من خطتك."
+
+
+def test_a_course_is_not_said_to_be_studied_now_when_it_is_not():
+    line = "CS211 is currently studying, but not passed."
+    assert (
+        "CS211" in found(line, rows=[RECOMMENDED_TOO_EARLY, {**ADDITIONS, "x": "CS211"}])[0].detail
+    )
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "جدولك الحالي لا يسبب لك تأخيرًا في التخرج.",
+        "أنت تسير لتتخرج في الوقت المحدد.",
+        "Your timetable does not delay your graduation.",
+    ],
+)
+def test_a_word_on_delay_needs_the_way_to_graduation(line):
+    assert "graduation_progress" in [problem.needs for problem in found(line, rows=[TIMETABLE])]
+    graduation = {"tool": "graduation_progress", "ok": True, "terms_remaining": 5}
+    known = found(line, rows=[TIMETABLE, graduation])
+    assert not any("delays the graduation" in problem.detail for problem in known)
+    assert found("هل تريد أن أفحص إن كان جدولك يؤخر تخرجك؟", rows=[TIMETABLE]) == []
+
+
+def test_sentences_of_a_real_answer_that_are_all_true():
+    rows = [{**TIMETABLE, "max_credit_hours": 19, "registered_course_count": 6}, HOURS, ADDITIONS]
+    for line in (
+        "لديك 14 ساعة مسجلة (6 مقررات)، ويسمح لك بالتسجيل حتى 19 ساعة، فلديك مساحة لـ 5 ساعات.",
+        "مقرر GSE1 (ساعتان) يناسب هذه المساحة تمامًا.",
+        "إضافة مقرر GSE1 بـ 2 ساعة تعني أن يصبح إجمالي ساعاتك 16 ساعة.",
+    ):
+        assert found(line, rows=rows) == [], line
+    assert found("مقرر GSE1 (3 ساعات) يناسب هذه المساحة تمامًا.", rows=rows)
+
+
+@pytest.mark.parametrize(
+    ("line", "passes"),
+    [
+        ("باقي لك 90 ساعة.", False),
+        ("You have 90 credit hours remaining.", False),
+        ("You have 84 credit hours remaining.", True),
+        ("اجتزت 120 ساعة.", False),
+        ("اجتزت 73 ساعة.", True),
+        ("إذا أنهيت 90 ساعة يمكنك التقدم للتدريب.", True),
+        ("باقي لك 3 مقررات فقط.", False),
+    ],
+)
+def test_hours_done_and_left_against_the_student_record_alone(line, passes):
+    """`check_answer` does not read the student's context, so the figures are judged here."""
+    wrong = found(line, rows=[HOURS])
+    assert {problem.line for problem in wrong} == (set() if passes else {line})
+
+
+@pytest.mark.parametrize(
+    ("line", "passes"),
+    [
+        ("محاضرة AI221 يوم الأحد الساعة 8 صباحًا.", False),
+        ("Your AI221 class is on Sunday at 8 am.", False),
+        ("Your average is 4.75 out of 5.", False),
+        ("معدلك 5 من 5.", False),
+        ("معدلك 2.55 من 5.00.", True),
+        ("لو رفعت معدلك إلى 3.00 يتحسن وضعك.", True),
+        ("آخر موعد 2026-09-30.", False),
+        ("آخر موعد 15/3/1448.", False),
+        ("راجع الأستاذ المسؤول.", True),
+        ("كلم دكتور الرياضيات.", True),
+        ("كلم الدكتور الحربي.", False),  # a name that is in no result
+    ],
+)
+def test_times_averages_dates_and_people_in_other_forms(line, passes):
+    rows = [TIMETABLE, {"tool": "get_student_context", "ok": True, "student": {"gpa": 2.55}}]
+    wrong = found(line, rows=rows)
+    assert {problem.line for problem in wrong} == (set() if passes else {line})
+
+
+@pytest.mark.parametrize("rows", [[], [TIMETABLE, HOURS]])
+def test_advice_on_how_to_study_is_no_claim_about_the_record(rows):
+    line = "خصص 3 ساعات يوميا للمذاكرة وخذ استراحة."
+    assert found(line, rows=rows, question="كيف أذاكر؟") == []
+    assert found("بقي لك 3 ساعات يوميا وتتخرج.", rows=[HOURS])
+
+
+AI342 = {
+    "tool": "course_prerequisites",
+    "ok": True,
+    "course_code": "AI342",
+    "per_program": [{"program": "AI", "prerequisites": ["MATH243"]}],
+}
+
+
+@pytest.mark.parametrize(
+    ("line", "passes"),
+    [
+        ("AI221 متطلب سابق لمواد مهمة مثل AI331.", True),
+        ("AI221 متطلب سابق لمواد مهمة مثل AI331 و AI342.", False),
+        ("لن تستطيع تسجيل AI342 في الفصول القادمة إلا بعد نجاحك في AI221.", False),
+        ("لن تستطيع تسجيل AI331 في الفصول القادمة إلا بعد نجاحك في AI221.", True),
+        ("AI221 is a prerequisite for AI342.", False),
+        ("MATH243 is a prerequisite for AI342.", True),
+        ("AI342 requires MATH243.", True),
+        ("AI331 clears a mandatory requirement, as AI342 does.", True),
+    ],
+)
+def test_which_course_opens_which(line, passes):
+    wrong = found(line, rows=[LOCKED, AI342])
+    assert {problem.line for problem in wrong} == (set() if passes else {line})
+
+
+def test_the_course_that_opens_may_stand_in_the_heading():
+    lines = "**1. البرمجة (AI221)**\n- وهي متطلب سابق لمواد مثل AI342."
+    wrong = found(lines, rows=[LOCKED, AI342])
+    assert [problem.detail for problem in wrong] == ["AI342 needs MATH243, not AI221."]
+    # Not on record: the server looks it up, and then it is known.
+    unknown = found(lines, rows=[LOCKED, {"tool": "x", "ok": True, "course_code": "AI342"}])
+    assert ("AI342",) in [problem.prerequisites_of for problem in unknown]
