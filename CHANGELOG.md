@@ -17,6 +17,9 @@ and how each change was checked. How a change gets online is in
   now also names a section that might do, where too little is on file to be sure.
 - **The AI adviser's check no longer holds back correct answers about open sections.** On a copy
   of the data it refused 9 in 10 of the Arabic ones.
+- **Missing High Priority names the courses of an elective in every list** and in its Excel file,
+  not only under "Shortens graduation". An elective shows there only when the minimum score is
+  set to 0.
 
 ## 21 to 26 December 2026
 
@@ -38,10 +41,11 @@ migration `0098`).
   the home page and in the AI adviser, as in the planner. The adviser refuses a blocked course that
   the student names, and says why (#421, #422).
 - **An elective of the plan is shown as the courses mapped to it**, not as AI1 or DS2: on My
-  courses, the plan map and the graduation page, in the staff planner, the dashboard's plan tracker,
-  the group reports, the conflict matrix and their files. Each term goes by its own mapping. One
-  that nothing is mapped to yet keeps its own name, as most do in the later terms of a forecast.
-  The forecast itself does not change (#427). The AI adviser names the courses too (#428).
+  courses, the plan map and the graduation pages with their Excel file, in the staff planner, the
+  dashboard's plan tracker, the group reports, the conflict matrix and their files. Each term goes
+  by its own mapping. One that nothing is mapped to yet keeps its own name, as most do in the later
+  terms of a forecast. The forecast itself does not change (#427). The AI adviser names the courses
+  too (#428).
 - **A shorter academic summary** on the home page: four numbers (#420).
 - **Closed sections are not offered.** Whoever is registered in one keeps it (#417).
 - **Two courses with one code are told apart** (CS111, CS112, PHYS103), also before anybody has
@@ -65,11 +69,13 @@ migration `0098`).
 - **Missing High Priority can show only what shortens graduation.** The filter "Missing other"
   keeps the courses of the other semesters that have an open section for the student and bring
   graduation forward if added to this term's timetable, and says by how many terms. It uses the
-  forecast of the student's own graduation page and the sections of the student planner. A course
-  that no longer fits in the 19 hours is kept only if it still helps in the place of another
-  course, and is marked. The Excel file follows the filter (#426).
+  forecast of the student's own graduation page and the sections of the student planner. An
+  elective of the plan counts only through the courses mapped to it this term, and is named by
+  them. A course that no longer fits in the 19 hours is kept only if it still helps in the place
+  of another course, and is marked. The Excel file follows the filter (#426).
 - **The MRI page is deleted**, with the MRI tab of the Timetable Workspace and every link to them.
-  No saved timetable changes, and the conflict lists, the graph and the split view stay (#425).
+  No saved timetable changes, and the conflict lists, the graph and the split view stay. The two
+  error pages now use the same Arabic font as the rest of the site (#425).
 - **The instructor screens** are limited to the person's own area (#366). With the new roles a
   head of department changes instructors there, and a general advisor only looks at them.
 
