@@ -137,7 +137,7 @@ def _home(monkeypatch, language):
         },
     )
     monkeypatch.setattr(
-        "core.student_auth_views.recommend_next_courses",
+        "core.student_auth_views.recommended_codes",
         lambda student_id, year, term: list(RECOMMENDED),
     )
     from core.services.student_home_cards import build_student_home_cards as real_cards

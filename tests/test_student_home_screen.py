@@ -19,6 +19,7 @@ from core.models import Course, Prerequisite, ProgrammeRequirement, Student, Stu
 from core.services import student_otp
 from core.services.rbac import ensure_role_groups
 from core.services.student_home_cards import gpa_band
+from core.services.student_plan_page import recommended_codes
 
 pytestmark = pytest.mark.django_db
 
@@ -189,29 +190,36 @@ def test_no_term_is_claimed_for_the_recommendations(student):
 
 
 @pytest.mark.parametrize(
-    ("language", "said"),
+    ("planned", "language", "said"),
     [
-        ("ar", "وهي تفترض اجتياز المقررات الجاري دراستها الآن، ولا تراعي الشعب المطروحة."),
-        (
-            "en",
-            "They count the courses you are taking now as passed,"
-            " and do not check which sections are open.",
-        ),
+        ((1448, 1), "ar", "ولا يظهر فيها مقرر يعتمد على مقرر ما زلت تدرسه الآن"),
+        ((1448, 1), "en", "A course that needs one you are still taking is not suggested"),
+        ((1449, 1), "ar", "وهي تفترض اجتياز المقررات الجاري دراستها الآن"),
+        ((1449, 1), "en", "They count the courses you are taking now as passed"),
     ],
 )
-def test_the_suggestions_say_why_one_may_not_be_there_to_add(student, language, said):
-    """A course suggested after one that is being studied cannot be added in the planner yet."""
+def test_a_suggestion_can_be_added_in_the_planner_of_the_same_term(
+    student, monkeypatch, planned, language, said
+):
+    """OWNER, 2026-12-26: a plan for the running term rests on passed courses alone. Only for a
+    later term are the courses being studied over by then."""
+    settings = {"currentYear": 1448, "currentTerm": 1}
+    settings |= {"academic_year": planned[0], "term": planned[1]}
+    monkeypatch.setattr("core.services.academic_settings.load_defaults", lambda: settings)
+    monkeypatch.setattr("core.student_auth_views.load_defaults", lambda: settings)
     sid = 4460001
     Student.objects.create(student_id=sid, name="Fourth year", program=PROG, section="M")
     StudentCourse.objects.create(
         student_id=sid, course=Course.objects.get(course_code="SA101"), status="studying"
     )
-    # One is due in either half of the year.
-    ProgrammeRequirement.objects.filter(course_code="SC201").update(programme_term=2)
-    page = _page(language=language, sid=sid)
-    listed = page.split('id="student-home-recommendations"', 1)[1].split("</section>", 1)[0]
-    assert "SB201" in listed or "SC201" in listed, "both need SA101, which is being studied"
-    assert said in listed
+    page = BeautifulSoup(_page(language=language, sid=sid), "html.parser")
+    listed = page.select_one("#student-home-recommendations")
+    codes = [code.get_text(strip=True) for code in listed.select(".student-course-code")]
+    later = planned != (1448, 1)
+    # SB201 needs SA101, which is being studied. SE101 needs nothing.
+    assert "SE101" in codes and ("SB201" in codes) is later
+    assert said in " ".join(listed.get_text(" ").split())
+    assert codes == recommended_codes(sid, str(planned[0]), str(planned[1]))
 
 
 def test_no_adviser_triage_signal_reaches_the_html(student):

@@ -27,7 +27,6 @@ from core.services.advisor_presentations import graduation_presentation_from_too
 from core.services.client_address import client_address
 from core.services.course_identity import programme_course_names
 from core.services.rbac import ROLE_STUDENT, get_user_scope
-from core.services.recommender import recommend_next_courses
 from core.services.strict_limit import Refusal, wait_text
 from core.services.student_code_limits import give_back, reserve_code
 from core.services.student_graduation import RECOMMENDED_CURRENT_TERM, build_graduation_report
@@ -44,6 +43,8 @@ from core.services.student_otp import (
     provision_student_user,
     verify_otp,
 )
+from core.services.student_plan import current_courses_will_be_done
+from core.services.student_plan_page import recommended_codes
 from core.services.student_sections import (
     arabic_term_section_course_names,
     prefer_arabic_course_names_in_payload,
@@ -864,9 +865,10 @@ def student_home_view(request: HttpRequest) -> HttpResponse:
     try:
         all_rec_codes = list(
             dict.fromkeys(
-                normalize_code(code)
-                for code in recommend_next_courses(student_id, year, term)
-                if normalize_code(code)
+                # The student planner's own rule: what is suggested here can be added there.
+                code
+                for code in recommended_codes(student_id, str(year), str(term))
+                if code
             )
         )
     except Exception:  # noqa: BLE001
@@ -973,6 +975,7 @@ def student_home_view(request: HttpRequest) -> HttpResponse:
             "expected_not_registered": timetable.forecast_not_registered,
             "registered_not_expected": timetable.registered_not_forecast,
             "recommendations": recommendations,
+            "recommendations_count_current": current_courses_will_be_done(str(year), str(term)),
             "recommendations_already_current": recommendations_already_current,
             "recommendations_already_expected": recommendations_already_expected,
             "home_cards": home_cards,
