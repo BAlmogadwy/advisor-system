@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 
 import pytest
+from bs4 import BeautifulSoup
 from django.test import Client
 from django.urls import reverse
 
@@ -83,7 +84,6 @@ def test_a_classified_gpa_shows_its_approved_band(student):
     body = _page(gpa=4.01)
     assert "4.01" in body
     assert "جيد جداً" in body
-    assert "28" in body, "the page cites no page number for the band table"
 
 
 @pytest.mark.parametrize(
@@ -137,22 +137,36 @@ def test_the_unlock_card_counts_only_what_this_course_alone_blocks(student):
 # ── the plan state ───────────────────────────────────────────────
 
 
-def test_the_states_are_mutually_exclusive_and_carry_no_denominator(student):
-    body = _page()
-    assert "مستوفية للمتطلبات السابقة" in body
-    assert "متبقٍ لكل منها متطلب سابق واحد" in body
-    assert "متبقٍ لكل منها أكثر من متطلب سابق" in body
-    assert "خانات اختيارية لم يُحدّد مقررها بعد" in body
-    # NO official denominator anywhere.
-    assert "من أصل" not in body
-    assert "إجمالي متطلبات الخطة التي أمكن تصنيفها من بياناتك" in body
-
-
-def test_placeholders_are_never_called_courses(student):
-    body = _page()
-    slot_line = body[body.index("خانات اختيارية لم يُحدّد مقررها بعد") :][:200]
-    for wrong in ("محجوب", "متاح", "مجتاز"):
-        assert wrong not in slot_line, f"a placeholder was labelled {wrong}"
+@pytest.mark.parametrize("language", ["ar", "en"])
+def test_the_summary_is_four_numbers_and_the_states_are_on_the_courses_page_alone(
+    student, language
+):
+    """OWNER, 2026-12-26: the list of states stood on both pages, and the lines about where each
+    number comes from said nothing a student needs."""
+    summary = BeautifulSoup(_page(language=language), "html.parser").select_one(
+        "#student-home-summary"
+    )
+    tiles = [
+        [" ".join(part.get_text(" ").split()) for part in tile.find_all(recursive=False)]
+        for tile in summary.select(".kpi")
+    ]
+    if language == "ar":
+        assert tiles[0] == ["المعدل التراكمي", "4.01 من 5 التقدير العام: جيد جداً"]
+    else:
+        assert tiles[0] == ["Cumulative GPA", "4.01 / 5 General estimate: Very Good"]
+    assert [len(tile) for tile in tiles] == [2, 2, 2, 2], "a label and a number, and no more"
+    assert tiles[3][1] == "1"
+    assert not summary.select("details, table")
+    client = Client()
+    client.force_login(student_otp.provision_student_user(SID))
+    courses = client.get(reverse("student_courses"), SERVER_NAME="testserver").content.decode()
+    states = BeautifulSoup(courses, "html.parser").select("[data-course-state]")
+    assert [state["data-course-state"] for state in states] == [
+        "passed",
+        "open",
+        "one-step",
+        "blocked-deeper",
+    ]
 
 
 # ── the claims that must not be produced ─────────────────────────

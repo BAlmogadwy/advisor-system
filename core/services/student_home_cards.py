@@ -391,15 +391,6 @@ def build_student_home_cards(
         current_term_rows=current_term_rows,
     )
 
-    course_total = (
-        buckets["open"]
-        + buckets["one_step"]
-        + buckets["blocked_deeper"]
-        + buckets["passed"]
-        + buckets["studying"]
-    )
-    placeholder_total = buckets["elective_slots"]
-
     return {
         "gpa": {
             "value": f"{band['gpa']:.2f}" if band["gpa"] is not None else "",
@@ -413,7 +404,6 @@ def build_student_home_cards(
             "classified": bool(band["band_ar"]),
             "note_ar": band["note_ar"],
             "note_en": band["note_en"],
-            "source": band.get("citation") or {},
         },
         "registered_hours": registered,
         "unlock": None
@@ -427,37 +417,9 @@ def build_student_home_cards(
             # eventually through the chain; four are waiting on it and nothing else.
             "definition": "sole_remaining_prerequisite",
         },
-        # NO PROGRESS DENOMINATOR. These totals describe what is CLASSIFIED in this
-        # student's own rows — an inventory of what the system holds about them, not
-        # the authoritative size of the curriculum. Rendering "9 من 47" would read
-        # as the official plan size and would differ between classmates on the same
-        # programme for reasons the screen cannot distinguish: curriculum edition,
-        # transferred or substituted courses, a programme change, an import defect,
-        # or `CS111` being two different courses across offset plans.
-        #
-        # A real denominator needs the student's exact declared curriculum edition,
-        # not just `Student.program`. Until that exists the fields below say so
-        # rather than leaving the absence to be inferred.
-        "plan_state": {
-            "passed": buckets["passed"],
-            "studying": buckets["studying"],
-            "open": buckets["open"],
-            "one_step": buckets["one_step"],
-            "blocked_deeper": buckets["blocked_deeper"],
-            "placeholder_total": placeholder_total,
-            "classified_course_total": course_total,
-            "classified_requirement_total": course_total + placeholder_total,
-            # Computed, not asserted. If this is ever False the screen holds
-            # arithmetic it cannot defend, and it says so rather than printing
-            # totals that do not add up.
-            "reconciles": course_total
-            == sum(
-                len(report.get(k) or [])
-                for k in ("open_courses", "locked_courses", "done", "in_progress")
-            ),
-            "declared_plan_total": None,
-            "declared_plan_known": False,
-        },
+        # No total beside them: how many courses the plan has is not known for each student. The
+        # other states of the plan's courses are on the page of the plan's courses alone.
+        "plan_state": {"passed": buckets["passed"], "studying": buckets["studying"]},
     }
 
 
