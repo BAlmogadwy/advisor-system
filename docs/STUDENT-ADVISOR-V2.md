@@ -300,6 +300,7 @@ V2 / V2.1. Switching it off is the way back.
   results.
 - An answer that rests on the rules alone has to name one, or say that none covers the question.
   A question with somebody else's university number is not answered from this student's record.
+- Notes of the model to itself, and an answer in another language than the question, are never sent.
 - What a university "usually" does is in no result, so it is not told as true of this one. A period
   is over only if its dates are on record.
 - What fails goes back to the model once, with the lines named. If a line is still wrong, that

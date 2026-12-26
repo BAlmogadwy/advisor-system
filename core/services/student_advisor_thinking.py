@@ -214,6 +214,41 @@ _ONLY_THIS_STUDENT = re.compile(
     r"|\b(?:cannot|can't|can not|don't have|do not have|not able|unable|only)\b",
     re.IGNORECASE,
 )
+#: The notes of the model to itself, sent as if they were the answer.
+_THINKS_ALOUD = re.compile(
+    r"</?think|</?tool_call|\bthe (?:user|feedback)\b|\b(?:re-?read|flagged errors?|errors? identified)\b"
+    r"|\b(?:revised|final|corrected) (?:draft|plan|answer|response)\s*:|(?:^|\n)\W*wait\b[,.:]"
+    r"|المستخدم\s+(?:يسأل|يريد|سأل|طلب)|مسودتي|المسودة\s+(?:السابقة|الأولى)",
+    re.IGNORECASE,
+)
+#: Of an answer to the first question of a chat: the student has seen no earlier one.
+_OF_A_DRAFT = re.compile(
+    r"\bmy (?:previous|earlier|last|first) (?:draft|response|answer|reply|message)\b"
+    r"|(?:إجابتي|ردي|رسالتي)\s+السابق",
+    re.IGNORECASE,
+)
+_ASKS_FOR_A_LANGUAGE = re.compile(
+    r"إنجليزي|انجليزي|عربي|\b(?:english|arabic)\b|ترجم|\btranslat", re.IGNORECASE
+)
+
+
+def _not_for_the_student(text: str, question: str, *, first: bool) -> str:
+    """Why this text is no answer at all, whatever its facts."""
+    if _THINKS_ALOUD.search(text) or (first and _OF_A_DRAFT.search(text)):
+        return (
+            "It holds your own notes. Write only the answer to the student: nothing of the "
+            "corrections, of a draft or of what you were asked to do."
+        )
+    arabic = len(re.findall(r"[\u0621-\u064a]", text))
+    latin = len(re.findall(r"[A-Za-z]", text))
+    if arabic + latin < 80 or _ASKS_FOR_A_LANGUAGE.search(question):
+        return ""
+    in_arabic = v2._answer_language(question) == "Arabic"
+    if (arabic if in_arabic else latin) < 0.3 * (arabic + latin):
+        return f"Write it in {'Arabic' if in_arabic else 'English'}, the language of the question."
+    return ""
+
+
 _END_OF_A_WORD = re.compile(r"(?<=[\u0621-\u064a])ص+(?=\s*\.?\s*[0-9٠-٩])")
 
 
@@ -608,6 +643,9 @@ def answer_student_advisor_thinking(
             known_course_codes=known_codes,
             said_by_student="\n".join(m["content"] for m in past if m["role"] == "user"),
         )
+        why = _not_for_the_student(text, clean_question, first=not past)
+        if why:
+            found.append(Problem("", UNSUPPORTED_ACADEMIC_FACT, why))
         citations = v2._retrieved_citations(_with_the_credit_rule(local_results))
         # «خصص 3 ساعات» is no page 3: the shared pattern takes the last letter of a word for «ص».
         pages = _END_OF_A_WORD.sub("", text)

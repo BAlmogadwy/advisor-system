@@ -857,3 +857,61 @@ def test_what_is_said_of_a_course_is_not_sent_to_the_rules(results):
     model = Model(says(line), says(line))
     ask(model, "طيب وCS211؟ ما اجتزت CS112")
     assert thinking._LOOK_THE_RULE_UP not in json.dumps(model.sent, ensure_ascii=False)
+
+
+NOTES = (
+    "The user wants me to correct my previous response.\n\n"
+    "1. **Wrong term:** Wait, let me re-read the feedback.\n\n"
+    "Arabic:\nأهلًا بك، وضعك ممتاز ولا داعي للقلق.\n\nThis addresses all flagged errors."
+)
+
+
+def test_the_notes_of_the_model_never_reach_the_student(results):
+    wrong = "أهلًا بك، ركز على مواد هذا الترم.\nلا يمكنك التسجيل في شعبة ممتلئة."
+    # As the rewrite: what is right in the first draft is sent.
+    answer = ask(Model(says(wrong), says(NOTES)), "كيف أرتب موادي؟")["answer"]
+    assert answer == "أهلًا بك، ركز على مواد هذا الترم."
+    # As the draft, and again as the rewrite: nothing of it is sent.
+    answer = ask(Model(says(NOTES), says(NOTES)), "كيف أرتب موادي؟")["answer"]
+    assert "The user" not in answer and "flagged" not in answer and "وضعك ممتاز" not in answer
+
+
+@pytest.mark.parametrize(
+    ("question", "answer", "passes"),
+    [
+        (
+            "كيف أرتب موادي؟",
+            "Focus on this term first, plan every week, and ask for help early. " * 2,
+            False,
+        ),
+        (
+            "How do I plan?",
+            "ركز على هذا الترم أولًا، ورتب أسبوعك، واطلب المساعدة مبكرًا من الجميع. " * 2,
+            False,
+        ),
+        (
+            "جاوبني بالإنجليزي: كيف أرتب موادي؟",
+            "Focus on this term first and plan every week early. " * 2,
+            True,
+        ),
+        (
+            "كيف أرتب موادي؟",
+            "ابدأ بمقرر Data Structures & Algorithms ثم Operating Systems، ورتب أسبوعك من الآن.",
+            True,
+        ),
+        ("كيف أرتب موادي؟", "Good luck!", True),
+        ("كيف أرتب موادي؟", "Sorry about my previous response.", False),
+        (
+            "Help me plan",
+            "Let me check your plan with you, and wait for the list of the term.",
+            True,
+        ),
+    ],
+)
+def test_an_answer_is_for_the_student_and_in_their_language(question, answer, passes):
+    assert (thinking._not_for_the_student(answer, question, first=True) == "") is passes
+
+
+def test_an_earlier_answer_may_be_corrected_later_in_the_chat():
+    text = "Sorry, my previous answer was wrong."
+    assert thinking._not_for_the_student(text, "Are you sure?", first=False) == ""
