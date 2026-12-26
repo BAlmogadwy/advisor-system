@@ -13,8 +13,9 @@ from typing import Any
 import pytest
 
 from core.models import ProgrammeRequirement
-from core.services import planner_swaps
+from core.services import planner_swaps, section_sentences
 from core.services.academic_settings import save_defaults
+from core.services.advisor_principal import AdvisorPrincipal
 from core.services.answer_consistency import (
     _SECTION_NEAR,
     UNSUPPORTED_ACADEMIC_FACT,
@@ -23,6 +24,7 @@ from core.services.answer_consistency import (
 from core.services.llm_remote_privacy import RemoteIdentityMap, project_tool_result_for_remote
 from core.services.rbac import ROLE_STUDENT
 from core.services.student_advisor_v2 import _safe_section_answer
+from core.services.student_advisor_v21 import answer_student_advisor_v21
 from core.services.virtual_advisor_capabilities import get_default_registry
 from tests.section_moves_support import (
     EXPECTED,
@@ -35,6 +37,7 @@ from tests.section_moves_support import (
     add_student,
     register,
 )
+from tests.test_student_advisor_v21 import ScriptedClient, _planner_turn
 
 pytestmark = pytest.mark.django_db
 
@@ -346,12 +349,16 @@ def test_an_unfinished_search_stays_unfinished_for_the_model():
 
 
 # ---------------------------------------------------------------------------
-# What an answer may quote
+# What an answer may say of it
 # ---------------------------------------------------------------------------
 
 
 def violations(answer: str, result: dict[str, Any]) -> list[str]:
     return check_answer(answer, tool_results=[result], question="CS901?", required_tools={TOOL})
+
+
+def refused(answer: str, result: dict[str, Any]) -> bool:
+    return UNSUPPORTED_ACADEMIC_FACT in violations(answer, result)
 
 
 #: Two courses have to change, and every section has two classes, as most real ones do.
@@ -362,125 +369,132 @@ TWO_CLASSES = {
     "CS903 M1": "TUE 08:00-09:15; THU 08:00-09:15",
     "CS903 M2": "TUE 10:00-11:15; THU 10:00-11:15",
 }
-MON, THU = "Mon 13:00-14:15, Wed 13:00-14:15", "Tue 10:00-11:15, Thu 10:00-11:15"
-AR_MON, AR_THU = (
-    "الاثنين 13:00-14:15، الأربعاء 13:00-14:15",
-    "الثلاثاء 10:00-11:15، الخميس 10:00-11:15",
+HEADINGS = (
+    "Your registered timetable:",
+    "Your expected timetable:",
+    "The proposal:",
+    "الجدول المسجل لديك:",
+    "الجدول المتوقع:",
 )
 
-QUOTED = [
-    f"CS901 fits if CS902 changes from section M1 to M2 ({MON}) and CS903 changes from "
-    f"section M1 to M2 ({THU}); CS901 would then be in section M1 (Sun 08:00-09:15).",
-    f"Move CS902 from M1 to M2 ({MON}) and CS903 from M1 to M2 ({THU}). CS901 section M1 fits.",
-    f"Change CS902 section M1 to M2 ({MON}) and CS903 section M1 → M2 ({THU}).",
-    f"Swap CS903 section M1 for section M2 ({THU}) and CS902 section M1 for M2 ({MON}).",
-    f"يمكن إدراج CS901 إذا تغيّرت شعبة CS902 من M1 إلى M2 ({AR_MON})، وتغيّرت شعبة CS903 من "
-    f"M1 إلى M2 ({AR_THU})، ويكون CS901 حينها في الشعبة M1 (الأحد 08:00-09:15).",
-    f"انقل CS902 من الشعبة M1 إلى الشعبة M2 ({AR_MON}) وانقل CS903 من M1 إلى M2 ({AR_THU}).",
-    f"استبدل في CS902 الشعبة M1 بـ M2 ({AR_MON}) وفي CS903 الشعبة M1 بالشعبة M2 ({AR_THU}).",
-    f"CS902 section M1 -> M2 ({MON}) and CS903 section M1 -> section M2 ({THU}).",
-    f"غيّر في CS902 الشعبة M1 ← M2 ({AR_MON}) وفي CS903 الشعبة M1 ← الشعبة M2 ({AR_THU}).",
-]
+
+@pytest.mark.parametrize("source", [REGISTERED, EXPECTED])
+def test_what_the_server_says_of_the_evidence_is_no_claim_about_the_timetable_above_it(source):
+    """In V2.1 these sentences are what the student reads, below a line about the timetable."""
+    world({**TWO_CLASSES, "CS904 M1": SECTIONS["CS901 M1"], "CS905 F1": ""}, source=source)
+    result = ask("CS901", "CS904", "CS905", "CS999")
+    said = list(section_sentences.true_of([result]))
+    for start in (
+        "CS901 fits if CS902 ",
+        "يمكن إدراج CS901 إذا ",
+        "The system records 1 ",
+        "توجد ",
+    ):
+        assert any(sentence.startswith(start) for sentence in said), start
+    for sentence in said:
+        assert any(code in sentence for code in ("CS901", "CS904", "CS905", "CS999"))
+        for heading in HEADINGS:
+            for between in ("\n", "\n- ", " "):
+                assert not refused(f"{heading}{between}{sentence}", result), sentence
 
 
-@pytest.mark.parametrize("answer", QUOTED)
-def test_quoting_a_way_is_not_an_invention(answer):
-    world(TWO_CLASSES)
-    result = ask("CS901")
-    assert len(room(result, "CS901")["ways"][0]["sections_to_change"]) == 2
-    assert violations(answer, result) == []
+def test_only_the_rows_of_this_check_bear_its_sentences_out():
+    """A row of another tool has courses without a count of sections, and none is no answer."""
+    course = {"course_code": "CS901", "sections_on_file": 2}
+    row = {"tool": TOOL, "ok": True, "courses": [course]}
+    said = "The system has 2 recorded sections for CS901."
+    assert said in section_sentences.true_of([row])
+    for other in ({"tool": "my_timetable"}, {"ok": False}, {"courses": ["CS901"]}):
+        assert list(section_sentences.true_of([{**row, **other}])) == []
 
 
 @pytest.mark.parametrize(
-    ("answer", "true"),
+    ("status", "english", "arabic"),
     [
-        # The section and its class stand before the course.
-        ("CS901 M1 (Sun 08:00-09:15), then M2 (Mon 13:00-14:15) of CS902.", True),
-        ("CS901 M1 (Sun 08:00-09:15), then M2 (Tue 10:00-11:15) of CS902.", False),
-        ("The section (M1, Sun 08:00-09:15) of CS901 fits.", True),
-        ("The section (M1, Mon 13:00-14:15) of CS901 fits.", False),
-        # What follows a comma inside the brackets belongs to the course before them.
-        ("CS902 M2 (two classes, Wed 13:00-14:15) and CS903 M2 (Thu 10:00-11:15).", True),
-        ("CS902 M2 (two classes, Tue 10:00-11:15) and CS903 M2 (Thu 10:00-11:15).", False),
-        # Unless a course of its own stands there.
-        ("Two courses (CS901 M5, CS902 M2) fit.", True),
-        ("Two courses (CS901 M1, CS902 M5) fit.", False),
-        # The classes given are those of the section given up.
-        ("CS902 changes from section M1 to section M2 (Mon 13:00-14:15).", True),
-        ("CS902 changes from section M1 to section M2 (Sun 08:30-09:45).", False),
-        ("غيّر CS902 من الشعبة M1 إلى الشعبة M2 (الاثنين 13:00-14:15).", True),
-        ("غيّر CS902 من الشعبة M1 إلى الشعبة M2 (الأحد 08:30-09:45).", False),
+        (
+            "NOT_MATCHING_STUDENT_PROFILE",
+            "The system records 3 sections",
+            "وعددها 3، لكنها لا تطابق",
+        ),
+        ("NOT_ON_FILE", "No section for CS901 is recorded", "لا تظهر للمقرر CS901 أي شعبة"),
     ],
 )
-def test_a_class_is_read_with_the_course_it_is_said_of(answer, true):
-    world({**TWO_CLASSES, "CS901 M5": TWO_CLASSES["CS901 M1"]})
-    # Asked about all three, so that every section and every class of them is in a list.
-    found = violations(answer, ask("CS901", "CS902", "CS903"))
-    assert found == [] if true else UNSUPPORTED_ACADEMIC_FACT in found
+def test_sections_of_others_are_told_apart_from_none_at_all(status, english, arabic):
+    course = {"course_code": "CS901", "recorded_sections_on_file": 3, "status": status}
+    assert section_sentences.on_file("English", course).startswith(english)
+    assert arabic in section_sentences.on_file("Arabic", course)
 
 
-def test_the_code_of_a_course_is_not_a_section():
-    text = "شعبة CS902 ثم section YM101 ثم الشعبة M1 ثم section F116"
-    assert _SECTION_NEAR.findall(text) == ["YM101", "M1", "F116"]
-
-
-@pytest.mark.parametrize(
-    ("heading", "line"),
-    [
-        (heading, line)
-        for heading, *lines in (
-            (
-                "Your expected timetable:",
-                "CS901 fits if CS902 changes from section M1 to M2.",
-                "No change of one or two sections makes room for CS901.",
-                "The system has 1 recorded sections for CS901.",
-                "The system records 1 sections for CS901, but none match.",
-                "No section for CS901 is recorded in this system's data.",
-            ),
-            (
-                "الجدول المتوقع:",
-                "يمكن إدراج CS901 إذا تغيّرت شعبة CS902 من M1 إلى M2.",
-                "يمكن الانتقال إلى شعبة أخرى من CS901.",
-                "لا يكفي تغيير شعبة أو شعبتين لإفساح المجال لمقرر CS901.",
-                "عدد الشُعب المدرجة للمقرر CS901 في بيانات النظام: 1.",
-            ),
-        )
-        for line in lines
-    ],
-)
-def test_a_line_about_what_is_on_file_is_no_claim_about_the_timetable_above_it(heading, line):
-    world(source=EXPECTED)
+@pytest.mark.parametrize("source", [REGISTERED, EXPECTED])
+def test_with_one_word_changed_it_is_a_claim_like_any_other(source):
+    world(source=source)
     result = ask("CS901")
-    assert UNSUPPORTED_ACADEMIC_FACT not in violations(f"{heading}\n{line}", result)
-    assert UNSUPPORTED_ACADEMIC_FACT in violations(f"{heading}\nCS901 M1.", result)
-
-
-@pytest.mark.parametrize("answer", QUOTED)
-def test_the_classes_of_one_course_are_never_read_as_those_of_another(answer):
-    """The same sentences with the classes of the two courses changed about."""
-    world(TWO_CLASSES)
-    for one, other in ((MON, THU), (AR_MON, AR_THU)):
-        answer = answer.replace(one, "#").replace(other, one).replace("#", other)
-    assert UNSUPPORTED_ACADEMIC_FACT in violations(answer, ask("CS901"))
+    said = [s for s in section_sentences.true_of([result]) if "CS902" in s]
+    assert len(said) == 2
+    for sentence in said:
+        for one, other in (("M1", "M2"), ("CS902", "CS903"), ("14:15", "14:20"), (".", "!")):
+            changed = other.join(sentence.rsplit(one, 1))
+            assert changed != sentence
+            for heading in HEADINGS:
+                assert refused(f"{heading}\n{changed}", result), changed
 
 
 @pytest.mark.parametrize(
     "answer",
     [
-        # A section that is in no list.
-        "CS901 fits if CS902 changes from section M1 to M9.",
-        "CS901 fits if CS902 changes from section M8 to M2.",
-        # The wrong way round: M2 is not the student's.
-        "In your registered timetable CS902 changes from section M2 to M1.",
-        "حسب الجدول المسجل: CS902 من M2 إلى M1.",
-        # Classes that are not those of the section taken.
-        "CS901 fits if CS902 changes from section M1 to M2 (Sun 08:30-09:45).",
-        "CS902 section M2 meets Mon 15:00-16:15.",
+        # In the words of a change, or of what is on file.
+        "In your registered timetable, CS902 is in section M2 instead of M1.",
+        "Your registered timetable: CS902 would then be in section M2.",
+        "Your registered timetable:\n- CS902 section M2 (a recorded section)",
+        "Your registered timetable:\n- CS902 section M2, Mon 13:00-14:15, so all fits if you stay",
+        "Your registered timetable:\nThe system records:\n- CS902 section M2",
+        "Your registered timetable:\n- CS901 section M1, which makes room for CS902",
+        "Your registered timetable:\nNo change of one or two sections is needed.\n- CS901 M1",
+        "في الجدول المسجل: CS902 الشعبة M2 بدلا من M1.",
+        "الجدول المسجل لديك:\n- CS902 الشعبة M2 في بيانات النظام",
+        "الجدول المسجل لديك:\nيمكن إدراج ما يلي:\n- CS902 الشعبة M2",
+        "الجدول المسجل لديك:\n- CS901 الشعبة M1 لإفساح المجال",
+        # Beside a sentence of the server's own.
+        "Your registered timetable:\n{english}\n- CS902 section M2",
+        "Your registered timetable: {english} CS902 section M2.",
+        "Your registered timetable: CS902 {english} section M2.",
+        "الجدول المسجل لديك:\n{arabic}\n- CS902 الشعبة M2",
+        "الجدول المسجل لديك: CS902 {arabic} الشعبة M2.",
     ],
 )
-def test_what_is_in_no_list_is_still_flagged(answer):
+def test_no_wording_makes_a_section_on_file_one_the_student_is_in(answer):
     world()
-    assert UNSUPPORTED_ACADEMIC_FACT in violations(answer, ask("CS901"))
+    result = ask("CS901")
+    english, arabic = (
+        section_sentences.changes(x, result["courses"][0], expected=False)[0]
+        for x in ("English", "Arabic")
+    )
+    assert refused(answer.format(english=english, arabic=arabic), result)
+    # M2 of CS902 is on file, and where nobody speaks of a timetable it may be named.
+    assert not refused("CS902 section M2 meets Mon 13:00-14:15.", result)
+
+
+@pytest.mark.parametrize(
+    ("answer", "true"),
+    [
+        ("CS901 fits if CS902 goes from M1 to M2 (Mon 13:00-14:15).", True),
+        ("انقل CS902 من M1 إلى M2 (الاثنين 13:00-14:15)، ليناسبك CS901 في الشعبة M1.", True),
+        ("CS902 section M2 meets Mon 13:00-14:15.", True),
+        ("CS902 section M2 meets Mon 15:00-16:15.", False),
+        ("CS901 fits if CS902 changes from section M1 to M9.", False),
+        ("CS901 fits if CS902 changes from section M8 to M2.", False),
+        ("In your registered timetable CS902 changes from section M2 to M1.", False),
+        ("حسب الجدول المسجل: CS902 من M2 إلى M9.", False),
+    ],
+)
+def test_words_of_a_model_are_held_against_the_same_evidence(answer, true):
+    world()
+    assert refused(answer, ask("CS901")) is not true
+
+
+def test_the_code_of_a_course_is_not_a_section():
+    text = "شعبة CS902 ثم section YM101 ثم الشعبة M1 ثم section F116"
+    assert _SECTION_NEAR.findall(text) == ["YM101", "M1", "F116"]
 
 
 @pytest.mark.parametrize(
@@ -494,31 +508,9 @@ def test_the_section_given_up_is_held_as_the_baseline_says(source, true, false):
     world(source=source)
     result = ask("CS901")
     assert violations(f"CS902 is in section M1 in your {true}.", result) == []
-    assert UNSUPPORTED_ACADEMIC_FACT in violations(
-        f"CS902 is in section M1 in your {false}.", result
-    )
-    assert UNSUPPORTED_ACADEMIC_FACT in violations(
-        f"In your {false}, CS902 changes from section M1 to M2.", result
-    )
+    assert refused(f"CS902 is in section M1 in your {false}.", result)
     # The section a change would take is in neither timetable.
-    assert UNSUPPORTED_ACADEMIC_FACT in violations(
-        f"CS902 is in section M2 in your {true}.", result
-    )
-
-
-@pytest.mark.parametrize(
-    "answer",
-    [
-        "In your expected timetable CS902 is in section M2 instead of the expected M1.",
-        "In your expected timetable CS901 would then be in section M1.",
-        "حسب الجدول المتوقع: CS902 من M1 إلى M2.",
-        "حسب الجدول المتوقع: CS902 في الشعبة M2 بدلًا من M1.",
-        "حسب الجدول المتوقع: CS901 يكون حينها في الشعبة M1.",
-    ],
-)
-def test_the_words_of_a_change_are_no_claim_about_the_timetable_of_the_student(answer):
-    world(source=EXPECTED)
-    assert violations(answer, ask("CS901")) == []
+    assert refused(f"CS902 is in section M2 in your {true}.", result)
 
 
 def test_a_section_named_only_for_being_at_the_same_times_may_be_quoted():
@@ -528,6 +520,28 @@ def test_a_section_named_only_for_being_at_the_same_times_may_be_quoted():
     result["courses"][0]["clashing"] = []
     assert violations("CS901 section M5 meets Sun 08:00-09:15.", result) == []
     assert violations("CS902 section M7 meets Mon 13:00-14:15.", result) == []
+
+
+@pytest.mark.parametrize("source", [REGISTERED, EXPECTED])
+@pytest.mark.parametrize(
+    ("question", "says"),
+    [
+        ("Do CS903 and CS901 fit my timetable without a clash?", "CS901 fits if CS902 "),
+        ("هل يناسب CS903 و CS901 جدولي من غير تعارض؟", "يمكن إدراج CS901 إذا "),
+    ],
+)
+def test_the_student_reads_it_in_the_answer_of_a_whole_turn(question, says, source):
+    """As it runs online: the model chooses the check, the server writes the answer, and the
+    answer is held against what the model was shown."""
+    world(TWO_CLASSES, source=source)
+    asked = {"capability": TOOL, "arguments": {"course_codes": ["CS903", "CS901"]}}
+    reply = answer_student_advisor_v21(
+        question=question,
+        principal=AdvisorPrincipal(role=ROLE_STUDENT, student_id=SID),
+        llm_client=ScriptedClient(_planner_turn("execute", [asked])),
+    )
+    assert reply["agent"]["evidence_validation_outcome"] == "passed", reply["answer"]
+    assert says in reply["answer"]
 
 
 # ---------------------------------------------------------------------------

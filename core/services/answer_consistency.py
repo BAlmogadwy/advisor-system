@@ -33,6 +33,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
+from core.services import section_sentences
 from core.services.arabic_text import normalise
 
 #: One code per violation, so a trace can be read without parsing prose.
@@ -409,12 +410,17 @@ _INLINE_BULLET = re.compile(r"(?=\s[-*•–—]\s)")
 #: constantly and it escaped the existence floor, but an unrestricted space
 #: made ordinary English prose («at 08:00», «no 3») parse as course tokens.
 #: Arabic-Indic digits are accepted and folded by _normalise_course_token.
+#: «OM2» and «YF14» are sections (`_COHORT_SECTION_TOKEN`), and no course has such a code. Read
+#: as one, every true answer that named such a section was refused.
 _COURSE_TOKEN = re.compile(
+    r"(?![OYoy][MFmf][0-9]{1,2}(?![A-Za-z0-9]))"
     # A trailing colon disqualifies the token: without that, the spaced form
     # parsed the day-and-hour of every meeting string («SUN 14:30») as a
     # course code SUN14 and the server's own timetable fallback refused
     # itself.
-    r"(?<![A-Za-z0-9])" r"(?:[A-Za-z]{2,4}-?|[A-Z]{2,4}[ ])" r"[0-9٠-٩۰-۹]{1,3}(?![A-Za-z0-9:])"
+    r"(?<![A-Za-z0-9])"
+    r"(?:[A-Za-z]{2,4}-?|[A-Z]{2,4}[ ])"
+    r"[0-9٠-٩۰-۹]{1,3}(?![A-Za-z0-9:])"
 )
 
 #: Numbers that are already something else, removed before any figure is read.
@@ -818,8 +824,8 @@ def _normalise_section_label(value: Any) -> str:
 
 
 _COHORT_SECTION_TOKEN = re.compile(
-    # Three digits: F116-F119 are real labels in the live catalogue.
-    r"(?<![A-Za-z0-9])((?:Y[MF]|[MF])\d{1,3})(?![A-Za-z0-9])",
+    # Three digits: F116-F119 are real labels in the live catalogue. So are OM2 and OF14.
+    r"(?<![A-Za-z0-9])((?:[OY][MF]|[MF])\d{1,3})(?![A-Za-z0-9])",
     re.IGNORECASE,
 )
 # Every other figure reader in this module accepts Arabic-Indic digits; this one
@@ -1955,38 +1961,17 @@ def _kind_matches(claimed: str, actual: str) -> bool:
 #: sentence announcing a recommendation is no reset at all.
 _RECOMMENDATION_SCOPE_WORDS = _RECOMMENDATION_WORDS + ("يوص", "نوص", "ننصح", "ينصح")
 
-#: Lines that are about no timetable the student has: what would let a course in, and which
-#: sections are on file. A heading above them does not make them claims about that timetable.
-_NO_TIMETABLE_SCOPE_WORDS = (
-    "fits if",
-    "makes room",
-    "recorded section",
-    "the system records",
-    "recorded in this system",
-    "يمكن إدراج",
-    "يمكن الانتقال",
-    "لإفساح المجال",
-    "في بيانات النظام",
-)
-
-_LABEL = r"[MF]\d{1,3}(?![A-Za-z0-9])"
-#: A change of section in words. The classes named beside it are those of the section
-#: taken, and only the one given up is in the student's timetable.
-_SECTION_CHANGE = re.compile(
-    rf"\b(?P<old1>{_LABEL})\s*(?:to\b|for\b|→|->|←|[إا]لى|ب(?:ـ|ال)?)\s*"
-    rf"(?:(?:section|(?:ال)?شعبة)\s+)?(?P<new1>{_LABEL})"
-    rf"|\bin\s+(?:section\s+)?(?P<new2>{_LABEL})\s+instead\s+of\s+"
-    rf"(?:the\s+)?(?:expected\s+)?(?P<old2>{_LABEL})"
-    rf"|الشعبة\s+(?P<new3>{_LABEL})\s+بدل\S*\s+من\s+(?P<old3>{_LABEL})"
-    rf"|(?:\bwould\s+then\s+be\s+in|حينها\s+في)\s+(?:section\s+|الشعبة\s+)?(?P<new4>{_LABEL})",
-    re.IGNORECASE,
-)
-
 
 def _schedule_relation_mismatch(answer: str, rows: list[dict[str, Any]]) -> bool:
     registrations, meetings = _schedule_evidence(rows)
     if not registrations and not meetings:
         return False
+
+    # What the server itself says of this evidence is about no timetable of the student: which
+    # sections are on file, and what a change of section would let in. Word for word it is no
+    # claim to compare, and anything else on the line still is.
+    for sentence in section_sentences.true_of(rows):
+        answer = answer.replace(sentence, " ")
 
     active_kind = ""
     for line in _lines(answer):
@@ -2002,8 +1987,6 @@ def _schedule_relation_mismatch(answer: str, rows: list[dict[str, Any]]) -> bool
             # a recommendation on the next - an unsupported academic fact,
             # even with both tools' evidence present and both lines true.
             active_kind = ""
-        elif _has_words(line, _NO_TIMETABLE_SCOPE_WORDS):
-            active_kind = ""
         for clause in _clauses(line):
             # Attribution windows.  Arabic writes the section BEFORE the course
             # («الشعبة M1 لمقرر AI331»), so a window opening AT the code loses
@@ -2016,13 +1999,6 @@ def _schedule_relation_mismatch(answer: str, rows: list[dict[str, Any]]) -> bool
             # windows.
             segments: list[tuple[str, str]] = []
             for chunk in re.split(r"[،,]", clause):
-                # "CS101 (Mon 08:00-09:15, Wed 08:00-09:15) and CS102 ...": what stands before
-                # the bracket that closes still belongs to the code in front of the comma.
-                inside, closed, after = chunk.partition(")")
-                if closed and segments and "(" not in inside and not _COURSE_TOKEN.search(inside):
-                    code, text = segments[-1]
-                    segments[-1] = (code, text + " " + inside)
-                    chunk = after
                 chunk_codes = list(_COURSE_TOKEN.finditer(chunk))
                 if not chunk_codes:
                     # "AI1, section M6, Monday 13:00" - English apposition puts
@@ -2057,18 +2033,6 @@ def _schedule_relation_mismatch(answer: str, rows: list[dict[str, Any]]) -> bool
                 times = [_ascii_clock(m.group(1)) for m in _CLOCK_TOKEN.finditer(segment)]
                 rooms = {match.group(1).upper() for match in _ROOM_NEAR.finditer(segment)}
                 days = _days_in_text(segment)
-
-                change = _SECTION_CHANGE.search(segment)
-                if change:
-                    named = {k[:3]: v.upper() for k, v in change.groupdict().items() if v}
-                    if "old" in named and not any(
-                        relation_code == code
-                        and relation_section == named["old"]
-                        and _kind_matches(claimed_kind, relation_kind)
-                        for relation_kind, relation_code, relation_section in registrations
-                    ):
-                        return True
-                    sections, claimed_kind = {named["new"]}, ""
 
                 if sections or claimed_kind:
                     if not any(

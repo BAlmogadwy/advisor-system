@@ -29,6 +29,7 @@ from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 
 from core.models import Student
+from core.services import section_sentences
 from core.services.advisor_channel_privacy import (
     fallback_tool as channel_fallback_tool,
 )
@@ -2996,73 +2997,6 @@ def _apply_saudi_register(answer: str, language: str, answer_style: str) -> str:
     return str(answer or "")
 
 
-def _make_room_lines(language: str, course: dict[str, Any], expected: bool) -> list[str]:
-    """``changes_that_make_room`` of one course in words: the best way, and whether there are
-    others. Nothing where the search found no way without looking at everything."""
-    from core.services.student_advisor_v21_synthesis import _AR_TIMETABLE_DAYS
-
-    found = course.get("changes_that_make_room")
-    if not isinstance(found, dict):
-        return []
-    code = str(course.get("course_code") or "").strip()
-    held = bool(course.get("baseline_sections"))
-    arabic = language == "Arabic"
-    ways = [way for way in found.get("ways") or [] if isinstance(way, dict)]
-    if not ways:
-        if found.get("searched_to_the_end") is not True:
-            return []
-        if arabic:
-            room = f"لشعبة أخرى من مقرر {code}" if held else f"لمقرر {code}"
-            return [f"لا يكفي تغيير شعبة أو شعبتين لإفساح المجال {room}."]
-        room = f"another section of {code}" if held else code
-        return [f"No change of one or two sections makes room for {room}."]
-
-    def classes(row: dict[str, Any]) -> str:
-        shown = []
-        for meeting in row.get("meetings") or []:
-            day, _, times = str(meeting).partition(" ")
-            day = _AR_TIMETABLE_DAYS.get(day, day) if arabic else day.title()
-            shown.append(f"{day} {times}")
-        return ("، " if arabic else ", ").join(shown)
-
-    def also(row: dict[str, Any]) -> str:
-        same = [str(label) for label in row.get("same_times") or []]
-        if not same:
-            return ""
-        if arabic:
-            return f" (أو {' أو '.join(same)} في الأوقات نفسها)"
-        return f" (or {' or '.join(same)} at the same times)"
-
-    way = ways[0]
-    changes = []
-    for change in way.get("sections_to_change") or []:
-        other, old = change.get("course_code"), change.get("from_section")
-        new = change.get("to_section")
-        if arabic and expected:
-            words = f"كان {other} في الشعبة {new} بدلًا من {old} المتوقعة"
-        elif arabic:
-            words = f"تغيّرت شعبة {other} من {old} إلى {new}"
-        elif expected:
-            words = f"{other} is in section {new} instead of the expected {old}"
-        else:
-            words = f"{other} changes from section {old} to {new}"
-        changes.append(f"{words}{also(change)} ({classes(change)})")
-    section = f"{way.get('section')}{also(way)} ({classes(way)})"
-    if arabic:
-        start = f"يمكن الانتقال إلى شعبة أخرى من {code}" if held else f"يمكن إدراج {code}"
-        condition = "، و".join(changes)
-        lines = [f"{start} إذا {condition}، ويكون {code} حينها في الشعبة {section}."]
-        if len(ways) > 1:
-            lines.append("وتوجد طرق أخرى كذلك.")
-    else:
-        start = f"Another section of {code}" if held else code
-        condition = " and ".join(changes)
-        lines = [f"{start} fits if {condition}; {code} would then be in section {section}."]
-        if len(ways) > 1:
-            lines.append("There are other ways as well.")
-    return lines
-
-
 def _safe_section_answer(
     language: str,
     tool_results: list[dict[str, Any]],
@@ -3098,9 +3032,9 @@ def _safe_section_answer(
         if not isinstance(course, dict):
             continue
         code = str(course.get("course_code") or "").strip()
-        count = int(course.get("sections_on_file") or 0)
-        recorded_count = int(course.get("recorded_sections_on_file") or count)
-        status = str(course.get("status") or "").strip().upper()
+        if not int(course.get("sections_on_file") or 0):
+            lines.append(section_sentences.on_file(language, course))
+            continue
         current = [
             str(value)
             for value in (
@@ -3121,16 +3055,6 @@ def _safe_section_answer(
             if isinstance(row, dict) and str(row.get("section") or "").strip()
         ]
         if language == "Arabic":
-            if not count:
-                if status == "NOT_MATCHING_STUDENT_PROFILE" and recorded_count:
-                    lines.append(
-                        f"توجد للمقرر {code} شُعب مدرجة في بيانات النظام وعددها "
-                        f"{recorded_count}، لكنها لا تطابق برنامجك أو شطر الدراسة "
-                        "المسجّل في ملفك."
-                    )
-                else:
-                    lines.append(f"لا تظهر للمقرر {code} أي شعبة مدرجة في بيانات النظام.")
-                continue
             if current:
                 joined = "، ".join(current)
                 sentence = (
@@ -3145,20 +3069,11 @@ def _safe_section_answer(
                 if all(section in free for section in current):
                     lines.append("ولا يظهر لها تعارض عند مقارنتها ببقية الجدول المرجعي.")
             else:
-                lines.append(f"عدد الشُعب المدرجة للمقرر {code} في بيانات النظام: {count}.")
+                lines.append(section_sentences.on_file(language, course))
             if clashing:
                 label = "الجدول المتوقع" if expected_baseline else "الجدول المسجّل فعليًا"
                 lines.append(f"الشُعب التي تتعارض مع {label}: " + "، ".join(clashing) + ".")
         else:
-            if not count:
-                if status == "NOT_MATCHING_STUDENT_PROFILE" and recorded_count:
-                    lines.append(
-                        f"The system records {recorded_count} sections for {code}, but none "
-                        "match the programme or study cohort recorded in your profile."
-                    )
-                else:
-                    lines.append(f"No section for {code} is recorded in this system's data.")
-                continue
             if current:
                 joined = ", ".join(current)
                 sentence = (
@@ -3173,11 +3088,11 @@ def _safe_section_answer(
                 if all(section in free for section in current):
                     lines.append("It shows no clash when compared with the rest of your timetable.")
             else:
-                lines.append(f"The system has {count} recorded sections for {code}.")
+                lines.append(section_sentences.on_file(language, course))
             if clashing:
                 label = "expected timetable" if expected_baseline else "current timetable"
                 lines.append(f"Sections that clash with your {label}: " + ", ".join(clashing) + ".")
-        lines.extend(_make_room_lines(language, course, expected_baseline))
+        lines.extend(section_sentences.changes(language, course, expected=expected_baseline))
         named_a_change |= bool((course.get("changes_that_make_room") or {}).get("ways"))
     if not lines:
         return ""

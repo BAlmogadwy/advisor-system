@@ -813,6 +813,51 @@ def test_every_student_tool_is_classified_exactly_once():
     assert set(EXACT_FACT_TOOLS) & set(FREE_FORM_TOOLS) == set()
 
 
+@pytest.mark.parametrize("label", ["OM2", "OF14", "YM2"])
+def test_a_section_whose_name_has_the_shape_of_a_course_code_is_no_course(label: str) -> None:
+    row = {
+        "tool": "my_clash_free_sections",
+        "ok": True,
+        "baseline_kind": "REGISTERED",
+        "courses": [
+            {
+                "course_code": "CS492",
+                "sections_on_file": 2,
+                "currently_registered_sections": ["M9"],
+                "clash_free": [{"section": "M9", "meetings": ["MON 08:00-09:15"]}],
+                "clashing": [{"section": label, "meetings": ["SUN 08:00-09:15"]}],
+            }
+        ],
+    }
+
+    def check(answer: str) -> list[str]:
+        return check_answer(answer, tool_results=[row], question="", required_tools=set())
+
+    for true in (
+        f"Sections that clash with your current timetable: {label}.",
+        f"الشُعب التي تتعارض مع الجدول المسجّل فعليًا: {label}.",
+        f"Section {label} of CS492 meets Sun 08:00-09:15.",
+        f"الشعبة {label} للمقرر CS492 يوم الأحد 08:00-09:15.",
+        f"Your registered timetable: CS492 section M9.\n\nThe course also has {label}.",
+    ):
+        assert check(true) == [], true
+    for false in (
+        f"Your registered timetable: CS492 {label}.",
+        f"Your registered timetable: CS492 section {label}.",
+        f"الجدول المسجل لديك: الشعبة {label} للمقرر CS492.",
+        f"Section {label} of CS492 meets Mon 08:00-09:15.",
+        f"Sections that clash with your current timetable: {label[:2]}77.",
+        f"Your registered timetable: CS493 section {label}.",
+    ):
+        assert check(false) == [UNSUPPORTED_ACADEMIC_FACT], false
+    # With three digits it is the code of a course, and this one is in no catalogue.
+    catalogue = frozenset({"CS492"})
+    invented = check_answer(
+        f"You can take {label[:2]}101.", question="", known_course_codes=catalogue
+    )
+    assert invented == [UNSUPPORTED_ACADEMIC_FACT]
+
+
 def test_a_course_code_that_exists_nowhere_is_flagged_even_with_no_tool_row():
     """The catalogue floor runs outside the evidence gate.
 

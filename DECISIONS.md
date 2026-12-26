@@ -367,4 +367,6 @@
   of a better week. A project or training, and a course held in two sections, are never asked
   to change; sections at unknown times are never offered. Seats are not known here, so every
   screen sends people to the portal for them. "No change makes room" is said only when
-  everything was looked at.
+  everything was looked at and no section at unknown times could have made room. The chat's
+  sentences about it are in `core/services/section_sentences.py`. The check of its answers
+  knows them word for word, and takes anything put differently for a claim like any other.
