@@ -22,13 +22,15 @@ from django.views.decorators.http import require_GET, require_POST
 
 from core.authz import role_required
 from core.models import CourseInstructor, Instructor, InstructorTimeRule, ProgrammeRequirement
+from core.services import people_names
 from core.services.academic_settings import load_defaults
 from core.services.access.catalogue import TEACHERS_ASSIGN, TEACHERS_EDIT, TEACHERS_VIEW
 from core.services.access.gate import passed
 from core.services.access.guards import check_pairs, check_place
+from core.services.access.refusals import in_language
 from core.services.access.resolver import access_of, enabled, pairs_of
 from core.services.access.targets import Place
-from core.services.audit import log_audit_event
+from core.services.audit import audited_transaction, log_audit_event
 from core.services.course_instructor_assignment import (
     build_assignable_course_list,
     set_course_instructors,
@@ -136,7 +138,10 @@ def _may_change(request: HttpRequest, instructor: Instructor) -> bool:
 
 
 def _refuse_change(request: HttpRequest, instructor: Instructor) -> HttpResponse | None:
-    """Refuse whoever may not change this teacher, whose row the caller has locked."""
+    """Refuse whoever may not change this teacher, whose row the caller has locked.
+
+    A refusal is an audit row, so the caller opens its transaction with
+    ``audited_transaction``: the audit lock comes before the row and the list of people."""
     if not enabled():
         return None if _can_manage(instructor, _manage_scope(request)) else _outside_department()
     pk = instructor.pk
@@ -236,6 +241,21 @@ def _text(value: object) -> str:
     """A text field from a JSON payload: a missing or null value is empty,
     never the string "None" (``str(None)``)."""
     return "" if value is None else str(value).strip()
+
+
+def _asked(request: HttpRequest, asked: people_names.NameAsked) -> JsonResponse:
+    text = in_language(request, asked.text)
+    question = asked.question()
+    details: dict[str, object] | None = {"question": question} if question else None
+    return _err(text, code=asked.code, status=409, details=details)
+
+
+def _sees(request: HttpRequest) -> people_names.Sees | None:
+    """Whom of the college this user may be told about; None = everybody."""
+    scope = _manage_scope(request)
+    if scope is None:
+        return None
+    return lambda who: bool(who.programmes & scope)
 
 
 def _parse_int_or_none(value: object) -> int | None:
@@ -351,7 +371,7 @@ def instructors_create_view(request: HttpRequest) -> HttpResponse:
     payload, err = _safe_json(request)
     if err:
         return err
-    full_name = str(payload.get("full_name", "")).strip()
+    full_name = people_names.clean_name(payload.get("full_name"))
     norm = normalise_instructor(full_name)
     if not norm:
         return _err("full_name is required", code="VALIDATION", status=400)
@@ -360,9 +380,20 @@ def instructors_create_view(request: HttpRequest) -> HttpResponse:
         return refused
     try:
         with transaction.atomic():
-            instructor = Instructor.objects.create(
+            if Instructor.objects.filter(normalised_name=norm).exists():
+                raise IntegrityError  # said below, as for a double e-mail
+            person = people_names.typed(
+                full_name,
+                people_names.TEACHER,
+                source=people_names.TEACHER_SCREEN,
+                by=request.user.get_username(),
+                answer=_text(payload.get("person")),
+                programmes=_programmes(payload.get("department")),
+                sees=_sees(request),
+            )
+            instructor, _made = people_names.teacher_of(
+                person,
                 full_name=full_name,
-                normalised_name=norm,
                 full_name_ar=_text(payload.get("full_name_ar")),
                 email=_text(payload.get("email")),
                 employee_no=_text(payload.get("employee_no")),
@@ -370,7 +401,9 @@ def instructors_create_view(request: HttpRequest) -> HttpResponse:
                 max_weekly_hours=_parse_int_or_none(payload.get("max_weekly_hours")),
                 is_active=bool(payload.get("is_active", True)),
             )
-    except IntegrityError:
+    except people_names.NameAsked as asked:
+        return _asked(request, asked)
+    except (IntegrityError, people_names.NameUsed):
         return _err(
             "An instructor with this name or email already exists", code="DUPLICATE", status=409
         )
@@ -387,7 +420,11 @@ def instructors_update_view(request: HttpRequest) -> HttpResponse:
     if err:
         return err
     try:
-        with transaction.atomic():
+        with audited_transaction():
+            if "full_name" in payload:
+                # Before the row: whoever reads a page of names holds the list, and then
+                # needs the rows of its teachers.
+                people_names.hold_the_list()
             # The row lock makes the department checked here the one this save
             # replaces, even if someone else is moving the instructor right now.
             instructor = Instructor.objects.select_for_update().filter(pk=payload.get("id")).first()
@@ -404,10 +441,19 @@ def instructors_update_view(request: HttpRequest) -> HttpResponse:
                     return refused
             fields: list[str] = []
             if "full_name" in payload:
-                full_name = str(payload.get("full_name", "")).strip()
+                full_name = people_names.clean_name(payload.get("full_name"))
                 norm = normalise_instructor(full_name)
                 if not norm:
                     return _err("full_name cannot be empty", code="VALIDATION", status=400)
+                source = people_names.TEACHER_SCREEN
+                people_names.rename(
+                    people_names.person_of_row(instructor, source=source),
+                    full_name,
+                    source=source,
+                    by=request.user.get_username(),
+                    answer=_text(payload.get("person")),
+                    sees=_sees(request),
+                )
                 instructor.full_name = full_name
                 instructor.normalised_name = norm
                 fields += ["full_name", "normalised_name"]
@@ -424,6 +470,8 @@ def instructors_update_view(request: HttpRequest) -> HttpResponse:
             if not fields:
                 return _ok({"instructor": _instructor_to_dict(instructor)})
             instructor.save(update_fields=[*fields, "updated_at"])
+    except people_names.NameAsked as asked:
+        return _asked(request, asked)
     except IntegrityError:
         return _err(
             "Another instructor already has this name or email", code="DUPLICATE", status=409
@@ -441,7 +489,7 @@ def instructors_set_active_view(request: HttpRequest) -> HttpResponse:
     payload, err = _safe_json(request)
     if err:
         return err
-    with transaction.atomic():
+    with audited_transaction():
         instructor = Instructor.objects.select_for_update().filter(pk=payload.get("id")).first()
         if instructor is None:
             return _err("Instructor not found", code="NOT_FOUND", status=404)
@@ -476,6 +524,9 @@ def instructor_advisors_view(request: HttpRequest) -> JsonResponse:
         # A head seeds instructors from their own department's advisors only.
         advisors = [a for a in qs.order_by("full_name") if _programmes(a.department) & scope][:500]
     existing = set(Instructor.objects.values_list("normalised_name", flat=True))
+    teaching = set(
+        Instructor.objects.filter(person__isnull=False).values_list("person_id", flat=True)
+    )
     return _ok(
         {
             "advisors": [
@@ -484,7 +535,8 @@ def instructor_advisors_view(request: HttpRequest) -> JsonResponse:
                     "full_name": a.full_name,
                     "email": a.email,
                     "department": a.department,
-                    "already_instructor": (normalise_instructor(a.full_name) or "") in existing,
+                    "already_instructor": a.person_id in teaching
+                    or (normalise_instructor(a.full_name) or "") in existing,
                 }
                 for a in advisors
             ]
@@ -1014,7 +1066,7 @@ def instructor_time_rules_set_view(request: HttpRequest) -> HttpResponse:
             details={"errors": errors},
         )
 
-    with transaction.atomic():
+    with audited_transaction():
         # The row lock serialises two saves of the same instructor, so the
         # revision compared below is the one this save replaces.
         instructor = Instructor.objects.select_for_update().filter(pk=instructor_id).first()

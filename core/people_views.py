@@ -1,4 +1,4 @@
-"""The people screens: the list of accounts, and one person's roles.
+"""The people screens: the list of accounts, one account's roles, and one person's names.
 
 They work while the roles decide (``ACCESS_ROLES_ENABLED``); otherwise the older user
 page stays. Every change goes through ``core.services.access.writer``.
@@ -17,6 +17,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.validators import UnicodeUsernameValidator
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
+from django.db.models import Q
 from django.http import Http404, HttpRequest, HttpResponse, HttpResponseBase, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
@@ -24,20 +25,23 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
 from core.authz import role_required
-from core.models import AcademicAdvisor, Student, UserScope
+from core.models import AcademicAdvisor, Person, Student, UserScope
+from core.services import people_names, people_repair
 from core.services.access import people, writer
 from core.services.access.display import role_name
 from core.services.access.refusals import in_language, is_arabic
 from core.services.access.resolver import enabled
 from core.services.access.writer import AreaSpec, RoleChangeRefused, RoleSpec
-from core.services.audit import audit_actor
+from core.services.audit import audit_actor, audited_transaction
 from core.services.password_limits import admit, password_was_right, refusal_text
 from core.services.rbac import ROLE_SUPER_ADMIN
 from core.sidebar_context import get_sidebar_context
 from core.utils import parse_json_body
 
 PEOPLE_PER_PAGE = 30
-_MOST_ROLES, _MOST_AREAS = 20, 100
+_MOST_FOUND = 20
+_MOST_ROLES, _MOST_AREAS, _MOST_NAMES = 20, 100, 200
+_WHERE = (people_repair.GOES, people_repair.STAYS, people_repair.BOTH)
 _MOST_ID = 2**63 - 1
 View = Callable[..., HttpResponseBase]
 
@@ -55,7 +59,7 @@ def _people_only(view: View) -> View:
             if request.method in {"GET", "HEAD"}:
                 return redirect("user_management_page")
             return JsonResponse({"error": "The new roles are not in use yet."}, status=409)
-        if not 0 < kwargs.get("user_id", 1) <= _MOST_ID:
+        if not all(0 < kwargs.get(name, 1) <= _MOST_ID for name in ("user_id", "person_id")):
             raise Http404
         return view(request, *args, **kwargs)
 
@@ -110,6 +114,12 @@ def _text(value: object, most: int) -> str:
     if not isinstance(value, str) or len(value) > most or "\x00" in value:
         raise _Bad
     return value.strip()
+
+
+def _number(value: object) -> int:
+    if not isinstance(value, int) or isinstance(value, bool) or not 0 < value <= _MOST_ID:
+        raise _Bad
+    return value
 
 
 def _day(value: object) -> date | None:
@@ -194,7 +204,10 @@ def people_page(request: HttpRequest) -> HttpResponse:
     """Every staff account with its roles. ``user_management_page`` answers with it."""
     arabic = is_arabic(request)
     wanted = people.Filters.of(request.GET)
-    page = Paginator(people.accounts(wanted), PEOPLE_PER_PAGE).get_page(request.GET.get("page"))
+    persons = wanted.state == people.WITHOUT_ACCOUNT
+    rows = people.without_account(wanted.text) if persons else people.accounts(wanted)
+    page = Paginator(rows, PEOPLE_PER_PAGE).get_page(request.GET.get("page"))
+    line = people.people_lines if persons else people.lines
     query = request.GET.copy()
     query.pop("page", None)
     return render(
@@ -202,7 +215,8 @@ def people_page(request: HttpRequest) -> HttpResponse:
         "core/people.html",
         {
             **get_sidebar_context(request),
-            "people": people.lines(list(page.object_list), arabic=arabic),
+            "people": line(list(page.object_list), arabic=arabic),
+            "without_account": people.without_account().count(),
             "page": page,
             "query": query.urlencode(),
             "wanted": wanted,
@@ -243,8 +257,32 @@ def person_create(request: HttpRequest, payload: dict[str, Any]) -> HttpResponse
     weak = _weak(request, password, User(username=username))
     if weak:
         return weak
-    user_id = writer.create_account(_actor(request), username, password)
+    name = people_names.clean_name(_text(payload.get("name"), 200))
+    try:
+        with audited_transaction():  # the account and whose it is, or neither
+            user_id = _new_account(
+                request, username, password, name, _text(payload.get("person"), 20)
+            )
+    except people_names.NameAsked as asked:
+        text = in_language(request, asked.text)
+        body = {"error": text, "code": asked.code, "question": asked.question()}
+        return JsonResponse(body, status=409)
     return JsonResponse({"ok": True, "url": reverse("person_page", args=[user_id])})
+
+
+def _new_account(request: HttpRequest, username: str, password: str, name: str, answer: str) -> int:
+    """The account, and with a name the person it belongs to and their advisor record."""
+    if not name:
+        return writer.create_account(_actor(request), username, password)
+    by = request.user.get_username()
+    person = people_names.typed(name, people_names.ACCOUNT, source="account", by=by, answer=answer)
+    user_id = writer.create_account(_actor(request), username, password)
+    person.user_id = user_id
+    person.save(update_fields=["user"])
+    record = AcademicAdvisor.objects.filter(person=person).first()
+    if record is not None:
+        writer.link_advisor(_actor(request), user_id, record.advisor_id)
+    return user_id
 
 
 def _weak(request: HttpRequest, password: str, user: User) -> JsonResponse | None:
@@ -270,6 +308,7 @@ def person_page(request: HttpRequest, user_id: int) -> HttpResponse:
     student = writer.is_student(user, scope)
     held = () if student else writer.held_by(user)
     link = (scope.advisor_id or "").strip()
+    named = Person.objects.filter(user_id=user_id).first()
     editor = {
         "version": scope.access_version,
         "held": people.as_payload(held),
@@ -293,7 +332,9 @@ def person_page(request: HttpRequest, user_id: int) -> HttpResponse:
         {
             **get_sidebar_context(request),
             "person": user,
-            "person_name": people.advisor_names([link]).get(link, "") or user.get_full_name(),
+            "person_name": (named.name if named else "")
+            or people.advisor_names([link]).get(link, "")
+            or user.get_full_name(),
             "is_student_account": student,
             "is_own_account": user.pk == request.user.pk,
             "waits_for_password": scope.password_change_required,
@@ -301,6 +342,7 @@ def person_page(request: HttpRequest, user_id: int) -> HttpResponse:
             "editor": editor,
             "can": people.what_they_can_do(people.access_of_specs(held, link), arabic=arabic),
             "history": [] if student else people.history(user_id, arabic=arabic),
+            "names_of": named,
         },
     )
 
@@ -449,3 +491,122 @@ def person_delete(request: HttpRequest, payload: dict[str, Any], user_id: int) -
         return refusal
     writer.delete_account(_actor(request), user_id, confirmed=confirmed)
     return JsonResponse({"ok": True, "url": reverse("user_management_page")})
+
+
+# ── One person's names, and the two repairs ──────────────────────
+
+
+def _person_or_404(person_id: int) -> Person:
+    person = Person.objects.filter(pk=person_id).first()
+    if person is None:
+        raise Http404
+    return person
+
+
+@_people_only
+@require_GET
+def person_names(request: HttpRequest, person_id: int) -> HttpResponse:
+    person = _person_or_404(person_id)
+    arabic = is_arabic(request)
+    records = people.records([person_id], arabic=arabic).get(person_id, [])
+    username = people.username_of(person)
+    whole = {one["kind"]: f"{one['name']} ({one['places'][0]})" for one in records}
+    whole[people_names.ACCOUNT] = f"{'حساب' if arabic else 'Account'} {username}"
+    parted = people_repair.parts(person)
+    alike = Person.objects.filter(pk__in=people_names.alike(person)).order_by("name", "pk")
+    made = request.GET.get("made", "")
+    made_id = int(made) if made.isdecimal() and len(made) < 20 else 0
+    return render(
+        request,
+        "core/person_names.html",
+        {
+            **get_sidebar_context(request),
+            "person": person,
+            "username": username,
+            "records": records,
+            "names": people.names_of(person, arabic=arabic),
+            "parts": [{"part": one, "words": whole[one]} for one in parted],
+            "joined": request.GET.get("done") == "same",
+            "made": Person.objects.filter(pk=made_id).first(),
+            "page_data": {
+                "alike": people.who_they_are(alike[:_MOST_FOUND], arabic=arabic),
+                "begins": {one: people_repair.begins(person, one) for one in parted},
+                "urls": {
+                    "search": reverse("person_search", args=[person_id]),
+                    "same": reverse("person_same", args=[person_id]),
+                    "apart": reverse("person_apart", args=[person_id]),
+                },
+            },
+        },
+    )
+
+
+@_answers
+def person_search(request: HttpRequest, payload: dict[str, Any], person_id: int) -> HttpResponse:
+    """The other entries that a text finds: by name, by username or by advisor number."""
+    text = _text(payload.get("text"), 100)
+    found = Q(pk__in=people_names.called(text))
+    if text:
+        found |= Q(user__username__icontains=text) | Q(advisor__advisor_id=text)
+    others = Person.objects.filter(found).exclude(pk=person_id).order_by("name", "pk")
+    rows = list(others[: _MOST_FOUND + 1])
+    return JsonResponse(
+        {
+            "ok": True,
+            "people": people.who_they_are(rows[:_MOST_FOUND], arabic=is_arabic(request)),
+            "more": len(rows) > _MOST_FOUND,
+        }
+    )
+
+
+def _told(request: HttpRequest, told: people_repair.Outcome) -> JsonResponse:
+    return JsonResponse(
+        {
+            "ok": True,
+            "lines": [in_language(request, one) for one in told.lines],
+            "warnings": [in_language(request, one) for one in told.warnings],
+            "accounts": people.account_choices(told.accounts, arabic=is_arabic(request)),
+            "account": told.account,
+            "needs_password": told.needs_password,
+            "seen": told.seen,
+        }
+    )
+
+
+@_answers
+def person_same(request: HttpRequest, payload: dict[str, Any], person_id: int) -> HttpResponse:
+    """Another entry is this person. Without ``seen`` only what would happen."""
+    account = payload.get("account")
+    seen = _text(payload.get("seen"), 64) or None
+    confirmed, refusal = _own_password(request, payload) if seen else (False, None)
+    if refusal:
+        return refusal
+    told = people_repair.same(
+        _actor(request),
+        person_id,
+        _number(payload.get("other")),
+        account=None if account is None else _number(account),
+        seen=seen,
+        confirmed=confirmed,
+    )
+    if seen is None:
+        return _told(request, told)
+    url = reverse("person_names", args=[person_id])
+    return JsonResponse({"ok": True, "url": f"{url}?done=same"})
+
+
+@_answers
+def person_apart(request: HttpRequest, payload: dict[str, Any], person_id: int) -> HttpResponse:
+    """This entry is two people. Without ``seen`` only what would happen."""
+    names = payload.get("names")
+    if not isinstance(names, dict) or len(names) > _MOST_NAMES:
+        raise _Bad
+    if not all(one in _WHERE for one in names.values()):
+        raise _Bad
+    seen = _text(payload.get("seen"), 64) or None
+    part = _text(payload.get("part"), 10)
+    told = people_repair.apart(_actor(request), person_id, part, names, seen=seen)
+    if seen is None:
+        return _told(request, told)
+    url = reverse("person_names", args=[person_id])
+    return JsonResponse({"ok": True, "url": f"{url}?made={told.made}"})

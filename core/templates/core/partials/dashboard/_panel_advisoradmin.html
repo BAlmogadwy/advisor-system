@@ -43,6 +43,7 @@
           </div>
           <div class="field-action"><button id="advSave" class="btn btn-primary">Save advisor</button></div>
         </div>
+        <div id="advNameQuestion" hidden></div>
       </div>
 
       <div class="advisor-block">
@@ -86,6 +87,10 @@
         <pre id="advSeedOutput" dir="ltr" class="small text-secondary mt-8 d-none" style="max-height:200px; overflow-y:auto; white-space:pre-wrap; font-family:monospace"></pre>
         <div id="advSeedConfirm" class="d-none">
           <div id="advSeedSummary" class="small mb-2"></div>
+          <div id="advSeedQuestionsBox" hidden>
+            <div class="small text-secondary mb-2">{% if LANGUAGE_CODE == 'ar' %}هذه الأسماء موجودة، لكن شيئًا لا يتطابق. اختر لكل اسم؛ وما تتركه لوقت لاحق يبقى على طلابه ويُسأل عنه مرة أخرى.{% else %}These names are already here, but something does not fit. Choose for each; a name left for later stays on its students and is asked again.{% endif %}</div>
+            <div id="advSeedQuestions"></div>
+          </div>
           <div id="advSeedPasswordRow" class="field-row">
             <div class="flex-field" style="min-width:200px">
               <label class="form-label" for="advSeedPassword">{% if LANGUAGE_CODE == 'ar' %}كلمة المرور الأولى المشتركة{% else %}Shared first password{% endif %}</label>

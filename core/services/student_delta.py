@@ -17,8 +17,10 @@ The canonical record is the scraper-owned part of one student: the ``students``
 row without its key, and the complete transcript (``student_courses``) keyed by
 course code. An advisor is identified by FULL NAME, never by numeric id: each
 database numbers its advisors itself (``seed_advisors``), so one id can name two
-different people in two databases. Accounts, user scopes, timetables, every
-runtime table and every production-only student stay outside the delta.
+different people in two databases. The delta also says how else the local list of
+people spells each name; the importer looks for them in production's own list.
+Accounts, user scopes, timetables, every runtime table and every production-only
+student stay outside the delta.
 """
 
 from __future__ import annotations
@@ -39,6 +41,7 @@ from django.db.migrations.recorder import MigrationRecorder
 
 from core.models import AcademicAdvisor, Student, StudentCourse
 from core.services.advisor_names import advisor_display_name, is_numeric_advisor_id
+from core.services.people_names import TEACHER_SCREEN, name_key
 from core.services.scrape_student_source import PORTAL_PROGRAMS, PORTAL_STUDENT_ID_PATTERN
 from core.services.timetable_delta import (
     CANONICALIZATION_VERSION,
@@ -49,7 +52,7 @@ from core.services.timetable_delta import (
 )
 
 BASELINE_SCHEMA_VERSION = "academic_student_baseline.v1"
-DELTA_SCHEMA_VERSION = "academic_student_delta.v1"
+DELTA_SCHEMA_VERSION = "academic_student_delta.v2"
 RECORD_SCHEMA_VERSION = "academic_student_record.v1"
 BASE_STATE_SCHEMA_VERSION = "academic_student_base_state.v1"
 EXPORTER_VERSION = "1"
@@ -186,8 +189,7 @@ def advisor_identity(raw_advisor_id: object, names_by_id: Mapping[str, str]) -> 
     if is_numeric_advisor_id(raw):
         return names_by_id.get(raw) or f"{UNRESOLVED_ADVISOR_PREFIX}{raw}"
     # A placeholder such as the portal's "null" is no advisor, never a name to
-    # create in the other database. Real names stay byte for byte: production
-    # matches advisors by exact name.
+    # create in the other database.
     return advisor_display_name(raw)
 
 
@@ -495,7 +497,8 @@ class CapturedTarget:
     all_student_ids: frozenset[int]
     excluded_count: int
     courses: dict[str, dict[str, Any]]
-    advisor_departments: dict[str, str]
+    #: By full name: whom each advisor has, and what else they are called.
+    advisors: dict[str, dict[str, Any]]
 
 
 def _read(connection_: sqlite3.Connection, sql: str) -> list[sqlite3.Row]:
@@ -505,17 +508,79 @@ def _read(connection_: sqlite3.Connection, sql: str) -> list[sqlite3.Row]:
         raise StudentDeltaError("The snapshot does not have the expected student schema.") from exc
 
 
+class _LocalAdvisors:
+    """What the snapshot calls its advisors."""
+
+    def __init__(self, connection_: sqlite3.Connection) -> None:
+        self.names: dict[str, str] = {}
+        #: The numbered advisors who have a name, on their row or in a sure spelling.
+        self._ids: dict[str, set[str]] = defaultdict(set)
+        #: The spellings of nobody else, by the advisor's id.
+        self._spellings: dict[str, dict[str, str]] = defaultdict(dict)
+        advisor_of: dict[int, str] = {}
+        people: dict[str, set[int]] = defaultdict(set)
+        for row in _read(
+            connection_, "SELECT advisor_id, full_name, person_id FROM academic_advisors"
+        ):
+            advisor_id = str(row["advisor_id"]).strip()
+            name = advisor_display_name(row["full_name"])
+            if not name_key(name):
+                continue
+            self.names[advisor_id] = name
+            people[name_key(name)].add(row["person_id"])
+            if is_numeric_advisor_id(advisor_id):
+                self._ids[name_key(name)].add(advisor_id)
+                advisor_of[row["person_id"]] = advisor_id
+        spelled = _read(connection_, "SELECT person_id, key, spelling, source FROM person_names")
+        for row in spelled:
+            people[row["key"]].add(row["person_id"])
+        for row in spelled:
+            advisor = advisor_of.get(row["person_id"])
+            # As in a scrape, what only the teacher screen knows says nothing here.
+            if advisor is not None and row["source"] != TEACHER_SCREEN:
+                self._ids[row["key"]].add(advisor)
+                if len(people[row["key"]]) == 1:
+                    self._spellings[advisor][row["key"]] = row["spelling"]
+
+    def name_of(self, stored: object) -> str:
+        """``advisor_identity``, but a name that one advisor has is that advisor, as for
+        the scraper."""
+        name = advisor_identity(stored, self.names)
+        if name.startswith(UNRESOLVED_ADVISOR_PREFIX):
+            return name
+        if not name_key(name):
+            return ""
+        ids = sorted(self._ids.get(name_key(name), ()))
+        own = str(stored).strip()
+        if own in ids:
+            ids = [one for one in ids if name_key(self.names[one]) == name_key(name)]
+        if len(ids) > 1:
+            raise StudentDeltaError(
+                f"Advisors {' and '.join(ids)} are or were both called {name}, so production "
+                "could not tell their students apart. If it is the full name of both, change "
+                "one. Give each student who has only that name an advisor, then export again."
+            )
+        return self.names[ids[0]] if ids else name
+
+    def spellings(self, name: str) -> list[str]:
+        """What else the advisor with this full name is called."""
+        key = name_key(name)
+        return sorted(
+            spelling
+            for one in self._ids.get(key, ())
+            if self.names[one] == name
+            for at, spelling in self._spellings[one].items()
+            if at != key
+        )
+
+
 def _capture_snapshot(connection_: sqlite3.Connection) -> dict[str, Any]:
     migrations = migration_metadata(
         row["name"]
         # The literal is MIGRATION_APP ("core").
         for row in _read(connection_, "SELECT name FROM django_migrations WHERE app = 'core'")
     )
-    names_by_id = {
-        str(row["advisor_id"]).strip(): advisor_display_name(row["full_name"])
-        for row in _read(connection_, "SELECT advisor_id, full_name FROM academic_advisors")
-        if advisor_display_name(row["full_name"])
-    }
+    advisors = _LocalAdvisors(connection_)
     courses = {
         str(row["course_code"]): {
             "course_code": str(row["course_code"]),
@@ -551,14 +616,15 @@ def _capture_snapshot(connection_: sqlite3.Connection) -> dict[str, Any]:
     all_ids: set[int] = set()
     excluded = 0
     dangling = 0
-    programmes_by_name: dict[str, set[str]] = defaultdict(set)
+    programmes: dict[str, set[str]] = defaultdict(set)
+    sides: dict[str, set[str]] = defaultdict(set)
     for row in _read(connection_, f"SELECT {columns} FROM students"):  # nosec B608
         sid = int(row["student_id"])
         all_ids.add(sid)
         if not in_scope(sid, row["program"], row["section"]):
             excluded += 1
             continue
-        advisor = advisor_identity(row["advisor_id"], names_by_id)
+        advisor = advisors.name_of(row["advisor_id"])
         if advisor.startswith(UNRESOLVED_ADVISOR_PREFIX):
             dangling += 1
             continue
@@ -572,7 +638,8 @@ def _capture_snapshot(connection_: sqlite3.Connection) -> dict[str, Any]:
             )
         records[sid] = record
         if advisor:
-            programmes_by_name[advisor].add(_normalised_label(row["program"]))
+            programmes[advisor].add(_normalised_label(row["program"]))
+            sides[advisor].add(_normalised_label(row["section"]))
     if dangling:
         raise StudentDeltaError(
             f"{dangling} in-scope student(s) name an advisor id that no advisor row carries; "
@@ -584,8 +651,14 @@ def _capture_snapshot(connection_: sqlite3.Connection) -> dict[str, Any]:
         "all_student_ids": frozenset(all_ids),
         "excluded_count": excluded,
         "courses": courses,
-        "advisor_departments": {
-            name: ";".join(sorted(programmes)) for name, programmes in programmes_by_name.items()
+        "advisors": {
+            name: {
+                "full_name": name,
+                "department": ";".join(sorted(programmes[name])),
+                "sides": sorted(sides[name]),
+                "spellings": advisors.spellings(name),
+            }
+            for name in programmes
         },
     }
 
@@ -673,10 +746,7 @@ def build_student_delta(baseline: LoadedBaseline, target: CapturedTarget) -> dic
         ),
         "students": students,
         "courses": [target.courses[code] for code in codes],
-        "advisors": [
-            {"full_name": name, "department": target.advisor_departments.get(name, "")}
-            for name in names
-        ],
+        "advisors": [target.advisors[name] for name in names],
         "summary": {
             "students_new": created,
             "students_changed": len(students) - created,

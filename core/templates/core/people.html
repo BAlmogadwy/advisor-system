@@ -7,10 +7,10 @@
 {% endcomment %}
 
 {% block title %}{% if LANGUAGE_CODE == 'ar' %}الحسابات والأدوار{% else %}People and roles{% endif %}{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-people.css' %}?v=1">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/page-people.css' %}?v=3"><link rel="stylesheet" href="{% static 'css/name-question.css' %}?v=1">{% endblock %}
 {% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}الحسابات والأدوار{% else %}People and roles{% endif %}{% endblock %}
 {% block page_chips %}
-          <span class="ph-chip ph-chip-gray">{% if LANGUAGE_CODE == 'ar' %}عدد الحسابات: {{ page.paginator.count }}{% else %}{{ page.paginator.count }} account{{ page.paginator.count|pluralize }}{% endif %}</span>
+          <span class="ph-chip ph-chip-gray">{% if wanted.state == 'person' %}{% if LANGUAGE_CODE == 'ar' %}عدد الأشخاص: {{ page.paginator.count }}{% else %}{{ page.paginator.count }} {{ page.paginator.count|pluralize:"person,people" }}{% endif %}{% elif LANGUAGE_CODE == 'ar' %}عدد الحسابات: {{ page.paginator.count }}{% else %}{{ page.paginator.count }} account{{ page.paginator.count|pluralize }}{% endif %}</span>
 {% endblock %}
 {% block page_header_right %}
       <button type="button" class="btn btn-primary" id="ppNew">{% if LANGUAGE_CODE == 'ar' %}حساب جديد{% else %}New account{% endif %}</button>
@@ -59,6 +59,10 @@
     </div>
   </form>
 
+  {% if without_account and wanted.state != 'person' %}
+  <p class="pp-without">{% if LANGUAGE_CODE == 'ar' %}<bdi>{{ without_account }}</bdi> من الأشخاص المسجلين بلا حساب دخول.{% else %}{{ without_account }} {{ without_account|pluralize:"person,people" }} without an account.{% endif %} <a href="?state=person">{% if LANGUAGE_CODE == 'ar' %}عرضهم{% else %}Show them{% endif %}</a></p>
+  {% endif %}
+
   {% if people %}
   <div class="table-wrap pp-list">
     <table class="pp-table">
@@ -75,18 +79,19 @@
         {% for one in people %}
         <tr>
           <th scope="row" class="pp-who">
-            <a class="pp-open" href="{% url 'person_page' one.id %}"><bdi>{{ one.name|default:one.username }}</bdi></a>
-            {% if one.name %}<bdi class="pp-username" dir="ltr">{{ one.username }}</bdi>{% endif %}
+            {% if one.id %}<a class="pp-open" href="{% url 'person_page' one.id %}"><bdi>{{ one.name|default:one.username }}</bdi></a>{% else %}<a class="pp-open" href="{% url 'person_names' one.person %}"><bdi>{{ one.name }}</bdi></a>{% endif %}
+            {% if one.name and one.username %}<bdi class="pp-username" dir="ltr">{{ one.username }}</bdi>{% endif %}
           </th>
           <td class="pp-held">
             {% for role in one.roles %}
             <span class="pp-chip{% if role.ended %} is-ended{% endif %}"><strong>{{ role.name }}</strong>{% for place in role.places %}<span>{{ place }}</span>{% endfor %}{% if role.ended %}<em>{% if LANGUAGE_CODE == 'ar' %}انتهى{% else %}ended{% endif %} <bdi dir="ltr">{{ role.until|date:"Y-m-d" }}</bdi></em>{% elif role.until %}<em>{% if LANGUAGE_CODE == 'ar' %}حتى{% else %}until{% endif %} <bdi dir="ltr">{{ role.until|date:"Y-m-d" }}</bdi></em>{% endif %}</span>
             {% empty %}
-            <span class="pp-none">{% if wanted.state == 'students' %}{% if LANGUAGE_CODE == 'ar' %}حساب طالب{% else %}Student account{% endif %}{% elif LANGUAGE_CODE == 'ar' %}بلا دور{% else %}No role{% endif %}</span>
+            <span class="pp-none"{% if not one.id %} hidden{% endif %}>{% if wanted.state == 'students' %}{% if LANGUAGE_CODE == 'ar' %}حساب طالب{% else %}Student account{% endif %}{% elif LANGUAGE_CODE == 'ar' %}بلا دور{% else %}No role{% endif %}</span>
             {% endfor %}
+            {% for detail in one.details %}<span class="pp-chip"><strong>{{ detail.name }}</strong>{% for place in detail.places %}<span>{{ place }}</span>{% endfor %}</span>{% endfor %}
           </td>
-          <td>{% if one.active %}<span class="pill-status pill-g">{% if LANGUAGE_CODE == 'ar' %}نشط{% else %}Active{% endif %}</span>{% else %}<span class="pill-status pill-muted">{% if LANGUAGE_CODE == 'ar' %}موقوف{% else %}Switched off{% endif %}</span>{% endif %}</td>
-          <td class="pp-when">{% if one.last_login %}<bdi dir="ltr">{{ one.last_login|date:"Y-m-d H:i" }}</bdi>{% elif LANGUAGE_CODE == 'ar' %}لم يدخل بعد{% else %}Never{% endif %}</td>
+          <td>{% if not one.id %}<span class="pill-status pill-muted">{% if LANGUAGE_CODE == 'ar' %}بلا حساب{% else %}No account{% endif %}</span>{% elif one.active %}<span class="pill-status pill-g">{% if LANGUAGE_CODE == 'ar' %}نشط{% else %}Active{% endif %}</span>{% else %}<span class="pill-status pill-muted">{% if LANGUAGE_CODE == 'ar' %}موقوف{% else %}Switched off{% endif %}</span>{% endif %}</td>
+          <td class="pp-when">{% if not one.id %}—{% elif one.last_login %}<bdi dir="ltr">{{ one.last_login|date:"Y-m-d H:i" }}</bdi>{% elif LANGUAGE_CODE == 'ar' %}لم يدخل بعد{% else %}Never{% endif %}</td>
         </tr>
         {% endfor %}
       </tbody>
@@ -100,7 +105,7 @@
   </nav>
   {% endif %}
   {% else %}
-  <div class="empty-state">{% if LANGUAGE_CODE == 'ar' %}لا يوجد حساب يطابق هذه التصفية.{% else %}No account matches these filters.{% endif %}</div>
+  <div class="empty-state">{% if wanted.state == 'person' %}{% if LANGUAGE_CODE == 'ar' %}لا يوجد شخص بلا حساب يطابق هذه التصفية.{% else %}Nobody without an account matches these filters.{% endif %}{% elif LANGUAGE_CODE == 'ar' %}لا يوجد حساب يطابق هذه التصفية.{% else %}No account matches these filters.{% endif %}</div>
   {% endif %}
 
   <dialog id="ppNewDialog" class="ux-dialog" aria-labelledby="ppNewTitle" data-url="{% url 'person_create' %}">
@@ -112,6 +117,12 @@
         </div>
       </div>
       <div class="ux-dialog-body">
+        <div class="ux-field">
+          <label class="ux-field-label" for="ppName">{% if LANGUAGE_CODE == 'ar' %}اسم الشخص{% else %}The person's name{% endif %}</label>
+          <input id="ppName" class="form-control" type="text" maxlength="200" autocomplete="off">
+          <p class="ux-field-hint">{% if LANGUAGE_CODE == 'ar' %}إن كان الاسم موجودًا كمرشد أو أستاذ ارتبط الحساب به.{% else %}If the name is already here as an advisor or a teacher, the account becomes theirs.{% endif %}</p>
+        </div>
+        <div id="ppNameQuestion" hidden></div>
         <div class="ux-field">
           <label class="ux-field-label" for="ppUsername">{% if LANGUAGE_CODE == 'ar' %}اسم المستخدم{% else %}Username{% endif %}</label>
           <input id="ppUsername" class="form-control" type="text" dir="ltr" maxlength="150" autocomplete="off" autocapitalize="none" spellcheck="false">
@@ -129,5 +140,6 @@
 
 {% block extra_js %}
 <script src="{% static 'js/people-forms.js' %}?v=1"></script>
-<script src="{% static 'js/page-people.js' %}?v=1"></script>
+<script src="{% static 'js/name-question.js' %}?v=1"></script>
+<script src="{% static 'js/page-people.js' %}?v=2"></script>
 {% endblock %}

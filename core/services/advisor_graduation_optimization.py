@@ -196,6 +196,7 @@ def _matching_recorded_sections(
         sections = list(
             TermSection.objects.filter(
                 scenario__isnull=True,
+                closed=False,
                 course_key__in=sorted(codes),
             )
             .filter(gender_section_filter(cohort))

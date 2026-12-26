@@ -7,7 +7,7 @@
 {# A management screen: the wide tier, so the tables use the window. #}
 {% block content_width %}wide{% endblock %}
 
-{% block extra_css %}{# All instructor-management styles live in static/css/global.css (INSTRUCTOR MANAGEMENT section). #}{% endblock %}
+{% block extra_css %}{# All instructor-management styles live in static/css/global.css (INSTRUCTOR MANAGEMENT section). #}<link rel="stylesheet" href="{% static 'css/name-question.css' %}?v=1">{% endblock %}
 
 {% block page_heading %}{% if LANGUAGE_CODE == 'ar' %}إدارة هيئة التدريس{% else %}Instructor Management{% endif %}{% endblock %}
 
@@ -217,6 +217,7 @@
         <span>{% if LANGUAGE_CODE == 'ar' %}نشط — يمكن إسناد المقررات إليه{% else %}Active — courses can be assigned to this instructor{% endif %}</span>
       </label>
       <p class="im-form-error" id="imInstructorError" role="alert" hidden></p>
+      <div id="imNameQuestion" hidden></div>
     </div>
     <div class="ux-dialog-foot">
       <button type="button" class="btn btn-neutral" id="imModalCancel" data-dialog-close>{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button>
@@ -313,5 +314,6 @@
 </script>
 {{ teacher_access|json_script:"imAccess" }}
 <script src="{% static 'js/instructor-time-rules.js' %}?v=1"></script>
-<script src="{% static 'js/page-instructor-management.js' %}?v=21"></script>
+<script src="{% static 'js/name-question.js' %}?v=1"></script>
+<script src="{% static 'js/page-instructor-management.js' %}?v=22"></script>
 {% endblock %}

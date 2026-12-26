@@ -1094,6 +1094,8 @@ def validate_draft_selection(
         # out here — "the label starts with M" — would mean a change to section
         # coding splitting the planner and the chat apart without a failing test.
         if not section_is_available_to_student(section, student_id=student_id):
+            if section.closed:
+                raise DraftRejected(f"الشعبة {section.section} من {code} مغلقة في بوابة الجامعة.")
             raise DraftRejected(
                 f"الشعبة {section.section} من {code} لا تتوافق مع شطر الدراسة المسجّل في ملفك."
             )
@@ -1230,7 +1232,9 @@ def resolve_section_label_pins(
                 course_code=code,
                 section_label=label,
                 reason=(
-                    f"{code} section {label} is not valid for this student's programme or cohort."
+                    f"The university has closed {code} section {label}."
+                    if section.closed
+                    else f"{code} section {label} is not valid for this student's programme or cohort."
                 ),
             ) from exc
 

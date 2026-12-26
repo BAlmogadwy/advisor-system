@@ -7,7 +7,8 @@ script:
 - two different passwords are caught before any request;
 - a preview that went stale is refused, and the confirm step closes;
 - the confirmed seed clears both password fields and creates the sign-ins with
-  the typed password.
+  the typed password;
+- it asks whose account a name belongs to, and wants a password only for a new one.
 """
 
 from __future__ import annotations
@@ -26,8 +27,10 @@ from django.contrib.staticfiles.testing import StaticLiveServerTestCase  # noqa:
 from django.test import Client, override_settings  # noqa: E402
 from django.urls import reverse  # noqa: E402
 
-from core.models import Student  # noqa: E402
+from core.models import AcademicAdvisor, Person, Student  # noqa: E402
+from core.services import people_names  # noqa: E402
 from core.services.rbac import ROLE_ADVISOR  # noqa: E402
+from tests.access_kit import department, person, role  # noqa: E402
 from tests.live_server_idle import live_server_paused  # noqa: E402
 
 playwright_api = pytest.importorskip("playwright.sync_api")
@@ -190,6 +193,38 @@ class SeedAdvisorsButtonTests(StaticLiveServerTestCase):
         accounts = self._advisor_accounts()
         assert len(accounts) == 3
         assert all(user.check_password(TYPED) for user in accounts)
+
+    @override_settings(ACCESS_ROLES_ENABLED=True)
+    def test_the_account_somebody_has_needs_no_password(self) -> None:
+        head = person("the.head", role("head", department("CS")))
+        names = [people_names.Incoming(HARBI)]
+        settled = people_names.settle(names, people_names.TEACHER, source="tests")
+        (same,) = settled.people.values()
+        people_names.teacher_of(same)
+        Person.objects.filter(pk=same.pk).update(user=head)
+        Student.objects.filter(advisor_id=SAADI).delete()
+        page = self._panel()
+        answer = page.locator("#advSeedQuestions select")
+        meta = page.locator("#advMeta")
+
+        page.click("#advSeedBtn")
+        expect(answer).to_be_focused()
+        expect(page.locator("#advSeedPassword")).to_be_visible()
+
+        # Somebody else needs a sign-in, and so a password.
+        answer.select_option("another")
+        page.click("#advSeedConfirmBtn")
+        expect(meta).to_have_text("Type the shared first password twice.")
+
+        answer.select_option(str(same.pk))
+        page.click("#advSeedConfirmBtn")
+        expect(meta).to_have_text("Advisors seeded successfully")
+        with live_server_paused(self.server_thread):
+            advisor = AcademicAdvisor.objects.get()
+            assert advisor.person == same
+            assert Student.objects.get().advisor_id == advisor.advisor_id
+            head.userscope.refresh_from_db()
+            assert head.userscope.advisor_id == advisor.advisor_id
 
     def test_the_arabic_page_explains_the_confirm_step_in_arabic(self) -> None:
         page = self._panel("ar")

@@ -72,10 +72,25 @@ class FacultySectionRow:
 
 
 @dataclass(frozen=True)
+class PageHeader:
+    """What the page says of itself; None or "" where it does not say it in the known words."""
+
+    year: int | None = None
+    term: int | None = None
+    #: "M" or "F"
+    side: str = ""
+    college: str = ""
+    #: Only a page of one department names it.
+    department: str = ""
+
+
+@dataclass(frozen=True)
 class ParseResult:
     rows: tuple[FacultySectionRow, ...]
     skipped: int
     duplicates: int
+    #: Those duplicates: the printing that is not in ``rows``.
+    left_out: tuple[FacultySectionRow, ...] = ()
 
     @property
     def with_instructor(self) -> tuple[FacultySectionRow, ...]:
@@ -219,14 +234,57 @@ def parse_faculty_sections(raw: bytes) -> ParseResult:
     instructor, course name or meeting pattern, which is a registrar-side
     contradiction the caller must see.
     """
+    return _parse_rows(_soup(raw))
+
+
+def parse_college_page(raw: bytes) -> tuple[PageHeader, ParseResult]:
+    """The rows of the page and what it says of itself."""
+    soup = _soup(raw)
+    return _parse_header(soup), _parse_rows(soup)
+
+
+def _soup(raw: bytes) -> Any:
     from bs4 import BeautifulSoup  # imported lazily: only the importer needs it
 
-    soup = BeautifulSoup(_decode(raw), "html.parser")
+    return BeautifulSoup(_decode(raw), "html.parser")
+
+
+#: The labels of the page's header. The value stands in the cell before its label.
+_YEAR_LABEL, _TERM_LABEL = "السنة الدراسية", "الفصل الدراسي"
+_SIDE_LABEL, _COLLEGE_LABEL = "نوع الدراسة", "الكلية"
+_DEPARTMENT_LABEL = "القسم"
+_TERMS = {"الأول": 1, "الثاني": 2, "الصيفي": 3, "الثالث": 3}
+_YEAR_RE = re.compile(r"^(1[45][0-9]{2})(?:\s|$)")
+
+
+def _parse_header(soup: Any) -> PageHeader:
+    said: dict[str, str] = {}
+    for tr in soup.find_all("tr"):
+        cells = [
+            _clean(c.get_text(" ", strip=True)) for c in tr.find_all(["th", "td"], recursive=False)
+        ]
+        for value, label in zip(cells, cells[1:], strict=False):
+            if label.startswith(":"):
+                said.setdefault(label.lstrip(": "), value)
+    year = _YEAR_RE.match(said.get(_YEAR_LABEL, ""))
+    # "regular - men" / "regular - women"
+    side = {"طلاب": "M", "طالبات": "F"}.get(said.get(_SIDE_LABEL, "").rpartition("-")[2].strip())
+    return PageHeader(
+        year=int(year.group(1)) if year else None,
+        term=_TERMS.get(said.get(_TERM_LABEL, "")),
+        side=side or "",
+        college=said.get(_COLLEGE_LABEL, ""),
+        department=said.get(_DEPARTMENT_LABEL, ""),
+    )
+
+
+def _parse_rows(soup: Any) -> ParseResult:
     # ``dict`` preserves insertion order, so it is both the dedupe index and the
     # ordered result — no separate list to keep in step with it.
     seen: dict[tuple[str, str], FacultySectionRow] = {}
     skipped = 0
     duplicates = 0
+    left_out = []
 
     # Walk rows ONCE.  ``find_all`` is recursive and the report nests tables four
     # deep, so iterating tables and then their rows visited every row four times —
@@ -242,8 +300,9 @@ def parse_faculty_sections(raw: bytes) -> ParseResult:
         if len(cells) != _CELL_COUNT:
             # A row that is nearly the right width is a damaged data row (a
             # colspan collapses 13 cells to 12); count it.  Anything far off is
-            # page chrome and is not worth reporting.
-            if _NEAR_MISS_MIN <= len(cells) <= _NEAR_MISS_MAX:
+            # page chrome and is not worth reporting.  So is the page's own heading
+            # row: 12 cells, all of them <th>.
+            if _NEAR_MISS_MIN <= len(cells) <= _NEAR_MISS_MAX and tr.find("td", recursive=False):
                 skipped += 1
             continue
         if any(_HEADER_MARKER in c for c in cells):
@@ -260,10 +319,16 @@ def parse_faculty_sections(raw: bytes) -> ParseResult:
         merged = _merge_repeat(previous, row)
         if merged is None:
             duplicates += 1
+            left_out.append(row)
         else:
             seen[key] = merged
 
-    return ParseResult(rows=tuple(seen.values()), skipped=skipped, duplicates=duplicates)
+    return ParseResult(
+        rows=tuple(seen.values()),
+        skipped=skipped,
+        duplicates=duplicates,
+        left_out=tuple(left_out),
+    )
 
 
 def parse_faculty_sections_file(path: str) -> ParseResult:
