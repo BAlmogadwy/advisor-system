@@ -304,7 +304,7 @@
 - **Consequences:** Exam jobs still run inside the web process (ADR-007). A job runs on after the
   page is closed, and a release waits until none is running.
 
-## ADR-016: Nothing is deleted or imported without a fresh, proven backup
+## ADR-016: DB Admin and the section import need a fresh, proven backup
 - **Decision:** Every night the server copies the database, restores the copy into an empty one and
   compares the rows of every table. Only a copy that came back whole counts. When the newest one
   is older than 26 hours, DB Admin and the section import refuse every delete and import.

@@ -176,9 +176,12 @@ ssh <vps> 'sh -n -s' < prod_release_<tag>.sh   # parses only, runs nothing
    gh workflow run ci.yml --ref master           # about 20 minutes
    python -m scripts.ci_full_run <sha40>         # must say YES
    ```
-2. **Rehearse it.** `early_build.sh` builds the image beside the running site, and
-   `early_all.sh <sha40>` tries it on a copy of the newest backup: the migrations while
-   people work, the changed pages, the way back. Nothing of it reaches the live database.
+2. **Rehearse it.** Copy the commit's `git archive` to
+   `~/ovh-migration/early-<TAG>/source.tar` on the server, build the image beside the running
+   site with `ssh <vps> 'sh -s <sha40>' < early_build.sh`, then run
+   `bash early_all.sh <sha40>` here. It tries the image on a copy of the newest backup: the
+   migrations while people work, the changed pages, the way back. Nothing of it reaches the
+   live database.
    Every new check has to be seen failing first, on the running release or on a broken copy.
    The newest proven backup has to be less than 20 hours old when the release starts:
    `sudo systemctl start advisor-backup.service` makes one. Keep away from 02:00 and 06:00
@@ -731,6 +734,12 @@ messages come out of the same 300 ("Backups and messages" above). Whichever prov
 - `STUDENT_OTP_BACKGROUND_DELIVERY=false` makes the request send the email itself; the floor
   is then `STUDENT_OTP_RESPONSE_FLOOR_SECONDS` (default 3.5), which must stay longer than the
   provider takes.
+- In production the site refuses to start when a value that the chosen provider needs is
+  missing. Never put Django's console email backend in its place, also not during an incident:
+  it would write the codes into the logs.
+- The daily retention job removes student-login OTP rows 24 hours after they expire. It reports
+  counts only and never prints student IDs, code hashes, request-address fingerprints,
+  recipients, or provider receipts.
 
 ### With Twilio SendGrid
 
@@ -760,15 +769,8 @@ Not in use since the move to the server. These steps were written for Render, wh
    variables omitted from the Blueprint, so this cleanup is manual and must not
    happen before the SendGrid smoke tests succeed.
 
-The daily retention job removes student-login OTP rows 24 hours after they
-expire. It reports counts only and never prints student IDs, code hashes,
-request-address fingerprints, recipients, or provider receipts.
-
 Do not put the key, sender address, or SendGrid controls on the Telegram worker
-or retention cron. The application refuses to start its public production web
-process when SendGrid is disabled or either required value is missing. To stop
-email safely during an incident, disable the Render web service rather than
-enabling Django's console email backend, which could expose OTPs in hosted logs.
+or retention cron.
 
 ## Limits on student sign-in codes
 

@@ -25,8 +25,8 @@ timetable is generated, optimised or repaired. What changed lately in the whole 
   ([docs/ENGLISH-ACCESS-DOR.md](docs/ENGLISH-ACCESS-DOR.md)).
 - **A manual move is never refused because of a clash.** It is saved and shown. Only days, times
   and sizes that cannot exist are refused.
-- **Demand** counts only students who will come: dismissed, withdrawn, cancelled and graduated
-  students no longer count for sections and seats.
+- **Demand** counts only students who will come: dismissed, finally withdrawn, cancelled and
+  graduated students no longer count for sections and seats. Students on leave do.
 - **A course is its code and its name.** CS111, CS112 and PHYS103 are two courses each; ask
   `core/services/course_identity.py`, never the bare code.
 

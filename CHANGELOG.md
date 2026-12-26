@@ -37,7 +37,8 @@ migration `0098`).
 - **The menu shows what waits** for the staff, also while it is closed (#395).
 - **Recommended courses** are the same everywhere, and only those that a student can take. Only
   students who will come count as demand (#408).
-- **A General Advisor** sees and changes only the instructors of their own department (#366).
+- **The instructor screens** are limited to the person's own area (#366). With the new roles a
+  head of department changes instructors there, and a general advisor only looks at them.
 
 ### For timetables
 
@@ -63,7 +64,7 @@ migration `0098`).
   when something does not fit (#415).
 - **Sections are imported in one place**, the Sections Import page (#414).
 - **A proven backup every night**, and a message when something is wrong (#394). Without a fresh
-  backup nothing is deleted or imported (#396).
+  backup, DB Admin and the section import delete and import nothing (#396).
 - **The audit log** also holds staff sign-ins and changes of the term (#402).
 - **The same password limits** on every page that checks a password (#379).
 - **A content policy** on every page, the Graph page in Arabic, and clear words when a list cannot
