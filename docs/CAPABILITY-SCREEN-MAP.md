@@ -55,6 +55,7 @@ clashing[]     -> the same + conflicts[] capped at 4                            
 conflicts[]    -> section_meeting, conflicts_with ("<course> <section>"), registered_meeting (:1372-1378)
 failure shape  -> {ok: False, error, reason: "COHORT_UNRESOLVED"}                          (:1297-1301)
 ```
+- A course with no clash-free section but the student's own may also carry `changes_that_make_room` (`searched_to_the_end`, at most three `ways`): the section of the course, the one or two courses to change from and to, the classes, and campus days and waiting before and after. It comes from `planner_swaps.for_courses`; it is a suggestion only and says nothing of seats.
 - `clash_free`/`clashing` truncated at 20 (`:1392-1393`) with **no** truncation flag; `sections_on_file` (`:1391`) is the only signal, and it is the *post*-gender-filter count.
 - No seat/capacity fields — correct: 0 of 718 global `term_sections` rows carry `available_capacity` or `registered_count` (verified live), which is also why `consider_capacity=False` is passed as a "dead lever" at `vac.py:1540`.
 - **Contradiction adjudicated.** The timetable reader called this "the ONLY student-reachable overlap output in the system". The sections reader is right that `build_my_timetable` also derives clashes and exposes them as `reason_code: ALL_SECTIONS_CLASH` (`vac.py:1420-1438`). Both are student-reachable, and they use *different* overlap implementations (exact minutes vs 5-minute bitmask, see §4).

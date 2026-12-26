@@ -263,6 +263,11 @@ Operating rules:
   verified section evidence with policy-guide commentary or a generic registrar referral.
   Call catalogue rows "recorded sections", not "available sections": this result has no
   seat-availability fact.
+  Where a course has changes_that_make_room, name the course or courses to change, from
+  which section to which, and the classes; say it fits if the student makes that change,
+  promising no more, that nothing has been changed, and that the portal alone shows seats
+  and makes the change. ways [] with searched_to_the_end true means no change of one or two
+  sections makes room; with it false, say nothing about whether such a change exists.
 - Recommendations are proposals shown in this system. This system NEVER registers a real
   course, saves/applies a university timetable, reserves a seat, or changes the main portal.
   If asked to register, save, apply, or confirm courses, explain that you can prepare and
@@ -2991,6 +2996,73 @@ def _apply_saudi_register(answer: str, language: str, answer_style: str) -> str:
     return str(answer or "")
 
 
+def _make_room_lines(language: str, course: dict[str, Any], expected: bool) -> list[str]:
+    """``changes_that_make_room`` of one course in words: the best way, and whether there are
+    others. Nothing where the search found no way without looking at everything."""
+    from core.services.student_advisor_v21_synthesis import _AR_TIMETABLE_DAYS
+
+    found = course.get("changes_that_make_room")
+    if not isinstance(found, dict):
+        return []
+    code = str(course.get("course_code") or "").strip()
+    held = bool(course.get("baseline_sections"))
+    arabic = language == "Arabic"
+    ways = [way for way in found.get("ways") or [] if isinstance(way, dict)]
+    if not ways:
+        if found.get("searched_to_the_end") is not True:
+            return []
+        if arabic:
+            room = f"لشعبة أخرى من مقرر {code}" if held else f"لمقرر {code}"
+            return [f"لا يكفي تغيير شعبة أو شعبتين لإفساح المجال {room}."]
+        room = f"another section of {code}" if held else code
+        return [f"No change of one or two sections makes room for {room}."]
+
+    def classes(row: dict[str, Any]) -> str:
+        shown = []
+        for meeting in row.get("meetings") or []:
+            day, _, times = str(meeting).partition(" ")
+            day = _AR_TIMETABLE_DAYS.get(day, day) if arabic else day.title()
+            shown.append(f"{day} {times}")
+        return ("، " if arabic else ", ").join(shown)
+
+    def also(row: dict[str, Any]) -> str:
+        same = [str(label) for label in row.get("same_times") or []]
+        if not same:
+            return ""
+        if arabic:
+            return f" (أو {' أو '.join(same)} في الأوقات نفسها)"
+        return f" (or {' or '.join(same)} at the same times)"
+
+    way = ways[0]
+    changes = []
+    for change in way.get("sections_to_change") or []:
+        other, old = change.get("course_code"), change.get("from_section")
+        new = change.get("to_section")
+        if arabic and expected:
+            words = f"كان {other} في الشعبة {new} بدلًا من {old} المتوقعة"
+        elif arabic:
+            words = f"تغيّرت شعبة {other} من {old} إلى {new}"
+        elif expected:
+            words = f"{other} is in section {new} instead of the expected {old}"
+        else:
+            words = f"{other} changes from section {old} to {new}"
+        changes.append(f"{words}{also(change)} ({classes(change)})")
+    section = f"{way.get('section')}{also(way)} ({classes(way)})"
+    if arabic:
+        start = f"يمكن الانتقال إلى شعبة أخرى من {code}" if held else f"يمكن إدراج {code}"
+        condition = "، و".join(changes)
+        lines = [f"{start} إذا {condition}، ويكون {code} حينها في الشعبة {section}."]
+        if len(ways) > 1:
+            lines.append("وتوجد طرق أخرى كذلك.")
+    else:
+        start = f"Another section of {code}" if held else code
+        condition = " and ".join(changes)
+        lines = [f"{start} fits if {condition}; {code} would then be in section {section}."]
+        if len(ways) > 1:
+            lines.append("There are other ways as well.")
+    return lines
+
+
 def _safe_section_answer(
     language: str,
     tool_results: list[dict[str, Any]],
@@ -3021,6 +3093,7 @@ def _safe_section_answer(
         return _apply_saudi_register(answer, language, answer_style)
     expected_baseline = baseline_kind == "EXPECTED_PLAN"
     lines: list[str] = []
+    named_a_change = False
     for course in result.get("courses") or []:
         if not isinstance(course, dict):
             continue
@@ -3104,6 +3177,8 @@ def _safe_section_answer(
             if clashing:
                 label = "expected timetable" if expected_baseline else "current timetable"
                 lines.append(f"Sections that clash with your {label}: " + ", ".join(clashing) + ".")
+        lines.extend(_make_room_lines(language, course, expected_baseline))
+        named_a_change |= bool((course.get("changes_that_make_room") or {}).get("ways"))
     if not lines:
         return ""
     if expected_baseline:
@@ -3111,6 +3186,12 @@ def _safe_section_answer(
             "الجدول المتوقع مخصص للتخطيط، ولا يُعد تسجيلًا فعليًا في بوابة الجامعة."
             if language == "Arabic"
             else "This is an expected plan, not actual registration in the university portal."
+        )
+    if named_a_change:
+        lines.append(
+            "تحقق من المقاعد في بوابة الجامعة قبل تغيير أي شعبة."
+            if language == "Arabic"
+            else "Check the seats in the university portal before changing any section."
         )
     lines.append(
         "يعتمد هذا الفحص على بيانات الشُعب المحفوظة في النظام، ولا يثبت توفر مقعد. "

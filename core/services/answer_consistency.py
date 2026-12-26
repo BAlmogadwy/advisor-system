@@ -194,7 +194,11 @@ _SCHEDULE_TOOLS = frozenset(
 )
 
 _SECTION_NEAR = re.compile(
-    r"(?:شعب[ةه]?|الشعب[ةه]?|section)\s*[:\-]?\s*([A-Za-z]{1,2}\d{1,3}[A-Za-z]?)\b",
+    r"(?:شعب[ةه]?|الشعب[ةه]?|section)\s*[:\-]?\s*"
+    # «شعبة CS902» is the section OF a course: two letters and three digits are its
+    # code. YM and YF are a branch's labels and stay labels.
+    r"(?!(?!Y[MF])[A-Z]{2}\d{3}(?!\d))"
+    r"([A-Za-z]{1,2}\d{1,3}[A-Za-z]?)\b",
     re.IGNORECASE,
 )
 
@@ -774,6 +778,9 @@ def _section_labels_in_timetable(rows: list[dict[str, Any]]) -> set[str]:
                         # renderer cannot reject its own truthful change.
                         "from_sections",
                         "to_sections",
+                        # my_clash_free_sections: the other sections at the same
+                        # times as one in changes_that_make_room.
+                        "same_times",
                     } and isinstance(child, list):
                         # my_timetable carries bare label strings here, which
                         # the key-based walk below would never reach.
@@ -1870,7 +1877,62 @@ def _schedule_evidence(
                                         str(entry.get("room") or "").strip().upper(),
                                     )
                                 )
+                # The lists above end after twenty sections. The student's own is always here.
+                for kind, held in (
+                    ("REGISTERED", "currently_registered_sections"),
+                    ("EXPECTED_PLAN", "expected_plan_sections"),
+                ):
+                    for label in result.get(held) or []:
+                        registrations.add((kind, code, _normalise_section_label(label)))
+                _add_make_room_evidence(
+                    code,
+                    result.get("changes_that_make_room"),
+                    str(row.get("baseline_kind") or "").strip().upper(),
+                    registrations,
+                    meetings,
+                )
     return registrations, meetings
+
+
+def _add_make_room_evidence(
+    asked_code: str,
+    found: object,
+    baseline_kind: str,
+    registrations: set[tuple[str, str, str]],
+    meetings: set[tuple[str, str, str, str, str, str, str]],
+) -> None:
+    """What the ways of ``changes_that_make_room`` name, as recorded sections and classes.
+
+    The section a way takes from the student is also what they hold now.
+    """
+    if not isinstance(found, dict):
+        return
+
+    def add(code: str, row: dict[str, Any], label: object) -> None:
+        times = [_MEETING_STRING.match(str(m)) for m in row.get("meetings") or []]
+        for name in (label, *(row.get("same_times") or [])):
+            section = _normalise_section_label(name)
+            if not section:
+                continue
+            registrations.add(("SECTIONS", code, section))
+            for parsed in filter(None, times):
+                day, start, end = parsed.groups()
+                meetings.add(("SECTIONS", code, section, _canonical_day(day), start, end, ""))
+
+    for way in found.get("ways") or []:
+        if not isinstance(way, dict):
+            continue
+        add(asked_code, way, way.get("section"))
+        for change in way.get("sections_to_change") or []:
+            if not isinstance(change, dict):
+                continue
+            code = _normalise_course_token(change.get("course_code"))
+            held = _normalise_section_label(change.get("from_section"))
+            if not code:
+                continue
+            add(code, change, change.get("to_section"))
+            if held:
+                registrations.add((baseline_kind, code, held))
 
 
 #: "SUN 09:00-10:15" - the flattened meeting spelling my_clash_free_sections uses.
@@ -1893,6 +1955,33 @@ def _kind_matches(claimed: str, actual: str) -> bool:
 #: sentence announcing a recommendation is no reset at all.
 _RECOMMENDATION_SCOPE_WORDS = _RECOMMENDATION_WORDS + ("يوص", "نوص", "ننصح", "ينصح")
 
+#: Lines that are about no timetable the student has: what would let a course in, and which
+#: sections are on file. A heading above them does not make them claims about that timetable.
+_NO_TIMETABLE_SCOPE_WORDS = (
+    "fits if",
+    "makes room",
+    "recorded section",
+    "the system records",
+    "recorded in this system",
+    "يمكن إدراج",
+    "يمكن الانتقال",
+    "لإفساح المجال",
+    "في بيانات النظام",
+)
+
+_LABEL = r"[MF]\d{1,3}(?![A-Za-z0-9])"
+#: A change of section in words. The classes named beside it are those of the section
+#: taken, and only the one given up is in the student's timetable.
+_SECTION_CHANGE = re.compile(
+    rf"\b(?P<old1>{_LABEL})\s*(?:to\b|for\b|→|->|←|[إا]لى|ب(?:ـ|ال)?)\s*"
+    rf"(?:(?:section|(?:ال)?شعبة)\s+)?(?P<new1>{_LABEL})"
+    rf"|\bin\s+(?:section\s+)?(?P<new2>{_LABEL})\s+instead\s+of\s+"
+    rf"(?:the\s+)?(?:expected\s+)?(?P<old2>{_LABEL})"
+    rf"|الشعبة\s+(?P<new3>{_LABEL})\s+بدل\S*\s+من\s+(?P<old3>{_LABEL})"
+    rf"|(?:\bwould\s+then\s+be\s+in|حينها\s+في)\s+(?:section\s+|الشعبة\s+)?(?P<new4>{_LABEL})",
+    re.IGNORECASE,
+)
+
 
 def _schedule_relation_mismatch(answer: str, rows: list[dict[str, Any]]) -> bool:
     registrations, meetings = _schedule_evidence(rows)
@@ -1913,6 +2002,8 @@ def _schedule_relation_mismatch(answer: str, rows: list[dict[str, Any]]) -> bool
             # a recommendation on the next - an unsupported academic fact,
             # even with both tools' evidence present and both lines true.
             active_kind = ""
+        elif _has_words(line, _NO_TIMETABLE_SCOPE_WORDS):
+            active_kind = ""
         for clause in _clauses(line):
             # Attribution windows.  Arabic writes the section BEFORE the course
             # («الشعبة M1 لمقرر AI331»), so a window opening AT the code loses
@@ -1925,6 +2016,13 @@ def _schedule_relation_mismatch(answer: str, rows: list[dict[str, Any]]) -> bool
             # windows.
             segments: list[tuple[str, str]] = []
             for chunk in re.split(r"[،,]", clause):
+                # "CS101 (Mon 08:00-09:15, Wed 08:00-09:15) and CS102 ...": what stands before
+                # the bracket that closes still belongs to the code in front of the comma.
+                inside, closed, after = chunk.partition(")")
+                if closed and segments and "(" not in inside and not _COURSE_TOKEN.search(inside):
+                    code, text = segments[-1]
+                    segments[-1] = (code, text + " " + inside)
+                    chunk = after
                 chunk_codes = list(_COURSE_TOKEN.finditer(chunk))
                 if not chunk_codes:
                     # "AI1, section M6, Monday 13:00" - English apposition puts
@@ -1959,6 +2057,18 @@ def _schedule_relation_mismatch(answer: str, rows: list[dict[str, Any]]) -> bool
                 times = [_ascii_clock(m.group(1)) for m in _CLOCK_TOKEN.finditer(segment)]
                 rooms = {match.group(1).upper() for match in _ROOM_NEAR.finditer(segment)}
                 days = _days_in_text(segment)
+
+                change = _SECTION_CHANGE.search(segment)
+                if change:
+                    named = {k[:3]: v.upper() for k, v in change.groupdict().items() if v}
+                    if "old" in named and not any(
+                        relation_code == code
+                        and relation_section == named["old"]
+                        and _kind_matches(claimed_kind, relation_kind)
+                        for relation_kind, relation_code, relation_section in registrations
+                    ):
+                        return True
+                    sections, claimed_kind = {named["new"]}, ""
 
                 if sections or claimed_kind:
                     if not any(
