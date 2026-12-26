@@ -16,6 +16,13 @@ import logging
 from collections.abc import Collection, Iterable, Mapping
 from typing import Any
 
+from core.services.class_week import (
+    DAYS,
+    Meeting,
+    facts_of_meetings,
+    minutes_of,
+    read_meetings,
+)
 from core.services.student_helpers import (
     get_student_passed_and_studying,
     is_elective_slot,
@@ -418,23 +425,18 @@ def graduation(
     }
 
 
-def _minutes(clock: str) -> int:
-    hours, _separator, minutes = str(clock).partition(":")
-    return int(hours) * 60 + int(minutes[:2] or 0)
+def _week(meetings: Iterable[Mapping[str, Any]]) -> tuple[Meeting, ...]:
+    classes = ((m["day"], m["start"], m["end"], bool(m.get("online"))) for m in meetings)
+    return read_meetings(classes)[0]
 
 
 def clash_days(
     one: Iterable[Mapping[str, Any]], other: Iterable[Mapping[str, Any]]
 ) -> tuple[str, ...]:
-    """The days on which two courses' classes overlap, in the order the first one meets."""
-    busy = [(m["day"], _minutes(m["start"]), _minutes(m["end"])) for m in other]
+    """The days on which two courses' classes overlap, in the order of the week."""
+    theirs = _week(other)
     return tuple(
-        dict.fromkeys(
-            str(m["day"])
-            for m in one
-            for day, start, end in busy
-            if day == m["day"] and _minutes(m["start"]) < end and start < _minutes(m["end"])
-        )
+        dict.fromkeys(DAYS[m.day] for m in _week(one) if any(m.meets(their) for their in theirs))
     )
 
 
@@ -444,29 +446,8 @@ def _clash(one: Iterable[Mapping[str, Any]], other: Iterable[Mapping[str, Any]])
 
 def campus_facts(meetings: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     """Days, first and last class and idle time, over the classes the student must travel to."""
-    from core.services.student_planner import DAY_ORDER
-
-    by_day: dict[str, list[tuple[int, int, str, str]]] = {}
-    for m in meetings:
-        if not m["online"] and m["day"] and m["start"] and m["end"]:
-            by_day.setdefault(m["day"], []).append(
-                (_minutes(m["start"]), _minutes(m["end"]), m["start"], m["end"])
-            )
-    idle = 0
-    for classes in by_day.values():
-        classes.sort()
-        for before, after in zip(classes, classes[1:], strict=False):
-            idle += max(0, after[0] - before[1])
-    everything = [entry for classes in by_day.values() for entry in classes]
-    return {
-        "days": sorted(
-            by_day, key=lambda day: DAY_ORDER.index(day) if day in DAY_ORDER else len(DAY_ORDER)
-        ),
-        "days_on_campus": len(by_day),
-        "earliest_start": min(everything)[2] if everything else None,
-        "latest_end": max(everything, key=lambda entry: entry[1])[3] if everything else None,
-        "idle_minutes": idle,
-    }
+    facts = facts_of_meetings(_week(meetings))
+    return {"days": [DAYS[day] for day in facts.days], **facts.row}
 
 
 def _usable_sections(
@@ -517,6 +498,50 @@ def why_in_none(code: str, course: Mapping[str, Any], plan: StudentPlan) -> str:
     if all(_clash(section["meetings"], kept) for section in sections):
         return LEFT_OUT_CLASH
     return LEFT_OUT_TOGETHER
+
+
+def ways_in(suggestions: Iterable[Mapping[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    """By course, what the student could change so that a timetable has it, the best way first.
+
+    No way at all says that nothing helps. A course that is not here was not looked at, or not to
+    the end, and the page says nothing of it. Only the portal knows which section has a seat.
+    """
+    return {
+        code: [
+            {
+                "changes": [_other_section(change) for change in way["changes"]],
+                # Courses that are only planned, or may take any section, and step aside.
+                "moved": [_other_section(change) for change in way["moved"]],
+                "now": way["now"],
+                "after": way["after"],
+                "also": list(way["also"]),
+            }
+            for way in suggestion["ways"]
+        ]
+        for suggestion in suggestions
+        if suggestion["ways"] or suggestion["complete"]
+        for code in suggestion["course_codes"]
+    }
+
+
+def _other_section(change: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "course_code": change["course_code"],
+        "from_section": change["from_section"],
+        "section": change["section"],
+        # What the page fixes the course to when the student tries it.
+        "section_id": change["term_section_id"],
+        "same_times": [other["section"] for other in change["same_times"]],
+        "meetings": [
+            {
+                "day": m["day"],
+                "start": m["start_time"],
+                "end": m["end_time"],
+                "online": m["online"],
+            }
+            for m in change["meetings"]
+        ],
+    }
 
 
 def _placed_courses(option: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -627,6 +652,7 @@ def compare_options(
         unknown = {code for code, own in classes.items() if not readable(own)}
         meetings = [meeting for meeting in meetings if meeting["course_code"] not in unknown]
         placed = {row["course_code"] for row in rows}
+        ways = ways_in(option.get("swap_suggestions") or [])
         dropped = [code for code in plan.held if code not in placed]
         unchanged = not dropped and all(row["change"] == "same" for row in rows)
         if unchanged and plan.held_kind == "REGISTERED":
@@ -647,6 +673,7 @@ def compare_options(
                             courses.get(code) or {"credits": 0},
                             plan,
                         ),
+                        "ways": ways.get(code),
                     }
                     for code in plan.added
                     if code not in placed
@@ -662,7 +689,7 @@ def compare_options(
             len(row["left_out"]),
             row["graduation"]["terms"] if all_forecast else 0,
             row["days_on_campus"],
-            _minutes(row["latest_end"]) if row["latest_end"] else 0,
+            minutes_of(row["latest_end"]) or 0,
             row["idle_minutes"],
         )
     )
@@ -686,5 +713,6 @@ __all__ = [
     "plan_progress",
     "readable",
     "recommended_codes",
+    "ways_in",
     "why_in_none",
 ]

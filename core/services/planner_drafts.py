@@ -664,6 +664,7 @@ def generate(draft: PlannerDraft, *, confirmation: Any = None) -> PlannerDraft:
                 # A section with no usable time cannot clash with anything, so the solver
                 # preferred it, and the page then said "no clash" about it.
                 require_complete_meetings=True,
+                suggest_swaps=True,
             )
         )
 
@@ -687,6 +688,7 @@ def generate(draft: PlannerDraft, *, confirmation: Any = None) -> PlannerDraft:
                 ),
                 *result["unplaced"],
             ],
+            "swap_suggestions": result.get("swap_suggestions") or [],
             "generated_count": result["generated"],
             "fingerprint": generation_fingerprint(
                 version=locked.version,

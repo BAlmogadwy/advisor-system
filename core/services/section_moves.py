@@ -15,10 +15,8 @@ THE RULES OF A MOVE
 - A course held in two sections, a lecture and its lab, stays as it is.
 - An online class takes time like any other, but no day on campus and no waiting between classes.
 
-WHAT COUNTS AS BETTER. A day less on campus, or at least `CLEAR_WAITING` minutes less waiting
-between classes in the week, with neither of the two clearly worse. The first and the last class
-of the week are shown beside it and decide between two equal weeks. They never decide the group:
-one early morning says little about a whole week.
+The search itself, and what counts as a better week, is `section_swaps`, which the planners ask
+too. The first and the last class of the week are shown beside it.
 """
 
 from __future__ import annotations
@@ -28,15 +26,21 @@ from dataclasses import dataclass
 from typing import Any
 
 from core.services import timetable_request_checks as checks
-from core.services.section_register import Person, Register, Section, code_of, label_order
+from core.services.class_week import Facts, facts_of, label_order
+from core.services.section_register import Person, Register, Section, code_of
+from core.services.section_swaps import (
+    GAIN,
+    LOSE,
+    SAME,
+    Row,
+    Way,
+    make_room,
+    registered,
+)
 
-#: Minutes of waiting in a week that a student would notice. Less than this is no difference.
-CLEAR_WAITING = 30
-
-#: What a move does to the student's week, best first. `CANNOT` is no way at all.
-GAIN, SAME, LOSE, CANNOT = "gain", "same", "lose", "cannot"
+#: What a move does to the student's week, best first (`section_swaps`). `CANNOT` is no way at all.
+CANNOT = "cannot"
 GROUPS = (GAIN, SAME, LOSE, CANNOT)
-_RANK = {GAIN: 0, SAME: 1, LOSE: 2}
 
 #: Why a student has no way out of the section.
 NO_OTHER_SECTION = "no_other_section"
@@ -63,115 +67,6 @@ ELSEWHERE = "elsewhere"
 
 
 @dataclass(frozen=True)
-class Facts:
-    """What a week asks of a student: `student_plan_page.campus_facts`, in minutes."""
-
-    #: The days with a class on campus.
-    days: tuple[int, ...]
-    #: Minutes between classes, over the whole week.
-    waiting: int
-    first: int | None
-    last: int | None
-
-
-def facts_of(sections: Iterable[Section]) -> Facts:
-    by_day: dict[int, list[tuple[int, int]]] = {}
-    for section in sections:
-        for m in section.meetings:
-            if not m.online:
-                by_day.setdefault(m.day, []).append((m.start, m.end))
-    waiting = 0
-    for classes in by_day.values():
-        classes.sort()
-        for before, after in zip(classes, classes[1:], strict=False):
-            waiting += max(0, after[0] - before[1])
-    everything = [entry for classes in by_day.values() for entry in classes]
-    return Facts(
-        days=tuple(sorted(by_day)),
-        waiting=waiting,
-        first=min((start for start, _end in everything), default=None),
-        last=max((end for _start, end in everything), default=None),
-    )
-
-
-@dataclass(frozen=True)
-class Change:
-    """One course in another section."""
-
-    #: None when the student has no place in the course yet.
-    old: Section | None
-    new: Section
-
-    @property
-    def course(self) -> str:
-        return self.new.course
-
-
-@dataclass(frozen=True)
-class Way:
-    """A way to give a student another section, and the week that comes of it."""
-
-    #: The course asked about first, then the other one when a second changes.
-    changes: tuple[Change, ...]
-    now: Facts
-    after: Facts
-
-    @property
-    def fewer_days(self) -> int:
-        return len(self.now.days) - len(self.after.days)
-
-    @property
-    def less_waiting(self) -> int:
-        return self.now.waiting - self.after.waiting
-
-    @property
-    def later_start(self) -> int:
-        """Minutes by which the first class of the week is later. 0 when one week has none."""
-        if self.now.first is None or self.after.first is None:
-            return 0
-        return self.after.first - self.now.first
-
-    @property
-    def later_end(self) -> int:
-        if self.now.last is None or self.after.last is None:
-            return 0
-        return self.after.last - self.now.last
-
-    @property
-    def group(self) -> str:
-        if self.fewer_days < 0 or self.less_waiting <= -CLEAR_WAITING:
-            return LOSE
-        if self.fewer_days > 0 or self.less_waiting >= CLEAR_WAITING:
-            return GAIN
-        return SAME
-
-    @property
-    def order(self) -> tuple[Any, ...]:
-        """Best first: a free day counts most, then less waiting, then a day not made longer."""
-        return (
-            _RANK[self.group],
-            -self.fewer_days,
-            -self.less_waiting,
-            max(0, -self.later_start) + max(0, self.later_end),
-            len(self.changes),
-            tuple((change.course, label_order(change.new.label)) for change in self.changes),
-        )
-
-    @property
-    def asks(self) -> tuple[int, int]:
-        """What the week after it asks of the student: days on campus, then waiting."""
-        return len(self.after.days), self.after.waiting
-
-    def clearly_better_than(self, other: Way) -> bool:
-        """Whether it is worth asking a student to change one course more for it."""
-        if self.group != other.group and LOSE in (self.group, other.group):
-            return other.group == LOSE
-        if len(self.after.days) != len(other.after.days):
-            return len(self.after.days) < len(other.after.days)
-        return other.after.waiting - self.after.waiting >= CLEAR_WAITING
-
-
-@dataclass(frozen=True)
 class Blocked:
     """A section a student cannot take as their week is, and the courses in the way."""
 
@@ -186,7 +81,7 @@ class Verdict:
     person: Person
     now: Facts
     #: Every way worth showing, the best first.
-    ways: tuple[Way, ...]
+    ways: tuple[Way[Section], ...]
     #: Without a way: why, one of the six above.
     why_not: str = ""
     blocked: tuple[Blocked, ...] = ()
@@ -194,7 +89,7 @@ class Verdict:
     unknown: tuple[Section, ...] = ()
 
     @property
-    def best(self) -> Way | None:
+    def best(self) -> Way[Section] | None:
         return self.ways[0] if self.ways else None
 
     @property
@@ -211,7 +106,7 @@ class Need:
     #: The sections with the course's code they sit in already, which ends the question.
     seated: tuple[Section, ...]
     #: One way into each section they could take: those with a place first.
-    ways: tuple[Way, ...] = ()
+    ways: tuple[Way[Section], ...] = ()
     #: The sections nothing makes room for in their week.
     blocked: tuple[Blocked, ...] = ()
     #: The sections open to them that could not be compared.
@@ -313,7 +208,9 @@ class Search:
             return FREE
         return HERE if any(target.id == section.id for target in targets) else ELSEWHERE
 
-    def _ways(self, person: Person, targets: Sequence[Section], *, improve: bool) -> list[Way]:
+    def _ways(
+        self, person: Person, targets: Sequence[Section], *, improve: bool
+    ) -> list[Way[Section]]:
         """The ways into each of these sections of one course.
 
         Into each: changing that course alone when it fits, and with one other course when that
@@ -324,57 +221,41 @@ class Search:
         if not targets:
             return []
         course = targets[0].course
-        held = person.week.get(course, ())
-        leaving = held[0] if held else None
-        rest = {code: own for code, own in person.week.items() if code != course}
-        staying_all = [section for own in rest.values() for section in own]
+        week = [self._row(person, code) for code in person.week if code != course]
         now = facts_of(person.sections)
-        # The other courses that may change, each with the sections it could go to.
-        others = {
-            code: (
-                own[0],
-                [
-                    section
-                    for section in self.register.open_sections(code, person)
-                    if section.id != own[0].id and section.readable
-                ],
-            )
-            for code, own in rest.items()
-            if len(own) == 1 and own[0].readable and not self.register.is_tied(code)
-        }
 
-        def rank(way: Way) -> tuple[Any, ...]:
+        def rank(way: Way[Section]) -> tuple[Any, ...]:
             return way.order if improve else (way.asks, way.order)
 
-        ways: list[Way] = []
+        ways: list[Way[Section]] = []
         for target in targets:
-            entry = Change(leaving, target)
-            in_the_way = [code for code, own in rest.items() if target.meets_with(own)]
-            alone = None
-            if not in_the_way:
-                alone = Way((entry,), now, facts_of([*staying_all, target]))
-                ways.append(alone)
-            if len(in_the_way) > 1 or (alone is not None and not improve):
+            asked = Row(course, person.week.get(course, ()), free=(target,))
+            best = min(make_room([asked], week, now=now), key=rank, default=None)
+            if best is None:
                 continue
-            best: Way | None = None
-            for code in in_the_way or others:
-                if code not in others:
-                    continue
-                mine, choices = others[code]
-                staying = [s for other, own in rest.items() if other != code for s in own]
-                taken = target.busy
-                for section in staying:
-                    taken |= section.busy
-                for section in choices:
-                    if section.busy & taken:
-                        continue
-                    after = facts_of([*staying, target, section])
-                    way = Way((entry, Change(mine, section)), now, after)
-                    if best is None or rank(way) < rank(best):
-                        best = way
-            if best is not None and (alone is None or best.clearly_better_than(alone)):
-                ways.append(best)
+            ways.append(best)
+            if not improve or len(best.changes) > 1:
+                continue
+            # It fits alone. Another course that nothing pushes may still make a better week.
+            both = (
+                way
+                for other in week
+                if other.change
+                for way in make_room([asked, other], [r for r in week if r is not other], now=now)
+            )
+            better = min(both, key=rank, default=None)
+            if better is not None and better.clearly_better_than(best):
+                ways.append(better)
         return ways
+
+    def _row(self, person: Person, course: str) -> Row[Section]:
+        """A course the student has, with the sections it could go to."""
+        return registered(
+            course,
+            person.week[course],
+            self.register.open_sections(course, person),
+            tied=self.register.is_tied(course),
+        )
 
 
 def _blocked(person: Person, targets: Iterable[Section]) -> tuple[Blocked, ...]:

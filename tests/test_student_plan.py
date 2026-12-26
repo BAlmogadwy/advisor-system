@@ -620,6 +620,126 @@ def test_a_course_that_may_move_makes_room(page):
     assert moved["from_section"] == "M1"
 
 
+# ── what the student could change, so that a course fits ─────────
+
+
+def test_a_course_that_does_not_fit_says_which_change_would_let_it_in(world, page):
+    """And with that change made, the build has the course."""
+    page.save("SP212")
+    body = page.build()
+    assert body["alternatives"] == []
+    (unplaced,) = body["unplaced"]
+    assert unplaced["ways"] == [
+        {
+            "changes": [
+                {
+                    "course_code": "SP202",
+                    "from_section": "M1",
+                    "section": "M2",
+                    "section_id": world.id_of("SP202", "M2"),
+                    "same_times": [],
+                    "meetings": [
+                        {"day": day, "start": "13:00", "end": "14:15", "online": False}
+                        for day in ("MON", "WED")
+                    ],
+                }
+            ],
+            "moved": [],
+            # SP203 is held online, and Thursday is no day on campus.
+            "now": {
+                "days_on_campus": 4,
+                "earliest_start": "09:00",
+                "latest_end": "10:15",
+                "idle_minutes": 0,
+            },
+            "after": {
+                "days_on_campus": 4,
+                "earliest_start": "09:00",
+                "latest_end": "14:15",
+                "idle_minutes": 330,
+            },
+            "also": [],
+        }
+    ]
+    (change,) = unplaced["ways"][0]["changes"]
+    page.save("SP212", pins={change["course_code"]: change["section_id"]})
+    body = page.build()
+    assert body["unplaced"] == []
+    assert courses_of(body["alternatives"][0]) == {
+        "SP201": ("M1", "same"),
+        "SP202": ("M2", "moved"),
+        "SP203": ("M1", "same"),
+        "SP212": ("M1", "added"),
+    }
+
+
+def test_a_timetable_says_it_of_the_courses_it_leaves_out(page):
+    page.save("SP211", "SP212")
+    body = page.build()
+    assert body["alternatives"]
+    for option in body["alternatives"]:
+        ((code, ways),) = [(row["course_code"], row["ways"]) for row in option["left_out"]]
+        assert code == "SP212"
+        assert [(c["course_code"], c["section"]) for c in ways[0]["changes"]] == [("SP202", "M2")]
+    # And at the top of the page, where a course that is in none of them is spoken of.
+    assert [row["ways"] for row in body["unplaced"]] == [
+        body["alternatives"][0]["left_out"][0]["ways"]
+    ]
+
+
+def test_a_planned_course_that_steps_aside_is_told_apart_from_a_change(world, page):
+    # The only other section of SP202 takes the hours of SP211 M2, which is not the student's yet.
+    sp.TermSectionMeeting.objects.filter(term_section=world.sections["SP202", "M2"]).update(
+        start_time="10:30", end_time="11:45"
+    )
+    page.save("SP211", "SP212")
+    moved = {
+        courses_of(option)["SP211"][0]: [
+            (c["course_code"], c["section"]) for c in option["left_out"][0]["ways"][0]["moved"]
+        ]
+        for option in page.build()["alternatives"]
+    }
+    assert moved == {"M1": [], "M2": [("SP211", "M1")]}
+
+
+def test_that_nothing_helps_is_said_too(world, page):
+    world.sections["SP202", "M2"].closed = True
+    world.sections["SP202", "M2"].save()
+    page.save("SP212")
+    assert [row["ways"] for row in page.build()["unplaced"]] == [[]]
+
+
+def test_nothing_is_said_of_a_course_that_no_change_of_section_would_let_in(page):
+    # No section on file, prerequisites not passed.
+    page.save("SP213", "SP301")
+    body = page.build()
+    assert {row["course_code"]: row["ways"] for row in body["unplaced"]} == dict.fromkeys(
+        ("SP213", "SP301")
+    )
+
+
+def test_a_search_that_did_not_end_says_nothing_rather_than_that_nothing_helps():
+    ended, stopped = (
+        {"course_codes": [code], "complete": complete, "ways": []}
+        for code, complete in (("AA1", True), ("BB2", False))
+    )
+    assert student_plan_page.ways_in([ended, stopped]) == {"AA1": []}
+
+
+def test_timetables_made_before_there_were_suggestions_still_read(page):
+    page.save("SP211", "SP212")
+    page.build()
+    draft = PlannerDraft.objects.get(pk=page.draft_id)
+    for option in draft.alternatives:
+        del option["swap_suggestions"]
+    del draft.generated_inputs["swap_suggestions"]
+    draft.save()
+    body = page.read()
+    assert body["alternatives"]
+    assert [row["ways"] for row in body["unplaced"]] == [None]
+    assert [row["ways"] for row in body["alternatives"][0]["left_out"]] == [None]
+
+
 def test_moving_a_course_is_not_permission_to_lose_it(page):
     """In every timetable, whatever is left out to make them fit."""
     page.save("SP211", "SP212", any_section=["SP201", "SP202", "SP203"])
@@ -686,8 +806,10 @@ def test_a_timetable_that_changes_nothing_is_not_offered(page):
     assert all(any(change != "same" for _, change in courses_of(o).values()) for o in options)
 
 
-def test_the_page_never_receives_a_teacher_a_room_or_a_count(page):
-    page.save("SP211", any_section=["SP202"])
+@pytest.mark.parametrize("plan", [{"any_section": ["SP202"]}, {}])
+def test_the_page_never_receives_a_teacher_a_room_or_a_count(page, plan):
+    # In the second plan SP212 is left out, and the page says what would let it in.
+    page.save("SP211", *([] if plan else ["SP212"]), **plan)
     body = json.dumps(page.build(), ensure_ascii=False)
     for private in ("ROOM-77", "TEACHER NAME", "registered_count", "capacity", str(sp.OTHER_SID)):
         assert private not in body, private
@@ -1031,7 +1153,7 @@ def test_each_timetable_says_why_a_course_is_not_in_it(hours, course, reason):
         {"BB2": course},
         {"options": {}},
     )
-    assert compared[0]["left_out"] == [{"course_code": "BB2", "reason": reason}]
+    assert compared[0]["left_out"] == [{"course_code": "BB2", "reason": reason, "ways": None}]
 
 
 def _ranked(*options: tuple[str, dict, int | None]) -> list[str]:

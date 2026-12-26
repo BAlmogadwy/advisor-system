@@ -1,0 +1,650 @@
+"""What the planner suggests for a course that does not fit (`planner_swaps`), from real rows.
+
+The search itself is tested in `test_section_swaps`. Here: what is asked about, what may change,
+what the reply says, and that a build keeps the promise once somebody makes the change.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import pytest
+from django.test import Client
+
+from core.models import ProgrammeRequirement, TermSection
+from core.services import planner_swaps
+from core.services.academic_settings import save_defaults
+from core.services.class_week import Meeting, Section
+from core.services.planner_builder import Meeting as BuilderMeeting
+from core.services.planner_builder import _catalog_for_courses, build_plans
+from core.services.rbac import ROLE_SUPER_ADMIN
+from core.services.section_swaps import Row
+from core.services.student_sections import get_student_term_baseline
+from core.services.timetable_snapshots import Snapshot
+from tests.section_moves_support import (
+    OTHER,
+    OWN,
+    TERM,
+    YEAR,
+    add_section,
+    add_student,
+    register,
+)
+from tests.timetable_request_support import staff_user
+
+pytestmark = pytest.mark.django_db
+
+SID = 4_790_001
+
+#: The student is in CS902 M1 and CS903 M1. CS901 M1 meets at the time of CS902 M1.
+SECTIONS = {
+    "CS901 M1": "SUN 08:00-09:15",
+    "CS902 M1": "SUN 08:30-09:45",
+    "CS902 M2": "MON 08:00-09:15",
+    "CS903 M1": "TUE 08:00-09:15",
+    "CS903 M2": "WED 08:00-09:15",
+}
+
+
+@pytest.fixture(autouse=True)
+def _a_student_of_this_term(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("core.authz._rate_buckets", {})
+    save_defaults(int(YEAR), int(TERM), int(YEAR), int(TERM))
+    add_student(SID)
+
+
+@pytest.fixture()
+def staff() -> Client:
+    client = Client()
+    client.force_login(staff_user("sw-admin", ROLE_SUPER_ADMIN))
+    return client
+
+
+def term(sections: dict[str, str] = SECTIONS, **changed: Any) -> dict[str, TermSection]:
+    """These sections on file, each course in the student's plan for three hours."""
+    rows = {}
+    for name, times in {**sections, **changed}.items():
+        code = name.split()[0]
+        ProgrammeRequirement.objects.get_or_create(
+            program=OWN,
+            course_code=code,
+            defaults={
+                "course_name": f"COURSE {code}",
+                "programme_term": 3,
+                "credit_hours": 3,
+                "type": "Mandatory",
+            },
+        )
+        rows[name] = add_section(name, times, course_name=f"مقرر {code}")
+    return rows
+
+
+def item(code: str, *pins: TermSection, **fields: Any) -> dict[str, Any]:
+    return {
+        "course_code": code,
+        "credits": 3,
+        "status": "Eligible",
+        "must_take": False,
+        "pinned_sections": [{"term_section_id": s.pk, "section": s.section} for s in pins],
+        **fields,
+    }
+
+
+def build(client: Client, *shortlist: dict[str, Any], **fields: Any) -> dict[str, Any]:
+    """The reply the page gets, with the rule switched on."""
+    body = {
+        "student_id": str(SID),
+        "academic_year": YEAR,
+        "term": TERM,
+        "mode": "keep",
+        "swap": True,
+        "shortlist": list(shortlist),
+        **fields,
+    }
+    reply = client.post("/ops/planner/build/", json.dumps(body), content_type="application/json")
+    assert reply.status_code == 200, reply.content
+    return reply.json()
+
+
+def told(suggestions: list[dict[str, Any]]) -> dict[str, list[str]]:
+    """{"CS901": ["CS902 M1>M2"]}: the changes that let each course in."""
+    return {
+        "+".join(found["course_codes"]): [
+            ", ".join(
+                f"{c['course_code']} {c['from_section']}>{c['section']}" for c in w["changes"]
+            )
+            for w in found["ways"]
+        ]
+        for found in suggestions
+    }
+
+
+# ---------------------------------------------------------------------------
+# The reply
+# ---------------------------------------------------------------------------
+
+
+def test_a_course_with_a_registered_one_in_its_way_is_told_what_would_let_it_in(staff):
+    rows = term(
+        **{"CS902 M7": SECTIONS["CS902 M2"], "CS903 M1": "TUE 10:00-11:15; TUE 08:00-09:15"}
+    )
+    register(SID, rows["CS902 M1"], rows["CS903 M1"])
+    reply = build(staff, item("CS901"))
+    assert reply["options"] == [], "nothing fits as the week is"
+    assert reply["summary"]["swaps_required"] == 1
+    assert reply["swap_suggestions"] == [
+        {
+            "course_codes": ["CS901"],
+            "complete": True,
+            "ways": [
+                {
+                    "places": [
+                        {
+                            "course_code": "CS901",
+                            "section": "M1",
+                            "term_section_id": rows["CS901 M1"].pk,
+                            "meetings": [
+                                {
+                                    "day": "SUN",
+                                    "start_time": "08:00",
+                                    "end_time": "09:15",
+                                    "online": False,
+                                }
+                            ],
+                            "same_times": [],
+                        }
+                    ],
+                    "changes": [
+                        {
+                            "course_code": "CS902",
+                            "from_section": "M1",
+                            "from_term_section_id": rows["CS902 M1"].pk,
+                            "section": "M2",
+                            "term_section_id": rows["CS902 M2"].pk,
+                            "meetings": [
+                                {
+                                    "day": "MON",
+                                    "start_time": "08:00",
+                                    "end_time": "09:15",
+                                    "online": False,
+                                }
+                            ],
+                            # At the same times, so it would do as well.
+                            "same_times": [
+                                {"section": "M7", "term_section_id": rows["CS902 M7"].pk}
+                            ],
+                        }
+                    ],
+                    "moved": [],
+                    "now": {
+                        "days_on_campus": 2,
+                        "idle_minutes": 45,
+                        "earliest_start": "08:00",
+                        "latest_end": "11:15",
+                    },
+                    "after": {
+                        "days_on_campus": 3,
+                        "idle_minutes": 45,
+                        "earliest_start": "08:00",
+                        "latest_end": "11:15",
+                    },
+                    "also": [],
+                }
+            ],
+        }
+    ]
+
+
+def test_nothing_is_looked_for_unless_it_is_asked_for_and_something_is_left_out(staff, monkeypatch):
+    rows = term()
+    register(SID, rows["CS902 M1"])
+    monkeypatch.setattr(planner_swaps, "for_build", lambda *a, **k: pytest.fail("it was asked"))
+    assert build(staff, item("CS901"), swap=False)["swap_suggestions"] == []
+    # CS903 fits, and nothing is left out.
+    assert build(staff, item("CS903"))["swap_suggestions"] == []
+
+
+def test_that_no_change_helps_is_said_too(staff):
+    rows = term(**{"CS902 M2": SECTIONS["CS901 M1"]})
+    register(SID, rows["CS902 M1"])
+    reply = build(staff, item("CS901"))
+    assert reply["swap_suggestions"] == [{"course_codes": ["CS901"], "complete": True, "ways": []}]
+    assert reply["summary"]["swaps_required"] == 0
+
+
+def test_an_online_class_makes_no_day_on_campus(staff):
+    rows = term(**{"CS902 M1": "SUN 08:30-09:45 online", "CS902 M2": "MON 18:00-19:40 online"})
+    register(SID, rows["CS902 M1"])
+    (way,) = build(staff, item("CS901"))["swap_suggestions"][0]["ways"]
+    assert way["changes"][0]["meetings"][0]["online"] is True
+    assert (way["now"]["days_on_campus"], way["after"]["days_on_campus"]) == (0, 1)
+    assert way["now"]["earliest_start"] is None
+
+
+# ---------------------------------------------------------------------------
+# Beside the options
+# ---------------------------------------------------------------------------
+
+
+def test_an_option_says_what_would_let_in_the_courses_it_leaves_out(staff):
+    rows = term(**{"CS904 M1": "WED 10:00-11:15"})
+    register(SID, rows["CS902 M1"], rows["CS903 M1"])
+    reply = build(staff, item("CS901"), item("CS904"))
+    placed = {m["course_code"]: m["section"] for m in reply["options"][0]["mappings"]}
+    assert placed == {"CS904": "M1"}
+    assert told(reply["options"][0]["swap_suggestions"]) == {"CS901": ["CS902 M1>M2"]}
+    assert reply["swap_suggestions"] == reply["options"][0]["swap_suggestions"]
+
+
+def test_an_option_that_places_fewer_courses_is_not_what_anybody_changes_for(staff):
+    rows = term(**{"CS904 M1": "WED 10:00-11:15", "CS905 M1": "THU 10:00-11:15"})
+    register(SID, rows["CS902 M1"], rows["CS903 M1"])
+    options = build(staff, item("CS901"), item("CS904"), item("CS905"))["options"]
+    assert {option["scheduled"] for option in options} == {1, 2}
+    for option in options:
+        assert ("swap_suggestions" in option) == (option["scheduled"] == 2)
+
+
+def test_what_is_only_planned_steps_aside_without_being_asked_about(staff):
+    # CS904 is new as well. It goes to M2, so that CS902 can take the hours of its M1.
+    rows = term(**{"CS904 M1": SECTIONS["CS902 M2"], "CS904 M2": "THU 08:00-09:15"})
+    register(SID, rows["CS902 M1"])
+    reply = build(staff, item("CS901"), item("CS904", rows["CS904 M1"]))
+    # Fixed to M1 by the adviser, it stays, and CS902 has nowhere to go.
+    assert told(reply["swap_suggestions"]) == {"CS901": []}
+    reply = build(staff, item("CS901"), item("CS904"))
+    options = reply["options"]
+    assert reply["swap_suggestions"] == options[0]["swap_suggestions"]
+    ways = {
+        o["mappings"][0]["section"]: o["swap_suggestions"][0]["ways"][0]
+        for o in options
+        if len(o["mappings"]) == 1
+    }
+    assert ways["M2"]["moved"] == []
+    (moved,) = ways["M1"]["moved"]
+    assert (moved["course_code"], moved["from_section"], moved["section"]) == ("CS904", "M1", "M2")
+    # Each option has its own, and the reply repeats those of the first.
+    assert len({json.dumps(o["swap_suggestions"]) for o in options if len(o["mappings"]) == 1}) == 2
+
+
+def test_other_courses_that_fit_with_the_same_change_are_named(staff):
+    rows = term(
+        **{
+            "CS902 M1": "SUN 08:00-11:00",
+            "CS904 M1": "SUN 09:30-10:45",
+            "CS905 M1": "SUN 08:00-10:45",
+        }
+    )
+    register(SID, rows["CS902 M1"])
+    found = build(staff, item("CS901"), item("CS904"), item("CS905"))["swap_suggestions"]
+    also = {s["course_codes"][0]: [way["also"] for way in s["ways"]] for s in found}
+    # CS905 takes the hours of both others.
+    assert also == {"CS901": [["CS904"]], "CS904": [["CS901"]], "CS905": [[]]}
+    # With hours left for one course only, no other one is.
+    found = build(staff, item("CS901"), item("CS904"), max_credits=6)["swap_suggestions"]
+    assert [way["also"] for s in found for way in s["ways"]] == [[], []]
+
+
+# ---------------------------------------------------------------------------
+# What is asked about
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "asked, fields",
+    [
+        ({"course_code": "CS999"}, {}),  # No section of it is on file.
+        ({"course_code": "CS906"}, {}),  # The times of its section are not.
+        ({"status": "Blocked", "missing_prerequisites": ["CS800"]}, {}),
+        ({}, {"max_credits": 3}),  # The registered course has them all.
+        ({"credits": 4}, {"max_credits": 6}),
+    ],
+)
+def test_a_course_that_no_change_of_section_would_let_in_is_not_asked_about(staff, asked, fields):
+    rows = term(**{"CS906 M1": ""})
+    register(SID, rows["CS902 M1"])
+    reply = build(staff, item("CS901", **asked), **fields)
+    assert reply["options"] == [] and reply["swap_suggestions"] == []
+
+
+def test_nor_is_one_that_the_courses_placed_leave_no_hours_for(staff):
+    # Room for one new course, and CS904 has it.
+    rows = term(**{"CS904 M1": "WED 10:00-11:15"})
+    register(SID, rows["CS902 M1"])
+    reply = build(staff, item("CS901"), item("CS904"), max_credits=6)
+    assert [m["course_code"] for m in reply["options"][0]["mappings"]] == ["CS904"]
+    assert reply["swap_suggestions"] == []
+
+
+@pytest.mark.parametrize("beside_an_option", [True, False])
+def test_a_course_the_student_is_in_is_not_asked_about_as_a_new_one(staff, beside_an_option):
+    rows = term(**{"CS902 M2": "SUN 08:00-09:15", "CS904 M1": "WED 10:00-11:15"})
+    register(SID, rows["CS902 M1"])
+    fits = [item("CS904")] if beside_an_option else []
+    reply = build(staff, item("CS901"), item("CS902"), *fits)
+    assert bool(reply["options"]) == beside_an_option
+    assert list(told(reply["swap_suggestions"])) == ["CS901"]
+
+
+def test_a_course_that_fits_as_the_week_is_needs_no_change():
+    """No build leaves such a course out, unless it had no time to look at everything."""
+    first, second = (
+        Section(n, code, "M1", (Meeting(n, 480, 555),)) for n, code in enumerate(("CS901", "CS902"))
+    )
+    week = [Row("CS902", (second,))]
+    assert planner_swaps.suggest(week, [[Row("CS901", free=(first,))]]) == []
+
+
+def test_a_section_with_a_class_at_an_unknown_time_is_known_as_one():
+    # The catalogue leaves a class without a time out of the meetings, and says so beside them.
+    option = {
+        "term_section_id": 1,
+        "section": " M1 ",
+        "meetings": [BuilderMeeting("SUN", "08:00", "09:15")],
+    }
+    ((whole,), (half,)) = (
+        planner_swaps.catalogue_sections("CS901", [{**option, **more}], set())
+        for more in ({}, {"meeting_issue_codes": ["MISSING_MEETING_DATA"]})
+    )
+    assert (whole.label, whole.readable, half.readable) == ("M1", True, False)
+    assert whole.meetings == half.meetings == (Meeting(0, 480, 555),)
+
+
+def test_with_the_hours_for_it_the_same_course_is(staff):
+    rows = term()
+    register(SID, rows["CS902 M1"])
+    assert told(build(staff, item("CS901"), max_credits=6)["swap_suggestions"]) == {
+        "CS901": ["CS902 M1>M2"]
+    }
+
+
+def test_an_exact_total_leaves_nothing_to_gain():
+    rows = term(**{"CS904 M1": "WED 10:00-11:15"})
+    register(SID, rows["CS902 M1"])
+    how = {"gender": "M", "program": OWN, "suggest_swaps": True}
+    baseline = [
+        {
+            "course_key": "CS902",
+            "term_section_id": rows["CS902 M1"].pk,
+            "section": "M1",
+            "day": "SUN",
+            "start_time": "08:30",
+            "end_time": "09:45",
+        }
+    ]
+    asked = [item("CS901"), item("CS904")]
+    assert told(build_plans(YEAR, TERM, asked, baseline, True, **how)["swap_suggestions"]) == {
+        "CS901": ["CS902 M1>M2"]
+    }
+    exact = build_plans(YEAR, TERM, asked, baseline, True, target_credits=3, **how)
+    assert exact["options"] and exact["swap_suggestions"] == []
+
+
+# ---------------------------------------------------------------------------
+# What may change, and to what
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "change, fields",
+    [
+        ({"closed": True}, {}),
+        ({"section": "F2"}, {}),
+        ({"section": "YM2"}, {}),
+        ({"available_capacity": 30, "registered_count": 30}, {}),
+        ({"programmes": (OTHER,)}, {}),
+    ],
+)
+def test_a_section_the_student_cannot_take_is_not_suggested(staff, change, fields):
+    rows = term({k: v for k, v in SECTIONS.items() if k != "CS902 M2"})
+    register(SID, rows["CS902 M1"])
+    programmes = change.pop("programmes", (OWN,)) if "programmes" in change else (OWN,)
+    add_section("CS902 M2", "MON 08:00-09:15", programmes=programmes, **change)
+    assert told(build(staff, item("CS901"), **fields)["swap_suggestions"]) == {"CS901": []}
+
+
+@pytest.mark.parametrize(
+    "change, programmes, allowed",
+    [
+        ({"available_capacity": 30, "registered_count": 30}, (OWN,), {"allow_full_sections": True}),
+        ({}, (OTHER,), {"program_sections_only": False}),
+    ],
+)
+def test_the_rules_of_the_build_hold_for_the_sections_it_suggests(
+    staff, change, programmes, allowed
+):
+    rows = term({k: v for k, v in SECTIONS.items() if k != "CS902 M2"})
+    register(SID, rows["CS902 M1"])
+    add_section("CS902 M2", "MON 08:00-09:15", programmes=programmes, **change)
+    assert told(build(staff, item("CS901"), **allowed)["swap_suggestions"]) == {
+        "CS901": ["CS902 M1>M2"]
+    }
+
+
+@pytest.mark.parametrize("own_programme_only", [True, False])
+@pytest.mark.parametrize(
+    "on_the_section, in_the_plan, stays",
+    [
+        ("مقرر", "ORDINARY COURSE", False),
+        ("مشروع التخرج (1)", "ORDINARY COURSE", True),
+        ("مقرر", "INTERNSHIP", True),
+    ],
+)
+def test_a_project_and_training_stay(staff, on_the_section, in_the_plan, stays, own_programme_only):
+    rows = term()
+    TermSection.objects.filter(course_key="CS902").update(course_name=on_the_section)
+    ProgrammeRequirement.objects.filter(course_code="CS902").update(course_name=in_the_plan)
+    register(SID, rows["CS902 M1"])
+    reply = build(staff, item("CS901"), program_sections_only=own_programme_only)
+    assert told(reply["swap_suggestions"]) == {"CS901": [] if stays else ["CS902 M1>M2"]}
+
+
+def test_a_course_held_in_two_sections_stays(staff):
+    rows = term(**{"CS902 ML1": "THU 08:00-09:15"})
+    register(SID, rows["CS902 M1"], rows["CS902 ML1"])
+    assert told(build(staff, item("CS901"))["swap_suggestions"]) == {"CS901": []}
+
+
+@pytest.mark.parametrize("own_programme_only", [True, False])
+def test_a_section_of_another_course_with_the_same_code_is_no_other_section(
+    staff, own_programme_only
+):
+    rows = term(**{"CS902 M3": "WED 08:00-09:15"})
+    register(SID, rows["CS902 M1"])
+    ProgrammeRequirement.objects.create(
+        program=OTHER, course_code="CS902", course_name="ANOTHER COURSE", programme_term=3
+    )
+    TermSection.objects.filter(pk=rows["CS902 M2"].pk).update(course_name="مقرر آخر")
+    TermSection.objects.filter(pk=rows["CS902 M3"].pk).update(course_name=" مقرر  CS902 ")
+    reply = build(staff, item("CS901"), program_sections_only=own_programme_only)
+    assert told(reply["swap_suggestions"]) == {"CS901": ["CS902 M1>M3"]}
+
+
+def test_the_sections_the_adviser_fixed_for_a_new_course_hold(staff):
+    # M2 of CS901 would fit as the week is. The adviser wants M1.
+    rows = term(**{"CS901 M2": "THU 08:00-09:15"})
+    register(SID, rows["CS902 M1"])
+    reply = build(staff, item("CS901", rows["CS901 M1"]))
+    (way,) = reply["swap_suggestions"][0]["ways"]
+    assert [place["section"] for place in way["places"]] == ["M1"]
+
+
+# ---------------------------------------------------------------------------
+# Courses that have to be in the timetable together
+# ---------------------------------------------------------------------------
+
+
+def test_required_courses_are_let_in_together(staff):
+    rows = term(**{"CS904 M1": "MON 08:30-09:45", "CS902 M3": "WED 10:00-11:15"})
+    register(SID, rows["CS902 M1"], rows["CS903 M1"])
+    asked = [item(code, must_take=True) for code in ("CS901", "CS904")]
+    # M2 of CS902 would do for CS901 alone. With CS904 beside it only M3 does.
+    reply = build(staff, *asked, item("CS905"))
+    assert reply["options"] == []
+    assert told(reply["swap_suggestions"]) == {"CS901+CS904": ["CS902 M1>M3"]}
+
+
+def test_a_required_course_that_waits_for_another_leaves_nothing_to_suggest(staff):
+    rows = term()
+    register(SID, rows["CS902 M1"])
+    waiting = item("CS903", must_take=True, status="Blocked", missing_prerequisites=["CS800"])
+    reply = build(staff, item("CS901", must_take=True), waiting)
+    assert reply["options"] == [] and reply["swap_suggestions"] == []
+
+
+# ---------------------------------------------------------------------------
+# With the registered courses as rows of the plan
+# ---------------------------------------------------------------------------
+
+
+def test_a_registered_row_that_only_stays_is_asked_to_change(staff):
+    rows = term()
+    register(SID, rows["CS902 M1"], rows["CS903 M1"])
+    held = [item(name.split()[0], rows[name], must_take=True) for name in ("CS902 M1", "CS903 M1")]
+    reply = build(staff, *held, item("CS901"), mode="ignore")
+    assert told(reply["swap_suggestions"]) == {"CS901": ["CS902 M1>M2"]}
+    # Allowed to take any section, it needs no suggestion: the build moves it.
+    reply = build(staff, item("CS902", must_take=True), held[1], item("CS901"), mode="ignore")
+    assert reply["options"][0]["scheduled"] == 3 and reply["swap_suggestions"] == []
+
+
+def test_a_registered_row_in_a_section_of_another_programme_may_leave_it(staff):
+    rows = term({name: times for name, times in SECTIONS.items() if name != "CS902 M1"})
+    theirs = add_section("CS902 M1", SECTIONS["CS902 M1"], programmes=(OTHER,))
+    register(SID, theirs)
+    reply = build(staff, item("CS902", theirs, must_take=True), item("CS901"), mode="ignore")
+    assert told(reply["swap_suggestions"]) == {"CS901": ["CS902 M1>M2"]}
+    # And nobody is sent there: CS901 M9 is of that programme only.
+    add_section("CS901 M9", "THU 08:00-09:15", programmes=(OTHER,))
+    assert "M9" not in json.dumps(
+        build(staff, item("CS902", theirs, must_take=True), item("CS901"), mode="ignore")
+    )
+    assert rows
+
+
+def test_a_registered_row_that_may_go_anywhere_is_still_registered(staff):
+    """It cannot stay beside CS903, which only the student could move. What the reply says of it
+    is where it comes from, not that it is new."""
+    rows = term(**{"CS902 M1": SECTIONS["CS903 M1"], "CS902 M2": SECTIONS["CS903 M1"]})
+    register(SID, rows["CS902 M1"], rows["CS903 M1"])
+    held = [item("CS903", rows["CS903 M1"], must_take=True), item("CS902", must_take=True)]
+    (found,) = build(staff, *held, mode="ignore")["swap_suggestions"]
+    assert found["course_codes"] == ["CS902"]
+    # One change is enough: CS902 stays in M1, though M2 meets at the same time.
+    assert told([found]) == {"CS902": ["CS903 M1>M2"]}
+    assert found["ways"][0]["places"] == []
+
+
+def test_a_registered_row_the_adviser_put_elsewhere_is_not_offered_its_old_section(staff):
+    # In M3, by the adviser, CS902 meets CS903. Its own M1 would not, but M3 is what was asked.
+    rows = term(**{"CS902 M3": SECTIONS["CS903 M1"]})
+    register(SID, rows["CS902 M1"], rows["CS903 M1"])
+    held = [
+        item("CS903", rows["CS903 M1"], must_take=True),
+        item("CS902", rows["CS902 M3"], must_take=True),
+    ]
+    (found,) = build(staff, *held, mode="ignore")["swap_suggestions"]
+    assert told([found]) == {"CS902": ["CS903 M1>M2"]}
+    assert [place["section"] for place in found["ways"][0]["places"]] == ["M3"]
+
+
+def test_a_registered_row_the_adviser_put_elsewhere_stays_there(staff):
+    # In M3, by the adviser, it is in the way of CS901. In M2 it would not be.
+    rows = term(**{"CS902 M3": "SUN 09:00-10:15"})
+    register(SID, rows["CS902 M1"])
+    moved = item("CS902", rows["CS902 M3"], must_take=True)
+    reply = build(staff, moved, item("CS901"), mode="ignore")
+    assert told(reply["swap_suggestions"]) == {"CS901": []}
+
+
+def test_registered_courses_that_clash_with_each_other_are_taken_apart(staff):
+    # The student is registered in both. No timetable can have them as they are.
+    rows = term(**{"CS903 M1": SECTIONS["CS902 M1"]})
+    register(SID, rows["CS902 M1"], rows["CS903 M1"])
+    held = [item(name.split()[0], rows[name], must_take=True) for name in ("CS902 M1", "CS903 M1")]
+    reply = build(staff, *held, mode="ignore")
+    assert reply["options"] == []
+    assert told(reply["swap_suggestions"]) == {"CS903": ["CS903 M1>M2", "CS902 M1>M2"]}
+
+
+# ---------------------------------------------------------------------------
+# Courses asked about by themselves, beside the week a student holds
+# ---------------------------------------------------------------------------
+
+
+def beside_the_week(*codes: str) -> dict[str, dict[str, Any]]:
+    """What the advisor chat is given."""
+    kept = get_student_term_baseline(str(SID), YEAR, TERM, snapshot=Snapshot.EFFECTIVE)
+    held = sorted({row["course_key"] for row in kept})
+    return planner_swaps.for_courses(
+        _catalog_for_courses(YEAR, TERM, list(codes), "M", OWN),
+        kept=kept,
+        open_to_held=_catalog_for_courses(YEAR, TERM, held, "M", OWN),
+        program=OWN,
+    )
+
+
+def answers(found: dict[str, dict[str, Any]]) -> dict[str, list[str]]:
+    return told([{"course_codes": [code], "ways": one["ways"]} for code, one in found.items()])
+
+
+def test_each_course_is_answered_for_by_itself():
+    # Together CS901 and CS904 would need more than CS902 to change. Nobody asked for both.
+    rows = term(
+        **{
+            "CS904 M1": SECTIONS["CS901 M1"],
+            "CS905 M1": "THU 08:00-09:15",  # Fits as the week is.
+            "CS906 M1": "",  # Its times are not known.
+        }
+    )
+    register(SID, rows["CS902 M1"], rows["CS903 M1"])
+    found = beside_the_week("CS901", "CS904", "CS905", "CS906", "CS999")
+    assert answers(found) == {"CS901": ["CS902 M1>M2"], "CS904": ["CS902 M1>M2"]}
+    assert all(set(one) == {"complete", "ways"} and one["complete"] for one in found.values())
+
+
+def test_where_the_times_of_one_section_are_unknown_nobody_can_say_that_nothing_helps():
+    rows = term(**{"CS902 M2": SECTIONS["CS901 M1"], "CS901 M2": ""})
+    register(SID, rows["CS902 M1"])
+    assert beside_the_week("CS901") == {"CS901": {"complete": False, "ways": []}}
+
+
+def test_a_course_the_student_is_in_is_asked_about_for_its_other_sections():
+    # M2 of CS902 takes the hours of CS903, which has another section. It takes some of those
+    # of M1 as well, and those would be free.
+    rows = term(**{"CS902 M2": f"SUN 09:00-10:15; {SECTIONS['CS903 M1']}"})
+    register(SID, rows["CS902 M1"], rows["CS903 M1"])
+    assert answers(beside_the_week("CS902", "CS903")) == {"CS902": ["CS902 M1>M2, CS903 M1>M2"]}
+
+
+def test_a_project_the_student_is_in_has_no_other_section_to_ask_about():
+    rows = term(**{"CS902 M2": SECTIONS["CS903 M1"]})
+    TermSection.objects.filter(course_key="CS902").update(course_name="مشروع التخرج (1)")
+    register(SID, rows["CS902 M1"], rows["CS903 M1"])
+    assert beside_the_week("CS902") == {}
+
+
+# ---------------------------------------------------------------------------
+# The promise
+# ---------------------------------------------------------------------------
+
+
+def test_once_the_change_is_made_the_build_places_the_course(staff):
+    rows = term(**{"CS902 M3": "TUE 08:30-09:45", "CS903 M2": "SUN 09:00-10:15"})
+    register(SID, rows["CS902 M1"], rows["CS903 M1"])
+    (found,) = build(staff, item("CS901"), max_credits=9)["swap_suggestions"]
+    assert found["ways"]
+    for way in found["ways"]:
+        sections = {
+            "CS902": rows["CS902 M1"],
+            "CS903": rows["CS903 M1"],
+            **{
+                c["course_code"]: TermSection.objects.get(pk=c["term_section_id"])
+                for c in way["changes"]
+            },
+        }
+        held = [item(code, section, must_take=True) for code, section in sections.items()]
+        reply = build(staff, *held, item("CS901"), mode="ignore", max_credits=9)
+        placed = {m["course_code"]: m["section"] for m in reply["options"][0]["mappings"]}
+        assert placed == {"CS901": "M1", **{code: s.section for code, s in sections.items()}}

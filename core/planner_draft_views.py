@@ -61,6 +61,7 @@ from .services.student_plan_page import (
     held_meetings,
     plan_progress,
     recommended_codes,
+    ways_in,
     why_in_none,
 )
 from .services.student_planner import PlannerUnavailable
@@ -355,6 +356,10 @@ def _draft_json(draft: Any, *, prefer_arabic_names: bool = False) -> dict[str, A
         [row["course_code"] for row in courses if row["status"] == "ready" and not row["held"]],
     )
     compared = compare_options(plan, built, by_code, outlook)
+    # What would let in a course that no timetable has: beside the first one, or beside what is
+    # held when there is none to show.
+    first = compared[0]["option"].get("swap_suggestions") if compared else None
+    ways = ways_in(first or (draft.generated_inputs or {}).get("swap_suggestions") or [])
     names = _names(
         {code for code in codes if code}
         | set(plan.held)
@@ -405,6 +410,7 @@ def _draft_json(draft: Any, *, prefer_arabic_names: bool = False) -> dict[str, A
                 # student could do about it. A course refused before the build has its reason in
                 # `workspace.plan.refused`.
                 "why": why_in_none(code, by_code[code], plan) if code in by_code else "",
+                "ways": ways.get(code),
             }
             for item in unplaced
             for code in [str(item.get("course_code") or "")]

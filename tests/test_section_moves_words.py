@@ -17,8 +17,9 @@ import pytest
 from core.services import section_moves as moves
 from core.services import section_moves_copy as copy
 from core.services import section_moves_page as pages
-from core.services.section_moves import Facts, Way
-from core.services.section_register import DAYS, Person, Section
+from core.services.class_week import DAYS, Facts, facts_of
+from core.services.section_register import Person, Section
+from core.services.section_swaps import CLEAR_WAITING, Way
 from tests import section_moves_support as mv
 from tests.test_timetable_request_words import (
     ARABIC_LETTER,
@@ -113,7 +114,7 @@ def test_what_fills_a_sentence_is_escaped():
 
 
 def test_the_numbers_in_the_sentences_are_the_ones_the_pages_go_by():
-    assert moves.CLEAR_WAITING == 30, "the words say half an hour"
+    assert CLEAR_WAITING == 30, "the words say half an hour"
     assert "half an hour" in copy.STRINGS["order_same"][0]
     assert str(pages._MAX_LIMIT) in copy.STRINGS["limit_wrong"][0]
     assert "one other course" in copy.STRINGS["nothing_fits"][0]
@@ -329,7 +330,7 @@ def someone(**what: object) -> Person:
 
 
 def _verdict(why: str, person: Person | None = None, **found: object) -> moves.Verdict:
-    return moves.Verdict(person or someone(), moves.facts_of([]), (), why, **found)
+    return moves.Verdict(person or someone(), facts_of([]), (), why, **found)
 
 
 def _clash(label: str, *courses: str) -> moves.Blocked:

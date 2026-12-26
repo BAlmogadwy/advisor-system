@@ -19,8 +19,9 @@ from core.models import ProgrammeRequirement, Student
 from core.services import section_moves as moves
 from core.services import timetable_request_checks as checks
 from core.services.academic_settings import save_defaults
-from core.services.section_moves import Facts, Way
-from core.services.section_register import DAYS, Person, Section
+from core.services.class_week import DAYS, Facts, facts_of
+from core.services.section_register import Person, Section
+from core.services.section_swaps import CLEAR_WAITING, Way
 from core.services.student_plan_page import campus_facts
 from tests import section_moves_support as mv
 
@@ -89,9 +90,9 @@ def test_waiting_and_days_are_those_of_the_classes_on_campus():
         mv.in_memory("SUN 10:00-11:00; SUN 09:20-09:40 online", "CS902 M1"),
         mv.in_memory("MON 18:00-19:40 online", "CS903 M1"),
     ]
-    assert moves.facts_of(week) == Facts((0, 2), waiting=45, first=8 * 60, last=14 * 60)
-    assert moves.facts_of([]) == Facts((), waiting=0, first=None, last=None)
-    assert moves.facts_of(week[2:]) == Facts((), waiting=0, first=None, last=None)
+    assert facts_of(week) == Facts((0, 2), waiting=45, first=8 * 60, last=14 * 60)
+    assert facts_of([]) == Facts((), waiting=0, first=None, last=None)
+    assert facts_of(week[2:]) == Facts((), waiting=0, first=None, last=None)
 
 
 def test_a_week_has_the_numbers_the_student_planner_gives_it():
@@ -101,7 +102,7 @@ def test_a_week_has_the_numbers_the_student_planner_gives_it():
             mv.in_memory(_random_times(draw, online=True), f"CS90{n} M1", pk=n)
             for n in range(draw.randrange(6))
         ]
-        facts = moves.facts_of(week)
+        facts = facts_of(week)
         said = campus_facts([row for section in week for row in section.times])
         assert [DAYS[day] for day in facts.days] == said["days"]
         assert facts.waiting == said["idle_minutes"]
@@ -446,7 +447,7 @@ def _everything(term: Term, person: Person, target: Section) -> list[tuple[Secti
 
 
 def _worth(week) -> tuple[int, int]:
-    facts = moves.facts_of(week)
+    facts = facts_of(week)
     return len(facts.days), facts.waiting
 
 
@@ -494,7 +495,7 @@ def test_every_way_is_found_and_none_is_better_than_the_first(limit):
                 if {c.new.id for c in way.changes}
                 == {s.id for s in week if s not in person.sections}
             )
-            assert way.after == moves.facts_of(week) and way.now == moves.facts_of(person.sections)
+            assert way.after == facts_of(week) and way.now == facts_of(person.sections)
             assert all(change.old in person.sections for change in way.changes)
         if found.best is None:
             assert found.why_not in (moves.CLASHES, moves.ONLY_FULL, moves.NO_OTHER_SECTION)
@@ -511,12 +512,12 @@ def test_every_way_is_found_and_none_is_better_than_the_first(limit):
             best_days, best_waiting = len(found.best.after.days), found.best.after.waiting
             for week in itertools.chain(*possible.values()):
                 less_days, less_waiting = days - _worth(week)[0], waiting - _worth(week)[1]
-                if less_days >= 0 and less_waiting > -moves.CLEAR_WAITING:
+                if less_days >= 0 and less_waiting > -CLEAR_WAITING:
                     # Not worse than the week now: so the first is not, and has no more days.
                     assert found.group != moves.LOSE
                     assert best_days <= _worth(week)[0]
                     if best_days == _worth(week)[0]:
-                        assert best_waiting - _worth(week)[1] < moves.CLEAR_WAITING
+                        assert best_waiting - _worth(week)[1] < CLEAR_WAITING
         seen.add(found.group)
     assert seen == set(moves.GROUPS), "the weeks drawn did not show every answer"
 

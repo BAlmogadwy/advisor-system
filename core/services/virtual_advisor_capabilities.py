@@ -36,6 +36,7 @@ from typing import Any
 
 from core.services.access.catalogue import STUDENTS_VIEW
 from core.services.access.resolver import ANY_PROGRAMME, SIDES, pairs_of
+from core.services.class_week import clock_of, minutes_of
 from core.services.rbac import (
     ROLE_ADVISOR,
     ROLE_GENERAL_ADVISOR,
@@ -4319,8 +4320,8 @@ def _compound_incomplete_registered_codes(
         code = normalize_code(row.get("course_key") or row.get("course_code") or "")
         if not code:
             continue
-        start = _compound_clock_minutes(row.get("start_time"))
-        end = _compound_clock_minutes(row.get("end_time"))
+        start = minutes_of(row.get("start_time"))
+        end = minutes_of(row.get("end_time"))
         if (
             str(row.get("source") or "") == "fallback_studying"
             or not str(row.get("section") or "").strip()
@@ -5410,17 +5411,6 @@ def _exec_rank_current_course_drop_impact(
     }
 
 
-def _compound_clock_minutes(value: Any) -> int | None:
-    parts = str(value or "").strip().split(":")
-    if len(parts) not in {2, 3} or any(not part.isdigit() for part in parts):
-        return None
-    hour, minute = int(parts[0]), int(parts[1])
-    second = int(parts[2]) if len(parts) == 3 else 0
-    if not 0 <= hour <= 23 or not 0 <= minute <= 59 or second != 0:
-        return None
-    return hour * 60 + minute
-
-
 def _compound_schedule_metrics(
     rows: list[dict[str, Any]], *, baseline_shape: bool
 ) -> dict[str, Any]:
@@ -5432,10 +5422,8 @@ def _compound_schedule_metrics(
     issues: list[dict[str, Any]] = []
     for row in rows:
         day = str(row.get("day") or "").strip().upper()
-        start = _compound_clock_minutes(
-            row.get("start_time") if baseline_shape else row.get("start")
-        )
-        end = _compound_clock_minutes(row.get("end_time") if baseline_shape else row.get("end"))
+        start = minutes_of(row.get("start_time") if baseline_shape else row.get("start"))
+        end = minutes_of(row.get("end_time") if baseline_shape else row.get("end"))
         if not day or start is None or end is None or end <= start:
             issues.append(
                 {
@@ -5477,8 +5465,8 @@ def _compound_schedule_metrics(
             max(end for _start, end in day_rows) - min(start for start, _end in day_rows)
             for day_rows in by_day.values()
         ),
-        "earliest_start": None if earliest is None else f"{earliest // 60:02d}:{earliest % 60:02d}",
-        "latest_end": None if latest is None else f"{latest // 60:02d}:{latest % 60:02d}",
+        "earliest_start": None if earliest is None else clock_of(earliest),
+        "latest_end": None if latest is None else clock_of(latest),
         "issues": [],
     }
 

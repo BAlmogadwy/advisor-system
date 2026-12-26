@@ -25,6 +25,9 @@ a test, because core never imports scheduler code.
 
 from __future__ import annotations
 
+import re
+from collections.abc import Iterable
+
 from core.services.student_helpers import normalize_code
 
 EXCLUDED_COURSE_CODES: frozenset[str] = frozenset()  # None currently hardcoded
@@ -47,6 +50,12 @@ EXCLUDED_NAME_KEYWORDS = frozenset(
 # Note: plain "project" is intentionally omitted to avoid false-positives
 # like "Project Management" — only multi-word capstone patterns are listed.
 EXCLUDED_NAME_PATTERNS_PROJECT = ("project i", "project ii", "graduation project")
+#: "PROJECT I", and not "PROJECT IMPLEMENTATION".
+_PROJECT = re.compile(
+    "|".join(rf"\b{re.escape(text)}\b" for text in sorted(EXCLUDED_NAME_PATTERNS_PROJECT))
+)
+#: A numbered project in Arabic, as in "مشروع (1)".
+_PROJECT_ARABIC = re.compile(r"مشروع\s*\(\s*\d\s*\)")
 
 
 def is_generate_excluded_course(code: str, course_name: object) -> bool:
@@ -87,5 +96,20 @@ def is_generate_excluded_course(code: str, course_name: object) -> bool:
         if any(kw in name for kw in EXCLUDED_NAME_KEYWORDS):
             return True
         if any(pat in name for pat in EXCLUDED_NAME_PATTERNS_PROJECT):
+            return True
+    return False
+
+
+def stays_with_its_supervisor(names: Iterable[object]) -> bool:
+    """Whether a course of any of these names is a project or training, which no student can take
+    in another section.
+
+    By NAME, never by number: IS383 and DS487 are ordinary courses with the numbers of a project.
+    """
+    for raw in names:
+        name = " ".join(str(raw or "").split()).lower()
+        if any(word in name for word in EXCLUDED_NAME_KEYWORDS):
+            return True
+        if _PROJECT.search(name) or _PROJECT_ARABIC.search(name):
             return True
     return False

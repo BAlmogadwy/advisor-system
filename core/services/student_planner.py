@@ -129,6 +129,9 @@ class PlannerRequest:
     #: options whatever programme the department put the section down for, so "any
     #: section" can always answer "the one you have".
     held_section_ids: tuple[int, ...] = ()
+    #: Whether to say which change of section would let in a course that is left out
+    #: (`planner_swaps`). It is only said: a course that stays put stays put here too.
+    suggest_swaps: bool = False
 
 
 def run_solver(
@@ -144,6 +147,7 @@ def run_solver(
     program: str | None = None,
     require_complete_meetings: bool = False,
     held_section_ids: tuple[int, ...] = (),
+    suggest_swaps: bool = False,
 ) -> dict[str, Any]:
     """THE one place student-facing code reaches the solver.
 
@@ -171,7 +175,7 @@ def run_solver(
         shortlist=shortlist,
         baseline=baseline,
         keep_registered=keep_current_sections,
-        suggest_swaps=False,  # the service emits placeholder strings, never real swaps
+        suggest_swaps=suggest_swaps,
         strict_per_course=False,  # unusable on real data: returns scheduled=0
         # Seats are NOT promised. The reason used to read "available_capacity is
         # NULL on every row", which was true before the 50-section import and is
@@ -184,9 +188,7 @@ def run_solver(
         gender=gender,
         program=program,
         require_complete_meetings=require_complete_meetings,
-        # Named only when there is one, so a caller with nothing held asks for exactly
-        # what it always asked for.
-        **({"held_section_ids": set(held_section_ids)} if held_section_ids else {}),
+        held_section_ids=set(held_section_ids),
     )
 
 
@@ -701,6 +703,7 @@ def build_student_options(request: PlannerRequest) -> dict[str, Any]:
         solver_target = requested_target - current_credit_hours
 
     generated = 0
+    swap_suggestions: list[dict[str, Any]] = []
     solver_options: list[dict[str, Any]] = []
     solver_unscheduled: list[dict[str, Any]] = []
     solver_constraint_failures: list[dict[str, Any]] = []
@@ -743,7 +746,9 @@ def build_student_options(request: PlannerRequest) -> dict[str, Any]:
             program=program,
             require_complete_meetings=request.require_complete_meetings,
             held_section_ids=request.held_section_ids,
+            suggest_swaps=request.suggest_swaps,
         )
+        swap_suggestions = list(result.get("swap_suggestions") or [])
         raw_solver_options = list(result.get("options") or [])
         solver_options = [
             option for option in raw_solver_options if _honours_hard_constraints(option)
@@ -957,6 +962,8 @@ def build_student_options(request: PlannerRequest) -> dict[str, Any]:
                 # Unplaced courses belong to THIS generated option. A1 may place
                 # more courses than A2, so one global list cannot describe both.
                 "unplaced": option_unplaced,
+                # So does what would let them in. Only an option that places the most has any.
+                "swap_suggestions": list(option.get("swap_suggestions") or []),
                 "course_count": _distinct_course_count(combined_mappings),
                 # The baseline repeats once per meeting. Count a course's credits
                 # once, not once per row (nor once per accidentally duplicated
@@ -1000,6 +1007,8 @@ def build_student_options(request: PlannerRequest) -> dict[str, Any]:
         "requested": codes,
         "alternatives": alternatives,
         "unplaced": unplaced,
+        # Beside the best option, or beside what is held when there is none.
+        "swap_suggestions": swap_suggestions,
         "constraint_failures": solver_constraint_failures if not alternatives else [],
         "target_credits": requested_target,
         "target_credits_satisfied": target_fulfilled,

@@ -63,13 +63,14 @@ from core.models import (
     TermSectionProgram,
 )
 from core.services.academic_settings import save_defaults
+from core.services.class_week import DAYS, Meeting
 from core.services.rbac import (
     ROLE_ADVISOR,
     ROLE_EXAM_COMMITTEE,
     ROLE_GENERAL_ADVISOR,
     ROLE_SUPER_ADMIN,
 )
-from core.services.section_register import DAYS, Meeting, Register, Section
+from core.services.section_register import Register, Section
 from tests.timetable_request_support import staff_user
 
 YEAR, TERM = "1448", "1"

@@ -17,12 +17,10 @@ Nothing here writes.
 
 from __future__ import annotations
 
-import re
 from collections import Counter, defaultdict
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from functools import cached_property
-from typing import Any
 
 from django.db.models import Count, OuterRef, QuerySet, Subquery
 
@@ -35,6 +33,7 @@ from core.models import (
     StudentTermSection,
     TermSection,
 )
+from core.services.class_week import Meeting, TimedSection, label_order, read_meetings
 from core.services.course_identity import SharedCodes, registrar_course_name
 from core.services.student_helpers import is_elective_slot, normalize_code
 from core.services.student_plan import current_courses_will_be_done, is_online
@@ -46,37 +45,7 @@ from core.services.student_sections import (
     section_gender,
     section_is_open_to,
 )
-from core.services.timetable_course_exclusion import (
-    EXCLUDED_NAME_KEYWORDS,
-    EXCLUDED_NAME_PATTERNS_PROJECT,
-)
-
-DAYS = ("SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT")
-_DAY_INDEX = {day: index for index, day in enumerate(DAYS)}
-_CLOCK = re.compile(r"(\d{1,2}):(\d{2})(?::00)?", re.ASCII)
-#: The week as one number: a bit for every five minutes of it.
-_STEP = 5
-_DAY_BITS = 24 * 60 // _STEP
-#: "PROJECT I", and not "PROJECT IMPLEMENTATION".
-_PROJECT = re.compile(
-    "|".join(rf"\b{re.escape(text)}\b" for text in sorted(EXCLUDED_NAME_PATTERNS_PROJECT))
-)
-#: A numbered project in Arabic, as in "مشروع (1)".
-_PROJECT_ARABIC = re.compile(r"مشروع\s*\(\s*\d\s*\)")
-
-
-def stays_with_its_supervisor(names: Iterable[object]) -> bool:
-    """Whether a course of any of these names is a project or training.
-
-    By NAME, never by number: IS383 and DS487 are ordinary courses with the numbers of a project.
-    """
-    for raw in names:
-        name = " ".join(str(raw or "").split()).lower()
-        if any(word in name for word in EXCLUDED_NAME_KEYWORDS):
-            return True
-        if _PROJECT.search(name) or _PROJECT_ARABIC.search(name):
-            return True
-    return False
+from core.services.timetable_course_exclusion import stays_with_its_supervisor
 
 
 def code_of(course: str) -> str:
@@ -84,48 +53,8 @@ def code_of(course: str) -> str:
     return course.partition("::")[0]
 
 
-def label_order(label: object) -> tuple[Any, ...]:
-    """M2 before M11."""
-    return tuple(
-        (0, int(part), "") if part.isdigit() else (1, 0, part)
-        for part in re.findall(r"\d+|\D+", str(label or "").upper())
-    )
-
-
-def _minutes(clock: object) -> int | None:
-    match = _CLOCK.fullmatch(str(clock or "").strip())
-    if match is None:
-        return None
-    hours, minutes = int(match[1]), int(match[2])
-    return hours * 60 + minutes if hours <= 23 and minutes <= 59 else None
-
-
-def clock(minutes: int) -> str:
-    return f"{minutes // 60:02d}:{minutes % 60:02d}"
-
-
-@dataclass(frozen=True, order=True)
-class Meeting:
-    """One class of a section, in minutes from midnight."""
-
-    day: int
-    start: int
-    end: int
-    online: bool
-
-    @property
-    def row(self) -> dict[str, Any]:
-        """The class as every page about a timetable names it."""
-        return {
-            "day": DAYS[self.day],
-            "start": clock(self.start),
-            "end": clock(self.end),
-            "online": self.online,
-        }
-
-
 @dataclass(frozen=True)
-class Section:
+class Section(TimedSection):
     """A section somebody sits in this term."""
 
     id: int
@@ -145,43 +74,12 @@ class Section:
     #: Whether that is every class on its record.
     complete: bool = True
 
-    @cached_property
-    def busy(self) -> int:
-        """The five-minute steps of the week it takes, as the bits of one number."""
-        bits = 0
-        for m in self.meetings:
-            first = m.day * _DAY_BITS + m.start // _STEP
-            last = m.day * _DAY_BITS + -(-m.end // _STEP)
-            bits |= (1 << last) - (1 << first)
-        return bits
-
-    @property
-    def readable(self) -> bool:
-        """Whether its whole week is known. Half a week would be compared as if the other half
-        were free; the half that is known still takes its time."""
-        return self.complete and bool(self.meetings)
-
-    @property
-    def times(self) -> list[dict[str, Any]]:
-        return [m.row for m in self.meetings]
-
-    def meets_with(self, others: Iterable[Section]) -> bool:
-        """Whether a class of it is held at the same time as one of theirs."""
-        return any(self.busy & other.busy for other in others)
-
 
 def _meetings_of(row: TermSection) -> tuple[tuple[Meeting, ...], bool]:
     """The classes whose times can be read, and whether those are all there are."""
-    found: set[Meeting] = set()
-    complete = True
-    for m in row.meetings.all():
-        day = _DAY_INDEX.get(str(m.day or "").strip().upper()[:3])
-        start, end = _minutes(m.start_time), _minutes(m.end_time)
-        if day is None or start is None or end is None or end <= start:
-            complete = False
-            continue
-        found.add(Meeting(day, start, end, is_online(m.building)))
-    return tuple(sorted(found)), complete
+    return read_meetings(
+        (m.day, m.start_time, m.end_time, is_online(m.building)) for m in row.meetings.all()
+    )
 
 
 @dataclass(frozen=True)

@@ -9,6 +9,7 @@ else, so the list and the student's card cannot tell it two ways.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
+from typing import Any
 
 from django.utils.html import format_html
 from django.utils.safestring import SafeString
@@ -17,7 +18,9 @@ from core.services import section_moves as moves
 from core.services import timetable_feedback_copy as shared
 from core.services import timetable_request_copy as requests_copy
 from core.services import timetable_request_staff_copy as staff_copy
-from core.services.section_register import DAYS, Person, Section, clock, code_of
+from core.services.class_week import DAYS, Facts, clock_of
+from core.services.section_register import Person, Section, code_of
+from core.services.section_swaps import Way
 from core.services.student_home_cards import arabic_count
 
 bdi = shared.bdi
@@ -616,7 +619,7 @@ def day_names(days: Iterable[int], language: str) -> SafeString:
     return joined(names, language)
 
 
-def free_days_text(facts: moves.Facts, language: str) -> SafeString:
+def free_days_text(facts: Facts, language: str) -> SafeString:
     """The weekdays without a class on campus."""
     free = [day for day in WEEKDAYS if day not in facts.days]
     if not free:
@@ -645,13 +648,13 @@ def times_lines(meetings: Sequence[Mapping[str, object]], language: str) -> list
 # ---------------------------------------------------------------------------
 
 
-def _days_of(way: moves.Way) -> tuple[list[int], list[int]]:
+def _days_of(way: Way[Any]) -> tuple[list[int], list[int]]:
     """The days that are over with, and the days that come instead."""
     now, after = way.now.days, way.after.days
     return [day for day in now if day not in after], [day for day in after if day not in now]
 
 
-def better(way: moves.Way, language: str) -> list[SafeString]:
+def better(way: Way[Any], language: str) -> list[SafeString]:
     gone, come = _days_of(way)
     lines = []
     if gone and not come:
@@ -668,7 +671,7 @@ def better(way: moves.Way, language: str) -> list[SafeString]:
     return lines
 
 
-def worse(way: moves.Way, language: str) -> list[SafeString]:
+def worse(way: Way[Any], language: str) -> list[SafeString]:
     gone, come = _days_of(way)
     lines = []
     if gone and come:
@@ -697,7 +700,7 @@ def _moment(key: str, after: int | None, now: int | None, language: str) -> Safe
 
 
 def clock_text(minutes: int | None) -> SafeString:
-    return bdi("—" if minutes is None else clock(minutes))
+    return bdi("—" if minutes is None else clock_of(minutes))
 
 
 # ---------------------------------------------------------------------------
