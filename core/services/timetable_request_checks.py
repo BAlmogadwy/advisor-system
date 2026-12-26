@@ -280,7 +280,7 @@ def _report(
             times.pop(code, None)
             continue
         hours[code] = change.credits
-        own = sections.get(change.pk)
+        own = sections.get(change.pk) or []
         now: Times = times_of(own) if own else change.to_meetings
         times[code] = now
         # The portal let the student into a section they are registered in.
