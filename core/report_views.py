@@ -25,6 +25,8 @@ from core.services.high_priority_missing import (
     export_missing_high_priority_xlsx,
     run_missing_high_priority_report,
 )
+from core.services.mapped_electives import electives_for_student, mapped_electives
+from core.services.planner_drafts import planning_term
 from core.services.policy import (
     advisor_filter_for_request,
     require_cohort_scope,
@@ -235,7 +237,14 @@ def _build_student_plan_payload(
     prerequisite_map: dict[str, list[str]] | None = None,
     additional_studying_codes: set[str] | None = None,
     strict_passed_only: bool = False,
+    elective_term: tuple[object, object] | None = None,
 ) -> tuple[dict | None, JsonResponse | None]:
+    """The student's plan, term by term, with where they stand in each course.
+
+    With ``elective_term``, a year and a term, each elective of the plan that is not passed
+    has ``electives``: the courses mapped to it in that term (``mapped_electives``), with
+    where the student stands in each. One of them that is being studied is the one it is.
+    """
     program = get_student_program(student_id)
     if not program:
         return None, JsonResponse(
@@ -274,6 +283,15 @@ def _build_student_plan_payload(
             "credit_hours",
         )
     )
+
+    electives = mapped_electives(program, *elective_term) if elective_term else {}
+    credits = (
+        Student.objects.filter(student_id=student_id)
+        .values_list("total_earned_credits", "current_registered_credits")
+        .first()
+        if electives
+        else None
+    ) or (0, 0)
 
     terms: dict[int, list[dict[str, object]]] = {t: [] for t in range(1, 11)}
 
@@ -320,6 +338,16 @@ def _build_student_plan_payload(
             "missing_prereqs": missing_prereqs,
             "importance_score": float(importance_scores.get(code, 0.0)),
         }
+        if code in electives and status != "passed":
+            options = electives_for_student(
+                electives[code],
+                passed=passed,
+                studying=studying,
+                credits=(int(credits[0] or 0), int(credits[1] or 0)),
+                strict_passed_only=strict_passed_only,
+            )
+            taken = [option for option in options if option["status"] == "studying"]
+            item["electives"] = taken if taken and status == "studying" else options
 
         if 1 <= term <= 10:
             terms[term].append(item)
@@ -621,6 +649,21 @@ def export_aggregate_xlsx_view(request: HttpRequest) -> HttpResponse:
     return response
 
 
+def _elective_term(request: HttpRequest) -> tuple[tuple[int, int] | None, JsonResponse | None]:
+    """The term whose elective mapping is asked for: the one named, or the one being planned."""
+    if not request.GET.get("year") and not request.GET.get("term"):
+        year, term = planning_term()
+        return (int(year), int(term)), None
+    asked = []
+    for name in ("year", "term"):
+        value, err = _parse_int(request.GET.get(name), name)
+        if err:
+            return None, err
+        assert value is not None
+        asked.append(value)
+    return (asked[0], asked[1]), None
+
+
 @role_required(ROLE_ADVISOR)
 @require_GET
 @_plain_query
@@ -640,9 +683,14 @@ def student_plan_view(request: HttpRequest) -> JsonResponse:
         return mode_err
     assert mode is not None
 
+    elective_term, term_err = _elective_term(request)
+    if term_err:
+        return term_err
+
     payload, payload_err = _build_student_plan_payload(
         student_id,
         strict_passed_only=mode == "strict",
+        elective_term=elective_term,
     )
     if payload_err:
         return payload_err
@@ -671,9 +719,14 @@ def export_student_plan_csv_view(request: HttpRequest) -> HttpResponse:
         return mode_err
     assert mode is not None
 
+    elective_term, term_err = _elective_term(request)
+    if term_err:
+        return term_err
+
     payload, payload_err = _build_student_plan_payload(
         student_id,
         strict_passed_only=mode == "strict",
+        elective_term=elective_term,
     )
     if payload_err:
         return payload_err
@@ -692,6 +745,7 @@ def export_student_plan_csv_view(request: HttpRequest) -> HttpResponse:
             "status",
             "can_register",
             "prerequisites",
+            "elective_courses",
         ]
     )
 
@@ -710,6 +764,7 @@ def export_student_plan_csv_view(request: HttpRequest) -> HttpResponse:
                     course["status"],
                     course["can_register"],
                     ",".join(course["prerequisites"]),
+                    ",".join(one["course_code"] for one in course.get("electives", ())),
                 ]
             )
 
