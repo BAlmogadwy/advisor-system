@@ -232,6 +232,9 @@ const IS_AR = document.documentElement.lang === 'ar';
     hpMeta: (count, discount, minScore, topK) => IS_AR ? `الطلاب المُبلغ عنهم: ${count} • الخصم=${discount} • الحد الأدنى=${minScore} • أعلى=${topK}` : `Flagged students: ${count} • discount=${discount} • min_score=${minScore} • top_k=${topK}`,
     noFlaggedStudents: IS_AR ? 'لا يوجد طلاب مُبلغ عنهم.' : 'No flagged students.',
     hpLoaded: IS_AR ? 'تم تحميل تقرير الأولوية العالية' : 'Missing high priority report loaded',
+    hpDefaults: IS_AR ? 'القيم الافتراضية' : 'Using defaults',
+    hpChanged: IS_AR ? 'قيم معدّلة' : 'Changed',
+    hpJoinYearsInvalid: IS_AR ? 'اكتب سنة الالتحاق هكذا: 45 أو 1445. ولأكثر من سنة: 44, 45.' : 'Write the join year like 45 or 1445. For more than one: 44, 45.',
 
     // ── Export ──
     linkCopied: (label, path) => IS_AR ? `تم نسخ ${label}: ${path}` : `${label} copied to clipboard: ${path}`,
@@ -349,7 +352,7 @@ const IS_AR = document.documentElement.lang === 'ar';
     exportLink: IS_AR ? 'رابط التصدير' : 'Export link',
     /* Export filters a link still lacks, named for the reader; English keeps
        the query-parameter names it always showed. */
-    exportField: (f) => (IS_AR ? ({ year: 'السنة', semester: 'الفصل', student_id: 'الرقم الجامعي', course_code: 'رمز المقرر', advisor_id: 'معرّف المرشد' }[f] || f) : f),
+    exportField: (f) => (IS_AR ? ({ year: 'السنة', semester: 'الفصل', student_id: 'الرقم الجامعي', course_code: 'رمز المقرر', advisor_id: 'معرّف المرشد', join_years: 'سنوات الالتحاق' }[f] || f) : f),
     /* requireFields names the empty inputs by element id; Arabic names them
        by what they hold. */
     requiredFieldName: (id) => (IS_AR ? (/Year$/.test(id) ? 'السنة' : /Semester$/.test(id) ? 'الفصل' : /Course$/.test(id) ? 'رمز المقرر' : id) : id),
@@ -2505,17 +2508,55 @@ const IS_AR = document.documentElement.lang === 'ar';
     }
   }
 
-  q('hpSemester')?.addEventListener('input', syncHighPriorityParity);
-  syncHighPriorityParity();
+  /* The report and both of its Excel buttons ask for what the filters say now. */
+  function hpQuery() {
+    const params = {
+      year: 'hpYear', semester: 'hpSemester', section: 'hpSection', program: 'hpProgram',
+      join_years: 'hpJoin', term_parity: 'hpParity', discount: 'hpDiscount',
+      min_score: 'hpMinScore', top_k: 'hpTopK', studying_counts_as_passed: 'hpStudying',
+    };
+    return Object.entries(params)
+      .map(([name, id]) => `${name}=${encodeURIComponent((q(id)?.value || '').trim())}`)
+      .join('&');
+  }
+
+  /* 45 or 1445, one or more: as _parse_join_years reads them on the server. */
+  function hpJoinYearsValid(value) {
+    return value.split(/[,\u060c\s]+/).every((part) => /^[\d\u0660-\u0669]{0,7}$/.test(part));
+  }
+
+  function hpIsDefault(el) {
+    if (el instanceof HTMLSelectElement) return el.options[el.selectedIndex]?.defaultSelected;
+    /* The server takes its default for an empty box. */
+    return !el.value.trim() || Number(el.value) === Number(el.defaultValue);
+  }
+
+  function syncHighPriorityFilters() {
+    syncHighPriorityParity();
+    const href = `/export/missing-high-priority.xlsx?${hpQuery()}`;
+    ['hpXlsx', 'exHighPriorityXlsx'].forEach((id) => { if (q(id)) q(id).href = href; });
+    const badge = document.querySelector('.hp-adv-defaults-badge');
+    const advanced = ['hpDiscount', 'hpMinScore', 'hpTopK', 'hpStudying'].map(q).filter(Boolean);
+    if (badge) badge.textContent = advanced.every(hpIsDefault) ? T.hpDefaults : T.hpChanged;
+  }
+
+  ['input', 'change'].forEach((type) => q('highpriority')?.addEventListener(type, syncHighPriorityFilters));
+  /* Before the click that downloads: a value the browser filled in sends no event. */
+  ['hpXlsx', 'exHighPriorityXlsx'].forEach((id) => q(id)?.addEventListener('click', syncHighPriorityFilters));
+  syncHighPriorityFilters();
 
   q('hpRun').onclick = async () => {
     if (!requireFields(['hpYear','hpSemester'], 'hpMeta', T.highPriorityReport)) return;
-    syncHighPriorityParity();
+    if (!hpJoinYearsValid(q('hpJoin').value)) {
+      q('hpMeta').textContent = T.hpJoinYearsInvalid;
+      toast(T.hpJoinYearsInvalid, false);
+      return;
+    }
+    syncHighPriorityFilters();
     const btn = q('hpRun');
     btn.disabled = true;
     btn.textContent = T.running;
-    const url = `/report/missing-high-priority/?year=${encodeURIComponent(q('hpYear').value)}&semester=${encodeURIComponent(q('hpSemester').value)}&section=${encodeURIComponent(q('hpSection').value)}&program=${encodeURIComponent(q('hpProgram').value)}&join_years=${encodeURIComponent(q('hpJoin').value)}&term_parity=${encodeURIComponent(q('hpParity').value)}&discount=${encodeURIComponent(q('hpDiscount').value)}&min_score=${encodeURIComponent(q('hpMinScore').value)}&top_k=${encodeURIComponent(q('hpTopK').value)}&studying_counts_as_passed=${encodeURIComponent(q('hpStudying').value)}`;
-    q('hpXlsx').href = `/export/missing-high-priority.xlsx?year=${encodeURIComponent(q('hpYear').value)}&semester=${encodeURIComponent(q('hpSemester').value)}&section=${encodeURIComponent(q('hpSection').value)}&program=${encodeURIComponent(q('hpProgram').value)}&join_years=${encodeURIComponent(q('hpJoin').value)}&term_parity=${encodeURIComponent(q('hpParity').value)}&discount=${encodeURIComponent(q('hpDiscount').value)}&min_score=${encodeURIComponent(q('hpMinScore').value)}&top_k=${encodeURIComponent(q('hpTopK').value)}&studying_counts_as_passed=${encodeURIComponent(q('hpStudying').value)}`;
+    const url = `/report/missing-high-priority/?${hpQuery()}`;
 
     const tbody = document.querySelector('#hpTable tbody');
     if (!tbody) return;
@@ -2578,7 +2619,7 @@ const IS_AR = document.documentElement.lang === 'ar';
     q('exDebugCsv').href = `/export/recommendation-debug.csv?year=${encodeURIComponent(q('dbgYear')?.value || '')}&semester=${encodeURIComponent(q('dbgSemester')?.value || '')}&section=${encodeURIComponent(q('dbgSection')?.value || '')}&program=${encodeURIComponent(q('dbgProgram')?.value || '')}&join_years=${encodeURIComponent(q('dbgJoin')?.value || '')}&limit=${encodeURIComponent(q('dbgLimit')?.value || '')}`;
     q('exEligibilityCsv').href = `/export/course-eligibility.csv?course_code=${encodeURIComponent(q('elCourse')?.value || '')}&section=${encodeURIComponent(q('elSection')?.value || '')}&program=${encodeURIComponent(q('elProgram')?.value || '')}&join_years=${encodeURIComponent(q('elJoin')?.value || '')}&mode=${encodeURIComponent(q('elMode')?.value || 'strict')}`;
     q('exAdvisorCsv').href = '/advisor-portfolio/';  // portfolio is now standalone
-    q('exHighPriorityXlsx').href = `/export/missing-high-priority.xlsx?year=${encodeURIComponent(q('hpYear')?.value || '')}&semester=${encodeURIComponent(q('hpSemester')?.value || '')}&section=${encodeURIComponent(q('hpSection')?.value || '')}&program=${encodeURIComponent(q('hpProgram')?.value || '')}&join_years=${encodeURIComponent(q('hpJoin')?.value || '')}&term_parity=${encodeURIComponent(q('hpParity')?.value || '0')}&discount=${encodeURIComponent(q('hpDiscount')?.value || '1_over_d')}&min_score=${encodeURIComponent(q('hpMinScore')?.value || '2.0')}&top_k=${encodeURIComponent(q('hpTopK')?.value || '10')}&studying_counts_as_passed=${encodeURIComponent(q('hpStudying')?.value || 'false')}`;
+    syncHighPriorityFilters();
     requestSidebarBadgeUpdate();
   }
 
@@ -2655,7 +2696,8 @@ const IS_AR = document.documentElement.lang === 'ar';
       if (u.pathname.includes('/export/missing-high-priority.xlsx')) {
         const out = [];
         if (!p.get('year')) out.push('year');
-        if (!p.get('semester')) out.push('semester');
+        if (!['1', '2'].includes(p.get('semester'))) out.push('semester');
+        if (!hpJoinYearsValid(p.get('join_years') || '')) out.push('join_years');
         return out;
       }
       return [];

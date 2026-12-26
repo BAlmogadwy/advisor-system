@@ -10,6 +10,7 @@ from core.services.recommender import (
     calculate_real_student_term,
     get_all_department_courses,
 )
+from core.services.reporting import counts_as_demand
 from core.services.student_helpers import (
     normalize_code,
 )
@@ -137,10 +138,16 @@ def run_missing_high_priority_report(
     top_k_per_student: int,
     studying_counts_as_passed: bool,
     advisor_id: StudentFilter = None,
+    leave_out_who_left: bool = False,
 ) -> dict[str, Any]:
     """Students who miss a high-priority course that is due.
 
     ``advisor_id`` keeps the report to one advisor's students.
+
+    ``leave_out_who_left`` leaves out those who will not come back, by the same rule as
+    planning (``counts_as_demand``): students on leave and visitors stay. The report's own
+    screen and its Excel file ask for it. The advisors' portfolio does not: it lists every
+    student of the advisor, and works out their risk from the same courses.
     """
     students = _get_all_filtered_students(section, program, join_year_prefixes, advisor_id)
     program_cache: dict[str, dict[str, Any]] = {}
@@ -151,9 +158,17 @@ def run_missing_high_priority_report(
     # here keeps that check free of per-course queries.
     _student_programs: dict[int, str] = {}
     _student_credits: dict[int, tuple[int, int]] = {}
-    for sid_val, prog_val, earned_val, reg_val in Student.objects.filter(
+    for sid_val, prog_val, earned_val, reg_val, status in Student.objects.filter(
         student_id__in=students
-    ).values_list("student_id", "program", "total_earned_credits", "current_registered_credits"):
+    ).values_list(
+        "student_id",
+        "program",
+        "total_earned_credits",
+        "current_registered_credits",
+        "status",
+    ):
+        if leave_out_who_left and not counts_as_demand(status):
+            continue
         if prog_val:
             _student_programs[sid_val] = prog_val
         _student_credits[sid_val] = (earned_val or 0, reg_val or 0)

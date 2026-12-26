@@ -1904,6 +1904,26 @@ def export_course_eligibility_csv_view(request: HttpRequest) -> HttpResponseBase
     return response
 
 
+def _parse_join_years(value: str | None) -> tuple[list[str] | None, JsonResponse | None]:
+    """The first digits of the student numbers to keep, from ``45``, ``1445`` or ``44, 45``.
+
+    A student number starts with the last two digits of the year of joining, so ``1445``
+    is ``45``. Anything that is not a number is refused: it would filter nobody out.
+    """
+    prefixes = []
+    for part in re.split(r"[,\u060c\s]+", (value or "").strip()):
+        if not part:
+            continue
+        if not part.isdecimal() or len(part) > 7:
+            return None, JsonResponse(
+                {"error": "join_years must be years such as 45 or 1445, separated by commas"},
+                status=400,
+            )
+        digits = "".join(str(int(digit)) for digit in part)
+        prefixes.append(digits[2:] if len(digits) == 4 and digits.startswith("14") else digits)
+    return prefixes or None, None
+
+
 @role_required(ROLE_ADVISOR)
 @require_GET
 @_plain_query
@@ -1922,10 +1942,9 @@ def missing_high_priority_view(request: HttpRequest) -> JsonResponse:
 
     section = (request.GET.get("section") or "").strip().upper() or None
     program = (request.GET.get("program") or "").strip().upper() or None
-    join_years_raw = (request.GET.get("join_years") or "").strip()
-    join_years = (
-        [x.strip() for x in join_years_raw.split(",") if x.strip()] if join_years_raw else None
-    )
+    join_years, err = _parse_join_years(request.GET.get("join_years"))
+    if err:
+        return err
 
     scope_err = require_program_scope(request, program)
     if scope_err:
@@ -1958,6 +1977,7 @@ def missing_high_priority_view(request: HttpRequest) -> JsonResponse:
         top_k_per_student=top_k,
         studying_counts_as_passed=studying_counts,
         advisor_id=advisor_filter_for_request(request),
+        leave_out_who_left=True,
     )
     return JsonResponse(payload)
 
@@ -2072,10 +2092,9 @@ def export_missing_high_priority_xlsx_view(request: HttpRequest) -> HttpResponse
 
     section = (request.GET.get("section") or "").strip().upper() or None
     program = (request.GET.get("program") or "").strip().upper() or None
-    join_years_raw = (request.GET.get("join_years") or "").strip()
-    join_years = (
-        [x.strip() for x in join_years_raw.split(",") if x.strip()] if join_years_raw else None
-    )
+    join_years, err = _parse_join_years(request.GET.get("join_years"))
+    if err:
+        return err
 
     scope_err = require_program_scope(request, program)
     if scope_err:
@@ -2105,6 +2124,7 @@ def export_missing_high_priority_xlsx_view(request: HttpRequest) -> HttpResponse
             top_k_per_student=top_k,
             studying_counts_as_passed=studying_counts,
             advisor_id=advisor_filter_for_request(request),
+            leave_out_who_left=True,
         )
     except RuntimeError as exc:
         return JsonResponse({"error": str(exc)}, status=500)
