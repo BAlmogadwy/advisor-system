@@ -378,3 +378,17 @@
   with the other. The chat's sentences about it are in
   `core/services/section_sentences.py`. The check of its answers knows them word for word, as
   lines of their own, and takes anything put differently for a claim like any other.
+
+## ADR-021: An elective of the plan is shown as the courses mapped to it
+- **Decision:** `mapped_electives.electives_of_plan` says what an elective of a plan (AI1, DS2) can
+  still be for one student in one term: the courses the department has mapped to it for that term.
+  Every screen, report, file and answer of the AI adviser names those. A term that nothing is
+  mapped for keeps the elective's own name, and the list of one term is never used for another.
+- **Status:** Accepted
+- **Date:** 2026-12-26
+- **Rationale:** Nobody can register in AI1, and a forecast cannot know which course a later term
+  will offer.
+- **Consequences:** The code of the row stays AI1 inside the reports, the maps and the links; only
+  what a person reads changes. A course being taken counts for one elective, by the rule of the
+  forecast. "University Elective" and "Free Elective" rows are no placeholders in this sense and
+  stay as they are.
