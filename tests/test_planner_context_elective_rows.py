@@ -7,6 +7,9 @@ rows are being met already. The forecast has known this since #285 (``elective_r
 the planner context now asks the same policy, with the arguments the graduation report builds
 (``registered_elective_rows_filled``), and tags each recommended row it fills. The page shows the
 tag in keep mode (tests/test_planner_board_fetch_browser.py).
+
+GS courses are university electives, so GS311 meets GSE1. GS333 finds no second University
+Elective row open and is counted for the free one.
 """
 
 from __future__ import annotations
@@ -125,15 +128,15 @@ def test_the_context_tags_the_elective_rows_the_registered_courses_fill(
 
     tags = {rec["course_code"]: rec.get("filled_by") for rec in payload["recommendations"]}
     assert tags == {
-        "FE1": {"course_code": "GS311", "basis": BASIS_HOURS},
-        "GSE1": {"course_code": "GS333", "basis": BASIS_HOURS},
+        "FE1": {"course_code": "GS333", "basis": BASIS_HOURS},
+        "GSE1": {"course_code": "GS311", "basis": BASIS_HOURS},
         # A Mandatory row is never one a course outside the plan counts for.
         "PF210": None,
     }
     # The same answer by row code, for the plan's own rows too.
     assert payload["elective_rows_filled"] == {
-        "FE1": {"course_code": "GS311", "basis": BASIS_HOURS},
-        "GSE1": {"course_code": "GS333", "basis": BASIS_HOURS},
+        "FE1": {"course_code": "GS333", "basis": BASIS_HOURS},
+        "GSE1": {"course_code": "GS311", "basis": BASIS_HOURS},
     }
     # The rows stay recommendations like any other: the tag is a hint, not a removal.
     assert [rec["course_code"] for rec in payload["recommendations"]] == ["FE1", "GSE1", "PF210"]
@@ -147,8 +150,8 @@ def test_the_planner_and_the_forecast_name_the_same_rows(filling_student: Studen
 
     assert [row.as_dict() for row in filling.filled] == report["baseline_elective_rows_filled"]
     assert [(row.course_code, row.row_code) for row in filling.filled] == [
-        ("GS311", "FE1"),
-        ("GS333", "GSE1"),
+        ("GS311", "GSE1"),
+        ("GS333", "FE1"),
     ]
 
 

@@ -166,10 +166,37 @@ def test_a_mapped_course_whose_row_is_done_takes_the_next_program_elective_row()
     assert _filled({"ER463": 3}, passed={"ER1"}) == [("ER463", "ER2", BASIS_CATALOGUE)]
 
 
-def test_any_other_course_takes_the_earliest_row_the_registrar_resolves() -> None:
-    """A general-studies course: a Free or University Elective row of its hours."""
-    assert _filled({"ER201": 3, "GS303": 2}) == [("GS303", "ERFE1", BASIS_HOURS)]
-    assert _filled({"GS303": 2}, passed={"ERFE1"}) == [("GS303", "ERGSE1", BASIS_HOURS)]
+def test_a_gs_course_takes_a_university_row_and_any_other_course_a_free_row() -> None:
+    """The kind of course decides, not which of the two rows is due first (ERFE1 is)."""
+    assert _filled({"ER201": 3, "GS303": 2}) == [("GS303", "ERGSE1", BASIS_HOURS)]
+    assert _filled({"ER201": 3, "PHT436": 2}) == [("PHT436", "ERFE1", BASIS_HOURS)]
+    assert _filled({"GS303": 2, "PHT436": 2}) == [
+        ("GS303", "ERGSE1", BASIS_HOURS),
+        ("PHT436", "ERFE1", BASIS_HOURS),
+    ]
+    # A named course key is still the course.
+    assert _filled({"GS303::ETHICS": 2}) == [("GS303::ETHICS", "ERGSE1", BASIS_HOURS)]
+
+
+def test_a_course_whose_own_kind_of_row_is_done_takes_the_other_kind() -> None:
+    assert _filled({"GS303": 2}, passed={"ERGSE1"}) == [("GS303", "ERFE1", BASIS_HOURS)]
+    assert _filled({"PHT436": 2}, passed={"ERFE1"}) == [("PHT436", "ERGSE1", BASIS_HOURS)]
+
+
+def test_every_course_gets_its_own_kind_of_row_before_one_takes_the_other_kind() -> None:
+    """GS303 comes first and finds no University row left; the Free row is still PHT436's."""
+    assert _filled({"GS303": 2, "PHT436": 2}, passed={"ERGSE1"}) == [
+        ("PHT436", "ERFE1", BASIS_HOURS)
+    ]
+
+
+def test_an_elective_the_department_lists_is_no_university_elective_whatever_its_code() -> None:
+    plan = _rows(("GSE3", 3, 5, UNIVERSITY), ("ER1", 3, 8, PE))
+    _catalogue("GS463")
+    filling = elective_rows_filled(
+        PROG, YEAR, TERM, current={"GS463": 3}, plan_rows=plan, passed=set()
+    )
+    assert [(row.row_code, row.basis) for row in filling.filled] == [("ER1", BASIS_CATALOGUE)]
 
 
 def test_the_kind_of_row_comes_before_its_due_term() -> None:
@@ -225,8 +252,8 @@ def test_what_is_never_filled() -> None:
 def test_one_course_for_one_row() -> None:
     """Three 2-hour courses, two 2-hour rows: the third fills nothing."""
     assert _filled({"GS303": 2, "GS243": 2, "GS311": 2}) == [
-        ("GS243", "ERFE1", BASIS_HOURS),
-        ("GS303", "ERGSE1", BASIS_HOURS),
+        ("GS243", "ERGSE1", BASIS_HOURS),
+        ("GS303", "ERFE1", BASIS_HOURS),
     ]
 
 
@@ -263,7 +290,7 @@ def test_a_marked_row_that_no_course_carries_any_longer_is_unbacked() -> None:
     # A course of other hours that the mapping does not name is not its carrier,
     # and goes on to fill a row of its own.
     assert unbacked({"ER1": 0, "GS303": 2}) == {"ER1"}
-    assert _filled({"ER1": 0, "GS303": 2}) == [("GS303", "ERFE1", BASIS_HOURS)]
+    assert _filled({"ER1": 0, "GS303": 2}) == [("GS303", "ERGSE1", BASIS_HOURS)]
     # A row with hours of its own is a registration, whatever else is listed.
     assert unbacked({"ERFE1": 2}) == frozenset()
     # A named course key is still the course the mapping names.
@@ -282,7 +309,7 @@ def test_the_mapping_decides_which_of_two_marked_rows_a_course_carries() -> None
     assert (both.filled, both.unbacked) == ((), frozenset())
     one = filling({"ER1": 0, "ER2": 0, "ER463": 3, "GS303": 2})
     assert one.unbacked == {"ER1"}
-    assert [(row.course_code, row.row_code) for row in one.filled] == [("GS303", "ERFE1")]
+    assert [(row.course_code, row.row_code) for row in one.filled] == [("GS303", "ERGSE1")]
 
 
 def test_a_plan_row_that_carries_no_hours_is_not_a_marked_slot() -> None:

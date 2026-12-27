@@ -392,3 +392,20 @@
   what a person reads changes. A course being taken counts for one elective, by the rule of the
   forecast. "University Elective" and "Free Elective" rows are no placeholders in this sense and
   stay as they are.
+
+## ADR-022: The forecast plans university and free electives in either main term
+- **Decision:** In the simulated terms of `student_graduation`, a GSE or FE row may be planned in
+  any main term from its own on. It takes only the hours that the courses tied to a term leave
+  free. A programme elective keeps the odd or even term of the plan, like a required course. In
+  `elective_row_filling`, a registered GS course is counted for a University Elective row and any
+  other course that the department does not list for a Free Elective row, before either takes the
+  other kind.
+- **Status:** Accepted
+- **Date:** 2026-12-27
+- **Rationale:** The owner: "GSE and FE but not program electives". In 1448/1, 344 of 1,901
+  registrations for these rows were in the other term.
+- **Consequences:** The row waits rather than the course: a course pushed out of its term waits two
+  terms, a GSE one. Measured against an exact search, the forecast finds the shortest plan for
+  3,885 of 3,901 students (3,730 before); it stays a plan made term by term, not a search. The
+  recommender (`recommender.py`) is untouched, so the lists of suggested courses, and the running
+  term of a forecast that starts from them, still name a GSE or FE only in the term of the plan.
