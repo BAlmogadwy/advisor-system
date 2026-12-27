@@ -482,7 +482,6 @@ def test_classes_that_change_together_are_judged_at_their_new_times(both_needed)
     SectionPlacement.objects.filter(term_section__course_code="MATH102").update(day="TUE")
     ai = week.section("AI101", "TUE 09:00-10:15")
     answer = week.preview(week.row(ai), "09:20", whole_section=True)
-    # Tuesday's clash is Tuesday's own, not an effect of Sunday's change.
     assert [(one["day"], _met(one["new"])) for one in answer["classes"]] == [
         ("SUN", []),
         ("TUE", [("room", "MATH102"), ("time", "MATH102")]),
@@ -495,6 +494,21 @@ def test_classes_that_change_together_are_judged_at_their_new_times(both_needed)
     answer = week.preview(week.row(ai), "09:20", whole_section=True)
     assert [one["day"] for one in answer["classes"]] == ["SUN"]
     assert answer["locked"] == [{"day": "TUE", "start": "09:00"}]
+
+
+def test_each_class_that_changes_says_its_own_clashes_once(both_needed) -> None:
+    """AI101's Tuesday class already meets MATH102's second section; students take
+    the first. Twenty minutes later Sunday's meets that one, and no pair is left:
+    Tuesday's clash blocks them too now, and it is Tuesday's to say."""
+    week = both_needed
+    SectionPlacement.objects.update(room="")
+    ai = week.section("AI101", "TUE 09:00-10:15")
+    week.section("MATH102", "TUE 10:00-11:15", label="S2")
+    answer = week.preview(week.row(ai), "09:20", whole_section=True)
+    assert [
+        (one["day"], [(i["other"]["section"], i["severity"]) for i in one["new"]["items"]])
+        for one in answer["classes"]
+    ] == [("SUN", [("S1", "critical")]), ("TUE", [("S2", "critical")])]
 
 
 def test_a_class_never_clashes_with_its_own_copy(week) -> None:

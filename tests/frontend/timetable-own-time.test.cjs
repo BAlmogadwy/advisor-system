@@ -106,11 +106,13 @@ test('the window opens at the class’s time: its slot, its length, the steps fr
 
 test('a class with its own time opens at it, its steps still from its regular slot; a class alone at its time has no days to choose', t => {
   const own = { regular_slot: { start: '09:00', end: '10:15' } };
-  const h = page(t, { rows: [row(10, 'SUN', '09:10', '10:25', own), row(11, 'TUE', '09:10', '10:25', own), row(13, 'WED', '09:10', '10:25', { regular_slot: { start: '09:20', end: '10:35' } })] });
+  const h = page(t, { rows: [row(10, 'SUN', '09:10', '10:25', own), row(11, 'TUE', '09:10', '10:25', own), row(13, 'WED', '09:10', '10:25', { regular_slot: { start: '09:20', end: '10:35' } }),
+    row(14, 'THU', '09:05', '10:25', own)] });
   open(h);
   assert.equal(text(h, 'Sub'), 'Regular slot: Sunday, Tuesday 09:00–10:15. It stays 75 minutes long: the end moves with the start.');
   assert.deepEqual([starts(h), pressed(h)], [['09:10', 'Ends 10:25'], ['+10']]);
-  // Wednesday’s is at that time too, from another column: not one of them.
+  // Wednesday’s is at that time too, from another column, and Thursday’s starts
+  // at another time: not one of them.
   assert.equal(plain(el(h, 'Choices').textContent), 'Sunday, Tuesday togetherSunday only');
   h.w.UXControls.dialog.close(el(h, 'Dialog'));
   open(h, h.rows[2]);
@@ -209,19 +211,53 @@ test('only the newest start is asked about: its clashes first, then its seats', 
     { placement_id: 10, day: 'SUN', start: '09:10', end: '10:25' }, { placement_id: 11, day: 'TUE', start: '09:10', end: '10:25' }] }] }]);
   await last(h).reply(seats('09:10', '10:25', { best: { before: best(28), after: best(30) }, unresolved_course_delta: 9 }));
   assert.deepEqual(shows(h, 'Seats'), ['Missing seats: 28 → 30 (best seating)']);
-  // The seats of a start that is no longer the one typed are not shown either.
+  // The seats of a start that is no longer the one typed are not shown either,
+  // and those of one that waited for them are not asked for.
   step(h, 15);
   await tick(h);
   await last(h).reply(both(h, '09:15', '10:30'));
   const late = last(h);
+  step(h, -5);
+  await tick(h);
+  await last(h).reply(both(h, '08:55', '10:10'));
   step(h, 5);
+  const asked = h.calls.length;
   await late.reply(seats('09:15', '10:30', { best: { before: best(28), after: best(99) } }));
-  assert.deepEqual([shows(h, 'Clashes'), shows(h, 'Seats')], [['Checking what it changes…'], []]);
+  assert.deepEqual([shows(h, 'Clashes'), shows(h, 'Seats'), h.calls.length], [['Checking what it changes…'], [], asked]);
+  // The same for its clashes: 09:10 waits for the answer about 09:05, and is
+  // not asked about once another start is typed.
+  await tick(h);
+  const first = last(h);
+  step(h, 10);
+  await tick(h);
+  step(h, 15);
+  await first.reply(both(h, '09:05', '10:20'));
+  assert.equal(last(h), first);
+  await tick(h);
+  assert.equal(last(h).body.start_time, '09:15');
   // Back at its own time there is nothing to ask.
   step(h, 0);
   const before = h.calls.length;
   await tick(h);
   assert.deepEqual([shows(h, 'Clashes'), shows(h, 'Seats'), h.calls.length, el(h, 'Save').disabled], [['This is its time now.'], [], before, true]);
+});
+
+test('a choice made while an answer is out is asked about, whatever was typed just before it', async t => {
+  const h = page(t);
+  open(h);
+  step(h, 5);
+  await tick(h);
+  step(h, 10);
+  const typed = [...h.timers.values()];
+  const one = el(h, 'Choices').querySelector('input[value="one"]');
+  one.checked = true;
+  one.dispatchEvent(new h.w.Event('change', { bubbles: true }));
+  // The choice is asked for at once, before the pause of the start typed ends.
+  const chosen = [...h.timers].filter(([, run]) => !typed.includes(run));
+  chosen.forEach(([id, run]) => { h.timers.delete(id); run(); });
+  await tick(h);
+  await last(h).reply(both(h, '09:05', '10:20'));
+  assert.deepEqual(h.calls.map(call => call.body), [{ start_time: '09:05', whole_section: true }, { start_time: '09:10', whole_section: false }]);
 });
 
 test('one day alone is asked about at once, and saved alone', async t => {
@@ -365,6 +401,7 @@ test('the lock can be put with the new time, or alone', async t => {
   assert.deepEqual(h.saved.map(({ lock, words }) => [lock, plain(words)]), [[true, 'New time: Sunday 09:00–10:15. Locked.']]);
   // The next class starts from the beginning: no lock, no error, nothing typed.
   open(h);
+  assert.equal(el(h, 'Lock').checked, false);
   el(h, 'Lock').click();
   type(h, 'x');
   type(h, '', 'change');
@@ -403,8 +440,10 @@ test('a refused save says why and keeps the window, or says it on the page when 
   el(h, 'Lock').click();
   await save(h);
   h.w.UXControls.dialog.close(el(h, 'Dialog'));
+  // By then it is open for another class: that one stays.
+  open(h, h.rows[2]);
   await last(h).reply({ data: { placement: h.rows[0], placements: [h.rows[0]], before: [], after: [] } });
-  assert.equal(h.saved.length, 1);
+  assert.deepEqual([h.saved.length, isOpen(h), starts(h)], [1, true, ['13:00', 'Ends 14:40']]);
 });
 
 test('while the window is open the page’s hold, a refusal or a change of the class stops the save, in words', async t => {
@@ -447,6 +486,17 @@ test('a class whose time cannot change here opens nothing; closing the window dr
   h.w.UXControls.dialog.close(el(h, 'Dialog'));
   await tick(h);
   assert.equal(h.calls.length, 0);
+  // Closed while its clashes, and then while its seats, are out: they come to nothing.
+  for (const after of [0, 1]) {
+    open(h);
+    step(h, 10);
+    await tick(h);
+    if (after) await last(h).reply(both(h, '09:10', '10:25'));
+    h.w.UXControls.dialog.close(el(h, 'Dialog'));
+    const asked = h.calls.length;
+    await last(h).reply(after ? seats('09:10', '10:25', { unresolved_course_delta: 1 }) : both(h, '09:10', '10:25'));
+    assert.deepEqual([h.calls.length, isOpen(h)], [asked, false]);
+  }
   h.api.sync();
   // A page without the dialog has no window to start.
   el(h, 'Dialog').remove();

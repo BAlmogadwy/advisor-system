@@ -195,7 +195,7 @@
     const quick = Number(baseline?.unresolved_courses) || 0;
     const [from, to] = proven ? [before.total, after.total] : [quick, quick + (Number(outcome.unresolved_course_delta) || 0)];
     const pair = (a, b) => `${Number(a).toLocaleString('en-US')} ${WORDS.arrow} ${Number(b).toLocaleString('en-US')}`;
-    const parts = proven && before.layout === 'tiered'
+    const parts = proven
       ? [['high_risk', WORDS.highRisk], ['required', WORDS.required], ['flexible', WORDS.flexible]]
         .filter(([key]) => before[key] > 0 || after[key] > 0).map(([key, label]) => `${label} ${pair(before[key], after[key])}`)
       : [];
@@ -423,9 +423,7 @@
       save();
     });
     dialog.addEventListener('ux-dialog-close', event => {
-      if (event.target !== dialog) return;
-      clearTimeout(timer);
-      session = null;
+      if (event.target === dialog) session = null;
     });
     return { open, sync };
   }

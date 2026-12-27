@@ -515,7 +515,6 @@ const OWN_TIME = window.TimetableOwnTime?.start({
   async saved({ p, data, lock, words }) {
     TW.undoStack.push({ type: 'own_time', placement_id: p.id, before: data.before, after: data.after, lock });
     TW.redoStack = [];
-    boardNav?.active(cardStop(p.id));
     await selectBoard(TW.boardId);
     updateUndoRedoButtons();
     reportEdit(words, data.placements.map(row => row.id), { data });

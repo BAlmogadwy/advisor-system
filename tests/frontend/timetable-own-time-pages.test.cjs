@@ -39,8 +39,8 @@ const NONE = { severity: 'ok', counts: { critical: 0, warning: 0, info: 0 }, ite
 
 /* The page `name` with timetable 1 open: Term 2 (board 2) and, in split view's
    second pane, Term 8. `change(boards)` edits the classes first. `goingBack`:
-   what the server says an Optimise would put back. */
-async function openPage(t, name, { change = () => {}, goingBack = 0, arabic = false } = {}) {
+   what the server says an Optimise would put back; `blocked`: its blocked times. */
+async function openPage(t, name, { change = () => {}, goingBack = 0, blocked = [], arabic = false } = {}) {
   const side = PAGES[name], split = name === 'split';
   const template = read(`core/templates/core/${side.template}.html`);
   assert.equal(template.split(DIALOG).length, 2, 'the page has the window once');
@@ -49,7 +49,9 @@ async function openPage(t, name, { change = () => {}, goingBack = 0, arabic = fa
   const dom = new JSDOM(html, { runScripts: 'outside-only', url: side.url, pretendToBeVisual: true });
   const w = dom.window, d = w.document, errors = [], boards = PLACEMENTS();
   change(boards);
-  const h = { w, d, side, split, boards, sent: [], toasts: [], asked: [], agrees: false, busy: 0, goingBack };
+  // `late`: a request whose answer waits until the test calls `arrive()`.
+  const h = { w, d, side, split, boards, sent: [], toasts: [], asked: [], agrees: false, busy: 0, goingBack, late: null, arrive: null };
+  const shown = { ...scenario, blocked_slots: blocked };
   w.addEventListener('error', event => errors.push(event.error));
   t.after(async () => { await settle(); w.close(); assert.deepEqual(errors, []); });
   d.documentElement.lang = arabic ? 'ar' : 'en';
@@ -95,8 +97,8 @@ async function openPage(t, name, { change = () => {}, goingBack = 0, arabic = fa
       return { ok: true, candidates: [] };
     }
     if (url === '/ops/tw/scenarios/1/student-groups/') return { ok: true, student_groups: GROUPS({ boards }) };
-    if (url.startsWith('/ops/tw/scenarios/?')) return { scenarios: [scenario] };
-    if (url === '/ops/tw/scenarios/1/') return { ok: true, scenario, active_job: null, own_times_unlocked: h.goingBack };
+    if (url.startsWith('/ops/tw/scenarios/?')) return { scenarios: [shown] };
+    if (url === '/ops/tw/scenarios/1/') return { ok: true, scenario: shown, active_job: null, own_times_unlocked: h.goingBack };
     if (url.startsWith('/ops/tw/boards/?')) return { boards: BOARDS };
     if (/\/boards\/\d+\/$/.test(url)) {
       const board = Number(/(\d+)\/$/.exec(url)[1]);
@@ -111,14 +113,13 @@ async function openPage(t, name, { change = () => {}, goingBack = 0, arabic = fa
   };
   w.fetch = async (url, options = {}) => {
     const text = JSON.stringify(answer(url, options));
-    h.busy += 1;
-    await settle();
-    h.busy -= 1;
+    if (h.late?.test(url)) await new Promise(resolve => { h.arrive = resolve; });
+    else { h.busy += 1; await settle(); h.busy -= 1; }
     return { ok: true, status: 200, redirected: false, headers: { get: () => null }, json: async () => JSON.parse(text) };
   };
   for (const id of ['twYear', 'twTerm']) if (d.getElementById(id)) d.getElementById(id).value = id === 'twYear' ? '1448' : '2';
   for (const file of side.scripts) {
-    const own = split ? '\n;globalThis.__page = { S, TIME_WORDS };' : '\n;globalThis.__page = { S: TW, REFUSAL, ISSUE_KINDS, TONE_LEAD, moveDetailHtml };';
+    const own = split ? '\n;globalThis.__page = { S, TIME_WORDS, SPLIT_MOVE_WORDS };' : '\n;globalThis.__page = { S: TW, REFUSAL, ISSUE_KINDS, TONE_LEAD, moveDetailHtml, computeBoardIssues };';
     w.eval(read(`static/js/${file}.js`) + (file === side.scripts.at(-1) ? own : ''));
     if (file === 'shared-utils') {
       w.notify = Object.fromEntries(['success', 'warning', 'error', 'info'].map(kind => [kind, said => h.toasts.push(plain(said))]));
@@ -187,7 +188,9 @@ forBoth('a class with its own time stands in the column of its regular slot and 
     own(boards[8][0], '16:10');
   } });
   if (h.split) {
-    assert.deepEqual([10, 11, 14, 80].map(id => only(drawn(h, id))), ['SUN 09:00 (08:50–10:05)', 'TUE 09:00', 'WED 14:45 (15:00–16:40)', 'WED 16:00 (16:10–17:25)']);
+    assert.deepEqual([10, 11, 14].map(id => only(drawn(h, id))), ['SUN 09:00 (08:50–10:05)', 'TUE 09:00', 'WED 14:45 (15:00–16:40)']);
+    // In the first pane's week, and in the second pane's plain table.
+    assert.deepEqual(drawn(h, 80), Array(2).fill('WED 16:00 (16:10–17:25)'));
     // The second group's week.
     h.d.querySelector('.tws-pane[data-idx="0"] .gtab[data-group="1"]').click();
     await idle(h);
@@ -203,6 +206,16 @@ forBoth('a class with its own time stands in the column of its regular slot and 
     await idle(h);
     assert.deepEqual([10, 11, 12, 14].map(id => only(drawn(h, id))), inWeeks.slice(0, 4), view);
   }
+});
+
+forBoth('a lab that starts after every lecture column stays in the row of its regular slot', async (t, page) => {
+  const h = await openPage(t, page, { change: boards => {
+    Object.assign(boards[2][3], { start_time: '16:30', end_time: '18:10' });
+    own(boards[2][3], '17:20');
+  } });
+  // Split view lists a week's labs under it as well, by their own times.
+  assert.equal(only(drawn(h, 14)), `WED 16:00 (17:20–19:00)${h.split ? ' + WED 16:30 (17:20–19:00)' : ''}`);
+  assert.doesNotMatch([...h.d.querySelectorAll('.pane-note')].map(note => plain(note.textContent)).join(), /GS104/);
 });
 
 forBoth('the selection says the time and the regular slot; its button opens the window, and a saved change is one undo entry', async (t, page) => {
@@ -225,6 +238,49 @@ forBoth('the selection says the time and the regular slot; its button opens the 
   assert.deepEqual(sent(h), [['placements/10/own-time/', { restore: [state(10, '09:10', '10:25', '09:10', '09:00'), state(11, '09:10', '10:25', '09:10', '09:00')], override: false }]]);
   assert.deepEqual([10, 11].map(id => only(drawn(h, id))), ['SUN 09:00 (09:10–10:25)', 'TUE 09:00 (09:10–10:25)']);
   assert.deepEqual(h.asked, []);
+  // Another change after an undo: what was undone is not there to redo any more.
+  await history(h, 'undo');
+  assert.equal(h.d.getElementById(h.side.redo).disabled, false);
+  await select(h, 10);
+  opener(h).click();
+  await give(h, '09:05');
+  assert.equal(h.d.getElementById(h.side.redo).disabled, true);
+});
+
+forBoth('the seats take long to count: the change can be saved before, and nothing of the page waits for them', async (t, page) => {
+  const h = await openPage(t, page);
+  await select(h, 10);
+  h.late = /student-outcome-candidates/;
+  opener(h).click();
+  const field = time(h, 'Start');
+  field.value = '09:10';
+  field.dispatchEvent(new h.w.Event('input', { bubbles: true }));
+  await wait(() => h.arrive, 'the seats are asked for');
+  await settle();
+  assert.match(plain(time(h, 'Seats').textContent), /counting/);
+  assert.deepEqual([time(h, 'Save').disabled, time(h, 'Note').textContent], [false, '']);
+  time(h, 'Form').dispatchEvent(new h.w.Event('submit', { bubbles: true, cancelable: true }));
+  await wait(() => !isOpen(h), 'it is saved');
+  h.arrive();
+  await idle(h);
+  assert.deepEqual(sent(h).map(([url]) => url), ['placements/10/own-time/']);
+  assert.deepEqual([10, 11].map(id => only(drawn(h, id))), ['SUN 09:00 (09:10–10:25)', 'TUE 09:00 (09:10–10:25)']);
+});
+
+forBoth('all the meetings of the section are listed as the board has them', async (t, page) => {
+  // The section's own list, as the last optimiser run left it.
+  const listed = ['SUN', 'TUE'].map(day => ({ day, start_time: '09:00', end_time: '10:15', room: 'R1', instructor: 'Dr A' }));
+  const h = await openPage(t, page, { change: boards => boards[2].slice(0, 2).forEach(row => { row.meetings = listed; }) });
+  const meetings = () => (h.split ? [...h.d.querySelectorAll('#twsDrawerBody .meeting-row .t')] : [...panel(h).querySelectorAll('li.ux-meta bdi[dir="ltr"]')]).map(line => plain(line.textContent));
+  await select(h, 10);
+  if (h.split) h.w.openDrawer(0, 10);
+  assert.deepEqual(meetings(), Array(2).fill('09:00–10:15'));
+  (h.split ? h.d.getElementById('twsDrawerTime') : opener(h)).click();
+  await give(h, '09:10');
+  assert.deepEqual(meetings(), Array(2).fill('09:10–10:25'));
+  if (!h.split) return;
+  assert.match(plain(h.d.getElementById('twsDrawerSub').textContent), /09:10–10:25/);
+  assert.equal(h.d.activeElement?.id, 'twsDrawerTime', 'drawn again, with the keyboard still on its button');
 });
 
 forBoth('a change that locked the class is undone over its own lock, and the slot’s note then says no more than the slot', async (t, page) => {
@@ -242,7 +298,7 @@ forBoth('a change that locked the class is undone over its own lock, and the slo
 });
 
 forBoth('T opens it for the class that has the keyboard; one whose time cannot change says why instead', async (t, page) => {
-  const h = await openPage(t, page, { change: boards => { boards[2][0].is_locked = true; } });
+  const h = await openPage(t, page, { change: boards => { boards[2][0].is_locked = true; boards[2][1].shared_with_other_scenario = true; } });
   const key = init => h.d.activeElement.dispatchEvent(new h.w.KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
   const press = async id => {
     const card = cards(h, id)[0];
@@ -255,15 +311,22 @@ forBoth('T opens it for the class that has the keyboard; one whose time cannot c
   await press(14);
   assert.equal(isOpen(h), true);
   assert.equal(plain(time(h, 'Title').textContent), 'Change time GS104 S1');
+  // The keys of the page do nothing to the class behind the window.
+  time(h, 'Steps').firstElementChild.focus();
+  for (const pressed of [{ key: 'Delete' }, { key: 'l', code: 'KeyL' }, { key: 't', code: 'KeyT' }]) key(pressed);
+  await settle();
+  assert.deepEqual([isOpen(h), sent(h), h.asked], [true, [], []]);
   h.w.UXControls.dialog.close(time(h, 'Dialog'));
   await idle(h);
   h.toasts.length = 0;
   await press(10);
   await press(15);
+  await press(11);
   assert.equal(isOpen(h), false);
-  assert.equal(h.toasts.length, 2, h.toasts.join());
+  assert.equal(h.toasts.length, 3, h.toasts.join());
   assert.match(h.toasts[0], /locked/);
   assert.equal(h.toasts[1], 'An English section moves only by its weekly patterns.');
+  assert.match(h.toasts[2], /^Another scenario owns/);
   // An English class has no button for it at all.
   await select(h, 15);
   assert.equal(opener(h), null);
@@ -304,8 +367,80 @@ forBoth('an Optimise says first how many classes it would put back, and afterwar
   assert.equal(sent(h).length, 1);
 });
 
+test('workspace: a class with its own time is on the grid, and blocked with the slot it is drawn in', async t => {
+  const h = await openPage(t, 'workspace', { change: boards => { own(boards[2][0], '08:50'); own(boards[2][3], '15:00'); }, blocked: [{ day: 'SUN', start: '09:00', end: '10:15' }] });
+  const issues = h.page.computeBoardIssues().rows.filter(row => ['offGrid', 'blocked'].includes(row.kind)).map(row => [row.kind, ...(row.ids || [])].join(' '));
+  assert.deepEqual([...issues], ['blocked 10']);
+});
+
+test('split: the other pane that shows the class is drawn again too', async t => {
+  const h = await openPage(t, 'split');
+  h.page.S.panes[1].boardId = 2;
+  await h.w.loadAndRenderPane(1);
+  await select(h, 10);
+  opener(h).click();
+  await give(h, '09:10');
+  assert.deepEqual(drawn(h, 10), Array(2).fill('SUN 09:00 (09:10–10:25)'));
+});
+
+test('split: T where no class is says so, also while one is selected', async t => {
+  const h = await openPage(t, 'split');
+  await select(h, 10);
+  h.d.activeElement.dispatchEvent(new h.w.KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+  h.d.querySelector('.tws-pane[data-idx="0"] .week-grid .cell[data-day="THU"][data-start="10:30"]').focus();
+  h.d.activeElement.dispatchEvent(new h.w.KeyboardEvent('keydown', { key: 't', code: 'KeyT', bubbles: true, cancelable: true }));
+  assert.equal(isOpen(h), false);
+});
+
+test('split: a class with its own time is suggested, protected, dragged and carried by its slot', async t => {
+  const h = await openPage(t, 'split', { change: boards => { own(boards[2][0], '08:50'); own(boards[2][3], '15:00'); own(boards[8][0], '16:10'); } });
+  const { S } = h.page;
+  const row = S.panes[0].boardData.placements.find(p => p.id === 10);
+  const offered = h.w.buildSplitSlotCandidates(0, row).filter(one => one.day === 'SUN').map(one => one.start).sort();
+  assert.deepEqual([...offered], LECTURES.map(slot => slot.start).filter(start => start !== '09:00'));
+  await select(h, 10);
+  const protect = () => panel(h).querySelector('.tws-protect-btn[data-protect="time"]');
+  protect().click();
+  await idle(h);
+  assert.deepEqual([protect().classList.contains('on'), plain(panel(h).querySelector('.tws-protect-panel .tws-protect-note').textContent)], [true, 'protected time SUN 09:00']);
+  protect().click();
+  await idle(h);
+  // Let go in the slot it is drawn in, in a week and in a plain table: it stays.
+  const drop = async (id, idx, day, start) => {
+    const pane = h.d.querySelector(`.tws-pane[data-idx="${idx}"]`), data = {};
+    const fire = (type, on) => {
+      const event = new h.w.MouseEvent(type, { bubbles: true, cancelable: true });
+      event.dataTransfer = { setData: (_type, value) => { data.value = value; }, getData: () => data.value, effectAllowed: '' };
+      on.dispatchEvent(event);
+    };
+    fire('dragstart', pane.querySelector(`.cell.filled[data-placement-id="${id}"]`));
+    fire('drop', pane.querySelector(`.cell[data-day="${day}"][data-start="${start}"]`));
+    await idle(h);
+    return sent(h);
+  };
+  assert.deepEqual(await drop(10, 0, 'SUN', '09:00'), []);
+  assert.deepEqual(await drop(80, 1, 'WED', '16:00'), []);
+  // The row beside a lab's own gives it the lab time it has: nothing is said to move there.
+  const key = name => h.d.activeElement.dispatchEvent(new h.w.KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }));
+  key('Tab');
+  h.d.querySelector('.tws-pane[data-idx="0"] .cell[data-placement-id="14"]').focus();
+  key('Enter');
+  await idle(h);
+  key('Enter');
+  key('ArrowUp');
+  assert.match(plain(h.d.getElementById('twsGridSaid').textContent), /^Moving GS104 S1: choose a time/);
+  key('Enter');
+  await idle(h);
+  assert.deepEqual(sent(h), []);
+});
+
 test('workspace: a class dropped where it is drawn stays as it is; elsewhere it is an ordinary move', async t => {
-  const h = await openPage(t, 'workspace', { change: boards => { own(boards[2][0], '08:50'); own(boards[2][3], '15:00'); } });
+  const h = await openPage(t, 'workspace', { change: boards => {
+    own(boards[2][0], '08:50');
+    Object.assign(boards[2][2], { start_time: '10:50', end_time: '12:05' });
+    own(boards[2][2], '10:40');
+    own(boards[2][3], '15:00');
+  } });
   // Onto a cell of the table the class is drawn in now.
   const drop = async (id, day, start) => {
     const cell = cards(h, id)[0].closest('[role="grid"]').querySelector(`.tw-cell[data-day="${day}"][data-start="${start}"]`);
@@ -317,7 +452,9 @@ test('workspace: a class dropped where it is drawn stays as it is; elsewhere it 
     return sent(h).map(([url, body]) => [url, ...Object.values(body)].join(' '));
   };
   assert.deepEqual(await drop(10, 'SUN', '09:00'), []);
+  assert.deepEqual(await drop(12, 'MON', '10:50'), [], 'its slot’s column, though it shares as much with the one before');
   assert.deepEqual(await drop(14, 'WED', '14:45'), [], 'a lab, in the column its slot is drawn in');
+  assert.deepEqual(await drop(14, 'WED', '14:30'), [], 'the column beside it gives a lab the time it has');
   h.d.querySelectorAll('input[name="twGroupBy"]')[1].checked = true;
   h.d.querySelectorAll('input[name="twGroupBy"]')[1].dispatchEvent(new h.w.Event('change', { bubbles: true }));
   await idle(h);
