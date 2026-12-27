@@ -1747,9 +1747,12 @@ def import_timetable_delta_artifact(
                         loaded, current_state=current_state
                     )
                 except TimetableDeltaError as exc:
+                    # ``exc`` says what is not as the file wants it (``--traceback`` shows it). Of a
+                    # file that is not applied yet that is its own work, not what changed here.
                     raise TimetableDeltaError(
-                        f"Term {term} is neither as the baseline has it nor as this file wants "
-                        f"it. {exc} Export a new baseline and make the file again."
+                        f"Term {term} is neither as the baseline has it nor as this file wants it: "
+                        "something of it changed here after the baseline was written. Export a new "
+                        "baseline and make the file again."
                     ) from exc
                 _validate_already_applied_expectations(
                     loaded=loaded,

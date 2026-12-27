@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -152,6 +153,16 @@ def _scraped(student_id: int, term: Term) -> set[tuple[str, str]]:
     return set(links.values_list("term_section__course_key", "term_section__section"))
 
 
+def _neither(term: Term) -> str:
+    """The refusal of a term that changed, the same whatever the file does. What is not as the file
+    wants it is in its cause: before the file is applied that is the file's own work."""
+    said = (
+        f"Term {term} is neither as the baseline has it nor as this file wants it: something of it "
+        "changed here after the baseline was written. Export a new baseline and make the file again."
+    )
+    return f"^{re.escape(said)}$"
+
+
 # ---------------------------------------------------------------- the file on its way, in each state
 
 
@@ -235,10 +246,9 @@ def test_a_change_of_the_files_own_term_in_between_is_refused(delta_world, what)
         "a registration": lambda: register(student(1003), delta_world.section_c),
     }[what]()
     before = rows_of(FIRST), rows_of(SECOND)
-    said = rf"Term {delta_world.term} is neither as the baseline has it nor .* new baseline"
-    with pytest.raises(importer.TimetableDeltaError, match=said):
+    with pytest.raises(importer.TimetableDeltaError, match=_neither(delta_world.term)):
         delta_world.file.dry_run()
-    with pytest.raises(importer.TimetableDeltaError, match=said):
+    with pytest.raises(importer.TimetableDeltaError, match=_neither(delta_world.term)):
         importer.import_timetable_delta_artifact(delta_world.file.path, apply=True)
     assert (rows_of(FIRST), rows_of(SECOND)) == before
 
@@ -380,8 +390,9 @@ def test_a_new_section_brings_its_programmes_and_its_term(tmp_path):
     }
     assert file.document["metadata"]["programmes"]["new_sections_take"] == 1
     new.program_links.all().delete()
-    with pytest.raises(importer.TimetableDeltaError, match="programmes of its sections differ"):
+    with pytest.raises(importer.TimetableDeltaError, match=_neither(SECOND)) as refused:
         file.dry_run()
+    assert str(refused.value.__cause__) == "The programmes of its sections differ."
 
 
 def test_a_file_never_says_other_programmes_than_the_live_site_has(tmp_path):
@@ -567,8 +578,9 @@ def test_a_change_after_the_file_was_applied_is_not_mistaken_for_it(delta_world,
     delta_world.file.apply()
     change(delta_world)
     before = rows_of(FIRST)
-    with pytest.raises(importer.TimetableDeltaError, match=f"neither as .*{said}"):
+    with pytest.raises(importer.TimetableDeltaError, match=_neither(FIRST)) as refused:
         delta_world.file.dry_run()
+    assert re.search(said, str(refused.value.__cause__))
     assert rows_of(FIRST) == before
 
 
