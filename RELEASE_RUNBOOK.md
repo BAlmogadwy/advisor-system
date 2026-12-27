@@ -926,13 +926,15 @@ read: it brings what is not online yet.
 Both cases go the same way. These are the commands for 1448/2; for another term change
 `--year` and `--term`, nothing else. The files hold student numbers. On the scraping computer
 they go into `outputs/`, which Git ignores. Never put a student number or a piece of a file in
-a ticket, a log, a commit or a chat.
+a ticket, a log, a commit or a chat. Step 7 deletes the files: do it too when you stop before
+the end.
 
-1. **Write down what is online.** On the server, in `~/ovh-migration`. It only reads:
+1. **Write down what is online.** On the server, in `~/ovh-migration`. It only reads the
+   database. `--force`, here and in step 3, replaces the file of an earlier try:
 
    ```sh
    sudo docker compose exec -T advisor-web python manage.py export_timetable_baseline \
-     --year 1448 --term 2 --output /tmp/timetable-baseline.json
+     --year 1448 --term 2 --output /tmp/timetable-baseline.json --force
    ```
 
 2. **Copy it to the scraping computer**, in Git Bash there, in the checkout (PowerShell
@@ -952,11 +954,11 @@ a ticket, a log, a commit or a chat.
    python -c "import sqlite3; sqlite3.connect('file:db.sqlite3?mode=ro', uri=True).backup(sqlite3.connect('outputs/timetable-copy.sqlite3'))"
    python manage.py export_timetable_delta --year 1448 --term 2 \
      --baseline outputs/timetable-baseline.json --target outputs/timetable-copy.sqlite3 \
-     --output outputs/timetable-delta.json
+     --output outputs/timetable-delta.json --force
    ```
 
    It says how many registrations, sections and times change, what stays as it is online,
-   and why. `Nothing to publish` means that the two have the same.
+   and why. `Nothing to publish` means that the two have the same: go on with step 7.
 
    **It stops when the file would leave students without any registration of the term**, and
    says how many. They dropped everything, or their page of this term was not read: the copy
@@ -1001,13 +1003,21 @@ a ticket, a log, a commit or a chat.
      --expect-count student_term_sections_removed=<n>
    ```
 
-6. **Check.** The second command of step 4 again: now it has to say that what the file
-   changes is in place already. Confirm `/health/`, and record counts only.
+6. **Check.** Make the dry run once more. Now it has to say that what this file changes is in
+   place already:
+
+   ```sh
+   sudo docker compose exec -T advisor-web python manage.py import_timetable_delta \
+     /tmp/timetable-delta.json
+   ```
+
+   Confirm `/health/`, and record counts only.
 7. **Delete the files**, on the server and on the scraping computer:
 
    ```sh
    sudo docker compose exec -T advisor-web sh -c 'rm -f /tmp/timetable-*.json*'
-   rm outputs/timetable-*
+   rm -f outputs/timetable-baseline.json outputs/timetable-copy.sqlite3 \
+     outputs/timetable-delta.json*
    ```
 
 The import is one transaction. It takes a few seconds; meanwhile nobody can change a
