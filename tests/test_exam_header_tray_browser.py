@@ -485,6 +485,34 @@ class ExamHeaderTrayBrowserTests(StaticLiveServerTestCase):
                 expect(page.locator("#examHistorySummary")).to_be_focused()
                 page.context.close()
 
+    def test_a_row_of_the_saved_timetables_keeps_its_date_and_term_inside_on_a_phone(self) -> None:
+        def only_look(route) -> None:
+            answer = route.fetch()
+            data = answer.json()
+            for run in data["runs"]:
+                run["can_edit"] = run["can_delete"] = False
+            route.fulfill(response=answer, json=data)
+
+        for language in ("en", "ar"):
+            for width in (390, 320):
+                page = self._page(language, width, wide_font=True)
+                expect(page.locator("#historyList .et-copy-btn")).to_have_count(1)
+                # The longest line there is: after the term it says "View only".
+                page.route("**/ops/exam-timetable/list/*", only_look)
+                page.evaluate("loadHistory(1)")
+                expect(page.locator("#historyList .et-copy-btn")).to_have_count(0)
+                page.locator("#examHistorySummary").click()
+                line = page.locator("#historyList .et-run-info small")
+                expect(line).to_be_visible()
+                expect(line).to_contain_text(str(EXAM_TERM))
+                out = line.evaluate(
+                    "node => { const line = node.getBoundingClientRect(),"
+                    " row = node.parentElement.getBoundingClientRect();"
+                    " return Math.max(row.left - line.left, line.right - row.right); }"
+                )
+                self.assertLessEqual(out, 1, f"{language} {width}px")
+                page.context.close()
+
     def _assert_in_window(self, facts: dict, where: str) -> None:
         self.assertTrue(facts["shown"], where)
         self.assertGreaterEqual(facts["left"], 0, f"{where}: {facts}")

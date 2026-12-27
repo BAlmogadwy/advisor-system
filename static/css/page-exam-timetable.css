@@ -2946,7 +2946,6 @@ main.exam-builder-page #historyList .et-run-info strong {
 main.exam-builder-page #historyList .et-run-info small {
   color: var(--et-muted);
   font-size: var(--text-xs);
-  white-space: nowrap;
 }
 main.exam-builder-page #historyPagination { gap: 12px; }
 main.exam-builder-page #historyPages {
