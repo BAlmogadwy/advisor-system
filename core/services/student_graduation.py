@@ -307,6 +307,7 @@ def _current_course_state(
         term=term,
         studying_rows=studying_rows,
         credit_map=credit_by_code,
+        running=_running(query_cache),
     )
     by_code: dict[str, dict] = {}
     for row in rows:
@@ -636,6 +637,17 @@ def forecast_term() -> real_sections.Term:
     return planned if int(planned.term) in MAIN_TERMS else real_sections.running()
 
 
+def _running(query_cache: dict[object, object] | None) -> real_sections.Term:
+    """The running term, asked once for all the forecasts that share the cache."""
+    known = query_cache.get("running_term") if query_cache is not None else None
+    if isinstance(known, real_sections.Term):
+        return known
+    now = real_sections.running()
+    if query_cache is not None:
+        query_cache["running_term"] = now
+    return now
+
+
 class RecordByThen(NamedTuple):
     """What a student's record is when a term starts."""
 
@@ -668,7 +680,7 @@ def taken_now(
     """
     from core.models import StudentCourse
 
-    now = real_sections.running()
+    now = _running(query_cache)
     registered, _credits = _current_course_state(
         student_id,
         int(now.year),
@@ -716,9 +728,9 @@ def record_by_then(
     forecast counts the courses of its own first term: a plan row at the plan's hours, and for a
     course outside the plan the elective row it fills.
     """
-    if not current_courses_will_be_done(str(year), str(term)):
+    now = _running(query_cache)
+    if not current_courses_will_be_done(str(year), str(term), now):
         return RecordByThen(passed, earned, [])
-    now = real_sections.running()
     key = ("record_by_then", int(student_id), *now)
     known = query_cache.get(key) if query_cache is not None else None
     if not isinstance(known, tuple):
@@ -879,7 +891,8 @@ def build_graduation_report(
     actual_passed, actual_studying = _passed_and_studying(student_id, _query_cache)
     # The scenario starts where the term does. The lists of what is passed and in progress stay
     # those of today.
-    later = current_courses_will_be_done(str(year), str(term))
+    now = _running(_query_cache)
+    later = current_courses_will_be_done(str(year), str(term), now)
     passed_by_then, earned_by_then, studied_now = record_by_then(
         student_id,
         year,
@@ -1213,8 +1226,8 @@ def build_graduation_report(
         # Being studied now, and taken as passed before the starting term begins. In the shape of
         # a term with its courses, for whoever names the electives by the mapping of that term.
         "studied_before_planning_baseline": {
-            "academic_year": real_sections.running().year,
-            "term": real_sections.running().term,
+            "academic_year": now.year,
+            "term": now.term,
             "courses": [{**course, "status": "studying"} for course in studied_now],
         },
         "simulation_assumptions": [

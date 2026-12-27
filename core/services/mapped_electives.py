@@ -225,7 +225,7 @@ def name_electives(
     program = str(found[0] or "")
     passed, studying, _failed = get_student_course_status_sets(student_id)
     asked = (str(year), str(term))
-    now = (running().year, running().term)
+    now = running()
     copied = deepcopy(payload)
     studying = studying | _rows_in_progress(copied) | set(also_studying)
     terms: dict[tuple[str, str], dict[str, dict[str, Any]]] = {}
@@ -238,14 +238,14 @@ def name_electives(
                 passed=passed,
                 studying=studying,
                 credits=(int(found[1] or 0), int(found[2] or 0)),
-                later=current_courses_will_be_done(*when),
+                later=current_courses_will_be_done(*when, now),
             )
             if arabic:
                 _name_in_arabic(terms[when], program)
         return terms[when]
 
     def stands_for(slot: str, status: str, when: tuple[str, str]) -> dict[str, Any] | None:
-        being_taken = status == "studying" and current_courses_will_be_done(*when)
+        being_taken = status == "studying" and current_courses_will_be_done(*when, now)
         return electives(now if being_taken else when).get(slot)
 
     def walk(value: Any, when: tuple[str, str]) -> None:
