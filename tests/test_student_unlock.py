@@ -1379,6 +1379,8 @@ def test_graduation_screen_names_the_scenario_and_does_not_promise_registration(
     assert "الفصل الحالي" not in body
     assert "18 ساعة معتمدة في كل فصل رئيسي" in body
     assert "الفصل الفردي أو الزوجي الموافق لمستواه في الخطة" in body
+    # GSE and FE are the exception, and the page says so.
+    assert "ما عدا اختياري الجامعة والاختياري الحر، فيمكن أخذهما في أي من الفصلين" in body
     assert "تم إدراج جميع المقررات المتبقية" in body
     assert "مسار تقديري مكتمل" not in body
     assert '<details class="student-grad-map-details mt-3" id="sgMapDetails" open>' in body

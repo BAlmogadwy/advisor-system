@@ -7,6 +7,8 @@ registrar timetable instead (for example, "based on my current timetable" or a
 drop-course what-if).  Courses in that selected planning baseline are assumed passed
 first; each later recommendation is only added to the simulated passed set after
 that simulated term. No ``StudentCourse`` or timetable record is ever changed.
+University and free electives (GSE, FE) are planned apart from the recommender's
+choice, in either main term and in the hours it leaves free.
 
 This is a planning scenario, not an official graduation date. It assumes every
 planning-baseline and simulated course is passed on the first attempt, uses an
@@ -21,7 +23,12 @@ import math
 import re
 
 from core.services.credit_policy import RECOMMENDED_MAX_CREDITS
-from core.services.elective_row_filling import RowFilling, elective_rows_filled
+from core.services.elective_row_filling import (
+    RowFilling,
+    elective_rows_filled,
+    is_free_elective_row,
+    is_university_elective_row,
+)
 from core.services.eligibility import (
     evaluate_prerequisites,
     scenario_effective_credits,
@@ -199,6 +206,55 @@ def _projects_required_in_next_term(
     return required, blockers
 
 
+def _is_either_term_row(row: dict) -> bool:
+    """A GSE or FE row: the university runs these courses in both main terms.
+
+    OWNER, 2026-12-27: "GSE and FE but not program electives". A programme
+    elective keeps the odd or even term of the plan, like a required course.
+    """
+    return is_university_elective_row(row.get("type")) or is_free_elective_row(row.get("type"))
+
+
+def _either_term_electives(
+    *,
+    candidates: set[str],
+    programme_term: int,
+    room: int,
+    simulated_passed: set[str],
+    effective_credits: int,
+    prerequisite_map: dict[str, list[str]],
+    plan_rows: dict[str, dict],
+) -> list[str]:
+    """The due GSE and FE rows that fit in the hours a simulated term has left.
+
+    LEFTOVER HOURS ONLY, in every term. The recommender plans the term first, with
+    the courses that keep the odd or even term of the plan. A row that can wait one
+    term must not push out a course that would then wait two. A row is never
+    planned before its own term.
+    """
+    chosen: list[str] = []
+    due = sorted(
+        (int(plan_rows[code].get("term") or 0), code)
+        for code in candidates
+        if _is_either_term_row(plan_rows[code])
+    )
+    for row_term, code in due:
+        credits = int(plan_rows[code].get("credits") or 0)
+        if row_term > programme_term or credits > room:
+            continue
+        if not evaluate_prerequisites(
+            prerequisite_map.get(code, []),
+            simulated_passed,
+            set(),
+            earned_credits=effective_credits,
+            registered_credits=0,
+        ).met:
+            continue
+        chosen.append(code)
+        room -= credits
+    return chosen
+
+
 def _current_course_state(
     student_id: int,
     year: int,
@@ -322,6 +378,12 @@ def _simulate_future_terms(
     latest_programme_term = max(
         (int(row.get("term") or 0) for row in plan_rows.values()), default=0
     )
+    # GSE and FE rows are planned apart, after the courses tied to a term.
+    term_bound_courses = [
+        course
+        for course in recommender_courses
+        if not _is_either_term_row(plan_rows.get(course["code"], {}))
+    ]
 
     for _ in range(MAX_SIMULATED_TERMS):
         outstanding = set(plan_rows) - simulated_passed
@@ -359,9 +421,9 @@ def _simulate_future_terms(
         # downstream prerequisites in the same term.
         required_project_set = set(required_projects)
         ordinary_courses = (
-            [course for course in recommender_courses if course["code"] not in required_project_set]
+            [course for course in term_bound_courses if course["code"] not in required_project_set]
             if required_projects
-            else recommender_courses
+            else term_bound_courses
         )
         recommended = recommend_next_courses_for_state(
             student_id,
@@ -378,6 +440,16 @@ def _simulate_future_terms(
         selected = required_projects + [
             code for code in recommended if code in outstanding and code not in required_project_set
         ]
+        selected += _either_term_electives(
+            candidates=outstanding - set(selected),
+            programme_term=plan_student_term + 1,
+            room=int(max_credits_per_term)
+            - sum(int(plan_rows[code].get("credits") or 0) for code in selected),
+            simulated_passed=simulated_passed,
+            effective_credits=effective_credits,
+            prerequisite_map=prerequisite_map,
+            plan_rows=plan_rows,
+        )
         courses = []
         term_credits = 0
         for code in selected:
@@ -1001,14 +1073,16 @@ def build_graduation_report(
             "All planning-baseline and simulated courses are passed on the first attempt.",
             f"Every simulated main term uses a maximum of {cap} credits.",
             "Elective placeholders remain plan requirements; no concrete elective is invented.",
+            "University and free electives can be taken in either main term; programme electives "
+            "and required courses in the odd or even term of the plan.",
             *(
                 [
                     "A planning-baseline course outside the plan is counted for an open "
                     "elective row of the plan ("
                     + ", ".join(f"{row.course_code} for {row.row_code}" for row in filled_rows)
                     + "): the row the department's mapping names, or else the earliest open "
-                    "row of the same kind and credit hours. The registrar decides the row "
-                    "when the grade is posted."
+                    "row of the same credit hours, one of its own kind first. The registrar "
+                    "decides the row when the grade is posted."
                 ]
                 if filled_rows
                 else []

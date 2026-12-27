@@ -20,8 +20,15 @@ so it assumes, in this order, and says which it did:
     department_mapping   the term's mapping names the row for this course
     elective_catalogue   the course is one of the programme's electives: the
                          open Program Elective row of the same hours
-    same_hours           otherwise an open Free or University Elective row of
-                         the same hours, then any open elective row of them
+    same_hours           otherwise an open row of the same hours: a GS course
+                         takes a University Elective row and any other course a
+                         Free Elective row, then either of the two, then any
+                         open elective row
+
+A GS course is a university elective: GS303 is what a student registers to meet
+GSE1 (owner, 2026-12-26: "GSE is placeholder"). Matching the two by hours alone
+gave GS303 to a Free Elective row that was due earlier, and the forecast then
+scheduled a GSE the student was already taking.
 
 always the row due earliest, never a Mandatory row, and one course for one row. A
 course with no such row fills nothing and stays what it was: load.
@@ -84,6 +91,16 @@ def is_elective_row(requirement_type: object) -> bool:
     one answers "may a course outside the plan be posted under this row".
     """
     return "ELECTIVE" in str(requirement_type or "").upper()
+
+
+def is_university_elective_row(requirement_type: object) -> bool:
+    """A GSE row of the plan: met by one of the university's GS courses."""
+    return str(requirement_type or "").strip().upper().startswith("UNIVERSITY")
+
+
+def is_free_elective_row(requirement_type: object) -> bool:
+    """An FE row of the plan: met by a course outside the plan and the department."""
+    return str(requirement_type or "").strip().upper().startswith("FREE")
 
 
 def _term_mapping(
@@ -213,9 +230,30 @@ def elective_rows_filled(
     unplaced = [course for course in free if course not in row_of and current[course] > 0]
     if unplaced:
         catalogue = _catalogue(program, query_cache)
+        # A GS course to a University Elective row, any other course the department
+        # does not list to a Free Elective row.
+        for course in unplaced:
+            if bare(course) in catalogue:
+                continue
+            kind = (
+                is_university_elective_row
+                if bare(course).startswith("GS")
+                else is_free_elective_row
+            )
+            take(
+                course,
+                [
+                    row
+                    for row in open_rows
+                    if hours(row) == current[course] and kind(plan_rows[row].get("type"))
+                ],
+                BASIS_HOURS,
+            )
         # A programme elective to a Program Elective row; anything else to a row
         # the registrar resolves.
         for course in unplaced:
+            if course in row_of:
+                continue
             listed = bare(course) in catalogue
             take(
                 course,

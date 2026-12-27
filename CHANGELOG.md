@@ -7,7 +7,13 @@ and how each change was checked. How a change gets online is in
 
 ## Waiting for the next release
 
-Nothing yet.
+- **The graduation forecast plans GSE and FE in either term.** It planned them only in the odd
+  or even term of the plan, so an elective left over from last term waited a whole year. They
+  now take the hours a term has left after the required courses. Programme electives and
+  required courses keep the term of the plan. A GS course (GS303) counts for a GSE and not for a
+  free elective, wherever a screen names the row a registered course meets. On the local data
+  160 of 3,965 students finish one or two terms earlier in the forecast, and one a term later.
+  The lists of suggested courses do not change (ADR-022).
 
 ## 21 to 26 December 2026
 
