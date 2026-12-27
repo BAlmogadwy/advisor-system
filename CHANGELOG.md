@@ -7,6 +7,19 @@ and how each change was checked. How a change gets online is in
 
 ## Waiting for the next release
 
+- **Start one class a few minutes off its slot.** "Change time" (or T) on a class of the timetable
+  workspace or its split view gives it another start, alone or with its section's other classes at
+  that time. The end moves with it, so the class keeps its length. Before it is saved, the window
+  says which classes then clash and how many seats go missing. The class stays in its column with
+  its real time on it, and the students' seating, the clashes and the Excel files count on that
+  time. It can be locked there. An Optimise first puts back every class that is not, and says how
+  many before it starts and when it ends (migration `0099`, ADR-023, #438).
+- **Split view shows every class of a cell.** By section number and by programme its tables drew
+  one class for each day and time. The others at that time stood nowhere, and nothing said so. Now
+  they stand one under the other in their cell, and each is selected, dragged, opened and locked
+  like any other. The cell is still blocked once, and a class can be let go anywhere on it. A class
+  that no table has a cell for is named above them. On a short screen the last lab times can be
+  scrolled to, which they could not before.
 - **The system can hold two terms side by side.** The sections of the next term are loaded beside
   those of the running one and change nothing of it. A change of term is two settings on the DB
   Admin page, weeks apart: first the term that is planned, and when its classes start, the term that
@@ -16,11 +29,11 @@ and how each change was checked. How a change gets online is in
   own term. The AI adviser says which term it speaks of, also while only one is on file, and an
   answer that plainly mixes the two up is not sent. The students' registrations go online one term
   at a time. The steps, their order and the way back are in
-  [docs/CHANGE-OF-TERM.md](docs/CHANGE-OF-TERM.md) (ADR-023).
+  [docs/CHANGE-OF-TERM.md](docs/CHANGE-OF-TERM.md) (ADR-024).
 
 ## 21 to 27 December 2026
 
-All of this is online since release **G1227** (27 December 2026, commit `2ba9f1b7`, last
+All of this is online since release **P1227** (27 December 2026, commit `af60891a`, last
 migration `0098`).
 
 ### For students
@@ -113,6 +126,10 @@ migration `0098`).
 
 ### For the administrator
 
+- **Open the student pages as any student**, without an emailed code, to test the site before the
+  term begins. Only for the superusers that `STUDENT_TEST_SIGN_IN_USERS` names; empty, as it is
+  by default, the page does not exist. What is saved or sent there is kept in the student's name.
+  Empty the setting before real use (#436).
 - **Several roles for one person**, each with its own area. Accounts are managed on the People
   page. Switched on online since 25 December (#412).
 - **One list of people.** Every name that comes in is compared with it, and a superuser is asked

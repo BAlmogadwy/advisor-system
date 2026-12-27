@@ -47,6 +47,8 @@ Placements
     POST tw_placement_move_view          -- move placement to new slot
     POST tw_placement_remove_view        -- remove placement
     POST tw_placement_lock_view          -- toggle lock on a placement
+    POST tw_placement_own_time_view      -- start a class a few minutes off its slot
+    POST tw_placement_own_time_preview_view -- what that would do (writes nothing)
     POST tw_placement_programme_preference_view -- mark a section mainly for a programme
 
 Slot Templates
@@ -68,7 +70,6 @@ from typing import Any
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.db import IntegrityError, transaction
-from django.db.models import Q
 from django.http import FileResponse, HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import render
 from django.urls import reverse
@@ -151,6 +152,18 @@ from core.services.timetable_mutation_guard import (
 from core.services.timetable_online import OnlineCourseLookup
 from core.services.timetable_optimizer_v2 import IncompletePolicyPattern
 from core.services.timetable_overlap import HARD_OVERLAP_THRESHOLD
+from core.services.timetable_own_times import (
+    ClassLocked,
+    Columns,
+    class_state,
+    going_back_ids,
+    plan_change,
+    preview_change,
+    restore,
+    stored_start,
+    unlocked_count,
+    write_change,
+)
 from core.services.timetable_plan_lens import build_scenario_plan_lens
 from core.services.timetable_repair import (
     TimetableRepairOperationError,
@@ -517,6 +530,10 @@ class PlacementPayloadContext:
     course_max: dict[str, int] = field(default_factory=dict)
     #: The board's scenario: a section is capped here only if it owns it.
     scenario_id: int | None = None
+    #: Read only when a class has its own time: the scenario's columns, and the
+    #: placements the next optimiser run puts back in theirs.
+    columns: Columns | None = None
+    going_back: frozenset[int] = frozenset()
 
     @classmethod
     def build(
@@ -533,6 +550,11 @@ class PlacementPayloadContext:
         boards = {
             b.id: b for b in DeliveryBoard.objects.filter(id__in={p.board_id for p in placements})
         }
+        columns: Columns | None = None
+        going_back: frozenset[int] = frozenset()
+        if any(p.own_start for p in placements):
+            columns = Columns.of(TimetableScenario.objects.get(pk=scenario_id))
+            going_back = going_back_ids(scenario_id)
         return cls(
             meetings=meetings,
             # The programme marks already read this set (their "frozen").
@@ -542,6 +564,8 @@ class PlacementPayloadContext:
             capacities=capacity_overrides(scenario_id),
             course_max=course_max_students(scenario_id),
             scenario_id=scenario_id,
+            columns=columns,
+            going_back=going_back,
         )
 
 
@@ -617,6 +641,11 @@ def _placement_to_dict(
     (not online, and no meeting policy or one that uses a shared room),
     ``room_state`` and ``shared_with_other_scenario``. A list passes one
     ``ctx`` (``PlacementPayloadContext.build``); a single payload builds its own.
+
+    A class with its own time (``timetable_own_times``) also has ``regular_slot``,
+    the start and end it has in its column (the grid draws it there) and whether the
+    next optimiser run puts it back (``goes_back``). ``own_start`` and
+    ``regular_start`` are the stored texts, for the undo of a removal.
     """
     ts = p.term_section
     if ctx is None:
@@ -655,6 +684,15 @@ def _placement_to_dict(
         "shared_with_other_scenario": ts.id in ctx.shared,
         **_capacity_fields(ts, ctx),
     }
+    if p.own_start:
+        out["own_start"], out["regular_start"] = p.own_start, p.regular_start
+        regular = ctx.columns.regular_times(p) if ctx.columns else None
+        if regular:
+            out["regular_slot"] = {
+                "start": regular[0],
+                "end": regular[1],
+                "goes_back": p.id in ctx.going_back,
+            }
     if teachers is not None:
         out["teacher"] = teachers.get(ts.id)
     if marks is not None:
@@ -1657,7 +1695,9 @@ def tw_scenario_copy_view(request: HttpRequest, scenario_id: int) -> JsonRespons
 @login_required(login_url="login")
 @require_GET
 def tw_scenario_detail_view(request: HttpRequest, scenario_id: int) -> JsonResponse:
-    """Return the full detail of a single scenario."""
+    """Return the full detail of a single scenario, and how many of its classes start
+    off their regular slot with no lock (``own_times_unlocked``): an optimiser run puts
+    them back, and the pages say so before they start one."""
     deny = _require_general_advisor(request)
     if deny:
         return deny
@@ -1676,7 +1716,13 @@ def tw_scenario_detail_view(request: HttpRequest, scenario_id: int) -> JsonRespo
         if job is not None:
             active_job = serialize_planner_job(job)
     shown = _with_access(request, [_scenario_to_dict(scenario)])[0]
-    return _ok({"scenario": shown, "active_job": active_job})
+    return _ok(
+        {
+            "scenario": shown,
+            "active_job": active_job,
+            "own_times_unlocked": unlocked_count(scenario_id),
+        }
+    )
 
 
 @login_required(login_url="login")
@@ -2880,6 +2926,8 @@ def tw_placement_create_view(request: HttpRequest) -> JsonResponse:
     Undo puts it), but not beside another section of its course placed under
     the same label in the scenario: 409 ``SECTION_LABEL_IN_USE``. A value no
     class can have (``timetable_edit_values``) is 400 ``VALIDATION_PLACEMENT``.
+    ``own_start`` and ``regular_start``, as the removed class had them, give it
+    its own time again (``timetable_own_times``).
     """
     deny = _require_general_advisor(request)
     if deny:
@@ -2910,6 +2958,9 @@ def tw_placement_create_view(request: HttpRequest) -> JsonResponse:
         check_rooms(payload)
         if day and start_time and end_time:
             day, start_time, end_time = meeting_slot(day, start_time, end_time)
+        own_start, regular_start = map(
+            stored_start, (payload.get("own_start"), payload.get("regular_start"))
+        )
     except ImpossibleValue as exc:
         return _err(str(exc), code="VALIDATION_PLACEMENT", status=400)
 
@@ -3032,6 +3083,8 @@ def tw_placement_create_view(request: HttpRequest) -> JsonResponse:
             start_time=start_time,
             end_time=end_time,
             room=room,
+            own_start=own_start,
+            regular_start=regular_start,
         )
     except IntegrityError:
         return _err(
@@ -4193,6 +4246,167 @@ def tw_placement_lock_view(request: HttpRequest, placement_id: int) -> JsonRespo
     return _ok({"placement_id": placement_id, "is_locked": placement.is_locked})
 
 
+def _own_time_class(
+    request: HttpRequest, placement_id: int
+) -> tuple[SectionPlacement, dict[str, Any], JsonResponse | None]:
+    """The class whose time a request changes, the request's body and the refusal,
+    if any: no published timetable, no section another scenario also places, and no
+    English bundle (it moves by its own patterns)."""
+    placement = SectionPlacement()
+    deny = _require_general_advisor(request)
+    if deny:
+        return placement, {}, deny
+    payload, err = _safe_json(request)
+    if err:
+        return placement, {}, err
+    try:
+        placement = SectionPlacement.objects.select_related("board__scenario", "term_section").get(
+            id=placement_id
+        )
+    except SectionPlacement.DoesNotExist:
+        return placement, {}, _err("Placement not found", code="NOT_FOUND", status=404)
+    refusal = None
+    if placement.board.scenario.status == "published":
+        refusal = _err("Cannot modify published scenario", code="SCENARIO_PUBLISHED", status=400)
+    elif placement.term_section_id in external_shared_section_ids(placement.board.scenario_id):
+        refusal = _err(
+            "This section is also placed by another scenario, which owns its time and room.",
+            code="PLACEMENT_EXTERNALLY_OWNED",
+            status=409,
+        )
+    elif section_policy(placement.term_section):
+        refusal = _err(
+            "An English section moves by its own weekly patterns.",
+            code=SectionPolicyError.code,
+            status=400,
+        )
+    return placement, payload, refusal
+
+
+_OWN_TIME_REFUSALS = (
+    ClassLocked,
+    IntegrityError,
+    SectionPlacement.DoesNotExist,
+    KeyError,
+    TypeError,
+    ValueError,
+)
+
+
+def _own_time_refusal(exc: Exception) -> JsonResponse:
+    """Why a change of time was refused: a lock, a class of the section that already
+    starts then on that day, one that went meanwhile, or a time no class can have."""
+    if isinstance(exc, ClassLocked):
+        return _err(
+            "Placement is locked: its time cannot change. Unlock it first.",
+            code="PLACEMENT_LOCKED",
+            status=400,
+        )
+    if isinstance(exc, IntegrityError):
+        return _err(
+            "This section already has a class that starts then on that day",
+            code="PLACEMENT_DUPLICATE",
+            status=409,
+        )
+    if isinstance(exc, SectionPlacement.DoesNotExist):
+        return _err("Placement not found", code="NOT_FOUND", status=404)
+    why = str(exc) if isinstance(exc, ImpossibleValue) else "This is no state a class had."
+    return _err(why, code="VALIDATION_PLACEMENT", status=400)
+
+
+@login_required(login_url="login")
+@require_POST
+@preview_lane
+@_one_teacher_request
+def tw_placement_own_time_preview_view(request: HttpRequest, placement_id: int) -> JsonResponse:
+    """What ``tw_placement_own_time_view`` would do with this body: writes nothing.
+
+    The classes that would change, their clashes now and then, and the ``moves``
+    whose effect on the students ``tw_placement_student_outcome_candidates_view``
+    counts (``timetable_own_times.preview_change``).
+    """
+    placement, payload, refusal = _own_time_class(request, placement_id)
+    if refusal:
+        return refusal
+    try:
+        change = plan_change(
+            placement,
+            payload.get("start_time"),
+            whole_section=payload.get("whole_section") is True,
+        )
+    except _OWN_TIME_REFUSALS as exc:
+        return _own_time_refusal(exc)
+    return _ok(preview_change(placement, change))
+
+
+@login_required(login_url="login")
+@require_POST
+@guard_manual_scenario_write
+@_one_teacher_request
+def tw_placement_own_time_view(request: HttpRequest, placement_id: int) -> JsonResponse:
+    """Start a class a few minutes off its regular slot (``timetable_own_times``).
+
+    Body: ``start_time`` (``HH:MM``, on five minutes; the class keeps its length),
+    ``whole_section`` (every class of the section at this time, not only this one)
+    and ``lock`` (lock them too, so that no optimiser run puts them back). A start
+    of a column makes it a regular class again. Like a move, it is never refused
+    for a clash. The answer has the classes, and their states ``before`` and
+    ``after``: either one sent back as ``restore`` undoes or redoes the change
+    (``override`` when the change had locked them).
+    """
+    placement, payload, refusal = _own_time_class(request, placement_id)
+    if refusal:
+        return refusal
+    states = payload.get("restore")
+    before: list[dict] = []
+    kept: list[dict[str, str]] = []
+    try:
+        if states:
+            rows = restore(placement, states, override=payload.get("override") is True)
+        else:
+            change = plan_change(
+                placement,
+                payload.get("start_time"),
+                whole_section=payload.get("whole_section") is True,
+            )
+            before = write_change(change, lock=payload.get("lock") is True)
+            rows = change.rows
+            kept = [{"day": row.day, "start": row.start_time} for row in change.locked]
+    except _OWN_TIME_REFUSALS as exc:
+        return _own_time_refusal(exc)
+
+    from core.services.timetable_instructor_backstop import (
+        clashes_involving,
+        section_id_for,
+        verify_persisted_scenario,
+    )
+
+    after = [class_state(row) for row in rows]
+    log_audit_event(
+        request,
+        action="tw.placement.own_time",
+        status="success",
+        details={"placement_id": placement_id, "before": before, "after": after},
+    )
+    scenario_id = placement.board.scenario_id
+    backstop = verify_persisted_scenario(scenario_id, context="manual_placement_move")
+    backstop["involving_this_section"] = clashes_involving(
+        backstop, section_id_for(placement.term_section)
+    )
+    primary = next((row for row in rows if row.pk == placement.pk), rows[0])
+    return _ok(
+        {
+            **_placement_payloads(
+                primary, rows, _section_teachers(scenario_id), _programme_marks(scenario_id)
+            ),
+            "before": before,
+            "after": after,
+            "locked": kept,
+            "instructor_clash_backstop": backstop,
+        }
+    )
+
+
 @login_required(login_url="login")
 @require_POST
 @guard_manual_scenario_write
@@ -4616,11 +4830,7 @@ def tw_blocked_slots_view(request: HttpRequest, scenario_id: int) -> JsonRespons
 
         scenario.blocked_slots = blocked
         scenario.save(update_fields=["blocked_slots", "updated_at"])
-    # A block never moves a meeting: the board and publish checks flag each
-    # one in a blocked cell, and the page says how many there are.
-    occupied = SectionPlacement.objects.filter(
-        board__scenario_id=scenario_id, day=day, start_time=start
-    ).count()
+    occupied = _classes_in_cells(scenario, {key})
     return _ok(
         {
             "scenario_id": scenario_id,
@@ -4630,6 +4840,19 @@ def tw_blocked_slots_view(request: HttpRequest, scenario_id: int) -> JsonRespons
             "occupied": occupied,
             "blocked_slots": blocked,
         }
+    )
+
+
+def _classes_in_cells(scenario: TimetableScenario, cells: set[tuple[str, str]]) -> int:
+    """How many of the scenario's meetings are in these ``(day, column start)`` cells.
+
+    A block never moves a meeting: the board and publish checks flag each one in a
+    blocked cell, and the page says how many there are.
+    """
+    columns = Columns.of(scenario)
+    return sum(
+        (row.day, columns.times(row)[0]) in cells
+        for row in SectionPlacement.objects.filter(board__scenario=scenario)
     )
 
 
@@ -4715,12 +4938,7 @@ def _block_scope(scenario_id: int, payload: dict) -> JsonResponse:
             scenario.blocked_slots = blocked
             scenario.save(update_fields=["blocked_slots", "updated_at"])
 
-    in_cells = Q()
-    for cell_day, cell_start in cells:
-        in_cells |= Q(day=cell_day, start_time=cell_start)
-    occupied = (
-        SectionPlacement.objects.filter(board__scenario_id=scenario_id).filter(in_cells).count()
-    )
+    occupied = _classes_in_cells(scenario, targets)
     return _ok(
         {
             "scenario_id": scenario_id,

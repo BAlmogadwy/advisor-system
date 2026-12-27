@@ -47,6 +47,8 @@ _PLACEMENT_FIELDS = (
     "end_time",
     "room",
     "is_locked",
+    "own_start",
+    "regular_start",
 )
 
 # Meeting fields captured for a lossless snapshot. ``instructor`` is included

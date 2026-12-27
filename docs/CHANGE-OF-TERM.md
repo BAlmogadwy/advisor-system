@@ -1,7 +1,7 @@
 # Changing the term
 
 How the system goes from one term to the next, here from **1448/1 to 1448/2**. Why it works this way
-is in ADR-023 of [DECISIONS.md](../DECISIONS.md).
+is in ADR-024 of [DECISIONS.md](../DECISIONS.md).
 
 A change of term is two changes, weeks apart. Both are settings on **DB Admin → System Defaults**:
 
@@ -30,8 +30,8 @@ Classes of 1448/2 start after the break. **Confirm the day with the owner**: it 
 
 ## Before step 1
 
-1. The program with ADR-023 is online, released while 1448/1 is the only term on file. Its
-   migrations `0099` and `0100` write "1448/1" on every real section, so look at the running term
+1. The program with ADR-024 is online, released while 1448/1 is the only term on file. Its
+   migrations `0100` and `0101` write "1448/1" on every real section, so look at the running term
    on DB Admin → System Defaults **before** the release: it must say 1448 and 1.
 2. The page works as before the release. Accept the release. Going back to an older program is
    easy up to here, and not after step 1.
@@ -131,7 +131,7 @@ Setting only the planning term back to 1448/1 is enough where the sections of 14
 offers them then.
 
 **An older program** may run only after that. While two terms are on file it would mix them, and migration
-`0100` refuses to be taken back.
+`0101` refuses to be taken back.
 
 **After the students were read in step 2** what they study is that of 1448/2, and going back would need the
 backup of before. Repair forward instead.

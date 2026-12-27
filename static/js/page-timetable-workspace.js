@@ -181,10 +181,10 @@ const BLOCK_WORDS = IS_AR ? {
    The board and the required-sections list are each ONE tab stop
    (UXControls.roving): arrows move over the cards (and the empty cells), ↑/↓
    walk the sections stacked at one time, Enter selects (Selection shows it),
-   Escape clears the selection, M moves the card's meeting (5e), R changes
-   its room (5c) and L puts its section in a programme lane (display only;
-   this map is the only listener that reads M, R or L). The keys
-   line under each shows while
+   Escape clears the selection, M moves the card's meeting (5e), T starts it
+   a few minutes off its slot, R changes its room (5c) and L puts its section
+   in a programme lane (display only; this map is the only listener that reads
+   M, T, R or L). The keys line under each shows while
    the keyboard is there; what a key did is said in #twBoardStatus, outside
    both panes (a collapsed inspector would silence its own status line).
    A table the filter folds is one stop, its fold toggle (6c): Enter (the
@@ -198,7 +198,7 @@ const boardNav = window.UXControls?.roving?.($('twGrid'), {
     // Block mode: Enter on an empty cell blocks or unblocks it, as a click does.
     else if (TW.blockMode && stop.matches('.tw-cell[data-day][data-start]')) toggleBlockedCell(stop.dataset.day, stop.dataset.start);
   },
-  keys: { Escape: () => clearSelectionFromKeyboard(), M: card => runCardKey('move', card), R: card => runCardKey('room', card), L: card => runCardKey('lane', card), G: card => runCardKey('group', card) },
+  keys: { Escape: () => clearSelectionFromKeyboard(), M: card => runCardKey('move', card), T: card => runCardKey('time', card), R: card => runCardKey('room', card), L: card => runCardKey('lane', card), G: card => runCardKey('group', card) },
 });
 const listNav = window.UXControls?.roving?.($('twSectionList'), {
   hint: $('twListKeys'),
@@ -262,8 +262,8 @@ function activateListRow(cell) {
 }
 
 /* ── Card actions: one gate, one seam (design record §7.3.2, 5c, 5e) ──
-   Move (M on a card, or Selection's Move…) and Change room (R, or
-   Selection's button) go through TW.keyActions[kind](placement, {origin})
+   Move (M on a card, or Selection's Move…), Change time (T) and Change room
+   (R, or Selection's buttons) go through TW.keyActions[kind](placement, {origin})
    after one gate, whose words are the same wherever it refuses; Place… (a
    list row, or a drop of a course that meets more than once a week) goes
    through TW.keyActions.place(request, {origin}) after the gate's parts
@@ -279,6 +279,7 @@ const REFUSAL = {
   busy: IS_AR ? 'انتظر انتهاء العملية الحالية.' : 'Wait for the current operation to finish.',
   external: IS_AR ? 'يملك سيناريو آخر وقت هذه الشعبة وقاعتها؛ عدّلها هناك.' : "Another scenario owns this section's time and room; change it there.",
   locked: IS_AR ? 'وقت هذه الشعبة مقفل. افتح قفل الوقت لنقلها؛ ويمكن تغيير قاعتها.' : "This section's time is locked. Unlock its time to move it; its room can still change.",
+  english: IS_AR ? 'تُنقل شعبة اللغة الإنجليزية بأنماطها الأسبوعية فقط.' : 'An English section moves only by its weekly patterns.',
   online: IS_AR ? 'هذه الشعبة عن بُعد؛ لا تحتاج إلى قاعة.' : 'This section is online; it needs no room.',
   noRoom: IS_AR ? 'هذه الشعبة لا تحتاج إلى قاعة.' : 'This section needs no room.',
   overlay: IS_AR ? 'هذه الشعبة المشتركة معروضة للاطلاع. اعرض مسار المشتركة لتعديلها.' : 'This Shared section is shown for reference. Show the Shared lane to change it.',
@@ -287,7 +288,7 @@ const REFUSAL = {
   away: IS_AR ? 'هذا اللقاء على لوحة أخرى؛ افتح تلك اللوحة لتعديله.' : 'This class is on another board; open that board to change it.',
 };
 // Not this section's action at all: Selection draws no button for it.
-const NOT_APPLICABLE = new Set(['online', 'noRoom']);
+const NOT_APPLICABLE = new Set(['online', 'noRoom', 'english']);
 
 /* The server's refusals of a write that the page says in its own words
    (stage 3, B1), wherever they land: twFetch's toast, or a dialog's line. A
@@ -319,7 +320,7 @@ function serverRefusalWords(error) {
 /* '' or {code, text}; the first rule that applies wins. A write in flight or
    a board refresh never refuses: opening a dialog only reads, and its commit
    waits for them on its own (busy, through data-tw-mutation). A time lock
-   holds Move only: a lock freezes days and times, never the room. */
+   holds Move and Change time only: it freezes days and times, never the room. */
 /* A Shared section drawn in a programme lane for reference (With Shared). */
 function isOverlayPlacement(p) {
   return Boolean(p && TW.overlayIds?.has(p.term_section_id));
@@ -344,7 +345,8 @@ function cardActionRefusal(kind, p) {
   // A lane is display only: it changes nothing another scenario owns.
   else if ((kind === 'lane' || kind === 'group') && !boardLanes()) code = boardStudentGroups() ? 'studentGroups' : 'noLanes';
   else if (kind !== 'lane' && kind !== 'group' && p?.shared_with_other_scenario) code = 'external';
-  else if (kind === 'move' && p?.is_locked) code = 'locked';
+  else if (kind === 'time' && globalThis.TimetableMeetingPolicy?.isEnglish(p)) code = 'english';
+  else if ((kind === 'move' || kind === 'time') && p?.is_locked) code = 'locked';
   else if (kind === 'room' && p?.is_online) code = 'online';
   else if (kind === 'room' && p?.needs_room === false) code = 'noRoom';
   return code ? { code, text: REFUSAL[code] } : '';
@@ -380,6 +382,7 @@ function cardStop(id) {
 }
 TW.keyActions = {
   move: (p, options) => openMoveDialog(p, options),
+  time: (p, options) => openTimeDialog(p, options),
   room: (p, options) => openRoomDialog(p, options),
   lane: (p, options) => openLaneDialog(p, options),
   group: (p, options) => openGroupDialog(p, options),
@@ -495,6 +498,39 @@ function dropSettledPreviews() {
   PREVIEW.forEach((entry, memo) => { if (entry.settled) PREVIEW.delete(memo); });
 }
 
+/* ── Change time ── a class starts a few minutes off its regular slot, in the
+   dialog this page shares with split view (timetable-own-time.js); this is the
+   page's side of it. A saved change is one undo entry: the states the server
+   answered before and after it, sent back as they are. */
+const OWN_TIME = window.TimetableOwnTime?.start({
+  rows: () => TW.placements,
+  regular: p => p.regular_slot || (isPlacementOnGrid(p) ? { start: p.start_time, end: p.end_time } : null),
+  refusal: p => cardActionRefusal('time', p)?.text || '',
+  hold: () => REFUSAL[writeHold()] || '',
+  read: (url, body) => twFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body), _quiet: true, _read: true }),
+  write: (url, body) => dialogWrite($('ownTimeDialog'), url, body),
+  refusalText: code => REFUSAL[{ PLACEMENT_LOCKED: 'locked', PLACEMENT_EXTERNALLY_OWNED: 'external', SCENARIO_PUBLISHED: 'published',
+    SCENARIO_BUSY: 'busy', COURSE_SECTION_PATTERN_REQUIRED: 'english' }[code] || code] || '',
+  async saved({ p, data, lock, words }) {
+    TW.undoStack.push({ type: 'own_time', placement_id: p.id, before: data.before, after: data.after, lock });
+    TW.redoStack = [];
+    await selectBoard(TW.boardId);
+    updateUndoRedoButtons();
+    reportEdit(words, data.placements.map(row => row.id), { data });
+  },
+}) || null;
+/* Opened from a card (T) or from Selection, as Move and Change room are. */
+function openTimeDialog(p, { origin = '' } = {}) {
+  if (!OWN_TIME || anyDialogOpen()) return false;
+  const refusal = cardActionRefusal('time', p);
+  if (refusal) {
+    notify.warning(refusal.text);
+    return false;
+  }
+  return OWN_TIME.open(p, () => resolveOrigin(origin));
+}
+
 // Expose workspace state for the PR8 async-job UI adapter (reads
 // TW.scenarioId at submit time so the Run-in-background card targets
 // whatever scenario the registrar currently has active).
@@ -559,6 +595,7 @@ function syncWorkspaceControls() {
   syncPlaceDialog();
   syncSlotDialog();
   syncSuggestDialog();
+  OWN_TIME?.sync();
   // The strip's Best seating toggle is a read: off only while busy.
   renderSeatingToggle();
 }
@@ -622,6 +659,8 @@ window.addEventListener('tw:planner-job', async event => {
 /* ── API ── */
 async function twFetch(url, opts = {}) {
   // `_quiet`: a background read whose failure only means "unknown" — no toast.
+  // `_read`: a POST that writes nothing (what a change would do, asked in a
+  // body): it neither waits for the page's writes nor holds them.
   // `_changed(body)`: a write the server answers "nothing changed" leaves the
   // data version, so every answer read before it stays current.
   // `_onError(body, status)`: a caller that can say more than a toast takes
@@ -643,7 +682,7 @@ async function twFetch(url, opts = {}) {
   // It is asked at most once. A handler that throws has not handled the
   // failure: the slip is logged, and the toast follows as if there were no
   // handler (the server's message; none for a quiet request).
-  const { _workspaceToken, _onError, _quiet, _changed, ...requestOptions } = opts;
+  const { _workspaceToken, _onError, _quiet, _changed, _read, ...requestOptions } = opts;
   let asked = false;
   const handled = (body, status) => {
     if (asked || typeof _onError !== 'function') return false;
@@ -655,7 +694,7 @@ async function twFetch(url, opts = {}) {
       return false;
     }
   };
-  const writes = !['GET', 'HEAD'].includes((opts.method || 'GET').toUpperCase());
+  const writes = !_read && !['GET', 'HEAD'].includes((opts.method || 'GET').toUpperCase());
   if (writes && workspaceBusy() && (!TW_ACTIVITY.owner || _workspaceToken !== TW_ACTIVITY.owner)) {
     notify.warning(IS_AR ? 'الجدول قيد التحديث؛ انتظر انتهاء العملية.' : 'The timetable is being updated; wait for the operation to finish.');
     return null;
@@ -985,7 +1024,7 @@ async function showSchedulerOutcome(jobId) {
 
   // Optimise: the main button improves the current timetable; Full rebuild
   // replaces every unlocked placement, so it asks first.
-  $('twOptimise').addEventListener('click', () => runOptimiseV2('current'));
+  $('twOptimise').addEventListener('click', () => runOptimiseMode('current'));
   document.querySelectorAll('.tw-opt-item').forEach(item => {
     item.addEventListener('click', () => runOptimiseMode(item.dataset.mode));
   });
@@ -1036,17 +1075,38 @@ async function showSchedulerOutcome(jobId) {
   loadScenarios().then(restoreWorkspaceContext);
 })();
 
+/* An optimiser run puts the classes that start off their regular slot back in
+   it, unless they are locked. The server says how many it would be; with any,
+   the run is asked for with that said, so that no new time is lost unseen. */
+let optimiseAsked = false;
 async function runOptimiseMode(mode) {
-  if (mode === 'full') {
-    const ok = await dlg.confirm({
-      title: IS_AR ? 'إعادة بناء كاملة؟' : 'Rebuild the whole scenario?',
-      body: IS_AR
-        ? 'تُستبدل كل الشعب غير المقفلة في كل لوحات هذا السيناريو بنتيجة جديدة (7 استراتيجيات وبحث محلي). الشعب المقفلة تبقى في أوقاتها. قد يستغرق ذلك عدة دقائق.'
-        : 'Every unlocked placement on every board of this scenario is replaced by a new result (7 strategies plus local search). Locked sections keep their days and times. This can take several minutes.',
-      kind: 'warning',
-      confirmText: IS_AR ? 'إعادة البناء' : 'Rebuild',
-    });
-    if (!ok) return;
+  if (optimiseAsked) return;
+  optimiseAsked = true;
+  try {
+    const scenarioId = TW.scenarioId;
+    const scenario = scenarioId && workspaceCanEdit() ? await twFetch(`/ops/tw/scenarios/${scenarioId}/`, { _quiet: true }) : null;
+    if (TW.scenarioId !== scenarioId) return;
+    const back = Number(scenario?.own_times_unlocked) || 0;
+    const goesBack = back ? window.TimetableOwnTime?.WORDS.beforeRun(back) || '' : '';
+    const rebuild = IS_AR
+      ? 'تُستبدل كل الشعب غير المقفلة في كل لوحات هذا السيناريو بنتيجة جديدة (7 استراتيجيات وبحث محلي). الشعب المقفلة تبقى في أوقاتها. قد يستغرق ذلك عدة دقائق.'
+      : 'Every unlocked placement on every board of this scenario is replaced by a new result (7 strategies plus local search). Locked sections keep their days and times. This can take several minutes.';
+    if (mode === 'full' || goesBack) {
+      const ok = await dlg.confirm(mode === 'full' ? {
+        title: IS_AR ? 'إعادة بناء كاملة؟' : 'Rebuild the whole scenario?',
+        body: [rebuild, goesBack].filter(Boolean).join(' '),
+        kind: 'warning',
+        confirmText: IS_AR ? 'إعادة البناء' : 'Rebuild',
+      } : {
+        title: IS_AR ? 'تحسين الجدول الحالي؟' : 'Optimise the current timetable?',
+        body: goesBack,
+        kind: 'warning',
+        confirmText: IS_AR ? 'تحسين' : 'Optimise',
+      });
+      if (!ok || TW.scenarioId !== scenarioId) return;
+    }
+  } finally {
+    optimiseAsked = false;
   }
   runOptimiseV2(mode);
 }
@@ -4464,6 +4524,8 @@ function placementText(p) {
     p.day,
     p.start_time,
     p.end_time,
+    p.regular_slot?.start,
+    p.regular_slot?.end,
     placementRoomText(p),
     window.TimetableSectionTeacher.teacherOf(p).name,
     meetingBits,
@@ -4998,6 +5060,9 @@ function cellKey(day, start) {
   const time = hhmm(start);
   return time ? `${dayKey(day)}|${time}` : null;
 }
+/* The start of the column a class is in: its own, or for a class that starts a
+   few minutes off its regular slot (Change time) that slot's. */
+const columnStart = p => p.regular_slot?.start || p.start_time;
 /* The grid's lab rule (timetable_slot_config.is_lab_meeting): more than 80
    minutes. An English bundle is never a lab: it has its own table. */
 function isLabMeeting(p) {
@@ -5163,16 +5228,16 @@ function _renderSingleGrid(container, slots, placements, className, secKey, kind
   // one), and what a class says beyond its cell.
   const covers = new Map(DAYS.map(day => [day, []]));
   const cardOptions = p => {
-    if (!week) return {};
+    if (!week) return { ownTime: Boolean(p.regular_slot) };
     const column = slots[TimetableGroupWeek.column(slots, p.start_time, p.end_time)];
     const spans = globalThis.TimetableMeetingPolicy?.isEnglish(p) && TimetableGroupWeek.englishColumns(slots, p.start_time, p.end_time);
     return { ownTime: !spans && (hhmm(p.start_time) !== hhmm(column?.start) || hhmm(p.end_time) !== hhmm(column?.end)), clash: week.clashing.has(p.id) };
   };
   placements.forEach(p => {
-    let key = cellKey(p.day, p.start_time);
+    let key = cellKey(p.day, columnStart(p));
     if (week) {
       const spans = globalThis.TimetableMeetingPolicy?.isEnglish(p) ? TimetableGroupWeek.englishColumns(slots, p.start_time, p.end_time) : null;
-      const at = spans ? spans[0] : TimetableGroupWeek.column(slots, p.start_time, p.end_time);
+      const at = spans ? spans[0] : TimetableGroupWeek.columnOf(slots, p);
       key = at < 0 ? null : `${dayKey(p.day)}|${at}`;
       if (key && spans) covers.get(dayKey(p.day))?.push(spans);
     }
@@ -5319,8 +5384,8 @@ function meetingRoomText(room, p = null) {
 /* A card. A parked one (6e) shows its day and time, since no row or column
    says them: `{parked: true}` puts them on a line of their own, which the
    card's words for assistive technology then need not repeat. `ownTime` does
-   the same for the time alone (a student group's week, whose column has
-   another), and `clash` marks a class that meets at the same time as another
+   the same for the time alone (a class a few minutes off its slot, or in a
+   student group's week, whose column has another), and `clash` marks a class that meets at the same time as another
    of its group. A class TW.away holds is another board's: it is drawn for the
    whole week's sake and changed on its own board. */
 function createPlacementCard(p, { parked = false, ownTime = false, clash = false } = {}) {
@@ -5831,17 +5896,21 @@ async function onDrop(e) {
     // Let go in the column it is drawn in, or on its own time: nothing to move.
     const here = payload.type === 'move' && dayKey(source.day) === day;
     const slots = scenarioLectureSlots();
-    const drawn = here ? slots[window.TimetableGroupWeek.column(slots, source.start_time, source.end_time)] : null;
+    const drawn = here ? slots[window.TimetableGroupWeek.columnOf(slots, source)] : null;
     if (drawn && drawn.start === startTime && drawn.end === endTime) return;
-    const times = weekDropTimes({ start: startTime, end: endTime }, source.start_time || source.default_start, source.end_time || source.default_end);
+    const own = source.regular_slot || { start: source.start_time || source.default_start, end: source.end_time || source.default_end };
+    const times = weekDropTimes({ start: startTime, end: endTime }, own.start, own.end);
     if (!times.length) { notify.warning(GROUP_WORDS.eveningOnly); return; }
-    if (here && times.some(time => hhmm(time.start) === hhmm(source.start_time) && hhmm(time.end) === hhmm(source.end_time))) return;
+    if (here && times.some(time => hhmm(time.start) === hhmm(own.start) && hhmm(time.end) === hhmm(own.end))) return;
     if (payload.type === 'move' && times.length > 1) {
       openMoveDialog(source, { origin: cardStop(source.id), prefer: times.map(time => `${day}|${time.start}`) });
       return;
     }
     ({ start: startTime, end: endTime } = times[0]);
   }
+
+  // Let go on the cell it is drawn in, a class keeps its own time.
+  if (!onWeek && payload.type === 'move' && source?.regular_slot && dayKey(source.day) === day && source.regular_slot.start === startTime) return;
 
   if (payload.type === 'create_planned') {
     // A planned section is created with its whole weekly pattern
@@ -5952,6 +6021,13 @@ async function applyHistoryAction(action, undo, token, refused = () => {}) {
       day: action[`${prefix}_day`], start_time: action[`${prefix}_start`], end_time: action[`${prefix}_end`],
     }));
   }
+  // A change of time: the states the classes had before it, or after it. The
+  // lock the change itself put is undone with it.
+  if (action.type === 'own_time') {
+    return twFetch(`/ops/tw/placements/${action.placement_id}/own-time/`, post({
+      restore: undo ? action.before : action.after, override: undo && action.lock,
+    }));
+  }
   // A planned section's create (5f): undone meeting by meeting, last first;
   // redone by creating it again with every meeting (the ids remapped).
   if (action.type === 'section_create') {
@@ -5994,7 +6070,7 @@ async function applyHistoryAction(action, undo, token, refused = () => {}) {
   return recreate
     ? twFetch('/ops/tw/placements/create/', post({ board_id: action.board_id,
       term_section_id: action.term_section_id, day: action.day, start_time: action.start_time,
-      end_time: action.end_time, room: action.room || '', ...(action.meetings ? { meetings: action.meetings } : {}) }))
+      end_time: action.end_time, room: action.room || '', ...action.own_time, ...(action.meetings ? { meetings: action.meetings } : {}) }))
     : twFetch(`/ops/tw/placements/${action.placement_id}/remove/`, post({}));
 }
 /* Undo of a section's create (D23): each meeting removed, the last made
@@ -6504,17 +6580,20 @@ function announceRoom(text) {
   status.textContent = text;
 }
 
-/* Selection's Room button: none where the section needs no room; drawn off,
-   with its reason in #twSelActionNote, while the gate holds it. Opening only
-   reads, so a write in flight never holds it. */
-function roomActionHtml(p) {
-  const refusal = cardActionRefusal('room', p);
+/* Selection's button beside a value it changes (the room, the time): none
+   where the action is not this section's; drawn off, with its reason in
+   #twSelActionNote, while the gate holds it. Opening only reads, so a write in
+   flight never holds it. */
+function valueActionHtml(kind, p, words, label) {
+  const refusal = cardActionRefusal(kind, p);
   if (refusal && NOT_APPLICABLE.has(refusal.code)) return '';
-  const set = p.room_state ? p.room_state === 'assigned' : Boolean(String(p.room || '').trim()) && p.room !== 'UNASSIGNED';
-  return ` <button type="button" class="btn btn-sm btn-neutral tw-sel-inline" data-tw-action="room" data-focus-key="room" data-placement-id="${p.id}"`
-    + ` aria-haspopup="dialog" aria-label="${esc(set ? ROOM_WORDS.changeLabel : ROOM_WORDS.chooseLabel)}"`
-    + `${refusal ? ' disabled data-tw-hold aria-describedby="twSelActionNote"' : ''}>${esc(set ? ROOM_WORDS.change : ROOM_WORDS.choose)}</button>`;
+  return safeHtml` <button type="button" class="btn btn-sm btn-neutral tw-sel-inline" data-tw-action="${kind}" data-focus-key="${kind}" data-placement-id="${p.id}" aria-haspopup="dialog" aria-label="${label}"${refusal ? ' disabled data-tw-hold aria-describedby=twSelActionNote' : ''}>${words}</button>`;
 }
+function roomActionHtml(p) {
+  const set = p.room_state ? p.room_state === 'assigned' : Boolean(String(p.room || '').trim()) && p.room !== 'UNASSIGNED';
+  return set ? valueActionHtml('room', p, ROOM_WORDS.change, ROOM_WORDS.changeLabel) : valueActionHtml('room', p, ROOM_WORDS.choose, ROOM_WORDS.chooseLabel);
+}
+const timeActionHtml = p => (OWN_TIME ? valueActionHtml('time', p, ROOM_WORDS.change, window.TimetableOwnTime.WORDS.title) : '');
 
 /* Selection's action buttons follow the gate in place (a job starting, a
    board loading), and the note says each reason holding them once. */
@@ -8793,11 +8872,16 @@ function renderRightPanel(tab) {
         `<li data-tone="${row.tone}"><span class="ux-tone-icon" data-tone="${row.tone}" role="img" aria-label="${esc(TONE_LEAD[row.tone])}"></span>`
         + `<span><span class="tw-issue-kind">${esc(issueKindLabel(row.kind))}${row.pending ? ` · ${esc(issuePendingWord())}` : ''}</span> <bdi class="tw-sel-issue-subject">${isolateTimes(row.subject)}</bdi>${row.detail ? `<span class="tw-sel-hint"><bdi>${isolateTimes(row.detail)}</bdi></span>` : ''}</span></li>`).join('')}</ul>`
       : '';
-    const meetings = (p.meetings || []).map(m => `<li class="ux-meta"><span>${dayHtml(m.day)}</span><bdi dir="ltr">${esc(m.start_time)}–${esc(m.end_time)}</bdi><bdi>${esc(english ? TimetableMeetingPolicy.roomLabel(p, IS_AR) : meetingRoomText(m.room, p))}</bdi></li>`).join('');
+    // As the board has them while it has them all: the section's own list learns
+    // of a move or a new time only at the next optimiser run.
+    const placed = TW.placements.filter(row => row.term_section_id === p.term_section_id).sort(parkOrder);
+    const meetings = (placed.length >= (p.meetings || []).length ? placed : p.meetings).map(m => `<li class="ux-meta"><span>${dayHtml(m.day)}</span><bdi dir="ltr">${esc(m.start_time)}–${esc(m.end_time)}</bdi><bdi>${esc(english ? TimetableMeetingPolicy.roomLabel(p, IS_AR) : meetingRoomText(m.room, p))}</bdi></li>`).join('');
     const editable = workspaceCanEdit();
-    // Change room (5c) and Move… (5e); why each is held is written into
-    // #twSelActionNote by syncSelectionActions, right after this draw.
+    // Change room (5c), Change time and Move… (5e); why each is held is written
+    // into #twSelActionNote by syncSelectionActions, right after this draw.
     const roomAction = roomActionHtml(p);
+    const timeAction = timeActionHtml(p);
+    const slotNote = window.TimetableOwnTime?.slotNote(p);
     const moveAction = moveActionHtml(p);
     const registrarLabel = hasCapacity(p) ? CAP_WORDS.registrarCapacity : (IS_AR ? 'السعة' : 'Capacity');
     const registrarValue = Number.isFinite(Number(p.available_capacity)) && p.available_capacity !== null && p.available_capacity !== '' ? Number(p.available_capacity).toLocaleString('en-US') : '—';
@@ -8811,13 +8895,13 @@ function renderRightPanel(tab) {
       ${english ? `<div class="tw-pattern-label">${esc(TimetableMeetingPolicy.label(p, IS_AR))} · SUN / MON / WED / THU</div><button type="button" class="tw-pattern-action" data-focus-key="pattern" data-tw-mutation ${editable ? '' : 'disabled'} onclick="chooseEnglishWorkspacePattern({type:'move',placement_id:${p.id}})">${IS_AR ? 'تغيير نمط الشعبة' : 'Change section pattern'}</button>` : ''}
       <dl class="tw-sel-fields">
         ${field(IS_AR ? 'اليوم' : 'Day', dayHtml(p.day))}
-        ${field(IS_AR ? 'الوقت' : 'Time', `<bdi>${esc(p.start_time)}–${esc(p.end_time)}</bdi>`)}
+        ${field(IS_AR ? 'الوقت' : 'Time', `<bdi>${esc(p.start_time)}–${esc(p.end_time)}</bdi>${safeHtml`${timeAction}${slotNote && safeHtml`<span class="tw-sel-hint">${slotNote}</span>`}`}`)}
         ${field(IS_AR ? 'القاعة' : 'Room', `<bdi>${esc(placementRoomText(p) || (IS_AR ? 'لم تُحدَّد' : 'Not set'))}</bdi>${roomAction}`)}
         ${field(IS_AR ? 'المدرس' : 'Teacher', teacherHtml)}
         ${capacityEditable(p) || p.max_students_lock === 'shared' ? '' : `<div class="tw-sel-field"><dt>${esc(registrarLabel)}</dt><dd>${esc(registrarValue)}</dd></div>`}
         ${field(IS_AR ? 'المسجلون' : 'Registered', count(p.registered_count))}
       </dl>
-      ${roomAction || moveAction || isOverlayPlacement(p) ? '<p class="tw-sel-help" id="twSelActionNote" hidden></p>' : ''}
+      ${roomAction || timeAction || moveAction || isOverlayPlacement(p) ? '<p class="tw-sel-help" id="twSelActionNote" hidden></p>' : ''}
       ${programmeMarkHtml(p)}
       ${meetings ? `<h3 class="tw-sel-subhead">${IS_AR ? 'جميع لقاءات الشعبة' : 'All meetings of this section'}</h3><ul class="tw-sel-meetings">${meetings}</ul>` : ''}
       <div class="tw-sel-actions">
@@ -8936,7 +9020,8 @@ async function removePlacement(pid) {
   if (p) {
     TW.undoStack.push({ type: 'remove', placement_id: pid,
       board_id: boardAtStart, term_section_id: p.term_section_id,
-      day: p.day, start_time: p.start_time, end_time: p.end_time, room: p.room || '' });
+      day: p.day, start_time: p.start_time, end_time: p.end_time, room: p.room || '',
+      ...(p.own_start ? { own_time: { own_start: p.own_start, regular_start: p.regular_start } } : {}) });
     if (data.removed_placements?.length > 1) TW.undoStack.at(-1).meetings = TimetableMeetingPolicy.snapshot(data.removed_placements);
     TW.redoStack = [];
   }
@@ -9498,7 +9583,7 @@ const isolateTimes = text => esc(text).replace(/(\d{1,2}:\d{2})–(\d{1,2}:\d{2}
 function isPlacementOnGrid(p) {
   if (!DAYS.includes(dayKey(p.day))) return false;
   if (globalThis.TimetableMeetingPolicy?.isEnglish(p)) return true;
-  const key = cellKey(p.day, p.start_time);
+  const key = cellKey(p.day, columnStart(p));
   const columns = isLabMeeting(p) ? scenarioLabSlots() : scenarioLectureSlots();
   return key != null && columns.some(slot => cellKey(p.day, slot?.start) === key);
 }
@@ -9564,7 +9649,7 @@ function computeBoardIssues() {
   placements.forEach(p => {
     if (p.needs_room && p.room_state === 'unassigned') add('noRoom', [p.id], name(p), when(p));
     else if (p.needs_room && p.room_state === 'unset') add('roomUnset', [p.id], name(p), when(p));
-    if (blocked.has(`${p.day}|${p.start_time}`)) add('blocked', [p.id], name(p), when(p));
+    if (blocked.has(`${p.day}|${columnStart(p)}`)) add('blocked', [p.id], name(p), when(p));
     // Drawn in the strip under its table (6e): the row points at it there.
     if (!isPlacementOnGrid(p)) add('offGrid', [p.id], name(p), `${when(p)} · ${PARK_WORDS.underTable}`);
   });
@@ -10416,6 +10501,9 @@ async function runOptimiseV2(mode = 'current') {
     // Build results dialog
     let body = `<div style="font-size:.82rem;line-height:1.6">`;
     body += renderRunSeed(o) + renderInstructorOutcome(o) + renderSecondaryRecoveryOutcome(o);
+    if (o.own_times_put_back > 0) {
+      body += String(safeHtml`<p class="mb-2">${window.TimetableOwnTime?.WORDS.afterRun(o.own_times_put_back)}</p>`);
+    }
     if (o.safety_blocked) {
       body += `<div style="padding:10px;margin-bottom:10px;color:var(--danger)">${IS_AR ? 'لم تُطبق النتيجة: أعيد الجدول لحماية التسجيل والقيود وأيام المدرسين.' : 'Result not applied: the board was restored to protect enrolment, hard constraints and instructor days.'}</div>`;
     }

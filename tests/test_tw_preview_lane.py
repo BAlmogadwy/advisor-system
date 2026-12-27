@@ -34,6 +34,7 @@ HEAVY_PREVIEW_VIEWS = [
     views.tw_placement_room_candidates_view,
     views.tw_placement_slot_candidates_view,
     views.tw_placement_student_outcome_candidates_view,
+    views.tw_placement_own_time_preview_view,
     views.tw_board_planned_slot_candidates_view,
     views.tw_repair_analyse_view,
     # One search of a whole-board repair plan: the same analysis.
@@ -56,6 +57,7 @@ UNGATED_VIEWS = [
     views.tw_placement_pattern_switch_view,
     views.tw_placement_remove_view,
     views.tw_placement_lock_view,
+    views.tw_placement_own_time_view,
     views.tw_placement_programme_preference_view,
     views.tw_placement_student_evidence_view,
     views.tw_boards_list_view,
@@ -132,6 +134,11 @@ def _previews(placement):
         "preview_placement_student_outcome_candidates": lambda c: c.post(
             f"{base}/student-outcome-candidates/", body, content_type="application/json"
         ),
+        "preview_change": lambda c: c.post(
+            f"{base}/own-time/preview/",
+            json.dumps({"start_time": "08:50"}),
+            content_type="application/json",
+        ),
         "preview_planned_section_slot_candidates": lambda c: c.get(
             f"/ops/tw/boards/{placement.board_id}/planned-slot-candidates/?course_code=AI111"
         ),
@@ -156,6 +163,7 @@ def _refuse(*_args, **_kwargs):
         "preview_placement_room_candidates",
         "preview_placement_slot_candidates",
         "preview_placement_student_outcome_candidates",
+        "preview_change",
         "preview_planned_section_slot_candidates",
         "build_scenario_plan_lens",
     ],

@@ -1,4 +1,4 @@
-"""Migrations 0099 and 0100: every real section and teacher link on file is given its term."""
+"""Migrations 0100 and 0101: every real section and teacher link on file is given its term."""
 
 from __future__ import annotations
 
@@ -6,8 +6,8 @@ import pytest
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 
-BEFORE = [("core", "0098_closed_sections")]
-AFTER = [("core", "0100_rules_for_the_term_of_real_sections")]
+BEFORE = [("core", "0099_class_own_times")]
+AFTER = [("core", "0101_rules_for_the_term_of_real_sections")]
 
 
 def _at(state):

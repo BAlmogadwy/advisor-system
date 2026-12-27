@@ -82,7 +82,8 @@ ones (a term has a sheet only when it has a placed section to draw):
   and the other groups that share the section. A course with no placed section is a
   red "not placed" row, with the students who need it;
 - a class is in the column it shares most minutes with. An evening online class is
-  in the last column. A class whose time is not the column's prints its own;
+  in the last column. A class whose time is not the column's prints its own; one that
+  a user started a few minutes off its slot stays in the column of that slot (ADR-023);
 - a three-hour English lecture is one cell across the columns it covers, and every
   class in that cell prints its own time;
 - a class on a day the week has no row for is listed in red under it, with its day,
@@ -121,6 +122,8 @@ the list of its courses beside it: the Excel's sheet, live.
   the lab time drawn in that column. The evening windows are for online classes, so
   only a class already in one is given them, and the Move dialog asks which. English
   opens its patterns, as everywhere.
+- **"Change time"** (T, or its button in Selection) starts a class a few minutes off its
+  slot. It stays in its column and prints its time; dropped where it stands, it keeps it.
 - **The groups stay while the user works.** After an edit the page reads them again
   and only says how many would change; Refresh takes them. They change at once when
   the shown ones cannot hold the sections any more (one gained or lost its times).
@@ -153,9 +156,16 @@ workspace.
   it.
 - **A drop** takes the time of the row under the pointer, and a lab the lab time drawn
   in that row, the suggested one first. The table of lab times stays under the week,
-  folded until it is needed (block mode, or a suggestion only it can show).
+  folded until it is needed (block mode, or a suggestion only it can show). It holds
+  the labs at those times; a lab at another time is in the week alone.
 - **A planned section** dropped on a week shows its possible places to choose from: a
   row does not say how long its class is.
+- **By programme or by section number** a pane has a table for each kind of class:
+  lectures, English and labs. Classes at the same time stand one under the other in
+  their cell, as in a week. Each is selected, dragged, opened and locked like any other;
+  the cell has one block button and is one place to drop on.
+- **Every class of the tab is drawn** in each of the three views, or named above the
+  tables when none of them has a cell for it.
 
 ## What does not use the groups
 
@@ -177,6 +187,9 @@ by hand is the lanes' own.
 - `tests/test_timetable_group_week.py`: the page's drawing rules against the Excel's.
 - `tests/frontend/timetable-student-groups.test.cjs`: the workspace with its groups.
 - `tests/frontend/timetable-split-groups.test.cjs`: split view with its groups.
+- `tests/frontend/timetable-split-cells.test.cjs`,
+  `tests/test_timetable_split_cells_browser.py`: split view's cells of several classes,
+  and that no class is left out in any of the three views.
 - `tests/test_timetable_workspace_groups_browser.py`,
   `tests/test_timetable_split_groups_browser.py`: the two pages in a real browser.
 - `tests/fixtures/per_plan_export_digests.json` still holds the time packing, which

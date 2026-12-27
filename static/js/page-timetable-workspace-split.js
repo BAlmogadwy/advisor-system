@@ -340,6 +340,7 @@ function syncCopyScenarioControl() {
   if ($('twsCopyScenario')) $('twsCopyScenario').disabled = !splitCanCopyScenario();
   const selector = $('twsScenario');
   if (selector) selector.disabled = Boolean(COPY_ACTIVITY.pending || COPY_ACTIVITY.writes);
+  OWN_TIME?.sync();
 }
 /* Heavy previews (rooms, outcomes, slot candidates, move analysis) share a
    small server lane that keeps threads free for saves and the health check.
@@ -703,6 +704,8 @@ function splitPlacementSearchText(placement) {
     placement?.day,
     placement?.start_time,
     placement?.end_time,
+    placement?.regular_slot?.start,
+    placement?.regular_slot?.end,
     placement?.room,
     placement?.instructor,
     meetingBits,
@@ -1125,12 +1128,12 @@ const SPLIT_GROUP_WORDS = IS_AR ? {
 /* This page's own. */
 const SPLIT_WEEK_WORDS = IS_AR ? {
   notPlaced: list => `غير موضوعة بعد: ${list}`,
-  notDrawn: list => `لا خانة لها في هذا الجدول: ${list}`,
+  notDrawn: list => `لا خانة لها في هذه الجداول: ${list}`,
   changeThere: board => `هذا اللقاء على ${board}؛ عدّله في تلك اللوحة.`,
   eveningOnly: 'الأوقات المسائية في هذا الصف للمقررات عن بُعد فقط. أفلت اللقاء في صف آخر.',
 } : {
   notPlaced: list => `Not placed yet: ${list}`,
-  notDrawn: list => `No cell in this table: ${list}`,
+  notDrawn: list => `No cell in these tables: ${list}`,
   changeThere: board => `This class is on ${board}; change it on that board.`,
   eveningOnly: 'The evening times in this row are for online classes only. Drop the class on another row.',
 };
@@ -1488,14 +1491,17 @@ function splitWeekTab({ week }, index, on) {
     ? safeHtml`<span class="tws-lane-chip" data-lane-tone="${splitLaneTone(level.program)}"><span class="tws-lane-dot" aria-hidden="true"></span><bdi>${week.name}</bdi></span><span class="cx">${group.students}</span>`
     : safeHtml`${SPLIT_GROUP_WORDS.other}<span class="cx">${sections}</span>`}${clashes.length ? safeHtml`<span class="clash-dot" aria-hidden="true"></span>` : ''}</button>`;
 }
-/* The lines between a pane's tabs and its table: the week's classes that meet
-   at the same time, its courses without a time and its classes the table has no
-   cell for; or why there are no groups. */
-function splitPaneNotes(boardId, week, slots) {
+/* The lines between a pane's tabs and its tables: the week's classes that meet
+   at the same time and its courses without a time, or why there are no groups;
+   and the classes no table has a cell for (`undrawn`). */
+function splitPaneNotes(boardId, week, undrawn) {
   const note = (tone, words) => safeHtml`<p class="pane-note" data-tone="${tone}">${tone === 'warning' ? safeHtml`<span class="ux-tone-icon" data-tone="warning" aria-hidden="true"></span>` : ''}<span>${words}</span></p>`;
+  const noCell = undrawn.length
+    ? [note('info', SPLIT_WEEK_WORDS.notDrawn(undrawn.map(p => ltrIsolate(`${placementShortLabel(p)} ${p.day} ${p.start_time}–${p.end_time}`)).join(SPLIT_GROUP_WORDS.comma)))]
+    : [];
   if (!week) {
     const instead = splitGroupsInstead(boardId);
-    return instead ? [note('info', instead)] : [];
+    return [...(instead ? [note('info', instead)] : []), ...noCell];
   }
   const notes = [];
   const what = p => safeHtml`<bdi>${placementShortLabel(p)}</bdi>`;
@@ -1508,9 +1514,7 @@ function splitPaneNotes(boardId, week, slots) {
   const placed = new Set(week.meetings.map(p => p.term_section_id));
   const missing = (week.group?.courses || []).filter(course => !placed.has(course.section_id)).map(course => ltrIsolate(course.code));
   if (missing.length) notes.push(note('info', SPLIT_WEEK_WORDS.notPlaced(missing.join(SPLIT_GROUP_WORDS.comma))));
-  const lost = week.meetings.filter(p => !DAYS.includes(p.day) || window.TimetableGroupWeek.column(slots, p.start_time, p.end_time) < 0);
-  if (lost.length) notes.push(note('info', SPLIT_WEEK_WORDS.notDrawn(lost.map(p => ltrIsolate(`${placementShortLabel(p)} ${p.day} ${p.start_time}–${p.end_time}`)).join(SPLIT_GROUP_WORDS.comma))));
-  return notes;
+  return [...notes, ...noCell];
 }
 const splitBoardLabel = id => S.boards.find(board => String(board.id) === String(id))?.label || '';
 /* The rows of a week a class is drawn in, the first and the last: the one it
@@ -1518,7 +1522,7 @@ const splitBoardLabel = id => S.boards.find(board => String(board.id) === String
    Excel's rules, TimetableGroupWeek). */
 function weekRowsOf(slots, p) {
   const rule = window.TimetableGroupWeek;
-  const row = rule.column(slots, p.start_time, p.end_time);
+  const row = rule.columnOf(slots, p);
   return (globalThis.TimetableMeetingPolicy?.isEnglish(p) && rule.englishColumns(slots, p.start_time, p.end_time)) || [row, row];
 }
 /* One week as a table: lectures, English and labs together, its rows the lecture
@@ -1554,7 +1558,7 @@ function renderWeekHTML(slots, { week, away, placements }, issueMap, blockCtx = 
     });
     if (!held.length) return splitFreeCellHtml(day, slot, isBlocked(slot), toggles, area);
     if (held.length === 1 && parts.length === 1) return card(held[0], area, toggles);
-    return safeHtml`<div class="week-slot" style="${area}" data-day="${day}" data-covers="${parts.map(part => part.start).join(' ')}">${held.map(one => card(one, '', ''))}${toggles}</div>`;
+    return splitSharedCellHtml(day, parts, held.map(one => card(one, '', '')), toggles, area);
   };
   return safeHtml`<div class="block-grid lect-grid week-grid">${splitRulerHtml('SLOT', blockCtx)}<div class="week-rows">${slots.map((slot, index) => safeHtml`<div class="slot-row" title="${slot.start}–${slot.end}">${splitPeriodHtml(index + 1, slot, blockCtx, `grid-area:${index + 1}/1`)}${DAYS.map((day, column) => cellHtml(day, column, index))}</div>`)}</div></div>`;
 }
@@ -1672,6 +1676,10 @@ function isLabPlacement(p) {
   return Number.isFinite(diff) && diff > 80;
 }
 
+/* The start of the column a class is in: its own, or for a class that starts a
+   few minutes off its regular slot (Change time) that slot's. */
+const columnStart = p => p.regular_slot?.start || p.start_time;
+
 function toMinutes(t) {
   const parts = String(t || '').split(':');
   const h = Number(parts[0]), m = Number(parts[1]);
@@ -1786,11 +1794,11 @@ function placementProtectionReasons(placement) {
   const reasons = [];
   const instructor = protectionValue(placementTeacherName(placement));
   const room = protectionValue(placement.room);
-  const time = timeProtectionKey(placement.day, placement.start_time);
+  const time = timeProtectionKey(placement.day, columnStart(placement));
   if (placement.is_locked) reasons.push(IS_AR ? 'مقفلة' : 'locked section');
   if (instructor && S.protections.instructors.has(instructor)) reasons.push(`${IS_AR ? 'مدرس محمي' : 'protected instructor'} ${placementTeacherName(placement)}`);
   if (room && room !== 'UNASSIGNED' && S.protections.rooms.has(room)) reasons.push(`${IS_AR ? 'قاعة محمية' : 'protected room'} ${placement.room}`);
-  if (S.protections.times.has(time)) reasons.push(`${IS_AR ? 'وقت محمي' : 'protected time'} ${placement.day} ${placement.start_time}`);
+  if (S.protections.times.has(time)) reasons.push(`${IS_AR ? 'وقت محمي' : 'protected time'} ${placement.day} ${columnStart(placement)}`);
   return reasons;
 }
 
@@ -1804,7 +1812,7 @@ function slotPoolForPlacement(boardData, placement) {
   // already in one: a room-consuming class is never offered 18:30.
   const base = window.TimetableSlotConfig.offeredColumns(
     kind === 'lab' ? boardLabSlots(boardData) : boardLectureSlots(boardData),
-    placement.start_time,
+    columnStart(placement),
   );
   const duration = durationMinutes(placement.start_time, placement.end_time);
   const matching = base.filter(slot => Math.abs(durationMinutes(slot.start, slot.end) - duration) <= 5);
@@ -2219,7 +2227,7 @@ function buildSplitSlotCandidates(paneIdx, placement) {
   const rows = [];
   DAYS.forEach(day => {
     slots.forEach(slot => {
-      if (String(day) === String(placement.day) && String(slot.start) === String(placement.start_time)) return;
+      if (String(day) === String(placement.day) && String(slot.start) === String(columnStart(placement))) return;
       const result = classifySplitTargets(boardData, [
         { placement, day, start: slot.start, end: slot.end },
       ]);
@@ -3074,7 +3082,7 @@ function slotCellForCandidate(paneIdx, candidate, kind = null) {
     if (english) return english;
   }
   // In a student group's week an English class covers several rows.
-  const over = slotKind === 'lab' ? null : pane.querySelector(`.week-slot[data-day="${candidate.day}"][data-covers~="${candidate.start}"] .cell`);
+  const over = slotKind === 'lab' ? null : pane.querySelector(`.week-grid .week-slot[data-day="${candidate.day}"][data-covers~="${candidate.start}"] .cell`);
   return over || pane.querySelector(`${grid} .cell[data-day="${candidate.day}"][data-start="${candidate.start}"]`)
     || pane.querySelector(`.block-grid .cell[data-day="${candidate.day}"][data-start="${candidate.start}"]`);
 }
@@ -3130,7 +3138,7 @@ function paneHasPlacementAtSlot(paneIdx, kind, day, start) {
   return placements.some(placement =>
     normaliseSlotKind(slotKindForPlacement(placement)) === slotKind
     && String(placement.day || '').toUpperCase() === String(day || '').toUpperCase()
-    && String(placement.start_time || '') === String(start || '')
+    && String(columnStart(placement) || '') === String(start || '')
   );
 }
 
@@ -4056,7 +4064,10 @@ function renderPane(idx) {
   const shownIds = lanePack && p.laneGroup ? new Set(lanePack.groups[p.laneGroup - 1]) : null;
   const inShown = pl => !shownIds || shownIds.has(pl.term_section_id);
   const groupLect = activeGroup ? lectP.filter(pl => activeGroup.ids.has(pl.term_section_id) && inShown(pl)) : [];
-  const groupLab = activeGroup ? labP.filter(pl => activeGroup.ids.has(pl.term_section_id) && inShown(pl)) : [];
+  // Under a week the lab table is there to place on: it holds the labs that are
+  // at one of its times. Any other is in the week alone, its cell here stays free.
+  const atLabTime = pl => labSlots.some(slot => slot.start === columnStart(pl));
+  const groupLab = activeGroup ? labP.filter(pl => activeGroup.ids.has(pl.term_section_id) && inShown(pl) && (!week || atLabTime(pl))) : [];
 
   const issueMap = placementIssueMap(data.conflicts || {}, p.boardId);
 
@@ -4088,10 +4099,10 @@ function renderPane(idx) {
     `;
   }).join('');
 
-  const placedCount = activeGroup ? activeGroup.placements.filter(inShown).length : 0;
+  const shown = activeGroup ? activeGroup.placements.filter(inShown) : [];
   const hasGroupClash = groupHasClash[p.group];
 
-  const scrolled = el.querySelector('.pane-body')?.scrollTop || 0;
+  const scrolled = ['.pane-body', '.lab-grid'].map(part => [part, el.querySelector(part)?.scrollTop || 0]);
   el.innerHTML = `
     <div class="pane-hd">
       <span class="term-pick" title="${esc(board.label)}">
@@ -4101,7 +4112,7 @@ function renderPane(idx) {
       <span class="kpis">
         ${lensActive !== 'ALL' ? `<span class="kpi lens">${esc(planLensName(lensActive))} <b>${placements.length}/${allPlacements.length}</b></span>` : ''}
         ${searchActive ? `<span class="kpi lens">${T.search} <b>${placements.length}/${lensPlacements.length}</b></span>` : ''}
-        <span class="kpi">${T.placed} <b>${placedCount}</b></span>
+        <span class="kpi">${T.placed} <b>${shown.length}</b></span>
         ${week
           ? safeHtml`${week.clashes.length ? safeHtml`<span class="kpi"><b class="warn">${SPLIT_GROUP_WORDS.clashes(week.clashes.length)}</b></span>` : ''}`
           : `<span class="kpi ${hasGroupClash ? '' : 'clean'}">${hasGroupClash ? `<b class="warn">${T.clashShort}</b>` : `<b>${T.noClash}</b>`}</span>`}
@@ -4143,10 +4154,12 @@ function renderPane(idx) {
     </div>
   `;
   if (lanePack) el.querySelector('.pane-hd')?.after(splitGroupSubtabs(activeGroup.id, lanePack, p.laneGroup));
-  if (allPlacements.length) el.querySelector('.pane-hd')?.insertAdjacentHTML('afterend', safeHtml`${splitPaneNotes(p.boardId, week, slots)}`);
+  // Every class counted as placed is drawn, or named as one without a cell.
+  const drawn = new Set([...el.querySelectorAll('.cell.filled')].map(cell => Number(cell.dataset.placementId)));
+  if (allPlacements.length) el.querySelector('.pane-hd')?.insertAdjacentHTML('afterend', safeHtml`${splitPaneNotes(p.boardId, week, shown.filter(pl => !drawn.has(pl.id)))}`);
+  // The tables stay where the user scrolled them, and a week's tab in sight.
+  scrolled.forEach(([part, top]) => { el.querySelector(part).scrollTop = top; });
   if (week) {
-    // The week stays where the user scrolled it, and its tab in sight.
-    el.querySelector('.pane-body').scrollTop = scrolled;
     const on = el.querySelector('.week-tabs .gtab.on');
     const tabs = on.parentElement;
     if (on.offsetTop + on.offsetHeight > tabs.offsetTop + tabs.offsetHeight) tabs.scrollTop = on.offsetTop - tabs.offsetTop;
@@ -4196,6 +4209,11 @@ function renderGridHTML(slots, placements, issueMap, kind, blockCtx = splitBlock
   // pane-ruler: one header row — "SLOT"/"LAB" corner + day labels.
   // slot-row × N: one per slot — slot number + cells for each day.
   const isLab = kind === 'lab';
+  const held = new Map();
+  placements.forEach(pl => {
+    const cell = `${pl.day}|${gridRowOf(slots, pl)}`;
+    held.set(cell, [...(held.get(cell) || []), pl]);
+  });
   const rows = slots.map((slot, si) => safeHtml`<div class="slot-row" title="${slot.start}–${slot.end}">${kind === 'english'
     // The English table's rows come from its meetings, not from the columns,
     // so they are no period of their own to block (syncBlockHeads).
@@ -4205,10 +4223,20 @@ function renderGridHTML(slots, placements, issueMap, kind, blockCtx = splitBlock
     : splitPeriodHtml(isLab ? `L${si + 1}` : si + 1, slot, blockCtx)}${DAYS.map(day => {
     const isBlocked = blockCtx.blocked.has(`${day}|${slot.start}`);
     const toggle = splitBlockToggleHtml('cell', day, slot.start, slot.end, isBlocked);
-    const placement = placements.find(pl => pl.day === day && pl.start_time === slot.start);
-    return placement ? splitCardHtml(placement, day, slot, issueMap, toggle) : splitFreeCellHtml(day, slot, isBlocked, toggle);
+    const cards = (held.get(`${day}|${si}`) || []).map((pl, _i, all) => splitCardHtml(pl, day, slot, issueMap, all.length > 1 ? '' : toggle));
+    if (cards.length > 1) return splitSharedCellHtml(day, [slot], cards, toggle);
+    return cards[0] || splitFreeCellHtml(day, slot, isBlocked, toggle);
   })}</div>`);
   return safeHtml`<div class="block-grid ${isLab ? 'lab-grid' : 'lect-grid'}${kind === 'english' ? ' english-grid' : ''}">${splitRulerHtml(isLab ? 'LAB' : 'SLOT', blockCtx)}${rows}</div>`;
+}
+/* The row of such a table a class is drawn in: the one with its time, else the
+   first that starts as it does; one that starts with none (its slot is no column
+   any more) in the row it shares most minutes with. */
+function gridRowOf(slots, p) {
+  const { start, end } = p.regular_slot || { start: p.start_time, end: p.end_time };
+  const same = (a, b) => toMinutes(a) === toMinutes(b);
+  const rows = slots.flatMap((slot, index) => (same(slot.start, start) ? [index] : []));
+  return rows.find(index => same(slots[index].end, end)) ?? rows[0] ?? window.TimetableGroupWeek.columnOf(slots, p);
 }
 /* The parts of a pane's tables. In block mode a day name blocks its whole day
    and a period number its whole period (syncBlockHeads). */
@@ -4219,13 +4247,20 @@ function splitPeriodHtml(label, slot, blockCtx, style = '') {
   const full = blockCtx.periodFull.has(slot.start);
   return safeHtml`<div class="slbl${full ? ' blocked-all' : ''}" style="${style}" data-block-start="${slot.start}" data-block-end="${slot.end}">${label}${splitBlockToggleHtml('period', '', slot.start, slot.end, full)}</div>`;
 }
+/* The cell of several classes, one under the other, or of one that covers several
+   rows (`covers`): every card is a class like any other, and the cell stays one,
+   with each row's block toggle. */
+function splitSharedCellHtml(day, covers, cards, toggles, style = '') {
+  return safeHtml`<div class="week-slot" style="${style}" data-day="${day}" data-covers="${covers.map(slot => slot.start).join(' ')}">${cards}${toggles}</div>`;
+}
 function splitFreeCellHtml(day, slot, isBlocked, toggle, style = '') {
   return safeHtml`<div class="cell${isBlocked ? ' blocked' : ''}" style="${style}" data-day="${day}" data-start="${slot.start}" data-end="${slot.end}" title="${isBlocked ? BLOCK_WORDS.cellBlocked : `${slot.start}–${slot.end}`}">${toggle}</div>`;
 }
 /* A class's cell, in its course's colour (the XLSX export's). `inWeek`: what a
    student group's week adds: its place in the table (`style`), `ownTime` when
    its time is not the row's, `sameTime` when another class of the week meets at
-   that time, and the other `board` it is taught on. */
+   that time, and the other `board` it is taught on. In the other tables a class
+   says its time where it does not start with its row (Change time). */
 function splitCardHtml(placement, day, slot, issueMap, toggle, inWeek = null) {
   const issues = inWeek?.board ? [] : placementIssuesFromMap(issueMap, placement.id);
   const tone = issues.some(i => i.tone === 'critical') ? 'critical' : issues.some(i => i.tone === 'warn') ? 'warn' : 'cross';
@@ -4234,18 +4269,20 @@ function splitCardHtml(placement, day, slot, issueMap, toggle, inWeek = null) {
   const seats = splitSeatLimit(placement) || '';
   const board = inWeek?.board ? SPLIT_GROUP_WORDS.onBoard(inWeek.board) : '';
   const time = `${placement.start_time}–${placement.end_time}`;
+  const ownTime = inWeek ? inWeek.ownTime : toMinutes(placement.start_time) !== toMinutes(slot.start);
   const what = [
     placementShortLabel(placement),
     room ? `${IS_AR ? 'قاعة' : 'Room'} ${room}` : '',
     seats ? `${seats} ${IS_AR ? 'مقاعد' : 'seats'}` : '',
-    ...(inWeek ? [ltrIsolate(time), board, inWeek.sameTime ? SPLIT_GROUP_WORDS.sameTime : ''] : []),
+    ...(inWeek || ownTime ? [ltrIsolate(time)] : []),
+    ...(inWeek ? [board, inWeek.sameTime ? SPLIT_GROUP_WORDS.sameTime : ''] : []),
   ].filter(Boolean).join(' · ');
   const evidence = issues.length ? `${IS_AR ? 'افتح دليل التعارض: ' : 'Open clash evidence: '}${[...new Set(issues.map(i => i.kind))].join(' | ')}` : '';
-  const title = inWeek ? [what, evidence].filter(Boolean).join(' · ') : evidence || what;
+  const title = inWeek || ownTime ? [what, evidence].filter(Boolean).join(' · ') : evidence || what;
   const accent = courseColorBorder(placement.course_code);
   const colour = board ? `border-color:${accent}` : `background:${courseColor(placement.course_code)};border-inline-start-color:${accent}`;
   return safeHtml`<div class="cell filled${issues.length ? ` clash clash-${tone}` : ''}${placement.is_locked ? ' locked' : ''}${board ? ' away' : ''}${inWeek?.sameTime ? ' week-clash' : ''}" data-day="${day}" data-start="${slot.start}" data-end="${slot.end}" title="${title}" data-placement-id="${placement.id}" draggable="${placement.is_locked || board || splitViewOnly() ? 'false' : 'true'}" style="${inWeek?.style || ''}${colour}"><span class="cid">${placement.course_code} ${placement.section || ''}</span>${
-    inWeek?.ownTime ? safeHtml`<bdi class="ctime" dir="ltr">${time}</bdi>` : ''}${
+    ownTime ? safeHtml`<bdi class="ctime" dir="ltr">${time}</bdi>` : ''}${
     english ? safeHtml`<span class="tw-pattern-label">${TimetableMeetingPolicy.label(placement, IS_AR)}</span>` : ''}<span class="cmeta">${room}${seats ? `·${seats}` : ''}</span>${
     board ? safeHtml`<span class="cboard">${board}</span>` : planLensBadgesHtml(placement)}${toggle}</div>`;
 }
@@ -4445,7 +4482,18 @@ function bindPaneControls(idx) {
       });
     }
   });
+  // What lies between the classes of a shared cell (the line, its block toggle)
+  // is that cell too: a class can be let go there.
+  el.querySelectorAll('.week-slot').forEach(slot => {
+    const between = e => !e.target.closest('.cell');
+    slot.addEventListener('dragover', e => { if (between(e)) e.preventDefault(); });
+    slot.addEventListener('drop', e => { if (between(e)) onCellDrop(idx, slot.querySelector('.cell'), e); });
+  });
   SPLIT_KEYS?.dress(idx);
+}
+/* Whether a class is drawn in that cell, alone or with others. */
+function standsIn(cell, id) {
+  return [cell, ...(cell.closest('.week-slot')?.children || [])].some(card => Number(card.dataset.placementId) === Number(id));
 }
 
 /* ── Double-click on a section card opens its drawer ──
@@ -4572,7 +4620,8 @@ async function movePlacementToSlot({
     return switchEnglishSplitPattern(placementId, pattern?.pattern_id, null, { room, refresh, clearAssist, notifyResult, recordUndo, reportBackstop, allowProtected });
   }
   const newRoom = room === undefined ? oldRoom : room;
-  if (!force && day === oldDay && start === oldStart && newRoom === oldRoom) return null;
+  // Let go in the column it is in, a class keeps its own time.
+  if (!force && day === oldDay && [oldStart, columnStart(located.placement)].includes(start) && newRoom === oldRoom) return null;
 
   const payload = { day, start_time: start, end_time: end };
   if (room !== undefined) payload.room = room;
@@ -5053,6 +5102,8 @@ async function onCellDrop(paneIdx, cell, e) {
     return;
   }
   if (payload.type !== 'move' || !payload.placement_id) return;
+  // Let go in its own cell, on itself or on a class beside it, nothing moves.
+  if (!row && standsIn(cell, payload.placement_id)) return;
   // Before the drag's own suggestions begin, those of the class selected show.
   if (String(assist.placementId) !== String(payload.placement_id)) {
     assist.active = false;
@@ -8880,7 +8931,7 @@ function renderRpanelSelection(body) {
   const pendingBest = pending ? moveBestLine(pending.best) : null;
   const instructorKey = protectionValue(instructor);
   const roomKey = protectionValue(p.room);
-  const timeKey = timeProtectionKey(p.day, p.start_time);
+  const timeKey = timeProtectionKey(p.day, columnStart(p));
   const instructorProtected = instructorKey && S.protections.instructors.has(instructorKey);
   const roomProtected = roomKey && roomKey !== 'UNASSIGNED' && S.protections.rooms.has(roomKey);
   const timeProtected = S.protections.times.has(timeKey);
@@ -8900,6 +8951,7 @@ function renderRpanelSelection(body) {
     ${safeHtml`${splitGroupsFieldHtml(p)}`}
     <div class="tws-sel-field"><span class="label">${IS_AR ? 'اليوم' : 'Day'}</span><span class="value">${esc(p.day)}</span></div>
     <div class="tws-sel-field"><span class="label">${IS_AR ? 'الوقت' : 'Time'}</span><span class="value">${esc(p.start_time)} – ${esc(p.end_time)}</span></div>
+    ${safeHtml`${splitTimeHtml(p, 'twsSelTime')}`}
     <div class="tws-sel-field"><span class="label">${IS_AR ? 'القاعة' : 'Room'}</span><span class="value">${esc(globalThis.TimetableMeetingPolicy?.roomLabel(p, IS_AR) || p.room || '—')}</span></div>
     <div class="tws-sel-field"><span class="label">${IS_AR ? 'المدرس' : 'Instructor'}</span><span class="value" id="twsSelInstructor">${safeHtml`${instructorHtml}`}</span></div>
     <div class="tws-sel-field"><span class="label">${IS_AR ? 'السعة' : 'Capacity'}</span><span class="value">${esc(String(splitSeatLimit(p) || '—'))}</span></div>
@@ -8937,6 +8989,7 @@ function renderRpanelSelection(body) {
   renderSelectionProgramme();
   // Wire the button — no inline onclick
   body.querySelector('#twsEnglishPattern')?.addEventListener('click', () => switchEnglishSplitPattern(p.id));
+  body.querySelector('#twsSelTime')?.addEventListener('click', () => openSplitTimeDialog(p.id, () => $('twsSelTime')));
   const openBtn = body.querySelector('#twsSelOpen');
   if (openBtn) openBtn.addEventListener('click', () => openDrawer(located.paneIdx, p.id));
   const repairBtn = body.querySelector('#twsSelRepair');
@@ -9981,7 +10034,13 @@ function openDrawer(paneIdx, placementId) {
   // section's teacher; a meeting row can carry a stale name (or, for an
   // unknown section, one never shown), so the rows name no one then.
   const meetingTeacher = m => (hasSectionTeacher(p) ? '' : safeHtml` · ${m.instructor || '—'}`);
-  const meetings = (p.meetings || []).map(m =>
+  // As the board has them while it has them all: the section's own list learns
+  // of a move or a new time only at the next optimiser run.
+  const listed = p.meetings || [];
+  const placed = (S.panes[paneIdx].boardData?.placements || []).filter(row => row.term_section_id === p.term_section_id)
+    .sort((a, b) => DAYS.indexOf(a.day) - DAYS.indexOf(b.day) || toMinutes(a.start_time) - toMinutes(b.start_time))
+    .map(row => ({ ...row, instructor: listed.find(m => m.day === row.day)?.instructor ?? placementInstructor(row) }));
+  const meetings = (placed.length >= listed.length ? placed : listed).map(m =>
     `<div class="meeting-row"><span class="d">${esc(m.day)}</span><span class="t">${esc(m.start_time)}–${esc(m.end_time)}</span><span class="r">${esc(globalThis.TimetableMeetingPolicy?.isEnglish(p) ? TimetableMeetingPolicy.roomLabel(p, IS_AR) : m.room || '—')}${safeHtml`${meetingTeacher(m)}`}</span></div>`
   ).join('') || '<div class="meeting-row"><span class="r">—</span></div>';
 
@@ -9993,6 +10052,7 @@ function openDrawer(paneIdx, placementId) {
     ${programmeMarkHostHtml(p, PM_VIEWS.drawer)}
     <div class="field"><span class="label">${IS_AR ? 'اليوم' : 'Day'}</span><span class="value mono">${esc(p.day)}</span></div>
     <div class="field"><span class="label">${IS_AR ? 'الوقت' : 'Time'}</span><span class="value mono">${esc(p.start_time)}–${esc(p.end_time)}</span></div>
+    ${safeHtml`${splitTimeHtml(p, 'twsDrawerTime')}`}
     <div class="field"><span class="label">${IS_AR ? 'القاعة' : 'Room'}</span><span class="value mono">${esc(globalThis.TimetableMeetingPolicy?.roomLabel(p, IS_AR) || p.room || '—')}</span></div>
     <div class="field"><span class="label">${IS_AR ? 'المدرسون' : 'Instructors'}</span><span class="value" id="twsDrawerInstrChips"></span></div>
     ${splitReadOnly() || hasSectionTeacher(p) ? '' : `
@@ -10012,6 +10072,7 @@ function openDrawer(paneIdx, placementId) {
   renderDrawerProgramme();
   // Instructor editor — links are the source of truth; the backend writes the
   $('twsDrawerEnglishPattern')?.addEventListener('click', () => switchEnglishSplitPattern(p.id));
+  $('twsDrawerTime')?.addEventListener('click', () => openSplitTimeDialog(p.id, () => $('twsDrawerTime')));
   // primary name through to the meeting rows so clash badges recompute on reload.
   drawerRenderInstructorChips(p);
   if (!splitReadOnly() && !hasSectionTeacher(p)) {
@@ -10358,6 +10419,80 @@ async function doToggleLock(placementId, paneIdx, activation) {
   }
 }
 
+/* ── Change time ── a class starts a few minutes off its regular slot, in the
+   dialog this page shares with the main workspace (timetable-own-time.js); this
+   is the page's side of it. A saved change is one undo entry: the states the
+   server answered before and after it. */
+const TIME_WORDS = {
+  busy: IS_AR ? 'انتظر انتهاء العملية الحالية.' : 'Wait for the current operation to finish.',
+  locked: IS_AR ? 'هذه الشعبة مقفلة. افتح قفلها لتغيير وقتها.' : 'This section is locked. Unlock it to change its time.',
+  english: IS_AR ? 'تُنقل شعبة اللغة الإنجليزية بأنماطها الأسبوعية فقط.' : 'An English section moves only by its weekly patterns.',
+};
+const boardDataOf = p => S.panes.find(pane => String(pane.boardId) === String(p.board_id))?.boardData || null;
+/* Why this class's time cannot change here, or ''. */
+function splitTimeRefusal(p) {
+  if (splitReadOnly()) return splitReadOnlyWords();
+  if (p.shared_with_other_scenario) return serverRefusalWords({ code: 'PLACEMENT_EXTERNALLY_OWNED' });
+  if (globalThis.TimetableMeetingPolicy?.isEnglish(p)) return TIME_WORDS.english;
+  return p.is_locked ? TIME_WORDS.locked : '';
+}
+// What had the keyboard when the window opened: a redraw makes it anew.
+let timeOrigin = null;
+const OWN_TIME = window.TimetableOwnTime?.start({
+  rows: p => boardDataOf(p)?.placements || [],
+  regular: p => {
+    if (p.regular_slot) return p.regular_slot;
+    const columns = (isLabPlacement(p) ? boardLabSlots : boardLectureSlots)(boardDataOf(p));
+    return columns.some(slot => slot.start === p.start_time) ? { start: p.start_time, end: p.end_time } : null;
+  },
+  refusal: splitTimeRefusal,
+  hold: () => (COPY_ACTIVITY.pending || COPY_ACTIVITY.optimising ? TIME_WORDS.busy : ''),
+  read: (url, body) => api(url, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    _preview: `change-time:${url.split('/').at(-2)}`, _quiet: true,
+  }),
+  async write(url, body) {
+    let code = '';
+    const data = await api(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
+      (_message, answer) => { code = answer?.error?.code || ''; });
+    return data ? { data } : { code };
+  },
+  refusalText: code => (code === 'SCENARIO_PUBLISHED' ? splitReadOnlyWords()
+    : TIME_WORDS[{ PLACEMENT_LOCKED: 'locked', SCENARIO_BUSY: 'busy', COURSE_SECTION_PATTERN_REQUIRED: 'english' }[code]] || serverRefusalWords({ code })),
+  async saved({ p, data, lock, words }) {
+    S.undoStack.push({ type: 'own_time', placement_id: p.id, before: data.before, after: data.after, lock });
+    S.redoStack = [];
+    updateUndoRedoButtons();
+    notify.success(words);
+    notifyInstructorClashBackstop(data);
+    clearSlotAssist();
+    const boards = new Set(data.placements.map(row => String(row.board_id)));
+    for (let i = 0; i < paneCount(); i++) {
+      if (boards.has(String(S.panes[i].boardId))) await loadAndRenderPane(i);
+    }
+    await refreshBoardsSummary();
+    if (String(DRAWER.placementId) === String(p.id)) openDrawer(DRAWER.paneIdx, p.id);
+    if (document.activeElement === document.body) timeOrigin?.()?.focus({ preventScroll: true });
+  },
+}) || null;
+/* Opened from the Selection panel, the drawer or a class (T). */
+function openSplitTimeDialog(placementId, origin) {
+  const located = OWN_TIME && findPlacement(placementId);
+  if (!located) return;
+  const refusal = splitTimeRefusal(located.placement);
+  if (refusal) { notify.warning(refusal); return; }
+  timeOrigin = origin;
+  OWN_TIME.open(located.placement, origin);
+}
+/* Under a class's time: its regular slot when it has another, and the button
+   that changes it. */
+function splitTimeHtml(p, id) {
+  const note = window.TimetableOwnTime?.slotNote(p);
+  const changes = OWN_TIME && !splitReadOnly() && !globalThis.TimetableMeetingPolicy?.isEnglish(p);
+  return safeHtml`${note && safeHtml`<div class="tws-protect-note">${note}</div>`}${changes
+    && safeHtml`<button type="button" class="tw-pattern-action" id="${id}" aria-haspopup="dialog">${window.TimetableOwnTime.WORDS.action}</button>`}`;
+}
+
 /* ── Block-slots mode ── */
 function setBlockMode(on) {
   S.blockMode = !!on;
@@ -10651,6 +10786,7 @@ async function doRemove(placementId, paneIdx) {
     term_section_id: p.term_section_id,
     day: p.day, start_time: p.start_time, end_time: p.end_time,
     room: p.room || '',
+    ...(p.own_start ? { own_time: { own_start: p.own_start, regular_start: p.regular_start } } : {}),
   };
 
   const data = await api(`/ops/tw/placements/${placementId}/remove/`, {
@@ -10740,8 +10876,17 @@ async function doCreate(action) {
       start_time: action.start_time,
       end_time: action.end_time,
       room: action.room || '',
+      ...action.own_time,
       ...(action.meetings ? { meetings: action.meetings } : {}),
     }),
+  });
+}
+/* A change of time: the states the classes had before it, or after it, as the
+   server answered them. The lock the change itself put is undone with it. */
+async function restoreOwnTime(action, undo) {
+  return apiCreateWithBackstop(`/ops/tw/placements/${action.placement_id}/own-time/`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ restore: undo ? action.before : action.after, override: undo && action.lock }),
   });
 }
 async function doCreatePlanned(action) {
@@ -10815,6 +10960,10 @@ async function doUndo() {
     if (!result.ok) { S.undoStack.push(action); return; }
     S.redoStack.push(action);
     notify.success('Full pattern undone');
+  } else if (action.type === 'own_time') {
+    if (!await restoreOwnTime(action, true)) { S.undoStack.push(action); return; }
+    S.redoStack.push(action);
+    notify.success(IS_AR ? 'تم التراجع' : 'Undone');
   }
   updateUndoRedoButtons();
   for (let i = 0; i < paneCount(); i++) await loadAndRenderPane(i);
@@ -10864,6 +11013,10 @@ async function doRedo() {
     if (action.meetings) globalThis.TimetableMeetingPolicy?.remapHistory([action, ...S.undoStack, ...S.redoStack], action.meetings, placements);
     S.undoStack.push({ ...action, placement_ids: placements.map(item => item.id) });
     notify.success('Full pattern redone');
+  } else if (action.type === 'own_time') {
+    if (!await restoreOwnTime(action, false)) { S.redoStack.push(action); return; }
+    S.undoStack.push(action);
+    notify.success(IS_AR ? 'تم الإعادة' : 'Redone');
   }
   updateUndoRedoButtons();
   for (let i = 0; i < paneCount(); i++) await loadAndRenderPane(i);
@@ -10872,14 +11025,25 @@ async function doRedo() {
 }
 
 /* ── Top-bar actions ── */
+/* An optimiser run puts the classes that start off their regular slot back in
+   it, unless they are locked. The server says how many it would be, and the
+   question before the run says it too. */
+let optimiseAsked = false;
 async function doOptimise(mode = 'current') {
-  if (COPY_ACTIVITY.pending) return;
+  if (COPY_ACTIVITY.pending || optimiseAsked) return;
   if (!S.scenarioId) return;
   const isFull = mode === 'full';
   const confirmMsg = isFull
     ? (IS_AR ? 'إعادة بناء كاملة بـ 7 استراتيجيات؟ قد يستغرق دقيقتين.' : 'Full rebuild with 7 strategies? This can take ~2 minutes.')
     : T.optimiseConfirm;
-  if (!confirm(confirmMsg)) return;
+  optimiseAsked = true;
+  const asked = S.scenarioId;
+  const now = await api(`/ops/tw/scenarios/${asked}/`, { _quiet: true });
+  optimiseAsked = false;
+  if (S.scenarioId !== asked || COPY_ACTIVITY.pending) return;
+  const back = Number(now?.own_times_unlocked) || 0;
+  const goesBack = back ? window.TimetableOwnTime?.WORDS.beforeRun(back) : '';
+  if (!confirm([goesBack, confirmMsg].filter(Boolean).join('\n\n'))) return;
   const btn = $('twsOptimise');
   const menuBtn = $('twsOptimiseMenu');
   const origText = btn.textContent;
@@ -11159,7 +11323,9 @@ function showOptimiseResults(o, mode) {
       `<span style="padding:3px 9px;border-radius:999px;background:rgba(245,183,49,0.12);color:var(--tws-warn);font-weight:700;font-family:'JetBrains Mono',monospace;font-size:var(--text-xs)">${esc(s.section)} ${Math.round(s.ratio * 100)}%</span>`
     ).join('')}</div>
   ` : '';
+  const putBack = Number(o.own_times_put_back) || 0;
   const body = `
+    ${safeHtml`${putBack > 0 && safeHtml`<p>${window.TimetableOwnTime?.WORDS.afterRun(putBack)}</p>`}`}
     ${renderRunSeed(o)}${renderInstructorOutcome(o)}${renderSecondaryRecoveryOutcome(o)}
     <div style="display:grid;grid-template-columns:repeat(${hasCrossMetric ? 4 : 3},1fr);gap:8px;margin-bottom:14px">
       <div style="padding:12px;border-radius:8px;background:rgba(10,142,110,0.08);text-align:center">
@@ -11292,12 +11458,12 @@ const SPLIT_KEYS = window.TimetableSplitKeys?.start({
   dropTime: (idx, cell, { blockStart: start, blockEnd: end }, id) => {
     const placement = findPlacement(id)?.placement;
     if (globalThis.TimetableMeetingPolicy?.isEnglish(placement) && !cell.closest('.english-grid')) return null;
-    if (!cell.closest('.week-grid')) return Number(cell.dataset.placementId) === id ? null : cell.dataset;
+    if (!cell.closest('.week-grid')) return standsIn(cell, id) ? null : cell.dataset;
     const assist = S.slotAssist;
     const suggested = assist.active && String(assist.placementId) === String(id) && assist.candidates.get(cell.dataset.slotAssistKey);
     const time = weekDropTime(idx, cell.dataset.day, { start, end }, placement, suggested, true);
     // A row beside a lab's own can give it the time it has: nothing to move.
-    return time && cell.dataset.day === placement?.day && time.start === placement.start_time ? null : time;
+    return time && cell.dataset.day === placement?.day && time.start === columnStart(placement) ? null : time;
   },
 });
 
@@ -11433,6 +11599,8 @@ const SPLIT_KEYS = window.TimetableSplitKeys?.start({
     b.addEventListener('click', () => applyPreset(b.dataset.preset));
   });
   document.addEventListener('keydown', (e) => {
+    // The keys of an open dialog (Change time, Add course) are its own.
+    if (document.querySelector('dialog[open]')) return;
     // Skip when typing in an input/select/textarea
     const tag = (e.target && e.target.tagName) || '';
     const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable;
@@ -11469,7 +11637,8 @@ const SPLIT_KEYS = window.TimetableSplitKeys?.start({
     const pidx = held ? held.idx : DRAWER.placementId != null ? DRAWER.paneIdx : S.selectedPaneIdx;
     const removes = e.key === 'Delete' || e.key === 'Backspace';
     const locks = held ? held.lock : e.key === 'l';
-    if (held?.refuse && (removes || locks)) {
+    const times = !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && window.UXControls?.letterOf(e) === 'T';
+    if (held?.refuse && (removes || locks || times)) {
       e.preventDefault();
       held.refuse();
       return;
@@ -11483,6 +11652,11 @@ const SPLIT_KEYS = window.TimetableSplitKeys?.start({
       // Lowercase L toggles lock on the targeted placement
       e.preventDefault();
       doToggleLock(pid, pidx, e);
+      return;
+    }
+    if (times && pid != null) {
+      e.preventDefault();
+      openSplitTimeDialog(pid, () => paneEl(pidx)?.querySelector(`.cell[data-placement-id="${pid}"]`));
       return;
     }
 

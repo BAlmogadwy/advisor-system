@@ -4,7 +4,7 @@ Until now the table could hold the real sections of one term only, and nothing o
 which. Every one there belongs to the term its students are registered in; where nobody is, to
 the running one. The ids stay: saved exam timetables, requests and feedback point at them.
 
-The rules that need the term follow in 0100: PostgreSQL does not take both in one step.
+The rules that need the term follow in 0101: PostgreSQL does not take both in one step.
 """
 
 from collections import defaultdict
@@ -54,7 +54,7 @@ def _stamp(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-    dependencies = [("core", "0098_closed_sections")]
+    dependencies = [("core", "0099_class_own_times")]
 
     operations = [
         *(

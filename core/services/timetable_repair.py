@@ -79,6 +79,7 @@ from core.services.timetable_instructor_availability import (
 from core.services.timetable_meeting_shape import MeetingShape, shape_for
 from core.services.timetable_move_outcome import preview_placement_student_outcome_candidates
 from core.services.timetable_online import OnlineCourseLookup
+from core.services.timetable_own_times import grid_times
 from core.services.timetable_repair_domain import (
     build_current_evaluator_assignment_baseline,
     build_repair_domain_snapshot,
@@ -7672,7 +7673,7 @@ def _build_move_scope_payload(
     day = str(day or "").upper()
     anchor_day_index = REPAIR_DAY_INDEX.get(str(anchor.day or "").upper())
     target_day_index = REPAIR_DAY_INDEX.get(day)
-    anchor_start = _parse_time_minutes(anchor.start_time)
+    anchor_start = _parse_time_minutes(grid_times(anchor)[0])
     target_start = _parse_time_minutes(start)
     if anchor_day_index is None or target_day_index is None:
         return (
@@ -7805,8 +7806,8 @@ def _shift_move_targets(
                 }
             )
             continue
-        source_start = _parse_time_minutes(row.start_time)
-        source_end = _parse_time_minutes(row.end_time)
+        # From its column, so that a class with its own time lands on a column too.
+        source_start, source_end = map(_parse_time_minutes, grid_times(row))
         new_start = source_start + time_delta
         new_end = source_end + time_delta
         if new_start < 0 or new_end > 24 * 60 or new_end <= new_start:
@@ -7965,7 +7966,7 @@ def _repair_pattern_source_rows(
             ordered,
             target_day_index - anchor_day_index,
             _parse_time_minutes(str(preview_row.get("start") or ""))
-            - _parse_time_minutes(anchor.start_time),
+            - _parse_time_minutes(grid_times(anchor)[0]),
         )
         if not rejections:
             offer(targets, preview_row, "shift")

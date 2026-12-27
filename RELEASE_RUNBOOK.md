@@ -38,7 +38,7 @@ RESTORE_OK C:\...\runtime\release_snapshots\release_candidate_YYYYMMDD_HHMMSS
 ## Changing the term
 
 The steps, their order and the way back are in [docs/CHANGE-OF-TERM.md](docs/CHANGE-OF-TERM.md).
-A program from before migration `0099` can run only while one term is on file.
+A program from before migration `0100` can run only while one term is on file.
 
 ## Academic settings cutover (migration 0082)
 

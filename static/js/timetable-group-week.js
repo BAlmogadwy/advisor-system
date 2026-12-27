@@ -48,6 +48,12 @@
     }
     return best;
   }
+  /* The column of a class as the page has it: one with its own time stays in the
+     column its regular slot is drawn in. */
+  function columnOf(slots, p) {
+    const { start, end } = p.regular_slot || { start: p.start_time, end: p.end_time };
+    return column(slots, start, end);
+  }
   /* The first and last column a three-hour English class covers, or null for
      a class of another length (it has one column, as any other). */
   function englishColumns(slots, startTime, endTime) {
@@ -158,5 +164,5 @@
     }).length;
   }
 
-  return { column, englishColumns, joined, labTimes, clashes, key, name, sectionsOf, weeks, sharers, shape, changes };
+  return { column, columnOf, englishColumns, joined, labTimes, clashes, key, name, sectionsOf, weeks, sharers, shape, changes };
 }));

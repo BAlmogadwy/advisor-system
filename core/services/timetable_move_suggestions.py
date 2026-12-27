@@ -52,6 +52,7 @@ from core.services.timetable_optimizer_v2 import (
     build_section_states_for_scenario,
     build_student_profiles_for_scenario,
 )
+from core.services.timetable_own_times import Columns
 from core.services.timetable_scenario_quality import BEST_SEATS_MAX_WEEKS
 from core.services.timetable_section_policy import section_policy
 from core.services.timetable_slot_config import (
@@ -315,8 +316,9 @@ class _Candidates:
                     continue
                 self.meetings += 1
                 minutes = _to_minutes(placement.end_time) - _to_minutes(placement.start_time)
+                here = Columns(lectures, labs).times(placement)[0]  # the column it is in now
                 columns = offered_move_columns(
-                    labs if minutes > LAB_OVER_MINUTES else lectures, placement.start_time
+                    labs if minutes > LAB_OVER_MINUTES else lectures, here
                 )
                 same_course = [
                     mask
@@ -328,7 +330,7 @@ class _Candidates:
                         start, end = str(column.get("start") or ""), str(column.get("end") or "")
                         if not start or not end:
                             continue
-                        if (day, start) == (placement.day, placement.start_time):
+                        if (day, start) == (placement.day, here):
                             continue
                         if (day, start) in blocked:
                             continue

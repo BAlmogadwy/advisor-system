@@ -81,7 +81,7 @@ _PUBLIC = (
 _OWN = (
     "dashboard profile_page profile_me profile_change_username profile_change_password "
     "student_home telegram_link_manage telegram_link_start telegram_link_confirm "
-    "telegram_link_reauthenticate dev_student_advisor_v21_lab"
+    "telegram_link_reauthenticate dev_student_advisor_v21_lab student_test_sign_in"
 )
 _STUDENT = (
     "student_advisor student_courses student_plan_map student_course_detail "
@@ -153,7 +153,8 @@ _SCENARIO_CHANGES = (
 )
 _PLACEMENT_CHANGES = (
     "tw_placement_move tw_placement_pattern_switch tw_placement_remove tw_placement_lock "
-    "tw_placement_programme_preference tw_placement_student_outcome_candidates"
+    "tw_placement_programme_preference tw_placement_student_outcome_candidates "
+    "tw_placement_own_time tw_placement_own_time_preview"
 )
 _BODY_CHANGES = (
     "tw_board_create tw_placement_create tw_placement_create_planned tw_repair_analyse "

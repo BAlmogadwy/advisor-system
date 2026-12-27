@@ -284,6 +284,6 @@
   window.TimetableSlotConfig = {
     rowsToText, parseText, parseLines, rejectedText, flaggedColumnsText, errorsText,
     confirmationHtml, save, offeredColumns, meetingsText,
-    minutes, editorRows, rowsToPayload, lengthText, fieldErrorText, rowWords: ROW_WORDS,
+    minutes, typedTime, editorRows, rowsToPayload, lengthText, fieldErrorText, rowWords: ROW_WORDS,
   };
 })();

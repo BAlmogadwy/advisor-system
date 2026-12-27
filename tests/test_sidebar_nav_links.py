@@ -83,6 +83,7 @@ STAFF_LINKS = (
     ("/user-management/", "can_admin_advisors"),
     ("/#advisoradmin", "can_admin_advisors"),
     ("/db-admin/", "can_db_admin"),
+    ("/ops/open-as-student/", "can_open_as_student"),
 )
 
 STUDENT_LINKS = (
@@ -92,6 +93,8 @@ STUDENT_LINKS = (
     ("/student/timetable/", None),
     ("/student/timetable-feedback/", "can_timetable_feedback"),
     ("/student/advisor/", None),
+    # Only in a session that a tester opened.
+    ("/ops/open-as-student/", "can_open_as_student"),
 )
 
 ANCHOR = re.compile(r'<a[^>]*\bclass="nav-a[^"]*"[^>]*\bhref="([^"]*)"')
@@ -223,12 +226,20 @@ def test_graduation_planning_shows_on_its_own_flag(partial) -> None:
     assert 'data-group="insights"' in html
 
 
+@pytest.mark.parametrize("tester", [False, True])
 @pytest.mark.parametrize("feedback", [False, True])
-def test_a_student_sees_only_the_student_portal(partial, feedback) -> None:
+def test_a_student_sees_only_the_student_portal(partial, feedback, tester) -> None:
     # Every staff flag on: a student still gets the student branch alone.
     flags = {flag: True for flag in STAFF_FLAGS}
-    html = _render(partial, role="STUDENT", can_timetable_feedback=feedback, **flags)
-    assert _hrefs(html) == _expected(STUDENT_LINKS, {"can_timetable_feedback": feedback})
+    own = {"can_timetable_feedback": feedback, "can_open_as_student": tester}
+    html = _render(partial, role="STUDENT", **own, **flags)
+    assert _hrefs(html) == _expected(STUDENT_LINKS, own)
+
+
+def test_a_tester_finds_the_student_pages_in_the_menu(partial) -> None:
+    flags = {flag: True for flag in (*STAFF_FLAGS, "can_open_as_student")}
+    html = _render(partial, role="SUPER_ADMIN", **flags)
+    assert _hrefs(html) == _expected(STAFF_LINKS, flags)
 
 
 def test_the_exam_committee_sees_only_the_exam_timetable(partial) -> None:

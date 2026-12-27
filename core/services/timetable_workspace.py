@@ -119,6 +119,7 @@ from core.services.timetable_section_policy import (
 )
 
 if TYPE_CHECKING:
+    from core.services.timetable_own_times import TimeChange
     from core.services.timetable_room_audit import MeetingRoomAudit
 
 # ── Bitmask constants (same as planner_builder) ─────────────────
@@ -1359,14 +1360,15 @@ def _resolve_cell_verdict(
 
 
 def _slot_verdict(
-    items: list[dict], students: int, *, own_section_meeting: bool | None = None
+    items: list[dict], students: int | None = None, *, own_section_meeting: bool | None = None
 ) -> dict:
     """A candidate's verdict: its worst severity, counts over ALL its items,
     and the first eight items (worst first) with how many more there are.
 
     Items are ordered by severity, then by kind (:data:`_VERDICT_KINDS`), then
     by students, most first; ties keep the order they were found in.
-    ``own_section_meeting`` is set on move candidates only.
+    ``students`` (the distinct ones) belongs to a whole candidate, not to a part
+    of its items; ``own_section_meeting`` is set on move candidates only.
     """
     ordered = sorted(
         items,
@@ -1382,13 +1384,51 @@ def _slot_verdict(
     verdict = {
         "severity": next((severity for severity in _VERDICT_SEVERITIES if counts[severity]), "ok"),
         "counts": counts,
-        "students": students,
+        **({} if students is None else {"students": students}),
         "items": ordered[:_VERDICT_ITEMS_SHOWN],
         "more": max(0, len(ordered) - _VERDICT_ITEMS_SHOWN),
     }
     if own_section_meeting is not None:
         verdict["own_section_meeting"] = own_section_meeting
     return verdict
+
+
+def _verdict_change(before: list[dict], after: list[dict]) -> dict:
+    """What a change of time does to a class's clashes: the ``new`` ones and the
+    ones that are ``gone`` (each a verdict of its own), and the counts of those
+    ``staying``.
+
+    Two items are the same clash when the same check found them with the same
+    class, room and teacher. One that gets worse (students who still had another
+    pair of sections now have none) is new; one that gets lighter is the worse
+    one gone, and stays as the lighter one.
+    """
+
+    def key(item: dict) -> tuple:
+        return (item["source"], item["room"], item["teacher"], *(item["other"] or {}).values())
+
+    def beyond(items: list[dict], others: list[dict]) -> list[dict]:
+        worst: dict[tuple, int] = {}
+        for other in others:
+            rank = _VERDICT_SEVERITY_RANK[other["severity"]]
+            worst[key(other)] = max(rank, worst.get(key(other), 0))
+        return [
+            item
+            for item in items
+            if _VERDICT_SEVERITY_RANK[item["severity"]] > worst.get(key(item), 0)
+        ]
+
+    new = beyond(after, before)
+    counts = dict.fromkeys(_VERDICT_SEVERITIES, 0)
+    for item in after:
+        counts[item["severity"]] += 1
+    for item in new:
+        counts[item["severity"]] -= 1
+    return {
+        "new": _slot_verdict(new),
+        "gone": _slot_verdict(beyond(before, after)),
+        "staying": counts,
+    }
 
 
 def _rank_by_verdict(candidates: list[dict]) -> None:
@@ -1560,7 +1600,11 @@ def _other_board_teacher_clash(
 
 
 def preview_placement_slot_candidates(
-    placement_id: int, *, include_verdict: bool = False, offer_manual: bool = False
+    placement_id: int,
+    *,
+    include_verdict: bool = False,
+    offer_manual: bool = False,
+    change: TimeChange | None = None,
 ) -> dict:
     """Return student-aware candidate slots for moving a placement.
 
@@ -1579,6 +1623,12 @@ def preview_placement_slot_candidates(
     Without either, the answer and its order are exactly what they were. A
     section under a course meeting policy is answered by the planned preview,
     whose patterns come from its policy (``offer_manual`` does not apply).
+    A class with its own time (``timetable_own_times``) is in the column it belongs
+    to: that one is not offered.
+    ``change`` (with ``include_verdict``) asks about a change of time this class is
+    in, not about the columns: ``change`` says which clashes the class gets and
+    loses at its new time (:func:`_verdict_change`), the other classes of the change
+    at theirs, and there are no candidates.
 
     Warning: that verdict is a PLACE verdict. It judges the section's new
     pattern beside what is placed, with no H15 effects: it does not see that
@@ -1596,6 +1646,7 @@ def preview_placement_slot_candidates(
         HARD_OVERLAP_THRESHOLD,
         build_course_students_map,
     )
+    from core.services.timetable_own_times import grid_times
 
     placement = SectionPlacement.objects.select_related("board__scenario", "term_section").get(
         id=placement_id
@@ -1641,8 +1692,11 @@ def preview_placement_slot_candidates(
     room_norm = "" if placement_is_online else _room_key(placement.room)
     duration = _to_minutes(placement.end_time) - _to_minutes(placement.start_time)
     is_lab = duration > 80
+    column_start = grid_times(placement)[0]
     slot_config = scenario.lab_slot_config if is_lab else scenario.slot_config
-    if offer_manual:
+    if change is not None:
+        slots = []
+    elif offer_manual:
         from core.services.timetable_slot_config import (
             effective_lab_slots,
             effective_lecture_slots,
@@ -1651,7 +1705,7 @@ def preview_placement_slot_candidates(
 
         slots = offered_move_columns(
             effective_lab_slots(scenario) if is_lab else effective_lecture_slots(scenario),
-            placement.start_time,
+            column_start,
         )
     else:
         slots = placeable_slots(slot_config or (DEFAULT_LAB_SLOTS if is_lab else DEFAULT_SLOTS))
@@ -1712,6 +1766,7 @@ def preview_placement_slot_candidates(
     course_placements: dict[str, list[tuple[SectionPlacement, int]]] = defaultdict(list)
     own_rest = 0  # this section's other meetings, on every board
     own_slots: set[tuple[str, str]] = set()  # ...and where it meets on this board
+    judged_apart = {placement.id}  # the classes that move: each has its own verdict
     # The courses a move could turn critical elsewhere (H15 effects): at least
     # HARD_OVERLAP_THRESHOLD students need both, and a clash-free pair of their
     # sections exists now.
@@ -1784,7 +1839,7 @@ def preview_placement_slot_candidates(
             if _h15_blocked_students(len(shared), after, masks) < HARD_OVERLAP_THRESHOLD:
                 continue
             for own, own_mask in course_placements[course_norm]:
-                if own.id == placement.id:
+                if own.id in judged_apart:
                     continue
                 for other, other_mask in course_placements[other_course]:
                     if other.board_id != own.board_id or not (own_mask & other_mask):
@@ -1845,9 +1900,12 @@ def preview_placement_slot_candidates(
             "reasons": quality_reason_rows(components),
         }
 
-    def score_slot(day: str, start: str, end: str) -> tuple[dict, _CellVerdict | None]:
+    def score_slot(
+        day: str, start: str, end: str, column: str = ""
+    ) -> tuple[dict, _CellVerdict | None]:
         """The legacy impact of the meeting at this slot, and with
-        include_verdict its verdict evidence (H15 still to apply)."""
+        include_verdict its verdict evidence (H15 still to apply). ``column``:
+        the start of the column it is drawn in, when that is not ``start``."""
         candidate_mask = _time_mask(day, start, end)
         cell = _CellVerdict(candidate_mask) if include_verdict else None
         # The verdict's same-board teacher clashes, by section and time: a copy
@@ -2091,7 +2149,7 @@ def preview_placement_slot_candidates(
         if cell is not None:
             cell.students = affected_students
             # Flagged, never removed: a blocked time blocks publishing.
-            if (day, start) in blocked_slots:
+            if (day, column or start) in blocked_slots:
                 cell.items.append(_verdict_item("blocked", "critical", "blocked_slot"))
             for iid in rule_blocked:
                 cell.items.append(
@@ -2132,7 +2190,7 @@ def preview_placement_slot_candidates(
         return result, cell
 
     current_impact, current_cell = score_slot(
-        placement.day, placement.start_time, placement.end_time
+        placement.day, placement.start_time, placement.end_time, column_start
     )
 
     candidates: list[dict] = []
@@ -2142,7 +2200,7 @@ def preview_placement_slot_candidates(
             end = str(slot.get("end", ""))
             if not start or not end:
                 continue
-            if day == placement.day and start == placement.start_time:
+            if day == placement.day and start == column_start:
                 continue
 
             impact, cell = score_slot(day, start, end)
@@ -2220,14 +2278,41 @@ def preview_placement_slot_candidates(
         "hard_student_threshold": HARD_OVERLAP_THRESHOLD,
         "candidates": candidates,
     }
+    items_now: list[dict] = []
     if current_cell is not None:
         _rank_by_verdict(candidates)
         # Where the meeting is now: its direct items (a move's effects are
         # what changes, and nothing changes here).
-        result["current_verdict"] = _slot_verdict(
-            _resolve_cell_verdict(current_cell, masks_after(current_cell.mask), course_masks),
-            len(current_cell.students),
+        items_now = _resolve_cell_verdict(
+            current_cell, masks_after(current_cell.mask), course_masks
         )
+        result["current_verdict"] = _slot_verdict(items_now, len(current_cell.students))
+    if change is not None:
+        # The classes that change with this one stand at their new times: its copies
+        # on other boards, and the other days of its section.
+        new_times = change.by_placement()
+        judged_apart.update(new_times)
+        own_rest, own_slots = 0, set()
+        for other in scenario_placements:
+            if other.id in new_times:
+                other.start_time = new_times[other.id].start
+                other.end_time = new_times[other.id].end
+            if other.term_section_id == placement.term_section_id and other.id != placement.id:
+                own_rest |= _time_mask(other.day, other.start_time, other.end_time)
+                if other.board_id == placement.board_id:
+                    own_slots.add((other.day, other.start_time))
+        mine = new_times[placement.id]
+        _impact, cell = score_slot(placement.day, mine.start, mine.end, mine.regular_start)
+        if cell is not None:
+            after = masks_after(cell.mask)
+            items_then = _resolve_cell_verdict(cell, after, course_masks)
+            # What the change turns critical elsewhere is no one class's: the first says it.
+            if placement in change.classes[0].rows:
+                items_then += effect_items(after)
+            result["change"] = {
+                "own_section_meeting": (placement.day, mine.start) in own_slots,
+                **_verdict_change(items_now, items_then),
+            }
     return result
 
 
@@ -5720,22 +5805,14 @@ def _online_window_placements(
     """
     if scenario is None:
         return None
-    from core.services.timetable_slot_config import (
-        effective_lab_slots,
-        effective_lecture_slots,
-        online_window,
-    )
+    from core.services.timetable_own_times import Columns
+    from core.services.timetable_slot_config import online_window
 
-    lecture_slots = effective_lecture_slots(scenario)
-    lab_slots = effective_lab_slots(scenario)
+    columns = Columns.of(scenario)
 
     def in_an_online_window(placement: SectionPlacement) -> bool:
-        if (
-            online_window(
-                placement.day, placement.start_time, placement.end_time, lecture_slots, lab_slots
-            )
-            is None
-        ):
+        times = columns.times(placement)
+        if online_window(placement.day, *times, columns.lecture, columns.lab) is None:
             return False
         return online_lookup.is_online_course_for_board(
             board_of(placement), placement.term_section.course_code
@@ -6705,9 +6782,8 @@ def check_publish_readiness(
             meeting once) / ``teachers``: sorted names. After every other
             stage, in board order.
     """
-    from django.db.models import Q
-
     from core.models import TimetableScenario
+    from core.services.timetable_own_times import Columns
     from core.services.timetable_validation import blocked_slot_keys
 
     board_list = (
@@ -6744,9 +6820,7 @@ def check_publish_readiness(
 
     _scenario = TimetableScenario.objects.filter(id=scenario_id).first()
     blocked_set = blocked_slot_keys(_scenario.blocked_slots) if _scenario else set()
-    blocked_q = Q()
-    for _day, _start in blocked_set:
-        blocked_q |= Q(day=_day, start_time=_start)
+    columns = Columns.of(_scenario) if _scenario else Columns([], [])
 
     rows_by_board: dict[int, list[dict]] = {}
     for board in board_list:
@@ -6776,11 +6850,11 @@ def check_publish_readiness(
 
         # Legality: no placement may occupy an institutionally blocked slot.
         if blocked_set:
-            on_blocked_slots = list(
-                SectionPlacement.objects.filter(board=board)
-                .filter(blocked_q)
-                .values_list("day", "start_time")
-            )
+            on_blocked_slots = [
+                cell
+                for row in SectionPlacement.objects.filter(board=board)
+                if (cell := (row.day, columns.times(row)[0])) in blocked_set
+            ]
             on_blocked = len(on_blocked_slots)
             if on_blocked:
                 block(
@@ -7008,21 +7082,13 @@ def check_publish_readiness(
     # for its board, drawn in one, is a warning. It never blocks publishing and
     # no write refuses it: a manual placement is the user's decision. An online
     # course outside the windows is not marked (owner question Q2, default).
-    from core.services.timetable_slot_config import (
-        GRID_DAYS,
-        effective_lab_slots,
-        effective_lecture_slots,
-        online_window,
-    )
+    from core.services.timetable_slot_config import GRID_DAYS, online_window
 
-    lecture_slots = effective_lecture_slots(_scenario) if _scenario else []
-    lab_slots = effective_lab_slots(_scenario) if _scenario else []
     board_rank = {board.id: (board.display_order, board.id) for board in board_list}
     in_windows: list[tuple[tuple, DeliveryBoard, TermSection, int, dict[str, str]]] = []
     for placement in scenario_placements:
-        window = online_window(
-            placement.day, placement.start_time, placement.end_time, lecture_slots, lab_slots
-        )
+        times = columns.times(placement)
+        window = online_window(placement.day, *times, columns.lecture, columns.lab)
         ts = placement.term_section
         if window is None or section_policy(ts):
             continue

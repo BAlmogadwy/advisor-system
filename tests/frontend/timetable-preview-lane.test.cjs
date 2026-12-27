@@ -11,7 +11,8 @@ const { JSDOM } = require('jsdom');
 const root = path.join(__dirname, '../..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const settle = async () => { for (let i = 0; i < 6; i++) await new Promise(resolve => setImmediate(resolve)); };
-const wait = async condition => { for (let i = 0; i < 200; i++) { if (condition()) return; await settle(); } assert.fail('UI did not settle'); };
+// A limit in time: a number of rounds is over in milliseconds, before a late timer of the page.
+const wait = async condition => { for (const end = Date.now() + 5000; Date.now() < end;) { if (condition()) return; await settle(); } assert.fail('UI did not settle'); };
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
 const room = code => ({ room_code: code, room_type: 'lecture', section: '', capacity: 40, available: true, fits_type: true, fits_gender: true, fits_capacity: true, department_fit: true, schedule_clean: true, policy_clean: true, slot_clean: true, reasons: [], occupied_by: [], validation: { critical_count: 0, warning_count: 0 } });
 const BUSY = { httpError: 503, retryAfter: '3', code: 'SERVER_BUSY', ok: false, error: { code: 'SERVER_BUSY', message: 'The server is busy with other previews. Retrying shortly.' } };

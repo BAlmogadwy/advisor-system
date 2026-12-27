@@ -12,7 +12,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("core", "0099_real_sections_have_a_term"),
+        ("core", "0100_real_sections_have_a_term"),
     ]
 
     operations = [

@@ -356,7 +356,7 @@
 - **Consequences:** "My courses", the plan map, the page of a course and the home page's card
   on the course that opens the most show the whole plan, not one term, and still count the courses being studied, on
   purpose. The staff planner opens with the strict rule (for a later term with the relaxed one,
-  ADR-023) and keeps its switch, and the staff's reports keep theirs. The staff's chat counts who can take a course (`course_eligibility`) with the
+  ADR-024) and keeps its switch, and the staff's reports keep theirs. The staff's chat counts who can take a course (`course_eligibility`) with the
   courses being studied, because it also answers questions about planning sections.
 
 ## ADR-019: Finished updates go live together, once every evening
@@ -428,7 +428,25 @@
   recommender (`recommender.py`) is untouched, so the lists of suggested courses, and the running
   term of a forecast that starts from them, still name a GSE or FE only in the term of the plan.
 
-## ADR-023: Real sections belong to a term, and a term is changed in two steps
+## ADR-023: A class can start off its slot, and keeps its column
+- **Decision:** A user can start one class at any five-minute step (`timetable_own_times`). Its end
+  moves with it, so its length never changes. `start_time` and `end_time` are its real time, as for
+  every other class. Two texts beside them, `own_start` and `regular_start`, say which column it
+  belongs to: the pages and the Excel files draw it there. An optimiser run first puts back every
+  such class that no lock keeps.
+- **Status:** Accepted
+- **Date:** 2026-12-27
+- **Rationale:** The owner: the slots stay fixed and the optimiser behaves as before; only the
+  students' seating counts on the new time. A column for each odd time would have offered it to
+  the optimiser as well.
+- **Consequences:** No engine and no seating code reads the two texts; a test lists who may. They
+  count only while the class starts at `own_start`, so a move, a drop or an import needs to know
+  nothing about them, and the undo of a move gives the class its time again. Whoever asks which
+  column a class is in asks `Columns.times`, never `start_time`. A change is never refused for a
+  clash: the window shows it first. A locked class keeps its own time through a run, and the
+  engines plan round its real minutes.
+
+## ADR-024: Real sections belong to a term, and a term is changed in two steps
 - **Decision:** A real section (one of no draft timetable) and the teacher link of one name the
   term they run in, and the sections of two terms can be on file side by side.
   `core/services/real_sections.py` is the one door to them: every question it answers names a
@@ -480,6 +498,6 @@
     answered with the week of the running one, and the answer names that term.
   - `tests/test_real_sections_name_their_term.py` fails for new code that reads real sections, their
     registrations or their teachers past the one door.
-  - Migration `0100` cannot be taken back while two terms are on file, nor may an older program run
+  - Migration `0101` cannot be taken back while two terms are on file, nor may an older program run
     on them. Going back means taking the new term out first:
     [docs/CHANGE-OF-TERM.md](docs/CHANGE-OF-TERM.md), which also has the steps of the change.
