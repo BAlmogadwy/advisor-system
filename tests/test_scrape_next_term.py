@@ -252,11 +252,14 @@ def test_a_result_that_was_read_before_the_next_term_came_ends_its_course_too(
     assert _stored() == ("failed", "F", 45.0)
 
 
-def test_a_course_of_the_week_that_was_not_on_file_is_studied(start) -> None:
-    """Failed long ago and taken again, but registered since the last reading."""
-    StudentCourse.objects.filter(student_id=_STUDENT_ID, course__course_code="VX102").update(
-        status="failed", grade="F", mark=40
-    )
+@pytest.mark.parametrize("known", [True, False], ids=["registered-since", "new-on-file"])
+def test_a_course_of_the_week_that_was_not_on_file_is_studied(start, known: bool) -> None:
+    """Failed long ago and taken again. The last reading saw no registration, or no such course."""
+    before = StudentCourse.objects.filter(student_id=_STUDENT_ID, course__course_code="VX102")
+    if known:
+        before.update(status="failed", grade="F", mark=40)
+    else:
+        before.delete()
     page = _result(_plan(101, 102), 102, "", "40")
     for _reading in ("the first", "one more"):
         _read(page, _week("1", 102), NOW)

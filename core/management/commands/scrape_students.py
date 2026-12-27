@@ -357,7 +357,8 @@ def _studied_until_its_result(
     for course in study_data:
         code = normalize_code(f"{course['dept']} {course['no']}")
         result = parse_course_result(course)
-        status, letter, mark = stored.get(code, ("", "", None))
+        # With nothing on file to compare it with, a mark alone may be the one of the time before.
+        status, letter, mark = stored.get(code, ("", "", result["mark"]))
         new = result["mark"] != mark or (
             result["grade"] and (result["grade"] != letter or code in studied)
         )

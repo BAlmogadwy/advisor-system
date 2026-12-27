@@ -177,12 +177,14 @@ shows whether the portal has moved on to the next term already.
 | What the page says | A run of the running term | A run of the next term |
 |---|---|---|
 | Results of the study plan | written | written, and a course whose result has come is no longer studied |
-| Courses being studied, registered hours | written; with the next term here, less the courses whose result has come | left as they are, less the same courses: they are the running term's |
+| Courses being studied, registered hours | written; with the next term here, less the courses that have a result | left as they are, less the same courses: they are the running term's |
 | The registered sections | those of the running term | those of the next term, beside the running one's |
 | No timetable at all | while only one term is open: the student has none. With the next one here: not used, because the page does not say of which term it is | the student has none in the next term |
 
 The next term is *here* once it is planned, or its sections are on file. A result is told by its letter,
-which the portal never shows for a course being taken, or by a mark that was not there before.
+which the portal never shows for a course being taken, or by another mark than the one on file. A course
+that was passed long ago counts as one with a result, also when it is taken again: nobody did that in
+December 2026.
 
 The last lines of a run say how many empty pages were not used. `docs/CHANGE-OF-TERM.md` has the days on
 which each term is read.
