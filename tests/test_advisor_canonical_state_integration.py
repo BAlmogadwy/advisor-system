@@ -337,6 +337,8 @@ def test_context_uses_the_running_term_and_the_requested_expected_term_separatel
         academic_year="1447", term="2"
     )
     registered.update(academic_year="1447", term="2")
+    # A course of the running term that the record calls anything else has its result by now.
+    StudentCourse.objects.filter(course__course_code="AI1").update(status="studying")
     concrete = ElectiveCourse.objects.get(programme="AI", course_code="AI463")
     ElectiveTermMapping.objects.create(
         academic_year="1447",

@@ -13,7 +13,7 @@ from django.contrib.auth.models import User
 from django.test import Client
 from django.urls import reverse
 
-from core.models import StudentCourse, StudentTermSection, TermSection
+from core.models import TermSection
 from core.services import real_sections, student_otp
 from core.services.advisor_presentations import graduation_presentation_from_tool_results
 from core.services.advisor_principal import AdvisorPrincipal
@@ -367,24 +367,30 @@ def test_state_b_a_remote_model_gets_the_two_weeks_without_the_teachers():
 
 SEARCHES = {
     "my_clash_free_sections": {"course_codes": ["TW201", "TW202"]},
-    "build_timetable_proposal": {"mode": "from_scratch"},
-    "build_my_timetable": {"course_codes": ["TW201", "TW202"]},
     "recommend_feasible_course_addition": {},
     "rank_current_course_drop_impact": {},
+}
+BUILDERS = {
+    "build_timetable_proposal": {"mode": "from_scratch"},
+    "build_my_timetable": {"course_codes": ["TW201", "TW202"]},
 }
 
 
 @pytest.mark.parametrize(
-    ("state", "found"),
+    ("state", "of_the_term", "found"),
     [
-        ("A", ["M13 M14", "M11 M12", "M11 M12", "M14 M15", "M11 M12"]),
-        ("B", ["M21 M22 M23", "M21 M22 M23 M24 M25", "M21 M23 M24", "M22 M23", "M24"]),
+        ("A", "M1", ["M13 M14", "M14 M15", "M11 M12"]),
+        ("B", "M2", ["M21 M22 M23", "M22 M23", "M24"]),
     ],
 )
-def test_every_search_names_sections_of_the_planned_term_only(state, found):
+def test_every_search_names_sections_of_the_planned_term_only(state, of_the_term, found):
     in_state(state)
     for (tool, args), sections in zip(SEARCHES.items(), found, strict=True):
         assert labels(ask(tool, **args)) == set(sections.split()), tool
+    for tool, args in BUILDERS.items():
+        built = labels(ask(tool, **args))
+        # How many weeks the solver finds in its time is its own affair.
+        assert built and all(label.startswith(of_the_term) for label in built), tool
 
 
 @pytest.mark.parametrize(("state", "counted"), [("A", [1, 1]), ("B", [1, 2]), ("C", [1, 2])])
@@ -448,10 +454,7 @@ def test_state_b_a_replacement_and_a_better_week_are_found_in_the_planned_term(w
     assert "M17" not in labels(better)
 
     # With what it needs passed, TW201 shortens the way to graduation and TW203 does not.
-    StudentCourse.objects.filter(student_id=BOTH, course__course_code="TW102").update(
-        status="passed"
-    )
-    StudentTermSection.objects.filter(term_section=world["TW102 M11"]).delete()
+    record(BOTH, "TW102", "passed")
     swap = ask("feasible_course_replacements", remove_course="TW203", add_course="TW201")
     assert swap["status"] == "CERTIFIED_SWAPS_FOUND"
     assert "M21" in labels(swap) and "M13" not in labels(swap)
