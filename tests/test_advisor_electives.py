@@ -110,6 +110,18 @@ def test_state_b_the_elective_being_taken_is_told_in_its_own_term(tool: str) -> 
     }
 
 
+def test_state_b_the_result_of_an_elective_ends_it() -> None:
+    """It is posted under the plan's own code. The registration stays on file."""
+    _real_codes()
+    _register("AI463")
+    listed = _listed(_ask_for_the_next_term("my_progress"))
+    assert listed == {("AI1", 1448, 1): [("AI463", "studying", [])], ("M2", 1448, 2): []}
+    _take("AI1", "failed")
+    _take("AI463", "not_taken")
+    listed = _listed(_ask_for_the_next_term("my_progress"))
+    assert listed == {("AI1", 1448, 2): [("Q9", "not_taken", [])], ("M2", 1448, 2): []}
+
+
 def test_state_b_a_course_of_the_next_term_is_registered_and_not_studied() -> None:
     _real_codes()
     _register("Q9", term="2")

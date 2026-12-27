@@ -1070,7 +1070,11 @@ def build_verified_student_context(
     program = str(student.get("program") or "").strip().upper()
     passed, studying, failed = get_student_course_status_sets(student_id)
     current_registrations = _current_term_registrations(int(student_id), passed)
-    from core.services.academic_state import AcademicStateUnavailable, build_student_academic_state
+    from core.services.academic_state import (
+        AcademicStateUnavailable,
+        build_student_academic_state,
+        state_of_the_running_term,
+    )
 
     def academic_state_for(state_year: object, state_term: object):
         if state_year is None or state_term is None:
@@ -1088,6 +1092,8 @@ def build_verified_student_context(
     current_state_year = current_registrations.get("academic_year")
     current_state_term = current_registrations.get("term")
     current_academic_state = academic_state_for(current_state_year, current_state_term)
+    if current_academic_state is not None:
+        current_academic_state = state_of_the_running_term(current_academic_state)
     if academic_year is None or term is None:
         planning_academic_state = current_academic_state
     elif (

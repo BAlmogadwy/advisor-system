@@ -13,7 +13,11 @@ from typing import Any
 
 from core.models import Student
 from core.services import real_sections
-from core.services.academic_state import AcademicStateUnavailable, build_student_academic_state
+from core.services.academic_state import (
+    AcademicStateUnavailable,
+    build_student_academic_state,
+    state_of_the_running_term,
+)
 from core.services.mapped_electives import electives_of_plan, name_electives
 from core.services.student_helpers import get_student_course_status_sets, normalize_code
 from core.services.student_plan import current_courses_will_be_done
@@ -134,9 +138,12 @@ def with_elective_courses(
 
 def _registered(student_id: int, when: real_sections.Term) -> set[str]:
     try:
-        return set(build_student_academic_state(student_id, *when).registered_course_codes)
+        state = build_student_academic_state(student_id, *when)
     except AcademicStateUnavailable:
         return set()
+    if real_sections.is_running(*when):
+        state = state_of_the_running_term(state)
+    return set(state.registered_course_codes)
 
 
 def _mentioned(value: Any, slots: set[str]) -> set[str]:

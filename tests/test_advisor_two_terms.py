@@ -35,7 +35,7 @@ from tests.advisor_two_terms_support import (
     in_state,
     labels,
 )
-from tests.section_moves_support import add_section, register
+from tests.section_moves_support import add_section, record, register
 from tests.test_student_advisor_v2 import FakeClient, _answer_turn, _tool_turn
 from tests.test_student_advisor_v21 import ScriptedClient, _planner_turn
 from tests.test_student_advisor_v21_synthesis import _main_term_load_policy
@@ -903,6 +903,37 @@ def test_state_b_what_is_registered_for_the_next_term_is_not_studied_now():
     in_state("C")
     assert ask("why_course_locked", course_code="TW203")["status"] == "studying"
     assert ask("my_progress")["registered_requirement_course_codes"] == ["TW203"]
+
+
+def test_state_b_a_result_ends_a_course_whose_registration_stays_on_file():
+    def standing(code: str) -> tuple[bool, bool, str, str, str]:
+        evidence = ask("get_student_context")["student_context"]["course_evidence"]
+        progress, plan = ask("my_progress"), ask("my_plan_by_term")
+        compared = ask("course_choice_comparison", course_codes=[code, "TW202"])
+        return (
+            code in {row["course_code"] for row in evidence["remaining_requirements"]},
+            code in progress["registered_requirement_course_codes"],
+            ask("why_course_locked", course_code=code)["status"],
+            next(
+                c["status"] for t in plan["terms"] for c in t["courses"] if c["course_code"] == code
+            ),
+            compared["candidates"][0]["academic_status"],
+        )
+
+    in_state("B")
+    assert standing("TW102") == (False, True, "studying", "studying", "studying")
+    assert ask("why_course_locked", course_code="TW201")["status"] == "PREREQUISITES_SATISFIED"
+    record(BOTH, "TW102", "failed")
+    assert standing("TW102") == (True, False, "PREREQUISITES_SATISFIED", "failed", "open_now")
+    assert ask("why_course_locked", course_code="TW201")["status"] == "PREREQUISITE_BLOCKED"
+    assert "M11" in labels(ask("my_timetable")) & labels(ask("get_student_context"))
+    record(BOTH, "TW102", "passed")
+    assert standing("TW102") == (False, False, "passed", "passed", "passed")
+    # With one term open, a course that was failed before is registered in again.
+    for state, code in (("A", "TW102"), ("C", "TW203")):
+        record(BOTH, code, "failed")
+        in_state(state)
+        assert standing(code) == (False, True, "studying", "studying", "studying")
 
 
 # ---------------------------------------------------------------------------
