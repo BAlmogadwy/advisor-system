@@ -9,7 +9,8 @@ of the lab times. tests/frontend/timetable-split-cells.test.cjs has the rules.
   narrowest and on a short screen and beside the open side panel: every class is
   there and can be scrolled to; the classes of a cell stand one under the other
   and fill it, in its row and day; no name is cut or under a mark.
-* On a short screen the mouse wheel reaches the last of the lab times.
+* On a short screen the mouse wheel reaches the last of the lab times; under a
+  group's week they stay the low box they were.
 * Chromium's own drag takes a class out of a shared cell, and another one into
   one, let go on the second of its classes.
 * The corner of a shared cell blocks its time, once; the marks of the class there
@@ -207,7 +208,8 @@ class SplitCellsBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
             placement = self._placement("CHEM101", day, section)
             self.assertFalse(page.evaluate(SEEN, placement.id), "out of sight at first")
             pane = page.locator(f"{PANE} .pane-body").bounding_box()
-            for up_from_the_foot in (pane["height"] - 30, 20):
+            # In Firefox one turn scrolls a page at most.
+            for up_from_the_foot in (pane["height"] - 30, *[20] * 5):
                 page.mouse.move(
                     pane["x"] + pane["width"] / 2, pane["y"] + pane["height"] - up_from_the_foot
                 )
@@ -216,6 +218,19 @@ class SplitCellsBrowserTests(WorkspaceBrowserMixin, StaticLiveServerTestCase):
             page.wait_for_function(SEEN, arg=placement.id, timeout=5000)
             self.assertEqual((sent, errors), ([], []))
             page.context.close()
+
+    def test_the_lab_times_under_a_week_keep_their_low_box(self) -> None:
+        page, _sent, errors = self._load("en", "light", 1440, 900, ready=READY)
+        page.locator(f"{PANE} .week-labs .block-head").click()
+        page.wait_for_selector(f"{PANE} .week-labs .week-slot")
+        labs = page.evaluate("""() => {
+          const body = document.querySelector('.tws-pane[data-idx="0"] .pane-body'), box = body.querySelector('.week-labs');
+          const grid = box.querySelector('.lab-grid'), most = Math.max(parseFloat(getComputedStyle(box).minHeight), body.clientHeight * 0.34);
+          return [box.querySelectorAll('.week-slot .cell').length, box.offsetHeight <= most + 1,
+            grid.scrollHeight > grid.clientHeight + 1 && getComputedStyle(grid).overflowY];
+        }""")
+        self.assertEqual(labs, [2, True, "auto"], "both labs, beside the week, scrolled there")
+        self.assertEqual(errors, [])
 
     def test_a_class_is_dragged_out_of_a_shared_cell_and_into_one(self) -> None:
         free = f'{PANE} .cell:not(.filled)[data-day="WED"][data-start="09:00"]'

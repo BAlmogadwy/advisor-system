@@ -1128,12 +1128,12 @@ const SPLIT_GROUP_WORDS = IS_AR ? {
 /* This page's own. */
 const SPLIT_WEEK_WORDS = IS_AR ? {
   notPlaced: list => `غير موضوعة بعد: ${list}`,
-  notDrawn: list => `لا خانة لها في هذا الجدول: ${list}`,
+  notDrawn: list => `لا خانة لها في هذه الجداول: ${list}`,
   changeThere: board => `هذا اللقاء على ${board}؛ عدّله في تلك اللوحة.`,
   eveningOnly: 'الأوقات المسائية في هذا الصف للمقررات عن بُعد فقط. أفلت اللقاء في صف آخر.',
 } : {
   notPlaced: list => `Not placed yet: ${list}`,
-  notDrawn: list => `No cell in this table: ${list}`,
+  notDrawn: list => `No cell in these tables: ${list}`,
   changeThere: board => `This class is on ${board}; change it on that board.`,
   eveningOnly: 'The evening times in this row are for online classes only. Drop the class on another row.',
 };
@@ -4064,7 +4064,10 @@ function renderPane(idx) {
   const shownIds = lanePack && p.laneGroup ? new Set(lanePack.groups[p.laneGroup - 1]) : null;
   const inShown = pl => !shownIds || shownIds.has(pl.term_section_id);
   const groupLect = activeGroup ? lectP.filter(pl => activeGroup.ids.has(pl.term_section_id) && inShown(pl)) : [];
-  const groupLab = activeGroup ? labP.filter(pl => activeGroup.ids.has(pl.term_section_id) && inShown(pl)) : [];
+  // Under a week the lab table is there to place on: it holds the labs that are
+  // at one of its times. Any other is in the week alone, its cell here stays free.
+  const atLabTime = pl => labSlots.some(slot => slot.start === columnStart(pl));
+  const groupLab = activeGroup ? labP.filter(pl => activeGroup.ids.has(pl.term_section_id) && inShown(pl) && (!week || atLabTime(pl))) : [];
 
   const issueMap = placementIssueMap(data.conflicts || {}, p.boardId);
 

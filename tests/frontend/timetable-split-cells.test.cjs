@@ -21,10 +21,10 @@ const NAMES = ['shared-utils', 'ux-controls', 'timetable-access', 'timetable-req
   'timetable-programme-mark', 'timetable-lane-groups', 'timetable-group-week', 'timetable-split-keys'];
 const VIEWS = ['section', 'programme', 'groups'];
 
-/* Term 2 with a second, and a third, class at the time of one it had; and one
-   class that starts with no row of its table, two off their slots, a short one,
-   one with other hours than its English neighbour, and one on a day the tables
-   do not have. */
+/* Term 2 with a second, and a third, class at the time of one it had; and a
+   lecture and a lab that start with no row of their table, two classes off their
+   slots, a short one, one with other hours than its English neighbour, and one on
+   a day the tables do not have. */
 const CROWD = () => {
   const boards = PLACEMENTS();
   boards[2].push(
@@ -38,6 +38,7 @@ const CROWD = () => {
     at(27, 127, 'ENG101', 'S1', 'SUN', '13:00', 150),
     at(28, 128, 'AI310', 'S1', 'MON', '10:30', 75, { regular_slot: { start: '10:50', end: '12:05' } }),
     at(29, 129, 'IS482', 'S1', 'WED', '10:50', 50),
+    at(30, 130, 'GS113', 'S1', 'MON', '15:00', 100),
   );
   return boards;
 };
@@ -49,13 +50,12 @@ const crowdLanes = () => {
 };
 
 /* Timetable 1 is open in the view `by`: Term 2 in pane A, Term 8 in pane B. */
-async function splitView(t, by, { change = () => {} } = {}) {
+async function splitView(t, by) {
   const html = read('core/templates/core/timetable_workspace_split.html')
     .replace(/<script[\s\S]*?<\/script>/g, '').replace(/{%[\s\S]*?%}/g, '').replace(/{{[\s\S]*?}}/g, '');
   const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://tw.test/timetable-workspace/split/', pretendToBeVisual: true });
   const w = dom.window, d = w.document, writes = [], errors = [], boards = CROWD();
   let busy = 0, blocked = [];
-  change(boards);
   w.addEventListener('error', event => errors.push(event.error));
   t.after(async () => { await settle(); w.close(); assert.deepEqual(errors, []); });
   Object.assign(w, { LANGUAGE_CODE: 'en', djCsrfToken: 'token', INITIAL_SCENARIO: '1', INITIAL_BOARD: '', DEFAULT_YEAR: '1448', DEFAULT_TERM: '2' });
@@ -132,7 +132,7 @@ for (const view of VIEWS) {
       const grids = view === 'groups' ? '.week-grid' : '.block-grid';
       const drawn = [...pane(h).querySelectorAll(`${grids} .cell.filled:not(.away)`)].map(idOf);
       assert.deepEqual(drawn, [...new Set(drawn)], `tab ${number + 1}: no class is drawn twice`);
-      const lost = notes(h).filter(note => note.startsWith('No cell in this table')).join();
+      const lost = notes(h).filter(note => note.startsWith('No cell in these tables')).join();
       const away = pane(h).querySelectorAll('.week-grid .cell.away').length;
       assert.equal(drawn.length + away + (lost ? 1 : 0), placed(h), `tab ${number + 1}: as many as it counts`);
       seen.push([drawn, lost]);
@@ -141,7 +141,7 @@ for (const view of VIEWS) {
     const drawn = seen.flatMap(([ids]) => ids);
     assert.deepEqual([...new Set(drawn)].sort((a, b) => a - b), every);
     if (view !== 'groups') assert.equal(drawn.length, every.length, 'and in one tab only');
-    assert.deepEqual(seen.map(([, lost]) => lost).filter(Boolean), ['No cell in this table: HIST101 S1 FRI 09:00–10:15'], 'the one on a day without a column is named, once');
+    assert.deepEqual(seen.map(([, lost]) => lost).filter(Boolean), ['No cell in these tables: HIST101 S1 FRI 09:00–10:15'], 'the one on a day without a column is named, once');
   });
 }
 
@@ -176,6 +176,7 @@ test('a class stands in the row of its time, else in the one it shares most minu
   const h = await splitView(t, 'programme');
   const place = id => [card(h, id).dataset.start, card(h, id).dataset.end, words(card(h, id))].join(' ');
   assert.equal(place(25), '10:50 12:05 STAT201 S1 11:00–12:15');
+  assert.equal(place(30), '14:45 16:25 GS113 S1 15:00–16:40');
   assert.equal(place(24), '09:00 10:15 IS201 S1 08:50–10:05', 'a class off its slot stays in the slot’s row');
   assert.equal(place(28), '10:50 12:05 AI310 S1 10:30–11:45', 'also where another row starts at its own time');
   assert.equal(place(29), '10:50 12:05 IS482 S1', 'a short one in the row it starts with, though the row before holds it too');
@@ -214,6 +215,16 @@ test('a class is dragged out of a shared cell, and the cell is drawn for those t
   assert.deepEqual(await wrote(h, () => drag(h, 21, free(h, 'lect', 'THU', '09:00'))), ['placements/21/move/ THU 09:00 10:15']);
   assert.deepEqual([card(h, 10).parentElement.className, toggleOf(card(h, 10)).length], ['slot-row', 1], 'the last one stands alone again');
   assert.deepEqual(await wrote(h, () => drag(h, 22, free(h, 'lab', 'WED', '09:00'))), ['placements/22/move/ WED 09:00 10:40']);
+});
+
+test('groups: the lab times under a week hold the labs at those times, and a lab at another can be let go on one', async t => {
+  const h = await splitView(t, 'groups');
+  tabs(h).find(tab => { tab.click(); return card(h, 30); });
+  const labs = () => [...pane(h).querySelectorAll('.week-labs .cell.filled')].map(idOf);
+  assert.equal(words(card(h, 30)), 'GS113 S1 15:00–16:40');
+  assert.deepEqual([labs().includes(22), labs().includes(30)], [true, false], 'it is in the week alone');
+  assert.deepEqual(await wrote(h, () => drag(h, 30, free(h, 'lab', 'MON', '14:45'))), ['placements/30/move/ MON 14:45 16:25']);
+  assert.ok(labs().includes(30), 'and now at that lab time too');
 });
 
 test('a shared cell is one place to drop on: on any of its classes, between them, on its block toggle', async t => {

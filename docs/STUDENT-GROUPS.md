@@ -156,7 +156,8 @@ workspace.
   it.
 - **A drop** takes the time of the row under the pointer, and a lab the lab time drawn
   in that row, the suggested one first. The table of lab times stays under the week,
-  folded until it is needed (block mode, or a suggestion only it can show).
+  folded until it is needed (block mode, or a suggestion only it can show). It holds
+  the labs at those times; a lab at another time is in the week alone.
 - **A planned section** dropped on a week shows its possible places to choose from: a
   row does not say how long its class is.
 - **By programme or by section number** a pane has a table for each kind of class:

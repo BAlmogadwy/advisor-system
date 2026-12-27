@@ -2323,9 +2323,10 @@ html[dir="rtl"] .tws-pane .pane-hd .week-tabs .gtab { direction: rtl; }
 .tws-pane .block-grid .slot-row:has(.ctime) { min-height: 28px; }
 .tws-pane .block-grid .week-slot .plan-badges { max-width: 100%; }
 .tws-pane .block-grid .slot-row:has(.week-slot) { min-height: auto; }
-/* Such a row is higher than the labs' own scrolled box: the pane scrolls them. */
-.tws-pane .lab-block:has(.week-slot) { flex: 0 0 auto; max-height: none; }
-.tws-pane .lab-block:has(.week-slot) .block-grid { overflow: visible; }
+/* Such a row is higher than the labs' own scrolled box: the pane scrolls them
+   (not the lab times under a week, which stay in sight beside it). */
+.tws-pane .lab-block:not(.week-labs):has(.week-slot) { flex: 0 0 auto; max-height: none; }
+.tws-pane .lab-block:not(.week-labs):has(.week-slot) .block-grid { overflow: visible; }
 .tws-pane :is(.week-grid, .week-slot) .cell:is(.clash, .locked) { padding-inline-end: 12px; }
 .tws-pane :is(.week-grid, .week-slot) .cell.locked > .cid { padding-inline-end: 18px; }
 html[dir="rtl"] .tws-pane .block-grid .cell .cid { text-align: right; }
