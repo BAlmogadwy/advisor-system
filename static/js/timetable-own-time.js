@@ -255,13 +255,12 @@
       if (text) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
     }
 
-    /* The newest result, said once: its headlines, or its one line. The lists
-       under them stay in the window to be read. */
+    /* The newest result, said once: every line of it but the lists of classes,
+       which stay in the window to be read. */
     function tell(part) {
-      const heads = [...part.querySelectorAll('.own-time-head')].map(head => head.textContent.trim().replace(/\.$/, ''));
-      const words = heads.length ? `${heads.join('. ')}.` : part.textContent.trim();
-      const line = $('Status');
-      if (line.textContent !== words) line.textContent = words;
+      const words = [...part.querySelectorAll('p')].map(line => line.textContent.trim().replace(/\.$/, '')).join('. ');
+      const status = $('Status');
+      if (status.textContent !== words) status.textContent = words;
     }
 
     /* The end, the pressed step and the effect of the start typed now. */
