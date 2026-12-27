@@ -115,6 +115,7 @@ SILENT = {
     "telegram_link_confirm",
     "telegram_link_reauthenticate",
     "dev_student_advisor_v21_lab",
+    "student_test_sign_in",
     # The marked student's question, feedback case and timetable request: not found is the
     # right answer.
     "advisor_inbox_case",
