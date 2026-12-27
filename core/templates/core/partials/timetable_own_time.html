@@ -1,0 +1,53 @@
+{% comment %}
+  "Change time": a class starts a few minutes off its regular slot
+  (core/services/timetable_own_times.py). One dialog for the timetable workspace
+  and its split view; static/js/timetable-own-time.js fills in what depends on
+  the class, and static/css/timetable-own-time.css is its own style.
+{% endcomment %}
+<dialog id="ownTimeDialog" class="ux-dialog ux-dialog-scroll own-time" aria-labelledby="ownTimeTitle" aria-describedby="ownTimeSub">
+  <form method="dialog" id="ownTimeForm" novalidate>
+    <div class="ux-dialog-head">
+      <div>
+        <h2 class="ux-dialog-title" id="ownTimeTitle"></h2>
+        <p class="ux-dialog-sub" id="ownTimeSub"></p>
+      </div>
+      <button type="button" class="btn btn-sm btn-neutral btn-icon" data-dialog-close aria-label="{% if LANGUAGE_CODE == 'ar' %}إغلاق{% else %}Close{% endif %}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="ux-dialog-body" tabindex="-1">
+      <div class="ux-field">
+        <label class="ux-field-label" for="ownTimeStart">{% if LANGUAGE_CODE == 'ar' %}يبدأ الساعة{% else %}Starts at{% endif %}</label>
+        <div class="own-time-row">
+          <input id="ownTimeStart" type="text" inputmode="numeric" dir="ltr" autocomplete="off" spellcheck="false" class="own-time-input" aria-describedby="ownTimeEnd ownTimeError">
+          <output id="ownTimeEnd" for="ownTimeStart"></output>
+        </div>
+        <div class="own-time-steps" id="ownTimeSteps" role="group"></div>
+        <p class="ux-field-error" id="ownTimeError" hidden></p>
+      </div>
+      <fieldset class="ux-field" id="ownTimeScope" hidden>
+        <legend class="ux-field-label">{% if LANGUAGE_CODE == 'ar' %}أي لقاءات الشعبة{% else %}Which classes of the section{% endif %}</legend>
+        <div class="ux-seg" id="ownTimeChoices"></div>
+      </fieldset>
+      <label class="ux-choice own-time-lock">
+        <input type="checkbox" id="ownTimeLock">
+        <span class="ux-choice-title">{% if LANGUAGE_CODE == 'ar' %}أقفله في هذا الوقت{% else %}Lock it at this time{% endif %}</span>
+        <span class="ux-choice-desc">{% if LANGUAGE_CODE == 'ar' %}إن لم تكن الشعبة مقفلة، يعيده التحسين التالي إلى فترته الأصلية.{% else %}If the section is not locked, the next Optimise puts it back in its regular slot.{% endif %}</span>
+      </label>
+      {# What the start typed above would do: the clashes, then the seats, which take longer to count. #}
+      <section class="own-time-effect" aria-labelledby="ownTimeEffectTitle">
+        <h3 class="ux-field-label" id="ownTimeEffectTitle">{% if LANGUAGE_CODE == 'ar' %}ما الذي يتغيّر{% else %}What it changes{% endif %}</h3>
+        <div id="ownTimeClashes"></div>
+        <div id="ownTimeSeats"></div>
+      </section>
+    </div>
+    <p class="own-time-alert" id="ownTimeAlert" role="alert" hidden></p>
+    {# What it changes, said as it arrives: outside the body, which scrolls. #}
+    <p id="ownTimeStatus" class="visually-hidden" role="status" aria-live="polite"></p>
+    <div class="ux-dialog-foot">
+      <p class="ux-dialog-foot-note" id="ownTimeNote"></p>
+      <button type="button" class="btn btn-sm btn-neutral" data-dialog-close>{% if LANGUAGE_CODE == 'ar' %}إلغاء{% else %}Cancel{% endif %}</button>
+      <button type="submit" class="btn btn-sm btn-primary" id="ownTimeSave" aria-describedby="ownTimeNote" disabled>{% if LANGUAGE_CODE == 'ar' %}حفظ{% else %}Save{% endif %}</button>
+    </div>
+  </form>
+</dialog>

@@ -45,6 +45,8 @@ def test_timetable_outcome_frontend_regressions() -> None:
             "tests/frontend/timetable-view-only.test.cjs",
             "tests/frontend/timetable-request-failure.test.cjs",
             "tests/frontend/timetable-split-keys.test.cjs",
+            "tests/frontend/timetable-own-time.test.cjs",
+            "tests/frontend/timetable-own-time-pages.test.cjs",
         ],
         cwd=root,
         capture_output=True,

@@ -24,6 +24,9 @@ MAX_CAPACITY = 1000
 #: The label and room columns have no length of their own: this is the limit
 #: the section budget sets for a course code.
 MAX_TEXT_LENGTH = 100
+#: The students' seating counts a week in steps of five minutes (07:53 would be
+#: read as 07:50), so a start the user types is on one.
+STEP_MINUTES = 5
 _SHOWN_LENGTH = 40
 
 
@@ -77,6 +80,19 @@ def meeting_slot(day: object, start: object, end: object) -> tuple[str, str, str
             "The end must be later than the start."
         )
     return stored_day, stored_start, stored_end
+
+
+def stepped_start(value: object) -> str:
+    """The start a user gives one class (``timetable_own_times``), as it is stored."""
+    start = _hhmm(value)
+    if start is None:
+        raise _no_time("start", value)
+    if int(start[-2:]) % STEP_MINUTES:
+        raise ImpossibleValue(
+            f"The start time {start} is not possible. Use a time that ends in 0 or 5: "
+            "the students' seating counts in steps of five minutes."
+        )
+    return start
 
 
 def check_blocked_cell(day: str, start: str, column_starts: Collection[str]) -> None:

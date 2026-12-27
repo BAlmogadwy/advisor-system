@@ -11,6 +11,9 @@ const settle = async () => { for (let i = 0; i < 6; i++) await new Promise(resol
 const wait = async condition => { for (let i = 0; i < 200; i++) { if (condition()) return; await settle(); } assert.fail('UI did not settle'); };
 const plain = text => String(text ?? '').replace(/[\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim();
 const W = require(path.join(root, 'static/js/timetable-group-week.js'));
+/* A template's own words in one language, without its comments. */
+const inLanguage = (template, arabic) => template.replace(/{% comment %}[\s\S]*?{% endcomment %}|{#[\s\S]*?#}/g, '')
+  .replace(/{% if LANGUAGE_CODE == 'ar' %}([\s\S]*?){% else %}([\s\S]*?){% endif %}/g, (_all, ar, en) => (arabic ? ar : en));
 
 const plus = (start, minutes) => {
   const total = Number(start.slice(0, 2)) * 60 + Number(start.slice(3)) + minutes;
@@ -62,4 +65,4 @@ const LANES = () => ({
   8: { programmes: ['AI2'], students: { AI2: 20 }, board_scoped: true, sections: Object.fromEntries([180, 181].map(id => [id, row('AI2', 'share', { AI2: 20 })])) },
 });
 
-module.exports = { read, settle, wait, plain, W, LECTURES, LABS, scenario, BOARDS, at, PLACEMENTS, course, level, GROUPS, LANES };
+module.exports = { read, settle, wait, plain, inLanguage, W, LECTURES, LABS, scenario, BOARDS, at, PLACEMENTS, course, level, GROUPS, LANES };

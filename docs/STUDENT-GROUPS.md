@@ -82,7 +82,8 @@ ones (a term has a sheet only when it has a placed section to draw):
   and the other groups that share the section. A course with no placed section is a
   red "not placed" row, with the students who need it;
 - a class is in the column it shares most minutes with. An evening online class is
-  in the last column. A class whose time is not the column's prints its own;
+  in the last column. A class whose time is not the column's prints its own; one that
+  a user started a few minutes off its slot stays in the column of that slot (ADR-023);
 - a three-hour English lecture is one cell across the columns it covers, and every
   class in that cell prints its own time;
 - a class on a day the week has no row for is listed in red under it, with its day,
@@ -121,6 +122,8 @@ the list of its courses beside it: the Excel's sheet, live.
   the lab time drawn in that column. The evening windows are for online classes, so
   only a class already in one is given them, and the Move dialog asks which. English
   opens its patterns, as everywhere.
+- **"Change time"** (T, or its button in Selection) starts a class a few minutes off its
+  slot. It stays in its column and prints its time; dropped where it stands, it keeps it.
 - **The groups stay while the user works.** After an edit the page reads them again
   and only says how many would change; Refresh takes them. They change at once when
   the shown ones cannot hold the sections any more (one gained or lost its times).

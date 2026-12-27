@@ -2301,19 +2301,24 @@ html[dir="rtl"] .tws-pane .pane-hd .week-tabs .gtab { direction: rtl; }
 .tws-pane .week-grid .slot-row { display: contents; }
 .tws-pane .week-grid .week-slot { position: relative; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .tws-pane .week-grid .week-slot > .cell { flex: 1 0 auto; min-height: 22px; }
-.tws-pane .week-grid .cell.filled { flex-wrap: wrap; align-content: center; gap: 1px 4px; }
+.tws-pane .week-grid .cell.filled,
+.tws-pane .block-grid .cell.filled:has(> .ctime) { flex-wrap: wrap; align-content: center; gap: 1px 4px; }
 .tws-pane .week-grid .cell .tw-pattern-label { flex: 1 0 100%; margin: 0; }
 /* In a narrow pane the words of a class take a second line rather than being
    cut, and its name keeps clear of the marks in the corner (in Arabic too,
    where the name reads from the left: the marks are at its start). A class's
-   own time is under its name. */
+   own time is under its name, in the other tables too, where a class has one
+   when the user changed it (Change time): its row is as high as two lines. */
 .tws-pane .week-grid .cell .cid { white-space: normal; }
-.tws-pane .week-grid .cell:is(.locked, :has(> .ctime)) > .cid { flex: 1 0 100%; }
+.tws-pane .week-grid .cell.locked > .cid,
+.tws-pane .block-grid .cell:has(> .ctime) > .cid { flex: 1 0 100%; }
+.tws-pane .block-grid .slot-row:has(.ctime) { min-height: 28px; }
 .tws-pane .week-grid .cell:is(.clash, .locked) { padding-inline-end: 12px; }
 .tws-pane .week-grid .cell.locked > .cid { padding-inline-end: 18px; }
-html[dir="rtl"] .tws-pane .week-grid .cell:is(.locked, :has(> .ctime)) > .cid { text-align: right; }
+html[dir="rtl"] .tws-pane .week-grid .cell.locked > .cid,
+html[dir="rtl"] .tws-pane .block-grid .cell:has(> .ctime) > .cid { text-align: right; }
 html[dir="rtl"] .tws-pane .week-grid .cell.locked > .cid { padding-inline: 18px 0; }
-.tws-pane .week-grid .cell :is(.ctime, .cboard) {
+.tws-pane .block-grid .cell :is(.ctime, .cboard) {
   min-width: 0; font-family: var(--font-mono, 'JetBrains Mono'), monospace; font-size: var(--text-micro); line-height: 1.2;
 }
 /* A class of the group taught on another board: seen here, changed there. */

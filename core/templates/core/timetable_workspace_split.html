@@ -7,8 +7,9 @@
 {% block main_padding %}p-0{% endblock %}
 
 {% block extra_css %}
-<link href="{% static 'css/timetable-workspace-split.css' %}?v=19" rel="stylesheet">
+<link href="{% static 'css/timetable-workspace-split.css' %}?v=20" rel="stylesheet">
 <link href="{% static 'css/timetable-meeting-policy.css' %}?v=4" rel="stylesheet">
+<link href="{% static 'css/timetable-own-time.css' %}?v=1" rel="stylesheet">
 {% endblock %}
 
 {% block page_heading %}{% endblock %}
@@ -299,7 +300,7 @@
       </aside>
       </div><!-- /.tws-body -->
       {# The keys of the timetables, shown while the keyboard is in one (timetable-split-keys.js); #twsGridSaid says what it is doing. #}
-      <p id="twsGridKeys" class="ux-keys" hidden><b id="twsGridSaid" role="status"></b> {% if LANGUAGE_CODE == 'ar' %}الأسهم: الأيام والأوقات · <bdi>Page Up/Down</bdi>: الجدول التالي · <bdi>Enter</bdi>: التحديد<span data-changes>، ومرة أخرى للنقل</span> · <bdi>Esc</bdi>: إلغاء<span data-changes> · <bdi>L</bdi>: القفل · <bdi>Delete</bdi>: الإزالة</span>{% else %}Arrows: days and times · Page Up/Down: next table · Enter: select<span data-changes>, again to move</span> · Esc: cancel<span data-changes> · L: lock · Delete: remove</span>{% endif %}</p>
+      <p id="twsGridKeys" class="ux-keys" hidden><b id="twsGridSaid" role="status"></b> {% if LANGUAGE_CODE == 'ar' %}الأسهم: الأيام والأوقات · <bdi>Page Up/Down</bdi>: الجدول التالي · <bdi>Enter</bdi>: التحديد<span data-changes>، ومرة أخرى للنقل</span> · <bdi>Esc</bdi>: إلغاء<span data-changes> · <bdi>L</bdi>: القفل · <bdi>T</bdi>: تغيير الوقت · <bdi>Delete</bdi>: الإزالة</span>{% else %}Arrows: days and times · Page Up/Down: next table · Enter: select<span data-changes>, again to move</span> · Esc: cancel<span data-changes> · L: lock · T: change the time · Delete: remove</span>{% endif %}</p>
 
       <div class="tws-bpanel collapsed" id="twsBpanel">
         <div class="tws-bpanel-handle" id="twsBpanelHandle">
@@ -393,6 +394,7 @@
   <div class="body" id="twsModalBody"></div>
   <div class="footer" id="twsModalFooter"></div>
 </div>
+{% include "core/partials/timetable_own_time.html" %}
 {% endblock %}
 
 {% block extra_js %}
@@ -409,13 +411,14 @@
 <script src="{% static 'js/timetable-access.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-request-failure.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-meeting-policy.js' %}?v=4"></script>
-<script src="{% static 'js/timetable-slot-config.js' %}?v=5"></script>
+<script src="{% static 'js/timetable-slot-config.js' %}?v=6"></script>
 <script src="{% static 'js/timetable-section-teacher.js' %}?v=3"></script>
 <script src="{% static 'js/timetable-programme-mark.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-hotspots.js' %}?v=1"></script>
 <script src="{% static 'js/timetable-course-editor.js' %}?v=4"></script>
 <script src="{% static 'js/timetable-lane-groups.js' %}?v=1"></script>
-<script src="{% static 'js/timetable-group-week.js' %}?v=2"></script>
+<script src="{% static 'js/timetable-group-week.js' %}?v=3"></script>
 <script src="{% static 'js/timetable-split-keys.js' %}?v=2"></script>
-<script src="{% static 'js/page-timetable-workspace-split.js' %}?v=166"></script>
+<script src="{% static 'js/timetable-own-time.js' %}?v=1"></script>
+<script src="{% static 'js/page-timetable-workspace-split.js' %}?v=167"></script>
 {% endblock %}

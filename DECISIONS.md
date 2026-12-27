@@ -409,3 +409,21 @@
   3,885 of 3,901 students (3,730 before); it stays a plan made term by term, not a search. The
   recommender (`recommender.py`) is untouched, so the lists of suggested courses, and the running
   term of a forecast that starts from them, still name a GSE or FE only in the term of the plan.
+
+## ADR-023: A class can start off its slot, and keeps its column
+- **Decision:** A user can start one class at any five-minute step (`timetable_own_times`). Its end
+  moves with it, so its length never changes. `start_time` and `end_time` are its real time, as for
+  every other class. Two texts beside them, `own_start` and `regular_start`, say which column it
+  belongs to: the pages and the Excel files draw it there. An optimiser run first puts back every
+  such class that no lock keeps.
+- **Status:** Accepted
+- **Date:** 2026-12-27
+- **Rationale:** The owner: the slots stay fixed and the optimiser behaves as before; only the
+  students' seating counts on the new time. A column for each odd time would have offered it to
+  the optimiser as well.
+- **Consequences:** No engine and no seating code reads the two texts; a test lists who may. They
+  count only while the class starts at `own_start`, so a move, a drop or an import needs to know
+  nothing about them, and the undo of a move gives the class its time again. Whoever asks which
+  column a class is in asks `Columns.times`, never `start_time`. A change is never refused for a
+  clash: the window shows it first. A locked class keeps its own time through a run, and the
+  engines plan round its real minutes.

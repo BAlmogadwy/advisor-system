@@ -800,6 +800,10 @@ def run_v2_optimisation_guarded(
     (:func:`_run_v2_optimisation_guarded`), inside one teaching-time rule scope:
     the pre-step reinstatement, every phase and both pipelines read the rules
     once (``TIMETABLE_INSTRUCTOR_AVAILABILITY``; nothing loads while it is off).
+
+    A class with its own time that no lock keeps goes back to its regular slot
+    first (``own_times_put_back``: how many did). The engines know only the grid's
+    columns: they start from the board they would have had without own times.
     """
     from core.services.timetable_instructor_availability import availability_scope
     from core.services.timetable_optimisation_policy import (
@@ -807,6 +811,9 @@ def run_v2_optimisation_guarded(
         saved_week_scope,
         week_closure_scope,
     )
+    from core.services.timetable_own_times import put_back_unlocked
+
+    put_back = put_back_unlocked(scenario_id)
 
     # Optimise Current with the priority on promises every teacher's saved week
     # whenever the day-off policy is not the judge: the final gate below then
@@ -860,6 +867,8 @@ def run_v2_optimisation_guarded(
     # reproduce is visible on its result.
     if isinstance(result, dict):
         result["repeatability"] = repeatability_report(stops)
+        if put_back:
+            result["own_times_put_back"] = put_back
     return result
 
 

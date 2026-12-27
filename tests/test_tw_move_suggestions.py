@@ -153,6 +153,20 @@ def test_the_moves_that_end_a_clash_are_suggested(production) -> None:
     assert coverage["complete"] is True and coverage["verdicts"] == 2
 
 
+def test_a_class_with_its_own_time_is_not_offered_the_column_it_is_in(production) -> None:
+    """AI101 starts at 09:05 in the 09:00 column. Mutation: compare its start."""
+    fx = _clash()
+    SectionPlacement.objects.filter(pk=fx.placement(fx.a).pk).update(
+        start_time="09:05", end_time="10:20", own_start="09:05", regular_start="09:00"
+    )
+    got = suggest_moves(fx.sc.id)
+    assert got["coverage"]["moves"] == 2 * COLUMNS
+    assert _moves(got["groups"]["required"]["best"]) == [
+        ("AI101", "SUN", "10:30"),
+        ("MATH102", "SUN", "10:30"),
+    ]
+
+
 def test_a_locked_meeting_is_suggested_only_on_the_best_list(production) -> None:
     fx = _clash(locked_a=True)
     lists = suggest_moves(fx.sc.id)["groups"]["required"]

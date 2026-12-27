@@ -799,6 +799,8 @@ html[dir="rtl"] .tw-sel-title { direction: ltr; unicode-bidi: isolate; text-alig
    level with them. */
 .tw-sel-inline { margin-inline-start: 6px; }
 .tw-sel-field:has(.tw-sel-inline) { align-items: center; }
+/* (A long note under the value never squeezes the label.) */
+.tw-sel-field:has(.tw-sel-inline) dt { flex: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .tw-card, .tw-cell { transition: none; }
@@ -1017,7 +1019,7 @@ html[data-theme="dark"] .tw-card-overlay { color: var(--t1); }
 /* A class's own time is read in full at the narrowest column (96px): a
    slimmer card, and a wider font breaks the line after the dash. */
 .tw-week-grid .tw-card { padding-inline: 5px 3px; }
-.tw-week-grid .tw-card-when { white-space: normal; }
+.tw-cell .tw-card-when { white-space: normal; }
 /* A cell over the columns a three-hour English class covers, each with its
    own block toggle at that column. */
 .tw-cell[data-parts] { grid-column: span var(--tw-span); }
