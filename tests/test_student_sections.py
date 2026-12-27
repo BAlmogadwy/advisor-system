@@ -123,10 +123,10 @@ def _registered(
     )
 
 
-def _of_this_term(sid: int) -> list[str]:
+def _of_this_term(sid: int, snapshot: Snapshot = Snapshot.REGISTERED) -> list[str]:
     rows = append_unmapped_studying_courses(
         sid,
-        get_student_term_baseline(sid, "1447", "2", snapshot=Snapshot.REGISTERED),
+        get_student_term_baseline(sid, "1447", "2", snapshot=snapshot),
         academic_year="1447",
         term="2",
     )
@@ -159,9 +159,26 @@ def test_marks_of_the_term_before_are_not_studied_in_this_one(sid, now, key, yea
     # whose section is not on file, and one that is taken again.
     _studied(sid, "TB101", status="passed", grade="A", mark=90)
     assert _of_this_term(sid) == [*now, "TB102"]
+    # One with an old mark was taken again in the term before, if nothing is registered now.
     for result in ({"grade": "", "mark": 40}, {"grade": "DN", "mark": None}):
         _studied(sid, "TB101", **result)
-        assert _of_this_term(sid) == [*now, "TB101", "TB102"]
+        assert _of_this_term(sid) == ([*now, "TB101", "TB102"] if now else [])
+
+
+def test_an_expected_timetable_is_no_registration_of_this_term(sid) -> None:
+    """The staff planner starts from it where nothing is registered."""
+    _registered(sid, "TB101", "1447", "1")
+    _registered(sid, "TB201", "1447", "2", "registration_plan_1447_t2")
+    _studied(sid, "TB101", grade="", mark=40)
+    assert _of_this_term(sid, Snapshot.EFFECTIVE) == ["TB201"]
+
+
+def test_a_section_that_names_its_course_is_that_course_on_the_record(sid) -> None:
+    for term in "12":
+        _registered(sid, "TB101::A NAME", "1447", term)
+    for code in ("TB101", "TB102"):
+        _studied(sid, code)
+    assert _of_this_term(sid) == ["TB101::ANAME", "TB102"]
 
 
 @pytest.mark.parametrize(

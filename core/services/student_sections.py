@@ -645,8 +645,8 @@ def _studied_before(student_id: int | str, no_result: set[str], running: tuple[s
 
     "Studying" names no term. Only a page of the running term sets it, and the first one shows the
     result of every course of the term before. So where a course that is registered in an earlier
-    term has none yet (``no_result`` has the codes without one), nobody has read the student since
-    the terms changed, and all of these courses are of that time.
+    term has none yet (one of ``no_result``), nobody has read the student since the terms changed,
+    and all of these courses are of that time.
     """
     if not no_result:
         return False
@@ -714,7 +714,10 @@ def append_unmapped_studying_courses(
     for row in baseline:
         code = normalize_code(row.get("course_key") or row.get("course_code") or "")
         if code:
-            seen_codes.add(code)
+            seen_codes.add(code.partition("::")[0])
+    registered_now = any(
+        classify_source(row.get("source")) is SnapshotClass.REGISTRAR for row in baseline
+    )
 
     out = list(baseline)
     appended: list[tuple[Course, str, int]] = []
@@ -725,7 +728,9 @@ def append_unmapped_studying_courses(
         if not code or code in seen_codes:
             continue
         seen_codes.add(code)
-        if sc.mark is None and not sc.grade:
+        # A course taken again has its old mark. That is the result of the earlier registration,
+        # unless nothing is registered now: then the earlier registration is this very try.
+        if not registered_now or (sc.mark is None and not sc.grade):
             no_result.add(code)
         credits = resolved_credit_map.get(code, course.credit_hours or 0)
         appended.append((course, code, int(credits or 0)))

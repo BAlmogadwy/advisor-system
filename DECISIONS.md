@@ -463,6 +463,11 @@
   - "Being studied" names no term on the record. After the second change it still means the term
     before for whoever was not read since. Such a student has a course of an earlier term without a
     result, and a page of the new term would show it. None of those courses is counted in the new one.
+    A course taken again keeps its old mark, so it tells this only while nothing of the new term is
+    registered. Two rare cases stay open, as the record cannot tell them apart. Whoever is registered
+    in the new term and before it only took courses again has these counted until the page is read. And
+    a course left without any result and taken again, with no section on file, hides the others that
+    have none.
   - A saved exam timetable stays with the term its students were counted in, and refuses the lists
     of another. A file for publishing holds one term.
   - A teacher is linked to a section of one term, so nobody's hours of one term count in the next.
