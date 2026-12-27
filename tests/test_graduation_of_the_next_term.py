@@ -179,7 +179,7 @@ def test_the_staff_page_names_the_courses_it_counts_on(language: str) -> None:
         address = f"/graduation-planning/students/{SID}/"
         page = client.get(address, {"baseline": baseline}).content.decode()
         assert f'<html lang="{language}"' in page
-        said = re.search(r'<p id="agStudiedNow">(.*?)</p>', page, re.S)
+        said = re.search(r' id="agStudiedNow">(.*?)</p>', page, re.S)
         return set(re.findall(r"<bdi[^>]*>([^<]+)</bdi>", said[1])) if said else None
 
     assert counted_on("recommended_current_term") == {f"{YEAR}/{NOW}", *TAKEN_NOW}

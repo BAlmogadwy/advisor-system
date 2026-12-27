@@ -65,7 +65,7 @@
             <strong>{% if LANGUAGE_CODE == 'ar' %}فصل ملف Oracle{% else %}Term of the Oracle file{% endif %}</strong>
             <small>{% if LANGUAGE_CODE == 'ar' %}صفحة الكلية تذكر فصلها بنفسها.{% else %}The college's page says its own term.{% endif %}</small>
           </span>
-          <select id="fileTerm">
+          <select id="fileTerm" class="form-select">
             {% for one in file_terms %}<option value="{{ one }}"{% if one == file_term %} selected{% endif %}>{{ one }} · {% if forloop.first %}{% if LANGUAGE_CODE == 'ar' %}الجاري{% else %}running{% endif %}{% else %}{% if LANGUAGE_CODE == 'ar' %}التالي{% else %}next{% endif %}{% endif %}</option>
             {% endfor %}
           </select>

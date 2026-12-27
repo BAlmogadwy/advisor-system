@@ -225,7 +225,7 @@ def name_electives(
     program = str(found[0] or "")
     passed, studying, _failed = get_student_course_status_sets(student_id)
     asked = (str(year), str(term))
-    now = tuple(running())
+    now = (running().year, running().term)
     copied = deepcopy(payload)
     studying = studying | _rows_in_progress(copied) | set(also_studying)
     terms: dict[tuple[str, str], dict[str, dict[str, Any]]] = {}
