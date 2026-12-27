@@ -232,13 +232,27 @@ def test_state_b_the_timetable_gives_the_two_terms_apart():
 
 
 @pytest.mark.parametrize(
-    ("term", "sections"), [(1, {"M11", "M12"}), (2, {"M24"})], ids=["running", "planned"]
+    ("term", "sections"), [(1, {"M11", "M12"}), (3, set())], ids=["running", "summer"]
 )
-def test_state_b_a_term_that_is_named_is_answered_alone(term, sections):
+def test_state_b_another_term_that_is_named_is_answered_alone(term, sections):
     in_state("B")
     week = ask("my_timetable", academic_year=1448, term=term)
     assert (week["academic_year"], week["term"], labels(week)) == (1448, term, sections)
     assert "planned_term" not in week
+
+
+@pytest.mark.parametrize("named", [{"academic_year": 1448, "term": 2}, {"term": 2}])
+def test_state_b_the_term_of_the_chat_by_its_name_leaves_the_week_of_now_in(named):
+    """The prompt tells the model to use that term, so it can name it for "my timetable" too."""
+    in_state("B")
+    assert ask("my_timetable", **named) == ask("my_timetable")
+
+    client = FakeClient(_tool_turn("my_timetable", named), *[_answer_turn("-")] * 3)
+    reply = answer_student_advisor_v2(
+        question="What is my timetable?", principal=principal(), llm_client=client
+    )
+    places = [reply["answer"].index(text) for text in ("1448/1", "M11", "1448/2", "M24")]
+    assert places == sorted(places)
 
 
 @pytest.mark.parametrize("language", LANGUAGES)

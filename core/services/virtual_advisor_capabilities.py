@@ -2644,7 +2644,8 @@ def _exec_my_timetable(
 
     Asked without a term it is the week of now, in the running term. While the next term is being
     planned, its week stands beside it under ``planned_term``: some students are registered in
-    both, and the two must never be read as one.
+    both, and the two must never be read as one. Naming the term of the chat changes nothing: a
+    model is told to use that one, and can name it for "my timetable" too.
     """
     student_id, error = _resolve_scoped_student_id(args, scope)
     if error:
@@ -2657,9 +2658,9 @@ def _exec_my_timetable(
     if named and error:
         return {"ok": False, "error": error}
     asked = now if error else real_sections.Term(str(year), str(term))
-    # One that is named is answered alone. So is one that is over, which staff can type into the
-    # console: it is nobody's plan.
-    if named or asked.order <= now.order:
+    # A term other than that of the chat is answered alone. So is one that is over, which staff
+    # can type into the console: it is nobody's plan.
+    if asked.order <= now.order or (year, term, error) != _ctx_year_term({}, ctx):
         return {"student_id": int(student_id), **_week_of_term(int(student_id), asked)}
 
     result = {"student_id": int(student_id), **_week_of_term(int(student_id), now)}

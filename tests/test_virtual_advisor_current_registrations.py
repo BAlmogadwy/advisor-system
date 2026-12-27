@@ -556,10 +556,10 @@ def test_registered_credit_hours_counts_each_course_once():
 
     out = get_default_registry().execute(
         "my_timetable",
-        {"student_id": SID, "academic_year": 1448, "term": 1},
+        {"student_id": SID},
         scope={"role": ROLE_SUPER_ADMIN},
         ctx={"academic_year": 1448, "term": 1},
-    )
+    )["planned_term"]
     regs = out.get("registrations", [])
     keys = [(r["course_code"], r["section"]) for r in regs]
     assert len(keys) == len(set(keys)), "a course/section appears twice — meetings leaked through"
@@ -593,10 +593,10 @@ def test_expected_timetable_uses_planning_totals_not_registered_totals():
 
     out = get_default_registry().execute(
         "my_timetable",
-        {"student_id": SID, "academic_year": 1448, "term": 1},
+        {"student_id": SID},
         scope={"role": ROLE_SUPER_ADMIN},
         ctx={"academic_year": 1448, "term": 1},
-    )
+    )["planned_term"]
 
     assert out["schedule_kind"] == "EXPECTED_PLAN"
     assert out["expected_course_count"] == 1
