@@ -7,24 +7,12 @@ and how each change was checked. How a change gets online is in
 
 ## Waiting for the next release
 
-- **Start one class a few minutes off its slot.** "Change time" (or T) on a class of the timetable
-  workspace or its split view gives it another start, alone or with its section's other classes at
-  that time. The end moves with it, so the class keeps its length. Before it is saved, the window
-  says which classes then clash and how many seats go missing. The class stays in its column with
-  its real time on it, and the students' seating, the clashes and the Excel files count on that
-  time. It can be locked there. An Optimise first puts back every class that is not, and says how
-  many before it starts and when it ends (migration `0099`, ADR-023, #438).
-- **Split view shows every class of a cell.** By section number and by programme its tables drew
-  one class for each day and time. The others at that time stood nowhere, and nothing said so. Now
-  they stand one under the other in their cell, and each is selected, dragged, opened and locked
-  like any other. The cell is still blocked once, and a class can be let go anywhere on it. A class
-  that no table has a cell for is named above them. On a short screen the last lab times can be
-  scrolled to, which they could not before.
+Nothing yet.
 
 ## 21 to 27 December 2026
 
-All of this is online since release **P1227** (27 December 2026, commit `af60891a`, last
-migration `0098`).
+All of this is online since release **T1227** (27 December 2026, commit `b3004989`, last
+migration `0099`).
 
 ### For students
 
@@ -100,6 +88,19 @@ migration `0098`).
 
 ### For timetables
 
+- **Start one class a few minutes off its slot.** "Change time" (or T) on a class of the timetable
+  workspace or its split view gives it another start, alone or with its section's other classes at
+  that time. The end moves with it, so the class keeps its length. Before it is saved, the window
+  says which classes then clash and how many seats go missing. The class stays in its column with
+  its real time on it, and the students' seating, the clashes and the Excel files count on that
+  time. It can be locked there. An Optimise first puts back every class that is not, and says how
+  many before it starts and when it ends (migration `0099`, ADR-023, #438).
+- **Split view shows every class of a cell.** By section number and by programme its tables drew
+  one class for each day and time. The others at that time stood nowhere, and nothing said so. Now
+  they stand one under the other in their cell, and each is selected, dragged, opened and locked
+  like any other. The cell is still blocked once, and a class can be let go anywhere on it. A class
+  that no table has a cell for is named above them. On a short screen the last lab times can be
+  scrolled to, which they could not before (#439).
 - **Student groups.** The programme Excel, the workspace's boards and the split view show each
   level as its groups, one full week each (#369, #371, #372).
 - **Repairs.** The analysis really tests its candidates, tries every pair of days, can move two
