@@ -23,7 +23,8 @@ from uuid import UUID, uuid4
 
 from django.conf import settings
 from django.db import close_old_connections, transaction
-from django.db.models import Q
+from django.db.models import Q, TextField, Value
+from django.db.models.functions import Cast, Concat
 from django.utils import timezone
 
 try:
@@ -3946,9 +3947,6 @@ def apply_approved_repair_candidate(
             scoped_placement.start_time = str(move.get("start") or "")
             scoped_placement.end_time = str(move.get("end") or "")
             scoped_placement.room = str(move.get("room") or "")
-            scoped_placement.save(
-                update_fields=["day", "start_time", "end_time", "room", "updated_at"]
-            )
             new_placements.append(
                 {
                     "placement_id": scoped_placement.id,
@@ -3959,6 +3957,7 @@ def apply_approved_repair_candidate(
                 }
             )
 
+        _save_moved_placements(placements_by_id)
         sync_policy_meeting_changes(placements_by_id, old_placements)
         applied_counts = _apply_student_changes(run, candidate, changes, source_tag)
         after_snapshot = build_assignment_snapshot(run.scenario_id)
@@ -4059,9 +4058,6 @@ def rollback_repair_run(
             scoped_placement.start_time = before_placement["start_time"]
             scoped_placement.end_time = before_placement["end_time"]
             scoped_placement.room = before_placement.get("room", "") or ""
-            scoped_placement.save(
-                update_fields=["day", "start_time", "end_time", "room", "updated_at"]
-            )
             restored_placements.append(
                 {
                     "placement_id": scoped_placement.id,
@@ -4072,6 +4068,7 @@ def rollback_repair_run(
                 }
             )
 
+        _save_moved_placements(placements_by_id)
         sync_policy_meeting_changes(placements_by_id, before_restore)
         saved_seating = _release_saved_seating(run, approval)
         after_snapshot = build_assignment_snapshot(run.scenario_id)
@@ -7029,6 +7026,21 @@ def _placements_for_candidate_moves(
             details={"missing_placement_ids": missing},
         )
     return placements
+
+
+def _save_moved_placements(placements_by_id: dict[int, SectionPlacement]) -> None:
+    """Write the new times of the classes that move together.
+
+    A section stands only once at a day and start, and that is checked with every
+    row written. One lecture may take the time another one leaves, so all of them
+    step aside first.
+    """
+    if len(placements_by_id) > 1:
+        SectionPlacement.objects.filter(id__in=list(placements_by_id)).update(
+            day=Concat(Value("moving "), Cast("id", TextField()))
+        )
+    for placement in placements_by_id.values():
+        placement.save(update_fields=["day", "start_time", "end_time", "room", "updated_at"])
 
 
 def _before_placement_row(run: TimetableRepairRun, placement_id: int) -> dict[str, Any]:

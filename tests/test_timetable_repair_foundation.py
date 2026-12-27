@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 from django.contrib.auth.models import Group, User
+from django.db import transaction
 from django.test import Client
 from django.utils import timezone
 
@@ -4737,6 +4738,50 @@ def test_repair_approves_applies_and_rolls_back_a_two_section_move(monkeypatch) 
     rollback_repair_run(run_id)
 
     assert {placement.id: _slot(placement), partner.id: _slot(partner)} == before
+
+
+@pytest.mark.parametrize("second_day", ["SUN", "THU"])
+def test_a_lecture_may_take_the_time_the_other_one_leaves(second_day: str) -> None:
+    """AI101 S1 has two lectures at 09:00. Moving both a day on puts the one where the
+    other was: a section stands only once at a day and start, also on the way."""
+    _scenario, placement = _fixture()
+    second = SectionPlacement.objects.create(
+        board=placement.board,
+        term_section=placement.term_section,
+        day=second_day,
+        start_time="09:00",
+        end_time="10:15",
+        room="AI100",
+    )
+    before = {placement.id: _slot(placement), second.id: _slot(second)}
+    created = analyse_timetable_repair(
+        placement_id=placement.id,
+        blocked_student_ids=[1002],
+        move_scope="lectures_only",
+        limits={"max_candidates": 80},
+    )
+    run_id = created["run"]["id"]
+
+    left = {pk: slot[:2] for pk, slot in before.items()}
+    tried = 0
+    for candidate in TimetableRepairCandidate.objects.filter(run_id=run_id):
+        moves = {
+            move["placement_id"]: (move["day"], move["start"], move["end"], move["room"])
+            for move in repair_service._candidate_move_set(candidate)
+        }
+        crossed = any(moves[pk][:2] == left[other] for pk in left for other in left if pk != other)
+        gate = repair_service._candidate_decision_gate(candidate)
+        if not (crossed and gate["approve_allowed"]):
+            continue
+        with transaction.atomic():
+            approve_repair_candidate(run_id, candidate.candidate_id)
+            apply_approved_repair_candidate(run_id, candidate.candidate_id)
+            assert {placement.id: _slot(placement), second.id: _slot(second)} == moves
+            rollback_repair_run(run_id)
+            assert {placement.id: _slot(placement), second.id: _slot(second)} == before
+            transaction.set_rollback(True)
+        tried += 1
+    assert tried
 
 
 @pytest.mark.parametrize("change", ["shared", "second_board"])
