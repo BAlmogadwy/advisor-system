@@ -167,9 +167,9 @@
 - **Addendum (2026-12-27, two terms side by side):** the student records go before
   the timetable file of a term (ADR-005), which leaves out every student whose
   programme, side or status differs. They can also go on their own while the next
-  term is being read: such a read takes the marks and leaves what a student studies
-  now, and the registered hours, as they are. Both workflows take their base from
-  production and read a frozen local copy.
+  term is being read: such a read takes the results and leaves what is still being
+  studied as it is. Both workflows take their base from production and read a frozen
+  local copy.
 
 ## ADR-009: Every scrape takes the portal's advisor; seeded advisor accounts set their own password
 - **Decision:** `scrape_students` stores the advisor the portal shows on every run.

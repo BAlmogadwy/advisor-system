@@ -890,7 +890,7 @@ What else a term needs comes another way:
 - **The student delta** (next section) brings the students and their marks. A student who
   is on one side only, or whose programme, side or status differs, is left out of this
   file, so the records go first. They can also go on their own at any time: reading the
-  next term leaves what a student studies now, and their registered hours, as they are.
+  next term takes the results and leaves what is still being studied as it is.
 
 Where the two sites differ in a section that the file uses, the local copy wins: name,
 seats, times, rooms. What it does not know stays as it is online. The programmes of a
