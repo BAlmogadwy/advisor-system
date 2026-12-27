@@ -722,9 +722,9 @@ def _lock_current_timetable_state(term: Term, touched_student_ids: Iterable[int]
         .order_by("student_id")
         .values_list("student_id", flat=True)
     )
-    for rows in (SectionPlacement, BoardSectionVisibility):
+    for on_a_board in (SectionPlacement, BoardSectionVisibility):
         list(
-            rows.objects.select_for_update()
+            on_a_board.objects.select_for_update()
             .filter(term_section_id__in=section_ids)
             .order_by("id")
             .values_list("id", flat=True)
