@@ -159,10 +159,9 @@ def resolve_exam_section_enrollment(
             continue
         code = _section_course_key(
             SimpleNamespace(
-                **{
-                    key: row[f"term_section__{key}"]
-                    for key in ("course_key", "course_code", "course_number")
-                }
+                course_key=row["term_section__course_key"],
+                course_code=row["term_section__course_code"],
+                course_number=row["term_section__course_number"],
             )
         )
         label = str(row["term_section__section"] or "")
