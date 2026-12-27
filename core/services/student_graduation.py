@@ -645,6 +645,59 @@ class RecordByThen(NamedTuple):
     studied: list[dict]
 
 
+class TakenNow(NamedTuple):
+    """The courses of the running term that have no result yet."""
+
+    courses: list[dict]
+    #: The elective rows of the plan they are counted for.
+    filling: RowFilling
+
+
+def taken_now(
+    student_id: int,
+    *,
+    program: str,
+    plan_rows: dict[str, dict],
+    passed: set[str],
+    query_cache: dict[object, object] | None = None,
+) -> TakenNow:
+    """What the student is registered in this term and still studies.
+
+    The registration stays on file when a result comes in while the next term is planned: the
+    record says then that the course is no longer studied, and it brings nothing more.
+    """
+    from core.models import StudentCourse
+
+    now = real_sections.running()
+    registered, _credits = _current_course_state(
+        student_id,
+        int(now.year),
+        int(now.term),
+        {code: row["credits"] for code, row in plan_rows.items()},
+        query_cache=query_cache,
+    )
+    over = {
+        normalize_code(code)
+        for code in StudentCourse.objects.filter(student_id=student_id)
+        .exclude(status__iexact="studying")
+        .values_list("course__course_code", flat=True)
+    }
+    # A section may call its course CODE::NAME. The record knows it by the code alone.
+    courses = [one for one in registered if one["code"].partition("::")[0] not in over]
+    return TakenNow(
+        courses,
+        elective_rows_filled(
+            program,
+            now.year,
+            now.term,
+            current=_hours_by_code(courses),
+            plan_rows=plan_rows,
+            passed=passed,
+            query_cache=query_cache,
+        ),
+    )
+
+
 def record_by_then(
     student_id: int,
     year: int | str,
@@ -669,24 +722,15 @@ def record_by_then(
     key = ("record_by_then", int(student_id), *now)
     known = query_cache.get(key) if query_cache is not None else None
     if not isinstance(known, tuple):
-        current, _credits = _current_course_state(
+        current, filling = taken_now(
             student_id,
-            int(now.year),
-            int(now.term),
-            {code: row["credits"] for code, row in plan_rows.items()},
-            query_cache=query_cache,
-        )
-        hours = _hours_by_code(current)
-        filling = elective_rows_filled(
-            program,
-            now.year,
-            now.term,
-            current=hours,
+            program=program,
             plan_rows=plan_rows,
             passed=passed,
             query_cache=query_cache,
         )
-        rows = (set(hours) - filling.unbacked) | {row.row_code for row in filling.filled}
+        rows = {course["code"] for course in current} - filling.unbacked
+        rows |= {row.row_code for row in filling.filled}
         # An elective row in progress stands in the list beside the course that carries it.
         beside = filling.unbacked | {row for _course, row in filling.carried} | passed
         known = (rows, [course for course in current if course["code"] not in beside])

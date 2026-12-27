@@ -53,12 +53,10 @@ NON_OUTCOME_LETTER_GRADES = frozenset(
 # the E courses' plan hours on top of what they passed (the others are first-years with
 # nothing posted yet). So it is settled like a transfer (TRS): the row is met.
 EXEMPT_LETTER_GRADES = frozenset({"E", "\u0639\u0641"})
+# Met without the course being sat: an exemption, or a transfer.
+UNSAT_LETTER_GRADES = EXEMPT_LETTER_GRADES | {"TRS"}
 RECOGNISED_LETTER_GRADES = (
-    PASSING_LETTER_GRADES
-    | FAILING_LETTER_GRADES
-    | NON_OUTCOME_LETTER_GRADES
-    | EXEMPT_LETTER_GRADES
-    | {"TRS"}
+    PASSING_LETTER_GRADES | FAILING_LETTER_GRADES | NON_OUTCOME_LETTER_GRADES | UNSAT_LETTER_GRADES
 )
 
 
@@ -102,7 +100,7 @@ def parse_course_result(course: dict) -> CourseResult:
     outcome: str | None = None
     # A transfer or an exemption is an administrative settlement, not a sitting: no mark
     # can overrule it.
-    if grade == "TRS" or grade in EXEMPT_LETTER_GRADES:
+    if grade in UNSAT_LETTER_GRADES:
         outcome = "passed"
     elif mark is not None:
         outcome = "passed" if mark >= 60 else "failed"

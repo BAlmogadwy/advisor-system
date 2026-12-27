@@ -309,6 +309,65 @@ def _parse_and_validate_student_response(
 _db_lock = threading.Lock()
 
 
+def _studied_until_its_result(
+    sid: int, program: str, study_data: list[dict[str, Any]]
+) -> tuple[set[str], dict[str, Any]]:
+    """What the student still studies of the running term, and the hours of it.
+
+    Read from a study plan while the timetable beside it is of another term. A course being
+    taken again shows the mark of the time before, so only a result that was not there before is
+    one of this term. An elective's is posted under the plan's own row for it, so it ends the
+    course outside the plan that is counted for that row. The hours are left out as long as no
+    result has come: they are then what they were.
+    """
+    from core.models import Student, StudentCourse
+    from core.services.course_classifier import UNSAT_LETTER_GRADES, parse_course_result
+    from core.services.elective_row_filling import courses_of_rows, is_elective_row
+    from core.services.student_graduation import _programme_plan_rows, taken_now
+    from core.services.student_helpers import normalize_code
+
+    stored = {
+        normalize_code(code): (status, grade, mark)
+        for code, status, grade, mark in StudentCourse.objects.filter(student_id=sid).values_list(
+            "course__course_code", "status", "grade", "mark"
+        )
+    }
+    studied = {code for code, (status, _grade, _mark) in stored.items() if status == "studying"}
+    came, unsat = set(), set()
+    for course in study_data:
+        code = normalize_code(f"{course['dept']} {course['no']}")
+        result = parse_course_result(course)
+        status, *before = stored.get(code, ("", "", None))
+        if result["outcome"] and status != "passed" and [result["grade"], result["mark"]] != before:
+            (unsat if result["grade"] in UNSAT_LETTER_GRADES else came).add(code)
+    if not studied or not came | unsat:
+        return studied, {}
+
+    plan_rows = _programme_plan_rows(program, None)
+    now = taken_now(
+        sid,
+        program=program,
+        plan_rows=plan_rows,
+        passed={code for code, (status, *_result) in stored.items() if status == "passed"},
+    )
+    electives = {
+        code for code in came & plan_rows.keys() if is_elective_row(plan_rows[code]["type"])
+    }
+    over = {
+        code.partition("::")[0]
+        for code in came | unsat | courses_of_rows(now.filling, electives, plan_rows)
+    }
+    hours = sum(one["credits"] for one in now.courses if one["code"].partition("::")[0] in over)
+    registered = (
+        Student.objects.filter(student_id=sid)
+        .values_list("current_registered_credits", flat=True)
+        .first()
+        or 0
+    )
+    left = {code for code in studied if code.partition("::")[0] not in over}
+    return left, {"current_registered_credits": max(0, registered - hours) if left else 0}
+
+
 def _process_student(
     student_id: str,
     study_html: str,
@@ -355,14 +414,8 @@ def _process_student(
     with _db_lock, transaction.atomic():
         if of != running or not_used:
             # Being studied, and registered for now, is said of the running term, and this page is
-            # not about it. Its marks still are: a course it shows as passed is passed.
-            current_course_codes = {
-                normalize_code(code)
-                for code in StudentCourse.objects.filter(
-                    student_id=sid, status="studying"
-                ).values_list("course__course_code", flat=True)
-            }
-            tt_info = {}
+            # not about it. Its results are: a course whose result has come is studied no longer.
+            current_course_codes, tt_info = _studied_until_its_result(sid, program, study_data)
         classification = classify_courses(study_data, current_course_codes)
         defaults = {
             "registration_no": student_id,

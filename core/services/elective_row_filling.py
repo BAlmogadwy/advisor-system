@@ -42,7 +42,8 @@ co-op gate is the plan total minus the co-op, 444 students lost their forecast.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import itertools
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -276,3 +277,30 @@ def elective_rows_filled(
     filled = tuple(FilledRow(course, *row_of[course]) for course in outside if course in row_of)
     carried = tuple(sorted((bare(code), row) for row, code in carrier_of.items()))
     return RowFilling(filled=filled, carried=carried, unbacked=unbacked)
+
+
+def courses_of_rows(
+    filling: RowFilling, rows: Collection[str], plan_rows: Mapping[str, Mapping[str, Any]]
+) -> set[str]:
+    """The courses a result posted under these elective rows is of.
+
+    The registrar posts it under the row's code and does not say which course it was. It is the
+    course counted for that row, or else one counted for another row of its kind and hours: which
+    of two such rows gets the result is the registrar's choice.
+    """
+
+    def kind(row: str) -> tuple[str, int]:
+        plan_row = plan_rows[row]
+        return str(plan_row.get("type") or "").strip().upper(), int(plan_row.get("credits") or 0)
+
+    course_of = {row: course for course, row in filling.carried}
+    course_of |= {one.row_code: one.course_code for one in filling.filled}
+    found = {course_of[row] for row in rows if row in course_of}
+    for row in sorted(set(rows) - course_of.keys()):
+        alike = (
+            course
+            for other, course in sorted(course_of.items())
+            if course not in found and kind(other) == kind(row)
+        )
+        found |= set(itertools.islice(alike, 1))
+    return found

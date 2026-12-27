@@ -5,9 +5,17 @@ from __future__ import annotations
 import pytest
 
 from core.management.commands import scrape_students
-from core.models import Student, StudentCourse, StudentTermSection
+from core.models import (
+    ElectiveCourse,
+    ElectiveTermMapping,
+    ProgrammeRequirement,
+    Student,
+    StudentCourse,
+    StudentTermSection,
+)
 from core.services.academic_settings import save_defaults
 from core.services.real_sections import Term
+from core.services.student_graduation import _programme_plan_rows, record_by_then
 from tests.test_scrape_student_response_validation import (
     _STUDENT_ID,
     _confirmed_empty_timetable_html,
@@ -37,6 +45,14 @@ def _plan(*unfinished: int) -> str:
         if number in unfinished:
             page = page.replace(done, open_)
     return page
+
+
+def _result(page: str, number: int, letter: str, mark: str) -> str:
+    """The plan with another result for a course."""
+    code = f"<td>3</td><td>{number}</td><td>VX</td>"
+    before, after = page.split(code)
+    row = before.rindex("<tr>")
+    return f"{before[:row]}<tr><td>{letter}</td><td>{mark}</td>{code}{after}"
 
 
 def _week(term: str, number: int) -> str:
@@ -151,3 +167,173 @@ def test_once_it_runs_its_page_says_what_is_studied(start) -> None:
         "courses": {"VX101": "passed", "VX102": "studying"},
         "hours": 3,
     }
+
+
+# ---------------------------------------------------------------------------
+# The results of the running term come while the next one is planned
+# ---------------------------------------------------------------------------
+
+
+def _stored(number: int = 101) -> tuple[str, str, float | None]:
+    row = StudentCourse.objects.get(student_id=_STUDENT_ID, course__course_code=f"VX{number}")
+    return row.status, row.grade, row.mark
+
+
+def test_a_course_failed_now_is_not_done_by_the_next_term(start) -> None:
+    page = _result(_plan(101, 102), 101, "F", "45")
+    _read(page, _week("2", 102), NEXT)
+
+    assert _stored() == ("failed", "F", 45.0)
+    # It was the only one being studied. What was registered for this term stays on file.
+    assert (_facts()["hours"], _facts()["registered"][0]) == (0, start["registered"][0])
+    # The result is there the next time too. Registered in again, the course loses its letter.
+    _read(page, _week("2", 101), NEXT)
+    assert _stored() == ("failed", "F", 45.0)
+    _read(_result(_plan(101, 102), 101, "", "45"), _week("2", 101), NEXT)
+    assert _stored() == ("failed", "", 45.0)
+
+
+def test_a_course_failed_and_registered_in_again_between_two_readings(start) -> None:
+    """Its letter has gone again, and the mark was not there before."""
+    _read(_result(_plan(101, 102), 101, "", "45"), _week("2", 101), NEXT)
+
+    assert _stored() == ("failed", "", 45.0)
+
+
+@pytest.mark.parametrize(
+    ("letter", "mark", "status"),
+    [("", "40", "studying"), ("F", "40", "failed"), ("F", "45", "failed"), ("C", "70", "passed")],
+)
+def test_the_mark_of_the_time_before_is_no_result_of_now(start, letter, mark, status) -> None:
+    """A course being taken again shows its old mark, without a letter."""
+    StudentCourse.objects.filter(student_id=_STUDENT_ID, course__course_code="VX101").update(
+        mark=40
+    )
+    _read(_result(_plan(101, 102), 101, letter, mark), _week("2", 102), NEXT)
+
+    assert _stored() == (status, letter, float(mark))
+    assert _facts()["hours"] == (15 if status == "studying" else 0)
+
+
+KIND = {102: "University Elective", 103: "University Elective", 104: "Free Elective"}
+
+
+@pytest.fixture
+def electives() -> str:
+    """VX101 and GS110 are studied now, and three elective rows of the plan are open.
+
+    GS110 is counted for the first University Elective row, VX102. The page of the plan is
+    returned as it is before the results.
+    """
+    save_defaults(1448, 1, 1448, 1)
+    ProgrammeRequirement.objects.bulk_create(
+        ProgrammeRequirement(
+            program="AI",
+            course_code=f"VX{number}",
+            type=KIND.get(number, "Mandatory"),
+            programme_term=(number - 91) // 10,
+            credit_hours=3,
+        )
+        for number in range(101, 131)
+    )
+    page = _plan(101)
+    for number in KIND:
+        page = _result(page, number, "", "")
+    week = _week("1", 101)
+    row = week[week.rindex("<tr>") : week.rindex("</table>")]
+    other = row.replace("<td>VX</td><td>101</td>", "<td>GS</td><td>110</td>").replace("09:", "13:")
+    week = week.replace(row, row + other.replace("10:15", "14:15"))
+    _read(page, week.replace("<td>3</td></tr>", "<td>6</td></tr>", 1), NOW)
+    Student.objects.filter(student_id=_STUDENT_ID).update(current_registered_credits=15)
+    save_defaults(1448, 2, 1448, 1)
+    assert _studied() == {"VX101", "GS110"}
+    assert _done_by_then() == ({"VX101", "VX102"}, 6)
+    return page
+
+
+def _studied() -> set[str]:
+    return set(
+        StudentCourse.objects.filter(student_id=_STUDENT_ID, status="studying").values_list(
+            "course__course_code", flat=True
+        )
+    )
+
+
+def _done_by_then() -> tuple[set[str], int]:
+    """The plan rows done by the next term beside the ones passed long ago, and their hours."""
+    passed = set(
+        StudentCourse.objects.filter(student_id=_STUDENT_ID, status="passed").values_list(
+            "course__course_code", flat=True
+        )
+    )
+    record = record_by_then(
+        _STUDENT_ID,
+        *NEXT,
+        program="AI",
+        plan_rows=_programme_plan_rows("AI", None),
+        passed=passed,
+        earned=3 * len(passed),
+    )
+    before = {f"VX{number}" for number in range(105, 131)}
+    assert before <= record.passed
+    return record.passed - before, record.earned - 3 * len(before)
+
+
+@pytest.mark.parametrize("row", [102, 103])
+def test_an_elective_ends_with_the_result_of_its_row(electives, row) -> None:
+    """The result comes under the plan's own code, on whichever row of the kind."""
+    _read(_result(electives, row, "B", "82"), _week("2", 101), NEXT)
+
+    assert (_studied(), _facts()["hours"]) == ({"VX101"}, 12)
+    # One elective was taken and one is done: the other row is still open.
+    assert _done_by_then() == ({"VX101", f"VX{row}"}, 6)
+
+
+def test_a_failed_elective_leaves_its_row_open(electives) -> None:
+    _read(_result(electives, 102, "F", "30"), _week("2", 101), NEXT)
+
+    assert (_studied(), _stored(102)) == ({"VX101"}, ("failed", "F", 30.0))
+    assert _done_by_then() == ({"VX101"}, 3)
+
+
+@pytest.mark.parametrize(
+    ("row", "letter", "mark"),
+    # A transfer is no result of a class, and a result of another kind of elective is not its own.
+    [(102, "TRS", ""), (104, "B", "82")],
+)
+def test_another_result_does_not_end_an_elective(electives, row, letter, mark) -> None:
+    _read(_result(electives, row, letter, mark), _week("2", 101), NEXT)
+
+    assert (_studied(), _facts()["hours"]) == ({"VX101", "GS110"}, 15)
+
+
+def test_a_correction_of_an_old_result_does_not_end_an_elective(electives) -> None:
+    StudentCourse.objects.filter(student_id=_STUDENT_ID, course__course_code="VX103").update(
+        status="passed", grade="B", mark=82
+    )
+    _read(_result(electives, 103, "A", "90"), _week("2", 101), NEXT)
+
+    assert (_studied(), _stored(103)) == ({"VX101", "GS110"}, ("passed", "A", 90.0))
+
+
+def test_an_elective_the_department_named_ends_with_its_row(electives) -> None:
+    """The row itself is marked as studied beside the course, and its hours count once."""
+    ProgrammeRequirement.objects.filter(course_code="VX104").update(type="Program Elective")
+    ElectiveTermMapping.objects.create(
+        academic_year="1448",
+        term=1,
+        programme="AI",
+        placeholder_code="VX104",
+        elective=ElectiveCourse.objects.create(
+            programme="AI", course_code="GS110", course_name="Named", credit_hours=3
+        ),
+    )
+    # As the resolver marks it after a reading of the running term.
+    StudentCourse.objects.filter(student_id=_STUDENT_ID, course__course_code="VX104").update(
+        status="studying"
+    )
+
+    _read(_result(electives, 104, "B", "82"), _week("2", 101), NEXT)
+
+    assert (_studied(), _facts()["hours"]) == ({"VX101"}, 12)
+    assert _done_by_then() == ({"VX101", "VX104"}, 6)
