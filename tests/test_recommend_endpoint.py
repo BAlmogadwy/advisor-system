@@ -1,8 +1,11 @@
+import re
+
 import pytest
 from django.contrib.auth.models import User
 from django.test.client import Client
 
 from core.models import Student
+from core.services.academic_settings import save_defaults
 from core.services.rbac import (
     ROLE_SUPER_ADMIN,
     ensure_role_groups,
@@ -141,6 +144,28 @@ def test_dashboard_mode_defaults_strict_and_csv_link_preserves_it(
     html = response.content.decode("utf-8")
     assert f'value="{expected_mode}" selected' in html
     assert f"mode={expected_mode}" in html
+
+
+def test_for_a_later_term_the_pages_start_with_what_is_being_studied(client: Client) -> None:
+    """What is studied now is done when the next term starts. Whoever chooses, has it."""
+    _login_as_admin(client)
+    _ensure_student()
+
+    def start(query: str = "") -> list[str]:
+        """The mode the student's page has, and the mode the batch starts with."""
+        page = client.get(f"/{query}")
+        batch = page.content.decode().split('id="batchMode"')[1].split("</select>")[0]
+        (chosen,) = re.findall(r'value="(\w+)" selected', batch)
+        return [page.context["recommendation_mode"], chosen]
+
+    assert start() == ["strict", "strict"]
+    save_defaults(1448, 2, 1448, 1)
+    assert start() == ["relaxed", "relaxed"]
+    assert start("?mode=strict") == ["strict", "relaxed"]
+    assert start("?mode=unknown") == ["strict", "relaxed"]
+    assert start("?year=1448&semester=1") == ["strict", "strict"]
+    save_defaults(1448, 2, 1448, 2)
+    assert start() == ["strict", "strict"]
 
 
 def test_recommend_endpoint_requires_auth(client: Client) -> None:

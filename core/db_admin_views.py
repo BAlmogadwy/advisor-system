@@ -8,7 +8,7 @@ from django.shortcuts import render
 from django.views.decorators.http import require_GET, require_POST
 
 from core.authz import role_required, throttle
-from core.models import ProgrammeRequirement, TermSectionProgram
+from core.models import ElectiveTermMapping, ProgrammeRequirement, TermSectionProgram
 from core.services import real_sections
 from core.services.audit import audit_actor, log_audit_event
 from core.services.caretaker_marks import needs_backup
@@ -43,6 +43,8 @@ from core.services.section_limits import (
 )
 from core.services.section_programmes import normalize_section_program
 from core.services.student_helpers import is_elective_slot, normalize_code
+from core.services.student_sections import snapshot_class_filter
+from core.services.timetable_snapshots import SnapshotClass
 from core.sidebar_context import get_sidebar_context
 from core.utils import parse_json_body as _parse_json_body
 from core.utils import validate_import_path
@@ -87,6 +89,22 @@ def _with_meeting_patterns(details: dict[str, Any], result: dict[str, Any]) -> d
     return details
 
 
+def _here_for(one: real_sections.Term) -> dict[str, Any]:
+    """What is on file for one term: looked at before it is planned with, or runs."""
+    sections = real_sections.of_term(*one)
+    registered = real_sections.links_of_term(*one).filter(
+        snapshot_class_filter(SnapshotClass.REGISTRAR)
+    )
+    electives = ElectiveTermMapping.objects.filter(academic_year=one.year, term=int(one.term))
+    return {
+        "term": str(one),
+        "sections": sections.count(),
+        "timed": sections.filter(meetings__isnull=False).distinct().count(),
+        "students": registered.values("student_id").distinct().count(),
+        "electives": electives.count(),
+    }
+
+
 @role_required(ROLE_SUPER_ADMIN)
 @require_GET
 def db_admin_page(request: HttpRequest) -> HttpResponse:
@@ -100,7 +118,10 @@ def db_admin_page(request: HttpRequest) -> HttpResponse:
             if (normalized := normalize_section_program(value))
         }
     )
-    context["section_terms"] = [str(one) for one in real_sections.terms_on_file()]
+    on_file = real_sections.terms_on_file()
+    context["section_terms"] = [str(one) for one in on_file]
+    terms = sorted({*on_file, *real_sections.open_terms()}, key=lambda one: one.order)
+    context["here_for_terms"] = [_here_for(one) for one in terms]
     context["nightly_backups"] = backups_are_nightly()
     return render(request, "core/db_admin.html", context)
 

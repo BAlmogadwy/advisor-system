@@ -44,8 +44,8 @@
       : `Effective assignments after merge: ${assignments} · adds: ${adds} · removals: ${removes} · promoted to imported source: ${promotions}`,
     confirmTitle: IS_AR ? 'تأكيد دمج الشعب' : 'Confirm section merge',
     confirmBody: (term, sections, programs, phrase) => IS_AR
-      ? `سيتم دمج <strong>${sections}</strong> شعبة في الفصل <strong dir="ltr">${term}</strong> وربطها بالبرامج <strong>${programs}</strong>. ستُستبدل لقاءات الشعب المطابقة، لذلك لا يُدمج شيء دون نسخة احتياطية حديثة.<br><br>اكتب <code dir="ltr">${phrase}</code> تمامًا للمتابعة.`
-      : `This will merge <strong>${sections}</strong> sections of term <strong>${term}</strong> for <strong>${programs}</strong>. Meetings on matching sections will be replaced, so nothing is merged without a fresh backup.<br><br>Type <code>${phrase}</code> exactly to continue.`,
+      ? `سيتم دمج <strong>${sections}</strong> شعبة في الفصل <strong dir="ltr">${esc(term)}</strong> وربطها بالبرامج <strong>${programs}</strong>. ستُستبدل لقاءات الشعب المطابقة، لذلك لا يُدمج شيء دون نسخة احتياطية حديثة.<br><br>اكتب <code dir="ltr">${phrase}</code> تمامًا للمتابعة.`
+      : `This will merge <strong>${sections}</strong> sections of term <strong>${esc(term)}</strong> for <strong>${programs}</strong>. Meetings on matching sections will be replaced, so nothing is merged without a fresh backup.<br><br>Type <code>${phrase}</code> exactly to continue.`,
     exactConfirmation: (phrase) => IS_AR ? `اكتب ${phrase} بالحروف والمسافات نفسها.` : `Type ${phrase} with the exact letters and spacing.`,
     insert: IS_AR ? 'إدخال الشعب' : 'Insert sections',
     inserting: IS_AR ? 'جارٍ دمج الشعب…' : 'Merging sections…',
@@ -564,7 +564,7 @@
     const programsHtml = state.defaultPrograms.map(safe).join(IS_AR ? '، ' : ', ');
     const confirmation = await dlg.confirm({
       title: T.confirmTitle,
-      body: T.confirmBody(safe(state.term), sections, programsHtml, safe(phrase)),
+      body: T.confirmBody(state.term, sections, programsHtml, safe(phrase)),
       kind: 'warning',
       confirmText: T.insert,
       cancelText: IS_AR ? 'إلغاء' : 'Cancel',

@@ -83,6 +83,7 @@ from typing import Any
 from django.conf import settings
 from django.db import transaction
 
+from core.services import real_sections
 from core.services.instructor_availability import EMPTY_AVAILABILITY
 from core.services.timetable_instructor_availability import (
     OnlineExemption,
@@ -882,27 +883,39 @@ def _static(scenario_id: int) -> _Static | None:
     return cache["static"]
 
 
-def _section_instructor_rows(scenario_id: int, owners: frozenset, global_keys: frozenset):
+def _section_instructor_rows(scenario_id: int, owners: frozenset, real: frozenset):
     """One read of every row the assignment needs: this scenario's own, plus
-    the owner scopes of its teacher-frozen sections."""
+    the owner scopes of its teacher-frozen sections. ``real`` holds (year, term,
+    course) for the ones the registrar runs: a label has another teacher in
+    another term."""
     from django.db.models import Q
 
     from core.models import SectionInstructor
 
     cache = _scope_cache(scenario_id)
-    cache_key = ("rows", owners, global_keys)
+    cache_key = ("rows", owners, real)
     if cache is not None and cache_key in cache:
         return cache[cache_key]
     query = Q(scenario_id=scenario_id)
     if owners:
         query |= Q(scenario_id__in=sorted(owners))
-    if global_keys:
-        query |= Q(scenario__isnull=True, course_key__in=sorted(global_keys))
+    for year, term in sorted({key[:2] for key in real}):
+        courses = sorted(key[2] for key in real if key[:2] == (year, term))
+        teachers = real_sections.teachers_of_term(year, term).filter(course_key__in=courses)
+        query |= Q(pk__in=teachers.values("pk"))
     rows = list(
         SectionInstructor.objects.filter(query)
         .order_by("pk")
         .values_list(
-            "pk", "scenario_id", "course_key", "section", "instructor_id", "role", "source"
+            "pk",
+            "scenario_id",
+            "course_key",
+            "section",
+            "instructor_id",
+            "role",
+            "source",
+            "academic_year",
+            "term",
         )
     )
     if cache is not None:
@@ -978,12 +991,21 @@ def _collect(
             "term_section__course_code",
             "term_section__course_number",
             "term_section__section",
+            "term_section__academic_year",
+            "term_section__term",
         )
         .distinct()
     )
     own_rows = list(
         TermSection.objects.filter(scenario_id=scenario_id).values_list(
-            "id", "scenario_id", "course_key", "course_code", "course_number", "section"
+            "id",
+            "scenario_id",
+            "course_key",
+            "course_code",
+            "course_number",
+            "section",
+            "academic_year",
+            "term",
         )
     )
     ts_by_key: dict[tuple[str, str], tuple] = {}
@@ -1033,14 +1055,14 @@ def _collect(
     frozen_rows = [ts_by_key[pair] for pair in universe.values() if pair in ts_by_key]
     frozen_rows = [row for row in frozen_rows if row[0] in frozen_ids]
     owners = frozenset(row[1] for row in frozen_rows if row[1] is not None)
-    global_keys = frozenset(_norm(row[2] or row[3]) for row in frozen_rows if row[1] is None)
-    rows = _section_instructor_rows(scenario_id, owners, global_keys)
-    info["rows"] = [row for row in rows if row[1] == scenario_id]
+    real = frozenset((*row[6:], _norm(row[2] or row[3])) for row in frozen_rows if row[1] is None)
+    rows = _section_instructor_rows(scenario_id, owners, real)
+    info["rows"] = [row[:7] for row in rows if row[1] == scenario_id]
 
     own_primary: dict[tuple[str, str], tuple[int, str]] = {}
     non_primary: dict[tuple[str, str], set[int]] = defaultdict(set)
-    owner_primary: dict[tuple[object, str, str], int] = {}
-    for _pk, row_scenario, course_key, label, instructor_id, role, source in rows:
+    owner_primary: dict[tuple[object, ...], int] = {}
+    for _pk, row_scenario, course_key, label, instructor_id, role, source, *term in rows:
         row_key = (_norm(course_key), _norm(label))
         if row_scenario == scenario_id:
             if role == ROLE_PRIMARY:
@@ -1048,7 +1070,7 @@ def _collect(
             else:
                 non_primary[row_key].add(instructor_id)
         if role == ROLE_PRIMARY:
-            owner_primary[(row_scenario, *row_key)] = instructor_id
+            owner_primary[(row_scenario, *term, *row_key)] = instructor_id
 
     def name_teacher(ts_id: int | None) -> int | None:
         for name in meeting_names.get(ts_id, ()) if ts_id is not None else ():
@@ -1123,8 +1145,7 @@ def _collect(
             frozen_name = ""
             origin = ""
             if ts_id is not None and ts_id in frozen_ids:
-                owner = ts[1]
-                fixed = owner_primary.get((owner, *row_key))
+                fixed = owner_primary.get((ts[1], *ts[6:], *row_key))
                 origin = "owner"
                 if fixed is None:
                     fixed, origin = name_teacher(ts_id), "meeting"

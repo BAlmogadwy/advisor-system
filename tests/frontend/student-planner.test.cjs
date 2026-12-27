@@ -169,6 +169,23 @@ test('the page opens with the held courses, asks for nothing and saves nothing',
   assert.equal(page.$('stpRoot').dataset.state, 'ready');
 });
 
+test('a plan for the next term says "next term": "this term" and "now" are the running one', async (t) => {
+  const later = HTML.replace('id="stpRoot"', 'id="stpRoot" data-later="true"');
+  assert.notEqual(later, HTML);
+  const page = await open(t, { html: later, first: REPLIES.empty, expose: true });
+  const every = (value) => (typeof value === 'function' ? [1, 2, 3, 11].map((n) => value(n))
+    : value && typeof value === 'object' ? Object.values(value).flatMap(every) : [String(value)]);
+  const { N, T } = page.window.words;
+  const wrong = every([N, T]).filter((sentence) => (AR ? /هذا الفصل|المسجّل الآن/ : /this term|this one|registered now$/i).test(sentence));
+  // "as registered now" stands under a week of that very term.
+  assert.deepEqual(wrong, AR ? [] : ['as registered now']);
+  assert.equal(page.text(page.$('stpCoursesNote')), say(
+    'You have no registered courses for next term yet. Add the courses you want.',
+    'لا مقررات مسجّلة لك للفصل القادم بعد. يمكن إضافة المقررات المناسبة.'));
+  assert.deepEqual([1, 5].map(N.terms), AR ? ['الفصل القادم', '5 فصول مع الفصل القادم'] : ['next term', '5 terms, the next one included']);
+  assert.ok(page.text(page.$('stpFacts')).includes(say('Registered for next term', 'المسجّل للفصل القادم')));
+});
+
 test('the band says where the student is', async (t) => {
   const page = await open(t);
   const facts = [...page.$('stpFacts').children].map((node) => page.text(node));
@@ -1489,14 +1506,16 @@ test('every count is a sentence, also for none, one, two and a hundred', async (
 test('both languages say the same things, and neither speaks to a man or promises a registration', async (t) => {
   // Both tables from the source: the page builds only the one it needs.
   const [, arabic, english] = /const T = AR \? (\{[\s\S]*?\n {2}\}) : (\{[\s\S]*?\n {2}\});/.exec(PAGE);
-  const [ar, en] = [arabic, english].map((table) => vm.runInNewContext(`(${table})`));
   const flat = (table, prefix = '') => Object.entries(table).flatMap(([key, value]) => (
     typeof value === 'object' ? flat(value, `${prefix}${key}.`) : [[prefix + key, typeof value === 'function' ? value(5) : value]]));
-  const words = { ar: Object.fromEntries(flat(ar)), en: Object.fromEntries(flat(en)) };
+  // What is said of the running term, then beside it what is said of the next one.
+  const both = (table) => Object.fromEntries([['', (running) => running], ['later: ', (running, later) => later]]
+    .flatMap(([prefix, ofTerm]) => flat(vm.runInNewContext(`(${table})`, { ofTerm }), prefix)));
+  const words = { ar: both(arabic), en: both(english) };
   assert.deepEqual(Object.keys(words.ar), Object.keys(words.en));
   const slots = (text) => (text.match(/\{\w+\}/g) || []).sort();
   for (const key of Object.keys(words.en)) {
-    if (key === 'limitPassed') continue;
+    if (key.endsWith('limitPassed')) continue;
     assert.deepEqual(slots(words.ar[key]), slots(words.en[key]), key);
   }
   const page = await open(t);

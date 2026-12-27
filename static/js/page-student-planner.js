@@ -25,6 +25,9 @@
   const START = root.dataset.start;
   /* Who answers this student: their advisor, or the department. */
   const WHO = root.dataset.who;
+  /* A plan for the term after the running one: "this term" and "now" would be read as the
+     term the student sits in. */
+  const LATER = root.dataset.later === 'true';
   const $ = (id) => document.getElementById(id);
 
   const SAVE_AFTER = 1500;
@@ -40,6 +43,7 @@
 
   // ── words ──────────────────────────────────────────────────────────────
 
+  const ofTerm = (running, later) => (LATER ? later : running);
   /* Arabic counts one and two in words, takes the plural for 0 and from 3 to 10, then the singular. */
   const counted = (one, two, few, many) => (n) => {
     if (n === 1) return one;
@@ -57,7 +61,10 @@
     courses: counted('مقرر واحد', 'مقرران', 'مقررات', 'مقررًا'),
     sections: counted('شعبة واحدة', 'شعبتان', 'شعب', 'شعبة'),
     days: counted('يوم واحد', 'يومان', 'أيام', 'يومًا'),
-    terms: counted('هذا الفصل', 'فصلان مع هذا الفصل', 'فصول مع هذا الفصل', 'فصلًا مع هذا الفصل'),
+    terms: ofTerm(
+      counted('هذا الفصل', 'فصلان مع هذا الفصل', 'فصول مع هذا الفصل', 'فصلًا مع هذا الفصل'),
+      counted('الفصل القادم', 'فصلان مع الفصل القادم', 'فصول مع الفصل القادم', 'فصلًا مع الفصل القادم'),
+    ),
     changes: counted('تغيير واحد', 'تغييران', 'تغييرات', 'تغييرًا'),
     minutes: counted('دقيقة واحدة', 'دقيقتين', 'دقائق', 'دقيقة'),
     delay: counted('فصلًا', 'فصلين', 'فصول', 'فصلًا'),
@@ -80,7 +87,10 @@
     courses: plural('course', 'courses'),
     sections: plural('section', 'sections'),
     days: plural('day', 'days'),
-    terms: (n) => (n === 1 ? 'this term' : `${n} terms, this one included`),
+    terms: ofTerm(
+      (n) => (n === 1 ? 'this term' : `${n} terms, this one included`),
+      (n) => (n === 1 ? 'next term' : `${n} terms, the next one included`),
+    ),
     changes: plural('change', 'changes'),
     minutes: plural('minute', 'minutes'),
     delay: plural('term', 'terms'),
@@ -117,14 +127,14 @@
     dropAsked: 'أُضيف طلب حذف {c} إلى خطتك.',
     dropUndone: 'يبقى {c} في خطتك.',
     sectionSet: 'شعبة {c}: {s}.',
-    planReset: 'عادت خطتك إلى مقرراتك كما هي الآن.',
+    planReset: ofTerm('عادت خطتك إلى مقرراتك كما هي الآن.', 'عادت خطتك إلى مقرراتك للفصل القادم.'),
 
     progress: 'التقدّم',
     gpa: 'المعدل التراكمي {v}',
     noGpa: 'لا معدل تراكمي بعد',
     ofPlan: ' من ',
-    registeredNow: 'المسجّل الآن',
-    expectedNow: 'المتوقع هذا الفصل',
+    registeredNow: ofTerm('المسجّل الآن', 'المسجّل للفصل القادم'),
+    expectedNow: ofTerm('المتوقع هذا الفصل', 'المتوقع للفصل القادم'),
     noneHeld: 'لا مقررات مسجّلة بعد',
     canAdd: 'يمكنك إضافة',
     limitIs: 'الحد الأعلى {n} ساعة',
@@ -137,10 +147,19 @@
     forecastLater: 'يظهر مع كل جدول',
     noPlan: 'خطتك الدراسية غير متوفرة لدينا',
 
-    noteRegistered: 'مقرراتك المسجّلة موجودة في خطتك، ويمكنك إضافة غيرها.',
-    noteExpected: 'المقررات المتوقعة لك هذا الفصل موجودة في خطتك، وهي ليست تسجيلًا.',
-    noteEmpty: 'لا مقررات مسجّلة لك هذا الفصل. يمكن إضافة المقررات المناسبة.',
-    nothingToAdd: 'لا مقررات أخرى يمكن إضافتها هذا الفصل.',
+    noteRegistered: ofTerm(
+      'مقرراتك المسجّلة موجودة في خطتك، ويمكنك إضافة غيرها.',
+      'مقرراتك المسجّلة للفصل القادم موجودة في خطتك، ويمكنك إضافة غيرها.',
+    ),
+    noteExpected: ofTerm(
+      'المقررات المتوقعة لك هذا الفصل موجودة في خطتك، وهي ليست تسجيلًا.',
+      'المقررات المتوقعة لك في الفصل القادم موجودة في خطتك، وهي ليست تسجيلًا.',
+    ),
+    noteEmpty: ofTerm(
+      'لا مقررات مسجّلة لك هذا الفصل. يمكن إضافة المقررات المناسبة.',
+      'لا مقررات مسجّلة لك للفصل القادم بعد. يمكن إضافة المقررات المناسبة.',
+    ),
+    nothingToAdd: ofTerm('لا مقررات أخرى يمكن إضافتها هذا الفصل.', 'لا مقررات أخرى يمكن إضافتها للفصل القادم.'),
     add: 'إضافة',
     addLabel: 'إضافة {c}',
     online: 'عن بُعد',
@@ -148,7 +167,7 @@
     waiting: 'تأجيله يؤخّر تخرجك {n}',
     next: 'التالي في خطتك الدراسية',
     countedBy: 'قد يُحتسب له {c}',
-    noSection: 'لا شعب هذا الفصل',
+    noSection: ofTerm('لا شعب هذا الفصل', 'لا شعب في الفصل القادم'),
     unnamed: 'لم يحدد القسم المقرر بعد',
     needs: 'يتطلب اجتياز {list} أولًا',
     passedHours: (n) => `${n} ساعة`,
@@ -232,7 +251,7 @@
       limitSummer: 'تزيد الساعات معه على ما يتسع له الفصل الصيفي',
       clash: 'كل شعبه تتعارض مع هذا الأسبوع',
       clashPinned: 'الشعبة المحددة له تتعارض مع هذا الأسبوع',
-      no_section: 'لا شعب هذا الفصل',
+      no_section: ofTerm('لا شعب هذا الفصل', 'لا شعب في الفصل القادم'),
       choice: 'يمكن إدراجه أيضًا، وهذا جدول أخف',
     },
     nothingFits: 'لا يوجد جدول يناسب هذه الاختيارات.',
@@ -242,7 +261,7 @@
       limit: 'اكتملت ساعاتك. يمكن طلب حذف مقرر لإفساح المجال.',
       clash: 'كل شعبه تتعارض مع مقرر يحتفظ بشعبته.',
       clashPinned: 'الشعبة المحددة له تتعارض مع مقرر يحتفظ بشعبته.',
-      no_section: 'لا شعب له هذا الفصل.',
+      no_section: ofTerm('لا شعب له هذا الفصل.', 'لا شعب له في الفصل القادم.'),
       together: 'لا يمكن جمعه مع بقية المقررات.',
     },
     advice: { clash: 'يمكن السماح بأي شعبة لذلك المقرر.', clashPinned: 'يمكن السماح بأي شعبة.' },
@@ -332,14 +351,14 @@
     dropAsked: 'You ask to drop {c}.',
     dropUndone: '{c} stays in your plan.',
     sectionSet: 'Section of {c}: {s}.',
-    planReset: 'Your plan is back to the courses you have now.',
+    planReset: ofTerm('Your plan is back to the courses you have now.', 'Your plan is back to your courses for next term.'),
 
     progress: 'Progress',
     gpa: 'GPA {v}',
     noGpa: 'no GPA yet',
     ofPlan: ' / ',
-    registeredNow: 'Registered now',
-    expectedNow: 'Expected this term',
+    registeredNow: ofTerm('Registered now', 'Registered for next term'),
+    expectedNow: ofTerm('Expected this term', 'Expected next term'),
     noneHeld: 'no registered courses yet',
     canAdd: 'You can still add',
     limitIs: 'the limit is {n}',
@@ -352,10 +371,19 @@
     forecastLater: 'each timetable shows it',
     noPlan: 'your study plan is not on file',
 
-    noteRegistered: 'Your registered courses are already in your plan. Add what you want beside them.',
-    noteExpected: 'The courses expected for you this term are already in your plan. They are not a registration.',
-    noteEmpty: 'You have no registered courses this term. Add the courses you want.',
-    nothingToAdd: 'There is nothing more to add this term.',
+    noteRegistered: ofTerm(
+      'Your registered courses are already in your plan. Add what you want beside them.',
+      'The courses you registered for next term are already in your plan. Add what you want beside them.',
+    ),
+    noteExpected: ofTerm(
+      'The courses expected for you this term are already in your plan. They are not a registration.',
+      'The courses expected for you next term are already in your plan. They are not a registration.',
+    ),
+    noteEmpty: ofTerm(
+      'You have no registered courses this term. Add the courses you want.',
+      'You have no registered courses for next term yet. Add the courses you want.',
+    ),
+    nothingToAdd: ofTerm('There is nothing more to add this term.', 'There is nothing more to add for next term.'),
     add: 'Add',
     addLabel: 'Add {c}',
     online: 'online',
@@ -363,7 +391,7 @@
     waiting: 'Waiting adds {n}',
     next: 'Next in your plan',
     countedBy: '{c} may count for this',
-    noSection: 'no section this term',
+    noSection: ofTerm('no section this term', 'no section next term'),
     unnamed: 'the department has not named the course yet',
     needs: 'needs {list} first',
     passedHours: (n) => `${n} passed hours`,
@@ -447,7 +475,7 @@
       limitSummer: 'it would be more hours than the summer term has room for',
       clash: 'every section clashes with this week',
       clashPinned: 'the section you chose clashes with this week',
-      no_section: 'no section this term',
+      no_section: ofTerm('no section this term', 'no section next term'),
       choice: 'it also fits; this is the lighter week',
     },
     nothingFits: 'No timetable fits these choices.',
@@ -457,7 +485,7 @@
       limit: 'your hours are used up. Ask to drop a course to make room.',
       clash: 'every section clashes with a course that keeps its section.',
       clashPinned: 'the section you chose clashes with a course that keeps its section.',
-      no_section: 'it has no section this term.',
+      no_section: ofTerm('it has no section this term.', 'it has no section next term.'),
       together: 'it does not fit together with your other courses.',
     },
     advice: { clash: 'Let that course take any section.', clashPinned: 'Choose any section.' },

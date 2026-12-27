@@ -1249,9 +1249,17 @@ def test_target_flush_never_requests_cascade(monkeypatch):
     assert observed == {"allow_cascade": False}
 
 
-def test_a_global_section_with_a_programme_mark_makes_no_writes(tmp_path, monkeypatch):
-    """A mark belongs to a scenario's own section; a seed carrying one on a
-    global row is refused before the target is touched (the database CHECK
+@pytest.mark.parametrize(
+    ("field", "wrong", "said"),
+    [
+        ("preferred_programme", "AI2", "global term section with a programme mark"),
+        ("term", "", "real term section without its term"),
+        ("academic_year", "", "real term section without its term"),
+    ],
+)
+def test_a_real_section_no_program_wrote_makes_no_writes(tmp_path, monkeypatch, field, wrong, said):
+    """A mark belongs to a scenario's own section, and a real one names its term; a seed with
+    anything else is refused before the target is touched (the database CHECK
     would refuse it too, but only after the flush)."""
     from core.models import TermSection
 
@@ -1270,13 +1278,13 @@ def test_a_global_section_with_a_programme_mark_makes_no_writes(tmp_path, monkey
 
     def mark(records):
         rows = [r for r in records if r["model"] == "core.termsection" and r["pk"] == section.pk]
-        assert [row["fields"]["preferred_programme"] for row in rows] == [""]
-        rows[0]["fields"]["preferred_programme"] = "AI2"
+        assert [row["fields"][field] for row in rows] == [getattr(section, field)]
+        rows[0]["fields"][field] = wrong
 
     _rewrite_fixture(fixture, manifest, mark)
 
     with _sqlite_rehearsal_target(tmp_path / "target.sqlite3") as alias:
-        with pytest.raises(CommandError, match="global term section with a programme mark"):
+        with pytest.raises(CommandError, match=said):
             _replace(fixture, manifest, database=alias)
         assert Student.objects.using(alias).filter(pk=target.pk).exists()
         assert AuditLog.objects.using(alias).filter(action="target-sentinel").exists()

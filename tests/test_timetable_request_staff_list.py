@@ -513,6 +513,20 @@ def test_a_row_says_how_long_ago_it_was_sent(people, language):
 
 
 @pytest.mark.parametrize("language", LANGUAGES)
+def test_a_row_of_another_term_than_the_page_says_which(people, language):
+    """The page is headed by the term being planned; an open request for the term before it
+    stays on the list when the planning moves on."""
+    of_this, of_another = request_row(), request_row(term="2")
+    html = page(tr.client_of(people.advisor), language)
+    heading, another = (said(copy.term_text("1448", term, language)) for term in "12")
+
+    assert f'<span class="plb-kicker">{copy.term_text("1448", "1", language)}</span>' in html
+    sent = {reference: words(cells(row)[3]) for reference, row in rows(html).items()}
+    assert sent[of_another.reference].endswith(another)
+    assert heading not in sent[of_this.reference]
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
 def test_an_open_row_says_the_worst_problem_and_how_many_more(people, language):
     case = real_request()
     TermSection.objects.filter(course_key__in=["SP211", "SP212"]).delete()

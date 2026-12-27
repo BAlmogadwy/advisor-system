@@ -1,8 +1,9 @@
 """Run the real DB Admin page script's panels in a DOM.
 
 The page is rendered by its real view for a super admin (English, and Arabic
-when it is asked for), then ``tests/frontend/db-admin-capacities.test.cjs`` and
-``db-admin-electives.test.cjs`` run ``static/js/page-db-admin.js`` unmodified in jsdom with scripted HTTP answers.
+when it is asked for), then ``tests/frontend/db-admin-capacities.test.cjs``,
+``db-admin-electives.test.cjs`` and ``db-admin-terms.test.cjs`` run
+``static/js/page-db-admin.js`` unmodified in jsdom with scripted HTTP answers.
 No browser, server or network is used, and any request the suite did not
 expect fails it. Install the locked development dependencies with ``npm ci``
 first.
@@ -17,6 +18,8 @@ import pytest
 from django.contrib.auth.models import Group, User
 from django.test import Client
 
+from core.models import StudentTermSection, TermSection, TermSectionMeeting
+from core.services.academic_settings import save_defaults
 from core.services.rbac import ROLE_SUPER_ADMIN, ensure_role_groups
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,6 +38,20 @@ def test_db_admin_panel_interactions(client: Client, tmp_path: Path, language: s
     user.groups.clear()
     user.groups.add(Group.objects.get(name=ROLE_SUPER_ADMIN))
     client.force_login(user)
+    # What db-admin-terms.test.cjs reads in the page: two sections of the next term, one of
+    # them with a time and a student.
+    save_defaults(1448, 1, 1448, 1)
+    of_next_term = {"academic_year": "1448", "term": "2"}
+    timed, _untimed = (
+        TermSection.objects.create(course_key="CS301", section=label, **of_next_term)
+        for label in ("M1", "M2")
+    )
+    TermSectionMeeting.objects.create(
+        term_section=timed, day="SUN", start_time="08:00", end_time="09:15"
+    )
+    StudentTermSection.objects.create(
+        student_id=1, term_section=timed, source="scraper_timetable", **of_next_term
+    )
     response = client.get("/db-admin/", HTTP_ACCEPT_LANGUAGE=language)
     assert response.status_code == 200
     html = response.content.decode("utf-8")
@@ -48,6 +65,7 @@ def test_db_admin_panel_interactions(client: Client, tmp_path: Path, language: s
             "--test",
             "tests/frontend/db-admin-capacities.test.cjs",
             "tests/frontend/db-admin-electives.test.cjs",
+            "tests/frontend/db-admin-terms.test.cjs",
         ],
         cwd=ROOT,
         env={**os.environ, "DBA_TEST_HTML": str(fixture), "DBA_TEST_LANGUAGE": language},

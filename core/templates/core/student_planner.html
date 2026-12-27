@@ -17,7 +17,7 @@
 {% block content %}
 {# `plb` brings the staff planner's course colours and its student band; everything else is stp-. #}
 <div class="plb stp" id="stpRoot" data-state="loading" data-language="{{ LANGUAGE_CODE|default:'en' }}"
-     data-draft="{% url 'planner_draft_detail' draft_id %}" data-start="{% url 'student_planner_start' %}" data-who="{{ who }}">
+     data-draft="{% url 'planner_draft_detail' draft_id %}" data-start="{% url 'student_planner_start' %}" data-who="{{ who }}"{% if later %} data-later="true"{% endif %}>
   {% csrf_token %}
   <p class="stp-status" id="stpStatus" role="status">{% if LANGUAGE_CODE == 'ar' %}جارٍ تحميل مقرراتك…{% else %}Loading your courses…{% endif %}</p>
   <div class="stp-notice" id="stpNotice" role="alert" hidden></div>
@@ -99,5 +99,5 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="{% static 'js/page-student-planner.js' %}?v=13" defer></script>
+<script src="{% static 'js/page-student-planner.js' %}?v=14" defer></script>
 {% endblock %}

@@ -55,6 +55,11 @@ def defaults_settings_view(request: HttpRequest) -> JsonResponse:
         return JsonResponse({"error": "currentYear must be between 1400 and 1600."}, status=400)
     if c_tm not in (0, 1, 2, 3):
         return JsonResponse({"error": "currentTerm must be 0, 1, 2, or 3."}, status=400)
+    if (yr, tm) < (c_yr, c_tm):
+        # A term that is over would be planned, and read into, again.
+        return JsonResponse(
+            {"error": "The planning term cannot be before the running term."}, status=400
+        )
 
     save_defaults(yr, tm, c_yr, c_tm)
     log_audit_event(

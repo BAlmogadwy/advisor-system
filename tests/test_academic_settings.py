@@ -95,6 +95,90 @@ def test_invalid_setting_preserves_saved_values(admin_client, field, value):
     assert admin_client.get(url).json() == saved
 
 
+@pytest.mark.django_db
+def test_a_term_that_is_over_cannot_be_planned(admin_client):
+    url = reverse("settings_defaults")
+
+    def save(planning, running):
+        asked = {"academic_year": planning[0], "term": planning[1]}
+        asked |= {"currentYear": running[0], "currentTerm": running[1]}
+        return admin_client.post(url, asked, content_type="application/json").status_code
+
+    assert save((1448, 2), (1448, 1)) == 200
+    # The running term alone moved on, or the two were filled in the wrong way round.
+    for planning, running in (((1448, 1), (1448, 2)), ((1447, 2), (1448, 1))):
+        assert save(planning, running) == 400
+    assert admin_client.get(url).json() == {
+        "academic_year": 1448,
+        "term": 2,
+        "currentYear": 1448,
+        "currentTerm": 1,
+    }
+    assert save((1448, 2), (1448, 2)) == 200
+
+
+@pytest.mark.django_db
+def test_db_admin_shows_what_is_on_file_for_each_term(admin_client):
+    from core.models import (
+        ElectiveCourse,
+        ElectiveTermMapping,
+        StudentTermSection,
+        TermSection,
+        TermSectionMeeting,
+        TimetableScenario,
+    )
+    from core.services.academic_settings import save_defaults
+
+    def section(label, term, scenario=None):
+        when = {} if scenario else {"academic_year": "1448", "term": term}
+        return TermSection.objects.create(
+            course_code="CS",
+            course_number="301",
+            course_key="CS301",
+            section=label,
+            scenario=scenario,
+            **when,
+        )
+
+    def rows():
+        page = admin_client.get("/db-admin/")
+        return [tuple(one.values()) for one in page.context["here_for_terms"]]
+
+    save_defaults(1448, 1, 1448, 1)
+    # The term after the running one is always there: its page is looked for before a change.
+    assert rows() == [("1448/1", 0, 0, 0, 0), ("1448/2", 0, 0, 0, 0)]
+
+    draft = TimetableScenario.objects.create(name="Draft", academic_year="1448", term="2")
+    timed, untimed = section("M1", "2"), section("M2", "2")
+    own, running = section("S1", "2", scenario=draft), section("M1", "1")
+    for one in (timed, own, running):
+        for day in ("SUN", "TUE"):
+            TermSectionMeeting.objects.create(
+                term_section=one, day=day, start_time="08:00", end_time="09:15"
+            )
+    for number, one, term, source in (
+        (1, timed, "2", "scraper_timetable"),
+        (1, untimed, "2", "scraper_timetable"),
+        (2, timed, "2", "registration_plan_1448_t2"),
+        (3, timed, "2", "planner"),
+        # Written as term 2, in a section of term 1.
+        (4, running, "2", "scraper_timetable"),
+        (4, running, "1", "scraper_timetable"),
+    ):
+        StudentTermSection.objects.create(
+            student_id=number, term_section=one, academic_year="1448", term=term, source=source
+        )
+    elective = ElectiveCourse.objects.create(course_code="CS481", course_name="Mining")
+    ElectiveTermMapping.objects.create(
+        academic_year="1448", term=2, programme="CS", placeholder_code="CS1", elective=elective
+    )
+
+    assert rows() == [("1448/1", 1, 1, 1, 0), ("1448/2", 2, 1, 1, 1)]
+    # A term that is over stays in the table as long as its sections are here.
+    save_defaults(1449, 1, 1448, 2)
+    assert [row[0] for row in rows()] == ["1448/1", "1448/2", "1449/1"]
+
+
 @pytest.fixture
 def empty_settings_migration(db):
     from django.db.migrations.executor import MigrationExecutor

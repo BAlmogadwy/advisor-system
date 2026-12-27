@@ -52,7 +52,12 @@ from .services.planner_drafts import (
 )
 from .services.rate_limit import CONVERSATION, HISTORY, PLANNER_EDIT, PLANNING
 from .services.rate_limit import release as _refund_budget
-from .services.student_plan import StudentPlan, held_rows, read_plan
+from .services.student_plan import (
+    StudentPlan,
+    current_courses_will_be_done,
+    held_rows,
+    read_plan,
+)
 from .services.student_plan_page import (
     campus_facts,
     catalogue,
@@ -783,6 +788,7 @@ def student_planner_page(request: HttpRequest, draft_id: str):
             "draft_id": str(draft.id),
             "academic_year": draft.academic_year,
             "term": draft.term,
+            "later": current_courses_will_be_done(draft.academic_year, draft.term),
             "requests_on": requests_on,
             "can_send": requests.accepting_from(principal.student_id),
             "to_department": to_department,
