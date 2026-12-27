@@ -47,8 +47,10 @@ students' pages are read, and it can only register a student in a section it kno
    The page says its own term, so nothing has to be chosen. Use the same two files in both places.
 2. **Look at the counts** on DB Admin → System Defaults, under "What is on file for each term": the
    sections of 1448/2, and how many have a time. The row of 1448/1 must not have moved.
-3. **The electives.** Approve the courses of each elective for 1448/2, as for every term. Until then
-   an elective keeps its own name (AI1) in the plans.
+3. **The electives.** Map the courses of each elective for 1448/2, in the "Map electives" window
+   of the timetable workspace, with 1448 and 2 as its year and term. It may be done before or after
+   the sections. Until then an elective keeps its own name (AI1) in the plans, and no section is offered
+   for it.
    `python manage.py elective_mapping_readiness --year 1448 --term 2 --with-students` lists what is missing.
 4. **The planning term** becomes 1448 and 2. The running term stays 1448 and 1. The page shows what
    changes and asks before it saves.
@@ -93,8 +95,8 @@ On the first day of classes, or the evening before:
 ## Going back
 
 **From step 1**, or from step 2 on the same day, before the students were read again: take the new term
-out, then set the terms back. Do it with the **new** program, after a backup, in
-`python manage.py shell`:
+out, then set the terms back. Do it with the **new** program and after a backup. Save this as
+`way_back.py`:
 
 ```python
 from django.db import transaction
@@ -107,7 +109,17 @@ with transaction.atomic():
     real_sections.teachers_of_term("1448", "2").delete()
     real_sections.of_term("1448", "2").delete()
     save_defaults(1448, 1, 1448, 1)
+print("on file:", ", ".join(map(str, real_sections.terms_on_file())))
 ```
+
+and run it from the file. Pasted into an open shell, the last block may wait for an empty line and do
+nothing:
+
+```
+python manage.py shell -c "exec(open('way_back.py').read())"
+```
+
+It ends with `on file: 1448/1`. Without that line nothing was changed.
 
 Setting only the planning term back to 1448/1 is enough where the sections of 1448/2 may stay: nothing
 offers them then.
